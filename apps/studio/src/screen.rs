@@ -2177,6 +2177,8 @@ impl Screen {
         let Some(panel) = dock.open(EFFECT) else { return };
         dock.set_state(panel, state);
         let stepped = 28.0 * (count % 6) as f32;
+        let (width, body) = self.size.get();
+        let window = (width, body + SHELL_TOP_BAR + STATUS_LINE);
         // Clear of the list it was picked in, at the left.
         let left = dock.space().edges.get(Side::Left).clone();
         let listed = if left.root.is_some() && left.shown == dock_model::dockspace::Shown::Open {
@@ -2199,9 +2201,12 @@ impl Screen {
                     y: float.1.y + stepped,
                     ..float.1
                 };
+                if let Some(kind) = &kind {
+                    opened = no_bigger(opened, kind);
+                }
+                opened = beside_the_song(opened, window, strip.map(StripAcross::room));
                 if let Some(strip) = strip {
-                    let shown = kind.as_ref().map_or(opened, |kind| no_bigger(opened, kind));
-                    opened.x = beside_strip(shown, strip, from);
+                    opened.x = beside_strip(opened, strip, from);
                 }
                 opened
             });
@@ -7960,11 +7965,21 @@ pub(crate) struct StripAcross {
     pub wide: f32,
 }
 
+/// What an effect's window keeps free on both its sides, beside a strip.
+const STRIP_GAP: f32 = 6.0;
+
+impl StripAcross {
+    /// How wide a window beside it can be, on the side with more room.
+    pub(crate) fn room(self) -> f32 {
+        self.left.max(self.wide - self.right) - 2.0 * STRIP_GAP
+    }
+}
+
 /// The left of an effect's window `rect` that belongs to `strip`: on the
 /// strip's right, else on its left, else over the master, else against the
 /// side with more room.
 pub(crate) fn beside_strip(rect: dock_model::dockspace::Rect, strip: StripAcross, from: OpenedFrom) -> f32 {
-    const GAP: f32 = 6.0;
+    const GAP: f32 = STRIP_GAP;
     let clear = rect.x + rect.w <= strip.left || rect.x >= strip.right;
     if from == OpenedFrom::Elsewhere && clear {
         return rect.x;
@@ -7996,6 +8011,35 @@ fn no_bigger(mut rect: dock_model::dockspace::Rect, kind: &signal::BlockKind) ->
         rect.h = rect.h.min(height);
     }
     rect
+}
+
+/// An effect's window as it opens in a main window this wide and high, before
+/// a hand sizes it: over a small one it takes two thirds of each side at
+/// most, for the song to stay in sight, and less where its strip leaves less
+/// `room` beside it, while it can still be read. What it shows keeps its
+/// shape.
+pub(crate) fn beside_the_song(
+    rect: dock_model::dockspace::Rect,
+    (width, height): (f32, f32),
+    room: Option<f32>,
+) -> dock_model::dockspace::Rect {
+    const MOST: f32 = 2.0 / 3.0;
+    /// Smaller than this, of the size it's made at, its words can't be read.
+    const LEAST: f32 = 0.6;
+    let (shown_w, shown_h) = (rect.w, rect.h - EFFECT_TITLE);
+    // Not measured yet, or no room for a title even.
+    if height * MOST <= EFFECT_TITLE || shown_w <= 0.0 || shown_h <= 0.0 {
+        return rect;
+    }
+    let mut size = (width * MOST / shown_w).min((height * MOST - EFFECT_TITLE) / shown_h).min(1.0);
+    if let Some(beside) = room.map(|room| room / shown_w).filter(|beside| *beside >= LEAST) {
+        size = size.min(beside);
+    }
+    dock_model::dockspace::Rect {
+        w: shown_w * size,
+        h: shown_h * size + EFFECT_TITLE,
+        ..rect
+    }
 }
 
 /// The dock stores absolute bounds. A window moved to a smaller screen

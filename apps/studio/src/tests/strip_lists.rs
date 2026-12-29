@@ -551,6 +551,73 @@ fn an_effects_window_opens_by_its_strip_wherever_the_mixer_is() {
     }
 }
 
+/// How big an effect's window opens, with plain numbers: as made over a big
+/// main window, over a small one two thirds of it at most and in its shape.
+#[test]
+fn an_effects_window_leaves_a_small_main_window_in_sight() {
+    use crate::screen::beside_the_song;
+    let effect = dock_model::dockspace::Rect::new(160.0, 12.0, 1120.0, 760.0);
+    for big in [(1920.0, 1200.0), (2560.0, 1440.0), (3440.0, 1440.0), (0.0, 0.0)] {
+        assert_eq!(beside_the_song(effect, big, None), effect, "as made at {big:?}");
+    }
+    for (width, height) in [(1280.0, 800.0), (1440.0, 900.0), (900.0, 1400.0)] {
+        let opened = beside_the_song(effect, (width, height), None);
+        assert!(
+            opened.w <= width * 2.0 / 3.0 + 0.1 && opened.h <= height * 2.0 / 3.0 + 0.1,
+            "{opened:?} at {width} by {height}"
+        );
+        let shape = |rect: dock_model::dockspace::Rect| rect.w / (rect.h - 30.0);
+        assert!((shape(opened) - shape(effect)).abs() < 0.001, "its shape at {width} by {height}");
+    }
+    let beside = |room: f32| beside_the_song(effect, (1280.0, 800.0), Some(room)).w;
+    let two_thirds = beside(1200.0);
+    assert_eq!(beside(700.0), 700.0, "beside its strip");
+    assert_eq!(beside(400.0), two_thirds, "too small to read there: over it");
+    assert_eq!(beside_the_song(effect, (3440.0, 1440.0), Some(1800.0)), effect, "as made");
+}
+
+/// Over a small main window an effect's window leaves its strip in sight; one
+/// a hand has put somewhere opens there again, over a small one too.
+#[test]
+fn an_effects_window_over_a_small_main_window_leaves_its_strip_in_sight() {
+    for size in [(1280, 800), (1440, 900), (3440, 1440)] {
+        for track in [1, 6] {
+            let song = ProjectState::from_parts((1..=24).map(|id| Track::new(TrackId(id), format!("Track {id}"))), []);
+            let (_room, _cody, mut window, _screen) = mixing_over(song, size);
+            let add = format!("[data-fx-add=Track(TrackId({track}))]");
+            let (left, _, width, _) = window.find(&add).unwrap_or_else(|| panic!("strip {track} in sight at {size:?}"));
+            click(&mut window, &add, 200.0);
+            click(&mut window, "[data-menu-item=EQ]", 300.0);
+            settle(&mut window, 400.0);
+            let at = |window: &Headless| window.find("[data-effect-window]").expect("open");
+            let (x, y, w, h) = at(&window);
+            picture(&mut window, &format!("over-{}-{track}.png", size.0));
+            assert!(
+                x >= left + width || x + w <= left,
+                "strip {track} at {left}, {width} wide; its window {x} to {} at {size:?}",
+                x + w
+            );
+            let (most_w, most_h) = (size.0 as f32 * 2.0 / 3.0, size.1 as f32 * 2.0 / 3.0);
+            assert!(w <= most_w + 1.0 && h <= most_h + 1.0, "{w} by {h} at {size:?}");
+            let close = window.middle("[data-float-close]").expect("its title");
+            let (title, put) = ((close.0 - 200.0, close.1), (close.0 - 260.0, close.1 + 40.0));
+            window.down(title, 1_300.0);
+            settle(&mut window, 1_320.0);
+            window.move_to(put, true, 1_400.0);
+            settle(&mut window, 1_420.0);
+            window.up(put, 1_500.0);
+            settle(&mut window, 1_520.0);
+            let moved = at(&window);
+            assert_ne!(moved, (x, y, w, h), "it went with the hand at {size:?}");
+            click(&mut window, "[data-float-close]", 1_700.0);
+            settle(&mut window, 1_750.0);
+            click(&mut window, "[data-fx-slot-named=EQ]", 1_900.0);
+            settle(&mut window, 1_950.0);
+            assert_eq!(at(&window), moved, "where it was put at {size:?}");
+        }
+    }
+}
+
 /// An effect's window put somewhere by hand opens there again.
 #[test]
 fn an_effects_window_moved_by_hand_opens_where_it_was_put() {
