@@ -622,11 +622,20 @@ impl Engine {
     /// [`Settling`]: ask again at the next frame.
     pub fn effect_feeds(&self, slot: u64) -> Result<Option<Vec<(String, Vec<f64>)>>, Settling> {
         let mix = self.settled_mix()?;
+        let id = slot.to_string();
+        let own = effect_making::block_feed(&id, "");
         if let Some(node) = mix.effects.get(&Effect::Block(slot)) {
             let (read, controller) = (node.feeds.clone().filter(|_| node.on), node.controller.clone());
             drop(mix);
             let Some(controller) = controller else { return Ok(None) };
             let mut feeds = read.map(|read| read()).unwrap_or_default();
+            // One run as a chain of itself alone (a block with a file, or an
+            // algorithm) has them under its name.
+            for (name, _) in &mut feeds {
+                if let Some(plain) = name.strip_prefix(&own) {
+                    *name = plain.to_owned();
+                }
+            }
             for (name, db) in ["input", "output"].into_iter().zip(controller.levels()) {
                 if !feeds.iter().any(|(fed, _)| fed == name) {
                     feeds.push((name.into(), db.map(f64::from).to_vec()));
@@ -635,13 +644,11 @@ impl Engine {
             return Ok(Some(feeds));
         }
         // In a chain the engine runs whole: its feeds, by the block's name.
-        let id = slot.to_string();
         let read = mix.effects.values().find_map(|node| {
             let runs = node.blocks.iter().any(|block| *block == id);
             runs.then(|| node.feeds.clone()).flatten()
         });
         drop(mix);
-        let own = effect_making::block_feed(&id, "");
         Ok(read.map(|read| {
             let feeds = read().into_iter();
             feeds

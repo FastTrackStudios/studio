@@ -1545,6 +1545,55 @@ fn a_description_with_slots_only_opens_and_plays_as_its_chains() {
     }
 }
 
+/// An amp, a capture player or a cabinet put on a track before its file is
+/// chosen runs: the track sounds as it did, and nothing is reported. One
+/// whose file is gone is still reported.
+#[test]
+fn an_effect_whose_file_is_not_chosen_yet_passes_its_sound() {
+    let dry = dry(24_000);
+    let playing = |block: Block| {
+        let engine = engine(None);
+        click_track(&engine, 1, 0.0);
+        add(&engine, 1, block);
+        (statuses(&engine), from_the_start(&engine, 24_000))
+    };
+    let turned = |mut block: Block, key: &str| {
+        block.params.insert(key.into(), -6.0);
+        block
+    };
+    let waiting = [
+        slot(10, "fts:nam"),
+        slot(10, "fts:amp-sim"),
+        slot(10, "fts:cab"),
+        turned(slot(10, "fts:cab"), "level"),
+        slot_with(10, "fts:amp-sim", r#"{"cab":"/nowhere/2x12.wav"}"#.into()),
+    ];
+    for block in waiting {
+        let what = format!("{:?} {:?} {:?}", block.kind, block.params, block.state);
+        let (statuses, heard) = playing(block);
+        assert!(matches!(statuses.as_slice(), [EffectStatus::Ready { .. }]), "{what}: {statuses:?}");
+        assert!(
+            heard.iter().zip(&dry).all(|(a, b)| a.to_bits() == b.to_bits()),
+            "{what}: the sound it was given"
+        );
+    }
+    let mut gone = slot(10, "fts:cab");
+    gone.asset = Some(signal::AssetRef::path("/nowhere/2x12.wav"));
+    let lost = [
+        gone,
+        slot_with(10, "fts:nam", "/nowhere/amp.nam".into()),
+        slot_with(10, "fts:amp-sim", r#"{"amp":"/nowhere/amp.nam"}"#.into()),
+    ];
+    for block in lost {
+        let what = format!("{:?}", block.kind);
+        let (statuses, _) = playing(block);
+        assert!(
+            matches!(statuses.as_slice(), [EffectStatus::Unavailable { .. }]),
+            "{what}: {statuses:?}"
+        );
+    }
+}
+
 #[test]
 fn every_built_in_effect_sounds_the_same_at_the_devices_block_and_the_guards() {
     let folder = tempfile::tempdir().unwrap();

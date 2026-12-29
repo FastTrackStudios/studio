@@ -6,13 +6,17 @@
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::Modifiers;
 use dioxus::prelude::*;
 use effect_face::{Held, Schema};
 use effect_panel::HostBar;
+use effect_panel::files::Offered;
 use effect_panel::view::{Change, Looks};
-use effect_panel::window::{EffectPanel, EffectView, Faces, HostHeader, OpensWith, WindowFocus, use_faces_provider, use_window_focus};
+use effect_panel::window::{
+    EffectPanel, EffectView, Faces, FileSources, HostHeader, OpensWith, WindowFocus, use_faces_provider, use_window_focus,
+};
 use face_library::{Library, Origin};
 use headless_window::Headless;
 use parameters::{Parameter, Unit};
@@ -38,12 +42,17 @@ fn control(node: u8, address: &str, kind: &str, x: u32) -> String {
 /// A button that opens a menu of two rows under it, and the menu.
 const MENU: &str = r##"<Frame id="00000000-0000-0000-0000-000000000050" name="more" x=80 y=140 w=40 h=40 fill="#404448" control={{"kind":{"Button":{"mode":"Trigger"}},"slots":[],"interact":{"opens":"00000000-0000-0000-0000-000000000051"}}}></Frame><Frame id="00000000-0000-0000-0000-000000000051" name="menu" w=100 h=40 fill="#303030" control={{"kind":{"Menu":{"items":[{"row":"00000000-0000-0000-0000-000000000052"},{"row":"00000000-0000-0000-0000-000000000053"}],"context":null}},"slots":[]}}><Frame id="00000000-0000-0000-0000-000000000052" name="row 0" w=100 h=20 fill="#50545c"></Frame><Frame id="00000000-0000-0000-0000-000000000053" name="row 1" y=20 w=100 h=20 fill="#50545c"></Frame></Frame>"##;
 
+/// A button that asks for the block's file.
+const CHOOSE: &str = r##"<Frame id="00000000-0000-0000-0000-000000000070" name="Choose" x=300 y=140 w=60 h=40 fill="#404448" control={{"kind":{"Button":{"mode":"Trigger"}},"binding":{"source":{"Action":{"id":"tone/choose"}},"curve":"Linear","min":0.0,"max":1.0},"slots":[]}}></Frame>"##;
+const FILES: &str = "files { \"tone/choose\" { label Capture, accepts (nam), asset true } }\n";
+
 fn write(folder: &Path, (id, name, kind): (&str, &str, &str), controls: &str, ground: &str, body: &str) {
     std::fs::create_dir_all(folder).expect("a package folder");
     let manifest = format!(
         "format 1\nid {id}\nname {name}\nversion 1.0.0\nauthor Test\nlicense CC0-1.0\nkind {kind}\neffect tone\nschema 1\ndocument face.frame\nsize (400 240)\ncontrols {{{controls}}}\nmeters {{}}\n"
     );
-    std::fs::write(folder.join("face.styx"), manifest).expect("a manifest");
+    let files = if body.contains("tone/choose") { FILES } else { "" };
+    std::fs::write(folder.join("face.styx"), manifest + files).expect("a manifest");
     let document = format!(
         r#"<Document id="00000000-0000-0000-0000-000000000001" name="t"><Page id="00000000-0000-0000-0000-000000000002" name="p"><Frame id="00000000-0000-0000-0000-000000000009" name="face" w=400 h=240 fill="{ground}">{body}</Frame></Page></Document>"#
     );
@@ -81,7 +90,7 @@ fn library(name: &str) -> Library {
         (PEDAL, "Pedal", "face"),
         DRIVE,
         "#206040",
-        &(knob(180) + &track),
+        &(knob(180) + &track + CHOOSE),
     );
     let tone = Schema {
         effect: "tone".into(),
@@ -144,6 +153,13 @@ fn Root() -> Element {
     let bar = use_signal(HostBar::default);
     let (drawn, more) = (use_signal(|| true), use_signal(|| false));
     let ask = use_callback(|_| {});
+    use_context_provider(|| {
+        let offered = |name: &str| Offered {
+            name: name.into(),
+            path: format!("{name}.nam"),
+        };
+        FileSources(Arc::new(move |_| ["first", "second"].map(offered).into()))
+    });
     if host.header {
         use_context_provider(|| HostHeader {
             bar: bar.into(),
@@ -284,6 +300,8 @@ impl Opened {
 const HOLD_AT: (f32, f32) = (230.0, 30.0);
 const BRIGHT_AT: (f32, f32) = (360.0, 40.0);
 const MORE_AT: (f32, f32) = (100.0, 160.0);
+/// Where the Pedal has the button that asks for its file.
+const CHOOSE_AT: (f32, f32) = (330.0, 160.0);
 
 fn holds(value: f64) -> Change {
     Change::Parameter { id: "hold".into(), value }
@@ -428,6 +446,31 @@ fn alt_double_click_types_a_value_at_a_hands_speed() {
     assert!(opened.window.find("[data-value-entry]").is_none());
 }
 
+/// The same with the field over the control, where the button comes up on it.
+#[test]
+fn a_field_opened_over_its_control_keeps_the_keyboard_as_the_button_comes_up() {
+    let host = Host {
+        header: true,
+        ..Host::default()
+    };
+    let mut opened = opened_in("typed-over", Held::from([("drive".into(), 7.0)]), Some(PEDAL), host);
+    let drive = opened.on_face((200.0, 40.0));
+    opened.window.hold(Modifiers::ALT);
+    for t in [1000.0, 1000.0] {
+        opened.window.down(drive, t);
+        opened.window.settle(t);
+        opened.window.up(drive, t);
+        opened.window.settle(t);
+    }
+    opened.window.hold(Modifiers::empty());
+    assert!(opened.window.find("[data-value-entry]").is_some(), "the field stays open");
+    for key in ["4", ".", "5", "Enter"] {
+        opened.window.key(key, 1400.0);
+        opened.window.settle(1400.0);
+    }
+    assert_eq!(opened.host.block.borrow().0["drive"], 4.5);
+}
+
 #[test]
 fn a_value_typed_from_the_keyboard_is_typed_over_its_control_and_escape_leaves_it() {
     let host = Host {
@@ -453,6 +496,40 @@ fn a_value_typed_from_the_keyboard_is_typed_over_its_control_and_escape_leaves_i
     opened.window.settle(opened.now);
     assert!(opened.window.find("[data-value-entry]").is_none(), "closed");
     assert_eq!(opened.asked(), []);
+    assert!(!opened.passed().contains(&"Escape".to_string()), "nobody else's Escape");
+    opened.window.key("ArrowUp", opened.now + 100.0);
+    opened.window.settle(opened.now + 100.0);
+    assert!(opened.host.block.borrow().0["drive"] > 7.0, "{:?}", opened.asked());
+}
+
+/// The list of files is typed in as it opens; Escape puts it away and
+/// nothing else, and the next key is the panel's.
+#[test]
+fn a_list_of_files_takes_the_typing_and_escape_closes_it_alone() {
+    let mut opened = opened("files", Held::from([("drive".into(), 7.0)]), Some(PEDAL));
+    opened.click((200.0, 40.0));
+    opened.click(CHOOSE_AT);
+    opened.window.settle(opened.now);
+    let names = |opened: &Opened| ["first", "second"].map(|name| opened.window.find(&format!("[data-file=\"{name}.nam\"]")).is_some());
+    assert_eq!(names(&opened), [true, true], "the list is open");
+    for key in ["o", "n"] {
+        opened.window.key(key, opened.now);
+        opened.window.settle(opened.now);
+    }
+    assert_eq!(names(&opened), [false, true], "narrowed by what was typed");
+    let (left, top, width, height) = opened.window.find("[data-file-picker]").expect("the list");
+    let below = (left + width / 2.0, top + height - 12.0);
+    opened.window.down(below, opened.now);
+    opened.window.up(below, opened.now);
+    opened.window.settle(opened.now);
+    opened.window.key("Backspace", opened.now);
+    opened.window.key("Backspace", opened.now);
+    opened.window.settle(opened.now);
+    assert_eq!(names(&opened), [true, true], "still typed into after a click in it");
+    opened.window.key("Escape", opened.now);
+    opened.window.settle(opened.now);
+    assert!(opened.window.find("[data-file-picker]").is_none(), "closed");
+    assert_eq!(opened.asked(), [], "nothing chosen");
     assert!(!opened.passed().contains(&"Escape".to_string()), "nobody else's Escape");
     opened.window.key("ArrowUp", opened.now + 100.0);
     opened.window.settle(opened.now + 100.0);

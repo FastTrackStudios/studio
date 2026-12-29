@@ -1154,7 +1154,8 @@
         "tap_on_15",
         "tap_time_15",
         "tap_level_15",
-        "tap_pan_15"
+        "tap_pan_15",
+        "unity_center"
       ],
       "parameters": [
         "profile",
@@ -1294,7 +1295,8 @@
         "tap_on_15",
         "tap_time_15",
         "tap_level_15",
-        "tap_pan_15"
+        "tap_pan_15",
+        "unity_center"
       ],
       "web": true
     },
@@ -3654,6 +3656,27 @@
           },
           "index": 15,
           "name": "Bluebox Alt High",
+          "status": "its own"
+        },
+        {
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "136-sat-deluxe-parallel",
+            "fx_row": "136-sat-deluxe-parallel",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "136-sat-deluxe-parallel-phone",
+            "row": null
+          },
+          "index": 16,
+          "name": "Deluxe Parallel",
           "status": "its own"
         }
       ],
@@ -6381,7 +6404,8 @@
         "output",
         "knobb",
         "rate_sync",
-        "rate_div"
+        "rate_div",
+        "circuit_added"
       ],
       "parameters": [
         "profile",
@@ -6394,7 +6418,8 @@
         "knobc",
         "knobd",
         "rate_sync",
-        "rate_div"
+        "rate_div",
+        "circuit_added"
       ],
       "web": true
     },
