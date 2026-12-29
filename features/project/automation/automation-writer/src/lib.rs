@@ -33,8 +33,10 @@ const THINNED: f64 = 0.002;
 pub enum Written {
     /// For the engine: hold, trim, release or set the parameter's control.
     Engine { address: Address, effect: Effect },
-    /// For the document: one finished pass (or a punch), one undo step.
-    Action(AutomationAction),
+    /// For the document: one finished pass (or a punch) on the control at
+    /// `address`, one undo step. Its envelope's number is the one it has
+    /// here: another envelope may have it in the document by now.
+    Action { address: Address, action: AutomationAction },
 }
 
 /// One parameter's touch and pass.
@@ -166,6 +168,11 @@ impl AutomationWriter {
     /// Whether anything is touched or being written.
     pub fn is_open(&self) -> bool {
         !self.lock().open.is_empty()
+    }
+
+    /// Whether a hand holds `address`, or what it wrote goes on.
+    pub fn is_open_on(&self, address: &Address) -> bool {
+        self.lock().open.contains_key(address)
     }
 
     /// Each open pass's mode in force now (a person changed its track's while
@@ -309,20 +316,30 @@ impl Inner {
                     if let (Some(pass), Some(before)) = (open.pass.take(), open.before.take()) {
                         let extend = if on_stop { self.settings.write_on_stop } else { OnStop::Nothing };
                         if let Some(points) = written(&before, &pass, open.returning.take(), extend, &self.settings) {
-                            let write = AutomationAction::WritePoints { id: before.id, points };
+                            // Its lane as it's numbered now, not as the pass began.
+                            let id = self.automation.on(address).map_or(before.id, |envelope| envelope.id);
+                            let write = AutomationAction::WritePoints { id, points };
                             // The next pass (round a loop) goes over this one.
                             if let Ok(with) = self.automation.apply(&write) {
                                 self.automation = with;
                             }
-                            self.out.push(Written::Action(write));
+                            self.out.push(Written::Action {
+                                address: address.clone(),
+                                action: write,
+                            });
                         }
                     }
                 }
                 Effect::Punch(value) => {
                     if let Some(envelope) = self.automation.on(address) {
-                        let points = punched(envelope, at, value);
-                        self.out
-                            .push(Written::Action(AutomationAction::WritePoints { id: envelope.id, points }));
+                        let write = AutomationAction::WritePoints {
+                            id: envelope.id,
+                            points: punched(envelope, at, value),
+                        };
+                        self.out.push(Written::Action {
+                            address: address.clone(),
+                            action: write,
+                        });
                     }
                 }
                 Effect::Hold(_) | Effect::Trim(_) | Effect::Release | Effect::SetControl(_) => {

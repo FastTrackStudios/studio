@@ -336,11 +336,8 @@ mod tests {
     /// The list, dropped by the field's key: no press before the next one to
     /// make a double-click with.
     fn by_key(window: &mut headless_window::Headless, now: f64) {
-        let at = window.middle("[data-type]").unwrap();
-        // Let go beside it: nothing opens, and it has the keys.
-        window.down(at, now);
-        window.move_to(BESIDE, true, now + 10.0);
-        window.up(BESIDE, now + 10.0);
+        // Dragging out of a button leaves it unfocused on Linux.
+        window.key("Tab", now);
         assert!(window.find("[data-menu]").is_none());
         window.key("Enter", now + 20.0);
         window.settle(now + 40.0);

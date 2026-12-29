@@ -237,7 +237,7 @@ pub struct Shown {
 
 impl Shown {
     /// The step the song is at.
-    fn last(&self) -> Option<&Line> {
+    pub(crate) fn last(&self) -> Option<&Line> {
         self.lines.iter().rev().find(|line| !line.undone)
     }
 }
@@ -268,8 +268,13 @@ pub(crate) fn go(screen: &Screen, steps: i64) {
     });
 }
 
+/// What the bottom line keeps for an agent's Undo, px, when there's no room
+/// for the words of its step.
+const UNDO_ROOM: u32 = 72;
+
 /// The last step, on the bottom line: an agent's in the accent's colour
-/// with its Undo while it's fresh. A press lists them all.
+/// with its Undo while it's fresh. A press lists them all. It has what the
+/// line leaves over, and is cut there: a long one moves nothing beside it.
 #[component]
 pub(crate) fn LastStep() -> Element {
     let screen: Screen = use_context();
@@ -282,23 +287,26 @@ pub(crate) fn LastStep() -> Element {
     let agents = last.by == By::Agent && shown.now - last.at < FRESH;
     let tone = if agents { look.chrome.accent } else { look.chrome.text_dim };
     let undo = screen.clone();
+    let room = if agents { UNDO_ROOM } else { 0 };
     rsx! {
-        button {
-            "data-testid": "last-step",
-            title: "What was done to the song, and by whom",
-            aria_expanded: open(),
-            style: "flex:0 1 auto; max-width:44%; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; \
-                    padding:0 10px; font-size:12px; color:{tone.css()}; background:transparent; cursor:pointer;",
-            onclick: move |_| open.toggle(),
-            if last.by == By::Agent { "Agent \u{b7} {last.words}" } else { "{last.words}" }
-        }
-        if agents {
+        div { style: "flex:1 1 0; min-width:{room}px; overflow:hidden; display:flex;",
             button {
-                "data-testid": "undo-agents-step",
-                title: "Take the agent's last step back",
-                style: "flex:none; padding:0 10px; font-size:12px; color:{look.chrome.text.css()}; background:transparent; cursor:pointer;",
-                onclick: move |_| undo.run_action(project::HistoryAction::Undo.into()),
-                "Undo"
+                "data-testid": "last-step",
+                title: "What was done to the song, and by whom",
+                aria_expanded: open(),
+                style: "flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; \
+                        padding:0 10px; font-size:12px; color:{tone.css()}; background:transparent; cursor:pointer;",
+                onclick: move |_| open.toggle(),
+                if last.by == By::Agent { "Agent \u{b7} {last.words}" } else { "{last.words}" }
+            }
+            if agents {
+                button {
+                    "data-testid": "undo-agents-step",
+                    title: "Take the agent's last step back",
+                    style: "flex:none; padding:0 10px; font-size:12px; color:{look.chrome.text.css()}; background:transparent; cursor:pointer;",
+                    onclick: move |_| undo.run_action(project::HistoryAction::Undo.into()),
+                    "Undo"
+                }
             }
         }
     }

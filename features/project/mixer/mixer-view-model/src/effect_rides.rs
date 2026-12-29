@@ -58,15 +58,21 @@ pub fn held(played: &mut Played, block: u64, under_way: &[automation_writing::Un
     }
 }
 
+/// The one of `known`, an effect's parameters in their order, that `id`
+/// names: by its own id, or its place, as an older song has it.
+#[must_use]
+pub fn place_of(known: &[Parameter], id: &ParameterId) -> Option<usize> {
+    known.iter().position(|each| each.id == *id).or(match id {
+        ParameterId::Number(place) => usize::try_from(*place).ok().filter(|place| *place < known.len()),
+        ParameterId::Name(_) => None,
+    })
+}
+
 /// `values` (plain, one a parameter of `parameters`) with those `played`
 /// where their envelopes put them.
 pub fn show(parameters: &[Parameter], values: &mut [f64], played: &Played) {
     for (id, at) in played {
-        let place = parameters.iter().position(|each| each.id == *id).or(match id {
-            ParameterId::Number(place) => usize::try_from(*place).ok(),
-            ParameterId::Name(_) => None,
-        });
-        let known = place.and_then(|place| Some((parameters.get(place)?, values.get_mut(place)?)));
+        let known = place_of(parameters, id).and_then(|place| Some((parameters.get(place)?, values.get_mut(place)?)));
         if let Some((parameter, value)) = known {
             *value = parameter.plain(Normalized::new(*at));
         }

@@ -9,7 +9,7 @@ use parameters::Unit;
 
 use crate::face::{Control, Face, Role};
 use crate::law::{Checked, pair};
-use crate::manifest::{ControlSpec, FORMAT, Manifest, PackageKind};
+use crate::manifest::{ControlSpec, FORMAT, Manifest, PackageKind, Place};
 use crate::schema::Schema;
 
 /// Why a package was refused: every reason found, in the manifest's order.
@@ -302,6 +302,19 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
                 schema.effect,
                 schema.feeds.join(", ")
             ));
+        }
+    }
+    let has_a_picture = manifest.sizes.iter().any(|s| s.place == Place::Phone);
+    if has_a_picture != manifest.phone.is_some() {
+        refuse("a phone has both, a drawing and the controls under it".into());
+    }
+    if let Some(phone) = &manifest.phone {
+        let choices = |address: &str| {
+            let control = manifest.controls.get(address).map(|control| control.labels.len());
+            control.or_else(|| manifest.files.contains_key(address).then_some(0))
+        };
+        for fault in phone.faults(&choices) {
+            refuse(format!("on a phone: {fault}"));
         }
     }
     for id in &manifest.ignores {

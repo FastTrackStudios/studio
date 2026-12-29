@@ -1,0 +1,112 @@
+<Document id="0a9a0ac9-c4f7-5b51-9f5d-4c1d1b281f38">
+  <Page name="Surface" id="6249c271-ef0e-5436-af48-95d48945f472">
+    <Frame name="Pitch on a phone" id="90221cd1-9059-5241-8a9e-5c24826e67e8" w=402 h=240 clip=true>
+      <Rectangle name="tick" id="364d5b23-d304-56de-8426-bbcae1307755" x=38.96153846153846 y=42 w=1 h=15 fill="#c2c2c280" />
+      <Text name="interval" id="b41bb49d-0627-532e-905c-96e453767549" x=13.46153846153846 y=60.235 w=50 h=15 fill="#c6c6c6" font="Instrument Sans" size=11 weight=450 text-align="center">−2 oct</Text>
+      <Rectangle name="tick" id="56c12428-704b-5193-ae07-4389e31ed33b" x=45.69230769230769 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="e29bf848-7138-589d-b979-442bb435142c" x=52.42307692307692 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="e70e8730-d820-5d88-9003-e74d5974b779" x=59.15384615384615 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="93b38fd5-6223-50cd-91c4-69e5ab5e8145" x=65.88461538461539 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="8d8fbe24-4fab-533c-b9ee-437af80e70f7" x=72.61538461538461 y=42 w=1 h=9 fill="#c2c2c24d" />
+      <Text name="interval" id="1bc4c817-d18a-55a9-bf58-4096d44c092a" x=47.11538461538461 y=60.235 w=50 h=15 fill="#8f8f8f" font="Instrument Sans" size=11 weight=450 text-align="center">5th</Text>
+      <Rectangle name="tick" id="16c4bc78-582d-563a-aeea-a399977c1e1d" x=79.34615384615384 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="a886d1fc-2c8e-5697-960d-c82a387562a3" x=86.07692307692307 y=42 w=1 h=9 fill="#c2c2c24d" />
+      <Rectangle name="tick" id="0d7bd1c7-9503-5261-ad31-b0b24d99fbce" x=92.8076923076923 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="d2ba6fbc-1247-50f7-90ec-48be897acb8c" x=99.53846153846153 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="300de659-34a2-5631-a3a9-a2c5e08b9f06" x=106.26923076923077 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="b17d73d8-1667-5b52-8bea-9337957546e8" x=113 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="b79769ab-15c8-58b4-a37a-9e05a9b403b0" x=119.73076923076923 y=42 w=1 h=15 fill="#c2c2c280" />
+      <Text name="interval" id="d0c9cd49-3325-54de-910d-d5e8e77604f0" x=94.23076923076923 y=60.235 w=50 h=15 fill="#c6c6c6" font="Instrument Sans" size=11 weight=450 text-align="center">−1 oct</Text>
+      <Rectangle name="tick" id="59220f01-0b98-5373-8ecd-aba1eed4fcf7" x=126.46153846153845 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="c43ebc7b-0290-5a7e-9013-10bac9af7798" x=133.19230769230768 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="02b27058-b1e6-53cf-b067-82bea8df56af" x=139.9230769230769 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="37fcfc18-1a55-56db-81e3-323350df44f3" x=146.65384615384613 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="1df27a35-db41-5357-8254-68fbb615a761" x=153.38461538461536 y=42 w=1 h=9 fill="#c2c2c24d" />
+      <Text name="interval" id="4d87697b-b73d-54d9-b335-ccb916f30986" x=127.88461538461536 y=60.235 w=50 h=15 fill="#8f8f8f" font="Instrument Sans" size=11 weight=450 text-align="center">5th</Text>
+      <Rectangle name="tick" id="f48e1b88-fed2-5747-950a-ece0e36e93e0" x=160.1153846153846 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="ca82380f-a4ed-5531-8d70-3b910af28ff9" x=166.84615384615384 y=42 w=1 h=9 fill="#c2c2c24d" />
+      <Rectangle name="tick" id="385d43e2-a17d-5990-aae2-d484de143a7e" x=173.57692307692307 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="c6eb84e1-d59a-59ab-a2a8-cf9a8b991ba4" x=180.3076923076923 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="490ae614-0df4-54b8-b8ee-b0dea15ced7f" x=187.03846153846155 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="4421c57c-a0f4-5172-9203-52240c280691" x=193.76923076923077 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="8acbf8d2-70a8-51f4-9af0-df430a69f910" x=200.5 y=42 w=1 h=15 fill="#c2c2c280" />
+      <Text name="interval" id="68a7ba5d-f83a-582e-9837-28372b4ddb96" x=175 y=60.235 w=50 h=15 fill="#c6c6c6" font="Instrument Sans" size=11 weight=450 text-align="center">0</Text>
+      <Rectangle name="tick" id="9235e4f7-fd34-54e7-b59f-fbf0ab3b1b2d" x=207.23076923076925 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="1632ce02-14b3-51a6-89e1-77c70ddacd72" x=213.96153846153845 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="dccb09e6-b81e-5015-95c0-f894504c925b" x=220.6923076923077 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="20918d95-49e9-5516-8668-43a882d0b29a" x=227.4230769230769 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="46ed277e-0652-5a01-b9ed-fddceeb6bd96" x=234.15384615384616 y=42 w=1 h=9 fill="#c2c2c24d" />
+      <Rectangle name="tick" id="881748ac-4dda-5f13-b32e-82d89c457b46" x=240.8846153846154 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="d8f43633-e595-5642-b6f6-a1f8df3f0af3" x=247.6153846153846 y=42 w=1 h=9 fill="#c2c2c24d" />
+      <Text name="interval" id="fc095267-3682-50f7-9777-1016815647f0" x=222.1153846153846 y=60.235 w=50 h=15 fill="#8f8f8f" font="Instrument Sans" size=11 weight=450 text-align="center">5th</Text>
+      <Rectangle name="tick" id="9d821d4d-25ce-55a4-b212-10de795eaa48" x=254.34615384615384 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="1e387738-83ba-5250-b416-e2e51e60e531" x=261.0769230769231 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="f5671d9c-cb26-5f4c-b1d4-2ddf876812b6" x=267.80769230769226 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="d12d6435-e00e-52bf-a245-ca822caf4e23" x=274.53846153846155 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="ef15ca07-3404-5a14-b29c-d1be7f95d913" x=281.2692307692307 y=42 w=1 h=15 fill="#c2c2c280" />
+      <Text name="interval" id="5563b7d1-9cf4-581b-8b91-63e941a005db" x=255.76923076923072 y=60.235 w=50 h=15 fill="#c6c6c6" font="Instrument Sans" size=11 weight=450 text-align="center">+1 oct</Text>
+      <Rectangle name="tick" id="7d59aebe-d854-5323-8c61-786a597440fa" x=288 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="083d7376-97e3-5638-922b-fc63e4a11074" x=294.7307692307692 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="1c7a59dc-1d83-53ed-978e-05b6dc681298" x=301.46153846153845 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="0dc2ebb0-98b9-5c92-8edd-2bea68c4a730" x=308.1923076923077 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="6df5add4-8c91-56bf-a12d-c91bf7d282e6" x=314.9230769230769 y=42 w=1 h=9 fill="#c2c2c24d" />
+      <Rectangle name="tick" id="b80be4c7-eba1-50fd-a814-2b9c2bbc4817" x=321.65384615384613 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="e252c189-2d33-54be-aefa-99daeb415c0b" x=328.3846153846154 y=42 w=1 h=9 fill="#c2c2c24d" />
+      <Text name="interval" id="4656c855-396d-559b-bb69-1d2c2120cc05" x=302.8846153846154 y=60.235 w=50 h=15 fill="#8f8f8f" font="Instrument Sans" size=11 weight=450 text-align="center">5th</Text>
+      <Rectangle name="tick" id="3779e2a9-8f95-5da9-88b8-cf8a793f11ad" x=335.1153846153846 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="b4e064db-9e2b-5251-b99a-75358d8f824e" x=341.84615384615387 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="469968c6-3c85-5785-a3bf-b984f6b98a56" x=348.5769230769231 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="8d3ff554-3d88-5246-a87f-305237aeec4b" x=355.3076923076923 y=42 w=1 h=5 fill="#c2c2c229" />
+      <Rectangle name="tick" id="2f57822e-2575-50bd-a936-c61ffe89c53d" x=362.03846153846155 y=42 w=1 h=15 fill="#c2c2c280" />
+      <Text name="interval" id="d39e416d-a475-5685-8f76-6eed04699e14" x=336.53846153846155 y=60.235 w=50 h=15 fill="#c6c6c6" font="Instrument Sans" size=11 weight=450 text-align="center">+2 oct</Text>
+      <Rectangle name="line" id="798a46d6-d129-514a-a6bf-a0d4e5c33a76" x=26 y=33 w=350 h=2 radius=1 fill="#c2c2c21f" />
+      <Frame name="shift" id="0d261cc5-2d68-57fb-9ca7-948f74739939" x=26 y=14 w=350 h=40 control={{"kind":{"Curve":{"inputs":[{"name":"semitones","source":{"Param":{"addr":"pitch/semitones"}}},{"name":"cents","source":{"Param":{"addr":"pitch/cents"}}},{"name":"engine","source":{"Param":{"addr":"pitch/algo"}}}],"provider":"pitch.shift","series":"shift","style":"Line","x":{"Linear":{"max":26.0,"min":-26.0}},"y":{"curve":"Linear","max":1.0,"min":0.0}}},"slots":[{"node":"cbe27f1b-7aa2-5c24-804f-bf518c01f4d3","role":"Trace"},{"node":"17369f7e-3e0a-542f-a780-2b1edd64e933","role":"Trace"},{"node":"17d47a16-6107-5f88-bf24-03eda7479b3e","role":"Trace"},{"node":"614d5218-e980-59af-916c-da82303bdb7f","role":"Trace"},{"node":"b83749a2-4819-50b7-90b1-8e9337eae388","role":"Trace"},{"node":"8577b60c-c279-56ba-a03a-6c726d43501d","role":"Trace"},{"node":"256aef1d-93ef-5e45-aec9-7a41ccd29484","role":"Trace"},{"node":"a92ead81-68b1-582f-8962-2b634c80015a","role":"Trace"},{"node":"3e9b07c9-f322-5759-93c3-335357324fe8","role":"Trace"},{"node":"0a740ebf-b77e-5a10-8db2-c92520458f45","role":"Trace"},{"node":"7ee56904-8e99-5ae5-ae99-1b1703ad4294","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+        <Vector name="line" id="cbe27f1b-7aa2-5c24-804f-bf518c01f4d3" w=350 h=40 stroke="#46e07c05" stroke-weight=23.6 stroke-cap="round" stroke-join="round" />
+        <Vector name="line" id="17369f7e-3e0a-542f-a780-2b1edd64e933" w=350 h=40 stroke="#46e07c05" stroke-weight=21.1 stroke-cap="round" stroke-join="round" />
+        <Vector name="line" id="17d47a16-6107-5f88-bf24-03eda7479b3e" w=350 h=40 stroke="#46e07c09" stroke-weight=18.6 stroke-cap="round" stroke-join="round" />
+        <Vector name="line" id="614d5218-e980-59af-916c-da82303bdb7f" w=350 h=40 stroke="#46e07c0f" stroke-weight=16.1 stroke-cap="round" stroke-join="round" />
+        <Vector name="line" id="b83749a2-4819-50b7-90b1-8e9337eae388" w=350 h=40 stroke="#46e07c15" stroke-weight=13.600000000000001 stroke-cap="round" stroke-join="round" />
+        <Vector name="line" id="8577b60c-c279-56ba-a03a-6c726d43501d" w=350 h=40 stroke="#46e07c1c" stroke-weight=11.100000000000001 stroke-cap="round" stroke-join="round" />
+        <Vector name="line" id="256aef1d-93ef-5e45-aec9-7a41ccd29484" w=350 h=40 stroke="#46e07c22" stroke-weight=8.600000000000001 stroke-cap="round" stroke-join="round" />
+        <Vector name="line" id="a92ead81-68b1-582f-8962-2b634c80015a" w=350 h=40 stroke="#46e07c23" stroke-weight=6.100000000000001 stroke-cap="round" stroke-join="round" />
+        <Vector name="line" id="3e9b07c9-f322-5759-93c3-335357324fe8" w=350 h=40 stroke="#46e07c1c" stroke-weight=3.6000000000000014 stroke-cap="round" stroke-join="round" />
+        <Vector name="line" id="0a740ebf-b77e-5a10-8db2-c92520458f45" w=350 h=40 stroke="#46e07c0a" stroke-weight=1.1000000000000014 stroke-cap="round" stroke-join="round" />
+        <Vector name="line" id="7ee56904-8e99-5ae5-ae99-1b1703ad4294" w=350 h=40 stroke="#f7f7f7" stroke-weight=2 stroke-cap="round" stroke-join="round" />
+      </Frame>
+      <Ellipse name="none" id="86ed1eab-a885-5e84-b303-287ecf29195d" x=198 y=31 w=6 h=6 fill="#b8f7cde6" />
+      <Frame name="sound" id="8eddef1b-6b71-598d-89be-e078019f823d" y=88 w=404 h=152 clip=true>
+        <Frame name="before" id="2a6adee1-c48b-5e5f-8941-62cbfe301435" w=404 h=152 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"pitch/before"}}},"kind":{"Plot":{"style":"Line","x":{"Log":{"f_max":12000.0,"f_min":30.0}},"y":{"curve":"Linear","max":0.0,"min":-84.0}}},"slots":[{"node":"633b50bf-613e-52ed-87e1-3e8f37712643","role":"Area"},{"node":"0a7ace5c-a793-5868-bb5b-ddeaff7bd021","role":"Trace"}],"tint_shades":false,"to_edges":true}}>
+          <Vector name="area" id="633b50bf-613e-52ed-87e1-3e8f37712643" w=404 h=152 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#b0b0b06b","position":0.0},{"color":"#6e6e6e14","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} />
+          <Vector name="line" id="0a7ace5c-a793-5868-bb5b-ddeaff7bd021" w=404 h=152 stroke="#d8d8d899" stroke-weight=1.1 stroke-cap="round" stroke-join="round" />
+        </Frame>
+        <Frame name="after" id="f59a997a-9a5a-58a0-8e26-437460ef1094" w=404 h=152 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"pitch/after"}}},"kind":{"Plot":{"style":"Line","x":{"Log":{"f_max":12000.0,"f_min":30.0}},"y":{"curve":"Linear","max":0.0,"min":-84.0}}},"slots":[{"node":"63f039fa-6453-5ddc-93ce-2132fdab5b30","role":"Area"},{"node":"1b61252d-73f8-5e7a-999f-41d930da01f5","role":"Trace"},{"node":"23a86338-c8a6-5e2c-8b56-c875b54f2ab7","role":"Trace"},{"node":"cb0d061c-0042-589e-b251-707be102733b","role":"Trace"},{"node":"95e705fc-6172-50e6-9c02-4e275959d200","role":"Trace"},{"node":"1e458e49-0b37-5458-80ee-28e9a83ae30b","role":"Trace"},{"node":"0c84711f-878b-50a9-84a7-6433ec35c021","role":"Trace"},{"node":"b8f456a8-a93a-5f52-afdf-6a39064648d8","role":"Trace"}],"tint_shades":false,"to_edges":true}}>
+          <Vector name="area" id="63f039fa-6453-5ddc-93ce-2132fdab5b30" w=404 h=152 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#46e07c6b","position":0.0},{"color":"#46e07c0f","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} />
+          <Vector name="line" id="1b61252d-73f8-5e7a-999f-41d930da01f5" w=404 h=152 stroke="#46e07c06" stroke-weight=18 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="23a86338-c8a6-5e2c-8b56-c875b54f2ab7" w=404 h=152 stroke="#46e07c0c" stroke-weight=15 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="cb0d061c-0042-589e-b251-707be102733b" w=404 h=152 stroke="#46e07c1a" stroke-weight=12 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="95e705fc-6172-50e6-9c02-4e275959d200" w=404 h=152 stroke="#46e07c2b" stroke-weight=9 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="1e458e49-0b37-5458-80ee-28e9a83ae30b" w=404 h=152 stroke="#46e07c38" stroke-weight=6 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="0c84711f-878b-50a9-84a7-6433ec35c021" w=404 h=152 stroke="#46e07c30" stroke-weight=3 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="b8f456a8-a93a-5f52-afdf-6a39064648d8" w=404 h=152 stroke="#f7f7f7" stroke-weight=2 stroke-cap="round" stroke-join="round" />
+        </Frame>
+      </Frame>
+      <Frame name="interval" id="a18dee7f-6dca-582d-84d9-34cdf661337b" x=26 y=12 w=350 h=44>
+        <Frame name="Semitones" id="2e4f5ec2-6407-57b3-a9c0-f26e0be7fc55" x=-2 y=-2 w=48 h=48 control={{"interact":{"drag":[{"chord":{"command":false,"option":false,"shift":false},"mode":"XOnly"}],"group":"Travel","removable":false,"selectable":false,"slop":0.0,"wheel":[{"chord":{"command":false,"option":false,"shift":false},"step":0.020833333333333332,"target":"pitch/semitones"}]},"kind":{"Handle":{"wheel":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"pitch/semitones"}}},"x":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"pitch/semitones"}}},"x_map":{"after":[],"axis":{"Linear":{"max":26.0,"min":-26.0}},"shift":0.0},"y_map":{"after":[],"axis":{"Linear":{"max":1.0,"min":0.0}},"shift":0.0}}},"slots":[],"tint_shades":false,"to_edges":false}}>
+          <Frame name="at rest" id="08b779e0-d159-508e-8f1f-067ad834a013" x=2 y=2 w=44 h=44>
+            <Ellipse name="halo" id="572d3597-4377-5c3b-a700-01fdbd14e8b7" x=2.7250000000000014 y=2.7250000000000014 w=38.55 h=38.55 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#46e07c8c","position":0.0},{"color":"#46e07c8c","position":0.1},{"color":"#46e07c8c","position":0.2},{"color":"#46e07c8c","position":0.3},{"color":"#46e07c8c","position":0.4},{"color":"#46e07c88","position":0.5},{"color":"#46e07c77","position":0.6},{"color":"#46e07c50","position":0.7},{"color":"#46e07c23","position":0.8},{"color":"#46e07c09","position":0.9},{"color":"#46e07c00","position":1.0}]}}}]} />
+            <Ellipse name="ring" id="da6047d1-4d55-5b50-af3e-22f91b021728" x=10.275 y=10.275 w=23.45 h=23.45 fill="#46e07c" />
+            <Ellipse name="disc" id="dc20d551-72d8-5d25-b276-093cae77c509" x=11.975 y=11.975 w=20.05 h=20.05 fill="#0a0a0a" />
+            <Vector name="limb" id="876431e0-c153-5722-b78a-3b77c7b81a47" w=44 h=44 fill="#ffffffbf" geometry="M 13.709 13.709 A 11.725 11.725 0 0 1 28.892 12.514 L 27.893 13.890 A 10.025 10.025 0 0 0 14.911 14.911 Z" />
+          </Frame>
+          <Frame name="picked" id="45b1d3c4-e079-5d26-baaf-2a78f99dd639" visible=false x=2 y=2 w=44 h=44>
+            <Ellipse name="halo" id="633142e6-910f-519f-baaa-e6c6196b9aed" x=-6.174999999999997 y=-6.174999999999997 w=56.349999999999994 h=56.349999999999994 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#46e07cf2","position":0.0},{"color":"#46e07cf2","position":0.1},{"color":"#46e07cf2","position":0.2},{"color":"#46e07cf2","position":0.3},{"color":"#46e07cf0","position":0.4},{"color":"#46e07ce6","position":0.5},{"color":"#46e07cc0","position":0.6},{"color":"#46e07c7b","position":0.7},{"color":"#46e07c34","position":0.8},{"color":"#46e07c0d","position":0.9},{"color":"#46e07c00","position":1.0}]}}}]} />
+            <Ellipse name="ring" id="34235668-cafe-5b34-aece-5aaab882338c" x=7.125 y=7.125 w=29.75 h=29.75 fill="#46e07c" />
+            <Ellipse name="disc" id="7a0cf860-93d1-553d-8c8f-443dff6848a6" x=9.325 y=9.325 w=25.35 h=25.35 fill="#0a0a0a" />
+            <Vector name="limb" id="69f0bee9-af4f-509e-9ef1-17dea0aab9e6" w=44 h=44 fill="#ffffff" geometry="M 11.482 11.482 A 14.875 14.875 0 0 1 30.743 9.966 L 29.450 11.746 A 12.675 12.675 0 0 0 13.037 13.037 Z" />
+            <Text name="number" id="b3d0be1a-3de4-5172-9a3d-65f19b80a93b" x=-2 y=11.775 w=46 h=21 fill="#ffffff" font="Instrument Sans" size=15 weight=600 text-align="center" />
+          </Frame>
+        </Frame>
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

@@ -89,6 +89,7 @@ fn face(kind: Kind) -> Pro {
             Drawn::tablet(on(Screen::TABLET).0),
             crate::eclipse_strip::limiter(&format!("{id} strip"), kind.ns),
         ],
+        phone: None,
         controls: sheet.controls,
         views: sheet.views,
         meters: TRACES

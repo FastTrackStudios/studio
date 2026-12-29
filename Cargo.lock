@@ -8453,6 +8453,7 @@ dependencies = [
  "tracing",
  "transient-dsp",
  "uuid",
+ "web-canvas",
  "web-time",
 ]
 
@@ -21940,7 +21941,11 @@ dependencies = [
  "delay",
  "dioxus",
  "effect-chains",
+ "effect-face",
+ "effect-panel",
+ "effect-schemas",
  "eq",
+ "face-library",
  "headless-window",
  "item",
  "macro-page",
@@ -25046,6 +25051,7 @@ dependencies = [
  "drive-access",
  "effect-chains",
  "effect-panel",
+ "effect-schemas",
  "elsewhere-view",
  "eq-view",
  "futures-channel",

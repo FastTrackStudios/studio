@@ -40,10 +40,16 @@ macro-page.workspace = true
 macro-sets.workspace = true
 signal.workspace = true
 parameters.workspace = true
+# The effects in their own look: a picture to play, and knobs.
+effect-face.workspace = true
+effect-panel = { workspace = true, features = ["window"] }
 
 [dev-dependencies]
 # The pages drawn and touched, over the fixtures' band.
 headless-window.workspace = true
+# The factory's look of an effect.
+face-library.workspace = true
+effect-schemas.workspace = true
 # An effect's own controls.
 comp.workspace = true
 delay.workspace = true

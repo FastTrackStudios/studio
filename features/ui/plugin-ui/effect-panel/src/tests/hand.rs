@@ -505,6 +505,20 @@ fn a_right_press_on_a_bands_point_finds_its_gain() {
     assert!(right - left <= 40.0, "one point, not the graph: {found:?}");
 }
 
+/// A cut has no gain, and its point only slides across: its frequency is
+/// what's ridden.
+#[test]
+fn a_right_press_on_a_cuts_point_finds_its_frequency() {
+    let library = super::library();
+    let (x, y) = super::on_graph(400.0, 0.0);
+    for (kind, shape, wanted) in [(0.0, "bell", "gain_1"), (3.0, "low cut", "freq_1"), (4.0, "high cut", "freq_1")] {
+        let mut held = super::one_bell();
+        held.insert("type_1".to_string(), kind);
+        let panel = super::eq_pro(&library, &held);
+        assert_eq!(panel.drives_at(x, y).as_deref(), Some(wanted), "a {shape}");
+    }
+}
+
 /// A double-click on a band's point takes its gain back to 0 dB, and leaves
 /// the frequency and the Q that were found for it.
 #[test]

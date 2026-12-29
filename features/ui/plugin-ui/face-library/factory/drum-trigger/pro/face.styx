@@ -16,7 +16,31 @@ size (1040 660)
 sizes (
     {place tablet, document tablet.frame, size (1180 820)}
     {place strip, document strip.frame, size (94 96)}
+    {place phone, document phone.frame, size (402 240)}
 )
+
+// The controls under its picture on a phone, in pages: four in a row.
+phone {
+    light "#ffc928"
+    pages (
+        {name "Main", cells (
+            {at "trigger/threshold", name "Threshold"}
+            {at "trigger/sensitivity", name "Held for"}
+            {at "trigger/retrigger", name "Again after"}
+            {at "trigger/dynamics", name "Dynamics"}
+            {at "trigger/note", name "Note"}
+            {at "trigger/vel_min", name "Softest"}
+            {at "trigger/vel_max", name "Hardest"}
+            {at "trigger/vel_curve", name "Curve", says ("Even" "Soft hits up" "Hard hits up" "All the same")}
+        )}
+        {name "Hears", cells (
+            {at "trigger/algorithm", name "Finds hits", says ("By level" "By spectrum" "By spectrum, steady" "By highs" "By tone" "By tone, onsets" "Quiet hits")}
+            {at "trigger/sc_hpf", name "Low cut", mark {at 0, says "Off"}}
+            {at "trigger/sc_lpf", name "High cut", mark {at 0, says "Off"}}
+            {at "trigger/listen", name "Listen"}
+        )}
+    )
+}
 
 controls {
     "trigger/on" {

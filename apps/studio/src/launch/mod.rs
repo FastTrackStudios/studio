@@ -73,6 +73,7 @@
 mod drive;
 #[cfg(feature = "window")]
 mod finishing;
+mod joined;
 pub mod last_set;
 #[cfg(feature = "window")]
 mod native;
@@ -1077,7 +1078,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // Its host closed between answering and being joined: started again, this
     // one waits for it and has the song to itself.
     if status.is_err() && joining.is_some() && options.join.is_none() {
-        start_again();
+        joined::start_again();
     }
     let status = status.map_err(|why| format!("the session: {why}"))?;
     let invite = match &joining {
@@ -1108,9 +1109,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         (Some(network), Some(invite)) => {
             let (network, invite) = (network.clone(), invite.clone());
             let me = crate::show_follow::follower_peer();
-            crate::show_follow::beside::follow(engine.clone(), move || {
-                network.connect_clock(&invite, me).map_err(|why| why.to_string())
-            })?;
+            let gone = network.host_gone();
+            crate::show_follow::beside::follow(
+                engine.clone(),
+                move || network.connect_clock(&invite, me).map_err(|why| why.to_string()),
+                move || gone.is_raised(),
+            )?;
             None
         }
         (None, _) => None,
@@ -1372,25 +1376,19 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         None => None,
     };
     let host_gone = local.as_ref().map(studio_assembly::LocalNetwork::host_gone);
-    // A joined window closes when its host does: the host's folder is the
-    // host's to write, so nothing here is left to save. A host that goes just
-    // after it was joined was closing already: the song is this one's then.
-    if let (Some(_), Some(host_gone), false) = (&joining, host_gone.clone(), options.drive) {
-        let by_its_folder = folder.is_some() && options.join.is_none();
-        std::thread::Builder::new()
-            .name("host watch".into())
-            .spawn(move || {
-                host_gone.wait(None);
-                if by_its_folder && STARTED.get_or_init(Instant::now).elapsed() < JUST_STARTED {
-                    start_again();
-                }
-                if windowed {
-                    eprintln!("studio: the host closed the session; closing");
-                    #[cfg(feature = "window")]
-                    finishing::end_beside_the_windows();
-                }
-            })
-            .map_err(|why| format!("watching the host: {why}"))?;
+    // The host's folder is the host's to write: once it closes, nothing more
+    // is done to the song here (`joined`).
+    if let (Some(invite), Some(network), false) = (&joining, &local, options.drive) {
+        let host = joined::Host {
+            network: network.clone(),
+            socket: PathBuf::from(invite.0.trim_start_matches("unix:")),
+            folder: folder.clone().filter(|_| options.join.is_none()),
+            named: !chosen_here,
+            places: (**places).clone(),
+        };
+        if let Some(shown) = joined::watch(host, engine.clone(), windowed)? {
+            hub.borrow_mut().joins(shown);
+        }
     }
     if !options.drive {
         if !native_song {
@@ -1761,10 +1759,6 @@ fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool
 /// few seconds with a slow plug-in or drive.
 const CLOSES_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// How long after its start a host that goes was closing already then, and
-/// nothing has been done in the session yet.
-const JUST_STARTED: std::time::Duration = std::time::Duration::from_secs(8);
-
 /// Wait for a Session that's closing `folder`, if one is, saying so once it
 /// takes longer than a moment: on the terminal and, `windowed`, on screen.
 ///
@@ -1789,30 +1783,6 @@ fn until_closed(folder: &Path, windowed: bool) -> Result<(), String> {
     closed
         .then_some(())
         .ok_or_else(|| format!("{name} isn't open: another Session is still closing it. Open it again in a moment."))
-}
-
-/// This program from its start, in this process, with what it was started
-/// with. Comes back only when it can't, or has done so before.
-fn start_again() {
-    use std::os::unix::process::CommandExt as _;
-    /// Says it has been started again once: a host that answers at its door
-    /// and never lets anyone in would have it go round for ever.
-    const AGAIN: &str = "STUDIO_STARTED_AGAIN";
-    // An app on a phone can't start itself.
-    if cfg!(target_os = "ios") || std::env::var_os(AGAIN).is_some() {
-        return;
-    }
-    eprintln!("studio: the Session that had it open closed just now: starting again");
-    let why = std::env::current_exe().map_or_else(
-        |why| why,
-        |me| {
-            std::process::Command::new(me)
-                .args(std::env::args_os().skip(1))
-                .env(AGAIN, "1")
-                .exec()
-        },
-    );
-    eprintln!("studio: couldn't start again: {why}");
 }
 
 /// The input channels the desktop engine opens at most: the recorder's

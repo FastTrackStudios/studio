@@ -343,6 +343,108 @@ pub(super) mod drawn {
         assert_eq!(lanes(&window), with_a_clip, "nothing jumps as the selection goes");
     }
 
+    /// How much of the lanes the editor takes when it has its height, at least.
+    const AN_EDITOR: f32 = 100.0;
+
+    fn lanes(window: &headless_window::Headless) -> (f32, f32, f32, f32) {
+        window.find("[data-pointer-capture=lanes]").expect("the arrangement")
+    }
+
+    /// Eight tracks, a long clip on each, and the editor open with nothing in
+    /// it if `editor`. A point on a clip where the editor comes to be.
+    fn clips_over(editor: bool) -> (Room, Rc<RefCell<Studio>>, headless_window::Headless, (f32, f32)) {
+        use item::ItemId;
+        let tracks = (1..=8).map(|n| Track::new(TrackId(n), format!("Track {n}")));
+        let clips = (1..=8).map(|n| midi_item::MidiItem::new().item(ItemId(n), TrackId(n), 0.0, 60.0));
+        let song = ProjectState::from_parts(tracks, clips);
+        let (room, cody, mut window, screen) = super::super::strip_lists::shown_over(song, (1280, 800), "Session");
+        if editor {
+            window.in_runtime(|| {
+                let kind = "midi editor".to_owned();
+                screen.run_action(workspace::DockAction::TogglePanelKind { kind }.into());
+            });
+        }
+        window.settle(100.0);
+        window.settle(120.0);
+        assert_eq!(window.find("[data-midi-editor=none]").is_some(), editor);
+        let (left, top, wide, high) = lanes(&window);
+        (room, cody, window, (left + wide / 2.0, top + high - 150.0))
+    }
+
+    /// Two clicks `at` one spot, the window drawn after each. Blitz counts
+    /// a double click by the clock on the wall, so whether they were quick
+    /// enough to be one.
+    fn double_click(window: &mut headless_window::Headless, at: (f32, f32)) -> bool {
+        let began = std::time::Instant::now();
+        for _ in 0..2 {
+            window.down(at, 200.0);
+            window.up(at, 200.0);
+            window.settle(200.0);
+        }
+        began.elapsed().as_millis() < 450
+    }
+
+    /// Whether the editor has its height within a second and a half.
+    fn grows(window: &mut headless_window::Headless, from: f32) -> bool {
+        let began = std::time::Instant::now();
+        while began.elapsed().as_millis() < 1_500 {
+            window.settle(1_000.0);
+            if lanes(window).3 < from - AN_EDITOR {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        false
+    }
+
+    /// A clip double-clicked with the empty editor open under it: the first
+    /// click made the editor grow over the clip, and the second put a note
+    /// in it.
+    #[test]
+    fn a_double_click_on_a_clip_over_the_empty_editor_is_the_clips_both_times() {
+        let quick = (0..5).any(|_| {
+            let (_room, cody, mut window, at) = clips_over(true);
+            let (before, roomy) = (cody.borrow().project().items, lanes(&window).3);
+            if !double_click(&mut window, at) {
+                return false;
+            }
+            assert_eq!(cody.borrow().timeline().presence.items.len(), 1, "the clip is selected");
+            assert_eq!(cody.borrow().project().items, before, "and nothing in it changed");
+            assert!(grows(&mut window, roomy), "the double click over, the editor has its height");
+            true
+        });
+        assert!(quick, "never two clicks within half a second: this computer is too busy");
+    }
+
+    /// With the editor shut, the double click opens it with the clip in it:
+    /// at its height at once, never one line of "nothing selected" first.
+    #[test]
+    fn a_double_click_with_the_editor_shut_opens_it_at_its_height() {
+        let quick = (0..5).any(|_| {
+            let (_room, _cody, mut window, at) = clips_over(false);
+            let roomy = lanes(&window).3;
+            if !double_click(&mut window, at) {
+                return false;
+            }
+            assert!(window.find("[data-midi-editor=none]").is_none(), "the clip's editor");
+            assert!(lanes(&window).3 < roomy - AN_EDITOR, "and at its height");
+            true
+        });
+        assert!(quick, "never two clicks within half a second: this computer is too busy");
+    }
+
+    /// A clip pressed and held to be dragged: the editor grew under the hand
+    /// half a second on, and the rows moved away from it.
+    #[test]
+    fn the_editor_doesnt_grow_while_a_clip_is_held() {
+        let (_room, _cody, mut window, at) = clips_over(true);
+        let roomy = lanes(&window).3;
+        window.down(at, 200.0);
+        assert!(!grows(&mut window, roomy), "held, everything stays where it is");
+        window.up(at, 2_000.0);
+        assert!(grows(&mut window, roomy), "let go, the editor has its height");
+    }
+
     /// The rows of the open menu a press on their middle misses.
     fn missed(window: &headless_window::Headless) -> Vec<String> {
         let document = window.document();

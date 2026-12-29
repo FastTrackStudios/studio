@@ -14,7 +14,8 @@ use face_library::Package;
 use frame::document::proto::NodeId;
 use frame::embed::{Button, DocumentView, Embed, EmbedHost, Handled, Modifiers, PanelLayer, Pointer};
 use frame::surface::proto::{
-    Axis, Binding, ButtonMode, Control, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source, TextValue,
+    Axis, Binding, ButtonMode, Chord, Control, ControlKind, DragMode, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source,
+    TextValue,
 };
 use frame::surface::runtime::{EngineCall, Key, KeyCode, Surface};
 use kurbo::Affine;
@@ -555,6 +556,122 @@ impl PanelSurface {
         }
     }
 
+    /// The positions of the face's own controls: what of it no block holds.
+    #[must_use]
+    pub fn own_values(&self) -> &BTreeMap<String, f64> {
+        &self.local
+    }
+
+    pub(crate) fn held_values(&self) -> &Held {
+        &self.held
+    }
+
+    /// Control `address` at `value`, in its own units: what a control
+    /// somewhere else on the page (a phone's knob) does to it.
+    pub fn set(&mut self, address: &str, value: f64) -> Vec<Change> {
+        if self.local.contains_key(address) {
+            self.turn(address, value);
+            if address == tail::SHOWN {
+                self.show_tail();
+            }
+            self.stale = true;
+            return Vec::new();
+        }
+        let edits = self.package.face.edit(address, value);
+        let changes = edits.map(|edits| self.kept(edits)).unwrap_or_default();
+        // The next move may come before the block is shown again.
+        for change in &changes {
+            change.apply(&mut self.held, &mut None);
+        }
+        changes
+    }
+
+    /// The item of the picture that is picked (an EQ's band), by number.
+    #[must_use]
+    pub fn picked(&self) -> Option<u32> {
+        let runtime = self.embed.runtime();
+        let (_, n) = runtime.item_of(*runtime.selection().last()?)?;
+        Some(n)
+    }
+
+    /// Item `n` picked, and no other.
+    pub fn pick_item(&mut self, n: u32) {
+        let runtime = self.embed.runtime_mut();
+        let of_it = |node: &NodeId| runtime.item_of(*node).is_some_and(|(_, of)| of == n);
+        // Another page's have the same numbers.
+        let there = |node: &NodeId| of_it(node) && runtime.is_shown(*node);
+        let nodes: Vec<NodeId> = runtime.surface().controls.keys().copied().filter(there).collect();
+        runtime.select(&nodes);
+        self.stale = true;
+    }
+
+    /// Where to take hold of the handle nearest to `(x, y)`, if one is
+    /// within `reach` of it: designed coordinates, as every point here. A
+    /// finger is surer across than up and down, where it covers what it
+    /// means.
+    #[must_use]
+    pub fn grip_near(&self, (x, y): (f64, f64), reach: f64) -> Option<(f64, f64)> {
+        /// A handle longer than this is a line, held anywhere along it.
+        const LINE: f64 = 60.0;
+        /// How much less a distance up or down counts than one across.
+        const UP: f64 = 0.35;
+        let runtime = self.embed.runtime();
+        let handles = (runtime.surface().controls.iter())
+            .filter(|(node, control)| matches!(control.kind, ControlKind::Handle { .. }) && runtime.is_shown(**node));
+        let grips = handles.filter_map(|(node, _)| {
+            let b = runtime.hit_box(*node)?;
+            let on = |at: f64, from: f64, long: f64| {
+                if long > LINE {
+                    at.clamp(from + 2.0, from + long - 2.0)
+                } else {
+                    from + long / 2.0
+                }
+            };
+            let outside = |at: f64, from: f64, long: f64| (from - at).max(at - from - long).max(0.0);
+            let (across, up) = (outside(x, b.x, b.width), outside(y, b.y, b.height));
+            let grip = (on(x, b.x, b.width), on(y, b.y, b.height));
+            let middle = (grip.0 - x).abs() + (grip.1 - y).abs() * UP;
+            (across.hypot(up) <= reach).then_some((across + up * UP, middle, grip))
+        });
+        let nearest = grips.min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        nearest.map(|(_, _, grip)| grip)
+    }
+
+    /// Whether nothing is at `(x, y)` but the ground of the picture.
+    #[must_use]
+    pub fn is_ground(&self, x: f64, y: f64) -> bool {
+        let at = self.controls_at(x, y).next();
+        at.is_none_or(|control| {
+            matches!(
+                control.kind,
+                ControlKind::Canvas { .. } | ControlKind::Plot { .. } | ControlKind::Curve { .. }
+            )
+        })
+    }
+
+    /// The controls the handle last touched moves: across, then up.
+    #[must_use]
+    pub fn touched(&self) -> Vec<String> {
+        let surface = self.embed.runtime().surface();
+        let Some(control) = self.touched.and_then(|node| surface.controls.get(&node)) else {
+            return Vec::new();
+        };
+        let bound = match &control.kind {
+            ControlKind::Handle { x, y, .. } => vec![x.as_ref(), y.as_ref()],
+            _ => vec![control.binding.as_ref()],
+        };
+        let addresses = bound.into_iter().flatten().filter_map(|bound| match &bound.source {
+            Source::Param { addr } => Some(addr.0.clone()),
+            _ => None,
+        });
+        // A place on a reverb's axis stands for what it writes.
+        let written = |address: String| match &self.tail {
+            Some((tail, _)) => tail.parameter(&address, &self.held).unwrap_or(address),
+            None => address,
+        };
+        addresses.map(written).collect()
+    }
+
     /// Turn to `page` of the face's own `address`.
     fn turn(&mut self, address: &str, page: f64) {
         let Some(local) = self.local.get_mut(address) else { return };
@@ -888,11 +1005,24 @@ impl PanelSurface {
 
     /// The effect's parameter that the control at `(x, y)` moves, by its own
     /// id: what is automated by a right press there. Of a point that moves
-    /// two, a band's in the EQ, its height: the gain.
+    /// two, a band's in the EQ, its height: the gain. Of one that only
+    /// slides across now, a cut's, its frequency.
     #[must_use]
     pub fn drives_at(&self, x: f64, y: f64) -> Option<String> {
+        let runtime = self.embed.runtime();
+        let slides_across = |control: &Control| {
+            let rules = control.interact.iter().flat_map(|interact| &interact.drag);
+            // As a drag with no key held has it: the first that holds.
+            rules
+                .filter(|rule| rule.chord == Chord::NONE)
+                .find(|rule| rule.when.as_ref().is_none_or(|when| runtime.holds(when)))
+                .is_some_and(|rule| rule.mode == DragMode::XOnly)
+        };
         let mut addresses = self.controls_at(x, y).filter_map(|control| match &control.kind {
-            ControlKind::Handle { x, y, .. } => address_of(y.as_ref().or(x.as_ref()).or(control.binding.as_ref())?),
+            ControlKind::Handle { x, y, .. } => {
+                let (first, then) = if slides_across(control) { (x, y) } else { (y, x) };
+                address_of(first.as_ref().or(then.as_ref()).or(control.binding.as_ref())?)
+            }
             _ => address_of(control.binding.as_ref()?),
         });
         addresses.find_map(|address| {

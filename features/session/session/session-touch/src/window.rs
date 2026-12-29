@@ -2,6 +2,7 @@
 //! band's song, and touched. `SESSION_TOUCH_SHOTS=<folder>` keeps the pictures.
 
 use std::cell::{Cell, RefCell};
+use std::sync::LazyLock;
 
 use dioxus::prelude::*;
 use headless_window::Headless;
@@ -13,6 +14,9 @@ use timeline_view_model::Edit;
 use transport::TransportAction;
 
 use crate::{Closed, Far, Page, SetSong, Touch, TouchSession};
+
+/// The effects in their own look.
+mod face;
 
 const PHONE: (u32, u32) = (402, 874);
 const TABLET: (u32, u32) = (820, 1180);
@@ -44,6 +48,22 @@ thread_local! {
 /// four notes a compressor turns down by up to 9 dB.
 fn playing_feeds() -> crate::Feeds {
     let across = |of: fn(f64) -> f64| (0..480).map(|n| of(f64::from(n) / 479.0)).collect::<Vec<_>>();
+    // Optional two-column meter capture for screenshots. No audio in the fixture.
+    let (input, reduction): (Vec<f64>, Vec<f64>) = if let Ok(path) = std::env::var("SESSION_TOUCH_METERS") {
+        let rows = std::fs::read_to_string(path).expect("input and reduction in dB");
+        rows.lines()
+            .map(|row| {
+                let (x, y) = row.split_once(' ').expect("two columns");
+                (x.parse::<f64>().expect("input dB"), y.parse::<f64>().expect("reduction dB"))
+            })
+            .unzip()
+    } else {
+        (
+            across(|t| -8.0 - 40.0 * (t * 4.0).fract()),
+            across(|t| -9.0 * (1.0 - (t * 4.0).fract()).powi(2)),
+        )
+    };
+    let output = input.iter().zip(&reduction).map(|(level, gain)| level + gain).collect();
     vec![
         (
             "spectrum".to_owned(),
@@ -53,11 +73,9 @@ fn playing_feeds() -> crate::Feeds {
                 -86.0 + 22.0 * (1.0 - t) + hill.iter().sum::<f64>()
             }),
         ),
-        ("input_trace".to_owned(), across(|t| -8.0 - 40.0 * (t * 4.0).fract())),
-        (
-            "gain_reduction_trace".to_owned(),
-            across(|t| -9.0 * (1.0 - (t * 4.0).fract()).powi(2)),
-        ),
+        ("input_trace".into(), input),
+        ("output_trace".into(), output),
+        ("gain_reduction_trace".into(), reduction),
     ]
 }
 
@@ -77,11 +95,19 @@ fn coloured(project: ProjectState) -> ProjectState {
     })
 }
 
+/// What the bass has in it, unless a test says.
+const EFFECTS: &[&str] = &["fts:comp", "fts:eq"];
+
 /// The band's song, a compressor and an EQ on the bass.
 fn with_effects() -> ProjectState {
+    with(EFFECTS)
+}
+
+/// The band's song, `effects` on the bass.
+fn with(effects: &[&str]) -> ProjectState {
     let project = coloured(view_fixtures::named("band").expect("the band").project);
     let bass = project.tracks.all().iter().find(|track| track.name == "Bass").expect("a bass").id;
-    ["fts:comp", "fts:eq"].iter().fold(project, |project, effect| {
+    effects.iter().fold(project, |project, effect| {
         let owner = effect_chains::Owner::Track(bass);
         let added = mixer_view_model::inserts::add(&project, owner, effect);
         match added {
@@ -105,6 +131,7 @@ fn Held(
     /// What the window has beside the page: a notch, and as much across.
     #[props(default)]
     notch: f64,
+    #[props(default = EFFECTS)] effects: &'static [&'static str],
     #[props(default)] recording: bool,
 ) -> Element {
     let known = use_signal(|| 0_u64);
@@ -112,7 +139,7 @@ fn Held(
     let shapes = Some(review_view::Shapes { of, version: known.into() });
     let me = use_signal(|| comment::Writer::person(1, "Ada"));
     let mut project = use_signal(|| {
-        let mut project = with_effects();
+        let mut project = with(effects);
         if page == Page::Review {
             use comment::{Comment, Comments, Moment, Writer};
             let one = Comment::new(me(), 1, Moment::at(4.0), "Snare gets lost when the guitars come in");
@@ -205,10 +232,12 @@ fn Held(
         }),
         again,
         effects: crate::Effects {
-            parameters: |processor| match processor {
-                "fts:comp" => comp::parameters(),
-                "fts:eq" => eq::parameters(),
-                _ => Vec::new(),
+            parameters: |processor| {
+                // layout:allow(static) every effect's parameters, read once
+                static KNOWN: LazyLock<Vec<effect_face::Schema>> = LazyLock::new(effect_schemas::all);
+                let ours = processor.strip_prefix("fts:");
+                let schema = KNOWN.iter().find(|schema| ours == Some(schema.effect.as_str()));
+                schema.map_or_else(Vec::new, |schema| schema.parameters.clone())
             },
             response: |value, hz| {
                 // A bell an octave wide, so the picture has a curve.
@@ -272,6 +301,7 @@ fn held(page: Page, size: (u32, u32)) -> HeldProps {
         alone: false,
         browser: false,
         notch: 0.0,
+        effects: EFFECTS,
         recording: false,
     }
 }
@@ -1018,7 +1048,14 @@ fn a_phone_on_its_side_has_an_effects_picture_beside_its_controls() {
     }
 }
 
-/// The macro `name` as the bass has it, and how many steps wrote it.
+/// Weight belongs to the bass channel in the factory set.
+fn bass_channel() -> Headless {
+    drawn(HeldProps {
+        effects: &["fts:bass-channel", "fts:eq"],
+        ..held(Page::Tracks, PHONE)
+    })
+}
+
 fn macro_of_the_bass(name: &str) -> Option<signal::Macro> {
     NOW.with_borrow(|now| {
         let bass = now.0.tracks.all().iter().find(|track| track.name == "Bass")?.id;
@@ -1042,31 +1079,31 @@ fn slide(window: &mut Headless, selector: &str, by: f32, at: f64) {
 #[test]
 fn a_strips_effects_open_as_macros_and_a_finger_turns_one() {
     NOW.with_borrow_mut(|now| now.1.clear());
-    let mut window = opened(Page::Tracks, false);
+    let mut window = bass_channel();
     window.by_finger(true);
     tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
     assert!(window.find("[data-macro-page=bass]").is_some(), "a bass's");
     assert!(asked_of_effects().is_empty(), "looking writes nothing");
     keep(&mut window, "macros-402.png");
-    let (_, _, wide, high) = window.find("[data-macro=Body]").expect("the bass's body");
+    let (_, _, wide, high) = window.find("[data-macro=Weight]").expect("the bass weight");
     assert!(wide > 60.0 && high >= 44.0, "{wide} x {high}");
-    slide(&mut window, "[data-macro=Body]", 40.0, 300.0);
-    let knob = macro_of_the_bass("Body").expect("it is the bass's now");
+    slide(&mut window, "[data-macro=Weight]", 40.0, 300.0);
+    let knob = macro_of_the_bass("Weight").expect("it is the bass's now");
     assert!(knob.value.get() > knob.rest().get(), "more of it: {:?}", knob.value);
     let puts = asked_of_effects().iter().filter(|asked| asked.starts_with("PutMacro")).count();
     assert_eq!(puts, 1, "once, with the first turn");
-    assert!(window.find("[data-macro-picture=Body]").is_some(), "and its picture is shown");
+    assert!(window.find("[data-macro-picture=Weight]").is_some(), "and its picture is shown");
     keep(&mut window, "macros-turned-402.png");
 }
 
 #[test]
 fn a_tap_on_a_macro_shows_it_close_up_and_back_goes_out_again() {
-    let mut window = opened(Page::Tracks, false);
+    let mut window = bass_channel();
     tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
     // (Over the picture: a press there needs no waiting for a second.)
-    slide(&mut window, "[data-macro=Body]", 40.0, 300.0);
-    tap(&mut window, "[data-macro-picture=Body]", 500.0);
-    assert!(window.find("[data-macro-close=Body]").is_some());
+    slide(&mut window, "[data-macro=Weight]", 40.0, 300.0);
+    tap(&mut window, "[data-macro-picture=Weight]", 500.0);
+    assert!(window.find("[data-macro-close=Weight]").is_some());
     keep(&mut window, "macro-close-402.png");
     assert!(window.find("[data-macro-effect]").is_some(), "from there to the whole effect");
     tap(&mut window, "[data-touch=leave]", 700.0);

@@ -316,16 +316,64 @@ fn a_drawing_for_each_place_checks_as_its_own_face() {
             .expect("a schema");
         let face = effect_face::load(&manifest(&pro), &schema, pro.effect).unwrap_or_else(|why| panic!("{why}"));
         let places: Vec<_> = face.manifest().sizes.iter().map(|s| (s.place, s.size.clone())).collect();
-        assert_eq!(
-            places,
-            [
-                (effect_face::Place::Tablet, vec![1180.0, 820.0]),
-                (effect_face::Place::Strip, vec![94.0, 96.0])
-            ]
-        );
-        for drawn in &pro.sizes {
+        let mut expected = vec![
+            (effect_face::Place::Tablet, vec![1180.0, 820.0]),
+            (effect_face::Place::Strip, vec![94.0, 96.0]),
+        ];
+        expected.extend(pro.phone.iter().map(|_| (effect_face::Place::Phone, vec![402.0, 240.0])));
+        assert_eq!(places, expected);
+        for drawn in pro.others() {
             let root = drawn.scene.node(drawn.scene.root).expect("a root");
             assert!(!root.children.is_empty(), "{}: nothing drawn for {}", pro.effect, drawn.place);
+        }
+    }
+}
+
+/// A phone has all of an effect: what the desk's window turns is on one of
+/// its pages. What says which bands there are is the row of them.
+#[test]
+fn every_control_is_on_a_phone() {
+    for pro in all() {
+        let Some((_, phone)) = &pro.phone else { continue };
+        let mut there: std::collections::BTreeSet<String> = (phone.pages.iter())
+            .flat_map(|page| {
+                (page.cells.iter()).flat_map(|cell| phone.numbers(page).map(|numbers| effect_face::phone::of_two(&cell.at, numbers)))
+            })
+            .collect();
+        for bands in &phone.bands {
+            let own = [&bands.used, &bands.count, &bands.picked];
+            let each = |at: &String| (1..=bands.most).map(|n| effect_face::phone::of_band(at, n)).collect::<Vec<_>>();
+            there.extend(own.into_iter().flatten().flat_map(each));
+        }
+        let turned = pro.controls.iter().filter(|control| !control.local);
+        let missing: Vec<&str> = turned
+            .map(|control| control.address.as_str())
+            .filter(|at| !there.contains(*at))
+            .collect();
+        assert!(missing.is_empty(), "{}: on no page of a phone: {missing:?}", pro.effect);
+    }
+}
+
+#[test]
+fn a_phones_pages_have_short_names_and_four_across() {
+    for pro in all() {
+        let Some((_, phone)) = &pro.phone else { continue };
+        for page in &phone.pages {
+            assert!(
+                page.name.chars().count() <= 11,
+                "{}: \"{}\" is too long for a tab",
+                pro.effect,
+                page.name
+            );
+            for cell in &page.cells {
+                let long = cell.name.chars().count();
+                assert!(
+                    (1..=13).contains(&long),
+                    "{}: \"{}\" doesn't fit under a knob",
+                    pro.effect,
+                    cell.name
+                );
+            }
         }
     }
 }
@@ -351,6 +399,7 @@ fn a_menu_longer_than_its_panel_is_refused() {
 #[test]
 fn a_look_that_hides_the_windows_bar_has_the_way_back_to_it() {
     for pro in all() {
+        // (A phone's page has its own header.)
         let others = pro.sizes.iter().filter(|drawn| drawn.place != "strip");
         for (place, scene) in std::iter::once(("desk", &pro.scene)).chain(others.map(|drawn| (drawn.place, &drawn.scene))) {
             let asks: Vec<Ask> = (scene.walk(scene.root).into_iter())

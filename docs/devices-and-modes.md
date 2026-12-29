@@ -625,9 +625,11 @@ chip at the right of the status bar.
   (`apps/studio/engine-assembly/src/elsewhere.rs`). Its own mix is let go of.
 - **An effect's window shows the effect at home**: its spectrum, its gain
   reduction, its tail. They're asked for only while a window is open, all in one
-  question, at most twenty times a second and never before the last answer is
-  in (`home_machine::effects`). An older home doesn't answer, and the window
-  stands still as it did. A page in a browser asks the same way
+  question, at most twenty times a second and with at most two of them on the
+  way (`home_machine::effects`): on a slow line the second goes out halfway to
+  the first one's answer, and an answer that was overtaken isn't drawn. An older
+  home doesn't answer, and the window stands still as it did. A page in a
+  browser asks the same way
   (`elsewhere_view::Song::effect_feeds`).
 - **When the line drops** home goes on and keeps the song. The window says
   "Connection lost" and joins again by itself. A move of the transport made

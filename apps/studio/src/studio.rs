@@ -1530,7 +1530,9 @@ impl Studio {
                 let address = self.touched_control.clone().ok_or(timeline::TimelineError::NoTouchedControl)?;
                 let state = self.project.state();
                 let master = state.mode_owner(&address) == Some(automation::ModeOwner::Master);
-                let action = timeline_view_model::envelope::reveal(&state, address);
+                let parameter = crate::screen::parameter_at(&state, &address);
+                let unwritten = state.unwritten(&address, parameter.as_ref());
+                let action = timeline_view_model::envelope::reveal(&state, address, unwritten);
                 if let Some(action) = action {
                     self.execute_here(
                         edit,
