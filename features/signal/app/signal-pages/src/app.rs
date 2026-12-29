@@ -12,7 +12,7 @@ use launcher_model::navigation::{App, Opened, Place, Where};
 use launcher_model::phone_page::RigPage;
 use launcher_model::{Does, RowKind, RunningOrder, SessionFacts, SongSheet};
 use launcher_view::editing::{Change, Editing};
-use signal_live_view::status::EngineStatus;
+use signal_live_view::status::{EngineStatus, Interfaces};
 use signal_live_view::tokens::{DESK, FILL, FONT, INK, INK_2, INK_3, LIVE, LIVE_BG, R_MD, RULE, RULE_STRONG, SHEET, WARN};
 use signal_live_view::{Around, LiveRef, ProgramHost, RigHere, RigState, SongSwitch};
 
@@ -658,6 +658,20 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     let host = host.clone();
                     move |source: Option<String>| host.0.follow(source)
                 })),
+                interfaces: host.0.chooses_interface().then(|| Interfaces {
+                    list: Callback::new({
+                        let host = host.clone();
+                        move |()| host.0.interfaces()
+                    }),
+                    on_pick: EventHandler::new({
+                        let host = host.clone();
+                        move |interface: String| {
+                            if let Err(why) = host.0.play_through(&interface) {
+                                tracing::warn!(%why, %interface, "signal: the interface isn't chosen");
+                            }
+                        }
+                    }),
+                }),
             }),
             // The rig's top bar says no mode or song (owner, 2026-12-12): the
             // song and its sections are the progress bar's, the engine and

@@ -375,6 +375,51 @@ fn a_rig_loaded_with_no_interface_plays_once_theres_one() {
     until(&desktop, "it plays", || plays(&desktop, GUITAR));
 }
 
+/// Another interface chosen on the screen: every rig open goes to it, on the
+/// patch it was on, and the choice is there at the next start. None plugged
+/// in that was saved, one is chosen all the same.
+#[test]
+fn the_rigs_go_to_an_interface_chosen_and_come_back_on_it() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, bench, ..) = both(home.path());
+    assert!(
+        !desktop.chooses_interface() && desktop.interfaces().is_empty(),
+        "nothing to choose of"
+    );
+    assert!(desktop.play_through("Desk").is_err());
+    let listed = || ["Speakers", "Desk"].map(String::from).to_vec();
+    let desktop = desktop.choosing_of(Arc::new(listed));
+    let on = |name: &str| ["Speakers", "Desk"].map(|each| (each.to_owned(), each == name)).to_vec();
+    assert!(desktop.interfaces().iter().all(|(_, on)| !on), "none of those saved is there");
+    let patch = bench.rig(BASS).patches().last().expect("a patch").clone();
+    assert!(bench.rig(BASS).play(&patch));
+
+    desktop.play_through("Desk").expect("chosen");
+    assert_eq!(desktop.interfaces(), on("Desk"));
+    until(&desktop, "both made again", || bench.count() == 4 && plays(&desktop, BASS));
+    assert_eq!(bench.rig(BASS).playing(), patch, "on the patch it was on");
+    assert!(bench.sounds(BASS) && !bench.sounds(GUITAR));
+
+    // The one it's on, pressed again: nothing stops.
+    desktop.play_through("Desk").expect("chosen");
+    for _ in 0..20 {
+        desktop.tick();
+    }
+    assert_eq!(bench.count(), 4);
+
+    // The interface gone, another is chosen: it plays.
+    bench.gone.store(true, Relaxed);
+    bench.rig(BASS).unplug();
+    until(&desktop, "it's said", || matches!(desktop.rig(), RigNow::None { failed: Some(_) }));
+    bench.gone.store(false, Relaxed);
+    desktop.play_through("Speakers").expect("chosen");
+    until(&desktop, "it plays", || plays(&desktop, BASS));
+    drop(desktop);
+    let (again, _) = open(home.path(), false);
+    assert_eq!(again.choosing_of(Arc::new(listed)).interfaces(), on("Speakers"), "kept");
+}
+
 /// A rig closed with changes not saved, copied: the copy has them.
 #[test]
 fn a_copy_of_a_rig_closed_unsaved_has_its_changes() {

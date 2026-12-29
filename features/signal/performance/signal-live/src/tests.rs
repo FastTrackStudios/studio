@@ -61,6 +61,7 @@ fn check(action: LiveAction, rig: &Rig, at: Option<At>) -> Result<Checked, LiveE
             patches: &patches,
             macros: &MACROS,
             ports: &ports(),
+            interfaces: &interfaces(),
         },
         &cues_of,
     )
@@ -68,6 +69,10 @@ fn check(action: LiveAction, rig: &Rig, at: Option<At>) -> Result<Checked, LiveE
 
 fn ports() -> Vec<String> {
     ["Stage 88 MIDI 1", "X-Touch INT"].map(String::from).to_vec()
+}
+
+fn interfaces() -> Vec<String> {
+    ["Stage Box 8", "Built-in"].map(String::from).to_vec()
 }
 
 fn unloaded() -> Rig {
@@ -107,6 +112,7 @@ fn reads_need_nothing_and_cues_default_to_the_song_the_set_is_on() {
             patches: &[],
             macros: &MACROS,
             ports: &ports(),
+            interfaces: &interfaces(),
         },
         &cues_of,
     );
@@ -161,6 +167,7 @@ fn a_step_needs_a_set_and_says_which_way() {
             patches: &[],
             macros: &MACROS,
             ports: &ports(),
+            interfaces: &interfaces(),
         },
         &cues_of,
     );
@@ -264,6 +271,28 @@ fn the_rig_is_played_from_an_input_that_is_there() {
     assert_eq!(play_from("X-Touch INT", &Rig::Asked), Err(LiveError::Loading));
 }
 
+/// With no rig too: that's when one is needed.
+#[test]
+fn an_interface_thats_there_is_played_through_with_a_rig_or_none() {
+    let play_through = |interface: &str, rig: &Rig| {
+        let interface = interface.to_string();
+        check(LiveAction::PlayThrough { interface }, rig, None)
+    };
+    for rig in [playing(), unloaded(), Rig::Asked] {
+        assert_eq!(
+            play_through("stage box 8", &rig),
+            Ok(Checked::PlayThrough("Stage Box 8".to_string()))
+        );
+    }
+    assert_eq!(
+        play_through("Stage", &playing()),
+        Err(LiveError::NoSuchInterface {
+            interface: "Stage".to_string(),
+            interfaces: interfaces()
+        })
+    );
+}
+
 #[test]
 fn a_songs_cues_are_trimmed_and_checked_against_the_profile() {
     let set = |cues: Vec<Cue>| {
@@ -337,6 +366,8 @@ fn actions_and_refusals_read_back_as_written() {
         r#"{"action": "load_rig"}"#,
         r#"{"action": "unload_rig"}"#,
         r#"{"action": "play_from", "port": "X-Touch INT", "on": true}"#,
+        r#"{"action": "get_interfaces"}"#,
+        r#"{"action": "play_through", "interface": "Stage Box 8"}"#,
         r#"{"action": "edit_cues", "song": "Fire", "edit": {"edit": "set_patch", "section": 2, "patch": "Lead"}}"#,
         r#"{"action": "edit_cues", "song": 1, "edit": {"edit": "add", "section": "Bridge", "patch": "Lead"}}"#,
         r#"{"action": "edit_cues", "song": 1, "edit": {"edit": "move", "section": 4, "to": 1}}"#,
@@ -562,6 +593,7 @@ fn a_macro_is_turned_by_its_name_from_0_to_1() {
         patches: &[],
         macros: &macros,
         ports: &[],
+        interfaces: &interfaces(),
     };
     let none = |_: &str| Vec::new();
     assert_eq!(LiveAction::GetMacros.check(window, &none), Ok(Checked::Macros));

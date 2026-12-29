@@ -125,7 +125,10 @@ pub fn TopBar(
             if !narrow {
                 super::status::MidiLight {}
             }
-            super::status::AudioLight {}
+            super::status::AudioLight {
+                failed: engine.as_ref().and_then(|engine| engine.failed.clone()),
+                interfaces: engine.and_then(|engine| engine.interfaces),
+            }
             // Upright, the meters give their room to the View menu (the
             // Audio light still says the engine's health).
             if !narrow {

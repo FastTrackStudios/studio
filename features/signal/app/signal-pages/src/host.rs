@@ -243,6 +243,26 @@ pub trait SignalHost {
     /// Load (true) or Unload pressed: the user's choice, the only way a
     /// rig starts.
     fn load(&self, load: bool);
+    /// Whether the audio interface is chosen here
+    /// ([`play_through`](Self::play_through)).
+    fn chooses_interface(&self) -> bool {
+        false
+    }
+    /// The interfaces plugged in, each with whether it's the one the rigs
+    /// play through. Looked for as it's asked.
+    fn interfaces(&self) -> Vec<(String, bool)> {
+        Vec::new()
+    }
+    /// The rigs play through `interface` (one of
+    /// [`interfaces`](Self::interfaces)) from now on, and at the next start.
+    ///
+    /// # Errors
+    ///
+    /// It isn't chosen here, or the choice couldn't be kept (why, in words).
+    fn play_through(&self, interface: &str) -> Result<(), String> {
+        let _ = interface;
+        Err("not here".to_owned())
+    }
     /// The links polled.
     fn tick(&self) -> Tick;
     /// Whether the window opens straight into the rig (a rig is loaded or

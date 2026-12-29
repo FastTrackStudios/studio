@@ -508,21 +508,18 @@ impl LiveRig for CardRig {
     }
 }
 
+/// The interfaces plugged in that a rig can play through, by name.
+#[must_use]
+pub fn interfaces() -> Vec<String> {
+    sound_card::device_names().0
+}
+
 /// The interface to play through: the setup's chosen one when it's plugged
 /// in, else the first saved one that is, else the chosen one anyway
 /// (studio-engine's `rig::choose_interface`, as `signal-live` chose).
 #[must_use]
 pub fn choose_interface(setup: &signal_performance::setup::Setup) -> RigSetup {
-    let (outputs, _) = sound_card::device_names();
-    let present = |rig: &&RigSetup| outputs.iter().any(|name| sound_card::matches_name(name, &rig.device));
-    setup
-        .rigs
-        .get(setup.rig_index)
-        .filter(present)
-        .or_else(|| setup.rigs.iter().find(present))
-        .or_else(|| setup.rigs.get(setup.rig_index))
-        .cloned()
-        .unwrap_or_default()
+    setup.chosen(&interfaces(), sound_card::matches_name).cloned().unwrap_or_default()
 }
 
 #[cfg(test)]

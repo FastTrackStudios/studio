@@ -235,6 +235,11 @@ pub enum LiveAction {
     /// Play the rig from a MIDI input of this computer (its name in the
     /// state's `keyboards`), or not; kept.
     PlayFrom { port: String, on: bool },
+    /// The audio interfaces plugged in, and the one the rigs play through.
+    GetInterfaces,
+    /// Play the rigs through an audio interface (its name in
+    /// `get_interfaces`), from now and at the next start.
+    PlayThrough { interface: String },
     /// Change one section of a song's cues (its patch, its name, one
     /// added, taken out or moved), saved to the cue sheet (`cues.json` in
     /// Signal's home, the file before it kept). Other songs' are left.
@@ -475,6 +480,9 @@ pub struct Window<'a> {
     pub macros: &'a [String],
     /// The MIDI inputs the rig could be played from.
     pub ports: &'a [String],
+    /// The interfaces it could play through (for [`LiveAction::PlayThrough`];
+    /// a look at the computer's devices takes a moment).
+    pub interfaces: &'a [String],
 }
 
 /// What an action, checked, is to do.
@@ -505,6 +513,10 @@ pub enum Checked {
         port: String,
         on: bool,
     },
+    /// The interfaces read.
+    Interfaces,
+    /// This one of [`Window::interfaces`] played through.
+    PlayThrough(String),
     /// Song `song`'s cues changed by `edit` (none: replaced whole), to
     /// `cues`, checked.
     SetCues {
@@ -575,6 +587,8 @@ pub enum LiveError {
     MacroValue { value: String },
     #[error("there's no MIDI input {port}; those there are: {}", ports.join(", "))]
     NoSuchPort { port: String, ports: Vec<String> },
+    #[error("there's no audio interface {interface} to choose here; those there are: {}", interfaces.join(", "))]
+    NoSuchInterface { interface: String, interfaces: Vec<String> },
     #[error("Signal's window didn't answer in time (is it frozen, or closing?)")]
     WindowBusy,
 }
@@ -735,6 +749,15 @@ impl LiveAction {
                 Rig::Asked => Err(LiveError::Loading),
                 Rig::Unloaded { .. } => Err(LiveError::NoRig),
             },
+            LiveAction::GetInterfaces => Ok(Checked::Interfaces),
+            LiveAction::PlayThrough { interface } => {
+                let is_it = |each: &&String| each.trim().eq_ignore_ascii_case(interface.trim());
+                let there = window.interfaces.iter().find(is_it).ok_or_else(|| LiveError::NoSuchInterface {
+                    interface: interface.clone(),
+                    interfaces: window.interfaces.to_vec(),
+                })?;
+                Ok(Checked::PlayThrough(there.clone()))
+            }
             LiveAction::EditCues { song, edit } => {
                 let song = find_song(window.songs, song)?;
                 let edited = edit_cues(&window.songs[song], &cues_of(&window.songs[song]), edit)?;

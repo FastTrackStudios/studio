@@ -89,6 +89,10 @@ pub struct Plan {
     pub into_rig: bool,
 }
 
+/// The interfaces plugged in, by name. Asked on the window's thread, when a
+/// person or an agent looks.
+pub type ListInterfaces = Arc<dyn Fn() -> Vec<String>>;
+
 /// What the links are.
 #[expect(
     clippy::large_enum_variant,
@@ -227,6 +231,7 @@ pub struct Desktop {
     profile: RefCell<String>,
     setlist: Option<String>,
     make_rig: MakeRig,
+    interfaces: Option<ListInterfaces>,
     song: Option<Box<dyn SongPlayer>>,
     /// The plan loaded a rig at the start: the window opens into it.
     into_rig: bool,
@@ -356,6 +361,7 @@ impl Desktop {
             into_rig: plan.load || plan.into_rig,
             setlist: plan.setlist,
             make_rig: plan.make_rig,
+            interfaces: None,
             song: plan.song,
             started: Instant::now(),
             state: RefCell::new(State {
@@ -396,6 +402,15 @@ impl Desktop {
             desktop.load(true);
         }
         Ok(desktop)
+    }
+
+    /// The interface is chosen here, of those `list` lists.
+    #[must_use]
+    pub fn choosing_of(self, list: ListInterfaces) -> Desktop {
+        Desktop {
+            interfaces: Some(list),
+            ..self
+        }
     }
 
     /// The pedal's edges since the last tick, done: the step switch moves
@@ -2091,6 +2106,38 @@ impl SignalHost for Desktop {
         } else {
             self.stop(&mut state);
         }
+    }
+
+    fn chooses_interface(&self) -> bool {
+        self.interfaces.is_some() && !matches!(self.state.borrow().links, Links::Controller { .. })
+    }
+
+    fn interfaces(&self) -> Vec<(String, bool)> {
+        let Some(list) = self.interfaces.as_ref().filter(|_| self.chooses_interface()) else {
+            return Vec::new();
+        };
+        let names = list();
+        let setup = signal_performance_store::open_setup(&signal_performance_store::setup_path_in(&self.home));
+        let chosen = setup.chosen(&names, sound_card::matches_name).map(|rig| rig.device.as_str());
+        let on = chosen
+            .filter(|device| !device.trim().is_empty())
+            .and_then(|device| names.iter().position(|name| sound_card::matches_name(name, device)));
+        names.into_iter().enumerate().map(|(at, name)| (name, Some(at) == on)).collect()
+    }
+
+    fn play_through(&self, interface: &str) -> Result<(), String> {
+        if !self.chooses_interface() {
+            return Err("not here".to_owned());
+        }
+        let was_on = self.interfaces().iter().any(|(name, on)| *on && name == interface);
+        let setup = signal_performance_store::setup_path_in(&self.home);
+        signal_performance_store::play_through(&setup, interface, sound_card::matches_name).map_err(|why| why.to_string())?;
+        tracing::info!(%interface, "signal: another interface chosen");
+        let mut state = self.state.borrow_mut();
+        state.failed = None;
+        state.tabs.want_again(!was_on);
+        self.tabs_changed(&mut state);
+        Ok(())
     }
 
     fn tick(&self) -> Tick {

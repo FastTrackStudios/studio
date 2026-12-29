@@ -237,6 +237,11 @@ fn an_agent_drives_the_window_and_every_refusal_says_why() {
     assert_eq!(state["keyboards"], json!(on));
     assert!(matches!(ask(&desktop, play_from("Organ")), Err(LiveError::NoSuchPort { .. })));
 
+    // No interface is chosen in this window.
+    assert_eq!(must(&desktop, LiveAction::GetInterfaces)["interfaces"], json!([]));
+    let through = LiveAction::PlayThrough { interface: "Desk".into() };
+    assert!(matches!(ask(&desktop, through), Err(LiveError::NoSuchInterface { .. })));
+
     // Unload: the sound stops.
     let unloaded = must(&desktop, LiveAction::UnloadRig);
     assert_eq!(unloaded["rig"]["rig"], "unloaded", "{unloaded}");

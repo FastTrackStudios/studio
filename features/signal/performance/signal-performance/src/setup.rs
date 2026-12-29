@@ -205,6 +205,35 @@ pub struct Setup {
     pub ports: BTreeMap<String, bool>,
 }
 
+impl Setup {
+    /// The rig to play through with `plugged_in` there: the one chosen when
+    /// its interface is, else the first whose is, else the chosen one anyway.
+    /// `is` says whether an interface's name is the one a rig names.
+    #[must_use]
+    pub fn chosen(&self, plugged_in: &[String], is: impl Fn(&str, &str) -> bool) -> Option<&RigSetup> {
+        let there = |rig: &&RigSetup| plugged_in.iter().any(|name| is(name, &rig.device));
+        let chosen = self.rigs.get(self.rig_index);
+        chosen.filter(there).or_else(|| self.rigs.iter().find(there)).or(chosen)
+    }
+
+    /// `interface` chosen: its rig as it was last set, else a new one on its
+    /// first input and outputs. The others stay.
+    pub fn play_through(&mut self, interface: &str, is: impl Fn(&str, &str) -> bool) {
+        let on_it = |rig: &RigSetup| !rig.device.trim().is_empty() && is(interface, &rig.device);
+        if self.rigs.get(self.rig_index).is_some_and(on_it) {
+            return;
+        }
+        self.rig_index = self.rigs.iter().position(on_it).unwrap_or_else(|| {
+            self.rigs.push(RigSetup {
+                name: interface.to_owned(),
+                device: interface.to_owned(),
+                ..RigSetup::default()
+            });
+            self.rigs.len() - 1
+        });
+    }
+}
+
 /// The owner's rigs and his Graviton M1. CC 101–105 come from his old
 /// midi-config.json (`fts.signal.load_variant.N` bound to CC 101..).
 #[must_use]

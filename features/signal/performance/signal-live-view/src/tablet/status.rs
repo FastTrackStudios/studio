@@ -55,6 +55,17 @@ pub struct EngineStatus {
     pub failed: Option<String>,
     /// A source chosen (none: Signal's own); none: nothing to choose.
     pub on_follow: Option<EventHandler<Option<String>>>,
+    /// The audio interface chosen here; none: not here.
+    pub interfaces: Option<Interfaces>,
+}
+
+/// The audio interfaces the rig can play through, for the audio light.
+#[derive(Clone, PartialEq)]
+pub struct Interfaces {
+    /// Those plugged in, each with whether it's the one: looked for as the
+    /// panel opens.
+    pub list: Callback<(), Vec<(String, bool)>>,
+    pub on_pick: EventHandler<String>,
 }
 
 /// One line of a status panel.
@@ -106,11 +117,12 @@ pub fn engine_warnings(failed: Option<&str>, missing: &[Missing], health: &Healt
 }
 
 /// The audio light's tone and what its press says: red with no rig
-/// running, amber after an xrun, green when clean.
+/// running (and why it `failed`), amber after an xrun, green when clean.
 #[must_use]
-pub fn audio_notes(running: bool, device: &str, health: &Health) -> (&'static str, Vec<Note>) {
+pub fn audio_notes(running: bool, failed: Option<&str>, device: &str, health: &Health) -> (&'static str, Vec<Note>) {
     if !running {
-        return (VOID, vec![note("AUDIO", "No rig is running: press Load rig", true)]);
+        let why = failed.unwrap_or("No rig is running: press Load rig");
+        return (VOID, vec![note("AUDIO", why, true)]);
     }
     let xruns = health.xruns.unwrap_or(0);
     let mut notes = vec![
@@ -219,6 +231,11 @@ fn panel() -> String {
 enum Choices {
     /// What to follow (Engine Status).
     Follow(EngineStatus),
+    /// The interface to play through.
+    PlayThrough {
+        interfaces: Vec<(String, bool)>,
+        on_pick: EventHandler<String>,
+    },
     /// Which MIDI inputs the rig is played from.
     PlayFrom {
         health: Signal<Health>,
@@ -259,6 +276,7 @@ fn StatusPanel(title: &'static str, notes: Vec<Note>, choices: Option<Choices>) 
             match choices {
                 Some(Choices::Follow(status)) => rsx! { FollowRows { status } },
                 Some(Choices::PlayFrom { health, on_pick }) => rsx! { PlayFromRows { health, on_pick } },
+                Some(Choices::PlayThrough { interfaces, on_pick }) => rsx! { PlayThroughRows { interfaces, on_pick } },
                 None => rsx! {},
             }
         }
@@ -299,6 +317,36 @@ fn FollowRows(status: EngineStatus) -> Element {
     }
 }
 
+/// The interfaces, one of them played through; a press chooses and closes.
+#[component]
+fn PlayThroughRows(interfaces: Vec<(String, bool)>, on_pick: EventHandler<String>) -> Element {
+    let host = PopupHost::try_use();
+    rsx! {
+        div { style: "height: 1px; margin: 4px 6px; background: {RULE};" }
+        Heading { words: "Play through" }
+        if interfaces.is_empty() {
+            span { style: "display: block; padding: 8px 14px; font-size: 15px; font-weight: 560; color: {INK_2};", "No interface found" }
+        }
+        // Seven rows and a half: the half says there are more.
+        div { style: "max-height: 360px; overflow-y: auto;",
+            for (i, (name, on)) in interfaces.into_iter().enumerate() {
+                ChoiceRow {
+                    key: "{i}",
+                    kind: "play-through",
+                    name,
+                    on,
+                    on_press: move |name| {
+                        on_pick.call(name);
+                        if let Some(host) = host {
+                            spawn(async move { host.close() });
+                        }
+                    },
+                }
+            }
+        }
+    }
+}
+
 /// Every MIDI input and whether the rig is played from it; a press switches
 /// one and the panel stays, for the next.
 #[component]
@@ -327,6 +375,7 @@ fn ChoiceRow(kind: &'static str, name: String, on: bool, on_press: EventHandler<
         button {
             "data-signal-follow": (kind == "follow").then(|| name.clone()),
             "data-signal-play-from": (kind == "play-from").then(|| name.clone()),
+            "data-signal-play-through": (kind == "play-through").then(|| name.clone()),
             "data-signal-choice-on": "{on}",
             "aria-pressed": "{on}",
             style: "display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 14px; border: none; border-radius: {R}; text-align: left; font-size: 16px; font-weight: 560; font-family: {FONT}; cursor: pointer; background: {CLEAR}; color: {INK};",
@@ -394,16 +443,20 @@ pub fn MidiLight() -> Element {
     }
 }
 
-/// The audio light (old `Indicator { kind: "audio" }`) on the rig's health.
+/// The audio light (old `Indicator { kind: "audio" }`) on the rig's health;
+/// its panel chooses the interface, where it's chosen here.
 #[component]
-pub fn AudioLight() -> Element {
+pub fn AudioLight(#[props(default)] failed: Option<String>, #[props(default)] interfaces: Option<Interfaces>) -> Element {
     let rig = use_context::<Rig>();
     let host = PopupHost::try_use();
     let health = rig.health.read().clone();
-    let (tone, notes) = audio_notes(rig.live.block > 0, &rig.live.device, &health);
+    let (tone, notes) = audio_notes(rig.live.block > 0, failed.as_deref(), &rig.live.device, &health);
     rsx! {
         span { "data-signal-icon": "audio", "data-signal-icon-state": "{tone_word(tone)}", style: "align-self: stretch; display: flex;",
-            Indicator { kind: "audio", tone, onclick: move |e: MouseEvent| open_panel(host, &e, "Audio", notes.clone(), None) }
+            Indicator { kind: "audio", tone, onclick: move |e: MouseEvent| {
+                let choices = interfaces.as_ref().map(|here| Choices::PlayThrough { interfaces: here.list.call(()), on_pick: here.on_pick });
+                open_panel(host, &e, "Audio", notes.clone(), choices);
+            } }
         }
     }
 }
@@ -484,13 +537,15 @@ mod tests {
 
     #[test]
     fn audio_is_red_with_no_rig_amber_after_an_xrun_green_when_clean() {
-        assert_eq!(audio_notes(false, "", &clean()).0, VOID);
-        assert_eq!(audio_notes(true, "MiniFuse", &clean()).0, LIVE);
+        assert_eq!(audio_notes(false, None, "", &clean()).0, VOID);
+        let (_, notes) = audio_notes(false, Some("Stage Box isn't plugged in"), "", &clean());
+        assert_eq!(notes[0].words, "Stage Box isn't plugged in");
+        assert_eq!(audio_notes(true, None, "MiniFuse", &clean()).0, LIVE);
         let rough = Health {
             last_xrun: Some(Instant::now()),
             ..clean()
         };
-        let (tone, notes) = audio_notes(true, "MiniFuse", &rough);
+        let (tone, notes) = audio_notes(true, None, "MiniFuse", &rough);
         assert_eq!(tone, WARN);
         assert!(notes.iter().any(|n| n.label == "XRUNS" && n.warn));
     }
@@ -561,6 +616,7 @@ mod tests {
             sources: vec!["Studio @ voyager:47711".into(), OWN.into()],
             failed: None,
             on_follow: None,
+            interfaces: None,
         };
         let notes = status_notes(&status);
         assert!(notes.iter().any(|n| n.label == "SYNC LOST" && n.warn));

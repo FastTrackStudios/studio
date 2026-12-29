@@ -440,6 +440,10 @@ impl Desktop {
         let names: Vec<PatchName> = patches.iter().map(|each| each.name.clone()).collect();
         let rig = self.rig_now();
         let macros: Vec<String> = profile.playing_patch().chain.macros.iter().map(|knob| knob.name.clone()).collect();
+        let interfaces: Vec<String> = match action {
+            LiveAction::PlayThrough { .. } => SignalHost::interfaces(self).into_iter().map(|(name, _)| name).collect(),
+            _ => Vec::new(),
+        };
         let checked = {
             let state = self.state.borrow();
             let ports: Vec<String> = keyboards(&state).ports.into_iter().map(|(name, _)| name).collect();
@@ -454,6 +458,7 @@ impl Desktop {
                 patches: &names,
                 macros: &macros,
                 ports: &ports,
+                interfaces: &interfaces,
             };
             action.check(window, &|title| cues_of(&state.sheet, title))?
         };
@@ -516,6 +521,11 @@ impl Desktop {
                     }
                 }
                 return Ok(state);
+            }
+            Checked::Interfaces => return Ok(self.interfaces_answer()),
+            Checked::PlayThrough(interface) => {
+                SignalHost::play_through(self, &interface).map_err(|why| LiveError::NotSaved { why })?;
+                return Ok(self.interfaces_answer());
             }
             Checked::Auto { on, now } => {
                 if now {
@@ -960,6 +970,15 @@ impl Desktop {
             Some(each) => json!({ "id": id, "name": each.name.name, "stack": each.name.stack }),
             None => json!({ "id": id }),
         }
+    }
+
+    /// The interfaces plugged in, and the rig on the one played through.
+    fn interfaces_answer(&self) -> Value {
+        let interfaces: Vec<Value> = SignalHost::interfaces(self)
+            .into_iter()
+            .map(|(interface, on)| json!({ "interface": interface, "on": on }))
+            .collect();
+        json!({ "interfaces": interfaces, "rig": self.rig_now() })
     }
 
     /// The window now.

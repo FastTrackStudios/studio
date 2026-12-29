@@ -40,8 +40,15 @@ fn an_input_switched_by_hand_is_kept_beside_the_rest_of_the_setup() {
     setup.ports = [("X-Touch INT".into(), false), ("Stage 88".into(), false)].into();
     assert_eq!(load_setup(&path).unwrap(), setup);
 
+    let is = |name: &str, part: &str| name.contains(part);
+    crate::play_through(&path, "Stage Box 8", is).unwrap();
+    let kept = load_setup(&path).unwrap();
+    assert_eq!(kept.rigs[kept.rig_index].device, "Stage Box 8");
+    assert_eq!((&kept.rigs[..kept.rig_index], &kept.ports), (&setup.rigs[..], &setup.ports));
+
     std::fs::write(&path, "not a setup").unwrap();
     assert!(play_from(&path, "Stage 88", true).is_err());
+    assert!(crate::play_through(&path, "Stage Box 8", is).is_err());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "not a setup", "left alone");
 }
 

@@ -315,6 +315,18 @@ impl Tabs {
         }
     }
 
+    /// Every rig that plays, or would if it could, made once more: another
+    /// interface is chosen. One that plays goes on until it's ready; not
+    /// `all`, it's left alone.
+    pub fn want_again(&mut self, all: bool) {
+        for open in self.open.iter_mut().filter(|open| open.wanted && (all || open.playing.is_none())) {
+            open.failed = None;
+            open.lost = None;
+            // One being made now is on the interface before.
+            open.again = true;
+        }
+    }
+
     /// Tab `id`'s profile changed under its rig: made once more, where it
     /// was made.
     pub fn make_again(&mut self, id: TabId) {

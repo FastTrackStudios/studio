@@ -263,8 +263,23 @@ pub fn open_setup(path: &Path) -> Setup {
 ///
 /// The setup there doesn't read (it's left alone), or couldn't be written.
 pub fn play_from(path: &Path, port: &str, on: bool) -> Result<(), FileError> {
+    change_setup(path, |setup| {
+        setup.ports.insert(port.to_owned(), on);
+    })
+}
+
+/// `interface` chosen in the setup at `path` ([`Setup::play_through`]).
+///
+/// # Errors
+///
+/// The setup there doesn't read (it's left alone), or couldn't be written.
+pub fn play_through(path: &Path, interface: &str, is: impl Fn(&str, &str) -> bool) -> Result<(), FileError> {
+    change_setup(path, |setup| setup.play_through(interface, is))
+}
+
+fn change_setup(path: &Path, change: impl FnOnce(&mut Setup)) -> Result<(), FileError> {
     let mut setup = if path.exists() { load_setup(path)? } else { open_setup(path) };
-    setup.ports.insert(port.to_owned(), on);
+    change(&mut setup);
     save_setup(path, &setup)
 }
 

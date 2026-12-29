@@ -441,6 +441,12 @@ fn open(options: &Options) -> Result<Rc<Desktop>, String> {
         load: options.load,
         into_rig: options.into_rig,
     })?;
+    // A phone's system picks what's plugged in.
+    let desktop = if cfg!(target_os = "ios") {
+        desktop
+    } else {
+        desktop.choosing_of(std::sync::Arc::new(signal_assembly::interfaces))
+    };
     tracing::info!(mode = options.mode.kind(), "signal: opened");
     Ok(Rc::new(desktop))
 }
