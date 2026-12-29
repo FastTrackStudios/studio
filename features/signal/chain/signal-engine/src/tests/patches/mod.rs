@@ -3,4 +3,5 @@
 //! promises.
 
 mod conformance;
+mod notes;
 mod switching;

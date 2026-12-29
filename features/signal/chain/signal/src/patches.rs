@@ -13,7 +13,7 @@ use alloc::{string::String, vec::Vec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::chain::Chain;
+use crate::{action::SignalError, chain::Chain};
 
 /// The value that picks the patch playing: the patch's place, from 0.
 pub const PATCH: &str = "patch";
@@ -80,6 +80,9 @@ pub enum PatchesError {
     Unbuilt { patch: String, block: String, why: String },
     #[error("{patch}: block {block} takes no sound")]
     TakesNoSound { patch: String, block: String },
+    /// A change the patch's chain can't take.
+    #[error("{patch}: {why}")]
+    Refused { patch: String, why: SignalError },
     /// The audio thread hasn't taken the last changes yet: try again.
     #[error("the patches are still taking the last changes")]
     Busy,

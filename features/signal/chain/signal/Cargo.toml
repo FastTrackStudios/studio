@@ -16,6 +16,7 @@ fake = ["architect/fake"]
 [dependencies]
 # The preset library's service.
 architect.workspace = true
+note-range.workspace = true
 parameters.workspace = true
 plugin-host.workspace = true
 serde.workspace = true

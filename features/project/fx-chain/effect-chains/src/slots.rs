@@ -155,6 +155,7 @@ pub fn slots_of(chain: &Chain) -> Result<Vec<Slot>, MappingError> {
         (chain.bypass, "the whole chain bypassed"),
         (layer.to.is_some() || !layer.sends.is_empty(), "routing"),
         (layer.trigger.is_some() || !layer.midi_hits.is_empty(), "hit detection"),
+        (!layer.notes.is_all(), "a layer of only some notes"),
         (!layer.modules.is_empty(), "modules"),
         (!layer.trims.is_empty() || !layer.bypass_phases.is_empty(), "mix phases"),
         (layer.gain_db != 0.0 || layer.mute, "a layer gain or mute"),

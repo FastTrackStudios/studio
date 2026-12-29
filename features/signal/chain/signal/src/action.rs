@@ -21,6 +21,7 @@ use crate::SEPARATOR;
 use crate::block::{AssetRef, Block, BlockKind};
 use crate::chain::{Chain, Layer, LayerSend, Macro, MacroMode, MacroTarget, Module, Phase, PhaseTrim, Trigger};
 use crate::delay_times::Since;
+use crate::notes::Notes;
 use crate::offline::{Analysis, Range};
 
 /// Everything anyone can do to a chain. As JSON an action is
@@ -231,6 +232,10 @@ pub enum ChainAction {
         #[serde(default)]
         trigger: Option<Trigger>,
     },
+    /// Which notes reach a layer's blocks, and how it plays them: its keys
+    /// and strengths with their fades, its octave, its channel. What is
+    /// left out is as it was struck.
+    SetLayerNotes { layer: String, notes: Notes },
 
     // ── Mix phases ──
     /// Switch a phase of a layer off, all its blocks and its make-up. Old
@@ -324,6 +329,10 @@ pub enum SignalError {
     WetOutOfRange { wet: f64 },
     #[error("{layer} is fed by {by}")]
     LayerInUse { layer: String, by: String },
+    /// A layer's notes ([`Notes`]) that aren't a range of keys, strengths,
+    /// channels or octaves.
+    #[error("{layer} can't play these notes: {why}")]
+    BadNotes { layer: String, why: String },
     #[error("{layer} would feed itself")]
     FeedsItself { layer: String },
     #[error("preset {id} holds a {holds}, not a {wanted}")]
@@ -530,6 +539,7 @@ impl Chain {
             if self.lanes[..n].iter().any(|l| l.name == layer.name) {
                 return Err(SignalError::LayerExists { layer: layer.name.clone() });
             }
+            layer.notes.check(&layer.name)?;
             for (m, block) in layer.blocks.iter().enumerate() {
                 check_block(block)?;
                 if layer.blocks[..m].iter().any(|b| b.id == block.id) {
@@ -932,6 +942,10 @@ impl Chain {
                     check_finite(f64::from(trigger.threshold_db))?;
                 }
                 next.layer_mut(layer)?.trigger.clone_from(trigger);
+            }
+            ChainAction::SetLayerNotes { layer, notes } => {
+                notes.check(layer)?;
+                next.layer_mut(layer)?.notes.clone_from(notes);
             }
             ChainAction::BypassPhase { layer, phase, bypass } => {
                 let target = next.layer_mut(layer)?;

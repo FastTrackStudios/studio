@@ -143,6 +143,60 @@ impl Processor for Echo {
     }
 }
 
+/// An instrument to read off: every note sounding puts out [`sounds`] of it,
+/// summed. A note let go of with the pedal down sounds until it comes up.
+struct Piano {
+    held: [u8; 128],
+    pedalled: [u8; 128],
+    pedal: bool,
+}
+
+/// What `piano` puts out for a note of `key` struck at `velocity`; exact, so
+/// sums of them compare.
+pub fn sounds(key: u8, velocity: u8) -> f32 {
+    (f32::from(key) * 128.0 + f32::from(velocity)) / 131_072.0
+}
+
+impl Processor for Piano {
+    fn name(&self) -> &'static str {
+        "piano"
+    }
+    fn ports(&self) -> &[Port] {
+        KEYED
+    }
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let (Some(midi), Some(output)) = (inputs.get::<Midi>(1), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
+        for event in midi.as_slice() {
+            let [status, data, value] = event.bytes;
+            let key = usize::from(data);
+            match status & 0xf0 {
+                0x90 if value > 0 => (self.held[key], self.pedalled[key]) = (value, 0),
+                0x80 | 0x90 => {
+                    let ended = std::mem::take(&mut self.held[key]);
+                    if self.pedal && ended > 0 {
+                        self.pedalled[key] = ended;
+                    }
+                }
+                0xb0 if data == 64 => {
+                    self.pedal = value >= 64;
+                    if !self.pedal {
+                        self.pedalled = [0; 128];
+                    }
+                }
+                0xb0 if data >= 123 => self.held = [0; 128],
+                _ => {}
+            }
+        }
+        let notes = (0u8..).zip(self.held).chain((0u8..).zip(self.pedalled));
+        let sum: f32 = notes.filter(|(_, velocity)| *velocity > 0).map(|(key, velocity)| sounds(key, velocity)).sum();
+        for channel in output.channels_mut() {
+            channel[..block.frames as usize].fill(sum);
+        }
+    }
+}
+
 /// A quarter, always.
 struct Drone;
 
@@ -207,6 +261,13 @@ pub fn make() -> MakeBlock {
                 return Ok(plain(Box::new(Ahead {
                     line: vec![0.0; AHEAD],
                     at: 0,
+                })));
+            }
+            "piano" => {
+                return Ok(plain(Box::new(Piano {
+                    held: [0; 128],
+                    pedalled: [0; 128],
+                    pedal: false,
                 })));
             }
             "tempo" => return Ok(plain(Box::new(Tempo))),

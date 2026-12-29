@@ -16307,6 +16307,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "note-range"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+]
+
+[[package]]
 name = "notes-view"
 version = "26.12.3"
 dependencies = [
@@ -22182,6 +22190,7 @@ name = "signal"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "note-range",
  "parameters",
  "plugin-host",
  "proptest",
@@ -22425,6 +22434,7 @@ dependencies = [
  "libm",
  "nam",
  "neural-amp-modeler",
+ "note-range",
  "plugin-processors",
  "serde",
  "serde_json",
@@ -22441,6 +22451,7 @@ dependencies = [
  "architect",
  "audio",
  "midi",
+ "note-range",
  "parameters",
  "plugin-processors",
  "processor",
