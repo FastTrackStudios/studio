@@ -1,0 +1,10 @@
+// An electric guitar through its amp.
+name "Electric Guitar"
+tracks ("electric guitar" "electric gtr" "elec gtr" electric guitar gtr egtr)
+low_cut 80
+regions (
+    {name Body, low 150, high 300, usual sweet}
+    {name Power, low 300, high 1000, usual sweet}
+    {name Honk, low 1000, high 2000, usual cut}
+    {name Presence, low 3000, high 10000, usual boost}
+)

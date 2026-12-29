@@ -1,0 +1,12 @@
+// A piano, acoustic or electric.
+name Piano
+tracks (piano "grand piano" "electric piano" epiano "e piano" rhodes keys pno)
+low_cut 40
+regions (
+    {name Warmth, low 50, high 250, usual sweet}
+    {name Mud, low 250, high 500, usual cut}
+    {name Bark, low 800, high 1000, usual cut}
+    {name Presence, low 3000, high 5000, usual boost}
+    {name Clarity, low 7000, high 9000, usual boost}
+    {name Sparkle, low 10000, high 15000, usual sweet}
+)

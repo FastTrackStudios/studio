@@ -5428,6 +5428,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "baf0a07a401f374238ab8e2f11a104d2851bf9ce711ec69804834de8af45c7af"
 
 [[package]]
+name = "connected-drives"
+version = "26.12.3"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "console_error_panic_hook"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8845,6 +8852,16 @@ dependencies = [
  "processor-conformance",
  "thiserror 2.0.21",
  "time 26.12.3",
+]
+
+[[package]]
+name = "eq-regions"
+version = "26.12.3"
+dependencies = [
+ "eq",
+ "facet",
+ "facet-styx",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -13283,6 +13300,7 @@ dependencies = [
  "base64 0.22.1",
  "chart",
  "chart-editing",
+ "connected-drives",
  "jiff 0.2.46",
  "launcher-model",
  "lighting-item",
@@ -20165,6 +20183,7 @@ dependencies = [
  "audio",
  "audio-files",
  "blake3",
+ "connected-drives",
  "dsp-core",
  "hound",
  "jobs",
@@ -21886,6 +21905,7 @@ dependencies = [
 name = "setlist-files"
 version = "26.12.3"
 dependencies = [
+ "connected-drives",
  "event-report",
  "people",
  "people-text",

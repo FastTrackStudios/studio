@@ -1,0 +1,8 @@
+// A pad or an atmosphere.
+name Pad
+tracks (pad atmos ambient)
+low_cut 120
+regions (
+    {name Mud, low 250, high 450, usual cut}
+    {name Thickness, low 400, high 600, usual sweet}
+)

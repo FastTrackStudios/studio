@@ -1,0 +1,10 @@
+// A dance kick, made short and loud.
+name "EDM Kick"
+tracks ("kick edm" "edm kick")
+low_cut 30
+regions (
+    {name Sub, low 20, high 40, usual sweet}
+    {name Energy, low 40, high 100, usual sweet}
+    {name Punch, low 100, high 200, usual boost}
+    {name Click, low 5000, high 15000, usual boost}
+)
