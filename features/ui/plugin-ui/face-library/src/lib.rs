@@ -24,6 +24,7 @@ use std::sync::{Arc, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
 pub mod factory;
+pub mod fetched;
 mod reads;
 
 pub use reads::{Reads, Wanted};
@@ -124,6 +125,33 @@ impl Library {
             refused: Vec::new(),
             waiting: None,
             stamp: 0,
+        }
+    }
+
+    /// An empty library that is handed what it draws `effects` with, one
+    /// by one ([`arrived`](Self::arrived)).
+    #[must_use]
+    pub fn awaiting(effects: impl IntoIterator<Item = String>) -> Library {
+        Library {
+            waiting: Some(effects.into_iter().collect()),
+            ..Library::unread(Vec::new(), Vec::new())
+        }
+    }
+
+    /// `effect`'s Pro is here, or won't be.
+    pub fn arrived(&mut self, effect: &str, package: Result<Package, Refusal>) {
+        if let Some(waiting) = &mut self.waiting {
+            waiting.remove(effect);
+        }
+        match package {
+            Ok(package) => {
+                self.factory.insert(package.face.id().to_string());
+                self.packages.push(Arc::new(package));
+            }
+            Err(refusal) => {
+                tracing::debug!(target: "faces", package = %refusal.package, reasons = ?refusal.reasons, "no face to draw it with");
+                self.refused.push(refusal);
+            }
         }
     }
 

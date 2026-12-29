@@ -635,7 +635,7 @@ studio-connect-ableton-windows:
 
 # Studio on the web (docs/web.md): Signal's rig module beside the page,
 # then `dx bundle`; served from target/dx/studio-web/release/web/public.
-bundle-web: web-signal web-engine web-stage
+bundle-web: web-signal web-engine web-stage web-faces
     cd apps/studio-web && dx bundle --platform web -p studio-web --release --features split --wasm-split
 
 # Signal's browser rig (apps/signal/web-assembly) copied to the page's public/signal/.
@@ -652,6 +652,17 @@ signal-into out:
     cargo run -q --release -p plugin-faces -- target/tmp/signal-web-faces
     rm -rf {{out}}/rig-faces
     cp -R target/tmp/signal-web-faces/rig-faces {{out}}/rig-faces
+
+# What a phone draws its effects with, copied to the page's public/faces/.
+web-faces: (faces-into "apps/studio-web/public/faces")
+
+# Each effect's face for a phone (features/ui/plugin-ui/README.md, "On a phone"), into `out`.
+faces-into out:
+    rm -rf {{out}}
+    cd features/ui/plugin-ui/face-library/factory && for face in */pro/phone.frame; do \
+        at="{{justfile_directory()}}/{{out}}/$(dirname "$face")"; \
+        mkdir -p "$at" && cp -r "$(dirname "$face")/face.styx" "$face" "$face.assets" "$at/"; \
+    done
 
 # The web audio engine (apps/studio-web/engine-assembly) copied to the page's public/engine/,
 # with the fixture's media (the made-up songs' tracks play it) in public/engine/media/.
@@ -694,6 +705,7 @@ web-app-session:
     rm -rf target/dx/session/release/web/public
     cd apps/session && dx bundle --platform web -p session-app --bin session --release
     just engine-into target/dx/session/release/web/public/engine
+    just faces-into target/dx/session/release/web/public/faces
     just landing-into session target/dx/session/release/web/public
     cp apps/studio-web/web/* apps/session/web/* target/dx/session/release/web/public/
 

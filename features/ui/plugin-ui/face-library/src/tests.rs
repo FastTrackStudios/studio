@@ -420,3 +420,45 @@ fn saturation_offers_parallel_and_punch_tape_on_every_band() {
         assert_eq!(choice(&format!("sat/mb_style_{band}")), "Punch Tape");
     }
 }
+
+/// What a future that never has to wait answers.
+fn now<T>(work: impl Future<Output = T>) -> T {
+    let mut work = std::pin::pin!(work);
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    match work.as_mut().poll(&mut context) {
+        std::task::Poll::Ready(answer) => answer,
+        std::task::Poll::Pending => panic!("it waits for something"),
+    }
+}
+
+#[test]
+fn a_page_without_folders_fetches_what_a_phone_draws_and_nothing_else() {
+    let asked = std::cell::RefCell::new(Vec::new());
+    let get = |path: String| {
+        asked.borrow_mut().push(path.clone());
+        std::future::ready(std::fs::read(factory().join(path)).ok())
+    };
+    let schemas = effect_schemas::all();
+    let mut library = Library::awaiting(schemas.iter().map(|schema| schema.effect.clone()));
+    assert!(!library.is_read("comp"));
+    library.arrived("comp", now(fetched::on_a_phone("comp", &schemas, get)));
+    assert!(library.is_read("comp") && !library.is_read("eq"));
+    let comp = library.pro("comp").expect("its Pro").at(Some(Place::Phone));
+    assert!(comp.face.manifest().phone.is_some());
+    // The same drawing a computer has from its folder.
+    let there = Library::open(vec![(factory().join("comp"), Origin::Factory)], schemas.clone());
+    let there = there.pro("comp").expect("its Pro").at(Some(Place::Phone));
+    assert_eq!(comp.face.size(), there.face.size());
+    assert_eq!(comp.scene, there.scene);
+    assert!(
+        asked
+            .borrow()
+            .iter()
+            .all(|path| path.contains("phone") || path.ends_with("face.styx")),
+        "{asked:?}"
+    );
+
+    library.arrived("no-such", now(fetched::on_a_phone("no-such", &schemas, get)));
+    assert!(library.pro("no-such").is_none(), "one that isn't served is known not to be");
+    assert!(library.refused()[0].reasons[0].contains("isn't there"));
+}

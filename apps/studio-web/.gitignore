@@ -1,3 +1,5 @@
 # Signal's rig and the audio engine, copied in by `just web-signal`, `just web-engine`.
 /public/signal/
 /public/engine/
+# What a phone draws its effects with, copied in by `just web-faces`.
+/public/faces/

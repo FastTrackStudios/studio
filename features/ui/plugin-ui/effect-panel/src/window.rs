@@ -64,6 +64,8 @@ pub struct PanelLibrary {
     wanted: Wanted,
     /// Starts the first read, on a thread of its own; none once it did.
     start: Rc<std::cell::Cell<Option<ReadLibrary>>>,
+    /// Fetches what an effect is drawn with, where there is no folder.
+    fetch: Rc<std::cell::Cell<Option<Callback<String>>>>,
     /// Empty until its first read.
     loads: bool,
     ahead: Ahead,
@@ -84,6 +86,7 @@ impl PanelLibrary {
             reads: Arc::default(),
             wanted: Wanted::default(),
             start: Rc::default(),
+            fetch: Rc::default(),
             loads: true,
             ahead: Ahead::default(),
         }
@@ -101,6 +104,9 @@ impl PanelLibrary {
         if self.is_loading(effect) {
             self.wanted.ask(effect);
             self.started();
+            if let Some(fetch) = self.fetch.get() {
+                fetch.call(effect.to_owned());
+            }
         }
     }
 
@@ -111,10 +117,12 @@ impl PanelLibrary {
     }
 
     /// Whether what `effect` is drawn with isn't read yet, so isn't known.
-    /// (A browser has no thread to read it on.)
+    /// (A browser has no thread to read it on: there it is fetched, or never
+    /// known.)
     #[must_use]
     pub fn is_loading(&self, effect: &str) -> bool {
-        self.loads && !cfg!(target_arch = "wasm32") && self.library.read().is_ok_and(|library| !library.is_read(effect))
+        let comes = self.loads && (!cfg!(target_arch = "wasm32") || self.fetch.get().is_some());
+        comes && self.library.read().is_ok_and(|library| !library.is_read(effect))
     }
 
     /// The look a block of `effect` set to show `face` opens with at `place`
@@ -293,6 +301,37 @@ pub fn use_faces_loading(library: impl FnOnce() -> Library + Send + 'static) -> 
 /// needs a face. Windows without effects never read the factory.
 pub fn use_faces_on_demand(start: fn() -> Library) -> Faces {
     let library = use_hook(|| PanelLibrary::deferred(start));
+    use_panel_library(library)
+}
+
+/// The faces of a page with no folders to read (a browser): each effect's is
+/// fetched when it is first drawn, as a phone has it
+/// ([`face_library::fetched::on_a_phone`], which says what `get` is asked).
+pub fn use_faces_fetched<F>(schemas: fn() -> Vec<effect_face::Schema>, get: fn(String) -> F) -> Faces
+where
+    F: Future<Output = Option<Vec<u8>>> + 'static,
+{
+    let schemas = use_hook(|| Rc::new(schemas()));
+    let library = use_hook(|| PanelLibrary {
+        library: Arc::new(RwLock::new(Library::awaiting(schemas.iter().map(|schema| schema.effect.clone())))),
+        ..PanelLibrary::loading()
+    });
+    let (shared, reads) = (library.library.clone(), library.reads.clone());
+    let asked = use_hook(|| Rc::new(RefCell::new(std::collections::BTreeSet::new())));
+    let fetch = use_callback(move |effect: String| {
+        if !asked.borrow_mut().insert(effect.clone()) {
+            return;
+        }
+        let (schemas, shared, reads) = (schemas.clone(), shared.clone(), reads.clone());
+        spawn(async move {
+            let package = face_library::fetched::on_a_phone(&effect, &schemas, get).await;
+            if let Ok(mut library) = shared.write() {
+                library.arrived(&effect, package);
+            }
+            reads.add();
+        });
+    });
+    library.fetch.set(Some(fetch));
     use_panel_library(library)
 }
 
