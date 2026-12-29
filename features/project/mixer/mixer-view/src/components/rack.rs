@@ -468,7 +468,7 @@ pub(super) fn InsertRack(
                         .filter(|(id,_)|*id!="fts:master-limiter" || !project.effects.chain(owner).is_some_and(|c|c.lanes.iter().flat_map(|l|&l.blocks).any(|b|b.kind.processor().id=="master-limiter")))
                         .filter_map(|(kind,label)|inserts::add(&project,owner,kind).map(|(block,edit)|Row::Pick{label:(*label).into(),checked:false,edit:Ask::Added(block,edit)})).collect(),
                         Listed::Add(owner) => inserts::add_menu(&project, owner, &kept),
-                        Listed::Chain(owner) => inserts::chain_menu(&project, owner),
+                        Listed::Chain(owner) => inserts::effects_menu(&project, owner),
                         Listed::Originals(owner) => mixer_view_model::originals::menu(&project, owner),
                     };
                     rsx! {
