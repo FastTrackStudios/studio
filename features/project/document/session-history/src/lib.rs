@@ -1248,13 +1248,14 @@ impl SessionHistory {
     /// it and no folder is let go of for it when it `goes`, and stays
     /// otherwise ([`follow`](Self::follow)). A copy of theirs still empty
     /// keeps its name: it's no blank one, whoever comes and goes meanwhile.
+    /// Said again as they come, it's as it was, whatever they've sent by then.
     pub fn joins(&self, goes: bool) {
         let inner = self.inner();
         let mut which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
         which.shared = false;
         if inner.folder.is_none() && !(which.theirs && inner.is_blank()) {
-            which.joining = inner.is_blank();
-            which.theirs = goes && !which.joining;
+            which.joining = inner.is_blank() || (which.joining && !goes);
+            which.theirs = (which.theirs || goes) && !which.joining;
         }
     }
 

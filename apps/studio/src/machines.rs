@@ -279,8 +279,7 @@ impl Machines {
         let rate = rate_of(&self.engine);
         self.here.offered_at(rate);
         // Nothing but changes to the song open here gets in with them.
-        let door = Arc::new(self.engine.door());
-        self.here.entered_by(Arc::clone(&door));
+        let door = self.here.door();
         self.remote.offer(remote::Offer {
             house: self.here.clone(),
             sound: self.engine.outgoing.clone(),
