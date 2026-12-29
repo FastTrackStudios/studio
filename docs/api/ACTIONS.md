@@ -138,6 +138,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_track_manager` | The Track Manager: every track as a row of a table (REAPER's). | changes |  | 1.0 |
 | `toggle_envelope_manager` | The envelope manager: everything the song can automate, by track, send and effect (REAPER's). | changes |  | 1.25 |
 | `toggle_clean_up` | Clean Up: silence, breaths, timing and levels of the selected parts (E). | changes |  | 1.0 |
+| `toggle_no_hit_markers` | The drum markers with no hit under them, listed: each put on its hit, taken out or kept. | changes |  | 1.0 |
 | `toggle_routing_matrix` | The routing matrix: every track against where its sound goes (REAPER's). | changes |  | 1.0 |
 | `open_settings` | Settings, on the page it last showed (⌘,; REAPER's Preferences, 40016). | changes |  | 1.0 |
 | `open_audio_settings` | Settings on its Audio page (⌘⇧,; REAPER's audio device settings). | changes |  | 1.0 |
@@ -588,6 +589,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `mark_kinds` | Mark every track of the group with its kind in the kit, by the template's naming (`kit_kind_of`): one `set_track_kind` each, one undo step. | changes | `group` | 1.0 |
 | `detect` | Find every event once, as one id across the group's tracks. | changes | `all_takes`?, `classes`?, `group`, `settings`?, `span`? | 1.0 |
 | `add_snapped_event` | Place an event by hand where `at` is recorded (or, `now`, where it plays), snapped to the attack on its first source unless not. | changes | `at`, `class`, `group`, `note`?, `now`?, `snap`? | 1.0 |
+| `move_marker` | Move an event's marker and nothing of what's heard: to the attack near where it's put on its first source, unless not. | changes | `group`, `id`, `snap`?, `to` | 1.0 |
 | `apply` | Write a whole edit in one step, solved at once. | changes | `decisions`?, `group`, `list`? | 1.0 |
 | `fix` | Corrections by bar and beat, as one apply. | changes | `fixes`, `group` | 1.0 |
 | `plan` | Plan where every event goes (and, `apply`, apply it). | changes | `apply`?, `group`, `settings`?, `where`? | 1.0 |
@@ -665,6 +667,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `scope` | What an edit would act on (old `EDIT_SCOPE`). | reads | `scope` | 1.0 |
 | `written_notes` | The part as written (the song's drum MIDI): each note of a class, through the group's note map, or of a note number; its time, bar, beat and velocity, a page at a time (old `DRUMS_REFERENCE`). | reads | `group`, `page`?, `span`?, `written` | 1.0 |
 | `judge` | How the edit stands: how far every event plays from its line, and the places worth a listen, worst first. | reads | `group`, `kinds`?, `limit`?, `settings`?, `where`? | 1.0 |
+| `no_hit` | The markers with no hit under them: where none of its class's mics hears a stroke begin. | reads | `group`, `limit`?, `span`? | 1.0 |
 | `preview` | What a request would come to, with nothing changed: every event's move, the timing before and after, the places to listen to after. | reads | `items`?, `limit`?, `moves`?, `request` | 1.0 |
 
 ## history
@@ -1398,6 +1401,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `edit_block` | One undoable panel gesture, optionally saving editor state with its values. | changes | `block`, `changes`, `editor`?, `layer`, `owner` | 1.0 |
 | `set_block_key` | The layer a block listens to (a gate's key, a sample's hits). | changes | `block`, `key`?, `layer`, `owner` | 1.0 |
 | `set_block_asset` | The file a block needs (a NAM capture, a cab IR). | changes | `asset`?, `block`, `layer`, `owner` | 1.0 |
+| `set_block_text` | One of the words a block keeps: what band 3 of an EQ is called (`name_3`), the instrument its regions are named for (`profile`: `kick`, `lead-vocal`). | changes | `block`, `key`, `layer`, `owner`, `text`? | 1.26 |
 | `set_block_phase` | The mix phase a block belongs to (`None`: outside the mix method). | changes | `block`, `layer`, `owner`, `phase`? | 1.0 |
 | `set_block_analysis` | An offline block's analysis, as it landed (`None`: forgotten). | changes | `analysis`?, `block`, `layer`, `owner` | 1.0 |
 | `mark_analysis_stale` | The audio arriving changed over `range`: every analysed offline block of `layer` (or only `block`) is stale there. | changes | `block`?, `layer`, `owner`, `range` | 1.0 |

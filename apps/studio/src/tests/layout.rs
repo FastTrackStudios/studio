@@ -862,7 +862,7 @@ fn a_preset_from_the_browser_changes_the_playing_rig() {
     room.heartbeat();
     let mut window = Window::open_on(cody, Some(room.hub.clone()), "Mix");
     window.does(|screen| {
-        let library = crate::browse::StudioLibrary { screen: screen.clone() };
+        let library = crate::browse::StudioLibrary::new(screen.clone());
         library.edit_playing(track, profile.clone(), |chain| {
             chain.name = "From The Browser".into();
             Ok(())

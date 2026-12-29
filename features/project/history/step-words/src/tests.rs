@@ -148,7 +148,7 @@ fn effects_are_called_what_the_mixer_calls_them() {
 }
 
 #[test]
-fn an_eqs_band_is_said_by_where_it_is() {
+fn an_eqs_band_is_said_by_its_name_and_where_it_is() {
     let song = song().apply(&add("1", "eq")).unwrap();
     let with = |from: &ProjectState, params: &[(&str, f64)]| {
         let mut blocks = from.effects.chain(Owner::Track(KICK)).expect("its chain").clone();
@@ -168,19 +168,38 @@ fn an_eqs_band_is_said_by_where_it_is() {
         &song,
         &[("on_3", 1.0), ("freq_3", 250.0), ("gain_3", -3.5), ("q_3", 1.0), ("type_3", 0.0)],
     );
-    assert_eq!(words(&song, &new), "Kick: EQ band added at 250 Hz, -3.5 dB");
+    assert_eq!(words(&song, &new), "Kick: EQ Mud added at 250 Hz, -3.5 dB");
     let dragged = with(&new, &[("freq_3", 1_240.0), ("gain_3", 2.0)]);
-    assert_eq!(words(&new, &dragged), "Kick: EQ band moved to 1.2 kHz, 2 dB");
+    assert_eq!(words(&new, &dragged), "Kick: EQ Mud moved to 1.2 kHz, 2 dB");
     assert_eq!(
         words(&dragged, &with(&dragged, &[("gain_3", 0.0)])),
         "Kick: EQ band at 1.2 kHz, 2 \u{2192} 0 dB"
     );
-    assert_eq!(words(&new, &with(&new, &[("freq_3", 80.0)])), "Kick: EQ band 250 Hz \u{2192} 80 Hz");
-    assert_eq!(words(&new, &with(&new, &[("q_3", 2.0)])), "Kick: EQ band at 250 Hz changed");
-    assert_eq!(words(&new, &with(&new, &[("on_3", 0.0)])), "Kick: EQ band at 250 Hz removed");
+    assert_eq!(words(&new, &with(&new, &[("freq_3", 80.0)])), "Kick: EQ Mud 250 Hz \u{2192} 80 Hz");
+    assert_eq!(words(&new, &with(&new, &[("q_3", 2.0)])), "Kick: EQ Mud at 250 Hz changed");
+    assert_eq!(words(&new, &with(&new, &[("on_3", 0.0)])), "Kick: EQ Mud at 250 Hz removed");
     // Two bands at once are counted, as any two settings are.
     let two = with(&new, &[("gain_3", 0.0), ("gain_4", 1.0)]);
     assert_eq!(words(&new, &two), "Kick: EQ, 2 settings");
+    // Called by hand, it is said so from then on.
+    let texts = |from: &ProjectState, texts: &[(&str, &str)]| {
+        let mut chain = from.effects.chain(Owner::Track(KICK)).expect("its chain").clone();
+        chain.lanes[0].blocks[0].texts = texts.iter().map(|(key, text)| ((*key).into(), (*text).into())).collect();
+        let mut now = from.clone();
+        let owner = Owner::Track(KICK);
+        now.effects = effect_chains::EffectChains::from_parts([effect_chains::OwnedChain { owner, chain }], |_| true);
+        now
+    };
+    let beater = texts(&new, &[("name_3", "Beater")]);
+    assert_eq!(words(&new, &beater), "Kick: EQ Mud at 250 Hz called Beater");
+    assert_eq!(words(&beater, &new), "Kick: EQ Beater at 250 Hz called Mud");
+    assert_eq!(
+        words(&beater, &with(&beater, &[("gain_3", 0.0)])),
+        "Kick: EQ Beater at 250 Hz, -3.5 \u{2192} 0 dB"
+    );
+    let snare = texts(&new, &[("profile", "snare")]);
+    assert_eq!(words(&new, &snare), "Kick: EQ regions: Snare");
+    assert_eq!(words(&snare, &new), "Kick: EQ regions: by the track's name");
 }
 
 #[test]

@@ -6,10 +6,11 @@
 //! takes.
 //!
 //! The slider is drawn from `div`s (Blitz has no range input): a press on
-//! its track sets it there, a drag moves it. Which drag and double click
-//! does what is the value controls' mouse map's (`zoom.time`, `zoom.rows`
-//! in `value_drag`): a plain drag follows the pointer, Shift moves it ten
-//! times finer from where it was, a double click puts it back.
+//! its track sets it there, one on its knob holds it, a drag moves it. Which
+//! drag and double click does what is the value controls' mouse map's
+//! (`zoom.time`, `zoom.rows` in `value_drag`): a plain drag follows the
+//! pointer, Shift moves it ten times finer from where it was, a double click
+//! puts it back.
 
 use dioxus::prelude::*;
 use timeline_view_model::gesture::{DEFAULT_ZOOM, ZOOM_RANGE};
@@ -18,6 +19,8 @@ use timeline_view_model::gesture::{DEFAULT_ZOOM, ZOOM_RANGE};
 const TRACK_W: f64 = 56.0;
 /// Its knob's size, px.
 const KNOB: f64 = 10.0;
+/// How far the knob goes, px: from one end of the track to the other.
+const TRAVEL: f64 = TRACK_W - KNOB;
 
 /// The most of the lanes one track takes at the rows' tallest: the next
 /// track's top still shows under it (Logic's).
@@ -41,16 +44,22 @@ pub fn slider_to_zoom(at: f64) -> f64 {
 
 /// Where a slider is with the pointer at `x` along its track, a drag
 /// `does` that began at `pressed` (the pointer's x, and where the slider
-/// was): a plain drag under the pointer, a fine one moving from where it
-/// was, [`value_drag::FINE`] times slower.
+/// was): a plain drag brings the knob's middle under the pointer, or holds
+/// the knob where it was pressed, so that press alone moves nothing; a fine
+/// one moves from where it was, [`value_drag::FINE`] times slower.
 #[must_use]
 pub fn slider_dragged(does: value_drag::Does, pressed: (f64, f64), x: f64) -> f64 {
-    match does {
-        value_drag::Does::AdjustFine => value_drag::moved(pressed.1, x - pressed.0, 1.0 / TRACK_W, does, (0.0, 1.0)),
-        value_drag::Does::Adjust | value_drag::Does::AdjustAlone | value_drag::Does::Reset | value_drag::Does::TypeValue => {
-            (x / TRACK_W).clamp(0.0, 1.0)
-        }
+    let on_knob = (pressed.0 - knob_middle(pressed.1)).abs() <= KNOB / 2.0;
+    if on_knob || does == value_drag::Does::AdjustFine {
+        value_drag::moved(pressed.1, x - pressed.0, 1.0 / TRAVEL, does, (0.0, 1.0))
+    } else {
+        ((x - KNOB / 2.0) / TRAVEL).clamp(0.0, 1.0)
     }
+}
+
+/// The knob's middle along the track, px, with the slider at `at`.
+fn knob_middle(at: f64) -> f64 {
+    at.clamp(0.0, 1.0) * TRAVEL + KNOB / 2.0
 }
 
 /// The rows' zoom a view keeps inside, least and most, when its lanes are
@@ -159,8 +168,8 @@ fn Slider(
         alt: modifiers.alt(),
     };
     let (pressing, double) = (values.clone(), values);
-    let knob = (at.clamp(0.0, 1.0) * (TRACK_W - KNOB)).round();
-    let fill = (knob + KNOB / 2.0).round();
+    let fill = knob_middle(at).round();
+    let knob = fill - KNOB / 2.0;
     rsx! {
         div { "data-zoom-slider": "{mark}", "data-mouse-place": "{place.name()}", title: "{title}", style: "display:flex; align-items:center; gap:4px;",
             svg { width: "11", height: "11", view_box: "0 0 16 16", style: "width:11px; height:11px; flex:none;",
@@ -214,9 +223,31 @@ mod tests {
             (slider_dragged(value_drag::Does::Adjust, pressed, 28.0) - 0.5).abs() < 1e-9,
             "under the pointer: 28 of 56 px"
         );
-        let fine = slider_dragged(value_drag::Does::AdjustFine, pressed, 10.0 + TRACK_W);
+        let fine = slider_dragged(value_drag::Does::AdjustFine, pressed, 10.0 + TRAVEL);
         assert!((fine - 0.6).abs() < 1e-9, "a whole track's travel is a tenth of it: {fine}");
         assert_eq!(slider_dragged(value_drag::Does::Adjust, pressed, -40.0), 0.0, "kept on the track");
+    }
+
+    /// The whole song in view puts the knob near the left end, where a press
+    /// on it zoomed in 1.75 times.
+    #[test]
+    fn a_press_on_the_knob_moves_nothing_and_a_drag_from_there_follows() {
+        for at in [0.0, 0.1, 0.5, 1.0] {
+            let middle = at * TRAVEL + KNOB / 2.0;
+            for x in [middle - 4.0, middle, middle + 4.0] {
+                for does in [value_drag::Does::Adjust, value_drag::Does::AdjustFine] {
+                    assert_eq!(slider_dragged(does, (x, at), x), at, "{at}, pressed at {x}");
+                }
+            }
+        }
+        let held = (0.5 * TRAVEL + KNOB / 2.0 + 4.0, 0.5);
+        let moved = slider_dragged(value_drag::Does::Adjust, held, held.0 + TRAVEL / 4.0);
+        assert!((moved - 0.75).abs() < 1e-9, "as far as the pointer: {moved}");
+        let elsewhere = slider_dragged(value_drag::Does::Adjust, (KNOB / 2.0 + TRAVEL, 0.1), KNOB / 2.0 + TRAVEL);
+        assert!(
+            (elsewhere - 1.0).abs() < 1e-9,
+            "a press on the track brings the knob there: {elsewhere}"
+        );
     }
 
     #[test]

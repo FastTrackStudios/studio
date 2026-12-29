@@ -13,6 +13,8 @@ kind = "library"
 automation.workspace = true
 comment.workspace = true
 effect-chains.workspace = true
+# What a band is called where nobody called it something.
+eq-regions.workspace = true
 history.workspace = true
 item.workspace = true
 # What a snapshot put back left as newer.

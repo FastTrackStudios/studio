@@ -433,7 +433,7 @@ fn where_is(window: &mut Headless, screen: &Screen, target: &str) -> (f32, f32) 
 /// A double click as a hand makes one: press, let go, press, let go, the
 /// pointer a pixel on by the second. The window counts it by the clock on
 /// the wall (500 ms), so on a computer too busy for that it's pressed again.
-fn double_click(window: &mut Headless, (x, y): (f32, f32), at_ms: f64) {
+pub(super) fn double_click(window: &mut Headless, (x, y): (f32, f32), at_ms: f64) {
     for _ in 0..5 {
         let began = std::time::Instant::now();
         for on in [0.0, 1.0] {

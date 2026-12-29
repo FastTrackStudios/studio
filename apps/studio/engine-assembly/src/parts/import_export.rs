@@ -147,7 +147,8 @@ impl Engine {
         {
             // A recording just stopping is put in its song first.
             let _step = self.recording_step();
-            self.session.create(to)?;
+            self.comes_in_place(true, false, None);
+            self.session.create(to).inspect_err(|_| self.in_place.is_not())?;
         }
         self.song_transport.opened();
         self.media_in(to);
