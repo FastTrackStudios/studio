@@ -7901,7 +7901,6 @@ pub(crate) fn beside_strip(rect: dock_model::dockspace::Rect, strip: StripAcross
 fn no_bigger(mut rect: dock_model::dockspace::Rect, kind: &signal::BlockKind) -> dock_model::dockspace::Rect {
     if let signal::BlockKind::Signal(kind) = kind {
         let (width, height) = match kind.as_str() {
-            "mic-modeling" => (rect.w, 390.),
             "bass-channel" => (rect.w, 620.),
             "layers" => KIT_WINDOW,
             _ => (rect.w, rect.h),
