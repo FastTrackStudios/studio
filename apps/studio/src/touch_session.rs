@@ -162,6 +162,14 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
             of: shaped,
             version: version.into(),
         }),
+        effects: session_touch::Effects {
+            parameters: |processor| {
+                let name = processor.strip_prefix("fts:").unwrap_or_default();
+                let mut found = signal_view::builtin::for_panel(name).processors;
+                found.pop().map(|processor| processor.parameters).unwrap_or_default()
+            },
+            response: eq_view::registered::response,
+        },
         now_ms,
     });
     rsx! {
