@@ -345,8 +345,9 @@ pub fn Menu(
             let now = *lit.peek();
             let held = event.modifiers();
             let shortcut = held.ctrl() || held.meta() || held.alt();
+            let menu = (lit, open, asked);
             let find = |now: String| {
-                let (mut lit, mut open, mut asked) = (lit, open, asked);
+                let (mut lit, mut open, mut asked) = menu;
                 let first = found(&finds, &now, MOST).rows;
                 lit.set(next_row(&first, None, true).filter(|_| !now.trim().is_empty()));
                 open.set(Vec::new());
