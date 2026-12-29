@@ -102,6 +102,24 @@ pub struct MadeBlock {
     /// whose latency is always its processor's.
     pub most_latency: u32,
     pub collect: Box<dyn Fn() + Send + Sync>,
+    /// For one that follows its state while it plays.
+    pub state: Option<TakeState>,
+}
+
+/// Gives a block its new state (`signal::Block::state`) while it plays. The
+/// newest taken wins, also over one still loading. `true`: taken, loaded or
+/// not. `false`: it can't be followed, nothing has changed, and the block is
+/// made again.
+pub type TakeState = Box<dyn Fn(Option<&str>) -> bool + Send + Sync>;
+
+/// Which patches have what they play from loaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Loads {
+    /// Every one: a switch may come at any frame.
+    All,
+    /// The one playing, the one before it (it rings on) and the ones beside
+    /// it in the rig's order. Another is silent until it's loaded.
+    Near,
 }
 
 /// How the assembly makes a block for a patch (its registry), or why not.
@@ -112,6 +130,9 @@ pub type MakeBlock = Arc<dyn Fn(&signal::Block, Making) -> Result<MadeBlock, Str
 pub struct Making {
     pub rate: SampleRate,
     pub max_frames: u32,
+    /// Its patch isn't about to be played: a block that takes its state
+    /// needn't load it. It's given it before it is ([`Loads::Near`]).
+    pub far: bool,
 }
 
 /// The MIDI of the engine's block, of which a part is played: the part's
@@ -844,6 +865,9 @@ pub struct PatchesControl {
     returns: Mutex<rtrb::Consumer<Change>>,
     making: Making,
     make: MakeBlock,
+    loads: Loads,
+    /// The patch that played before the one playing.
+    before: AtomicUsize,
     /// The output's peak since it was last read, as `f32` bits.
     peak: Arc<AtomicU32>,
     /// How late the patch playing is, frames.
@@ -887,20 +911,27 @@ impl PatchesControl {
 
     /// Play patch `id` (`stack/patch`), with the fade. False: no such patch.
     pub fn play(&self, id: &str) -> bool {
-        let Some(at) = self.tables().iter().position(|built| built.id == id) else {
-            return false;
-        };
-        self.wanted.store(at, Relaxed);
-        true
+        let at = self.tables().iter().position(|built| built.id == id);
+        at.is_some_and(|at| self.play_at(at))
     }
 
     /// Play the patch at place `at` (a [`signal::PATCH`] value's pick),
     /// with the fade. False: there's no patch there.
     pub fn play_at(&self, at: usize) -> bool {
-        if at >= self.tables().len() {
+        let mut tables = self.tables();
+        if at >= tables.len() {
             return false;
         }
-        self.wanted.store(at, Relaxed);
+        let before = self.wanted.swap(at, Relaxed);
+        if before != at {
+            self.before.store(before, Relaxed);
+        }
+        if self.loads == Loads::Near {
+            let playing = (at, self.before.load(Relaxed));
+            for (place, built) in tables.iter_mut().enumerate() {
+                built.come_near(is_near(place, playing));
+            }
+        }
         true
     }
 
@@ -1076,12 +1107,46 @@ impl PatchesControl {
     /// it's playing, with the switch's fade, the old one ringing on. Built
     /// here, on the control side; the patch it replaces is freed here too.
     ///
+    /// When all that changed are the states of blocks that take theirs
+    /// while they play, nothing is built and nothing is cut.
+    ///
     /// # Errors
     ///
     /// No such patch, a block that can't be built, or the audio thread
     /// hasn't taken the last swaps yet.
     pub fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), PatchesError> {
+        if self.hand_over(id, chain) {
+            return Ok(());
+        }
         self.rebuild(id, chain)
+    }
+
+    /// Whether `chain` was patch `id` but for the states of some blocks, and
+    /// each of those took its new one.
+    fn hand_over(&self, id: &str, chain: &Chain) -> bool {
+        let mut tables = self.tables();
+        let Some(built) = tables.iter_mut().find(|built| built.id == id) else {
+            return false;
+        };
+        let mut now = built.chain.clone();
+        let new = chain.lanes.iter().flat_map(|lane| &lane.blocks);
+        let mut changed = Vec::new();
+        for (at, (block, new)) in blocks_of(&mut now).zip(new).enumerate() {
+            if block.state != new.state {
+                block.state.clone_from(&new.state);
+                changed.push(at);
+            }
+        }
+        if changed.is_empty() || now != *chain || changed.iter().any(|at| built.takes[*at].is_none()) {
+            return false;
+        }
+        let was = std::mem::replace(&mut built.chain, now);
+        // One too far to be loaded has it when it comes near.
+        let taken = !built.near || changed.into_iter().all(|at| built.take_state(at, true));
+        if !taken {
+            built.chain = was;
+        }
+        taken
     }
 
     /// Everything sounding cut off now, tails too: the output fades out at
@@ -1118,7 +1183,7 @@ impl PatchesControl {
             .map(|built| (built.id.clone(), built.chain.clone()))
             .collect();
         for (id, chain) in stale {
-            let made = build_patch(&id, &chain, self.making, &format_of(self.making), &self.make);
+            let made = build_patch(&id, &chain, self.making_of(&id), &format_of(self.making), &self.make);
             // Edited while it was made: made again from that.
             if made.and_then(|made| self.swap_in(&id, made, Some(&chain))).is_err()
                 && let Some(built) = self.tables().iter().find(|built| built.id == id)
@@ -1132,8 +1197,14 @@ impl PatchesControl {
 
     fn rebuild(&self, id: &str, chain: &Chain) -> Result<(), PatchesError> {
         self.collect_returns();
-        let made = build_patch(id, chain, self.making, &format_of(self.making), &self.make)?;
+        let made = build_patch(id, chain, self.making_of(id), &format_of(self.making), &self.make)?;
         self.swap_in(id, made, None)
+    }
+
+    /// What patch `id`'s blocks are made for.
+    fn making_of(&self, id: &str) -> Making {
+        let far = self.tables().iter().any(|built| built.id == id && !built.near);
+        Making { far, ..self.making }
     }
 
     /// Whether there's something for [`Self::freshen`] to do, now.
@@ -1160,7 +1231,10 @@ impl PatchesControl {
             .unwrap_or_else(PoisonError::into_inner)
             .push((at, Change::Patch(Box::new(patch))))
             .map_err(|_| PatchesError::Busy)?;
+        let near = tables[at].near;
         tables[at] = built;
+        // It came near, or went, while it was built.
+        tables[at].come_near(near);
         Ok(())
     }
 
@@ -1204,9 +1278,34 @@ struct Built {
     /// It as it is now: its values and bypasses as last set.
     chain: Chain,
     stale: Arc<AtomicBool>,
+    /// What gives each block its state, for those that take it.
+    takes: Vec<Option<TakeState>>,
+    /// Those have theirs ([`Loads`]).
+    near: bool,
 }
 
 impl Built {
+    /// Its blocks that take their states given them, or relieved of them.
+    fn come_near(&mut self, near: bool) {
+        if std::mem::replace(&mut self.near, near) != near {
+            for block in 0..self.takes.len() {
+                self.take_state(block, near);
+            }
+        }
+    }
+
+    /// Block `block` given its state, or none (`near`), if it takes one.
+    fn take_state(&mut self, block: usize, near: bool) -> bool {
+        let Some(take) = &self.takes[block] else { return false };
+        let state = blocks_of(&mut self.chain).nth(block).and_then(|block| block.state.as_deref());
+        let taken = take(state.filter(|_| near));
+        let (values, send) = &self.values[block];
+        if let Some(latency) = send(values) {
+            self.asked[block].1.store(latency, Relaxed);
+        }
+        taken
+    }
+
     /// How late the patch is with every block holding back what it's asked
     /// for, switched off or not.
     fn holds_back(&mut self) -> usize {
@@ -1216,6 +1315,12 @@ impl Built {
         }
         line_up(&mut self.routes, &self.order, |route| route)
     }
+}
+
+/// Whether the patch at `place` is one that sounds or is a step away, with
+/// `playing` the one that plays and the one before it.
+const fn is_near(place: usize, playing: (usize, usize)) -> bool {
+    place.abs_diff(playing.0) <= 1 || place == playing.1
 }
 
 /// `chain`'s blocks in the order [`Built`] keeps them.
@@ -1245,6 +1350,7 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
     let mut bypass = Vec::new();
     let mut blocks = Vec::new();
     let mut collects = Vec::new();
+    let mut takes = Vec::new();
     let place = |name: &str| chain.lanes.iter().position(|layer| layer.name == name);
     let mut lanes = Vec::with_capacity(chain.lanes.len());
     let met = chain.lanes.len() > 1;
@@ -1255,7 +1361,7 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
             making,
             format,
             make,
-            (&mut values, &mut bypass, &mut blocks, &mut collects),
+            (&mut values, &mut bypass, &mut blocks, &mut collects, &mut takes),
         )?;
         asked.extend(stages.iter().map(|stage| (at, stage.asked.clone())));
         // A send by a block's port has no equivalent here: left out.
@@ -1304,6 +1410,8 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
         order: order.clone(),
         bypass,
         collect: Box::new(move || collects.iter().for_each(|collect| collect())),
+        takes,
+        near: !making.far,
     };
     let out = AudioBuffer::new(2, making.max_frames);
     let patch = Patch {
@@ -1322,12 +1430,13 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
 }
 
 /// What the control side keeps of each block, as it's built: values and
-/// their setter, bypass switches, ids, collectors.
+/// their setter, bypass switches, ids, collectors, what gives it its state.
 type Kept<'a> = (
     &'a mut Vec<(Values, Setter)>,
     &'a mut Vec<Arc<AtomicBool>>,
     &'a mut Vec<String>,
     &'a mut Vec<Box<dyn Fn() + Send + Sync>>,
+    &'a mut Vec<Option<TakeState>>,
 );
 
 /// Layer `layer`'s blocks of patch `id`, built, ready to run.
@@ -1339,7 +1448,7 @@ fn build_stages(
     make: &MakeBlock,
     kept: Kept<'_>,
 ) -> Result<Vec<Stage>, PatchesError> {
-    let (values, bypass, blocks, collects) = kept;
+    let (values, bypass, blocks, collects, takes) = kept;
     let mut stages = Vec::new();
     let lengths = Lengths::at(f64::from(making.rate.hz()));
     for block in &layer.blocks {
@@ -1348,6 +1457,7 @@ fn build_stages(
             parameters,
             most_latency,
             collect,
+            state,
         } = make(block, making).map_err(|why| PatchesError::Unbuilt {
             patch: id.to_owned(),
             block: block.id.clone(),
@@ -1403,6 +1513,7 @@ fn build_stages(
         bypass.push(off);
         blocks.push(block.id.clone());
         collects.push(collect);
+        takes.push(state);
     }
     Ok(stages)
 }
@@ -1416,11 +1527,27 @@ fn build_stages(
 /// No patches, or a block that couldn't be built or neither takes sound nor
 /// plays notes.
 pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<PatchesControl>, PatchesProcessor), PatchesError> {
+    build_loading(patches, Loads::All, making, make)
+}
+
+/// [`build`], with what `loads` says loaded.
+///
+/// # Errors
+///
+/// As [`build`].
+pub fn build_loading(
+    patches: &Patches,
+    loads: Loads,
+    making: Making,
+    make: MakeBlock,
+) -> Result<(Arc<PatchesControl>, PatchesProcessor), PatchesError> {
     let format = format_of(making);
     let mut built = Vec::new();
     let mut tables = Vec::new();
-    for (id, chain) in &patches.patches {
-        let (patch, table) = build_patch(id, chain, making, &format, &make)?;
+    let first = patches.playing_place();
+    for (at, (id, chain)) in patches.patches.iter().enumerate() {
+        let far = loads == Loads::Near && !is_near(at, (first, first));
+        let (patch, table) = build_patch(id, chain, Making { far, ..making }, &format, &make)?;
         built.push(Box::new(patch));
         tables.push(table);
     }
@@ -1428,7 +1555,6 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
         return Err(PatchesError::NoPatches);
     }
     let lengths = Lengths::at(f64::from(making.rate.hz()));
-    let first = patches.playing_place();
     if let Some(patch) = built.get_mut(first) {
         // The one it starts on starts at once, with no fade.
         (patch.running, patch.ring) = (true, Ringing::new(true, &lengths));
@@ -1454,6 +1580,8 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
         returns: Mutex::new(taken_back),
         making,
         make,
+        loads,
+        before: AtomicUsize::new(first),
         peak: peak.clone(),
         late: late.clone(),
         lined_up: lined_up.clone(),

@@ -138,6 +138,7 @@ pub fn make_block(assets: Arc<Assets>) -> MakeBlock {
             parameters: Box::new(|_: &Values| None),
             most_latency: 0,
             collect: Box::new(|| {}),
+            state: None,
         }),
         Err(why) => Err(why),
     })
@@ -285,6 +286,7 @@ macro_rules! made {
             }),
             most_latency: 0,
             collect: Box::new(|| {}),
+            state: None,
         });
     }};
     ($pair:expr, collect) => {{
@@ -313,12 +315,13 @@ macro_rules! made {
                     *refused = None;
                 }
             }),
+            state: None,
         });
     }};
 }
 
 fn built_in(name: &str, block: &Block, assets: &Assets, making: Making) -> Result<MadeBlock, String> {
-    let Making { rate, max_frames } = making;
+    let Making { rate, max_frames, .. } = making;
     let file = |path: &str| assets.get(path).ok_or_else(|| format!("{path} wasn't fetched"));
     match name {
         "reverb" => made!(reverb_engine::Reverb::new(rate, max_frames), collect),

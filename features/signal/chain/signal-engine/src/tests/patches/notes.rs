@@ -8,7 +8,7 @@ use processor::{Format, Rig};
 use signal::{Chain, Layer, Notes, Patches, PatchesError, SignalError};
 use time::Block;
 
-use crate::patches::{PatchesControl, PatchesProcessor, build};
+use crate::patches::{Loads, MakeBlock, PatchesControl, PatchesProcessor, build_loading};
 use crate::tests::blocks::{make, making, sounds};
 
 const FORMAT: Format = Format {
@@ -33,9 +33,14 @@ impl Played {
 
     /// These patches. The first plays.
     pub fn of(patches: Vec<(String, Chain)>) -> Played {
+        Played::made_by(make(), Loads::All, patches)
+    }
+
+    /// These, their blocks made by `make`. The first plays.
+    pub fn made_by(make: MakeBlock, loads: Loads, patches: Vec<(String, Chain)>) -> Played {
         let playing = patches[0].0.clone();
         let patches = Patches { patches, playing };
-        let (control, rig) = build(&patches, making(), make()).expect("the rig builds");
+        let (control, rig) = build_loading(&patches, loads, making(), make).expect("the rig builds");
         let buffers = Rig::new(&rig, &FORMAT);
         Played {
             control,

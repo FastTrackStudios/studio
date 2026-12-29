@@ -15,7 +15,7 @@ use audio::{Audio, AudioBuffer};
 use midi::{Midi, MidiEvent};
 use processor::Format;
 use signal::Patches;
-use signal_engine::patches::{Making, PatchesControl, PatchesProcessor};
+use signal_engine::patches::{Loads, Making, PatchesControl, PatchesProcessor};
 use signal_engine::rack;
 use signal_performance::{Profile, RigError};
 use time::{Block, SampleRate};
@@ -56,8 +56,13 @@ impl WebRig {
     /// No patches, a block that can't be made here, or one taking no sound.
     pub fn load(patches: &Patches, assets: Arc<Assets>, rate: u32, max_frames: u32) -> Result<WebRig, RigError> {
         let rate = SampleRate::new(rate).map_err(|why| RigError::NotStarted { why: why.to_string() })?;
-        let making = Making { rate, max_frames };
-        let (control, processor) = signal_engine::patches::build(patches, making, effects::make_block(assets))?;
+        let making = Making {
+            rate,
+            max_frames,
+            far: false,
+        };
+        let make = effects::make_block(assets);
+        let (control, processor) = signal_engine::patches::build_loading(patches, Loads::Near, making, make)?;
         let format = Format {
             max_frames,
             channels: 2,

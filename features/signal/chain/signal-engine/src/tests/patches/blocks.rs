@@ -257,6 +257,7 @@ fn plain(processor: Box<dyn Processor>) -> MadeBlock {
         parameters: Box::new(|_| None),
         most_latency: 0,
         collect: Box::new(|| {}),
+        state: None,
     }
 }
 
@@ -307,6 +308,7 @@ pub fn make() -> MakeBlock {
             }),
             most_latency: 0,
             collect: Box::new(|| {}),
+            state: None,
         })
     })
 }
@@ -315,6 +317,7 @@ pub fn making() -> Making {
     Making {
         rate: SampleRate::constant(48_000),
         max_frames: 128,
+        far: false,
     }
 }
 
@@ -402,6 +405,7 @@ fn turned() -> MadeBlock {
         parameters: Box::new(|values| Some(values.get("ahead").copied().unwrap_or(0.0) as u32)),
         most_latency: TURNED as u32,
         collect: Box::new(|| {}),
+        state: None,
     }
 }
 

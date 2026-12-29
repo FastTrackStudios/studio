@@ -9,6 +9,7 @@ fn rig() -> crate::patches::PatchesProcessor {
     };
     let making = crate::patches::Making {
         rate: time::SampleRate::constant(48_000),
+        far: false,
         max_frames: processor_conformance::FORMAT.max_frames,
     };
     crate::patches::build(&patches, making, make()).expect("the rig builds").1
