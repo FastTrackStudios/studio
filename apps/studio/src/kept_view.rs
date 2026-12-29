@@ -33,7 +33,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use song_view::{Arrangement, Panels, SongView};
+use song_view::{Arrangement, ByHand, Panels, SongView};
 use studio_engine::Engine;
 use sync::SharedDocument as _;
 use transport::Transport as _;
@@ -103,14 +103,14 @@ struct Noted {
     click: Option<bool>,
 }
 
-/// The screen shown and its layout, the effects pinned and those whose
-/// windows a hand put where they are.
+/// The screen shown and its layout, the effects pinned and what a hand did
+/// to their windows.
 #[derive(Clone)]
 struct NotedLayout {
     screen: String,
     layout: dock_model::dockspace::Dockspace,
     pinned: Vec<u64>,
-    placed: Vec<u64>,
+    by_hand: ByHand,
 }
 
 /// The window whose songs' views are kept: the app's first.
@@ -264,7 +264,11 @@ impl Window {
         if let Some(now) = &noted.layout
             && let Some(made) = screen.made(&now.screen)
         {
-            let of = || Some(Panels::of(&now.screen, &made, &now.layout, &now.pinned)?.placed(now.placed.clone()));
+            let of = || {
+                let mut panels = Panels::of(&now.screen, &made, &now.layout, &now.pinned)?;
+                panels.by_hand = Some(now.by_hand.clone());
+                Some(panels)
+            };
             shown.panels = left.map_or_else(of, |left| Some((*left).clone()));
         }
         let mut view = SongView::new(studio.version().0, noted.arrangement.clone(), shown.panels.clone());
@@ -295,14 +299,14 @@ fn noted(screen: &Screen, click: Option<bool>, before: Option<&Noted>) -> Option
     let (timeline, met, by_hand) = (studio.timeline(), studio.folders_met(), screen.left_by_hand());
     let arranged = before.is_some_and(|before| before.arrangement.is_of(timeline, by_hand, met.len()));
     let layout = screen.with_layout(|name, layout, pinned| {
-        let placed = screen.placed_by_hand(layout);
-        let same = |was: &&NotedLayout| was.screen == name && was.layout == *layout && was.pinned == pinned && was.placed == placed;
+        let windows = screen.by_hand(layout);
+        let same = |was: &&NotedLayout| was.screen == name && was.layout == *layout && was.pinned == pinned && was.by_hand == windows;
         let before = before.and_then(|before| before.layout.as_ref()).filter(same);
         before.is_none().then(|| NotedLayout {
             screen: name.to_owned(),
             layout: layout.clone(),
             pinned: pinned.to_vec(),
-            placed,
+            by_hand: windows,
         })
     });
     let layout = layout.flatten();

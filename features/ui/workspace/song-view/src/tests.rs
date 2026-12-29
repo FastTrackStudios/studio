@@ -222,13 +222,18 @@ fn on_a_smaller_screen_everything_is_within_reach() {
 
 /// What was written before windows were told apart says nothing of a hand.
 #[test]
-fn an_effects_window_is_known_to_be_put_there_by_hand() {
-    let panels = Panels::of("Session", &made(), &mixing(), &[]).unwrap().placed(vec![77]);
+fn what_a_hand_did_to_an_effects_window_is_kept() {
+    let mut panels = Panels::of("Session", &made(), &mixing(), &[]).unwrap();
+    let by_hand = ByHand {
+        placed: vec![77],
+        sized: Vec::new(),
+    };
+    panels.by_hand = Some(by_hand.clone());
     let mut value = serde_json::to_value(&panels).unwrap();
-    let read = |value| serde_json::from_value::<Panels>(value).unwrap();
-    assert!(read(value.clone()).is_placed(77) && !read(value.clone()).is_placed(78));
-    value.as_object_mut().unwrap().remove("placed");
-    assert!(read(value).is_placed(78), "it may be");
+    let read = |value| serde_json::from_value::<Panels>(value).unwrap().by_hand;
+    assert_eq!(read(value.clone()), Some(by_hand));
+    value.as_object_mut().unwrap().remove("by_hand");
+    assert_eq!(read(value), None);
 }
 
 /// An effect's window wider than the whole window: as wide as fits, and

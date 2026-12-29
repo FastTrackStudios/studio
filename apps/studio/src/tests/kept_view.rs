@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use dock_model::dockspace::{Shown, Side};
+use dock_model::dockspace::{Rect, Shown, Side};
 use item::{Item, ItemAction, ItemId};
 use project::Project as _;
 use sync::SharedDocument as _;
@@ -382,32 +382,71 @@ fn an_effects_window_left_open_is_put_there_by_hand_only_when_it_was() {
         dock.set_state(panel, "10".into());
     });
     app.frames(4);
-    let placed = |app: &mut App| {
+    // Its bounds, whether a hand put it there, and whether it sized it.
+    let is = |app: &mut App| {
         app.window.does(|screen| {
             let space = screen.shown_dock().expect("a dock").space();
             assert_eq!(space.of_kind("effect").count(), 1, "its window is open");
-            screen.placed_by_hand(&space)
+            let by_hand = screen.by_hand(&space);
+            (space.floats[0].bounds, by_hand.placed == [10], by_hand.sized == [10])
         })
     };
-    assert!(placed(&mut app).is_empty(), "it opened there");
+    let same = |one: Rect, other: Rect| {
+        let apart = [one.x - other.x, one.y - other.y, one.w - other.w, one.h - other.h];
+        assert!(apart.iter().all(|apart| apart.abs() < 0.1), "{one:?}, not {other:?}");
+    };
+    let measured = |app: &mut App, size: (f32, f32)| {
+        app.window.does(|screen| screen.measured(size));
+        app.frames(4);
+    };
+    let to = |app: &mut App, change: fn(Rect) -> Rect| {
+        app.window.does(|screen| {
+            screen.shown_dock().expect("a dock").edit(|space| {
+                let (id, was) = (space.floats[0].id, space.floats[0].bounds);
+                space.set_float_bounds(id, change(was)).expect("there");
+            });
+        });
+        app.frames(4);
+    };
+    let (_, placed, sized) = is(&mut app);
+    assert!(!placed && !sized, "it opened there");
     app.quit();
 
     let mut app = App::start(computer.path(), Some(&song));
-    assert!(placed(&mut app).is_empty(), "nobody put it there");
-    app.window.does(|screen| {
-        screen.shown_dock().expect("a dock").edit(|space| {
-            let (id, was) = space.floats.first().map(|float| (float.id, float.bounds)).expect("its window");
-            let to = dock_model::dockspace::Rect { x: was.x + 60.0, ..was };
-            space.set_float_bounds(id, to).expect("moved");
-        });
-    });
-    app.frames(4);
-    assert_eq!(placed(&mut app), [10], "moved");
+    let (whole, placed, sized) = is(&mut app);
+    assert!(!placed && !sized, "nobody put it there");
+    measured(&mut app, (900.0, 500.0));
+    let (small, placed, sized) = is(&mut app);
+    assert!(!placed && !sized, "the main window was made smaller, that's all");
+    assert!(small.w < whole.w && small.h < whole.h, "{small:?} of {whole:?}");
+    measured(&mut app, (1600.0, 978.0));
+    let (again, placed, sized) = is(&mut app);
+    same(again, whole);
+    assert!(!placed && !sized, "and big again");
+    to(&mut app, |was| Rect { x: was.x + 60.0, ..was });
+    let (moved, placed, sized) = is(&mut app);
+    assert!(placed && !sized, "moved, its size nobody's");
+    same(
+        moved,
+        Rect {
+            x: whole.x + 60.0,
+            ..whole
+        },
+    );
+    app.quit();
+
+    let mut app = App::start(computer.path(), Some(&song));
+    let (again, placed, sized) = is(&mut app);
+    same(again, moved);
+    assert!(placed && !sized, "and known the next time");
+    to(&mut app, |was| Rect { w: 700.0, h: 480.0, ..was });
+    let (sized, ..) = is(&mut app);
+    assert_eq!((sized.w, sized.h), (700.0, 480.0));
     app.quit();
     assert_eq!(
-        placed(&mut App::start(computer.path(), Some(&song))),
-        [10],
-        "and known the next time"
+        is(&mut App::start(computer.path(), Some(&song))),
+        (sized, true, true),
+        "a hand's size"
     );
 }
 

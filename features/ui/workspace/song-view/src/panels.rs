@@ -20,11 +20,19 @@ pub struct Panels {
     /// The effects whose windows stay when another's opens.
     #[serde(default)]
     pub pinned: Vec<u64>,
-    /// The effects whose windows a hand put where they are; the others
-    /// opened there by themselves. None in what was written before: any of
-    /// them may be.
+    /// What a hand did to the effects' windows; the others opened as they
+    /// are by themselves. None in what was written before: a hand may have
+    /// put and sized any of them.
     #[serde(default)]
-    pub placed: Option<Vec<u64>>,
+    pub by_hand: Option<ByHand>,
+}
+
+/// The effects whose windows a hand put where they are, and of those the
+/// ones it made as big as they are.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ByHand {
+    pub placed: Vec<u64>,
+    pub sized: Vec<u64>,
 }
 
 impl Panels {
@@ -37,23 +45,8 @@ impl Panels {
             made: made_of(made),
             layout: serde_json::from_str(&text).ok()?,
             pinned: pinned.to_vec(),
-            placed: None,
+            by_hand: None,
         })
-    }
-
-    /// These, `effects`' windows put where they are by hand and no others.
-    #[must_use]
-    pub fn placed(self, effects: Vec<u64>) -> Panels {
-        Panels {
-            placed: Some(effects),
-            ..self
-        }
-    }
-
-    /// Whether a hand may have put `effect`'s window where it is.
-    #[must_use]
-    pub fn is_placed(&self, effect: u64) -> bool {
-        self.placed.as_ref().is_none_or(|placed| placed.contains(&effect))
     }
 
     /// The layout to put back on a screen the app makes as `made`, in a

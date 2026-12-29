@@ -629,11 +629,11 @@ fn an_effects_window_over_a_small_main_window_leaves_its_strip_in_sight() {
 fn before_an_eq(kind: &str, size: (u32, u32)) -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
     let song = ProjectState::from_parts((1..=8).map(|id| Track::new(TrackId(id), format!("Track {id}"))), []);
     let (mut room, cody, mut window, screen) = mixing_over(song, size);
-    for (id, kind) in [("10", kind), ("11", "eq")] {
+    for (id, name, kind) in [("10", "First", kind), ("11", "Second", "eq")] {
         let action = signal::ChainAction::AddBlock {
             layer: signal::MAIN.into(),
             block: signal::Block {
-                name: format!("Test {id}"),
+                name: name.into(),
                 ..signal::Block::signal(id, kind)
             },
             at: None,
@@ -643,7 +643,7 @@ fn before_an_eq(kind: &str, size: (u32, u32)) -> (Room, Rc<RefCell<Studio>>, Hea
     }
     room.pump();
     settle(&mut window, 200.0);
-    click(&mut window, "[data-fx-slot-named=\"Test 10\"]", 300.0);
+    click(&mut window, "[data-fx-slot-named=First]", 300.0);
     settle(&mut window, 400.0);
     (room, cody, window, screen)
 }
@@ -669,7 +669,7 @@ fn an_effect_that_has_one_size_is_shown_whole_over_a_small_main_window() {
 fn the_next_effect_in_the_window_has_its_own_size() {
     for size in [(2560, 1440), (1280, 726)] {
         let alone = {
-            let (_room, _cody, mut window, _screen) = before_an_eq("eq", size);
+            let (_room, _cody, window, _screen) = before_an_eq("eq", size);
             window.find("[data-effect-window]").map(|(_, _, w, h)| (w, h)).expect("open")
         };
         let (_room, _cody, mut window, _screen) = before_an_eq("bass-channel", size);
@@ -685,6 +685,36 @@ fn the_next_effect_in_the_window_has_its_own_size() {
         settle(&mut window, 2_100.0);
         assert_eq!(of(&window), first, "and back at {size:?}");
     }
+}
+
+/// Moved, closed and opened again, an effect's window is where it was put;
+/// its size is still each effect's own.
+#[test]
+fn a_window_moved_by_hand_still_has_room_for_the_next_effect() {
+    let (_room, _cody, mut window, _screen) = before_an_eq("bass-channel", (1280, 726));
+    let at = |window: &Headless| window.find("[data-effect-window]").expect("open");
+    let whole = at(&window);
+    click(&mut window, "[data-effect-after]", 1_000.0);
+    settle(&mut window, 1_100.0);
+    let close = window.middle("[data-float-close]").expect("its title");
+    let (title, put) = ((close.0 - 200.0, close.1), (close.0 - 230.0, close.1 + 30.0));
+    window.down(title, 1_300.0);
+    settle(&mut window, 1_320.0);
+    window.move_to(put, true, 1_400.0);
+    settle(&mut window, 1_420.0);
+    window.up(put, 1_500.0);
+    settle(&mut window, 1_520.0);
+    let moved = at(&window);
+    click(&mut window, "[data-float-close]", 1_700.0);
+    settle(&mut window, 1_750.0);
+    click(&mut window, "[data-fx-slot-named=Second]", 1_900.0);
+    settle(&mut window, 1_950.0);
+    assert_eq!(at(&window), moved, "where it was put");
+    windows_own_bar(&mut window, 2_100.0);
+    click(&mut window, "[data-effect-before]", 3_000.0);
+    settle(&mut window, 3_100.0);
+    let bass = at(&window);
+    assert_eq!((bass.2, bass.3), (whole.2, whole.3), "the bass channel is whole");
 }
 
 /// An effect's window put somewhere by hand opens there again.
