@@ -322,6 +322,7 @@ fn use_panel_library(library: PanelLibrary) -> Faces {
 #[derive(Clone, PartialEq)]
 pub struct EnvelopeRequest {
     pub slot: u64,
+    /// The effect's parameter, by its own id.
     pub key: String,
     pub x: f32,
     pub y: f32,
@@ -1238,7 +1239,7 @@ impl Widget for Painted {
                 };
                 if let (Button::Right, Some(slot)) = (button, self.slot) {
                     let mut played = self.played.borrow_mut();
-                    if let Some(key) = played.panel.parameter_at(press.at.0, press.at.1) {
+                    if let Some(key) = played.panel.drives_at(press.at.0, press.at.1) {
                         played.context = Some(EnvelopeRequest {
                             slot,
                             key,

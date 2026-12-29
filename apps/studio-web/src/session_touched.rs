@@ -9,15 +9,17 @@ use dioxus::prelude::*;
 use elsewhere_view::{Do, Known};
 use launcher_model::device_mode::{DeviceMode, Mode};
 use launcher_model::navigation::Tab;
-use launcher_model::{RowKind, RunningOrder};
+use launcher_model::{Press, RowKind, RunningOrder};
+use launcher_view::InLauncher;
 use project::ProjectState;
 use session_touch::undo::History;
-use session_touch::{Page, SetSong, Touch, TouchSession};
+use session_touch::{Kept, Page, SetSong, Slots, Touch, TouchSession};
 use show_position::SongOf;
 use timeline_view_model::Edit;
 use view_shell::Source;
 
 use crate::elsewhere::{LineTo, SongThere};
+use crate::library::SongRead;
 use crate::session_view::{Keep, Played, SessionSource};
 use crate::show::now_ms;
 
@@ -33,6 +35,8 @@ const SHAPES_MS: f64 = 250.0;
 pub struct Touched {
     pub width: f64,
     pub songs: Vec<SetSong>,
+    /// The song's chart and its words.
+    pub read: Rc<SongRead>,
     pub on_open: EventHandler<usize>,
     pub mode: DeviceMode,
     pub on_mode: EventHandler<DeviceMode>,
@@ -63,13 +67,60 @@ pub fn set_songs(order: &RunningOrder) -> Vec<SetSong> {
         .collect()
 }
 
-/// A browser records nothing yet: no page of takes, by an address either.
 fn page_of(tab: Tab) -> Page {
     match tab {
-        Tab::Mixer => Page::Mixer,
+        Tab::Mixer => Page::Mix,
         Tab::Editor => Page::Arrange,
+        Tab::SessionFx => Page::Fx,
         _ => Page::Play,
     }
+}
+
+/// The Launcher's tab for `page`; the frame's other pages have none.
+fn tab_of(page: Page) -> Option<Tab> {
+    match page {
+        Page::Play => Some(Tab::Session),
+        Page::Mix => Some(Tab::Mixer),
+        Page::Arrange => Some(Tab::Editor),
+        Page::Fx => Some(Tab::SessionFx),
+        Page::Tracks | Page::Review | Page::Takes | Page::Songs | Page::Chart | Page::Lyrics => None,
+    }
+}
+
+/// Where this browser keeps the frame's mode, and which of its bars show.
+const FRAME: &str = "fts.session.frame";
+
+fn kept() -> Kept {
+    crate::browser::stored(FRAME).map_or_else(Kept::default, |line| Kept::read(&line))
+}
+
+/// The song's chart, or its words, over the whole page: a press goes there.
+#[cfg(feature = "chart-pages")]
+#[component]
+fn Read(tab: Tab, read: Rc<SongRead>, width: f64) -> Element {
+    let touch = use_context::<Touch>();
+    let on_seek = use_callback(move |seconds: f64| touch.run.call(transport::TransportAction::Seek { seconds }.into()));
+    rsx! {
+        // A column, for the page's height to reach the sheet (WEB_CSS).
+        div { style: "position:absolute; inset:0; display:flex; flex-direction:column; overflow-y:auto;",
+            crate::sheet::SheetPage { tab, read, width, seconds: touch.playhead, on_seek }
+        }
+    }
+}
+
+#[cfg(feature = "chart-pages")]
+fn slots(read: &Rc<SongRead>, width: f64) -> Slots {
+    let of = |tab| Some(rsx! { Read { tab, read: read.clone(), width } });
+    Slots {
+        chart: of(Tab::Chart),
+        lyrics: of(Tab::Lyrics),
+        ..Slots::default()
+    }
+}
+
+#[cfg(not(feature = "chart-pages"))]
+fn slots(_read: &Rc<SongRead>, _width: f64) -> Slots {
+    Slots::default()
 }
 
 /// What's edited and not yet saved: the session before it, the session now,
@@ -344,6 +395,8 @@ pub fn TouchedSession(
             None => history.borrow_mut().hold(on),
         }
     });
+    // Left with a finger still on a control: that drag is over.
+    use_drop(move || held.call(false));
     let on_open = touch.on_open;
     let go = use_callback(move |n: usize| on_open.call(n));
     let recording = use_signal(|| false);
@@ -367,7 +420,13 @@ pub fn TouchedSession(
         })
     }));
     // The page's own set, by its references: its tracks are one press away.
-    let Touched { width, mode, on_mode, .. } = touch;
+    let Touched {
+        width,
+        mode,
+        on_mode,
+        read,
+        ..
+    } = touch;
     let by_reference = use_memo(use_reactive!(|mode| mode.hears_references()));
     let hear = use_callback(move |reference: bool| {
         on_mode.call(DeviceMode {
@@ -423,8 +482,20 @@ pub fn TouchedSession(
         None => rsx! { launcher_view::ModeSwitch { mode, on_mode } },
     };
     let under = line.map(|(known, on)| rsx! { Elsewhere { known, on, always: false } });
+    let launcher = use_context::<InLauncher>();
+    let press = launcher.press;
+    let beside = launcher.at.read().beside_session();
+    let also: Vec<String> = beside.iter().map(|(name, _)| (*name).to_owned()).collect();
     rsx! {
-        TouchSession { page: page_of(tab), width, wide: width > WIDE, extra, under }
+        TouchSession {
+            page: page_of(tab), width, wide: width > WIDE,
+            slots: slots(&read, width), also, extra, under,
+            kept: use_hook(kept),
+            on_kept: |kept: Kept| crate::browser::store(FRAME, &kept.written()),
+            on_page: move |page| if let Some(tab) = tab_of(page) { press.call(Press::Tab(tab)) },
+            on_back: move |()| press.call(Press::Back),
+            on_also: move |n: usize| if let Some((_, to)) = beside.get(n) { press.call(to.clone()) },
+        }
     }
 }
 

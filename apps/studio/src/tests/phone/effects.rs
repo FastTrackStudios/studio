@@ -37,7 +37,7 @@ pub(super) fn is_seen_at_work(run: &mut Run, setlist: &str) {
     );
     run.tap("[data-touch-hear=Tracks]");
     run.until("the tracks heard", Duration::from_secs(20), |run| {
-        run.has("[data-touch-heard-by=tracks]") && !run.harness.engine.hearing().is_reference()
+        !run.has("[data-touch-heard-by]") && !run.harness.engine.hearing().is_reference()
     });
     // The made-up songs have charts and no sound: a tone from where it stands.
     let file = run.follow.with_file_name("tone.wav");
@@ -68,7 +68,9 @@ pub(super) fn is_seen_at_work(run: &mut Run, setlist: &str) {
         screen.run(shown.set("threshold", -60.0).into());
     });
     run.tap("[data-touch-master] [data-touch=effects]");
-    run.until("its effects", Duration::from_secs(5), |run| run.has("[data-touch-effect]"));
+    run.until("its effects", Duration::from_secs(5), |run| {
+        run.has("[data-session-touch=Fx] [data-touch-effect]")
+    });
     run.tap("[data-touch-effect]");
     run.until("the compressor's picture", Duration::from_secs(5), |run| {
         run.has("[data-touch-turned]")

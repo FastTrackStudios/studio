@@ -1530,7 +1530,11 @@ pub(crate) fn draw(
     let handles = slot.borrow().clone().ok_or("the window didn't build")?;
     // One frame of the window's own: what it takes from the engine (peaks,
     // the media's details) taken in, then drawn.
-    drawn.in_runtime(|| handles.tick());
+    drawn.in_runtime(|| {
+        handles.tick();
+        // A window looks for it every other second.
+        handles.follow_song_name();
+    });
     drawn.settle(0.0);
     drawn.in_runtime(|| handles.redraw());
     drawn.settle(0.0);

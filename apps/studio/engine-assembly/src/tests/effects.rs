@@ -2387,7 +2387,10 @@ fn keeping_a_window_state_preserves_the_value_before_automation() {
 fn a_window_tick_that_finishes_in_another_song_cannot_write_there() {
     let (engine, _host, _, _, _, folder) = a_window_edit();
     let document = engine.session.document();
-    let edits = engine.writing.plugin_states(&engine.project, &engine.mix, &[10]);
+    let edits = engine
+        .writing
+        .plugin_states(document, &engine.project, &engine.mix, &[10], std::time::Duration::from_secs(2))
+        .0;
     assert_eq!(edits.len(), 1);
     engine.new_session(&folder.path().join("Other")).unwrap();
     click_track(&engine, 1, 0.0);
@@ -2509,4 +2512,55 @@ fn loudest(heard: &[f32]) -> f32 {
 }
 fn apart(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b).fold(0f32, |most, (a, b)| most.max((a - b).abs()))
+}
+
+#[test]
+fn a_window_that_does_not_answer_is_named_and_can_be_saved_later() {
+    use std::time::Instant;
+    let (engine, host, instance, gain, _, _folder) = a_window_edit();
+    let (release, wait) = std::sync::mpsc::channel();
+    // Hold the worker past the deadline, then retry while it is
+    // outstanding. The real host must not get another request yet.
+    let document = engine.session.document();
+    let worker = Arc::clone(&host);
+    let late = engine.writing.ask_window(document, instance, move || {
+        wait.recv().unwrap();
+        worker.save_state(instance).ok()
+    });
+    assert!(late.until(Instant::now()).is_none());
+    let (kept, missing) = engine
+        .writing
+        .plugin_states(document, &engine.project, &engine.mix, &[10], std::time::Duration::ZERO);
+    assert!(kept.is_empty() && missing.is_some());
+    assert!(engine.editor_changes_pending());
+    let warning = engine.take_told().unwrap();
+    assert!(warning.contains("com.example.gain") && warning.contains("last change"), "{warning}");
+    release.send(()).unwrap();
+    let deadline = Instant::now() + std::time::Duration::from_secs(5);
+    assert_eq!(late.until(deadline).unwrap(), host.save_state(instance).unwrap());
+    assert!(Arc::ptr_eq(
+        &late,
+        &engine.writing.ask_window(document, instance, || panic!("duplicate read"))
+    ));
+    assert!(engine.project.state().effects.block(10).unwrap().2.state.is_none());
+    let saved = engine.save().unwrap();
+    assert_eq!(reopened(&saved, gain.clone()), host.value(instance, gain).unwrap());
+}
+
+#[test]
+fn failed_editor_read_holds_save_leave_and_quit() {
+    let (engine, _, instance, _, _, folder) = a_window_edit();
+    let document = engine.session.document();
+    for attempt in 0..3 {
+        engine.writing.ask_window(document, instance, || None);
+        let why = match attempt {
+            0 => engine.save().unwrap_err().to_string(),
+            1 => engine.new_session(&folder.path().join("Other")).unwrap_err().to_string(),
+            _ => engine.keep_editor_changes().unwrap_err(),
+        };
+        assert!(why.contains("last change"), "{why}");
+        assert_eq!(engine.session.document(), document);
+    }
+    engine.keep_editor_changes().unwrap();
+    assert!(engine.project.state().effects.block(10).unwrap().2.state.is_some());
 }

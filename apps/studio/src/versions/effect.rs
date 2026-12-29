@@ -1,6 +1,6 @@
 //! The two settings of one insert, heard in context at equal loudness.
 //! The temporary snapshot and the change both belong to the offline copy.
-use super::{Edit, Pair, Preview, Screen, SnapshotId, matched};
+use super::{Edit, Pair, Preview, Screen, SnapshotId, matched, starts};
 use dioxus::prelude::*;
 use project::Project as _;
 use signal_view_model::{SignalEdit, edit};
@@ -89,15 +89,15 @@ pub(crate) fn EffectMatch(id: u64, saved: signal::Block, on_b: bool) -> Element 
     let measure = move |_| {
         let e = engine.clone();
         let saved = saved.clone();
-        let from = screen.timeline.peek().presence.edit_cursor;
+        let (from, measuring) = starts(&screen.transport.peek(), screen.timeline.peek().presence.edit_cursor);
         let token = Arc::new(());
-        preview.set(Preview::Working(token.clone()));
+        preview.set(Preview::Working(token.clone(), measuring));
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(prepare(&e, id, &saved, on_b, from));
         });
         spawn(async move {
-            while matches!(&*preview.peek(),Preview::Working(now) if Arc::ptr_eq(now,&token)) {
+            while matches!(&*preview.peek(),Preview::Working(now, _) if Arc::ptr_eq(now,&token)) {
                 match rx.try_recv() {
                     Ok(Ok(pair)) => {
                         preview.set(Preview::Ready(Arc::new(pair), None));
@@ -125,7 +125,7 @@ pub(crate) fn EffectMatch(id: u64, saved: signal::Block, on_b: bool) -> Element 
     rsx! {
         match &*preview.read(){
             Preview::Idle=>rsx!{button{"data-match-effect":"",style,title:"Match A and B in the mix from the edit cursor",onclick:measure,"Match"}},
-            Preview::Working(_)=>rsx!{button{style,onclick:close,"Cancel…"}},
+            Preview::Working(..)=>rsx!{button{style,onclick:close,"Cancel…"}},
             Preview::Failed(why)=>rsx!{button{style:"{style} color:#ffbc71;max-width:155px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;",title:"{why}",onclick:close,"{why} ×"}},
             Preview::Ready(pair, _)=>rsx!{
                 for (i,side) in ["A","B"].into_iter().enumerate(){

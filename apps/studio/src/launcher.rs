@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
 use launcher_model::loaded::{Browse, Loaded, Play};
-use launcher_model::navigation::{App, More, Opened, Tab, Where};
+use launcher_model::navigation::{App, More, Opened, Tab, TabSet, Where};
 use launcher_model::phone_page::{PhonePage, RigPage, SessionPage};
 use launcher_model::{Does, Launcher, RunningOrder, SessionFacts, SongSheet};
 use setlist::{EntryId, Hearing, PerformAction, SetlistId};
@@ -95,6 +95,8 @@ struct Locks {
     /// The folder of a song that's opening, while the one held is still the
     /// open song's.
     coming: Option<Held>,
+    /// The folder a Session without a window is letting go of for this one.
+    let_go_for_us: Option<PathBuf>,
     letting_go: Behind,
     noting: Behind,
 }
@@ -236,11 +238,18 @@ impl FolderLocks {
             return Ok(());
         }
         // It may be this folder that's being let go of.
-        let left = (locks.coming.take(), std::mem::take(&mut locks.letting_go));
+        let left = (
+            locks.coming.take(),
+            std::mem::take(&mut locks.letting_go),
+            locks.let_go_for_us.take(),
+        );
         // The window asks which folder is held meanwhile.
         drop(locks);
         drop(left.0);
         left.1.wait();
+        if left.2.as_deref() == Some(folder) {
+            crate::machines::until_let_go(folder);
+        }
         launcher_home::drive::make(folder)?;
         match studio_assembly::claim_folder(folder, &socket).map_err(|why| format!("{}: {why}", folder.display()))? {
             studio_assembly::FolderClaim::Host(lock) => {
@@ -259,7 +268,18 @@ impl FolderLocks {
     fn not_elsewhere(&self, folder: &Path) -> Result<(), String> {
         let Some(ours) = self.locks().socket.clone() else { return Ok(()) };
         match studio_assembly::folder_host(folder) {
-            Some(host) if host.socket != ours => Err(is_elsewhere(folder, &host)),
+            // One without a window lets go of it for this one.
+            Some(host) if host.socket != ours => match crate::machines::lets_go(folder) {
+                Some(true) => {
+                    self.locks().let_go_for_us = Some(folder.to_path_buf());
+                    Ok(())
+                }
+                Some(false) => Err(format!(
+                    "{} is playing or recording for one of your other devices: stop it there first",
+                    studio_engine::song_name(folder)
+                )),
+                None => Err(is_elsewhere(folder, &host)),
+            },
             _ => Ok(()),
         }
     }
@@ -443,7 +463,7 @@ pub fn new_project(hub: &mut Hub, places: &Places, now_ms: f64) -> Result<PathBu
 /// # Errors
 ///
 /// As [`new_project`]'s.
-fn new_project_in(hub: &mut Hub, places: &Places, folder: PathBuf, now_ms: f64) -> Result<PathBuf, String> {
+pub(crate) fn new_project_in(hub: &mut Hub, places: &Places, folder: PathBuf, now_ms: f64) -> Result<PathBuf, String> {
     let span = tracing::info_span!("home.new_project", folder = tracing::field::Empty, ms = tracing::field::Empty).entered();
     let started = std::time::Instant::now();
     crate::machines::back_first(hub, places, now_ms)?;
@@ -552,6 +572,13 @@ pub fn open_project(hub: &mut Hub, places: &std::rc::Rc<Places>, path: &Path, no
                 // An import has no session folder until its first save.
                 places.locks.has_no_folder();
             } else {
+                // Where it was in the Session that has just let go of it.
+                if let Some(seconds) = crate::machines::left_at(&folder, false)
+                    && let Err(why) =
+                        transport::Transport::execute(&*hub.engine().transport, transport::TransportAction::SeekNow { seconds })
+                {
+                    tracing::debug!(%why, "the song isn't where it was left");
+                }
                 places.is_open(folder);
             }
             Ok(())
@@ -1050,6 +1077,7 @@ pub fn LauncherPanel() -> Element {
     // The mode Ignition's first tab is put in when asked (a gallery's page).
     let mut ignition_start = use_signal(|| None::<launcher_model::ignition::Mode>);
     use_context_provider(|| IgnitionStart(ignition_start));
+    use_context_provider(session_touch::Stay::new);
     // Whether Ignition's tabs show the visualizer: one choice for the
     // Ignition tabs together (no other tab has it).
     let visualizer = use_signal(|| true);
@@ -1338,6 +1366,11 @@ pub fn LauncherPanel() -> Element {
                     go(here.step_song(by, songs));
                 }
             }
+            // A window's own layout has no way back on a phone: its pages stay.
+            Does::PlaySetlist { on: Some(_), .. } if cfg!(feature = "phone") => {
+                let here = at.peek().clone();
+                go(Where { sheet: false, ..here });
+            }
             does => act(&screen, does),
         }
     };
@@ -1361,7 +1394,8 @@ pub fn LauncherPanel() -> Element {
             }
         });
     }
-    // The set playing on to its next song: Home's chart and lyrics follow.
+    // The set playing on to its next song, or gone to another on Session's
+    // own pages: Home follows, or its next page would bring the old one back.
     {
         let screen = screen.clone();
         let mut go = go.clone();
@@ -1377,7 +1411,9 @@ pub fn LauncherPanel() -> Element {
             else {
                 return;
             };
-            if (matches!(here.tab(), Some(Tab::Chart | Tab::Lyrics)) || here.drives_the_engine()) && here.song != n {
+            let follows =
+                matches!(here.tab(), Some(Tab::Chart | Tab::Lyrics)) || here.set() == Some(TabSet::Session) || here.drives_the_engine();
+            if follows && here.song != n {
                 go(Where { song: n, ..here });
             }
         });
@@ -1481,7 +1517,7 @@ pub fn LauncherPanel() -> Element {
     });
     rsx! {
         // The desktop's title bar has the set's switcher (setlist-bar); a phone's has none.
-        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone"), foot: !alone, touch: crate::touch_session::is_touched(width()).then_some(launcher_view::TouchTabs { records: true }) }
+        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone"), foot: !alone, touch: crate::touch_session::is_touched(width()) }
         crate::songs_drive::Away { away: songs_away }
     }
 }
@@ -1948,7 +1984,7 @@ pub fn starts_on_launcher(path: Option<&Path>, setlists: &[String], stage_desk: 
 /// `tab=chart|lyrics|setlist` and `song=N` (its place among the set's
 /// songs), comma-separated. Anything else: none.
 fn starting_at(asked: &str) -> Option<Where> {
-    use launcher_model::navigation::{Place, TabSet};
+    use launcher_model::navigation::Place;
     let field = |name: &str| asked.split(',').find_map(|part| part.trim().strip_prefix(name)?.strip_prefix('='));
     // Any tab of the pill's sets, by its name ("chart", "ignition"); `set=`
     // says whose when two share one ("fx" is Session's, `set=ignition`

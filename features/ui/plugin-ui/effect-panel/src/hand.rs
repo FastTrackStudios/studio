@@ -1,6 +1,7 @@
 //! A hand on a panel: what a window's presses, moves, wheel and keys do to
 //! it. The standard controls first (a double-click on a parameter resets
-//! it, Alt+double-click types its value), everything else to the face.
+//! it, Alt+double-click types its value; on a band's point in the EQ that is
+//! its gain), everything else to the face.
 
 use crate::surface::{KeyPress, PanelSurface};
 use crate::view::Change;
@@ -107,7 +108,9 @@ impl Hand {
             touched: parameter.clone(),
             ..Heard::default()
         };
-        if double && let Some(address) = parameter {
+        // A point that stands at a level keeps its place: only the level goes
+        // back, or is typed.
+        if double && let Some(address) = parameter.or_else(|| panel.level_at(x, y)) {
             if press.mods.option {
                 self.types = Some(panel.said(&address));
             } else {

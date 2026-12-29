@@ -22,9 +22,10 @@ impl Engine {
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         match action {
             // A snapshot put back says what it has that the song no longer
-            // does (gone, or its number another's now), which was left alone,
-            // and the effects added since, which it switched off. A track
-            // added beside one of its name says what it's called.
+            // does (gone, or its number another's now) and what the song has
+            // that it hadn't, both left alone; one compared, the effects added
+            // since, which it switched off. A track added beside one of its
+            // name says what it's called.
             Action::MixSnapshot(_) | Action::Track(track::TrackAction::AddTrack { .. }) => {
                 let project = action.project().expect("each of these is a project action");
                 let report = edit_report(&self.project.state(), &project);
@@ -659,9 +660,10 @@ pub fn edit_report(state: &ProjectState, action: &ProjectAction) -> Option<serde
 }
 
 /// What a snapshot `action` leaves otherwise than its mix alone would say:
-/// what it has that `state` doesn't (`missing`), and each effect added since,
-/// which it switches off (`switched_off`). Nothing when there's neither, when
-/// it's refused, or puts nothing back.
+/// what it has that `state` doesn't (`missing`), what was made since and
+/// stays as it is (`newer`: tracks, sends, effects), and each effect a compare
+/// switches off (`switched_off`). Nothing when there's none of it, when it's
+/// refused, or puts nothing back.
 fn snapshot_report(state: &ProjectState, action: &mix_snapshot::SnapshotAction) -> Option<serde_json::Value> {
     if !matches!(
         action,
@@ -674,11 +676,26 @@ fn snapshot_report(state: &ProjectState, action: &mix_snapshot::SnapshotAction) 
     if !recall.missing.is_empty() {
         report.insert("missing".into(), serde_json::json!(recall.missing));
     }
-    let off = recall.switched_off.iter().filter_map(|id| {
-        let (owner, _, block) = state.effects.block(id.0)?;
-        Some(serde_json::json!({ "effect": id, "owner": owner, "name": block.name }))
-    });
-    let off: Vec<_> = off.collect();
+    let effects = |ids: &[effect_chains::BlockId]| -> Vec<serde_json::Value> {
+        let named = ids.iter().filter_map(|id| {
+            let (owner, _, block) = state.effects.block(id.0)?;
+            Some(serde_json::json!({ "effect": id, "owner": owner, "name": block.name }))
+        });
+        named.collect()
+    };
+    if !recall.newer.is_empty() {
+        let tracks = recall.newer.tracks.iter().filter_map(|id| state.tracks.get(*id));
+        let sends = recall.newer.sends.iter().filter_map(|id| state.routing.send(*id));
+        report.insert(
+            "newer".into(),
+            serde_json::json!({
+                "tracks": tracks.map(|track| serde_json::json!({ "track": track.id, "name": track.name })).collect::<Vec<_>>(),
+                "sends": sends.map(|send| serde_json::json!({ "send": send.id, "from": send.from, "to": send.to })).collect::<Vec<_>>(),
+                "effects": effects(&recall.newer.effects),
+            }),
+        );
+    }
+    let off = effects(&recall.switched_off);
     if !off.is_empty() {
         report.insert("switched_off".into(), off.into());
     }

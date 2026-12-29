@@ -2314,11 +2314,31 @@ fn armed_panel_rides_send_the_same_values_as_the_mixer_without_setting_the_balan
 
 #[test]
 fn panel_fx_and_sends_open_without_changing_the_route() {
-    let mut panel = Panel::new(scene());
+    let scene = scene();
+    let mut panel = Panel::new(scene.clone());
     let down = |x| press(Point { x, y: 12. }, tool::Held::default());
+    let field = Rect {
+        x: -86.0,
+        y: 4.0,
+        w: 20.0,
+        h: 20.0,
+    };
     assert_eq!(
         panel.input(&panel_geometry(), &down(-76.)),
-        Out::Commit(vec![Act::Open(Opens::Effects(GUITAR))])
+        Out::Commit(vec![Act::AddEffect { track: GUITAR, field }]),
+        "none yet: the ones to add, under the button"
+    );
+    let owner = effect_chains::Owner::Track(GUITAR);
+    let (_, added) = mixer_view_model::inserts::add(&scene.borrow().project, owner, "fts:eq").expect("an EQ to add");
+    let mixer_view_model::Edit::Project(added) = added else {
+        panic!("the project's own: {added:?}")
+    };
+    let with = scene.borrow().project.apply(&added).expect("added");
+    scene.borrow_mut().project = with;
+    assert_eq!(
+        panel.input(&panel_geometry(), &down(-76.)),
+        Out::Commit(vec![Act::Open(Opens::Effects(GUITAR))]),
+        "with one, its window"
     );
     assert_eq!(
         panel.input(&panel_geometry(), &down(-16.)),

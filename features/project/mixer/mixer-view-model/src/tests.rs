@@ -613,7 +613,7 @@ mod hit {
             (Control::Notes, Press::Type(Entry::Notes)),
             (Control::Readout, Press::Type(Entry::Volume)),
             (Control::Folder, Press::Nothing),
-            (Control::Clip, Press::Nothing),
+            (Control::Clip, Press::ClearClips),
         ];
         assert_eq!(table.len(), Control::ALL.len(), "the table names every control");
         for (control, expected) in table {

@@ -187,6 +187,8 @@ pub struct Headless {
     repeating: bool,
     /// Presses are a finger's ([`Headless::by_finger`]).
     finger: bool,
+    /// They are another finger's, the first still down.
+    second: bool,
 }
 
 /// How far, in pixels, Blitz lets two presses be apart and still count as
@@ -233,6 +235,7 @@ impl Headless {
             ran: false,
             repeating: false,
             finger: false,
+            second: false,
         };
         headless.settle(now_ms);
         headless
@@ -245,6 +248,12 @@ impl Headless {
     /// The presses after are a finger's on a touch screen, or (false) the mouse's.
     pub fn by_finger(&mut self, finger: bool) {
         self.finger = finger;
+    }
+
+    /// The presses after are a second finger's, the first one's still down,
+    /// or (false) the first's again.
+    pub fn by_second_finger(&mut self, second: bool) {
+        self.second = second;
     }
 
     /// The window made `size` layout pixels, and laid out again.
@@ -335,11 +344,11 @@ impl Headless {
     fn pointer_event_of(&self, at: At, button: MouseEventButton, buttons: MouseEventButtons) -> BlitzPointerEvent {
         BlitzPointerEvent {
             id: if self.finger {
-                BlitzPointerId::Finger(1)
+                BlitzPointerId::Finger(if self.second { 2 } else { 1 })
             } else {
                 BlitzPointerId::Mouse
             },
-            is_primary: true,
+            is_primary: !self.second,
             coords: PointerCoords {
                 page_x: at.0,
                 page_y: at.1,

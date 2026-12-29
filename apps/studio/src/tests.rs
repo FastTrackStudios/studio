@@ -21,6 +21,7 @@ mod kept_view;
 mod keys;
 mod late_parts;
 mod launcher;
+mod laptop;
 mod layout;
 mod library;
 #[cfg(feature = "showcase")]

@@ -705,6 +705,18 @@ pub struct ColumnState {
     /// there (owner, 2026-12-15).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub released: Vec<(String, f64)>,
+    /// How strong each of those was as it was let go, where that isn't full:
+    /// it falls away from there though the column is full again since.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub released_level: BTreeMap<String, f32>,
+}
+
+impl ColumnState {
+    /// How strong `effect` falls away, let go.
+    #[must_use]
+    pub fn released_level(&self, effect: &str) -> f32 {
+        self.released_level.get(effect).copied().unwrap_or(1.0)
+    }
 }
 
 /// Every column, live: what's selected, by whom, with what; and the
@@ -1080,12 +1092,16 @@ impl Live {
                 let was_down = state.effects.iter().any(|e| e == effect);
                 state.effects.retain(|e| e != effect);
                 state.released.retain(|(e, _)| e != effect);
+                state.released_level.remove(effect);
                 if *down {
                     state.effects.push(effect.clone());
                     state.flashed = since;
                 } else {
                     if let (true, Some(at)) = (was_down, since) {
                         state.released.push((effect.clone(), at));
+                        if state.params.level < 1.0 {
+                            state.released_level.insert(effect.clone(), state.params.level);
+                        }
                     }
                     if state.held.is_empty() && state.effects.is_empty() {
                         state.flashed = None;

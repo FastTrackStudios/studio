@@ -186,7 +186,9 @@ impl ClapHost {
             let given = state.give_audio(instance)?;
             let (sender, receiver) = architect::rt::commands::<ParameterIn>(QUEUE);
             for value in &given.waiting {
-                let _ = sender.send(*value);
+                if sender.send(*value).is_ok() && value.at == 0 {
+                    given.link.immediate.store(true, Ordering::Release);
+                }
             }
             let (producer, consumer) = rtrb::RingBuffer::new(QUEUE);
             *lock(&given.link.queue) = Some(sender);
@@ -637,13 +639,13 @@ fn reload_one(state: &mut main_thread::State, instance: InstanceId, copy: &Path,
     if hosted.out {
         // Its sound is in the graph: the new build goes in under it.
         let link = Arc::clone(&hosted.link);
-        let saved = state.save_state(instance).unwrap_or_default();
+        let saved = state.save_state(instance).map_err(|why| why.to_string())?;
         state.swap_in(instance, copy, &saved)?;
         return Ok((link, saved.len() as u64));
     }
     let (plugin, lifecycle) = (hosted.plugin.clone(), hosted.lifecycle.clone());
     let editor = hosted.editor.is_some();
-    let saved = state.save_state(instance).unwrap_or_default();
+    let saved = state.save_state(instance).map_err(|why| why.to_string())?;
     if editor {
         let _ = state.close_editor(instance);
     }

@@ -46,11 +46,13 @@ impl By {
 }
 
 /// Which way an edit went through the undo.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub enum Way {
     /// A step of its own.
     #[default]
     New,
+    /// A mix gone back to: a step of its own that says what it left.
+    Back(mix_snapshot::SnapshotAction),
     Undo,
     Redo,
 }
@@ -60,6 +62,7 @@ impl Way {
         match action.project() {
             Some(project::ProjectAction::History(project::HistoryAction::Undo)) => Way::Undo,
             Some(project::ProjectAction::History(project::HistoryAction::Redo)) => Way::Redo,
+            Some(project::ProjectAction::Snapshot(recall @ mix_snapshot::SnapshotAction::RecallSnapshot { .. })) => Way::Back(recall),
             _ => Way::New,
         }
     }
@@ -77,7 +80,7 @@ pub struct Line {
 }
 
 /// A step made and not described yet.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Made {
     by: By,
     way: Way,
@@ -147,7 +150,12 @@ impl Steps {
             let words = said.map_or_else(|| "A setting changed".to_owned(), |said| said.words);
             for Made { by, way, at } in made {
                 let (words, kind) = match way {
-                    Way::New => {
+                    Way::New | Way::Back(_) => {
+                        let back = match &way {
+                            Way::Back(recall) => step_words::went_back(now, recall),
+                            _ => None,
+                        };
+                        let words = back.unwrap_or_else(|| words.clone());
                         self.push(Line {
                             by,
                             words: words.clone(),

@@ -60,7 +60,7 @@ mod prelude {
 }
 
 pub use agent_pointer::{AgentPointer, Pointed, PointerInput};
-pub use arrangement_view::{ArrangementView, ItemPictures, PictureMaker, ProjectProp, Renders, Waves};
+pub use arrangement_view::{AddEffect, ArrangementView, ItemPictures, PictureMaker, ProjectProp, Renders, Waves};
 pub use arrangement_view::{Driver, lanes_for};
 pub use found::Found;
 pub use meter::{ArrangementMeter, ArrangementReport};

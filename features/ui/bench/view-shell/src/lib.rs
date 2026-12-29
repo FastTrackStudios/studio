@@ -1157,6 +1157,7 @@ fn use_inserts(bench: &Bench, open: Callback<effect_chains::BlockId>) {
     use_context_provider(|| mixer_view::InsertsHost {
         refused,
         unavailable: unavailable.into(),
+        why_not: None,
         song: bench.project.into(),
         timeline: bench.timeline.into(),
         replace,

@@ -65,6 +65,8 @@ struct Fake {
     moves: Mutex<Vec<TransportAction>>,
     /// What was done by hand; none when they were all taken off.
     hands: Mutex<Vec<Option<Hand>>>,
+    /// What the desks said they're called.
+    names: Mutex<Vec<String>>,
 }
 
 impl Fake {
@@ -74,6 +76,7 @@ impl Fake {
             open: Mutex::default(),
             moves: Mutex::default(),
             hands: Mutex::default(),
+            names: Mutex::default(),
         })
     }
 }
@@ -92,6 +95,10 @@ impl House for Fake {
         }
         let name = if copy { "A song, a copy" } else { "A song" };
         self.open.lock().unwrap().project = Some((project, name.into()));
+        Ok(self.open_now())
+    }
+    fn new_song(&self, name: &str, _bpm: Option<f64>) -> Result<Open, String> {
+        self.open.lock().unwrap().project = Some((8, name.into()));
         Ok(self.open_now())
     }
     fn open_now(&self) -> Open {
@@ -150,7 +157,9 @@ impl House for Fake {
 /// `house` at home for whoever `may` says.
 async fn home(house: Arc<Fake>, key: SecretKey, may: Rights) -> (Endpoint, JoinHandle<()>) {
     let endpoint = endpoint(key, DESK).await;
-    let home = Home::new(house, Arc::new(move |_| may));
+    let names = Arc::clone(&house);
+    let called = move |_, name: &str| names.names.lock().unwrap().push(name.to_owned());
+    let home = Home::new(house, Arc::new(move |_| may), Arc::new(called));
     let answering = tokio::spawn({
         let endpoint = endpoint.clone();
         async move {
@@ -174,7 +183,7 @@ async fn desk(home: &Endpoint) -> (Desk, mpsc::Receiver<Heard>) {
 fn desk_from(endpoint: Endpoint, home: EndpointAddr) -> (Desk, mpsc::Receiver<Heard>) {
     let (heard, hearing) = mpsc::channel();
     let hear = Arc::new(move |news| _ = heard.send(news));
-    (Desk::open(endpoint, home, hear), hearing)
+    (Desk::open(endpoint, home, "Phone".into(), hear), hearing)
 }
 
 /// A cable to `home` that can be pulled out: nobody is told, nothing comes.
@@ -282,6 +291,49 @@ async fn a_desk_opens_a_song_and_plays_it() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_new_song_is_made_there_and_what_an_older_home_doesnt_know_is_said_so() {
+    let (home, _answering) = home(Fake::new(), SecretKey::generate(), Rights::OWN).await;
+    let (desk, hearing) = desk(&home).await;
+    until(&hearing, |heard| (heard == Heard::Up).then_some(()));
+    let new = |name: String| Ask::New { name, bpm: Some(92.0) };
+    let Ok(Answer::Opened(open)) = desk.ask(new("Blue sky".into())).await else {
+        panic!("it's open")
+    };
+    assert_eq!(open.project, Some((8, "Blue sky".into())));
+    // Longer than any ask may be: home hears it, and can't make it out.
+    assert_eq!(desk.ask(new("a".repeat(20_000))).await, Err(AskError::Older));
+    assert_eq!(desk.way(), Way::Up);
+    home.close().await;
+    assert_eq!(desk.ask(Ask::Projects).await, Err(AskError::NotThere));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_gets_there_before_a_home_that_waits_for_it_goes() {
+    let endpoint = endpoint(SecretKey::generate(), DESK).await;
+    let house = Fake::new();
+    let home = Home::new(house.clone(), Arc::new(|_| Rights::OWN), Arc::new(|_, _| {}));
+    home.answered_all().await;
+    let answering = tokio::spawn({
+        let (home, endpoint) = (home.clone(), endpoint.clone());
+        async move {
+            let connection = endpoint.accept().await.expect("somebody calls").await.expect("they're connected");
+            home.answer(connection).await
+        }
+    });
+    let (desk, hearing) = desk(&endpoint).await;
+    until(&hearing, |heard| (heard == Heard::Up).then_some(()));
+    let asked = tokio::spawn(desk.ask(Ask::Open { project: 7, copy: false }));
+    // It has done it, and is on its way to say so.
+    while house.open_now().project.is_none() {
+        tokio::task::yield_now().await;
+    }
+    home.answered_all().await;
+    endpoint.close().await;
+    assert!(matches!(asked.await.unwrap(), Ok(Answer::Opened(_))));
+    assert!(answering.await.unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_who_may_only_listen_changes_nothing() {
     let house = Fake::new();
     let listens = Rights {
@@ -356,14 +408,15 @@ async fn a_line_that_drops_comes_back_by_itself() {
     until(&hearing, |heard| (heard == Heard::Down).then_some(()));
     until(&hearing, |heard| (heard == Heard::Up).then_some(()));
     let hands = async {
-        while house.hands.lock().unwrap().len() < 2 {
+        while house.hands.lock().unwrap().len() < 2 || house.names.lock().unwrap().len() < 2 {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
     tokio::time::timeout(Duration::from_secs(20), hands)
         .await
-        .expect("no hand is left on it");
+        .expect("no hand is left on it, and it says who it is each time");
     assert_eq!(*house.hands.lock().unwrap(), [Some(Hand::Holds(0.5)), None]);
+    assert_eq!(*house.names.lock().unwrap(), ["Phone", "Phone"]);
     assert!(desk.ask(Ask::Projects).await.is_ok());
 }
 

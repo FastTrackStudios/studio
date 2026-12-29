@@ -10,7 +10,7 @@ use std::{
     ffi::{CStr, CString, c_void},
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
@@ -278,10 +278,85 @@ impl IAttributeListTrait for Attributes {
     }
 }
 
+/// One pending value per parameter. A long drag while stopped still leaves
+/// room for the last turn. Only the control side takes the lock in Told.
+#[derive(Default)]
+pub(crate) struct Values {
+    dirty: AtomicBool,
+    slots: Vec<(ParamID, AtomicU64)>,
+}
+
+const EMPTY: u64 = u64::MAX;
+
+impl Values {
+    fn put(&self, id: ParamID, value: f64) {
+        if let Some((_, slot)) = self.slots.iter().find(|(key, _)| *key == id) {
+            slot.store(value.to_bits(), Ordering::Release);
+            self.dirty.store(true, Ordering::Release);
+        }
+    }
+
+    /// Acknowledge only points accepted by a successful process call.
+    pub fn take<const N: usize>(&self, batch: &mut [(usize, u64); N]) -> usize {
+        if !self.dirty.swap(false, Ordering::Acquire) {
+            return 0;
+        }
+        let mut count = 0;
+        for (index, (_, slot)) in self.slots.iter().enumerate() {
+            let bits = slot.load(Ordering::Acquire);
+            if bits != EMPTY {
+                if count == N {
+                    self.dirty.store(true, Ordering::Release);
+                    break;
+                }
+                batch[count] = (index, bits);
+                count += 1;
+            }
+        }
+        count
+    }
+
+    pub fn id(&self, index: usize) -> ParamID {
+        self.slots[index].0
+    }
+
+    pub fn finish(&self, batch: &[(usize, u64)], ok: bool) {
+        if !ok {
+            self.dirty.store(true, Ordering::Release);
+            return;
+        }
+        for &(index, bits) in batch {
+            // A newer turn during process must survive for the next block.
+            let _ = self.slots[index]
+                .1
+                .compare_exchange(bits, EMPTY, Ordering::AcqRel, Ordering::Relaxed);
+        }
+    }
+}
+
+#[derive(Default)]
+struct Delivery {
+    sound: Arc<Values>,
+    edits: BTreeMap<ParamID, f64>,
+}
+
+impl Delivery {
+    fn pending(&self) -> Vec<(ParamID, f64)> {
+        self.edits
+            .iter()
+            .filter_map(|(&id, &value)| {
+                let slot = self.sound.slots.iter().find(|(key, _)| *key == id);
+                slot.is_none_or(|(_, v)| v.load(Ordering::Acquire) != EMPTY).then_some((id, value))
+            })
+            .collect()
+    }
+}
+
 /// What the controller tells the host: its own edits (a person at its
 /// editor), and that it must be restarted or its latency changed.
 #[derive(Default)]
 pub struct Told {
+    delivery: Mutex<Delivery>,
     pub changes: Mutex<Vec<ParameterChange>>,
     pub latency_changed: AtomicBool,
     /// The host is giving it a state or a value: that its values changed is
@@ -290,6 +365,41 @@ pub struct Told {
 }
 
 impl Told {
+    pub fn set(&self, id: ParamID, value: f64, editor: bool) {
+        let mut delivery = self.delivery.lock().unwrap_or_else(PoisonError::into_inner);
+        if editor {
+            delivery.edits.insert(id, value);
+        } else {
+            delivery.edits.remove(&id);
+        }
+        delivery.sound.put(id, value);
+    }
+
+    pub fn pending(&self) -> Vec<(ParamID, f64)> {
+        self.delivery.lock().unwrap_or_else(PoisonError::into_inner).pending()
+    }
+
+    pub(crate) fn replace(&self, initial: Vec<(ParamID, f64)>) -> Arc<Values> {
+        let mut delivery = self.delivery.lock().unwrap_or_else(PoisonError::into_inner);
+        delivery.edits = delivery.pending().into_iter().collect();
+        delivery.sound = Arc::new(Values {
+            slots: initial
+                .into_iter()
+                .map(|(id, value)| (id, AtomicU64::new(delivery.edits.get(&id).copied().unwrap_or(value).to_bits())))
+                .collect(),
+            dirty: AtomicBool::new(true),
+        });
+        Arc::clone(&delivery.sound)
+    }
+
+    pub fn restore(&self, initial: Vec<(ParamID, f64)>, edits: Vec<(ParamID, f64)>) {
+        let mut delivery = self.delivery.lock().unwrap_or_else(PoisonError::into_inner);
+        delivery.edits = edits.into_iter().collect();
+        for (id, value) in initial {
+            delivery.sound.put(id, value);
+        }
+    }
+
     /// `give` the plug-in a state or a value, nothing it says of having
     /// changed with it taken for a person's doing.
     pub fn while_giving<R>(&self, give: impl FnOnce() -> R) -> R {
@@ -338,6 +448,10 @@ impl IComponentHandlerTrait for ComponentHandler {
     }
 
     unsafe fn performEdit(&self, id: ParamID, value: ParamValue) -> tresult {
+        if self.0.giving.load(Ordering::Acquire) {
+            return kResultOk;
+        }
+        self.0.set(id, Normalized::new(value).get(), true);
         self.tell(ParameterChange::Value {
             parameter: ParameterId::Number(id),
             value: Normalized::new(value),

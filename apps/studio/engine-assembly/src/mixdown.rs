@@ -970,7 +970,9 @@ pub(crate) mod album;
 
 impl Engine {
     /// Two independent copies of the same interval, with the snapshot applied
-    /// to one. Never recall or trim the project being played.
+    /// to one. Never recall or trim the project being played. The snapshot is
+    /// heard as a compare hears it: the mix as it was, without what was made
+    /// since.
     pub fn snapshot_pair(&self, id: mix_snapshot::SnapshotId, from: f64) -> Result<[Vec<f32>; 2], String> {
         let mut song = self.mixdown.as_it_is();
         let current = song.song();
@@ -989,16 +991,10 @@ impl Engine {
             Ok(audio)
         };
         let a = play(&song)?;
-        let saved = song
-            .state
-            .apply(
-                &mix_snapshot::SnapshotAction::RecallSnapshot {
-                    id,
-                    scope: None,
-                    only: None,
-                }
-                .into(),
-            )
+        let mut before = song.state.clone();
+        before.snapshots = before.snapshots.comparing(None);
+        let saved = before
+            .apply(&mix_snapshot::SnapshotAction::CompareSnapshot { id }.into())
             .map_err(|why| why.to_string())?;
         // Live hosted state must not override a changed saved setting.
         song.plugins.retain(|(effect, _)| match effect {

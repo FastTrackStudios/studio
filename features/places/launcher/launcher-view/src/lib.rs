@@ -82,12 +82,6 @@ use pages::shows::{SetlistsView, ShowView};
 /// at the foot, the sidebar a drawer.
 pub const PHONE_WIDTH: f64 = 720.0;
 
-/// The Session set's tabs over its thumb's pages: Play, Mixer, Arrange and
-/// the takes, called Record where this device `records`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TouchTabs {
-    pub records: bool,
-}
 /// The sidebar's width.
 pub const SIDEBAR_WIDTH: f64 = 248.0;
 /// The rail's width, logical px.
@@ -231,10 +225,10 @@ pub fn LauncherPage(
     #[props(default = true)]
     places: bool,
     /// The Session set's pages are a thumb's (`session-touch`), on a phone
-    /// or a tablet: laid out as a phone at any width, its tabs named for
-    /// them.
+    /// or a tablet: laid out as a phone at any width, with a foot of their
+    /// own.
     #[props(default)]
-    touch: Option<TouchTabs>,
+    touch: bool,
     /// The tabs this app has no page for: not in the pill.
     #[props(default)]
     without: Vec<Tab>,
@@ -245,9 +239,10 @@ pub fn LauncherPage(
     });
     let here = at();
     // Pressed with a finger: every page's buttons are a thumb's.
-    let finger = touch.is_some();
-    let touch = touch.filter(|_| here.set() == Some(TabSet::Session));
-    let phone = width() <= PHONE_WIDTH || touch.is_some();
+    let finger = touch;
+    let touch = touch && here.set() == Some(TabSet::Session);
+    let phone = width() <= PHONE_WIDTH || touch;
+    let foot = foot && !touch;
     // An app that is its view alone (Ignition): no places beside it; its
     // set is loaded from the foot's button, through the sets sheet.
     let alone = here.app.is_its_view_alone();
@@ -371,7 +366,6 @@ pub fn LauncherPage(
                     Foot {
                         at: here.clone(),
                         phone,
-                        touch,
                         without: without.clone(),
                         cued: order.read().as_ref().is_some_and(|order| order.cued),
                         playing,
@@ -391,7 +385,7 @@ pub fn LauncherPage(
                 }
             }
             if here.sheet {
-                MoreSheet { app: here.app, on_press }
+                MoreSheet { app: here.app, thumb: finger || phone, on_press }
             }
             if alone && choosing() {
                 SetsSheet { choices: set_choices(&listed, &here), realtime: matches!(here.top(), Some(Opened::Realtime)), on_press, on_look: move |id| looking.set(Some(id)), on_close: move |()| choosing.set(false) }

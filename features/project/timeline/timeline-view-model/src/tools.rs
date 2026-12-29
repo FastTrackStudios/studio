@@ -69,6 +69,12 @@ pub enum Act {
         track: TrackId,
         field: tool::Rect,
     },
+    /// The effects this track can be given, listed under its FX button
+    /// (`field`, in the tools' coordinates): it has none to open.
+    AddEffect {
+        track: TrackId,
+        field: tool::Rect,
+    },
     /// What was double-clicked, opened in its editor (the window's).
     Open(Opens),
     /// An action by name, as a tool of yours asks for it (`live`: a
@@ -1608,6 +1614,26 @@ pub fn track_name_at(geometry: &Geometry, at: Point) -> Option<&str> {
     (!row.flag("renaming") && !name.is_empty()).then_some(name)
 }
 
+/// The control of a track's row under `at`, and its row.
+#[must_use]
+pub fn row_control_at(geometry: &Geometry, at: Point) -> Option<(&tool::Anchor, &tool::Anchor)> {
+    let under = geometry.at(at);
+    let find = |is: fn(&str) -> bool| under.iter().copied().find(|anchor| is(&anchor.kind));
+    find(|kind| kind.starts_with("tcp-row@")).zip(find(|kind| kind == "tcp-row"))
+}
+
+/// What a pointer resting on `control` of `row` ([`row_control_at`]) is told.
+#[must_use]
+pub fn row_says(scene: &Scene, (control, row): (&tool::Anchor, &tool::Anchor)) -> Option<String> {
+    let control = control.kind.strip_prefix("tcp-row@")?;
+    if row.flag("master") {
+        return mixer_view_model::tip::row_tip(control, &mixer_view_model::master(&scene.project));
+    }
+    let id = mixer::StripId::Track(TrackId(row.num("track") as u64));
+    let strips = mixer_view_model::strips(&scene.project, Some(&scene.timeline));
+    mixer_view_model::tip::row_tip(control, strips.iter().find(|strip| strip.id == id)?)
+}
+
 /// The envelope lane under `at`: its id, the box it's drawn in, and where
 /// the point is on it (0 at the foot, 1 at the top, inside its 2 px pads).
 pub fn on_lane(geometry: &Geometry, at: Point) -> Option<(automation::EnvelopeId, tool::Rect, f64)> {
@@ -2418,7 +2444,16 @@ impl Panel {
         let mixed = |edit: Option<mixer_view_model::Edit>| edit.map(Edit::from);
         let alone = mixer_view_model::pointer::pressed_alone(mixer_view_model::pointer::keys(keys));
         let edit = match (control, strip.as_ref()) {
-            (Some("fx"), _) => return Out::Commit(vec![Act::Open(Opens::Effects(track))]),
+            // A track's effects: the first one's window, or the ones to add.
+            (Some("fx"), _) => {
+                let field = under.iter().find(|anchor| anchor.kind == "tcp-row@fx").map(|anchor| anchor.rect);
+                let chain = scene.project.effects.chain(effect_chains::Owner::Track(track));
+                let bare = chain.is_none_or(|chain| chain.lanes.iter().all(|lane| lane.blocks.is_empty()));
+                return Out::Commit(vec![match field {
+                    Some(field) if bare => Act::AddEffect { track, field },
+                    _ => Act::Open(Opens::Effects(track)),
+                }]);
+            }
             (Some("routing"), _) if !keys.alt => {
                 return Out::Commit(vec![Act::Menu {
                     target: Target::Sends(track),

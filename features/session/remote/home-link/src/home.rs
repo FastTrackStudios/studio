@@ -23,13 +23,16 @@ use n0_future::{
     task,
     time::{self, Instant, MissedTickBehavior},
 };
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::{Semaphore, mpsc, watch};
 use track::TrackId;
 
 use crate::{DONE, NOT_LET_IN, PATIENCE, frame};
 
 /// What the device with this key may do.
 pub type May = Arc<dyn Fn(EndpointId) -> Rights + Send + Sync>;
+/// Told what the device with this key says it's called, once a line. It may
+/// take its time.
+pub type Called = Arc<dyn Fn(EndpointId, &str) + Send + Sync>;
 
 /// How often the desk is told how the transport and the meters are.
 const TELLS: Duration = Duration::from_millis(40);
@@ -37,18 +40,51 @@ const TELLS: Duration = Duration::from_millis(40);
 const ANYWAY: Duration = Duration::from_secs(1);
 /// Asks answered at once, for one desk.
 const AT_ONCE: usize = 4;
+/// The longest a name is, in bytes.
+const MOST_NAME: usize = 1024;
 
 /// Answers every desk. Clone it to share it.
 #[derive(Clone)]
 pub struct Home {
     house: Arc<dyn House>,
     may: May,
+    called: Called,
+    /// Asks whose answer hasn't got there yet.
+    under_way: watch::Sender<usize>,
+}
+
+/// One of them.
+struct UnderWay(watch::Sender<usize>);
+
+impl UnderWay {
+    fn begins(count: &watch::Sender<usize>) -> UnderWay {
+        count.send_modify(|asks| *asks += 1);
+        UnderWay(count.clone())
+    }
+}
+
+impl Drop for UnderWay {
+    fn drop(&mut self) {
+        self.0.send_modify(|asks| *asks -= 1);
+    }
 }
 
 impl Home {
     #[must_use]
-    pub fn new(house: Arc<dyn House>, may: May) -> Home {
-        Home { house, may }
+    pub fn new(house: Arc<dyn House>, may: May, called: Called) -> Home {
+        Home {
+            house,
+            may,
+            called,
+            under_way: watch::Sender::new(0),
+        }
+    }
+
+    /// Until every answer has got there: a line that's closed sooner takes
+    /// the last ones with it.
+    pub async fn answered_all(&self) {
+        // `self` has the sender, so it's never gone.
+        _ = self.under_way.subscribe().wait_for(|asks| *asks == 0).await;
     }
 
     /// See to `connection`, which asked for [`crate::DESK`], until it ends.
@@ -66,6 +102,7 @@ impl Home {
                 () = self.tell(sending, &done, refusals) => {}
                 () = self.hear(who, receiving, &done, &refused) => {}
                 () = self.asked(who, &connection) => {}
+                () = self.named(who, &connection) => {}
             }
             self.house.hands_off();
         }
@@ -122,6 +159,19 @@ impl Home {
         }
     }
 
+    /// Its name, which may not be the one it was paired by. The line goes on
+    /// without one: a device from before this says none.
+    async fn named(&self, who: EndpointId, connection: &Connection) {
+        if let Ok(mut receiving) = connection.accept_uni().await
+            && let Some(name) = frame::read(&mut receiving, MOST_NAME).await
+            && let Ok(name) = String::from_utf8(name)
+        {
+            let called = Arc::clone(&self.called);
+            tokio::task::spawn_blocking(move || called(who, &name));
+        }
+        std::future::pending::<()>().await;
+    }
+
     async fn asked(&self, who: EndpointId, connection: &Connection) {
         let room = Arc::new(Semaphore::new(AT_ONCE));
         while let Ok((mut sending, mut receiving)) = connection.accept_bi().await {
@@ -129,8 +179,9 @@ impl Home {
                 return;
             };
             let home = self.clone();
+            let under_way = UnderWay::begins(&self.under_way);
             task::spawn(async move {
-                let _place = place;
+                let _under_way = under_way;
                 let ask = time::timeout(PATIENCE, frame::read(&mut receiving, MOST_ASKED)).await;
                 let Some(ask) = ask.ok().flatten().and_then(|bytes| hear_said::<Ask>(&bytes).ok()) else {
                     return;
@@ -138,7 +189,11 @@ impl Home {
                 let answer = tokio::task::spawn_blocking(move || told(&home.answered(who, ask))).await;
                 if let Ok(answer) = answer {
                     frame::write(&mut sending, &answer).await;
-                    let _: Result<(), _> = sending.finish();
+                    drop(place);
+                    if sending.finish().is_ok() {
+                        // Until it's there, or nobody is.
+                        _ = time::timeout(PATIENCE, sending.stopped()).await;
+                    }
                 }
             });
         }
@@ -150,6 +205,10 @@ impl Home {
             _ if !may.edit => Answer::Refused("this computer may only listen".into()),
             Ask::Projects => Answer::Projects(self.house.projects()),
             Ask::Open { project, copy } => match self.house.open(project, copy) {
+                Ok(open) => Answer::Opened(open),
+                Err(why) => Answer::Refused(why),
+            },
+            Ask::New { name, bpm } => match self.house.new_song(&name, bpm) {
                 Ok(open) => Answer::Opened(open),
                 Err(why) => Answer::Refused(why),
             },

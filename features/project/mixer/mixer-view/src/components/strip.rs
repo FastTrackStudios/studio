@@ -84,6 +84,17 @@ pub fn strip_width(look: &Look) -> f32 {
         .map_or(86.0, |(w, _)| w as f32)
 }
 
+/// What a strip may be where there's room, px.
+const WIDER: [f32; 3] = [120.0, 108.0, 96.0];
+
+/// How wide each of `count` strips is in a mixer `room` wide: `own`, the
+/// look's, and wider while they all still fit. In steps, so that a track
+/// more or less seldom changes every strip.
+pub(crate) fn width_in(own: f32, count: usize, room: f64) -> f32 {
+    let fits = |width: &f32| *width > own && f64::from(*width) * count.max(1) as f64 <= room;
+    WIDER.into_iter().find(fits).unwrap_or(own)
+}
+
 /// A gain as a strip's readout says it: dB, or `-inf`.
 pub(crate) fn level_label(gain: f64) -> String {
     let db = if gain > 0.0 { 20.0 * gain.log10() } else { f64::NEG_INFINITY };
@@ -119,8 +130,9 @@ pub(crate) fn travel(level: f32) -> f64 {
     level_scale::meter_norm(db).clamp(0.0, 1.0)
 }
 
-/// `track`'s fields for `mcp.strip`: what the spec lists for it.
-pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Levels, hover: Option<&'static str>) -> Values {
+/// `track`'s fields for `mcp.strip`: what the spec lists for it, in a strip
+/// `width` by `height`.
+pub(crate) fn strip_values(look: &Look, track: &Track, (width, height): (f32, f32), levels: Levels, hover: Option<&'static str>) -> Values {
     let own = track.color.map(|c| Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
     let colour = look.track(own);
     let tint = own.map_or(look.mixer.strip, |_| look.mixer.strip.mix(colour, look.tracks.tint));
@@ -129,15 +141,16 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
     // Keep fitting off the meter paint path. Console has a one-pixel
     // inset and tighter tracking on the compact face. Keep the full name
     // in track.name for editing and themes that supply their own layout.
-    let (name, size) = ::theme::pages::fit_label(&track.name, f64::from(strip_width(look)) - 2., 11., 9., -0.4);
+    let (name, size) = ::theme::pages::fit_label(&track.name, f64::from(width) - 2., 11., 9., -0.4);
     // A tall strip has a section for its sends, a short one the space
     // beside its routing.
-    let send_room = if height >= 480.0 { 36.0 } else { 26.0 };
+    let send_room = if height >= 480.0 { f64::from(width) - 50.0 } else { 26.0 };
     let values = Values::new()
         .text("track.name", &track.name)
         .text("track.label", &name)
         .num("track.label_size", size)
-        .num("track.number", f64::from(track.index + 1))
+        // The master is in no row of the song: it has no number.
+        .num("track.number", if track.is_track() { f64::from(track.index + 1) } else { 0.0 })
         .color("track.color", colour)
         .flag("track.has_color", own.is_some())
         .flag("track.selected", track.selected)
@@ -227,11 +240,7 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
     };
     // Its groups' slots, as REAPER numbers them: `1`, `1 3`.
     let slots = |slots: &[u32]| slots.iter().map(u32::to_string).collect::<Vec<_>>().join(" ");
-    let values = if track.groups.is_empty() {
-        values
-    } else {
-        values.text("track.group", &slots(&track.groups))
-    };
+    let values = values.text("track.group", &slots(&track.groups));
     if track.vcas.is_empty() {
         values
     } else {
@@ -255,6 +264,7 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
     let look = use_look();
     let meters = mixer_store::use_meters();
     let guid = track.guid.clone();
+    let lamps = meters.clone();
     let signal = use_memo(use_reactive!(|guid| meters.signal(&guid)));
     let levels = signal()();
     let mut hover = use_signal(|| None::<&'static str>);
@@ -267,7 +277,7 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
     // The size the strip was painted at (layout's), once it has been.
     let mut painted = use_signal(|| (f64::from(width), f64::from(height)));
     let size = *painted.read();
-    let values = strip_values(&look, &track, size.1 as f32, levels, hover()).text("ui.pressed", pressed(&track.guid, drafts));
+    let values = strip_values(&look, &track, (width, size.1 as f32), levels, hover()).text("ui.pressed", pressed(&track.guid, drafts));
     // Where its hit areas are at that size: the boxes scripts point at.
     let places = look.pages.places(STRIP, size, &values);
     let ink = ::theme::pages::paint_of(look.chrome.text);
@@ -324,7 +334,7 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
                 {
                     let name = control.name();
                     let at = places.target(name).unwrap_or_default();
-                    let track = track.clone();
+                    let (track, lamps) = (track.clone(), lamps.clone());
                     rsx! {
                         div {
                             key: "{name}",
@@ -340,6 +350,7 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
                                         toggle.call(());
                                     }
                                 }
+                                Press::ClearClips => lamps.clear_clips(),
                                 Press::Open(hit::Menu::Input) => choosing_input.set(Some((at.x0, at.y1))),
                                 // The other lists and typed entry: their hosts
                                 // land with #856 and #904.
@@ -361,6 +372,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn strips_take_the_room_there_is_and_no_more() {
+        assert_eq!(width_in(86.0, 12, 0.0), 86.0, "not laid out yet");
+        assert_eq!(width_in(86.0, 12, 1440.0), 120.0);
+        assert_eq!(width_in(86.0, 30, 3440.0), 108.0);
+        assert_eq!(width_in(86.0, 40, 3440.0), 86.0, "none is scrolled out for it");
+        assert_eq!(width_in(140.0, 2, 3440.0), 140.0, "a look's own, when wider");
+    }
+
+    #[test]
     fn strip_labels_keep_the_bus_suffix_and_the_full_editable_name() {
         let look = ::theme::Look::fts();
         for (name, size) in [
@@ -369,7 +389,7 @@ mod tests {
             ("Vocal doubles and harmony returns BUS", 9.),
         ] {
             let track = Track::new(track::TrackId(1), 0, name);
-            let values = strip_values(&look, &track, 300., Levels::default(), None);
+            let values = strip_values(&look, &track, (86.0, 300.), Levels::default(), None);
             assert_eq!(values.text_of("track.name"), Some(name));
             assert_eq!(values.num_of("track.label_size"), Some(size));
             let label = values.text_of("track.label").unwrap();
@@ -404,7 +424,7 @@ mod tests {
         }
         let look = ::theme::Look::fts();
         let track = Track::new(track::TrackId(1), 0, "Kick");
-        for name in strip_values(&look, &track, 371.0, Levels::default(), None).named() {
+        for name in strip_values(&look, &track, (86.0, 371.0), Levels::default(), None).named() {
             assert!(
                 part.fields.contains(&name),
                 "the strip hands {name}, which the spec doesn't list for mcp.strip"
@@ -425,7 +445,7 @@ mod tests {
             vcas: vec![2],
             ..Track::new(track::TrackId(1), 0, "Kick")
         };
-        let values = strip_values(&look, &track, 371.0, Levels::default(), None);
+        let values = strip_values(&look, &track, (86.0, 371.0), Levels::default(), None);
         let bound = values.named();
         for field in part.fields {
             assert!(
@@ -446,7 +466,7 @@ mod tests {
             vcas: vec![2],
             ..Track::new(track::TrackId(1), 0, "Kick")
         };
-        for name in strip_values(&look, &track, 371.0, Levels::default(), None).named() {
+        for name in strip_values(&look, &track, (86.0, 371.0), Levels::default(), None).named() {
             assert!(
                 crate::USES.fields.contains(&name),
                 "the strip hands {name}, which USES doesn't declare"
@@ -461,7 +481,13 @@ mod tests {
         let pack = r##"<Document><Page name="mcp.strip"><Frame name="Strip" w=60 h=300 bind:h="h"><Rectangle name="Ground" w=60 h=300 bind:h="h" fill="#202020" /><Frame name="@mute" x=0 y=0 w=60 h=20 /><Frame name="@fader" x=0 y=20 w=60 h=200 /></Frame></Page></Document>"##;
         let pages = ::theme::pages::Pages::compile(&[("mine.frame", pack)], None).expect("compiles over FTS");
         let look = ::theme::Look::fts();
-        let values = strip_values(&look, &Track::new(track::TrackId(1), 0, "Kick"), 300.0, Levels::default(), None);
+        let values = strip_values(
+            &look,
+            &Track::new(track::TrackId(1), 0, "Kick"),
+            (86.0, 300.0),
+            Levels::default(),
+            None,
+        );
         let places = pages.places(STRIP, (60.0, 300.0), &values);
         let placed: Vec<&str> = Control::ALL
             .iter()
@@ -489,7 +515,7 @@ mod tests {
         track.armed = true;
         track.record_input = Some(mixer::Input::Audio { channel: 0 });
         track.send = Some(to_the_verb());
-        let values = strip_values(&look, &track, 900.0, Levels::default(), None);
+        let values = strip_values(&look, &track, (86.0, 900.0), Levels::default(), None);
         let places = look.pages.places(STRIP, (86.0, 900.0), &values);
         let missing: Vec<&str> = Control::ALL
             .iter()
@@ -503,7 +529,7 @@ mod tests {
     fn the_readout_is_the_gain_in_decibels() {
         let look = ::theme::Look::fts();
         let mut track = Track::new(track::TrackId(1), 0, "Kick");
-        let readout = |track: &Track| strip_values(&look, track, 371.0, Levels::default(), None).key();
+        let readout = |track: &Track| strip_values(&look, track, (86.0, 371.0), Levels::default(), None).key();
         assert!(readout(&track).contains("\"0.0\""), "unity reads 0.0");
         track.volume = 0.5;
         assert!(readout(&track).contains("\"-6.0\""), "half the gain reads -6.0");
@@ -513,7 +539,7 @@ mod tests {
     /// its page draws it.
     fn drawn(track: &Track, pressed: &str, height: f64) -> String {
         let look = ::theme::Look::fts();
-        let values = strip_values(&look, track, height as f32, Levels::default(), None).text("ui.pressed", pressed);
+        let values = strip_values(&look, track, (86.0, height as f32), Levels::default(), None).text("ui.pressed", pressed);
         look.pages
             .draw(STRIP, (86.0, height), &values, "k", look.chrome.text, &mut |_, _| {})
             .expect("drawn")
@@ -542,7 +568,7 @@ mod tests {
         let look = ::theme::Look::fts();
         let track = Track::new(track::TrackId(1), 0, "Kick");
         for height in [340.0, 479.0, 480.0, 800.0] {
-            let values = strip_values(&look, &track, height as f32, Levels::default(), None);
+            let values = strip_values(&look, &track, (86.0, height as f32), Levels::default(), None);
             let places = look.pages.places(STRIP, (86.0, height), &values);
             let at = |name: &str| places.target(name).unwrap_or_else(|| panic!("@{name}, {height} px"));
             let (readout, fader) = (at("readout"), at("fader"));
@@ -606,7 +632,7 @@ mod tests {
         let look = ::theme::Look::fts();
         let mut track = Track::new(track::TrackId(1), 0, "Kick");
         let (at, size) = (900.0, (86.0, 900.0));
-        let values = |track: &Track| strip_values(&look, track, at, Levels::default(), None);
+        let values = |track: &Track| strip_values(&look, track, (86.0, at), Levels::default(), None);
         let none = look.pages.places(STRIP, size, &values(&track));
         assert_eq!(none.target("send-level"), None);
         assert_eq!(none.target("sends").expect("its button").width(), 74.0);
@@ -624,6 +650,42 @@ mod tests {
         let drawn = look.pages.draw(STRIP, size, &values, "k", look.chrome.text, &mut |_, _| {});
         let svg = drawn.expect("drawn").svg;
         assert!(svg.contains("Verb +2</text>") && svg.contains("-6.0</text>"));
+    }
+
+    /// A tall strip says its own name in its middle, then what it is set to,
+    /// and last where it goes; what it hasn't got is drawn under the pointer.
+    #[test]
+    fn a_tall_strip_says_its_name_and_where_it_goes() {
+        let look = ::theme::Look::fts();
+        let mut track = Track::new(track::TrackId(1), 11, "Kick");
+        track.output = "DRUM BUS".into();
+        let drawn = |track: &Track, width: f32, hover| {
+            let values = strip_values(&look, track, (width, 900.0), Levels::default(), hover);
+            let size = (f64::from(width), 900.0);
+            look.pages
+                .draw(STRIP, size, &values, "k", look.chrome.text, &mut |_, _| {})
+                .expect("drawn")
+                .svg
+        };
+        let svg = drawn(&track, 86.0, None);
+        assert_eq!(svg.matches("Kick</text>").count(), 2, "in the middle and at the foot");
+        assert!(svg.contains("→ DRUM BUS</text>") && svg.contains(">12</text>"));
+        assert!(!svg.contains("+ Send") && !svg.contains("+ Group"));
+        assert!(drawn(&track, 86.0, Some("sends")).contains("+ Send</text>"));
+        assert!(drawn(&track, 86.0, Some("group")).contains("+ Group</text>"));
+
+        track.groups = vec![3];
+        assert!(drawn(&track, 120.0, Some("group")).contains(">3</text>"));
+
+        let master = Track {
+            id: mixer::StripId::MASTER,
+            index: 0,
+            output: String::new(),
+            ..track
+        };
+        let svg = drawn(&master, 86.0, None);
+        assert!(!svg.contains(">1</text>"), "in no row of the song");
+        assert!(!svg.contains('→'), "and goes to no other");
     }
 
     /// A name too long for its strip keeps its start, and the count of the
@@ -652,7 +714,7 @@ mod tests {
         let mut track = Track::new(track::TrackId(1), 0, "Kick");
         track.send = Some(to_the_verb());
         for height in [300.0, 479.0] {
-            let values = strip_values(&look, &track, height as f32, Levels::default(), None);
+            let values = strip_values(&look, &track, (86.0, height as f32), Levels::default(), None);
             let places = look.pages.places(STRIP, (86.0, height), &values);
             let at = |name: &str| places.target(name).unwrap_or_else(|| panic!("@{name}, {height} px"));
             let (to, dots, level) = (at("sends"), at("routing"), at("send-level"));
@@ -666,6 +728,35 @@ mod tests {
         }
     }
 
+    /// At every size a strip is given, a press in the middle of a control is
+    /// that control's.
+    #[test]
+    fn no_control_of_a_strip_is_over_the_middle_of_another() {
+        let look = ::theme::Look::fts();
+        let mut track = Track::new(track::TrackId(1), 0, "Kick");
+        track.send = Some(to_the_verb());
+        track.record_input = Some(mixer::Input::Audio { channel: 2 });
+        for (width, armed) in [86.0, 96.0, 108.0, 120.0]
+            .into_iter()
+            .flat_map(|width| [(width, false), (width, true)])
+        {
+            track.armed = armed;
+            for height in [240.0, 300.0, 340.0, 371.0, 479.0, 480.0, 600.0, 900.0] {
+                let values = strip_values(&look, &track, (width, height), Levels::default(), None);
+                let places = look.pages.places(STRIP, (f64::from(width), f64::from(height)), &values);
+                assert!(places.target("mute").is_some() && places.target("fader").is_some());
+                // (The fader's way is long: its light is at its head.)
+                for (one, at) in places.targets.iter().filter(|(name, _)| name != "fader") {
+                    let over = places
+                        .targets
+                        .iter()
+                        .find(|(other, b)| other != one && other != "fader" && b.contains(at.center()));
+                    assert_eq!(over, None, "{width} by {height}, armed {armed}: over the middle of @{one} {at:?}");
+                }
+            }
+        }
+    }
+
     /// The input is named on a tall strip and dropped on a short one (FTS's
     /// strip, REAPER's shape): the page laid out at the height it's given.
     #[test]
@@ -674,7 +765,7 @@ mod tests {
         let mut track = Track::new(track::TrackId(1), 0, "Bass");
         track.record_input = Some(mixer::Input::Audio { channel: 2 });
         let drawn = |height: f64| {
-            let values = strip_values(&look, &track, height as f32, Levels::default(), None);
+            let values = strip_values(&look, &track, (86.0, height as f32), Levels::default(), None);
             look.pages
                 .draw(STRIP, (86.0, height), &values, "k", look.chrome.text, &mut |_, _| {})
                 .expect("drawn")
@@ -693,7 +784,7 @@ mod tests {
             channel: None,
         });
         track.input_port = Some(mixer::MidiPort::new("in:Keystation 61", "Keystation 61"));
-        let says = |track: &Track| strip_values(&look, track, 800.0, Levels::default(), None).key();
+        let says = |track: &Track| strip_values(&look, track, (86.0, 800.0), Levels::default(), None).key();
         assert!(says(&track).contains("\"Keystation 61\""), "by its name");
         track.input_missing = true;
         assert!(says(&track).contains("\"Missing: Keystation 61\""));
@@ -703,7 +794,7 @@ mod tests {
     fn fts_places_the_controls_a_script_points_at() {
         let look = ::theme::Look::fts();
         let track = Track::new(track::TrackId(1), 0, "Kick");
-        let values = strip_values(&look, &track, 371.0, Levels::default(), None);
+        let values = strip_values(&look, &track, (86.0, 371.0), Levels::default(), None);
         let drawn = look
             .pages
             .draw(STRIP, (86.0, 371.0), &values, "k", look.chrome.text, &mut |_, _| {})

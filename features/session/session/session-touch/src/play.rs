@@ -1,5 +1,5 @@
-//! Play: the section now, how far through it, the section after, the
-//! song's sections to jump to, and the transport under the thumb.
+//! Play: the section now and how far through it, the song's sections and
+//! markers to go to, and the song after. And the set's songs.
 
 use dioxus::prelude::*;
 use progress_view_model::{Song, current, place, seek_to_section, song};
@@ -9,11 +9,13 @@ use tempo_map::TempoMap;
 use time::Seconds;
 use transport::TransportAction;
 
+use crate::Touch;
+use crate::frame::{Frame, Page};
 use crate::icon::{I, Icon};
-use crate::{Choosing, Touch};
+use crate::places::{Flag, MarkRow, Spot, spots};
 
 /// A place this close under a bar line is on it.
-const ON_THE_LINE: f64 = 1e-3;
+pub(crate) const ON_THE_LINE: f64 = 1e-3;
 
 /// The song's facts where it is now.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -160,10 +162,18 @@ pub fn toggle(touch: Touch) {
     touch.run.call(action.into());
 }
 
+/// To `seconds`; not while it records: the take would go on from there.
+pub(crate) fn seek(touch: Touch, seconds: f64) {
+    if !*touch.recording.peek() {
+        touch.run.call(TransportAction::Seek { seconds }.into());
+    }
+}
+
 /// To section `n`; the loop, if it's on, goes with it.
 pub fn jump(touch: Touch, song: &Song, n: usize) {
     let Some(seconds) = seek_to_section(song, n) else { return };
     if *touch.looping.peek()
+        && !*touch.recording.peek()
         && let Some(section) = song.sections.get(n)
     {
         touch.run.call(
@@ -174,15 +184,18 @@ pub fn jump(touch: Touch, song: &Song, n: usize) {
             .into(),
         );
     }
-    touch.run.call(TransportAction::Seek { seconds }.into());
+    seek(touch, seconds);
 }
 
-/// Back or Forward to `seconds`: the section that starts there, as a press
-/// on it.
-fn step(touch: Touch, song: &Song, seconds: f64) {
-    match song.sections.iter().position(|section| section.start == seconds) {
+/// To `seconds`: the section that starts there, as a press on it.
+pub(crate) fn step(touch: Touch, song: &Song, seconds: f64) {
+    match song
+        .sections
+        .iter()
+        .position(|section| (section.start - seconds).abs() < ON_THE_LINE)
+    {
         Some(n) => jump(touch, song, n),
-        None => touch.run.call(TransportAction::Seek { seconds }.into()),
+        None => seek(touch, seconds),
     }
 }
 
@@ -190,16 +203,56 @@ fn step(touch: Touch, song: &Song, seconds: f64) {
 pub fn PlayPage(wide: bool) -> Element {
     rsx! {
         div { class: "st-play",
-            NowBlock {}
+            div { class: "st-top",
+                NowBlock {}
+                FactsRow {}
+            }
             if wide {
                 div { class: "st-two",
-                    div { class: "st-pane", div { class: "st-scroll", Sections {} } }
+                    div { class: "st-pane", div { class: "st-scroll", Places {} } }
                     div { class: "st-pane", div { class: "st-scroll", div { class: "st-sections", Songs {} } } }
                 }
             } else {
-                div { class: "st-scroll", Sections {} }
+                div { class: "st-scroll", Places {} NextSong {} }
             }
-            Transport {}
+        }
+    }
+}
+
+/// The set's songs over the whole page.
+#[component]
+pub(crate) fn SongsPage() -> Element {
+    rsx! {
+        div { class: "st-scroll st-list", div { class: "st-sections", Songs {} } }
+    }
+}
+
+/// The song's key, tempo and meter where it is, and a marker to leave there.
+#[component]
+fn FactsRow() -> Element {
+    let facts = use_context::<Place>().facts;
+    let Facts { key, tempo, meter } = facts();
+    rsx! {
+        div { class: "st-facts",
+            if let Some(key) = key { span { class: "key", "data-touch-key": "", "{key}" } }
+            span { class: "num", "data-touch-tempo": "", "{tempo}" }
+            span { class: "num", "{meter}" }
+            Flag {}
+        }
+    }
+}
+
+/// On through the set, after the song's last section.
+#[component]
+fn NextSong() -> Element {
+    let touch = use_context::<Touch>();
+    let n = (touch.song)() + 1;
+    let songs = touch.songs.read();
+    let Some(next) = songs.get(n) else { return rsx! {} };
+    rsx! {
+        button { class: "st-next", "data-touch": "next-song", onclick: move |_| touch.open.call(n),
+            span { class: "n", "{next.title}" }
+            Icon { name: I::NextSong, size: 22 }
         }
     }
 }
@@ -236,8 +289,9 @@ fn NowBlock() -> Element {
     }
 }
 
+/// The song's sections and markers, one press to go there.
 #[component]
-fn Sections() -> Element {
+fn Places() -> Element {
     let touch = use_context::<Touch>();
     let place = use_context::<Place>();
     let mut rows = use_signal(std::collections::BTreeMap::<usize, std::rc::Rc<MountedData>>::new);
@@ -264,20 +318,34 @@ fn Sections() -> Element {
     let song = place.song.read();
     let project = touch.project.read();
     let looping = (touch.looping)();
+    let class = |n: usize| match on() {
+        Some(on) if on == n => "st-section on",
+        _ if next() == Some(n) => "st-section next",
+        Some(on) if n < on => "st-section past",
+        _ => "st-section",
+    };
     rsx! {
         div { class: "st-sections", "data-touch-sections": "{song.sections.len()}",
-            for (n, section) in song.sections.iter().enumerate() {
-                button {
-                    key: "{n}",
-                    class: if on() == Some(n) { "st-section on" } else if next() == Some(n) { "st-section next" } else if on().is_some_and(|on| n < on) { "st-section past" } else { "st-section" },
-                    style: "--c:{section.colour}",
-                    "data-touch-section": "{section.name}",
-                    aria_current: if on() == Some(n) { "true" } else { "false" },
-                    onmounted: move |row| { rows.write().insert(n, row.data()); },
-                    onclick: move |_| jump(touch, &place.song.peek(), n),
-                    span { class: "n", "{section.name}" }
-                    if looping && on() == Some(n) { Icon { name: I::Loop, size: 20 } }
-                    span { class: "b num", {bars_between(&project.tempo, section.start, section.end).to_string()} }
+            for spot in spots(&song, &project.marks) {
+                match spot {
+                    Spot::Section(n) => {
+                        let section = &song.sections[n];
+                        rsx! {
+                            button {
+                                key: "s{n}",
+                                class: class(n),
+                                style: "--c:{section.colour}",
+                                "data-touch-section": "{section.name}",
+                                aria_current: if on() == Some(n) { "true" } else { "false" },
+                                onmounted: move |row| { rows.write().insert(n, row.data()); },
+                                onclick: move |_| jump(touch, &place.song.peek(), n),
+                                span { class: "n", "{section.name}" }
+                                if looping && on() == Some(n) { Icon { name: I::Loop, size: 20 } }
+                                span { class: "b num", {bars_between(&project.tempo, section.start, section.end).to_string()} }
+                            }
+                        }
+                    }
+                    Spot::Mark(mark) => rsx! { MarkRow { key: "m{mark.id.0}", mark } },
                 }
             }
         }
@@ -288,7 +356,7 @@ fn Sections() -> Element {
 #[component]
 pub fn Songs() -> Element {
     let touch = use_context::<Touch>();
-    let Choosing(mut choosing) = use_context();
+    let frame = use_context::<Frame>();
     let open = (touch.song)();
     rsx! {
         for (n, song) in touch.songs.read().iter().enumerate() {
@@ -296,9 +364,13 @@ pub fn Songs() -> Element {
                 key: "{n}",
                 class: "st-song",
                 "data-touch-song": "{song.title}",
+                "data-touch-song-open": "{n == open}",
                 aria_current: if n == open { "true" } else { "false" },
                 onclick: move |_| {
-                    choosing.set(false);
+                    // Listed over another page: back to it.
+                    if frame.page() == Page::Songs && frame.is_over() {
+                        frame.out();
+                    }
                     if n != open {
                         touch.open.call(n);
                     }
@@ -307,51 +379,6 @@ pub fn Songs() -> Element {
                 span { class: "n", "{song.title}" }
                 span { class: "k", "{song.key}" }
             }
-        }
-    }
-}
-
-#[component]
-fn Transport() -> Element {
-    let touch = use_context::<Touch>();
-    let place = use_context::<Place>();
-    let playing = (touch.playing)();
-    let looping = (touch.looping)();
-    let songs = touch.songs.read().len();
-    let last = (touch.song)() + 1 >= songs;
-    rsx! {
-        div { class: "st-transport", class: if songs > 1 { "six" },
-            button { "data-touch": "loop", aria_label: "Loop this section", aria_pressed: "{looping}",
-                onclick: move |_| {
-                    for action in loop_press(&place.song.peek(), *touch.playhead.peek(), looping) {
-                        touch.run.call(action.into());
-                    }
-                },
-                Icon { name: I::Loop, size: 26 }
-            }
-            button { "data-touch": "back", aria_label: "The section before",
-                onclick: move |_| {
-                    let seconds = back(&place.song.peek(), *touch.playhead.peek());
-                    step(touch, &place.song.peek(), seconds);
-                },
-                Icon { name: I::Back, size: 26 }
-            }
-            button { class: "play", "data-touch": "play", aria_label: if playing { "Pause" } else { "Play" }, aria_pressed: "{playing}", onclick: move |_| toggle(touch),
-                Icon { name: if playing { I::Pause } else { I::Play }, size: 34 }
-            }
-            button { "data-touch": "forward", aria_label: "The section after",
-                onclick: move |_| {
-                    if let Some(seconds) = forward(&place.song.peek(), *touch.playhead.peek()) {
-                        step(touch, &place.song.peek(), seconds);
-                    }
-                },
-                Icon { name: I::Forward, size: 26 }
-            }
-            crate::places::Flag {}
-            if songs > 1 { button { "data-touch": "next-song", aria_label: "The song after", disabled: last,
-                onclick: move |_| touch.open.call(*touch.song.peek() + 1),
-                Icon { name: I::NextSong, size: 26 }
-            } }
         }
     }
 }

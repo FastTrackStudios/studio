@@ -287,7 +287,15 @@ fn TitleStrip(onclose: EventHandler<()>) -> Element {
 
 /// Settings: the sections, and the chosen one's page.
 #[component]
-pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>, section: Section, view: View) -> Element {
+pub fn Settings(
+    read: Callback<(), Reading>,
+    on_audio: EventHandler<AudioChange>,
+    section: Section,
+    view: View,
+    /// Closed from inside, where no window's own button does it.
+    #[props(default)]
+    on_close: Option<EventHandler<()>>,
+) -> Element {
     let mut narrow = use_signal(|| cfg!(feature = "phone"));
     let mut stacked = use_signal(|| false);
     use_context_provider(|| Stacked(stacked));
@@ -386,6 +394,9 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                         if e.key().to_string()=="Escape" {search.set(String::new());}
                         if e.key().to_string()=="Enter" {chosen.set(page);LAST.with(|last|last.set(page));}
                     }}
+                    if let Some(on_close) = on_close {
+                        Press { "data-settings-shut": "", style: "{BUTTON}min-height:44px;margin:0;", onclick: move |()| on_close.call(()), "Done" }
+                    }
                 }
                 if !narrow() || menu {
                 for one in found.iter().copied() {

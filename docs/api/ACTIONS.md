@@ -134,6 +134,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `create_new_tracks` | A kind of instrument's tracks added at the selection, its folder and what's in it, as one step: the track templates of the Organize and Record modes' left toolbar (old Studio's `FTS_SESSION_CREATE_NEW_*`, the REAPER configuration's empty-TCP-area toolbar). | changes | `tracks` | 1.0 |
 | `toggle_media_bay` | The Project Media Bay: every media file the session uses (REAPER's Project Bay, media tab). | changes |  | 1.0 |
 | `toggle_fx_bay` | The FX Bay: every effect in the project (REAPER's Project Bay, FX tab). | changes |  | 1.0 |
+| `toggle_effect_chain` | The picked track's whole effect chain: its layers, macros and modules. | changes |  | 1.0 |
 | `toggle_track_manager` | The Track Manager: every track as a row of a table (REAPER's). | changes |  | 1.0 |
 | `toggle_envelope_manager` | The envelope manager: everything the song can automate, by track, send and effect (REAPER's). | changes |  | 1.25 |
 | `toggle_clean_up` | Clean Up: silence, breaths, timing and levels of the selected parts (E). | changes |  | 1.0 |

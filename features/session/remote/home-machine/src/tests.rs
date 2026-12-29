@@ -489,6 +489,31 @@ fn one_taken_off_the_account_is_let_in_no_more_not_even_by_its_code() {
 }
 
 #[test]
+fn a_machine_is_called_what_it_said_last_whatever_it_was_paired_as() {
+    let mut machines = Machines::default();
+    machines.let_in("phone", "localhost", Rights::OWN);
+    assert!(machines.calls_itself("phone", "iPhone 16 Pro"));
+    assert!(!machines.calls_itself("phone", "iPhone 16 Pro"), "it's kept once");
+    assert_eq!(names(&machines), ["iPhone 16 Pro"]);
+    assert!(!machines.calls_itself("phone", " "), "that's no name");
+    assert!(!machines.calls_itself("stranger", "Somebody"));
+
+    // The account has the names from when its devices signed in.
+    let nameless = Listed {
+        name: "localhost".into(),
+        ..listed("phone", "ios")
+    };
+    let tablet = Listed {
+        key: "tablet".into(),
+        ..nameless.clone()
+    };
+    machines.hear_account("me", "ann", &[nameless, tablet, listed("laptop", "macos")], 10);
+    assert_eq!(names(&machines), ["iPhone 16 Pro", "iPhone or iPad", "The laptop"]);
+    let kept = serde_json::to_string(&machines).unwrap();
+    assert_eq!(serde_json::from_str::<Machines>(&kept).unwrap(), machines);
+}
+
+#[test]
 fn signing_out_leaves_what_a_code_gave() {
     let mut machines = Machines {
         on: true,
@@ -549,6 +574,23 @@ fn the_account_is_good_for_a_week_after_the_servers_last_word() {
     // The latest it was heard is what counts, whatever order answers come in.
     machines.hear_account("me", "ann", &[listed("laptop", "macos")], heard + week);
     assert_eq!(machines.account.as_ref().map(|account| account.heard), Some(heard + 2 * week));
+}
+
+#[test]
+fn an_answer_that_wasnt_written_down_still_counts_when_the_list_is_read_again() {
+    let mut before = Machines::default();
+    before.hear_account("me", "ann", &[listed("me", "linux")], 1_000);
+    let read = before.clone();
+    before.hear_account("me", "ann", &[listed("me", "linux")], 5_000);
+    let heard = |mut read: Machines| {
+        read.heard_already(&before);
+        read.account.map(|account| account.heard)
+    };
+    assert_eq!(heard(read.clone()), Some(5_000));
+    assert_eq!(heard(Machines::default()), None, "signed out in between");
+    let mut other = Machines::default();
+    other.hear_account("me", "ben", &[listed("me", "linux")], 2_000);
+    assert_eq!(heard(other), Some(2_000));
 }
 
 #[test]

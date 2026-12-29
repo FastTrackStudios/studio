@@ -37,10 +37,13 @@ pub(crate) struct Writing {
     /// Blocks whose plug-in's window set a value of its own, not yet kept
     /// in the document, and when it last did.
     unkept: Mutex<BTreeMap<u64, std::time::Instant>>,
+    /// A slow editor never starts a second read while the first is outstanding.
+    pub(super) missing_states: Mutex<BTreeMap<u64, String>>,
+    pub(super) reading_states: Mutex<BTreeMap<(u64, plugin_host::InstanceId), Arc<super::hosting::WindowRead>>>,
     /// Every block whose plug-in said its state changed while an envelope
     /// moves it: the envelope's doing, or a preset chosen in its window.
     /// Kept as the song is left or saved, not as it plays.
-    moved: Mutex<std::collections::BTreeSet<u64>>,
+    pub(super) moved: Mutex<std::collections::BTreeSet<u64>>,
     /// Who opened each block's plug-in's own window last.
     openers: Mutex<BTreeMap<u64, session::Author>>,
     /// The states handed to a window to write, by their block, till the
@@ -132,6 +135,8 @@ impl Default for Writing {
             holds: Mutex::default(),
             editors: Mutex::default(),
             open_editors: Mutex::default(),
+            missing_states: Mutex::default(),
+            reading_states: Mutex::default(),
             unkept: Mutex::default(),
             moved: Mutex::default(),
             openers: Mutex::default(),
@@ -256,6 +261,19 @@ impl Writing {
     /// The instances whose editors are open.
     pub(crate) fn open_editors(&self) -> std::collections::BTreeSet<plugin_host::InstanceId> {
         self.open_editors.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub(crate) fn edits_pending(&self) -> bool {
+        !self.open_editors().is_empty()
+            || self
+                .passes
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+                .any(|pass| matches!(pass.of, Of::Window(..)))
+            || !self.unkept.lock().unwrap_or_else(PoisonError::into_inner).is_empty()
+            || !self.moved.lock().unwrap_or_else(PoisonError::into_inner).is_empty()
+            || !self.reading_states.lock().unwrap_or_else(PoisonError::into_inner).is_empty()
     }
 
     /// Every block a window changed, or may have, that isn't kept yet,
@@ -944,18 +962,29 @@ fn editors_changes(
     shown: &std::collections::BTreeSet<plugin_host::InstanceId>,
 ) -> Vec<(u64, Vec<plugin_host::ParameterChange>)> {
     use plugin_host::PluginHost as _;
-    let mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some(hosting) = mix.hosting.as_deref() else { return Vec::new() };
-    mix.effects
+    let guard = mix.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(hosting) = guard.hosting.as_deref() else {
+        return Vec::new();
+    };
+    let host = Arc::clone(&hosting.host);
+    let instances: Vec<_> = guard
+        .effects
         .iter()
         .filter_map(|(effect, node)| match (effect, node.instance) {
-            (project_graph::Effect::Block(block), Some(instance)) if shown.contains(&instance) => hosting
-                .host
-                .changes(instance)
-                .ok()
-                .filter(|changes| !changes.is_empty())
-                .map(|changes| (*block, changes)),
+            (project_graph::Effect::Block(block), Some(instance)) if shown.contains(&instance) => Some((*block, instance)),
             _ => None,
+        })
+        .collect();
+    drop(guard);
+    instances
+        .into_iter()
+        .filter_map(|(block, instance)| {
+            let changes = host.changes(instance).ok()?;
+            if changes.is_empty() {
+                return None;
+            }
+            let mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
+            (mix.effects.get(&project_graph::Effect::Block(block))?.instance == Some(instance)).then_some((block, changes))
         })
         .collect()
 }

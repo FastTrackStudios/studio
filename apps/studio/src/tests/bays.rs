@@ -593,3 +593,19 @@ fn an_in_place_save_does_not_refuse_undo_while_the_drive_is_busy() {
     hold.go_on();
     done.recv_timeout(LONG).unwrap().unwrap();
 }
+
+/// A track's whole effect chain has no button in the title bar: it opens from
+/// the View menu, whose command shows it and hides it again.
+#[test]
+fn the_effect_chain_opens_by_its_command() {
+    let (_room, studio) = person();
+    let mut window = Window::open_on(studio, None, "Session");
+    let shown = |window: &mut Window| window.does(|screen| screen.dock().is_some_and(|dock| dock.shows("fx-row")));
+    let before = shown(&mut window);
+    for now in [!before, before] {
+        window.does(|screen| screen.run_named("command.toggle_effect_chain"));
+        window.settle();
+        assert_eq!(shown(&mut window), now, "the command shows it, then hides it");
+    }
+    assert_eq!(window.does(|screen| screen.refused.peek().clone()), None);
+}

@@ -12,7 +12,8 @@ use window_parts::{Button, Choices, Corner, Field, Tone};
 pub(crate) enum Preview {
     #[default]
     Idle,
-    Working(Arc<()>),
+    /// Which measurement it is, and what is measured.
+    Working(Arc<()>, &'static str),
     Ready(Arc<Pair>, Option<Op>),
     Failed(String),
 }
@@ -20,6 +21,15 @@ pub(crate) struct Pair {
     name: String,
     levels: [f64; 2],
     samples: [Vec<[f32; 2]>; 2],
+}
+
+/// Where a comparison starts, and what that is called: the loop, when one is
+/// on, for that is what's being mixed; else the cursor.
+fn starts(shown: &crate::screen::Shown, cursor: f64) -> (f64, &'static str) {
+    match shown.loop_range.filter(|_| shown.looping) {
+        Some((start, _)) => (start, "Measuring the loop…"),
+        None => (cursor, "Measuring from the cursor…"),
+    }
 }
 
 fn loudness(data: &[f32], rate: u32) -> Result<f64, String> {
@@ -73,16 +83,16 @@ pub(crate) fn execute(screen: &Screen, op: Op, id: Option<u64>) -> Result<Option
             let name = screen.project.peek().snapshots.get(id).ok_or("No such snapshot")?.name.clone();
             let e = engine()?;
             e.audition.stop();
-            let from = screen.timeline.peek().presence.edit_cursor;
+            let (from, measuring) = starts(&screen.transport.peek(), screen.timeline.peek().presence.edit_cursor);
             let token = Arc::new(());
-            preview.set(Preview::Working(token.clone()));
+            preview.set(Preview::Working(token.clone(), measuring));
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let result = e.snapshot_pair(id, from).and_then(|data| matched(name, data, e.audition.rate));
                 let _ = tx.send(result);
             });
             spawn(async move {
-                while matches!(&*preview.peek(),Preview::Working(now) if Arc::ptr_eq(now,&token)) {
+                while matches!(&*preview.peek(),Preview::Working(now, _) if Arc::ptr_eq(now,&token)) {
                     match rx.try_recv() {
                         Ok(result) => {
                             preview.set(match result {
@@ -111,7 +121,7 @@ pub(crate) fn execute(screen: &Screen, op: Op, id: Option<u64>) -> Result<Option
     }
     Ok(Some(match &*preview.peek() {
         Preview::Idle => serde_json::json!({"status":"idle"}),
-        Preview::Working(_) => serde_json::json!({"status":"measuring"}),
+        Preview::Working(..) => serde_json::json!({"status":"measuring"}),
         Preview::Ready(pair, side) => serde_json::json!({"status":"ready","selected":side,"name":pair.name,"lufs":pair.levels}),
         Preview::Failed(why) => serde_json::json!({"status":"error","reason":why}),
     }))
@@ -219,6 +229,27 @@ fn Panel() -> Element {
                     if duplicate { "Replace" } else { "Store" }
                 }
             }
+            // Over the list: the panel grows upwards, and its rows stay under the hand.
+            match &*status {
+                Preview::Idle => rsx! {},
+                Preview::Failed(why) => rsx! { div { class: "fts-w-row fts-w-warn", "{why}" } },
+                Preview::Working(_, measuring) => rsx! { div { class: "fts-w-row fts-w-note", "{measuring}" } },
+                Preview::Ready(pair, side) => rsx! {
+                    div { class: "fts-w-row", style: "padding-top:8px;",
+                        span { class: "fts-w-row-name",
+                            "{pair.name} "
+                            span { class: "fts-w-note", {format!("both at {:.1} LUFS", pair.levels[0].min(pair.levels[1]))} }
+                        }
+                        Choices {
+                            mark: "mix-side",
+                            names: vec!["A  Now".to_owned(), "B  Snapshot".to_owned()],
+                            lit: side.iter().filter_map(|side| match side { Op::A => Some(0), Op::B => Some(1), _ => None }).collect::<Vec<_>>(),
+                            onpick: move |n| command.call((if n == 0 { Op::A } else { Op::B }, None)),
+                        }
+                        Button { bar: true, onpress: move |()| command.call((Op::Stop, None)), "Stop" }
+                    }
+                },
+            }
             if !versions.is_empty() {
                 div { class: "fts-w-list",
                     for (id, title) in versions.into_iter().rev() {
@@ -242,32 +273,26 @@ fn Panel() -> Element {
                     }
                 }
             }
-            match &*status {
-                Preview::Idle => rsx! {},
-                Preview::Failed(why) => rsx! { div { class: "fts-w-row fts-w-warn", "{why}" } },
-                Preview::Working(_) => rsx! { div { class: "fts-w-row fts-w-note", "Measuring from the cursor…" } },
-                Preview::Ready(pair, side) => rsx! {
-                    div { class: "fts-w-row", style: "padding-top:8px;",
-                        span { class: "fts-w-row-name",
-                            "{pair.name} "
-                            span { class: "fts-w-note", {format!("both at {:.1} LUFS", pair.levels[0].min(pair.levels[1]))} }
-                        }
-                        Choices {
-                            mark: "mix-side",
-                            names: vec!["A  Now".to_owned(), "B  Snapshot".to_owned()],
-                            lit: side.iter().filter_map(|side| match side { Op::A => Some(0), Op::B => Some(1), _ => None }).collect::<Vec<_>>(),
-                            onpick: move |n| command.call((if n == 0 { Op::A } else { Op::B }, None)),
-                        }
-                        Button { bar: true, onpress: move |()| command.call((Op::Stop, None)), "Stop" }
-                    }
-                },
-            }
         }
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_comparison_plays_the_loop_when_one_is_on_and_else_from_the_cursor() {
+        let mut shown = crate::screen::Shown {
+            loop_range: Some((80.0, 100.0)),
+            ..Default::default()
+        };
+        assert_eq!(starts(&shown, 3.0).0, 3.0);
+        shown.looping = true;
+        assert_eq!(starts(&shown, 3.0).0, 80.0);
+        shown.loop_range = None;
+        assert_eq!(starts(&shown, 3.0).0, 3.0);
+    }
+
     #[test]
     fn snapshot_matched_pair_is_level_without_changing_the_song() {
         let tone = |gain: f32| (0..48000).flat_map(|i| [(i as f32 * 0.12).sin() * gain; 2]).collect::<Vec<_>>();

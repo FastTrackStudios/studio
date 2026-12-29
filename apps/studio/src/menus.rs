@@ -71,6 +71,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     MenuItem::Separator,
                     action("command.toggle_media_bay", "Project Media Bay"),
                     action("command.toggle_fx_bay", "FX Bay"),
+                    action("command.toggle_effect_chain", "Effect Chain"),
                     action("command.toggle_track_manager", "Track Manager"),
                     action("command.toggle_envelope_manager", "Envelope Manager"),
                     action("command.toggle_routing_matrix", "Routing Matrix"),
@@ -188,6 +189,12 @@ fn native_items(rows: &[components::MenuRow], first: usize) -> Vec<MenuItem> {
                 label: label.clone(),
                 checked: *checked,
                 enabled: *enabled,
+            },
+            MenuRow::Dotted { label, checked, .. } => MenuItem::Check {
+                id: n.to_string(),
+                label: label.clone(),
+                checked: *checked,
+                enabled: true,
             },
             MenuRow::Info { label, value } => MenuItem::Action {
                 id: n.to_string(),

@@ -1239,6 +1239,7 @@ actions! {
         CreateNewTracks "create_new_tracks" Changes,
         ToggleMediaBay "toggle_media_bay" Changes,
         ToggleFxBay "toggle_fx_bay" Changes,
+        ToggleEffectChain "toggle_effect_chain" Changes,
         ToggleTrackManager "toggle_track_manager" Changes,
         ToggleEnvelopeManager "toggle_envelope_manager" Changes,
         ToggleCleanUp "toggle_clean_up" Changes,

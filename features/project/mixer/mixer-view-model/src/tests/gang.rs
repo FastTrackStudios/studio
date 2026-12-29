@@ -250,6 +250,42 @@ fn mixer_selection_moves_once_and_leaves_other_tracks_alone() {
     );
 }
 
+/// A double click on one of several selected faders: each goes to 0 dB,
+/// not as far as that one went.
+#[test]
+fn putting_one_selected_strip_back_puts_each_of_them_back() {
+    let song = grouped();
+    let selected = [KICK, SNARE, DRUMS];
+    for drag in [Drag::Volume, Drag::Pan, Drag::Width, Drag::Trim] {
+        let start = if matches!(drag, Drag::Volume | Drag::Width) { 1.0 } else { 0.0 };
+        let asked = crate::gesture::set(drag, KICK.into(), start).unwrap();
+        let away = selected.map(|id| match crate::gesture::set(drag, id.into(), 0.5) {
+            Some(Edit::Project(action)) => action,
+            other => panic!("{other:?}"),
+        });
+        let song = song.apply_all(&away).unwrap();
+        let Edit::Together(step) = gang::put_back(&song, &selected, KICK.into(), drag, asked.clone()) else {
+            panic!("one step")
+        };
+        let after = song.apply_all(&step).unwrap();
+        for id in selected {
+            let strip = after.mixer.strip(id);
+            let now = match drag {
+                Drag::Volume => strip.gain,
+                Drag::Pan => strip.pan,
+                Drag::Width => strip.width,
+                _ => strip.trim,
+            };
+            assert_eq!(now, start, "{drag:?} of {id:?}");
+        }
+        // One that isn't selected goes back as it did, with its group.
+        assert_eq!(
+            gang::put_back(&song, &[SNARE, DRUMS], KICK.into(), drag, asked.clone()),
+            gang::edit(&song, asked, false)
+        );
+    }
+}
+
 #[test]
 fn volume_lock_refuses_drag_reset_and_typing_and_skips_linked_followers() {
     let id = KICK.into();

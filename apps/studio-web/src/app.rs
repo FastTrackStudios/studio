@@ -57,6 +57,7 @@ const WEB_CSS: &str = "
 [data-studio-web] .ln-songbody > .ln-page:has([data-home-chart]) { flex: 1 1 0; min-height: 0; }
 [data-studio-web] .content .ln-chart[data-home-sheet-page]:has([data-home-chart]) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 [data-studio-web] [data-home-chart] { flex: 1 1 0; min-height: 0; }
+[data-studio-web] .st [data-home-lyrics] { flex: 1 1 0; min-height: 0; height: auto !important; }
 /* A note is read, then out of the way of the page's name. */
 [data-note-passes=true] { animation: note-passes .4s 5s forwards; }
 @keyframes note-passes { to { opacity: 0; visibility: hidden; } }
@@ -421,6 +422,8 @@ pub fn Studio(ready: Ready) -> Element {
     // presses go to the stage page's engine (crate::lights).
     let busk = use_signal(launcher_model::busk::Busk::default);
     use_context_provider(|| launcher_view::BuskShared(busk));
+    #[cfg(feature = "session-pages")]
+    use_context_provider(session_touch::Stay::new);
     let today = launcher_model::date_of(browser::today_days());
     let store = library.store.clone();
     let mut listed = use_signal({
@@ -1064,6 +1067,7 @@ pub fn Studio(ready: Ready) -> Element {
                 let touch = touched.then(|| crate::session_touched::Touched {
                     width: width(),
                     songs: order.read().as_ref().map(crate::session_touched::set_songs).unwrap_or_default(),
+                    read: read.clone(),
                     on_open: open_song,
                     mode: mode(),
                     on_mode: set_mode,
@@ -1163,7 +1167,14 @@ pub fn Studio(ready: Ready) -> Element {
         _ => rsx! {},
     };
     let launcher = move |foot: bool| {
-        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress: Some(progress.clone()), foot, touch: session_touched(width()).then_some(launcher_view::TouchTabs { records: false }), without: vec![Tab::SessionFx] } }
+        // A set without this song (an empty one, say) has no page of its own
+        // to leave it from: the launcher's foot does.
+        let gone = order
+            .read()
+            .as_ref()
+            .is_some_and(|order| order.songs().get(at.read().song).is_none());
+        let touch = session_touched(width()) && !gone;
+        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress: Some(progress.clone()), foot, touch, without: vec![Tab::SessionFx] } }
     };
     // Ignition is its own window, its pages with their own foot; the other
     // apps are Home's.

@@ -405,7 +405,7 @@ pub fn status_rows(panel: Panel, reading: &Reading) -> (Vec<components::MenuRow>
                 reading.latency_ms.map_or("–".to_owned(), |ms| format!("{ms:.1} ms round trip")),
             ),
             info("Glitches", reading.xruns.to_string()),
-            info("Late sampler reads", reading.sampler_late_reads.to_string()),
+            info("Sampler", format!("{} late reads", reading.sampler_late_reads)),
             (MenuRow::Separator, None),
             (
                 MenuRow::item("Audio Settings…", false),

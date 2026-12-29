@@ -482,6 +482,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ToggleInspector
         | Command::ToggleMediaBay
         | Command::ToggleFxBay
+        | Command::ToggleEffectChain
         | Command::ToggleTrackManager
         | Command::ToggleEnvelopeManager
         | Command::ToggleCleanUp

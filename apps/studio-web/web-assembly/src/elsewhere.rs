@@ -276,7 +276,7 @@ impl Elsewhere {
             Arc::new(move |news| heard.lock().unwrap_or_else(PoisonError::into_inner).push_back(news))
         };
         Ok(Visit {
-            desk: Desk::open(endpoint.clone(), home.clone(), hear),
+            desk: Desk::open(endpoint.clone(), home.clone(), self.name(), hear),
             tunnels: Tunnels::new(endpoint.clone(), home.clone(), Traffic::default()),
             heard,
             listening: Arc::default(),
@@ -344,7 +344,21 @@ impl Visit {
     ///
     /// Why not, in words.
     pub async fn open(&self, project: u64, copy: bool) -> Result<Open, String> {
-        match self.desk.ask(Ask::Open { project, copy }).await {
+        self.opened(Ask::Open { project, copy }).await
+    }
+
+    /// Have it make a new song, called `name` if that says anything, and
+    /// open it.
+    ///
+    /// # Errors
+    ///
+    /// Why not, in words.
+    pub async fn new_song(&self, name: String, bpm: Option<f64>) -> Result<Open, String> {
+        self.opened(Ask::New { name, bpm }).await
+    }
+
+    async fn opened(&self, ask: Ask) -> Result<Open, String> {
+        match self.desk.ask(ask).await {
             Ok(Answer::Opened(open)) => Ok(open),
             Ok(_) => Err(Unknown.to_string()),
             Err(why) => Err(why.to_string()),
