@@ -567,7 +567,33 @@ pub fn ArrangementView(
     // (`View::rows`, a multiple of the look's track height, REAPER's
     // "track height" zoom).
     *document_view.borrow_mut() = timeline.view.clone();
-    let view = moving.borrow_mut().settle(&timeline.view);
+    let mut view = moving.borrow_mut().settle(&timeline.view);
+    let riding = try_use_context::<RidingHost>();
+    let ridden = use_memo(move || riding.map(|host| host.0.read().lanes()).unwrap_or_default());
+    // The song's automation with the lanes being ridden: kept, so the lanes are made once.
+    let with_ridden = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(automation::Automation, _, automation::Automation)>)));
+    let ridden_song = {
+        let mut ridden = ridden.read().clone();
+        if view.automation {
+            ridden.alone.clear();
+        }
+        // With the lanes hidden, a ride's own is shown alone.
+        view.automation |= !ridden.alone.is_empty();
+        (view.automation && !ridden.is_empty()).then(|| {
+            let mut kept = with_ridden.borrow_mut();
+            let kept = match &mut *kept {
+                Some(kept) if kept.0 == project.automation && kept.1 == ridden => kept,
+                kept => {
+                    let shown = ridden.shown(&project);
+                    kept.insert((project.automation.clone(), ridden, shown))
+                }
+            };
+            ProjectState {
+                automation: kept.2.clone(),
+                ..project.clone()
+            }
+        })
+    };
     if *live_zoom.peek() != (view.zoom, view.rows) {
         live_zoom.set((view.zoom, view.rows));
     }
@@ -840,7 +866,7 @@ pub fn ArrangementView(
     let row_h = crate::tcp::row_height(&look) * view.rows as f32;
 
     let (mut tracks, mut depths) = mixer_view_model::visible(&strips, &view.folded);
-    let master_shown = timeline_view_model::envelope::master_shown(&project, &view);
+    let master_shown = timeline_view_model::envelope::master_shown(ridden_song.as_ref().unwrap_or(&project), &view);
     if master_shown {
         tracks.push(mixer_view_model::master(&project));
         depths.push(0);
@@ -959,28 +985,6 @@ pub fn ArrangementView(
     // `plan_rows` so an envcp lane is exactly as tall on both sides.
     // Automation hidden (the default): no envelope lanes under the tracks.
     let lanes_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::LanesMemo::default())));
-    let riding = try_use_context::<RidingHost>();
-    let ridden = use_memo(move || riding.map(|host| host.0.read().lanes()).unwrap_or_default());
-    // The song's automation with the lanes being ridden: kept, so the lanes are made once.
-    let with_ridden = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(automation::Automation, _, automation::Automation)>)));
-    let ridden_song = view
-        .automation
-        .then(|| ridden.read().clone())
-        .filter(|ridden| !ridden.is_empty())
-        .map(|ridden| {
-            let mut kept = with_ridden.borrow_mut();
-            let kept = match &mut *kept {
-                Some(kept) if kept.0 == project.automation && kept.1 == ridden => kept,
-                kept => {
-                    let shown = ridden.shown(&project);
-                    kept.insert((project.automation.clone(), ridden, shown))
-                }
-            };
-            ProjectState {
-                automation: kept.2.clone(),
-                ..project.clone()
-            }
-        });
     let (mut env_lanes_snapshot, lanes_made) = if view.automation {
         let song = ridden_song.as_ref().unwrap_or(&project);
         lanes_memo.borrow_mut().lanes(song, drafting.read().as_ref())
@@ -2749,7 +2753,7 @@ pub fn ArrangementView(
             onkeydown: {
                 let selected_strip=timeline.presence.tracks.last().copied().map(mixer::StripId::Track).unwrap_or(mixer::StripId::MASTER);
                 let presence=timeline::Presence{tracks:Vec::new(),time_selection:timeline.presence.time_selection,edit_cursor:timeline.presence.edit_cursor,envelope_points:timeline.presence.envelope_points.clone(),..Default::default()};
-                let editing_points=timeline.view.automation;
+                let editing_points=view.automation;
                 let (project, tools, drawn_geometry, zoom_dragged) = (project.clone(), tools.clone(), drawn_geometry.clone(), zoom_dragged.clone());
                 let held_changed = held_changed.clone();
                 move |evt: KeyboardEvent| {

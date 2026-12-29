@@ -8,7 +8,7 @@ Ride a fader while the song plays, see the ride, repair it where it lies.
 2. Play, and move the fader. A pan, a send's level and the knobs of our effects are ridden the same way.
 3. Let go. In Touch the control glides back to its curve; in **Latch** it stays where it was let go of until the song stops.
 
-The ride's lane opens under its track with the first move and is drawn as it is written. One ride is one undo.
+The ride's lane opens under its track with the first move and is drawn as it is written. If the lanes are hidden, only the ridden ones come out; the automation button in the toolbar shows all of them. One ride is one undo.
 
 | Mode | What a move does while playing |
 |---|---|
