@@ -85,6 +85,7 @@ mod insert_media;
 /// The Inspector: the selected track's rig or effects, in groups; a press focuses the browser.
 pub mod inspector;
 pub mod keys;
+pub mod late_parts;
 /// The program: arguments, the engine, the windows ([`launch::main`]).
 pub mod launch;
 pub mod launcher;

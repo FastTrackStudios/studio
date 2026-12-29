@@ -15,6 +15,7 @@ mod gestures;
 #[cfg(feature = "showcase")]
 mod harness;
 mod keys;
+mod late_parts;
 mod launcher;
 mod layout;
 mod library;
