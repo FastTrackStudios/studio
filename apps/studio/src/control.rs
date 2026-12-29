@@ -366,6 +366,40 @@ const WINDOW_ANSWERS_WITHIN: Duration = Duration::from_secs(60);
 /// on (a whole kit's hits found in a long song: under a minute).
 const WORKED_OUT_WITHIN: Duration = Duration::from_secs(600);
 
+/// How long an edit's answer waits for the edit to be on the disk before it
+/// says that it isn't yet ([`NOT_ON_DISK`]).
+const ON_DISK_WITHIN: Duration = Duration::from_secs(2);
+
+/// Beside an edit's answer when the edit is made and not on the disk yet:
+/// why not. `project_file.save_session` waits until everything is.
+pub(crate) const NOT_ON_DISK: &str = "not_on_disk";
+
+/// `answer`, its edit made and not on the disk yet: no refusal, the edit is
+/// there. A refusal of its own stays one.
+fn made_not_on_disk(answer: Answer, why: &str) -> Answer {
+    let said = json!({ NOT_ON_DISK: format!("made, not yet on the disk: {why}") });
+    match answer {
+        Answer::Ran(Ok(answer)) => Answer::Ran(Ok(Some(beside(answer, &said)))),
+        Answer::Pointed(Ok(answer)) => Answer::Pointed(Ok(beside(Some(answer), &said))),
+        Answer::Stepped => Answer::Ran(Ok(Some(said))),
+        other => other,
+    }
+}
+
+/// `answer` with what `said` says beside its fields, or beside `result`
+/// when it isn't an object.
+fn beside(answer: Option<Value>, said: &Value) -> Value {
+    let mut fields = match answer {
+        None | Some(Value::Null) => serde_json::Map::new(),
+        Some(Value::Object(fields)) => fields,
+        Some(result) => serde_json::Map::from_iter([("result".to_owned(), result)]),
+    };
+    if let Some(why) = said.get(NOT_ON_DISK) {
+        fields.insert(NOT_ON_DISK.to_owned(), why.clone());
+    }
+    Value::Object(fields)
+}
+
 /// How often a window is asked whether it's done.
 const LOOKED_AT_EVERY: Duration = Duration::from_millis(30);
 
@@ -416,18 +450,23 @@ impl Host {
         if let Some(edit) = edit {
             edit.mark("window reply");
         }
-        if let Some(version) = published
-            && let Err(why) = self.engine.wait_for_history(&version, Duration::from_secs(30))
-        {
-            return Some(match answer {
-                Answer::Pointed(_) => Answer::Pointed(Err(why.to_string())),
-                _ => Answer::Ran(Err(Refusal::ProjectFile(why))),
-            });
-        }
+        let answer = match published.map(|version| self.on_disk(&version)) {
+            Some(Err(why)) => made_not_on_disk(answer, &why),
+            _ => answer,
+        };
         if let Some(edit) = edit {
             edit.mark("socket reply");
         }
         Some(answer)
+    }
+
+    /// Wait for the history file to have the edit at `version`; behind
+    /// already, not at all: a script's next edits aren't each held up by a
+    /// disk that doesn't answer.
+    fn on_disk(&self, version: &sync::Version) -> Result<(), String> {
+        let behind = self.engine.saving_for().is_some_and(|since| since >= ON_DISK_WITHIN);
+        let within = if behind { Duration::ZERO } else { ON_DISK_WITHIN };
+        self.engine.wait_for_history(version, within)
     }
 
     fn draw(&self, window: usize, drawing: Drawing, picture: bool, anchor: Option<String>, press: Vec<String>) -> Result<Drawn, String> {
@@ -914,7 +953,8 @@ impl agent_socket::Host for Host {
             let Some(Answer::Ran(done)) = self.ask(window, Ask::Inserts(Box::new(before), actions)) else {
                 return Err("Window unavailable or song changed".into());
             };
-            done.map_err(|why| why.to_string())?;
+            let done = done.map_err(|why| why.to_string())?;
+            return Ok(beside(Some(report), &done.unwrap_or_default()));
         }
         Ok(report)
     }
@@ -948,7 +988,8 @@ impl agent_socket::Host for Host {
             let Some(Answer::Ran(done)) = self.ask(window, Ask::Inserts(Box::new(before), actions)) else {
                 return Err("Window unavailable or song changed".into());
             };
-            done.map_err(|why| why.to_string())?;
+            let done = done.map_err(|why| why.to_string())?;
+            return Ok(beside(Some(json!({"edits":count})), &done.unwrap_or_default()));
         }
         Ok(json!({"edits":count}))
     }
@@ -1011,7 +1052,8 @@ impl agent_socket::Host for Host {
                 let Some(Answer::Ran(done)) = self.ask(window.unwrap_or(0), Ask::Inserts(Box::new(before), actions)) else {
                     return Err("Window unavailable or song changed. Preview again".into());
                 };
-                done.map_err(|e| e.to_string())?;
+                let done = done.map_err(|e| e.to_string())?;
+                report = beside(Some(report), &done.unwrap_or_default());
             }
             report["applied"] = json!(true);
         }
@@ -1059,7 +1101,8 @@ impl agent_socket::Host for Host {
                 let Some(Answer::Ran(done)) = self.ask(window.unwrap_or(0), Ask::Inserts(Box::new(before), actions)) else {
                     return Err("Window unavailable or song changed. Preview again".into());
                 };
-                done.map_err(|e| e.to_string())?;
+                let done = done.map_err(|e| e.to_string())?;
+                report = beside(Some(report), &done.unwrap_or_default());
             }
             report["applied"] = json!(true);
         }
@@ -1073,6 +1116,7 @@ impl agent_socket::Host for Host {
         let before = self.engine.project.state();
         let action = crate::freeze::edit(&self.engine, &before, track, tail)?;
         let mut losses = None;
+        let mut said = Value::Null;
         let id = match &action {
             item::ItemAction::AddItem { item } => {
                 if let Some(item::KindValue::Text(text)) = item.data.get("freeze_losses") {
@@ -1088,13 +1132,14 @@ impl agent_socket::Host for Host {
         } else {
             match self.ask(window.unwrap_or(0), Ask::Freeze(Box::new(before), action)) {
                 Some(Answer::Ran(done)) => {
-                    done.map_err(|e| e.to_string())?;
+                    said = done.map_err(|e| e.to_string())?.unwrap_or_default();
                 }
                 Some(Answer::Changed) => return Err("Window changed during freeze. Original kept".into()),
                 _ => return Err("No reply from freeze window".into()),
             }
         }
-        Ok(json!({"track":track,"item":id,"frozen":tail.is_some(),"losses":losses}))
+        let done = json!({"track":track,"item":id,"frozen":tail.is_some(),"losses":losses});
+        Ok(beside(Some(done), &said))
     }
 
     fn run(&self, window: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {
@@ -1177,7 +1222,7 @@ impl agent_socket::Host for Host {
                 if let Some(before) = ran.stepped_from {
                     match self.ask_timed(window, Ask::Stepped(ran.song, before, at_work), edit) {
                         Some(Answer::Stepped) => {}
-                        Some(Answer::Ran(Err(why))) => return Err(why),
+                        Some(Answer::Ran(Ok(Some(said)))) => return ran.answer.map(|answer| Some(beside(answer, &said))),
                         _ => return unanswered(),
                     }
                 }
