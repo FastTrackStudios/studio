@@ -46,9 +46,18 @@ pub type SceneRef = Rc<RefCell<Scene>>;
 /// What the tool asks the mixer to do.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Act {
-    /// One edit: a button, a reset, a folder shut or opened with the
-    /// timeline. Its group goes along ([`crate::gang`]).
+    /// One edit: a button, a folder shut or opened with the timeline. Its
+    /// group goes along ([`crate::gang`]).
     Edit(Edit),
+    /// A control put back to where it starts, by `edit`; the other selected
+    /// strips' too ([`crate::gang::put_back`]).
+    Reset {
+        guid: String,
+        drag: Drag,
+        edit: Edit,
+    },
+    /// Every strip's clip lamp out.
+    ClearClips,
     Select {
         track: track::TrackId,
         range: bool,
@@ -114,7 +123,7 @@ pub fn entered(strip: &Strip, control: Control) -> Option<Entry> {
     match hit::press(control, strip) {
         Press::Hold(drag) => entry_of(drag),
         Press::Type(entry) => Some(entry),
-        Press::Edit(_) | Press::Fold | Press::Open(_) | Press::Nothing => None,
+        Press::Edit(_) | Press::Fold | Press::Open(_) | Press::ClearClips | Press::Nothing => None,
     }
 }
 
@@ -222,7 +231,13 @@ pub fn press(
     if clicks >= 2 {
         let Press::Hold(drag) = pressed else { return (None, Out::Nothing) };
         let out = match values.double_click(place_of(drag), held) {
-            Some(Does::Reset) => gesture::reset(drag, strip).map_or(Out::Nothing, |edit| Out::Commit(vec![Act::Edit(edit)])),
+            Some(Does::Reset) => gesture::reset(drag, strip).map_or(Out::Nothing, |edit| {
+                Out::Commit(vec![Act::Reset {
+                    guid: strip.guid.clone(),
+                    drag,
+                    edit,
+                }])
+            }),
             Some(Does::TypeValue) => entry_of(drag).map_or(Out::Nothing, |entry| {
                 Out::Commit(vec![Act::Type {
                     guid: strip.guid.clone(),
@@ -236,6 +251,7 @@ pub fn press(
     match pressed {
         Press::Edit(edit) if pressed_alone(held) => (None, Out::Commit(vec![Act::EditAlone(edit)])),
         Press::Edit(edit) => (None, Out::Commit(vec![Act::Edit(edit)])),
+        Press::ClearClips => (None, Out::Commit(vec![Act::ClearClips])),
         Press::Hold(drag) if values.drag(place_of(drag), held).is_some() => {
             let from = gesture::grabbed(drag, strip);
             let alone = values.drag(place_of(drag), held) == Some(Does::AdjustAlone);

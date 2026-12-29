@@ -166,17 +166,77 @@ pub(crate) fn groups(width: f64) -> Groups {
     }
 }
 
+/// How wide the bar's middle is, px: each of its parts that's shown.
+fn middle(groups: Groups) -> f64 {
+    200. + 64. * f64::from(groups.monitor) + 144. * f64::from(groups.position) + 192. * f64::from(groups.tempo)
+}
+
+/// How wide the panels' buttons at the bar's left are, px.
+const PANELS: f64 = 232.;
+/// How much must be left between the panels and the middle for "Solo 12 ×",
+/// px. (Both are counted 36 px wider than they're drawn, together.)
+const SOLO: f64 = 48.;
+
+/// Whether what's soloed has room for its words left of the transport, in a
+/// bar `width` wide: else its count alone.
+fn solo_in_words(width: f64, groups: Groups) -> bool {
+    (width - middle(groups)) / 2. - PANELS * f64::from(groups.panels) >= SOLO
+}
+
 /// The bar's middle, centred whatever is either side: the transport,
 /// then the display's groups (the position with its loop, the tempo and
 /// time signature, the timebase), then the click and count-in.
 #[component]
-pub(crate) fn TitleMiddle(screen: ScreenHandle, groups: Groups) -> Element {
+pub(crate) fn TitleMiddle(screen: ScreenHandle, width: f64, groups: Groups) -> Element {
     rsx! {
         div { style: "position:absolute; top:0; bottom:0; left:50%; transform:translateX(-50%); z-index:5; display:flex; align-items:center; gap:6px;",
+            Soloed { screen: screen.clone(), words: solo_in_words(width, groups) }
             Transport { screen: screen.clone() }
             if groups.monitor { crate::monitor::Button { screen: screen.clone() } }
             if groups.position { Position { screen: screen.clone() } }
             if groups.tempo { TempoAndMeter { screen } }
+        }
+    }
+}
+
+/// Says what's soloed, `names`: the first few of many.
+fn soloed(names: &[String]) -> String {
+    let first = names.iter().take(6).map(String::as_str).collect::<Vec<_>>().join(", ");
+    match names.len().saturating_sub(6) {
+        0 => format!("Soloed: {first}. Press to clear"),
+        more => format!("Soloed: {first} and {more} more. Press to clear"),
+    }
+}
+
+/// How many tracks are soloed, left of the transport while any is: one that's
+/// out of sight, or in a shut folder, silences the song all the same. A press
+/// clears them. Beside the middle, so nothing moves as it comes and goes.
+#[component]
+fn Soloed(screen: ScreenHandle, words: bool) -> Element {
+    let screen = screen.0;
+    let project = screen.project;
+    let names = use_memo(move || {
+        let song = project.read();
+        let soloed = song.tracks.all().iter().filter(|track| song.mixer.strip(track.id).soloed);
+        soloed.map(|track| track.name.clone()).collect::<Vec<_>>()
+    });
+    let names = names();
+    if names.is_empty() {
+        return rsx! {};
+    }
+    let count = names.len();
+    rsx! {
+        div { style: "position:absolute; right:100%; top:0; bottom:0; display:flex; align-items:center; padding-right:6px;",
+            button {
+                "data-soloed": "{count}",
+                title: soloed(&names),
+                style: "box-sizing:border-box; height:22px; padding:0 8px; display:flex; align-items:center; gap:5px; background:{YELLOW}; color:#1a1a1a; border:none; \
+                        border-radius:5px; font-family:inherit; font-size:12px; font-weight:600; line-height:1; white-space:nowrap; cursor:pointer;",
+                onpointerdown: move |event| event.stop_propagation(),
+                ondoubleclick: move |event| event.stop_propagation(),
+                onclick: move |_| screen.run_action(mixer::MixerAction::ClearSolo.into()),
+                if words { "Solo {count}" span { style: "font-size:11px;", "×" } } else { "S {count}" }
+            }
         }
     }
 }
@@ -194,8 +254,8 @@ pub(crate) fn TitleRight(screen: ScreenHandle, groups: Groups) -> Element {
     }
 }
 
-/// The bar's left: the panels to show or hide (the browser, the mixer,
-/// FX, the editor) and the song's progress bar.
+/// The bar's left: the panels to show or hide: the browser, the inspector,
+/// the mixer and the editor.
 #[component]
 pub fn TitleLeft(screen: ScreenHandle) -> Element {
     let screen = screen.0;
@@ -210,17 +270,10 @@ pub fn TitleLeft(screen: ScreenHandle) -> Element {
         EventHandler::new(move |()| toggling.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into()))
     };
     let ink = |on: bool| if on { "#ffffff" } else { INK };
-    let (mixer, editor, browser, fx) = (
-        shows("mixer"),
-        shows("midi editor"),
-        shows(key_bindings::command::BROWSER),
-        shows("fx-row"),
-    );
+    let (mixer, editor, browser) = (shows("mixer"), shows("midi editor"), shows(key_bindings::command::BROWSER));
     let inspector = shows(key_bindings::command::INSPECTOR);
     let mixer_glyph = rsx! { path { d: "M4 2.5v11M8 2.5v11M12 2.5v11M2.5 9h3M6.5 5h3M10.5 10.5h3", fill: "none", stroke: ink(mixer), stroke_width: "1.4", stroke_linecap: "round" } };
     let browser_glyph = rsx! { rect { x: "2", y: "3", width: "12", height: "10", rx: "1.5", fill: "none", stroke: ink(browser), stroke_width: "1.4" } path { d: "M6 3v10", stroke: ink(browser), stroke_width: "1.4" } };
-    let fx_ink = ink(fx);
-    let fx_glyph = rsx! { circle { cx: "5", cy: "8", r: "3", fill: "none", stroke: fx_ink, stroke_width: "1.4" } path { d: "M5 8l1.6-1.6", stroke: fx_ink, stroke_width: "1.4", stroke_linecap: "round" } circle { cx: "11.5", cy: "8", r: "2.2", fill: "none", stroke: fx_ink, stroke_width: "1.4" } };
     let editor_glyph = rsx! { path { d: "M3 12.5l1-3.5 6.5-6.5 2.5 2.5-6.5 6.5z M9.5 3.5l2.5 2.5", fill: "none", stroke: ink(editor), stroke_width: "1.4", stroke_linejoin: "round" } };
     let inspector_glyph = rsx! { circle { cx: "8", cy: "8", r: "5.5", fill: "none", stroke: ink(inspector), stroke_width: "1.4" } path { d: "M8 7.2v4M8 4.8v.2", stroke: ink(inspector), stroke_width: "1.6", stroke_linecap: "round" } };
     rsx! {
@@ -230,11 +283,11 @@ pub fn TitleLeft(screen: ScreenHandle) -> Element {
                 {pill_button("browser", "Browser (B)".to_owned(), browser.then_some("#3b82f6"), browser_glyph, toggle(key_bindings::command::BROWSER))}
                 {pill_button("inspector", "Inspector (I)".to_owned(), inspector.then_some("#3b82f6"), inspector_glyph, toggle(key_bindings::command::INSPECTOR))}
             }
-            // The bottom group: the mixer, the editor and the FX row (the owner, 2026-12-16).
+            // The bottom group: the mixer and the editor. A track's whole effect
+            // chain is in the View menu (`command.toggle_effect_chain`).
             Pill {
                 {pill_button("mixer", "Mixer".to_owned(), mixer.then_some("#3b82f6"), mixer_glyph, toggle("mixer"))}
                 {pill_button("editor", "Editor".to_owned(), editor.then_some("#3b82f6"), editor_glyph, toggle("midi editor"))}
-                {pill_button("fx", "FX".to_owned(), fx.then_some("#3b82f6"), fx_glyph, toggle("fx-row"))}
             }
         }
     }
@@ -890,12 +943,25 @@ mod tests {
     fn centred_transport_leaves_each_end_its_own_room() {
         for width in 320..=1600 {
             let g = super::groups(f64::from(width));
-            let middle = 200 + 64 * i32::from(g.monitor) + 144 * i32::from(g.position) + 192 * i32::from(g.tempo);
+            let middle = middle(g) as i32;
             let right = 64 * i32::from(g.click) + 136 * i32::from(g.rate) + 160 * i32::from(g.views);
-            let left = 232 * i32::from(g.panels);
+            let left = PANELS as i32 * i32::from(g.panels);
             assert!(middle + 2 * left.max(right) <= width, "{width} {g:?}");
         }
         assert!(super::groups(790.).tempo);
+    }
+    #[test]
+    fn what_is_soloed_has_room_beside_the_transport() {
+        for width in 700..=3440 {
+            let width = f64::from(width);
+            let g = super::groups(width);
+            let free = (width - middle(g)) / 2. - PANELS * f64::from(g.panels);
+            assert!(free >= if solo_in_words(width, g) { SOLO } else { 8. }, "{width}: {free}");
+        }
+        assert!(solo_in_words(1280., super::groups(1280.)), "a small laptop has its words");
+        let names: Vec<String> = (1..=8).map(|n| format!("T{n}")).collect();
+        assert_eq!(soloed(&names[..2]), "Soloed: T1, T2. Press to clear");
+        assert_eq!(soloed(&names), "Soloed: T1, T2, T3, T4, T5, T6 and 2 more. Press to clear");
     }
     #[test]
     fn only_the_view_in_front_of_its_group_is_lit() {

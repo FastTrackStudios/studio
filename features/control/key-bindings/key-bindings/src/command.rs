@@ -31,6 +31,10 @@ pub const STAGE_3D: &str = "3d stage";
 /// [`Command::ToggleBrowser`] and [`Command::ToggleInspector`] show or hide.
 pub const BROWSER: &str = "browser";
 pub const INSPECTOR: &str = "inspector";
+/// The panel with the picked track's whole effect chain, which
+/// [`Command::ToggleEffectChain`] shows or hides: its layers, macros and
+/// modules, and the level between two effects.
+pub const EFFECT_CHAIN: &str = "fx-row";
 
 /// The Project Media Bay's, the FX Bay's, the Track Manager's and the
 /// routing matrix's panel kinds, which [`Command::ToggleMediaBay`],
@@ -340,6 +344,8 @@ pub enum Command {
     ToggleMediaBay,
     /// The FX Bay: every effect in the project (REAPER's Project Bay, FX tab).
     ToggleFxBay,
+    /// The picked track's whole effect chain: its layers, macros and modules.
+    ToggleEffectChain,
     /// The Track Manager: every track as a row of a table (REAPER's).
     ToggleTrackManager,
     /// The envelope manager: everything the song can automate, by track, send
@@ -686,6 +692,7 @@ impl Command {
             Command::CreateNewTracks { .. } => "command.create_new_tracks",
             Command::ToggleMediaBay => "command.toggle_media_bay",
             Command::ToggleFxBay => "command.toggle_fx_bay",
+            Command::ToggleEffectChain => "command.toggle_effect_chain",
             Command::ToggleTrackManager => "command.toggle_track_manager",
             Command::ToggleEnvelopeManager => "command.toggle_envelope_manager",
             Command::ToggleCleanUp => "command.toggle_clean_up",
@@ -859,6 +866,7 @@ impl Command {
             | Command::ToggleInspector
             | Command::ToggleMediaBay
             | Command::ToggleFxBay
+            | Command::ToggleEffectChain
             | Command::ToggleTrackManager
             | Command::ToggleEnvelopeManager
             | Command::ToggleCleanUp
@@ -923,6 +931,7 @@ impl Command {
             Command::ToggleInspector => Some(INSPECTOR),
             Command::ToggleMediaBay => Some(MEDIA_BAY),
             Command::ToggleFxBay => Some(FX_BAY),
+            Command::ToggleEffectChain => Some(EFFECT_CHAIN),
             Command::ToggleTrackManager => Some(TRACK_MANAGER),
             Command::ToggleEnvelopeManager => Some(ENVELOPE_MANAGER),
             Command::ToggleCleanUp => Some(CLEAN_UP),
