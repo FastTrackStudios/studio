@@ -265,11 +265,13 @@ pub struct Readings {
     pub output_mean: Vec<f32>,
     /// Each band's gain reduction (positive: turned down), 0 for one unused.
     pub band_reduction: [f32; 6],
+    /// The panel's trace, by its feeds' names.
+    pub trace: Vec<(String, Vec<f64>)>,
 }
 
 impl Readings {
     /// Before anything is measured, with the threshold as set.
-    fn nothing(threshold: f32) -> Self {
+    fn nothing(threshold: f32, trace: Vec<(String, Vec<f64>)>) -> Self {
         let silent = || vec![SILENT_DB; SPECTRUM_BINS];
         let empty = || vec![NO_LEVEL_DB; METER_HISTORY_LEN];
         Self {
@@ -283,6 +285,7 @@ impl Readings {
             input_mean: empty(),
             output_mean: empty(),
             band_reduction: [0.0; 6],
+            trace,
         }
     }
 
@@ -306,6 +309,7 @@ impl Readings {
         for (band, reduction) in self.band_reduction.iter().enumerate() {
             feeds.push((comp::band_id("band_reduction", band), vec![-f64::from(reduction.max(0.0))]));
         }
+        feeds.extend(self.trace.iter().cloned());
         feeds
     }
 }
@@ -326,8 +330,9 @@ impl Reader {
     pub fn read(&self) -> Readings {
         let live = &self.meters.live;
         live.watched.look((LOOK_SECONDS * self.rate) as u32);
+        let trace = self.meters.trace.feeds();
         if !live.current.load(Ordering::Acquire) {
-            return Readings::nothing((self.values)().0[super::THRESHOLD] as f32);
+            return Readings::nothing((self.values)().0[super::THRESHOLD] as f32, trace);
         }
         let spectrum = |ring: &Ring| self.levels.of(ring, SPECTRUM_BINS);
         let next = self.meters.history.newest() + 1;
@@ -353,6 +358,7 @@ impl Reader {
             input_mean: history(&live.input_mean),
             output_mean: history(&live.output_mean),
             band_reduction: if banded { self.meters.bands.reductions() } else { [0.0; 6] },
+            trace,
         }
     }
 }

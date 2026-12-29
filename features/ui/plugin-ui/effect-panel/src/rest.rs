@@ -70,7 +70,8 @@ fn timed(motion: &Motion) -> bool {
 
 /// The pictures drawn, watched until they stop changing.
 pub(crate) struct Watch {
-    last: Option<(Scene, f64)>,
+    /// When (ms) the picture last changed, as far as it was watched.
+    since: Option<f64>,
     quiet_ms: f64,
 }
 
@@ -78,23 +79,23 @@ impl Watch {
     /// A watch on `scene`'s drawings.
     pub(crate) fn on(scene: &Scene) -> Watch {
         Watch {
-            last: None,
+            since: None,
             quiet_ms: if runs_on_time(scene) { QUIET_ON_TIME_MS } else { QUIET_MS },
         }
     }
 
     /// Something moved for a known reason: the watching starts again.
     pub(crate) fn restart(&mut self) {
-        self.last = None;
+        self.since = None;
     }
 
-    /// Whether `now`, the picture at `t` ms, is still changing: it differs
-    /// from the ones before, or hasn't been the same for long enough yet.
-    pub(crate) fn changing(&mut self, now: &Scene, t: f64) -> bool {
-        match &self.last {
-            Some((last, since)) if last == now => t - since < self.quiet_ms,
+    /// Whether the picture at `t` ms is still changing: it `changed` from
+    /// the one before, or hasn't been the same for long enough yet.
+    pub(crate) fn changing(&mut self, changed: bool, t: f64) -> bool {
+        match self.since {
+            Some(since) if !changed => t - since < self.quiet_ms,
             _ => {
-                self.last = Some((now.clone(), t));
+                self.since = Some(t);
                 true
             }
         }

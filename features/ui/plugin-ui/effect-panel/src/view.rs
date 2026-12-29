@@ -36,6 +36,9 @@ pub enum Change {
     /// A file picker's button pressed: the panel asks which file (not a
     /// change to the block; the host shows the picker).
     Pick(String),
+    /// Its header asks something of the window it's in (not a change to the
+    /// block; the window answers it: `window::HostHeader`).
+    Ask(effect_face::host::Ask),
 }
 
 impl Change {
@@ -49,7 +52,7 @@ impl Change {
                 held.insert(BYPASS.into(), if *bypassed { 0.0 } else { 1.0 });
             }
             Change::Face(id) => id.clone_into(face),
-            Change::Asset(_) | Change::State(_) | Change::Pick(_) => {}
+            Change::Asset(_) | Change::State(_) | Change::Pick(_) | Change::Ask(_) => {}
         }
     }
 }

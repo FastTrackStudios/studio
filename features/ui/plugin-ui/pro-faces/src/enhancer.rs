@@ -20,9 +20,13 @@ pub fn enhancer() -> Pro {
         schema: effect_schemas::BASS_ENHANCER_VERSION,
         scene: plugin_faces::face::stable_ids(scene, "fts.bass-enhancer.pro"),
         size: (W, H),
+        sizes: Vec::new(),
         controls: sheet.controls,
         views: sheet.views,
-        meters: vec![("bass/dry".into(), "spectrum_input"), ("bass/wet".into(), "spectrum_wet")],
+        meters: vec![
+            ("bass/dry".into(), "spectrum_input".into()),
+            ("bass/wet".into(), "spectrum_wet".into()),
+        ],
         files: Vec::new(),
         power: Some("bass/on".into()),
     }

@@ -13,7 +13,7 @@ fn block(db: f32) -> Point {
 /// One loud block, then quiet ones in blocks of `frames`: how many seconds
 /// it stays in the trace.
 fn seen_for(rate: f64, frames: usize) -> f64 {
-    let (mut pace, history) = (Pace::new(rate), History::default());
+    let (mut pace, history) = (Pace::new(rate), History::<POINTS>::default());
     // Not at a point's edge.
     for _ in 0..7 {
         history.play(pace.begun(frames), block(-60.0));
@@ -53,7 +53,7 @@ fn a_long_run_of_blocks_keeps_exact_time() {
 
 #[test]
 fn a_point_keeps_the_loudest_and_the_largest_change_of_its_blocks() {
-    let history = History::default();
+    let history = History::<POINTS>::default();
     let point = |input_db, output_db, reduction_db| Point {
         input_db,
         output_db,
@@ -72,7 +72,7 @@ fn a_point_keeps_the_loudest_and_the_largest_change_of_its_blocks() {
 
 #[test]
 fn a_block_longer_than_the_whole_trace_fills_it() {
-    let history = History::default();
+    let history = History::<POINTS>::default();
     history.play(3 * POINTS + 5, block(-12.0));
     assert!(history.read().iter().all(|p| *p == block(-12.0)));
     assert_eq!(history.newest(), 3 * POINTS + 5);

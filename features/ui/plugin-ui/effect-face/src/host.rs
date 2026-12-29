@@ -1,0 +1,89 @@
+//! What a face's header has of the window it is in: the track the effect is
+//! on, its preset, undo, the two settings compared. A document binds these
+//! addresses as it does a control's; the window fills and answers them, and
+//! where no window does ([`HERE`] is 0) the face leaves them out. They are
+//! no part of the effect: nothing here is a parameter, nothing is saved.
+
+/// 1 where a window answers what is asked here.
+pub const HERE: &str = "host/here";
+/// The name of the track the effect is on, and of its preset.
+pub const TRACK: &str = "host/track";
+pub const PRESET: &str = "host/preset";
+/// Which of the two settings compared is heard: 0 is A, 1 is B.
+pub const ON_B: &str = "host/on_b";
+
+/// Something a header asks of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    PresetBefore,
+    PresetAfter,
+    /// The presets there are, to pick from or save to.
+    Presets,
+    Undo,
+    Redo,
+    CompareA,
+    CompareB,
+    /// Everything else the window has: its other views, its routing.
+    More,
+}
+
+impl Ask {
+    pub const ALL: [Ask; 8] = [
+        Ask::PresetBefore,
+        Ask::PresetAfter,
+        Ask::Presets,
+        Ask::Undo,
+        Ask::Redo,
+        Ask::CompareA,
+        Ask::CompareB,
+        Ask::More,
+    ];
+
+    /// The action a document binds for it.
+    #[must_use]
+    pub const fn address(self) -> &'static str {
+        match self {
+            Ask::PresetBefore => "host/preset_before",
+            Ask::PresetAfter => "host/preset_after",
+            Ask::Presets => "host/presets",
+            Ask::Undo => "host/undo",
+            Ask::Redo => "host/redo",
+            Ask::CompareA => "host/compare_a",
+            Ask::CompareB => "host/compare_b",
+            Ask::More => "host/more",
+        }
+    }
+
+    /// What it is called where it is said in words.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Ask::PresetBefore => "The preset before",
+            Ask::PresetAfter => "The preset after",
+            Ask::Presets => "Presets",
+            Ask::Undo => "Undo",
+            Ask::Redo => "Redo",
+            Ask::CompareA => "Setting A",
+            Ask::CompareB => "Setting B",
+            Ask::More => "More",
+        }
+    }
+
+    #[must_use]
+    pub fn at(address: &str) -> Option<Ask> {
+        Ask::ALL.into_iter().find(|ask| ask.address() == address)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_ask_is_found_by_its_address() {
+        for ask in Ask::ALL {
+            assert_eq!(Ask::at(ask.address()), Some(ask));
+        }
+        assert_eq!(Ask::at(TRACK), None);
+    }
+}

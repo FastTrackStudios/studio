@@ -48,19 +48,25 @@ pub fn pitch_correction() -> Pro {
         schema: effect_schemas::PITCH_CORRECTION_VERSION,
         scene,
         size: (W, H),
+        sizes: Vec::new(),
         controls: sheet.controls,
         views: sheet.views,
         meters: [
-            (format!("{NS}/sung"), "pitch_sung"),
-            (format!("{NS}/played"), "pitch_played"),
-            (format!("{NS}/sung-note"), "note_sung"),
-            (format!("{NS}/aimed-note"), "note_aimed"),
-            (format!("{NS}/pull"), "pitch_pull"),
-            (format!("{NS}/in"), "input"),
-            (format!("{NS}/out"), "output"),
+            (format!("{NS}/sung"), "pitch_sung".into()),
+            (format!("{NS}/played"), "pitch_played".into()),
+            (format!("{NS}/sung-note"), "note_sung".into()),
+            (format!("{NS}/aimed-note"), "note_aimed".into()),
+            (format!("{NS}/pull"), "pitch_pull".into()),
+            (format!("{NS}/in"), "input".into()),
+            (format!("{NS}/out"), "output".into()),
         ]
         .into_iter()
-        .chain(KEY_FEEDS.iter().enumerate().map(|(at, feed)| (format!("{NS}/key-{at}"), *feed)))
+        .chain(
+            KEY_FEEDS
+                .iter()
+                .enumerate()
+                .map(|(at, feed)| (format!("{NS}/key-{at}"), (*feed).to_string())),
+        )
         .collect(),
         files: Vec::new(),
         power: Some(POWER.into()),

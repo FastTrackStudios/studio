@@ -21,7 +21,7 @@ pub mod view;
 #[cfg(feature = "window")]
 pub mod window;
 
-pub use self::surface::PanelSurface;
+pub use self::surface::{HostBar, PanelSurface};
 pub use self::view::{Change, Choice, Looks};
 
 #[cfg(test)]

@@ -466,7 +466,7 @@ pub fn parameters() -> Vec<Parameter> {
         ));
     }
     // How the analyser reads: nothing here changes the sound.
-    all.push(choice(id::ANALYZER_RESOLUTION, "Analyzer Resolution", ANALYZER_RESOLUTIONS, 1));
+    all.push(choice(id::ANALYZER_RESOLUTION, "Analyzer Resolution", ANALYZER_RESOLUTIONS, 2));
     all.push(choice(id::ANALYZER_SPEED, "Analyzer Speed", ANALYZER_SPEEDS, 1));
     all.push(Parameter::new(
         id::ANALYZER_TILT,

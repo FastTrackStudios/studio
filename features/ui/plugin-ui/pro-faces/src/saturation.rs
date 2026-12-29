@@ -59,6 +59,7 @@ pub fn saturation() -> Pro {
         schema: effect_schemas::SATURATION_VERSION,
         scene,
         size: (W, H),
+        sizes: Vec::new(),
         controls: sheet.controls,
         views: sheet.views,
         meters: Vec::new(),
@@ -133,7 +134,7 @@ fn global(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64,
 /// The profile, the circuit, the output and the emphasis EQ.
 fn main(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId) {
     let s = kit::section(b, page, "Space", (12.0, 0.0, 1176.0, 96.0));
-    kit::grid(b, sheet, s, saturation::id::PROFILE, (10.0, 22.0, 1156.0, 64.0), 8);
+    kit::grid(b, sheet, s, saturation::id::PROFILE, (10.0, 22.0, 1156.0, 64.0), 9);
 
     let s = kit::section(b, page, "Circuit", (12.0, 104.0, 860.0, 220.0));
     kit::label(

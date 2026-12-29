@@ -91,6 +91,9 @@ fn StripFace(fx: EmbeddedFx) -> Element {
     let on_bypass = use_callback(move |bypass: bool| {
         let _ = execute.call(edit::bypass_block(owner, &bypass_layer, &bypass_id, bypass));
     });
+    // Its small picture shows what it does as it plays.
+    let (own_feeds, fed) = (try_use_context::<crate::ReadFeeds>(), block.id.clone());
+    let live = use_callback(move |()| own_feeds.map(|read| read.now(&fed)).unwrap_or_default());
     // A built-in effect with a Pro: the strip names the view and the
     // algorithm it runs, and a wide slot on a face draws the face itself.
     let looks = effect_panel::window::use_looks();
@@ -101,22 +104,26 @@ fn StripFace(fx: EmbeddedFx) -> Element {
         let library = faces.library.read().ok()?;
         let shown = looks.shown(&library, &effect, block.view.as_deref())?;
         let is_face = shown.face.kind() == effect_face::PackageKind::Face;
+        let small = shown.sizes.iter().any(|(place, _)| *place == effect_face::Place::Strip);
         drop(library);
-        Some((effect, is_face))
+        Some((effect, is_face, small))
     });
-    if let Some((effect, is_face)) = packaged {
+    if let Some((effect, is_face, small)) = packaged {
         let held = crate::panel_held(&block);
         let (layer, id) = (change_layer_for_panel.clone(), block.id.clone());
         let on_panel = move |changes: Vec<effect_panel::Change>| crate::send_panel_changes(execute, owner, &layer, &id, changes);
-        // On a face: the face, at any width (the compact face would offer
-        // controls the algorithm ignores). On a Pro: the compact face.
-        let wide = is_face;
+        // Its own small picture, where it has one. On a face: the face, at
+        // any width (the compact face would offer controls the algorithm
+        // ignores). On a Pro: the compact face.
+        let wide = is_face || small;
         return rsx! {
             div { "data-strip-face": "{block.id}", style: "width:{fx.width}px; height:{fx.height}px; display:flex; flex-direction:column; overflow:hidden;",
-                effect_panel::window::ViewLabel { effect: effect.clone(), held: held.clone(), face: block.view.clone() }
+                if !small {
+                    effect_panel::window::ViewLabel { effect: effect.clone(), held: held.clone(), face: block.view.clone() }
+                }
                 div { style: "flex:1; min-height:0; overflow:auto;",
                     if wide {
-                        effect_panel::window::EffectView { slot:block.id.clone(),effect, held, face: block.view.clone(), on_change: on_panel, on_hold }
+                        effect_panel::window::EffectView { slot:block.id.clone(),effect, held, face: block.view.clone(), live: small.then_some(live), on_change: on_panel, on_hold }
                     } else {
                         ProcessorFace {
                             registry: faces.registry.clone(),

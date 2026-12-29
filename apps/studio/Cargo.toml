@@ -242,6 +242,7 @@ show.workspace = true
 # The signal chain screen and the mixer strip's faces.
 signal-view.workspace = true
 saturation-view = { workspace = true, features = ["faces"] }
+effect-face.workspace = true
 effect-panel = { workspace = true, features = ["window"] }
 face-library.workspace = true
 effect-schemas.workspace = true

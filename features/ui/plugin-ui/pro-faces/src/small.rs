@@ -100,9 +100,13 @@ fn pro(
         schema,
         scene,
         size: (W, H),
+        sizes: Vec::new(),
         controls: sheet.controls,
         views: sheet.views,
-        meters: vec![(format!("{}/in", layout.ns), "input"), (format!("{}/out", layout.ns), "output")],
+        meters: vec![
+            (format!("{}/in", layout.ns), "input".into()),
+            (format!("{}/out", layout.ns), "output".into()),
+        ],
         files: layout
             .files
             .iter()
