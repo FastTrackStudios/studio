@@ -210,7 +210,7 @@
   21 key-profiles
    4 key-sequence
   34 keyboard-focus
-  14 keyflow-annotate
+  15 keyflow-annotate
    0 keyflow-app
    1 keyflow-desktop-assembly
    2 keyflow-drive
