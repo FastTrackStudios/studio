@@ -46,6 +46,19 @@ impl Over {
     }
 }
 
+/// A ride being written on a row: what the hand has said so far, drawn over
+/// the curve it replaces up to the play cursor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ride {
+    /// The row's top and height, pixels, from the first row's top.
+    pub top: f64,
+    pub height: f64,
+    /// (seconds, 0 at the row's foot to 1 at its top), in order.
+    pub points: Rc<Vec<(f64, f64)>>,
+    /// Where the hand holds it now, 0 to 1.
+    pub held: f64,
+}
+
 /// How long a gliding page takes to get most of the way, seconds: the
 /// time between two of someone's pointer updates, about.
 const GLIDE_S: f64 = 0.05;
@@ -71,6 +84,7 @@ pub struct Overlay {
     /// unless [`Overlay::glide`] says so (a window on the display's clock).
     glides: Rc<RefCell<std::collections::HashMap<u64, Glide>>>,
     gliding: Rc<Cell<bool>>,
+    rides: Rc<RefCell<Vec<Ride>>>,
 }
 
 impl PartialEq for Overlay {
@@ -96,6 +110,18 @@ impl Overlay {
             self.drawn.take();
             self.changes.set(self.changes.get().wrapping_add(1));
         }
+    }
+
+    /// The rides being written now; a change moves [`Self::changes`].
+    pub fn ride(&self, rides: Vec<Ride>) {
+        if *self.rides.borrow() != rides {
+            self.rides.replace(rides);
+            self.changes.set(self.changes.get().wrapping_add(1));
+        }
+    }
+
+    pub(crate) fn rides(&self) -> std::cell::Ref<'_, Vec<Ride>> {
+        self.rides.borrow()
     }
 
     /// Every page, in the order they're drawn (by layer, then as given).
