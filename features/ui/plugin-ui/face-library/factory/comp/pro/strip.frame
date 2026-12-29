@@ -1,25 +1,25 @@
 <Document id="57422db2-0526-5ecf-83f3-d6308a3440f4">
   <Page name="Surface" id="2e835a68-0d77-5ca7-9668-2c9505faee4e">
     <Frame name="Compressor in a strip" id="1f3b42b6-2250-5d8d-b0c8-9fd91f32aea7" w=94 h=96>
-      <Frame name="picture" id="0e3d05f9-0105-51f6-95d9-918d4695031b" x=6 y=4 w=81 h=70 radius=9 clip=true fill="#0a101d">
+      <Frame name="picture" id="0e3d05f9-0105-51f6-95d9-918d4695031b" x=6 y=4 w=81 h=70 radius=9 clip=true fill="#111111">
         <Frame name="going in" id="aba55825-b314-55c7-a266-7e41e9819b71" x=-243 w=324 h=70 control={{"between":{"series":"output"},"kind":{"Curve":{"inputs":[{"name":"input","source":{"Feed":{"id":"comp/in_trace"}}},{"name":"output","source":{"Feed":{"id":"comp/out_trace"}}},{"name":"reduction","source":{"Feed":{"id":"comp/gr_trace"}}}],"provider":"dynamics.history","series":"input","style":{"Area":{"baseline":-1000.0}},"x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":2.0,"min":-44.0}}},"slots":[{"node":"734ef538-46ad-5c94-8f67-15311667d620","role":"Area"}],"tint_shades":false,"to_edges":false}}>
-          <Vector name="area" id="734ef538-46ad-5c94-8f67-15311667d620" w=324 h=70 fill="#ff884a80" />
+          <Vector name="area" id="734ef538-46ad-5c94-8f67-15311667d620" w=324 h=70 fill="#ffc92880" />
         </Frame>
         <Frame name="coming out" id="0bb1c4fa-6559-5aca-8e40-4f7cc3fcd16b" x=-243 w=324 h=70 control={{"kind":{"Curve":{"inputs":[{"name":"input","source":{"Feed":{"id":"comp/in_trace"}}},{"name":"output","source":{"Feed":{"id":"comp/out_trace"}}},{"name":"reduction","source":{"Feed":{"id":"comp/gr_trace"}}}],"provider":"dynamics.history","series":"output","style":{"Area":{"baseline":-1000.0}},"x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":2.0,"min":-44.0}}},"slots":[{"node":"2608c88f-e15c-522a-a629-ddbd0c940abc","role":"Area"}],"tint_shades":false,"to_edges":false}}>
-          <Vector name="area" id="2608c88f-e15c-522a-a629-ddbd0c940abc" w=324 h=70 fill="#22344f" />
+          <Vector name="area" id="2608c88f-e15c-522a-a629-ddbd0c940abc" w=324 h=70 fill="#3a3a3a" />
         </Frame>
         <Frame name="reduction" id="9e120a7f-fd3c-508c-8135-91b0844bbf14" x=-243 w=324 h=70 control={{"kind":{"Curve":{"inputs":[{"name":"input","source":{"Feed":{"id":"comp/in_trace"}}},{"name":"output","source":{"Feed":{"id":"comp/out_trace"}}},{"name":"reduction","source":{"Feed":{"id":"comp/gr_trace"}}}],"provider":"dynamics.history","series":"reduction","style":{"Area":{"baseline":1000.0}},"x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":0.0,"min":-16.0}}},"slots":[{"node":"3745d267-aa79-56e9-bd3f-cd2ac47f7bda","role":"Trace"},{"node":"d455b98f-8aa8-5f5f-a8a7-8fbc7d51dba6","role":"Trace"},{"node":"f6ea04b7-1c9e-5016-883c-6cfd6b21af99","role":"Trace"},{"node":"b9f492fc-1d60-59b6-9fbc-453a1f84edd7","role":"Trace"},{"node":"1deb2f03-23c3-5a3e-807e-9c000fb3af4e","role":"Trace"},{"node":"65f8ec31-cebb-5fd2-808b-561adeed0a30","role":"Trace"},{"node":"6311e94e-7eb3-527f-97f9-bd193e457821","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
-          <Vector name="line" id="3745d267-aa79-56e9-bd3f-cd2ac47f7bda" w=324 h=70 stroke="#ff8d5207" stroke-weight=9.600000000000001 stroke-cap="round" stroke-join="round" />
-          <Vector name="line" id="d455b98f-8aa8-5f5f-a8a7-8fbc7d51dba6" w=324 h=70 stroke="#ff8d520e" stroke-weight=8.000000000000002 stroke-cap="round" stroke-join="round" />
-          <Vector name="line" id="f6ea04b7-1c9e-5016-883c-6cfd6b21af99" w=324 h=70 stroke="#ff8d521f" stroke-weight=6.400000000000001 stroke-cap="round" stroke-join="round" />
-          <Vector name="line" id="b9f492fc-1d60-59b6-9fbc-453a1f84edd7" w=324 h=70 stroke="#ff8d5235" stroke-weight=4.800000000000001 stroke-cap="round" stroke-join="round" />
-          <Vector name="line" id="1deb2f03-23c3-5a3e-807e-9c000fb3af4e" w=324 h=70 stroke="#ff8d5249" stroke-weight=3.200000000000001 stroke-cap="round" stroke-join="round" />
-          <Vector name="line" id="65f8ec31-cebb-5fd2-808b-561adeed0a30" w=324 h=70 stroke="#ff8d5244" stroke-weight=1.6000000000000014 stroke-cap="round" stroke-join="round" />
-          <Vector name="line" id="6311e94e-7eb3-527f-97f9-bd193e457821" w=324 h=70 stroke="#ffd9c4" stroke-weight=1.2 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="3745d267-aa79-56e9-bd3f-cd2ac47f7bda" w=324 h=70 stroke="#ffc92807" stroke-weight=9.600000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="d455b98f-8aa8-5f5f-a8a7-8fbc7d51dba6" w=324 h=70 stroke="#ffc9280e" stroke-weight=8.000000000000002 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="f6ea04b7-1c9e-5016-883c-6cfd6b21af99" w=324 h=70 stroke="#ffc9281f" stroke-weight=6.400000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="b9f492fc-1d60-59b6-9fbc-453a1f84edd7" w=324 h=70 stroke="#ffc92835" stroke-weight=4.800000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="1deb2f03-23c3-5a3e-807e-9c000fb3af4e" w=324 h=70 stroke="#ffc92849" stroke-weight=3.200000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="65f8ec31-cebb-5fd2-808b-561adeed0a30" w=324 h=70 stroke="#ffc92844" stroke-weight=1.6000000000000014 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="6311e94e-7eb3-527f-97f9-bd193e457821" w=324 h=70 stroke="#fff0c2" stroke-weight=1.2 stroke-cap="round" stroke-join="round" />
         </Frame>
       </Frame>
       <Frame name="reduction" id="56545cb3-808b-597e-83c8-3b53bd7ed894" x=6 y=78 w=79 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"comp/gr"}}},"format":{"decimals":1,"minus":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":1000.0,"lowest":true},"kind":"Readout","slots":[{"node":"c6a056c9-ac87-5862-8589-ac2a63037150","role":"Value"}],"tint_shades":false,"to_edges":false}}>
-        <Text name="value" id="c6a056c9-ac87-5862-8589-ac2a63037150" x=17 y=0.8499999999999996 w=62 h=14 fill="#ff8d52" font="Instrument Sans" size=10 weight=450 letter-spacing=0.6 text-align="right" />
+        <Text name="value" id="c6a056c9-ac87-5862-8589-ac2a63037150" x=17 y=0.8499999999999996 w=62 h=14 fill="#ffc928" font="Instrument Sans" size=10 weight=450 letter-spacing=0.6 text-align="right" />
       </Frame>
     </Frame>
   </Page>

@@ -310,9 +310,31 @@ pub trait LivePatches: Send + Sync {
     fn set(&self, patch: &str, block: &str, parameter: &str, value: f64) -> bool;
     fn bypass(&self, patch: &str, block: &str, bypass: bool) -> bool;
     fn bypassed(&self, patch: &str, block: &str) -> Option<bool>;
+    /// Which notes layer `layer` of patch `patch` plays from here on, with
+    /// nothing built and nothing cut: a held key sounds until it's released.
+    ///
+    /// # Errors
+    /// No such patch or layer, notes no layer can play, or the audio side
+    /// hasn't taken the last changes ([`signal::PatchesError::Busy`]).
+    fn set_notes(&self, patch: &str, layer: &str, notes: &signal::Notes) -> Result<(), signal::PatchesError>;
     fn take_peak(&self) -> f32;
-    /// How late the patch playing is behind the instrument, frames.
+    /// How late the patch playing is behind the instrument, frames; 0 while
+    /// it's lined up ([`line_up`](Self::line_up)): the graph says it then.
     fn latency(&self) -> u32;
+    /// The most any of its patches holds the sound back, frames: how long
+    /// the graph waits for it while it's lined up.
+    fn holds_back(&self) -> u32 {
+        0
+    }
+    /// Keep a part recorded through it in time with the tracks beside it
+    /// (`on`), every patch as late as the slowest; or play each as soon as
+    /// it can, for somebody playing live.
+    fn line_up(&self, _on: bool) {}
+    /// The patches as they are now, values and bypasses as last set, and
+    /// the one playing. `None`: it doesn't say.
+    fn now(&self) -> Option<signal::Patches> {
+        None
+    }
     /// How many blocks the audio side has run (a soak's heartbeat).
     fn blocks(&self) -> u64;
     fn mute_input(&self, muted: bool);

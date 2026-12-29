@@ -1485,7 +1485,11 @@ impl Graph {
             let Lane { notes, blocks, .. } = lane;
             let bytes = crate::midi::to_bytes(event);
             notes.hear(bytes, &mut |heard| {
-                let heard = if heard == bytes { Some(event) } else { crate::midi::from_bytes(heard) };
+                let heard = if heard == bytes {
+                    Some(event)
+                } else {
+                    crate::midi::from_bytes(heard)
+                };
                 if let Some(heard) = heard {
                     blocks.iter_mut().for_each(|block| block.midi(heard));
                 }

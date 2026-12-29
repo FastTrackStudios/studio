@@ -13,8 +13,8 @@ use frame::surface::widgets::Builder;
 use effect_face::host::{self, Ask};
 
 use crate::eclipse::{
-    BLUE, BRIGHT, DIM, FAINT, HAIR, ICE, NAME, RIM, SCALE, Screen, TEXT, Type, WHITE, at, falloff, outline, raised, round, set, soft_dot,
-    text, titled, vertical,
+    BRIGHT, DIM, FAINT, GLOW, HAIR, NAME, RIM, SCALE, Screen, TEXT, Theme, Type, WHITE, at, falloff, outline, round, set, soft_dot, text,
+    titled, vertical,
 };
 
 /// The pen of every icon.
@@ -213,6 +213,366 @@ pub fn icon(b: &mut Builder<'_>, parent: NodeId, icon: Icon, (x, y): (f64, f64),
     nodes
 }
 
+impl Theme {
+    /// A menu, closed until a control opens it; `item` is the repeated thing it
+    /// is about, if it is about one.
+    pub fn menu(&self, b: &mut Builder<'_>, above: Above, name: &str, w: f64, rows: Vec<Row>, item: Option<NodeId>) -> NodeId {
+        let tall = above.on.pick(30.0, 40.0);
+        let h = rows.len() as f64 * tall + 12.0;
+        let root = b.add(above.root, draw::frame(name, 0.0, 0.0, w, h));
+        for i in 0..6 {
+            let by = 22.0 - f64::from(i) * 4.0;
+            let shade = draw::rect("shadow", -by, 10.0 - by, w + 2.0 * by, h + 2.0 * by, draw::solid("#0000001f"));
+            b.add(root, round(shade, 16.0 + by));
+        }
+        b.add(
+            root,
+            round(draw::rect("body", 0.0, 0.0, w, h, draw::linear(180.0, &self.ground.menu)), 16.0),
+        );
+        let edge = round(draw::frame("rim", 0.5, 0.5, w - 1.0, h - 1.0), 15.5);
+        b.add(root, outline(edge, vertical(&at(RIM, 0.32), &at(RIM, 0.08)), 1.0));
+        let hover = b.add(
+            root,
+            round(
+                draw::rect("under the pointer", 6.0, 6.0, w - 12.0, tall, draw::solid(&at(HAIR, 0.13))),
+                11.0,
+            ),
+        );
+        let mut items = Vec::new();
+        for (i, row) in rows.into_iter().enumerate() {
+            let line = b.add(root, draw::frame(&row.label, 0.0, 6.0 + i as f64 * tall, w, tall));
+            let mid = tall / 2.0;
+            let left = if row.icon.is_some() { 44.0 } else { 34.0 };
+            if let Some(sign) = row.icon {
+                icon(b, line, sign, (24.0, mid), SCALE);
+            }
+            text(
+                b,
+                line,
+                "label",
+                &row.label,
+                (left, mid),
+                w - left - 8.0,
+                set(13.0, 450.0, NAME, TextAlign::Left),
+            );
+            let mut item = MenuItem::action(line.0, row.commands);
+            if let Some(checked) = row.checked {
+                let on = b.add(line, draw::frame("on", 0.0, 0.0, w, tall));
+                if let Some(sign) = row.icon {
+                    b.add(on, soft_dot("light", (24.0, mid), 9.0, 3.0, self.light, 0.75));
+                    icon(b, on, sign, (24.0, mid), WHITE);
+                } else {
+                    b.add(on, soft_dot("light", (20.0, mid), 5.0, 3.0, self.light, 0.75));
+                    b.add(on, draw::circle("bead", 20.0, mid, 2.6, draw::solid(WHITE)));
+                }
+                text(
+                    b,
+                    on,
+                    "label",
+                    &row.label,
+                    (left, mid),
+                    w - left - 8.0,
+                    set(13.0, 450.0, WHITE, TextAlign::Left),
+                );
+                item.check = Some(on.0);
+                item.checked = Some(checked);
+            }
+            items.push(item);
+        }
+        let menu = Control::new(ControlKind::Menu {
+            items,
+            context: item.map(|id| id.0),
+        })
+        .slot(SlotRole::Highlight, hover.0);
+        b.controls.insert(root, menu);
+        root
+    }
+
+    /// A choice: its value, a mark, and the menu it opens. `icons` stand before
+    /// the value, each while its option is picked; `names` are said instead of
+    /// the parameter's own. Gives back what takes the accent's colour.
+    #[allow(clippy::too_many_arguments, reason = "a choice is its place, its face and what it opens")]
+    pub fn choice(
+        &self,
+        b: &mut Builder<'_>,
+        parent: NodeId,
+        name: &str,
+        address: &str,
+        (x, y, w, h): (f64, f64, f64, f64),
+        face: Face,
+        icons: &[Icon],
+        (opens, names): (NodeId, &[&str]),
+    ) -> (NodeId, Vec<NodeId>) {
+        let mut tinted = Vec::new();
+        if face == Face::Main {
+            // The light of its own lower half, blurred.
+            let tall = h * 0.5;
+            for (far, alpha) in falloff(tall, 4.5, 0.32 * GLOW, 1.2) {
+                let by = far - tall / 2.0;
+                let glow = draw::rect(
+                    "light",
+                    x + 8.0 - by,
+                    y + h * 0.55 - by,
+                    w - 16.0 + 2.0 * by,
+                    tall + 2.0 * by,
+                    draw::solid(&at(self.light, alpha)),
+                );
+                b.add(parent, round(glow, far.min(16.0 + by.max(-8.0))));
+            }
+        }
+        let root = b.add(parent, round(draw::frame(name, x, y, w, h), (h / 2.0).min(16.0)));
+        if face != Face::Soft {
+            self.raised(b, root, (w, h));
+        }
+        let mid = h / 2.0;
+        let (size, colour) = match face {
+            Face::Main => (14.5, TEXT),
+            Face::Raised => (13.0, TEXT),
+            Face::Soft => (12.0, NAME),
+        };
+        let strong = if face == Face::Main { 600.0 } else { 500.0 };
+        let mut opener = None;
+        let value = if icons.is_empty() {
+            let main = face == Face::Main;
+            let (at, box_w) = (w / 2.0 - if main { 0.0 } else { 4.0 }, w - 30.0);
+            let value = text(b, root, "value", "", (at, mid), box_w, set(size, strong, colour, TextAlign::Center));
+            opener = Some(mark(b, root, (at - box_w / 2.0 + if main { 10.0 } else { 6.0 }, mid), DIM));
+            value
+        } else {
+            for (i, sign) in icons.iter().enumerate() {
+                let holder = b.add(root, draw::frame("sign", 8.0, mid - 12.0, 24.0, 24.0));
+                tinted.extend(icon(
+                    b,
+                    holder,
+                    *sign,
+                    (12.0, 12.0),
+                    if face == Face::Soft { NAME } else { self.light },
+                ));
+                let mut shown = Control::new(ControlKind::Readout).bound(Binding::param(address));
+                shown.show_if = Some(Condition::any_of(address, &[i as f64]));
+                b.controls.insert(holder, shown);
+            }
+            let size = if w < 116.0 { 12.0 } else { size };
+            let value = text(
+                b,
+                root,
+                "value",
+                "",
+                (37.0, mid),
+                w - 37.0 - if w < 104.0 { 4.0 } else { 20.0 },
+                set(size, 500.0, colour, TextAlign::Left),
+            );
+            if w >= 104.0 {
+                mark(b, root, (w - 12.0, mid), DIM);
+            }
+            value
+        };
+        let control = Control::new(ControlKind::Button { mode: ButtonMode::Cycle })
+            .bound(Binding::param(address))
+            .interacting(Interact {
+                opens: Some(opens.0),
+                ..Interact::default()
+            })
+            .slot(SlotRole::Value, value.0);
+        let control = opener.into_iter().fold(control, |control, id| control.slot(SlotRole::After, id.0));
+        let control = if names.is_empty() {
+            control
+        } else {
+            control.formatted(ValueFormat::labels(names))
+        };
+        b.controls.insert(root, control);
+        (root, tinted)
+    }
+
+    /// A switch that is only its icon, lit from behind while on. Gives back
+    /// what takes the accent's colour.
+    pub fn switch(
+        &self,
+        b: &mut Builder<'_>,
+        parent: NodeId,
+        name: &str,
+        sign: Icon,
+        address: &str,
+        (x, y): (f64, f64),
+    ) -> (NodeId, NodeId) {
+        let root = b.add(parent, draw::frame(name, x - 15.0, y - 13.0, 30.0, 26.0));
+        let off = b.add(root, draw::frame("off", 0.0, 0.0, 30.0, 26.0));
+        icon(b, off, sign, (15.0, 13.0), DIM);
+        let on = b.add(root, draw::frame("on", 0.0, 0.0, 30.0, 26.0));
+        let light = b.add(on, soft_dot("light", (15.0, 13.0), 8.0, 3.5, self.light, 0.6));
+        icon(b, on, sign, (15.0, 13.0), WHITE);
+        let control = Control::new(ControlKind::Button { mode: ButtonMode::Toggle })
+            .bound(Binding::param(address))
+            .slot(SlotRole::On, on.0)
+            .slot(SlotRole::Off, off.0);
+        b.controls.insert(root, control);
+        (root, light)
+    }
+
+    /// A small word that is on or off ("Auto" beside a knob), lit while on.
+    pub fn word(&self, b: &mut Builder<'_>, parent: NodeId, label: &str, address: &str, (x, y, w, h): (f64, f64, f64, f64)) -> NodeId {
+        let root = b.add(parent, draw::frame(label, x, y, w, h));
+        let t = |colour| Type {
+            track: 0.0,
+            size: if h < 24.0 { 10.5 } else { 12.0 },
+            weight: 500.0,
+            colour,
+            align: TextAlign::Center,
+        };
+        let off = b.add(root, draw::frame("off", 0.0, 0.0, w, h));
+        text(
+            b,
+            off,
+            "label",
+            label,
+            (w / 2.0, h / 2.0),
+            w,
+            t(if h < 24.0 { FAINT } else { NAME }),
+        );
+        let on = b.add(root, draw::frame("on", 0.0, 0.0, w, h));
+        b.add(
+            on,
+            round(
+                draw::rect("ground", 0.0, 0.0, w, h, draw::solid(&at(self.light, 0.17))),
+                (h / 2.0).min(14.0),
+            ),
+        );
+        text(
+            b,
+            on,
+            "label",
+            label,
+            (w / 2.0, h / 2.0),
+            w,
+            t(if h < 24.0 { self.pale } else { WHITE }),
+        );
+        let control = Control::new(ControlKind::Button { mode: ButtonMode::Toggle })
+            .bound(Binding::param(address))
+            .slot(SlotRole::On, on.0)
+            .slot(SlotRole::Off, off.0);
+        b.controls.insert(root, control);
+        root
+    }
+
+    /// One of a few that are picked between, or that opens something: `lit` as
+    /// it stands while it is the one. The caller says when each is there.
+    pub fn tab(
+        &self,
+        b: &mut Builder<'_>,
+        parent: NodeId,
+        label: &str,
+        (x, y, w, h): (f64, f64, f64, f64),
+        (size, lit): (f64, bool),
+        commands: Vec<Command>,
+    ) -> NodeId {
+        let root = b.add(parent, draw::frame(label, x, y, w, h));
+        let ground = if lit { at(self.light, 0.16) } else { at(HAIR, 0.0) };
+        b.add(
+            root,
+            round(draw::rect("ground", 0.0, 0.0, w, h, draw::solid(&ground)), (h / 2.0).min(14.0)),
+        );
+        text(
+            b,
+            root,
+            "label",
+            label,
+            (w / 2.0, h / 2.0),
+            w,
+            set(size, 500.0, if lit { WHITE } else { NAME }, TextAlign::Center),
+        );
+        let control = Control::new(ControlKind::Button { mode: ButtonMode::Trigger }).interacting(Interact {
+            press: commands,
+            ..Interact::default()
+        });
+        b.controls.insert(root, control);
+        root
+    }
+
+    /// What the window has of an effect, along the header after its `title`: the track it's on, its preset, undo, and the two settings compared.
+    /// Not there where no window answers (a plug-in's editor).
+    pub fn window(&self, b: &mut Builder<'_>, root: NodeId, on: Screen, title: &str) -> NodeId {
+        let (w, h, k) = (on.w, on.head, on.apart());
+        let after = 54.0 * k + titled(title) + 12.0;
+        let here = b.add(root, draw::frame("window", 0.0, 0.0, w, h));
+        let mut shown = Control::new(ControlKind::Readout);
+        shown.show_if = Some(Condition::any_of(host::HERE, &[1.0]));
+        b.controls.insert(here, shown);
+        let mid = h / 2.0;
+
+        let readout = |b: &mut Builder<'_>, into: NodeId, value: NodeId, address: &str| {
+            let control = Control::new(ControlKind::Readout)
+                .bound(Binding::param(address))
+                .slot(SlotRole::Value, value.0);
+            b.controls.insert(into, control);
+        };
+        let (track_w, preset_w) = (w / 2.0 - 126.0 * k - after, 180.0 * k);
+        let track = b.add(here, draw::frame("Track", after, 0.0, track_w, h));
+        let value = text(
+            b,
+            track,
+            "value",
+            "",
+            (0.0, mid + 1.5),
+            track_w,
+            set(13.0, 400.0, DIM, TextAlign::Left),
+        );
+        readout(b, track, value, host::TRACK);
+
+        ask(b, here, Ask::PresetBefore, Icon::Left, (w / 2.0 - 106.0 * k, mid));
+        ask(b, here, Ask::PresetAfter, Icon::Right, (w / 2.0 + 106.0 * k, mid));
+        // Pressed, it shows the presets there are. Its name is written in a box of its own: a readout isn't pressed.
+        let preset = b.add(here, draw::frame("Presets", w / 2.0 - preset_w / 2.0, mid - 15.0, preset_w, 30.0));
+        let over = under_the_hand(b, preset, (preset_w, 30.0));
+        let name = b.add(preset, draw::frame("Preset", 0.0, 0.0, preset_w, 30.0));
+        let value = text(
+            b,
+            name,
+            "value",
+            "",
+            (preset_w / 2.0, 15.0),
+            preset_w,
+            set(13.0, 600.0, BRIGHT, TextAlign::Center),
+        );
+        readout(b, name, value, host::PRESET);
+        b.controls.insert(preset, asking(Ask::Presets).slot(SlotRole::Hovered, over.0));
+
+        let x = w - on.pick(206.0, 230.0);
+        ask(b, here, Ask::Undo, Icon::Undo, (x + 15.0 * k, mid));
+        ask(b, here, Ask::Redo, Icon::Redo, (x + 47.0 * k, mid));
+        for (i, (letter, what)) in [("A", Ask::CompareA), ("B", Ask::CompareB)].into_iter().enumerate() {
+            let side = b.add(
+                here,
+                draw::frame(letter, x + (91.0 + 30.0 * i as f64) * k - 15.0, mid - 14.0, 30.0, 28.0),
+            );
+            b.controls.insert(side, asking(what));
+            let face = |b: &mut Builder<'_>, lit: bool| {
+                let face = b.add(side, draw::frame(if lit { "heard" } else { "kept" }, 0.0, 0.0, 30.0, 28.0));
+                if lit {
+                    b.add(face, soft_dot("light", (15.0, 14.0), 10.0, 3.0, self.light, 0.45));
+                    let disc = draw::circle("disc", 15.0, 14.0, 12.5, draw::solid(self.ground.raised[0].1));
+                    b.add(face, outline(disc, draw::solid(&at(self.pale, 0.7)), 1.2));
+                }
+                text(
+                    b,
+                    face,
+                    "letter",
+                    letter,
+                    (15.0, 14.0),
+                    30.0,
+                    set(13.0, 500.0, if lit { WHITE } else { DIM }, TextAlign::Center),
+                );
+                let mut shown = Control::new(ControlKind::Readout);
+                let there = Condition::any_of(host::ON_B, &[i as f64]);
+                shown.show_if = Some(if lit { there } else { there.negated() });
+                b.controls.insert(face, shown);
+            };
+            face(b, false);
+            face(b, true);
+        }
+        here
+    }
+}
+
 /// The small mark of something that opens a menu.
 pub fn mark(b: &mut Builder<'_>, parent: NodeId, (x, y): (f64, f64), colour: &str) -> NodeId {
     b.add(
@@ -269,87 +629,6 @@ pub struct Above {
     pub on: Screen,
 }
 
-/// A menu, closed until a control opens it; `item` is the repeated thing it
-/// is about, if it is about one.
-pub fn menu(b: &mut Builder<'_>, above: Above, name: &str, w: f64, rows: Vec<Row>, item: Option<NodeId>) -> NodeId {
-    let tall = above.on.pick(30.0, 40.0);
-    let h = rows.len() as f64 * tall + 12.0;
-    let root = b.add(above.root, draw::frame(name, 0.0, 0.0, w, h));
-    for i in 0..6 {
-        let by = 22.0 - f64::from(i) * 4.0;
-        let shade = draw::rect("shadow", -by, 10.0 - by, w + 2.0 * by, h + 2.0 * by, draw::solid("#0000001f"));
-        b.add(root, round(shade, 16.0 + by));
-    }
-    b.add(
-        root,
-        round(draw::rect("body", 0.0, 0.0, w, h, vertical("#1b2540", "#111827")), 16.0),
-    );
-    let edge = round(draw::frame("rim", 0.5, 0.5, w - 1.0, h - 1.0), 15.5);
-    b.add(root, outline(edge, vertical(&at(RIM, 0.32), &at(RIM, 0.08)), 1.0));
-    let hover = b.add(
-        root,
-        round(
-            draw::rect(
-                "under the pointer",
-                6.0,
-                6.0,
-                w - 12.0,
-                tall,
-                draw::solid(&at(crate::eclipse::HAIR, 0.13)),
-            ),
-            11.0,
-        ),
-    );
-    let mut items = Vec::new();
-    for (i, row) in rows.into_iter().enumerate() {
-        let line = b.add(root, draw::frame(&row.label, 0.0, 6.0 + i as f64 * tall, w, tall));
-        let mid = tall / 2.0;
-        let left = if row.icon.is_some() { 44.0 } else { 34.0 };
-        if let Some(sign) = row.icon {
-            icon(b, line, sign, (24.0, mid), "#a7b8d4");
-        }
-        text(
-            b,
-            line,
-            "label",
-            &row.label,
-            (left, mid),
-            w - left - 8.0,
-            set(13.0, 450.0, NAME, TextAlign::Left),
-        );
-        let mut item = MenuItem::action(line.0, row.commands);
-        if let Some(checked) = row.checked {
-            let on = b.add(line, draw::frame("on", 0.0, 0.0, w, tall));
-            if let Some(sign) = row.icon {
-                b.add(on, soft_dot("light", (24.0, mid), 9.0, 3.0, BLUE, 0.75));
-                icon(b, on, sign, (24.0, mid), WHITE);
-            } else {
-                b.add(on, soft_dot("light", (20.0, mid), 5.0, 3.0, BLUE, 0.75));
-                b.add(on, draw::circle("bead", 20.0, mid, 2.6, draw::solid(WHITE)));
-            }
-            text(
-                b,
-                on,
-                "label",
-                &row.label,
-                (left, mid),
-                w - left - 8.0,
-                set(13.0, 450.0, WHITE, TextAlign::Left),
-            );
-            item.check = Some(on.0);
-            item.checked = Some(checked);
-        }
-        items.push(item);
-    }
-    let menu = Control::new(ControlKind::Menu {
-        items,
-        context: item.map(|id| id.0),
-    })
-    .slot(SlotRole::Highlight, hover.0);
-    b.controls.insert(root, menu);
-    root
-}
-
 /// How a button that opens a menu looks.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Face {
@@ -362,187 +641,10 @@ pub enum Face {
     Soft,
 }
 
-/// A choice: its value, a mark, and the menu it opens. `icons` stand before
-/// the value, each while its option is picked; `names` are said instead of
-/// the parameter's own. Gives back what takes the accent's colour.
-#[allow(clippy::too_many_arguments, reason = "a choice is its place, its face and what it opens")]
-pub fn choice(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    address: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    face: Face,
-    icons: &[Icon],
-    (opens, names): (NodeId, &[&str]),
-) -> (NodeId, Vec<NodeId>) {
-    let mut tinted = Vec::new();
-    if face == Face::Main {
-        // The light of its own lower half, blurred.
-        let tall = h * 0.5;
-        for (far, alpha) in falloff(tall, 4.5, 0.32 * crate::eclipse::GLOW, 1.2) {
-            let by = far - tall / 2.0;
-            let glow = draw::rect(
-                "light",
-                x + 8.0 - by,
-                y + h * 0.55 - by,
-                w - 16.0 + 2.0 * by,
-                tall + 2.0 * by,
-                draw::solid(&at(BLUE, alpha)),
-            );
-            b.add(parent, round(glow, far.min(16.0 + by.max(-8.0))));
-        }
-    }
-    let root = b.add(parent, round(draw::frame(name, x, y, w, h), (h / 2.0).min(16.0)));
-    if face != Face::Soft {
-        raised(b, root, (w, h));
-    }
-    let mid = h / 2.0;
-    let (size, colour) = match face {
-        Face::Main => (14.5, TEXT),
-        Face::Raised => (13.0, TEXT),
-        Face::Soft => (12.0, NAME),
-    };
-    let strong = if face == Face::Main { 600.0 } else { 500.0 };
-    let mut opener = None;
-    let value = if icons.is_empty() {
-        let main = face == Face::Main;
-        let (at, box_w) = (w / 2.0 - if main { 0.0 } else { 4.0 }, w - 30.0);
-        let value = text(b, root, "value", "", (at, mid), box_w, set(size, strong, colour, TextAlign::Center));
-        opener = Some(mark(b, root, (at - box_w / 2.0 + if main { 10.0 } else { 6.0 }, mid), DIM));
-        value
-    } else {
-        for (i, sign) in icons.iter().enumerate() {
-            let holder = b.add(root, draw::frame("sign", 8.0, mid - 12.0, 24.0, 24.0));
-            tinted.extend(icon(b, holder, *sign, (12.0, 12.0), if face == Face::Soft { NAME } else { BLUE }));
-            let mut shown = Control::new(ControlKind::Readout).bound(Binding::param(address));
-            shown.show_if = Some(Condition::any_of(address, &[i as f64]));
-            b.controls.insert(holder, shown);
-        }
-        let size = if w < 104.0 { 12.0 } else { size };
-        let value = text(
-            b,
-            root,
-            "value",
-            "",
-            (37.0, mid),
-            w - 37.0 - if w < 104.0 { 4.0 } else { 20.0 },
-            set(size, 500.0, colour, TextAlign::Left),
-        );
-        if w >= 104.0 {
-            mark(b, root, (w - 12.0, mid), DIM);
-        }
-        value
-    };
-    let control = Control::new(ControlKind::Button { mode: ButtonMode::Cycle })
-        .bound(Binding::param(address))
-        .interacting(Interact {
-            opens: Some(opens.0),
-            ..Interact::default()
-        })
-        .slot(SlotRole::Value, value.0);
-    let control = opener.into_iter().fold(control, |control, id| control.slot(SlotRole::After, id.0));
-    let control = if names.is_empty() {
-        control
-    } else {
-        control.formatted(ValueFormat::labels(names))
-    };
-    b.controls.insert(root, control);
-    (root, tinted)
-}
-
-/// A switch that is only its icon, lit from behind while on. Gives back
-/// what takes the accent's colour.
-pub fn switch(b: &mut Builder<'_>, parent: NodeId, name: &str, sign: Icon, address: &str, (x, y): (f64, f64)) -> (NodeId, NodeId) {
-    let root = b.add(parent, draw::frame(name, x - 15.0, y - 13.0, 30.0, 26.0));
-    let off = b.add(root, draw::frame("off", 0.0, 0.0, 30.0, 26.0));
-    icon(b, off, sign, (15.0, 13.0), DIM);
-    let on = b.add(root, draw::frame("on", 0.0, 0.0, 30.0, 26.0));
-    let light = b.add(on, soft_dot("light", (15.0, 13.0), 8.0, 3.5, BLUE, 0.6));
-    icon(b, on, sign, (15.0, 13.0), WHITE);
-    let control = Control::new(ControlKind::Button { mode: ButtonMode::Toggle })
-        .bound(Binding::param(address))
-        .slot(SlotRole::On, on.0)
-        .slot(SlotRole::Off, off.0);
-    b.controls.insert(root, control);
-    (root, light)
-}
-
 /// Something that acts when it is pressed, only its icon.
 pub fn act(b: &mut Builder<'_>, parent: NodeId, name: &str, sign: Icon, (x, y): (f64, f64), commands: Vec<Command>) -> NodeId {
     let root = b.add(parent, draw::frame(name, x - 15.0, y - 13.0, 30.0, 26.0));
     icon(b, root, sign, (15.0, 13.0), if sign == Icon::DynamicOn { WHITE } else { DIM });
-    let control = Control::new(ControlKind::Button { mode: ButtonMode::Trigger }).interacting(Interact {
-        press: commands,
-        ..Interact::default()
-    });
-    b.controls.insert(root, control);
-    root
-}
-
-/// A small word that is on or off ("Auto" beside a knob), lit while on.
-pub fn word(b: &mut Builder<'_>, parent: NodeId, label: &str, address: &str, (x, y, w, h): (f64, f64, f64, f64)) -> NodeId {
-    let root = b.add(parent, draw::frame(label, x, y, w, h));
-    let t = |colour| Type {
-        track: 0.0,
-        size: if h < 24.0 { 10.5 } else { 12.0 },
-        weight: 500.0,
-        colour,
-        align: TextAlign::Center,
-    };
-    let off = b.add(root, draw::frame("off", 0.0, 0.0, w, h));
-    text(
-        b,
-        off,
-        "label",
-        label,
-        (w / 2.0, h / 2.0),
-        w,
-        t(if h < 24.0 { FAINT } else { NAME }),
-    );
-    let on = b.add(root, draw::frame("on", 0.0, 0.0, w, h));
-    b.add(
-        on,
-        round(
-            draw::rect("ground", 0.0, 0.0, w, h, draw::solid(&at(BLUE, 0.17))),
-            (h / 2.0).min(14.0),
-        ),
-    );
-    text(b, on, "label", label, (w / 2.0, h / 2.0), w, t(if h < 24.0 { ICE } else { WHITE }));
-    let control = Control::new(ControlKind::Button { mode: ButtonMode::Toggle })
-        .bound(Binding::param(address))
-        .slot(SlotRole::On, on.0)
-        .slot(SlotRole::Off, off.0);
-    b.controls.insert(root, control);
-    root
-}
-
-/// One of a few that are picked between, or that opens something: `lit` as
-/// it stands while it is the one. The caller says when each is there.
-pub fn tab(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    label: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    size: f64,
-    lit: bool,
-    commands: Vec<Command>,
-) -> NodeId {
-    let root = b.add(parent, draw::frame(label, x, y, w, h));
-    let ground = if lit { at(BLUE, 0.16) } else { at(HAIR, 0.0) };
-    b.add(
-        root,
-        round(draw::rect("ground", 0.0, 0.0, w, h, draw::solid(&ground)), (h / 2.0).min(14.0)),
-    );
-    text(
-        b,
-        root,
-        "label",
-        label,
-        (w / 2.0, h / 2.0),
-        w,
-        set(size, 500.0, if lit { WHITE } else { NAME }, TextAlign::Center),
-    );
     let control = Control::new(ControlKind::Button { mode: ButtonMode::Trigger }).interacting(Interact {
         press: commands,
         ..Interact::default()
@@ -612,90 +714,6 @@ fn under_the_hand(b: &mut Builder<'_>, parent: NodeId, (w, h): (f64, f64)) -> No
 
 fn asking(what: Ask) -> Control {
     Control::new(ControlKind::Button { mode: ButtonMode::Trigger }).bound(Binding::action(what.address()))
-}
-
-/// What the window has of an effect, along the header after its `title`: the track it's on, its preset, undo, and the two settings compared.
-/// Not there where no window answers (a plug-in's editor).
-pub fn window(b: &mut Builder<'_>, root: NodeId, on: Screen, title: &str) -> NodeId {
-    let (w, h, k) = (on.w, on.head, on.apart());
-    let after = 54.0 * k + titled(title) + 12.0;
-    let here = b.add(root, draw::frame("window", 0.0, 0.0, w, h));
-    let mut shown = Control::new(ControlKind::Readout);
-    shown.show_if = Some(Condition::any_of(host::HERE, &[1.0]));
-    b.controls.insert(here, shown);
-    let mid = h / 2.0;
-
-    let readout = |b: &mut Builder<'_>, into: NodeId, value: NodeId, address: &str| {
-        let control = Control::new(ControlKind::Readout)
-            .bound(Binding::param(address))
-            .slot(SlotRole::Value, value.0);
-        b.controls.insert(into, control);
-    };
-    let (track_w, preset_w) = (w / 2.0 - 126.0 * k - after, 180.0 * k);
-    let track = b.add(here, draw::frame("Track", after, 0.0, track_w, h));
-    let value = text(
-        b,
-        track,
-        "value",
-        "",
-        (0.0, mid + 1.5),
-        track_w,
-        set(13.0, 400.0, DIM, TextAlign::Left),
-    );
-    readout(b, track, value, host::TRACK);
-
-    ask(b, here, Ask::PresetBefore, Icon::Left, (w / 2.0 - 106.0 * k, mid));
-    ask(b, here, Ask::PresetAfter, Icon::Right, (w / 2.0 + 106.0 * k, mid));
-    // Pressed, it shows the presets there are. Its name is written in a box of its own: a readout isn't pressed.
-    let preset = b.add(here, draw::frame("Presets", w / 2.0 - preset_w / 2.0, mid - 15.0, preset_w, 30.0));
-    let over = under_the_hand(b, preset, (preset_w, 30.0));
-    let name = b.add(preset, draw::frame("Preset", 0.0, 0.0, preset_w, 30.0));
-    let value = text(
-        b,
-        name,
-        "value",
-        "",
-        (preset_w / 2.0, 15.0),
-        preset_w,
-        set(13.0, 600.0, BRIGHT, TextAlign::Center),
-    );
-    readout(b, name, value, host::PRESET);
-    b.controls.insert(preset, asking(Ask::Presets).slot(SlotRole::Hovered, over.0));
-
-    let x = w - on.pick(206.0, 230.0);
-    ask(b, here, Ask::Undo, Icon::Undo, (x + 15.0 * k, mid));
-    ask(b, here, Ask::Redo, Icon::Redo, (x + 47.0 * k, mid));
-    for (i, (letter, what)) in [("A", Ask::CompareA), ("B", Ask::CompareB)].into_iter().enumerate() {
-        let side = b.add(
-            here,
-            draw::frame(letter, x + (91.0 + 30.0 * i as f64) * k - 15.0, mid - 14.0, 30.0, 28.0),
-        );
-        b.controls.insert(side, asking(what));
-        let face = |b: &mut Builder<'_>, lit: bool| {
-            let face = b.add(side, draw::frame(if lit { "heard" } else { "kept" }, 0.0, 0.0, 30.0, 28.0));
-            if lit {
-                b.add(face, soft_dot("light", (15.0, 14.0), 10.0, 3.0, BLUE, 0.45));
-                let disc = draw::circle("disc", 15.0, 14.0, 12.5, draw::solid("#18233a"));
-                b.add(face, outline(disc, draw::solid(&at(ICE, 0.7)), 1.2));
-            }
-            text(
-                b,
-                face,
-                "letter",
-                letter,
-                (15.0, 14.0),
-                30.0,
-                set(13.0, 500.0, if lit { WHITE } else { DIM }, TextAlign::Center),
-            );
-            let mut shown = Control::new(ControlKind::Readout);
-            let there = Condition::any_of(host::ON_B, &[i as f64]);
-            shown.show_if = Some(if lit { there } else { there.negated() });
-            b.controls.insert(face, shown);
-        };
-        face(b, false);
-        face(b, true);
-    }
-    here
 }
 
 /// The way to the rest of what the window has, a soft button `w` wide at

@@ -9,6 +9,7 @@ mod document;
 pub(crate) mod monitor;
 #[allow(unused_imports)]
 use account::Accounts as _;
+use effect_making::LivePatches as _;
 use plugin_host::TimelineFeed as _;
 #[allow(unused_imports)]
 use room::RoomStore as _;
@@ -379,7 +380,10 @@ pub(crate) struct EffectNode {
     pub(crate) status: EffectStatus,
     /// A Signal fx holding patches (a live rig): their control, followed
     /// live as its profile is edited (`crate::rig::follow_state`).
-    pub(crate) patches: Option<Arc<dyn effect_making::LivePatches>>,
+    pub(crate) patches: Option<Arc<crate::rig::RigPatches>>,
+    /// Those patches kept in time with the other tracks; none before
+    /// they're first followed ([`Mix::follow_rigs`]).
+    lined_up: Option<bool>,
     /// A hosted instance's own state, just kept in the document from it
     /// ([`Writing::plugin_states`](super::writing::Writing::plugin_states)): when its block's state comes to be
     /// this, it's the instance's already, so nothing is loaded.
@@ -1033,6 +1037,8 @@ impl Mix {
                 self.uncommitted = true;
             }
         }
+        // And a rig's, whose look-ahead was turned on its own screen.
+        self.follow_rigs();
         if self.uncommitted && self.commit() {
             self.uncommitted = false;
         }
@@ -1334,6 +1340,7 @@ impl Mix {
             self.uncommitted = true;
         }
         self.follow_monitors(project);
+        self.follow_rigs();
         self.follow_sides(project);
         // Busy only while the real-time side hasn't run since several
         // changes; what's staged goes with the next commit.
@@ -1348,6 +1355,15 @@ impl Mix {
         }
         let by_track = document::ByTrack::new(project);
         self.follow_values(project, &plays, made.as_ref(), &by_track);
+        // An edit may have given a rig its first look-ahead: somebody
+        // playing through it is given a way past it.
+        if self.a_rig_holds_somebody_up() {
+            self.follow_monitors(project);
+            self.follow_rigs();
+            if self.uncommitted && self.commit() {
+                self.uncommitted = false;
+            }
+        }
         self.release_gone();
         self.previous = (self.heard.is_none() && made.is_none()).then(|| {
             Box::new(document::Last {
@@ -1496,6 +1512,9 @@ impl Mix {
             {
                 node.made.state.clone_from(&run.block.state);
             }
+            if let Some(patches) = &node.patches {
+                node.latency = if node.lined_up == Some(true) { patches.holds_back() } else { 0 };
+            }
             // A hosted plug-in's latency is its own, and may be another now
             // (one that changes it by itself is asked on the report timer).
             if told
@@ -1520,6 +1539,7 @@ impl Mix {
             }
         }
         drop(effects_span);
+        self.follow_rigs();
         self.follow_monitor_delays();
         if self.uncommitted && self.commit() {
             self.uncommitted = false;
@@ -2888,6 +2908,7 @@ impl Mix {
                                 silence,
                                 status,
                                 patches,
+                                lined_up: None,
                                 kept: None,
                                 opened: None,
                                 before: BTreeMap::new(),
@@ -2963,6 +2984,7 @@ impl Mix {
                                 silence: None,
                                 status: EffectStatus::Unavailable { why },
                                 patches: None,
+                                lined_up: None,
                                 kept: None,
                                 opened: None,
                                 before: BTreeMap::new(),

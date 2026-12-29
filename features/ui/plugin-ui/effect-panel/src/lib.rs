@@ -13,6 +13,7 @@
 //!   standard controls first, the rest to the face.
 
 pub mod ahead;
+mod bands;
 pub mod files;
 pub mod hand;
 mod rest;

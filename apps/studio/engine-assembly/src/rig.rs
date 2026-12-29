@@ -23,7 +23,10 @@
 //! is the block's [`signal::PATCH`] value (automatable, a value moved live)
 //! or the screen's direct call; either is an atomic.
 
-use std::sync::{Arc, PoisonError};
+use std::sync::{
+    Arc, Mutex, PoisonError,
+    atomic::{AtomicBool, Ordering::Relaxed},
+};
 
 use effect_making::{LivePatches, MakeBlock};
 use project::Project as _;
@@ -81,9 +84,9 @@ pub(crate) fn same_patches(old: Option<&str>, new: Option<&str>) -> bool {
     matches!((ids(old), ids(new)), (Some(old), Some(new)) if old == new)
 }
 
-/// Two chains the same but for their blocks' values, bypass and views and
-/// the macros' positions: a change that goes to the running patch as values
-/// (a view changes nothing in it).
+/// Two chains the same but for their blocks' values, bypass and views, the
+/// macros' positions and which notes each layer plays: a change that goes to
+/// the running patch as it is (a view changes nothing in it).
 fn same_but_values(a: &Chain, b: &Chain) -> bool {
     let bare = |chain: &Chain| {
         let mut chain = chain.clone().without_views();
@@ -91,6 +94,7 @@ fn same_but_values(a: &Chain, b: &Chain) -> bool {
             .macros
             .iter_mut()
             .for_each(|knob| knob.value = parameters::Normalized::new(0.0));
+        chain.lanes.iter_mut().for_each(|lane| lane.notes = signal::Notes::default());
         for block in chain.lanes.iter_mut().flat_map(|lane| lane.blocks.iter_mut()) {
             block.params.clear();
             block.bypass = false;
@@ -110,8 +114,8 @@ fn takes_a_value_off(was: &Chain, now: &Chain) -> bool {
 }
 
 /// A rig's state edited from `old` to `new`, followed by its running
-/// patches: each value or bypass that changed set on its block, a patch
-/// whose blocks changed built again and swapped in with the fade. False
+/// patches: each value or bypass that changed set on its block, the notes a
+/// layer plays set on the layer (a held key goes on), a patch whose blocks changed built again and swapped in with the fade. False
 /// when a swap waits for the audio side (follow again later). So is one
 /// with a value taken off a block (an undo): the block's default is its
 /// maker's to say.
@@ -136,6 +140,18 @@ pub(crate) fn follow_state(control: &dyn LivePatches, old: Option<&str>, new: Op
                     control.bypass(id, &after.id, after.bypass);
                 }
             }
+            for (_, after) in was
+                .lanes
+                .iter()
+                .zip(&now.lanes)
+                .filter(|(before, after)| before.notes != after.notes)
+            {
+                match control.set_notes(id, &after.name, &after.notes) {
+                    Ok(()) => {}
+                    Err(PatchesError::Busy) => done = false,
+                    Err(why) => tracing::warn!(%id, layer = %after.name, %why, "a layer's notes weren't changed"),
+                }
+            }
             continue;
         }
         match control.replace_patch(id, now) {
@@ -146,6 +162,10 @@ pub(crate) fn follow_state(control: &dyn LivePatches, old: Option<&str>, new: Op
     }
     done
 }
+
+/// The longest a rig is waited for, frames: what its slot's dry sound has
+/// room for (a third of a second at 48 kHz, as `signal-engine` lines up).
+const MOST_HELD_BACK: u32 = 16_383;
 
 /// Whether `block` is a Signal fx holding patches.
 pub(crate) fn holds_patches(block: &signal::Block) -> bool {
@@ -238,19 +258,158 @@ fn missing_capture(block: &signal::Block) -> bool {
     state_gone || block.asset.as_ref().is_some_and(|asset| gone(&asset.path))
 }
 
-/// The Signal fx with patches `block` made for `making`: its control, and
-/// the effect for the graph, its [`signal::PATCH`] value (plain, or its
-/// number 0 as a position) picking the patch.
-pub(crate) fn make(block: &signal::Block, built_ins: &BuiltInsRef, making: Making) -> Result<(Arc<dyn LivePatches>, Made), Unmade> {
-    let failed = |why: String| Unmade::Failed {
+/// A rig's patches as its track plays them: those its recorded parts play
+/// through, in time with the tracks beside it, and, while somebody plays
+/// live over such a part, a copy they are heard through at once
+/// (`parts::mix::monitor`). What is done to the rig is done to both; what it
+/// says is what the person playing hears.
+pub(crate) struct RigPatches {
+    own: Arc<dyn LivePatches>,
+    live: Mutex<Option<Arc<dyn LivePatches>>>,
+    /// The instrument is muted into it (the tuner's): a copy starts so.
+    muted: AtomicBool,
+}
+
+impl RigPatches {
+    fn live(&self) -> Option<Arc<dyn LivePatches>> {
+        self.live.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Somebody plays live through a copy of their own, or no more.
+    pub(crate) fn let_live_go(&self) {
+        *self.live.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    /// The copy somebody plays live through, as the rig is now: never lined
+    /// up, so never later than its patch.
+    pub(crate) fn play_live(&self, block: &signal::Block, built_ins: &BuiltInsRef, making: Making) -> Result<Made, Unmade> {
+        let patches = self.own.now().or_else(|| patches_of(block)).ok_or_else(no_patches)?;
+        let (control, processor) = built_ins
+            .patches(&patches, making, make_block(built_ins.clone()))
+            .map_err(|why| unmade(why.to_string()))?;
+        control.mute_input(self.muted.load(Relaxed));
+        *self.live.lock().unwrap_or_else(PoisonError::into_inner) = Some(control);
+        // Its patch is picked, and what it's done with freed, with the rig's own.
+        Ok(Made {
+            compressor_meters: None,
+            feeds: None,
+            processor,
+            parameters: Box::new(|_: &Values| None),
+            most_latency: 0,
+            collect: Box::new(|| {}),
+            chords: None,
+            instance: None,
+        })
+    }
+
+    /// `act` on the rig's own patches, and on the live copy.
+    fn both<T>(&self, act: impl Fn(&dyn LivePatches) -> T) -> (T, Option<T>) {
+        (act(self.own.as_ref()), self.live().map(|live| act(live.as_ref())))
+    }
+
+    /// What the person playing hears says it: the live copy, if there's one.
+    fn heard_through(&self) -> Arc<dyn LivePatches> {
+        self.live().unwrap_or_else(|| self.own.clone())
+    }
+}
+
+impl LivePatches for RigPatches {
+    fn patches(&self) -> Vec<String> {
+        self.own.patches()
+    }
+    fn play(&self, id: &str) -> bool {
+        self.both(|rig| rig.play(id)).0
+    }
+    fn play_at(&self, at: usize) -> bool {
+        self.both(|rig| rig.play_at(at)).0
+    }
+    fn playing(&self) -> String {
+        self.heard_through().playing()
+    }
+    fn set(&self, patch: &str, block: &str, parameter: &str, value: f64) -> bool {
+        self.both(|rig| rig.set(patch, block, parameter, value)).0
+    }
+    fn bypass(&self, patch: &str, block: &str, bypass: bool) -> bool {
+        self.both(|rig| rig.bypass(patch, block, bypass)).0
+    }
+    fn bypassed(&self, patch: &str, block: &str) -> Option<bool> {
+        self.own.bypassed(patch, block)
+    }
+    fn set_notes(&self, patch: &str, layer: &str, notes: &signal::Notes) -> Result<(), PatchesError> {
+        let (own, live) = self.both(|rig| rig.set_notes(patch, layer, notes));
+        own.and(live.unwrap_or(Ok(())))
+    }
+    fn take_peak(&self) -> f32 {
+        let (own, live) = self.both(|rig| rig.take_peak());
+        own.max(live.unwrap_or(0.0))
+    }
+    fn latency(&self) -> u32 {
+        self.heard_through().latency()
+    }
+    fn holds_back(&self) -> u32 {
+        self.own.holds_back()
+    }
+    fn line_up(&self, on: bool) {
+        self.own.line_up(on);
+    }
+    fn now(&self) -> Option<Patches> {
+        self.own.now()
+    }
+    fn blocks(&self) -> u64 {
+        self.heard_through().blocks()
+    }
+    fn mute_input(&self, muted: bool) {
+        self.muted.store(muted, Relaxed);
+        self.both(|rig| rig.mute_input(muted));
+    }
+    fn heard(&self) -> Vec<f32> {
+        self.heard_through().heard()
+    }
+    fn has_stale(&self) -> bool {
+        let (own, live) = self.both(|rig| rig.has_stale());
+        own || live == Some(true)
+    }
+    fn freshen(&self) {
+        self.both(|rig| rig.freshen());
+    }
+    fn replace_patch(&self, id: &str, chain: &signal::Chain) -> Result<(), PatchesError> {
+        let (own, live) = self.both(|rig| rig.replace_patch(id, chain));
+        own.and(live.unwrap_or(Ok(())))
+    }
+    fn panic(&self, patches: &[(String, signal::Chain)]) -> Result<(), PatchesError> {
+        let (own, live) = self.both(|rig| rig.panic(patches));
+        own.and(live.unwrap_or(Ok(())))
+    }
+}
+
+fn unmade(why: String) -> Unmade {
+    Unmade::Failed {
         id: "fts:signal".into(),
         why,
-    };
-    let patches = patches_of(block).ok_or_else(|| failed("its state holds no patches".into()))?;
-    let (control, processor) = built_ins
+    }
+}
+
+fn no_patches() -> Unmade {
+    unmade("its state holds no patches".into())
+}
+
+/// The Signal fx with patches `block` made for `making`: its control, and
+/// the effect for the graph, its [`signal::PATCH`] value (plain, or its
+/// number 0 as a position) picking the patch. It is lined up
+/// ([`LivePatches::line_up`]): how late it says it is, the graph waits.
+pub(crate) fn make(block: &signal::Block, built_ins: &BuiltInsRef, making: Making) -> Result<(Arc<RigPatches>, Made), Unmade> {
+    let patches = patches_of(block).ok_or_else(no_patches)?;
+    let (own, processor) = built_ins
         .patches(&patches, making, make_block(built_ins.clone()))
-        .map_err(|why| failed(why.to_string()))?;
-    let (picks, stale) = (control.clone(), control.clone());
+        .map_err(|why| unmade(why.to_string()))?;
+    own.line_up(true);
+    let control = Arc::new(RigPatches {
+        own,
+        live: Mutex::new(None),
+        muted: AtomicBool::new(false),
+    });
+    let picks = control.clone();
+    let stale: Arc<dyn LivePatches> = control.clone();
     let parameter = patch_parameter();
     Ok((
         control,
@@ -267,9 +426,9 @@ pub(crate) fn make(block: &signal::Block, built_ins: &BuiltInsRef, making: Makin
                 if let Some(at) = plain.and_then(|value| patches.picked(value)) {
                     picks.play_at(at);
                 }
-                None
+                Some(picks.holds_back())
             }),
-            most_latency: 0,
+            most_latency: MOST_HELD_BACK,
             collect: Box::new(move || freshen(&stale)),
             chords: None,
             instance: None,
@@ -370,14 +529,11 @@ impl LiveRig for EngineRig {
         if let Some(control) = &control {
             freshen(control);
         }
-        let patch = control.map_or(0, |control| control.latency());
-        // A graph that can't take the project's latest change says so where it's made.
-        let mix = self.engine.latency().unwrap_or(0);
         let status = self.engine.device_status();
         DeviceHealth {
             xruns: status.xruns,
             input_dropped: status.input_dropped,
-            round_trip_frames: status.latency.input_frames + status.latency.output_frames + patch + mix,
+            round_trip_frames: status.latency.input_frames + status.latency.output_frames + self.engine.monitored_late(self.track),
         }
     }
     fn rate(&self) -> u32 {
@@ -538,7 +694,7 @@ impl crate::Engine {
         mix.effects.iter().find_map(|(id, node)| {
             let control = node.patches.as_ref()?;
             let run = project_graph::effects::find(&project.effects, *id)?;
-            (run.owner == effect_chains::Owner::Track(track)).then(|| control.clone())
+            (run.owner == effect_chains::Owner::Track(track)).then(|| control.clone() as Arc<dyn LivePatches>)
         })
     }
 

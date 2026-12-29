@@ -136,7 +136,9 @@ impl Rig {
 
 /// What the reading instrument puts out for these held keys.
 fn sum(held: &[(u8, u8)]) -> f32 {
-    held.iter().map(|(key, velocity)| 100.0 * f32::from(*key) + f32::from(*velocity)).sum()
+    held.iter()
+        .map(|(key, velocity)| 100.0 * f32::from(*key) + f32::from(*velocity))
+        .sum()
 }
 
 fn on(key: u8, velocity: u8) -> MidiEvent {
@@ -176,7 +178,14 @@ fn band() -> Rig {
                 ..Notes::default()
             },
         ),
-        layer("Felt", "Keys", Notes { strengths: soft, ..above.clone() }),
+        layer(
+            "Felt",
+            "Keys",
+            Notes {
+                strengths: soft,
+                ..above.clone()
+            },
+        ),
         layer("Piano", "Keys", Notes { strengths: hard, ..above }),
         engine("Bass", 0),
         engine("Keys", 2),
@@ -186,7 +195,11 @@ fn band() -> Rig {
 #[test]
 fn a_split_sends_each_note_to_its_own_engine() {
     let mut rig = band();
-    assert_eq!(rig.play(&[on(41, 90)]), [sum(&[(29, 90)]), 0.0, 0.0, 0.0], "an octave down, and only the bass");
+    assert_eq!(
+        rig.play(&[on(41, 90)]),
+        [sum(&[(29, 90)]), 0.0, 0.0, 0.0],
+        "an octave down, and only the bass"
+    );
     let [bass, _, keys, _] = rig.play(&[on(72, 100)]);
     assert_eq!((bass, keys), (sum(&[(29, 90)]), sum(&[(72, 100)])), "hard: the piano alone");
     let released = [MidiEvent::note_off(0, 41), MidiEvent::note_off(0, 72)];
@@ -205,7 +218,11 @@ fn a_strength_between_two_layers_plays_both_softer() {
 #[test]
 fn a_layer_leaves_the_pedal_it_ignores_and_other_channels_alone() {
     let mut rig = band();
-    assert_eq!(rig.play(&[MidiEvent::cc(0, 64, 100)]), [0.0, 0.0, 0.0, 200.0], "both keys layers, not the bass");
+    assert_eq!(
+        rig.play(&[MidiEvent::cc(0, 64, 100)]),
+        [0.0, 0.0, 0.0, 200.0],
+        "both keys layers, not the bass"
+    );
     let other = MidiEvent { channel: 1, ..on(60, 100) };
     assert_eq!(rig.play(&[other])[2], 0.0);
     // Nor does another channel's release end a note held here.

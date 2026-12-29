@@ -120,6 +120,7 @@ pub fn build(patches: &Patches, making: Making, make_block: MakeBlock) -> Result
         let Made {
             processor,
             parameters,
+            most_latency,
             collect,
             ..
         } = make_block(
@@ -134,10 +135,8 @@ pub fn build(patches: &Patches, making: Making, make_block: MakeBlock) -> Result
         .map_err(|why| why.to_string())?;
         Ok(MadeBlock {
             processor,
-            // The latency a value asks for isn't compensated inside a patch.
-            parameters: Box::new(move |values: &Values| {
-                let _ = parameters(values);
-            }),
+            parameters,
+            most_latency,
             collect,
         })
     });
@@ -186,11 +185,23 @@ impl LivePatches for Live {
     fn bypassed(&self, patch: &str, block: &str) -> Option<bool> {
         self.0.bypassed(patch, block)
     }
+    fn set_notes(&self, patch: &str, layer: &str, notes: &signal::Notes) -> Result<(), PatchesError> {
+        self.0.set_notes(patch, layer, notes)
+    }
     fn take_peak(&self) -> f32 {
         self.0.take_peak()
     }
     fn latency(&self) -> u32 {
         self.0.latency()
+    }
+    fn holds_back(&self) -> u32 {
+        self.0.holds_back()
+    }
+    fn line_up(&self, on: bool) {
+        self.0.line_up(on);
+    }
+    fn now(&self) -> Option<Patches> {
+        Some(self.0.now())
     }
     fn blocks(&self) -> u64 {
         self.0.blocks()

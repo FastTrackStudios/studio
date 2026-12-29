@@ -92,12 +92,7 @@ impl Notes {
 
     /// Whether it says something a layer called `layer` can play.
     pub(crate) fn check(&self, layer: &str) -> Result<(), SignalError> {
-        let bad = |why: String| {
-            Err(SignalError::BadNotes {
-                layer: layer.into(),
-                why,
-            })
-        };
+        let bad = |why: String| Err(SignalError::BadNotes { layer: layer.into(), why });
         let Strength { bend, softest, hardest } = self.strength;
         if let Some(span) = [self.keys, self.strengths].into_iter().find(|span| !span.in_order()) {
             return bad(alloc::format!(

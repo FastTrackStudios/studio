@@ -10,8 +10,16 @@ use crate::{ChainAction, Layer, Notes, SignalError};
 /// Legacy's window (`signal_model::Zone`'s `ramp`), as it was.
 fn legacy_ramp(x: u8, lo: u8, hi: u8, fade: u8) -> f32 {
     let (x, lo, hi, fade) = (f32::from(x), f32::from(lo), f32::from(hi), f32::from(fade));
-    let rising = if fade == 0.0 { f32::from(u8::from(x >= lo)) } else { (x - lo) / fade };
-    let falling = if fade == 0.0 { f32::from(u8::from(x <= hi)) } else { (hi - x) / fade };
+    let rising = if fade == 0.0 {
+        f32::from(u8::from(x >= lo))
+    } else {
+        (x - lo) / fade
+    };
+    let falling = if fade == 0.0 {
+        f32::from(u8::from(x <= hi))
+    } else {
+        (hi - x) / fade
+    };
     rising.min(falling).clamp(0.0, 1.0)
 }
 
@@ -39,7 +47,11 @@ fn a_layer_left_alone_plays_every_note_as_struck_and_says_nothing_of_it() {
 
 #[test]
 fn it_plays_every_note_as_softly_as_legacy_did() {
-    for (keys, strengths) in [((0, 59, 0), (1, 127, 0)), ((48, 84, 12), (1, 127, 0)), ((60, 127, 5), (40, 110, 20))] {
+    for (keys, strengths) in [
+        ((0, 59, 0), (1, 127, 0)),
+        ((48, 84, 12), (1, 127, 0)),
+        ((60, 127, 5), (40, 110, 20)),
+    ] {
         let notes = Notes {
             keys: faded(keys.0, keys.1, keys.2),
             strengths: faded(strengths.0, strengths.1, strengths.2),
@@ -49,7 +61,11 @@ fn it_plays_every_note_as_softly_as_legacy_did() {
             for velocity in 1..=127 {
                 let gain = legacy_ramp(key, keys.0, keys.1, keys.2) * legacy_ramp(velocity, strengths.0, strengths.1, strengths.2);
                 let legacy = (gain > 0.0).then(|| (key, ((f32::from(velocity) * gain).round() as u8).clamp(1, 127)));
-                assert_eq!(notes.struck(key, velocity), legacy, "key {key} at {velocity}, keys {keys:?}, strengths {strengths:?}");
+                assert_eq!(
+                    notes.struck(key, velocity),
+                    legacy,
+                    "key {key} at {velocity}, keys {keys:?}, strengths {strengths:?}"
+                );
             }
         }
     }
@@ -100,7 +116,10 @@ fn a_layers_notes_are_set_by_an_action_and_saved_with_it() {
     };
     assert_eq!(
         serde_json::from_str::<ChainAction>(said).unwrap(),
-        ChainAction::SetLayerNotes { layer: s("Bus"), notes: up }
+        ChainAction::SetLayerNotes {
+            layer: s("Bus"),
+            notes: up
+        }
     );
 }
 
