@@ -32,8 +32,8 @@
 .st-progress { height: 40px; padding: 6px 10px; }
 .st-progress .bar { position: relative; height: 28px; touch-action: none; cursor: ew-resize; }
 .st-progress .bar > * { pointer-events: none; }
-.st-progress .bar i { position: absolute; top: 3px; bottom: 3px; padding-left: 6px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--c) 42%, var(--desk)); color: rgba(255,255,255,.82); font: 600 11px/22px var(--font); white-space: nowrap; }
-.st-progress .bar i.on { background: color-mix(in srgb, var(--c) 72%, var(--desk)); color: #fff; }
+.st-progress .bar i { position: absolute; top: 3px; bottom: 3px; padding-left: 6px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--c) 56%, var(--desk)); color: rgba(255,255,255,.82); font: 600 11px/22px var(--font); white-space: nowrap; }
+.st-progress .bar i.on { background: color-mix(in srgb, var(--c) 82%, var(--desk)); color: #fff; }
 .st-progress .bar i.none { background: var(--surface-2); }
 .st-progress .bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: #fff; }
 .st-over { position: absolute; inset: 0; z-index: 7; touch-action: none; }
