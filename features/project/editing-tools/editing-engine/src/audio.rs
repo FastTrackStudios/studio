@@ -152,6 +152,7 @@ impl Source {
 fn mix<'a>(decoded: impl IntoIterator<Item = (&'a Item, Source)>, rate: f64, (from, to): (f64, f64)) -> Result<Heard, RequestError> {
     let frames = ((to - from) * rate).ceil().max(0.0) as usize;
     let mut samples = vec![0.0_f32; frames];
+    let mut played = Vec::new();
     for (item, mut audio) in decoded {
         // Of the channels it plays; one that loops starts again.
         let (count, length, native) = match &audio {
@@ -170,6 +171,25 @@ fn mix<'a>(decoded: impl IntoIterator<Item = (&'a Item, Source)>, rate: f64, (fr
         let gain = gain_of(item);
         let first = (((item.position - from) * rate).ceil().max(0.0)) as usize;
         let last = (((item.end() - from) * rate).ceil().max(0.0) as usize).min(frames);
+        if first >= last {
+            continue;
+        }
+        if let Source::Loaded(audio) = &audio
+            && is_straight(item)
+        {
+            let start = item.content_time(from + first as f64 / rate) * native;
+            let channels: Vec<&[f32]> = channels.map(|c| audio.channel(c)).collect();
+            straight(&channels, (start, item.rate * native / rate), &mut played, last - first);
+            let level = |i: usize| gain * faded(item, from + (first + i) as f64 / rate);
+            add_faded(
+                &mut samples[first..last],
+                &played,
+                gain,
+                &level,
+                whole(item, (from, rate), first..last),
+            );
+            continue;
+        }
         // Only one that needs it: a plain item's frames are its content's.
         let warp = (item.reversed || !item.stretch_markers.is_empty()).then(|| Warp::of(item));
         for (i, out) in samples.iter_mut().enumerate().take(last).skip(first) {
@@ -194,6 +214,67 @@ fn mix<'a>(decoded: impl IntoIterator<Item = (&'a Item, Source)>, rate: f64, (fr
         }
     }
     Ok(Heard { rate, from, samples })
+}
+
+/// Whether `item` plays its recording from one place on, evenly.
+fn is_straight(item: &Item) -> bool {
+    !item.loop_source && !item.reversed && item.stretch_markers.is_empty() && item.rate > 0.0
+}
+
+/// How near a frame its place must be to be that frame itself: a time in
+/// seconds is no nearer.
+const ON_A_FRAME: f64 = 1e-5;
+
+/// `count` frames of `channels`' mean into `played`, from frame `start` on,
+/// `step` frames each; silence before the recording begins and after it ends.
+fn straight(channels: &[&[f32]], (start, step): (f64, f64), played: &mut Vec<f32>, count: usize) {
+    played.clear();
+    let near = start.round();
+    if step == 1.0 && near >= 0.0 && (start - near).abs() < ON_A_FRAME {
+        played.resize(count, 0.0);
+        for channel in channels {
+            let there = channel.get(near as usize..).unwrap_or_default();
+            played.iter_mut().zip(there).for_each(|(out, sample)| *out += sample);
+        }
+    } else {
+        let sample = |channel: &[f32], at: usize| channel.get(at).copied().unwrap_or(0.0);
+        played.extend((0..count).map(|i| {
+            let at = (i as f64).mul_add(step, start);
+            if at < 0.0 {
+                return 0.0;
+            }
+            let (k, frac) = (at as usize, at.fract() as f32);
+            let between = |channel: &&[f32]| {
+                let a = sample(channel, k);
+                a + (sample(channel, k + 1) - a) * frac
+            };
+            channels.iter().map(between).sum()
+        }));
+    }
+    if channels.len() > 1 {
+        let count = channels.len() as f32;
+        played.iter_mut().for_each(|sample| *sample /= count);
+    }
+}
+
+/// Which of the samples in `heard` are clear of `item`'s fades, counted from
+/// the first of them; the first sample of all is at `from`.
+fn whole(item: &Item, (from, rate): (f64, f64), heard: std::ops::Range<usize>) -> std::ops::Range<usize> {
+    let index = |t: f64| (((t - from) * rate).max(0.0) as usize).clamp(heard.start, heard.end) - heard.start;
+    // A sample to spare: a fade ends between two.
+    let begins = index(item.position + item.fade_in.seconds + 2.0 / rate);
+    let ends = index(item.end() - item.fade_out.seconds - 2.0 / rate);
+    begins..ends.max(begins)
+}
+
+/// `played` added to `out`: at `gain` in `whole`, at each one's own `level`
+/// outside it.
+fn add_faded(out: &mut [f32], played: &[f32], gain: f32, level: &dyn Fn(usize) -> f32, whole: std::ops::Range<usize>) {
+    for i in (0..whole.start).chain(whole.end..out.len()) {
+        out[i] += played[i] * level(i);
+    }
+    let middle = out[whole.clone()].iter_mut().zip(&played[whole]);
+    middle.for_each(|(out, sample)| *out += sample * gain);
 }
 
 /// Peaks of `samples` in `points` even stretches, dBFS (−120 for silence).
