@@ -51,6 +51,8 @@ pub struct Loaded {
     pub buses: Vec<TrackId>,
     /// The buses asked for that it doesn't have.
     pub missing: Vec<String>,
+    /// Those of a name several of its tracks have ([`render::Buses::shared`]).
+    pub shared: Vec<String>,
 }
 
 #[derive(Default)]
@@ -237,7 +239,10 @@ impl Run {
             // Stopped between songs, the next isn't read.
             let made = self.advance(0.0).and_then(|()| {
                 let loaded = (song.load)().map_err(|why| ListenError::Failed { why })?;
-                self.tell(|report| report.songs[n].missing.clone_from(&loaded.missing));
+                self.tell(|report| {
+                    report.songs[n].missing.clone_from(&loaded.missing);
+                    report.songs[n].shared.clone_from(&loaded.shared);
+                });
                 self.song(&loaded, request, folder, &name)
             });
             // One that fails doesn't keep the others from being made.

@@ -124,11 +124,11 @@ impl Mix {
                         .collect();
                     let items = super::pieces(
                         project,
-                        track,
-                        kind,
+                        (track, kind),
                         &plays,
                         &self.kinds,
                         &mut self.checked,
+                        &self.strikes,
                         previous.by_track.on(project, track),
                     );
                     let song = Song {
@@ -396,7 +396,15 @@ fn player_inputs(
         .iter()
         .copied()
         .map(|id| {
-            let pieces = super::pieces(target, id, audio_item::KIND, &plays, kinds, checked, by_track.on(target, id));
+            let pieces = super::pieces(
+                target,
+                (id, audio_item::KIND),
+                &plays,
+                kinds,
+                checked,
+                &super::Strikes::new(),
+                by_track.on(target, id),
+            );
             (
                 id,
                 std::sync::Arc::new(item::PlayerPart {

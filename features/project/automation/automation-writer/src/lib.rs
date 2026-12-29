@@ -3,7 +3,7 @@
 //! what it says to do is either for the engine (hold a value, trim, glide
 //! back, set the control: [`Written::Engine`]) or for the document: a
 //! finished pass becomes **one** `automation.write_points` (one undo step),
-//! its values thinned in the parameter's space (`curve::thin`), with a point
+//! its values thinned in the parameter's space (`edits::thinned`), with a point
 //! at each edge so the curve outside the pass is as it was
 //! ([`Written::Action`]).
 //!
@@ -157,9 +157,9 @@ impl AutomationWriter {
         seen.len() != inner.open.len()
             || inner.open.iter().any(|(address, open)| {
                 let pass = open.pass.as_ref().map(|values| (open.number, values.len()));
-                seen.iter().find(|one| one.address == *address).is_none_or(|one| {
-                    one.pass.map(|number| (number, one.values.len())) != pass || one.held != inner.held(address, open)
-                })
+                seen.iter()
+                    .find(|one| one.address == *address)
+                    .is_none_or(|one| one.pass.map(|number| (number, one.values.len())) != pass || one.held != inner.held(address, open))
             })
     }
 
@@ -352,24 +352,15 @@ fn written(before: &Envelope, pass: &[(f64, f64)], returning: Option<f64>, exten
         points.extend(lead_in(before, start));
         points.push(Point::new(start, value));
     }
-    // Thinned in the parameter's space (a gain in dB).
-    let in_space: Vec<Point> = pass
-        .iter()
-        .map(|&(at, value)| Point::new(at, edits::to_space(&before.target, value)))
-        .collect();
+    let played: Vec<Point> = pass.iter().map(|&(at, value)| Point::new(at, value)).collect();
     // The setting is a gain's, in dB.
     let (low, high) = automation::range(&before.target);
     let tolerance = match (high - low) * THINNED {
         along if along.is_finite() && !edits::is_gain(&before.target) => along,
         _ => settings.thin_tolerance,
     };
-    let keep = curve::thin(&in_space, tolerance);
-    points.extend(
-        pass.iter()
-            .zip(keep)
-            .filter(|(_, kept)| *kept)
-            .map(|(&(at, value), _)| Point::new(at, value)),
-    );
+    let keep = edits::thinned(before, &played, tolerance);
+    points.extend(played.into_iter().zip(keep).filter_map(|(point, kept)| kept.then_some(point)));
     match extend {
         OnStop::Nothing => {}
         OnStop::ToEnd => {
