@@ -232,6 +232,9 @@ pub enum LiveAction {
     LoadRig,
     /// Unload the rig (the sound stops), as Unload.
     UnloadRig,
+    /// Play the rig from a MIDI input of this computer (its name in the
+    /// state's `keyboards`), or not; kept.
+    PlayFrom { port: String, on: bool },
     /// Change one section of a song's cues (its patch, its name, one
     /// added, taken out or moved), saved to the cue sheet (`cues.json` in
     /// Signal's home, the file before it kept). Other songs' are left.
@@ -470,6 +473,8 @@ pub struct Window<'a> {
     pub patches: &'a [PatchName],
     /// The playing patch's macros, by name, in the bar's order.
     pub macros: &'a [String],
+    /// The MIDI inputs the rig could be played from.
+    pub ports: &'a [String],
 }
 
 /// What an action, checked, is to do.
@@ -495,6 +500,11 @@ pub enum Checked {
     Patch(usize),
     Load,
     Unload,
+    /// This input of [`Window::ports`] played from, or not.
+    PlayFrom {
+        port: String,
+        on: bool,
+    },
     /// Song `song`'s cues changed by `edit` (none: replaced whole), to
     /// `cues`, checked.
     SetCues {
@@ -555,7 +565,7 @@ pub enum LiveError {
     RigFailed { why: String },
     #[error("those cues won't do: {why}")]
     BadCues { why: String },
-    #[error("the cue sheet wasn't saved: {why}")]
+    #[error("it wasn't saved: {why}")]
     NotSaved { why: String },
     #[error("the profile can't be changed so: {why}")]
     BadProfile { why: String },
@@ -563,6 +573,8 @@ pub enum LiveError {
     NoSuchMacro { name: String, macros: Vec<String> },
     #[error("a macro goes from 0 to 1, not {value}")]
     MacroValue { value: String },
+    #[error("there's no MIDI input {port}; those there are: {}", ports.join(", "))]
+    NoSuchPort { port: String, ports: Vec<String> },
     #[error("Signal's window didn't answer in time (is it frozen, or closing?)")]
     WindowBusy,
 }
@@ -707,6 +719,21 @@ impl LiveAction {
             LiveAction::UnloadRig => match window.rig {
                 Rig::Unloaded { .. } => Err(LiveError::NoRig),
                 Rig::Asked | Rig::Playing { .. } => Ok(Checked::Unload),
+            },
+            LiveAction::PlayFrom { port, on } => match window.rig {
+                Rig::Playing { .. } => {
+                    let is_it = |each: &String| each.trim().eq_ignore_ascii_case(port.trim());
+                    let there = window.ports.iter().find(|each| is_it(each)).ok_or_else(|| LiveError::NoSuchPort {
+                        port: port.clone(),
+                        ports: window.ports.to_vec(),
+                    })?;
+                    Ok(Checked::PlayFrom {
+                        port: there.clone(),
+                        on: *on,
+                    })
+                }
+                Rig::Asked => Err(LiveError::Loading),
+                Rig::Unloaded { .. } => Err(LiveError::NoRig),
             },
             LiveAction::EditCues { song, edit } => {
                 let song = find_song(window.songs, song)?;

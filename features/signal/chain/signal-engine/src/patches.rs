@@ -33,6 +33,13 @@
 //! in it rings out. Nothing is built, allocated or locked on the audio
 //! thread: a switch is an atomic.
 //!
+//! **An instrument** in a layer is a block that hears MIDI and takes no
+//! sound: whichever the registry makes, a synth, a sampler, a kit. It plays
+//! its layer's notes into the sound that passes it, so two of them in a
+//! layer are both heard and what follows works on them together. A switch
+//! strikes nothing again: a key held goes on in the patch it was struck in,
+//! until it's let go. Switched off, it lets go of its keys and rings out.
+//!
 //! **Its blocks' values** go to each block's own controller from the
 //! control side ([`PatchesControl::set`]), every value of the block at once
 //! (as a slot sends them); bypass is an atomic the audio thread reads.
@@ -189,6 +196,13 @@ impl Keys {
             })
     }
 
+    /// On every channel heard from, every key and the pedal let go.
+    fn let_go(self) -> impl Iterator<Item = MidiEvent> {
+        let used = (0u8..16).filter(move |channel| self.used & (1 << channel) != 0);
+        used.flat_map(|channel| [[0xb0 | channel, 123, 0], [0xb0 | channel, 64, 0]])
+            .map(|bytes| MidiEvent { offset: 0, bytes })
+    }
+
     /// Each as a note-on at frame 0.
     fn events(self) -> impl Iterator<Item = MidiEvent> {
         (0u8..16).zip(self.down).flat_map(|(channel, keys)| {
@@ -213,8 +227,10 @@ enum Change {
 struct Stage {
     processor: Box<dyn Processor>,
     buffers: processor::Rig,
-    /// Its first audio input and output, among its inputs and its outputs.
-    input: usize,
+    /// Its first audio input, among its inputs. None: an instrument, which
+    /// plays its layer's notes into the sound that passes it.
+    input: Option<usize>,
+    /// Its first audio output, among its outputs.
     output: usize,
     /// Its MIDI input, among its inputs, when it has one.
     midi: Option<usize>,
@@ -232,6 +248,8 @@ struct Stage {
     heard_to: u64,
     /// A key went down that it wasn't told of: it was the left patch's.
     missed: bool,
+    /// It was switched on in the block before.
+    was_on: bool,
     bypass: Arc<AtomicBool>,
     /// The latency its values ask for, and the one it plays with.
     asked: Arc<AtomicU32>,
@@ -246,6 +264,23 @@ struct Stage {
 }
 
 impl Stage {
+    const fn is_instrument(&self) -> bool {
+        self.input.is_none()
+    }
+
+    /// Whether it must be told what it missed: it wasn't run for a while, or
+    /// keys went down that weren't its. An instrument has heard those let
+    /// go of all along, and goes on with what it holds; only one switched
+    /// off was told to let go.
+    const fn is_behind(&self, block: &Block, on: bool, run: &Run<'_>) -> bool {
+        let missed = if self.is_instrument() {
+            on && !self.was_on
+        } else {
+            self.missed && !run.left
+        };
+        block.start != self.heard_to || missed
+    }
+
     /// It plays `notes` from its next block on; those it played are left in
     /// their place. Real-time safe.
     fn change_notes(&mut self, notes: &mut Notes) {
@@ -414,12 +449,14 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
             continue;
         }
         let steady = stage.ring.steady(on, lengths);
+        let (instrument, behind) = (stage.is_instrument(), stage.is_behind(block, on, &run));
+        let switched_off = std::mem::replace(&mut stage.was_on, on) && !on;
         if let Some(heard) = stage.midi.and_then(|port| stage.buffers.input::<Midi>(port)) {
             if !std::mem::take(&mut stage.told_of_change) {
                 heard.clear();
             }
             // Bypassed or in another patch, it missed notes ending.
-            if block.start != stage.heard_to || (stage.missed && !run.left) {
+            if behind {
                 stage.missed = false;
                 let mut down = *told.down;
                 for event in told.midi.iter().filter(|event| event.offset < told.at) {
@@ -429,16 +466,23 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
                     hear(&mut stage.notes, event, heard);
                 }
                 // And keys going down: a chord held over the switch steers
-                // this one's pitch too.
-                if !run.left {
+                // this one's pitch too. An instrument would strike it again.
+                if !run.left && !instrument {
                     for event in down.events().take(KEYS_TOLD) {
                         hear(&mut stage.notes, event, heard);
                     }
                 }
             }
+            // Switched off, an instrument lets go of its keys and rings on.
+            if instrument && switched_off {
+                for event in told.down.let_go() {
+                    heard.push(event);
+                }
+            }
             stage.heard_to = block.start + u64::from(block.frames);
             let part = told.at..told.at + block.frames;
-            let not_its = |event: &MidiEvent| run.left && event.bytes[0] & 0xf0 == 0x90 && event.bytes[2] > 0;
+            let deaf = run.left || (instrument && !on);
+            let not_its = |event: &MidiEvent| deaf && event.bytes[0] & 0xf0 == 0x90 && event.bytes[2] > 0;
             for event in told.midi.iter().filter(|event| part.contains(&event.offset)) {
                 if not_its(event) {
                     stage.missed = true;
@@ -458,7 +502,7 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
                 });
             }
         }
-        if let Some(input) = stage.buffers.input::<Audio>(stage.input) {
+        if let Some(input) = stage.input.and_then(|port| stage.buffers.input::<Audio>(port)) {
             for (n, to) in input.channels_mut().enumerate() {
                 let from = work.channel(n.min(work.channels().saturating_sub(1)));
                 to[..frames].copy_from_slice(&from[..frames]);
@@ -473,17 +517,19 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
             continue;
         };
         let last = output.channels().saturating_sub(1);
-        if steady && stage.past.is_silent() {
+        if steady && !instrument && stage.past.is_silent() {
             for (n, to) in work.channels_mut().enumerate() {
                 to[..frames].copy_from_slice(&output.channel(n.min(last))[..frames]);
             }
             continue;
         }
-        // What didn't go in goes past.
-        for channel in work.channels_mut() {
-            let mut ring = stage.ring;
-            for sample in &mut channel[..frames] {
-                *sample *= 1.0 - ring.next_in(on, lengths);
+        // What didn't go in goes past: all of it past an instrument.
+        if !instrument {
+            for channel in work.channels_mut() {
+                let mut ring = stage.ring;
+                for sample in &mut channel[..frames] {
+                    *sample *= 1.0 - ring.next_in(on, lengths);
+                }
             }
         }
         stage.past.hold(waits, work, frames);
@@ -600,6 +646,10 @@ impl Patch {
     /// `work` through the lanes. Real-time safe.
     fn run_lanes(&mut self, block: &Block, told: Told<'_>, run: Run<'_>, work: &mut AudioBuffer) {
         if let [lane] = self.lanes.as_mut_slice() {
+            // A keyboard's one layer, which asked for no input.
+            if !lane.takes_input && lane.stages.iter().any(Stage::is_instrument) {
+                silence(work, block.frames as usize);
+            }
             run_stages(&mut lane.stages, block, told, run, work);
             // The patch's level.
             let gain = if lane.route.mute { 0.0 } else { lane.gain };
@@ -1311,7 +1361,9 @@ fn build_stages(
                 .position(|port| port.kind == kind)
         };
         let sound = Kind::of::<Audio>();
-        let (Some(input), Some(output)) = (first(Direction::Input, sound), first(Direction::Output, sound)) else {
+        let input = first(Direction::Input, sound);
+        let midi = first(Direction::Input, Kind::of::<Midi>());
+        let Some(output) = first(Direction::Output, sound).filter(|_| input.or(midi).is_some()) else {
             return Err(PatchesError::TakesNoSound {
                 patch: id.to_owned(),
                 block: block.id.clone(),
@@ -1320,7 +1372,6 @@ fn build_stages(
         let block_values: Values = block.params.clone();
         let asks = parameters(&block_values);
         let off = Arc::new(AtomicBool::new(block.bypass));
-        let midi = first(Direction::Input, Kind::of::<Midi>());
         let timeline = first(Direction::Input, Kind::of::<Timeline>());
         let latency = asks.unwrap_or_else(|| processor.latency());
         if most_latency > 0 {
@@ -1335,6 +1386,7 @@ fn build_stages(
             unled: (block.kind == signal::BlockKind::Signal("modulation".into())).then_some(120.0),
             heard_to: 0,
             missed: false,
+            was_on: !block.bypass,
             buffers: processor::Rig::new(processor.as_ref(), format),
             processor,
             input,
@@ -1361,7 +1413,8 @@ fn build_stages(
 ///
 /// # Errors
 ///
-/// No patches, or a block that couldn't be built or takes no sound.
+/// No patches, or a block that couldn't be built or neither takes sound nor
+/// plays notes.
 pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<PatchesControl>, PatchesProcessor), PatchesError> {
     let format = format_of(making);
     let mut built = Vec::new();
@@ -1485,6 +1538,18 @@ impl PatchesProcessor {
     #[must_use]
     pub fn retired_ringing(&self) -> bool {
         !self.retired.is_empty()
+    }
+
+    /// Whether a patch of it holds an instrument, one ringing out among
+    /// them. Real-time safe.
+    #[must_use]
+    pub fn has_an_instrument(&self) -> bool {
+        self.patches
+            .iter()
+            .chain(&self.retired)
+            .flat_map(|patch| &patch.lanes)
+            .flat_map(|lane| &lane.stages)
+            .any(Stage::is_instrument)
     }
 
     /// What a change replaced, handed back to the control side to be freed.

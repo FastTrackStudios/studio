@@ -248,3 +248,29 @@ fn a_rig_is_loaded_from_its_files_and_a_missing_one_is_refused() {
     ));
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// A capture's bias is still there when nothing comes in: not zero, but it
+/// stops moving, which is what lets a stopped song rest.
+#[test]
+fn hearing_nothing_it_holds_one_value() {
+    use processor::sleep::SILENCE;
+    let (controller, mut amp) = AmpSim::new(rate(), FRAMES);
+    controller.play(models(0, true, FRAMES)).expect("room for a rig");
+    let mut rig = Rig::new(&amp, &FORMAT);
+    let mut block = Block::new(0, FRAMES, rate());
+    let mut spread = [0_f32; 2];
+    for n in 0..2 * BLOCKS {
+        if n < BLOCKS {
+            fill(&mut rig, n);
+        } else {
+            rig.clear_inputs(FRAMES);
+        }
+        rig.run(&mut amp, &block);
+        let played = rig.output::<Audio>(0).expect("a sound out").channel(0);
+        assert!(n < BLOCKS || played[0].abs() > SILENCE, "a bias");
+        spread[n / BLOCKS] = played.iter().map(|sample| (sample - played[0]).abs()).fold(0., f32::max);
+        block = block.next();
+    }
+    assert!(spread[0] > SILENCE, "it plays what it hears");
+    assert!(spread[1] <= SILENCE, "it still moves by {}", spread[1]);
+}

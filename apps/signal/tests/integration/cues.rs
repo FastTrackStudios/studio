@@ -7,7 +7,7 @@ use super::common;
 
 use std::time::Duration;
 
-use common::{Run, desktop, library};
+use common::{Gate, Run, desktop, desktop_with, library};
 use signal_pages::Mode;
 
 const DESKTOP: (u32, u32) = (1280, 820);
@@ -364,6 +364,35 @@ fn the_status_icons_say_what_runs_and_what_is_wrong() {
             .any(|(label, text)| label == "AUDIO" && text.contains("No rig is running")),
         "says no rig runs: {notes:?}"
     );
+}
+
+/// The MIDI light's panel: every input of the computer, one switched on by
+/// a press, the panel open for the next.
+#[test]
+fn the_midi_light_lists_every_input_and_a_press_switches_one() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (host, _rigs) = desktop_with(root.path(), &library, Mode::Standalone, None, true, Gate::default());
+    let mut run = Run::open(host, DESKTOP);
+    run.opened();
+    run.until("the rig", Duration::from_secs(20), |run| {
+        run.has("[data-signal-icon=audio][data-signal-icon-state=ok]")
+    });
+    // The page may still be made again on the rig, and close what was open.
+    let press = |run: &mut Run| {
+        if !run.has("[data-signal-status-panel=MIDI]") {
+            run.tap("[data-signal-icon=midi]");
+        }
+    };
+    run.until_with("its inputs", Duration::from_secs(20), press, |run| {
+        run.has("[data-signal-play-from=Faders]")
+    });
+    assert!(run.has("[data-signal-play-from=Keys][data-signal-choice-on=true]"));
+    assert!(run.has("[data-signal-play-from=Faders][data-signal-choice-on=false]"));
+    run.tap("[data-signal-play-from=Faders]");
+    run.until("the faders on", Duration::from_secs(10), |run| {
+        run.has("[data-signal-play-from=Faders][data-signal-choice-on=true]")
+    });
 }
 
 /// Old Signal's foot bar: Perform · Build · Edit | Chart · Routing ·

@@ -1,9 +1,10 @@
 //! The rig playing brought from one state of the profile to another: what an
 //! undo, a redo or a whole new chain changed, told to the rig. A value or a
-//! bypass is set as a knob's turn is; blocks added, moved or swapped need
+//! bypass is set as a knob's turn is, and so are the notes a layer plays (a
+//! split dragged); blocks added, moved or swapped need
 //! their patch built again ([`LiveRig::replace_patch`], faded in).
 
-use signal::{Block, Chain};
+use signal::{Block, Chain, Notes};
 use signal_performance::{LiveRig, Profile, RigError, patch_id};
 
 /// One thing to tell the rig.
@@ -20,6 +21,12 @@ pub enum Tell {
         block: String,
         bypass: bool,
     },
+    /// The notes a layer plays, by its name.
+    Notes {
+        patch: String,
+        layer: String,
+        notes: Box<Notes>,
+    },
     /// The patch built again as this chain.
     Build {
         patch: String,
@@ -32,7 +39,7 @@ impl Tell {
     #[must_use]
     pub fn patch(&self) -> &str {
         match self {
-            Tell::Set { patch, .. } | Tell::Bypass { patch, .. } | Tell::Build { patch, .. } => patch,
+            Tell::Set { patch, .. } | Tell::Bypass { patch, .. } | Tell::Notes { patch, .. } | Tell::Build { patch, .. } => patch,
         }
     }
 }
@@ -63,7 +70,8 @@ pub fn rest_of(rig: &dyn LiveRig, block: &Block, key: &str) -> Option<f64> {
 ///
 /// # Errors
 ///
-/// The first patch the rig couldn't build; the rest are still told.
+/// The first patch the rig couldn't build, or layer whose notes it couldn't
+/// take; the rest are still told.
 pub fn tell(rig: &dyn LiveRig, tells: Vec<Tell>) -> Result<(), RigError> {
     let mut refused = Ok(());
     for each in tells {
@@ -79,14 +87,22 @@ pub fn tell(rig: &dyn LiveRig, tells: Vec<Tell>) -> Result<(), RigError> {
             Tell::Bypass { patch, block, bypass } => {
                 rig.bypass(&patch, &block, bypass);
             }
-            Tell::Build { patch, chain } => match rig.replace_patch(&patch, &chain) {
-                // A patch new to the profile: it's on the rig once that's made again.
-                Ok(()) | Err(RigError::NoPatch { .. }) => {}
-                Err(why) => refused = refused.and(Err(why)),
-            },
+            Tell::Notes { patch, layer, notes } => refused = refused.and(known(rig.set_notes(&patch, &layer, &notes))),
+            Tell::Build { patch, chain } => refused = refused.and(known(rig.replace_patch(&patch, &chain))),
         }
     }
     refused
+}
+
+/// A patch new to the profile is no error: it's on the rig once that's made again.
+fn known(told: Result<(), RigError>) -> Result<(), RigError> {
+    told.or_else(|why| {
+        if matches!(why, RigError::NoPatch { .. }) {
+            Ok(())
+        } else {
+            Err(why)
+        }
+    })
 }
 
 /// Every patch's chain in `profile`, by the rig's id for it.
@@ -112,7 +128,14 @@ pub(crate) fn chain_changes(patch: &str, was: &Chain, now: &Chain, rest: &dyn Fn
     if built(was) != built(now) {
         return build();
     }
-    let mut tells = Vec::new();
+    let layers = was.lanes.iter().zip(&now.lanes).filter(|(was, now)| was.notes != now.notes);
+    let mut tells: Vec<Tell> = layers
+        .map(|(_, now)| Tell::Notes {
+            patch: patch.to_owned(),
+            layer: now.name.clone(),
+            notes: Box::new(now.notes.clone()),
+        })
+        .collect();
     for (was, now) in blocks(was).zip(blocks(now)) {
         let set = |key: &String, value: f64| Tell::Set {
             patch: patch.to_owned(),
@@ -155,6 +178,9 @@ fn built(chain: &Chain) -> Chain {
         macros: Vec::new(),
         ..chain.clone()
     };
+    for lane in &mut chain.lanes {
+        lane.notes = Notes::default();
+    }
     for block in chain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks) {
         block.params.clear();
         block.bypass = false;
@@ -219,6 +245,49 @@ mod tests {
             "back to its rest: {back:?}"
         );
         assert!(changes(&was, &was, &unknown).is_empty());
+    }
+
+    #[test]
+    fn a_split_dragged_is_told_and_nothing_is_built() {
+        let (was, now) = pair(|chain| {
+            chain.lanes[0].notes.transpose = 12;
+            chain.lanes[0].blocks[0].bypass = !chain.lanes[0].blocks[0].bypass;
+        });
+        let (patch, layer) = (now.playing_id(), &now.playing_patch().chain.lanes[0]);
+        let tells = changes(&was, &now, &unknown);
+        assert_eq!(
+            tells[..],
+            [
+                Tell::Notes {
+                    patch: patch.clone(),
+                    layer: layer.name.clone(),
+                    notes: Box::new(layer.notes.clone()),
+                },
+                Tell::Bypass {
+                    patch: patch.clone(),
+                    block: layer.blocks[0].id.clone(),
+                    bypass: layer.blocks[0].bypass,
+                },
+            ]
+        );
+        let rig = FakeRig::new(&was.rig_patches());
+        tell(&rig, tells).expect("told");
+        let told = rig.told().patches;
+        let (_, chain) = told.iter().find(|(id, _)| *id == patch).expect("still there");
+        assert_eq!(chain.lanes[0].notes, layer.notes);
+        assert_eq!(changes(&now, &was, &unknown).len(), 2, "and back by an undo");
+    }
+
+    #[test]
+    fn a_patch_the_rig_hasnt_yet_is_no_error_and_a_layer_it_hasnt_is() {
+        let rig = FakeRig::new(&signal_performance::worship_guitar("/made/up/captures").rig_patches());
+        let notes = |patch: String| Tell::Notes {
+            patch,
+            layer: "nope".into(),
+            notes: Box::default(),
+        };
+        assert_eq!(tell(&rig, vec![notes("no/such".into())]), Ok(()));
+        assert!(matches!(tell(&rig, vec![notes(rig.playing())]), Err(RigError::Refused { .. })));
     }
 
     #[test]

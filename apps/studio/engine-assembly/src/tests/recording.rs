@@ -38,7 +38,7 @@ const ROUND_TRIP: Latency = Latency {
 const DELAY: usize = 600;
 
 /// An offline engine with the loopback, its session (and media) in `folder`.
-fn engine(folder: &Path) -> Engine {
+pub(super) fn engine(folder: &Path) -> Engine {
     let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
@@ -63,7 +63,7 @@ fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, R
 
 /// Track 1: the click, as MIDI, on beats 0 to 3. Track 2: "Mic", armed on
 /// input 0, not monitored.
-fn click_and_mic(engine: &Engine) {
+pub(super) fn click_and_mic(engine: &Engine) {
     let mut content = MidiItem::new();
     for beat in 0..4 {
         content
