@@ -5635,7 +5635,8 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
     } else {
         2. * window_buttons_width(&screen)
     };
-    let groups = crate::title_bar::groups(measured().unwrap_or(width) - reserved);
+    let bar_width = measured().unwrap_or(width) - reserved;
+    let groups = crate::title_bar::groups(bar_width);
     let performing = screen.clone();
     let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
     // Ignition says where its sound goes, beside the link.
@@ -5694,7 +5695,7 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
                 crate::title_bar::TitleLeft { screen: ScreenHandle(screen.clone()) }
             }
             if commands && !(screen.render_sheet.read().open && screen.render_sheet.read().page == render_view::Page::Album) {
-                crate::title_bar::TitleMiddle { screen: ScreenHandle(screen.clone()), groups }
+                crate::title_bar::TitleMiddle { screen: ScreenHandle(screen.clone()), width: bar_width, groups }
             }
             // Its empty space moves the window (a double press zooms it), as
             // the shell's own title does: the setlist's slot would hold it.
@@ -8679,6 +8680,11 @@ pub fn MixerPanelHere() -> Element {
         }
     });
     let unavailable = screen.unavailable_slots;
+    let engine = screen.platform.hub.clone();
+    let why_not = use_callback(move |block: effect_chains::BlockId| {
+        let slots = engine.as_ref()?.borrow().engine().pending_or_missing()?;
+        slots.into_iter().find(|(slot, _)| *slot == block.0).map(|(_, why)| why)
+    });
     let open = use_callback(move |block: effect_chains::BlockId| {
         if opening.project.peek().effects.block(block.0).is_some_and(|(_, _, b)| b.unloaded) {
             let mut refused = opening.refused;
@@ -8711,6 +8717,7 @@ pub fn MixerPanelHere() -> Element {
         show_only: Some(show_only),
         refused: screen.refused,
         unavailable: unavailable.into(),
+        why_not: Some(why_not),
         song: project_now.into(),
         timeline: timeline_now.into(),
         replace,

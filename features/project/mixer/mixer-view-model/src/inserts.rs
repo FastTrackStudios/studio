@@ -190,6 +190,58 @@ pub fn add_menu(project: &ProjectState, owner: Owner, presets: &Presets) -> Vec<
     rows
 }
 
+/// What a strip's count of effects opens: every one of `owner`'s chain by
+/// its whole name, ticked while it's on; picking one opens its window.
+#[must_use]
+pub fn effects_menu(project: &ProjectState, owner: Owner) -> Vec<Row<Ask>> {
+    let mut rows: Vec<Row<Ask>> = crate::fx_rows(project, owner)
+        .into_iter()
+        .map(|row| Row::Pick {
+            label: row.name,
+            checked: row.enabled,
+            edit: Ask::Open(row.slot),
+        })
+        .collect();
+    if let Some(print) = Print::of(project, owner) {
+        rows.push(Row::Separator);
+        rows.push(Row::Dim(print.says().into()));
+    }
+    rows
+}
+
+/// A track's printed audio: what it plays in place of its effects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Print {
+    /// The print plays.
+    Playing,
+    /// It plays, and something of the track's changed after it was made.
+    Old,
+    /// It's there, muted: the effects play.
+    Off,
+}
+
+impl Print {
+    #[must_use]
+    pub fn of(project: &ProjectState, owner: Owner) -> Option<Print> {
+        let Owner::Track(id) = owner else { return None };
+        let print = project.items.on(id).find(|item| project::prints::printed(item))?;
+        Some(match print.muted {
+            true => Print::Off,
+            false if project::prints::stale(print) => Print::Old,
+            false => Print::Playing,
+        })
+    }
+
+    #[must_use]
+    pub fn says(self) -> &'static str {
+        match self {
+            Print::Playing => "Printed",
+            Print::Old => "Old print",
+            Print::Off => "Print off",
+        }
+    }
+}
+
 /// Block `id` of the song: whose, its layer, its place there, and itself.
 fn found(project: &ProjectState, id: BlockId) -> Option<(Owner, String, usize, Block)> {
     let (owner, layer, block) = project.effects.block(id.0)?;
@@ -750,6 +802,47 @@ mod tests {
             "EQ",
         ];
         assert_eq!(names.map(product), ["Comp 3", "Verb", "Keys", "Vocal: Air (wide)", "EQ"]);
+    }
+
+    /// A strip's count opens its effects by their names, ticked while on; a
+    /// track's print is said there, and on the strip while it plays.
+    #[test]
+    fn a_strips_count_lists_its_effects_and_its_print() {
+        let song = song();
+        let first = crate::fx_rows(&song, KICK)[0].slot;
+        let song = done(&song, toggle_bypass(&song, first));
+        let rows = |song: &ProjectState| -> Vec<(String, bool)> {
+            let rows = effects_menu(song, KICK).into_iter();
+            rows.map(|row| match row {
+                Row::Pick {
+                    label,
+                    checked,
+                    edit: Ask::Open(_),
+                } => (label, checked),
+                Row::Dim(label) => (label, false),
+                Row::Separator => ("—".into(), false),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+        };
+        let named = |names: &[(&str, bool)]| -> Vec<(String, bool)> { names.iter().map(|(name, on)| ((*name).into(), *on)).collect() };
+        assert_eq!(rows(&song), named(&[("EQ", false), ("Compressor", true)]));
+        assert_eq!(Print::of(&song, KICK), None);
+
+        let mut print = item::Item::new(item::ItemId(1), TrackId(1), "audio", 0.0, 4.0);
+        print.data.insert("freeze_post_fx".into(), item::KindValue::Flag(true));
+        let with = |print: &item::Item| {
+            song.apply(&item::ItemAction::AddItem { item: print.clone() }.into())
+                .expect("allowed")
+        };
+        assert_eq!(Print::of(&with(&print), KICK), Some(Print::Playing));
+        print.data.insert("print_stale".into(), item::KindValue::Flag(true));
+        assert_eq!(Print::of(&with(&print), KICK), Some(Print::Old));
+        print.muted = true;
+        assert_eq!(
+            rows(&with(&print)),
+            named(&[("EQ", false), ("Compressor", true), ("—", false), ("Print off", false)])
+        );
     }
 
     /// An effect deleted that a kept mix has settings for leaves its number
