@@ -4,7 +4,7 @@
 use dioxus::prelude::*;
 use render::{BouncePhase, BounceReport, BouncedSong};
 
-use crate::{ACCENT, Ask, FAINT, INK, PANEL, RIM, button, cell_style};
+use crate::{ACCENT, Ask, FAINT, INK, LateEnd, PANEL, RIM, button, cell_style};
 
 const HEADS: [&str; 5] = ["File", "Length", "LUFS-I", "True peak", "Clips"];
 const RED: &str = "#f87171";
@@ -85,6 +85,9 @@ pub(crate) fn BounceStatus(report: BounceReport, on: EventHandler<Ask>) -> Eleme
                                                     "{cell}"
                                                 }
                                             }
+                                        }
+                                        if let Some(silent_s) = file.silent_end_s {
+                                            div { style: "padding:3px 8px;", LateEnd { length_s: file.length_s(), silent_s } }
                                         }
                                         }
                                     }

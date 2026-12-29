@@ -16,7 +16,7 @@ mod press;
 #[cfg(test)]
 mod tests;
 
-pub use dialog::{Corner, Dialog, Head};
+pub use dialog::{Corner, Corners, Dialog, Head};
 pub use field::Field;
 pub use press::{Button, Choices, Close, Item, Tick, Tone};
 

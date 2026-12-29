@@ -5,11 +5,8 @@
 use std::sync::Arc;
 
 use super::spectrum::{Levels, Ring, window};
-use super::watched::Watched;
+use super::watched::{Watched, look_frames};
 
-/// How long a look lasts: longer than the slowest panel takes to look again,
-/// also while the engine puts an edit into the mix and has no answer for it.
-const LOOK_SECONDS: f64 = 3.0;
 /// The points a panel's spectrum has.
 const POINTS: usize = 480;
 
@@ -38,7 +35,7 @@ pub fn sides(rate: f64) -> (Tap, Reader) {
         before: Ring::new(samples),
         after: Ring::new(samples),
         watched: Watched::default(),
-        look: (LOOK_SECONDS * rate) as u32,
+        look: look_frames(rate),
     });
     let levels = Arc::new(Levels::new(rate));
     (Tap(Arc::clone(&shared), false), Reader { shared, levels })
