@@ -688,9 +688,11 @@ fn a_phones_pages_name_the_packages_own_controls() {
         why(&page("{at opto/loudness}"))
     );
     assert!(
-        why(&page("{at \"opto/gain_{n}\"}")).contains("it has none"),
+        why(&page("{at \"opto/gain_{n}\"}")).contains("no control \"opto/gain_1\""),
         "a band's, without bands"
     );
+    let of_none = "phone {light \"#ffc928\", pale \"#fff0c2\", pages ({name Band, of Band, cells ({at opto/gain})})}";
+    assert!(why(of_none).contains("bands it hasn't got"), "{}", why(of_none));
     assert!(why(&page("")).contains("no controls"));
     assert!(why("").contains("a phone has both"), "a picture without controls");
     assert!(why("phone {light yellow, pale \"#fff0c2\", pages ({name Main, cells ({at opto/gain})})}").contains("#rrggbb"));

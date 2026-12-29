@@ -183,14 +183,19 @@ control's own, so a phone and a desk turn the same thing.
 sizes ({place phone, document phone.frame, size (402 240)})
 phone {
     light "#ffc928", pale "#fff0c2"            // the knobs' light, and nearly white
-    bands { most 6, count "comp/bands", picked "comp/band", tint {…} }  // what it has several of
+    bands ({name Band, most 6, count "comp/bands", picked "comp/band", tint {…}})  // what the picture has several of
     pages (
+        {name Band, of Band, cells ({at "comp/mb_threshold_{n}", name Threshold} …)}  // {n}: the picked one
         {name Main, cells ({at "comp/threshold", name Threshold} {at "comp/ratio", name Ratio} …),
          when ({at "comp/bands", is (0)})}     // there while this holds
-        {name "Key EQ", each 6, cells ({at "comp/scfreq_{n}", name Frequency} …)}   // {n}: the band picked
+        {name "Key EQ", each ({name Point, most 6}), cells ({at "comp/scfreq_{n}", name Frequency} …)}
     )
 }
 ```
+
+A page of several of the same has a row of numbers over it (`each`; a second
+one is `{k}`, a step of a source), and one the picture has a view of its own
+for turns it there (`sets {at "reverb/page", to 1}`).
 
 Checked when loaded, as the rest of the package: a page naming a control the
 package hasn't got is refused. `pro-faces`' tests hold a face to more: every
@@ -198,7 +203,7 @@ control of the effect stands on some page, and names fit their place.
 
 What a finger does, in every effect:
 
-- **The picture.** A finger takes the handle nearest to it, from where it
+- **The picture.** A finger anywhere takes the handle nearest to it, from where it
   stands (nothing jumps), and what it holds is said at the picture's top,
   name and value. Two fingers spread the picked band. A tap on empty ground
   adds a band, where there can be one.

@@ -239,7 +239,7 @@ pub fn PhonePicture(
     let bands = package
         .as_ref()
         .ok()
-        .and_then(|package| package.face.manifest().phone.as_ref()?.bands.clone());
+        .and_then(|package| package.face.manifest().phone.as_ref()?.bands.first().cloned());
     use_effect(use_reactive!(|(only, bands)| {
         let (Some(n), Some(bands)) = (only, bands) else { return };
         match &bands.picked {
@@ -279,13 +279,13 @@ pub fn PhoneFace(
     let wired = use_wired(on_change, on_hold);
     let looked = Looked {
         page: use_signal(|| 0),
-        nth: use_signal(|| 1),
+        nth: use_signal(|| [1, 1]),
         sheet: use_signal(|| None),
         typing: use_signal(|| None),
     };
     let mut narrow = use_signal(String::new);
     let mut size = use_signal(|| (0.0_f64, 0.0_f64));
-    let mut was = use_signal(|| None::<u32>);
+    let mut was = use_signal(|| None::<(String, u32)>);
     let sources = try_use_context::<crate::window::FileSources>();
     let package = match use_package(&effect) {
         Ok(package) => package,
@@ -300,22 +300,29 @@ pub fn PhoneFace(
         held: &held,
         own: &seen.own,
     };
-    // Another band picked in the picture: its controls.
-    let band = phone.bands.as_ref().and_then(|bands| shown.band(bands, seen.picked));
     let Looked {
         mut page,
         mut sheet,
         mut typing,
         ..
     } = looked;
+    // The picture turned to something else, or another band picked in it: the
+    // page of that.
+    let pages = shown.pages(&phone);
+    let open = pages.iter().find(|(at, _)| *at == *page.peek()).map(|(_, page)| *page);
+    if open.is_some_and(|open| !shown.is_turned_to(open)) {
+        let there = pages.iter().find(|(_, page)| page.sets.is_some() && shown.is_turned_to(page));
+        page.set(there.map_or(0, |(at, _)| *at));
+    }
+    let band = (shown.in_hand(&phone)).and_then(|bands| Some((bands.name.clone(), shown.band(bands, seen.picked)?)));
     if *was.peek() != band {
         let first = was.peek().is_none();
-        was.set(band);
-        let pages = shown.pages(&phone);
-        let on_it = pages.iter().any(|(at, each)| *at == *page.peek() && each.is_a_bands());
-        if let Some((at, _)) = pages.iter().find(|(_, page)| page.is_a_bands()).filter(|_| !on_it && !first) {
+        let its = |page: &effect_face::phone::Page| page.of.is_some() && page.of.as_ref() == band.as_ref().map(|(name, _)| name);
+        let on_it = open.is_some_and(its);
+        if let Some((at, _)) = pages.iter().find(|(_, page)| its(page)).filter(|_| !on_it && !first) {
             page.set(*at);
         }
+        was.set(band);
     }
     let on = shown.is_on();
     let (wide, tall) = size();
@@ -405,7 +412,7 @@ fn Picture(package: Shared, held: Held, files: effect_face::Files, live: Option<
         held: &held,
         own: &seen.own,
     };
-    let spread = phone.bands.as_ref().and_then(|bands| {
+    let spread = shown.in_hand(phone).and_then(|bands| {
         let address = of_band(bands.spread.as_ref()?, shown.band(bands, seen.picked)?);
         let value = shown.value(&address);
         Some((address, value))
@@ -483,14 +490,11 @@ fn said(holds: &[String], shown: Shown<'_>, phone: &Phone) -> Option<Said> {
     let values: Vec<(String, String)> = (holds.iter())
         .map(|address| {
             let (name, of) = shown.called(phone, address);
-            band = band.or(of);
+            band = band.take().or(of.map(|(bands, n)| (n, shown.tint(bands, n))));
             (name, shown.text(address))
         })
         .filter(|(name, _)| !name.is_empty())
         .collect();
-    let band = band
-        .zip(phone.bands.as_ref())
-        .map(|(n, bands)| (n, shown.tint(&bands.tint, bands, n)));
     (!values.is_empty()).then_some(Said { band, values })
 }
 

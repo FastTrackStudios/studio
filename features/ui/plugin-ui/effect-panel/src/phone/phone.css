@@ -20,9 +20,12 @@
 .pf-tabs, .pf-bands { display: flex; align-items: center; height: 44px; padding: 0 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .pf .pf-tabs button { flex: none; height: 44px; padding: 0 10px; font-size: 14px; font-weight: 600; color: #8494b0; white-space: nowrap; }
 .pf .pf-tabs button.on { font-weight: 700; }
-.pf-bands { gap: 6px; justify-content: center; }
+.pf-bands { gap: 6px; }
+.pf-bands > :first-child { margin-left: auto; }
+.pf-bands > :last-child { margin-right: auto; }
+.pf-bands > span { flex: none; min-width: 48px; font-size: 14px; color: #8494b0; }
 .pf .pf-bands button { flex: none; width: 44px; height: 40px; border-radius: 13px; background: #131b2c; font-size: 15px; font-weight: 700; }
-.pf .pf-bands .away { display: flex; align-items: center; justify-content: center; margin-left: 8px; background: transparent; }
+.pf .pf-bands .away { display: flex; align-items: center; justify-content: center; background: transparent; }
 .pf-none { margin: 24px 16px; font-size: 15px; color: #8494b0; text-align: center; }
 .pf-cells { display: grid; }
 .pf-knob, .pf .pf-key { min-width: 0; display: flex; flex-direction: column; align-items: center; padding-bottom: 6px; }

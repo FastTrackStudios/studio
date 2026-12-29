@@ -1,11 +1,9 @@
 //! The controls under a picture: pages of cells that all have one size, a
 //! row to pick the page and one to pick the band.
 
-use std::sync::Arc;
-
 use dioxus::prelude::*;
 use effect_face::Held;
-use effect_face::phone::{Phone, of_band};
+use effect_face::phone::{Bands, Each, of_band};
 
 use super::brief::brief;
 use super::controls::{Kind, Shown};
@@ -24,8 +22,9 @@ const SIDES: f64 = 12.0;
 pub(super) struct Looked {
     /// The page, by its place among all there can be.
     pub page: Signal<usize>,
-    /// Which of the same, on a page that has several ([`effect_face::phone::Page::each`]).
-    pub nth: Signal<u32>,
+    /// Which of the same, on a page that has several
+    /// ([`effect_face::phone::Page::each`]).
+    pub nth: Signal<[u32; 2]>,
     /// The choice whose list is up, by its control's address.
     pub sheet: Signal<Option<String>>,
     /// The value being typed: its control's address and the text so far.
@@ -57,44 +56,52 @@ pub(super) fn Deck(
     let Some((at, on)) = pages.iter().find(|(at, _)| *at == page()).or(pages.first()).copied() else {
         return rsx! {};
     };
-    let there = phone.bands.as_ref().map(|bands| shown.bands(bands)).unwrap_or_default();
-    let band = phone.bands.as_ref().and_then(|bands| shown.band(bands, seen.picked));
-    let item = nth().clamp(1, on.each.unwrap_or(1));
-    let of = if on.each.is_some() { item } else { band.unwrap_or(1) };
-    let light = match &phone.bands {
-        Some(bands) if on.is_a_bands() && band.is_some() => shown.tint(&bands.tint, bands, of),
-        _ => phone.light.clone(),
+    let bands = phone.bands_of(on);
+    let band = bands.and_then(|bands| shown.band(bands, seen.picked));
+    let most = |at: usize| on.each.get(at).map_or(1, |each| each.most);
+    let item = [nth()[0].clamp(1, most(0)), nth()[1].clamp(1, most(1))];
+    let of = if bands.is_some() { [band.unwrap_or(1), 1] } else { item };
+    let light = match bands.zip(band) {
+        Some((bands, n)) => shown.tint(bands, n),
+        None => phone.light.clone(),
     };
     let names: Vec<(usize, String)> = pages.iter().map(|(at, page)| (*at, page.name.clone())).collect();
     // With no band there is nothing on a band's page.
-    let empty = on.is_a_bands() && band.is_none();
+    let empty = bands.is_some() && band.is_none();
     let cells = if empty { Vec::new() } else { shown.cells(on, of) };
     let size = ((width - SIDES) / FOUR).clamp(60.0, LARGEST);
-    let chips: Vec<(u32, String)> = match &phone.bands {
-        Some(bands) if on.is_a_bands() => there.iter().map(|n| (*n, shown.tint(&bands.tint, bands, *n))).collect(),
-        _ => Vec::new(),
-    };
+    let chips = bands.map(|bands| {
+        let there = shown.bands(bands).into_iter();
+        there.map(|n| (n, shown.tint(bands, n))).collect::<Vec<_>>()
+    });
+    let turns: Vec<Option<effect_face::phone::Set>> = pages.iter().map(|(_, page)| page.sets.clone()).collect();
     rsx! {
         div { class: "pf-tabs", role: "tablist",
-            for (place, name) in names {
+            for ((place, name), sets) in names.into_iter().zip(turns) {
                 button { key: "{place}", role: "tab", "data-phone-page": "{name}", aria_selected: "{place == at}", class: if place == at { "on" }, style: if place == at { "color:{phone.pale};" },
-                    onclick: move |_| {
-                        page.set(place);
-                        nth.set(1);
+                    onclick: {
+                        let wired = wired.clone();
+                        move |_| {
+                            if let Some(set) = &sets {
+                                wired.set(&set.at, set.to);
+                            }
+                            page.set(place);
+                            nth.set([1, 1]);
+                        }
                     },
                     "{name}"
                 }
             }
         }
-        if let Some(each) = on.each {
-            div { class: "pf-bands",
-                for n in 1..=each {
-                    button { key: "{n}", "data-phone-item": "{n}", aria_pressed: "{n == item}", style: chip(&phone.light, n == item), onclick: move |_| nth.set(n), "{n}" }
-                }
-            }
+        for (row, each) in on.each.iter().cloned().enumerate() {
+            Numbers { key: "{row}", each, light: phone.light.clone(), at: item[row.min(1)], on_pick: move |n| {
+                let mut to = item;
+                to[row.min(1)] = n;
+                nth.set(to);
+            } }
         }
-        if !chips.is_empty() {
-            Bands { phone: Shared(Arc::clone(&package.0)), chips, band, wired: wired.clone() }
+        if let Some((bands, chips)) = bands.cloned().zip(chips).filter(|(_, chips)| !chips.is_empty()) {
+            BandRow { bands, chips, band, wired: wired.clone() }
         }
         if empty {
             p { class: "pf-none", "Tap the picture for a band" }
@@ -137,16 +144,28 @@ fn chip(colour: &str, on: bool) -> String {
     }
 }
 
+/// Which one of the same the page is about.
+#[component]
+fn Numbers(each: Each, light: String, at: u32, on_pick: EventHandler<u32>) -> Element {
+    rsx! {
+        div { class: "pf-bands",
+            span { "{each.name}" }
+            for n in 1..=each.most {
+                button { key: "{n}", "data-phone-item": "{n}", aria_label: "{each.name} {n}", aria_pressed: "{n == at}", style: chip(&light, n == at), onclick: move |_| on_pick.call(n), "{n}" }
+            }
+        }
+    }
+}
+
 /// The bands there are, in their colours, and the picked one taken away.
 #[component]
-fn Bands(phone: Shared, chips: Vec<(u32, String)>, band: Option<u32>, wired: Wired) -> Element {
-    let bands = phone.0.face.manifest().phone.as_ref().and_then(|phone: &Phone| phone.bands.clone());
-    let used = bands.as_ref().and_then(|bands| bands.used.clone()).zip(band);
-    let picked = bands.and_then(|bands| bands.picked);
+fn BandRow(bands: Bands, chips: Vec<(u32, String)>, band: Option<u32>, wired: Wired) -> Element {
+    let Bands { name, used, picked, .. } = bands;
+    let used = used.zip(band);
     rsx! {
         div { class: "pf-bands",
             for (n, colour) in chips {
-                button { key: "{n}", "data-phone-band": "{n}", aria_label: "Band {n}", aria_pressed: "{band == Some(n)}", style: chip(&colour, band == Some(n)),
+                button { key: "{n}", "data-phone-band": "{n}", aria_label: "{name} {n}", aria_pressed: "{band == Some(n)}", style: chip(&colour, band == Some(n)),
                     onclick: {
                         let (wired, picked) = (wired.clone(), picked.clone());
                         move |_| match &picked {
@@ -158,7 +177,7 @@ fn Bands(phone: Shared, chips: Vec<(u32, String)>, band: Option<u32>, wired: Wir
                 }
             }
             if let Some((used, n)) = used {
-                button { class: "away", "data-phone-band-away": "{n}", aria_label: "Take band {n} away", onclick: move |_| wired.set(&of_band(&used, n), 0.0),
+                button { class: "away", "data-phone-band-away": "{n}", aria_label: "Take {name} {n} away", onclick: move |_| wired.set(&of_band(&used, n), 0.0),
                     svg { width: "18", height: "18", view_box: "0 0 18 18", path { d: "M4 4L14 14M14 4L4 14", stroke: "#8494b0", stroke_width: "2", stroke_linecap: "round", fill: "none" } }
                 }
             }

@@ -315,18 +315,15 @@ fn a_drawing_for_each_place_checks_as_its_own_face() {
 fn every_control_is_on_a_phone() {
     for pro in all() {
         let Some((_, phone)) = &pro.phone else { continue };
-        let numbers = |address: &str, most: u32| {
-            (1..=most.max(1))
-                .map(|n| effect_face::phone::of_band(address, n))
-                .collect::<Vec<_>>()
-        };
-        let bands = phone.bands.as_ref().map_or(0, |bands| bands.most);
         let mut there: std::collections::BTreeSet<String> = (phone.pages.iter())
-            .flat_map(|page| page.cells.iter().flat_map(|cell| numbers(&cell.at, page.each.unwrap_or(bands))))
+            .flat_map(|page| {
+                (page.cells.iter()).flat_map(|cell| phone.numbers(page).map(|numbers| effect_face::phone::of_two(&cell.at, numbers)))
+            })
             .collect();
-        if let Some(bands) = &phone.bands {
+        for bands in &phone.bands {
             let own = [&bands.used, &bands.count, &bands.picked];
-            there.extend(own.into_iter().flatten().flat_map(|at| numbers(at, bands.most)));
+            let each = |at: &String| (1..=bands.most).map(|n| effect_face::phone::of_band(at, n)).collect::<Vec<_>>();
+            there.extend(own.into_iter().flatten().flat_map(each));
         }
         let turned = pro.controls.iter().filter(|control| !control.local);
         let missing: Vec<&str> = turned

@@ -49,7 +49,7 @@ pub(crate) fn picture(name: &str, id: &str, inside: impl FnOnce(&mut Builder<'_>
 /// The controls under a picture.
 pub(crate) struct Deck {
     pub look: Theme,
-    pub bands: Option<Bands>,
+    pub bands: Vec<Bands>,
     pub pages: Vec<Page>,
 }
 
@@ -95,33 +95,45 @@ pub(crate) fn written(phone: &Phone) -> String {
     let _ = writeln!(out, "\n// The controls under its picture on a phone, in pages: four in a row.");
     let _ = writeln!(out, "phone {{");
     let _ = writeln!(out, "    light {}\n    pale {}", quoted(&phone.light), quoted(&phone.pale));
-    if let Some(bands) = &phone.bands {
-        let _ = writeln!(out, "    bands {{\n        most {}", bands.most);
-        let own = [
-            ("used", &bands.used),
-            ("count", &bands.count),
-            ("picked", &bands.picked),
-            ("spread", &bands.spread),
-        ];
-        for (name, at) in own {
-            if let Some(at) = at {
-                let _ = writeln!(out, "        {name} {}", quoted(at));
-            }
+    if !phone.bands.is_empty() {
+        let _ = writeln!(out, "    bands (");
+        for bands in &phone.bands {
+            let own = [
+                ("used", &bands.used),
+                ("count", &bands.count),
+                ("picked", &bands.picked),
+                ("spread", &bands.spread),
+            ];
+            let own = own
+                .into_iter()
+                .filter_map(|(name, at)| Some(format!(", {name} {}", quoted(at.as_ref()?))));
+            let shades: Vec<String> = bands.tint.shades.iter().map(|shade| quoted(shade)).collect();
+            let _ = writeln!(
+                out,
+                "        {{name {}, most {}{}{}, tint {{of {}, range ({}){}, shades ({})}}}}",
+                quoted(&bands.name),
+                bands.most,
+                own.collect::<String>(),
+                when(&bands.when),
+                quoted(&bands.tint.of),
+                numbers(&bands.tint.range),
+                if bands.tint.log { ", log true" } else { "" },
+                shades.join(" ")
+            );
         }
-        let log = if bands.tint.log { ", log true" } else { "" };
-        let shades: Vec<String> = bands.tint.shades.iter().map(|shade| quoted(shade)).collect();
-        let _ = writeln!(
-            out,
-            "        tint {{of {}, range ({}){log}, shades ({})}}\n    }}",
-            quoted(&bands.tint.of),
-            numbers(&bands.tint.range),
-            shades.join(" ")
-        );
+        let _ = writeln!(out, "    )");
     }
     let _ = writeln!(out, "    pages (");
     for page in &phone.pages {
-        let each = page.each.map_or_else(String::new, |each| format!(", each {each}"));
-        let _ = writeln!(out, "        {{name {}{each}{}, cells (", quoted(&page.name), when(&page.when));
+        let of = page.of.as_ref().map(|bands| format!(", of {}", quoted(bands)));
+        let sets = page.sets.as_ref();
+        let sets = sets.map(|set| format!(", sets {{at {}, to {}}}", quoted(&set.at), crate::number(set.to)));
+        let each: Vec<String> = (page.each.iter())
+            .map(|each| format!("{{name {}, most {}}}", quoted(&each.name), each.most))
+            .collect();
+        let each = (!each.is_empty()).then(|| format!(", each ({})", each.join(" ")));
+        let said: String = [of, each, sets].into_iter().flatten().collect();
+        let _ = writeln!(out, "        {{name {}{said}{}, cells (", quoted(&page.name), when(&page.when));
         for cell in &page.cells {
             let _ = writeln!(
                 out,

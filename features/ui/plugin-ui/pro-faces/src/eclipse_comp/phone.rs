@@ -185,18 +185,22 @@ pub(super) fn controls() -> Phone {
     let pages = vec![
         Page::new("Main", main).while_(one()).while_(isnt_measured()),
         Page::new("Main", model).while_(one()).while_(is_measured()),
-        Page::new("Band", band.map(|(id, name)| Cell::new(own(id), name))).while_(several()),
+        Page::new("Band", band.map(|(id, name)| Cell::new(own(id), name)))
+            .of("Band")
+            .while_(several()),
         Page::new("All bands", all).while_(several()),
         Page::new("Shape", shape).while_(one()).while_(isnt_measured()),
         Page::new("Time", time).while_(one()).while_(isnt_measured()),
         Page::new("Side chain", side),
-        Page::new("Key EQ", key.map(|(id, name)| Cell::new(format!("{NS}/{id}_{{n}}"), name))).each(6),
+        Page::new("Key EQ", key.map(|(id, name)| Cell::new(format!("{NS}/{id}_{{n}}"), name))).each("Point", 6),
         Page::new("Levels", levels),
         Page::new("Engine", engine),
     ];
     Deck {
         look: LOOK,
-        bands: Some(Bands {
+        bands: vec![Bands {
+            name: "Band".into(),
+            when: vec![several()],
             most: 6,
             used: None,
             count: Some(at("bands")),
@@ -208,7 +212,7 @@ pub(super) fn controls() -> Phone {
                 log: false,
                 shades: bands::COLOURS.map(str::to_owned).to_vec(),
             },
-        }),
+        }],
         pages,
     }
     .phone()

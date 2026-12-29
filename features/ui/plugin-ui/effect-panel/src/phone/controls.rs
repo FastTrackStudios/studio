@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use effect_face::phone::{Bands, Cell, Page, Phone, Tint, When, of_band};
+use effect_face::phone::{Bands, Cell, Page, Phone, Tint, When, of_band, of_two};
 use effect_face::{BYPASS, Face, Held};
 
 /// The effect's values: the block's, and the face's own controls'.
@@ -81,48 +81,60 @@ impl Shown<'_> {
         self.held.get(BYPASS).is_none_or(|on| *on >= 0.5)
     }
 
-    fn holds(&self, when: &[When], n: u32) -> bool {
-        when.iter().all(|when| when.holds(self.value(&of_band(&when.at, n))))
+    fn holds(&self, when: &[When], numbers: [u32; 2]) -> bool {
+        when.iter().all(|when| when.holds(self.value(&of_two(&when.at, numbers))))
     }
 
     /// The pages there are now, each with its place among all of them.
     #[must_use]
     pub fn pages<'p>(&self, phone: &'p Phone) -> Vec<(usize, &'p Page)> {
         let pages = phone.pages.iter().enumerate();
-        pages.filter(|(_, page)| self.holds(&page.when, 1)).collect()
+        pages.filter(|(_, page)| self.holds(&page.when, [1, 1])).collect()
     }
 
-    /// The cells of `page` there are now, for its band or its item `n`: each
-    /// one's address and name.
+    /// Whether the picture is turned to what `page` is about, where that has
+    /// a say in it.
     #[must_use]
-    pub fn cells(&self, page: &Page, n: u32) -> Vec<(String, String)> {
-        let cells = page.cells.iter().filter(|cell| self.holds(&cell.when, n));
-        cells.map(|cell| (of_band(&cell.at, n), self.name(cell, n))).collect()
+    pub fn is_turned_to(&self, page: &Page) -> bool {
+        (page.sets.as_ref()).is_none_or(|set| (self.value(&set.at) - set.to).abs() < 0.5)
     }
 
-    fn name(&self, cell: &Cell, n: u32) -> String {
+    /// The cells of `page` there are now, for the ones picked by `numbers`:
+    /// each one's address and name.
+    #[must_use]
+    pub fn cells(&self, page: &Page, numbers: [u32; 2]) -> Vec<(String, String)> {
+        let cells = page.cells.iter().filter(|cell| self.holds(&cell.when, numbers));
+        cells.map(|cell| (of_two(&cell.at, numbers), self.name(cell, numbers))).collect()
+    }
+
+    fn name(&self, cell: &Cell, numbers: [u32; 2]) -> String {
         if !cell.name.is_empty() {
             return cell.name.clone();
         }
-        let control = self.face.control(&of_band(&cell.at, n));
+        let control = self.face.control(&of_two(&cell.at, numbers));
         control.map(|control| control.label.clone()).unwrap_or_default()
     }
 
-    /// What the page calls control `address`, and which band's it is.
+    /// What the pages call control `address`, and which band's it is: the
+    /// bands and the number.
     #[must_use]
-    pub fn called(&self, phone: &Phone, address: &str) -> (String, Option<u32>) {
-        let most = phone.bands.as_ref().map_or(0, |bands| bands.most);
-        for cell in phone.pages.iter().flat_map(|page| &page.cells) {
-            if cell.at == address {
-                return (self.name(cell, 1), None);
-            }
-            let of = (1..=most).find(|n| cell.at.contains(effect_face::phone::BAND) && of_band(&cell.at, *n) == address);
-            if let Some(n) = of {
-                return (self.name(cell, n), Some(n));
+    pub fn called<'p>(&self, phone: &'p Phone, address: &str) -> (String, Option<(&'p Bands, u32)>) {
+        for page in &phone.pages {
+            for cell in &page.cells {
+                if let Some(numbers) = phone.numbers(page).find(|numbers| of_two(&cell.at, *numbers) == address) {
+                    let bands = phone.bands_of(page).filter(|_| cell.at != address);
+                    return (self.name(cell, numbers), bands.map(|bands| (bands, numbers[0])));
+                }
             }
         }
         let control = self.face.control(address);
         (control.map(|control| control.label.clone()).unwrap_or_default(), None)
+    }
+
+    /// The bands the picture has in the hand.
+    #[must_use]
+    pub fn in_hand<'p>(&self, phone: &'p Phone) -> Option<&'p Bands> {
+        phone.bands.iter().find(|bands| self.holds(&bands.when, [1, 1]))
     }
 
     /// The bands there are now, by number.
@@ -150,7 +162,8 @@ impl Shown<'_> {
 
     /// Band `n`'s colour.
     #[must_use]
-    pub fn tint(&self, tint: &Tint, bands: &Bands, n: u32) -> String {
+    pub fn tint(&self, bands: &Bands, n: u32) -> String {
+        let tint: &Tint = &bands.tint;
         // The one that says which is picked: then a band's colour is its
         // number's.
         if bands.picked.as_ref() == Some(&tint.of) {
