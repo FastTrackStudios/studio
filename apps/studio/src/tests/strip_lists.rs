@@ -1213,3 +1213,58 @@ fn a_floating_compressor_takes_a_typed_value_from_its_readout() {
     let attack = song.project().effects.block(2).unwrap().2.params.get("attack").copied();
     assert_eq!(attack, Some(34.));
 }
+
+/// An effect's window clips what it holds, and its list of sources lies over
+/// it: the wheel brings the later ones, each is picked with the mouse, and a
+/// press beside the list closes it.
+#[test]
+fn an_effects_key_is_picked_from_its_list_with_the_mouse() {
+    let tracks = (1..=14).map(|n| Track::new(TrackId(n), format!("Input-{n}")));
+    let (_room, person, mut window, _screen) = mixing_over(ProjectState::from_parts(tracks, []), (1600, 1100));
+    click(&mut window, "[data-fx-add=Track(TrackId(1))]", 200.0);
+    click(&mut window, "[data-menu-item=Compressor]", 300.0);
+    settle(&mut window, 400.0);
+    windows_own_bar(&mut window, 500.0);
+    settle(&mut window, 1_100.0);
+    let key = || mixer_view_model::key_title(&person.borrow().project(), 1);
+    assert_eq!(key().as_deref(), Some("Key from"), "nothing keys it yet");
+
+    click(&mut window, "[data-key-from]", 1_200.0);
+    settle(&mut window, 1_250.0);
+    let button = window.find("[data-key-from]").expect("the button");
+    let list = window.find("[data-key-list]").expect("the list is open");
+    assert!(
+        (list.0 - button.0).abs() < 2.0 && (list.1 - button.1 - 30.0).abs() < 2.0,
+        "under its button: {list:?}, {button:?}"
+    );
+    let row = |window: &Headless, name: &str| window.middle(&format!("[data-key-row={name}]"));
+    let first = row(&window, "Input-6").expect("listed");
+    window.wheel(first, 3.0, 1_400.0);
+    settle(&mut window, 1_420.0);
+    let turned = row(&window, "Input-6");
+    assert!(
+        turned.is_none_or(|at| at.1 < first.1 - 20.0),
+        "the wheel moves the list: {first:?}, {turned:?}"
+    );
+
+    // A row that is in sight now.
+    let seen = (2..=14)
+        .map(|n| format!("Input-{n}"))
+        .find(|name| row(&window, name).is_some_and(|at| at.1 > list.1 + 90.0))
+        .expect("a row in sight");
+    click(&mut window, &format!("[data-key-row={seen}]"), 1_600.0);
+    settle(&mut window, 1_700.0);
+    assert_eq!(key(), Some(format!("Key from: {seen}")));
+    assert!(window.find("[data-key-list]").is_none(), "picked: the list is gone");
+
+    // Open again, a press beside it closes it and changes nothing.
+    click(&mut window, "[data-key-from]", 1_900.0);
+    settle(&mut window, 1_950.0);
+    let list = window.find("[data-key-list]").expect("open again");
+    let beside = (list.0 + list.2 + 60.0, list.1 + 60.0);
+    window.down(beside, 2_100.0);
+    window.up(beside, 2_130.0);
+    settle(&mut window, 2_150.0);
+    assert!(window.find("[data-key-list]").is_none(), "a press beside it closes it");
+    assert_eq!(key(), Some(format!("Key from: {seen}")));
+}

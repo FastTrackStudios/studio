@@ -104,7 +104,7 @@ pub fn plugins_of(found: impl IntoIterator<Item = (String, String, String, bool)
         plugin.formats.sort_by_key(|format| format_rank(format));
         plugin.formats.dedup();
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     out
 }
 
@@ -175,6 +175,8 @@ pub struct StudioLibrary {
     pub screen: Screen,
 }
 
+type TrackBlock = (String, String, String);
+
 impl StudioLibrary {
     /// The selected track and the rig on it.
     fn rig(&self) -> Option<(TrackId, Profile)> {
@@ -201,7 +203,7 @@ impl StudioLibrary {
 
     /// The selected track, and each block on it: its layer, its id, its
     /// processor.
-    fn track_blocks(&self) -> Option<(TrackId, Vec<(String, String, String)>)> {
+    fn track_blocks(&self) -> Option<(TrackId, Vec<TrackBlock>)> {
         let track = self.screen.timeline.peek().presence.tracks.first().copied()?;
         let project = self.screen.project.peek();
         let blocks = project
@@ -639,9 +641,7 @@ impl Library for StudioLibrary {
         if source != PLUGINS {
             return;
         }
-        let preset = picked
-            .and_then(|item| item.id.strip_prefix(PRESET))
-            .map(|id| signal::PresetId::new(id));
+        let preset = picked.and_then(|item| item.id.strip_prefix(PRESET)).map(signal::PresetId::new);
         let action = match (act, preset, name) {
             (SAVE_PRESET, _, Some(name)) => {
                 let Some(plugin) = self.plugin_at(path) else { return };

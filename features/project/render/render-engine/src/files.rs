@@ -427,25 +427,25 @@ pub(crate) fn over_no_media<'a>(song: &render::SongNow, paths: impl IntoIterator
     }
 }
 
-/// The files `request` makes of `song`, each under the name it gets. In the
-/// song's folder a render made before is made again; anywhere else what's
-/// there is somebody's, and the new ones are `Name (2)`, all with one number.
+/// The files `request` makes of `song`, each under the name it gets. What's
+/// there already is never written over, in the song's own `Renders` as
+/// anywhere else: a passage has the name of the whole mix, and the next mix
+/// the name of the one before. The new ones are `Name (2)`, all with one
+/// number.
 ///
 /// # Errors
 ///
 /// The plan's refusals.
 pub(crate) fn planned(song: &render::SongNow, request: &RenderRequest) -> Result<Vec<render::PlannedFile>, ListenError> {
     let mut files = render::plan(request, song.song()).map_err(ListenError::Render)?;
-    if render::is_whole(&request.naming.folder) {
-        let free = |n: &u32| {
-            files
-                .iter()
-                .all(|file| Path::new(&numbered(&file.path, *n)).symlink_metadata().is_err())
-        };
-        let n = (1..).find(free).expect("some number is free");
-        for file in &mut files {
-            file.path = numbered(&file.path, n);
-        }
+    let free = |n: &u32| {
+        files
+            .iter()
+            .all(|file| on_disk(&song.folder, &numbered(&file.path, *n)).symlink_metadata().is_err())
+    };
+    let n = (1..).find(free).expect("some number is free");
+    for file in &mut files {
+        file.path = numbered(&file.path, n);
     }
     Ok(files)
 }
@@ -464,12 +464,10 @@ fn numbered(path: &str, n: u32) -> String {
 ///
 /// # Errors
 ///
-/// A file the song plays in the way; a whole path whose folder's parent
-/// isn't there (a drive that's away: its folders are never made in its
-/// stead); a folder that can't be made or written to, or is too full.
+/// A whole path whose folder's parent isn't there (a drive that's away: its
+/// folders are never made in its stead); a folder that can't be made or written to, or is too full.
 pub(crate) fn places(song: &render::SongNow, request: &RenderRequest, files: &[render::PlannedFile]) -> Result<(), ListenError> {
     let paths: Vec<PathBuf> = files.iter().map(|file| on_disk(&song.folder, &file.path)).collect();
-    over_no_media(song, paths.iter().map(PathBuf::as_path))?;
     let mut outputs = std::collections::BTreeMap::<&Path, u64>::new();
     for (path, file) in paths.iter().zip(files) {
         let folder = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
@@ -532,9 +530,9 @@ pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -
 ///
 /// # Errors
 ///
-/// A file the song plays in the way; a file type not written yet; the mix
-/// or the disk failing, or gone; [`ListenError::Cancelled`] when the job was
-/// asked to stop (the file being written is left unwritten).
+/// A file type not written yet; the mix or the disk failing, or gone;
+/// [`ListenError::Cancelled`] when the job was asked to stop (the file being
+/// written is left unwritten).
 pub(crate) fn render_planned(
     mix: &dyn Mixdown,
     request: &RenderRequest,
@@ -546,7 +544,6 @@ pub(crate) fn render_planned(
         return write_audio(Path::new(""), &[], request.format, true, false).map(|()| Vec::new());
     }
     places(song, request, files)?;
-    let replaces = !render::is_whole(&request.naming.folder);
     work.total(files.iter().map(|file| file.frames(mix.rate())).sum());
     let tail_s = f64::from(request.tail_ms) / 1000.0;
     let mut done = Vec::new();
@@ -569,7 +566,7 @@ pub(crate) fn render_planned(
         }
         let path = on_disk(&song.folder, &file.path);
         let written = channels(stereo, request.format);
-        write_audio(&path, &written, request.format, replaces, request.dither)
+        write_audio(&path, &written, request.format, false, request.dither)
             .map_err(|why| unwritten(path.parent().unwrap_or(Path::new("")), why))?;
         let count = match request.format.channels {
             render::Channels::Mono => 1,

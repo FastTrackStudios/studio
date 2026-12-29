@@ -388,7 +388,7 @@ fn preview_running(
                     block.bypass = old.bypass;
                     block.pins = old.pins.clone();
                     block.key = old.key.clone();
-                    block.phase = old.phase.clone();
+                    block.phase = old.phase;
                     block.module = old.module.clone();
                     let mut details = match &shown {
                         Some(found) => found.carry(&mut block),

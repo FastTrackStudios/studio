@@ -6,7 +6,7 @@
 use std::{
     collections::BTreeMap,
     io::{self, BufRead, Write},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -38,21 +38,28 @@ pub struct Opened {
     pub feed: Option<TimelineFeedRef>,
 }
 
-/// The thread serving blocks, and how to stop it.
+/// The thread serving blocks, how to stop it, and the file of the region
+/// they cross in.
 struct Serving {
     stop: Arc<AtomicBool>,
     thread: JoinHandle<()>,
+    region: PathBuf,
 }
 
 impl Serving {
     fn start(processor: Box<dyn processor::Processor>, region: Region, supervisor: Arc<Supervisor>) -> io::Result<Serving> {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = Arc::clone(&stop);
+        let path = region.path().to_path_buf();
         let thread = std::thread::Builder::new().name("sandboxed blocks".into()).spawn(move || {
             let mut served = Served::new(processor, &region).hurried(Urgency::of_this_thread(&supervisor));
             serve(&region, &mut served, &stopping);
         })?;
-        Ok(Serving { stop, thread })
+        Ok(Serving {
+            stop,
+            thread,
+            region: path,
+        })
     }
 
     fn stop(self) {
@@ -86,7 +93,8 @@ pub type Open<'a> = dyn Fn(&Descriptor, Arc<dyn HostActions>) -> Result<Opened, 
 /// plug-in through `open` once and making each instance the engine loads
 /// in it. A plug-in's calls of the engine's actions go out on `to` too and
 /// are answered on `from` (read on a thread of its own, so a call can wait
-/// while a request is served). Releases every instance before returning.
+/// while a request is served). Releases every instance before returning,
+/// and removes the regions still served: their engine is gone.
 ///
 /// # Errors
 ///
@@ -104,10 +112,14 @@ pub fn run(open: &Open<'_>, from: Box<dyn BufRead + Send>, to: Box<dyn Write + S
         opened: None,
         instances: BTreeMap::new(),
     };
-    for Asked { instance, request } in requests {
+    let ended = requests.into_iter().try_for_each(|Asked { instance, request }| {
         let answer = hosted.answer(open, &parent, instance, request);
-        wire::send(&mut **lock(&to), &answer)?;
-    }
+        wire::send(&mut **lock(&to), &answer)
+    });
+    // First: a plug-in may take long to let go, and this process is ended
+    // soon after its engine is.
+    hosted.remove_regions();
+    ended?;
     hosted.release_all();
     Ok(())
 }
@@ -153,6 +165,16 @@ impl Hosted {
         let loaded = self.instances.remove(&id).ok_or(PluginError::NoSuchInstance { id })?;
         let (_, opened) = self.opened.as_ref().expect("an instance was loaded, so its plug-in was opened");
         release(opened, loaded)
+    }
+
+    /// Remove the files of the regions still served, once the pipe has
+    /// closed: an engine that goes on lets its instances go first, so this
+    /// one has ended and can't.
+    fn remove_regions(&self) {
+        for serving in self.instances.values().filter_map(|loaded| loaded.serving.as_ref()) {
+            // Its engine may have removed it as it ended.
+            let _ = std::fs::remove_file(&serving.region);
+        }
     }
 
     fn release_all(&mut self) {

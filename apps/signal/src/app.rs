@@ -542,6 +542,8 @@ fn Window(host: HostRef, width: f64) -> Element {
     }
     // An effect panel's key held as the window loses the keyboard is let go.
     let mut focus = effect_panel::window::use_window_focus();
+    // The panels and the opening screen move less when the system says so.
+    effect_panel::window::use_less_motion(use_hook(studio_assembly::less_motion));
     dioxus_native::use_window_event(move |event, _| match event {
         dioxus_native::winit::event::WindowEvent::Focused(has) => focus.set(effect_panel::window::WindowFocus(*has)),
         dioxus_native::winit::event::WindowEvent::SurfaceResized(size) => surface.set(f64::from(size.width)),
