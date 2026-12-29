@@ -42,18 +42,18 @@ pub fn SnapControls(
     relative: bool,
     on_action: EventHandler<TimelineAction>,
 ) -> Element {
-    let mut open = use_signal(|| false);
+    let menu = components::use_menu_button("grid");
     let (mode, ripple_look) = match ripple {
         timeline::Ripple::Off => ("Ripple off", None),
         timeline::Ripple::Track => ("Ripple track", Some(("#edb958", "#181717"))),
         timeline::Ripple::All => ("Ripple all", Some(("#bd372e", "#ffffff"))),
     };
     let magnet_ink = if snap { "#ffffff" } else { DIM };
-    let triplet = matches!(grid, Grid::Note { triplet: true, .. });
-    let mut pick = move |grid: Grid| {
-        on_action.call(TimelineAction::SetGrid { grid });
-        open.set(false);
-    };
+    let pick = use_callback(move |n: usize| {
+        if let Some(Some(grid)) = grids(grid).1.get(n) {
+            on_action.call(TimelineAction::SetGrid { grid: *grid });
+        }
+    });
     rsx! {
         div { "data-snap-controls": "", style: "position:relative; flex:none; display:flex; align-items:center; gap:4px;",
             button {
@@ -83,7 +83,8 @@ pub fn SnapControls(
                 title: "The grid snapping snaps to",
                 style: "{bar_button(None)} min-width:92px; font-variant-numeric:tabular-nums;",
                 onpointerdown: move |event| event.stop_propagation(),
-                onclick: move |_| open.toggle(),
+                onmounted: move |event| menu.mounted(&event),
+                onclick: move |_| menu.ask(grids(grid).0, 140.0, pick),
                 "{label}"
                 span { style: "color:{DIM}; font-size:9px;", "▾" }
             }
@@ -96,52 +97,53 @@ pub fn SnapControls(
                 onclick: move |_| on_action.call(TimelineAction::SetSnapRelative { on: !relative }),
                 if relative { "Rel" } else { "Abs" }
             }
-            if open() {
-                components::OnTop { on_close: move |()| open.set(false) }
-                div {
-                    "data-grid-menu": "",
-                    style: "position:absolute; top:26px; left:128px; z-index:40; min-width:120px; padding:4px; border-radius:7px; background:#1f2126; \
-                            border:1px solid {RIM}; box-shadow:0 6px 18px rgba(0,0,0,0.45); display:flex; flex-direction:column; gap:1px;",
-                    onpointerdown: move |event| event.stop_propagation(),
-                    GridRow { text: "Smart".to_owned(), on: grid == Grid::Smart, pick: EventHandler::new(move |()| pick(Grid::Smart)) }
-                    GridRow { text: "Bar".to_owned(), on: grid == Grid::Bar, pick: EventHandler::new(move |()| pick(Grid::Bar)) }
-                    for value in NOTE_VALUES.into_iter().filter(|value| *value >= 2) {
-                        GridRow {
-                            key: "{value}",
-                            text: format!("1/{value}"),
-                            on: matches!(grid, Grid::Note { value: now, .. } if now == value),
-                            pick: EventHandler::new(move |()| pick(Grid::Note { value, triplet })),
-                        }
-                    }
-                    div { style: "height:1px; margin:3px 2px; background:{RIM};" }
-                    GridRow {
-                        text: "Triplets".to_owned(),
-                        on: triplet,
-                        pick: EventHandler::new(move |()| {
-                            let value = match grid {
-                                Grid::Note { value, .. } => value,
-                                Grid::Smart | Grid::Bar => 8,
-                            };
-                            pick(Grid::Note { value, triplet: !triplet });
-                        }),
-                    }
-                }
-            }
+            {menu.here()}
         }
     }
 }
 
-/// One row of the grid's menu, ticked when it's the one now.
-#[component]
-fn GridRow(text: String, on: bool, pick: EventHandler<()>) -> Element {
-    let ink = if on { "#ffffff" } else { INK };
-    let bg = if on { LIT } else { "transparent" };
-    rsx! {
-        div {
-            "data-grid-row": "{text}",
-            style: "height:22px; padding:0 8px; display:flex; align-items:center; border-radius:5px; background:{bg}; color:{ink}; font-size:12px; cursor:pointer;",
-            onclick: move |_| pick.call(()),
-            "{text}"
-        }
+/// The grids to choose from as the kit's menu rows, `grid` ticked, and what
+/// each picks (by the row's place).
+fn grids(grid: Grid) -> (Vec<components::MenuRow>, Vec<Option<Grid>>) {
+    use components::MenuRow;
+    let triplet = matches!(grid, Grid::Note { triplet: true, .. });
+    let mut rows = vec![MenuRow::item("Smart", grid == Grid::Smart), MenuRow::item("Bar", grid == Grid::Bar)];
+    let mut picks = vec![Some(Grid::Smart), Some(Grid::Bar)];
+    for value in NOTE_VALUES.into_iter().filter(|value| *value >= 2) {
+        let on = matches!(grid, Grid::Note { value: now, .. } if now == value);
+        rows.push(MenuRow::item(format!("1/{value}"), on));
+        picks.push(Some(Grid::Note { value, triplet }));
+    }
+    rows.push(MenuRow::Separator);
+    picks.push(None);
+    let value = match grid {
+        Grid::Note { value, .. } => value,
+        Grid::Smart | Grid::Bar => 8,
+    };
+    rows.push(MenuRow::item("Triplets", triplet));
+    picks.push(Some(Grid::Note { value, triplet: !triplet }));
+    (rows, picks)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_of_the_grids_menu_picks_the_grid_it_says() {
+        let eighths = Grid::Note { value: 8, triplet: false };
+        let (rows, picks) = grids(eighths);
+        assert_eq!(rows.len(), picks.len());
+        let of = |label: &str| {
+            let at = rows
+                .iter()
+                .position(|row| matches!(row, components::MenuRow::Item { label: says, .. } if says == label))
+                .expect("a row");
+            (matches!(rows[at], components::MenuRow::Item { checked: true, .. }), picks[at])
+        };
+        assert_eq!(of("Smart"), (false, Some(Grid::Smart)));
+        assert_eq!(of("1/8"), (true, Some(eighths)));
+        assert_eq!(of("Triplets"), (false, Some(Grid::Note { value: 8, triplet: true })));
+        assert_eq!(grids(Grid::Smart).1.last(), Some(&Some(Grid::Note { value: 8, triplet: true })));
     }
 }

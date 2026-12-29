@@ -221,6 +221,40 @@ fn a_columns_parameters_are_its_clips() {
     assert_eq!((fx.intensity, fx.speed, fx.phase), (0.25, 2.0, 0.25));
 }
 
+/// A hit let go falls away from as strong as it was held: the level its key
+/// put on the column, which is full again a moment later for the next one.
+#[test]
+fn a_hit_let_go_falls_away_from_where_it_was() {
+    let level = |value: f32| PlaybackAction::SetColumnParam {
+        column: FX,
+        param: Param::Level,
+        value,
+    };
+    let hit = |down: bool| PlaybackAction::FlashEffect {
+        column: FX,
+        effect: "blinder".into(),
+        down,
+    };
+    let shown = |presses: &[PlaybackAction]| lights_on(&pressed(presses), 3).map(|clip| clip.intensity);
+    assert_eq!(shown(&[level(0.25), hit(true)]), Some(0.25), "held");
+    assert_eq!(shown(&[level(0.25), hit(true), hit(false)]), Some(0.25), "let go");
+    assert_eq!(
+        shown(&[level(0.25), hit(true), hit(false), level(1.0)]),
+        Some(0.25),
+        "the column full again: still falling away from where it was"
+    );
+    assert_eq!(
+        shown(&[level(0.25), hit(true), hit(false), level(1.0), hit(true), hit(false)]),
+        Some(1.0),
+        "hit again at full: from full"
+    );
+    assert_eq!(
+        shown(&[hit(true), hit(false), level(0.0)]),
+        Some(0.0),
+        "the column's own fader still takes it down"
+    );
+}
+
 #[test]
 fn a_palette_the_show_doesnt_have_plays_nothing() {
     let mut desk = desk();

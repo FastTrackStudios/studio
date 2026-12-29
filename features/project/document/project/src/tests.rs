@@ -236,6 +236,62 @@ fn the_song_ends_where_its_last_item_does_muted_or_not() {
     assert_eq!(odd.song_frames(48_000), 48_001, "0.528 of a frame rounds up");
 }
 
+/// Takes left on lanes that don't play lay minutes after a song of 2:29, and
+/// it was exported 7:09 long: nearly five minutes of silence at its end.
+#[test]
+fn a_take_nothing_plays_does_not_make_the_song_longer() {
+    use comping::{Area, Choice, Comp, CompId, Comping, Lane, LaneId};
+    // On lane 1 a part to 10 s; on lane 2 a take of it to 12 s, and one left
+    // at 400 s.
+    let on = |id, lane, at, length| Item {
+        lane: Some(LaneId(lane)),
+        ..Item::new(ItemId(id), TrackId(1), "audio", at, length)
+    };
+    let end = |areas: &[Area], choice| {
+        let comp = Comp {
+            id: CompId(1),
+            name: "Comp".into(),
+            areas: areas.to_vec(),
+        };
+        let lanes = [Lane::new(LaneId(1), "1"), Lane::new(LaneId(2), "2")];
+        let mut parts = Parts::from(ProjectState::from_parts([track(1)], []));
+        parts.items = vec![on(1, 1, 0.0, 10.0), on(2, 2, 4.0, 8.0), on(3, 2, 400.0, 29.0)];
+        parts.compings.push(crate::lanes::OwnedComping {
+            owner: crate::lanes::Owner::Track(TrackId(1)),
+            comping: Comping::from_parts(lanes, None, [comp], choice),
+        });
+        let song = ProjectState::from(parts);
+        song.end()
+    };
+    let area = |start, end, lane| Area::new(start, end, LaneId(lane));
+    let comp = Some(Choice::Comp(CompId(1)));
+
+    assert_eq!(end(&[], Some(Choice::Lane(LaneId(1)))), 10.0, "the lane that plays");
+    assert_eq!(end(&[], Some(Choice::Lane(LaneId(2)))), 429.0, "and the other, chosen");
+    assert_eq!(end(&[], None), 0.0, "nothing is heard");
+    assert_eq!(end(&[area(0.0, 6.0, 1), area(6.0, 20.0, 2)], comp), 12.0, "a comp's last take");
+    assert_eq!(
+        end(&[area(0.0, 6.0, 2), area(6.0, 20.0, 1)], comp),
+        10.0,
+        "not the longer one under it"
+    );
+    assert_eq!(
+        end(&[area(0.0, 5.0, 2), area(5.0, 7.0, 1)], comp),
+        7.0,
+        "no further than the comp takes"
+    );
+    let faded = Area {
+        fade_out: 1.0,
+        ..area(5.0, 7.0, 1)
+    };
+    assert_eq!(end(&[faded], comp), 7.5, "half its fade is heard after it");
+    assert_eq!(
+        end(&[area(0.0, 6.0, 1), area(405.0, 410.0, 2)], comp),
+        410.0,
+        "what a comp takes there counts"
+    );
+}
+
 /// Untagged, a project action reads as the first part whose action has its
 /// name: two parts with one name would make one of them unreachable.
 #[test]
@@ -3701,6 +3757,66 @@ fn snapshot_rides_recall_detaches_a_shared_pool_and_leaves_unselected_automation
     let a = changed.apply(&compare).unwrap();
     assert_eq!(a.automation_items, state.automation_items);
     assert_eq!(a.apply(&compare).unwrap().automation_items, changed.automation_items);
+}
+
+/// The rides on a send made since go on with it, those kept come back, and a
+/// kept send put back under another number has its own.
+#[test]
+fn going_back_leaves_the_rides_of_what_is_newer() {
+    use automation::{AutomationAction, Envelope};
+    use mix_snapshot::{SnapshotAction as S, SnapshotId};
+    let ride = |id, target, value| -> ProjectAction {
+        let mut envelope = Envelope::new(EnvelopeId(id), target);
+        envelope.points = vec![Point::new(0., value)];
+        AutomationAction::AddEnvelope { envelope }.into()
+    };
+    let level = |send| Target::SendVolume(SendId(send));
+    let send = |id, to| -> ProjectAction {
+        let send = Send::to_track(SendId(id), TrackId(1), TrackId(to)).beside();
+        RoutingAction::AddSend { send }.into()
+    };
+    let song = ProjectState::from_parts([track(1), track(2), track(3)], []);
+    let take = S::TakeSnapshot {
+        id: SnapshotId(1),
+        name: "Mix 1".into(),
+        scope: None,
+        only: None,
+        parent: None,
+    };
+    let kept = song
+        .apply_all(&[
+            send(1, 2),
+            ride(1, level(1), 0.5),
+            ride(2, Target::Pan(TrackId(1)), 0.25),
+            take.into(),
+        ])
+        .unwrap();
+    let since = kept
+        .apply_all(&[
+            RoutingAction::RemoveSend { id: SendId(1) }.into(),
+            AutomationAction::RemoveEnvelope { id: EnvelopeId(2) }.into(),
+            send(1, 3),
+            ride(1, level(1), 0.75),
+            ride(3, Target::Volume(TrackId(1)), 0.1),
+        ])
+        .unwrap();
+    let recall = S::RecallSnapshot {
+        id: SnapshotId(1),
+        scope: None,
+        only: None,
+    };
+    let back = since.apply(&recall.into()).unwrap();
+    let sends: Vec<_> = back.routing.sends().iter().map(|send| (send.id.0, send.to_track_id())).collect();
+    assert_eq!(sends, [(1, Some(TrackId(3))), (2, Some(TrackId(2)))]);
+    let value = |target| back.automation.on(&target).map(|envelope| envelope.points[0].value);
+    assert_eq!(value(level(1).into()), Some(0.75), "the newer send's");
+    assert_eq!(value(level(2).into()), Some(0.5), "the kept one's, under its new number");
+    assert_eq!(value(Target::Pan(TrackId(1)).into()), Some(0.25));
+    assert_eq!(
+        value(Target::Volume(TrackId(1)).into()),
+        None,
+        "a ride made since on a strip that was there"
+    );
 }
 
 #[test]

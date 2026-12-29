@@ -44,7 +44,8 @@ pub(super) fn watch(engine: &Arc<Engine>) -> io::Result<()> {
                 last = Instant::now();
                 let text = session_text::to_text(&state);
                 let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-                match keep(&song, &prefs, &text, stamp) {
+                let kept = root(&song, &prefs, &local).and_then(|root| keep(&root, &song, prefs.copies as usize, &text, stamp));
+                match kept {
                     Ok(()) => saved = Some(version),
                     Err(why) => tracing::warn!(%why,"could not keep recovery copy"),
                 }
@@ -53,12 +54,30 @@ pub(super) fn watch(engine: &Arc<Engine>) -> io::Result<()> {
         .map(drop)
 }
 
-fn keep(song: &Path, prefs: &device_settings::RecoveryDefaults, text: &str, stamp: u128) -> io::Result<()> {
-    let root = if prefs.folder.is_empty() {
-        song.join("Backups")
+/// This computer's own folder for what can't be kept with the song.
+pub(super) fn local() -> io::Result<PathBuf> {
+    dirs::state_dir()
+        .or_else(dirs::data_local_dir)
+        .map(|state| state.join("Session/Recovery"))
+        .ok_or_else(|| io::Error::other("no local state folder"))
+}
+
+/// Where `song`'s copies are kept: the chosen folder, or the song's own. In
+/// the `local` one while that's not there: made again where its drive was, it
+/// would be out of sight once the drive is back.
+fn root(song: &Path, prefs: &device_settings::RecoveryDefaults, local: &dyn Fn() -> io::Result<PathBuf>) -> io::Result<PathBuf> {
+    let (root, is_there) = if prefs.folder.is_empty() {
+        (song.join("Backups"), launcher_home::drive::is_here(song))
     } else {
-        PathBuf::from(&prefs.folder)
+        let chosen = PathBuf::from(&prefs.folder);
+        let is_there = launcher_home::drive::make_for_files(&chosen).is_ok();
+        (chosen, is_there)
     };
+    if is_there { Ok(root) } else { local() }
+}
+
+/// Keep `text` in `root`, among the last `copies` of `song`.
+fn keep(root: &Path, song: &Path, copies: usize, text: &str, stamp: u128) -> io::Result<()> {
     let name = song.file_name().unwrap_or_default().to_string_lossy();
     let mut hash = 0xcbf29ce484222325u64;
     for b in song.as_os_str().as_encoded_bytes() {
@@ -86,7 +105,7 @@ fn keep(song: &Path, prefs: &device_settings::RecoveryDefaults, text: &str, stam
         .map(|e| e.path())
         .collect();
     ours.sort();
-    for old in ours.iter().rev().skip(prefs.copies as usize) {
+    for old in ours.iter().rev().skip(copies) {
         let Some(title) = old.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
@@ -110,18 +129,35 @@ mod tests {
             std::process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));
-        let prefs = device_settings::RecoveryDefaults {
-            copies: 2,
-            ..Default::default()
-        };
-        keep(&root, &prefs, "one", 1).unwrap();
-        let dir = fs::read_dir(root.join("Backups")).unwrap().next().unwrap().unwrap().path();
+        let backups = root.join("Backups");
+        let keep = |text, stamp| keep(&backups, &root, 2, text, stamp).unwrap();
+        keep("one", 1);
+        let dir = fs::read_dir(&backups).unwrap().next().unwrap().unwrap().path();
         fs::write(dir.join("manual.session"), "keep").unwrap();
-        keep(&root, &prefs, "two", 2).unwrap();
-        keep(&root, &prefs, "three", 3).unwrap();
+        keep("two", 2);
+        keep("three", 3);
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
         assert!(!dir.join(format!("Session recovery {:032}", 1)).exists());
         assert_eq!(fs::read_to_string(dir.join("manual.session")).unwrap(), "keep");
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn copies_are_kept_on_this_computer_while_the_songs_folder_is_gone() {
+        let here = tempfile::tempdir().unwrap();
+        let (song, state) = (here.path().join("River"), here.path().join("State"));
+        let local = || Ok(state.clone());
+        let mut prefs = device_settings::RecoveryDefaults::default();
+        assert_eq!(root(&song, &prefs, &local).unwrap(), state, "its folder isn't there");
+        assert!(!song.exists(), "and isn't made again");
+        fs::create_dir(&song).unwrap();
+        assert_eq!(root(&song, &prefs, &local).unwrap(), song.join("Backups"));
+
+        prefs.folder = here.path().join("Copies").display().to_string();
+        assert_eq!(root(&song, &prefs, &local).unwrap(), here.path().join("Copies"));
+        let gone = "/mnt/A drive that never was/Copies";
+        prefs.folder = gone.to_owned();
+        assert_eq!(root(&song, &prefs, &local).unwrap(), state);
+        assert!(!Path::new(gone).exists());
     }
 }
