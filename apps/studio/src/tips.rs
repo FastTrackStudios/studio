@@ -22,9 +22,11 @@ const GAP: f32 = 6.0;
 /// Room a tip needs under its button before it goes above it, px.
 const ROOM: f32 = 52.0;
 
-/// A button under the pointer is lighter, whatever its own ground is.
+/// A button under the pointer is lighter, whatever its own ground is: a layer
+/// over its colour. (Blitz draws no inset shadow spread past the middle.)
 const LIGHT: &str = "button:hover, [data-title-button]:hover, [data-toolbar-widget]:hover, [data-snap]:hover, [data-grid]:hover, \
-                     [data-snap-relative]:hover, [data-grid-row]:hover { box-shadow: inset 0 0 0 999px rgba(255,255,255,0.07); }";
+                     [data-snap-relative]:hover, [data-grid-row]:hover \
+                     { background-image: linear-gradient(rgba(255,255,255,0.09), rgba(255,255,255,0.09)) !important; }";
 
 /// What the pointer is on that has something to say: which node, its words
 /// and its box in the window (left, top, width, height).

@@ -45,11 +45,11 @@
         <!-- The automation button: the right end of the second line, under FX,
              where no indent brings the icon or the rail; an armed track's
              input field ends short of it (#1672). -->
-        <Frame name="Envelopes" x=264 y=38 bind:y="h >= 64 ? 42 : 38" w=22 h=20 bind:visible="h >= 58 && ui.automation">
-          <Rectangle name="Face" w=22 h=20 radius=2 fill="#0a0a0c" />
-          <Text name="Mode" x=-4 y=5 w=30 h=12 size=8 text-align="center" bind:text="track.automation" bind:fill="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : #d4d4d8)))))">Trim</Text>
+        <Frame name="Envelopes" x=248 y=38 bind:y="h >= 64 ? 42 : 38" w=36 h=16 bind:visible="h >= 58 && ui.automation">
+          <Rectangle name="Face" w=36 h=16 radius=3 bind:fill="alpha(mix(track.tint, #09090b, 0.72), track.selected || ui.hover == \"envelopes\" ? 1 : 0.45)" />
+          <Text name="Mode" y=2 w=36 h=12 size=10 text-align="center" bind:text="track.automation" bind:fill="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : alpha(#f4f4f5, track.selected || ui.hover == \"envelopes\" ? 1 : 0.7))))))">Trim</Text>
         </Frame>
-        <Frame name="@envelopes" x=264 y=38 bind:y="h >= 64 ? 42 : 38" w=22 h=20 bind:visible="h >= 58 && ui.automation" />
+        <Frame name="@envelopes" x=248 y=38 bind:y="h >= 64 ? 42 : 38" w=36 h=20 bind:visible="h >= 58 && ui.automation" />
         <Frame name="Folder tools" bind:x="clamp(row.lead - 2, 56, 164)" y=38 bind:y="h >= 64 ? 42 : 38" w=34 h=16 bind:visible="h >= 58 && track.folder">
           <Rectangle name="Hits face" w=34 h=16 radius=3 bind:fill="alpha(mix(track.tint, #09090b, 0.72), track.selected || ui.hover == \"hits\" ? 1 : 0.45)" />
           <Text name="Hits" w=34 y=2 h=12 size=10 text-align="center" bind:fill="alpha(#f4f4f5, track.selected || ui.hover == \"hits\" ? 1 : 0.7)">Hits</Text>
@@ -71,9 +71,9 @@
           <!-- Monitoring: off, on (lit), or auto (lit dimmer, "Auto"). -->
           <Rectangle name="Monitor" bind:x="clamp(row.lead - 2, 56, 164)" y=38 bind:y="h >= 64 ? 42 : 38" w=34 h=20 bind:fill="track.monitor == 1 ? alpha($accent, 0.45) : (track.monitor == 2 ? alpha($accent, 0.2) : #0a0a0c)" />
           <Text name="Monitor label" bind:x="clamp(row.lead - 2, 56, 164)" y=43 bind:y="h >= 64 ? 47 : 43" w=34 h=14 size=10 text-align="center" bind:text="track.monitor == 2 ? \"Auto\" : \"Mon\"" bind:fill="track.monitor == 0 ? #71717a : #fafafa">Mon</Text>
-          <Rectangle name="Input" bind:x="clamp(row.lead - 2, 56, 164) + 35" y=38 bind:y="h >= 64 ? 42 : 38" w=195 h=20 bind:w="(ui.automation ? 227 : 251) - clamp(row.lead - 2, 56, 164)" fill="#0a0a0c" />
-          <Text name="Input name" bind:x="clamp(row.lead - 2, 56, 164) + 38" y=42.2 bind:y="h >= 64 ? 46.2 : 42.2" w=175 bind:w="(ui.automation ? 207 : 231) - clamp(row.lead - 2, 56, 164)" truncate="middle" h=15 size=11 text-align="center" bind:text="row.input" fill="#a1a1aa">None</Text>
-          <Vector name="Caret" x=272 bind:x="ui.automation ? 248 : 272" y=46 bind:y="h >= 64 ? 50 : 46" w=7 h=4 geometry="M 0 0 L 7 0 L 3.5 4 Z" fill="#71717a" />
+          <Rectangle name="Input" bind:x="clamp(row.lead - 2, 56, 164) + 35" y=38 bind:y="h >= 64 ? 42 : 38" w=195 h=20 bind:w="(ui.automation ? 211 : 251) - clamp(row.lead - 2, 56, 164)" fill="#0a0a0c" />
+          <Text name="Input name" bind:x="clamp(row.lead - 2, 56, 164) + 38" y=42.2 bind:y="h >= 64 ? 46.2 : 42.2" w=175 bind:w="(ui.automation ? 191 : 231) - clamp(row.lead - 2, 56, 164)" truncate="middle" h=15 size=11 text-align="center" bind:text="row.input" fill="#a1a1aa">None</Text>
+          <Vector name="Caret" x=272 bind:x="ui.automation ? 232 : 272" y=46 bind:y="h >= 64 ? 50 : 46" w=7 h=4 geometry="M 0 0 L 7 0 L 3.5 4 Z" fill="#71717a" />
         </Frame>
         <Instance name="Mute" of="mute" w=21 h=20 bind:x="298" bind:y="(h >= 64 ? 18 : h >= 40 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20)) / 2" bind:scale-y="(min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20) / 20)" arg:on="track.mute" />
         <Instance name="Solo" of="solo" w=21 h=20 bind:x="320" bind:y="(h >= 64 ? 18 : h >= 40 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20)) / 2" bind:scale-y="(min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20) / 20)" arg:on="track.solo" />
@@ -96,7 +96,7 @@
         <Frame name="@solo" w=10 h=10 bind:x="319" bind:y="(h >= 64 ? 18 : h >= 40 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="24" bind:h="min(24, max(h - 2, 1))" />
         <Frame name="@mute" w=10 h=10 bind:x="295" bind:y="(h >= 64 ? 18 : h >= 40 ? 14 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="24" bind:h="min(24, max(h - 2, 1))" />
         <Frame name="@monitor" bind:x="clamp(row.lead - 2, 56, 164)" y=38 bind:y="h >= 64 ? 42 : 38" w=34 h=20 bind:visible="h >= 58 && track.armed && !track.folder" />
-        <Frame name="@input" bind:x="clamp(row.lead - 2, 56, 164) + 35" y=38 bind:y="h >= 64 ? 42 : 38" w=195 h=20 bind:w="(ui.automation ? 227 : 251) - clamp(row.lead - 2, 56, 164)" bind:visible="h >= 58 && track.armed && !track.folder" />
+        <Frame name="@input" bind:x="clamp(row.lead - 2, 56, 164) + 35" y=38 bind:y="h >= 64 ? 42 : 38" w=195 h=20 bind:w="(ui.automation ? 211 : 251) - clamp(row.lead - 2, 56, 164)" bind:visible="h >= 58 && track.armed && !track.folder" />
         <Frame name="@phase" w=10 h=10 bind:x="320" bind:y="h - 24" bind:w="16" bind:h="16" bind:visible="h >= 94" />
       </Frame>
     </Frame>

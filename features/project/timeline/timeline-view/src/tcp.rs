@@ -886,7 +886,7 @@ mod tests {
         let targets = row_targets(&look, &track, 0, 70.0, 0, false, false);
         let input = targets.into_iter().find(|(name, _)| name == "input").map(|(_, at)| at);
         let input = input.expect("an armed row's input");
-        assert_eq!((input.x0, input.x1), (91.0, 262.0), "short of the button");
+        assert_eq!((input.x0, input.x1), (91.0, 246.0), "short of the button");
     }
 
     #[test]
