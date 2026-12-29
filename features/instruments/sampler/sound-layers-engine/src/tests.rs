@@ -9,6 +9,7 @@ mod conformance;
 mod cost;
 mod edits;
 mod file;
+mod follower;
 mod keyboard;
 mod no_alloc;
 mod real_packs;
