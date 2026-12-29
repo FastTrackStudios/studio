@@ -275,6 +275,34 @@ pub fn best_comp(folder: TrackId) -> Edit {
     }])
 }
 
+/// Those of `choices` whose take is still as it was in `before`, the song they
+/// were worked out from, on every track in `folder`: the same lane by name,
+/// and the same items on it there. A long song's best comp takes a while, and
+/// the takes may be moved or cut meanwhile.
+pub fn still_fit(before: &ProjectState, now: &ProjectState, folder: TrackId, choices: Vec<BestCompChoice>) -> Vec<BestCompChoice> {
+    let tracks: Vec<TrackId> = inside(now, folder).into_iter().chain([folder]).collect();
+    let was: Vec<TrackId> = inside(before, folder).into_iter().chain([folder]).collect();
+    // What `choice`'s take is made of on `track`: none where it has no lane.
+    let plays = |song: &ProjectState, track: TrackId, choice: &BestCompChoice| {
+        let lane = song
+            .comping(Owner::Track(track))
+            .lanes()
+            .iter()
+            .find(|lane| lane.name == choice.take.0)?
+            .id;
+        let on_it = song.items.on(track).filter(|item| item.lane == Some(lane));
+        let there = on_it.filter(|item| item.position < choice.stretch.end && item.end() > choice.stretch.start);
+        Some(there.cloned().collect::<Vec<_>>())
+    };
+    let fits = |choice: &BestCompChoice| {
+        tracks == was
+            && tracks
+                .iter()
+                .all(|track| plays(before, *track, choice) == plays(now, *track, choice))
+    };
+    choices.into_iter().filter(fits).collect()
+}
+
 /// A proposed best comp applied to every track in `folder` with takes, as
 /// one step: on each, a new comp named [`AUTO_COMP`] (a copy of the comp
 /// that plays; with a lane playing, that lane over the track's items) is

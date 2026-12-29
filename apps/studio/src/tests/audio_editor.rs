@@ -325,19 +325,17 @@ fn a_kit_is_sliced_slipped_and_cut_out_as_one_and_each_is_one_step() {
 }
 
 /// An agent's undo straight after its edit would take back the step before
-/// it, maybe someone else's, and its save leave the edit out.
+/// it, maybe someone else's, and its save leave the edit out. For one that
+/// takes long nothing waits (`long`'s tests).
 #[test]
-fn an_undo_or_a_save_waits_for_an_edit_being_worked_out() {
+fn an_undo_or_a_save_waits_for_an_edit_made_in_a_moment() {
     use editing::{EditGroupId, EditRequest};
     use project::HistoryAction;
     use project_file::ProjectFileAction;
     let mut room = room();
     let (cody, mut window) = with_hits(&mut room, &[1.0, 3.0]);
     let before = cody.borrow().project();
-    let again = EditRequest::SetUpLanes {
-        group: EditGroupId(1),
-        reset: true,
-    };
+    let again = EditRequest::MarkKinds { group: EditGroupId(1) };
     let (undone, saved) = window.does(|screen| {
         screen.run_audio_edit(audio_editor_view::Edit::Engine(vec![audio_editor_view::Ask::Edit(again)]));
         (
