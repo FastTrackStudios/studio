@@ -1,0 +1,11 @@
+// The voice that sings the words.
+name "Lead Vocal"
+tracks (vocal "lead vocal" "lead vox" "lead voc" "main vocal" vox voc)
+low_cut 100
+regions (
+    {name Mud, low 200, high 500, usual cut}
+    {name Honk, low 800, high 1500, usual cut}
+    {name Presence, low 2500, high 4500, usual boost}
+    {name Clarity, low 5000, high 10000, usual boost}
+    {name Air, low 10000, high 16000, usual boost}
+)

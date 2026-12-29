@@ -711,6 +711,8 @@ fn midi(b: &mut Builder<'_>, part: NodeId, menus: &Menus) {
 fn leading(label: &str) -> Row {
     Row {
         label: label.into(),
+        said: None,
+        there: None,
         icon: None,
         commands: Vec::new(),
         checked: None,

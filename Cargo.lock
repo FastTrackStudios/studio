@@ -8416,6 +8416,8 @@ dependencies = [
  "dynamics-dsp",
  "effect-face",
  "effect-schemas",
+ "eq",
+ "eq-regions",
  "face-library",
  "fontique 0.12.0",
  "frame",
@@ -8875,6 +8877,16 @@ dependencies = [
  "processor-conformance",
  "thiserror 2.0.21",
  "time 26.12.3",
+]
+
+[[package]]
+name = "eq-regions"
+version = "26.12.3"
+dependencies = [
+ "eq",
+ "facet",
+ "facet-styx",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -19034,6 +19046,7 @@ dependencies = [
  "effect-face",
  "effect-schemas",
  "eq",
+ "eq-regions",
  "frame",
  "gate",
  "limiter",
@@ -23890,6 +23903,7 @@ dependencies = [
  "automation",
  "comping",
  "effect-chains",
+ "eq-regions",
  "history",
  "item",
  "mix-snapshot",
@@ -24606,6 +24620,7 @@ dependencies = [
  "engine-readings",
  "eq",
  "eq-engine",
+ "eq-regions",
  "event-report",
  "fixture",
  "fixture-test",

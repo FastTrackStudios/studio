@@ -349,7 +349,7 @@ mod tests {
         block.bypass = true;
         let rows = chain_rows(&signal::Chain::serial("", vec![block]));
         let [row] = &rows[..] else { panic!("{rows:?}") };
-        assert_eq!((row.label.as_str(), row.detail.as_str(), row.off), ("Bass Enhancer", "", true));
+        assert_eq!((row.label.as_str(), row.detail.as_str(), row.off), ("Bass enhancer", "", true));
         assert_eq!((row.focus.clone(), row.opens), (None, Some(effect_chains::BlockId(7))));
     }
 
