@@ -336,7 +336,7 @@ impl RackPlayer {
 /// at their frames in it; the last part takes any past the end.
 pub fn within(keys: &[MidiEvent], at: usize, to: usize, frames: usize) -> impl Iterator<Item = MidiEvent> {
     keys.iter()
-        .map(|key| (key, (key.offset as usize).min(frames.saturating_sub(1))))
+        .map(move |key| (key, (key.offset as usize).min(frames.saturating_sub(1))))
         .filter(move |(_, frame)| (at..to).contains(frame))
         .map(move |(key, frame)| key.at((frame - at) as u32))
 }

@@ -126,7 +126,7 @@ fn a_delays_next_repeat_is_heard_after_a_quiet_second() {
     let mut frame = 0_usize;
     let every = RATE as usize;
     let seat = rack
-        .join(Box::new(move |_, left, right| {
+        .join(Box::new(move |_, _, left, right| {
             for (left, right) in left.iter_mut().zip(right) {
                 let repeat = if frame.is_multiple_of(every) { 0.5 } else { 0.0 };
                 (*left, *right) = (repeat, repeat);
