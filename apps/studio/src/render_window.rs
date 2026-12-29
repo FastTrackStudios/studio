@@ -132,6 +132,14 @@ fn listen(screen: &Screen, action: ListenAction) -> Option<serde_json::Value> {
     }
 }
 
+/// A render or a bounce asked for from the setup: its report, or why there
+/// is none, in the words the setup says beside its button.
+fn begin<T: serde::de::DeserializeOwned>(screen: &Screen, action: ListenAction) -> Result<T, String> {
+    let mut report = None;
+    screen.answered(|screen| report = listen(screen, action).and_then(|answer| serde_json::from_value(answer).ok()))?;
+    report.ok_or_else(|| "the render didn't start".into())
+}
+
 /// Render `id`'s report, with file `file`'s series.
 fn read(screen: &Screen, id: RenderId, file: usize) -> Option<RenderReport> {
     let answer = screen
@@ -230,6 +238,8 @@ pub fn RenderHere() -> Element {
     let screen: Screen = use_context();
     let mut sheet = screen.render_sheet;
     let mut report = use_signal(|| None::<RenderReport>);
+    // Why the last press on Render made nothing, until the next.
+    let mut refusal = use_signal(|| None::<String>);
     // While it follows a render, its report read a frame at a time; once
     // it has stopped and the file picked is read, nothing more to read.
     {
@@ -324,6 +334,7 @@ pub fn RenderHere() -> Element {
         let open = sheet.read().open;
         if open != *was_open.peek() {
             was_open.set(open);
+            refusal.set(None);
             if !open && let Some(home) = home {
                 home.0.call(());
             }
@@ -369,20 +380,20 @@ pub fn RenderHere() -> Element {
                         exact: true,
                         full: false,
                     };
-                    let started = listen(&screen, ListenAction::StartRender(mix))
-                        .and_then(|answer| serde_json::from_value::<RenderReport>(answer).ok());
-                    if let Some(started) = &started {
+                    let started = begin::<RenderReport>(&screen, ListenAction::StartRender(mix));
+                    refusal.set(started.as_ref().err().cloned());
+                    if let Ok(started) = &started {
                         report.set(Some(started.clone()));
                     }
-                    started.map(|report| report.id)
+                    started.ok().map(|report| report.id)
                 }
                 Ask::Bounce(asked) => {
-                    let started = listen(&screen, ListenAction::StartBounce(asked.clone()))
-                        .and_then(|answer| serde_json::from_value::<BounceReport>(answer).ok());
-                    if let Some(started) = &started {
+                    let started = begin::<BounceReport>(&screen, ListenAction::StartBounce(asked.clone()));
+                    refusal.set(started.as_ref().err().cloned());
+                    if let Ok(started) = &started {
                         bounce.set(Some(started.clone()));
                     }
-                    started.map(|report| report.id)
+                    started.ok().map(|report| report.id)
                 }
                 Ask::Cancel if now.page == Page::Bounce => {
                     if let Some(id) = bounce.peek().as_ref().and_then(|report| report.job) {
@@ -484,7 +495,7 @@ pub fn RenderHere() -> Element {
                 if now.page == Page::Album {
                     album::AlbumPage { on,bounce:bounce() }
                 } else {
-                RenderWindow { masters: rsx!{crate::delivery::Masters { bounce: bounce() }}, defaults:defaults(&screen),page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past, selected: now.selected, tracks, soloed, close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
+                RenderWindow { masters: rsx!{crate::delivery::Masters { bounce: bounce() }}, defaults:defaults(&screen),page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past, selected: now.selected, tracks, soloed, refused: refusal(), close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
                 }
             }
         }

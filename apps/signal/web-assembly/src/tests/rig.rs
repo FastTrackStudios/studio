@@ -163,3 +163,41 @@ fn the_state_says_how_late_the_patch_is() {
         assert_eq!(state["round_trip_frames"], late);
     }
 }
+
+/// A synth in a layer, played: heard while the key is down and let go after.
+#[test]
+fn a_synth_in_a_layer_plays_the_keys() {
+    for name in crate::effects::INSTRUMENTS {
+        assert!(Block::signal("x", *name).kind.is_instrument(), "{name}");
+        let mut rig = WebRig::load(&one(Block::signal("x", *name)), Arc::new(Assets::default()), RATE, QUANTUM)
+            .unwrap_or_else(|why| panic!("{name}: {why}"));
+        let mut plays = |keys: &[midi::MidiEvent], frames: usize| {
+            let (mut left, mut right) = (vec![0.0; frames], vec![0.0; frames]);
+            rig.play(&vec![0.0; frames], keys, &mut left, &mut right);
+            peak(&left)
+        };
+        assert_eq!(plays(&[], 4_800), 0.0, "{name} sounds with no key down");
+        assert!(
+            plays(&[midi::MidiEvent::note_on(1_000, 0, 60, 100)], 9_600) > 1e-3,
+            "{name} put out nothing"
+        );
+        plays(&[midi::MidiEvent::note_off(0, 0, 60)], 5 * RATE as usize);
+        assert!(plays(&[], 4_800) < 1e-4, "{name} hangs");
+    }
+}
+
+/// A guitar rig, a keyboard plugged in beside it.
+#[test]
+fn a_rig_without_an_instrument_sounds_the_same_whatever_is_played() {
+    for name in ["pitch-correction", "eq", "saturation", "bass-enhancer"] {
+        let [quiet, played] = [false, true].map(|played| {
+            let mut rig = WebRig::load(&one(Block::signal("x", name)), Arc::new(Assets::default()), RATE, QUANTUM)
+                .unwrap_or_else(|why| panic!("{name}: {why}"));
+            let (mut left, mut right) = (vec![0.0; 24_000], vec![0.0; 24_000]);
+            let keys = [midi::MidiEvent::note_on(100, 0, 61, 100), midi::MidiEvent::note_on(200, 0, 66, 100)];
+            rig.play(&input(24_000), if played { &keys } else { &[] }, &mut left, &mut right);
+            left
+        });
+        assert!(quiet == played, "{name} heard the keyboard");
+    }
+}

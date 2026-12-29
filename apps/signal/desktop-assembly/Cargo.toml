@@ -70,6 +70,11 @@ bass-enhancer-engine.workspace = true
 drum-trigger-engine.workspace = true
 nam-engine.workspace = true
 amp-sim-engine.workspace = true
+synth-engine.workspace = true
+# The synth's sound: its oscillators, filter and envelopes.
+synth-dsp.workspace = true
+# The keys a rig's layers play.
+midi.workspace = true
 amp-sim.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

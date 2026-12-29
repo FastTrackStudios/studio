@@ -30,6 +30,10 @@ pub fn control(control: &PatchesControl, command: Command) -> Result<Value, Stri
             value,
         } => done(control.set(&patch, &block, &parameter, value), "no such block"),
         Command::Bypass { patch, block, bypass } => done(control.bypass(&patch, &block, bypass), "no such block"),
+        Command::Notes { patch, layer, notes } => control
+            .set_notes(&patch, &layer, &notes)
+            .map(|()| Value::Bool(true))
+            .map_err(|why| why.to_string()),
         Command::Tempo(bpm) => {
             control.follow_tempo(bpm);
             Ok(Value::Bool(true))

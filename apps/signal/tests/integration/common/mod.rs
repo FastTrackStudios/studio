@@ -15,9 +15,13 @@ use setlist::{EntryId, SetlistStore as _};
 use signal_assembly::{Desktop, Made, Plan};
 use signal_pages::{HostRef, Mode, SignalApp, SignalAppProps};
 use signal_performance::Profile;
+use signal_performance_fake::FakeRig;
 
 /// The profile song two's session holds.
 pub const SONG_RIG: &str = "Song Two Rig";
+
+/// The test rig's MIDI inputs, and whether it's played from each.
+pub const INPUTS: [(&str, bool); 2] = [("Keys", true), ("Faders", false)];
 
 /// The made-up library under `root`.
 pub struct Library {
@@ -172,7 +176,7 @@ pub fn open_desktop_with(
             gate.pass();
             kept.borrow().push(profile.name.clone());
             Ok(Made {
-                rig: Arc::new(signal_performance_fake::FakeRig::new(&profile.rig_patches())),
+                rig: Arc::new(FakeRig::new(&profile.rig_patches()).with_inputs(&INPUTS)),
                 device: "Test rig".to_owned(),
                 block: 128,
             })

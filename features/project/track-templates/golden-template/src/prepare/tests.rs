@@ -230,6 +230,54 @@ fn a_bass_di_is_staged_to_its_reference_level() {
     assert_eq!(AudioItem::from_data(&amp.data).expect("audio").gain, 1.0, "an amp isn't staged");
 }
 
+/// A bass and a kick with effects of their own keep their level: an amp fed
+/// 10 dB more is another sound. One switched off, unloaded or that doesn't
+/// answer to level (an EQ) is staged as ever.
+#[test]
+fn a_track_with_an_effect_set_for_its_level_is_not_staged() {
+    let amp = || signal::Block::new("1", signal::BlockKind::Signal("bass-channel".into()));
+    let block = |name: &str| signal::Block::new("1", signal::BlockKind::Signal(name.into()));
+    let off = signal::Block { bypass: true, ..amp() };
+    let unloaded = signal::Block { unloaded: true, ..amp() };
+    let mut moving = block("eq");
+    moving.params.insert("dynrange_1".into(), -6.0);
+    let gains = |on: &str, effect: signal::Block| {
+        let mut session = Session::of(&[
+            ("Bass", None, None),
+            ("Bass DI", Some(0), Some(0.5)),
+            ("Drums", None, None),
+            ("Kick", Some(2), None),
+            ("Kick In", Some(3), Some(0.5)),
+        ]);
+        let owner = Owner::Track(session.named(on));
+        let chain = signal::Chain::serial("Its own", vec![effect]);
+        let action = effect_chains::EffectsAction {
+            owner,
+            action: signal::ChainAction::ReplaceChain { chain },
+        };
+        session.state = session.state.apply(&ProjectAction::Effects(action)).expect("its effect");
+        let before = session.state.clone();
+        session.prepare();
+        ["Bass DI", "Kick In"].map(|name| {
+            let track = before.tracks.all().iter().find(|t| t.name == name).expect("there").id;
+            let item = session.state.items.on(track).next().expect("its item");
+            AudioItem::from_data(&item.data).expect("audio").gain != 1.0
+        })
+    };
+    assert_eq!(gains("Bass/Bass DI", amp()), [false, true]);
+    assert_eq!(gains("Bass", amp()), [false, true], "an amp on the bass's folder");
+    assert_eq!(gains("Drums/Kick/Kick In", block("comp")), [true, false]);
+    assert_eq!(
+        gains("Drums/Kick", block("gate")),
+        [true, true],
+        "a kit's folder is set for the staged level"
+    );
+    assert_eq!(gains("Bass/Bass DI", moving), [false, true]);
+    for effect in [block("eq"), off, unloaded] {
+        assert_eq!(gains("Bass/Bass DI", effect.clone()), [true, true], "{effect:?}");
+    }
+}
+
 /// Waltz: Piano and Vox, and the vocal returns.
 #[test]
 fn a_lead_vocal_gets_its_returns() {

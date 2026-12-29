@@ -76,6 +76,7 @@ mod reference_compare;
 mod reference_mode;
 mod render;
 mod render_copies;
+mod resting;
 mod rooms;
 mod same_recording_name;
 mod seek_preroll;

@@ -292,6 +292,9 @@ impl RigServer {
             Command::Bypass { patch, block, bypass } => {
                 rig.bypass(&patch, &block, bypass);
             }
+            Command::Notes { patch, layer, notes } => {
+                let _ = rig.set_notes(&patch, &layer, &notes);
+            }
             Command::Tempo(bpm) => rig.follow_tempo(bpm),
             // A profile's is the app's to build, once its edit is kept;
             // patches alone nobody else has.

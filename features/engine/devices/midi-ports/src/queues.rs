@@ -16,7 +16,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use crate::{Clock, settings, stamp};
 
 /// The inputs the audio thread reads; ports past this many aren't opened.
-pub const INPUT_SLOTS: usize = 16;
+pub const INPUT_SLOTS: usize = 32;
 /// The outputs the audio thread sends to.
 pub const OUTPUT_SLOTS: usize = 16;
 /// Messages a port holds between two blocks.

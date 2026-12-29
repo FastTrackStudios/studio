@@ -179,6 +179,40 @@ fn a_track_is_found_in_the_routing_list_by_typing() {
     assert!(window.find("[data-menu]").is_none(), "picked: the list shut");
 }
 
+/// Keys typed over the list are the list's, those that write nothing too:
+/// Backspace once more than there are letters deleted the clips picked in the
+/// arrangement, and Ctrl+A before it picked every one. With the list shut the
+/// same key deletes them.
+#[test]
+fn keys_that_type_nothing_in_the_routing_list_leave_the_picked_clips() {
+    let clip = item::ItemId(10);
+    let song = ProjectState::from_parts(
+        [Track::new(KICK, "Kick"), Track::new(VERB, "Verb")],
+        [item::Item::new(clip, KICK, "audio", 1.0, 2.0)],
+    );
+    let (_room, cody, mut window, screen) = mixing_over(song, (1600, 1100));
+    window.in_runtime(|| {
+        let items = vec![clip];
+        let how = timeline::Pick::Only;
+        screen.run_action(timeline::TimelineAction::SelectItems { items, how }.into());
+    });
+    press_by_mouse(&mut window, &screen, "mixer.routing[track=Kick]", 120.0);
+    let before = cody.borrow().project();
+    let keys = ["Backspace", "Delete", "ctrl+a", "ctrl+x", "s", "Backspace", "Backspace"];
+    for (n, key) in keys.into_iter().enumerate() {
+        let at = 300.0 + 60.0 * n as f64;
+        assert!(window.press(key, at));
+        settle(&mut window, at + 5.0);
+        assert_eq!(cody.borrow().project(), before, "{key} went past the list");
+    }
+    assert!(window.find("[data-menu]").is_some(), "the list is open still");
+    window.key("Escape", 900.0);
+    settle(&mut window, 910.0);
+    window.key("Backspace", 1000.0);
+    settle(&mut window, 1010.0);
+    assert!(cody.borrow().project().items.all().is_empty(), "the clip was picked all along");
+}
+
 #[test]
 fn a_strips_sends_open_and_a_track_picked_there_is_sent_to() {
     let (mut room, cody, mut window, screen) = mixing();
