@@ -555,7 +555,7 @@ fn Window(host: HostRef, width: f64) -> Element {
     // A file of the player's own for a block whose file is missing (a phone
     // has no dialog here).
     #[cfg(not(target_os = "ios"))]
-    use_context_provider(|| signal_live_view::AskFile(Callback::new(|(kinds, chosen)| ask_file(&kinds, chosen))));
+    use_context_provider(|| signal_live_view::AskFile(Callback::new(|(kinds, chosen): (Vec<_>, _)| ask_file(&kinds, chosen))));
     // An effect panel's key held as the window loses the keyboard is let go.
     let mut focus = effect_panel::window::use_window_focus();
     dioxus_native::use_window_event(move |event, _| match event {
