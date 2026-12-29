@@ -651,6 +651,8 @@ pub struct Screen {
     /// What's open over the window: its editing keys are that's, not the
     /// arrangement's ([`Screen::key`]).
     pub(crate) over: components::Over,
+    /// The last press in the arrangement.
+    pub(crate) arrangement_pressed: Rc<Cell<Option<ArrangementPress>>>,
 }
 
 /// What the stage picture was drawn from: the engine's lights, the venue
@@ -939,6 +941,7 @@ impl Screen {
             navigator: Signal::new(false),
             in_title_bar: Rc::new(Cell::new(false)),
             over: components::Over::default(),
+            arrangement_pressed: Rc::default(),
             platform,
         }
     }
@@ -8859,6 +8862,7 @@ pub fn ArrangementHere(
     let transport = screen.transport;
     let playing = use_memo(move || transport.read().playing);
     let (keyed, over) = (screen.clone(), screen.over.clone());
+    let (pressed, released) = (screen.arrangement_pressed.clone(), screen.arrangement_pressed.clone());
     // The list a mixer strip's "+" opens, for a track with no effect yet.
     let adding = screen.clone();
     let add_effect = use_callback(move |asked: timeline_view::AddEffect| {
@@ -8893,7 +8897,11 @@ pub fn ArrangementHere(
         // A key on its way to the window: the arrangement's bindings first.
         onkeydown: move |_| keyed.key_in(key_bindings::Context::Main),
         // Pressed, it has the editing keys back from a window left open.
-        onmousedown: move |_| over.press_under(),
+        onmousedown: move |_| {
+            over.press_under();
+            pressed.set(Some(ArrangementPress { at: timeline_editing::input::Instant::now(), held: true }));
+        },
+        onmouseup: move |_| released.set(released.get().map(|press| ArrangementPress { held: false, ..press })),
         crate::insert_media::Picker {}
         crate::align::Window {}
         // The left rail (the track templates in Organize and Record):
@@ -9221,6 +9229,44 @@ const EDITOR: &str = "midi editor";
 /// How tall the editor is with nothing to edit, px: its one line.
 const NO_EDITOR: f32 = 44.0;
 
+/// Two clicks within this are a double click (Blitz's own measure).
+const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// A press in the arrangement: when, and whether the button is still down.
+#[derive(Clone, Copy)]
+pub(crate) struct ArrangementPress {
+    at: timeline_editing::input::Instant,
+    held: bool,
+}
+
+impl ArrangementPress {
+    /// How long to wait before asking again whether the hand is done with
+    /// it: a double click may still come of it, or it's a drag going on.
+    /// None once it's over.
+    fn unfinished(self) -> Option<std::time::Duration> {
+        let since = self.at.elapsed();
+        // A release that never came (the window left with the button down)
+        // is over too.
+        let held = self.held && since < 20 * DOUBLE_CLICK;
+        let left = DOUBLE_CLICK.saturating_sub(since);
+        let left = if held { left.max(DOUBLE_CLICK / 5) } else { left };
+        (!left.is_zero()).then_some(left)
+    }
+}
+
+/// What the editor says with nothing to edit.
+#[component]
+fn NoEditor() -> Element {
+    let chrome = theme::current::use_look().chrome;
+    rsx! {
+        div {
+            "data-midi-editor": "none",
+            style: "padding:12px; width:100%; height:100%; color:{chrome.text_dim.css()}; background:{chrome.surface_sunken.css()};",
+            "Select an audio or MIDI item to edit it here."
+        }
+    }
+}
+
 /// The editor of what's selected: a MIDI item's notes, or an audio item's
 /// track, its kit, or the folder opened. Opened with nothing selected it's
 /// one line tall, and as tall as it was left from the first item on.
@@ -9250,14 +9296,37 @@ pub(crate) fn EditorPanel() -> Element {
     });
     // Not small again as the selection comes and goes: the arrangement above
     // it would jump at every click beside a clip.
-    let used = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
-    if !nothing() {
+    let used = use_hook(|| Rc::new(Cell::new(!*nothing.peek())));
+    // The click that selects a clip may be the first of a double click: grown
+    // at once, the editor would lie over the clip and take the second.
+    let mut waited = use_signal(|| 0_u32);
+    let _ = waited();
+    let pressed = screen.arrangement_pressed.clone();
+    let _growing = {
+        let (used, pressed) = (used.clone(), pressed.clone());
+        use_resource(move || {
+            let (small, pressed) = (!nothing() && !used.get(), pressed.clone());
+            async move {
+                let mut late = false;
+                while let Some(left) = pressed.get().filter(|_| small).and_then(ArrangementPress::unfinished) {
+                    futures_timer::Delay::new(left).await;
+                    late = true;
+                }
+                if late {
+                    waited += 1;
+                }
+            }
+        })
+    };
+    if !nothing() && pressed.get().and_then(ArrangementPress::unfinished).is_none() {
         used.set(true);
     }
-    dock::host::use_fit((nothing() && !used.get()).then_some(NO_EDITOR));
+    let small = dock::host::use_fit((!used.get()).then_some(NO_EDITOR));
     // The notes sung on one audio item's track, while they're asked for.
     let notes = use_memo(move || audio() && screen.tuning_shown.read().open && screen.audio_shown.read().folder.is_none());
-    if notes() {
+    if small && !nothing() {
+        rsx! { NoEditor {} }
+    } else if notes() {
         rsx! { TuningEditorPanel {} }
     } else if audio() {
         rsx! { AudioEditorPanel {} }
@@ -9480,14 +9549,7 @@ fn MidiEditorPanel() -> Element {
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
     let Some(item) = midi_editor_view::model::opened(project.items.all(), &timeline.presence.items).cloned() else {
-        let chrome = theme::current::use_look().chrome;
-        return rsx! {
-            div {
-                "data-midi-editor": "none",
-                style: "padding:12px; width:100%; height:100%; color:{chrome.text_dim.css()}; background:{chrome.surface_sunken.css()};",
-                "Select an audio or MIDI item to edit it here."
-            }
-        };
+        return rsx! { NoEditor {} };
     };
     let ids = screen.midi_ids();
     let (selection, view) = (screen.midi_shown)();

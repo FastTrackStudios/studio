@@ -224,8 +224,8 @@ struct ThisPanel(InstanceId);
 /// How much of an edge dock the panel this component draws needs for now, px:
 /// one with nothing to show is no bigger than what says so. The dock keeps its
 /// own size, and has it back with `None` or when the panel goes. Anywhere but
-/// in an edge dock, nothing.
-pub fn use_fit(px: Option<f32>) {
+/// in an edge dock, nothing. Whether it's drawn that small now.
+pub fn use_fit(px: Option<f32>) -> bool {
     let (dock, panel) = (try_use_context::<Dock>(), try_use_context::<ThisPanel>());
     let mut last = use_hook(|| CopyValue::new(None::<f32>));
     let set = move |px: Option<f32>| {
@@ -249,6 +249,24 @@ pub fn use_fit(px: Option<f32>) {
             set(None);
         }
     });
+    let (Some(dock), Some(ThisPanel(id))) = (dock, panel) else {
+        return false;
+    };
+    let edges = dock.space().edges;
+    px.is_some()
+        && [&edges.left, &edges.right, &edges.top, &edges.bottom]
+            .into_iter()
+            .any(|edge| dock.fit(edge).is_some_and(|(each, _)| each == id))
+}
+
+impl Dock {
+    /// The one panel on view in `edge`, where it needs less than the edge has
+    /// ([`use_fit`]), and how much.
+    fn fit(&self, edge: &dock_model::dockspace::Edge) -> Option<(InstanceId, f32)> {
+        let Some(Node::Stack(stack)) = &edge.root else { return None };
+        let on_view = stack.active_tab()?;
+        self.fits.read().iter().find(|(id, px)| *id == on_view && *px < edge.size).copied()
+    }
 }
 
 /// In context of a panel in a floating window: closes that window. A panel
@@ -709,13 +727,7 @@ fn EdgeView(side: Side, edge: dock_model::dockspace::Edge) -> Element {
         Shown::Collapsed => rsx! { Rail { side, root } },
         Shown::Open => {
             // The one panel on view needs less than the dock has.
-            let on_view = if let Node::Stack(stack) = &root { stack.active_tab() } else { None };
-            let fit = dock
-                .fits
-                .read()
-                .iter()
-                .find(|(id, px)| Some(*id) == on_view && *px < edge.size)
-                .map(|(_, px)| *px);
+            let fit = dock.fit(&edge).map(|(_, px)| px);
             let px = fit.unwrap_or(edge.size);
             let size = if across {
                 format!("width:{px}px; min-width:0;")
