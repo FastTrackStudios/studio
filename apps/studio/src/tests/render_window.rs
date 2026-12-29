@@ -178,6 +178,17 @@ fn an_album_is_made_on_the_page_of_the_librarys_songs() {
     assert_eq!(album.name.replace('Q', ""), "New album");
     assert_eq!(songs, ["first-cut", "second-cut"], "as pressed: one song taken out, and put last");
     assert_eq!(album.details.kind, setlist::Kind::Studio);
+    // Its mix opened: apart from the window, which is never held by it, and
+    // the page gives way to it.
+    let at = window.middle("[data-open-mix]").expect("a song is chosen");
+    window.down(at, 1300.0);
+    window.up(at, 1330.0);
+    assert!(
+        room.hub.borrow().opening_in_window(),
+        "opening on a thread of its own: {:?}",
+        window.in_runtime(|| screen.refused.peek().clone())
+    );
+    assert!(!window.in_runtime(|| screen.render_sheet.peek().open), "the page is closed");
 }
 
 #[test]
