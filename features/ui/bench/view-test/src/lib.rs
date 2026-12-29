@@ -242,6 +242,35 @@ impl Mounted {
         pointed
     }
 
+    /// Finger `id` put on the screen at `at`, beside those already there.
+    pub fn finger_down(&mut self, id: u64, at: At) -> &mut Mounted {
+        self.window.finger_down(id, at, now_ms());
+        self
+    }
+
+    /// Finger `id` moved to `at`.
+    pub fn finger_moved(&mut self, id: u64, at: At) -> &mut Mounted {
+        self.window.finger_moved(id, at, now_ms());
+        self
+    }
+
+    /// Finger `id` lifted.
+    pub fn finger_up(&mut self, id: u64) -> &mut Mounted {
+        self.window.finger_up(id, now_ms());
+        self
+    }
+
+    /// `ms` of real time, the window going on meanwhile: a finger's rest and
+    /// a fling are timed by the clock on the wall.
+    pub fn wait(&mut self, ms: u64) -> &mut Mounted {
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+        while std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            self.settle();
+        }
+        self
+    }
+
     /// The wheel turned at `at`: `lines` down (negative: up).
     pub fn wheel(&mut self, at: At, lines: f64) -> &mut Mounted {
         self.window.wheel(at, lines, now_ms());

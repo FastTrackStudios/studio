@@ -536,6 +536,21 @@ impl Harness {
         self.point_at(name, at)
     }
 
+    /// A finger put on `name`'s screen at `from`, taken along by `by` over
+    /// `steps` frames and lifted: a tap when it goes nowhere.
+    pub fn swipe(&mut self, name: &str, from: (f32, f32), by: (f32, f32), steps: u16) -> Result<(), String> {
+        self.person(name)?.window.finger_down(1, from, now_ms());
+        for step in 1..=steps {
+            let part = f32::from(step) / f32::from(steps);
+            let at = (from.0 + by.0 * part, from.1 + by.1 * part);
+            self.person(name)?.window.finger_moved(1, at, now_ms());
+            self.frames(1);
+        }
+        self.person(name)?.window.finger_up(1, now_ms());
+        self.frames(1);
+        Ok(())
+    }
+
     /// The main button pressed where `name`'s pointer is.
     pub fn press(&mut self, name: &str) -> Result<(), String> {
         let person = self.person(name)?;

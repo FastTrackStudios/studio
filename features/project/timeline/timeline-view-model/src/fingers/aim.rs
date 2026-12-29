@@ -1,0 +1,234 @@
+//! What a finger means: the published geometry is made for a mouse, with
+//! edges a few pixels wide, and a fingertip is wider than any of them. Each
+//! answers with the place a mouse would press for it, in the lanes' own
+//! coordinates.
+
+use tool::{Along, Anchor, Geometry, Point, Rect};
+
+/// How near a finger takes what it means, pixels: half a target of 44.
+pub const REACH: f64 = 22.0;
+/// What of an item is for its edges at most, either side.
+const EDGES: f64 = 0.25;
+/// How far a place is looked for off an item's level line, pixels.
+const ASIDE: [f64; 7] = [0.0, 7.0, -7.0, 14.0, -14.0, 24.0, -24.0];
+
+fn centre(rect: Rect) -> Point {
+    Point {
+        x: rect.x + rect.w / 2.0,
+        y: rect.y + rect.h / 2.0,
+    }
+}
+
+/// How far `at` is from `rect`, across and down; nothing inside it.
+fn beside(rect: Rect, at: Point) -> (f64, f64) {
+    let off = |at: f64, from: f64, long: f64| (from - at).max(at - from - long).max(0.0);
+    (off(at.x, rect.x, rect.w), off(at.y, rect.y, rect.h))
+}
+
+/// Where a mouse would take hold of what's selected under a finger at `at`:
+/// a fade's handle, an edge, or the item itself, clear of its level line.
+/// None: nothing selected is there.
+#[must_use]
+pub fn held(geometry: &Geometry, at: Point) -> Option<Point> {
+    let selected = || geometry.of_kind("item").filter(|item| item.flag("selected"));
+    // Over the item itself, its edges are within it as far as a quarter;
+    // outside it, as far as a finger is wide.
+    let near = |item: &Anchor| {
+        let (across, down) = beside(item.rect, at);
+        across <= REACH && down == 0.0
+    };
+    let item = selected()
+        .filter(|item| item.rect.contains(at))
+        .last()
+        .or_else(|| selected().find(|item| near(item)))?;
+    let inside = REACH.min(item.rect.w * EDGES);
+    let side = |start: bool| {
+        let edge = if start { item.rect.x } else { item.rect.x + item.rect.w };
+        let into = if start { at.x - edge } else { edge - at.x };
+        into <= inside
+    };
+    let part = |kind: &str| geometry.children(&item.id).find(|part| part.kind == kind).map(|part| part.rect);
+    // The handles are at the top: a finger in the upper half may mean one,
+    // the nearer the more.
+    let handle = ["item@fade-in", "item@fade-out"]
+        .into_iter()
+        .filter_map(part)
+        .map(centre)
+        .map(|at_handle| (at_handle, (at_handle.x - at.x).hypot(at_handle.y - at.y)))
+        .filter(|(_, far)| *far <= REACH && at.y < item.rect.y + item.rect.h / 2.0)
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    if let Some((handle, _)) = handle {
+        return Some(handle);
+    }
+    for (start, kind) in [(true, "item@start"), (false, "item@end")] {
+        if side(start)
+            && let Some(edge) = part(kind)
+        {
+            return Some(Point {
+                x: centre(edge).x,
+                y: edge.y + edge.h * 0.7,
+            });
+        }
+    }
+    item.rect.contains(at).then(|| body(geometry, item, at))
+}
+
+/// A place at `at` or just off it that is `item` and none of its parts.
+fn body(geometry: &Geometry, item: &Anchor, at: Point) -> Point {
+    const PARTS: [&str; 5] = ["item@gain", "item@fade-in", "item@fade-out", "item@start", "item@end"];
+    ASIDE
+        .into_iter()
+        .map(|by| Point { y: at.y + by, ..at })
+        .find(|at| {
+            let under = geometry.at(*at);
+            item.rect.contains(*at) && !under.iter().any(|part| PARTS.contains(&&*part.kind))
+        })
+        .unwrap_or(at)
+}
+
+/// The button of the track panel's row a finger at `at` means: the one
+/// under it, else the nearest in the row a finger reaches. Where it is
+/// itself, when there's none.
+#[must_use]
+pub fn control(geometry: &Geometry, at: Point) -> Point {
+    let Some(row) = geometry.at(at).into_iter().find(|anchor| anchor.kind == "tcp-row") else {
+        return at;
+    };
+    let nearest = geometry
+        .children(&row.id)
+        // What's only to be dragged isn't what a tap means.
+        .filter(|part| part.kind.starts_with("tcp-row@") && !matches!(&*part.kind, "tcp-row@volume" | "tcp-row@pan"))
+        .map(|part| {
+            let (across, down) = beside(part.rect, at);
+            (part, across.hypot(down))
+        })
+        .filter(|(_, far)| *far <= REACH)
+        // Under a finger that's on two, the smaller: a button on the name.
+        .min_by(|(a, near), (b, nearer)| near.total_cmp(nearer).then((a.rect.w * a.rect.h).total_cmp(&(b.rect.w * b.rect.h))));
+    nearest.map_or(at, |(part, far)| if far == 0.0 { at } else { centre(part.rect) })
+}
+
+/// The time a finger at `at` means, seconds: on the sections and markers
+/// over the lanes, where the one under it begins; else `snapped` where it is.
+#[must_use]
+pub fn time(geometry: &Geometry, at: Point, snapped: impl Fn(f64) -> f64) -> f64 {
+    let seconds = |x: f64| geometry.to_unit(Along::X, "seconds", x).unwrap_or(0.0).max(0.0);
+    if at.y >= 0.0 {
+        return snapped(seconds(at.x));
+    }
+    let on = |anchor: &&Anchor| at.y >= anchor.rect.y && at.y < anchor.rect.y + anchor.rect.h;
+    let marker = geometry
+        .of_kind("marker")
+        .filter(on)
+        .map(|marker| (marker.rect.x, beside(marker.rect, at).0))
+        .filter(|(_, far)| *far <= REACH / 2.0)
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    let region = || {
+        geometry
+            .of_kind("region")
+            .filter(on)
+            .find(|region| region.rect.contains(at))
+            .map(|region| region.rect.x)
+    };
+    marker
+        .map(|(x, _)| x)
+        .or_else(region)
+        .map_or_else(|| snapped(seconds(at.x)), seconds)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tool::{Axis, Value};
+
+    fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
+        Rect { x, y, w, h }
+    }
+
+    fn p(x: f64, y: f64) -> Point {
+        Point { x, y }
+    }
+
+    /// A lane with a selected item 200 px wide (its edges, a fade handle and
+    /// its level line as the view publishes them) and one beside it that isn't.
+    fn lanes() -> Geometry {
+        let item = |id: &str, x: f64, selected: bool| Anchor::new(id, "item", rect(x, 100.0, 200.0, 60.0)).with("selected", Value::Flag(selected));
+        let part = |id: &str, kind: &str, at: Rect| Anchor::new(format!("{id}@{kind}"), format!("item@{kind}"), at).inside(id);
+        let row = |kind: &str, at: Rect| Anchor::new(format!("tcp:1@{kind}"), format!("tcp-row@{kind}"), at).inside("tcp:1");
+        Geometry {
+            view: "arrangement".into(),
+            revision: 1,
+            size: (2_000.0, 600.0),
+            visible: rect(0.0, 0.0, 300.0, 500.0),
+            anchors: vec![
+                item("item:1", 100.0, true),
+                part("item:1", "gain", rect(106.0, 127.0, 188.0, 6.0)),
+                part("item:1", "start", rect(100.0, 100.0, 6.0, 60.0)),
+                part("item:1", "end", rect(294.0, 100.0, 6.0, 60.0)),
+                part("item:1", "fade-in", rect(140.0, 100.0, 8.0, 8.0)),
+                item("item:2", 340.0, false),
+                part("item:2", "start", rect(340.0, 100.0, 6.0, 60.0)),
+                Anchor::new("region:1", "region", rect(100.0, -20.0, 200.0, 20.0)),
+                Anchor::new("marker:1", "marker", rect(250.0, -20.0, 10.0, 20.0)),
+                Anchor::new("tcp:1", "tcp-row", rect(-110.0, 100.0, 110.0, 60.0)),
+                row("name", rect(-100.0, 104.0, 90.0, 20.0)),
+                row("mute", rect(-60.0, 130.0, 20.0, 18.0)),
+                row("solo", rect(-34.0, 130.0, 20.0, 18.0)),
+                row("volume", rect(-100.0, 130.0, 20.0, 20.0)),
+            ],
+            axes: vec![Axis {
+                along: Along::X,
+                unit: "seconds".into(),
+                points: vec![(0.0, 0.0), (100.0, 1.0)],
+            }],
+        }
+    }
+
+    #[test]
+    fn a_finger_beside_an_edge_takes_the_edge_and_one_in_the_middle_the_item() {
+        let lanes = lanes();
+        assert_eq!(held(&lanes, p(84.0, 140.0)).map(|at| at.x), Some(103.0), "outside it");
+        assert_eq!(held(&lanes, p(118.0, 150.0)).map(|at| at.x), Some(103.0), "inside it");
+        assert_eq!(held(&lanes, p(312.0, 150.0)).map(|at| at.x), Some(297.0));
+        assert_eq!(held(&lanes, p(200.0, 150.0)), Some(p(200.0, 150.0)));
+    }
+
+    #[test]
+    fn a_finger_near_a_fades_handle_takes_the_handle() {
+        assert_eq!(held(&lanes(), p(150.0, 112.0)), Some(p(144.0, 104.0)));
+        assert_eq!(held(&lanes(), p(150.0, 150.0)), Some(p(150.0, 150.0)), "low on the item, it's the item");
+    }
+
+    #[test]
+    fn a_finger_on_the_level_line_holds_the_item_and_not_its_level() {
+        let at = held(&lanes(), p(200.0, 130.0)).expect("it's on the item");
+        let lanes = lanes();
+        assert!(!lanes.at(at).iter().any(|part| part.kind == "item@gain"), "{at:?}");
+        assert!(lanes.at(at).iter().any(|part| part.kind == "item"));
+    }
+
+    #[test]
+    fn what_is_not_selected_is_never_held() {
+        assert_eq!(held(&lanes(), p(420.0, 140.0)), None);
+        assert_eq!(held(&lanes(), p(344.0, 140.0)), None, "nor its edge");
+    }
+
+    #[test]
+    fn a_tap_between_two_buttons_presses_the_nearer_and_one_on_the_name_the_name() {
+        let lanes = lanes();
+        assert_eq!(control(&lanes, p(-37.0, 152.0)), p(-24.0, 139.0), "solo");
+        assert_eq!(control(&lanes, p(-55.0, 156.0)), p(-50.0, 139.0), "mute");
+        assert_eq!(control(&lanes, p(-50.0, 110.0)), p(-50.0, 110.0), "the name, where it was touched");
+        assert_eq!(control(&lanes, p(-90.0, 158.0)), p(-90.0, 158.0), "a knob isn't tapped");
+        assert_eq!(control(&lanes, p(200.0, 130.0)), p(200.0, 130.0), "off the panel");
+    }
+
+    #[test]
+    fn a_tap_on_a_section_or_a_marker_goes_to_where_it_begins() {
+        let (lanes, snapped) = (lanes(), |at: f64| at.round());
+        assert_eq!(time(&lanes, p(180.0, -10.0), snapped), 1.0, "the section");
+        assert_eq!(time(&lanes, p(243.0, -10.0), snapped), 2.5, "the marker beside it");
+        assert_eq!(time(&lanes, p(180.0, -30.0), snapped), 2.0, "the ruler, on the grid");
+        assert_eq!(time(&lanes, p(180.0, 130.0), snapped), 2.0, "the lanes, on the grid");
+    }
+}

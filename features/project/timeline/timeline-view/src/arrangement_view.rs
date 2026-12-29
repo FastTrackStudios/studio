@@ -574,6 +574,8 @@ pub fn ArrangementView(
     // furthest top), and the document's view: what a move between renders
     // reads.
     let bounds = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64, 0.0f64))));
+    // All the rows together at a rows' zoom of 1, and the lanes' height.
+    let rows_room = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
     let document_view = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline::View::default())));
     let origin = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
     // What the lanes' box adds to a point in it, for a menu over the window.
@@ -626,6 +628,7 @@ pub fn ArrangementView(
         }
     }
     let pixels_per_second = view.zoom as f32;
+    let follow = view.follow;
     // Condensed, one lane under the ruler as tall as its numbers' row
     // (Logic's): sections, markers and the key's changes, their names
     // stacked small where they meet. The chords are the chart track's to
@@ -655,18 +658,20 @@ pub fn ArrangementView(
             bounds.clone(),
             document_view.clone(),
         );
-        let (rows_laid, rows_moved) = (rows_laid.clone(), rows_moved.clone());
+        let rows_moved = rows_moved.clone();
+        let rows_room = rows_room.clone();
         use_callback(move |action: timeline::TimelineAction| {
             let current = scene.borrow().timeline.view.clone();
             let Some(mut next) = moving.borrow_mut().apply(&current, &action) else {
                 return;
             };
             let zooms = (next.zoom, next.rows);
-            let (width, height, furthest) = bounds.get();
-            // The rows drawn taller or shorter than laid out scroll as far.
-            let rows = next.rows / rows_laid.get().max(f64::EPSILON);
+            let (width, height, _) = bounds.get();
+            // The rows drawn taller or shorter than laid out scroll until
+            // the last is against the bottom, as they will once laid out.
+            let (tall, lanes_h) = rows_room.get();
             let across = (next.scroll * next.zoom).max(0.0);
-            let down = next.top.clamp(0.0, furthest * rows);
+            let down = next.top.clamp(0.0, (tall * next.rows - lanes_h).max(0.0));
             // Keep the pending view and the camera together. Otherwise
             // overscrolling takes just as many notches to unwind.
             if down != next.top {
@@ -1569,6 +1574,7 @@ pub fn ArrangementView(
         f64::from(lanes_h + RULER_H + band_count * MARKER_BAND_H),
         f64::from((rows_total - lanes_h).max(0.0)),
     ));
+    rows_room.set((f64::from(rows_total) / view.rows.max(f64::EPSILON), f64::from(lanes_h)));
     // Master follows every track. Bring a newly shown lane into view,
     // without jumping there when restoring the saved viewport on open.
     let shown_master = env_lanes_snapshot
@@ -2695,6 +2701,71 @@ pub fn ArrangementView(
             wheel,
         }
     };
+    // The fingers' (`crate::fingers`): the view moved as the wheel moves it,
+    // and what they hold given to the same functions as the mouse's.
+    let hand = use_hook(crate::fingers::Hand::default);
+    let finger_places = use_callback(move |(seconds, lets_go): (f64, bool)| {
+        for edit in gesture::seek(seconds, 1.0) {
+            run(Some(edit));
+        }
+        if lets_go {
+            run(Some(gesture::select_item(None, false)));
+        }
+    });
+    let finger_leaves = use_callback(move |()| {
+        if follow {
+            run(Some(Edit::Timeline(timeline::TimelineAction::SetFollow { on: false })));
+        }
+    });
+    hand.does(crate::fingers::Does {
+        pointing: pointing.clone(),
+        drop_it: {
+            let (tools, geometry, scene) = (tools.clone(), drawn_geometry.clone(), scene.clone());
+            std::rc::Rc::new(move || {
+                let Some(geometry) = geometry() else { return };
+                let holding = scene.borrow().holding;
+                let effects = tools.0.borrow_mut().input(
+                    &geometry,
+                    &tool_host::host::Raw::Key {
+                        name: "Escape".into(),
+                        held: ::tool::Held::default(),
+                    },
+                );
+                acted(live(effects));
+                let mut mine = mine;
+                if mine.peek().is_some() {
+                    mine.set(None);
+                }
+                if let (Some(handler), Some(tool)) = (on_gesture, holding) {
+                    handler.call((tool, None));
+                }
+            })
+        },
+        move_view,
+        scene: scene.clone(),
+        geometry: drawn_geometry.clone(),
+        lanes_at: lanes_at.clone(),
+        corner: {
+            let origin = origin.clone();
+            let lanes_corner = (f64::from(row_w), f64::from(RULER_H + band_count * MARKER_BAND_H));
+            std::rc::Rc::new(move || (origin.get().0 + lanes_corner.0, origin.get().1 + lanes_corner.1))
+        },
+        room: timeline_view_model::fingers::seen::Room {
+            width: f64::from(arrange_w),
+            height: f64::from(lanes_h),
+            end: derived.end,
+            tall: rows_room.get().0,
+            rows: rows_range,
+        },
+        place: finger_places,
+        snapped: {
+            let snapping = timeline_view_model::snapping::Snapping::of(&view, ruler, false);
+            std::rc::Rc::new(move |at| snapping.time(at))
+        },
+        playing,
+        playhead: play_position,
+        away: finger_leaves,
+    });
     // An agent's pointer: placed in the window as the mouse would be (its
     // timeline terms through the geometry drawn now), then given to the
     // same functions.
@@ -3154,6 +3225,13 @@ pub fn ArrangementView(
                 // under the scroll surface where the lanes show: it stays
                 // put, and paints what the surface's scroll shows.
                 PlayFeed { position: play_position, playing, play: play.clone(), jumps: play_jumps }
+                crate::fingers::Following {
+                    position: play_position,
+                    follow,
+                    hand: crate::fingers::HandProp(hand.clone()),
+                    move_view,
+                    scene: crate::fingers::SceneProp(scene.clone()),
+                }
                 // An armed track's input list, under its field: the tools'
                 // coordinates back to this box's (`lanes_at`, the other way).
                 {crate::arrangement_menu::show(menu, curve_menu, &project, &timeline.presence, {
@@ -3249,8 +3327,9 @@ pub fn ArrangementView(
                 // does — there is no code path where they could drift
                 // apart.
                 div {
+                    // Every finger on it is its own (`touch-action`).
                     style: "position:relative; z-index:1; flex:1 1 0; min-width:0; \
-                            overflow:hidden; cursor:default;",
+                            overflow:hidden; cursor:default; touch-action:none;",
                     // A press here holds the pointer until it's let go: a drag
                     // goes on over the toolbars or outside the window, and its
                     // release comes here (a release outside never came, and a
@@ -3309,9 +3388,32 @@ pub fn ArrangementView(
                     // tool host (#1138), in the lanes' own coordinates: the
                     // tool the profile picks does the gesture's maths.
                     oncontextmenu:move |e|e.prevent_default(),
+                    ontouchstart: {
+                        let (hand, origin, surface) = (hand.clone(), origin.clone(), surface.clone());
+                        move |evt: TouchEvent| {
+                            // What's over the lanes may have come or gone.
+                            if let Some(data) = surface.borrow().clone() {
+                                spawn(measure_origin(data, origin.clone()));
+                            }
+                            hand.down(&evt);
+                        }
+                    },
+                    ontouchmove: {
+                        let hand = hand.clone();
+                        move |evt: TouchEvent| hand.moved(&evt)
+                    },
+                    ontouchend: {
+                        let hand = hand.clone();
+                        move |evt: TouchEvent| hand.up(&evt)
+                    },
+                    ontouchcancel: {
+                        let hand = hand.clone();
+                        move |_| hand.cancelled()
+                    },
                     onmousedown: {
-                        let press = pointing.press.clone();
+                        let (press, hand) = (pointing.press.clone(), hand.clone());
                         move |evt: MouseEvent| {
+                            hand.stops();
                             let (at, button) = (evt.client_coordinates(), button_of(&evt));
                             row_tip.set(None);
                             // A menu opens where the tip is.
@@ -3367,9 +3469,10 @@ pub fn ArrangementView(
                     // sets the rows' height (Alt), as the view's own state
                     // (`zoom.styx`'s scheme).
                     onwheel: {
-                        let wheel = pointing.wheel.clone();
+                        let (wheel, hand) = (pointing.wheel.clone(), hand.clone());
                         move |evt: WheelEvent| {
                             evt.prevent_default();
+                            hand.stops();
                             row_tip.set(None);
                             // The DOM's convention, as a tool's: positive is down
                             // and right.
@@ -3706,11 +3809,11 @@ type WheelFn = std::rc::Rc<dyn Fn(At, (f64, f64), ::tool::Held) -> Acts>;
 /// The pointer's input, one function a kind: what the mouse's handlers
 /// call, and an agent's pointer ([`crate::AgentPointer`]).
 #[derive(Clone)]
-struct Pointing {
-    press: PressFn,
+pub(crate) struct Pointing {
+    pub(crate) press: PressFn,
     double: PressFn,
-    release: ReleaseFn,
-    motion: MoveFn,
+    pub(crate) release: ReleaseFn,
+    pub(crate) motion: MoveFn,
     wheel: WheelFn,
 }
 
