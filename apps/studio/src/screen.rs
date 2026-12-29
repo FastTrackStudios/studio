@@ -7841,6 +7841,12 @@ fn turn_signal(screen: &Screen, touches: &std::cell::RefCell<KnobTouches>, edit:
         screen.transport.peek().playing && touches.borrow_mut().ride(screen, address, value)
     };
     let mut left = mixer_view_model::effect_rides::ridden(&project, edits, &parameters, &mut ride);
+    // The song as it is now, not as last drawn: a switch thrown twice between
+    // two frames is where it was, and was moved.
+    let latest = screen.platform.studio.borrow().latest();
+    if latest.current {
+        left = mixer_view_model::effect_rides::moving(&latest.project, left, &parameters);
+    }
     match left.len() {
         0 => Ok(()),
         1 => run_signal(screen, signal_view_model::SignalEdit::Effects(left.remove(0))),
