@@ -33,8 +33,8 @@ fn place(folder: &Path) -> String {
     format!("{above} / {}", folder.file_name().unwrap_or_default().to_string_lossy())
 }
 
-const CHOICE: &str = "display:flex;align-items:baseline;justify-content:space-between;gap:20px;padding:14px 16px;border:1px solid #52525b;border-radius:8px;background:#303036;color:#fff;font-size:15px;text-align:left;cursor:pointer;";
-const FIRST: &str = "border-color:#2563c4;background:#2563c4;";
+const CHOICE: &str = "display:flex;align-items:baseline;justify-content:space-between;gap:20px;padding:12px 14px;border:1px solid #2a2c31;border-radius:6px;background:#26282d;color:#e8e9ec;font-size:13px;text-align:left;cursor:pointer;";
+const FIRST: &str = "border-color:#3b82f6;background:#3b82f6;color:#fff;";
 const CLOSE: &str =
     "flex:none;width:32px;height:32px;margin:-6px -8px 0 0;font-size:18px;color:inherit;background:transparent;cursor:pointer;";
 
@@ -59,9 +59,9 @@ pub(crate) fn Ask() -> Element {
                 if e.key() == Key::Named(NamedKey::Escape) { asking.set(None); }
             },
             crate::dialogs::Escape { close:move |()| asking.set(None) }
-            div { style:"display:flex;flex-direction:column;gap:10px;width:520px;max-width:94%;padding:24px;background:#202024;color:#eee;border-radius:10px;font-size:15px;",
+            div { style:"display:flex;flex-direction:column;gap:10px;width:520px;max-width:94%;padding:24px;background:#1b1c20;border:1px solid #2a2c31;color:#e8e9ec;border-radius:10px;font-size:13px;",
                 div { style:"display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:6px;",
-                    strong { style:"font-size:17px;", "“{title}” is in the folder of “{song}”" }
+                    strong { style:"font-size:15px;font-weight:600;", "“{title}” is in the folder of “{song}”" }
                     button { "data-testid":"own-song-close", title:"Close", style:CLOSE, onclick:move |_| asking.set(None), "×" }
                 }
                 button { "data-testid":"open-as-its-own-song", style:"{CHOICE}{FIRST}",
