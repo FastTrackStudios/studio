@@ -1828,7 +1828,10 @@ impl SessionHistory {
         let Ok(mut inner) = self.shared.inner.try_lock() else {
             return std::task::Poll::Pending;
         };
-        let why = inner.folder.as_ref().and_then(|folder| folder.store.failed());
+        let why = inner.folder.as_ref().and_then(|folder| {
+            folder.store.queue_aside();
+            folder.store.failed()
+        });
         if why.is_some() {
             inner.keep();
             if let Some(folder) = &inner.folder {

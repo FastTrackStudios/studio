@@ -8,7 +8,7 @@
 //! read always sees every write asked before it.
 
 use std::sync::{
-    Arc, Mutex, PoisonError, Weak,
+    Arc, Mutex, PoisonError,
     mpsc::{Receiver, Sender, channel},
 };
 
@@ -18,6 +18,8 @@ use crate::store::{Store, StoreResult};
 type Write = Box<dyn FnOnce(&Store) -> StoreResult<()> + Send>;
 /// One that may be done again: refused, it's tried until it's done.
 type Again = Box<dyn FnMut(&Store) -> StoreResult<()> + Send>;
+/// Something to do with the file that no edit waits on.
+type Aside = Box<dyn FnOnce(&Store) + Send>;
 
 enum Job {
     /// A write, and what to call it if it fails.
@@ -30,18 +32,19 @@ enum Job {
     Flush(Sender<()>),
     /// Something else to do once they are.
     After(Box<dyn FnOnce() + Send>),
-    /// Something to do with the file that no edit waits on.
-    Aside(Box<dyn FnOnce(&Store) + Send>),
+    Aside(Aside),
 }
 
 /// The history file, and the thread that writes it.
 pub struct Writer {
     store: Arc<Store>,
     /// `None` only while dropping: the queue closed so the thread ends.
-    jobs: Option<Arc<Sender<Job>>>,
+    jobs: Option<Sender<Job>>,
     thread: Option<std::thread::JoinHandle<()>>,
     /// Why the last failed write failed, until a later one succeeds.
     failed: Arc<Mutex<Option<String>>>,
+    /// Made elsewhere for the file, and not queued yet ([`Writer::aside`]).
+    aside: Made,
 }
 
 impl Writer {
@@ -59,9 +62,10 @@ impl Writer {
             .expect("a thread for the history file starts");
         Writer {
             store,
-            jobs: Some(Arc::new(jobs)),
+            jobs: Some(jobs),
             thread: Some(thread),
             failed,
+            aside: Made::default(),
         }
     }
 
@@ -73,6 +77,7 @@ impl Writer {
             // The thread only ends when this writer drops: sending can't fail.
             let _ = jobs.send(Job::Write(Box::new(write), what));
         }
+        self.queue_aside();
     }
 
     /// Queue `write` as [`write`](Self::write) does. Refused (a full disk),
@@ -93,10 +98,21 @@ impl Writer {
         }
     }
 
-    /// Its queue, for work that takes a while elsewhere before it has
-    /// something to write: closing doesn't wait for it.
-    pub fn if_open(&self) -> IfOpen {
-        IfOpen(self.jobs.as_ref().map(Arc::downgrade).unwrap_or_default())
+    /// Where something that takes a while to make elsewhere is put for the
+    /// file: closing doesn't wait for it, nor do it.
+    pub fn aside(&self) -> Made {
+        self.aside.clone()
+    }
+
+    /// Queue what was put [`aside`](Self::aside), if it's made by now. Here,
+    /// not where it's made: whoever has this has the session held, so
+    /// nobody is reading the file as it's written.
+    pub fn queue_aside(&self) {
+        let made = self.aside.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let (Some(jobs), Some(made)) = (&self.jobs, made) {
+            // The thread only ends when this writer drops: sending can't fail.
+            let _ = jobs.send(Job::Aside(made));
+        }
     }
 
     /// `then` on the writer's thread, after every write queued before it.
@@ -147,17 +163,14 @@ impl Writer {
     }
 }
 
-/// A writer's queue, while it's open ([`Writer::if_open`]).
-pub struct IfOpen(Weak<Sender<Job>>);
+/// What was made for the file elsewhere ([`Writer::aside`]).
+#[derive(Clone, Default)]
+pub struct Made(Arc<Mutex<Option<Aside>>>);
 
-impl IfOpen {
-    /// `work` with the file, after every write queued before it; not at
-    /// all once the file is closed.
-    pub fn do_aside(&self, work: impl FnOnce(&Store) + Send + 'static) {
-        if let Some(jobs) = self.0.upgrade() {
-            // The thread only ends once every sender is gone: this is one.
-            let _ = jobs.send(Job::Aside(Box::new(work)));
-        }
+impl Made {
+    /// `work` with the file, once somebody comes by to queue it.
+    pub fn put(&self, work: impl FnOnce(&Store) + Send + 'static) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(work));
     }
 }
 

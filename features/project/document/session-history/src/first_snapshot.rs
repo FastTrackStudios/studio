@@ -4,7 +4,9 @@
 //! Only opening asks for it: no edit is in it that the history file lacks.
 //! So nobody waits for it: it's made from the updates as they were read, on
 //! a thread of its own once the song is open, and written by the writer's
-//! thread. A song closed before then gets it the next time.
+//! thread, queued by the next edit or look at how the writing goes
+//! ([`Writer::queue_aside`](crate::writer::Writer::queue_aside)). A song
+//! closed before then gets it the next time.
 
 use std::thread::JoinHandle;
 
@@ -30,13 +32,13 @@ impl Folder {
         let FirstSnapshot::Due(updates) = std::mem::take(&mut self.first_snapshot) else {
             return;
         };
-        let store = self.store.if_open();
+        let aside = self.store.aside();
         let taking = std::thread::Builder::new().name("first snapshot".into()).spawn(move || {
             let snapshot = LoroProject::restore(fresh_peer(), &updates)
                 .ok()
                 .and_then(|doc| doc.replay_snapshot());
             let Some(snapshot) = snapshot else { return };
-            store.do_aside(move |store| {
+            aside.put(move |store| {
                 if let Err(error) = store.cache_initial(updates.len() as i64, snapshot) {
                     tracing::warn!(%error, "the song's first snapshot wasn't written: it's taken the next time it's opened");
                 }
@@ -62,6 +64,8 @@ impl crate::SessionHistory {
         if let Some(FirstSnapshot::Taking(taking)) = taking {
             taking.join().expect("the first snapshot is taken");
         }
+        // As the window asks, now and then.
+        assert_eq!(self.trouble(), std::task::Poll::Ready(None));
         self.snapshot_in_file()
     }
 
