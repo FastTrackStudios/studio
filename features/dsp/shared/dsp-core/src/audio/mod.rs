@@ -22,6 +22,7 @@ pub mod note_sync;
 pub mod one_pole;
 pub mod oversampling;
 pub mod prng;
+pub mod sides;
 pub mod slew;
 pub mod smoothing;
 pub mod soft_clip;

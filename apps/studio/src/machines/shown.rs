@@ -95,6 +95,7 @@ pub(crate) fn use_far() -> Memo<Option<session_touch::Far>> {
         Some(session_touch::Far {
             name: there.name.clone(),
             says: there.mark(),
+            asks: there.asks_for_a_tap(),
             cut: there.is_cut_off(),
             heard: there.is_heard(),
             closed: there.to_open_again().map(|(_, song)| session_touch::Closed {

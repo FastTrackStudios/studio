@@ -358,23 +358,15 @@ fn press_insert(view: &mut Mounted, id: &str, share: f32) {
     view.click((x + width * share, y + height / 2.0));
 }
 
-/// The mixer on the guitar's chain without the blocks `gone` (lane, block),
-/// the controls of insert `id` shown in the strip.
-fn in_the_strip(gone: &[(&str, &str)], id: &str) -> Mounted {
+/// The mixer on the guitar's chain after `edits` of it, the controls of
+/// insert `id` shown in the strip.
+fn in_the_strip(edits: Vec<ChainAction>, id: &str) -> Mounted {
     let mut fixture = view_fixtures::named("guitar").unwrap();
-    let gone: Vec<ProjectAction> = gone
-        .iter()
-        .map(|(layer, block)| {
-            ProjectAction::Effects(EffectsAction {
-                owner: GUITAR,
-                action: ChainAction::RemoveBlock {
-                    layer: (*layer).into(),
-                    block: (*block).into(),
-                },
-            })
-        })
+    let edits: Vec<ProjectAction> = edits
+        .into_iter()
+        .map(|action| ProjectAction::Effects(EffectsAction { owner: GUITAR, action }))
         .collect();
-    fixture.project = fixture.project.apply_all(&gone).expect("they were there");
+    fixture.project = fixture.project.apply_all(&edits).expect("they can be made");
     let mut view = Mounted::sized(View::Mixer, fixture, SIZE);
     view.tick(16.0);
     press_insert(&mut view, id, 0.96);
@@ -384,23 +376,34 @@ fn in_the_strip(gone: &[(&str, &str)], id: &str) -> Mounted {
 
 /// The same chain in the mixer: an insert's controls shown in the strip
 /// draw its block's face in the strip form, and a control moved there is the
-/// same action. (The cabinet's: its look has no small picture of its own.)
+/// same action. (The bass channel's: it has no small picture of its own.)
 #[test]
 fn an_inserts_controls_in_the_strip_are_its_blocks_face() {
-    let mut view = in_the_strip(&[("Board", "1"), ("Board", "5"), ("Amp", "2")], "3");
-    let (_, _, width, _) = view.find("data-strip-face", "3").expect("the cabinet's strip face");
+    let mut edits: Vec<ChainAction> = [("Board", "1"), ("Board", "5"), ("Amp", "2"), ("Amp", "3")]
+        .map(|(layer, block)| ChainAction::RemoveBlock {
+            layer: layer.into(),
+            block: block.into(),
+        })
+        .into();
+    edits.push(ChainAction::AddBlock {
+        layer: "Amp".into(),
+        block: signal::Block::signal("6", "bass-channel"),
+        at: None,
+    });
+    let mut view = in_the_strip(edits, "6");
+    let (_, _, width, _) = view.find("data-strip-face", "6").expect("the bass channel's strip face");
     let form = crate::strip::strip_form(width);
     assert!(view.find("data-form", form.id()).is_some(), "in the form the slot has room for");
-    let (x, y) = view.middle("data-knob", amp_sim::cab::id::LEVEL).expect("the cabinet's level");
+    let (x, y) = view.middle("data-knob", "compression").expect("its compression");
     view.drag((x, y), (x, y - 20.0));
-    assert!(matches!(sent(&mut view).last(), Some(ChainAction::SetBlockParameter { block, .. }) if block == "3"));
+    assert!(matches!(sent(&mut view).last(), Some(ChainAction::SetBlockParameter { block, .. }) if block == "6"));
 }
 
 /// An effect whose look has a small picture of its own shows that in the
 /// strip, as large as the slot, in place of the compact face.
 #[test]
 fn an_insert_with_a_small_picture_of_its_own_shows_it_as_large_as_its_slot() {
-    let view = in_the_strip(&[], "1");
+    let view = in_the_strip(Vec::new(), "1");
     let slot = view.find("data-strip-face", "1").expect("the drive's strip face");
     let picture = view.find("data-effect-view", "saturation").expect("its small picture");
     assert_eq!(picture, slot, "the whole slot");

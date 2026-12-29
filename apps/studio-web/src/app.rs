@@ -62,6 +62,30 @@ const WEB_CSS: &str = "
 @keyframes note-passes { to { opacity: 0; visibility: hidden; } }
 ";
 
+/// Session's page keeps clear of a phone's notch, its ground under it: at the
+/// sides all of it, at the top the song's pages (the lists' bar does so by
+/// itself, its colour running up to the glass). Not of the home bar: the foot
+/// is low in its band, as iOS's own are. Ignition's stage is laid out to the
+/// whole window.
+const NOTCH_CSS: &str = "
+[data-studio-web] { box-sizing: border-box; padding: 0 var(--notch-right, 0px) 0 var(--notch-left, 0px); }
+[data-studio-web] .st { padding-top: env(safe-area-inset-top, 0px); }
+";
+
+/// Session kept on a phone's Home Screen: its own icon (`apps/session/web`),
+/// and no browser round it, the page under the status bar (NOTCH_CSS).
+#[component]
+fn OnHomeScreen() -> Element {
+    rsx! {
+        document::Meta { name: "apple-mobile-web-app-capable", content: "yes" }
+        document::Meta { name: "mobile-web-app-capable", content: "yes" }
+        document::Meta { name: "apple-mobile-web-app-title", content: "Session" }
+        document::Meta { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" }
+        document::Link { rel: "manifest", href: "/manifest.webmanifest" }
+        document::Link { rel: "apple-touch-icon", href: "/icon-192.png" }
+    }
+}
+
 /// Whether `tab` shows the song: Chart, Lyrics, and the Session set's views.
 fn reads_song(tab: Tab) -> bool {
     matches!(
@@ -380,7 +404,7 @@ pub fn Studio(ready: Ready) -> Element {
             let (known, act) = (away.known, away.clone());
             let on = Callback::new(move |asked| act.act(asked));
             provide_context(launcher_view::AlsoOnHome(Callback::new(move |()| {
-                rsx! { elsewhere_view::Computers { known, on: move |asked| on.call(asked) } }
+                rsx! { elsewhere_view::Computers { known, apart: browser::on_home_screen(), on: move |asked| on.call(asked) } }
             })));
         }
     });
@@ -391,7 +415,8 @@ pub fn Studio(ready: Ready) -> Element {
         expect(unused_mut, reason = "only the Session views' mode switch changes it")
     )]
     let mut mode = use_signal(|| players.mode());
-    let width = browser::use_width();
+    let keeps_clear = crate::product::get().app == launcher_model::navigation::App::Session;
+    let width = browser::use_page_width(keeps_clear);
     // Ignition's busk, one for its tabs (the Console's and the pages'): its
     // presses go to the stage page's engine (crate::lights).
     let busk = use_signal(launcher_model::busk::Busk::default);
@@ -1157,8 +1182,8 @@ pub fn Studio(ready: Ready) -> Element {
     };
     #[cfg(feature = "session-pages")]
     let away_notice = {
-        let touched = session_touched(width()) && matches!(tab, Some(Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx));
-        rsx! { crate::elsewhere::Notice { known: away.known, silent: away.silent, touched } }
+        let said = matches!(tab, Some(Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx));
+        rsx! { crate::elsewhere::Notice { known: away.known, said } }
     };
     #[cfg(not(feature = "session-pages"))]
     let away_notice = rsx! {};
@@ -1180,6 +1205,10 @@ pub fn Studio(ready: Ready) -> Element {
             "data-mode": mode().mode.name().to_lowercase(),
             style: "position:fixed; inset:0; background:var(--desk, #000); display:flex; flex-direction:column;",
             style { {WEB_CSS} }
+            if keeps_clear {
+                style { {NOTCH_CSS} }
+                OnHomeScreen {}
+            }
             if let Some(sandbox) = sandbox {
                 crate::demo::Banner { sandbox, playing: position.read().playing, song: position.read().song.as_ref().map(|song| song.song) }
             }
