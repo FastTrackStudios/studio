@@ -760,6 +760,12 @@ const MIDI_OUT_PLAYER: &[Port] = &[Port::input::<transport::Timeline>("timeline"
 fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
     use transport::Timeline;
     const TIMELINE_IN: Port = Port::input::<Timeline>("timeline");
+    const PHASE: &[Port] = &[
+        Port::input::<Audio>("in"),
+        Port::input::<Audio>("dry"),
+        TIMELINE_IN,
+        Port::output::<Audio>("out"),
+    ];
     const PLAYER_AUDIO: &[Port] = &[TIMELINE_IN, Port::output::<Audio>("out")];
     const AUDIO_THROUGH: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
     const MIDI_THROUGH: &[Port] = &[Port::input::<Midi>("in"), Port::output::<Midi>("out")];
@@ -780,6 +786,7 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
         Role::Transport => TRANSPORT,
         Role::Metronome => METRONOME,
         Role::Outlet | Role::Hardware { .. } => AUDIO_THROUGH,
+        Role::Phase(_) => PHASE,
         Role::Effect(_) => FADER,
         Role::Master | Role::Fader(_) | Role::PreFx(_) | Role::Trim(_) | Role::Send(_) => FADER,
         Role::Player { kind: "midi", .. } => midi_player,
@@ -1591,5 +1598,61 @@ fn return_pairs_tap(instrument: &str) {
     }
     for id in 3..=5 {
         assert!(into(&graph, Role::Send(SendId(id))).is_empty());
+    }
+}
+
+#[test]
+fn phase_edges_span_the_whole_group_and_plain_songs_pay_for_no_new_nodes() {
+    let flat = chained(
+        vec![slot(10, "clap:eq"), slot(11, "clap:comp"), slot(12, "clap:gain")],
+        vec![audio_item(1, 1)],
+    );
+    let grouped = chained(
+        vec![
+            slot(10, "clap:eq").phase(signal::Phase::Tone),
+            slot(11, "clap:comp").phase(signal::Phase::Tone),
+            slot(12, "clap:gain"),
+        ],
+        vec![audio_item(1, 1)],
+    );
+    assert!(!flat.nodes().iter().any(|node| matches!(node, Role::Phase(_))));
+    assert_eq!(grouped.nodes().len(), flat.nodes().len() + 1);
+    let mix = Role::Phase(super::PhaseRun {
+        last: 11,
+        phase: signal::Phase::Tone,
+    });
+    let sources = |name: &str| {
+        grouped
+            .into_node(&mix)
+            .filter(|edge| edge.input == name)
+            .map(|edge| edge.from)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sources("in"), [effect(11)]);
+    assert_eq!(sources("dry"), into(&flat, effect(10)));
+    assert_eq!(into(&grouped, effect(12)), [mix]);
+}
+
+#[test]
+fn phase_trim_and_module_bypass_keep_the_hosted_slot() {
+    let mut block = slot(10, "clap:eq").phase(signal::Phase::Tone);
+    block.module = Some("strip".into());
+    let mut chain = signal::Chain::serial("mix", vec![block]);
+    chain.lanes[0].modules.push(signal::Module {
+        id: "strip".into(),
+        name: "Strip".into(),
+        bypass: false,
+    });
+    chain.lanes[0].trims.push(signal::PhaseTrim {
+        phase: signal::Phase::Tone,
+        gain_db: 3.,
+    });
+    chain.lanes[0].bypass_phases.push(signal::Phase::Tone);
+    for bypass in [false, true] {
+        chain.lanes[0].modules[0].bypass = bypass;
+        let nodes = effects::of(&chain, Chain::Master);
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(nodes[0].0, Effect::Block(10));
+        assert_eq!(nodes[0].1.on, !bypass);
     }
 }

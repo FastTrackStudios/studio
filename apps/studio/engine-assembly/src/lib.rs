@@ -1059,6 +1059,7 @@ fn start_shared(
         faders: BTreeMap::new(),
         pre_faders: BTreeMap::new(),
         trims: BTreeMap::new(),
+        phases: BTreeMap::new(),
         sends: BTreeMap::new(),
         meters: meters.clone(),
         players: BTreeMap::new(),

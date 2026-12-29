@@ -905,3 +905,27 @@ fn new_play_cannot_read_the_previous_dry_delay_even_across_short_blocks() {
     assert_eq!(tick(32, true, 0.5), 0.);
     assert_eq!(tick(64, true, 0.5), 0.5);
 }
+
+#[test]
+fn phase_fade_reverses_without_a_step_or_an_allocation() {
+    let (mut control, mut phase) = crate::phase::PhaseMix::new(RATE);
+    let mut rig = Rig::new(&phase, &FORMAT);
+    let mut block = Block::new(0, 128, RATE);
+    let mut last = -1.0_f32;
+    let mut peak = 0.0_f32;
+    for on in [true, false, false, true, true, true, false, false, false, false] {
+        control.follow(on, 0.0, Default::default());
+        rig.clear_inputs(128);
+        rig.input::<Audio>(0).unwrap().channel_mut(0).fill(-1.0);
+        rig.input::<Audio>(1).unwrap().channel_mut(0).fill(1.0);
+        architect::rt::assert_no_alloc(|| rig.run(&mut phase, &block));
+        for &sample in &rig.output::<Audio>(0).unwrap().channel(0)[..128] {
+            peak = peak.max((sample - last).abs());
+            last = sample;
+        }
+        block = block.next();
+    }
+    eprintln!("phase full-scale polarity reversal, peak adjacent change {peak}");
+    assert!((peak - 2.0 / FADE as f32).abs() < 1e-6);
+    assert_eq!(last, 1.0);
+}
