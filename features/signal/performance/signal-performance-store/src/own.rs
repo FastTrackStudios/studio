@@ -31,13 +31,27 @@ pub(crate) fn keep(captures: &Path, from: &Path) -> io::Result<PathBuf> {
             Ok(there) if there == bytes => return Ok(to),
             Ok(_) => {}
             Err(why) if why.kind() == io::ErrorKind::NotFound => {
-                crate::write_through(&to, &bytes)?;
+                put(&to, &bytes)?;
                 return Ok(to);
             }
             Err(why) => return Err(why),
         }
     }
     unreachable!("a number is always free")
+}
+
+/// `bytes` at `to`, all of them or none.
+fn put(to: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut part = to.as_os_str().to_owned();
+    part.push(".tmp");
+    let part = PathBuf::from(part);
+    crate::write_through(&part, bytes)
+        .and_then(|()| std::fs::rename(&part, to))
+        .map_err(|why| {
+            // Left there, it only takes room.
+            let _ = std::fs::remove_file(&part);
+            io::Error::new(why.kind(), format!("it can't be copied to {}: {why}", to.display()))
+        })
 }
 
 #[cfg(test)]
@@ -59,5 +73,18 @@ mod tests {
         assert_eq!(keep(&captures, &amp).expect("kept"), captures.join(OWN).join("amp 2.nam"));
         assert_eq!(std::fs::read_to_string(&kept).expect("read"), "one");
         assert!(keep(&captures, &desk.join("gone.nam")).is_err());
+    }
+
+    #[test]
+    fn a_copy_that_fails_leaves_nothing_that_looks_like_a_capture() {
+        let home = tempfile::tempdir().expect("a folder");
+        let amp = home.path().join("amp.nam");
+        std::fs::write(&amp, "one").expect("written");
+        let captures = home.path().join("captures");
+        // Where the copy is written to first can't be written.
+        std::fs::create_dir_all(captures.join(OWN).join("amp.nam.tmp")).expect("a folder");
+        let why = keep(&captures, &amp).expect_err("not copied").to_string();
+        assert!(why.contains("My captures"), "{why}");
+        assert!(!captures.join(OWN).join("amp.nam").exists());
     }
 }
