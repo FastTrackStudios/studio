@@ -2156,6 +2156,7 @@ pub fn ArrangementView(
                     Box::new(timeline_view_model::tools::Panel::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Bands::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Open::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Clips::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Pan::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Zoom::new(scene.clone())),
                 ],
@@ -3401,7 +3402,7 @@ pub fn ArrangementView(
                         _ => row_w - across as f32,
                     };
                     let top = match menu().map(|menu| menu.target) {
-                        Some(Target::Track(_) | Target::Control(..) | Target::Automation(_) | Target::Point(..) | Target::Curve(..)) => -down as f32,
+                        Some(Target::Track(_) | Target::Control(..) | Target::Automation(_) | Target::Point(..) | Target::Curve(..) | Target::Clip(..) | Target::Lane(..)) => -down as f32,
                         _ => 0.0,
                     } + header_tall;
                     (
