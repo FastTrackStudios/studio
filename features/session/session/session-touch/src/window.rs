@@ -1048,7 +1048,14 @@ fn a_phone_on_its_side_has_an_effects_picture_beside_its_controls() {
     }
 }
 
-/// The macro `name` as the bass has it, and how many steps wrote it.
+/// Weight belongs to the bass channel in the factory set.
+fn bass_channel() -> Headless {
+    drawn(HeldProps {
+        effects: &["fts:bass-channel", "fts:eq"],
+        ..held(Page::Tracks, PHONE)
+    })
+}
+
 fn macro_of_the_bass(name: &str) -> Option<signal::Macro> {
     NOW.with_borrow(|now| {
         let bass = now.0.tracks.all().iter().find(|track| track.name == "Bass")?.id;
@@ -1072,7 +1079,7 @@ fn slide(window: &mut Headless, selector: &str, by: f32, at: f64) {
 #[test]
 fn a_strips_effects_open_as_macros_and_a_finger_turns_one() {
     NOW.with_borrow_mut(|now| now.1.clear());
-    let mut window = opened(Page::Tracks, false);
+    let mut window = bass_channel();
     window.by_finger(true);
     tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
     assert!(window.find("[data-macro-page=bass]").is_some(), "a bass's");
@@ -1091,7 +1098,7 @@ fn a_strips_effects_open_as_macros_and_a_finger_turns_one() {
 
 #[test]
 fn a_tap_on_a_macro_shows_it_close_up_and_back_goes_out_again() {
-    let mut window = opened(Page::Tracks, false);
+    let mut window = bass_channel();
     tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
     // (Over the picture: a press there needs no waiting for a second.)
     slide(&mut window, "[data-macro=Weight]", 40.0, 300.0);
