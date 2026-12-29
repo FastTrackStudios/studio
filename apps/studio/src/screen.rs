@@ -283,6 +283,8 @@ pub struct Screen {
     /// everyone else ([`crate::fakes`]).
     pub fakes: Option<Rc<RefCell<crate::fakes::Fakes>>>,
     pub playhead: Signal<f32>,
+    /// The rides hands are writing now, drawn before the song has them.
+    pub riding: Signal<timeline_view_model::riding::Riding>,
     pub transport: Signal<Shown>,
     /// The transport link as the engine reads it, what the setlist hears,
     /// the song Ableton is in, and whether the mode menu is open: the top
@@ -725,6 +727,7 @@ impl Screen {
             hearing: Signal::new(setlist::Hearing::default()),
             compared: Signal::new(reference_compare::Compared::default()),
             measured_afresh: Signal::new(0),
+            riding: Signal::new(Default::default()),
             link_song: Signal::new(None),
             link_menu: Signal::new(false),
             link_offset: Signal::new(0.0),
@@ -3502,7 +3505,30 @@ impl Screen {
         }
         let passes = hub.borrow().engine().take_passes(by);
         for step in passes {
+            let step = timeline_view_model::riding::seen(&self.project.peek(), step);
             self.run_actions(step.into_iter().filter_map(named).collect());
+        }
+    }
+
+    /// What's being ridden, for the lanes and the faders that show it. The
+    /// first of a ride shows the lanes, where they're put away.
+    fn follow_rides(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let mut riding = self.riding;
+        // Asked every frame: nothing is copied, or told, till a hand moves.
+        if !hub.borrow().engine().rides_on(&riding.peek().under_way) {
+            return;
+        }
+        let was = riding.peek().is_written();
+        {
+            let mut now = riding.write();
+            if let Some(made) = hub.borrow().engine().riding(&mut now.under_way) {
+                now.made = made;
+            }
+        }
+        let began = !was && riding.peek().is_written();
+        if began && !self.timeline.peek().view.automation {
+            self.run(timeline::TimelineAction::ShowAllAutomation { on: true }.into());
         }
     }
 
@@ -4290,6 +4316,7 @@ impl Screen {
         self.take_engine_answers();
         self.take_media_finding();
         self.write_passes();
+        self.follow_rides();
         let next = self.deferred.borrow_mut().pop_front();
         if let Some(action) = next {
             let _span = tracing::info_span!("ui.deferred").entered();
@@ -7850,13 +7877,16 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
     // Its knobs where their envelopes have them, as the song plays.
     let (moved, playhead) = (screen.project, screen.playhead);
     let moving = use_memo(move || mixer_view_model::effect_rides::Moving::on(&moved.read(), block()));
+    let riding = screen.riding;
     let played = use_memo(move || {
         let moving = moving.read();
-        if moving.is_empty() {
+        let mut played = if moving.is_empty() {
             Vec::new()
         } else {
             moving.at(f64::from(playhead()))
-        }
+        };
+        mixer_view_model::effect_rides::held(&mut played, block(), &riding.read().under_way);
+        played
     });
     let owner = chains.block(block()).map(|(owner, ..)| owner);
     // Undo can remove the focused button with its insert. Without a focused
@@ -8031,7 +8061,11 @@ pub fn input_action(sent: input_select::Sent) -> Action {
 #[component]
 pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     let screen: Screen = use_context();
-    let (project_now, playhead) = (screen.project, screen.playhead);
+    // Its knobs where the envelopes, or this hand, have them.
+    let tracks_alone = use_memo(|| None);
+    let rides = use_rides(&screen, tracks_alone);
+    use_context_provider(|| timeline_view::arrangement_view::PanelRides(rides.into()));
+    use_context_provider(|| timeline_view::arrangement_view::RidingHost(screen.riding.into()));
     // The arrangement always controls the tracks, even while the mixer
     // controls a return's sends. Keep the same writer and release rules.
     let panel = screen.clone();
@@ -8039,7 +8073,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     use_context_provider(move || {
         let hand = std::cell::RefCell::new(FaderTouches::default());
         timeline_view_model::tools::PanelWriter {
-            playing: Rc::new(move || mixer_view_model::rides::Rides::on(&project_now.peek(), None).at(f64::from(*playhead.peek()))),
+            playing: Rc::new(move || rides.peek().clone()),
             touch: Rc::new(move |values| {
                 let what = values.map_or(mixer_view::Touching::LetGo, mixer_view::Touching::Held);
                 hand.borrow_mut().run(&panel, None, what)
@@ -8334,9 +8368,7 @@ pub fn MixerPanelHere() -> Element {
     let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, *sends_to.peek(), what));
     use_context_provider(|| mixer_view::TouchHost(touch));
     // Every fader an envelope moves, where it is now.
-    let moves = use_memo(move || mixer_view_model::rides::Rides::on(&project_now.read(), sends_to()));
-    let playhead = screen.playhead;
-    let rides = use_memo(move || moves.read().at(f64::from(playhead())));
+    let rides = use_rides(&screen, sends_to);
     use_context_provider(|| mixer_view::RidesHost(rides.into()));
     let published = screen.mixer_geometry.clone();
     // The wheel over the strips: `mixer_view.scroll_mixer`, traced, run back on the panel.
@@ -8498,6 +8530,22 @@ fn AudioEditorPanel() -> Element {
             }
         }
     }
+}
+
+/// Where every fader and pan an envelope moves is now, and one a hand holds
+/// (a latch let go of) where it's held: the tracks' own, or the sends to
+/// one track.
+fn use_rides(screen: &Screen, sends_to: Memo<Option<track::TrackId>>) -> Memo<Vec<mixer_view_model::rides::Ride>> {
+    let (project, playhead, riding) = (screen.project, screen.playhead, screen.riding);
+    let moves = use_memo(move || mixer_view_model::rides::Rides::on(&project.read(), sends_to()));
+    use_memo(move || {
+        let rides = moves.read().at(f64::from(playhead()));
+        let riding = riding.read();
+        if riding.under_way.is_empty() {
+            return rides;
+        }
+        mixer_view_model::rides::held(rides, &project.peek(), sends_to(), &riding.under_way)
+    })
 }
 
 /// The faders and pans this window's hand holds while the song plays, each

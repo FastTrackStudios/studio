@@ -150,7 +150,6 @@ pub(crate) fn lanes(
             collapsed,
             renaming,
             hover: None,
-            automation: heads.automation,
         };
         let mut head_values = crate::tcp::row_values(look, track, at);
         if renaming.is_none()
@@ -1222,8 +1221,6 @@ pub(crate) struct Heads<'a> {
     pub renaming: Option<(track::TrackId, &'a str)>,
     /// The panel's width, as the heads are drawn.
     pub width: f32,
-    /// Automation shown: each row's button for it.
-    pub automation: bool,
 }
 
 /// A shut folder's span as its drums, one waveform each over the rest

@@ -23,8 +23,7 @@
         <Frame name="%icon" w=16 h=16 bind:x="row.icon_x" bind:y="row.icon_y" bind:w="row.icon_size" bind:h="row.icon_size" bind:visible="row.icon" />
         <!-- The top line, left to right: the icon, record, the name, volume,
              pan, routing, FX (the owner, 2026-12-15); mute and solo in the
-             gutter. The row's automation button shows while the window
-             shows automation (ui.automation). -->
+             gutter. The row's automation button: its mode. -->
         <!-- The track's icon (Logic's): a tile in its colour, the glyph of
              its kind (row.icon_kind: 0 audio, 1 instrument, 2 folder, 3
              vocals, 4 drums, 5 guitar), drawn at 24 and scaled to
@@ -48,7 +47,7 @@
              input field ends short of it (#1672). -->
         <Frame name="Envelopes" x=264 y=38 w=22 h=20 bind:visible="h >= 58 && ui.automation">
           <Rectangle name="Face" w=22 h=20 radius=2 fill="#0a0a0c" />
-          <Text name="Mode" x=-4 y=5 w=30 h=12 size=8 text-align="center" bind:text="track.automation" bind:fill="track.automation == \"Trim\" || track.automation == \"Read\" || track.automation == \"Off\" ? #d4d4d8 : #ff9696">Trim</Text>
+          <Text name="Mode" x=-4 y=5 w=30 h=12 size=8 text-align="center" bind:text="track.automation" bind:fill="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : #d4d4d8)))))">Trim</Text>
         </Frame>
         <Frame name="@envelopes" x=264 y=38 w=22 h=20 bind:visible="h >= 58 && ui.automation" />
         <Frame name="Folder tools" bind:x="clamp(row.lead - 2, 56, 164)" y=38 w=34 h=16 bind:visible="h >= 58 && track.folder">

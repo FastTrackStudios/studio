@@ -46,6 +46,16 @@ impl Moving {
     }
 }
 
+/// `played` with the parameters of block `block` a hand holds now where it
+/// holds them.
+pub fn held(played: &mut Played, block: u64, under_way: &[automation_writing::UnderWay]) {
+    for one in under_way.iter().filter(|one| one.address.holder == Holder::Slot(block)) {
+        let Some(value) = one.held else { continue };
+        played.retain(|(id, _)| *id != one.address.parameter);
+        played.push((one.address.parameter.clone(), value));
+    }
+}
+
 /// `values` (plain, one a parameter of `parameters`) with those `played`
 /// where their envelopes put them.
 pub fn show(parameters: &[Parameter], values: &mut [f64], played: &Played) {
