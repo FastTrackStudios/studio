@@ -212,7 +212,7 @@ fn PracticeRow(panel: AudioPanel) -> Element {
     let verdict = verdict(practice.measured_ms);
     let colour = verdict.colour();
     let headline = match (practice.measured_ms, practice.reported_ms) {
-        (Some(measured), _) => format!("{} round trip", ms(measured)),
+        (Some(measured), _) => format!("{} round trip without the patch", ms(measured)),
         (None, Some(reported)) => format!("{} + input (unmeasured)", ms(reported)),
         (None, None) => "Latency: load the rig".to_owned(),
     };

@@ -311,6 +311,8 @@ pub trait LivePatches: Send + Sync {
     fn bypass(&self, patch: &str, block: &str, bypass: bool) -> bool;
     fn bypassed(&self, patch: &str, block: &str) -> Option<bool>;
     fn take_peak(&self) -> f32;
+    /// How late the patch playing is behind the instrument, frames.
+    fn latency(&self) -> u32;
     /// How many blocks the audio side has run (a soak's heartbeat).
     fn blocks(&self) -> u64;
     fn mute_input(&self, muted: bool);

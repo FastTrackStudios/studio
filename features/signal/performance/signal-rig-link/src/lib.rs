@@ -89,6 +89,9 @@ pub struct RigState {
     /// Blocks it has processed.
     #[serde(default)]
     pub blocks: u64,
+    /// How late what's played is heard, frames ([`DeviceHealth`]'s).
+    #[serde(default)]
+    pub round_trip_frames: u32,
 }
 
 /// A block's parameters, for a face: the registry's on the rig's side.
@@ -197,13 +200,14 @@ impl LinkedRig {
     }
 
     /// The rig's answer to [`Command::State`]: which patch plays (another
-    /// controller may have switched), its level.
+    /// controller may have switched), its level, how late it's heard.
     pub fn heard_state(&self, state: &RigState) {
         let mut mirror = lock(&self.mirror);
         if mirror.patches.iter().any(|(id, _)| *id == state.playing) {
             mirror.playing.clone_from(&state.playing);
         }
         mirror.peak = mirror.peak.max(state.peak);
+        mirror.health.round_trip_frames = state.round_trip_frames;
     }
 
     /// The rig's answer to [`Command::Heard`].
@@ -427,10 +431,12 @@ mod tests {
         rig.heard_state(&RigState {
             playing: "b/b".into(),
             peak: 0.5,
+            round_trip_frames: 335,
             ..RigState::default()
         });
         assert_eq!(rig.playing(), "b/b", "another controller switched it");
         assert_eq!(rig.take_peak(), 0.5);
+        assert_eq!(rig.health().round_trip_frames, 335, "a phone shows the rig's own delay");
         rig.heard_state(&RigState {
             playing: "x/x".into(),
             ..RigState::default()

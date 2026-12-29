@@ -310,6 +310,7 @@ impl RigServer {
                     playing: rig.playing(),
                     peak: rig.take_peak(),
                     blocks: 0,
+                    round_trip_frames: rig.health().round_trip_frames,
                 }));
             }
             Command::Heard => return Some(FromRig::Heard(rig.heard())),
