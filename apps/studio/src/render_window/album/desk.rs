@@ -39,6 +39,9 @@ pub(super) fn warnings(set: &Setlist, report: &AlbumReport) -> Vec<(EntryId, Str
             if tail >= 5. {
                 flags.push(format!("{tail:.1} s silent tail"));
             }
+            if let Some(db) = stops_at(&plan.album, m) {
+                flags.push(format!("Still playing where it ends ({db:.0} dB)"));
+            }
             if !m.unavailable.is_empty() {
                 flags.push(if m.unavailable.len() == 1 {
                     format!("Offline · {}", m.unavailable[0].1)
@@ -57,7 +60,11 @@ pub(super) fn warnings(set: &Setlist, report: &AlbumReport) -> Vec<(EntryId, Str
         if !flags.is_empty() {
             issues.push((
                 id,
-                if title.is_empty() { format!("Entry {}", id.0) } else { setlist::song_name(title) },
+                if title.is_empty() {
+                    format!("Entry {}", id.0)
+                } else {
+                    setlist::song_name(title)
+                },
                 flags.join("   /   "),
             ));
         }
@@ -150,8 +157,30 @@ fn album_preflight_links_the_right_song_and_ignores_a_previous_set() {
     for warning in ["ISRC", "Out of date", "39.0 s", "Tape", "+0.3 dBTP"] {
         assert!(issues[0].2.contains(warning));
     }
+    assert!(!issues[0].2.contains("Still playing"));
     report.setlist = "another".into();
     let other = warnings(&set, &report);
     assert!(!other[0].2.contains("Out of date"));
     assert!(!other[0].2.contains("Tape"));
+}
+
+#[test]
+fn album_preflight_says_when_a_song_stops_while_it_is_still_playing() {
+    let measured = |waveform: &[u8]| -> render::AlbumMeasurement {
+        serde_json::from_value(serde_json::json!({
+            "entry":2,"title":"Intro","artist":"","isrc":"","chain":[],"from":0.0,"to":47.0,"last_sound":47.0,"waveform":waveform,
+            "loudness":{"integrated_lufs":-15.0,"short_term_max_lufs":-13.0,"range_lu":4.0,"true_peak_dbtp":-1.3,"peak_dbfs":-1.4}
+        }))
+        .unwrap()
+    };
+    let cut = setlist::AlbumTrack::default();
+    let faded = setlist::AlbumTrack {
+        fade_out_ms: 3000,
+        ..Default::default()
+    };
+    let db = stops_at(&cut, &measured(&[255, 200, 64, 3])).expect("cut off, whatever little the last slice holds");
+    assert!((db + 24.).abs() < 0.1, "{db}");
+    assert_eq!(stops_at(&faded, &measured(&[255, 200, 64, 64])), None, "a fade is an ending");
+    assert_eq!(stops_at(&cut, &measured(&[255, 60, 12, 6])), None, "rung out");
+    assert_eq!(stops_at(&cut, &measured(&[])), None);
 }
