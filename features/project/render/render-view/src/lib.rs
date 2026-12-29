@@ -240,14 +240,15 @@ fn SetupPage(
                 {choices("Bounds", &OVER, now.over, move |over| setup.write().over = over)}
             }
             if seconds {
+                // Not "number": the window's renderer draws no text in one.
                 div { style: "display:flex; gap:8px; align-items:center; padding-left:104px;",
                     label { "Start (s) "
-                        input { r#type: "number", min: "0", step: "any", value: "{now.start}",
+                        input { r#type: "text", inputmode: "decimal", "data-render-start": "", value: "{now.start}",
                             style: "width:108px; padding:4px; background:{GROUND}; color:{INK}; border:1px solid {RIM};",
                             oninput: move |event| setup.write().start = event.value() }
                     }
                     label { "End (s) "
-                        input { r#type: "number", min: "0", step: "any", value: "{now.end}",
+                        input { r#type: "text", inputmode: "decimal", "data-render-end": "", value: "{now.end}",
                             style: "width:108px; padding:4px; background:{GROUND}; color:{INK}; border:1px solid {RIM};",
                             oninput: move |event| setup.write().end = event.value() }
                     }
