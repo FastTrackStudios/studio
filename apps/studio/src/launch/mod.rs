@@ -546,13 +546,16 @@ pub fn main_as(product: Product) -> ExitCode {
             .ok()
             .or_else(|| remembered.as_ref().and_then(|last| last.env(name)))
     };
-    match run(&args, &env) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(why) => {
-            eprintln!("{}: {why}", product.name().to_lowercase());
-            ExitCode::FAILURE
-        }
+    let ended = run(&args, &env);
+    if let Err(why) = &ended {
+        eprintln!("{}: {why}", product.name().to_lowercase());
     }
+    #[cfg(all(target_os = "linux", feature = "window"))]
+    if finishing::had_windows() {
+        drop(_telemetry);
+        finishing::end(ended.is_ok());
+    }
+    if ended.is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
 fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {

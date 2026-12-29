@@ -1,0 +1,21 @@
+<Document id="2dc0c14c-2a1c-5376-bf01-db8f1876c5b2">
+  <Page name="Surface" id="f45cff7b-b0f7-5c45-988b-5e7256fa1192">
+    <Frame name="A microphone in a strip" id="7d99f6af-9cb5-568b-8756-bfce014782a8" w=94 h=96>
+      <Frame name="picture" id="1df55dee-3b69-52e0-b779-853c0452f9c8" x=6 y=4 w=81 h=84 radius=9 clip=true fill="#111111">
+        <Frame name="from where" id="3fc0fe41-f031-551f-bc65-d410c4551989" x=-3.1799999999999997 y=-1.6799999999999997 w=87.36 h=87.36>
+          <Frame name="second" id="7581b071-8610-5ac4-bff8-079184254162" w=87.36 h=87.36 control={{"kind":{"Curve":{"inputs":[{"name":"pattern_1","source":{"Param":{"addr":"mic/pattern1"}}},{"name":"axis_1","source":{"Param":{"addr":"mic/axis1"}}},{"name":"pattern_2","source":{"Param":{"addr":"mic/pattern2"}}},{"name":"axis_2","source":{"Param":{"addr":"mic/axis2"}}},{"name":"dual","source":{"Param":{"addr":"mic/dual"}}},{"name":"stereo","source":{"Param":{"addr":"mic/stereo180"}}},{"name":"link","source":{"Param":{"addr":"mic/link"}}},{"name":"solo","source":{"Param":{"addr":"mic/solo"}}}],"provider":"mic.pattern","series":"second","style":"Line","x":{"Linear":{"max":1.12,"min":-1.12}},"y":{"curve":"Linear","max":1.12,"min":-1.12}}},"slots":[{"node":"640a849c-3e4e-5982-9d41-3ba56b461f55","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="line" id="640a849c-3e4e-5982-9d41-3ba56b461f55" w=87.36 h=87.36 stroke="#c8c8c899" stroke-cap="round" stroke-join="round" />
+          </Frame>
+          <Frame name="first" id="698c7b9b-65be-5f61-9c39-575796eac942" w=87.36 h=87.36 control={{"kind":{"Curve":{"inputs":[{"name":"pattern_1","source":{"Param":{"addr":"mic/pattern1"}}},{"name":"axis_1","source":{"Param":{"addr":"mic/axis1"}}},{"name":"pattern_2","source":{"Param":{"addr":"mic/pattern2"}}},{"name":"axis_2","source":{"Param":{"addr":"mic/axis2"}}},{"name":"dual","source":{"Param":{"addr":"mic/dual"}}},{"name":"stereo","source":{"Param":{"addr":"mic/stereo180"}}},{"name":"link","source":{"Param":{"addr":"mic/link"}}},{"name":"solo","source":{"Param":{"addr":"mic/solo"}}}],"provider":"mic.pattern","series":"first","style":{"Area":{"baseline":0.0}},"x":{"Linear":{"max":1.12,"min":-1.12}},"y":{"curve":"Linear","max":1.12,"min":-1.12}}},"slots":[{"node":"0eb1eaf1-e85a-55cb-accb-991bca696bc4","role":"Area"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="area" id="0eb1eaf1-e85a-55cb-accb-991bca696bc4" w=87.36 h=87.36 fill="#cdb9a066" />
+          </Frame>
+          <Frame name="first" id="d62238cd-0662-5f52-ac80-ab467eed8294" w=87.36 h=87.36 control={{"kind":{"Curve":{"inputs":[{"name":"pattern_1","source":{"Param":{"addr":"mic/pattern1"}}},{"name":"axis_1","source":{"Param":{"addr":"mic/axis1"}}},{"name":"pattern_2","source":{"Param":{"addr":"mic/pattern2"}}},{"name":"axis_2","source":{"Param":{"addr":"mic/axis2"}}},{"name":"dual","source":{"Param":{"addr":"mic/dual"}}},{"name":"stereo","source":{"Param":{"addr":"mic/stereo180"}}},{"name":"link","source":{"Param":{"addr":"mic/link"}}},{"name":"solo","source":{"Param":{"addr":"mic/solo"}}}],"provider":"mic.pattern","series":"first","style":"Line","x":{"Linear":{"max":1.12,"min":-1.12}},"y":{"curve":"Linear","max":1.12,"min":-1.12}}},"slots":[{"node":"346cdfa5-8b4c-58a7-a919-02c6870fb48b","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="line" id="346cdfa5-8b4c-58a7-a919-02c6870fb48b" w=87.36 h=87.36 stroke="#f2e8da" stroke-weight=1.4 stroke-cap="round" stroke-join="round" />
+          </Frame>
+        </Frame>
+        <Rectangle name="across" id="74be0030-64d7-516c-bf4b-5acfee3c0c8c" y=41.7 w=81 h=0.6 fill="#d8d8d829" />
+        <Rectangle name="ahead" id="c9569c01-2c79-5f18-b7d1-820a65de1c51" x=40.2 w=0.6 h=84 fill="#d8d8d829" />
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

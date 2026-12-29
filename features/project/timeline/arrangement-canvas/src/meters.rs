@@ -125,6 +125,7 @@ fn a_turn_repaints_only_the_held_controls_and_release_reveals_the_original() {
         key: 1,
         values: theme::pages::Values::new().num("track.volume", 1.).num("track.pan", 0.),
         meter: None,
+        at_height: None,
     };
     let other = crate::Head {
         strip: Some("5".into()),
