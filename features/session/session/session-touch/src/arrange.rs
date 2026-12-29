@@ -21,6 +21,7 @@ use track::TrackId;
 use transport::TransportAction;
 
 use crate::icon::{I, Icon};
+use crate::mix::colour_of;
 use crate::{NowBar, Touch, places, play};
 
 /// A lane's height, px.
@@ -56,7 +57,16 @@ pub struct Lane {
     pub depth: u32,
     /// A group: whether it's shut.
     pub shut: Option<bool>,
+    /// A shut group's colour, under all that's drawn as it: the items' own
+    /// are their edges.
+    pub ground: Option<String>,
     pub blocks: Vec<Block>,
+}
+
+impl Lane {
+    fn ground_style(&self) -> String {
+        self.ground.as_ref().map_or_else(String::new, |ground| format!(" --g:{ground};"))
+    }
 }
 
 /// An item, as its lane draws it.
@@ -198,7 +208,7 @@ pub fn lanes(project: &ProjectState, shut: &BTreeSet<TrackId>) -> Vec<Lane> {
             .map(move |item| Block {
                 start: item.position,
                 length: item.length,
-                colour: format!("#{:06x}", item.color.or(colour).unwrap_or(0x4d_6f94) & 0xff_ffff),
+                colour: colour_of(item.color.or(colour)),
                 muted: item.muted,
                 waves: Wave::of(item).map(Heard::from).into_iter().collect(),
             })
@@ -215,11 +225,13 @@ pub fn lanes(project: &ProjectState, shut: &BTreeSet<TrackId>) -> Vec<Lane> {
             }
             continue;
         }
+        let is_shut = folders.contains(&track).then(|| shut.contains(&track));
         lanes.push(Lane {
             track,
             name: strip.name.clone(),
             depth: strip.depth,
-            shut: folders.contains(&track).then(|| shut.contains(&track)),
+            shut: is_shut,
+            ground: (is_shut == Some(true)).then(|| colour_of(strip.color)),
             blocks: here,
         });
     }
@@ -543,7 +555,7 @@ pub fn ArrangePage(width: f64) -> Element {
                     }
                 }
                 for (n, lane) in lanes.iter().enumerate() {
-                    div { key: "{lane.track.0}", class: "st-lane", "data-touch-lane": "{lane.name}", style: "top:{RULER + LANE * n as f64}px; height:{LANE}px;",
+                    div { key: "{lane.track.0}", class: "st-lane", "data-touch-lane": "{lane.name}", style: "top:{RULER + LANE * n as f64}px; height:{LANE}px;{lane.ground_style()}",
                         for (k, block) in in_sight(&lane.blocks, from, to, z).into_iter().enumerate() {
                             span {
                                 key: "{k}",
