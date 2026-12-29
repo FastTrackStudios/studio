@@ -148,6 +148,8 @@ impl Engine {
     /// output's loss is mended while playing: opening an input again would
     /// cut what's heard.
     pub fn keep_device(&self) {
+        use jobs::Jobs as _;
+        let _ = self.sound_warning(&self.jobs.list());
         use transport::Transport as _;
         // Slept in the middle of a song and woken: as silent that long, and
         // it's not to burst out on its own.

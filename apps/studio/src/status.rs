@@ -8,6 +8,7 @@ use jobs::{Job, Jobs as _};
 pub(crate) struct Status {
     pub open: Signal<bool>,
     jobs: Signal<Vec<Job>>,
+    pub(crate) standstill: Signal<Option<String>>,
     device: Signal<Device>,
     pub overload: Signal<Option<(track::TrackId, u32)>>,
     pub read_until: Signal<Option<f64>>,
@@ -27,6 +28,10 @@ impl Status {
         let Some(hub) = &screen.platform.hub else { return };
         let engine = hub.borrow().engine().clone();
         let jobs = engine.jobs.list();
+        let warning = engine.sound_warning(&jobs);
+        if *self.standstill.peek() != warning {
+            self.standstill.set(warning);
+        }
         if *self.jobs.peek() != jobs {
             self.jobs.set(jobs);
         }
@@ -337,7 +342,8 @@ pub(crate) fn Bar() -> Element {
         }
     });
     let list = list();
-    let urgent = !list.urgent.is_empty();
+    let stalled = (screen.status.standstill)();
+    let urgent = !list.urgent.is_empty() || stalled.is_some();
     let labels = list.urgent.iter().chain(list.other.iter().filter(|_| !stage)).collect::<Vec<_>>();
     let mut summary = labels.iter().take(2).map(|s| s.as_str()).collect::<Vec<_>>().join("   ·   ");
     if labels.len() > 2 {
@@ -364,7 +370,9 @@ pub(crate) fn Bar() -> Element {
                         style: "flex:1; min-width:0; display:flex; align-items:center; gap:18px; padding:0 10px; white-space:nowrap; \
                                 font-size:12px; color:{chrome.text_dim.css()}; background:transparent; cursor:pointer;",
                         onclick: move |_| open.toggle(),
-                        if !stage { Activity {} }
+                        if let Some(warning) = stalled {
+                            span { "data-testid":"sound-standstill", style:"color:{tone.css()};flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left;", "{warning}" }
+                        } else if !stage { Activity {} }
                         if !summary.is_empty() {
                             span { style: "color:{tone.css()}; overflow:hidden; text-overflow:ellipsis;", "●   {summary}" }
                         }
