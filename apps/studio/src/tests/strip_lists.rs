@@ -907,6 +907,27 @@ fn snapshot_window_recalls_only_ticked_kinds_in_one_undo() {
     assert!(window.find("[data-mix-versions]").is_none());
 }
 
+/// What was opened over the panels goes first, wherever the focus is: what's
+/// picked under it stays picked.
+#[test]
+fn escape_puts_away_the_snapshots_and_the_steps_before_whats_picked() {
+    let (_room, _studio, mut window, screen) = mixing();
+    window.in_runtime(|| {
+        screen.run_command(key_bindings::Command::MixVersions);
+        let mut steps = screen.status.steps_open;
+        steps.set(true);
+    });
+    settle(&mut window, 100.);
+    let there = |window: &headless_window::Headless| ["[data-mix-versions]", "[data-testid=steps]"].map(|list| window.find(list).is_some());
+    assert_eq!(there(&window), [true, true]);
+    let escape = || crate::keys::chord("Escape", false, false, false, false).expect("a key");
+    for (at, left) in [(200., [false, true]), (300., [false, false])] {
+        assert!(window.in_runtime(|| screen.key(escape(), false, false)));
+        settle(&mut window, at);
+        assert_eq!(there(&window), left);
+    }
+}
+
 #[test]
 fn the_effect_window_offers_scale_presets_and_comparison_on_the_current_insert() {
     let (_room, _studio, mut window, _screen) = an_effects_window();

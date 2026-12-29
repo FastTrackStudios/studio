@@ -2008,6 +2008,27 @@ impl Screen {
         }
     }
 
+    /// What was opened over the panels, put away: the mix snapshots, then
+    /// the list of steps; false with neither.
+    fn close_top_list(&self) -> bool {
+        let mut steps = self.status.steps_open;
+        if *self.versions.peek() {
+            self.run_action(
+                mixer::MixerViewAction::MixVersions {
+                    operation: mixer::view::VersionOperation::Close,
+                    id: None,
+                }
+                .into(),
+            );
+            return true;
+        }
+        if *steps.peek() {
+            steps.set(false);
+            return true;
+        }
+        false
+    }
+
     /// The effect's window drawn over the others, closed; false with none.
     fn close_top_effect(&self) -> bool {
         let Some(dock) = self.dock.get() else { return false };
@@ -2428,13 +2449,13 @@ impl Screen {
             let mut selected = self.hit_selection;
             selected.write().cleared_auto = false;
         }
-        // Escape puts the effect's window on top away first, once no
-        // sequence is waiting for it.
+        // Escape puts what lies over the panels away first, then the
+        // effect's window on top, once no sequence is waiting for it.
         if chord.key == "escape"
             && chord.modifiers == key_bindings::Modifiers::default()
             && !repeat
             && self.sequence.borrow().pending().0.is_empty()
-            && self.close_top_effect()
+            && (self.close_top_list() || self.close_top_effect())
         {
             return true;
         }
