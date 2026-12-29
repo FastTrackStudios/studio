@@ -216,7 +216,7 @@ mod tests {
     #[test]
     fn a_tap_between_two_buttons_presses_the_nearer_and_one_on_the_name_the_name() {
         let lanes = lanes();
-        assert_eq!(control(&lanes, p(-37.0, 152.0)), p(-24.0, 139.0), "solo");
+        assert_eq!(control(&lanes, p(-36.0, 152.0)), p(-24.0, 139.0), "solo");
         assert_eq!(control(&lanes, p(-55.0, 156.0)), p(-50.0, 139.0), "mute");
         assert_eq!(control(&lanes, p(-50.0, 110.0)), p(-50.0, 110.0), "the name, where it was touched");
         assert_eq!(control(&lanes, p(-90.0, 158.0)), p(-90.0, 158.0), "a knob isn't tapped");

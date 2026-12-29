@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use dioxus::html::point_interaction::InteractionLocation;
+use dioxus::html::InteractionLocation as _;
 use timeline::TimelineAction;
 use timeline_view_model::fingers::seen::{Room, Seen, eased};
 use timeline_view_model::fingers::{Fingers, Fling, REST_MS, Said, TWICE_MS, aim};
@@ -77,11 +77,8 @@ struct Kept {
 
 /// The fingers down now, in the window.
 fn points(event: &TouchEvent) -> Vec<Point> {
-    let place = |touch: dioxus::html::TouchPoint| {
-        let at = touch.client_coordinates();
-        Point { x: at.x, y: at.y }
-    };
-    event.touches().into_iter().map(place).collect()
+    let touches = event.touches().into_iter().map(|finger| finger.client_coordinates());
+    touches.map(|at| Point { x: at.x, y: at.y }).collect()
 }
 
 impl Hand {

@@ -477,7 +477,7 @@ mod tests {
         let mut fingers = Fingers::default();
         let said = dragged(&mut fingers, (p(200.0, 300.0), p(300.0, 300.0)), HOLD_MS * 2.0, false);
         assert!(!said.iter().any(|said| matches!(said, Said::Took(_))));
-        assert!(scrolled(&said).x > 80.0);
+        assert_eq!(scrolled(&said).x, 80.0, "all but the step that told it from a tap");
     }
 
     #[test]

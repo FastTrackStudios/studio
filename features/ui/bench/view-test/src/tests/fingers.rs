@@ -12,8 +12,18 @@ use transport::TransportAction;
 use view_fixtures::song;
 use view_shell::View;
 
+/// In a window too small for all of it: there's somewhere to scroll.
 fn opened() -> Mounted {
-    let mut view = Mounted::sized(View::Arrangement, view_fixtures::song(), (1600, 900));
+    sized((1600, 900))
+}
+
+/// With every track, and the harmony's item (24 s to 40 s), on screen.
+fn opened_whole() -> Mounted {
+    sized((5120, 1440))
+}
+
+fn sized(window: (u32, u32)) -> Mounted {
+    let mut view = Mounted::sized(View::Arrangement, view_fixtures::song(), window);
     view.applied();
     view
 }
@@ -69,9 +79,9 @@ fn a_finger_scrolls_the_tracks_up_and_down() {
     let at = view.at(6.0, song::BASS);
     let before = view.timeline().view;
     view.finger_down(1, at);
-    slid(&mut view, 1, at, (0.0, -100.0));
+    slid(&mut view, 1, at, (0.0, -120.0));
     let after = view.timeline().view;
-    assert!((after.top - before.top - 90.0).abs() < 1.0, "{} after {}", after.top, before.top);
+    assert!((after.top - before.top - 108.0).abs() < 1.0, "{} after {}", after.top, before.top);
     assert_eq!(after.scroll, before.scroll, "and not sideways");
 }
 
@@ -117,7 +127,7 @@ fn two_fingers_spread_up_and_down_make_the_tracks_taller() {
 
 #[test]
 fn a_tap_places_the_playhead_and_a_scroll_does_not() {
-    let mut view = opened();
+    let mut view = opened_whole();
     let at = view.at(6.0, song::HARMONY);
     view.finger_down(1, at).finger_up(1);
     let placed = edits(&mut view).into_iter().any(|edit| matches!(edit, Edit::Transport(TransportAction::Seek { .. })));
@@ -158,7 +168,7 @@ fn a_second_finger_lets_go_of_what_is_held_unchanged() {
 
 #[test]
 fn a_long_press_selects_the_item_under_it() {
-    let mut view = opened();
+    let mut view = opened_whole();
     let harmony = item::ItemId(1101);
     let on_it = view.at(26.0, song::HARMONY);
     view.finger_down(1, on_it).wait(REST_MS + 60);
@@ -169,7 +179,7 @@ fn a_long_press_selects_the_item_under_it() {
 
 #[test]
 fn two_taps_bring_an_item_near_and_two_more_go_back() {
-    let mut view = opened();
+    let mut view = opened_whole();
     let before = view.timeline().view;
     let twice = |view: &mut Mounted| {
         let at = view.at(30.0, song::HARMONY);
