@@ -632,7 +632,9 @@ chip at the right of the status bar.
   its person is told where. A page in a browser says to make the last changes
   again. A page from before 26.12.4 stays on the old song by itself: home finds
   it (`Door::finds_one_behind`) and leads it to the song, with a word on what
-  became of its changes (`Open::for_one_behind`).
+  became of its changes (`Open::for_one_behind`). With no song open yet, home's
+  door names no session to anyone: the song stays on the device as it was, says
+  that it was closed there, and goes on once it's open again.
 - **One side newer than the other.** A word that isn't known is passed over; the
   page says it's out of date and to load it again, an app says to update it.
 - **A song takes nothing but changes to itself.** Home looks at what a copy says

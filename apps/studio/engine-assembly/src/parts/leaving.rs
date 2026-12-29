@@ -39,6 +39,10 @@ impl session_link::door::Home for SongOpen {
         self.0.which().1
     }
 
+    fn is_open(&self) -> bool {
+        self.0.folder().is_some()
+    }
+
     fn has(&self, document: u64, version: &sync::Version) -> Option<bool> {
         self.0.has_of(document, version)
     }

@@ -1138,6 +1138,61 @@ fn what_is_done_while_home_is_away_is_kept_and_said() {
     }
 }
 
+/// Home is started again and opens no song by itself: a device in the last
+/// one keeps it as it was (it's said there that it was closed), and follows
+/// once it's opened again. What was done meanwhile is kept, and said once.
+#[test]
+fn a_song_closed_at_home_stays_on_the_device_until_its_open_again() {
+    type Alone = fn(&mut Running);
+    let nothing: Alone = |_| {};
+    let cases: [(&str, Alone, Alone, usize); 4] = [
+        ("nothing", nothing, nothing, 0),
+        ("in the window, with home away", |guest| guest.add(3, "mine"), nothing, 1),
+        ("in the window, with the song closed", nothing, |guest| guest.add(3, "mine"), 1),
+        (
+            "by an agent, with the song closed",
+            nothing,
+            |guest| add_by_agent(guest, 3, "mine"),
+            1,
+        ),
+    ];
+    for keeps_songs in [true, false] {
+        for (case, away, closed, lost) in cases {
+            let case = format!("{case}, keeps songs: {keeps_songs}");
+            let root = tempfile::tempdir().unwrap();
+            let [a, _] = songs(root.path());
+            let network = FakeNetwork::new();
+            let far = Far::to(&network);
+            let folder = root.path().join("device");
+            let mut home = home_at(&network, &a);
+            far.comes(&Arc::new(home.engine.door()));
+            let mut guest = Running::on(Arc::new(far.clone()), device(&folder, keeps_songs), 2, connect());
+            as_time_goes_by(&mut [&mut home, &mut guest]);
+            far.goes();
+            away(&mut guest);
+            as_time_goes_by(&mut [&mut guest]);
+            drop(home);
+
+            let mut home = Running::on(Arc::new(network.clone()), common::engine(), 1, ConnectionAction::Share);
+            far.comes(&Arc::new(home.engine.door()));
+            as_time_goes_by(&mut [&mut home, &mut guest]);
+            closed(&mut guest);
+            as_time_goes_by(&mut [&mut home, &mut guest]);
+            assert!(home.tracks().iter().all(Vec::is_empty), "{case}");
+            for tracks in guest.tracks() {
+                assert_eq!(tracks.len(), 1 + lost, "it stays as it was, {case}: {tracks:?}");
+            }
+
+            home.engine.open(&a).unwrap();
+            as_time_goes_by(&mut [&mut home, &mut guest]);
+            assert_eq!(home.tracks(), [["A1"], ["A1"]], "{case}");
+            assert_eq!(guest.tracks(), [["A1"], ["A1"]], "{case}");
+            let (kept, said) = kept_and_said(&guest, &folder);
+            assert_eq!((kept, said.len()), (lost, lost), "{case}, {said:?}");
+        }
+    }
+}
+
 /// Back to one's own song, or off the session alone, with the line down:
 /// what was done in the window meanwhile is in no copy but the window's, and
 /// is kept as that goes for the next song.
