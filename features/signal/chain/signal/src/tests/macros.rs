@@ -221,24 +221,43 @@ fn a_rounded_value_is_not_a_new_middle() {
     );
 }
 
-/// An EQ band that isn't on: on with the first turn, off again back where it
-/// was.
+/// An EQ band that isn't on, with what a band taken away left behind: on
+/// with the first turn, at its frequency and from no gain at all; turned
+/// back, everything is as it was.
 #[test]
-fn a_switch_is_thrown_by_the_first_turn() {
-    let on = MacroTarget {
+fn a_band_that_is_off_comes_on_with_the_first_turn() {
+    let apart = |param: &str, min: f32, max: f32, was: f64| MacroTarget {
         block: "2".into(),
-        param: "on_3".into(),
-        min: 0.0,
-        max: 1.0,
-        middle: Some(Middle { knob: half(), value: 0.0 }),
-        switch: true,
+        param: param.into(),
+        min,
+        max,
+        middle: Some(Middle { knob: half(), value: was }),
+        apart: true,
         ..threshold(half())
     };
-    let before = chain(vec![on], half());
-    for to in [0.0, 0.49, 0.51, 1.0] {
-        assert_eq!(now(&turn(&before, to), "2", "on_3"), 1.0, "{to}");
+    let targets = vec![
+        apart("gain_3", -12.0, 12.0, 4.0),
+        apart("on_3", 1.0, 1.0, 0.0),
+        apart("freq_3", 95.0, 95.0, 400.0),
+    ];
+    let mut before = chain(targets, half());
+    before.lanes[0].blocks[1].params.extend([("gain_3".into(), 4.0), ("freq_3".into(), 400.0)]);
+    let band = |chain: &Chain| ["gain_3", "on_3", "freq_3"].map(|param| now(chain, "2", param));
+    for (to, gain) in [(0.0, -12.0), (0.25, -6.0), (0.75, 6.0), (1.0, 12.0)] {
+        assert_eq!(band(&turn(&before, to)), [gain, 1.0, 95.0], "{to}");
     }
+    assert!(now(&turn(&before, 0.501), "2", "gain_3").abs() < 0.1, "it starts from nothing");
     assert_eq!(turn(&turn(&before, 0.7), 0.5), before);
+    // Its frequency and its gain moved by hand are the owner's.
+    let mut by_hand = turn(&before, 0.75);
+    by_hand.lanes[0].blocks[1].params.extend([("gain_3".into(), 2.0), ("freq_3".into(), 80.0)]);
+    let on = turn(&by_hand, 0.751);
+    let [gain, on_3, freq] = band(&on);
+    assert!((gain - 2.0).abs() < 0.1, "no jump: {gain}");
+    assert_eq!([on_3, freq], [1.0, 80.0]);
+    // Switched off by hand, the next turn is heard.
+    by_hand.lanes[0].blocks[1].params.insert("on_3".into(), 0.0);
+    assert_eq!(now(&turn(&by_hand, 0.8), "2", "on_3"), 1.0);
 }
 
 /// Another track's effect and a strip's own control: kept by the chain,

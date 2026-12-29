@@ -149,10 +149,12 @@ pub struct MacroTarget {
     /// evenly in ratio (a frequency, a time, a fader's gain).
     #[serde(default, skip_serializing_if = "is_linear")]
     pub taper: Taper,
-    /// Not swept but switched: `max` wherever the knob is but its middle (an
-    /// EQ band that comes on with the first turn).
+    /// At its middle it is apart: the parameter is left as it was there (an
+    /// EQ band that is off), and anywhere else it runs from `min` to `max` as
+    /// if there were no middle. With both the same it is switched: the band
+    /// comes on, at its frequency, with the first turn.
     #[serde(default, skip_serializing_if = "core::ops::Not::not")]
-    pub switch: bool,
+    pub apart: bool,
 }
 
 fn is_linear(taper: &Taper) -> bool {
@@ -233,8 +235,8 @@ impl MacroTarget {
         if knob == at {
             return value;
         }
-        if self.switch {
-            return f64::from(self.max);
+        if self.apart {
+            return between(self.taper, f64::from(self.min), f64::from(self.max), knob.get());
         }
         let (low, high) = self.ends(value);
         let (from, to, share) = if knob < at {
@@ -257,15 +259,25 @@ impl MacroTarget {
 
     /// This target with its middle where the parameter is `now`, if someone
     /// has moved it since the knob, at `knob`, last set it. One with no
-    /// middle has none to move; a switch thrown by hand comes on again.
+    /// middle has none to move. One switched keeps what it was switched to by
+    /// hand (a band's frequency); switched back, it comes on again.
     #[must_use]
     pub fn settled(mut self, knob: Normalized, now: f64) -> Self {
-        if self.middle.is_some() && !self.switch {
-            let left = self.value_at(knob);
-            let (low, high) = self.ends(left);
-            if (now - left).abs() > SAME * (high - low).abs().max(f64::MIN_POSITIVE) {
-                self.middle = Some(Middle { knob, value: now });
+        let Some(middle) = self.middle else { return self };
+        let left = self.value_at(knob);
+        let (low, high) = self.ends(left);
+        if (now - left).abs() <= SAME * (high - low).abs().max(left.abs()).max(f64::MIN_POSITIVE) {
+            return self;
+        }
+        if self.apart && self.min.to_bits() == self.max.to_bits() {
+            if (now - middle.value).abs() > SAME * now.abs() {
+                #[allow(clippy::cast_possible_truncation)]
+                let now = now as f32;
+                (self.min, self.max) = (now, now);
             }
+        } else {
+            self.apart = false;
+            self.middle = Some(Middle { knob, value: now });
         }
         self
     }
