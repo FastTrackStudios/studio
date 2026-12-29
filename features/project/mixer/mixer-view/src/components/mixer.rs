@@ -99,6 +99,7 @@ pub fn MixerPanel(
         }
     }
     mixer_store::use_missing_ports(&mut strips);
+    let levels_shown = mixer_store::use_meters();
     use_strips(use_track_store(), strips.clone());
 
     // Shut folders: the timeline's when there is one, the panel's own when not.
@@ -405,6 +406,7 @@ pub fn MixerPanel(
     let apply = {
         let (shown, song, gripped, grouped) = (shown.clone(), song.clone(), gripped.clone(), grouped.clone());
         let aimed_now = aimed.clone();
+        let levels_shown = levels_shown.clone();
         move |effects: tool_host::host::Effects<pointer::Act>, at: (f64, f64)| {
             // A held control drawn at its value, on its strip and on those
             // that follow it; which strips those are.
@@ -466,6 +468,16 @@ pub fn MixerPanel(
                 match act {
                     // A press where a track sends nothing makes no send.
                     pointer::Act::Edit(edit) | pointer::Act::EditAlone(edit) if nothing_sent(&song, sends_to, &edit) => {}
+                    pointer::Act::Reset { edit, .. } if nothing_sent(&song, sends_to, &edit) => {}
+                    pointer::Act::Reset { guid, drag, edit } => {
+                        let edit = match (&sent, mixer_view_model::id_of(&guid)) {
+                            (Some(_), _) if mixer_view_model::faders::is_of_a_send(&edit) => edit,
+                            (_, Some(id)) => gang::put_back(&song, &picked, id, drag, edit),
+                            (_, None) => edit,
+                        };
+                        run(execute, "mixer", edit);
+                    }
+                    pointer::Act::ClearClips => levels_shown.clear_clips(),
                     pointer::Act::Edit(edit) => run(execute, "mixer", grouped(edit, false)),
                     pointer::Act::EditAlone(edit) => run(execute, "mixer", grouped(edit, true)),
                     pointer::Act::Set { guid, drag, value, alone } => {

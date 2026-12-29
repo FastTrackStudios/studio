@@ -522,6 +522,8 @@ pub struct Screen {
     /// Panels hidden by their key (X: the mixer), each with the layout it
     /// was hidden from: what the next press puts back.
     hidden: Rc<RefCell<Vec<Hidden>>>,
+    /// The browser and the inspector in a small window.
+    beside: Rc<Beside>,
     /// The engine's peak store's version as last seen: what the
     /// arrangement's waveforms watch (with an engine in this process).
     pub peaks: Signal<u64>,
@@ -866,6 +868,7 @@ impl Screen {
             dock: Rc::new(Cell::new(None)),
             docked: Signal::new(0),
             hidden: Rc::default(),
+            beside: Rc::default(),
             peaks: Signal::new(0),
             peak_zoom: Signal::new(0),
             peaks_told: Rc::new(Cell::new(f64::NEG_INFINITY)),
@@ -1969,7 +1972,8 @@ impl Screen {
                     )
                 })
         {
-            dock.edit(|space| show_or_hide_beside(space, kind));
+            self.beside.last(kind);
+            dock.edit(|space| show_or_hide_beside(space, kind, self.beside.small.get()));
             self.redraw();
             return Ok(());
         }
@@ -2013,6 +2017,28 @@ impl Screen {
         drop(hidden);
         self.redraw();
         Ok(())
+    }
+
+    /// The window is a laptop's now, or isn't any more: the browser and the
+    /// inspector took two fifths of one, so it shows one of them, the one
+    /// opened last. The other comes back with the room.
+    pub(crate) fn window_is(&self, small: bool) {
+        if self.beside.small.replace(small) == small {
+            return;
+        }
+        let Some(dock) = self.dock.get() else { return };
+        let showing = beside(&dock.space());
+        let made_room = self.beside.made_room.replace(small && showing == [true; 2]);
+        let changes = match (small, showing) {
+            (true, [true, true]) => LEFT_GROUP.into_iter().find(|kind| *kind != self.beside.last.get()),
+            (false, [true, false]) if made_room => Some(LEFT_GROUP[1]),
+            (false, [false, true]) if made_room => Some(LEFT_GROUP[0]),
+            _ => None,
+        };
+        if let Some(kind) = changes {
+            dock.edit(|space| show_or_hide_beside(space, kind, false));
+            self.redraw();
+        }
     }
 
     /// Close the whole panel when an edit takes its insert away. Redo
@@ -5329,6 +5355,15 @@ pub fn App() -> Element {
     // Every press in the window, for an open menu to shut on.
     let mut presses = use_signal(|| 0_u64);
     use_context_provider(|| components::WindowPresses(presses));
+    // What a button in a panel drops over the whole window, and how big that is.
+    use_context_provider(components::WindowMenu::new);
+    let viewport: Option<Viewport> = try_use_context();
+    let given: WindowSize = try_use_context().unwrap_or_default();
+    let room = use_memo(move || viewport.map_or((f64::from(given.0), f64::from(given.1)), |size| (size.0)()));
+    use_context_provider(|| components::WindowRoom(room.into()));
+    let small = use_small_window();
+    let sized = screen.clone();
+    use_effect(move || sized.window_is(small()));
     let over = use_context_provider(|| screen.over.clone());
     // The window's body, focused again when a menu that had the keys goes.
     let mut body = use_signal(|| None::<std::rc::Rc<MountedData>>);
@@ -5470,6 +5505,7 @@ pub fn App() -> Element {
                     move |password: String| screen.choose_link_mode_with(crate::link_mode::Choice::Remote, Some(&password))
                 },
             }
+            components::WindowMenuHere {}
         }
     }
 }
@@ -5952,7 +5988,7 @@ fn catalog() -> Catalog {
             "MIX",
             Place::Edge(Side::Bottom),
             Chrome::Bare,
-            |_| rsx! { MixerPanelHere {} },
+            |_| rsx! { MixerInDock {} },
         ),
         kind(
             "browser",
@@ -7266,6 +7302,43 @@ fn open_or_shut_in_its_group(space: &mut Dockspace, kind: &str) {
 /// The left group, outermost first: the browser, the inspector.
 const LEFT_GROUP: [&str; 2] = ["browser", "inspector"];
 
+/// The left group in a small window: one of its panels at a time.
+#[derive(Debug)]
+struct Beside {
+    small: std::cell::Cell<bool>,
+    /// The panel shown or hidden last.
+    last: std::cell::Cell<&'static str>,
+    /// Both were showing as the window got small, and one made room.
+    made_room: std::cell::Cell<bool>,
+}
+
+impl Default for Beside {
+    fn default() -> Beside {
+        Beside {
+            small: false.into(),
+            last: LEFT_GROUP[0].into(),
+            made_room: false.into(),
+        }
+    }
+}
+
+impl Beside {
+    fn last(&self, kind: &str) {
+        self.last.set(LEFT_GROUP[usize::from(kind == LEFT_GROUP[1])]);
+    }
+}
+
+/// Which of the left group show.
+fn beside(space: &Dockspace) -> [bool; 2] {
+    use dock_model::dockspace::{AreaRef, Shown};
+    let open = space.edges.get(Side::Left).shown == Shown::Open;
+    LEFT_GROUP.map(|kind| {
+        open && space
+            .of_kind(kind)
+            .any(|panel| matches!(space.locate(panel.id), Some((AreaRef::Edge(Side::Left), _))))
+    })
+}
+
 /// The right side's panels: the song's chart over its lyrics in one
 /// column, and its review notes at the far right.
 const RIGHT_GROUP: [&str; 3] = ["chart", dock::builtin::kind::LYRICS, NOTES];
@@ -7346,7 +7419,8 @@ fn open_at(space: &mut Dockspace, kind: &str, place: Place) -> Option<dock_model
 /// hidden, each on its own (Logic's B and I): shown, beside the other if
 /// that's showing (the browser outermost); hidden, the other keeps the
 /// group, or the group shuts. The group is as wide as what it shows.
-fn show_or_hide_beside(space: &mut Dockspace, kind: &str) {
+/// `alone`, it takes the other's place.
+fn show_or_hide_beside(space: &mut Dockspace, kind: &str, alone: bool) {
     use dock_model::dockspace::{AreaRef, Shown};
     let open = space.edges.get_mut(Side::Left).shown == Shown::Open;
     let here = |space: &Dockspace, kind: &str| {
@@ -7378,6 +7452,9 @@ fn show_or_hide_beside(space: &mut Dockspace, kind: &str) {
             if let Some((_, stack)) = space.locate(id) {
                 let side = if kind == LEFT_GROUP[0] { Side::Left } else { Side::Right };
                 let _ = space.open(kind, Place::Stack(stack, Zone::Split(side, Share::Second(INSPECTOR_W))));
+                if alone {
+                    let _ = space.close(id);
+                }
             }
         }
         (true, None, None) => {
@@ -7412,6 +7489,16 @@ const TRANSPORT_WITH_PROGRESS: f32 = 52.0;
 /// progress bar. Off for now: the window's keys and the menus play, stop,
 /// loop and record.
 const TRANSPORT_BUTTONS: bool = false;
+
+/// A window narrower than this is a laptop's: its panels leave the song more
+/// of it, where nobody has said how wide they are.
+const SMALL_WINDOW: f64 = 1400.0;
+
+/// Whether this window is a laptop's ([`SMALL_WINDOW`]).
+fn use_small_window() -> Memo<bool> {
+    let room = try_use_context::<components::WindowRoom>();
+    use_memo(move || room.is_some_and(|room| (1.0..SMALL_WINDOW).contains(&(room.0)().0)))
+}
 
 /// The thin track panel's width, pixels: the track's number and name.
 const THIN_TRACK_PANEL: f32 = 150.0;
@@ -7841,6 +7928,12 @@ fn turn_signal(screen: &Screen, touches: &std::cell::RefCell<KnobTouches>, edit:
         screen.transport.peek().playing && touches.borrow_mut().ride(screen, address, value)
     };
     let mut left = mixer_view_model::effect_rides::ridden(&project, edits, &parameters, &mut ride);
+    // The song as it is now, not as last drawn: a switch thrown twice between
+    // two frames is where it was, and was moved.
+    let latest = screen.platform.studio.borrow().latest();
+    if latest.current {
+        left = mixer_view_model::effect_rides::moving(&latest.project, left, &parameters);
+    }
     match left.len() {
         0 => Ok(()),
         1 => run_signal(screen, signal_view_model::SignalEdit::Effects(left.remove(0))),
@@ -8365,7 +8458,8 @@ const PEAKS_EVERY_MS: f64 = 150.0;
 fn ArrangementPanel() -> Element {
     // This panel's own track panel width, from its state in the dock.
     let (dock, me) = (use_dock(), use_panel());
-    let tcp = track_panel_width(&dock.state(me));
+    let small = use_small_window();
+    let tcp = track_panel_width(&dock.state(me)).or_else(|| small().then_some(timeline_view::tcp::NARROW));
     rsx! { ArrangementHere { tcp } }
 }
 
@@ -8491,6 +8585,32 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     let transport = screen.transport;
     let playing = use_memo(move || transport.read().playing);
     let (keyed, over) = (screen.clone(), screen.over.clone());
+    // The list a mixer strip's "+" opens, for a track with no effect yet.
+    let adding = screen.clone();
+    let add_effect = use_callback(move |asked: timeline_view::AddEffect| {
+        let owner = effect_chains::Owner::Track(asked.track);
+        let rows = mixer_view_model::inserts::add_menu(&adding.project.read(), owner, &adding.presets.read());
+        let picked = adding.clone();
+        rsx! {
+            mixer_view::components::strip_list::AskList {
+                named: "add-effect",
+                rows,
+                left: asked.at.0,
+                top: asked.at.1,
+                room: asked.room,
+                onpick: move |ask| match ask {
+                    mixer_view_model::inserts::Ask::Added(block, edit) => {
+                        picked.run(edit.into());
+                        picked.pick_track(asked.track);
+                        picked.open_effect(block, OpenedFrom::Elsewhere);
+                    }
+                    mixer_view_model::inserts::Ask::Edit(edit) => picked.run(edit.into()),
+                    _ => {}
+                },
+                onchosen: move |()| asked.shut.call(()),
+            }
+        }
+    });
     rsx! {
     div {
         style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
@@ -8518,6 +8638,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
             playing: Some(playing.into()),
             execute,
             on_open: move |what| opening.open_editor(what),
+            add_effect,
             track_panel_width: tcp,
             // The window's title bar carries its commands (`WindowButtons`);
             // the toolbars are the window's (`toolbars.rs`).
@@ -8598,8 +8719,28 @@ fn BrowserHere() -> Element {
     }
 }
 
+/// The mixer in a dock, which keeps whether its loudness is folded: until
+/// that's been said, it is in a laptop's window.
 #[component]
-pub fn MixerPanelHere() -> Element {
+fn MixerInDock() -> Element {
+    const FOLDED: [&str; 2] = ["loudness=shown", "loudness=folded"];
+    let (dock, me) = (use_dock(), use_panel());
+    let small = use_small_window();
+    let mut said = use_signal(|| FOLDED.iter().position(|said| *said == dock.state(me)).map(|n| n == 1));
+    rsx! {
+        MixerPanelHere {
+            folded: said().unwrap_or(small()),
+            on_fold: move |folded: bool| {
+                said.set(Some(folded));
+                dock.set_state(me, FOLDED[usize::from(folded)].to_owned());
+            },
+        }
+    }
+}
+
+/// The mixer; its master's loudness `folded` where it folds (`on_fold`).
+#[component]
+pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold: Option<EventHandler<bool>>) -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.mixer);
     // What the mixer is drawn from and nothing else, each kept until it
@@ -8749,6 +8890,8 @@ pub fn MixerPanelHere() -> Element {
     use_context_provider(|| mixer_view::InsertsShown(inserts_shown));
     let length = use_memo(move || project_now.read().end());
     let width = mixer_view::components::strip::strip_width(&theme::current::use_look());
+    // "Show all" is left of the master and of its loudness.
+    let all_at = width + if folded { 24.0 } else { 142.0 };
     let measuring = screen.long.read().iter().any(long::UnderWay::measures);
     let cancelling = screen.clone();
     // No levels of its own: the window feeds every meter (`App`'s `MeterFeed`).
@@ -8767,12 +8910,12 @@ pub fn MixerPanelHere() -> Element {
         div { "data-master": "", style: "flex:0 0 {width}px; width:{width}px; height:100%; border-left:1px solid rgba(255,255,255,0.12);",
             MixerPanel { project, timeline: Some(timeline), levels: None, execute, meter: Some(screen.mixer.clone()), master: true }
         }
-        crate::reference::LoudnessHere { length }
+        crate::reference::LoudnessHere { length, folded, on_fold }
         if measuring {
             button { style:"position:absolute; top:2px; right:8px; z-index:6; padding:4px 8px; border:0; background:#202024; color:#d4d4d8; font-size:12px;", title:"Stop measuring", onclick:move |_|cancelling.stop_measuring(),"Measuring gain…  Cancel" }
         }
         if let Some((id,vca))=(screen.mixer_scope)() && let Some(track)=project_now.read().tracks.get(id){
-            button{"data-show-all":"mixer",style:"position:absolute;top:3px;right:228px;z-index:6;background:#176cbc;color:white;border-radius:4px;border:none;padding:5px 9px;",
+            button{"data-show-all":"mixer",style:"position:absolute;top:3px;right:{all_at}px;z-index:6;background:#176cbc;color:white;border-radius:4px;border:none;padding:5px 9px;",
                 onclick:move |_|all.run_action(mixer::MixerViewAction::ShowOnly{track:None,vca:false}.into()),
                 {format!("{} {}   ×   Show all",if vca{"VCA"}else{"Only"},track.name)}
             }
