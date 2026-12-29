@@ -9,8 +9,10 @@ use dsp_core::audio::watched::Watched;
 use crate::history::{NO_LEVEL_DB, Pace, Point};
 use crate::trace::{NONE, Trace, pace};
 
-/// How long a look lasts: longer than the slowest panel takes to look again.
-const LOOK_SECONDS: f64 = 0.7;
+/// How much sound a look lasts for: more than the engine ever renders ahead
+/// in one go (2 s), and the slowest panel's wait. A look that ran out while
+/// its panel was open would empty the history on screen.
+const LOOK_SECONDS: f64 = 3.0;
 /// How many of the trace's points the level now is the loudest of.
 const HEARD_POINTS: usize = 4;
 
@@ -120,6 +122,15 @@ mod tests {
         reduction_db: 12.0,
     };
 
+    const RATE: f64 = 48_000.0;
+
+    /// Rendered without a panel looking in between.
+    fn play_seconds(tap: &mut Tap, seconds: f64) {
+        for _ in 0..(seconds * RATE / 1024.0).ceil() as usize {
+            tap.play(1024, LOUD);
+        }
+    }
+
     fn feed(reader: &Reader, name: &str) -> Vec<f64> {
         let feeds = reader.feeds();
         feeds.into_iter().find(|(n, _)| n == name).expect("a feed").1
@@ -127,7 +138,7 @@ mod tests {
 
     #[test]
     fn it_measures_while_somebody_looks_and_stops_after() {
-        let (mut tap, reader) = tap(48_000.0);
+        let (mut tap, reader) = tap(RATE);
         assert!(!tap.is_watched(), "nobody looked yet");
         let _ = reader.feeds();
         assert!(tap.is_watched());
@@ -135,20 +146,33 @@ mod tests {
         assert_eq!(feed(&reader, "gain_reduction"), [-12.0]);
         assert_eq!(feed(&reader, "input_trace").last(), Some(&-6.0));
         assert_eq!(feed(&reader, "sidechain"), [-6.0], "what it is held against, now");
-        for _ in 0..40 {
-            tap.play(1024, LOUD);
-        }
-        assert!(!tap.is_watched(), "the last look was over half a second ago");
+        play_seconds(&mut tap, 3.1);
+        assert!(!tap.is_watched(), "the last look was over three seconds ago");
+    }
+
+    #[test]
+    fn a_burst_rendered_ahead_keeps_the_history() {
+        let (mut tap, reader) = tap(RATE);
+        let _ = reader.feeds();
+        assert!(tap.is_watched());
+        tap.play(1024, LOUD);
+        // An edit: the engine renders all it may ahead before the panel
+        // looks again.
+        play_seconds(&mut tap, 2.0);
+        assert!(tap.is_watched());
+        let _ = reader.feeds();
+        assert!(tap.is_watched());
+        let trace = feed(&reader, "output_trace");
+        let kept = trace.iter().filter(|db| **db == -18.0).count();
+        assert!(kept > FINE_POINTS / 4, "{kept} of {FINE_POINTS} points");
     }
 
     #[test]
     fn a_panel_opened_again_begins_with_silence() {
-        let (mut tap, reader) = tap(48_000.0);
+        let (mut tap, reader) = tap(RATE);
         let _ = reader.feeds();
         assert!(tap.is_watched());
-        for _ in 0..40 {
-            tap.play(1024, LOUD);
-        }
+        play_seconds(&mut tap, 3.1);
         assert!(!tap.is_watched());
         let _ = reader.feeds();
         assert!(tap.is_watched());
