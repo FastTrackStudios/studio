@@ -247,11 +247,24 @@ pub fn TouchedSession(
             says: there.mark(),
             cut: there.is_cut_off(),
             heard: there.is_heard(),
+            closed: there.to_open_again().map(|(_, song)| session_touch::Closed {
+                song: song.clone(),
+                opens: there.opening.is_some(),
+                problem: known.problem.clone(),
+            }),
         })
     });
     if *far.peek() != now {
         far.set(now);
     }
+    let asks = line;
+    let again = use_callback(move |()| {
+        let Some((known, on)) = &asks else { return };
+        let song = known.peek().there.as_ref().and_then(|there| there.to_open_again().cloned());
+        if let Some((project, _)) = song {
+            on.call(Do::Open { project, copy: false });
+        }
+    });
     // What the recordings look like: that computer's to say. A song of the page's own has none.
     let shapes = there.as_ref().map(|there| there.shapes.clone());
     let looks = shapes.is_some();
@@ -272,6 +285,7 @@ pub fn TouchedSession(
         record: None,
         recording: recording.into(),
         far: far.into(),
+        again,
         shapes: looks.then(|| session_touch::Shapes {
             of: shaped,
             version: known_shapes.into(),

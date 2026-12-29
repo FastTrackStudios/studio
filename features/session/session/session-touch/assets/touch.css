@@ -26,6 +26,10 @@
 .st-cut .tries > :last-child { visibility: hidden; animation-name: st-late; }
 @keyframes st-over { to { visibility: hidden; } }
 @keyframes st-late { to { visibility: visible; } }
+.st-cut.closed { background: var(--surface-2); color: var(--ink); }
+.st-cut.closed span { color: var(--ink-2); }
+.st .st-cut button { height: 52px; margin-top: 9px; border-radius: 14px; background: var(--accent); color: var(--accent-ink); font-size: 17px; font-weight: 700; }
+.st .st-cut button:disabled { opacity: .5; }
 .st.cut > *:not(.st-head):not(.st-cut):not(.st-under):not(.st-list):not(.st-scrim):not(.st-sheet) { opacity: .35; }
 .st-under { flex: none; }
 .st-fact { flex: none; font-size: 15px; font-weight: 650; color: var(--ink-2); }

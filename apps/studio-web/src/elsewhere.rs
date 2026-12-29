@@ -97,6 +97,53 @@ impl PartialEq for SongThere {
     }
 }
 
+/// Whether the copy of the song here is kept up with that computer's. One
+/// whose Session was started again has a document with nothing in it, and
+/// says so before it says which song it has open: the copy isn't to become
+/// that.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Keeps {
+    #[default]
+    Up,
+    /// The line went, or came back: not before it says which song it has
+    /// open, or until then.
+    Waits { until_ms: f64 },
+    /// The song isn't open there any more: the copy stays as it was.
+    Not,
+}
+
+impl Keeps {
+    /// The longest that's waited for, once the line is back.
+    const SAYS_WITHIN_MS: f64 = 5_000.0;
+
+    /// The line is there again, or has gone.
+    #[must_use]
+    pub fn line(self, up: bool, now_ms: f64) -> Keeps {
+        match self {
+            Keeps::Not => Keeps::Not,
+            _ => Keeps::Waits {
+                until_ms: if up { now_ms + Self::SAYS_WITHIN_MS } else { f64::INFINITY },
+            },
+        }
+    }
+
+    /// It says whether it has a song open, to a page at one of its songs or
+    /// not.
+    #[must_use]
+    pub fn said(is_open: bool, at_a_song: bool) -> Keeps {
+        if at_a_song && !is_open { Keeps::Not } else { Keeps::Up }
+    }
+
+    #[must_use]
+    pub fn is_up(self, now_ms: f64) -> bool {
+        match self {
+            Keeps::Up => true,
+            Keeps::Waits { until_ms } => now_ms > until_ms,
+            Keeps::Not => false,
+        }
+    }
+}
+
 /// How the page's part of it is, a signal for each thing drawn.
 #[derive(Clone)]
 pub struct Away {
@@ -293,10 +340,11 @@ pub fn Notice(known: Signal<Known>, silent: Signal<bool>, touched: ReadSignal<bo
             (true, false) => None,
         }
     });
+    // Both ends each time: a window made narrow keeps what it isn't told to let go.
     let at = if touched() {
-        "top:calc(68px + env(safe-area-inset-top, 0px));"
+        "top:calc(68px + env(safe-area-inset-top, 0px)); bottom:auto;"
     } else {
-        "bottom:calc(152px + env(safe-area-inset-bottom, 0px));"
+        "top:auto; bottom:calc(152px + env(safe-area-inset-bottom, 0px));"
     };
     rsx! {
         if let Some(words) = words() {
@@ -318,6 +366,20 @@ mod together;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_song_closed_there_stays_here_as_it_was() {
+        let gone = Keeps::Up.line(false, 1_000.0);
+        assert!(!gone.is_up(1e9), "nothing to keep up with");
+        let back = gone.line(true, 2_000.0);
+        assert!(!back.is_up(2_100.0), "what it has now may be an empty song");
+        assert!(back.is_up(7_100.0), "it never says: as before");
+        assert!(Keeps::said(true, true).is_up(2_100.0), "the line alone was gone");
+        let closed = Keeps::said(false, true);
+        assert!(!closed.is_up(1e9));
+        assert_eq!(closed.line(false, 3_000.0).line(true, 4_000.0), Keeps::Not, "and gone once more");
+        assert!(Keeps::said(false, false).is_up(0.0), "only looked at");
+    }
 
     #[test]
     fn a_place_said_stands_until_its_no_longer_true() {

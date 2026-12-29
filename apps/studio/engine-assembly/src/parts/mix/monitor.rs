@@ -61,6 +61,30 @@ impl Engine {
         let patch = self.rig_on(track).map_or(0, |rig| rig.latency());
         self.monitor_route(track).frames.saturating_add(patch)
     }
+
+    /// The parts that play late for somebody playing live through the same
+    /// rig, in the order of their rigs.
+    ///
+    /// # Errors
+    ///
+    /// [`Settling`](crate::Settling): ask again in a moment.
+    pub fn parts_late(&self) -> Result<Vec<PartLate>, crate::Settling> {
+        let project = self.project.state();
+        Ok(self.settled_mix()?.parts_late(&project))
+    }
+}
+
+/// What's recorded in front of a rig plays late, as somebody plays live
+/// through that rig and can't be given a way past the mix: waiting with the
+/// mix would hold them up, so the part gives way.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PartLate {
+    /// Whose effects the rig is in.
+    pub on: effect_chains::Owner,
+    /// How late, frames: the patch's look-ahead.
+    pub frames: u32,
+    /// What keeps the player from a way past the mix.
+    pub why: String,
 }
 
 #[derive(Default)]
@@ -492,6 +516,26 @@ impl Mix {
         to_pass
             .iter()
             .any(|track| !paths.contains_key(track) && !reasons.contains_key(track))
+    }
+
+    /// [`Engine::parts_late`].
+    fn parts_late(&self, project: &ProjectState) -> Vec<PartLate> {
+        let late = |id: Effect| {
+            let node = self.effects.get(&id).filter(|node| node.on && node.lined_up == Some(false))?;
+            let frames = node.patches.as_ref()?.latency();
+            let hears = self.heard_by(id);
+            (frames > 0 && hears.recorded).then_some(())?;
+            let reason = hears.inputs.iter().find_map(|track| self.monitoring.reasons.get(track));
+            let why = match reason {
+                Some(reason) => reason.clone(),
+                None if hears.keys => "Keys are played through the mix".into(),
+                // Lined up once the song stops ([`Mix::in_time`]).
+                None => "Until playback stops".into(),
+            };
+            let on = project_graph::effects::find(&project.effects, id)?.owner;
+            Some(PartLate { on, frames, why })
+        };
+        self.rigs().into_iter().filter_map(late).collect()
     }
 
     /// The tracks whose inputs go into a rig that is to wait with the mix:

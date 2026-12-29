@@ -29,7 +29,7 @@ use timeline_view_model::Edit;
 
 pub use arrange::Shapes;
 pub use effect::Effects;
-pub use far::Far;
+pub use far::{Closed, Far};
 use icon::{I, Icon};
 use sheet::{Sheets, Showing, Shows};
 use strip::{Inside, Within};
@@ -78,6 +78,8 @@ pub struct Touch {
     pub recording: ReadSignal<bool>,
     /// The song is played on another computer: how the line there is.
     pub far: ReadSignal<Option<Far>>,
+    /// The song that computer closed, opened there again.
+    pub again: Callback<()>,
     /// What the recordings look like; none where nobody can say.
     pub shapes: Option<Shapes>,
     /// What the effects are.
