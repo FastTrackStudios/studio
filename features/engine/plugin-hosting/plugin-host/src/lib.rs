@@ -581,6 +581,11 @@ pub enum PluginError {
 /// through, asks for its plug-in first ([`want`](PluginCatalog::want)),
 /// and is made again as the scan finds more. A render waits for the scan.
 pub trait PluginCatalog: Send + Sync {
+    /// Bundles whose latest scan timed out and can be tried again.
+    fn timeouts(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// How much has been found so far: it grows as the scan goes, and once
     /// more when it ends.
     fn generation(&self) -> u64;

@@ -18,8 +18,9 @@ use track::TrackId;
 use transport::{TransportAction, TransportError, TransportState};
 
 use crate::{
-    DESK, PAIRING,
+    DESK, HELLO, PAIRING,
     desk::{AskError, Desk, Heard, Way},
+    hello,
     home::Home,
     pair::{self, PairError},
 };
@@ -335,4 +336,28 @@ async fn knowing_where_they_meet_isnt_knowing_the_code() {
         assert_eq!(pair::call(&stranger, there.clone(), &wrong, "X").await, Err(PairError::Refused));
     }
     assert_eq!(waiting.await.unwrap(), None, "it stops listening");
+}
+
+#[tokio::test]
+async fn a_machine_says_it_is_there_to_those_it_knows_and_is_told_to_look_again() {
+    let home = endpoint(SecretKey::from_bytes(&[1; 32]), HELLO).await;
+    let known = endpoint(SecretKey::from_bytes(&[2; 32]), HELLO).await;
+    let stranger = endpoint(SecretKey::from_bytes(&[3; 32]), HELLO).await;
+    let there = at(&home);
+    let knows = known.id();
+    let (heard, mut looks) = tokio::sync::mpsc::unbounded_channel();
+    let answering = tokio::spawn(async move {
+        while let Some(calling) = home.accept().await {
+            let connection = calling.await.unwrap();
+            let is_known = connection.remote_id() == knows;
+            heard.send(hello::answer(connection, is_known).await).unwrap();
+        }
+    });
+    assert!(hello::call(&known, there.clone(), false).await);
+    assert!(!looks.recv().await.unwrap());
+    assert!(hello::call(&known, there.clone(), true).await);
+    assert!(looks.recv().await.unwrap(), "told to look again");
+    assert!(!hello::call(&stranger, there.clone(), true).await);
+    assert!(!looks.recv().await.unwrap(), "a stranger tells it nothing");
+    answering.abort();
 }

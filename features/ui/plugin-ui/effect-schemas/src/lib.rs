@@ -82,8 +82,10 @@ fn comp_feeds() -> Vec<String> {
 
 /// The saturator's feeds: spectra in, out and of each band
 /// (`spectrum_band_2`), each band's levels, live drive and dynamics, and
-/// where each modulation source, slot and pad stands; and the levels either
-/// side of its block, which the host feeds for any effect.
+/// where each modulation source, slot and pad stands; how the circuit and
+/// each band bend the sound (`transfer`, `reach` and `harmonics`, as
+/// `saturation-engine`'s `Shape` says them); and the levels either side of
+/// its block, which the host feeds for any effect.
 fn saturation_feeds() -> Vec<String> {
     let numbered = [
         ("spectrum_band", saturation::MAX_BANDS),
@@ -97,8 +99,11 @@ fn saturation_feeds() -> Vec<String> {
         ("slot", saturation::MAX_MOD_SLOTS),
         ("pad_x", saturation::multiband::PADS),
         ("pad_y", saturation::multiband::PADS),
+        ("transfer_band", saturation::MAX_BANDS),
+        ("reach_band", saturation::MAX_BANDS),
+        ("harmonics_band", saturation::MAX_BANDS),
     ];
-    let whole = ["spectrum", "spectrum_input", "input", "output"].map(str::to_string);
+    let whole = ["spectrum", "spectrum_input", "input", "output", "transfer", "reach", "harmonics"].map(str::to_string);
     whole
         .into_iter()
         .chain(
