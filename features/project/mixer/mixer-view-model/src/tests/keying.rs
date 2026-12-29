@@ -353,7 +353,8 @@ fn a_keys_send_taken_off_or_its_effect_copied_beside_it_shuts_no_gate() {
 fn loading(song: &ProjectState, id: BlockId, on: bool) -> ProjectState {
     let (owner, layer, block) = song.effects.block(id.0).expect("there");
     let saved = Block {
-        params: block.key_switches()
+        params: block
+            .key_switches()
             .into_iter()
             .filter(|_| on)
             .map(|switch| (switch.name, 1.0))
@@ -397,4 +398,39 @@ fn source_picker_flattens_folders_and_pages() {
     assert_eq!(crate::key_title(&project, id.0), Some(title));
     assert_eq!(choices.len(), 47);
     assert!(choices.iter().all(|row| matches!(row, Row::Pick { .. })));
+}
+
+#[test]
+fn recalling_a_key_replaces_the_new_source_instead_of_mixing_them() {
+    use mix_snapshot::{SnapshotAction, SnapshotId};
+
+    let (comp, initial) = song();
+    let kick = picked(&initial, comp, "Kick");
+    let id = SnapshotId(1);
+    let kept = kick
+        .apply(
+            &SnapshotAction::TakeSnapshot {
+                id,
+                name: "Kick keys bass".into(),
+                scope: None,
+                only: None,
+                parent: None,
+            }
+            .into(),
+        )
+        .unwrap();
+    let snare = picked(&kept, comp, "Snare");
+    assert_eq!(heard(&snare, comp).0, [(SNARE, pair(2), Tap::PreFader)]);
+    let back = snare
+        .apply(
+            &SnapshotAction::RecallSnapshot {
+                id,
+                scope: None,
+                only: None,
+            }
+            .into(),
+        )
+        .unwrap();
+    assert_eq!(heard(&back, comp), heard(&kick, comp));
+    assert!(listening(&back, comp));
 }

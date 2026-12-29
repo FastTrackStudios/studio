@@ -3899,3 +3899,13 @@ fn cuts_between_removals_keep_rides_and_refuse_in_order() {
         actions.pop();
     }
 }
+
+#[test]
+fn a_snapshot_reserves_the_numbers_of_tracks_and_sends_removed_since() {
+    let song = full();
+    let last = song.tracks.all().iter().map(|track| track.id).max().unwrap();
+    assert!(song.snapshots.get(mix_snapshot::SnapshotId(1)).unwrap().strips.contains_key(&last));
+    let without = song.apply(&TrackAction::RemoveTrack { id: last }.into()).unwrap();
+    assert_ne!(without.next_track(), last);
+    assert_ne!(without.next_send(), SendId(1));
+}

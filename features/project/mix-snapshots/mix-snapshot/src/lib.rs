@@ -582,7 +582,11 @@ fn stands(send: &Send, wanted: &[&Send], again: &BTreeMap<SendId, SendId>, mix: 
         return Stands::Kept;
     }
     let there = |want: &Send| again.contains_key(&want.id) || mix.routing.send(want.id).is_some_and(|is| same_way(is, want));
-    let gone: Vec<&Send> = wanted.iter().copied().filter(|want| !there(want) && comes_back(want, mix)).collect();
+    let gone: Vec<&Send> = wanted
+        .iter()
+        .copied()
+        .filter(|want| !there(want) && comes_back(want, mix))
+        .collect();
     if gone.iter().any(|want| want.id == send.id) {
         return Stands::Rerouted;
     }
@@ -628,13 +632,7 @@ pub fn go_back(snapshot: &Snapshot, roots: Option<&BTreeSet<TrackId>>, only: Opt
 }
 
 /// [`go_back`], a send that needs another number getting one past `past`.
-fn go_back_past(
-    snapshot: &Snapshot,
-    roots: Option<&BTreeSet<TrackId>>,
-    only: Option<&BTreeSet<Category>>,
-    past: u64,
-    mix: Mix,
-) -> Recall {
+fn go_back_past(snapshot: &Snapshot, roots: Option<&BTreeSet<TrackId>>, only: Option<&BTreeSet<Category>>, past: u64, mix: Mix) -> Recall {
     let newer = newer(snapshot, roots, only, mix);
     let mut out = put_back(&snapshot.restricted(mix.tracks, roots), only, Some(&newer), past, mix);
     out.newer = newer;
@@ -1077,7 +1075,12 @@ fn sends(snapshot: &Snapshot, mix: Mix, newer: Option<&Newer>, past: u64, out: &
         let mut sends = mix.routing.sends_from(track);
         sends.any(|send| stays(send) && is_way_out(send, mix.routing.sends(), off))
     };
-    let tracks: Vec<TrackId> = snapshot.strips.keys().copied().filter(|track| mix.tracks.get(*track).is_some()).collect();
+    let tracks: Vec<TrackId> = snapshot
+        .strips
+        .keys()
+        .copied()
+        .filter(|track| mix.tracks.get(*track).is_some())
+        .collect();
     // Out of its folder and the master; into them again last, once every
     // send that has gone is off, so none closes a loop.
     for track in tracks.iter().copied().filter(|track| kept_off(*track)) {

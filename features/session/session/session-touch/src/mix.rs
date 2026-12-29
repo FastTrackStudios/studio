@@ -116,7 +116,9 @@ pub fn set_gain(project: &ProjectState, row: &Row, bus: Option<TrackId>, gain: f
             // Beside the track's own way out, whatever else it has: made with
             // nothing said, the track's only send would be taken for its output.
             let send = Send::to_track(project.next_send(), from, bus).beside();
-            RoutingAction::AddSend { send: Send { gain, ..send } }
+            RoutingAction::AddSend {
+                send: Send { gain, ..send },
+            }
             .into()
         }
         _ => gesture::set_volume(row.id, gain),

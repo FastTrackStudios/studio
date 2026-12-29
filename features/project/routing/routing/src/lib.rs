@@ -185,7 +185,9 @@ pub fn said_output(now: Option<bool>, wanted: Option<bool>) -> Option<bool> {
 /// its folder nor the master: the one made as it; else, of those that could
 /// be, the first that passes the sound on as loud as it is.
 pub fn way_out<'a>(sends: impl IntoIterator<Item = &'a Send>) -> Option<&'a Send> {
-    let ways = sends.into_iter().filter(|send| send.output.unwrap_or_else(|| send.could_be_output()));
+    let ways = sends
+        .into_iter()
+        .filter(|send| send.output.unwrap_or_else(|| send.could_be_output()));
     ways.min_by_key(|send| (send.output != Some(true), !send.as_loud()))
 }
 
