@@ -244,25 +244,43 @@ fn reach(panel: &PanelSurface, address: &str) -> Option<(f64, f64)> {
 }
 
 #[test]
-fn the_band_selector_shows_one_bands_controls_at_a_time() {
+fn a_band_that_is_pressed_shows_its_controls() {
+    let library = library();
+    let with = |bands: f64| Block {
+        held: [("bands".to_string(), bands)].into_iter().collect(),
+        face: None,
+    };
+    let one = panel(&library, &with(0.0));
+    assert!(reach(&one, "comp/ratio").is_some(), "one band has the compressor's own");
+    assert_eq!(reach(&one, "comp/mb_ratio_1"), None);
+
+    let block = with(3.0);
+    let mut pro = panel(&library, &block);
+    assert_eq!(reach(&pro, "comp/ratio"), None);
+    let ratio = reach(&pro, "comp/mb_ratio_1").expect("the first is picked");
+    // The third goes from 500 Hz to 1.8 kHz. Which one is picked is the
+    // face's own: nothing changes in the engine.
+    assert!(pro.click((664.0, 330.0), 0.0).is_empty());
+    pro.show(&block.held);
+    assert_eq!(pro.control_at(ratio.0, ratio.1).as_deref(), Some("comp/mb_ratio_3"));
+    assert_eq!(reach(&pro, "comp/mb_ratio_1"), None);
+    shot(&mut pro, "comp-pro-band-3.png");
+}
+
+#[test]
+fn a_bands_handle_moves_its_threshold_and_a_crossover_its_edges() {
     let library = library();
     let block = Block {
         held: [("bands".to_string(), 3.0)].into_iter().collect(),
         face: None,
     };
-    let mut pro = panel(&library, &block);
-    assert_eq!(reach(&pro, "comp/mb_threshold_1"), None, "its drawer is shut");
-    // The footer's Bands opens it. That and the bands' tabs are the face's
-    // own: nothing changes in the engine.
-    assert!(pro.click((38.0, 642.0), 0.0).is_empty());
-    pro.show(&block.held);
-    let one = reach(&pro, "comp/mb_threshold_1").expect("band 1's threshold");
-    let third = (14.0 + 530.0 + 54.0 * 2.0 + 25.0, 66.0 + 62.0 + 14.0);
-    assert!(pro.click(third, 0.0).is_empty());
-    pro.show(&block.held);
-    assert_eq!(pro.control_at(one.0, one.1).as_deref(), Some("comp/mb_threshold_3"));
-    assert_eq!(reach(&pro, "comp/mb_threshold_1"), None);
-    shot(&mut pro, "comp-pro-band-3.png");
+    // Band 3's handle, at -20 dB in its middle, and where it meets band 2.
+    for (at, name) in [((664.0, 167.0), "mb_threshold_3"), ((610.0, 353.0), "split_2")] {
+        let mut pro = panel(&library, &block);
+        let changes = pro.drag(at, (at.0 + 30.0, at.1 + 30.0), 0.0);
+        let moves = |c: &Change| matches!(c, Change::Parameter { id, .. } if id == name);
+        assert!(!changes.is_empty() && changes.iter().all(moves), "{name}: {changes:?}");
+    }
 }
 
 /// A new block of `effect` shows its Pro, and a hand on `knob` writes `param`.

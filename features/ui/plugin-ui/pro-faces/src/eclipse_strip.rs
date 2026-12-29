@@ -11,7 +11,8 @@ use frame::surface::proto::{
 use frame::surface::widgets::Builder;
 
 use crate::Drawn;
-use crate::eclipse::{self, EMBER, at, number, set};
+use crate::eclipse::{self, Ground, at, number, set};
+use crate::eclipse_comp::LOOK;
 
 const W: f64 = 94.0;
 const H: f64 = 96.0;
@@ -38,7 +39,7 @@ fn small(
         }
         let size = (W - 13.0, tall);
         let mut window = eclipse::round(draw::frame("picture", 6.0, 4.0, size.0, size.1), 9.0);
-        window.fills = vec![draw::solid("#0a101d")];
+        window.fills = vec![draw::solid(Ground::GREY.strip)];
         window.clips_content = true;
         let window = b.add(root, window);
         inside(b, window, size);
@@ -61,7 +62,7 @@ pub fn eq(curve: Vec<CurveInput>) -> Drawn {
         |b, window, size| {
             let across = || Axis::Log { f_min: LOW, f_max: HIGH };
             let heard = b.add(window, draw::frame("spectrum", 0.0, 0.0, size.0, size.1));
-            let body = eclipse::trace(b, heard, size, Some(draw::solid(&at("#6996d7", 0.24))), None);
+            let body = eclipse::trace(b, heard, size, Some(draw::solid(&at("#9c9c9c", 0.24))), None);
             let mut control = Control::new(ControlKind::Plot {
                 style: PlotStyle::Line,
                 x: across(),
@@ -138,17 +139,17 @@ pub fn comp() -> Drawn {
             let lane = |name: &str| draw::frame(name, size.0 - whole, 0.0, whole, size.1);
             let size = (whole, size.1);
             let holder = b.add(window, lane("going in"));
-            let taken = eclipse::trace(b, holder, size, Some(draw::solid(&at("#ff884a", 0.5))), None);
+            let taken = eclipse::trace(b, holder, size, Some(draw::solid(&at(LOOK.light, 0.5))), None);
             let mut control = of("input", levels, -1000.0, &[(SlotRole::Area, taken)]);
             control.between = Some(CurveRef::series("output"));
             b.controls.insert(holder, control);
             let holder = b.add(window, lane("coming out"));
-            let body = eclipse::trace(b, holder, size, Some(draw::solid("#22344f")), None);
+            let body = eclipse::trace(b, holder, size, Some(draw::solid("#3a3a3a")), None);
             b.controls.insert(holder, of("output", levels, -1000.0, &[(SlotRole::Area, body)]));
 
             let holder = b.add(window, lane("reduction"));
-            let light = eclipse::lit_traces(b, holder, size, (3.0, 1.5, 1.0), 0.8, |alpha| draw::solid(&at(EMBER, alpha)));
-            let core = eclipse::trace(b, holder, size, None, Some((draw::solid("#ffd9c4"), 1.2)));
+            let light = eclipse::lit_traces(b, holder, size, (3.0, 1.5, 1.0), 0.8, |alpha| draw::solid(&at(LOOK.light, alpha)));
+            let core = eclipse::trace(b, holder, size, None, Some((draw::solid(LOOK.pale), 1.2)));
             let slots: Vec<_> = light.into_iter().chain([core]).map(|id| (SlotRole::Trace, id)).collect();
             b.controls.insert(holder, of("reduction", (-16.0, 0.0), 1000.0, &slots));
         },
@@ -163,7 +164,7 @@ pub fn comp() -> Drawn {
                 60.0,
                 eclipse::Type {
                     track: eclipse::FIGURES,
-                    ..set(10.0, 450.0, EMBER, TextAlign::Right)
+                    ..set(10.0, 450.0, LOOK.light, TextAlign::Right)
                 },
             );
             let mut control = Control::new(ControlKind::Readout)

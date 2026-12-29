@@ -76,6 +76,7 @@ impl PanelSurface {
     pub fn new(package: Arc<Package>) -> PanelSurface {
         let view = DocumentView::new(Surface::from_scene(package.scene.clone()), package.catalog.clone(), EmbedHost::Mcp);
         let mut embed = Embed::new(view, EmbedHost::Mcp);
+        embed.register_curve("comp.bands", crate::bands::curves);
         let (w, h) = package.face.size();
         embed.set_size(w, h);
         let local = package

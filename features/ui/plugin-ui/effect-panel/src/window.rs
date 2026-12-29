@@ -710,7 +710,7 @@ pub fn EffectPanel(
     };
     let over_control = entry.read().is_some().then(|| playing.pressed()).map_or_else(String::new, |(x, y)| {
         let (x, y) = ((x - 44.0).max(0.0), (y - 15.0).max(0.0));
-        format!("position:absolute; z-index:20; left:{x}px; top:{y}px; width:88px; height:30px; box-sizing:border-box; padding:5px 10px; background:#a9d4ff; color:#070a12; border:0; border-radius:7px; outline:none; font-size:14px; font-weight:600;")
+        format!("position:absolute; z-index:20; left:{x}px; top:{y}px; width:88px; height:30px; box-sizing:border-box; padding:5px 10px; background:#ececec; color:#0a0a0a; border:0; border-radius:7px; outline:none; font-size:14px; font-weight:600;")
     });
     let bar = "display:flex; flex-shrink:0; align-items:flex-start; gap:6px; padding:4px 8px; background:#121419; border-bottom:1px solid #2c313b; font-size:11px; color:#d9dde5; font-family:Fira Sans, DejaVu Sans, sans-serif;";
     let accent = accent();
