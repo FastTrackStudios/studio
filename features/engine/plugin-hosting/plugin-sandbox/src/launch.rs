@@ -52,6 +52,7 @@ impl Launch for Program {
     fn launch(&self, _: &Descriptor) -> io::Result<Launched> {
         let mut child = Command::new(&self.program)
             .arg("serve")
+            .env("FTS_SANDBOX_PARENT", std::process::id().to_string())
             .args(self.offline.then_some("--offline"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
