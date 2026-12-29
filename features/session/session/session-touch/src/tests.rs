@@ -478,6 +478,45 @@ fn an_older_songs_effect_shows_what_plays() {
     assert_eq!(shown(&back).reset("ratio"), None);
 }
 
+/// A reverb's decay and pre-delay and a delay's time are each kept three or
+/// two ways, and one of them plays: that one has its row, the others none.
+#[test]
+fn a_time_has_the_row_that_is_heard() {
+    let song = a_song();
+    let of = |id: &str, parameters: fn() -> Vec<parameters::Parameter>, set: &[(&str, f64)]| {
+        let (block, add) = mixer_view_model::inserts::add(&song, Owner::Track(VOX), id).expect("offered");
+        let Edit::Project(add) = add else { panic!("one action") };
+        let song = after(song.clone(), [add]);
+        let shown = |song: &ProjectState| Shown::of(song, block, |_| parameters()).expect("there");
+        let set: Vec<_> = set.iter().map(|(key, value)| shown(&song).set(key, *value)).collect();
+        shown(&after(song, set)).keys(None)
+    };
+    let times = |(first, others): (Vec<String>, Vec<String>), of: &[&str]| -> Vec<String> {
+        let all = first.into_iter().chain(others);
+        all.filter(|key| of.contains(&key.as_str())).collect()
+    };
+    let reverb = |set: &[(&str, f64)]| {
+        use reverb::id::{DECAY, DECAY_NOTE, DECAY_TIME, PREDELAY, PREDELAY_NOTE};
+        let all = [DECAY, DECAY_TIME, DECAY_NOTE, PREDELAY, PREDELAY_NOTE];
+        times(of("fts:reverb", reverb::parameters, set), &all)
+    };
+    assert_eq!(reverb(&[]), ["decay", "predelay"]);
+    assert_eq!(reverb(&[("decay_mode", 1.0)]), ["decay_time", "predelay"], "in seconds");
+    assert_eq!(
+        reverb(&[("77", 0.5)]),
+        ["decay_time", "predelay"],
+        "an older song's, under its place"
+    );
+    assert_eq!(
+        reverb(&[("decay_mode", 2.0), ("pre_sync", 1.0)]),
+        ["decay_div", reverb::id::PREDELAY_NOTE]
+    );
+
+    let delay = |set: &[(&str, f64)]| times(of("fts:delay", delay::parameters, set), &["time_l", "time_r", "div_l", "div_r"]);
+    assert_eq!(delay(&[("time_sync", 0.0)]), ["time_l", "time_r"], "in ms");
+    assert_eq!(delay(&[("time_sync", 1.0)]), ["div_l", "div_r"], "as notes");
+}
+
 #[test]
 fn a_compressor_shows_what_is_reached_for_first() {
     let song = a_song();
