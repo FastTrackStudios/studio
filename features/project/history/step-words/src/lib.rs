@@ -126,6 +126,7 @@ fn tracks(before: &Tracks, after: &Tracks) -> Vec<Change> {
 fn rest(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
     envelopes(before, after, changes);
     comps(before, after, changes);
+    snapshots(before, after, changes);
     let mut song = |changed: bool, kind, what: &str| {
         if changed {
             changes.push(Change::song(kind, what));
@@ -136,7 +137,6 @@ fn rest(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) 
     song(before.key != after.key, ChangeKind::Song, "key changed");
     song(before.chart != after.chart, ChangeKind::Song, "chart changed");
     song(before.groups != after.groups, ChangeKind::Mix, "groups changed");
-    song(before.snapshots != after.snapshots, ChangeKind::Mix, "snapshots changed");
     song(before.mix_variants != after.mix_variants, ChangeKind::Mix, "mixes changed");
     song(before.levelers != after.levelers, ChangeKind::Mix, "vocal leveler changed");
     song(before.editing != after.editing, ChangeKind::Items, "drum edit changed");
@@ -147,6 +147,29 @@ fn rest(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) 
     if changes.is_empty() && !after.same_as(before) && after != before {
         changes.push(Change::song(ChangeKind::Song, "song settings changed"));
     }
+}
+
+/// Mixes kept, kept again under the same name, renamed and taken away.
+fn snapshots(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
+    if before.snapshots == after.snapshots {
+        return;
+    }
+    let mut named = Vec::new();
+    for (id, kept) in after.snapshots.all() {
+        let how = match before.snapshots.get(id) {
+            None => "stored",
+            Some(was) if was.name != kept.name => "renamed",
+            Some(was) if was != kept => "stored again",
+            Some(_) => continue,
+        };
+        named.push(format!("snapshot {} {how}", quoted(&kept.name)));
+    }
+    let gone = before.snapshots.all().filter(|(id, _)| after.snapshots.get(*id).is_none());
+    named.extend(gone.map(|(_, was)| format!("snapshot {} deleted", quoted(&was.name))));
+    if named.is_empty() {
+        named.push("snapshots changed".to_owned());
+    }
+    changes.extend(named.into_iter().map(|what| Change::song(ChangeKind::Mix, what)));
 }
 
 /// A take swiped in, a comp made or chosen: on the track it's on.
