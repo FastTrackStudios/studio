@@ -216,6 +216,7 @@ fn far(cut: bool) -> Far {
         says: if cut { "Lost" } else { "38 ms" }.into(),
         cut,
         heard: !cut,
+        asks: false,
         closed: None,
     }
 }

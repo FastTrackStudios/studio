@@ -153,8 +153,6 @@ pub struct Away {
     pub read: Signal<Option<Rc<SongRead>>>,
     /// Counts the songs that came: the page goes to each.
     pub came: Signal<u32>,
-    /// The browser gives no sound until someone presses.
-    pub silent: Signal<bool>,
     #[cfg(target_arch = "wasm32")]
     sits: Rc<sitting::Sitting>,
 }
@@ -165,24 +163,14 @@ pub fn use_away(account: Option<(SignIn, String)>) -> Away {
     #[cfg(not(target_arch = "wasm32"))]
     let _ = account;
     let (known, there, read) = (use_signal(Known::default), use_signal(|| None), use_signal(|| None));
-    let (came, silent) = (use_signal(|| 0), use_signal(|| false));
+    let came = use_signal(|| 0);
     use_hook(|| Away {
         known,
         there,
         read,
         came,
-        silent,
         #[cfg(target_arch = "wasm32")]
-        sits: sitting::Sitting::here(
-            sitting::Signals {
-                known,
-                there,
-                read,
-                came,
-                silent,
-            },
-            account,
-        ),
+        sits: sitting::Sitting::here(sitting::Signals { known, there, read, came }, account),
     })
 }
 
@@ -329,34 +317,23 @@ impl ShowPlayer for Either {
     }
 }
 
-/// How the line is, over the song's pages while it's not as it should be. A
-/// thumb's pages (`touched`) say that themselves, and have their transport
-/// where this stands: there it's under the song's name, and only about the
-/// sound.
+/// How the line is, over a page of the song while it's not as it should be.
+/// Not where the page says that itself (`said`): a thumb's by the song's
+/// name, a wide one's in its strip.
 #[component]
-pub fn Notice(known: Signal<Known>, silent: Signal<bool>, touched: ReadSignal<bool>) -> Element {
+pub fn Notice(known: Signal<Known>, said: ReadSignal<bool>) -> Element {
     let words = use_memo(move || {
         let known = known.read();
-        let there = known.there.as_ref().filter(|there| there.inside)?;
+        let there = known.there.as_ref().filter(|there| there.inside && !said())?;
         let up = there.line == elsewhere_view::Line::Up && there.rates_differ.is_none() && there.opening.is_none();
-        match (up, silent()) {
-            (false, _) => (!touched()).then(|| elsewhere_view::line(there)),
-            (true, true) => Some("Tap to hear it".to_owned()),
-            (true, false) => None,
-        }
+        (!up || there.asks_for_a_tap()).then(|| elsewhere_view::line(there))
     });
-    // Both ends each time: a window made narrow keeps what it isn't told to let go.
-    let at = if touched() {
-        "top:calc(68px + env(safe-area-inset-top, 0px)); bottom:auto;"
-    } else {
-        "top:auto; bottom:calc(152px + env(safe-area-inset-bottom, 0px));"
-    };
     rsx! {
         if let Some(words) = words() {
             div {
                 "data-away-notice": "",
                 role: "status",
-                style: "position:absolute; left:50%; transform:translateX(-50%); {at} z-index:30; padding:9px 16px; border-radius:999px; background:#34343c; color:#fff; font:600 13px system-ui, sans-serif; white-space:nowrap; pointer-events:none; box-shadow:0 6px 24px rgba(0,0,0,.45);",
+                style: "position:absolute; left:50%; transform:translateX(-50%); bottom:calc(152px + env(safe-area-inset-bottom, 0px)); z-index:30; padding:9px 16px; border-radius:999px; background:#34343c; color:#fff; font:600 13px system-ui, sans-serif; white-space:nowrap; pointer-events:none; box-shadow:0 6px 24px rgba(0,0,0,.45);",
                 "{words}"
             }
         }

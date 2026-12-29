@@ -32,4 +32,5 @@ unison.workspace = true
 pitch-correction.workspace = true
 amp-sim.workspace = true
 nam.workspace = true
+mic-modeling.workspace = true
 effect-schemas.workspace = true
