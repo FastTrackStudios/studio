@@ -517,7 +517,7 @@ impl Sitting {
         if !now.keeps.is_up(now_ms) {
             return;
         }
-        let holds = now.open.holds;
+        let said = (now.open.project.clone(), now.open.holds);
         let Some(taken) = &mut now.song else { return };
         let (version, held, title, plays) = {
             let mut song = taken.there.song.borrow_mut();
@@ -534,7 +534,8 @@ impl Sitting {
             taken.changed = (version, now_ms);
         }
         if !taken.whole {
-            if held != holds {
+            // What it last said may still be of the song before, or of none.
+            if (&taken.project, held) != (&said.0, said.1) {
                 return;
             }
             taken.whole = true;
