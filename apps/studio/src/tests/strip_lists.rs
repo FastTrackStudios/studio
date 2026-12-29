@@ -238,6 +238,39 @@ fn a_rows_control_says_what_it_is_until_its_pressed() {
     assert_eq!(rest_on(&mut window, "mute", 1050.0).as_deref(), Some("Unmute"));
 }
 
+/// The FX button of a track with no effect drops the ones to add, under the
+/// button and whole; the one picked is the track's, its window open.
+#[test]
+fn the_fx_button_of_a_bare_track_lists_effects_to_add() {
+    let song = ProjectState::from_parts([Track::new(KICK, "Kick"), Track::new(VERB, "Verb")], []);
+    let (_room, cody, mut window, screen) = shown_over(song, (1280, 700), "Session");
+    let button = place(&mut window, &screen, &format!("tcp:{}@fx", KICK.0));
+    press_by_mouse(&mut window, &screen, &format!("tcp:{}@fx", KICK.0), 200.0);
+    settle(&mut window, 260.0);
+    let row = window
+        .find("[data-strip-list=add-effect] [data-menu-item=EQ]")
+        .expect("ours, to pick");
+    assert!(
+        (row.0 - button.0).abs() < 60.0 && row.1 > button.1,
+        "under the button: {row:?}, {button:?}"
+    );
+    picture(&mut window, "a-bare-tracks-fx.png");
+    click(&mut window, "[data-strip-list=add-effect] [data-menu-item=EQ]", 400.0);
+    settle(&mut window, 500.0);
+    let blocks = |cody: &Rc<RefCell<Studio>>| {
+        let owner = effect_chains::Owner::Track(KICK);
+        cody.borrow()
+            .project()
+            .effects
+            .chain(owner)
+            .map_or(0, |chain| chain.lanes.iter().map(|lane| lane.blocks.len()).sum::<usize>())
+    };
+    assert_eq!(blocks(&cody), 1, "added");
+    assert!(window.find("[data-strip-list=add-effect]").is_none(), "the list is shut");
+    assert!(window.find("[data-effect-window]").is_some(), "and its window is open");
+    assert!(!screen.dock().expect("its dock").shows("fx-row"), "not the page of the whole chain");
+}
+
 /// One press on the routing bars took the track out of its bus: it opens
 /// where the track goes and what it sends, and changes nothing.
 #[test]

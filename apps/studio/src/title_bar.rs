@@ -254,8 +254,8 @@ pub(crate) fn TitleRight(screen: ScreenHandle, groups: Groups) -> Element {
     }
 }
 
-/// The bar's left: the panels to show or hide (the browser, the mixer,
-/// FX, the editor) and the song's progress bar.
+/// The bar's left: the panels to show or hide: the browser, the inspector,
+/// the mixer and the editor.
 #[component]
 pub fn TitleLeft(screen: ScreenHandle) -> Element {
     let screen = screen.0;
@@ -270,17 +270,10 @@ pub fn TitleLeft(screen: ScreenHandle) -> Element {
         EventHandler::new(move |()| toggling.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into()))
     };
     let ink = |on: bool| if on { "#ffffff" } else { INK };
-    let (mixer, editor, browser, fx) = (
-        shows("mixer"),
-        shows("midi editor"),
-        shows(key_bindings::command::BROWSER),
-        shows("fx-row"),
-    );
+    let (mixer, editor, browser) = (shows("mixer"), shows("midi editor"), shows(key_bindings::command::BROWSER));
     let inspector = shows(key_bindings::command::INSPECTOR);
     let mixer_glyph = rsx! { path { d: "M4 2.5v11M8 2.5v11M12 2.5v11M2.5 9h3M6.5 5h3M10.5 10.5h3", fill: "none", stroke: ink(mixer), stroke_width: "1.4", stroke_linecap: "round" } };
     let browser_glyph = rsx! { rect { x: "2", y: "3", width: "12", height: "10", rx: "1.5", fill: "none", stroke: ink(browser), stroke_width: "1.4" } path { d: "M6 3v10", stroke: ink(browser), stroke_width: "1.4" } };
-    let fx_ink = ink(fx);
-    let fx_glyph = rsx! { circle { cx: "5", cy: "8", r: "3", fill: "none", stroke: fx_ink, stroke_width: "1.4" } path { d: "M5 8l1.6-1.6", stroke: fx_ink, stroke_width: "1.4", stroke_linecap: "round" } circle { cx: "11.5", cy: "8", r: "2.2", fill: "none", stroke: fx_ink, stroke_width: "1.4" } };
     let editor_glyph = rsx! { path { d: "M3 12.5l1-3.5 6.5-6.5 2.5 2.5-6.5 6.5z M9.5 3.5l2.5 2.5", fill: "none", stroke: ink(editor), stroke_width: "1.4", stroke_linejoin: "round" } };
     let inspector_glyph = rsx! { circle { cx: "8", cy: "8", r: "5.5", fill: "none", stroke: ink(inspector), stroke_width: "1.4" } path { d: "M8 7.2v4M8 4.8v.2", stroke: ink(inspector), stroke_width: "1.6", stroke_linecap: "round" } };
     rsx! {
@@ -290,11 +283,11 @@ pub fn TitleLeft(screen: ScreenHandle) -> Element {
                 {pill_button("browser", "Browser (B)".to_owned(), browser.then_some("#3b82f6"), browser_glyph, toggle(key_bindings::command::BROWSER))}
                 {pill_button("inspector", "Inspector (I)".to_owned(), inspector.then_some("#3b82f6"), inspector_glyph, toggle(key_bindings::command::INSPECTOR))}
             }
-            // The bottom group: the mixer, the editor and the FX row (the owner, 2026-12-16).
+            // The bottom group: the mixer and the editor. A track's whole effect
+            // chain is in the View menu (`command.toggle_effect_chain`).
             Pill {
                 {pill_button("mixer", "Mixer".to_owned(), mixer.then_some("#3b82f6"), mixer_glyph, toggle("mixer"))}
                 {pill_button("editor", "Editor".to_owned(), editor.then_some("#3b82f6"), editor_glyph, toggle("midi editor"))}
-                {pill_button("fx", "FX".to_owned(), fx.then_some("#3b82f6"), fx_glyph, toggle("fx-row"))}
             }
         }
     }
