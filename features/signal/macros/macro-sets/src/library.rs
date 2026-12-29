@@ -19,6 +19,7 @@ pub(crate) const MACROS: [&str; 4] = [
     include_str!("../library/_macros.styx"),
     include_str!("../library/_drums.styx"),
     include_str!("../library/_bass.styx"),
+    include_str!("../library/_guitars.styx"),
     include_str!("../library/_buses.styx"),
 ];
 const EFFECTS: &str = include_str!("../library/_effects.styx");
@@ -38,6 +39,7 @@ pub(crate) const FACTORY: [(&str, &str); 19] = [
     ("lead-vocal", include_str!("../library/lead-vocal.styx")),
     (MASTER, include_str!("../library/master.styx")),
     ("mix-bus", include_str!("../library/mix-bus.styx")),
+    ("rhythm-guitar", include_str!("../library/rhythm-guitar.styx")),
     ("rooms", include_str!("../library/rooms.styx")),
     ("snare", include_str!("../library/snare.styx")),
     ("strings", include_str!("../library/strings.styx")),

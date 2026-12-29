@@ -1,4 +1,4 @@
 // A snare: its folder, or one of its mics and samples.
 name Snare
 profiles (snare)
-macros (low-cut regions gate even punch thick snap drive duck peaks room reverb echo width)
+macros (low-cut snare-crack regions gate even punch thick snap drive duck peaks room reverb echo width)

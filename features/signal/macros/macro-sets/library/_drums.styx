@@ -14,8 +14,11 @@ macros (
         id kick-even, name Even, about "Brings loud and quiet hits closer together"
         effect comp, phase rescue, family dynamics, reads relative, rest 0.5, shares true
         moves (
-            {param threshold, by (10 -10)}
-            {param makeup, by (-2.6 2.6)}
+            {param threshold, by (10 -10), when ({fits ({param threshold, low -80, high -0.1})})}
+            {param makeup, by (-2.6 2.6), when ({fits ({param threshold, low -80, high -0.1})})}
+            // put in new it starts at 0, doing nothing: only the upper half works
+            {param threshold, by (0 -16), when ({fits ({param threshold, low 0, high 24})})}
+            {param makeup, by (0 3), when ({fits ({param threshold, low 0, high 24})})}
         )
         adds ({param threshold, value 0} {param ratio, value 3} {param attack, value 20} {param release, value 90})
     }
@@ -45,8 +48,8 @@ macros (
         id kick-weight, name Weight, about "The thump in the chest, 60 to 145 Hz"
         effect eq, phase tone, family low, reads relative, rest 0.5, shares true
         moves (
-            {param gain, region Weight, by (-9 6), offset true}
-            {param output_gain, by (2.4 -2.3), offset true}
+            {param gain, region Weight, by (-11 8), offset true}
+            {param output_gain, by (3 -3), offset true}
         )
     }
     {
@@ -102,5 +105,14 @@ macros (
             {effect strip, param volume, times (1 1.25)}
         )
         adds ({param mix, value 0} {param decay_mode, value 1} {param decay_time, value 0.4} {param predelay, value 4} {param size, value 0.3} {param diffusion, value 1})
+    }
+    {
+        id snare-crack, name Crack, about "The smack of the stick, 2 to 5 kHz: how it cuts through the guitars"
+        effect eq, phase tone, family high, reads relative, rest 0.5, shares true
+        moves (
+            {param gain, region Smack, by (-10 7)}
+            {param gain, hz 5000, by (-6 4)}
+            {param output_gain, by (1.5 -2.5), offset true}
+        )
     }
 )
