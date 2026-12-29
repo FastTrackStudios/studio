@@ -22,6 +22,13 @@ const LOADERS: usize = 6;
 /// The file of the pack of that name; `None`: there is no such pack.
 pub type FindPack = Box<dyn Fn(&str) -> Option<PathBuf> + Send>;
 
+/// Packs named by their file, as a song names a sampler's: its place in the
+/// Signal home, the same on every computer, or a path on this one.
+#[must_use]
+pub fn on_this_computer() -> FindPack {
+    Box::new(|pack| sampler_dsp::assets::on_disk(Path::new(pack)).ok().filter(|file| file.is_file()))
+}
+
 /// How the player is set up, for good.
 pub struct Setup {
     /// Frames a second.
@@ -99,6 +106,16 @@ pub enum Why {
     /// The rest of the layer plays.
     #[error("the sound pack {pack:?} has nothing to play for the hit {hit:?}")]
     NothingForHit { pack: String, hit: String },
+}
+
+impl Why {
+    /// The sound pack it is about.
+    #[must_use]
+    pub fn pack(&self) -> &str {
+        match self {
+            Why::NoSuchPack { pack } | Why::Unreadable { pack, .. } | Why::NothingForHit { pack, .. } => pack,
+        }
+    }
 }
 
 /// What is loaded, seat by seat, as the real-time side has it once it has

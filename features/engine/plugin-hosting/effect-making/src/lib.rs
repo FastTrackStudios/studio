@@ -151,6 +151,21 @@ pub fn block_feed(id: &str, name: &str) -> String {
 /// given again.
 pub type TakeChords = Box<dyn Fn(Vec<pitch_correction::ChordSpan>) -> bool + Send + Sync>;
 
+/// Gives an effect its block's new state while it plays, instead of making it
+/// again.
+///
+/// It is called only when the state differs from the last one given (the
+/// caller compares). `true`: taken, though it may still be loading: the last
+/// state taken wins, also over a load that began earlier and ends later, and
+/// what couldn't be loaded is said by whoever loads it, while the rest plays.
+/// `false`: this can't be followed, and nothing has changed: the effect is
+/// made again. For [`Rendering::Offline`] it is loaded before this returns.
+///
+/// What the new state keeps of the old plays on; how the rest ends is the
+/// effect's own affair. Its latency may be another afterwards: its
+/// [`Parameters`] say it.
+pub type TakeState = Box<dyn Fn(Option<&str>) -> bool + Send + Sync>;
+
 /// A slot's effect, made: the processor for the graph, and what follows the
 /// slot's parameter values into it.
 pub struct Made {
@@ -163,6 +178,8 @@ pub struct Made {
     pub collect: Collect,
     /// What takes the song's chords, for an effect that follows them.
     pub chords: Option<TakeChords>,
+    /// What takes another state of its block; `None`: it is made again.
+    pub state: Option<TakeState>,
     /// The hosted instance, to release when the slot goes.
     pub instance: Option<InstanceId>,
 }
@@ -224,7 +241,8 @@ impl SamplerPlacement {
 /// `fts:reverb`). The signal chain (`fts:signal`) and the signal blocks
 /// that stand alone are the engine's own, never asked here.
 pub trait BuiltIns: Send + Sync {
-    /// A sampler follows the same partition as its MIDI input. A track
+    /// An instrument played from sound packs ([`project_graph::sampled`])
+    /// follows the same partition as its MIDI input. A track
     /// can change sides without rebuilding or resetting the instrument.
     fn for_sampler(&self, _placement: Arc<SamplerPlacement>) -> Option<BuiltInsRef> {
         None

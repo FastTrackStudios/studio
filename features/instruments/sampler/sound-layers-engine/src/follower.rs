@@ -5,7 +5,7 @@ use std::sync::{
     atomic::{AtomicU32, Ordering},
 };
 
-use sound_layers::{Instrument, Saved};
+use sound_layers::{Instrument, Saved, Setting};
 
 use crate::{FileError, Loader, Setup, SoundLayers, SoundLayersController, SoundLayersProcessor, file, loader::Tell, plan};
 
@@ -89,6 +89,13 @@ impl Follower {
     #[must_use]
     pub fn latency(&self) -> u32 {
         self.latency.load(Ordering::Relaxed)
+    }
+
+    /// The most frames late any instrument can play.
+    #[must_use]
+    pub fn most_latency(&self) -> u32 {
+        let (earliest, _) = Setting::Shift.range();
+        (f64::from(-earliest) * f64::from(self.rate) / 1_000.0).ceil() as u32
     }
 
     /// Free what the player has finished with. Call it on a timer.

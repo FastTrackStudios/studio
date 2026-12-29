@@ -39,7 +39,7 @@ use time::Block;
 
 pub use file::{FileError, open, save};
 pub use follower::{Follower, written};
-pub use load::{FindPack, Setup, Trouble, Why};
+pub use load::{FindPack, Setup, Trouble, Why, on_this_computer};
 pub use loader::{Loader, Tell};
 
 use load::Seats;
