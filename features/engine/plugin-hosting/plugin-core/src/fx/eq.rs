@@ -219,7 +219,7 @@ impl BandParams {
         // Instrument profiles reposition these at runtime per track name.
         let (default_enabled, default_type, default_freq, default_name): (f32, i32, f32, &str) = match idx {
             0 => (1.0, 1, 400.0, "Low Shelf"),   // 1 = Low Shelf
-            1 => (1.0, 3, 2500.0, "High Shelf"), // 3 = High Shelf
+            1 => (1.0, 2, 2500.0, "High Shelf"), // 2 = High Shelf
             _ => (0.0, 0, 1000.0, ""),           // 0 = Bell, off
         };
         Self {

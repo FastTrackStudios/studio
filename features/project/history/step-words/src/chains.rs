@@ -1,10 +1,13 @@
 //! What changed in the effects.
 
+use std::sync::LazyLock;
+
 use effect_chains::{OwnedChain, Owner};
+use eq_regions::{BAND_NAME, Bands, PROFILE, Profiles};
 use history::ChangeKind;
 use mixer_view_model::inserts::block_name;
 use project::ProjectState;
-use signal::{Block, Chain};
+use signal::{Block, BlockKind, Chain};
 
 use crate::{Change, On};
 
@@ -36,10 +39,15 @@ fn owned(owner: Owner, was: Option<&Chain>, now: Option<&Chain>, song: &ProjectS
         Owner::Master => (On::Named("Master"), ""),
         Owner::Monitoring => (On::Named("Monitoring"), ""),
     };
+    let tracks = match on {
+        On::Track(track) => song.tracks.names(track),
+        On::Named(name) => vec![name],
+        On::Song => Vec::new(),
+    };
     let said = match (was, now) {
-        (Some(was), Some(now)) => chain(was, now),
-        (None, Some(now)) => chain(&empty(now), now),
-        (Some(was), None) => chain(was, &empty(was)),
+        (Some(was), Some(now)) => chain(was, now, &tracks),
+        (None, Some(now)) => chain(&empty(now), now, &tracks),
+        (Some(was), None) => chain(was, &empty(was), &tracks),
         (None, None) => return,
     };
     changes.extend(said.into_iter().map(|what| Change {
@@ -62,14 +70,16 @@ fn blocks(chain: &Chain) -> impl Iterator<Item = &Block> {
     chain.lanes.iter().flat_map(|layer| &layer.blocks)
 }
 
-fn chain(was: &Chain, now: &Chain) -> Vec<String> {
+/// What changed from one chain to another, on a track called `tracks` with
+/// the folders it is in.
+fn chain(was: &Chain, now: &Chain, tracks: &[&str]) -> Vec<String> {
     let mut said = Vec::new();
     let find = |chain: &'_ Chain, id: &str| blocks(chain).find(|block| block.id == id).cloned();
     let (mut added, mut removed) = (Vec::new(), Vec::new());
     for block in blocks(now) {
         match find(was, &block.id) {
             None => added.push(block_name(block)),
-            Some(old) if old != *block => said.push(settings(&old, block)),
+            Some(old) if old != *block => said.push(settings(&old, block, tracks)),
             Some(_) => {}
         }
     }
@@ -107,7 +117,7 @@ fn counted(names: Vec<String>) -> String {
 }
 
 /// What happened to one effect.
-fn settings(was: &Block, now: &Block) -> String {
+fn settings(was: &Block, now: &Block, tracks: &[&str]) -> String {
     let name = block_name(now);
     if was.bypass != now.bypass {
         return format!("{name} {}", if now.bypass { "off" } else { "on" });
@@ -132,7 +142,10 @@ fn settings(was: &Block, now: &Block) -> String {
         .keys()
         .chain(now.params.keys().filter(|key| !was.params.contains_key(*key)));
     let changed: Vec<&String> = keys.filter(|key| was.params.get(*key) != now.params.get(*key)).collect();
-    if let Some(said) = band(&changed, was, now) {
+    if let Some(said) = band(&changed, was, now, tracks) {
+        return format!("{name} {said}");
+    }
+    if let Some(said) = called(was, now, tracks).filter(|_| changed.is_empty()) {
         return format!("{name} {said}");
     }
     match changed.as_slice() {
@@ -153,9 +166,47 @@ fn settings(was: &Block, now: &Block) -> String {
     }
 }
 
+/// The instruments an EQ's regions come from.
+static PROFILES: LazyLock<Profiles> = LazyLock::new(Profiles::factory);
+
+/// What band `number` of an EQ is called, by hand or as its region: "Mud",
+/// or else just "band".
+fn name_of<'a>(block: &'a Block, number: &str, tracks: &[&str]) -> &'a str {
+    let chosen = block.texts.get(PROFILE).map(String::as_str);
+    let bands = Bands {
+        values: &block.params,
+        texts: &block.texts,
+        profile: PROFILES.choose(chosen, tracks.iter().copied()),
+    };
+    let band = number.parse::<usize>().ok().and_then(|number| number.checked_sub(1));
+    let is_eq = matches!(&block.kind, BlockKind::Signal(kind) if kind == "eq");
+    band.filter(|_| is_eq).and_then(|band| bands.name(band)).unwrap_or("band")
+}
+
+/// A name given to one band of an EQ, or an instrument chosen for its
+/// regions, when it's all the words that changed.
+fn called(was: &Block, now: &Block, tracks: &[&str]) -> Option<String> {
+    let all = was.texts.keys().chain(now.texts.keys().filter(|key| !was.texts.contains_key(*key)));
+    let mut changed = all.filter(|key| was.texts.get(*key) != now.texts.get(*key));
+    let (key, None) = (changed.next()?, changed.next()) else {
+        return None;
+    };
+    if key == PROFILE {
+        let to = now.texts.get(PROFILE).and_then(|id| PROFILES.find(id));
+        return Some(format!(
+            "regions: {}",
+            to.map_or("by the track's name", |profile| profile.name.as_str())
+        ));
+    }
+    let number = key.strip_prefix(BAND_NAME)?.strip_prefix('_')?;
+    let at = hertz(*now.params.get(&format!("freq_{number}"))?);
+    let (from, to) = (name_of(was, number, tracks), name_of(now, number, tracks));
+    Some(format!("{from} at {at} called {to}"))
+}
+
 /// What happened to one band of an EQ, when it's all that changed
 /// (`freq_3`, `gain_3`…): a point moved sets two or more settings at once.
-fn band(changed: &[&String], was: &Block, now: &Block) -> Option<String> {
+fn band(changed: &[&String], was: &Block, now: &Block, tracks: &[&str]) -> Option<String> {
     let (_, number_of) = changed.first()?.rsplit_once('_')?;
     number_of.parse::<u8>().ok()?;
     let what: Vec<&str> = changed
@@ -166,14 +217,16 @@ fn band(changed: &[&String], was: &Block, now: &Block) -> Option<String> {
     let at = |block: &Block| value(block, "freq").map(hertz);
     let on = |block: &Block| value(block, "on").is_some_and(|on| on > 0.5);
     let gain = |block: &Block| value(block, "gain").unwrap_or_default();
+    // One that is moved is called as it was where it came from.
+    let (old, new) = (name_of(was, number_of, tracks), name_of(now, number_of, tracks));
     Some(match (what.as_slice(), on(was), on(now)) {
-        (_, false, true) if gain(now) != 0.0 => format!("band added at {}, {} dB", at(now)?, number(gain(now))),
-        (_, false, true) => format!("band added at {}", at(now)?),
-        (_, true, false) => format!("band at {} removed", at(was)?),
-        (["gain"], ..) => format!("band at {}, {} \u{2192} {} dB", at(now)?, number(gain(was)), number(gain(now))),
-        (["freq"], ..) => format!("band {} \u{2192} {}", at(was)?, at(now)?),
-        (["freq", "gain"] | ["gain", "freq"], ..) => format!("band moved to {}, {} dB", at(now)?, number(gain(now))),
-        _ => format!("band at {} changed", at(now)?),
+        (_, false, true) if gain(now) != 0.0 => format!("{new} added at {}, {} dB", at(now)?, number(gain(now))),
+        (_, false, true) => format!("{new} added at {}", at(now)?),
+        (_, true, false) => format!("{old} at {} removed", at(was)?),
+        (["gain"], ..) => format!("{new} at {}, {} \u{2192} {} dB", at(now)?, number(gain(was)), number(gain(now))),
+        (["freq"], ..) => format!("{old} {} \u{2192} {}", at(was)?, at(now)?),
+        (["freq", "gain"] | ["gain", "freq"], ..) => format!("{old} moved to {}, {} dB", at(now)?, number(gain(now))),
+        _ => format!("{new} at {} changed", at(now)?),
     })
 }
 

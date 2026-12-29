@@ -4,10 +4,9 @@
 //! contract was written from `plugin-core`'s `fx/eq.rs`; this keeps the two
 //! from drifting apart until that tree is built from the contract.
 //!
-//! Two kinds of difference are the contract's on purpose, and named here:
-//! the plug-in's on/off switches are 0 to 1 floats with no steps, the
-//! contract's toggles (or two-way choices); and band 2's default shape (see
-//! `eq::band_default`).
+//! One kind of difference is the contract's on purpose: the plug-in's on/off
+//! switches are 0 to 1 floats with no steps, the contract's toggles (or
+//! two-way choices).
 
 #![cfg(feature = "eq-native")]
 
@@ -19,7 +18,6 @@ fn every_contract_parameter_is_the_plugins_own_in_every_stage() {
     let params = plugin_core::fx::eq::FtsEqParams::default();
     let map = params.param_map();
     let mut wrong: Vec<String> = Vec::new();
-    let band_2_shape = eq::band_id(eq::id::BAND_SHAPE, 1);
     for stage in 0..eq::MAX_STAGES {
         for described in eq::parameters() {
             let ParameterId::Name(bare) = &described.id else {
@@ -44,11 +42,7 @@ fn every_contract_parameter_is_the_plugins_own_in_every_stage() {
             if name != described.name {
                 wrong.push(format!("{id}: named {name:?}, the contract says {:?}", described.name));
             }
-            let default_differs = !close(described.default, default);
-            if *bare == band_2_shape {
-                // The one default the contract differs on: the plug-in's 3 (a Low Cut).
-                assert!(default_differs && default == 3.0 && described.default == 2.0, "{id}: {default}");
-            } else if default_differs || !close(described.min, low) || !close(described.max, high) {
+            if !close(described.default, default) || !close(described.min, low) || !close(described.max, high) {
                 wrong.push(format!(
                     "{id}: {low}..{high} from {default}, the contract says {}..{} from {}",
                     described.min, described.max, described.default
