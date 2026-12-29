@@ -762,6 +762,7 @@ impl Listening for RenderEngine {
         }
         let song = self.mix.song();
         let files = render::plan(&request.request, song.song()).map_err(ListenError::Render)?;
+        files::places(&song, &request.request, &files)?;
         let total = files.iter().map(|file| file.frames(self.mix.rate())).sum();
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let report = {
@@ -1076,13 +1077,19 @@ fn kept_beside(folder: &std::path::Path) -> Vec<String> {
         .collect()
 }
 
-/// A finished render's report written beside its files, with its series
-/// (what opening it again draws): where, from the song's folder. None when
-/// it couldn't be written: the render is no less done, and the report's
-/// `saved` says it wasn't kept.
+/// A finished render's report written where the song finds it again
+/// ([`live::kept_path`]), with its series (what opening it again draws):
+/// where, from the song's folder. None when it couldn't be written: the
+/// render is no less done, and the report's `saved` says it wasn't kept.
 fn keep_beside(report: &render::RenderReport) -> Option<String> {
-    let path = live::saved_path(report, "json")?;
+    let path = live::kept_path(report)?;
     let on_disk = files::on_disk(&report.folder, &path);
+    // `Renders` alone: a song's folder that has gone isn't made again.
+    if let Some(folder) = on_disk.parent()
+        && !folder.is_dir()
+    {
+        std::fs::create_dir(folder).ok()?;
+    }
     let kept = render::RenderReport {
         saved: Some(path.clone()),
         ..report.clone()

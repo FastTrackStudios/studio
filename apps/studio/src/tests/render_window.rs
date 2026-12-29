@@ -19,6 +19,20 @@ fn a_render_is_followed_and_its_checkboxes_say_what_happens_after() {
     let picked = following.after(&Ask::Select(2), None);
     assert_eq!(picked.selected, 2);
     assert_eq!(picked.finished(), picked, "neither box: as it is");
+    let desktop = render::RenderRequest {
+        naming: render::Naming {
+            folder: "~/Desktop".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let there = open.after(&Ask::Render(desktop.clone()), Some(5));
+    assert_eq!(
+        there.after(&Ask::Close, None).opened().folder.as_deref(),
+        Some("~/Desktop"),
+        "the next one's folder"
+    );
+    assert_eq!(open.after(&Ask::Render(desktop), None).folder, None, "not where none was made");
     let back = picked.after(&Ask::BackWhenDone(true), None);
     assert_eq!(back.finished().page, Page::Setup, "back to the setup");
     let close = back.after(&Ask::CloseWhenDone(true), None);
@@ -237,4 +251,30 @@ fn a_refused_render_says_why_beside_the_button_pressed() {
     });
     window.settle(600.0);
     assert!(window.find("[data-render-refused]").is_none(), "opened again, it starts afresh");
+}
+
+/// The folder chosen in the app's own chooser is the form's.
+#[test]
+fn a_renders_folder_is_chosen_in_the_folder_chooser() {
+    use super::common::{Room, engine};
+    use super::toolbars::drawn::{click, drawn};
+    use dioxus::prelude::*;
+
+    let mut room = Room::new(engine(), 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let (mut window, screen) = drawn((1600, 1000), cody, "Session");
+    let mut sheet = screen.render_sheet;
+    window.in_runtime(|| sheet.set(RenderSheet::default().opened()));
+    window.settle(100.0);
+    assert!(window.find("[data-render-folder=Renders]").is_some());
+    click(&mut window, "[data-render-button=folder]", 200.0);
+    assert!(window.find("[data-testid=folder-take]").is_some(), "the chooser");
+    click(&mut window, "[data-testid=folder-take]", 300.0);
+    window.settle(400.0);
+    assert!(window.find("[data-testid=folder-take]").is_none(), "chosen");
+    assert!(
+        window.find("[data-render-folder]").is_some() && window.find("[data-render-folder=Renders]").is_none(),
+        "another folder in the form"
+    );
 }

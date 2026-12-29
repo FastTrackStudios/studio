@@ -393,6 +393,46 @@ pub(crate) fn over_no_media<'a>(song: &render::SongNow, paths: impl IntoIterator
     }
 }
 
+/// The folders `files` go in made ready: there, writable, with the room.
+/// Asked before a render starts, so what's in the way is said at once and
+/// not once the song has been heard to its end.
+///
+/// # Errors
+///
+/// A file the song plays in the way; a whole path whose folder's parent
+/// isn't there (a drive that's away: its folders are never made in its
+/// stead); a folder that can't be made or written to, or is too full.
+pub(crate) fn places(song: &render::SongNow, request: &RenderRequest, files: &[render::PlannedFile]) -> Result<(), ListenError> {
+    let paths: Vec<PathBuf> = files.iter().map(|file| on_disk(&song.folder, &file.path)).collect();
+    over_no_media(song, paths.iter().map(PathBuf::as_path))?;
+    let mut outputs = std::collections::BTreeMap::<&Path, u64>::new();
+    for (path, file) in paths.iter().zip(files) {
+        let folder = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let bytes = outputs.entry(folder).or_default();
+        *bytes = bytes.saturating_add(crate::space::wav(file.frames(request.format.sample_rate), request.format));
+    }
+    let whole = render::is_whole(&request.naming.folder);
+    for (folder, bytes) in outputs {
+        let failed = |why: std::io::Error| ListenError::Failed {
+            why: format!("{}: {why}", folder.display()),
+        };
+        if whole && !folder.is_dir() && !folder.parent().is_some_and(Path::is_dir) {
+            return Err(failed(std::io::Error::other("there's no such folder")));
+        }
+        std::fs::create_dir_all(folder).map_err(failed)?;
+        crate::space::require(folder, bytes).map_err(|why| ListenError::Failed { why })?;
+        takes_files(folder).map_err(failed)?;
+    }
+    Ok(())
+}
+
+/// Whether a file can be made in `folder`, found out by making one.
+fn takes_files(folder: &Path) -> std::io::Result<()> {
+    let trial = folder.join(format!(".render-{}", std::process::id()));
+    std::fs::File::create(&trial)?;
+    std::fs::remove_file(trial)
+}
+
 /// Every file `request` makes of the song as it is, in order.
 ///
 /// # Errors
@@ -404,23 +444,10 @@ pub(crate) fn over_no_media<'a>(song: &render::SongNow, paths: impl IntoIterator
 pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -> Result<Vec<RenderedFile>, ListenError> {
     let song = mix.song();
     let files = render::plan(request, song.song()).map_err(ListenError::Render)?;
-    let paths: Vec<PathBuf> = files.iter().map(|file| on_disk(&song.folder, &file.path)).collect();
-    over_no_media(&song, paths.iter().map(PathBuf::as_path))?;
     if !supported(request.format) {
         return write(Path::new(""), &[], request.format).map(|()| Vec::new());
     }
-    let mut outputs = std::collections::BTreeMap::<&Path, u64>::new();
-    for (path, file) in paths.iter().zip(&files) {
-        let folder = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-        let bytes = outputs.entry(folder).or_default();
-        *bytes = bytes.saturating_add(crate::space::wav(file.frames(request.format.sample_rate), request.format));
-    }
-    for (folder, bytes) in outputs {
-        std::fs::create_dir_all(folder).map_err(|why| ListenError::Failed {
-            why: format!("{}: {why}", folder.display()),
-        })?;
-        crate::space::require(folder, bytes).map_err(|why| ListenError::Failed { why })?;
-    }
+    places(&song, request, &files)?;
     work.total(files.iter().map(|file| file.frames(mix.rate())).sum());
     let tail_s = f64::from(request.tail_ms) / 1000.0;
     let mut done = Vec::new();
