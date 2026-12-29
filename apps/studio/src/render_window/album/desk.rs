@@ -57,7 +57,7 @@ pub(super) fn warnings(set: &Setlist, report: &AlbumReport) -> Vec<(EntryId, Str
         if !flags.is_empty() {
             issues.push((
                 id,
-                if title.is_empty() { format!("Entry {}", id.0) } else { name(title) },
+                if title.is_empty() { format!("Entry {}", id.0) } else { setlist::song_name(title) },
                 flags.join("   /   "),
             ));
         }
