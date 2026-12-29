@@ -154,8 +154,10 @@ struct Inner {
     /// holds, and what to do once another song was sent to everyone here.
     home: Option<(HomeRef, Arc<dyn Fn() + Send + Sync>)>,
     copies: std::collections::BTreeMap<PeerId, session_link::door::Copy>,
-    /// Who shares the session we joined doesn't take our copy for their song.
+    /// Who shares the session we joined doesn't take our copy for their song:
+    /// the one it was refused as.
     let_go: Arc<AtomicBool>,
+    not_of: Option<u64>,
 }
 
 impl Host {
@@ -192,6 +194,7 @@ impl Host {
             home: None,
             copies: std::collections::BTreeMap::new(),
             let_go: Arc::default(),
+            not_of: None,
         };
         inner.join_me(now_ms);
         Host {
@@ -255,7 +258,7 @@ impl Host {
     /// Our copy is an empty one now: they're asked for the song.
     pub fn starts_afresh(&self) {
         let mut inner = self.inner();
-        inner.let_go.store(false, Ordering::Release);
+        inner.is_let_go();
         inner.announced = inner.shared.version();
         inner.say_version();
     }
@@ -428,15 +431,25 @@ impl Inner {
     /// with the song it opens).
     fn tag(&mut self) {
         let document = self.document_now();
+        // Another song is open here by now: nobody refused that one.
+        if document.is_some() && self.not_of.is_some() && document != self.not_of {
+            self.is_let_go();
+        }
         if let Some(link) = &mut self.link {
             link.document = document;
         }
     }
 
+    /// What was refused isn't what we have any more.
+    fn is_let_go(&mut self) {
+        self.not_of = None;
+        self.let_go.store(false, Ordering::Release);
+    }
+
     fn drop_link(&mut self) {
         self.transfers.clear();
         self.copies.clear();
-        self.let_go.store(false, Ordering::Release);
+        self.is_let_go();
         if let Some(link) = self.link.take() {
             self.sent_before += link.sent;
         }
@@ -454,7 +467,8 @@ impl Inner {
     fn send_of(&mut self, document: Option<u64>, to: To, frame: &Frame) {
         // Refused, what we have is of another song: not for the others in
         // the session either, who'd pass it on.
-        if matches!(frame, Frame::Update(_)) && self.let_go.load(Ordering::Acquire) {
+        let is_refused = self.not_of.is_some() && (document.is_none() || document == self.not_of);
+        if matches!(frame, Frame::Update(_)) && is_refused {
             return;
         }
         if let Some(link) = &mut self.link {
@@ -776,6 +790,7 @@ impl Inner {
                 Frame::Document(document) => shown = Some(document),
                 Frame::Refused(document) => {
                     if self.sharing.is_none() && ours.is_none_or(|ours| ours == document) {
+                        self.not_of = Some(document);
                         self.let_go.store(true, Ordering::Release);
                         arrived.refused = true;
                     }

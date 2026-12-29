@@ -846,6 +846,14 @@ impl LoroProject {
         VersionVector::decode(their_version).is_ok_and(|theirs| self.doc.oplog_vv().includes_vv(&theirs))
     }
 
+    /// The same for what `author` did alone.
+    pub fn includes_of(&self, author: u64, their_version: &[u8]) -> bool {
+        VersionVector::decode(their_version).is_ok_and(|theirs| {
+            let has = self.doc.oplog_vv().get(&author).copied().unwrap_or(0);
+            theirs.get(&author).is_none_or(|end| *end <= has)
+        })
+    }
+
     /// Whether all `change` adds to this copy is by authors `theirs` knows;
     /// not so for bytes that aren't a change, or that hold a whole copy.
     pub fn adds_only_by(&self, change: &[u8], theirs: impl Fn(u64) -> bool) -> bool {

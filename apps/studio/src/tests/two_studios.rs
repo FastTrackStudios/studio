@@ -129,6 +129,7 @@ pub(super) struct Running {
     pub(super) engine: Arc<Engine>,
     pub(super) hub: Hub,
     pub(super) person: Rc<RefCell<Studio>>,
+    pub(super) now_ms: f64,
 }
 
 /// Where a studio's carriers come from, its engine's and its window's.
@@ -168,20 +169,25 @@ impl Running {
         let mut hub = Hub::alone(engine.clone());
         hub.add_window(person.clone(), studio_assembly::copy);
         hub.rejoin_with(Box::new(move |peer| Ok((join(peer), invite.clone()))));
-        Running { engine, hub, person }
+        Running {
+            engine,
+            hub,
+            person,
+            now_ms: 0.0,
+        }
     }
 
     /// One frame, as the window's: the engine followed, then what arrived.
     pub(super) fn frame(&mut self) -> usize {
-        self.hub.follow(0.0);
-        let hub = self.hub.receive(0.0);
-        let person = self.person.borrow_mut().receive(0.0);
+        self.hub.follow(self.now_ms);
+        let hub = self.hub.receive(self.now_ms);
+        let person = self.person.borrow_mut().receive(self.now_ms);
         hub.frames + hub.joined.len() + person.frames + person.joined.len()
     }
 
     pub(super) fn heartbeat(&mut self) {
-        self.hub.heartbeat(0.0);
-        self.person.borrow_mut().heartbeat(0.0);
+        self.hub.heartbeat(self.now_ms);
+        self.person.borrow_mut().heartbeat(self.now_ms);
     }
 
     /// The person adds a track in their window.

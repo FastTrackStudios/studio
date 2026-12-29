@@ -61,6 +61,9 @@ pub use store::{Checkpoint, SNAPSHOT_EVERY, SavePoint, StoreError, hash_of};
 use store::{Store, Written};
 use sync::{SyncError, Update, Version};
 
+/// What a song held at one moment ([`SessionHistory::held`]).
+pub type Held = Begun;
+
 /// How what's said of a song that holds another begins.
 pub const ANOTHER_SONG_IN_IT: &str = "Another song is mixed into";
 
@@ -1149,6 +1152,12 @@ impl SessionHistory {
         }
     }
 
+    /// What's open holds at this moment, by who did it: it stays that when
+    /// the song goes on.
+    pub fn held(&self) -> Held {
+        self.inner().doc.begun()
+    }
+
     /// The authors who did more in `update` than what's open has of them.
     pub fn lacks(&self, update: &Update) -> Vec<u64> {
         let begun = self.inner().doc.begun();
@@ -1160,6 +1169,12 @@ impl SessionHistory {
     pub fn has_of(&self, document: u64, version: &Version) -> Option<bool> {
         let inner = self.inner();
         (inner.id == document).then(|| version.0.is_empty() || inner.doc.includes(&version.0))
+    }
+
+    /// Whether what's open has all that `author` had done in a copy at
+    /// `version`.
+    pub fn has_all_by(&self, author: u64, version: &Version) -> bool {
+        version.0.is_empty() || self.inner().doc.includes_of(author, &version.0)
     }
 
     /// The session is shared from here: it has its name from now on, with

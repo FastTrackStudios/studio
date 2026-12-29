@@ -88,6 +88,8 @@ pub(crate) struct Leaving {
     home: Mutex<Option<UntitledHome>>,
     /// Where what a session's computer refused is kept without it.
     beside: Mutex<Option<NewFolder>>,
+    /// What was, and in which folder.
+    kept_beside: Mutex<Vec<(session_history::Held, PathBuf)>>,
     /// Held while one is saved: asked for twice at once, it's saved once.
     saving: Mutex<()>,
     /// The folder the last such song was given here.
@@ -264,30 +266,42 @@ impl Engine {
     /// # Errors
     ///
     /// Why it isn't kept: it's still what's open.
-    pub fn begin_again(&self, windows: Vec<(u64, sync::Update)>) -> Result<(), String> {
+    pub fn begin_again(&self, windows: impl FnOnce() -> Vec<(u64, sync::Update)>) -> Result<(), String> {
         use sync::SharedDocument as _;
         if !self.session.is_a_copy() {
             if self.is_refused_there() {
-                return Err("the song open here is this computer's own".into());
+                // Saved here since: it stays where it is, and who shares the
+                // session leads us from it to their song.
+                if let Some(folder) = self.session.folder() {
+                    self.tell(format!(
+                        "{NOT_OF_THE_SONG}, so it wasn't put into it. It stays in {}. The song is fetched again.",
+                        folder.display()
+                    ));
+                }
+                self.session_host.starts_afresh();
+            } else {
+                // Ours, and only windows here were sent another: they take
+                // the song from us again.
+                self.session.seen_afresh();
             }
-            // Ours, and only windows here were sent another: they take the
-            // song from us again.
-            self.keep_undone(windows)?;
-            self.session.seen_afresh();
             return Ok(());
         }
         let mut kept = self.session.version();
         let ours = self.session.updates_since(sync::Version::NOTHING).ok().flatten();
-        let copies = self.keep_beside(windows.into_iter().map(|(_, all)| all).chain(ours).collect())?;
+        let mut copies = self.keep_beside(windows().into_iter().map(|(_, all)| all).chain(ours).collect())?;
         // What was done here meanwhile is kept as well.
         let mut tries = 0;
         while !self.session.begin_again(&kept) {
             let now = self.session.version();
-            let newer = self.session.updates_since(kept).ok().flatten();
-            let (Some((held, _)), true) = (copies.last(), tries < TRIES) else {
+            if tries >= TRIES {
                 return Err("it's still being changed".into());
-            };
-            if let Some(newer) = newer {
+            }
+            let since = if copies.is_empty() { sync::Version::NOTHING } else { kept };
+            let newer = self.session.updates_since(since).ok().flatten();
+            if copies.is_empty() {
+                // All of it was kept before; this may not be.
+                copies = self.keep_beside(newer.into_iter().collect())?;
+            } else if let (Some(newer), Some((held, _))) = (newer, copies.last()) {
                 held.receive(vec![newer.clone()]).map_err(|why| why.to_string())?;
                 if !held.lacks(&newer).is_empty() {
                     return Err("the last changes don't go with the rest".into());
@@ -314,6 +328,13 @@ impl Engine {
         self.session.is_a_copy()
     }
 
+    /// Whether the song open has all that a window here, at `version`, had of
+    /// its person's doing.
+    #[must_use]
+    pub fn has_all_by(&self, author: u64, version: &sync::Version) -> bool {
+        self.session.has_all_by(author, version)
+    }
+
     /// Before `windows` here, each with its author, take our song again: what
     /// its person did that never got here is kept beside, with what it was
     /// done to.
@@ -333,10 +354,18 @@ impl Engine {
     }
 
     /// `copies` kept in one new folder, or in one each for those that don't
-    /// go together (one without its first steps). None for nothing.
+    /// go together (one without its first steps). None for nothing, nor for
+    /// what was kept before: a copy may be sent the same other song again
+    /// and again, until whoever sends it lets go of it.
     fn keep_beside(&self, copies: Vec<sync::Update>) -> Result<Vec<(SessionHistory, PathBuf)>, String> {
         use sync::SharedDocument as _;
+        let mut before = self.leaving.kept_beside.lock().unwrap_or_else(PoisonError::into_inner);
         let mut left = copies;
+        left.retain(|copy| {
+            !before
+                .iter()
+                .any(|(held, folder)| folder.exists() && held.lacks(&copy.0).is_empty())
+        });
         let mut kept = Vec::new();
         while !left.is_empty() {
             let held = SessionHistory::new(session_history::fresh_peer());
@@ -358,6 +387,7 @@ impl Engine {
             if let Some(home) = &*self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner) {
                 (home.saved)(&folder);
             }
+            before.push((held.held(), folder.clone()));
             kept.push((held, folder));
         }
         Ok(kept)

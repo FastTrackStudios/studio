@@ -182,6 +182,11 @@ fn an_old_session_sends_the_last_song_into_the_next(from_elsewhere: bool) {
     assert_eq!(everywhere, [["B1"]; 5], "the next song is its own, everywhere");
     assert_eq!(home.engine.take_told(), None, "nothing home's person has to know");
     assert_eq!(on_disk(&home, &b), ["B1"]);
+    // Sent the other one again and again until the old one let go of it, the
+    // device kept it once, and said so once.
+    let times = usize::from(!from_elsewhere);
+    let (kept, said) = kept_and_said(&guest, &root.path().join("guest"));
+    assert_eq!((kept, said.len()), (times, times), "{said:?}");
 
     // It's heard again, in the song it has now.
     let device = studio_assembly::copy(8_000);
@@ -426,20 +431,39 @@ fn an_edit_made_before_the_song_reached_the_window_is_in_it() {
     }
 }
 
-/// Home's engine refuses what a window did and has the windows filled again
-/// before that window was told: it's kept all the same, and said.
-#[test]
-fn what_home_refused_of_its_own_window_is_kept_before_it_is_filled_again() {
-    let root = tempfile::tempdir().unwrap();
-    let [a, b] = songs(root.path());
+/// Heartbeats with the time going on, as in the app.
+fn as_time_goes_by(studios: &mut [&mut Running]) {
+    for _ in 0..8 {
+        for _ in 0..12 {
+            for studio in studios.iter_mut() {
+                studio.now_ms += 16.0;
+                studio.frame();
+            }
+        }
+        for studio in studios.iter_mut() {
+            studio.now_ms += 2_000.0;
+            studio.heartbeat();
+        }
+    }
+}
+
+/// How many songs were kept in `folder`, and what was said.
+fn kept_and_said(studio: &Running, folder: &std::path::Path) -> (usize, Vec<String>) {
+    let kept = std::fs::read_dir(folder).map_or(0, Iterator::count);
+    (kept, std::iter::from_fn(|| studio.engine.take_told()).collect())
+}
+
+/// Home with its second song open, and a whole other song on its way to
+/// everyone there under that one's name.
+fn home_sent_another(root: &std::path::Path) -> (Running, FakeNetwork) {
+    let [a, b] = songs(root);
     let network = FakeNetwork::new();
-    let engine = kept_in(&root.path().join("home"));
+    let engine = kept_in(&root.join("home"));
     engine.open(&a).unwrap();
     let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
     settle(&mut [&mut home]);
     home.engine.open(&b).unwrap();
     settle(&mut [&mut home]);
-    // Another song reaches the window, and its person goes on from there.
     let other = studio_assembly::copy(500);
     let track = Track::new(TrackId(9), "A9");
     other.project.execute(TrackAction::AddTrack { track }.into()).unwrap();
@@ -447,17 +471,110 @@ fn what_home_refused_of_its_own_window_is_kept_before_it_is_filled_again() {
     let old = network.join(PeerId(77));
     let document = home.engine.session_document().1;
     old.send(To::Everyone, encode_for(&Frame::Update(all), document)).unwrap();
-    home.person.borrow_mut().receive(0.0);
-    assert_eq!(home.tracks()[0].len(), 2);
-    home.add(3, "mine");
+    (home, network)
+}
+
+/// Home's engine refuses what a window did and has the windows filled again,
+/// whether that window was told before or not: it's kept once, and said once,
+/// also when the window can't come back at the first try.
+#[test]
+fn what_home_refused_of_its_own_window_is_kept_once_before_it_is_filled_again() {
+    for is_told_first in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let (mut home, network) = home_sent_another(root.path());
+        // The other song reaches the window, and its person goes on from there.
+        home.person.borrow_mut().receive(0.0);
+        assert_eq!(home.tracks()[0].len(), 2);
+        home.add(3, "mine");
+        let failing = std::cell::Cell::new(3);
+        home.hub.rejoin_with(Box::new(move |peer| {
+            if failing.get() == 0 {
+                let carrier: CarrierRef = Arc::new(network.join(PeerId(peer)));
+                return Ok((carrier, Invite::loopback(4100)));
+            }
+            failing.set(failing.get() - 1);
+            Err("not now".into())
+        }));
+        home.hub.receive(0.0);
+        if is_told_first {
+            home.hub.heartbeat(0.0);
+            home.person.borrow_mut().receive(0.0);
+            home.hub.receive(0.0);
+            home.person.borrow_mut().receive(0.0);
+            assert!(home.person.borrow().is_refused());
+        }
+        as_time_goes_by(&mut [&mut home]);
+        assert_eq!(home.tracks(), [["B1"], ["B1"]]);
+        let (kept, said) = kept_and_said(&home, &root.path().join("home"));
+        assert_eq!((kept, said.len()), (1, 1), "told first: {is_told_first}, {said:?}");
+        assert_eq!(crate::status::urgent_message(&said[0]), Some("Changes not taken"));
+        let kept = root.path().join("home").join("Not taken in");
+        assert!(on_disk(&home, &kept).contains(&"mine".to_owned()));
+    }
+}
+
+/// What home's person does while the engine looks at another song is only on
+/// its way: it's in the song, and nothing is kept or said.
+#[test]
+fn an_edit_behind_a_refused_song_is_in_the_song() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut home, _network) = home_sent_another(root.path());
     home.hub.receive(0.0);
-    home.hub.follow(0.0);
-    settle(&mut [&mut home]);
-    assert_eq!(home.tracks(), [["B1"], ["B1"]]);
-    let kept = root.path().join("home").join("Not taken in");
-    assert!(on_disk(&home, &kept).contains(&"mine".to_owned()));
-    let said = home.engine.take_told().expect("it's said");
-    assert_eq!(crate::status::urgent_message(&said), Some("Changes not taken"));
+    home.add(3, "mine");
+    assert!(!home.hub.follow(0.0), "not before the edit is there");
+    home.hub.receive(16.0);
+    assert!(home.hub.follow(16.0));
+    as_time_goes_by(&mut [&mut home]);
+    assert_eq!(home.tracks(), [["B1", "mine"], ["B1", "mine"]]);
+    assert_eq!(kept_and_said(&home, &root.path().join("home")), (0, vec![]));
+}
+
+/// What home refused can't be kept on the device, and its person saves it
+/// themselves: it stays there, and the device goes on with home's song, or
+/// with one of its own.
+#[test]
+fn a_refused_copy_saved_by_its_person_is_let_go_of() {
+    for opens_its_own in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let [a, b] = songs(root.path());
+        let network = FakeNetwork::new();
+        let engine = common::engine();
+        engine.open(&a).unwrap();
+        let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
+        settle(&mut [&mut home]);
+        let guest_engine = common::engine();
+        // A file is where the folder would go.
+        let beside = root.path().join("beside");
+        std::fs::write(&beside, "").unwrap();
+        guest_engine.keep_refused_in(move |name| beside.join(name));
+        let mut guest = Running::on(lines(&network, &home, true), guest_engine, 2, connect());
+        add_by_agent(&guest, 3, "mine");
+        as_time_goes_by(&mut [&mut home, &mut guest]);
+        assert!(guest.engine.is_refused_there(), "nothing is let go of until it's kept");
+        assert!(guest.tracks()[1].contains(&"mine".to_owned()));
+
+        let saved = root.path().join("saved");
+        let to = Some(saved.display().to_string());
+        run_on(&guest.engine, project_file::ProjectFileAction::SaveSession { to });
+        if opens_its_own {
+            let own = root.path().join("own");
+            guest.engine.new_session(&own).unwrap();
+            add_by_agent(&guest, 1, "C1");
+            as_time_goes_by(&mut [&mut home, &mut guest]);
+            assert_eq!(guest.tracks(), [["C1"], ["C1"]], "its window shows it");
+        } else {
+            as_time_goes_by(&mut [&mut home, &mut guest]);
+            assert_eq!(guest.tracks(), [["A1"], ["A1"]]);
+        }
+        assert!(!guest.engine.is_refused_there());
+        home.engine.open(&b).unwrap();
+        as_time_goes_by(&mut [&mut home, &mut guest]);
+        for tracks in home.tracks().into_iter().chain(guest.tracks()) {
+            assert_eq!(tracks, ["B1"], "opens its own: {opens_its_own}");
+        }
+        assert!(on_disk(&guest, &saved).contains(&"mine".to_owned()));
+        assert_eq!((on_disk(&home, &a), on_disk(&home, &b)), (vec!["A1".into()], vec!["B1".into()]));
+    }
 }
 
 /// An app that keeps no songs of its own (a second window on somebody's
