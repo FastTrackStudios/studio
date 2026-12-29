@@ -119,7 +119,8 @@ fn is_away_by(folder: &Path, device: &dyn Fn(&Path) -> Option<u64>) -> bool {
 }
 
 /// Whether `folder` is a song's, or has one in it.
-fn holds_a_song(folder: &Path) -> bool {
+#[must_use]
+pub fn holds_a_song(folder: &Path) -> bool {
     let is_a_song =
         |name: &std::ffi::OsStr| name == ".session-history" || Path::new(name).extension().is_some_and(|kind| kind == "session");
     let files = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten();

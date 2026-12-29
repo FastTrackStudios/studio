@@ -71,6 +71,11 @@ impl Places {
             .titled(|path| session_title(&files::Disk, Path::new(path)))
     }
 
+    /// The project opened last, and when (ms since 1970).
+    pub fn latest(&self) -> Option<(PathBuf, i64)> {
+        self.noted().list().first().map(|recent| (PathBuf::from(&recent.path), recent.at))
+    }
+
     /// Whether the project opened last is on a drive that isn't connected.
     pub fn last_is_away(&self) -> bool {
         self.noted()
