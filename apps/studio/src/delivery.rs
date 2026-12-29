@@ -254,7 +254,16 @@ pub fn Masters(
 }
 
 /// What's typed for a master, in `fields`' order.
-const LABELS: [&str; 8] = ["Float WAV", "Output folder", "Title", "Artist", "Album", "Track", "ISRC", "Ceiling dBTP"];
+const LABELS: [&str; 8] = [
+    "Float WAV",
+    "Output folder",
+    "Title",
+    "Artist",
+    "Album",
+    "Track",
+    "ISRC",
+    "Ceiling dBTP",
+];
 
 /// The prepared album's ceiling, once one is prepared.
 fn screen_ceiling(screen: &crate::screen::Screen) -> Option<f64> {
