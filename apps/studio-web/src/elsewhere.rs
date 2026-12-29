@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
+use drive_access::SignIn;
 use elsewhere_view::{Do, Known, SET, Shapes, Song};
 use launcher_model::RunningOrder;
 use show_position::{ShowAction, ShowError, ShowPlayer, ShowPosition, SongOf};
@@ -20,6 +21,34 @@ use crate::library::SongRead;
 /// Whether `set` is the one on another computer.
 pub fn is(set: &str) -> bool {
     set == SET
+}
+
+/// FastTrackStudio's account server, and the one domain it sends a login for
+/// Session back to.
+const SERVER: &str = "https://auth.fasttrackstudio.app";
+const DOMAIN: &str = "https://session.fasttrackstudio.app";
+
+/// The account server a person signs in at on the page from `origin`: the
+/// one its deploy has `named`, else ours, on Session's own domain. None:
+/// nobody can, and a code is the way to a computer.
+pub fn account(named: Option<&str>, origin: &str) -> Option<SignIn> {
+    let issuer = named.or_else(|| (origin == DOMAIN).then_some(SERVER))?;
+    (!issuer.is_empty()).then(|| SignIn {
+        issuer: issuer.into(),
+        client_id: "session".into(),
+    })
+}
+
+/// On the callback page: whether the issuer came back with a login that puts
+/// this browser on its person's account. Then the page is on its way back.
+pub async fn came_back(account: Option<&(SignIn, String)>) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    if let Some((server, callback)) = account {
+        let here = studio_web_assembly::elsewhere::Elsewhere::here(crate::engine::engine_base());
+        return here.came_back(server, callback, &crate::browser::home()).await;
+    }
+    let _ = account;
+    false
 }
 
 /// What the page knows of the computers, and what it asks of them.
@@ -122,8 +151,11 @@ pub struct Away {
     sits: Rc<sitting::Sitting>,
 }
 
-/// The page's one, made with it.
-pub fn use_away() -> Away {
+/// The page's one, made with it; `account` is where its person may sign in,
+/// and the way back.
+pub fn use_away(account: Option<(SignIn, String)>) -> Away {
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = account;
     let (known, there, read) = (use_signal(Known::default), use_signal(|| None), use_signal(|| None));
     let (came, silent) = (use_signal(|| 0), use_signal(|| false));
     use_hook(|| Away {
@@ -133,13 +165,16 @@ pub fn use_away() -> Away {
         came,
         silent,
         #[cfg(target_arch = "wasm32")]
-        sits: sitting::Sitting::here(sitting::Signals {
-            known,
-            there,
-            read,
-            came,
-            silent,
-        }),
+        sits: sitting::Sitting::here(
+            sitting::Signals {
+                known,
+                there,
+                read,
+                came,
+                silent,
+            },
+            account,
+        ),
     })
 }
 
@@ -341,6 +376,16 @@ mod tests {
         assert!(!closed.is_up(1e9));
         assert_eq!(closed.line(false, 3_000.0).line(true, 4_000.0), Keeps::Not, "and gone once more");
         assert!(Keeps::said(false, false).is_up(0.0), "only looked at");
+    }
+
+    #[test]
+    fn a_browser_signs_in_on_sessions_own_domain_or_where_the_deploy_says() {
+        let issuer = |named, origin| account(named, origin).map(|server| server.issuer);
+        assert_eq!(issuer(None, DOMAIN).as_deref(), Some(SERVER));
+        assert_eq!(issuer(None, "https://elsewhere.example"), None, "no login is sent back there");
+        assert_eq!(issuer(Some(""), DOMAIN), None);
+        let own = "http://127.0.0.1:8080";
+        assert_eq!(issuer(Some(own), "http://127.0.0.1:9000").as_deref(), Some(own));
     }
 
     #[test]

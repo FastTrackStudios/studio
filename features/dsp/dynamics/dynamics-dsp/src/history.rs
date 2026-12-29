@@ -142,6 +142,12 @@ impl<const N: usize> History<N> {
         self.newest.store(last, Ordering::Release);
     }
 
+    /// The newest point, still being played.
+    #[must_use]
+    pub fn latest(&self) -> Point {
+        self.at(self.newest())
+    }
+
     fn at(&self, place: usize) -> Point {
         let [input_db, output_db, reduction_db] = self.points[place % N]
             .each_ref()

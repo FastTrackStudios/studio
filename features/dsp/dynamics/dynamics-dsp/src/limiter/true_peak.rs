@@ -204,3 +204,43 @@ impl TruePeak {
         (delayed * gain, gain)
     }
 }
+
+/// Reads the highest point a converter draws, for a meter and off the audio
+/// thread: the stage's own curve, without its delay and its gain.
+pub struct Meter {
+    curve: [[f32; TAPS]; POINTS],
+}
+
+impl Default for Meter {
+    fn default() -> Self {
+        Self {
+            curve: std::array::from_fn(|n| point(n as f64 / POINTS as f64).map(|tap| tap as f32)),
+        }
+    }
+}
+
+impl Meter {
+    /// The highest point in and between `samples`, as a factor. The first
+    /// and the last [`TAPS`]` / 2` are read as samples only: they are in the
+    /// middle of an earlier or a later look.
+    #[must_use]
+    pub fn read(&self, samples: &[f32]) -> f32 {
+        let mut peak = samples.iter().fold(0.0_f32, |peak, s| peak.max(s.abs()));
+        if !peak.is_finite() {
+            return peak;
+        }
+        for around in samples.windows(TAPS) {
+            // The curve stands hardly ever twice as high as the samples it
+            // passes: only near loud ones is it worth reading.
+            let near = around[HALF - 4..HALF + 4].iter().fold(0.0_f32, |near, s| near.max(s.abs()));
+            if near * 2.0 <= peak {
+                continue;
+            }
+            for taps in &self.curve[1..] {
+                let at: f32 = taps.iter().zip(around).map(|(tap, s)| tap * s).sum();
+                peak = peak.max(at.abs());
+            }
+        }
+        peak
+    }
+}

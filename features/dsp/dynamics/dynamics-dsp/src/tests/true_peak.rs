@@ -256,3 +256,21 @@ fn what_the_limiter_costs() {
         }
     }
 }
+
+/// The panel's meter reads what the reference reads, a little under it at
+/// the most, and never less than the samples.
+#[test]
+fn the_panels_meter_reads_the_peak_between_the_samples() {
+    let meter = true_peak::Meter::default();
+    for step in [0.25, 0.123, 0.31] {
+        let x: Vec<f64> = (0..2_000).map(|n| 0.7 * (2.0 * PI * step * n as f64 + PI / 4.0).sin()).collect();
+        let samples: Vec<f32> = x.iter().map(|x| *x as f32).collect();
+        let read = f64::from(20.0 * meter.read(&samples).log10());
+        assert!((read - true_peak_db(&x)).abs() < 0.15, "{step}: {read}");
+    }
+    let noisy = noise(2_000);
+    let samples: Vec<f32> = noisy.iter().map(|x| *x as f32).collect();
+    let read = f64::from(20.0 * meter.read(&samples).log10());
+    assert!((read - true_peak_db(&noisy)).abs() < 0.6, "noise: {read}");
+    assert_eq!(meter.read(&[0.0; 200]), 0.0);
+}

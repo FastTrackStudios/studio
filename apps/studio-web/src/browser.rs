@@ -20,6 +20,28 @@ fn home_for(base: &str) -> String {
     if base.is_empty() { "/home".to_owned() } else { format!("{base}/") }
 }
 
+/// This page's origin (`https://app.fasttrackstudio.app`).
+pub fn origin() -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window()
+            .and_then(|window| window.location().origin().ok())
+            .unwrap_or_default()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    String::from("https://app.fasttrackstudio.app")
+}
+
+/// The page at `url` in a tab beside this one: in a press, or the browser keeps it closed.
+pub fn open_beside(url: &str) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(window) = web_sys::window() {
+        let _ = window.open_with_url_and_target_and_features(url, "_blank", "noopener");
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = url;
+}
+
 /// The page's path and query (without its `?`), as the address bar has them now.
 pub fn address() -> (String, String) {
     web_page::address()

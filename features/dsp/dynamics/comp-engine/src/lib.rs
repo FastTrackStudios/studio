@@ -21,9 +21,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 mod bands;
+mod beats;
 mod levels;
 mod live;
-mod trace;
 use audio::Audio;
 pub use bands::multiband_config;
 use comp::{CompressionStyle, PARAMETER_COUNT, SC_EQ_BANDS, id};
@@ -35,6 +35,7 @@ use dynamics_dsp::comp::{
     ProcessSpec, SidechainBand, SidechainSource, StereoLinkMode,
 };
 use dynamics_dsp::history::{self, History, Pace};
+use dynamics_dsp::trace;
 pub use live::{Reader, Readings, SPECTRUM_BINS};
 use multiband_dsp::LINEAR_DELAY;
 use parameters::{Automated, Normalized, Parameter, ParameterId};
@@ -1088,7 +1089,7 @@ impl CompProcessor {
             );
         }
         self.meters.live.went_through_bands(self.stage.multi);
-        let traced = (self.fine.begun(frames), trace::beat_in(&self.runs, self.stage.rate));
+        let traced = (self.fine.begun(frames), beats::beat_in(&self.runs, self.stage.rate));
         self.meters.publish(snapshot, begun, traced);
         self.meters.meter_watch.played(frames as u32);
     }

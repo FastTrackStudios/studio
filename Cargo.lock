@@ -8378,6 +8378,7 @@ dependencies = [
  "delay",
  "dioxus",
  "dioxus-native-dom",
+ "dynamics-dsp",
  "effect-face",
  "effect-schemas",
  "face-library",
@@ -8396,6 +8397,7 @@ dependencies = [
  "serde_json",
  "studio-utils",
  "tracing",
+ "transient-dsp",
  "uuid",
  "web-time",
 ]
@@ -13918,6 +13920,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "dynamics-dsp",
  "limiter",
  "parameters",
@@ -23996,6 +23999,7 @@ dependencies = [
  "blitz-dom",
  "blitz-shell",
  "blitz-traits",
+ "block2 0.6.2",
  "browser",
  "carrier",
  "carrier-fake",
@@ -24016,6 +24020,7 @@ dependencies = [
  "dioxus-native-dom",
  "dioxus-ssr",
  "dirs",
+ "dispatch2",
  "dmx-out",
  "dock",
  "dock-model",
@@ -24798,6 +24803,7 @@ dependencies = [
 name = "studio-web-assembly"
 version = "26.12.3"
 dependencies = [
+ "account-devices",
  "architect",
  "carrier",
  "drive-access",
@@ -27043,6 +27049,7 @@ dependencies = [
  "architect",
  "audio",
  "dsp-core",
+ "dynamics-dsp",
  "parameters",
  "processor",
  "processor-conformance",

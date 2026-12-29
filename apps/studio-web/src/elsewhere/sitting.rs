@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use elsewhere_view::{Do, Known, Line, Pairing, Shapes, Song, There, Way};
+use drive_access::SignIn;
+use elsewhere_view::{Account, Do, Known, Line, Pairing, Shapes, Song, There, Way};
 use home_machine::desk::{News, Offered, Open, Say};
 use launcher_model::SongSheet;
 use session::{Author, DeviceId, DeviceKind, PersonId};
 use sound_stream::Moment;
-use studio_web_assembly::elsewhere::{Elsewhere, Heard, Listens, Visit, Way as Desk, after};
+use studio_web_assembly::elsewhere::{Elsewhere, Heard, Listens, Signed, Visit, Way as Desk, after};
 use time::SampleRate;
 use transport::TransportAction;
 use view_shell::Source as _;
@@ -33,6 +34,9 @@ pub struct Signals {
 
 pub struct Sitting {
     here: Elsewhere,
+    /// Where its person may sign in, and the way back; none: nowhere.
+    account: Option<(SignIn, String)>,
+    asked_ms: Cell<f64>,
     signals: Signals,
     now: RefCell<Now>,
     /// Songs opened, ever.
@@ -42,6 +46,9 @@ pub struct Sitting {
 
 #[derive(Default)]
 struct Now {
+    /// When the account server's page began to take this one's place. The
+    /// person may come back by the browser's own button.
+    signing_in: Option<f64>,
     pairing: Option<Pairing>,
     problem: Option<String>,
     at: Option<Rc<Computer>>,
@@ -102,6 +109,10 @@ const STARTS_WITHIN_MS: f64 = 60_000.0;
 const EMPTY_FOR_MS: f64 = 5_000.0;
 /// How often the list and the line are looked at.
 const LOOKS_MS: f64 = 250.0;
+/// How often the account is asked for its computers, while the page is seen.
+const ASKS_MS: f64 = 60_000.0;
+/// How long the way to the account server's page takes, at most.
+const GOES_MS: f64 = 10_000.0;
 /// The computer whose song was open when the page went away.
 const SAT_AT: &str = "fts-sat-at";
 
@@ -137,9 +148,12 @@ fn remember(key: Option<&str>) {
 }
 
 impl Sitting {
-    pub fn here(signals: Signals) -> Rc<Sitting> {
+    pub fn here(signals: Signals, account: Option<(SignIn, String)>) -> Rc<Sitting> {
         let sitting = Rc::new(Sitting {
             here: Elsewhere::here(crate::engine::engine_base()),
+            account,
+            // At the first look.
+            asked_ms: Cell::new(-ASKS_MS),
             signals,
             now: RefCell::default(),
             opened: Cell::new(0),
@@ -177,6 +191,24 @@ impl Sitting {
     pub fn act(self: &Rc<Self>, asked: Do) {
         let sitting = Rc::clone(self);
         match asked {
+            Do::SignIn => {
+                let Some((server, callback)) = &self.account else { return };
+                self.now.borrow_mut().signing_in = Some(crate::show::now_ms());
+                self.tell();
+                studio_web_assembly::sign_in::begin_once(server, callback, &crate::browser::home());
+            }
+            Do::Confirm => {
+                let Some((server, _)) = &self.account else { return };
+                crate::browser::open_beside(&format!("{}/account/profile", server.issuer.trim_end_matches('/')));
+            }
+            Do::SignOut => {
+                let Some((server, _)) = &self.account else { return };
+                if self.here.signed().signed_in {
+                    self.leave_if(|_| true);
+                }
+                self.here.sign_out(server);
+                self.say(Ok(()));
+            }
             Do::Pair { code } => {
                 self.now.borrow_mut().pairing = Some(Pairing::Trying);
                 self.tell();
@@ -193,8 +225,18 @@ impl Sitting {
                 });
             }
             Do::Forget { key } => {
-                self.leave_if(|at| at.key == key);
-                self.say(self.here.forget(&key));
+                let on_account = self.here.known().iter().any(|one| one.key == key && one.by_account.is_some());
+                let Some((server, _)) = self.account.clone().filter(|_| on_account) else {
+                    self.leave_if(|at| at.key == key);
+                    return self.say(self.here.forget(&key));
+                };
+                spawn_forever(async move {
+                    let done = sitting.here.remove(&server, &key).await;
+                    if done.is_ok() {
+                        sitting.leave_if(|at| at.key == key);
+                    }
+                    sitting.say(done);
+                });
             }
             Do::Look { key } => {
                 if self.now.borrow().calls.as_ref().is_some_and(|(called, _)| *called == key) {
@@ -425,7 +467,17 @@ impl Sitting {
     }
 
     pub fn tick(&self, now_ms: f64) {
+        if let Some((server, _)) = self.account.clone().filter(|_| now_ms - self.asked_ms.get() >= ASKS_MS) {
+            self.asked_ms.set(now_ms);
+            let here = self.here.clone();
+            spawn_forever(async move { here.ask_again(&server).await });
+        }
         if let Some(at) = self.at() {
+            // Taken off the account, or this browser was: no line is left to it.
+            if !self.here.known().iter().any(|one| one.key == at.key) {
+                self.leave_if(|_| true);
+                return self.tell();
+            }
             if self.here.is_elsewhere() {
                 self.leave_if(|_| true);
                 return self.say(Err("the song went on in another tab: open it here again to have it back".into()));
@@ -593,7 +645,9 @@ impl Sitting {
     /// The signals set to how things are.
     fn tell(&self) {
         let now = self.now.borrow();
+        let signing_in = now.signing_in.is_some_and(|since| crate::show::now_ms() - since < GOES_MS);
         let next = Known {
+            account: self.account.as_ref().map(|_| shown(self.here.signed(), signing_in)),
             computers: self.here.known(),
             pairing: now.pairing.clone(),
             problem: now.problem.clone(),
@@ -614,6 +668,23 @@ impl Sitting {
         if *silent.peek() != quiet {
             silent.set(quiet);
         }
+    }
+}
+
+/// The account as the list of computers shows it.
+fn shown(signed: Signed, signing_in: bool) -> Account {
+    let says = match (&signed.problem, signed.signed_in) {
+        _ if signing_in => String::new(),
+        (Some(why), true) => format!("{} Your computers go on as they were.", elsewhere_view::sentence(why)),
+        (Some(why), false) => elsewhere_view::sentence(why),
+        (None, true) => "When you sign out, this browser forgets your computers.".into(),
+        (None, false) => String::new(),
+    };
+    Account {
+        signed_in: signed.signed_in.then(|| signed.address.unwrap_or_else(|| "Signed in".into())),
+        signing_in,
+        unconfirmed: signed.unconfirmed,
+        says,
     }
 }
 
