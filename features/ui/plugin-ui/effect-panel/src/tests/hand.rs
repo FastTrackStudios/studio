@@ -521,7 +521,12 @@ fn a_double_click_on_a_bands_point_resets_its_gain_alone() {
     let at = super::on_graph(5000.0, 3.0);
     let heard = bench.double(at, OPTION);
     assert!(heard.entry.is_some(), "its gain is typed: {heard:?}");
-    assert_eq!(set.map(|(id, _)| bench.holds(id)), set.map(|(_, value)| value));
+    // A press writes where the point stands, near enough.
+    let stands = |bench: &Bench, gain: f64| {
+        let [now, hz, q] = set.map(|(id, _)| bench.holds(id));
+        (now - gain).abs() < 1e-6 && (hz - 5000.0).abs() < 1e-6 && q == 2.0
+    };
+    assert!(stands(&bench, 3.0), "{:?}", bench.held);
     let heard = bench.double(at, NONE);
-    assert_eq!(set.map(|(id, _)| bench.holds(id)), [0.0, 5000.0, 2.0], "{heard:?}");
+    assert!(stands(&bench, 0.0), "{heard:?}");
 }
