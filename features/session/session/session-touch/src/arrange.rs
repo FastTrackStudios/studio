@@ -580,6 +580,7 @@ pub fn ArrangePage(width: f64) -> Element {
                 },
                 Icon { name: I::Whole, size: 22 }
             }
+        }
         NowBar {}
     }
 }

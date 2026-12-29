@@ -23,7 +23,7 @@ default = ["chart-pages", "session-pages", "signal-pages", "lights-pages"]
 # Chart and Lyrics: the engraver and the lyrics view.
 chart-pages = ["dep:notation-view", "dep:lyrics-view"]
 # Session, Mixer, Editor, FX: the desktop's arrangement and mixer.
-session-pages = ["dep:app-frame", "dep:elsewhere-view", "dep:media", "dep:progress-view-model", "dep:view-shell", "dep:session-touch", "dep:timeline", "dep:timeline-view-model", "dep:transport"]
+session-pages = ["dep:app-frame", "dep:elsewhere-view", "dep:media", "dep:progress-view-model", "dep:view-shell", "dep:session-touch", "dep:signal-view", "dep:eq-view", "dep:timeline", "dep:timeline-view-model", "dep:transport"]
 # Signal, Switches, Macros, Browser: Signal's pages over the rig's link.
 signal-pages = ["dep:signal-live-view", "dep:signal-performance"]
 # Ignition, Looks, FX, Rig, Realtime: the Lights pages and the stage's frame.
@@ -101,6 +101,9 @@ elsewhere-view = { workspace = true, optional = true }
 media = { workspace = true, optional = true }
 # The same set's pages on a phone and a tablet.
 session-touch = { workspace = true, optional = true }
+# The effects' controls there, and an EQ's curve.
+signal-view = { workspace = true, optional = true }
+eq-view = { workspace = true, optional = true, features = ["faces"] }
 timeline = { workspace = true, optional = true }
 timeline-view-model = { workspace = true, optional = true }
 transport = { workspace = true, optional = true }

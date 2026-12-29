@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use effect_chains::Owner;
 use item::ItemId;
 use marker::{MarkId, Marker, MarkerAction, Region};
 use media::{Decoded, MediaId, MediaPeaks};
@@ -15,6 +16,7 @@ use track::{Track, TrackAction, TrackId};
 use transport::TransportAction;
 
 use crate::arrange::{Block, Pinch, flags, in_sight, is_tap, lanes, shape, ticks, zoomed};
+use crate::effect::{Graph, Shown};
 use crate::far::{Far, is_down};
 use crate::mix::{Goes, buses, dragged, goes, meter, rows, set_gain};
 use crate::places::{Spot, left_at, spots};
@@ -390,4 +392,79 @@ fn places_are_the_sections_and_markers_as_they_come() {
         })
         .collect();
     assert_eq!(named, ["section 0", "section 1", "Drop"]);
+}
+
+#[test]
+fn a_strips_pan_and_an_effects_controls_are_taken_back() {
+    let song = a_song();
+    let (id, add) = mixer_view_model::inserts::add(&song, Owner::Track(VOX), "fts:comp").expect("offered");
+    let Edit::Project(add) = add else { panic!("one action") };
+    let song = after(song, [add]);
+    let shown = |song: &ProjectState| Shown::of(song, id, |_| comp::parameters()).expect("there");
+    let mut history = History::default();
+    let mut made = song.clone();
+    let steps = [
+        vec![shown(&song).set("threshold", -20.5), shown(&song).set("threshold", -31.0)],
+        vec![shown(&song).set("ratio", 6.0), shown(&song).set("threshold", -12.0), shown(&song).set("ratio", 8.0)],
+        vec![MixerAction::SetPan {
+            id: StripId::Track(VOX),
+            pan: -0.5,
+        }
+        .into()],
+    ];
+    let mut seen = vec![made.clone()];
+    for step in steps {
+        history.hold(true);
+        for action in step {
+            history.did(&made, &action);
+            made = after(made, [action]);
+        }
+        history.hold(false);
+        seen.push(made.clone());
+    }
+    let back = shown(&made).reset("ratio").expect("it was moved");
+    history.did(&made, &back);
+    made = after(made, [back]);
+    assert_eq!(shown(&made).value("ratio", 0.0), 4.0, "where it starts");
+    assert_eq!(shown(&made).reset("ratio"), None, "and there's nothing to put back");
+    for before in seen.iter().rev() {
+        made = after(made, history.step(true));
+        assert_eq!(&made, before);
+    }
+}
+
+#[test]
+fn a_compressor_shows_what_is_reached_for_first() {
+    let song = a_song();
+    let (id, add) = mixer_view_model::inserts::add(&song, Owner::Track(VOX), "fts:comp").expect("offered");
+    let Edit::Project(add) = add else { panic!("one action") };
+    let shown = Shown::of(&after(song, [add]), id, |_| comp::parameters()).expect("there");
+    let (first, others) = shown.keys(None);
+    assert_eq!(first[..4], ["threshold", "ratio", "attack", "release"]);
+    assert_eq!(first.len(), 10, "each is one of its controls");
+    assert!(others.iter().all(|key| !key.starts_with("mb_")), "it has one band");
+}
+
+#[test]
+fn an_eqs_dots_are_where_its_bands_are() {
+    let song = a_song();
+    let (id, add) = mixer_view_model::inserts::add(&song, Owner::Track(VOX), "fts:eq").expect("offered");
+    let Edit::Project(add) = add else { panic!("one action") };
+    let song = after(song, [add]);
+    let shown = |song: &ProjectState| Shown::of(song, id, |_| eq::parameters()).expect("there");
+    assert_eq!(shown(&song).bands().iter().map(|band| band.n).collect::<Vec<_>>(), [1, 2]);
+    let (n, add) = shown(&song).new_band().expect("room for one");
+    let song = after(song, add);
+    let band = shown(&song).bands()[2];
+    assert_eq!((n, band.n, band.hz, band.gain), (3, 3, 1_000.0, Some(0.0)));
+    let graph = Graph { width: 378.0, room: 15.0 };
+    let (x, y) = (graph.x(band.hz), graph.y(0.0));
+    assert_eq!(graph.at(&shown(&song).bands(), x + 20.0, y - 20.0), Some(band), "a thumb is wide");
+    assert_eq!(graph.at(&shown(&song).bands(), x, y - 60.0), None);
+    assert!((graph.hz(x) - 1_000.0).abs() < 1e-6 && graph.db(y).abs() < 1e-9);
+    let (first, others) = shown(&song).keys(Some(3));
+    assert_eq!(first, ["freq_3", "gain_3", "q_3", "type_3", "output_gain", "model"]);
+    assert!(others.contains(&"dynrange_3".to_owned()) && !others.contains(&"dynrange_2".to_owned()));
+    let neve = shown(&after(song.clone(), [shown(&song).set("model", 2.0)]));
+    assert!(neve.keys(None).0.iter().all(|key| key.starts_with("neve_") || key == "output_gain" || key == "model"));
 }

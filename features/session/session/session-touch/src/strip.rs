@@ -1,0 +1,181 @@
+//! One strip, all of it: its level, pan and sends to slide, and its effects
+//! to open and to switch off.
+
+use dioxus::prelude::*;
+use effect_chains::{BlockId, Owner};
+use mixer::{MixerAction, StripId};
+use mixer_view_model::{Edit as Asked, FxRow, db_label, fader, fx_rows, gesture, inserts, master, strips};
+use parameters::{Holder, Normalized, Parameter};
+use project::ProjectState;
+use routing::{RoutingAction, SendId};
+
+use crate::icon::{I, Icon};
+use crate::slide::{Slide, Slides};
+use crate::{NowBar, Touch};
+
+/// What is open over the mixer, if anything.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Inside {
+    Strip(StripId),
+    Effect(StripId, BlockId),
+}
+
+/// Every page's: [`Inside`], or none.
+#[derive(Clone, Copy)]
+pub(crate) struct Within(pub Signal<Option<Inside>>);
+
+/// A level into a bus.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Into {
+    pub id: SendId,
+    pub name: String,
+    pub gain: f64,
+    pub muted: bool,
+}
+
+/// A strip as its page shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Whole {
+    pub name: String,
+    pub colour: Option<String>,
+    pub gain: f64,
+    pub pan: f64,
+    pub muted: bool,
+    /// None on the master.
+    pub soloed: Option<bool>,
+    pub sends: Vec<Into>,
+    pub effects: Vec<FxRow>,
+}
+
+/// Whose chain `strip`'s effects are on.
+pub fn owner(strip: StripId) -> Owner {
+    match strip {
+        StripId::Track(track) => Owner::Track(track),
+        StripId::Master(_) => Owner::Master,
+    }
+}
+
+/// How many effects are on `strip`.
+pub fn effect_count(project: &ProjectState, strip: StripId) -> usize {
+    let chain = project.effects.chain(owner(strip));
+    chain.map_or(0, |chain| chain.lanes.iter().map(|layer| layer.blocks.len()).sum())
+}
+
+/// `strip`, unless it's gone.
+pub fn whole(project: &ProjectState, strip: StripId) -> Option<Whole> {
+    let (shown, sends) = match strip {
+        StripId::Master(_) => (master(project), Vec::new()),
+        StripId::Track(track) => {
+            let shown = strips(project, None).iter().find(|shown| shown.id == strip)?.clone();
+            let sends = project.routing.sends_from(track).filter_map(|send| {
+                Some(Into {
+                    id: send.id,
+                    name: project.tracks.get(send.to_track_id()?)?.name.clone(),
+                    gain: send.gain,
+                    muted: send.muted,
+                })
+            });
+            (shown, sends.collect())
+        }
+    };
+    let is_master = matches!(strip, StripId::Master(_));
+    Some(Whole {
+        name: if is_master { "Master".to_owned() } else { shown.name.clone() },
+        colour: shown.color.map(|rgb| format!("#{:06x}", rgb & 0xff_ffff)),
+        gain: shown.volume,
+        pan: shown.pan,
+        muted: shown.muted,
+        soloed: (!is_master).then_some(shown.soloed),
+        sends,
+        effects: fx_rows(project, owner(strip)),
+    })
+}
+
+/// The pan as every strip has it.
+fn pan() -> Parameter {
+    parameters::strip::describe(Holder::Master, parameters::strip::PAN).expect("every strip has one")
+}
+
+/// Row `id` of `strip`'s page set to `at`, 0 to 1; to where it starts for none.
+pub fn slid(strip: StripId, id: &str, at: Option<f64>) -> Option<Asked> {
+    let gain = at.map_or(1.0, fader::gain);
+    match id.split_once(':') {
+        Some(("send", id)) => Some(
+            RoutingAction::SetSendLevel {
+                id: SendId(id.parse().ok()?),
+                gain,
+            }
+            .into(),
+        ),
+        None if id == "volume" => Some(gesture::set_volume(strip, gain)),
+        None if id == "pan" => {
+            let pan = at.map_or(0.0, |at| pan().plain(Normalized::new(at)));
+            Some(MixerAction::SetPan { id: strip, pan }.into())
+        }
+        _ => None,
+    }
+}
+
+#[component]
+pub(crate) fn StripPage(id: StripId, width: f64) -> Element {
+    let touch = use_context::<Touch>();
+    let Within(mut within) = use_context();
+    let shown = use_memo(use_reactive!(|id| whole(&touch.project.read(), id)));
+    // Taken away, here or by someone else.
+    use_effect(move || {
+        if shown.read().is_none() {
+            within.set(None);
+        }
+    });
+    let asked = move |edit: Asked| touch.run.call(edit.into());
+    let Some(strip) = shown() else { return rsx! {} };
+    let row = width - 24.0;
+    let pan = pan();
+    rsx! {
+        div { class: "st-in", "data-touch-whole": "{strip.name}",
+            div { class: "st-in-head",
+                button { class: "st-up", "data-touch": "back-out", aria_label: "Back to the mixer", onclick: move |_| within.set(None), Icon { name: I::Out, size: 24 } span { "{strip.name}" } }
+                button { class: "st-key m", "data-touch": "mute", aria_label: "Mute", aria_pressed: "{strip.muted}", onclick: move |_| asked(MixerAction::SetMute { id, muted: !strip.muted }.into()), "M" }
+                if let Some(soloed) = strip.soloed {
+                    button { class: "st-key s", "data-touch": "solo", aria_label: "Solo", aria_pressed: "{soloed}", onclick: move |_| asked(MixerAction::SetSolo { id, soloed: !soloed }.into()), "S" }
+                }
+            }
+            div { class: "st-scroll",
+                Slides {
+                    on_slide: move |(row, at): (String, f64)| if let Some(edit) = slid(id, &row, Some(at)) { asked(edit) },
+                    on_reset: move |row: String| if let Some(edit) = slid(id, &row, None) { asked(edit) },
+                    Slide { id: "volume", name: "Level", text: "{db_label(strip.gain)} dB", at: fader::position(strip.gain), width: row, colour: strip.colour.clone(), off: strip.muted }
+                    Slide { id: "pan", name: "Pan", text: pan.text(strip.pan), at: pan.normalize(strip.pan).get(), centre: 0.5, width: row, colour: strip.colour.clone() }
+                    for into in strip.sends {
+                        Slide { key: "{into.id.0}", id: "send:{into.id.0}", name: "To {into.name}", text: "{db_label(into.gain)} dB", at: fader::position(into.gain), width: row, off: into.muted }
+                    }
+                }
+                div { class: "st-effects", "data-touch-effects": "{strip.effects.len()}",
+                    for effect in strip.effects {
+                        div { key: "{effect.slot.0}", class: "st-effect", class: if !effect.enabled { "off" },
+                            button { class: "go", "data-touch-effect": "{effect.name}", onclick: move |_| within.set(Some(Inside::Effect(id, effect.slot))),
+                                span { class: "n", "{effect.name}" }
+                                Icon { name: I::Into, size: 20 }
+                            }
+                            Switch { on: effect.enabled, name: "{effect.name}", on_press: move |()| {
+                                let edit = inserts::toggle_bypass(&touch.project.peek(), effect.slot);
+                                if let Some(edit) = edit {
+                                    asked(edit);
+                                }
+                            } }
+                        }
+                    }
+                }
+            }
+        }
+        NowBar {}
+    }
+}
+
+/// On, or off: as wide as a thumb.
+#[component]
+pub(crate) fn Switch(on: bool, name: String, on_press: EventHandler<()>) -> Element {
+    rsx! {
+        button { class: "st-switch", role: "switch", "data-touch-switch": "{name}", aria_label: "{name}", aria_checked: "{on}", onclick: move |_| on_press.call(()), i {} }
+    }
+}
