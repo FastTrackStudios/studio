@@ -501,14 +501,14 @@ fn window(host: HostRef, size: (u32, u32)) {
     );
 }
 
-/// The system's file dialog over the window, for a file of one of `kinds`:
-/// `chosen` has it once it's picked.
+/// The system's file dialog over the window: `asked` has the file once it's
+/// picked.
 #[cfg(not(target_os = "ios"))]
-fn ask_file(kinds: &[&str], chosen: signal_live_view::FileChosen) {
-    let asked = rfd::AsyncFileDialog::new().add_filter(kinds.join(", "), kinds).pick_file();
+fn ask_file(asked: signal_live_view::FileAsked) {
+    let dialog = rfd::AsyncFileDialog::new().add_filter(asked.kind, &[asked.kind]).pick_file();
     spawn(async move {
-        if let Some(file) = asked.await {
-            chosen(file.path().to_path_buf());
+        if let Some(file) = dialog.await {
+            (asked.chosen)(Ok(file.path().to_path_buf()));
         }
     });
 }
@@ -555,7 +555,7 @@ fn Window(host: HostRef, width: f64) -> Element {
     // A file of the player's own for a block whose file is missing (a phone
     // has no dialog here).
     #[cfg(not(target_os = "ios"))]
-    use_context_provider(|| signal_live_view::AskFile(Callback::new(|(kinds, chosen): (Vec<_>, _)| ask_file(&kinds, chosen))));
+    use_context_provider(|| signal_live_view::AskFile(Callback::new(ask_file)));
     // An effect panel's key held as the window loses the keyboard is let go.
     let mut focus = effect_panel::window::use_window_focus();
     dioxus_native::use_window_event(move |event, _| match event {

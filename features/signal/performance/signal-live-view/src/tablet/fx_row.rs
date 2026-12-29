@@ -254,15 +254,22 @@ pub fn FxRow(
 fn FileMissing(missing: rig::Missing, compact: bool) -> Element {
     let rig = use_context::<Rig>();
     let ask = try_use_context::<super::AskFile>();
-    let kinds = if missing.file.to_ascii_lowercase().ends_with(".wav") {
-        vec!["wav"]
+    let kind = if missing.file.to_ascii_lowercase().ends_with(".wav") {
+        "wav"
     } else {
-        vec!["nam"]
+        "nam"
     };
     let path = missing.path.clone();
     let choose = move |super::AskFile(ask): super::AskFile| {
-        let (rig, path) = (rig.clone(), path.clone());
-        ask.call((kinds.clone(), Rc::new(move |file: std::path::PathBuf| rig.stand_in(&path, &file))));
+        let (rig, missing) = (rig.clone(), path.clone());
+        ask.call(super::FileAsked {
+            missing: path.clone(),
+            kind,
+            chosen: Rc::new(move |file| match file {
+                Ok(file) => rig.stand_in(&missing, &file),
+                Err(why) => rig.say(format!("Not changed: {why}")),
+            }),
+        });
     };
     rsx! {
         if !compact {

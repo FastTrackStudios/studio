@@ -227,15 +227,22 @@ pub(crate) struct SongTempo(pub Signal<Option<f64>>);
 #[derive(Clone, Copy)]
 pub(crate) struct SignalKeys(pub Signal<key_bindings::KeyBindings>);
 
-/// What's done with a file chosen, which may be after its asker is gone
-/// from the screen.
-pub type FileChosen = Rc<dyn Fn(std::path::PathBuf)>;
+/// A file to choose on this computer, for the blocks that play without theirs.
+#[derive(Clone)]
+pub struct FileAsked {
+    /// The file that isn't there, as the rig names it.
+    pub missing: String,
+    /// What it may be (`nam`, `wav`).
+    pub kind: &'static str,
+    /// Given the one chosen, or why it can't be used, which may be after its
+    /// asker is gone from the screen. A page has no paths: it keeps the
+    /// file's bytes as `missing`, and says only what's wrong.
+    pub chosen: Rc<dyn Fn(Result<std::path::PathBuf, String>)>,
+}
 
-/// Asks for a file of these kinds (`nam`, `wav`) on this computer, and hands
-/// the one chosen on: the app's own dialog, lent as a context where it has
-/// one.
+/// Asks for a file: the app's own dialog, lent as a context where it has one.
 #[derive(Clone, Copy, PartialEq)]
-pub struct AskFile(pub Callback<(Vec<&'static str>, FileChosen)>);
+pub struct AskFile(pub Callback<FileAsked>);
 
 /// The playing patch's blocks whose file isn't on this machine, looked for
 /// again as the rig is edited.
