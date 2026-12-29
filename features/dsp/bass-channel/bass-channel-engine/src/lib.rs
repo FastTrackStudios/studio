@@ -2,6 +2,7 @@
 use audio::Audio;
 use bass_channel::{DEFAULTS, Values};
 use bass_channel_dsp::Channel;
+use dsp_core::playable;
 use parameters::{Automated, Normalized, Parameter};
 use processor::{Inputs, Outputs, Port, Processor};
 use std::sync::{
@@ -164,7 +165,7 @@ impl Processor for BassChannelProcessor {
         for i in 0..input.frames().min(out.frames()).min(block.frames as usize) {
             let frame = self
                 .channel
-                .frame([0, 1].map(|c| f64::from(input.channel(c.min(input.channels() - 1))[i])));
+                .frame([0, 1].map(|c| f64::from(playable(input.channel(c.min(input.channels() - 1))[i]))));
             for (c, sample) in frame.into_iter().take(out.channels()).enumerate() {
                 out.channel_mut(c)[i] = sample as f32;
             }
