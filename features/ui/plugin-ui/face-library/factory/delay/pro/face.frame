@@ -2215,9 +2215,9 @@
             </Frame>
           </Frame>
         </Frame>
-        <Frame name="filter" id="1dd4761d-5ab9-5ad6-a04c-daf692382eab" y=385 w=926 h=239 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#0a0a0a00","position":0.0},{"color":"#0a0a0afa","position":0.04},{"color":"#0a0a0a","position":0.1},{"color":"#0a0a0a","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} control={{"kind":{"Popover":{"anchor":"0c7dad51-e31a-5c64-b6e6-af57c9d81f2c","context":"905bf047-d705-5eef-ad04-a6e7c7f1d0c6","gap":0.0,"placement":"Pinned","show":"Active"}},"slots":[],"tint_shades":false,"to_edges":false}}>
-          <Frame name="ground" id="0c4001f0-6997-5843-82ec-e20d52c799b0" w=926 h=239 control={{"kind":{"Button":{"mode":"Trigger"}},"slots":[],"tint_shades":false,"to_edges":false}} />
-          <Frame name="enlarged" id="3272f9ef-c721-5c86-b1b6-0d6ca1828d01" x=14 y=56.5 w=704 h=138>
+        <Frame name="filter" id="1dd4761d-5ab9-5ad6-a04c-daf692382eab" y=392 w=926 h=232 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#0a0a0a00","position":0.0},{"color":"#0a0a0afa","position":0.04},{"color":"#0a0a0a","position":0.1},{"color":"#0a0a0a","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} control={{"kind":{"Popover":{"anchor":"0c7dad51-e31a-5c64-b6e6-af57c9d81f2c","context":"905bf047-d705-5eef-ad04-a6e7c7f1d0c6","gap":0.0,"placement":"Pinned","show":"Active"}},"slots":[],"tint_shades":false,"to_edges":false}}>
+          <Frame name="ground" id="0c4001f0-6997-5843-82ec-e20d52c799b0" w=926 h=232 control={{"kind":{"Button":{"mode":"Trigger"}},"slots":[],"tint_shades":false,"to_edges":false}} />
+          <Frame name="enlarged" id="3272f9ef-c721-5c86-b1b6-0d6ca1828d01" x=14 y=53 w=704 h=138>
             <Frame name="shell" id="04080d01-7bf2-569f-9da6-1f6b1ebb4366" w=704 h=138>
               <Rectangle name="shadow" id="185cc1c1-222e-55e4-b072-50467f85e10e" x=-30 y=-16 w=764 h=198 radius=76 fill="#0000001c" />
               <Rectangle name="shadow" id="fd607fc8-baf3-58c4-af9b-ceeb3a19e227" x=-26 y=-12 w=756 h=190 radius=72 fill="#0000001c" />

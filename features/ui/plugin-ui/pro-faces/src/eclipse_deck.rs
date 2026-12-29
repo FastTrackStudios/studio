@@ -290,7 +290,7 @@ impl Deck<'_> {
         for open in [false, true] {
             let here = Condition::any_of(drawer, &[value]);
             let commands = sets(drawer, if open { 0.0 } else { value });
-            let tab = self.look.tab(b, bar, name, (x, 4.0, w, h), size, open, commands);
+            let tab = self.look.tab(b, bar, name, (x, 4.0, w, h), (size, open), commands);
             only_while(b, tab, if open { here } else { here.negated() });
         }
     }
