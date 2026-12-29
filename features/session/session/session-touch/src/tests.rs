@@ -19,6 +19,7 @@ use transport::TransportAction;
 use crate::arrange::{Block, Pinch, flags, in_sight, is_tap, lanes, shape, ticks, zoomed};
 use crate::effect::{Graph, Shown};
 use crate::far::{Far, is_down};
+use crate::live::Turned;
 use crate::mix::{Goes, buses, dragged, goes, meter, rows, set_gain};
 use crate::places::{Spot, left_at, spots};
 use crate::play::{back, bars_between, bars_left, forward, loop_press, minutes, now};
@@ -339,6 +340,25 @@ fn a_shut_groups_waveform_is_the_loudest_of_its_recordings_each_where_it_plays()
     );
 }
 
+/// A loop is drawn as it sounds: its recording again and again, not once
+/// with silence after it.
+#[test]
+fn a_looped_recording_is_drawn_the_whole_way_along() {
+    let one = (0..48_000).map(|n| if n % 2 == 0 { 0.5 } else { -0.5 }).collect();
+    let peaks = Arc::new(MediaPeaks::of(&Decoded::new(48_000, 48_000, vec![one])));
+    let drawn_as = |looped| {
+        let mut item = audio_item::AudioItem::new("beat.wav").item(ItemId(1), KICK, 0.0, 4.0);
+        item.loop_source = looped;
+        let project = after(a_song(), [item::ItemAction::AddItem { item }.into()]);
+        let shut = lanes(&project, &BTreeSet::from([DRUMS]));
+        let drawn = in_sight(&shut[0].blocks, 0.0, 10.0, 1.0);
+        shape(&drawn[0], 0.0, 1.0, 4, |_| Some(peaks.clone()))
+    };
+    let heard = |loudest: Vec<f32>| loudest.into_iter().map(|loud| loud > 0.45).collect::<Vec<_>>();
+    assert_eq!(heard(drawn_as(false)), [true, false, false, false], "it ends after its second");
+    assert_eq!(heard(drawn_as(true)), [true; 4]);
+}
+
 #[test]
 fn only_a_line_thats_down_takes_no_press() {
     let far = |cut, heard| Far {
@@ -582,4 +602,27 @@ fn effects_off_together_are_each_as_they_were() {
     let off = after(song, [crate::strip::effects_on(strip, false)]);
     assert_eq!(shown(&off), (false, vec![true]));
     assert_eq!(shown(&after(off, [crate::strip::effects_on(strip, true)])), (true, vec![true]));
+}
+
+#[test]
+fn a_compressors_figure_is_the_deepest_just_now_and_its_picture_keeps_every_peak() {
+    let mut by = vec![0.0; 480];
+    // Long ago, a moment ago, and none since.
+    (by[100], by[470]) = (-12.0, -3.26);
+    let mut came = vec![-60.0; 480];
+    came[241] = -2.0;
+    let feeds = vec![("gain_reduction_trace".to_owned(), by.clone()), ("input_trace".to_owned(), came)];
+    let turned = Turned::of(&feeds).expect("it turns down");
+    assert_eq!(turned.says(), "-3.3 dB");
+    assert!(turned.by.len() <= 160 && turned.by.contains(&-12.0), "one point wide, and drawn");
+    assert!(turned.came.contains(&-2.0));
+    by[470] = -0.01;
+    let rested = Turned::of(&[("gain_reduction_trace".to_owned(), by)]).expect("it plays");
+    assert_eq!(rested.says(), "0.0 dB");
+    assert!(rested.came.is_empty(), "what comes in isn't said by all");
+    assert_eq!(
+        Turned::of(&[("input".to_owned(), vec![-9.0, -9.0])]),
+        None,
+        "an effect that doesn't"
+    );
 }

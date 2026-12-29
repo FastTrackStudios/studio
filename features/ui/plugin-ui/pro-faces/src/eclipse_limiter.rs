@@ -183,7 +183,8 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet, kind: Ki
         switch(b, deck.own(id::TRUE_PEAK), "True peak", at_shoulder(1, 74.0));
     }
     LOOK.header(b, root, g.on, kind.name, &format!("{}/on", kind.ns));
-    LOOK.window(b, root, g.on, kind.name);
+    let heading = LOOK.window(b, root, g.on, kind.name);
+    LOOK.rest(b, heading, g.on);
     LOOK.footer(b, root, g.on);
     finish(b, g, root, above);
 }

@@ -202,20 +202,9 @@ const BIG_ICON_TOP: f32 = 58.0;
 const BIG_ICON_LEAST: f32 = 56.0;
 const BIG_ICON_MOST: f32 = 160.0;
 
-fn track_icon(track: &Track, height: f32, indent: f32, width: f32) -> Option<IconPlace> {
-    // A take stack adds waveform rows, not space for the track artwork.
-    let height = if track.lane_count > 1 { height.min(70.) } else { height };
-    placed_icon(
-        height,
-        indent,
-        width,
-        if track.is_folder { FOLDER_ICON_MOST } else { BIG_ICON_MOST },
-    )
-}
-
 pub(crate) fn name_start(height: f32, depth: u32, look: &Look, track: &Track) -> f32 {
-    let indent = depth.min(3) as f32 * INDENT;
-    line_lead(track_icon(track, height, indent, panel_width(look)), indent)
+    let by = ByHeight::of_row(look, track, depth);
+    line_lead(by.icon(height), by.indent)
 }
 
 /// What's behind a row's words: the panel's ground, tinted by the track's
@@ -238,9 +227,7 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         Some(typed) => format!("{typed}|"),
         None => track.name.clone(),
     };
-    let icon = track_icon(track, at.height, indent, panel_width(look));
-    let (icon_x, icon_y, icon_size) = icon.map_or((0.0, 0.0, 0.0), |icon| (icon.x, icon.y, icon.size));
-    Values::new()
+    let values = Values::new()
         .text("track.name", &track.name)
         .num("track.number", f64::from(at.index + 1))
         .color("track.color", colour)
@@ -275,14 +262,7 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .text("row.number", &number)
         .num("row.number_size", 11.0)
         .num("row.number_x", f64::from(indent + (20.0 - number_w) / 2.0))
-        .num("row.number_baseline", f64::from(at.height / 2.0 + 4.0))
-        .flag("row.has_number", true)
-        .flag("row.icon", icon.is_some())
-        .num("row.icon_x", f64::from(icon_x))
-        .num("row.icon_y", f64::from(icon_y))
-        .num("row.icon_size", f64::from(icon_size))
         .num("row.icon_kind", icon_kind(track).number())
-        .num("row.lead", f64::from(line_lead(icon, indent)))
         .text("row.name", &name)
         .num("row.name_size", 11.0)
         .text("row.input", &input_text(track))
@@ -294,7 +274,72 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         )
         .flag("ui.automation", true)
         .text("ui.hover", at.hover.unwrap_or(""))
-        .text("ui.pressed", "")
+        .text("ui.pressed", "");
+    ByHeight::of(track, indent, panel_width(look)).put(values, at.height)
+}
+
+/// The lowest folder's row with room for its number under the mark that
+/// folds it (which ends 14 px down), and where the number stands then.
+const FOLDER_NUMBER_FROM: f32 = 24.0;
+const FOLDER_NUMBER_AT: f32 = 23.0;
+
+/// What a row's number, icon and name's start stand by besides its height:
+/// the rows' zoom changes that with nothing else of the track.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ByHeight {
+    folder: bool,
+    /// Whether it has more take lanes than one.
+    lanes: bool,
+    indent: f32,
+    panel: f32,
+}
+
+impl ByHeight {
+    fn of(track: &Track, indent: f32, panel: f32) -> ByHeight {
+        ByHeight {
+            folder: track.is_folder,
+            lanes: track.lane_count > 1,
+            indent,
+            panel,
+        }
+    }
+
+    /// Those of `track`'s row, `depth` folders in.
+    pub(crate) fn of_row(look: &Look, track: &Track, depth: u32) -> ByHeight {
+        ByHeight::of(track, depth.min(3) as f32 * INDENT, panel_width(look))
+    }
+
+    /// `values` with them where a row `height` tall has them.
+    pub(crate) fn put(self, values: Values, height: f32) -> Values {
+        let icon = self.icon(height);
+        let (x, y, size) = icon.map_or((0.0, 0.0, 0.0), |icon| (icon.x, icon.y, icon.size));
+        values
+            .num("row.number_baseline", f64::from(self.number_baseline(height)))
+            .flag("row.has_number", !self.folder || height >= FOLDER_NUMBER_FROM)
+            .flag("row.icon", icon.is_some())
+            .num("row.icon_x", f64::from(x))
+            .num("row.icon_y", f64::from(y))
+            .num("row.icon_size", f64::from(size))
+            .num("row.lead", f64::from(line_lead(icon, self.indent)))
+    }
+
+    /// Its number's, in the rail's middle, and on a low folder's row under
+    /// the mark that folds it.
+    fn number_baseline(self, height: f32) -> f32 {
+        let middle = height / 2.0 + 4.0;
+        if self.folder {
+            middle.max((height - 2.0).min(FOLDER_NUMBER_AT))
+        } else {
+            middle
+        }
+    }
+
+    fn icon(self, height: f32) -> Option<IconPlace> {
+        // A take stack adds waveform rows, not space for the track artwork.
+        let height = if self.lanes { height.min(70.) } else { height };
+        let most = if self.folder { FOLDER_ICON_MOST } else { BIG_ICON_MOST };
+        placed_icon(height, self.indent, self.panel, most)
+    }
 }
 
 /// Where a row's hit areas are (`@number`, `@mute`…), as the pack's
@@ -815,6 +860,24 @@ mod tests {
         }
     }
 
+    /// The rows' zoom draws a row taller than it was laid out: its icon, its
+    /// number and its name's start go where a row that tall has them.
+    #[test]
+    fn a_zoomed_row_is_a_row_of_that_height() {
+        let look = Look::fts();
+        every_row(|track, at| {
+            let laid_out = RowAt { height: 47.0, ..at };
+            let zoomed = ByHeight::of_row(&look, track, at.depth).put(row_values(&look, track, laid_out), at.height);
+            assert_eq!(
+                zoomed.key(),
+                row_values(&look, track, at).key(),
+                "{} px, {} deep",
+                at.height,
+                at.depth
+            );
+        });
+    }
+
     #[test]
     fn a_name_fits_the_phone_and_full_panel_without_covering_the_knobs() {
         let look = Look::fts();
@@ -834,6 +897,27 @@ mod tests {
                 }
             }
         });
+    }
+
+    /// A folder's number is under the mark that folds it, never through it:
+    /// a whole song is seen in rows about 29 px high.
+    #[test]
+    fn a_low_folders_number_is_clear_of_its_mark() {
+        let row = |folder| ByHeight {
+            folder,
+            lanes: false,
+            indent: 0.0,
+            panel: 343.0,
+        };
+        // The mark's foot, and how far the number's digits rise.
+        let (foot, digits) = (|height: f32| 3.0 + 11.0 * (height / 24.0).min(1.0), 8.0);
+        for height in [24.0, 29.0, 36.0, 48.0, 90.0] {
+            let baseline = row(true).number_baseline(height);
+            assert!(baseline - digits >= foot(height) - 0.01, "{height}: {baseline}");
+            assert!(baseline <= height - 2.0, "{height}: {baseline}");
+        }
+        assert_eq!(row(true).number_baseline(90.0), 49.0, "in the middle where there's room");
+        assert_eq!(row(false).number_baseline(29.0), 18.5, "a track's is always");
     }
 
     /// The automation button was drawn over the inline icon (#1672).

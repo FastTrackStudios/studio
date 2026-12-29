@@ -416,7 +416,7 @@ mod tests {
         amp.state = Some("/c/Vox AC30/ac.nam".into());
         let folders = folder_modules(&profile, &[("Amp".into(), ModulePreset { blocks: vec![amp] })]);
         assert_eq!(folders["King of Tone"], "Drive");
-        assert_eq!(folders["Fender Deluxe Reverb 1965"], "Amp");
+        assert_eq!(folders["Deluxe + AC30"], "Amp");
         assert_eq!(folders["Vox AC30"], "Amp");
     }
 

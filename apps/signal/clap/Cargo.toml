@@ -25,7 +25,7 @@ sampler-dsp.workspace = true
 clap-extensions.workspace = true
 # The rig: Signal's chains (data) and their blocks (DSP).
 signal.workspace = true
-signal-dsp.workspace = true
+signal-dsp = { workspace = true, features = ["disk"] }
 serde_json.workspace = true
 # The editor: dioxus in nice-plug's window, on the family's frame.
 nice-plug-dioxus.workspace = true
@@ -42,6 +42,8 @@ tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
 [dev-dependencies]
 # The proof legato patch (tests/replay.rs).
 test-plugins.workspace = true
+# A Signal home of a test's own (tests/rig.rs).
+tempfile = "3"
 
 # Linux: wgpu renders offscreen and softbuffer copies the frame into the
 # window, because a wgpu surface on a plug-in's X11 window presents nothing

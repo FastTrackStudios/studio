@@ -77,6 +77,9 @@ pub struct Hand {
     /// before: the click gives the panel the keyboard as it ends, and would
     /// take it from a field already open.
     types: Option<String>,
+    /// The file asked for by the press, its list opened once the button
+    /// comes up: it is typed into as well.
+    picks: Option<Change>,
     /// Where the pointer last was.
     at: (f64, f64),
     mods: Modifiers,
@@ -94,6 +97,7 @@ impl Hand {
             Button::Middle => return Heard::default(),
         }
         self.types = None;
+        self.picks = None;
         let double = self
             .last
             .is_some_and(|(at, (lx, ly))| t - at <= DOUBLE_MS && (x - lx).hypot(y - ly) <= DOUBLE_PX);
@@ -128,6 +132,9 @@ impl Hand {
                 t,
             )
         };
+        if let Some(asked) = heard.changes.iter().position(|c| matches!(c, Change::Pick(_))) {
+            self.picks = Some(heard.changes.remove(asked));
+        }
         heard
     }
 
@@ -151,6 +158,7 @@ impl Hand {
                 self.holds = false;
                 let mut changes = panel.pointer(Pointer::Up { x, y, button }, t);
                 changes.extend(panel.poll(t));
+                changes.extend(self.picks.take());
                 Heard {
                     changes,
                     held: Some(false),
@@ -174,6 +182,7 @@ impl Hand {
     /// back what it moved.
     pub fn cancel(&mut self, panel: &mut PanelSurface, t: f64) -> Heard {
         self.types = None;
+        self.picks = None;
         let held = std::mem::take(&mut self.holds).then_some(false);
         Heard {
             changes: panel.pointer(Pointer::Leave, t),
@@ -194,6 +203,7 @@ impl Hand {
     /// these.
     pub fn close(&mut self, panel: &mut PanelSurface, t: f64) -> Heard {
         self.types = None;
+        self.picks = None;
         let mut heard = self.release(panel, self.at, Button::Left, t);
         heard.and(changed(panel.close(t)));
         heard

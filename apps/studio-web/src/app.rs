@@ -1158,7 +1158,7 @@ pub fn Studio(ready: Ready) -> Element {
         _ => rsx! {},
     };
     let launcher = move |foot: bool| {
-        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress: Some(progress.clone()), foot, touch: session_touched(width()).then_some(launcher_view::TouchTabs { records: false }), without: if session_touched(width()) { Vec::new() } else { vec![Tab::SessionFx] } } }
+        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress: Some(progress.clone()), foot, touch: session_touched(width()).then_some(launcher_view::TouchTabs { records: false }), without: vec![Tab::SessionFx] } }
     };
     // Ignition is its own window, its pages with their own foot; the other
     // apps are Home's.
