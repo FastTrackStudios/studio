@@ -13,9 +13,11 @@ use midi::Turn;
 
 use crate::{NoteSource, Span};
 
-/// How many hits on either side are looked at. Two beginnings are further
-/// apart than this.
+/// How many hits on either side are looked at.
 const AROUND: usize = 12;
+
+/// The hits from one beginning to the next at most: what a [`Turn`] holds.
+const LONGEST: usize = Turn::LONGEST_RUN;
 
 /// Pauses this close are the same: how evenly a hand, or a tempo's rounding,
 /// plays them. In parts of a second.
@@ -33,11 +35,9 @@ pub(crate) fn give(notes: &mut [Span], rate: u32) {
     }
     for mut hits in keys.into_values() {
         hits.sort_by_key(|&at| (notes[at].start, notes[at].source));
-        let pauses = pauses(&hits, notes, rate);
+        let begins = begins(&pauses(&hits, notes, rate));
         let mut last: Option<(Turn, u8)> = None;
-        for (n, &at) in hits.iter().enumerate() {
-            let around = &pauses[n.saturating_sub(AROUND)..(n + AROUND + 1).min(pauses.len())];
-            let begins = around.iter().all(|other| *other <= pauses[n]);
+        for (&at, begins) in hits.iter().zip(begins) {
             let number = number(notes[at].source);
             let turn = match last {
                 None => Turn::first(number),
@@ -50,6 +50,30 @@ pub(crate) fn give(notes: &mut [Span], rate: u32) {
             last = Some((turn, notes[at].velocity));
         }
     }
+}
+
+/// Which hits a key's turns begin again at, from the pause before each.
+/// Between two of them it is never less than [`AROUND`] hits, nor more than
+/// [`LONGEST`]: a longer stretch is divided evenly.
+fn begins(pauses: &[Pause]) -> Vec<bool> {
+    let hits = pauses.len();
+    let longest = |n: &usize| {
+        let around = &pauses[n.saturating_sub(AROUND)..(n + AROUND + 1).min(hits)];
+        around.iter().all(|other| *other <= pauses[*n])
+    };
+    let mut begins = vec![false; hits];
+    let mut from = 0;
+    for to in (1..hits).filter(longest).chain([hits]) {
+        let stretch = to - from;
+        let runs = stretch.div_ceil(LONGEST).max(1);
+        for run in 0..runs {
+            if let Some(begins) = begins.get_mut(from + run * stretch / runs) {
+                *begins = true;
+            }
+        }
+        from = to;
+    }
+    begins
 }
 
 fn pauses(hits: &[usize], notes: &[Span], rate: u32) -> Vec<Pause> {

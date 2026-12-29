@@ -172,3 +172,21 @@ fn playing_from_anywhere_sends_the_same_turns() {
         assert_eq!(sent, expected, "from {from}");
     }
 }
+
+/// However the pauses fall: played later and later, at random, or a song's
+/// single hit.
+#[test]
+fn runs_are_neither_short_nor_long() {
+    let slowing = |n: u64| n * n * 20;
+    let steps = |n: u64| (0..n).map(|k| 100 + k * k * 31 % 977).sum::<u64>();
+    for (name, at) in [("slowing", &slowing as &dyn Fn(u64) -> u64), ("uneven", &steps)] {
+        let hits: Vec<Hit> = (0..200).map(|n| (n, at(n) as i64, 100)).collect();
+        let notes = notes(&hits);
+        let begins = (1..notes.len()).filter(|&n| notes[n - 1].turn.next(100) != Some(notes[n].turn));
+        let begins: Vec<usize> = [0].into_iter().chain(begins).collect();
+        let lengths: Vec<usize> = begins.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        assert!(begins.len() > 5, "{name}: {begins:?}");
+        assert!(lengths.iter().all(|length| (12..=24).contains(length)), "{name}: {lengths:?}");
+    }
+    assert_eq!(notes(&[(1, 0, 100)]).len(), 1);
+}

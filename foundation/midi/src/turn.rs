@@ -1,8 +1,5 @@
 //! Whose turn it is among alternate recordings.
 
-/// How many hits a run has at most.
-const LONGEST: usize = 24;
-
 /// A written note's place among the hits of its key: which of a drum's
 /// alternate recordings it plays, worked out from the notes around it alone.
 ///
@@ -23,7 +20,7 @@ pub struct Turn {
 struct Run {
     first: u16,
     hits: u8,
-    velocities: [u8; LONGEST],
+    velocities: [u8; Turn::LONGEST_RUN],
 }
 
 impl Run {
@@ -48,6 +45,9 @@ impl Run {
 }
 
 impl Turn {
+    /// How many hits a run has at most.
+    pub const LONGEST_RUN: usize = 24;
+
     /// The first hit there is, taking turns from `number`.
     #[must_use]
     pub fn first(number: u16) -> Turn {
@@ -65,7 +65,7 @@ impl Turn {
     #[must_use]
     pub fn next(&self, velocity: u8) -> Option<Turn> {
         let run = self.run.with(velocity);
-        (usize::from(run.hits) < LONGEST).then_some(Turn { run, ..*self })
+        (usize::from(run.hits) < Turn::LONGEST_RUN).then_some(Turn { run, ..*self })
     }
 
     /// The hit after this one, which is struck at `velocity`, beginning a
