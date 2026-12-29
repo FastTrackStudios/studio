@@ -76,3 +76,6 @@ fn a_vst3_host_finds_its_plugins_through_the_scan() {
     let instance = host.instantiate(id).unwrap();
     assert_eq!(host.parameters(instance).unwrap().len(), 2);
 }
+
+#[cfg(unix)]
+mod lifetime;

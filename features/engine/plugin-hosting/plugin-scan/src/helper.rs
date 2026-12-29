@@ -30,7 +30,12 @@ pub fn line(report: &ScanReport) -> String {
 #[cfg(target_os = "linux")]
 pub fn read_apart(program: &Path, format: &str, bundle: &Path, asker: impl Read + Send + 'static) -> io::Result<ExitStatus> {
     crate::bridges::overseen(
-        Command::new(program).arg("read").arg(format).arg(bundle).stdin(Stdio::null()),
+        Command::new(program)
+            .env("FTS_SANDBOX_PARENT", std::process::id().to_string())
+            .arg("read")
+            .arg(format)
+            .arg(bundle)
+            .stdin(Stdio::null()),
         asker,
     )
 }
