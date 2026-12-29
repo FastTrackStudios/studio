@@ -1040,23 +1040,31 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
     let mut ref_seek = move |x: f64, duration: f64| offset.set((x / ref_width()).clamp(0., 0.99999) * duration);
     let issues = current.map(|set| desk::warnings(set, &report)).unwrap_or_default();
     let start = screen.folder_to_start_in();
+    let dialog = if choosing.read().is_some() {
+        "choosing"
+    } else if picking() {
+        "picking"
+    } else if checking() {
+        "checking"
+    } else if opened().is_some() {
+        "opened"
+    } else if menu() {
+        "menu"
+    } else {
+        "page"
+    };
     rsx! {
         style {{STYLE}}
         // A key each: were one Escape taken over by the next, the press that
         // shut a list would shut the page too as it comes up.
-        if choosing.read().is_some(){
-            crate::dialogs::Escape{key:"choosing",close:move |_|choosing.set(None)}
-        }else if picking(){
-            crate::dialogs::Escape{key:"picking",close:move |_|picking.set(false)}
-        }else if checking(){
-            crate::dialogs::Escape{key:"checking",close:move |_|checking.set(false)}
-        }else if opened().is_some(){
-            crate::dialogs::Escape{key:"opened",close:move |_|opened.set(None)}
-        }else if menu(){
-            crate::dialogs::Escape{key:"menu",close:move |_|menu.set(false)}
-        }else{
-            crate::dialogs::Escape{key:"page",close:move |_|on.call(Ask::Close)}
-        }
+        crate::dialogs::Escape{key:"{dialog}",close:move |_|match dialog {
+            "choosing" => choosing.set(None),
+            "picking" => picking.set(false),
+            "checking" => checking.set(false),
+            "opened" => opened.set(None),
+            "menu" => menu.set(false),
+            _ => on.call(Ask::Close),
+        }}
         div {class:if opened().is_some(){"album editing"}else{"album"},"data-album":"",tabindex:"0",
             onmounted:move|e|async move{let _=e.set_focus(true).await;},
             onmouseup:move |_|drag.set(None),
