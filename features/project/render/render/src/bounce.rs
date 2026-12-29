@@ -18,7 +18,7 @@ use alloc::{
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use track::{TrackId, Tracks};
+use track::{Track, TrackId, Tracks};
 
 use crate::{Format, Loudness, MAX_TAIL_MS, RenderError, SAMPLE_RATES, Sample, clock, safe_name};
 
@@ -71,7 +71,9 @@ pub struct BounceRequest {
     #[serde(default)]
     pub stems: bool,
     /// The buses that are stems, by track name (cased any way): the same
-    /// names in every song. None named: each song's own ([`buses`]).
+    /// names in every song. Two of one name: with a folder it is in
+    /// (`VOX/Lead`), or its track's number (`#98`). None named: each song's
+    /// own ([`buses`]).
     #[serde(default)]
     pub buses: Vec<String>,
     #[serde(default = "int24")]
@@ -150,31 +152,52 @@ impl BounceRequest {
     }
 }
 
+/// The stems of one song: [`buses`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Buses {
+    /// In track order.
+    pub tracks: Vec<TrackId>,
+    /// The names no track has.
+    pub missing: Vec<String>,
+    /// The names several tracks have, each with which one was taken and what
+    /// the others are asked for by.
+    pub shared: Vec<String>,
+}
+
 /// The tracks a song's stems are taken from, in track order: `named` where
 /// names are given, else the song's own buses. `heard` says whether a track
 /// can be heard at all (it isn't muted, nor in a muted folder).
 ///
+/// A bus is named by its track's name; where several have it, by the
+/// folders it is in too (`VOX/Lead`) or by its track's number (`#98`). The
+/// first of a name is taken: a bus comes before what's in it.
+///
 /// The song's own buses: its outermost tracks; where those are one folder
 /// holding everything (a mix bus), what's in it instead, and so on down.
-///
-/// With them, the names no track has.
 #[must_use]
-pub fn buses(tracks: &Tracks, named: &[String], heard: impl Fn(TrackId) -> bool) -> (Vec<TrackId>, Vec<String>) {
-    let plain = |name: &str| name.trim().to_lowercase();
+pub fn buses(tracks: &Tracks, named: &[String], heard: impl Fn(TrackId) -> bool) -> Buses {
     if !named.is_empty() {
-        let mut missing = Vec::new();
+        let mut buses = Buses::default();
         let mut found = BTreeSet::new();
         for name in named {
-            // The first of that name: a bus comes before what's in it.
-            match tracks.all().iter().find(|track| plain(&track.name) == plain(name)) {
-                Some(track) => {
-                    found.insert(track.id);
+            match called(tracks, name).as_slice() {
+                [] => buses.missing.push(name.clone()),
+                [first, others @ ..] => {
+                    found.insert(*first);
+                    // What's in the bus is part of it, whatever its name.
+                    let others: Vec<String> = others
+                        .iter()
+                        .filter(|other| !tracks.is_within(**other, *first))
+                        .map(|other| format!("#{}", other.0))
+                        .collect();
+                    if !others.is_empty() {
+                        buses.shared.push(format!("{} is #{}, not {}", name.trim(), first.0, others.join(" or ")));
+                    }
                 }
-                None => missing.push(name.clone()),
             }
         }
-        let in_order = tracks.all().iter().map(|track| track.id).filter(|id| found.contains(id)).collect();
-        return (in_order, missing);
+        buses.tracks = tracks.all().iter().map(|track| track.id).filter(|id| found.contains(id)).collect();
+        return buses;
     }
     let inside = |folder: Option<TrackId>| -> Vec<TrackId> {
         tracks
@@ -194,7 +217,34 @@ pub fn buses(tracks: &Tracks, named: &[String], heard: impl Fn(TrackId) -> bool)
         }
         level = within;
     }
-    (level, Vec::new())
+    Buses {
+        tracks: level,
+        ..Buses::default()
+    }
+}
+
+/// The tracks `name` may mean, in track order: by their whole name, by
+/// their number, or by their name and the folders they're in.
+fn called(tracks: &Tracks, name: &str) -> Vec<TrackId> {
+    let plain = |name: &str| name.trim().to_lowercase();
+    let all = |means: &dyn Fn(&Track) -> bool| -> Vec<TrackId> {
+        tracks.all().iter().filter(|track| means(track)).map(|track| track.id).collect()
+    };
+    let by_name = all(&|track| plain(&track.name) == plain(name));
+    if !by_name.is_empty() {
+        return by_name;
+    }
+    if let Some(number) = name.trim().strip_prefix('#').and_then(|number| number.parse().ok()) {
+        return all(&|track| track.id == TrackId(number));
+    }
+    all(&|track| {
+        let mut at = Some(track);
+        name.rsplit('/').all(|asked| {
+            let here = at.take();
+            at = here.and_then(|track| tracks.get(track.parent?));
+            here.is_some_and(|track| plain(&track.name) == plain(asked))
+        })
+    })
 }
 
 /// A song's files' name, without the extension: its title, numbered by its
@@ -271,6 +321,10 @@ pub struct BouncedSong {
     /// Buses asked for that the song doesn't have.
     #[serde(default)]
     pub missing: Vec<String>,
+    /// Buses asked for by a name several tracks have: which one was made,
+    /// and what the others are asked for by.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared: Vec<String>,
 }
 
 /// A bounce as it goes and after.
@@ -369,19 +423,55 @@ mod tests {
         ])
     }
 
+    fn asked_for(tracks: &Tracks, names: &[&str]) -> Buses {
+        let names: Vec<String> = names.iter().map(ToString::to_string).collect();
+        buses(tracks, &names, |_| true)
+    }
+
     #[test]
     fn a_songs_buses_are_what_its_one_mix_bus_holds() {
-        let (found, missing) = buses(&album_song(), &[], |id| id != TrackId(1));
-        assert_eq!((found, missing), (vec![TrackId(3), TrackId(6)], vec![]));
+        let found = buses(&album_song(), &[], |id| id != TrackId(1));
+        assert_eq!((found.tracks, found.missing), (vec![TrackId(3), TrackId(6)], vec![]));
         // The reference heard too: the outermost tracks are two, and stay.
-        assert_eq!(buses(&album_song(), &[], |_| true).0, [TrackId(1), TrackId(2)]);
+        assert_eq!(asked_for(&album_song(), &[]).tracks, [TrackId(1), TrackId(2)]);
     }
 
     #[test]
     fn named_buses_are_found_cased_any_way_in_track_order_and_missing_ones_said() {
-        let named = ["vox".to_string(), "Brass".to_string(), "Drum ".to_string()];
-        let (found, missing) = buses(&album_song(), &named, |_| true);
-        assert_eq!((found, missing), (vec![TrackId(3), TrackId(6)], vec!["Brass".to_string()]));
+        let found = asked_for(&album_song(), &["vox", "Brass", "Drum "]);
+        assert_eq!((found.tracks, found.missing), (vec![TrackId(3), TrackId(6)], vec!["Brass".to_string()]));
+        assert!(found.shared.is_empty());
+    }
+
+    /// The album song with two tracks called Lead, a third in another
+    /// folder, and one with a slash in its name.
+    fn two_leads() -> Tracks {
+        let more = [inside(7, "Lead", 6), inside(8, "Lead", 6), inside(9, "Synth", 2), inside(10, "Lead", 9), inside(11, "L/R", 9)];
+        Tracks::from_tracks(album_song().all().iter().cloned().chain(more))
+    }
+
+    #[test]
+    fn a_name_several_tracks_have_takes_the_first_and_says_what_the_others_are_asked_for_by() {
+        let found = asked_for(&two_leads(), &["Lead"]);
+        assert_eq!(found.tracks, [TrackId(7)]);
+        assert_eq!(found.shared, ["Lead is #7, not #8 or #10"]);
+    }
+
+    #[test]
+    fn a_track_of_a_shared_name_is_asked_for_by_its_folder_or_its_number() {
+        for (name, id) in [("synth/lead", 10), ("MIX BUS / Synth/Lead", 10), ("#8", 8), ("L/R", 11), ("synth/l/r", 11)] {
+            let found = asked_for(&two_leads(), &[name]);
+            assert_eq!((found.tracks, found.missing.len(), found.shared.len()), (vec![TrackId(id)], 0, 0), "{name}");
+        }
+        assert_eq!(asked_for(&two_leads(), &["VOX/Lead"]).shared, ["VOX/Lead is #7, not #8"]);
+        let none = ["DRUM/Lead", "#99", "#", "/Lead"];
+        assert_eq!(asked_for(&two_leads(), &none).missing, none);
+    }
+
+    #[test]
+    fn a_bus_and_a_track_in_it_of_the_same_name_are_no_question() {
+        let tracks = Tracks::from_tracks([Track::new(TrackId(1), "Lead"), inside(2, "Lead", 1)]);
+        assert_eq!((asked_for(&tracks, &["Lead"]).tracks, asked_for(&tracks, &["Lead"]).shared.len()), (vec![TrackId(1)], 0));
     }
 
     #[test]

@@ -299,3 +299,34 @@ fn arming_a_rigs_track_while_its_part_plays_moves_nothing() {
     assert!(engine.monitor_route(TrackId(1)).direct);
     assert_eq!(round_trip(&engine), LIMITER);
 }
+
+/// With a plug-in after the rig the player can't be given a way past the
+/// mix: they aren't held up, the part is late, and the engine says so for as
+/// long as the track is armed.
+#[test]
+fn a_part_that_gives_way_to_somebody_playing_live_is_said_to_be_late() {
+    let (_folder, path) = recording();
+    let engine = armed(&patches(vec![comp(8.0)]), vec![0.0; 4_800], Some(&path));
+    assert_eq!(engine.parts_late(), Ok(vec![]), "the player has a way past the mix");
+    add(&engine, 1, slot(11, "clap:com.example.gone"));
+    let route = engine.monitor_route(TrackId(1));
+    assert!(!route.direct, "{route:?}");
+    let late = crate::PartLate {
+        on: Owner::Track(TrackId(1)),
+        frames: COMP as u32,
+        why: route.reason.expect("why it isn't"),
+    };
+    assert_eq!(engine.parts_late(), Ok(vec![late]));
+    let dry = dry(24_000);
+    let heard = from_the_start(&engine, 24_000);
+    close("one late, one not", &heard[1_000..], |k| dry[k + 1_000] + ago(&dry, k + 1_000, COMP), 2e-3);
+
+    let arm = |armed| {
+        let id = TrackId(1);
+        engine.project.execute(MixerAction::SetRecordArm { id, armed }.into()).unwrap();
+    };
+    engine.transport.execute(TransportAction::Stop).unwrap();
+    engine.render_wav(4_800).unwrap();
+    arm(false);
+    assert_eq!(engine.parts_late(), Ok(vec![]), "disarmed, it's in time");
+}

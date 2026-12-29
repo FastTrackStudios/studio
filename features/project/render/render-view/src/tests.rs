@@ -221,6 +221,7 @@ fn a_bounces_files_are_listed_with_their_loudness_and_true_peak() {
                 files: vec![file],
                 silent: vec!["Brass".into()],
                 missing: vec![],
+                shared: vec!["Lead is #7, not #8".into()],
             },
             BouncedSong {
                 title: "Two".into(),
@@ -235,6 +236,7 @@ fn a_bounces_files_are_listed_with_their_loudness_and_true_peak() {
     let html = dioxus_ssr::render(&dom);
     for said in [
         "01 One.wav",
+        "Lead is #7, not #8",
         "0:02.000",
         "-14.2",
         "-1.0",

@@ -18,10 +18,14 @@ fn said(song: &BouncedSong) -> (String, bool) {
         BouncePhase::Cancelled => ("Cancelled".into(), false),
         BouncePhase::Failed { why } => (why.clone(), true),
         BouncePhase::Finished => {
-            let left_out: Vec<String> = [listed("Silent", &song.silent), listed("Not in this song", &song.missing)]
-                .into_iter()
-                .flatten()
-                .collect();
+            let left_out: Vec<String> = [
+                listed("Silent", &song.silent),
+                listed("Not in this song", &song.missing),
+                listed("Several tracks of one name", &song.shared),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
             (left_out.join(" · "), false)
         }
     }

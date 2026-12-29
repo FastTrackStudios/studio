@@ -9,6 +9,7 @@ mod dock_actions;
 mod drawn_copy;
 mod drum_edit;
 mod effects_not_running;
+mod late_parts;
 mod gestures;
 #[cfg(feature = "showcase")]
 mod harness;
