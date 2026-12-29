@@ -9668,7 +9668,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=689bd5e443822ebdf87060de3a22d6abdfbb9822#689bd5e443822ebdf87060de3a22d6abdfbb9822"
+source = "git+https://github.com/FastTrackStudios/frame?rev=d31e15a7fc084b595177d6d0899e2ccd228c8c35#d31e15a7fc084b595177d6d0899e2ccd228c8c35"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -21600,6 +21600,7 @@ dependencies = [
  "sha2 0.10.9",
  "show",
  "signal",
+ "song",
  "song-chart",
  "sync",
  "sync-conformance",
@@ -21701,17 +21702,22 @@ name = "session-touch"
 version = "26.12.3"
 dependencies = [
  "audio-item",
+ "comp",
  "comping",
  "dioxus",
+ "effect-chains",
+ "eq",
  "headless-window",
  "item",
  "marker",
  "media",
  "mixer",
  "mixer-view-model",
+ "parameters",
  "progress-view-model",
  "project",
  "routing",
+ "signal",
  "song-key",
  "tempo-map",
  "time 26.12.3",
@@ -24025,6 +24031,7 @@ dependencies = [
  "effect-panel",
  "effect-schemas",
  "elsewhere-view",
+ "eq-view",
  "face",
  "face-form",
  "face-library",
@@ -24727,6 +24734,7 @@ dependencies = [
  "drive-access",
  "effect-chains",
  "elsewhere-view",
+ "eq-view",
  "futures-channel",
  "futures-timer",
  "futures-util",
@@ -24764,6 +24772,7 @@ dependencies = [
  "signal",
  "signal-live-view",
  "signal-performance",
+ "signal-view",
  "song",
  "song-arrangement",
  "song-key",

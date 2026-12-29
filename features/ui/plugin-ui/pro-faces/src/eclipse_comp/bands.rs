@@ -125,8 +125,10 @@ pub(super) fn graph(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, parent: Nod
     let mut window = draw::frame("bands", f.x, g.head, f.w, f.h);
     window.clips_content = true;
     let window = b.add(parent, window);
+    // The spectrum over all that stands still under it: only it is drawn again.
     ranges(b, f, sheet, window);
     scale(b, f, window);
+    spectrum(b, f, window);
     beside(b, g, f, parent);
     reductions(b, f, sheet, window);
     thresholds(b, f, sheet, window);
@@ -181,8 +183,7 @@ fn curve(inputs: Vec<CurveInput>, series: String, style: PlotStyle, y: PlotRange
     })
 }
 
-/// How far each band reaches, in its colour, the picked one's brighter, and
-/// what comes out behind them.
+/// How far each band reaches, in its colour, the picked one's brighter.
 fn ranges(b: &mut Builder<'_>, f: Field, sheet: &Sheet, window: NodeId) {
     let size = (f.w, f.h - f.zero);
     for (n, colour) in COLOURS.iter().enumerate() {
@@ -202,6 +203,11 @@ fn ranges(b: &mut Builder<'_>, f: Field, sheet: &Sheet, window: NodeId) {
             b.controls.insert(holder, control);
         }
     }
+}
+
+/// What comes out.
+fn spectrum(b: &mut Builder<'_>, f: Field, window: NodeId) {
+    let size = (f.w, f.h - f.zero);
     let holder = b.add(window, draw::frame("spectrum", 0.0, f.zero, size.0, size.1));
     let (body, line) = eclipse::heard();
     let body = eclipse::trace(b, holder, size, Some(body), None);
