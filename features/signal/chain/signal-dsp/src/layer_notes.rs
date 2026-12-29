@@ -49,6 +49,17 @@ impl LayerNotes {
         }
     }
 
+    /// How hard the layer plays `key` struck with `velocity` (1 to 127);
+    /// `None`: it isn't its note.
+    #[must_use]
+    pub fn strength(&self, channel: u8, key: u8, velocity: u8) -> Option<u8> {
+        if self.all {
+            return Some(velocity);
+        }
+        let struck = self.notes.hears(channel).then(|| self.notes.struck(key & 0x7f, velocity));
+        struck.flatten().map(|(_, velocity)| velocity)
+    }
+
     /// `message` arrives: `play` is called with what the layer's blocks
     /// hear of it, in order.
     pub fn hear(&mut self, message: Message, play: &mut impl FnMut(Message)) {

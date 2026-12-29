@@ -2,10 +2,11 @@
 //! pedals, with keys held. Whatever changes, a note played is a note ended.
 
 use audio::Audio;
-use midi::{Midi, MidiEvent};
-use note_range::Span;
-use processor::{Format, Rig};
+use midi::{Midi, MidiEvent, Turn};
+use note_range::{Span, Strength};
+use processor::{Events, Format, Rig};
 use signal::{Chain, Layer, Notes, Patches, PatchesError, SignalError};
+use signal_dsp::layer_notes::LayerNotes;
 use time::Block;
 
 use crate::patches::{PatchesControl, PatchesProcessor, build};
@@ -59,7 +60,11 @@ impl Played {
         let midi = self.buffers.input::<Midi>(1).expect("the rig takes MIDI");
         midi.clear();
         for bytes in messages {
-            assert!(midi.push(MidiEvent { offset: 0, bytes: *bytes }));
+            assert!(midi.push(MidiEvent {
+                offset: 0,
+                bytes: *bytes,
+                turn: None
+            }));
         }
         self.buffers.run(&mut self.rig, &Block::new(self.block * 128, 128, making().rate));
         self.block += 1;
@@ -109,6 +114,51 @@ pub(super) const fn up(key: u8) -> [u8; 3] {
 
 pub(super) const PEDAL_DOWN: [u8; 3] = [0xb0, 64, 127];
 pub(super) const PEDAL_UP: [u8; 3] = [0xb0, 64, 0];
+
+/// A written note's turn among alternate recordings, to a layer that plays
+/// softer: the hits before it are as soft to it, and those below its span
+/// aren't its.
+#[test]
+fn a_layer_hears_a_written_notes_turn_as_it_plays_it() {
+    let soft = Notes {
+        strengths: Span::hard(50, 127),
+        strength: Strength {
+            hardest: 64,
+            ..Strength::default()
+        },
+        ..Notes::default()
+    };
+    let turn = [120, 30, 90]
+        .into_iter()
+        .fold(Turn::first(4), |turn, velocity| turn.next(velocity).expect("a run is longer"));
+    let strike = MidiEvent {
+        turn: Some(turn),
+        ..MidiEvent::note_on(3, 0, 38, 100)
+    };
+    for (notes, transposed) in [
+        (Notes::default(), 0),
+        (soft, 0),
+        (
+            Notes {
+                transpose: 2,
+                ..Notes::default()
+            },
+            2,
+        ),
+    ] {
+        let played = |velocity| notes.struck(38, velocity).map(|(_, velocity)| velocity);
+        let mut layer = LayerNotes::new(notes.clone());
+        let mut heard = Events::with_capacity(8);
+        // Struck while it was down: its end comes first where it moves.
+        crate::patches::hear(&mut layer, strike, &mut heard);
+        crate::patches::hear(&mut layer, MidiEvent::note_off(9, 0, 38), &mut heard);
+        let heard: Vec<MidiEvent> = heard.iter().copied().collect();
+        assert_eq!(heard.len(), 2, "{heard:?}");
+        assert_eq!(heard[0].bytes[1], 38 + transposed);
+        assert_eq!(heard[0].turn, Some(turn.heard(played)));
+        assert_eq!(heard[1].turn, None);
+    }
+}
 
 /// The keys, the octave or the channel change under a held note: it goes on
 /// as it started, its release ends that pitch, and the next note is played

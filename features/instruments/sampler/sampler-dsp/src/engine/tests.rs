@@ -93,10 +93,22 @@ fn zone_rr_selection_uses_declared_rr_index() {
     let indices = vec![0, 1, 2];
     let mut rng = 1;
 
-    assert_eq!(select_zone_rr_slot(&zones, &indices, 0, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new()), 10);
-    assert_eq!(select_zone_rr_slot(&zones, &indices, 1, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new()), 20);
-    assert_eq!(select_zone_rr_slot(&zones, &indices, 2, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new()), 30);
-    assert_eq!(select_zone_rr_slot(&zones, &indices, 3, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new()), 10);
+    assert_eq!(
+        select_zone_rr_slot(&zones, &indices, 0, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new()),
+        10
+    );
+    assert_eq!(
+        select_zone_rr_slot(&zones, &indices, 1, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new()),
+        20
+    );
+    assert_eq!(
+        select_zone_rr_slot(&zones, &indices, 2, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new()),
+        30
+    );
+    assert_eq!(
+        select_zone_rr_slot(&zones, &indices, 3, None, &mut rng, None::<fn(usize) -> usize>, &mut Vec::new()),
+        10
+    );
     assert_eq!(select_zone_rr_index_by_slot(&zones, &indices, 20), 1);
 }
 

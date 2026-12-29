@@ -62,8 +62,12 @@ fn named_strikes(song: &Song, group: &EditGroup, track: TrackId) -> Vec<(u64, Ge
         {
             continue;
         }
-        // Heard more than once where its item was copied.
-        for (time, at) in (0..).zip(playing.heard(event)) {
+        // Heard more than once where its item was copied. The one nearest to
+        // where it was recorded is the first: a copy before it changes
+        // nothing about it.
+        let mut heard = playing.heard(event);
+        heard.sort_by(|a, b| (a - event.at).abs().total_cmp(&(b - event.at).abs()));
+        for (time, at) in (0..).zip(heard) {
             if at.is_finite() && at >= 0.0 {
                 pieces.entry(key).or_default().push((at, event, time));
             }
@@ -108,7 +112,9 @@ fn named_strikes(song: &Song, group: &EditGroup, track: TrackId) -> Vec<(u64, Ge
 /// same in every version, as what is heard goes by it.
 fn number(id: &str, time: u64) -> u64 {
     let bytes = id.bytes().chain(time.to_le_bytes());
-    bytes.fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
+    bytes.fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// Feed the existing MIDI player without adding any items to the song.
@@ -195,7 +201,9 @@ mod tests {
         let ids = |group: &EditGroup| -> Vec<u64> {
             let items = for_player(&item::Items::default(), group, TrackId(9), &BTreeMap::new());
             let notes = items.iter().filter_map(midi_item::MidiItem::of);
-            notes.flat_map(|item| item.notes.keys().map(|id| id.0).collect::<Vec<_>>()).collect()
+            notes
+                .flat_map(|item| item.notes.keys().map(|id| id.0).collect::<Vec<_>>())
+                .collect()
         };
         let all = ids(&group);
         assert!(all.len() == 3 && all[0] != all[1] && all[1] != all[2], "{all:?}");

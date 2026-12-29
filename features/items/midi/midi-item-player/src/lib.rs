@@ -473,11 +473,7 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
             }
             if let Some(frame) = at(base + event.at as f64).filter(|frame| (first..end).contains(frame)) {
                 let bytes = message_bytes(channel, message);
-                schedule.events.push(Timed {
-                    frame,
-                    bytes,
-                    turn: None,
-                });
+                schedule.events.push(Timed { frame, bytes, turn: None });
                 let pedal = &mut pedals[usize::from(channel & 0x0f)];
                 if bytes[..2] == [0xb0 | (channel & 0x0f), SUSTAIN] && frame >= pedal.0 {
                     *pedal = (frame, bytes[2]);

@@ -250,7 +250,14 @@ impl Pair {
     }
 
     fn plays(&mut self, keys: &[[u8; 3]]) -> [Vec<[u8; 3]>; 2] {
-        let keys: Vec<midi::MidiEvent> = keys.iter().map(|&bytes| midi::MidiEvent { offset: 0, bytes }).collect();
+        let keys: Vec<midi::MidiEvent> = keys
+            .iter()
+            .map(|&bytes| midi::MidiEvent {
+                offset: 0,
+                bytes,
+                turn: None,
+            })
+            .collect();
         let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
         self.player.process(&[0.0; BLOCK], &keys, &mut left, &mut right);
         [0, 1].map(|at| std::mem::take(&mut *self.heard[at].lock().expect("a list")))

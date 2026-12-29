@@ -19,9 +19,14 @@ const AROUND: usize = 12;
 /// The hits from one beginning to the next at most: what a [`Turn`] holds.
 const LONGEST: usize = Turn::LONGEST_RUN;
 
-/// Pauses this close are the same: how evenly a hand, or a tempo's rounding,
-/// plays them. In parts of a second.
-const SAME: i64 = 50;
+/// Pauses this close are the same, in microseconds: how evenly a hand plays
+/// them.
+const SAME: i64 = 20_000;
+
+/// Pauses are told apart this far, in microseconds, before a whole number of
+/// [`SAME`]. That is a length music has (a sixteenth at 150), and a frame's
+/// rounding would put its pauses now on one side of it and now on the other.
+const ASIDE: i64 = 3_137;
 
 /// How a pause compares with another: its length, then the note's own
 /// number, then (one bar copied many times has the same notes) its item's.
@@ -77,9 +82,11 @@ fn begins(pauses: &[Pause]) -> Vec<bool> {
 }
 
 fn pauses(hits: &[usize], notes: &[Span], rate: u32) -> Vec<Pause> {
-    let same = (i64::from(rate) / SAME).max(1);
     let before = |n: usize| match n.checked_sub(1) {
-        Some(before) => (notes[hits[n]].start - notes[hits[before]].start) / same,
+        Some(before) => {
+            let frames = notes[hits[n]].start - notes[hits[before]].start;
+            (frames * 1_000_000 / i64::from(rate.max(1)) + ASIDE) / SAME
+        }
         None => i64::MAX,
     };
     let source = |n: usize| notes[hits[n]].source;

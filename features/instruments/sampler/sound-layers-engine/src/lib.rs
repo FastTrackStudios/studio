@@ -311,8 +311,8 @@ impl SoundLayersProcessor {
 
     fn take_strikes(&mut self) {
         while let Some((key, velocity)) = self.strikes.pop() {
-            self.hear(self.now, [0x90, key & 0x7f, velocity.clamp(1, 127)]);
-            self.hear(self.now + self.held, [0x80, key & 0x7f, 0]);
+            self.hear(self.now, [0x90, key & 0x7f, velocity.clamp(1, 127)], None);
+            self.hear(self.now + self.held, [0x80, key & 0x7f, 0], None);
         }
     }
 

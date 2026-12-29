@@ -28,6 +28,7 @@ pub const RIM: u8 = 40;
 /// - `rounds`: a drum on 38 with alternates, three for a soft hit and four
 ///   for a hard one, each a steady level of its own. `zones`: the same,
 ///   its articulation not described, which the sampler plays another way.
+///   `at random`: as `rounds`, drawn, only never the last one again.
 pub struct Packs {
     _dir: tempfile::TempDir,
     root: PathBuf,
@@ -43,7 +44,9 @@ impl Packs {
         drum(&root, "halves", 90.0, [(HEAD, "Half"), (RIM, "Edge")]);
         drum(&root, "both", 90.0, [(HEAD, "Open"), (HEAD, "Shut")]);
         tone(&root);
-        rounds(&root, "rounds", "articulations (\n    { id Hit, label Hit, kind @OneShot, rr 4 }\n)\n");
+        let hit = |more: &str| format!("articulations (\n    {{ id Hit, label Hit, kind @OneShot, rr 4{more} }}\n)\n");
+        rounds(&root, "rounds", &hit(""));
+        rounds(&root, "at random", &hit(", rr_random_avoid_last 1"));
         rounds(&root, "zones", "");
         Packs { _dir: dir, root }
     }

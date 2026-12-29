@@ -50,7 +50,10 @@ fn a_passage_plays_the_alternates_it_plays_in_the_whole_song() {
 #[test]
 fn hard_and_soft_hits_each_go_round_all_of_theirs() {
     let packs = Packs::new();
-    for (pack, loud, of) in [("rounds", true, 4), ("rounds", false, 3), ("zones", true, 4), ("zones", false, 3)] {
+    for (pack, loud, of) in ["rounds", "at random", "zones"]
+        .into_iter()
+        .flat_map(|pack| [(pack, true, 4), (pack, false, 3)])
+    {
         let whole = heard(&packs, &drum_of(&[pack]), &hits(0, 24));
         let of_strength = whole.iter().enumerate().filter(|(n, _)| n.is_multiple_of(4) == loud);
         let levels: Vec<f32> = of_strength.map(|(_, level)| *level).collect();

@@ -649,7 +649,11 @@ mod tests {
         let (out, mut to) = control.out().unwrap();
         audio.block(64, 48_000);
         for bytes in [[0xb2, 64, 127], [0x92, 60, 100], [0x92, 64, 100], [0x82, 64, 0]] {
-            let event = MidiEvent { offset: 63, bytes, turn: None };
+            let event = MidiEvent {
+                offset: 63,
+                bytes,
+                turn: None,
+            };
             to.push(ToPort { slot: 5, event }).unwrap();
         }
         audio.after(64, 48_000);

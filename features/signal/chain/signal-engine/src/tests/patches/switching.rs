@@ -492,7 +492,11 @@ fn the_pedal_and_the_wheel_are_where_they_were_left() {
             let midi = buffers.input::<Midi>(1).expect("the rig takes MIDI");
             midi.clear();
             for bytes in events {
-                midi.push(MidiEvent { offset: 0, bytes: *bytes, turn: None });
+                midi.push(MidiEvent {
+                    offset: 0,
+                    bytes: *bytes,
+                    turn: None,
+                });
             }
             buffers.run(&mut rig, &Block::new(n * 128, 128, making().rate));
             buffers.output::<Audio>(0).expect("an output").channel(0)[..128].to_vec()

@@ -7,7 +7,7 @@ use std::ops::RangeInclusive;
 
 use midi::Turn;
 
-use super::{SampleEngine, TUNE_RNG_SEED};
+use super::{SampleEngine, TUNE_RNG_SEED, dynamic_label_for_velocity};
 use crate::spec::{ArticulationKind, ArticulationSpec};
 
 impl SampleEngine {
@@ -62,7 +62,7 @@ impl SampleEngine {
         let turn = self.turn.filter(|turn| turn.number() == rr)?;
         let spec = self.patch.spec.articulation(articulation);
         let short = spec.filter(|spec| matches!(spec.kind, ArticulationKind::Short | ArticulationKind::OneShot));
-        let dynamic = |velocity| short.map(|short| strength(short, velocity));
+        let dynamic = |velocity| short.map(|short| self.strength(short, velocity));
         let own = dynamic(self.last_velocity);
         Some(turn.alternate(of, |other| band.contains(&other) && dynamic(other) == own))
     }
@@ -72,19 +72,25 @@ impl SampleEngine {
     pub(super) fn short_turn(&self, articulation: &str, velocity: u8, of: usize) -> Option<usize> {
         let turn = self.turn?;
         let short = self.patch.spec.articulation(articulation)?;
-        let strength = strength(short, velocity);
-        Some(turn.alternate(of, |other| self::strength(short, other) == strength))
+        let strength = self.strength(short, velocity);
+        Some(turn.alternate(of, |other| self.strength(short, other) == strength))
     }
-}
 
-/// Which of a short's recorded strengths `velocity` plays, softest first
-/// (`short_band` has the levels too).
-fn strength(short: &ArticulationSpec, velocity: u8) -> usize {
-    let bounds = match short.vel_thresholds.as_slice() {
-        [inner @ .., 127] => inner,
-        all => all,
-    };
-    bounds.iter().take_while(|&&bound| velocity >= bound).count()
+    /// What of a short's recordings `velocity` plays, as
+    /// [`short_layer_and_velvol`](Self::short_layer_and_velvol) goes by it:
+    /// its band of velocities, or the recorded dynamic's name.
+    fn strength<'a>(&self, short: &'a ArticulationSpec, velocity: u8) -> (usize, &'a str) {
+        let bounds = match short.vel_thresholds.as_slice() {
+            [inner @ .., 127] => inner,
+            all => all,
+        };
+        let levels = !short.vel_layer_db.is_empty();
+        let banded = levels || !(bounds.is_empty() || short.dynamics.is_empty());
+        if banded && self.patch.spec.dynamics.enable_velocity_layers {
+            return (bounds.iter().take_while(|&&bound| velocity >= bound).count(), "");
+        }
+        (0, dynamic_label_for_velocity(&short.dynamics, velocity).unwrap_or_default())
+    }
 }
 
 /// Where a note's random draws begin: never 0, which only draws itself.

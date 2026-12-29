@@ -115,6 +115,7 @@ fn pedals_down(keyboard: &Held) -> impl Iterator<Item = MidiEvent> {
                 .map(move |channel| MidiEvent {
                     offset: 0,
                     bytes: [0xb0 | channel, controller, 127],
+                    turn: None,
                 })
         })
 }

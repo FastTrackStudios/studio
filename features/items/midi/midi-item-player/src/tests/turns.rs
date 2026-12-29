@@ -6,6 +6,7 @@ use crate::{Schedule, Span, schedule};
 use item::{Item, ItemId, Song};
 use midi::Turn;
 use midi_item::{MidiItem, Note, NoteId};
+use tempo_map::{TempoMap, TimeSignature};
 use time::SampleRate;
 use timebase::Timebases;
 use track::TrackId;
@@ -26,9 +27,13 @@ fn item(id: u64, position: f64, length: f64, hits: &[Hit]) -> Item {
 }
 
 fn of(items: &[Item]) -> Schedule {
-    let (tempo, timebases) = (constant(), Timebases::default());
+    at(items, &constant(), 48_000)
+}
+
+fn at(items: &[Item], tempo: &TempoMap, rate: u32) -> Schedule {
+    let timebases = Timebases::default();
     let items: Vec<&Item> = items.iter().collect();
-    schedule(&items, &Song::new(&tempo, &timebases), SampleRate::constant(48_000))
+    schedule(&items, &Song::new(tempo, &timebases), SampleRate::constant(rate))
 }
 
 fn notes(hits: &[Hit]) -> Vec<Span> {
@@ -116,6 +121,26 @@ fn a_song_moved_along_keeps_its_turns() {
     assert_eq!(turns(&hits), turns(&later));
 }
 
+/// At 150 and a hair a sixteenth is a hair less than 100 ms: now a frame
+/// more, now one less, and never another turn for it. Nor at another rate.
+#[test]
+fn a_frames_rounding_changes_no_turn() {
+    let turns = |later: i64, tempo: f64, rate: u32| -> Vec<Turn> {
+        let hits: Vec<Hit> = steady(300)
+            .into_iter()
+            .map(|(id, at, velocity)| (id, at + later * STEP, velocity))
+            .collect();
+        let tempo = TempoMap::constant(tempo, TimeSignature::COMMON);
+        let notes = at(&[item(1, 0.0, 600.0, &hits)], &tempo, rate).notes;
+        notes.iter().map(|note| note.turn).collect()
+    };
+    for tempo in [150.01, 150.002, 125.003, 93.7] {
+        let here = turns(0, tempo, 48_000);
+        assert_eq!(turns(7, tempo, 48_000), here, "{tempo}, later");
+        assert_eq!(turns(0, tempo, 44_100), here, "{tempo}, at 44.1 kHz");
+    }
+}
+
 #[test]
 fn turns_begin_again_after_the_longest_pause() {
     // Fills of eight, a bar's pause between them, played by hand: a few
@@ -144,7 +169,10 @@ fn a_cut_changes_nothing() {
 /// Two hits at one moment, from two items: whichever is given first.
 #[test]
 fn hits_on_one_tick_have_an_order_of_their_own() {
-    let (one, other) = (item(1, 0.0, 30.0, &[(1, 0, 100), (2, 960, 100)]), item(2, 0.0, 30.0, &[(5, 0, 90), (6, 960, 90)]));
+    let (one, other) = (
+        item(1, 0.0, 30.0, &[(1, 0, 100), (2, 960, 100)]),
+        item(2, 0.0, 30.0, &[(5, 0, 90), (6, 960, 90)]),
+    );
     let turns = |items: &[Item]| {
         let mut turns: Vec<_> = of(items).notes.iter().map(|note| (note.source, note.turn)).collect();
         turns.sort_by_key(|(source, _)| *source);

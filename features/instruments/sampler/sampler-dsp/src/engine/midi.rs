@@ -1624,8 +1624,9 @@ impl SampleEngine {
         if avoid == 0 || n == 0 {
             return None;
         }
-        if let Some(pick) = self.short_turn(artic_id, velocity, n) {
-            return Some(pick);
+        // A written note's turn is counted among the zones there are.
+        if self.turn.is_some() {
+            return None;
         }
         let key = usize::from(note & 127);
         let recent = self.short_rr_hist[key];
