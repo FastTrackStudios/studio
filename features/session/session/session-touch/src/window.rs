@@ -97,9 +97,16 @@ fn Held(
     #[props(default)] far: Option<Far>,
     #[props(default)] by_reference: bool,
     #[props(default)] alone: bool,
+    /// As a page in a browser has it: drawn anew for each song, over what
+    /// it keeps.
+    #[props(default)]
+    browser: bool,
+    /// What the window has beside the page: a notch, and as much across.
+    #[props(default)]
+    notch: f64,
 ) -> Element {
     let mut project = use_signal(with_effects);
-    let playhead = use_signal(|| 5.0_f64);
+    let mut playhead = use_signal(|| 5.0_f64);
     let playing = use_signal(|| true);
     let off = use_signal(|| false);
     let levels = use_signal(|| {
@@ -125,10 +132,17 @@ fn Held(
             })
             .to_vec()
     });
-    let song = use_signal(|| 1_usize);
+    let mut song = use_signal(|| 1_usize);
+    let elsewhere = far.is_some();
     let mut beat = use_signal(|| 0_u64);
     let run = use_callback(move |edit: Edit| {
         NOW.with_borrow_mut(|now| now.1.push(edit.clone()));
+        // One on another computer is heard to be there later.
+        if let Edit::Transport(TransportAction::Seek { seconds }) = &edit
+            && !elsewhere
+        {
+            playhead.set(*seconds);
+        }
         if let Edit::Project(action) = &edit {
             let next = project.peek().apply(action).expect("applies");
             project.set(next.clone());
@@ -138,7 +152,10 @@ fn Held(
     });
     let nothing = use_callback(|_: bool| {});
     let far = use_signal(|| far.clone());
-    let open = use_callback(|_: usize| {});
+    let open = use_callback(move |n: usize| song.set(n));
+    if browser {
+        use_context_provider(crate::Stay::new);
+    }
     let record = use_callback(|()| {});
     let known = use_signal(|| 0_u64);
     let shaped = use_callback(|media: MediaId| Some(recorded(&media)));
@@ -205,10 +222,15 @@ fn Held(
         if alone {
             crate::EffectWindow { strip: of_bass.0, effect: of_bass.1, width, on_close: shut }
         } else {
-            TouchSession {
-                page, width, wide,
-                on_back: move |()| LEFT.set(LEFT.get() + 1),
-                on_kept: move |kept: crate::Kept| KEPT.set(kept.written()),
+            div { style: "position:absolute; inset:0 {notch}px;",
+                for n in [if browser { song() } else { 0 }] {
+                    TouchSession {
+                        key: "{n}",
+                        page, width, wide,
+                        on_back: move |()| LEFT.set(LEFT.get() + 1),
+                        on_kept: move |kept: crate::Kept| KEPT.set(kept.written()),
+                    }
+                }
             }
         }
     }
@@ -229,13 +251,23 @@ fn recorded(media: &MediaId) -> Arc<MediaPeaks> {
 
 /// `page` in a window of `size`.
 fn at(page: Page, size: (u32, u32)) -> Headless {
-    let props = HeldProps {
+    drawn(held(page, size))
+}
+
+fn held(page: Page, size: (u32, u32)) -> HeldProps {
+    HeldProps {
         page,
         size,
         far: None,
         by_reference: false,
         alone: false,
-    };
+        browser: false,
+        notch: 0.0,
+    }
+}
+
+fn drawn(props: HeldProps) -> Headless {
+    let size = props.size;
     let mut window = Headless::new(VirtualDom::new_with_props(Held, props), size, 0.0);
     window.settle(0.0);
     window.settle(50.0);
@@ -249,22 +281,7 @@ fn opened(page: Page, wide: bool) -> Headless {
 fn opened_far(page: Page, wide: bool, far: Option<Far>) -> Headless {
     let kind = far.as_ref().map_or("", |far| if far.cut { "-cut" } else { "-far" });
     let size = if wide { TABLET } else { PHONE };
-    let mut window = Headless::new(
-        VirtualDom::new_with_props(
-            Held,
-            HeldProps {
-                page,
-                size,
-                far,
-                by_reference: false,
-                alone: false,
-            },
-        ),
-        size,
-        0.0,
-    );
-    window.settle(0.0);
-    window.settle(50.0);
+    let mut window = drawn(HeldProps { far, ..held(page, size) });
     if let Some(folder) = std::env::var_os("SESSION_TOUCH_SHOTS") {
         let name = format!("native-{page:?}{kind}-{}.png", if wide { 820 } else { 402 }).to_lowercase();
         headless_window::write_png(&std::path::Path::new(&folder).join(name), &window.pixels()).expect("kept");
@@ -335,11 +352,8 @@ fn far(cut: bool) -> Far {
 fn a_song_heard_by_its_reference_says_so_and_a_press_gives_its_tracks() {
     let by_reference = |page, size| {
         let props = HeldProps {
-            page,
-            size,
-            far: None,
             by_reference: true,
-            alone: false,
+            ..held(page, size)
         };
         let mut window = Headless::new(VirtualDom::new_with_props(Held, props), size, 0.0);
         window.settle(10.0);
@@ -473,17 +487,10 @@ fn keep(window: &mut Headless, name: &str) {
 fn an_effect_by_itself_leads_to_its_strip_and_is_closed() {
     let opened = || {
         AGAIN.set(0);
-        let props = HeldProps {
-            page: Page::Tracks,
-            size: PHONE,
-            far: None,
-            by_reference: false,
+        drawn(HeldProps {
             alone: true,
-        };
-        let mut window = Headless::new(VirtualDom::new_with_props(Held, props), PHONE, 0.0);
-        window.settle(0.0);
-        window.settle(50.0);
-        window
+            ..held(Page::Tracks, PHONE)
+        })
     };
     let mut window = opened();
     assert!(window.find("[data-touch-turned-by]").is_some(), "the compressor, at work");
@@ -660,6 +667,19 @@ fn the_bars_stay_round_every_page_and_everything_on_them_is_a_thumbs() {
             }
             let (_, y, ..) = window.find("[data-touch=play]").expect("play");
             tops.push(y);
+            if page == Page::Mix {
+                for press in [
+                    "[data-touch-into]",
+                    "[data-touch=effects]",
+                    "[data-touch=mute]",
+                    "[data-touch=solo]",
+                ] {
+                    let (_, _, wide, high) = window.find(press).expect(press);
+                    assert!(wide >= 43.5 && high >= 43.5, "Mix at {size:?}: {press} {wide} x {high}");
+                }
+                let (_, _, wide, high) = window.find("[data-touch-fader]").expect("a fader");
+                assert!(wide >= 43.5 && high >= 150.0, "Mix at {size:?}: a fader of {wide} x {high}");
+            }
         }
         assert!(tops.iter().all(|y| *y == tops[0]), "play stays where it is: {tops:?}");
     }
@@ -703,10 +723,16 @@ fn back_goes_one_level_out_and_then_leaves_the_song() {
     assert!(window.find("[data-touch-whole=Bass]").is_some());
     tap(&mut window, leave, 600.0);
     assert!(shown(&window, Page::Tracks));
-    // The songs, over a page of the foot.
+    // The songs, over a page of the foot, and over one opened from another.
     tap(&mut window, "[data-touch=songs]", 800.0);
     assert!(shown(&window, Page::Songs));
     tap(&mut window, leave, 1_000.0);
+    assert!(shown(&window, Page::Tracks));
+    tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 1_010.0);
+    tap(&mut window, "[data-touch=songs]", 1_020.0);
+    tap(&mut window, "[data-touch=songs]", 1_030.0);
+    assert!(window.find("[data-touch-whole=Bass]").is_some());
+    tap(&mut window, leave, 1_040.0);
     assert!(shown(&window, Page::Tracks));
     // A sheet first.
     tap(&mut window, "[data-touch=line]", 1_200.0);
@@ -716,6 +742,17 @@ fn back_goes_one_level_out_and_then_leaves_the_song() {
     assert_eq!(LEFT.get(), 0);
     tap(&mut window, leave, 1_600.0);
     assert_eq!(LEFT.take(), 1, "out of the song");
+}
+
+#[test]
+fn the_songs_over_a_page_go_away_where_they_are_a_page_too() {
+    let mut window = opened(Page::Mix, false);
+    tap(&mut window, "[data-touch=mode]", 0.0);
+    tap(&mut window, "[data-touch-mode=Live]", 200.0);
+    tap(&mut window, "[data-touch=songs]", 400.0);
+    assert!(shown(&window, Page::Songs));
+    tap(&mut window, "[data-touch=leave]", 600.0);
+    assert!(shown(&window, Page::Mix), "the page it was pressed on");
 }
 
 #[test]
@@ -810,6 +847,179 @@ fn an_upright_fader_goes_with_the_finger_and_twice_pressed_to_nought() {
 }
 
 #[test]
+fn the_next_song_opens_on_the_page_the_last_was_on() {
+    for browser in [false, true] {
+        let mut window = drawn(HeldProps {
+            browser,
+            ..held(Page::Mix, PHONE)
+        });
+        tap(&mut window, "[data-touch-into]", 0.0);
+        assert!(window.find("[data-touch-strip=Kick]").is_some(), "a group opened");
+        tap(&mut window, "[data-touch=mode]", 10.0);
+        tap(&mut window, "[data-touch-mode=Live]", 20.0);
+        tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 30.0);
+        tap(&mut window, "[data-touch-effect=Compressor]", 40.0);
+        tap(&mut window, "[data-touch=songs]", 50.0);
+        tap(&mut window, "[data-touch-song-open=false]", 60.0);
+        window.settle(70.0);
+        assert!(shown(&window, Page::Songs), "browser {browser}: still the songs");
+        assert!(window.find("[data-touch-tab=Songs]").is_some(), "browser {browser}: still Live");
+        tap(&mut window, "[data-touch=leave]", 80.0);
+        assert!(shown(&window, Page::Fx), "browser {browser}: the page before them");
+        assert!(
+            window.find("[data-touch-effect-page]").is_none(),
+            "browser {browser}: another song's effects, from the start"
+        );
+        tap(&mut window, "[data-touch=leave]", 90.0);
+        assert!(shown(&window, Page::Mix), "browser {browser}");
+        assert!(
+            window.find("[data-touch-strip=Kick]").is_none(),
+            "browser {browser}: its groups are its own"
+        );
+    }
+}
+
+#[test]
+fn a_group_stays_open_while_an_effect_in_it_is_looked_at() {
+    for page in [Page::Mix, Page::Tracks] {
+        let mut window = opened(page, false);
+        tap(&mut window, "[data-touch-into]", 0.0);
+        let kick = "[data-touch-strip=Kick]";
+        assert!(window.find(kick).is_some());
+        tap(&mut window, &format!("{kick} [data-touch=effects]"), 100.0);
+        assert!(shown(&window, Page::Fx));
+        tap(&mut window, "[data-touch=leave]", 200.0);
+        assert!(shown(&window, page) && window.find(kick).is_some(), "{page:?}");
+    }
+}
+
+#[test]
+fn a_song_elsewhere_stands_where_the_finger_let_go_until_its_heard_there() {
+    let mut window = opened_far(Page::Play, false, Some(far(false)));
+    let line = |window: &Headless| window.find("[data-touch-through]").expect("the line").0;
+    let (left, y, wide, high) = window.find("[data-touch-progress]").expect("the song");
+    let (y, was) = (y + high / 2.0, line(&window));
+    window.down((left + 0.3 * wide, y), 0.0);
+    for n in 1..=5_u8 {
+        window.move_to((left + (0.3 + 0.08 * f32::from(n)) * wide, y), true, 10.0);
+    }
+    window.up((left + 0.7 * wide, y), 20.0);
+    window.settle(40.0);
+    let stands = line(&window);
+    assert!(stands > was + 0.3 * wide, "{was} {stands}");
+    // Another press is about where it is then.
+    window.down((left + 0.05 * wide, y), 60.0);
+    window.settle(70.0);
+    assert_eq!(line(&window), was);
+}
+
+/// The Drums' upright fader, a finger on it and moving, and its gain.
+fn held_fader() -> (Headless, (f32, f32), impl Fn() -> f64) {
+    let mut window = opened(Page::Mix, false);
+    window.by_finger(true);
+    let project = with_effects();
+    let first = crate::mix::rows(&project, None, None).remove(0);
+    let track = crate::mix::track_of(first.id).expect("a track's");
+    let from = window
+        .middle(&format!("[data-touch-strip={}] [data-touch-fader]", first.name))
+        .expect("its fader");
+    NOW.with_borrow_mut(|now| *now = (project, Vec::new()));
+    window.down(from, 0.0);
+    window.settle(5.0);
+    for by in [12.0, 40.0] {
+        window.move_to((from.0, from.1 + by), true, 10.0);
+    }
+    (window, from, move || NOW.with_borrow(|now| now.0.mixer.strip(track).gain))
+}
+
+#[test]
+fn a_second_finger_leaves_the_first_ones_fader_to_it() {
+    let (mut window, (x, y), gain) = held_fader();
+    window.by_second_finger(true);
+    let mute = window.middle("[data-touch-strip=Bass] [data-touch=mute]").expect("another's");
+    window.down(mute, 20.0);
+    window.up(mute, 30.0);
+    window.by_second_finger(false);
+    let before = gain();
+    window.move_to((x, y + 90.0), true, 40.0);
+    assert!(gain() < before, "it still goes with the first: {} {before}", gain());
+    window.up((x, y + 90.0), 50.0);
+}
+
+#[test]
+fn a_fader_keeps_its_finger_off_the_page_and_scrolls_nothing() {
+    let (mut window, (x, y), gain) = held_fader();
+    let strip = |window: &Headless| window.find("[data-touch-strip=Bass]").expect("a strip");
+    let stood = strip(&window);
+    // Over the song's name, the thumb drifting to the side, and back.
+    for (across, at) in [(-6.0, y - 60.0), (-24.0, 200.0), (-60.0, 20.0)] {
+        window.move_to((x + across, at), true, 20.0);
+    }
+    let top = gain();
+    window.move_to((x - 40.0, y + 60.0), true, 30.0);
+    window.settle(40.0);
+    assert!(gain() < top, "still its: {} {top}", gain());
+    assert_eq!(strip(&window), stood, "the strips stand");
+    window.up((x - 40.0, y + 60.0), 50.0);
+    for n in 0..20_u8 {
+        window.settle(60.0 + 16.0 * f64::from(n));
+    }
+    assert_eq!(strip(&window), stood, "and aren't flung");
+    let last = gain();
+    window.move_to((x, y), false, 500.0);
+    assert_eq!(gain(), last, "let go");
+}
+
+#[test]
+fn beside_a_notch_a_press_goes_to_the_section_under_it() {
+    let mut window = drawn(HeldProps {
+        notch: 62.0,
+        ..held(Page::Play, SIDEWAYS)
+    });
+    NOW.with_borrow_mut(|now| now.1.clear());
+    let song = progress_view_model::song(&with_effects());
+    let (x, y, wide, high) = window.find("[data-touch-progress]").expect("the song");
+    assert!(x > 62.0 && wide < 750.0, "between the notch and the other edge: {x} {wide}");
+    for (n, section) in song.sections.iter().enumerate() {
+        let late = section.from + 0.8 * section.width();
+        let (to, at) = ((x + late as f32 * wide, y + high / 2.0), 100.0 * f64::from(n as u8));
+        window.down(to, at);
+        window.settle(at + 5.0);
+        window.up(to, at + 10.0);
+        window.settle(at + 20.0);
+    }
+    let mut starts: Vec<f64> = song.sections.iter().map(|section| section.start).collect();
+    // The page's margin beside the last is still it.
+    window.down((x + wide + 6.0, y + high / 2.0), 2_000.0);
+    window.up((x + wide + 6.0, y + high / 2.0), 2_010.0);
+    window.settle(2_020.0);
+    starts.extend(starts.last().copied());
+    assert_eq!(sought(), starts);
+}
+
+#[test]
+fn a_second_finger_leaves_the_song_where_it_is() {
+    let mut window = opened(Page::Play, false);
+    window.by_finger(true);
+    NOW.with_borrow_mut(|now| now.1.clear());
+    let (left, y, wide, high) = window.find("[data-touch-progress]").expect("the song");
+    let y = y + high / 2.0;
+    window.down((left + 0.1 * wide, y), 0.0);
+    for n in 1..=5_u8 {
+        window.move_to((left + (0.1 + 0.04 * f32::from(n)) * wide, y), true, 10.0);
+    }
+    window.by_second_finger(true);
+    window.down((200.0, 300.0), 20.0);
+    window.up((200.0, 300.0), 30.0);
+    window.by_second_finger(false);
+    window.settle(40.0);
+    assert_eq!(sought(), [0.0; 0], "the first is still on it");
+    window.up((left + 0.3 * wide, y), 50.0);
+    window.settle(60.0);
+    assert_eq!(sought().len(), 1);
+}
+
+#[test]
 fn the_strips_scroll_sideways_and_the_master_stays() {
     let mut window = opened(Page::Mix, false);
     let master = window.find("[data-touch-master]").expect("the master");
@@ -876,16 +1086,7 @@ fn a_phone_on_its_side_has_an_effects_picture_beside_its_controls() {
         ("Compressor", "[data-touch-turned]", "[data-touch-slide=threshold]"),
         ("EQ", "[data-touch-curve]", "[data-touch-slide=freq_1]"),
     ] {
-        let props = HeldProps {
-            page: Page::Tracks,
-            size: SIDEWAYS,
-            far: None,
-            by_reference: false,
-            alone: false,
-        };
-        let mut window = Headless::new(VirtualDom::new_with_props(Held, props), SIDEWAYS, 0.0);
-        window.settle(0.0);
-        window.settle(50.0);
+        let mut window = at(Page::Tracks, SIDEWAYS);
         to_the_basss_effects(&mut window, 100.0);
         window.wheel((640.0, 250.0), 6.0, 200.0);
         window.settle(250.0);

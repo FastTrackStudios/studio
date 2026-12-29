@@ -158,14 +158,16 @@ impl Default for Kept {
 }
 
 impl Kept {
-    /// What [`Kept::written`] wrote; a mode it doesn't know is Mix.
+    /// What [`Kept::written`] wrote. Everything shows where it's cut off, or
+    /// names a mode this app hasn't.
     pub fn read(line: &str) -> Kept {
         let says = |word: &str| line.split_whitespace().any(|each| each == word);
-        Kept {
-            mode: Mode::ALL.into_iter().find(|mode| says(mode.name())).unwrap_or_default(),
+        let mode = Mode::ALL.into_iter().find(|mode| says(mode.name()));
+        mode.map_or_else(Kept::default, |mode| Kept {
+            mode,
             transport: says("transport"),
             progress: says("progress"),
-        }
+        })
     }
 
     pub fn written(self) -> String {
@@ -232,13 +234,43 @@ pub fn beside(project: &ProjectState, strip: StripId, by: isize) -> StripId {
     all[to as usize]
 }
 
+/// Where the frame is, for a host that keeps it (in context, above
+/// [`crate::TouchSession`]): one drawn anew, for the next song or back from
+/// another of the app's pages, goes on from there.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Stay(pub(crate) Signal<Option<Left>>);
+
+impl Stay {
+    pub fn new() -> Stay {
+        Stay(Signal::new(None))
+    }
+}
+
+impl Default for Stay {
+    fn default() -> Stay {
+        Stay::new()
+    }
+}
+
+/// The page shown, and what the host asked for then.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Left {
+    pub song: usize,
+    pub asked: Page,
+    pub page: Page,
+    pub behind: Vec<Page>,
+    pub kept: Kept,
+    /// The song's own: another's effects are others.
+    pub fx: FxPlace,
+}
+
 /// The frame, for whatever is drawn in it (in context).
 #[derive(Clone, Copy, PartialEq)]
 pub struct Frame {
     pub(crate) page: Signal<Page>,
-    /// Where Back goes from a page that isn't the foot's, or was opened from
-    /// another.
-    pub(crate) behind: Signal<Option<Page>>,
+    /// The pages Back goes to, the last first, from one that isn't the
+    /// foot's or was opened from another.
+    pub(crate) behind: Signal<Vec<Page>>,
     pub(crate) foot: Signal<Vec<Page>>,
     pub(crate) kept: Signal<Kept>,
     pub(crate) shows: Signal<Option<Showing>>,
@@ -247,6 +279,7 @@ pub struct Frame {
     /// The reference was heard here: from then on it and the tracks are
     /// compared by going back and forth.
     pub(crate) compared: Signal<bool>,
+    pub(crate) stay: Option<Stay>,
     pub(crate) on_page: Callback<Page>,
     pub(crate) on_kept: Callback<Kept>,
     /// Where the FX page is: its own to read and write.
@@ -269,29 +302,38 @@ impl Frame {
             }
             return;
         }
-        // Over the foot's pages: Back returns to the one it was opened from.
-        let has = |page: Page| self.foot.peek().contains(&page);
-        let behind = match has(page) {
-            true => None,
-            false if has(was) => Some(was),
-            false => *self.behind.peek(),
-        };
-        self.behind.set(behind);
+        if self.foot.peek().contains(&page) {
+            self.behind.write().clear();
+            self.show(page);
+        } else {
+            self.over(page);
+        }
+    }
+
+    /// `page` over the one that shows: Back returns to it.
+    pub(crate) fn over(mut self, page: Page) {
+        let was = *self.page.peek();
+        self.shows.set(None);
+        if was == page {
+            return;
+        }
+        let mut behind = self.behind.write();
+        // One come back to by going on: what was opened from it is behind us.
+        behind.push(was);
+        if let Some(at) = behind.iter().position(|each| *each == page) {
+            behind.truncate(at);
+        }
+        drop(behind);
         self.show(page);
     }
 
     /// The effects of `strip`; Back returns to the page this was pressed on.
     pub fn open_fx(mut self, strip: StripId) {
-        let was = *self.page.peek();
         self.fx.set(FxPlace {
             strip: Some(strip),
             at: FxDepth::All,
         });
-        if was != Page::Fx {
-            self.shows.set(None);
-            self.behind.set(Some(was));
-            self.show(Page::Fx);
-        }
+        self.over(Page::Fx);
     }
 
     /// One level out. False from a page with nothing behind it: the song is
@@ -306,7 +348,7 @@ impl Frame {
             self.fx.write().at = at;
             return true;
         }
-        let behind = self.behind.write().take();
+        let behind = self.behind.write().pop();
         if let Some(page) = behind {
             self.show(page);
         }
@@ -327,6 +369,20 @@ impl Frame {
 
     fn show(mut self, page: Page) {
         self.page.set(page);
+        // Before the host hears of it: it may draw another frame.
+        if let Some(Stay(mut stay)) = self.stay
+            && let Some(left) = &mut *stay.write()
+        {
+            left.page = page;
+            left.behind.clone_from(&self.behind.peek());
+        }
         self.on_page.call(page);
+    }
+
+    /// Out of the song: the next one opens on what the host asks for.
+    pub(crate) fn leave(self) {
+        if let Some(Stay(mut stay)) = self.stay {
+            stay.set(None);
+        }
     }
 }
