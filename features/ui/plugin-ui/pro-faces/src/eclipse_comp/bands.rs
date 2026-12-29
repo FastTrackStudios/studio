@@ -8,7 +8,7 @@ use super::*;
 
 /// The bands' colours: the first is the compressor's own, and the ones next
 /// to each other are far apart.
-const COLOURS: [&str; 6] = ["#ffc928", "#38d2e8", "#ff7d5c", "#b48cff", "#7fdc6a", "#5aa8ff"];
+pub(super) const COLOURS: [&str; 6] = ["#ffc928", "#38d2e8", "#ff7d5c", "#b48cff", "#7fdc6a", "#5aa8ff"];
 /// Everything that is the whole compressor's: yellow while there is one
 /// band, and no band's colour while there are more.
 const WHOLE: [&str; 6] = {
@@ -76,8 +76,9 @@ fn fall(colour: &str, from: f64, to: f64) -> Paint {
 
 /// The graph of the bands: where it is in the window, and its dB.
 #[derive(Clone, Copy)]
-struct Field {
-    /// Its left edge; the dB beside it stand in a column of `beside`.
+pub(super) struct Field {
+    /// Its left edge; the dB beside it stand in a column of `beside`, if they
+    /// have one.
     x: f64,
     beside: f64,
     w: f64,
@@ -89,7 +90,7 @@ struct Field {
 
 impl Field {
     /// It ends where the controls' dark begins.
-    fn new(g: Room) -> Self {
+    pub(super) fn new(g: Room) -> Self {
         let h = g.row - g.big - g.on.pick(20.0, 26.0) - g.head;
         let zero = g.zero - g.head;
         let beside = g.on.pick(38.0, 44.0);
@@ -100,6 +101,18 @@ impl Field {
             h,
             zero,
             tall: h - zero - 26.0,
+        }
+    }
+
+    /// All of a phone's picture.
+    pub(super) fn phone(g: Room) -> Self {
+        Self {
+            x: 0.0,
+            beside: 0.0,
+            w: g.right,
+            h: g.bottom,
+            zero: g.zero,
+            tall: g.bottom - g.zero - 26.0,
         }
     }
 
@@ -117,11 +130,10 @@ fn inputs(sheet: &Sheet, more: impl Fn(usize) -> Option<CurveInput>) -> Vec<Curv
 }
 
 /// The frequencies, with the bands over them.
-pub(super) fn graph(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, parent: NodeId) {
+pub(super) fn graph(b: &mut Builder<'_>, g: Room, f: Field, sheet: &mut Sheet, parent: NodeId) {
     for split in 0..comp::CROSSOVERS.len() {
         sheet.take(&comp::band_id("split", split));
     }
-    let f = Field::new(g);
     let mut window = draw::frame("bands", f.x, g.head, f.w, f.h);
     window.clips_content = true;
     let window = b.add(parent, window);
@@ -129,7 +141,9 @@ pub(super) fn graph(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, parent: Nod
     ranges(b, f, sheet, window);
     scale(b, f, window);
     spectrum(b, f, window);
-    beside(b, g, f, parent);
+    if f.beside > 0.0 {
+        beside(b, g, f, parent);
+    }
     reductions(b, f, sheet, window);
     thresholds(b, f, sheet, window);
     // What is pressed: a band's own ground picks it, each from its left edge

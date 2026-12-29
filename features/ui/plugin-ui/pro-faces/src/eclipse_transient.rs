@@ -55,6 +55,7 @@ pub fn transient() -> Pro {
         scene,
         size: (Screen::DESK.w, Screen::DESK.h),
         sizes: vec![Drawn::tablet(on(Screen::TABLET).0), crate::eclipse_strip::transient()],
+        phone: None,
         controls: sheet.controls,
         views: sheet.views,
         meters: TRACES

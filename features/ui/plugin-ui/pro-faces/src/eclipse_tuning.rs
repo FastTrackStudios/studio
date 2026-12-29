@@ -60,6 +60,7 @@ pub fn pitch_correction() -> Pro {
             Drawn::tablet(on(Screen::TABLET).0),
             crate::eclipse_strip::tuning([&format!("{NS}/sung"), &format!("{NS}/played")], LOOK),
         ],
+        phone: None,
         controls: sheet.controls,
         views: sheet.views,
         meters: feeds

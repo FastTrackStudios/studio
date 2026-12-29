@@ -1,5 +1,5 @@
 //! `picture <package folder> <out.png> [scale] [click x,y]…`
-//! (`PLACE=tablet` or `strip`: the drawing for that place. `LESS=1`: as someone
+//! (`PLACE=tablet`, `strip` or `phone`: the drawing for that place. `LESS=1`: as someone
 //! sees it who asked for less motion. `LOUD=-30`: a sound that loud, in dB.)
 use effect_panel::PanelSurface;
 use std::sync::Arc;
@@ -9,7 +9,8 @@ fn main() {
     let place = std::env::var("PLACE").ok().map(|p| match p.as_str() {
         "tablet" => effect_face::Place::Tablet,
         "strip" => effect_face::Place::Strip,
-        _ => panic!("PLACE is tablet or strip"),
+        "phone" => effect_face::Place::Phone,
+        _ => panic!("PLACE is tablet, strip or phone"),
     });
     let mut panel = None;
     for r in read {

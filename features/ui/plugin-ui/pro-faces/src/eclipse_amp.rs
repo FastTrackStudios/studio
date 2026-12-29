@@ -101,6 +101,7 @@ fn face(kind: &Kind) -> Pro {
             Drawn::tablet(on(Screen::TABLET).0),
             crate::eclipse_strip::sound(&format!("{id} strip"), kind.ns, kind.look, 16_000.0),
         ],
+        phone: None,
         controls: sheet.controls,
         views: sheet.views,
         meters: [("before", "spectrum_input"), ("after", "spectrum"), ("out", "output")]

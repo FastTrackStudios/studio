@@ -4,6 +4,7 @@
 //! With several bands it is [`bands`].
 
 mod bands;
+mod phone;
 
 use frame::document::proto::{NodeId, Paint, Size, Stroke, StrokeAlign, StrokeCap, TextAlign};
 use frame::feed::proto::{Curve, CurvePoint, ValueFormat};
@@ -134,6 +135,7 @@ pub fn comp() -> Pro {
         scene,
         size: (Screen::DESK.w, Screen::DESK.h),
         sizes: vec![Drawn::tablet(on(Screen::TABLET).0), crate::eclipse_strip::comp()],
+        phone: Some((phone::drawn(&mut Sheet::new(NS, comp::parameters())), phone::controls())),
         controls: sheet.controls,
         views: sheet.views,
         meters: feeds
@@ -198,7 +200,7 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     threshold(b, g, closed, 0.0);
     let many = shown_while(b, g, root, "bands", several.clone());
     bands::pane(b, g, sheet, many);
-    bands::graph(b, g, sheet, many);
+    bands::graph(b, g, bands::Field::new(g), sheet, many);
 
     let above = Above {
         root: b.add(root, draw::frame("floating", 0.0, 0.0, g.w, g.on.h)),
@@ -820,40 +822,33 @@ fn reduction_meter(b: &mut Builder<'_>, g: Room, parent: NodeId, of: &str) {
     eclipse::peak(b, parent, &stream, (x, g.head + 4.0), LOOK.light, true);
 }
 
+/// The level of the scale's line `i`, 0 dB being the first, set as `t` with
+/// its end at `(x, y)`.
+fn level(b: &mut Builder<'_>, root: NodeId, i: i32, (x, y): (f64, f64), t: eclipse::Type<'_>) {
+    let names = SCALES.map(|s| match i {
+        0 => "0".to_owned(),
+        _ => format!("−{:.0}", s * f64::from(i) / 6.0),
+    });
+    let left = if t.align == TextAlign::Right { x - 40.0 } else { x };
+    let holder = b.add(root, draw::frame("level", left, y - 8.0, 40.0, 16.0));
+    let t = eclipse::Type {
+        track: eclipse::FIGURES,
+        ..t
+    };
+    let value = eclipse::text(b, holder, "value", "", (x - left, 8.0), 40.0, t);
+    let control = Control::new(ControlKind::Readout)
+        .bound(Binding::param(SCALE))
+        .formatted(ValueFormat::labels(&names.each_ref().map(String::as_str)))
+        .slot(SlotRole::Value, value.0);
+    b.controls.insert(holder, control);
+}
+
 /// The scale, and the output's meter with its peak over it.
 fn scales_and_meters(b: &mut Builder<'_>, g: Room, root: NodeId) {
     for i in 0..6 {
         let y = g.zero + f64::from(i) * g.tall / 6.0;
-        let names: Vec<String> = SCALES
-            .iter()
-            .map(|s| {
-                if i == 0 {
-                    "0".into()
-                } else {
-                    format!("−{:.0}", s * f64::from(i) / 6.0)
-                }
-            })
-            .collect();
-        let holder = b.add(root, draw::frame("level", g.on.side(84.0) - 40.0, y - 8.0, 40.0, 16.0));
         let colour = if i == 0 { eclipse::TEXT } else { eclipse::SCALE };
-        let value = eclipse::text(
-            b,
-            holder,
-            "value",
-            "",
-            (40.0, 8.0),
-            40.0,
-            eclipse::Type {
-                track: eclipse::FIGURES,
-                ..set(11.5, 450.0, colour, TextAlign::Right)
-            },
-        );
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let control = Control::new(ControlKind::Readout)
-            .bound(Binding::param(SCALE))
-            .formatted(ValueFormat::labels(&names))
-            .slot(SlotRole::Value, value.0);
-        b.controls.insert(holder, control);
+        level(b, root, i, (g.on.side(84.0), y), set(11.5, 450.0, colour, TextAlign::Right));
     }
     let place = |x: f64| (x, g.zero, g.tall);
     let shown = metered();

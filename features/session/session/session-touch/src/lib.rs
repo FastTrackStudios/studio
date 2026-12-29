@@ -11,6 +11,7 @@
 
 pub mod arrange;
 pub mod effect;
+pub mod face;
 pub mod far;
 mod heard;
 pub mod icon;

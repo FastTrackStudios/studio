@@ -35,6 +35,9 @@ transport.workspace = true
 effect-chains.workspace = true
 signal.workspace = true
 parameters.workspace = true
+# The effects in their own look: a picture to play, and knobs.
+effect-face.workspace = true
+effect-panel = { workspace = true, features = ["window"] }
 
 [dev-dependencies]
 # The pages drawn and touched, over the fixtures' band.

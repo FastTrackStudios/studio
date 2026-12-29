@@ -72,6 +72,7 @@ pub fn drum_trigger() -> Pro {
         scene,
         size: (Screen::DESK.w, Screen::DESK.h),
         sizes: vec![Drawn::tablet(on(Screen::TABLET).0), strip()],
+        phone: None,
         controls: sheet.controls,
         views: sheet.views,
         meters: FEEDS.map(|(address, feed)| (format!("{NS}/{address}"), feed.to_string())).into(),

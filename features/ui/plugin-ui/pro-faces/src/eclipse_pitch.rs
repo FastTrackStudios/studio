@@ -64,6 +64,7 @@ pub fn pitch() -> Pro {
             Drawn::tablet(on(Screen::TABLET).0),
             crate::eclipse_strip::sound("fts.pitch.pro strip", NS, LOOK, 12_000.0),
         ],
+        phone: None,
         controls: sheet.controls,
         views: sheet.views,
         meters: [("before", "spectrum_input"), ("after", "spectrum"), ("out", "output")]

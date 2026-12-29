@@ -72,6 +72,7 @@ pub fn enhancer() -> Pro {
             Drawn::tablet(on(Screen::TABLET).0),
             crate::eclipse_strip::sound("fts.bass-enhancer.pro strip", NS, LOOK, HIGH),
         ],
+        phone: None,
         controls: sheet.controls,
         views: sheet.views,
         meters: [("before", "spectrum_input"), ("after", "spectrum_wet"), ("out", "output")]
