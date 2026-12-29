@@ -20,14 +20,16 @@
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
 
+use parameters::{Normalized, Parameter, ParameterId};
 use plugin_host::{Format, PluginId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::address::parameter_key;
 use crate::chain::Phase;
 use crate::delay_times::Since;
 use crate::offline::Analysis;
@@ -361,6 +363,26 @@ impl Block {
             analysis: None,
             pins: None,
             replaces: None,
+        }
+    }
+
+    /// Parameter `at` of `parameters`, its processor's list, as this block
+    /// holds it, in the parameter's own units; `None` when it's never been
+    /// set (its default). It is under its key; or, in a song from before
+    /// effects kept names (the FTS suite's, from REAPER), under its place in
+    /// the list, as a position from 0 to 1. With both, the key's is the one
+    /// that plays, so it's the one held.
+    ///
+    /// A hosted plug-in's keys are its own numbers, never places.
+    #[must_use]
+    pub fn held(&self, parameters: &[Parameter], at: usize) -> Option<f64> {
+        let parameter = parameters.get(at)?;
+        match &parameter.id {
+            ParameterId::Name(name) => self.params.get(name).copied().or_else(|| {
+                let position = self.params.get(&at.to_string())?;
+                Some(parameter.plain(Normalized::new(*position)))
+            }),
+            ParameterId::Number(_) => self.params.get(&parameter_key(&parameter.id)).copied(),
         }
     }
 
