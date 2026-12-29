@@ -102,7 +102,7 @@ impl Readings {
 }
 
 /// Reads the EQ for a panel, off the audio thread. Each look keeps the
-/// audio thread measuring for the next half second or so.
+/// audio thread measuring for the next few seconds.
 pub struct Reader {
     analyzer: Arc<Analyzer>,
     bands: Arc<Bands>,

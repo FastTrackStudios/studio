@@ -278,6 +278,24 @@ fn main() {
             panel.feed("gain_reduction_trace", &of(|p| p.1), now);
             panel.feed("beat_trace", &beats, now);
             panel.feed("input", &[loud], now);
+            if effect == "drum-trigger" {
+                // A hit every 32 points, each its own level.
+                let (mut levels, mut velocities) = (vec![-96.0; 480], vec![0.0; 480]);
+                for (hit, i) in (4..480).step_by(32).enumerate() {
+                    levels[i] = [-6.0, -17.0, -9.0, -21.0, -5.0, -14.0][hit % 6];
+                    velocities[i] = [118.0, 88.0, 109.0, 79.0, 121.0, 95.0][hit % 6];
+                }
+                let heard: Vec<f64> = (0..480_usize)
+                    .map(|i| {
+                        let since = (i + 32 - 4) % 32;
+                        let level = levels[(i + 480 - since) % 480];
+                        (level - since as f64 * 1.9).max(-52.0 + 3.0 * (i as f64 * 0.8).sin())
+                    })
+                    .collect();
+                panel.feed("input_trace", &heard, now);
+                panel.feed("hit_levels", &levels, now);
+                panel.feed("hit_velocities", &velocities, now);
+            }
             if let Some(repeats) = &repeats {
                 panel.feed("repeats", repeats, now);
                 panel.feed("loop_left", &looped, now);

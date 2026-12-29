@@ -102,7 +102,7 @@ impl Mix {
             && self.opening_at.is_none()
             && self.swapped.is_empty()
             && !self.loading.loading()
-            && !self.hearing.is_reference()
+            && !self.hears_a_part()
             && !self.compared.on
             && self.chart_piano.is_none()
             && let Some(previous) = &mut self.previous
@@ -488,7 +488,7 @@ impl Mix {
             || self.opening_at.is_some()
             || !self.swapped.is_empty()
             || self.loading.loading()
-            || self.hearing.is_reference()
+            || self.hears_a_part()
             || self.compared.on
             || self.chart_piano.is_some()
             || !self.remaining.pending.is_empty()

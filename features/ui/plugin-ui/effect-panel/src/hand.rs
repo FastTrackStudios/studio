@@ -77,9 +77,9 @@ pub struct Hand {
     /// before: the click gives the panel the keyboard as it ends, and would
     /// take it from a field already open.
     types: Option<String>,
-    /// The file asked for by the press, its list opened once the button
-    /// comes up: it is typed into as well.
-    picks: Option<Change>,
+    /// The file the pressed button chooses, its list opened once the button
+    /// comes up on it: it is typed into as well.
+    picks: Option<String>,
     /// Where the pointer last was.
     at: (f64, f64),
     mods: Modifiers,
@@ -132,9 +132,11 @@ impl Hand {
                 t,
             )
         };
-        if let Some(asked) = heard.changes.iter().position(|c| matches!(c, Change::Pick(_))) {
-            self.picks = Some(heard.changes.remove(asked));
-        }
+        heard.changes.retain(|change| {
+            let Change::Pick(key) = change else { return true };
+            self.picks = Some(key.clone());
+            false
+        });
         heard
     }
 
@@ -158,7 +160,8 @@ impl Hand {
                 self.holds = false;
                 let mut changes = panel.pointer(Pointer::Up { x, y, button }, t);
                 changes.extend(panel.poll(t));
-                changes.extend(self.picks.take());
+                let picks = self.picks.take().filter(|key| panel.action_at(x, y).as_ref() == Some(key));
+                changes.extend(picks.map(Change::Pick));
                 Heard {
                     changes,
                     held: Some(false),

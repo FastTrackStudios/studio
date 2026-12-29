@@ -83,6 +83,107 @@ fn save(unsaved: &Unsaved, keep: Option<&Keep>) {
     }
 }
 
+/// What the effects are: Signal's own, by their panels.
+const EFFECTS: session_touch::Effects = session_touch::Effects {
+    parameters: |processor| {
+        let name = processor.strip_prefix("fts:").unwrap_or_default();
+        let mut found = signal_view::builtin::for_panel(name).processors;
+        found.pop().map(|processor| processor.parameters).unwrap_or_default()
+    },
+    response: eq_view::registered::response,
+};
+
+/// What an effect shows of itself as it plays, asked at each `beat`: the song's
+/// computer says. The page's own engine keeps it to itself.
+fn use_live(there: Option<&SongThere>, beat: ReadSignal<u64>) -> Option<session_touch::Live> {
+    let song = there.map(|there| there.song.clone());
+    let says = song.is_some();
+    let of = use_callback(move |id: effect_chains::BlockId| song.as_ref()?.borrow_mut().effect_feeds(id.0, now_ms()));
+    says.then_some(session_touch::Live { of, beat })
+}
+
+/// An effect of a wide page's mixer: its strip, its block, and how many were
+/// opened before it, so that one pressed again shows itself again.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Opened {
+    pub strip: mixer::StripId,
+    pub block: effect_chains::BlockId,
+    pub nth: u32,
+}
+
+/// The wide page's window: the same one all along (a prop).
+#[derive(Clone)]
+pub struct Benched(pub view_shell::Bench);
+
+impl PartialEq for Benched {
+    fn eq(&self, _: &Benched) -> bool {
+        true
+    }
+}
+
+/// How wide [`EffectBeside`] is, px.
+pub const BESIDE_PX: u32 = 400;
+
+/// An effect opened in a wide page's mixer, at the page's right: the touch
+/// pages' own, over the wide page's `bench`.
+#[component]
+pub fn EffectBeside(opened: Opened, bench: Benched, there: Option<SongThere>, on_close: Callback<()>) -> Element {
+    let Benched(bench) = bench;
+    let mut beat = use_signal(|| 0_u64);
+    use_future(move || async move {
+        loop {
+            crate::browser::sleep(METER_MS as u32).await;
+            beat += 1;
+        }
+    });
+    let (project, shown, position) = (bench.project, bench.shown, bench.playhead);
+    let playhead = use_memo(move || f64::from(position()));
+    let playing = use_memo(move || shown().playing);
+    let looping = use_memo(move || shown().looping);
+    let live = use_live(there.as_ref(), beat.into());
+    let run = use_callback(move |edit: Edit| {
+        // A refusal is on the page's line already.
+        let _ = bench.run(edit);
+    });
+    let held = use_callback(move |on: bool| {
+        if let Some(there) = &there {
+            there.song.borrow().hold(on);
+        }
+    });
+    let levels = use_signal(Vec::new);
+    let (songs, song) = (use_signal(Vec::new), use_signal(|| 0_usize));
+    let (recording, far) = (use_signal(|| false), use_signal(|| None));
+    // What the panel has no press for.
+    let (undo, again, open) = (use_callback(|_| {}), use_callback(|()| {}), use_callback(|_| {}));
+    use_context_provider(|| Touch {
+        project: project.into(),
+        playhead: playhead.into(),
+        playing: playing.into(),
+        looping: looping.into(),
+        levels: levels.into(),
+        songs: songs.into(),
+        song: song.into(),
+        run,
+        held,
+        open,
+        undo,
+        record: None,
+        recording: recording.into(),
+        far: far.into(),
+        heard: None,
+        again,
+        shapes: None,
+        effects: EFFECTS,
+        live,
+        now_ms,
+    });
+    rsx! {
+        div { "data-effect-beside": "", style: "position:absolute; inset:0 0 96px auto; width:{BESIDE_PX}px; box-sizing:border-box; border-left:1px solid var(--rule-soft);",
+            session_touch::EffectWindow { strip: opened.strip, effect: opened.block, width: f64::from(BESIDE_PX) - 1.0, on_close }
+        }
+    }
+}
+
 #[component]
 pub fn TouchedSession(
     tab: Tab,
@@ -287,10 +388,7 @@ pub fn TouchedSession(
     let shapes = there.as_ref().map(|there| there.shapes.clone());
     let looks = shapes.is_some();
     let shaped = use_callback(move |id: media::MediaId| shapes.as_ref().and_then(|shapes| media::PeakStore::peaks(&**shapes, id)));
-    // What an effect shows of itself is that computer's to say too: the page's own engine keeps it to itself.
-    let measures = there.as_ref().map(|there| there.song.clone());
-    let live = measures.is_some();
-    let measured = use_callback(move |id: effect_chains::BlockId| measures.as_ref()?.borrow_mut().effect_feeds(id.0, now_ms()));
+    let live = use_live(there.as_ref(), beat.into());
     use_context_provider(|| Touch {
         project: shown.into(),
         playhead: playhead.into(),
@@ -316,18 +414,8 @@ pub fn TouchedSession(
             of: shaped,
             version: known_shapes.into(),
         }),
-        effects: session_touch::Effects {
-            parameters: |processor| {
-                let name = processor.strip_prefix("fts:").unwrap_or_default();
-                let mut found = signal_view::builtin::for_panel(name).processors;
-                found.pop().map(|processor| processor.parameters).unwrap_or_default()
-            },
-            response: eq_view::registered::response,
-        },
-        live: live.then(|| session_touch::Live {
-            of: measured,
-            beat: beat.into(),
-        }),
+        effects: EFFECTS,
+        live,
         now_ms,
     });
     let extra = match line {
