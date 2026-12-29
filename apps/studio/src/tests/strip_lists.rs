@@ -611,7 +611,7 @@ fn the_envelope_manager_clears_a_ride_and_gives_a_send_its_lane() {
     };
     window.in_runtime(|| {
         screen.run(sent.into());
-        screen.run(AutomationAction::AddEnvelope { envelope: ride }.into());
+        screen.run_action(AutomationAction::AddEnvelope { envelope: ride }.into());
         screen.run_named("command.toggle_envelope_manager");
     });
     settle(&mut window, 300.0);
