@@ -35,6 +35,8 @@ thread_local! {
     static LEFT: Cell<u32> = const { Cell::new(0) };
     // layout:allow(static) what the device was told to remember
     static KEPT: RefCell<String> = const { RefCell::new(String::new()) };
+    // layout:allow(static) the drags the host was told of
+    static HELD: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
     // layout:allow(static) how often an effect was asked what it measures
     static ASKED: Cell<u32> = const { Cell::new(0) };
 }
@@ -104,11 +106,13 @@ fn Held(
     /// What the window has beside the page: a notch, and as much across.
     #[props(default)]
     notch: f64,
+    #[props(default)] recording: bool,
 ) -> Element {
     let mut project = use_signal(with_effects);
     let mut playhead = use_signal(|| 5.0_f64);
     let playing = use_signal(|| true);
     let off = use_signal(|| false);
+    let recording = use_signal(|| recording);
     let levels = use_signal(|| {
         let heard = Levels {
             hold_left: 0.4,
@@ -151,6 +155,7 @@ fn Held(
         }
     });
     let nothing = use_callback(|_: bool| {});
+    let held = use_callback(|on: bool| HELD.with_borrow_mut(|held| held.push(on)));
     let far = use_signal(|| far.clone());
     let open = use_callback(move |n: usize| song.set(n));
     if browser {
@@ -175,11 +180,11 @@ fn Held(
         songs: songs.into(),
         song: song.into(),
         run,
-        held: nothing,
+        held,
         open,
         undo: nothing,
         record: Some(record),
-        recording: off.into(),
+        recording: recording.into(),
         far: far.into(),
         heard: Some(crate::Heard {
             by_reference: by_reference.into(),
@@ -263,6 +268,7 @@ fn held(page: Page, size: (u32, u32)) -> HeldProps {
         alone: false,
         browser: false,
         notch: 0.0,
+        recording: false,
     }
 }
 
@@ -417,7 +423,7 @@ fn a_song_closed_on_the_other_computer_stays_and_can_be_opened_there_again() {
 
 #[test]
 fn while_the_line_is_down_every_page_says_so_and_nothing_pressed_is_made() {
-    for page in [Page::Play, Page::Tracks, Page::Arrange, Page::Takes] {
+    for page in [Page::Play, Page::Tracks, Page::Arrange, Page::Mix] {
         let up = opened_far(page, false, Some(far(false)));
         assert!(up.find("[data-touch-cut]").is_none(), "{page:?}");
         assert!(up.find("[data-touch-line]").is_some(), "{page:?}: the mark for the line");
@@ -1058,7 +1064,7 @@ fn a_marker_is_left_where_it_plays_and_stands_among_the_sections() {
     let left = NOW.with_borrow(|now| now.0.marks.markers().iter().any(|mark| mark.at == 5.0));
     assert!(left, "where it plays");
     let name = window.find("[data-touch=marker-name]").expect("its name is asked for");
-    assert!(name.1 > 400.0, "from the foot");
+    assert!(name.1 + name.3 < 200.0, "over the keyboard: {name:?}");
     keep(&mut window, "marker-402.png");
     tap(&mut window, "[data-touch=marker-done]", 300.0);
     assert!(window.find("[data-touch-sheet]").is_none(), "away again");
@@ -1190,4 +1196,94 @@ fn kick_macros_open_from_inside_the_drums() {
     tap(&mut window, "[data-macro-picture=Mud]", 700.0);
     assert!(window.find("[data-macro-close=Mud]").is_some());
     keep(&mut window, "kick-eq-402.png");
+}
+
+#[test]
+fn a_take_that_runs_is_seen_in_every_mode_and_no_press_moves_the_song() {
+    let mut window = drawn(HeldProps {
+        recording: true,
+        ..held(Page::Play, PHONE)
+    });
+    NOW.with_borrow_mut(|now| now.1.clear());
+    let ends = |window: &Headless| window.find("[data-touch=record]").is_some() && window.find("[data-touch=play]").is_some();
+    for (n, mode) in ["Live", "Record", "Mix"].into_iter().enumerate() {
+        tap(&mut window, "[data-touch=mode]", 1_000.0 * n as f64);
+        tap(&mut window, &format!("[data-touch-mode={mode}]"), 1_000.0 * n as f64 + 200.0);
+        assert!(ends(&window), "{mode}");
+        assert!(window.find("[data-touch=loop]").is_none(), "{mode}: in its place");
+    }
+    tap(&mut window, "[data-touch=position]", 4_000.0);
+    assert!(ends(&window), "the transport stays");
+    keep(&mut window, "recording-402.png");
+    for (n, press) in ["back", "forward"].into_iter().enumerate() {
+        tap(&mut window, &format!("[data-touch={press}]"), 5_000.0 + 200.0 * n as f64);
+    }
+    tap(&mut window, "[data-touch-section]", 6_000.0);
+    let (left, y, wide, high) = window.find("[data-touch-progress]").expect("the song");
+    for (to, at) in [(0.8, 7_000.0), (0.3, 8_000.0)] {
+        window.down((left + to * wide, y + high / 2.0), at);
+        window.move_to((left + 0.5 * wide, y + high / 2.0), true, at + 10.0);
+        window.up((left + 0.5 * wide, y + high / 2.0), at + 20.0);
+        window.settle(at + 30.0);
+    }
+    assert_eq!(sought(), [0.0; 0], "the take goes on where it is");
+}
+
+#[test]
+fn no_take_is_offered_of_a_song_on_another_computer() {
+    let recorded = |window: &mut Headless| {
+        tap(window, "[data-touch=mode]", 0.0);
+        window.find("[data-touch-mode=Record]").is_some()
+    };
+    assert!(recorded(&mut opened(Page::Play, false)));
+    let mut there = opened_far(Page::Takes, false, Some(far(false)));
+    assert!(shown(&there, Page::Play), "no page of takes");
+    assert!(!recorded(&mut there));
+}
+
+#[test]
+fn a_page_left_with_a_finger_on_it_ends_its_drag() {
+    let left = |window: &mut Headless, on: &str, by: (f32, f32)| {
+        HELD.with_borrow_mut(Vec::clear);
+        window.by_finger(true);
+        let (x, y) = window.middle(on).expect("something to drag");
+        window.down((x, y), 2_000.0);
+        for n in [1.0, 2.0] {
+            window.move_to((x + n * by.0, y + n * by.1), true, 2_010.0);
+        }
+        window.by_second_finger(true);
+        // Another finger's lift there isn't this one's.
+        window.up((x, y), 2_020.0);
+        assert_eq!(HELD.with_borrow(Clone::clone), [true], "{on}: still held");
+        tap(window, "[data-touch-tab=Play]", 2_100.0);
+        assert!(shown(window, Page::Play), "{on}");
+        HELD.with_borrow(Clone::clone)
+    };
+    let mut window = opened(Page::Tracks, false);
+    assert_eq!(left(&mut window, "[data-touch-fader]", (30.0, 0.0)), [true, false]);
+    let mut window = opened(Page::Mix, false);
+    assert_eq!(left(&mut window, "[data-touch-fader]", (0.0, 30.0)), [true, false]);
+    let mut window = opened(Page::Tracks, false);
+    tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
+    tap(&mut window, "[data-touch-effect=EQ]", 300.0);
+    tap(&mut window, "[data-touch=new-band]", 500.0);
+    assert_eq!(left(&mut window, "[data-touch-dot=3]", (-20.0, -10.0)), [true, false]);
+}
+
+#[test]
+fn a_browser_that_waits_for_a_press_says_so_in_words() {
+    let sign = |asks: bool, size| {
+        let far = Far {
+            asks,
+            heard: !asks,
+            ..far(false)
+        };
+        let mut window = drawn(HeldProps {
+            far: Some(far),
+            ..held(Page::Play, size)
+        });
+        keep(&mut window, if asks { "asks-402.png" } else { "heard-402.png" });
+        window.find("[data-touch=line]").expect("the sign").2
+    };
+    assert!(sign(true, PHONE) > sign(false, PHONE) + 50.0, "its words beside it");
 }
