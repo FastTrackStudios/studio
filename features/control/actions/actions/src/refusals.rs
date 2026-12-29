@@ -271,7 +271,7 @@ reasons! {
         NotFound: NoSuchEnvelope NoSuchPoint NoSuchPointId NotAutomated;
         Conflict: EnvelopeExists TargetTaken PointIdTaken HasPoints;
         Refused: NotATime ValueOutOfRange TensionOutOfRange OutOfOrder BackwardsRange NotAutomatable Unreadable PointIdsDontMatch
-            NoTrackMode EmptySelection BadRatio CannotConvert;
+            NoTrackMode EmptySelection BadRatio BadReach NotContinuous CannotConvert;
     }
     comping::CompingError {
         NotFound: NoSuchLane NoSuchComp NoSuchArea;

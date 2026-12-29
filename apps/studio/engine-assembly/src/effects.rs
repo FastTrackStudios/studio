@@ -236,6 +236,7 @@ fn silent_no_op() -> Made {
         collect: Box::new(|| {}),
         chords: None,
         state: None,
+        strike: None,
         instance: None,
     }
 }
@@ -488,6 +489,7 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
         collect: Box::new(|| {}),
         chords: None,
         state: None,
+        strike: None,
         instance: Some(instance),
     })
 }
