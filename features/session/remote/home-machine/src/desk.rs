@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use track::TrackId;
 use transport::{TransportAction, TransportError, TransportState};
 
+use crate::effects::Reading;
+
 /// The longest an [`Ask`] or a [`Say`] may be, and the longest answer.
 pub const MOST_ASKED: usize = 16 * 1024;
 pub const MOST_TOLD: usize = 64 * 1024 * 1024;
@@ -96,7 +98,14 @@ pub enum Ask {
         media: MediaId,
         fine: bool,
     },
+    /// What the effects of these slots show of themselves just now: asked
+    /// while they're looked at, for reading one keeps it measuring.
+    Effects {
+        slots: Vec<u64>,
+    },
 }
+
+/// Packed, an answer is known by its place here: a new one goes last.
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Answer {
@@ -106,6 +115,7 @@ pub enum Answer {
     /// None when there are none, or not yet.
     Peaks(Option<Peaks>),
     Refused(String),
+    Effects(Reading),
 }
 
 /// A project at home.
@@ -151,6 +161,9 @@ pub trait House: Send + Sync + 'static {
     /// The window's gone: whatever its hands held, they don't any more.
     fn hands_off(&self);
     fn peaks(&self, media: &MediaId, fine: bool) -> Option<MediaPeaks>;
+    /// The device's clock, and what the effects of `slots` show of
+    /// themselves; without those that can't be read just now.
+    fn effects(&self, slots: &[u64]) -> Reading;
 }
 
 /// Peaks on the way: as the sixteen bits a peak file has.

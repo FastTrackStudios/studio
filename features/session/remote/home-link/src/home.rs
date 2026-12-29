@@ -11,6 +11,7 @@ use std::{
 
 use home_machine::{
     desk::{Answer, Ask, House, MOST_ASKED, News, Open, Peaks, Say, hear_said, told},
+    effects::MOST_LOOKED_AT,
     machines::Rights,
 };
 use iroh::{
@@ -145,6 +146,8 @@ impl Home {
     fn answered(&self, who: EndpointId, ask: Ask) -> Answer {
         let may = (self.may)(who);
         match ask {
+            // As the meters are: whoever may listen may see it.
+            Ask::Effects { slots } => Answer::Effects(self.house.effects(&slots[..slots.len().min(MOST_LOOKED_AT)])),
             _ if !may.edit => Answer::Refused("this computer may only listen".into()),
             Ask::Projects => Answer::Projects(self.house.projects()),
             Ask::Open { project, copy } => match self.house.open(project, copy) {

@@ -11,7 +11,9 @@
 //!   ([`Transport`]);
 //! - the meters are home's, with the sound they were read from;
 //! - a recording that isn't on this machine is drawn from what home says it
-//!   looks like, asked for as it's looked at ([`Peaks`]).
+//!   looks like, asked for as it's looked at ([`Peaks`]);
+//! - an effect's window shows what the effect shows there, asked for while
+//!   it's open.
 //!
 //! The project needs nothing: it's a copy in home's session, as every
 //! window's is. The line itself is the app's to keep ([`Away`]).
@@ -28,6 +30,7 @@ use actions::{Action, ActionError, Refusal};
 use audio::AudioBuffer;
 use home_machine::{
     desk::{Hand, News, Say},
+    effects::{Feeds, Looks, Reading},
     heard::Far,
 };
 use media::{Built, MediaError, MediaId, MediaPeaks};
@@ -46,6 +49,11 @@ pub trait Away: Send + Sync {
     /// A recording is being looked at, and home hasn't said yet what it looks
     /// like: asked for once. Quick, for a window asks as it draws.
     fn look_at(&self, media: &MediaId);
+    /// The effects of `slots` are being looked at: ask what they show. The
+    /// answer, or that there's none, is what
+    /// [`home_shows_effects`](crate::Engine::home_shows_effects) is told.
+    /// As quick.
+    fn look_into(&self, slots: Vec<u64>);
 }
 
 /// Shared by whatever of the engine answers for home.
@@ -60,7 +68,18 @@ pub(crate) struct Elsewhere {
 struct Now {
     away: Arc<dyn Away>,
     far: Far,
+    looks: Looks,
     hearing: Option<Hearing>,
+}
+
+impl Now {
+    /// Home's frame that's heard now; none while it's silent.
+    fn heard(&self) -> Option<u64> {
+        let hearing = self.hearing.as_ref()?;
+        let moment = hearing.moment()?;
+        // Nothing new for a while: it's silent, and so are the meters.
+        (hearing.now() < moment.here + SILENT_AFTER).then_some(moment.clock)
+    }
 }
 
 impl Elsewhere {
@@ -78,6 +97,7 @@ impl Elsewhere {
         *self.now() = away.map(|away| Now {
             away,
             far: Far::default(),
+            looks: Looks::default(),
             hearing: None,
         });
         self.on.store(on, Ordering::Release);
@@ -122,12 +142,21 @@ impl Elsewhere {
 
     pub(crate) fn meters<T>(&self, read: impl FnOnce(&home_machine::heard::Meters) -> T) -> Option<T> {
         self.with(|now| {
-            let heard = now.hearing.as_ref().and_then(|hearing| {
-                let moment = hearing.moment()?;
-                // Nothing new for a while: it's silent, and so are the meters.
-                (hearing.now() < moment.here + SILENT_AFTER).then_some(moment.clock)
-            });
+            let heard = now.heard();
             read(now.far.meters(heard))
+        })
+    }
+
+    /// What the effect of `slot` shows of itself at home, as it's heard: none
+    /// while the song is here. Asking is what has home asked.
+    pub(crate) fn effect_feeds(&self, slot: u64) -> Option<Option<Feeds>> {
+        self.with(|now| {
+            let clock = now.hearing.as_ref()?.now();
+            if let Some(slots) = now.looks.look(slot, clock) {
+                now.away.look_into(slots);
+            }
+            let heard = now.heard();
+            now.looks.shown(slot, heard)
         })
     }
 
@@ -391,7 +420,10 @@ impl crate::Engine {
 
     /// The line home is new: what was said on the last one is settled.
     pub fn home_is_back(&self) {
-        self.elsewhere.with(|now| now.far.starts_again());
+        self.elsewhere.with(|now| {
+            now.far.starts_again();
+            now.looks.starts_again();
+        });
     }
 
     /// Home says how things are there.
@@ -409,6 +441,11 @@ impl crate::Engine {
         }
         drop(told);
         self.elsewhere.version.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// What the effects asked about show, home says; none that it doesn't.
+    pub fn home_shows_effects(&self, reading: Option<Reading>) {
+        self.elsewhere.with(|now| now.looks.hear(reading));
     }
 
     /// Another song is open at home: its recordings may have the last one's names.
@@ -429,6 +466,7 @@ mod tests {
 
     use super::*;
     use automation_writing::WritingAction;
+    use home_machine::effects::Packed;
     use sound_stream::{Buffer, Packet, Place, speaker};
 
     fn packet(clock: u64) -> Packet {
@@ -488,6 +526,7 @@ mod tests {
         down: AtomicBool,
         said: Mutex<Vec<Say>>,
         looked: Mutex<BTreeMap<String, u32>>,
+        into: Mutex<Vec<Vec<u64>>>,
     }
 
     impl Away for Line {
@@ -497,6 +536,9 @@ mod tests {
         }
         fn look_at(&self, media: &MediaId) {
             *self.looked.lock().unwrap().entry(media.0.clone()).or_default() += 1;
+        }
+        fn look_into(&self, slots: Vec<u64>) {
+            self.into.lock().unwrap().push(slots);
         }
     }
 
@@ -531,6 +573,43 @@ mod tests {
             }),
         );
         assert!(peaks().is_some() && media::PeakStore::version(&*engine.peaks) != before);
+
+        // What an effect shows comes with the sound it was read from.
+        assert_eq!(engine.effect_feeds(7), Ok(None), "nothing is heard from there yet");
+        assert!(line.into.lock().unwrap().is_empty());
+        let (mut feed, mut heard, hearing) = speaker(
+            48_000,
+            Buffer {
+                least: 64,
+                most: 4_800,
+                catches_up: false,
+            },
+        );
+        let (_unheard, spare, _) = speaker(
+            48_000,
+            Buffer {
+                least: 64,
+                most: 4_800,
+                catches_up: false,
+            },
+        );
+        engine.hear_home(spare, hearing);
+        let read = || engine.effect_feeds(7).unwrap();
+        assert!(read().is_none() && read().is_none());
+        assert_eq!(*line.into.lock().unwrap(), [[7]], "one question at a time");
+        let shows = |clock: u64, level: f64| {
+            let feeds = Packed::of(&[("input".to_owned(), vec![level])]);
+            engine.home_shows_effects(Some(Reading {
+                clock,
+                effects: vec![(7, Some(feeds))],
+            }));
+        };
+        (0..4).for_each(|n| feed.give(packet(9_000 + n * 64)));
+        heard.fill(0, &mut [0.0; 128]);
+        shows(9_100, -12.0);
+        assert!(read().is_none(), "its frame isn't heard yet");
+        heard.fill(64, &mut [0.0; 128]);
+        assert_eq!(read(), Some(vec![("input".to_owned(), vec![-12.0])]));
 
         let run = |action: Action| {
             engine.run(actions::Request {

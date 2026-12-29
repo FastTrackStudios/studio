@@ -11,7 +11,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use home_machine::desk::{Hand, House, Offered, Open, project_id};
+use home_machine::{
+    desk::{Hand, House, Offered, Open, project_id},
+    effects::{Packed, Reading},
+};
 use launcher_home::files::Disk;
 use media::{MediaId, MediaPeaks};
 use mixer::Levels;
@@ -288,6 +291,14 @@ impl House for Here {
 
     fn peaks(&self, media: &MediaId, _fine: bool) -> Option<MediaPeaks> {
         media::PeakStore::peaks(&*self.engine.peaks, media.clone()).map(|peaks| (*peaks).clone())
+    }
+
+    fn effects(&self, slots: &[u64]) -> Reading {
+        let shows = |slot: &u64| Some((*slot, self.engine.effect_feeds(*slot).ok()?.map(|feeds| Packed::of(&feeds))));
+        Reading {
+            clock: self.engine.transport.now(),
+            effects: slots.iter().filter_map(shows).collect(),
+        }
     }
 }
 

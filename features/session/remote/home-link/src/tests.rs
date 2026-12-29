@@ -6,6 +6,7 @@ use std::{
 use home_machine::{
     code::{Code, MOST_TRIES},
     desk::{Answer, Ask, Hand, House, News, Offered, Open, Say},
+    effects::{Packed, Reading},
     machines::Rights,
 };
 use iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey, endpoint::presets};
@@ -120,6 +121,13 @@ impl House for Fake {
                 },
             ],
         })
+    }
+    fn effects(&self, slots: &[u64]) -> Reading {
+        let shows = |slot: &u64| (*slot, (*slot == 7).then(|| Packed::of(&[("input".into(), vec![-6.0])])));
+        Reading {
+            clock: 1_000,
+            effects: slots.iter().map(shows).collect(),
+        }
     }
 }
 
@@ -237,6 +245,10 @@ async fn one_who_may_only_listen_changes_nothing() {
     ] {
         assert!(matches!(desk.ask(ask).await, Err(AskError::Refused(_))));
     }
+    let Ok(Answer::Effects(shown)) = desk.ask(Ask::Effects { slots: vec![7, 8] }).await else {
+        panic!("what's heard may be seen")
+    };
+    assert_eq!((shown.effects.len(), &shown.effects[1]), (2, &(8, None)));
     desk.say(held(0.5));
     desk.say(Say::Move {
         number: 1,
