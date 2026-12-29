@@ -1641,6 +1641,8 @@ struct Pressed {
     from: (f64, f64),
     height: f64,
     free: bool,
+    /// The point under the press, though it holds the stretch it's in.
+    under: Option<automation::PointId>,
 }
 
 impl Pressed {
@@ -1656,8 +1658,8 @@ pub const ENVELOPE: &str = "fts.envelope";
 /// An envelope lane: a press on a point drags it, a press on the curve
 /// makes one and drags that, each drawn as it goes; Alt+Shift on a point deletes
 /// it, a double-click resets it to the parameter's default; inside the time
-/// selection a drag of the curve takes all of it there up or down
-/// ([`crate::stretch`]); Shift or a double-click off the curve adds one
+/// selection a drag of the curve, or of one point among many, takes all of
+/// it there up or down ([`crate::stretch`]); Shift or a double-click off the curve adds one
 /// there; Ctrl draws a line from there to where it's let go
 /// ([`crate::envelope`]'s maths). Times land on the grid, as items do.
 pub struct Envelope {
@@ -1882,6 +1884,7 @@ impl Tool for Envelope {
                         from: (seconds, value),
                         height: lane.h,
                         free: keys.shift,
+                        under: None,
                     });
                     return Out::Nothing;
                 }
@@ -1912,6 +1915,7 @@ impl Tool for Envelope {
                 } else {
                     timeline::Pick::Only
                 };
+                let mut under = None;
                 let holds = match point {
                     Some(_) if double && made == Some(id) => return Out::Nothing,
                     Some(index) if keys.alt && keys.shift || binding == Some("drag.delete_point") && !keys.alt => {
@@ -1931,7 +1935,16 @@ impl Tool for Envelope {
                         if double {
                             return commit(crate::envelope::reset_point(&scene.project, id, index));
                         }
-                        Holding::Point(point)
+                        under = Some(point);
+                        // One of a ride's many, inside the selected time:
+                        // the hand means the stretch.
+                        let picked = scene.timeline.presence.envelope_points.as_ref();
+                        let picked = picked.is_some_and(|set| set.envelope == id && set.ids.contains(&point));
+                        let one = picked || keys.alt || !scale && pick != timeline::Pick::Only;
+                        let pps = scene.pixels_per_second.max(f64::EPSILON);
+                        crate::stretch::over(&scene.timeline.presence, seconds)
+                            .filter(|_| !one && crate::envelope::is_crowded(&scene.project, id, index, pps))
+                            .map_or(Holding::Point(point), Holding::Stretch)
                     }
                     None if *button == tool::Button::Right => return Out::Nothing,
                     None if keys.alt && crate::envelope::on_curve(&scene.project, id, seconds, value, lane.h) => {
@@ -1970,6 +1983,7 @@ impl Tool for Envelope {
                     from: (seconds, on_the_curve.unwrap_or(value)),
                     height: lane.h,
                     free: binding == Some("drag.point_free"),
+                    under,
                 });
                 Out::Nothing
             }
@@ -2016,9 +2030,10 @@ impl Tool for Envelope {
             }
             Input::Release { at, .. } => {
                 let Some(mut held) = self.holding.take() else { return Out::Nothing };
-                // The curve in the time selection clicked, not dragged: a point there.
+                // The curve in the time selection clicked, not dragged: the
+                // point under the click, or a new one there.
                 if matches!(held.holds, Holding::Stretch(_)) && !held.scale && (at.y - held.at.y).abs() < 1. {
-                    held.holds = Holding::New;
+                    held.holds = held.under.map_or(Holding::New, Holding::Point);
                 }
                 if matches!(held.holds, Holding::Item(..)) && held.at == *at {
                     return commit(Some(Edit::Timeline(timeline::TimelineAction::SetEditCursor { at: held.from.0 })));

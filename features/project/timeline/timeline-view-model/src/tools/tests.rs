@@ -1772,6 +1772,43 @@ fn the_curve_in_the_time_selection_is_dragged_as_one() {
     assert_eq!(pan_after(&scene, &out).last(), Some(&(5.0, 0.5)));
 }
 
+/// A ride's points are a few pixels apart: a drag inside the time selection
+/// that lands on one takes the stretch, never that one out of the curve. A
+/// click still selects it, and one with room around it still goes alone.
+#[test]
+fn a_ride_dragged_in_the_time_selection_goes_as_one_wherever_its_taken() {
+    let (scene, geometry, mut tool) = pan_lane();
+    let end = 2.0 + 80.0 / PPS;
+    let ride = (0..=10).map(|n| curve::Point::new(2.0 + f64::from(n) * 8.0 / PPS, 0.5)).collect();
+    let ridden = automation::AutomationAction::WritePoints {
+        id: automation::EnvelopeId(7),
+        points: ride,
+    };
+    let project = scene.borrow().project.apply(&ProjectAction::Automation(ridden)).expect("a ride");
+    scene.borrow_mut().project = project;
+    scene.borrow_mut().timeline.presence.time_selection = Some(timeline::Range { start: 1.5, end });
+    let none = tool::Held::default();
+    // On the sixth point, at 0.5: 15 px above the middle.
+    let on = Point { x: 2.4 * PPS, y: 217.0 };
+    let down = Point { x: on.x, y: 226.0 };
+    let _ = tool.input(&geometry, &press(on, none));
+    let out = tool.input(&geometry, &Input::Release { at: down, held: none });
+    let after = pan_after(&scene, &out);
+    let inside: Vec<_> = after
+        .iter()
+        .filter(|(at, _)| (2.0..end - 0.01).contains(at))
+        .map(|(_, value)| *value)
+        .collect();
+    assert_eq!(inside, [0.2; 10], "all of it: {after:?}");
+
+    let _ = tool.input(&geometry, &press(on, none));
+    let clicked = tool.input(&geometry, &Input::Release { at: on, held: none });
+    assert!(
+        matches!(&clicked, Out::Commit(acts) if matches!(acts.as_slice(), [Act::Edit(Edit::Timeline(timeline::TimelineAction::SelectEnvelopePoints { set, .. }))] if set.ids.len() == 1)),
+        "a click selects: {clicked:?}"
+    );
+}
+
 #[test]
 fn an_envelope_point_dragged_is_drawn_as_it_goes_then_written_once() {
     let (scene, geometry, mut tool) = pan_lane();
