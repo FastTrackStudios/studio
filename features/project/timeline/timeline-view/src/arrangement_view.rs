@@ -2451,7 +2451,7 @@ pub fn ArrangementView(
                         let (left, top) = origin.get();
                         Some((
                             (client_x - left + 14.).min(f64::from(w) - 86.),
-                            (client_y - top - 26.).max(0.),
+                            (client_y - top - 32.).max(0.),
                             text,
                         ))
                     });
@@ -3203,8 +3203,12 @@ pub fn ArrangementView(
                     onmousedown: {
                         let press = pointing.press.clone();
                         move |evt: MouseEvent| {
-                            let at = evt.client_coordinates();
-                            press((at.x, at.y), tool_held_of(&evt), button_of(&evt));
+                            let (at, button) = (evt.client_coordinates(), button_of(&evt));
+                            // A menu opens where the tip is.
+                            if button == ::tool::Button::Right {
+                                lane_tip.set(None);
+                            }
+                            press((at.x, at.y), tool_held_of(&evt), button);
                         }
                     },
                     // A double-click: a press of two in a row, and its release
@@ -3366,7 +3370,7 @@ fn LaneTip(tip: ReadSignal<Option<(f64, f64, String)>>, drafting: ReadSignal<Opt
     let draft = drafting.read();
     let text = draft.as_ref().map_or(hover.as_str(), |draft| draft.readout.as_str());
     rsx! {
-        div {style:"position:absolute;left:{x}px;top:{y}px;pointer-events:none;overflow-wrap:anywhere;background:#14171b;color:#c3e8ff;padding:3px 6px;font-size:11px;border-radius:3px;","{text}"}
+        div {style:"position:absolute;left:{x}px;top:{y}px;pointer-events:none;overflow-wrap:anywhere;padding:4px 8px;border-radius:6px;border:1px solid #34363c;background:#1d1e22;color:#e8e9ec;font-size:12px;line-height:16px;box-shadow:0 4px 14px rgba(0,0,0,0.45);","{text}"}
     }
 }
 
