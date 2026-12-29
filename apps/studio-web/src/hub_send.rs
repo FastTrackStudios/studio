@@ -97,18 +97,6 @@ async fn make(library: &Library, setlist: &Setlist, person: Option<&PersonKey>, 
     })
 }
 
-/// This page's origin (`https://app.fasttrackstudio.app`).
-fn origin() -> String {
-    #[cfg(target_arch = "wasm32")]
-    {
-        web_sys::window()
-            .and_then(|window| window.location().origin().ok())
-            .unwrap_or_default()
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    String::from("https://app.fasttrackstudio.app")
-}
-
 /// `text` on the clipboard.
 fn copy(text: &str) {
     #[cfg(target_arch = "wasm32")]
@@ -156,7 +144,7 @@ pub fn Send(
                         {
                             said.set(Some(format!("What the links open couldn't be brought up to date: {why}")));
                         }
-                        sent_of(&library, &project, &origin()).await
+                        sent_of(&library, &project, &crate::browser::origin()).await
                     }
                     Ok(None) => Ok(Vec::new()),
                     Err(why) => Err(why),
@@ -184,7 +172,7 @@ pub fn Send(
                 said.set(None);
                 let (library, setlist) = (library.clone(), setlist.clone());
                 spawn(async move {
-                    match make(&library, &setlist, person.as_ref(), &origin()).await {
+                    match make(&library, &setlist, person.as_ref(), &crate::browser::origin()).await {
                         Ok(link) => sent.write().push(link),
                         Err(why) => said.set(Some(format!("The link wasn't made: {why}"))),
                     }

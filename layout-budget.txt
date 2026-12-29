@@ -5,7 +5,7 @@
   28 account
    0 account-auth
    3 account-conformance
-   9 account-devices
+  13 account-devices
    0 account-fake
    7 account-local
   92 action-call

@@ -23,6 +23,8 @@ compile_error!("Studio on iOS is built with the `phone` feature (scripts/bundle/
 pub mod frames;
 #[cfg(target_os = "ios")]
 pub mod ios_scene;
+#[cfg(target_os = "ios")]
+pub mod ios_sign_in;
 pub mod layout_log;
 pub mod link;
 pub mod opening;

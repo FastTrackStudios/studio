@@ -305,7 +305,7 @@ impl Slot {
                 Ask::Stepped(song, before, _at_work) => {
                     // The control socket's edit, as one it runs here is.
                     screen.from(crate::studio::Source::Socket, || {
-                        platform.studio.borrow_mut().stepped_apart(song, before)
+                        platform.studio.borrow_mut().stepped_apart(song, before, crate::steps::Way::New)
                     });
                     screen.redraw_after_edit(job.edit);
                     Answer::Stepped

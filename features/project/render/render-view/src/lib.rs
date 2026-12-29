@@ -23,7 +23,7 @@ use track::TrackId;
 
 use crate::bounce::BounceStatus;
 use crate::geometry::{hold_text, loudness_line, loudness_y, meter_at, meter_marks, readout, waveform};
-use crate::setup::{HEARD, Heard, LEVELS, OVER, Over, SAMPLES, SONGS, Setup, Songs, TAIL};
+use crate::setup::{ALWAYS_WHOLE, HEARD, Heard, LEVELS, OVER, Over, SAMPLES, SONGS, Setup, Songs, TAIL};
 
 /// What a press in the window asks of its host.
 #[derive(Debug, Clone, PartialEq)]
@@ -215,7 +215,12 @@ fn SetupPage(
                     {button("Whole mix", "clear-solo", false, move |_| on.call(Ask::ClearSolo))}
                 }
             }
-            if !bouncing {
+            if bouncing {
+                div { "data-render-bounds": "whole", style: "display:flex; align-items:center; gap:8px;",
+                    span { style: "width:96px; color:{FAINT};", "Bounds" }
+                    span { {ALWAYS_WHOLE} }
+                }
+            } else {
                 {choices("Bounds", &OVER, now.over, move |over| setup.write().over = over)}
             }
             if seconds {
