@@ -468,6 +468,7 @@ fn Curve(effect: Shown, band: Option<usize>, width: f64, on_band: EventHandler<u
     let at_dot = bands.clone();
     let moved = effect.clone();
     let lifted = effect.clone();
+    let gone = effect.clone();
     rsx! {
         div {
             class: "st-curve",
@@ -549,7 +550,7 @@ fn Curve(effect: Shown, band: Option<usize>, width: f64, on_band: EventHandler<u
                 Icon { name: I::More, size: 22 }
             }
             if let Some(n) = band {
-                button { class: "away", "data-touch": "band-away", aria_label: "Take band {n} off", onclick: move |_| run(effect.set(&format!("on_{n}"), 0.0)), Icon { name: I::Close, size: 20 } }
+                button { class: "away", "data-touch": "band-away", aria_label: "Take band {n} off", onclick: move |_| run(gone.set(&format!("on_{n}"), 0.0)), Icon { name: I::Close, size: 20 } }
             }
         }
     }

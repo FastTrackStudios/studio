@@ -91,6 +91,14 @@ pub fn whole(project: &ProjectState, strip: StripId) -> Option<Whole> {
     })
 }
 
+fn solo(strip: StripId, soloed: bool) -> Asked {
+    match strip {
+        StripId::Track(id) => MixerAction::SetSolo { id, soloed }.into(),
+        // The master has no Solo to press.
+        StripId::Master(_) => Asked::Together(Vec::new()),
+    }
+}
+
 /// The pan as every strip has it.
 fn pan() -> Parameter {
     parameters::strip::describe(Holder::Master, parameters::strip::PAN).expect("every strip has one")
@@ -131,13 +139,14 @@ pub(crate) fn StripPage(id: StripId, width: f64) -> Element {
     let Some(strip) = shown() else { return rsx! {} };
     let row = width - 24.0;
     let pan = pan();
+    let count = strip.effects.len();
     rsx! {
         div { class: "st-in", "data-touch-whole": "{strip.name}",
             div { class: "st-in-head",
                 button { class: "st-up", "data-touch": "back-out", aria_label: "Back to the mixer", onclick: move |_| within.set(None), Icon { name: I::Out, size: 24 } span { "{strip.name}" } }
                 button { class: "st-key m", "data-touch": "mute", aria_label: "Mute", aria_pressed: "{strip.muted}", onclick: move |_| asked(MixerAction::SetMute { id, muted: !strip.muted }.into()), "M" }
                 if let Some(soloed) = strip.soloed {
-                    button { class: "st-key s", "data-touch": "solo", aria_label: "Solo", aria_pressed: "{soloed}", onclick: move |_| asked(MixerAction::SetSolo { id, soloed: !soloed }.into()), "S" }
+                    button { class: "st-key s", "data-touch": "solo", aria_label: "Solo", aria_pressed: "{soloed}", onclick: move |_| asked(solo(id, !soloed)), "S" }
                 }
             }
             div { class: "st-scroll",
@@ -150,7 +159,7 @@ pub(crate) fn StripPage(id: StripId, width: f64) -> Element {
                         Slide { key: "{into.id.0}", id: "send:{into.id.0}", name: "To {into.name}", text: "{db_label(into.gain)} dB", at: fader::position(into.gain), width: row, off: into.muted }
                     }
                 }
-                div { class: "st-effects", "data-touch-effects": "{strip.effects.len()}",
+                div { class: "st-effects", "data-touch-effects": "{count}",
                     for effect in strip.effects {
                         div { key: "{effect.slot.0}", class: "st-effect", class: if !effect.enabled { "off" },
                             button { class: "go", "data-touch-effect": "{effect.name}", onclick: move |_| within.set(Some(Inside::Effect(id, effect.slot))),

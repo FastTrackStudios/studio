@@ -4,12 +4,24 @@
 .ew-tile { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: #1d1d22; color: #a5a5ae; font-size: 20px; }
 .ew-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ew-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ew-says { font-size: 12.5px; color: #909099; font-variant-numeric: tabular-nums; }
-.ew-songs { padding: 0 14px 10px 64px; }
-.ew-song { display: flex; align-items: center; gap: 8px; min-height: 48px; }
-.ew-song > .ew-name { flex: 1; min-width: 0; }
-.ew-song .ew-name { font-weight: 500; }
-.ew-song > .ew-says { flex: 1; }
+.ew-says { font-size: 13px; color: #909099; font-variant-numeric: tabular-nums; }
+.ew-calls { display: grid; }
+.ew-calls > span { grid-area: 1 / 1; animation: ew-over 1ms 8s forwards; }
+.ew-calls > :last-child { visibility: hidden; animation-name: ew-late; }
+@keyframes ew-over { to { visibility: hidden; } }
+@keyframes ew-late { to { visibility: visible; } }
+.ew-songs { padding: 0 6px 10px 52px; }
+.ew-song { display: flex; align-items: center; gap: 4px; min-height: 54px; }
+.ew-song > .ew-says { flex: 1; padding-left: 12px; }
+.ew-song.waits { opacity: .4; }
+.ew-go { flex: 1; min-width: 0; min-height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ew-go .ew-name { flex: 1; min-width: 0; font-size: 16px; }
+.ew-go:active { background: #24242a; }
+.ew-go .now { color: var(--accent-hover, #55b2ff); font-size: 14px; font-weight: 600; }
+.ew-copy { flex: none; width: 48px; height: 48px; display: grid; place-items: center; border: 0; border-radius: 12px; background: none; color: #909099; cursor: pointer; }
+.ew-go:disabled, .ew-copy:disabled { cursor: default; }
+.ew-turns { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid #34343c; border-top-color: var(--accent, #2dd4bf); animation: ew-turns .8s linear infinite; }
+@keyframes ew-turns { to { transform: rotate(360deg); } }
 .ew-paired { margin: 0; padding: 0 14px 14px 66px; }
 .ew-do { flex: none; min-height: 36px; padding: 0 14px; border-radius: 18px; border: 0; background: #24242a; color: inherit; font: 600 13px system-ui, sans-serif; cursor: pointer; }
 .ew-do.main { background: var(--accent, #2dd4bf); color: var(--accent-ink, #04211d); }
@@ -27,4 +39,5 @@
 .ew-choice { flex: none; display: flex; padding: 2px; border-radius: 18px; background: #1d1d22; }
 .ew-choice button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: none; color: #909099; font: 600 12.5px system-ui, sans-serif; cursor: pointer; }
 .ew-choice button.on { background: #34343c; color: #fff; }
-@media (max-width: 420px) { .ew-songs, .ew-pair { padding-left: 14px; } }
+.ew-quiet { padding-left: 12px; min-height: 44px; }
+@media (max-width: 420px) { .ew-songs { padding-left: 6px; } .ew-pair { padding-left: 14px; } }

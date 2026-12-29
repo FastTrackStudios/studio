@@ -74,7 +74,6 @@ pub fn Computers(known: ReadSignal<Known>, on: EventHandler<Do>) -> Element {
             for machine in paired {
                 {
                     let there = now.there.clone().filter(|there| there.key == machine.key);
-                    let says = there.as_ref().map(line).unwrap_or_else(|| "Its songs, played there and heard here".into());
                     let (key, open) = (machine.key.clone(), there.is_some());
                     rsx! {
                         div { key: "{machine.key}", class: "ew-computer",
@@ -83,7 +82,7 @@ pub fn Computers(known: ReadSignal<Known>, on: EventHandler<Do>) -> Element {
                                 Screen {}
                                 span { class: "ew-mid",
                                     span { class: "ew-name", "{machine.name}" }
-                                    span { class: "ew-says", "data-computer-line": "", "{says}" }
+                                    if let Some(there) = there.clone() { Says { there } }
                                 }
                             }
                             if let Some(there) = there {
@@ -95,7 +94,7 @@ pub fn Computers(known: ReadSignal<Known>, on: EventHandler<Do>) -> Element {
             }
             button { class: "ew-row", "data-pair": "", aria_expanded: pairs(), onclick: move |_| pairs.toggle(),
                 span { class: "ew-tile", "+" }
-                span { class: "ew-mid", span { class: "ew-name", "Add a computer" } span { class: "ew-says", "Open its songs here, played there" } }
+                span { class: "ew-mid", span { class: "ew-name", "Add a computer" } }
             }
             if pairs() {
                 Pair { pairing: now.pairing.clone(), on }
@@ -157,7 +156,22 @@ fn Pair(pairing: Option<Pairing>, on: EventHandler<Do>) -> Element {
     }
 }
 
-/// What that computer has.
+/// How the computer is, under its name. One that doesn't answer within 8 s
+/// (the style's) is said not to: it's off, asleep or has no network.
+#[component]
+fn Says(there: There) -> Element {
+    if there.line == Line::Connecting {
+        return rsx! {
+            span { class: "ew-says ew-calls", "data-computer-line": "",
+                span { "{line(&there)}" }
+                span { "Not answering · Trying again…" }
+            }
+        };
+    }
+    rsx! { span { class: "ew-says", "data-computer-line": "", "{line(&there)}" } }
+}
+
+/// What that computer has: a song opens by its row.
 #[component]
 fn Songs(there: There, on: EventHandler<Do>) -> Element {
     // A song being opened, or a line that's down, takes nothing more.
@@ -169,23 +183,34 @@ fn Songs(there: There, on: EventHandler<Do>) -> Element {
         div { class: "ew-songs", "data-computer-songs": "",
             if let Some(name) = there.open.as_ref().filter(|_| !listed) {
                 div { class: "ew-song",
-                    span { class: "ew-name", "{name}" }
-                    button { class: "ew-do main", "data-join": "", disabled: waits, onclick: move |_| on.call(Do::Join), "Join" }
+                    button { class: "ew-go", "data-join": "", disabled: waits, onclick: move |_| on.call(Do::Join),
+                        span { class: "ew-name", "{name}" }
+                        span { class: "ew-says", "Open there" }
+                    }
                 }
             }
             for project in there.projects.iter().cloned() {
-                div { key: "{project.id}", class: "ew-song", "data-there-song": "{project.name}",
-                    span { class: "ew-mid",
-                        span { class: "ew-name", "{project.name}" }
-                        if there.open_id == Some(project.id) { span { class: "ew-says", "Open there now" } }
-                    }
-                    button { class: "ew-do", "data-open-copy": "", disabled: waits, onclick: move |_| on.call(Do::Open { project: project.id, copy: true }), "Copy" }
-                    button { class: "ew-do main", "data-open": "", disabled: waits,
-                        onclick: {
-                            let open_now = there.open_id == Some(project.id);
-                            move |_| on.call(if open_now { Do::Join } else { Do::Open { project: project.id, copy: false } })
-                        },
-                        if there.open_id == Some(project.id) { "Join" } else { "Open" }
+                {
+                    let open_now = there.open_id == Some(project.id);
+                    let opening = there.opening.as_ref() == Some(&project.name);
+                    rsx! {
+                        div { key: "{project.id}", class: "ew-song", class: if waits && !opening { "waits" }, "data-there-song": "{project.name}",
+                            button { class: "ew-go", "data-open": "", disabled: waits, onclick: move |_| on.call(if open_now { Do::Join } else { Do::Open { project: project.id, copy: false } }),
+                                span { class: "ew-name", "{project.name}" }
+                                if opening {
+                                    span { class: "ew-says now", role: "status", "Opening…" }
+                                    i { class: "ew-turns" }
+                                } else if open_now {
+                                    span { class: "ew-says", "Open there" }
+                                }
+                            }
+                            button { class: "ew-copy", "data-open-copy": "", title: "Open a copy", aria_label: "Open a copy of {project.name}", disabled: waits, onclick: move |_| on.call(Do::Open { project: project.id, copy: true }),
+                                svg { width: "20", height: "20", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round",
+                                    rect { x: "9", y: "9", width: "11", height: "11", rx: "2.5" }
+                                    path { d: "M15 9V6.5A2.5 2.5 0 0012.5 4h-6A2.5 2.5 0 004 6.5v6A2.5 2.5 0 006.5 15H9" }
+                                }
+                            }
+                        }
                     }
                 }
             }

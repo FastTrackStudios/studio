@@ -399,7 +399,7 @@ pub fn ArrangePage(width: f64) -> Element {
         show(held.to(by, middle, *least.peek()));
     };
     // A press goes to `seconds`, unless it only stopped the lanes.
-    let go = move |seconds: f64| {
+    let mut go = move |seconds: f64| {
         if is_tap((touch.now_ms)(), *moved.peek()) {
             follow.set(true);
             touch.run.call(TransportAction::Seek { seconds }.into());
