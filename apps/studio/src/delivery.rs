@@ -211,7 +211,10 @@ pub fn Masters(
                             Item {
                                 key: "{path}",
                                 lit: fields.read()[0] == path,
-                                onpress: move |()| if !busy() { choose(path.clone(), title.clone(), track) },
+                                onpress: {
+                                    let title = title.clone();
+                                    move |()| if !busy() { choose(path.clone(), title.clone(), track) }
+                                },
                                 span { class: "fts-w-item-name", "{title}" }
                             }
                         }

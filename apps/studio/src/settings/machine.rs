@@ -632,7 +632,7 @@ pub(super) fn Plugins(folders: Vec<String>) -> Element {
             for bundle in timeouts() {
                 div {key:"{bundle}",style:"display:flex;align-items:center;gap:8px;padding:6px 14px;",
                     span {style:"flex:1;overflow-wrap:anywhere;",title:"{bundle}","{plugin_file(&bundle)}" span {style:"color:{DIM};"," — didn't answer while scanning"}}
-                    Press {style:BUTTON,disabled:busy(),onclick:move |_|scan.call(Some(bundle.clone())),"Try again"}
+                    Press {style:BUTTON,disabled:busy(),onclick:{let bundle=bundle.clone();move |_|scan.call(Some(bundle.clone()))},"Try again"}
                 }
             }
             Note {"Rescan to use changed folders now. Session also scans at startup."}

@@ -380,38 +380,41 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
                 }
                 match plan {
                     Err(why) => rsx! { div { class: "fts-w-warn", "{why}" } },
-                    Ok(plan) => rsx! {
-                        if !plan.notices.is_empty() {
-                            div { class: "fts-w-warn", style: "max-height:14vh; overflow-y:auto;",
-                                for note in &plan.notices {
-                                    div { "{note}" }
+                    Ok(plan) => {
+                        let changes = plan.actions.len();
+                        rsx! {
+                            if !plan.notices.is_empty() {
+                                div { class: "fts-w-warn", style: "max-height:14vh; overflow-y:auto;",
+                                    for note in &plan.notices {
+                                        div { "{note}" }
+                                    }
+                                }
+                            }
+                            div { class: "fts-w-foot",
+                                Button { onpress: move |()| open.set(false), "Cancel" }
+                                Button {
+                                    tone: Tone::Main,
+                                    disabled: changes == 0,
+                                    title: does,
+                                    onpress: move |()| {
+                                        let Some(actions) = plan.actions.clone().into_iter().map(crate::studio::named).collect::<Option<Vec<_>>>() else {
+                                            problem.set("Unsupported mix change".into());
+                                            return;
+                                        };
+                                        let saved = checkpoint(&current.peek(), &plan)
+                                            .and_then(|name| checked_history(&screen, history::HistoryAction::MarkHistory { name }));
+                                        if let Err(e) = saved {
+                                            problem.set(e);
+                                            return;
+                                        }
+                                        screen.run_actions(actions);
+                                        open.set(false);
+                                    },
+                                    if changes == 1 { "Apply 1 change" } else { "Apply {changes} changes" }
                                 }
                             }
                         }
-                        div { class: "fts-w-foot",
-                            Button { onpress: move |()| open.set(false), "Cancel" }
-                            Button {
-                                tone: Tone::Main,
-                                disabled: plan.actions.is_empty(),
-                                title: does,
-                                onpress: move |()| {
-                                    let Some(actions) = plan.actions.clone().into_iter().map(crate::studio::named).collect::<Option<Vec<_>>>() else {
-                                        problem.set("Unsupported mix change".into());
-                                        return;
-                                    };
-                                    let saved = checkpoint(&current.peek(), &plan)
-                                        .and_then(|name| checked_history(&screen, history::HistoryAction::MarkHistory { name }));
-                                    if let Err(e) = saved {
-                                        problem.set(e);
-                                        return;
-                                    }
-                                    screen.run_actions(actions);
-                                    open.set(false);
-                                },
-                                if plan.actions.len() == 1 { "Apply 1 change" } else { "Apply {plan.actions.len()} changes" }
-                            }
-                        }
-                    },
+                    }
                 }
             }
         }
