@@ -47,6 +47,7 @@ pub(crate) fn use_known() -> Memo<Known> {
         let by_code_only = || account.and_then(super::account::by_code_only);
         Known {
             account: account.and_then(super::account::listed),
+            me: account.and_then(|signed| super::account::writer(signed, &crate::agent_devices::host_name())),
             computers: shown.home.known.clone(),
             pairing: shown.pairing.clone(),
             problem: shown.problem.clone().or_else(|| shown.home.problem.clone()).or_else(by_code_only),

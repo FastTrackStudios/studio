@@ -8493,6 +8493,7 @@ name = "elsewhere-view"
 version = "26.12.3"
 dependencies = [
  "carrier",
+ "comment",
  "dioxus",
  "home-machine",
  "media",
@@ -15362,6 +15363,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "mix-wave"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "dioxus",
+ "headless-window",
+ "item",
+ "media",
+ "mixer",
+ "progress-view-model",
+ "project",
+ "timeline-lanes",
+ "timeline-view-model",
+ "track",
+]
+
+[[package]]
 name = "mixer"
 version = "26.12.3"
 dependencies = [
@@ -20444,6 +20462,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "review-view"
+version = "26.12.3"
+dependencies = [
+ "comment",
+ "dioxus",
+ "headless-window",
+ "media",
+ "mix-wave",
+ "progress-view-model",
+ "project",
+ "theme",
+ "track",
+ "view-fixtures",
+]
+
+[[package]]
 name = "rfd"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -21794,6 +21828,7 @@ name = "session-touch"
 version = "26.12.3"
 dependencies = [
  "audio-item",
+ "comment",
  "comp",
  "comping",
  "delay",
@@ -21810,6 +21845,7 @@ dependencies = [
  "progress-view-model",
  "project",
  "reverb",
+ "review-view",
  "routing",
  "signal",
  "song-key",
@@ -21820,6 +21856,7 @@ dependencies = [
  "track",
  "transport",
  "view-fixtures",
+ "web-time",
 ]
 
 [[package]]
@@ -24882,6 +24919,7 @@ dependencies = [
 name = "studio-web"
 version = "26.12.3"
 dependencies = [
+ "account",
  "app-frame",
  "audio-item",
  "carrier",
@@ -24889,6 +24927,7 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
+ "comment",
  "device-link",
  "dioxus",
  "drive-access",

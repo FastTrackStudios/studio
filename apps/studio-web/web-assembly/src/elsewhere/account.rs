@@ -27,6 +27,8 @@ const WENT: &str = "fts-account-went";
 pub struct Signed {
     pub signed_in: bool,
     pub address: Option<String>,
+    /// The account server's name for whose it is, and their own.
+    pub me: Option<(String, Option<String>)>,
     /// The account takes no devices until its mail address is confirmed.
     pub unconfirmed: bool,
     pub problem: Option<String>,
@@ -56,6 +58,7 @@ impl Elsewhere {
         Signed {
             signed_in: account.is_some(),
             address: account.and_then(|account| account.address.clone()),
+            me: account.map(|account| (account.id.clone(), account.name.clone())),
             unconfirmed: now.went.as_ref().is_some_and(|went| went.unconfirmed),
             problem: now.went.as_ref().map(|went| went.why.clone()),
         }
@@ -92,6 +95,7 @@ impl Elsewhere {
         self.change(|machines| {
             if let Some(account) = &mut machines.account {
                 account.address = login.email;
+                account.name = login.name;
             }
         })
         .map_err(not_asked)

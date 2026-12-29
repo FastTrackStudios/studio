@@ -10,6 +10,9 @@ description = "Session under a thumb, on a phone and a tablet: Play (the section
 kind = "ui"
 
 [dependencies]
+comment.workspace = true
+review-view.workspace = true
+web-time.workspace = true
 dioxus.workspace = true
 # What the pages draw, and the edits they ask for.
 project.workspace = true

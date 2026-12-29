@@ -1,0 +1,14 @@
+/* The mix's waveform, on the page's own ground. */
+.mw { flex: none; touch-action: none; cursor: pointer; }
+.mw-in { position: relative; overflow: hidden; pointer-events: none; }
+.mw-in * { pointer-events: none; }
+.mw-bars { position: absolute; left: 0; top: 0; display: block; }
+.mw-line { position: absolute; left: 50%; width: 2px; margin-left: -1px; background: var(--acc, var(--accent, #62b8ff)); }
+.mw-line::before, .mw-line::after { content: ""; position: absolute; left: -2.5px; width: 7px; height: 7px; border-radius: 50%; background: inherit; }
+.mw-line::before { top: -3.5px; }
+.mw-line::after { bottom: -3.5px; }
+.mw-times { display: flex; justify-content: space-between; padding: 0 20px; font-size: 13px; line-height: 17px; color: var(--t3, #ffffff6b); font-variant-numeric: tabular-nums; pointer-events: none; }
+.mw-over { position: absolute; inset: 0; z-index: 7; touch-action: none; }
+.mw-travels { position: absolute; left: 0; top: 0; white-space: nowrap; }
+.mw-lit { position: absolute; overflow: hidden; border-radius: 6px; }
+.mw-lit i { position: absolute; top: 0; bottom: 0; opacity: .22; background: linear-gradient(90deg, transparent, var(--mw-c) 16%, var(--mw-c) 84%, transparent); }
