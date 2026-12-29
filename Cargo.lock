@@ -8973,6 +8973,7 @@ dependencies = [
  "effect-face",
  "effect-schemas",
  "frame",
+ "reverb",
  "tracing",
 ]
 

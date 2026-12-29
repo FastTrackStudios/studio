@@ -112,3 +112,36 @@ fn what_is_left_out_shapes_no_algorithms_tail() {
         );
     }
 }
+
+fn feed(controller: &ReverbController, name: &str) -> Vec<f64> {
+    let _ = controller.feeds(0.02);
+    wait(controller);
+    controller.tails_without_bands.lock().clone().wait();
+    let feeds = controller.feeds(0.02).into_iter();
+    feeds.filter(|(feed, _)| feed == name).flat_map(|(_, values)| values).collect()
+}
+
+#[test]
+fn a_panel_has_the_decay_with_and_without_its_bands() {
+    let (controller, _reverb) = Reverb::new(RATE, FRAMES);
+    assert_eq!(feed(&controller, "tail_plain"), feed(&controller, "tail_curve"), "no band is on");
+    let plain = feed(&controller, "tail_plain");
+    set(&controller, &reverb::band_id(id::DECAY_ON, 0), 1.0);
+    set(&controller, &reverb::band_id(id::DECAY_FREQ, 0), 1000.0);
+    set(&controller, &reverb::band_id(id::DECAY_RATE, 0), 6.0);
+    assert_eq!(feed(&controller, "tail_plain"), plain, "a band leaves it");
+    let with = feed(&controller, "tail_curve");
+    let longest = with.iter().zip(&plain).map(|(with, without)| with / without).fold(0.0, f64::max);
+    assert!((1.7..2.3).contains(&longest), "6 dB is about twice as long, not {longest}");
+}
+
+/// A panel puts the decay on an axis of time by the contract alone
+/// (`Profile::decay_is_a_time`): the engines have to agree.
+#[test]
+fn a_space_whose_decay_is_a_time_is_said_to_be_one() {
+    use reverb_dsp::algorithm::EngineTraits as _;
+    for profile in reverb::profiles::PROFILES {
+        let timed = profile.algorithm.t60_range(profile.variant).is_some();
+        assert_eq!(timed, profile.decay_is_a_time(), "{}", profile.id);
+    }
+}
