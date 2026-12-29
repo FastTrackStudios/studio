@@ -203,7 +203,7 @@ impl Window {
             && is_held(engine, &waiting.view) == Some(true)
         {
             self.studio.borrow_mut().arrange_as(&waiting.view.arrangement);
-            waiting.play_as_left(engine);
+            waiting.play_as_left(engine, &mut self.studio.borrow_mut());
             waiting.arranged = true;
         }
     }
@@ -239,7 +239,16 @@ impl Window {
         }
         let Some(shown) = self.shown.as_mut() else { return };
         // A set's song opens whole, and one not here yet has no look.
-        if screen.in_a_set() || screen.is_empty() {
+        if screen.in_a_set() {
+            // Closing a set leaves the current song open. Its live transport
+            // then takes precedence over a loop kept when mixing it alone.
+            if let Some(waiting) = shown.waiting.as_mut() {
+                waiting.view.looped = None;
+                waiting.view.seconds = None;
+            }
+            return;
+        }
+        if screen.is_empty() {
             return;
         }
         if let Some(waiting) = shown.waiting.as_mut() {
@@ -250,7 +259,7 @@ impl Window {
         }
         // Fitted to a smaller window they are kept as they were left.
         let left = screen.fit_again();
-        let asked = asked(&engine, shown.place);
+        let asked = asked(&engine, shown.place, &self.studio.borrow());
         shown.seconds = played_to(&engine, shown.place).or(shown.seconds);
         let Some(noted) = noted(screen, asked, shown.noted.as_ref()) else {
             return;
@@ -276,13 +285,16 @@ impl Window {
 
 /// How the transport is set in the song at `place`; none once the engine is
 /// at another.
-fn asked(engine: &Engine, place: u64) -> Option<Asked> {
+fn asked(engine: &Engine, place: u64, studio: &Studio) -> Option<Asked> {
     let sent = engine.transport.sent();
-    let looped = sent.loop_range.map(|range| Looped {
-        start: sent.rate.seconds(range.start).0,
-        end: sent.rate.seconds(range.end).0,
-        on: sent.looping,
-    });
+    let looped = sent
+        .loop_range
+        .filter(|range| Some(*range) != studio.left_loop)
+        .map(|range| Looped {
+            start: sent.rate.seconds(range.start).0,
+            end: sent.rate.seconds(range.end).0,
+            on: sent.looping,
+        });
     let asked = Asked {
         click: sent.metronome,
         looped,
@@ -346,7 +358,7 @@ impl Waiting {
                 return (now - since > ARRIVES_WITHIN_MS).then_some(false);
             }
             studio.borrow_mut().arrange_as(&self.view.arrangement);
-            self.play_as_left(engine);
+            self.play_as_left(engine, &mut studio.borrow_mut());
             self.arranged = true;
         }
         screen.look_as(&self.view).then_some(true)
@@ -354,18 +366,25 @@ impl Waiting {
 
     /// The transport as it was in this song: the metronome, the loop, and
     /// the playhead, unless somebody moved it or plays already.
-    fn play_as_left(&self, engine: &Engine) {
+    fn play_as_left(&self, engine: &Engine, studio: &mut Studio) {
         use transport::TransportAction::{Seek, SetLoopRange, SetLooping, SetMetronome};
         let now = engine.transport.sent();
         let click = self.view.click.filter(|on| *on != now.metronome);
-        let looped = self.view.looped.into_iter();
+        let looped = self
+            .view
+            .looped
+            .filter(|_| !now.playing && !now.looping && now.loop_range == studio.left_loop)
+            .into_iter();
         let looped = looped.flat_map(|Looped { start, end, on }| [SetLoopRange { start, end }, SetLooping { on }]);
         let at_start = !now.playing && now.position_at(engine.transport.now()).0 == 0;
         let seconds = self.view.seconds.filter(|_| at_start);
         let asked = click.map(|on| SetMetronome { on }).into_iter().chain(looped);
         for action in asked.chain(seconds.map(|seconds| Seek { seconds })) {
-            if let Err(why) = engine.transport.execute(action) {
-                tracing::debug!(%why, "the transport isn't as it was in this song");
+            let range = matches!(action, SetLoopRange { .. });
+            match engine.transport.execute(action) {
+                Ok(()) if range => studio.left_loop = None,
+                Ok(()) => {}
+                Err(why) => tracing::debug!(%why, "the transport isn't as it was in this song"),
             }
         }
     }

@@ -356,10 +356,16 @@ fn a_song_has_its_loop_and_its_playhead_as_they_were_left() {
     assert_eq!(plays(&app), (0.0, None), "another song, from its start");
     app.open(&river);
     assert_eq!(plays(&app), left, "gone back to");
+    assert_eq!(app.person.borrow().loop_range(), left.1, "the loop is drawn too");
     app.frames(2);
     app.quit();
     assert_eq!(plays(&App::start(computer.path(), Some(&river))), left, "and in another run");
-    assert_eq!(plays(&App::start(computer.path(), Some(&shore))), (0.0, None));
+    let other = App::start(computer.path(), Some(&shore));
+    assert_eq!(plays(&other), (0.0, None));
+    assert!(
+        other.person.borrow().loop_range().is_none(),
+        "no range borrowed from the previous song"
+    );
 }
 
 /// A window opens small and is made big a moment later: what fitted the

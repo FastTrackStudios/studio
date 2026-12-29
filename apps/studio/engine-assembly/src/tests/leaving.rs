@@ -852,3 +852,19 @@ fn a_song_opened_imported_or_joined_is_somebodys_and_the_one_started_with_isnt()
     joins.connect(&ConnectionAction::Disconnect).unwrap();
     assert!(joins.has_a_song(), "a copy of theirs");
 }
+
+#[test]
+fn a_loop_in_a_set_ends_with_its_song() {
+    use transport::TransportAction::{SetLoopRange, SetLooping};
+    let root = tempfile::tempdir().unwrap();
+    let (engine, _) = a_set(root.path(), 2);
+    engine.move_transport(SetLoopRange { start: 1.0, end: 3.0 }).unwrap();
+    engine.move_transport(SetLooping { on: true }).unwrap();
+    assert!(engine.transport.sent().looping);
+    engine.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+    assert_eq!(names(&engine), ["Song 2"]);
+    assert!(!engine.transport.sent().looping);
+    engine.perform(PerformAction::GoToSong { entry: EntryId(1) }).unwrap();
+    assert_eq!(names(&engine), ["Song 1"]);
+    assert!(!engine.transport.sent().looping);
+}
