@@ -1064,6 +1064,7 @@ pub fn Studio(ready: Ready) -> Element {
                 let touch = touched.then(|| crate::session_touched::Touched {
                     width: width(),
                     songs: order.read().as_ref().map(crate::session_touched::set_songs).unwrap_or_default(),
+                    read: read.clone(),
                     on_open: open_song,
                     mode: mode(),
                     on_mode: set_mode,
@@ -1163,7 +1164,7 @@ pub fn Studio(ready: Ready) -> Element {
         _ => rsx! {},
     };
     let launcher = move |foot: bool| {
-        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress: Some(progress.clone()), foot, touch: session_touched(width()).then_some(launcher_view::TouchTabs { records: false }), without: vec![Tab::SessionFx] } }
+        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress: Some(progress.clone()), foot, touch: session_touched(width()), without: vec![Tab::SessionFx] } }
     };
     // Ignition is its own window, its pages with their own foot; the other
     // apps are Home's.
