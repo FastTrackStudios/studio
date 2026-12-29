@@ -1051,6 +1051,16 @@ pub fn LauncherPanel() -> Element {
             _ => Launcher::default(),
         }
     };
+    let read = move || {
+        let mut home = read();
+        for card in &mut home.sessions {
+            if let Some((song, revision)) = crate::machines::songs::identity(std::path::Path::new(&card.path)) {
+                card.song_id = Some(song.id.0);
+                card.revision = revision;
+            }
+        }
+        home
+    };
     let mut listed = use_signal(read.clone());
     let listing = read.clone();
     // The songs come and go with the drive they're on.
@@ -1126,10 +1136,12 @@ pub fn LauncherPanel() -> Element {
             song,
         },
     );
+    if crate::launch::product() == crate::launch::Product::Session {
+        crate::machines::use_library();
+    }
     // A phone's other computers: listed on its Home, and a song on one is a
     // set of its own (a window has its chip, and shows the song itself).
     let elsewhere = cfg!(feature = "phone").then(|| {
-        use_context_provider(|| launcher_view::AlsoOnHome(Callback::new(|()| rsx! { crate::machines::Computers {} })));
         let known = crate::machines::use_known();
         use_memo(move || crate::machines::as_a_set(&known.read()))
     });
@@ -1420,7 +1432,7 @@ pub fn LauncherPanel() -> Element {
         use_effect(move || {
             let set = Opened::Setlist(SetlistId(elsewhere_view::SET.into()));
             let here = at.peek().clone();
-            let home = Where::at(launcher_model::navigation::Place::Home).within(here.app);
+            let home = Where::at(here.place).within(here.app);
             let there = here.stack.contains(&set);
             match elsewhere.read().is_some() {
                 true if there => go(here),

@@ -196,11 +196,20 @@ pub fn home(store: &Store, today: setlist::Date) -> Launcher {
     let library = store.library();
     let setlists = launcher_model::setlist_cards(&all);
     let root = folders().songs.display().to_string();
-    let sessions = if library.is_empty() {
+    let mut sessions = if library.is_empty() {
         sessions(store)
     } else {
         launcher_model::library_sessions(&library, &all, &root, |_| 0, |_| None)
     };
+    #[cfg(all(feature = "session-pages", target_arch = "wasm32"))]
+    for card in &mut sessions {
+        if let Some((song, revision)) = launcher_home::identity(&InMemory(store), Path::new(&card.path), |text| {
+            studio_web_assembly::elsewhere::song_from_text(text).ok()
+        }) {
+            card.song_id = Some(song.id.0);
+            card.revision = revision;
+        }
+    }
     let records = launcher_model::record_cards(&setlists, &all, &library, |_| None);
     let shows = launcher_model::show_cards(&all, &setlists, |_| None);
     Launcher {

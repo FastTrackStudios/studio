@@ -452,6 +452,10 @@ fn end(session: &Child) {
 }
 
 impl House for Keeper {
+    fn library(&self) -> Vec<home_machine::desk::Listing> {
+        songs::library(&self.places, self.open_now().project)
+    }
+
     fn projects(&self) -> Vec<Offered> {
         songs::offered(&self.places).into_iter().map(|(_, offered)| offered).collect()
     }

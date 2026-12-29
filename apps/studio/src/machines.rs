@@ -21,7 +21,7 @@ mod shown;
 pub(crate) mod songs;
 mod turn;
 
-pub(crate) use shown::{Computers, Elsewhere, EngineChip, as_a_set, open_again, use_far, use_known, use_shown};
+pub(crate) use shown::{Computers, Elsewhere, EngineChip, as_a_set, open_again, use_far, use_known, use_library, use_shown};
 
 use std::{
     path::{Path, PathBuf},
@@ -677,9 +677,11 @@ impl Machines {
                 visit
             }
         };
+        let began = Instant::now();
         let is_it = || self.visit().is_some_and(|now| Arc::ptr_eq(&now, &visit));
         while is_it() {
             match visit.journey.told().desk {
+                Way::Trying if began.elapsed() > Duration::from_secs(15) => return Err(format!("{} is offline", visit.name)),
                 Way::Trying => std::thread::sleep(LOOKS),
                 Way::NotLetIn => {
                     return Err(format!("{} doesn't let this computer in: pair them again there", visit.name));

@@ -175,6 +175,11 @@ pub fn use_away(account: Option<(SignIn, String)>) -> Away {
 }
 
 impl Away {
+    #[cfg(target_arch = "wasm32")]
+    pub fn use_library(&self) {
+        self.sits.use_library();
+    }
+
     /// Do it; `known` says how it went.
     pub fn act(&self, asked: Do) {
         #[cfg(target_arch = "wasm32")]

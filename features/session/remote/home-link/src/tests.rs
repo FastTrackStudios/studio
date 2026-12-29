@@ -240,6 +240,10 @@ async fn a_desk_opens_a_song_and_plays_it() {
         panic!("projects")
     };
     assert_eq!(projects[0].name, "A song");
+    let Ok(Answer::Library(rows)) = desk.ask(Ask::Library).await else {
+        panic!("library")
+    };
+    assert_eq!(rows[0].project, projects[0]);
     assert_eq!(
         desk.ask(Ask::Open { project: 8, copy: false }).await,
         Err(AskError::Refused("it isn't one of these".into()))
@@ -345,6 +349,7 @@ async fn one_who_may_only_listen_changes_nothing() {
     until(&hearing, |heard| (heard == Heard::Up).then_some(()));
     for ask in [
         Ask::Projects,
+        Ask::Library,
         Ask::Open { project: 7, copy: false },
         Ask::Peaks {
             media: MediaId("bass.wav".into()),

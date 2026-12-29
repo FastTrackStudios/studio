@@ -1015,9 +1015,25 @@ pub fn running_order(resolved: &Resolved, library: &song::Library) -> RunningOrd
     }
 }
 
+/// Where a session can be opened on another device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OnDevice {
+    pub key: String,
+    pub name: String,
+    pub project: u64,
+    pub online: bool,
+    pub opening: bool,
+    pub open: bool,
+}
+
 /// A session as Sessions lists it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SessionCard {
+    pub song_id: Option<String>,
+    pub revision: Option<u64>,
+    pub copies: Vec<OnDevice>,
+    /// None for a session on this device.
+    pub device: Option<OnDevice>,
     pub path: String,
     pub title: String,
     /// When it was last saved (ms since 1970).
@@ -1035,6 +1051,28 @@ pub struct SessionCard {
     /// The sets that play it (shows, services, rehearsals), by name, in
     /// the setlists' order; studio work is in its tags.
     pub sets: Vec<String>,
+}
+
+/// Local entries keep their indices, for the launcher's local presses.
+/// A reachable copy wins over an offline one, but never over a local song.
+pub fn together(mut local: Vec<SessionCard>, elsewhere: &[SessionCard]) -> Vec<SessionCard> {
+    let mut remote: Vec<_> = elsewhere.iter().collect();
+    remote.sort_by_key(|row| row.device.as_ref().is_none_or(|device| !device.online));
+    for row in remote {
+        let Some(device) = &row.device else { continue };
+        let same = row
+            .song_id
+            .as_ref()
+            .and_then(|id| local.iter_mut().find(|card| card.song_id.as_ref() == Some(id)));
+        if let Some(card) = same {
+            if card.revision.zip(row.revision).is_some_and(|(here, there)| here != there) {
+                card.copies.push(device.clone());
+            }
+        } else {
+            local.push(row.clone());
+        }
+    }
+    local
 }
 
 /// Studio work as Sessions shows it: an album, an EP, a single being made.
@@ -1113,6 +1151,10 @@ pub fn library_sessions(
             }
             let song_dir = format!("{}/{}", root.trim_end_matches('/'), placed.folder.as_str());
             Some(SessionCard {
+                device: None,
+                song_id: None,
+                revision: None,
+                copies: Vec::new(),
                 saved: saved(&path),
                 art: art(&song_dir),
                 title: placed.song.title.clone(),

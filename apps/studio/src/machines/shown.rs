@@ -446,3 +446,113 @@ mod tests {
         );
     }
 }
+
+/// The launcher has one list. Only a press can start a visit.
+pub(crate) fn use_library() {
+    use elsewhere_view::Library;
+    use launcher_view::OtherSessions;
+    let known = use_known();
+    let mut cached = use_signal(|| {
+        machines()
+            .and_then(|m| std::fs::read(m.folder.join("other-sessions.json")).ok())
+            .and_then(|bytes| serde_json::from_slice::<Library>(&bytes).ok())
+            .unwrap_or_default()
+    });
+    let mut pending = use_signal(|| None::<(String, u64)>);
+    let list = use_memo(move || cached.read().list(&known.read(), pending.read().as_ref()));
+    use_future(move || async move {
+        loop {
+            if let Some(m) = machines() {
+                let devices = known.peek().clone();
+                let mut next = cached.peek().clone();
+                next.retain(&devices);
+                let (send, receive) = std::sync::mpsc::channel();
+                for device in devices.computers.into_iter().filter(|d| d.offers) {
+                    let send = send.clone();
+                    super::apart(move || {
+                        let result = match m.remote.library(&device.key) {
+                            Err(studio_assembly::remote::AskError::Refused(_)) => Ok(Vec::new()),
+                            result => result,
+                        };
+                        _ = send.send((device.key, result));
+                    });
+                }
+                drop(send);
+                loop {
+                    match receive.try_recv() {
+                        Ok((key, result)) => next.heard(&key, result.ok()),
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {
+                            futures_timer::Delay::new(Duration::from_millis(100)).await;
+                            continue;
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                    }
+                    if *cached.peek() != next {
+                        cached.set(next.clone());
+                    }
+                }
+                next.retain(&known.peek());
+                if *cached.peek() != next {
+                    cached.set(next.clone());
+                }
+                super::apart(move || {
+                    let file = m.folder.join("other-sessions.json");
+                    if let Ok(bytes) = serde_json::to_vec(&next)
+                        && std::fs::read(&file).ok().as_ref() != Some(&bytes)
+                    {
+                        use std::io::Write as _;
+                        let mut options = std::fs::File::options();
+                        options.create(true).write(true).truncate(true);
+                        #[cfg(unix)]
+                        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+                        if let Ok(mut output) = options.open(file) {
+                            _ = output.write_all(&bytes);
+                        }
+                    }
+                });
+            }
+            futures_timer::Delay::new(Duration::from_secs(30)).await;
+        }
+    });
+    let mut connect = move |key: String, which: super::Which, id: u64| {
+        let Some(m) = machines() else { return };
+        if pending.peek().is_some() {
+            return;
+        }
+        pending.set(Some((key.clone(), id)));
+        let (send, receive) = std::sync::mpsc::channel();
+        super::apart(move || {
+            match m.look(&key) {
+                Ok(()) if m.visit().is_some_and(|visit| visit.key == key) => m.goes(which),
+                Ok(()) => {}
+                Err(why) => m.say(Err(why)),
+            }
+            _ = send.send(());
+        });
+        spawn(async move {
+            while matches!(receive.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)) {
+                futures_timer::Delay::new(Duration::from_millis(50)).await;
+            }
+            pending.set(None);
+        });
+    };
+    use_context_provider(|| OtherSessions {
+        settings: Callback::new(move |()| rsx! { Computers {} }),
+        list,
+        open: Callback::new(move |device: launcher_model::OnDevice| {
+            let which = if device.open {
+                super::Which::Open
+            } else {
+                super::Which::Offered(device.project, false)
+            };
+            connect(device.key, which, device.project);
+        }),
+        new: Callback::new(move |(key, name, bpm)| connect(key, super::Which::New(name, Some(bpm)), 0)),
+        leave: Callback::new(move |()| act(Do::Back)),
+        pause: Callback::new(move |()| {
+            if let Some(m) = machines().filter(|m| m.is_away()) {
+                _ = transport::Transport::execute(&*m.engine.transport, transport::TransportAction::Stop);
+            }
+        }),
+    });
+}

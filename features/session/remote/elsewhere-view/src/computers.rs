@@ -124,20 +124,16 @@ pub fn Computers(known: ReadSignal<Known>, #[props(default)] apart: bool, on: Ev
             }
             for machine in paired {
                 {
-                    let there = now.there.clone().filter(|there| there.key == machine.key);
-                    let (key, open, on_account) = (machine.key.clone(), there.is_some(), machine.by_account.is_some());
+                    let key = machine.key.clone();
                     rsx! {
-                        div { key: "{machine.key}", class: "ew-computer",
-                            button { class: "ew-row", "data-computer": "{machine.name}", aria_expanded: open,
-                                onclick: move |_| on.call(Do::Look { key: key.clone() }),
-                                Screen {}
-                                span { class: "ew-mid",
-                                    span { class: "ew-name", "{machine.name}" }
-                                    if let Some(there) = there.clone() { Says { there } }
-                                }
+                        div { key: "{machine.key}", class: "ew-row", "data-computer": "{machine.name}",
+                            Screen {}
+                            span { class: "ew-mid", "{machine.name}" }
+                            if now.there.as_ref().is_some_and(|there| there.key == key && there.inside) {
+                                button { onclick: move |_| on.call(Do::Back), "Leave" }
                             }
-                            if let Some(there) = there {
-                                Songs { there, on_account, on }
+                            if machine.by_account.is_none() {
+                                button { onclick: move |_| on.call(Do::Forget { key: key.clone() }), "Forget" }
                             }
                         }
                     }

@@ -399,16 +399,10 @@ pub fn Studio(ready: Ready) -> Element {
     let either = use_hook(|| Rc::new(crate::elsewhere::Either::new(player, away.clone())));
     #[cfg(feature = "session-pages")]
     let player: Rc<dyn ShowPlayer> = either.clone();
-    #[cfg(feature = "session-pages")]
-    use_hook(|| {
-        if product_has_computers() && sandbox.is_none() {
-            let (known, act) = (away.known, away.clone());
-            let on = Callback::new(move |asked| act.act(asked));
-            provide_context(launcher_view::AlsoOnHome(Callback::new(move |()| {
-                rsx! { elsewhere_view::Computers { known, apart: browser::on_home_screen(), on: move |asked| on.call(asked) } }
-            })));
-        }
-    });
+    #[cfg(all(feature = "session-pages", target_arch = "wasm32"))]
+    if product_has_computers() && sandbox.is_none() {
+        away.use_library();
+    }
     #[cfg(feature = "session-pages")]
     let forward = Some(players.forward());
     #[cfg_attr(
@@ -580,7 +574,7 @@ pub fn Studio(ready: Ready) -> Element {
                 return gone_there.clone()(here);
             }
             let set = launcher_model::navigation::Opened::Setlist(setlist::SetlistId(elsewhere_view::SET.into()));
-            let next = Where::at(launcher_model::navigation::Place::Home).within(crate::product::get().app);
+            let next = Where::at(here.place).within(crate::product::get().app);
             gone_there.clone()(
                 next.push(set)
                     .show_tab(Tab::Session)

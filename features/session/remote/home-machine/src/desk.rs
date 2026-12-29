@@ -139,6 +139,7 @@ pub enum Ask {
         #[serde(default)]
         bpm: Option<f64>,
     },
+    Library,
 }
 
 /// Packed, an answer is known by its place here: a new one goes last.
@@ -151,6 +152,30 @@ pub enum Answer {
     Peaks(Option<Peaks>),
     Refused(String),
     Effects(Reading),
+    Library(Vec<Listing>),
+}
+
+/// Basic facts for browsing, without a path, media or document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Listing {
+    pub project: Offered,
+    /// Only an id stored in the song file can match a copy on a different device.
+    pub song: Option<String>,
+    pub revision: Option<u64>,
+    pub artist: Option<String>,
+    pub open: bool,
+}
+
+impl From<Offered> for Listing {
+    fn from(project: Offered) -> Self {
+        Self {
+            project,
+            song: None,
+            revision: None,
+            artist: None,
+            open: false,
+        }
+    }
 }
 
 /// A project at home.
@@ -175,6 +200,9 @@ pub fn project_id(path: &str) -> u64 {
 /// None of it is asked on a thread that mustn't wait.
 pub trait House: Send + Sync + 'static {
     fn projects(&self) -> Vec<Offered>;
+    fn library(&self) -> Vec<Listing> {
+        self.projects().into_iter().map(Listing::from).collect()
+    }
     /// Open one, or a copy of it, and answer once it's open.
     ///
     /// # Errors

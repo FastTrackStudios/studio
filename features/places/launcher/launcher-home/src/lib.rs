@@ -231,6 +231,27 @@ pub fn session_title(files: &dyn SongFiles, folder: &Path) -> String {
     song::session_title(above.as_deref(), &name, &texts_in(files, folder)).to_owned()
 }
 
+/// Only a saved song file gives a song its identity. A title or folder
+/// can be shared by unrelated sessions.
+pub fn identity(files: &dyn SongFiles, folder: &Path, parse: impl Fn(&str) -> Option<song::Song>) -> Option<(song::Song, Option<u64>)> {
+    let song = files
+        .entries(folder)
+        .into_iter()
+        .filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("song")))
+        .min()?;
+    let saved = parse(&files.read(&song).ok()?)?;
+    if !saved.id.is_valid() {
+        return None;
+    }
+    let revision = session_file(files, folder).and_then(|path| files.read(&path).ok()).map(|text| {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        text.hash(&mut hash);
+        hash.finish()
+    });
+    Some((saved, revision))
+}
+
 /// The session folders in `songs` (each a folder holding its own
 /// `.session`, or the history of one not saved yet), the latest saved
 /// first.

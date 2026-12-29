@@ -258,6 +258,10 @@ const COUNTS: Duration = Duration::from_millis(500);
 const LEADS: Duration = Duration::from_secs(8);
 
 impl House for Here {
+    fn library(&self) -> Vec<home_machine::desk::Listing> {
+        songs::library(&self.places, self.open_now().project)
+    }
+
     fn projects(&self) -> Vec<Offered> {
         songs::offered(&self.places).into_iter().map(|(_, offered)| offered).collect()
     }

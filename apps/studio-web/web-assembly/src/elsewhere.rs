@@ -19,6 +19,7 @@ use std::{
 pub use account::Signed;
 use account_devices::Clock;
 use futures_util::future::{AbortHandle, abortable};
+pub use home_link::desk::AskError;
 use home_link::{desk::Desk, pair};
 use home_machine::{
     code::Code,
@@ -31,6 +32,7 @@ use iroh_carrier::{Traffic, Tunnels};
 use js_sys::{Float64Array, Function, Promise, Reflect, Uint8Array};
 use media::{MediaId, MediaPeaks};
 use serde::{Deserialize, Serialize};
+pub use setlist_files::text::song_from_text;
 use sound_link::{
     device::{self, OUR_RELAY, Reach},
     listening::{self, Listening},
@@ -250,6 +252,17 @@ impl Elsewhere {
     #[must_use]
     pub fn is_elsewhere(&self) -> bool {
         self.0.now.borrow().endpoint.is_none()
+    }
+
+    /// Read a library without preparing a speaker or joining a song.
+    pub async fn library(&self, key: &str) -> Result<Vec<home_machine::desk::Listing>, home_link::desk::AskError> {
+        use home_link::desk::AskError;
+        if !self.known().iter().any(|machine| machine.key == key && machine.offers) {
+            return Err(AskError::NotThere);
+        }
+        let home = address(key.parse().map_err(|_| AskError::NotThere)?).map_err(|_| AskError::NotThere)?;
+        let endpoint = self.endpoint().await.map_err(|_| AskError::NotThere)?;
+        home_link::desk::library(endpoint, home, self.name()).await
     }
 
     /// Call the computer whose key is `key`. One that doesn't answer is no

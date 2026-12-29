@@ -318,7 +318,11 @@ impl Sitting {
                 at
             }
         };
+        let until = crate::show::now_ms() + 15_000.0;
         while self.at().is_some_and(|now| Rc::ptr_eq(&now, &at)) {
+            if crate::show::now_ms() > until {
+                return Err(format!("{} is offline", at.name));
+            }
             match at.visit.way() {
                 Desk::Trying => after(Duration::from_millis(50)).await,
                 Desk::NotLetIn => return Err(format!("{} doesn't let this browser in: pair them again there", at.name)),
@@ -821,5 +825,93 @@ impl Computer {
             rates_differ: sound.cannot.then_some((sound.rate, 0)),
             converted: None,
         }
+    }
+}
+
+impl Sitting {
+    pub fn use_library(self: &Rc<Self>) {
+        use elsewhere_view::Library;
+        const SAVED: &str = "fts-other-sessions";
+        let store = || web_sys::window()?.local_storage().ok()?;
+        let mut cache = use_signal(|| {
+            store()
+                .and_then(|s| s.get_item(SAVED).ok()?)
+                .and_then(|s| serde_json::from_str::<Library>(&s).ok())
+                .unwrap_or_default()
+        });
+        let known = self.signals.known;
+        let mut pending = use_signal(|| None::<(String, u64)>);
+        let list = use_memo(move || cache.read().list(&known.read(), pending.read().as_ref()));
+        let browse = self.here.clone();
+        use_future(move || {
+            let browse = browse.clone();
+            async move {
+                loop {
+                    let mut next = cache.peek().clone();
+                    next.retain(&known.peek());
+                    if *cache.peek() != next {
+                        cache.set(next.clone());
+                    }
+                    for machine in browse.known() {
+                        let rows = match browse.library(&machine.key).await {
+                            Ok(rows) => Some(rows),
+                            Err(studio_web_assembly::elsewhere::AskError::Refused(_)) => Some(Vec::new()),
+                            Err(_) => None,
+                        };
+                        next.heard(&machine.key, rows);
+                        next.retain(&known.peek());
+                        if *cache.peek() != next {
+                            cache.set(next.clone());
+                        }
+                    }
+                    if let (Some(store), Ok(text)) = (store(), serde_json::to_string(&next)) {
+                        _ = store.set_item(SAVED, &text);
+                    }
+                    after(Duration::from_secs(30)).await;
+                }
+            }
+        });
+        let sitting = self.clone();
+        let connect = use_callback(move |(key, project, which): (String, u64, Which)| {
+            if pending.peek().is_some() {
+                return;
+            }
+            pending.set(Some((key.clone(), project)));
+            let sitting = sitting.clone();
+            spawn(async move {
+                let result = match sitting.look(&key).await {
+                    Ok(()) if sitting.at().is_some_and(|at| at.key == key) => sitting.enter(which).await,
+                    Ok(()) => Ok(()),
+                    Err(why) => Err(why),
+                };
+                pending.set(None);
+                sitting.say(result);
+            });
+        });
+        let settings = self.clone();
+        let back = self.clone();
+        let there = self.signals.there;
+        use_context_provider(|| launcher_view::OtherSessions {
+            settings: Callback::new(move |()| {
+                let settings = settings.clone();
+                rsx! { elsewhere_view::Computers { known, apart: crate::browser::on_home_screen(), on: move |asked| settings.act(asked) } }
+            }),
+            list,
+            open: Callback::new(move |device: launcher_model::OnDevice| {
+                let which = if device.open {
+                    Which::Open
+                } else {
+                    Which::Offered(device.project, false)
+                };
+                connect.call((device.key, device.project, which));
+            }),
+            new: Callback::new(move |(key, name, bpm)| connect.call((key, 0, Which::New(name, Some(bpm))))),
+            leave: Callback::new(move |()| back.act(Do::Back)),
+            pause: Callback::new(move |()| {
+                if let Some(at) = there.peek().as_ref() {
+                    _ = at.song.borrow_mut().execute(TransportAction::Stop.into(), crate::show::now_ms());
+                }
+            }),
+        });
     }
 }

@@ -36,6 +36,35 @@ impl Song {
     }
 }
 
+pub(crate) fn identity(folder: &Path) -> Option<(song::Song, Option<u64>)> {
+    launcher_home::identity(&Disk, folder, |text| studio_assembly::remote::song_from_text(text).ok())
+}
+
+pub(super) fn library(places: &Places, open: Option<(u64, String)>) -> Vec<home_machine::desk::Listing> {
+    let mut rows: Vec<_> = offered(places)
+        .into_iter()
+        .map(|(folder, project)| {
+            let mut row = home_machine::desk::Listing::from(project);
+            if let Some((song, revision)) = identity(&folder) {
+                row.song = Some(song.id.0);
+                row.artist = song.artist;
+                row.revision = revision;
+            }
+            row
+        })
+        .collect();
+    if let Some((id, name)) = open {
+        if let Some(row) = rows.iter_mut().find(|row| row.project.id == id) {
+            row.open = true;
+        } else {
+            let mut row = home_machine::desk::Listing::from(Offered { id, name, at_ms: 0 });
+            row.open = true;
+            rows.insert(0, row);
+        }
+    }
+    rows
+}
+
 /// The songs here, the latest first, each with its folder.
 pub(super) fn offered(places: &Places) -> Vec<(PathBuf, Offered)> {
     let mut found: Vec<(PathBuf, Offered)> = Vec::new();

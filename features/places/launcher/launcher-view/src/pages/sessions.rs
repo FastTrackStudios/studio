@@ -42,6 +42,11 @@ pub fn SessionsView(
     phone: bool,
     on_press: EventHandler<Press>,
 ) -> Element {
+    let others = try_use_context::<crate::OtherSessions>();
+    let list = others.map(|other| (other.list)()).unwrap_or_default();
+    let mut adding = use_signal(|| false);
+    let mut devices = use_signal(|| false);
+    let mut filtering = use_signal(|| false);
     let mut kind = use_signal(|| Kind::All);
     let mut order = use_signal(|| Order::Recent);
     let mut set = use_signal(|| None::<String>);
@@ -98,12 +103,59 @@ pub fn SessionsView(
     let show_records = !records.is_empty() && kind() != Kind::Live && set.read().is_none() && words.is_empty();
     let layout = if phone { "ss ss-phone" } else { "ss" };
 
+    let first = shown.first().map(|(at, card)| (*at, (*card).clone()));
+    let duration: f64 = shown.iter().filter_map(|(_, card)| card.length).sum();
+    let play = move |_| {
+        if let Some((index, card)) = &first {
+            match (&card.device, others) {
+                (Some(device), Some(other)) if device.online => other.open.call(device.clone()),
+                (None, _) => on_press.call(Press::Session(*index)),
+                _ => {}
+            }
+        }
+    };
+    let local_only = list.places.is_empty();
+    let new_session = move |_| {
+        if local_only {
+            on_press.call(Press::NewProject);
+        } else {
+            adding.toggle();
+        }
+    };
+    let places = others.map(|other| (other.list)().places).unwrap_or_default();
     rsx! {
         Page {
-            crate::chrome::PlaceBar { phone, on_press }
+            crate::chrome::PlaceBar { phone, on_press, tools: rsx! {
+                if others.is_some() { button { class: "ss-choice", aria_label: "Settings, Devices", onclick: move |_| devices.toggle(), "Devices" } }
+            } }
             div { class: "body",
+                if devices() && let Some(other) = others {
+                    div { class: "ss-device-settings",
+                        button { class: "ss-choice", onclick: move |_| devices.set(false), "Done" }
+                        {(other.settings).call(())}
+                    }
+                } else {
                 div { class: "{layout}",
+                    if phone {
+                        div { class: "ss-hero",
+                            div { class: "ss-sleeve" }
+                            h1 { "Sessions" }
+                            span { "{shown.len()} sessions" if duration > 0.0 { " · {length_words(duration)}" } }
+                        }
+                        div { class: "ss-pair",
+                            button { class: "ss-play", disabled: shown.is_empty(), onclick: play, Icon { name: I::Play, size: 18 } "Play" }
+                            button { onclick: new_session, Icon { name: I::Plus, size: 18 } "Add" }
+                        }
+                    }
+                    if adding() && let Some(other) = others {
+                        Destination { places, new: other.new, on_press, adding }
+                    }
+                    if let Some(problem) = list.problem {
+                        div { class: "ss-location", role: "status", "{problem}" }
+                    }
+                    if !phone || filtering() {
                     div { class: "ss-tools",
+                        if !phone && others.is_some() { button { class: "ln-new", onclick: new_session, "New session" } }
                         label { class: "ss-search", onclick: move |event| event.stop_propagation(),
                             Icon { name: I::Search, size: 17, w: 2.0 }
                             input {
@@ -162,6 +214,7 @@ pub fn SessionsView(
                             }
                         }
                     }
+                    }
                     if show_records {
                         div { class: "ss-head", span { "Records" } span { class: "ss-n", "{records.len()}" } }
                         div { class: "ss-shelf",
@@ -171,6 +224,9 @@ pub fn SessionsView(
                         }
                     }
                     div { class: "ss-head",
+                        if phone {
+                            button { class: "ss-clear", aria_label: "Search and sort", onclick: move |_| filtering.toggle(), Icon { name: I::Search, size: 18 } }
+                        }
                         span { if narrowed { "Found" } else { "All sessions" } }
                         span { class: "ss-n",
                             if narrowed { "{shown.len()} of {sessions.len()}" } else { "{sessions.len()}" }
@@ -204,11 +260,12 @@ pub fn SessionsView(
                                     span { class: "ss-r", "Saved" }
                                 }
                             }
-                            for (at , card) in shown {
-                                SessionRow { key: "{card.path}", at, card: card.clone(), today, phone, on_press }
+                            for (number, (at, card)) in shown.into_iter().enumerate() {
+                                SessionRow { key: "{card.path}", number: number + 1, at, card: card.clone(), today, phone, on_press }
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -247,22 +304,45 @@ fn RecordTile(record: RecordCard, on_press: EventHandler<Press>) -> Element {
 /// A session: its art and title, who it's by, the sets that play it, its
 /// key, length and last save; on a phone, the title over the rest.
 #[component]
-fn SessionRow(at: usize, card: SessionCard, today: Option<Date>, phone: bool, on_press: EventHandler<Press>) -> Element {
+fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, phone: bool, on_press: EventHandler<Press>) -> Element {
     let hue = look::str_hue(card.artist.as_deref().unwrap_or(&card.title));
     let length = card.length.map(length_words).unwrap_or_default();
     let saved = match (card.saved > 0, today) {
         (true, Some(today)) => when_words(launcher_model::date_of(card.saved.div_euclid(86_400_000)), today),
         _ => String::new(),
     };
+    let others = try_use_context::<crate::OtherSessions>();
+    let mut details = use_signal(|| false);
+    let away = card.device.as_ref();
+    let offline = away.is_some_and(|device| !device.online);
+    let opening = away.is_some_and(|device| device.opening);
+    let status = away.map(|device| format!("{} · {}", device.name, if offline { "Offline" } else { "Available" }));
+    let target = card.device.clone();
+    let current = others.and_then(|other| other.list.read().current.clone());
+    let here = away.is_some_and(|device| {
+        current
+            .as_ref()
+            .is_some_and(|(key, project)| key == &device.key && *project == device.project)
+    });
     let artist = card.artist.clone().unwrap_or_default();
     let sets = card.sets.join(", ");
-    let under = [artist.as_str(), length.as_str(), sets.as_str()]
+    let under = [card.key.as_deref().unwrap_or(&artist), length.as_str()]
         .into_iter()
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(" · ");
     rsx! {
-        button { class: "ss-row", "data-home-session": "{card.title}", onclick: move |_| on_press.call(Press::Session(at)),
+        div { class: "ss-entry", "data-offline": "{offline}",
+        button { class: "ss-row", "data-home-session": "{card.title}", disabled: opening,
+            onclick: move |_| {
+                match (&target, others) {
+                    (Some(_), _) if offline => details.set(true),
+                    (Some(device), Some(other)) => other.open.call(device.clone()),
+                    (None, _) => on_press.call(Press::Session(at)),
+                    _ => {}
+                }
+            },
+            if phone { span { class: "ss-number", "{number}" } }
             span { class: "ss-art",
                 if let Some(src) = card.art.clone() {
                     Picture { src }
@@ -272,7 +352,7 @@ fn SessionRow(at: usize, card: SessionCard, today: Option<Date>, phone: bool, on
             }
             if phone {
                 span { class: "ss-mid",
-                    span { class: "ss-t1", "{card.title}" }
+                    span { class: "ss-t1", "{card.title}" if opening { " · Connecting…" } }
                     span { class: "ss-t2", "{under}" }
                 }
                 span { class: "ss-end",
@@ -285,7 +365,7 @@ fn SessionRow(at: usize, card: SessionCard, today: Option<Date>, phone: bool, on
                 }
             } else {
                 span { class: "ss-mid",
-                    span { class: "ss-t1", "{card.title}" }
+                    span { class: "ss-t1", "{card.title}" if opening { " · Connecting…" } }
                     if let Some(stage) = card.stage {
                         span { class: "stgtag", style: "--h:{stage_hue(stage)}", "{stage.label()}" }
                     }
@@ -300,6 +380,74 @@ fn SessionRow(at: usize, card: SessionCard, today: Option<Date>, phone: bool, on
                 span { class: "ss-t2 ss-r", "{length}" }
                 span { class: "ss-t2 ss-r", "{saved}" }
             }
+        }
+        if !card.copies.is_empty() || phone {
+            button { class: "ss-more", aria_label: "Options for {card.title}", onclick: move |_| details.toggle(), Icon { name: I::More, size: 20 } }
+        }
+        if let Some(status) = status {
+            button { class: "ss-device", aria_label: "{status}", title: "{status}", aria_expanded: "{details}",
+                onclick: move |_| details.toggle(),
+                oncontextmenu: move |event| { event.prevent_default(); details.set(true); },
+                svg { width: 17, height: 17, view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: 1.7,
+                    rect { x: 2, y: 4, width: 20, height: 13, rx: 2 }
+                    path { d: "M12 17v4M7 21h10" }
+                }
+            }
+            if details() { div { class: "ss-location", role: "status", "{status}" } }
+        }
+        if details() && card.device.is_none() {
+            div { class: "ss-location", "On this device" }
+        }
+        if let Some(other) = others {
+            if details() {
+                for copy in card.copies {
+                    {let label = copy.name.clone(); rsx! {
+                    button { class: "ss-choice", disabled: !copy.online, onclick: move |_| other.open.call(copy.clone()), "Open on {label}" } } }
+                }
+            }
+            if here {
+                div { class: "ss-actions",
+                    button { onclick: move |_| other.pause.call(()), "Pause" }
+                    button { onclick: move |_| other.leave.call(()), "Leave" }
+                }
+            }
+        }
+        }
+    }
+}
+
+#[component]
+fn Destination(
+    places: Vec<(String, String)>,
+    new: Callback<(String, String, f64)>,
+    on_press: EventHandler<Press>,
+    mut adding: Signal<bool>,
+) -> Element {
+    let mut key = use_signal(String::new);
+    let mut name = use_signal(String::new);
+    let mut tempo = use_signal(|| "120".to_owned());
+    let bpm = tempo().replace(',', ".").parse::<f64>().ok().filter(|v| (20.0..=400.0).contains(v));
+    rsx! {
+        div { class: "ss-destination",
+            label { "New session on"
+                select { value: "{key}", onchange: move |event| key.set(event.value()),
+                    option { value: "", "This device" }
+                    for (id, label) in places { option { value: "{id}", "{label}" } }
+                }
+            }
+            if !key().is_empty() {
+                input { aria_label: "Name", placeholder: "Untitled", maxlength: 80, value: "{name}", oninput: move |event| name.set(event.value()) }
+                input { aria_label: "Tempo", inputmode: "decimal", value: "{tempo}", oninput: move |event| tempo.set(event.value()) }
+            }
+            button { disabled: !key().is_empty() && bpm.is_none(), onclick: move |_| {
+                if key().is_empty() {
+                    on_press.call(Press::NewProject);
+                } else if let Some(bpm) = bpm {
+                    new.call((key(), name(), bpm));
+                }
+                adding.set(false);
+            }, "Create" }
+            button { onclick: move |_| adding.set(false), "Cancel" }
         }
     }
 }
