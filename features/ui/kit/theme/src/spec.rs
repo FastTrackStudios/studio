@@ -1766,10 +1766,28 @@ pub fn field_named(name: &str) -> Option<&'static Field> {
 /// every view can bind any of them.
 #[must_use]
 pub fn schema() -> Schema {
+    schema_live_where(|_| true)
+}
+
+/// [`schema`] with only the meters live: what an edit or a gesture changes is
+/// drawn with a page's still parts, for a host that keeps those by every
+/// other field ([`crate::pages::Pages::metered`]).
+#[must_use]
+pub fn metered_schema() -> Schema {
+    schema_live_where(is_meter)
+}
+
+/// Whether field `name` is a meter's: it moves with the sound, by itself.
+#[must_use]
+pub fn is_meter(name: &str) -> bool {
+    name.starts_with("meter.")
+}
+
+fn schema_live_where(live: impl Fn(&str) -> bool) -> Schema {
     FIELDS.iter().fold(Schema::new(), |s, f| match f.class {
-        Class::Static => s.field(f.name),
         Class::Layout => s.layout(f.name),
-        Class::Live => s.live(f.name),
+        Class::Live if live(f.name) => s.live(f.name),
+        Class::Static | Class::Live => s.field(f.name),
     })
 }
 

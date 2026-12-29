@@ -134,8 +134,20 @@ static FTS: LazyLock<Pages> =
 #[derive(Clone)]
 pub struct Pages {
     themes: Vec<Arc<Theme>>,
+    /// What they were compiled from, and with only the meters live
+    /// ([`Pages::metered`]), once asked for.
+    from: Arc<Source>,
     /// Why the pack's pages didn't layer over FTS's, when they didn't.
     pub layering: Option<String>,
+}
+
+/// A pack's files (label and markup) and its mode, and its pages compiled
+/// with only the meters live.
+#[derive(Default)]
+struct Source {
+    files: Vec<(String, String)>,
+    mode: Option<String>,
+    metered: std::sync::OnceLock<Vec<Arc<Theme>>>,
 }
 
 impl PartialEq for Pages {
@@ -167,21 +179,53 @@ impl Pages {
     /// # Errors
     /// The pack's own files don't compile.
     pub fn compile(files: &[(&str, &str)], mode: Option<&str>) -> Result<Pages, String> {
+        let (themes, layering) = Self::themes(files, mode, &SCHEMA, || FTS.themes[0].clone())?;
+        let owned = files.iter().map(|(label, markup)| ((*label).to_owned(), (*markup).to_owned()));
+        let from = Arc::new(Source {
+            files: owned.collect(),
+            mode: mode.map(str::to_owned),
+            ..Source::default()
+        });
+        Ok(Pages { themes, from, layering })
+    }
+
+    /// These pages with only the meters live ([`spec::metered_schema`]): for
+    /// a view whose still parts are kept by all their other fields
+    /// ([`Values::still_key`]), so that a moving meter paints the meter and
+    /// not the buttons beside it. Compiled the first time it is asked for;
+    /// these pages themselves should that fail.
+    #[must_use]
+    pub fn metered(&self) -> Pages {
+        // layout:allow(static) the schema with only the meters live, built once as `SCHEMA` is
+        static METERED: LazyLock<Schema> = LazyLock::new(spec::metered_schema);
+        let themes = self.from.metered.get_or_init(|| {
+            let files: Vec<(&str, &str)> = self.from.files.iter().map(|(label, markup)| (label.as_str(), markup.as_str())).collect();
+            let below = || Pages::fts().metered().themes[0].clone();
+            Self::themes(&files, self.from.mode.as_deref(), &METERED, below).map_or_else(|_| self.themes.clone(), |(themes, _)| themes)
+        });
+        Pages {
+            themes: themes.clone(),
+            ..self.clone()
+        }
+    }
+
+    /// The themes of a pack's files over FTS's, compiled for `schema`, and why
+    /// they didn't layer when they didn't: then `below` is FTS's own.
+    fn themes(
+        files: &[(&str, &str)],
+        mode: Option<&str>,
+        schema: &Schema,
+        below: impl FnOnce() -> Arc<Theme>,
+    ) -> Result<(Vec<Arc<Theme>>, Option<String>), String> {
         let mut layered: Vec<(&str, &str)> = fts_theme::FILES.to_vec();
         layered.extend_from_slice(files);
         let joined = |errors: Vec<frame::theme::runtime::Diagnostic>| errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
-        match Theme::from_sources(&layered, SCHEMA.clone(), mode) {
-            Ok(theme) => Ok(Pages {
-                themes: vec![Arc::new(theme)],
-                layering: None,
-            }),
+        match Theme::from_sources(&layered, schema.clone(), mode) {
+            Ok(theme) => Ok((vec![Arc::new(theme)], None)),
             Err(over) if !files.is_empty() => {
                 // The pack's pages alone, then FTS's for what it lacks.
-                let own = Theme::from_sources(files, SCHEMA.clone(), mode).map_err(joined)?;
-                Ok(Pages {
-                    themes: vec![Arc::new(own), FTS.themes[0].clone()],
-                    layering: Some(joined(over)),
-                })
+                let own = Theme::from_sources(files, schema.clone(), mode).map_err(joined)?;
+                Ok((vec![Arc::new(own), below()], Some(joined(over))))
             }
             Err(errors) => Err(joined(errors)),
         }
@@ -486,6 +530,13 @@ impl Values {
                 .get(slot)
                 .is_none_or(|field| field.class != crate::spec::Class::Live)
         })
+    }
+
+    /// [`Values::key`] without the meters: what a recording of a page's still
+    /// parts is kept by where only the meters are live ([`Pages::metered`]).
+    #[must_use]
+    pub fn still_key(&self) -> String {
+        self.key_where(|slot| crate::spec::FIELDS.get(slot).is_none_or(|field| !crate::spec::is_meter(field.name)))
     }
 
     fn key_where(&self, keep: impl Fn(usize) -> bool) -> String {
