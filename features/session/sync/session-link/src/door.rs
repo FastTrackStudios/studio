@@ -448,6 +448,7 @@ mod tests {
 
     const SONG: u64 = 7;
     const NEXT: u64 = 8;
+    const NONE: u64 = 0;
     /// One begun since it was opened.
     const NEW: u64 = 9;
 
@@ -457,7 +458,7 @@ mod tests {
 
     impl Home for Open {
         fn document(&self) -> Option<u64> {
-            Some(*self.0.lock().unwrap())
+            Some(*self.0.lock().unwrap()).filter(|open| *open != NONE)
         }
 
         fn has(&self, document: u64, version: &Version) -> Option<bool> {
@@ -488,12 +489,13 @@ mod tests {
         }
     }
 
-    /// Everyone behind the door: it's a carrier like any other.
+    /// Everyone behind the door, and no song open at home: it's a carrier
+    /// like any other.
     struct Doors(FakeNetwork, Door);
 
     impl Default for Doors {
         fn default() -> Doors {
-            let home = Open(Mutex::new(SONG), FakeDocument::new(1), Mutex::default());
+            let home = Open(Mutex::new(NONE), FakeDocument::new(1), Mutex::default());
             Doors(FakeNetwork::new(), Door::new(Arc::new(home)))
         }
     }
