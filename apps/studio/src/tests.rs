@@ -66,6 +66,7 @@ mod together;
 mod toolbars;
 mod tuning_editor;
 mod two_studios;
+mod typed_words;
 mod unwritten;
 pub(crate) mod window_point;
 mod your_tools;
