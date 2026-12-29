@@ -212,7 +212,7 @@ pub fn foot_vars(bottom_inset: f64) -> String {
     if bottom_inset <= 0.0 {
         "--ln-dots-room: 12px;".to_owned()
     } else {
-        format!("--ln-foot-low: {FOOT_LOW}px; --ln-dots-room: {FOOT_LOW}px;")
+        format!("--ln-foot-low: {FOOT_LOW}px; --ln-dots-room: {FOOT_LOW}px; --ln-home: {bottom_inset}px;")
     }
 }
 
@@ -261,5 +261,6 @@ mod tests {
     fn the_foot_sits_low_only_over_a_home_indicator() {
         assert_eq!(super::foot_vars(0.0), "--ln-dots-room: 12px;");
         assert!(super::foot_vars(34.0).contains("--ln-foot-low: 8px"));
+        assert!(super::foot_vars(34.0).contains("--ln-home: 34px"));
     }
 }

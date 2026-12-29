@@ -195,6 +195,16 @@ pub fn moves_relatively(name: &str, show: &Show<'_>) -> bool {
     !applies.is_empty() && applies.iter().all(relative) && applies.iter().any(moves)
 }
 
+/// The show clock as content running at `speed` counts it: a clip at twice
+/// the speed is always twice as far, so its effects go round twice as often
+/// and stay on the beat, in step with every other clip at that speed.
+#[must_use]
+pub(crate) fn running(clock: f32, speed: f64) -> f32 {
+    #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+    let speed = speed as f32;
+    clock * speed
+}
+
 /// What a contribution sets: its values and its colour intents.
 type Output = (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>);
 
@@ -277,6 +287,7 @@ fn content(
         ClipContent::Item { .. } | ClipContent::Press { .. } => return None,
     };
     let mut player = CuePlayer::new(vec![fanned(cue, contribution.fan.as_ref())]);
+    let clock = running(clock, contribution.speed);
     // Taken at the clip's start: its one-shot effects count from there.
     player.set_clock(clock - elapsed);
     player.go(show);
