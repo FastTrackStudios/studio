@@ -9,8 +9,7 @@ use crate::eclipse_phone::{Deck, cells, picture, timed};
 
 impl Room {
     /// The picture's: no window around the levels.
-    fn phone() -> Self {
-        let on = Screen::PHONE;
+    fn phone(on: Screen) -> Self {
         // 0 dB stands under the bar of light that is the gain.
         let zero = 16.0;
         Self {
@@ -23,10 +22,10 @@ impl Room {
     }
 }
 
-pub(super) fn drawn(sheet: &mut Sheet) -> Drawn {
-    // The controls of the face's own that the picture reads.
-    let g = Room::phone();
-    picture("Compressor on a phone", "fts.comp.pro phone", |b, root| {
+pub(super) fn drawn() -> Drawn {
+    picture("Compressor on a phone", "fts.comp.pro", |b, root, all| {
+        let g = Room::phone(all.on);
+        let sheet = &mut Sheet::new(NS, comp::parameters());
         let several = bands::several(sheet);
         let one = shown_while(b, g, root, "one band", several.clone().negated());
         for i in 1..=5 {

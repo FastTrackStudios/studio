@@ -21,9 +21,8 @@ pub const SECOND: &str = "{k}";
 /// The controls under a package's picture on a phone.
 #[derive(Facet, Debug, Clone, PartialEq)]
 pub struct Phone {
-    /// The light of its knobs, `#rrggbb`, and that light nearly white.
+    /// The effect's one colour: the light of its knobs, `#rrggbb`.
     pub light: String,
-    pub pale: String,
     /// What the picture has several of, one of them looked at at a time.
     #[facet(default)]
     pub bands: Vec<Bands>,
@@ -116,6 +115,9 @@ pub struct Cell {
     /// What it is called here; empty: the control's label.
     #[facet(default)]
     pub name: String,
+    /// What its choices are called here; none: as the control has them.
+    #[facet(default)]
+    pub says: Vec<String>,
     /// It is there while all of these hold.
     #[facet(default)]
     pub when: Vec<When>,
@@ -194,8 +196,16 @@ impl Cell {
         Cell {
             at: at.into(),
             name: name.into(),
+            says: Vec::new(),
             when: Vec::new(),
         }
+    }
+
+    /// Its choices by other names than the parameter's.
+    #[must_use]
+    pub fn says(self, says: &[&str]) -> Cell {
+        let says = says.iter().map(|name| (*name).to_owned()).collect();
+        Cell { says, ..self }
     }
 
     #[must_use]
@@ -278,14 +288,32 @@ impl Phone {
         (1..=first).flat_map(move |n| (1..=second).map(move |k| [n, k]))
     }
 
-    /// Everything it names, and what is wrong with it: `has` says whether the
-    /// package has a control at an address.
-    pub(crate) fn faults(&self, has: &dyn Fn(&str) -> bool) -> Vec<String> {
+    /// What the choices of control `address` are called here, where a page
+    /// has other names for them.
+    #[must_use]
+    pub fn says(&self, address: &str) -> Option<&[String]> {
+        let named = |page: &Page, cell: &Cell| self.numbers(page).any(|numbers| of_two(&cell.at, numbers) == address);
+        self.pages.iter().find_map(|page| {
+            let cell = page.cells.iter().find(|cell| !cell.says.is_empty() && named(page, cell))?;
+            Some(&cell.says[..])
+        })
+    }
+
+    /// Everything it names, and what is wrong with it: `choices` says how
+    /// many choices the package's control at an address has, if it has one.
+    pub(crate) fn faults(&self, choices: &dyn Fn(&str) -> Option<usize>) -> Vec<String> {
         let mut faults = Vec::new();
-        for colour in [&self.light, &self.pale] {
-            if rgb(colour).is_none() {
-                faults.push(format!("\"{colour}\" isn't a colour as #rrggbb"));
+        let has = |address: &str| choices(address).is_some();
+        for page in &self.pages {
+            for cell in page.cells.iter().filter(|cell| !cell.says.is_empty()) {
+                let first = of_two(&cell.at, [1, 1]);
+                if choices(&first).is_some_and(|choices| choices != cell.says.len()) {
+                    faults.push(format!("it has {} names for the choices of \"{first}\"", cell.says.len()));
+                }
             }
+        }
+        if rgb(&self.light).is_none() {
+            faults.push(format!("\"{}\" isn't a colour as #rrggbb", self.light));
         }
         let mut named = |address: &str, numbers: &mut dyn Iterator<Item = [u32; 2]>| {
             if let Some(missing) = numbers.map(|two| of_two(address, two)).find(|address| !has(address)) {

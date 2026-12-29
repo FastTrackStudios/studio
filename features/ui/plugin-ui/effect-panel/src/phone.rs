@@ -37,6 +37,8 @@ use deck::{Choices, Deck, Looked};
 const STYLE: &str = include_str!("phone/phone.css");
 /// The picture's height by its width: as it is drawn.
 const TALL: f64 = 240.0 / 402.0;
+/// The header's height, px.
+const HEAD: f64 = 44.0;
 /// The phone's width while it isn't known.
 const WIDTH: f64 = 402.0;
 
@@ -203,9 +205,9 @@ impl Wired {
 /// What is drawn where an effect has no package, or not yet.
 fn instead(faces: &Faces, effect: &str) -> Element {
     if faces.library.is_loading(effect) {
-        return rsx! { div { "data-panel-loading": "", style: "width:100%; height:100%; background:#070a12;" } };
+        return rsx! { div { "data-panel-loading": "", style: "width:100%; height:100%;" } };
     }
-    rsx! { div { style: "color:#8494b0; padding:16px;", "No interface for {effect}." } }
+    rsx! { div { style: "color:#8e9097; padding:16px;", "No interface for {effect}." } }
 }
 
 /// `effect`'s package for a phone, read if it wasn't.
@@ -329,7 +331,7 @@ pub fn PhoneFace(
     let width = if wide > 0.0 { wide } else { WIDTH };
     // On its side a phone has the picture beside the controls.
     let beside = wide > tall && tall > 0.0;
-    let across = if beside { (wide * 0.5).min((tall - 46.0) / TALL) } else { width };
+    let across = if beside { (wide * 0.5).min((tall - HEAD) / TALL) } else { width };
     let typed = typing.read().clone().map(|(address, text)| {
         let (name, _) = shown.called(&phone, &address);
         (name, shown.text(&address), address, text)
@@ -349,7 +351,7 @@ pub fn PhoneFace(
                 button { class: "pf-power", "data-phone-power": "{on}", aria_label: if on { "Switch {name} off" } else { "Switch {name} on" }, aria_pressed: "{on}",
                     onclick: move |_| on_change.call(vec![Change::Bypass(on)]),
                     svg { width: "20", height: "20", view_box: "0 0 20 20",
-                        path { d: "M10 2.5V9.5M5.9 5A7 7 0 1 0 14.1 5", fill: "none", stroke: if on { phone.light.clone() } else { "#5b6a86".to_owned() }, stroke_width: "2", stroke_linecap: "round" }
+                        path { d: "M10 2.5V9.5M5.9 5A7 7 0 1 0 14.1 5", fill: "none", stroke: if on { phone.light.clone() } else { "#6c6e75".to_owned() }, stroke_width: "2", stroke_linecap: "round" }
                     }
                 }
                 b { "{name}" }
@@ -367,7 +369,7 @@ pub fn PhoneFace(
                 }
             }
             if let Some(address) = sheet.read().clone() {
-                Choices { package: Shared(Arc::clone(&package)), address, held: held.clone(), seen: seen.clone(), pale: phone.pale.clone(), wired: wired.clone(), on_close: move |()| sheet.set(None) }
+                Choices { package: Shared(Arc::clone(&package)), address, held: held.clone(), seen: seen.clone(), light: phone.light.clone(), wired: wired.clone(), on_close: move |()| sheet.set(None) }
             }
             if let Some((name, now, address, text)) = typed {
                 Typing { name, now, address, text, typing, wired: wired.clone() }
@@ -440,11 +442,13 @@ fn Picture(package: Shared, held: Held, files: effect_face::Files, live: Option<
     let heard = wired.clone();
     rsx! {
         div { class: "pf-drawn",
-            for key in [drawn_key(&package.0)] {
-                Drawn { key: "{key}", package: package.clone(), held: held.clone(), live, files: files.clone(), playing: wired.playing.clone(), by_fingers: true, on_heard: {
+            div { class: "pf-fades",
+                for key in [drawn_key(&package.0)] {
+                    Drawn { key: "{key}", package: package.clone(), held: held.clone(), live, files: files.clone(), playing: wired.playing.clone(), by_fingers: true, on_heard: {
                     let heard = heard.clone();
                     move |last| heard.hear(last)
                 } }
+                }
             }
             div { class: "pf-fingers", "data-phone-picture": "", "data-pointer-capture": "",
                 onpointerdown: move |event: PointerEvent| {
@@ -465,7 +469,7 @@ fn Picture(package: Shared, held: Held, files: effect_face::Files, live: Option<
             if let Some(Said { band, values }) = said {
                 div { class: "pf-says", "data-phone-says": "",
                     if let Some((n, colour)) = band {
-                        i { style: "background:{colour};", "{n}" }
+                        i { style: "color:{colour};", "{n}" }
                     }
                     for (name, value) in values {
                         span { key: "{name}", "{name}" b { "{value}" } }

@@ -309,7 +309,11 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
         refuse("a phone has both, a drawing and the controls under it".into());
     }
     if let Some(phone) = &manifest.phone {
-        for fault in phone.faults(&|address| manifest.controls.contains_key(address) || manifest.files.contains_key(address)) {
+        let choices = |address: &str| {
+            let control = manifest.controls.get(address).map(|control| control.labels.len());
+            control.or_else(|| manifest.files.contains_key(address).then_some(0))
+        };
+        for fault in phone.faults(&choices) {
             refuse(format!("on a phone: {fault}"));
         }
     }

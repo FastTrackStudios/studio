@@ -19,6 +19,8 @@ use crate::eclipse_sound::Sound;
 use crate::kit::Sheet;
 use crate::{Drawn, Pro};
 
+mod phone;
+
 const NS: &str = "tune";
 const POWER: &str = "tune/on";
 /// Cents either side of the note the picture shows.
@@ -60,7 +62,7 @@ pub fn pitch_correction() -> Pro {
             Drawn::tablet(on(Screen::TABLET).0),
             crate::eclipse_strip::tuning([&format!("{NS}/sung"), &format!("{NS}/played")], LOOK),
         ],
-        phone: None,
+        phone: Some((phone::drawn(), phone::controls())),
         controls: sheet.controls,
         views: sheet.views,
         meters: feeds
@@ -88,6 +90,7 @@ fn build(b: &mut Builder<'_>, mut g: Room, root: NodeId, sheet: &mut Sheet) {
     let keys = Keys::new(g);
     let voice = Voice {
         levels: &levels,
+        scale: g.on.side(84.0),
         top: g.head + 16.0,
         size: (g.right + 2.0 - g.pane, keys.top() - g.on.pick(14.0, 18.0) - g.head - 16.0),
     };
@@ -159,6 +162,8 @@ fn note(b: &mut Builder<'_>, pane: NodeId, g: Room, y: f64) {
 /// The pitch over the last seconds, the note itself across the middle.
 struct Voice<'a> {
     levels: &'a Levels,
+    /// Where the words of its scale end.
+    scale: f64,
     top: f64,
     size: (f64, f64),
 }
@@ -191,7 +196,7 @@ impl Voice<'_> {
                 track: eclipse::FIGURES,
                 ..set(11.5, 450.0, colour, TextAlign::Right)
             };
-            eclipse::text(b, root, "cents", &says, (g.on.side(84.0), y), 40.0, kind);
+            eclipse::text(b, root, "cents", &says, (self.scale, y), 40.0, kind);
         }
         // The note, a band of light where a voice counts as in tune.
         let half = self.size.1 * 10.0 / (2.0 * REACH);

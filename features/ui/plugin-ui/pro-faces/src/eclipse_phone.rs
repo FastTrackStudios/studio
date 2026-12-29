@@ -1,18 +1,18 @@
 //! Eclipse on a phone. An effect has two things there: a picture of what it
-//! does, [`Screen::PHONE`] large, with what a finger drags in it, and the
+//! does, as wide as the phone, with what a finger drags in it, and the
 //! controls under it, which are data ([`Deck`]) and drawn by the phone's page
 //! itself (`effect_panel::phone`), alike for every effect.
 //!
 //! # A phone face for an effect
 //!
-//! 1. Draw its picture with the effect's own drawing code on
-//!    [`Screen::PHONE`] and hand it to [`picture`]. It stands on the page's
-//!    own dark ground: no well, no header, no knobs, no menus. What is
-//!    dragged keeps clear of the edges by a finger's width.
+//! 1. Draw its [`picture`] with the effect's own drawing code in the [`Room`]
+//!    it gives ([`Screen::PHONE`]). It stands on the page's own dark ground
+//!    and fades into it at its foot: no well, no header, no knobs, no menus.
+//!    What is dragged keeps clear of the edges by a finger's width.
 //! 2. Put **every** control of the effect on a page of the [`Deck`]
-//!    (`every_control_is_on_a_phone` holds it to that), the eight reached for
-//!    first on the first page. Four stand in a row and two rows fit, so a
-//!    page has eight, or scrolls. Names are one or two short words.
+//!    (`every_control_is_on_a_phone` holds it to that), what is reached for
+//!    first in the first page's first row of four. Names are one or two short
+//!    words.
 //! 3. Set `phone` of its [`Pro`](crate::Pro) to the two, run
 //!    `cargo run -p pro-faces`, and list `phone.frame` and its assets in
 //!    `face-library/src/factory/<effect>.rs`.
@@ -27,8 +27,8 @@ use crate::Drawn;
 use crate::eclipse::{self, Screen, Theme};
 use crate::eclipse_deck::Room;
 
-/// A picture for a phone, drawn by `inside` in the whole of its place.
-pub(crate) fn picture(name: &str, id: &str, inside: impl FnOnce(&mut Builder<'_>, NodeId)) -> Drawn {
+/// The picture for a phone, drawn by `inside` in the whole of its room.
+pub(crate) fn picture(name: &str, id: &str, inside: impl FnOnce(&mut Builder<'_>, NodeId, Room)) -> Drawn {
     let on = Screen::PHONE;
     let mut scene = plugin_faces::face::canvas(name, |b, root| {
         if let Some(n) = b.scene.node_mut(root) {
@@ -36,20 +36,19 @@ pub(crate) fn picture(name: &str, id: &str, inside: impl FnOnce(&mut Builder<'_>
             n.clips_content = true;
             n.fills = Vec::new();
         }
-        inside(b, root);
+        inside(b, root, room(on));
         eclipse::for_fingers(b);
     });
     eclipse::carry_font(&mut scene);
     Drawn {
         place: "phone",
-        scene: plugin_faces::face::stable_ids(scene, id),
+        scene: plugin_faces::face::stable_ids(scene, &format!("{id} phone")),
         size: (on.w, on.h),
     }
 }
 
-/// The room of a picture that has nothing beside it: all of its place.
-pub(crate) fn room() -> Room {
-    let on = Screen::PHONE;
+/// The room of a picture: all of its place, nothing beside it.
+fn room(on: Screen) -> Room {
     Room {
         right: on.w,
         pane: on.w,
@@ -68,7 +67,6 @@ impl Deck {
     pub(crate) fn phone(self) -> Phone {
         Phone {
             light: self.look.light.into(),
-            pale: self.look.pale.into(),
             bands: self.bands,
             pages: self.pages,
         }
@@ -105,7 +103,7 @@ pub(crate) fn written(phone: &Phone) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "\n// The controls under its picture on a phone, in pages: four in a row.");
     let _ = writeln!(out, "phone {{");
-    let _ = writeln!(out, "    light {}\n    pale {}", quoted(&phone.light), quoted(&phone.pale));
+    let _ = writeln!(out, "    light {}", quoted(&phone.light));
     if !phone.bands.is_empty() {
         let _ = writeln!(out, "    bands (");
         for bands in &phone.bands {
@@ -146,11 +144,14 @@ pub(crate) fn written(phone: &Phone) -> String {
         let said: String = [of, each, sets].into_iter().flatten().collect();
         let _ = writeln!(out, "        {{name {}{said}{}, cells (", quoted(&page.name), when(&page.when));
         for cell in &page.cells {
+            let says: Vec<String> = cell.says.iter().map(|name| quoted(name)).collect();
+            let says = (!says.is_empty()).then(|| format!(", says ({})", says.join(" ")));
             let _ = writeln!(
                 out,
-                "            {{at {}, name {}{}}}",
+                "            {{at {}, name {}{}{}}}",
                 quoted(&cell.at),
                 quoted(&cell.name),
+                says.unwrap_or_default(),
                 when(&cell.when)
             );
         }

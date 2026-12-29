@@ -4,31 +4,28 @@
 use effect_face::phone::{Cell, Page, Phone, When};
 
 use super::*;
-use crate::eclipse_phone::{Deck as Pages, cells, picture, room};
+use crate::eclipse_phone::{Deck as Pages, cells, picture};
 
 pub(super) fn drawn() -> Drawn {
-    // Both ends are pulled in the middle of the picture.
-    let g = Room {
-        deck: room().bottom,
-        ..room()
-    };
-    let levels = Levels {
-        look: LOOK,
-        ns: NS,
-        room: g,
-        zero: 14.0,
-        tall: g.bottom - 14.0,
-        span: DEEP,
-        zoom: None,
-    };
-    let sound = Sound {
-        levels: &levels,
-        from: 0.0,
-        low: LOW,
-        high: HIGH,
-    };
-    let band = Band { sound: &sound };
-    picture("Bass enhancer on a phone", "fts.bass-enhancer.pro phone", |b, root| {
+    picture("Bass enhancer on a phone", "fts.bass-enhancer.pro", |b, root, all| {
+        // Both ends are pulled in the middle of the picture.
+        let g = Room { deck: all.bottom, ..all };
+        let levels = Levels {
+            look: LOOK,
+            ns: NS,
+            room: g,
+            zero: 14.0,
+            tall: g.bottom - 14.0,
+            span: DEEP,
+            zoom: None,
+        };
+        let sound = Sound {
+            levels: &levels,
+            from: 0.0,
+            low: LOW,
+            high: HIGH,
+        };
+        let band = Band { sound: &sound };
         sound.lines(b, root, &LINES);
         band.still(b, root);
         sound.both(b, root, "before", "after");

@@ -4,38 +4,38 @@
 use effect_face::phone::{Page, Phone};
 
 use super::*;
-use crate::eclipse_phone::{Deck as Pages, cells, picture, room};
+use crate::eclipse_phone::{Deck as Pages, cells, picture};
 
-/// Where the hit ends and the sound that was played begins.
-const PARTED: f64 = 156.0;
+/// How much of the picture is the hit; under it is the sound that was played.
+const HIT: f64 = 0.65;
 
 pub(super) fn drawn() -> Drawn {
-    let g = room();
-    let zero = PARTED + 12.0;
-    let levels = Levels {
-        look: LOOK,
-        ns: NS,
-        room: g,
-        zero,
-        tall: g.bottom - zero,
-        span: 48.0,
-        zoom: None,
-    };
-    let shape = Shape {
-        levels: &levels,
-        top: 4.0,
-        size: (g.w, PARTED - 8.0),
-    };
-    picture("Transient on a phone", "fts.transient.pro phone", |b, root| {
+    picture("Transient on a phone", "fts.transient.pro", |b, root, g| {
+        let parted = g.bottom * HIT;
+        let zero = parted + 12.0;
+        let levels = Levels {
+            look: LOOK,
+            ns: NS,
+            room: g,
+            zero,
+            tall: g.bottom - zero,
+            span: 48.0,
+            zoom: None,
+        };
+        let shape = Shape {
+            levels: &levels,
+            top: 4.0,
+            size: (g.w, parted - 8.0),
+        };
         let mut part = |name: &str, h: f64| {
             let mut window = draw::frame(name, 0.0, 0.0, g.w, h);
             window.clips_content = true;
             b.add(root, window)
         };
-        let (hit, played) = (part("one hit", PARTED), part("played", g.bottom));
+        let (hit, played) = (part("one hit", parted), part("played", g.bottom));
         shape.still(b, hit);
         levels.played(b, played, 0.0);
-        b.add(root, draw::rect("line", 0.0, PARTED - 0.5, g.w, 1.0, hair(0.12)));
+        b.add(root, draw::rect("line", 0.0, parted - 0.5, g.w, 1.0, hair(0.12)));
         shape.handles(b, root);
     })
 }

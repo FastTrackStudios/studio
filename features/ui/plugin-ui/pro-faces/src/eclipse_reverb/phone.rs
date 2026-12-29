@@ -6,7 +6,7 @@
 use effect_face::phone::{Bands as Row, Cell, Page, Phone, Tint, When};
 
 use super::*;
-use crate::eclipse_phone::{Deck as Pages, cells, picture, room, timed as either};
+use crate::eclipse_phone::{Deck as Pages, cells, picture, timed as either};
 
 impl Field {
     fn small(g: Room) -> Self {
@@ -53,15 +53,14 @@ impl Field {
 }
 
 pub(super) fn drawn() -> Drawn {
-    // The names of the frequencies stand along its foot.
-    let all = room();
-    let g = Room {
-        deck: all.bottom - 14.0,
-        ..all
-    };
-    let field = Field::small(g);
-    let mut sheet = Sheet::new(NS, reverb::parameters());
-    picture("Reverb on a phone", "fts.reverb.pro phone", |b, root| {
+    picture("Reverb on a phone", "fts.reverb.pro", |b, root, all| {
+        // The names of the frequencies stand along its foot.
+        let g = Room {
+            deck: all.bottom - 14.0,
+            ..all
+        };
+        let field = Field::small(g);
+        let mut sheet = Sheet::new(NS, reverb::parameters());
         let above = Above {
             root: b.add(root, draw::frame("floating", 0.0, 0.0, g.w, g.on.h)),
             on: g.on,

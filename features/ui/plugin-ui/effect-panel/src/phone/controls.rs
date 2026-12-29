@@ -53,9 +53,10 @@ impl Shown<'_> {
             return Some(if is_a_switch {
                 Kind::Switch { on: at == 1 }
             } else {
+                let here = self.face.manifest().phone.as_ref().and_then(|phone| phone.says(address));
                 Kind::Choice {
                     at,
-                    names: control.labels.clone(),
+                    names: here.unwrap_or(&control.labels).to_vec(),
                 }
             });
         }

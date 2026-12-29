@@ -677,7 +677,7 @@ fn on_a_phone(phone: &str) -> Result<Face, Refusal> {
 
 #[test]
 fn a_phones_pages_name_the_packages_own_controls() {
-    let page = |cells: &str| format!("phone {{light \"#ffc928\", pale \"#fff0c2\", pages ({{name Main, cells ({cells})}})}}");
+    let page = |cells: &str| format!("phone {{light \"#ffc928\", pages ({{name Main, cells ({cells})}})}}");
     let face = on_a_phone(&page("{at opto/gain}")).unwrap_or_else(|why| panic!("{why}"));
     let phone = face.manifest().phone.as_ref().expect("its pages");
     assert_eq!(phone.pages[0].cells[0].at, "opto/gain");
@@ -691,11 +691,13 @@ fn a_phones_pages_name_the_packages_own_controls() {
         why(&page("{at \"opto/gain_{n}\"}")).contains("no control \"opto/gain_1\""),
         "a band's, without bands"
     );
-    let of_none = "phone {light \"#ffc928\", pale \"#fff0c2\", pages ({name Band, of Band, cells ({at opto/gain})})}";
+    let of_none = "phone {light \"#ffc928\", pages ({name Band, of Band, cells ({at opto/gain})})}";
     assert!(why(of_none).contains("bands it hasn't got"), "{}", why(of_none));
     assert!(why(&page("")).contains("no controls"));
     assert!(why("").contains("a phone has both"), "a picture without controls");
-    assert!(why("phone {light yellow, pale \"#fff0c2\", pages ({name Main, cells ({at opto/gain})})}").contains("#rrggbb"));
+    let says = page("{at opto/gain, says (Low High)}");
+    assert!(why(&says).contains("2 names for the choices"), "a knob has no choices");
+    assert!(why("phone {light yellow, pages ({name Main, cells ({at opto/gain})})}").contains("#rrggbb"));
 }
 
 #[test]

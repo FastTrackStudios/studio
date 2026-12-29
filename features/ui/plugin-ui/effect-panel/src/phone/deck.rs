@@ -7,13 +7,12 @@ use effect_face::phone::{Bands, Each, of_band};
 
 use super::brief::brief;
 use super::controls::{Kind, Shown};
-use super::knob::Knob;
+use super::knob::{Knob, TALL, caption};
 use super::{Seen, Wired};
 use crate::window::Shared;
 
-/// The most a knob is across, px; four stand in a phone's width.
+/// The most a knob is across, px.
 const LARGEST: f64 = 98.0;
-const FOUR: f64 = 4.0;
 /// Beside the four, px.
 const SIDES: f64 = 12.0;
 
@@ -69,7 +68,7 @@ pub(super) fn Deck(
     // With no band there is nothing on a band's page.
     let empty = bands.is_some() && band.is_none();
     let cells = if empty { Vec::new() } else { shown.cells(on, of) };
-    let size = ((width - SIDES) / FOUR).clamp(60.0, LARGEST);
+    let size = ((width - SIDES) / 4.0).clamp(60.0, LARGEST);
     let chips = bands.map(|bands| {
         let there = shown.bands(bands).into_iter();
         there.map(|n| (n, shown.tint(bands, n))).collect::<Vec<_>>()
@@ -78,7 +77,7 @@ pub(super) fn Deck(
     rsx! {
         div { class: "pf-tabs", role: "tablist",
             for ((place, name), sets) in names.into_iter().zip(turns) {
-                button { key: "{place}", role: "tab", "data-phone-page": "{name}", aria_selected: "{place == at}", class: if place == at { "on" }, style: if place == at { "color:{phone.pale};" },
+                button { key: "{place}", role: "tab", "data-phone-page": "{name}", aria_selected: "{place == at}", class: if place == at { "on" },
                     onclick: {
                         let wired = wired.clone();
                         move |_| {
@@ -106,7 +105,7 @@ pub(super) fn Deck(
         if empty {
             p { class: "pf-none", "Tap the picture for a band" }
         }
-        div { class: "pf-cells", style: "grid-template-columns:repeat(4, minmax(0,1fr)); padding:2px {SIDES / 2.0}px 8px;",
+        div { class: "pf-cells", style: "grid-template-columns:repeat(4, minmax(0,1fr)); padding:6px {SIDES / 2.0}px 12px;",
             for (address, name) in cells {
                 ControlCell {
                     key: "{address}",
@@ -117,7 +116,6 @@ pub(super) fn Deck(
                     name,
                     size,
                     light: light.clone(),
-                    pale: phone.pale.clone(),
                     wired: wired.clone(),
                     looked,
                 }
@@ -137,11 +135,7 @@ fn file_of(package: &Shared, address: &str, files: &effect_face::Files) -> Optio
 }
 
 fn chip(colour: &str, on: bool) -> String {
-    if on {
-        format!("background:{colour}; color:#070a12;")
-    } else {
-        format!("color:{colour};")
-    }
+    if on { format!("color:{colour};") } else { String::new() }
 }
 
 /// Which one of the same the page is about.
@@ -178,7 +172,7 @@ fn BandRow(bands: Bands, chips: Vec<(u32, String)>, band: Option<u32>, wired: Wi
             }
             if let Some((used, n)) = used {
                 button { class: "away", "data-phone-band-away": "{n}", aria_label: "Take {name} {n} away", onclick: move |_| wired.set(&of_band(&used, n), 0.0),
-                    svg { width: "18", height: "18", view_box: "0 0 18 18", path { d: "M4 4L14 14M14 4L4 14", stroke: "#8494b0", stroke_width: "2", stroke_linecap: "round", fill: "none" } }
+                    svg { width: "18", height: "18", view_box: "0 0 18 18", path { d: "M4 4L14 14M14 4L4 14", stroke: "#ffffff", stroke_opacity: "0.42", stroke_width: "2", stroke_linecap: "round", fill: "none" } }
                 }
             }
         }
@@ -195,7 +189,6 @@ fn ControlCell(
     file: Option<String>,
     size: f64,
     light: String,
-    pale: String,
     wired: Wired,
     looked: Looked,
 ) -> Element {
@@ -203,17 +196,17 @@ fn ControlCell(
     if let Some(file) = file {
         let mut picking = wired.picking;
         return rsx! {
-            Key { address: address.clone(), name, text: file, opens: true, size, pale, light, on_press: move |()| picking.set(Some(address.clone())) }
+            Key { address: address.clone(), name, text: file, opens: true, size, light, on_press: move |()| picking.set(Some(address.clone())) }
         };
     }
     match kind {
         Some(Kind::Knob { at, from, signed }) => {
-            let (text, unit) = brief(&text, signed);
+            let text = brief(&text, signed);
             let (turned, reset, typed, held) = (address.clone(), address.clone(), address.clone(), address.clone());
             let (turn, back, hold) = (wired.clone(), wired.clone(), wired);
             rsx! {
                 Knob {
-                    id: address, name, text, unit, at, from, size, light, pale,
+                    id: address, name, text, at, from, size, light,
                     on_turn: move |at| turn.turn(&turned, at),
                     on_hold: move |on| hold.hold(on.then_some(&held)),
                     on_reset: move |()| back.reset(&reset),
@@ -224,14 +217,14 @@ fn ControlCell(
         Some(Kind::Switch { on }) => {
             let to = if on { 0.0 } else { 1.0 };
             let id = address.clone();
-            rsx! { Key { address: id, name, text, on, size, pale, light, on_press: move |()| wired.set(&address, to) } }
+            rsx! { Key { address: id, name, text, on: Some(on), size, light, on_press: move |()| wired.set(&address, to) } }
         }
         Some(Kind::Choice { at, names }) => {
             let id = address.clone();
             // One of two is the other when it's pressed.
             let two = names.len() == 2;
             rsx! {
-                Key { address: id, name, text, opens: !two, size, pale, light,
+                Key { address: id, name, text, opens: !two, size, light,
                     on_press: move |()| if two { wired.set(&address, 1.0 - at as f64) } else { sheet.set(Some(address.clone())) },
                 }
             }
@@ -240,37 +233,40 @@ fn ControlCell(
     }
 }
 
-/// A cell that is pressed: what it is at, on a cap as high as a finger.
+/// A cell that is pressed: what it is at, in plain words as high as a finger.
 #[component]
 fn Key(
     address: String,
     name: String,
     text: String,
-    #[props(default)] on: bool,
+    /// A switch, and how it is.
+    on: Option<bool>,
     /// It opens a list.
     #[props(default)]
     opens: bool,
     size: f64,
     light: String,
-    pale: String,
     on_press: EventHandler<()>,
 ) -> Element {
-    let cap = if on {
-        format!("background:{light}2e; border-color:{light}; color:{pale};")
-    } else {
-        String::new()
+    let colour = match on {
+        Some(true) => format!("color:{light};"),
+        Some(false) => "color:#ffffff6b;".to_owned(),
+        None => String::new(),
     };
-    let letters = if text.chars().count() > 9 { 11.5 } else { 13.5 };
+    let letters = match text.chars().count() {
+        0..=9 => 0.155,
+        _ => 0.13,
+    } * size;
     rsx! {
         button { class: "pf-key", "data-phone-key": "{address}", "data-phone-value": "{text}", aria_label: "{name}: {text}", onclick: move |_| on_press.call(()),
-            div { class: "pf-dial", style: "width:100%; height:{size}px;",
-                div { class: "pf-press", style: "font-size:{letters}px; {cap}", span { "{text}" }
+            div { class: "pf-dial", style: "width:100%; height:{size * TALL}px;",
+                div { class: "pf-press", style: "font-size:{letters:.1}px; {colour}", span { "{text}" }
                     if opens {
-                        svg { width: "10", height: "6", view_box: "0 0 10 6", path { d: "M1 1L5 5L9 1", stroke: "#8494b0", stroke_width: "1.6", fill: "none", stroke_linecap: "round" } }
+                        svg { width: "10", height: "6", view_box: "0 0 10 6", path { d: "M1 1L5 5L9 1", stroke: "#ffffff", stroke_opacity: "0.42", stroke_width: "1.6", fill: "none", stroke_linecap: "round" } }
                     }
                 }
             }
-            span { class: "pf-name", style: "font-size:{(size * 0.155).clamp(12.0, 16.0)}px;", "{name}" }
+            span { class: "pf-name", style: "font-size:{caption(size)}px;", "{name}" }
         }
     }
 }
@@ -282,7 +278,7 @@ pub(super) fn Choices(
     address: String,
     held: Held,
     seen: Seen,
-    pale: String,
+    light: String,
     wired: Wired,
     on_close: EventHandler<()>,
 ) -> Element {
@@ -308,7 +304,7 @@ pub(super) fn Choices(
             div { class: "pf-sheet-name", "{name}" }
             div { class: "pf-list", style: "grid-template-columns:repeat({columns}, minmax(0,1fr));",
                 for (n, choice) in names.into_iter().enumerate() {
-                    button { key: "{n}", "data-phone-choice": "{choice}", aria_pressed: "{n == at}", class: if n == at { "on" }, style: if n == at { "color:{pale};" },
+                    button { key: "{n}", "data-phone-choice": "{choice}", aria_pressed: "{n == at}", class: if n == at { "on" }, style: if n == at { "color:{light};" },
                         onclick: {
                             let (wired, address) = (wired.clone(), address.clone());
                             move |_| {

@@ -16,6 +16,14 @@ const TWICE: Duration = Duration::from_millis(320);
 /// Held still so long, the value is typed.
 const STILL: Duration = Duration::from_millis(480);
 
+/// How high a knob is by its width: its ring is open below.
+pub(super) const TALL: f64 = 0.8;
+
+/// The letters of its name, px.
+pub(super) fn caption(size: f64) -> f64 {
+    (size * 0.125).clamp(12.0, 15.0)
+}
+
 /// A finger on it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Finger {
@@ -31,19 +39,17 @@ struct Finger {
 
 /// The knob called `name` at `at`, 0 to 1, `size` px across with its name
 /// under it. `from` is where its light starts; `glow`, 0 to 1, how much of
-/// it is behind the cap. A press without a slide is `on_press`; where that
+/// it is behind the cap, on which `text` stands. A press without a slide is `on_press`; where that
 /// isn't asked for, the second of two is `on_reset`.
 #[component]
 pub fn Knob(
     id: String,
     name: String,
     text: String,
-    #[props(default)] unit: String,
     at: f64,
     #[props(default)] from: f64,
     size: f64,
     light: String,
-    pale: String,
     #[props(default)] glow: f64,
     on_turn: EventHandler<f64>,
     #[props(default)] on_hold: Option<EventHandler<bool>>,
@@ -66,8 +72,13 @@ pub fn Knob(
         }
     });
     let held = finger.read().is_some_and(|finger| finger.sliding);
-    let (cap, letters) = (size * 0.61, size * if text.chars().count() > 5 { 0.125 } else { 0.15 });
-    let caption = (size * 0.155).clamp(12.0, 16.0);
+    let cap = size * 0.61;
+    let letters = size
+        * match text.chars().count() {
+            0..=5 => 0.155,
+            6 | 7 => 0.13,
+            _ => 0.108,
+        };
     rsx! {
         div {
             class: "pf-knob",
@@ -76,7 +87,7 @@ pub fn Knob(
             "data-pointer-capture": "",
             role: "slider",
             aria_label: "{name}",
-            aria_valuetext: "{text} {unit}",
+            aria_valuetext: "{text}",
             onpointerdown: move |event: PointerEvent| {
                 event.prevent_default();
                 event.stop_propagation();
@@ -133,16 +144,11 @@ pub fn Knob(
                     hold(false);
                 }
             },
-            div { class: "pf-dial", style: "width:{size}px; height:{size}px;",
+            div { class: "pf-dial", style: "width:{size}px; height:{size * TALL}px;",
                 Arc { size, at, from, light: light.clone(), glow: if held { 1.0 } else { glow } }
-                div { class: "pf-cap", style: "width:{cap}px; height:{cap}px; left:{(size - cap) / 2.0}px; top:{(size - cap) / 2.0}px;",
-                    span { class: "v", style: "font-size:{letters}px;", "{text}" }
-                    if !unit.is_empty() {
-                        span { class: "u", style: "font-size:{size * 0.105}px; color:{pale};", "{unit}" }
-                    }
-                }
+                div { class: "pf-cap", style: "width:{cap}px; height:{cap}px; left:{(size - cap) / 2.0}px; top:{(size * TALL - cap) / 2.0}px; font-size:{letters}px;", "{text}" }
             }
-            span { class: "pf-name", style: "font-size:{caption}px;", "{name}" }
+            span { class: "pf-name", style: "font-size:{caption(size)}px;", "{name}" }
         }
     }
 }
@@ -168,13 +174,13 @@ fn Arc(size: f64, at: f64, from: f64, light: String, glow: f64) -> Element {
     let (bead_x, bead_y) = on(at, lit);
     let wide = size * 0.038;
     rsx! {
-        svg { width: "{size}", height: "{size}", view_box: "0 0 {size} {size}",
+        svg { width: "{size}", height: "{size}", view_box: "0 0 {size} {size}", style: "top:{size * (TALL - 1.0) / 2.0}px;",
             if glow > 0.01 {
                 for (n, share) in [(1, 0.5), (2, 0.28), (3, 0.14)] {
                     circle { key: "{n}", cx: "{middle}", cy: "{middle}", r: "{cap + size * 0.055 * f64::from(n)}", fill: "{light}", fill_opacity: "{share * glow * 0.5:.3}" }
                 }
             }
-            path { d: ring(0.0, 1.0, all), fill: "none", stroke: "#22304a", stroke_width: "1.5", stroke_linecap: "round" }
+            path { d: ring(0.0, 1.0, all), fill: "none", stroke: "#ffffff", stroke_opacity: "0.12", stroke_width: "1.5", stroke_linecap: "round" }
             if let Some(path) = path {
                 for (n, more, share) in [(1, 13.0, 0.05), (2, 9.0, 0.09), (3, 5.5, 0.16), (4, 2.5, 0.3)] {
                     path { key: "{n}", d: "{path}", fill: "none", stroke: "{light}", stroke_width: "{wide + more * size / 98.0:.2}", stroke_opacity: "{share}", stroke_linecap: "round" }

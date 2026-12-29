@@ -135,7 +135,7 @@ pub fn comp() -> Pro {
         scene,
         size: (Screen::DESK.w, Screen::DESK.h),
         sizes: vec![Drawn::tablet(on(Screen::TABLET).0), crate::eclipse_strip::comp()],
-        phone: Some((phone::drawn(&mut Sheet::new(NS, comp::parameters())), phone::controls())),
+        phone: Some((phone::drawn(), phone::controls())),
         controls: sheet.controls,
         views: sheet.views,
         meters: feeds

@@ -174,19 +174,23 @@ threshold and a ratio), each through its own law.
 A Pro has a second form for a phone: a **picture** that is played with the
 fingers, and under it **pages of knobs**, four across. The picture is the
 package's drawing for `place phone` (402 × 240, on the page's own dark
-ground: no header, no knobs); the pages are data in the manifest, drawn by
+ground, into which it fades: no header, no knobs); the pages are data in the manifest, drawn by
 the phone's page itself, so every effect's look and work alike. A cell names
 a control of the package: its range, its choices and what it writes are the
-control's own, so a phone and a desk turn the same thing.
+control's own, so a phone and a desk turn the same thing. Only the names of
+its choices may be shorter here (`says`).
+
+It is quiet: nothing has a box, the one colour is what is lit, a cap says its
+number alone, and the unit is said while it is held.
 
 ```styx
 sizes ({place phone, document phone.frame, size (402 240)})
 phone {
-    light "#ffc928", pale "#fff0c2"            // the knobs' light, and nearly white
+    light "#ffc928"                            // the effect's one colour
     bands ({name Band, most 6, count "comp/bands", picked "comp/band", tint {…}})  // what the picture has several of
     pages (
         {name Band, of Band, cells ({at "comp/mb_threshold_{n}", name Threshold} …)}  // {n}: the picked one
-        {name Main, cells ({at "comp/threshold", name Threshold} {at "comp/ratio", name Ratio} …),
+        {name Main, cells ({at "comp/threshold", name Threshold} {at "comp/panmode", name "Pans are", says (Centre Sides)} …),
          when ({at "comp/bands", is (0)})}     // there while this holds
         {name "Key EQ", each ({name Point, most 6}), cells ({at "comp/scfreq_{n}", name Frequency} …)}
     )
