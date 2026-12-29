@@ -247,8 +247,8 @@ fn Panel() -> Element {
                             let recall = Edit::RecallSnapshot { id, scope: scope.clone(), only: Some(only.clone()) };
                             rsx! {
                                 div { key: "{id.0}", class: "fts-w-row",
-                                    span { class: "fts-w-row-name",
-                                        "{title} "
+                                    div { class: "fts-w-row-name", style: "display:flex; align-items:center; gap:6px; flex-wrap:wrap;",
+                                        span { "{title}" }
                                         match here.filter(|(head, _)| *head == id) {
                                             Some((_, true)) => rsx! { span { class: "fts-w-here", "data-version-here": "{id.0}", "The mix is here" } },
                                             Some(_) => rsx! { span { class: "fts-w-note", "data-version-left": "{id.0}", "The mix has changed since" } },

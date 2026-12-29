@@ -1455,10 +1455,11 @@ fn the_snapshot_the_mix_is_at_is_marked_and_the_name_field_stays() {
     };
     let louder = |gain| mixer::MixerAction::SetVolume { id: KICK.into(), gain }.into();
     window.in_runtime(|| {
-        screen.run_action(take(1, "Before"));
+        screen.run_request(take(1, "Before")).unwrap();
         screen.run_command(key_bindings::Command::MixVersions);
     });
     settle(&mut window, 200.);
+    assert_eq!(studio.borrow().project().at_snapshot(), Some((mix_snapshot::SnapshotId(1), true)));
     let field = window.find("[data-version-name]").expect("the name's field");
     let marked = |window: &headless_window::Headless| {
         let is = |mark: &str| window.find(&format!("[data-version-{mark}]")).is_some();
@@ -1468,7 +1469,7 @@ fn the_snapshot_the_mix_is_at_is_marked_and_the_name_field_stays() {
     window.in_runtime(|| screen.run_action(louder(0.25)));
     settle(&mut window, 300.);
     assert_eq!(marked(&window), [false, true, false, false], "changed since");
-    window.in_runtime(|| screen.run_action(take(2, "Louder")));
+    window.in_runtime(|| screen.run_request(take(2, "Louder")).unwrap());
     settle(&mut window, 400.);
     assert_eq!(marked(&window), [false, false, true, false]);
     assert_eq!(window.find("[data-version-name]"), Some(field), "where it was, with a row more");
