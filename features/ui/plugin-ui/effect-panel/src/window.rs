@@ -711,7 +711,7 @@ pub fn EffectPanel(
     } else {
         "width:100%;height:100%;".to_owned()
     };
-    let over_control = entry.read().is_some().then(|| entry_at()).map_or_else(String::new, |(x, y)| {
+    let over_control = entry.read().is_some().then(|| *entry_at.read()).map_or_else(String::new, |(x, y)| {
         let (x, y) = ((x - 44.0).max(0.0), (y - 15.0).max(0.0));
         format!("position:absolute; z-index:20; left:{x}px; top:{y}px; width:88px; height:30px; box-sizing:border-box; padding:5px 10px; background:#ececec; color:#0a0a0a; border:0; border-radius:7px; outline:none; font-size:14px; font-weight:600;")
     });
