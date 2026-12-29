@@ -220,6 +220,7 @@ pub(crate) fn Progress(width: f64) -> Element {
         }
     };
     let song = place.song.read();
+    let names = names(&song, room);
     rsx! {
         div { class: "st-progress",
             onpointermove: move |event| {
@@ -250,10 +251,10 @@ pub(crate) fn Progress(width: f64) -> Element {
                     }
                 },
                 if song.sections.is_empty() { i { class: "none", style: "left:0; width:100%" } }
-                for (n, section) in song.sections.iter().enumerate() {
+                for (n, (section, name)) in song.sections.iter().zip(names).enumerate() {
                     i { key: "{n}", class: if on() == Some(n) { "on" }, "data-touch-progress-section": "{section.name}",
                         style: "--c:{section.colour}; left:{section.from * 100.0}%; width:calc({section.width() * 100.0}% - 2px)",
-                        {named(&section.name, section.width(), room)}
+                        "{name}"
                     }
                 }
                 b { "data-touch-through": "{through}", style: "left:{through() * 100.0}%" }
@@ -264,16 +265,24 @@ pub(crate) fn Progress(width: f64) -> Element {
     }
 }
 
-/// A section's name on a piece `share` (0 to 1) of a bar `room` px wide: all
-/// of it, its short form, or none.
-pub fn named(name: &str, share: f64, room: f64) -> String {
-    let brief = short(name);
+/// The sections' names on a bar `room` px wide, all of one kind: whole where
+/// every one fits, else each in its short form, or none where not even that
+/// fits.
+pub fn names(song: &Song, room: f64) -> Vec<String> {
     // Its letters are a little wider than the ones `label` counts.
     let room = room / 1.15;
-    label(name, share, room)
-        .or_else(|| label(&brief, share, room))
-        .unwrap_or_default()
-        .to_owned()
+    let whole = song
+        .sections
+        .iter()
+        .all(|section| section.name.is_empty() || label(&section.name, section.width(), room).is_some());
+    let name = |section: &progress_view_model::Section| {
+        if whole {
+            return section.name.clone();
+        }
+        let brief = short(&section.name);
+        label(&brief, section.width(), room).unwrap_or_default().to_owned()
+    };
+    song.sections.iter().map(name).collect()
 }
 
 #[component]

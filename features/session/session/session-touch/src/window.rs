@@ -60,9 +60,25 @@ fn playing_feeds() -> crate::Feeds {
     ]
 }
 
+/// Its sections in the colours a person gives them.
+fn coloured(project: ProjectState) -> ProjectState {
+    let regions = project.marks.regions().to_vec();
+    regions.iter().fold(project, |project, region| {
+        let color = match region.name.split(' ').next() {
+            Some("Verse") => 0x2f_9e_6e,
+            Some("Chorus") => 0x2f_6f_ee,
+            Some("Bridge") => 0x9b_59_e0,
+            _ => 0x4f_7f_a8,
+        };
+        let id = region.id;
+        let paint = marker::MarkerAction::SetRegionColor { id, color: Some(color) };
+        project.apply(&paint.into()).expect("a colour")
+    })
+}
+
 /// The band's song, a compressor and an EQ on the bass.
 fn with_effects() -> ProjectState {
-    let project = view_fixtures::named("band").expect("the band").project;
+    let project = coloured(view_fixtures::named("band").expect("the band").project);
     let bass = project.tracks.all().iter().find(|track| track.name == "Bass").expect("a bass").id;
     ["fts:comp", "fts:eq"].iter().fold(project, |project, effect| {
         let owner = effect_chains::Owner::Track(bass);

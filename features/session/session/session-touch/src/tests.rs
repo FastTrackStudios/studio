@@ -17,7 +17,7 @@ use track::{Track, TrackAction, TrackId};
 use transport::TransportAction;
 
 use crate::arrange::{Block, Pinch, flags, in_sight, is_tap, lanes, shape, ticks, zoomed};
-use crate::bars::{landing, named, position};
+use crate::bars::{landing, names, position};
 use crate::effect::{Graph, Shown};
 use crate::far::{Far, is_down};
 use crate::frame::{FxDepth, Kept, Mode, Page, Slots, beside, standing};
@@ -193,10 +193,34 @@ fn a_finger_let_go_along_the_song_lands_on_a_bar() {
 }
 
 #[test]
-fn a_sections_name_is_whole_or_short_or_not_there() {
-    assert_eq!(named("Verse 1", 0.25, 380.0), "Verse 1");
-    assert_eq!(named("Verse 1", 0.12, 380.0), "VS 1");
-    assert_eq!(named("Verse 1", 0.05, 380.0), "");
+fn the_sections_names_are_all_whole_or_all_short() {
+    let part = |id, start, end, name: &str| Region::new(MarkId(id), start, end, name);
+    let named = |parts: [Region; 3], room| {
+        let add = |region| MarkerAction::AddRegion { region }.into();
+        let mut project = ProjectState::default();
+        for region in parts {
+            project = project.apply(&add(region)).expect("it's added");
+        }
+        names(&song(&project), room)
+    };
+    let even = || {
+        [
+            part(1, 0.0, 10.0, "Verse 1"),
+            part(2, 10.0, 20.0, "Chorus"),
+            part(3, 20.0, 30.0, "Bridge"),
+        ]
+    };
+    assert_eq!(named(even(), 380.0), ["Verse 1", "Chorus", "Bridge"]);
+    assert_eq!(named(even(), 150.0), ["VS 1", "CH", "BR"]);
+    // One that has no room makes them all short; one with none at all is bare.
+    let brief = [
+        part(1, 0.0, 2.0, "Intro"),
+        part(2, 2.0, 16.0, "Chorus"),
+        part(3, 16.0, 30.0, "Your turn"),
+    ];
+    assert_eq!(named(brief, 380.0), ["IN", "CH", "Your turn"]);
+    let sliver = [part(1, 0.0, 0.5, "Intro"), part(2, 0.5, 16.0, "Chorus"), part(3, 16.0, 30.0, "")];
+    assert_eq!(named(sliver, 380.0), ["", "CH", ""]);
 }
 
 #[test]
