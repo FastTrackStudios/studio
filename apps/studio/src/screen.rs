@@ -146,8 +146,8 @@ impl Renders {
 }
 
 /// A panel its key hid, and the layout on show when it did: the
-/// screenset and form class it was hidden in, and the layout to put back
-/// there, the panel where it was and the room it had.
+/// screenset and form class it was hidden in, and the layout that says
+/// where the panel was there and the room it had.
 #[derive(Debug, Clone)]
 struct Hidden {
     kind: String,
@@ -1949,8 +1949,8 @@ impl Screen {
 
     /// A panel of `kind` shown in this window, or hidden. Hidden, the
     /// panels beside it take its room; shown again in the same screenset
-    /// (and form class), the layout it was hidden from comes back, the
-    /// panel where it was. Anywhere else it opens where its kind lives.
+    /// (and form class), it's where it was, and what was closed or moved
+    /// meanwhile stays so. Anywhere else it opens where its kind lives.
     /// Where it's all the middle holds (the mixer in Mix), hiding it shows
     /// the arrangement, the Session screenset's, and never an empty window.
     pub fn toggle_panel(&self, kind: &str) -> Result<(), String> {
@@ -2012,14 +2012,15 @@ impl Screen {
                 class,
                 layout,
             });
-        } else if let Some(at) = hidden
-            .iter()
-            .position(|each| each.kind == kind && each.set == set && each.class == class)
-        {
-            let back = hidden.remove(at).layout;
-            dock.edit(|space| *space = back);
-        } else if !dock.toggle_kind(kind) {
-            return Err(format!("this window has no {kind} to show"));
+        } else {
+            let was = hidden
+                .iter()
+                .position(|each| each.kind == kind && each.set == set && each.class == class)
+                .map(|at| hidden.remove(at).layout);
+            let back = was.is_some_and(|was| dock.edit(|space| space.put_back(kind, &was)));
+            if !back && !dock.toggle_kind(kind) {
+                return Err(format!("this window has no {kind} to show"));
+            }
         }
         drop(hidden);
         self.redraw();
