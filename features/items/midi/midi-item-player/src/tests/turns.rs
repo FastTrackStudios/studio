@@ -52,26 +52,36 @@ fn alternates(notes: &[Span], of: usize) -> Vec<usize> {
     notes.iter().map(play).collect()
 }
 
-/// Of `notes`, how many play what the last of their strength did.
-fn repeats(notes: &[Span], of: usize) -> usize {
+/// The hits of `notes` that play what the last of their strength did, each
+/// with that one.
+fn repeats(notes: &[Span], of: usize) -> Vec<(usize, usize)> {
     let played = alternates(notes, of);
     let strength = |loud: bool| {
-        let these = notes.iter().zip(&played).filter(move |(note, _)| hard(note.velocity) == loud);
-        let these: Vec<usize> = these.map(|(_, played)| *played).collect();
-        these.windows(2).filter(|pair| pair[0] == pair[1]).count()
+        let these: Vec<usize> = (0..notes.len()).filter(|&n| hard(notes[n].velocity) == loud).collect();
+        let pairs: Vec<(usize, usize)> = these.windows(2).map(|pair| (pair[0], pair[1])).collect();
+        pairs.into_iter().filter(|(last, this)| played[*last] == played[*this])
     };
-    strength(true) + strength(false)
+    strength(true).chain(strength(false)).collect()
+}
+
+/// Where turns begin again, the first hit left out.
+fn begins(notes: &[Span]) -> Vec<usize> {
+    let goes_on = |n: usize| notes[n - 1].turn.next(notes[n - 1].velocity) == Some(notes[n].turn);
+    (1..notes.len()).filter(|&n| !goes_on(n)).collect()
 }
 
 #[test]
 fn no_alternate_is_played_twice_in_a_row() {
     let notes = notes(&steady(2_000));
     for of in 3..=8 {
-        assert_eq!(repeats(&notes, of), 0, "{of} alternates");
+        assert_eq!(repeats(&notes, of), [], "{of} alternates");
     }
-    // Two can't always be told apart where turns begin again, about every
-    // twenty hits.
-    assert!(repeats(&notes, 2) < 100, "{} of 2,000", repeats(&notes, 2));
+    // Two can't always be told apart where turns begin again, and only there.
+    let begins = begins(&notes);
+    assert!(begins.len() < 2_000 / 12);
+    for (last, this) in repeats(&notes, 2) {
+        assert!(begins.iter().any(|n| (last + 1..=this).contains(n)), "hits {last} and {this}");
+    }
 }
 
 /// The hits `edit` changed, taken away or put in at the song's beginning.
@@ -114,7 +124,7 @@ fn turns_begin_again_after_the_longest_pause() {
         .map(|n| (n, (n + n / 8 * 16) as i64 * STEP + [0, 7, -5, 3][n as usize % 4], 100))
         .collect();
     let notes = notes(&hits);
-    let begins: Vec<usize> = (1..80).filter(|&n| notes[n - 1].turn.next(100) != Some(notes[n].turn)).collect();
+    let begins = begins(&notes);
     assert!(!begins.is_empty());
     assert!(begins.iter().all(|n| n % 8 == 0), "{begins:?}");
 }
@@ -152,7 +162,7 @@ fn laps_differ_and_stay() {
     looped.loop_source = true;
     let notes = of(&[looped.clone()]).notes;
     assert!(notes.len() > 100);
-    assert_eq!(repeats(&notes, 4), 0);
+    assert_eq!(repeats(&notes, 4), []);
     assert_eq!(of(&[looped]).notes, notes);
 }
 
@@ -182,8 +192,7 @@ fn runs_are_neither_short_nor_long() {
     for (name, at) in [("slowing", &slowing as &dyn Fn(u64) -> u64), ("uneven", &steps)] {
         let hits: Vec<Hit> = (0..200).map(|n| (n, at(n) as i64, 100)).collect();
         let notes = notes(&hits);
-        let begins = (1..notes.len()).filter(|&n| notes[n - 1].turn.next(100) != Some(notes[n].turn));
-        let begins: Vec<usize> = [0].into_iter().chain(begins).collect();
+        let begins: Vec<usize> = [0].into_iter().chain(begins(&notes)).collect();
         let lengths: Vec<usize> = begins.windows(2).map(|pair| pair[1] - pair[0]).collect();
         assert!(begins.len() > 5, "{name}: {begins:?}");
         assert!(lengths.iter().all(|length| (12..=24).contains(length)), "{name}: {lengths:?}");

@@ -3,10 +3,12 @@
 //! brings none and keeps the engine's own count, which a song's notes leave
 //! as it was.
 
+use std::ops::RangeInclusive;
+
 use midi::Turn;
 
 use super::{SampleEngine, TUNE_RNG_SEED};
-use crate::spec::ArticulationSpec;
+use crate::spec::{ArticulationKind, ArticulationSpec};
 
 impl SampleEngine {
     /// The next note-on is `turn`'s, and so is its key-up. `None`: played
@@ -50,6 +52,19 @@ impl SampleEngine {
         (self.tune_rng, self.zone_rr_random_state) = draws;
         self.turn = outer;
         self.forced_rr = forced;
+    }
+
+    /// Which of the `of` zones of one layer a note plays, from 0, where it
+    /// brought a turn and `rr` is that turn's plain count. The others of its
+    /// strength are struck within `band` (the zones' velocities) and, for a
+    /// short, play the same recorded dynamic.
+    pub(super) fn layer_turn(&self, articulation: &str, rr: usize, band: &RangeInclusive<u8>, of: usize) -> Option<usize> {
+        let turn = self.turn.filter(|turn| turn.number() == rr)?;
+        let spec = self.patch.spec.articulation(articulation);
+        let short = spec.filter(|spec| matches!(spec.kind, ArticulationKind::Short | ArticulationKind::OneShot));
+        let dynamic = |velocity| short.map(|short| strength(short, velocity));
+        let own = dynamic(self.last_velocity);
+        Some(turn.alternate(of, |other| band.contains(&other) && dynamic(other) == own))
     }
 
     /// Which of a short's `of` alternates it plays at `velocity`, from 0,
