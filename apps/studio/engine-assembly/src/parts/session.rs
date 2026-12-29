@@ -374,25 +374,26 @@ impl Engine {
                 path.parent().unwrap_or(Path::new("."))
             };
             self.loading.reading_folder(folder);
-            let another = new_document && self.opens_another(folder);
+            let opened = self.opens_another(folder);
+            let another = new_document && opened;
             if in_window.is_some() {
                 self.opens_at(if another { 0.0 } else { self.playhead() });
             }
             let was = self.song_opens_in(folder);
-            let opened = {
+            let how = {
                 // A recording just stopping is put in its song first.
                 let _step = self.recording_step();
-                self.comes_in_place(another, in_window);
+                self.comes_in_place(another, opened, in_window);
                 self.session.open(path)
             };
             // One that doesn't open leaves the song open its own media.
-            let opened = opened.inspect_err(|_| {
+            let how = how.inspect_err(|_| {
                 self.in_place.is_not();
                 self.media_in(&was);
             })?;
             // The mix followed it from its folder as it came in place.
             self.followed_open.store(self.session.opens(), std::sync::atomic::Ordering::Release);
-            let (how, actions) = SessionOpened::of(opened);
+            let (how, actions) = SessionOpened::of(how);
             // Its on-open steps: the venue paired, the drums' markers made
             // hit items (as every other way a song opens).
             self.song_opened_if_new();
@@ -422,6 +423,8 @@ impl Engine {
         let was = self.song_opens_in(path.parent().unwrap_or(Path::new("")));
         // File > Open and imports over an automatically kept song both
         // leave the previous history and save destination behind.
+        let into_nothing = self.session.folder().is_none() && self.project.state().tracks.is_empty();
+        let opened = new_document || into_nothing || self.is_kept_here();
         if new_document || self.is_kept_here() {
             {
                 let _step = self.recording_step();
@@ -433,7 +436,7 @@ impl Engine {
         }
         let mut actions = self.project.state().clearing_actions();
         actions.extend(building);
-        self.comes_in_place(new_document, in_window);
+        self.comes_in_place(new_document, opened, in_window);
         self.filled_by(|| self.project.execute_all(actions)).inspect_err(|_| {
             self.in_place.is_not();
             self.media_in(&was);
@@ -456,6 +459,7 @@ impl Engine {
             self.session.create(folder)
         };
         let (how, _) = SessionOpened::of(made?);
+        self.song_transport.made();
         // Opened as every song is (nothing to move in an empty one): what
         // is put in it later isn't taken for a song just opened.
         self.song_opened_if_new();
@@ -546,9 +550,15 @@ impl Engine {
         self.session.once_written(then);
     }
 
-    /// Location and version of the read-only opening display.
-    pub fn picture_cache(&self) -> Option<(std::path::PathBuf, String)> {
-        self.session.picture_cache()
+    /// Whether the song open has all that a copy of it at `version` had: not,
+    /// it's another song. `Pending` while it's being changed; never waits.
+    pub fn has_version(&self, version: &sync::Version) -> std::task::Poll<bool> {
+        self.session.has(version)
+    }
+
+    /// This computer's folder for what was worked out of songs' files.
+    pub fn reads_folder(&self) -> Option<std::path::PathBuf> {
+        self.session.reads_folder()
     }
 
     /// The session folder open, if one is.

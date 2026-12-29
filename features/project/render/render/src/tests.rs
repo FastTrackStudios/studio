@@ -198,6 +198,33 @@ fn a_span_a_selection_a_marker_and_a_region() {
     assert_eq!(range_of(Range::TimeSelection, at), (6.0, 9.0));
 }
 
+/// A folder given as a whole path is where the files go, on any system; any
+/// other counts from the song's.
+#[test]
+fn a_whole_path_is_a_folder_of_its_own() {
+    let (tracks, marks) = (tracks(), Marks::default());
+    let made = |folder: &str| {
+        let request = RenderRequest {
+            naming: Naming {
+                folder: folder.into(),
+                pattern: "Mix".into(),
+            },
+            ..RenderRequest::default()
+        };
+        plan(&request, song(&tracks, &marks, 1.0)).expect("planned").remove(0).path
+    };
+    for (folder, whole, path) in [
+        ("Renders", false, "Renders/Mix.wav"),
+        ("", false, "Mix.wav"),
+        ("/home/me/Desktop/", true, "/home/me/Desktop/Mix.wav"),
+        ("/", true, "/Mix.wav"),
+        ("D:\\Mixes", true, "D:\\Mixes/Mix.wav"),
+        ("\\\\server\\mixes", true, "\\\\server\\mixes/Mix.wav"),
+    ] {
+        assert_eq!((is_whole(folder), made(folder).as_str()), (whole, path), "{folder}");
+    }
+}
+
 #[test]
 fn names_are_made_safe_and_kept_apart() {
     assert_eq!(safe_name(" AC/DC: Back "), "AC-DC- Back");
@@ -301,8 +328,9 @@ fn what_cant_be_rendered_is_refused() {
         ..RenderRequest::default()
     };
     assert_eq!(refused(named("Renders", " ")), Err(RenderError::EmptyName));
-    assert_eq!(refused(named("../elsewhere", "x")), Err(RenderError::FolderOutside));
-    assert_eq!(refused(named("/tmp", "x")), Err(RenderError::FolderOutside));
+    for above in ["../elsewhere", "Renders/../..", "Renders\\..\\.."] {
+        assert_eq!(refused(named(above, "x")), Err(RenderError::FolderOutside), "{above}");
+    }
     let range = |range| RenderRequest {
         range,
         ..RenderRequest::default()

@@ -146,7 +146,8 @@ fn build(b: &mut Builder<'_>, on: Screen, root: NodeId, sheet: &mut Sheet) {
     let place = ((side + 8.0, g.row - 14.0 * k), 26.0 * k);
     deck.knob(b, root, (id::OUTPUT, "Output", "dB"), place, number(1, true));
     LOOK.header(b, root, on, "Unison", POWER);
-    LOOK.window(b, root, on, "Unison");
+    let heading = LOOK.window(b, root, on, "Unison");
+    LOOK.rest(b, heading, on);
     LOOK.footer(b, root, on);
     finish(b, g, root, above);
 }

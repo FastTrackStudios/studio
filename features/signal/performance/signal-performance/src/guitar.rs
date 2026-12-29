@@ -7,8 +7,9 @@ use signal::{Block, Chain, Layer};
 
 use crate::{Patch, PatchId, Playing, Profile, Stack, StackId, Switch, SwitchBank};
 
-/// The amp captures' folders under `captures`.
-const DELUXE: &str = "Fender Deluxe Reverb 1965";
+/// The amp captures' folders under `captures`, as the factory library has
+/// them (`apps/signal/factory-captures.txt`).
+const DELUXE: &str = "Deluxe + AC30";
 const DUMBLE: &str = "Dumble ODS";
 
 /// A choice's index in its engine's list (a block holds a choice as it).

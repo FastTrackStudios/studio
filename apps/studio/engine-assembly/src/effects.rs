@@ -309,6 +309,9 @@ pub fn by_its_processor(block: &Block, built_ins: &BuiltInsRef) -> bool {
         && block.module.is_none()
         && block.analysis.is_none();
     let contract = listed(block, built_ins);
+    if contract.is_none() && only_in_a_chain(block, built_ins) {
+        return false;
+    }
     // Signal's chain has no such block: a chain of it would play nothing of
     // it, for one name it can't read either.
     let only_here = contract.is_some() && !in_a_chain(block, built_ins);
@@ -324,6 +327,13 @@ pub fn by_its_processor(block: &Block, built_ins: &BuiltInsRef) -> bool {
 /// pad's hits play: the MIDI player's to read, not the sampler's.
 pub(crate) fn moves_a_hit(key: &str) -> bool {
     key.strip_prefix("align_ms_").is_some_and(|pad| pad.parse::<u8>().is_ok())
+}
+
+/// Whether `block` is a built-in only Signal's own chain makes (a cabinet):
+/// it has no processor of its own, with a file or without.
+fn only_in_a_chain(block: &Block, built_ins: &BuiltInsRef) -> bool {
+    let id = block.kind.processor();
+    id.format == Format::BuiltIn && !BLOCKS.contains(&id.id.as_str()) && in_a_chain(block, built_ins)
 }
 
 /// Whether Signal's own chain makes blocks of `block`'s kind.

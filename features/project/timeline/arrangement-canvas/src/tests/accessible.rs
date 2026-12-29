@@ -19,6 +19,7 @@ fn two_tracks() -> Lanes {
             values: Values::new().text("track.name", name),
             key: n as u64,
             meter: None,
+            at_height: None,
         });
         lanes.rows.push(Row {
             top: n as f64 * 71.0,

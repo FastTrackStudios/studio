@@ -21,17 +21,7 @@ use std::path::Path;
 
 use signal::{Chain, Patches};
 use signal_dsp::graph::{self, BuildOptions};
-use signal_dsp::host::{HostError, SignalHost};
-use signal_dsp::{BlockFactory, BuiltinFactory, Processor};
-
-/// Reads a block's files (a NAM capture, a cabinet IR) from the disk.
-struct Files;
-
-impl SignalHost for Files {
-    fn load_file(&self, asset: &signal::AssetRef) -> Result<Vec<u8>, HostError> {
-        std::fs::read(&asset.path).map_err(|e| HostError::NotFound(format!("{}: {e}", asset.path)))
-    }
-}
+use signal_dsp::{BlockFactory, BuiltinFactory, DiskHost, Processor};
 
 /// A patch, held back so that every patch of the rig is as late as the
 /// latest: a switch doesn't move the part in time, and the host is told one
@@ -129,7 +119,7 @@ impl Rig {
             max_block: max_block.min(signal_dsp::MAX_BLOCK),
             port: None,
             factories: &factories,
-            host: &Files,
+            host: &DiskHost,
         };
         let mut built = Vec::with_capacity(patches.patches.len());
         for (name, chain) in &patches.patches {
