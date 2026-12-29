@@ -141,6 +141,10 @@ if [ "$mode" = check ]; then
     exit 0
 fi
 
+# Signal's factory library is a resource (apps/signal/Dioxus.toml): its
+# captures first, as the Mac's.
+[ "$APP" != signal ] || "$ROOT/scripts/signal-factory-captures.sh" >&2
+
 cd "$ROOT/apps/$APP"
 # shellcheck disable=SC2046 # words, each an argument
 DX_NO_RUSTC_WRAPPER=1 "$dx" bundle --platform ios --renderer native --target "$target" \
@@ -164,6 +168,12 @@ if [ "$APP" = keyflow ]; then
     cp "$pack" "$app/piano/Salamander Grand.signalpack"
     cp "$ROOT/apps/keyflow/piano/NOTICE.txt" "$ROOT/licenses/CC-BY-3.0-Salamander-Grand-Piano.txt" "$app/piano/"
     echo "piano: $(shasum -a 256 "$app/piano/Salamander Grand.signalpack" | cut -c1-16)" >&2
+fi
+
+# Wherever dx put it, the app looks for it (apps/signal/src/factory.rs).
+if [ "$APP" = signal ]; then
+    factory="$(find "$app" -type d -name factory | head -1)"
+    "$ROOT/scripts/signal-factory-check.sh" "${factory:-$app/factory}" >&2
 fi
 
 # Signal and Keyflow have no stage, no lights and no bundled show: done once signed.

@@ -422,6 +422,10 @@ impl RigFiles for Files {
         captures
     }
 
+    fn has(&self, path: &str) -> bool {
+        Path::new(path).exists()
+    }
+
     fn captures_beside(&self, capture: &str) -> Vec<String> {
         let mut all: Vec<String> = Path::new(capture)
             .parent()

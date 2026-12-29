@@ -252,6 +252,8 @@ pub struct FakeFiles {
     /// What `profiles`, `captures` and `captures_beside` list.
     pub profiles: Vec<String>,
     pub captures: Vec<(String, String)>,
+    /// The files `has` says aren't here.
+    pub missing: Vec<String>,
 }
 
 impl FakeFiles {
@@ -280,6 +282,10 @@ impl RigFiles for FakeFiles {
 
     fn captures(&self) -> Vec<(String, String)> {
         self.captures.clone()
+    }
+
+    fn has(&self, path: &str) -> bool {
+        !self.missing.iter().any(|missing| missing == path)
     }
 
     fn captures_beside(&self, capture: &str) -> Vec<String> {

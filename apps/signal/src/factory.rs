@@ -191,6 +191,49 @@ mod tests {
         }
     }
 
+    /// The files `text` (a rig's or a preset's JSON) names in the captures
+    /// folder, as `<amp or pedal>/<file>`.
+    fn named(text: &str) -> std::collections::BTreeSet<String> {
+        let after = text.split(&format!("{}/", crate::import_old::CAPTURES_TOKEN)).skip(1);
+        after.filter_map(|rest| rest.split(['"', '\\']).next()).map(str::to_owned).collect()
+    }
+
+    /// Named by the built-in bass rig and not in the factory library yet
+    /// (#2518): its blocks say their file is missing.
+    const NOT_SHIPPED: [&str; 4] = [
+        "Aguilar Tone Hammer/Bethel tone hammer.nam",
+        "Aguilar Tone Hammer/Full Flat - Gain 5, Bass 5, Mid Level 5, Mid Freq 5, Treble 5.nam",
+        "JHS Kilt/JHS Kilt v1 Fuzz gain 3.nam",
+        "JHS Kilt/JHS Kilt v2 OD gain 5.nam",
+    ];
+
+    /// A built-in rig names only files the factory's presets name, which
+    /// every bundle is checked to have (`scripts/signal-factory-check.sh`):
+    /// one of its own would play without its amp wherever Signal is new.
+    #[test]
+    fn a_built_in_rig_names_only_files_that_ship() {
+        let factory = Path::new(env!("CARGO_MANIFEST_DIR")).join("factory");
+        let read = |rel: &String| std::fs::read_to_string(factory.join(rel)).unwrap();
+        let ships: std::collections::BTreeSet<String> = files(&factory)
+            .iter()
+            .filter(|rel| rel.ends_with(".json"))
+            .flat_map(|rel| named(&read(rel)))
+            .collect();
+        assert!(ships.len() > 90, "{} files", ships.len());
+        let mut missing = std::collections::BTreeSet::new();
+        for template in signal_performance::Template::ALL {
+            let rig = template.rig(template.name(), crate::import_old::CAPTURES_TOKEN);
+            missing.extend(named(&serde_json::to_string(&rig).unwrap()).difference(&ships).cloned());
+        }
+        assert_eq!(missing.into_iter().collect::<Vec<_>>(), NOT_SHIPPED);
+        // The rig a web page falls back on is served the Worship rig's files
+        // (`apps/signal/web-assembly/scripts/factory-into.sh`).
+        let worship = named(&read(&"profiles/Worship.json".to_owned()));
+        let guitar = signal_performance::worship_guitar(crate::import_old::CAPTURES_TOKEN);
+        let guitar = named(&serde_json::to_string(&guitar).unwrap());
+        assert!(guitar.is_subset(&worship), "{:?}", guitar.difference(&worship));
+    }
+
     #[test]
     fn the_factory_fills_in_updates_what_the_user_left_and_never_overwrites_their_edits() {
         let (factory, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
