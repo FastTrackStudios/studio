@@ -2,7 +2,9 @@
 //! in its loop and its placed taps.
 
 use super::*;
-use frame::embed::{Button, Pointer};
+use crate::surface::KeyPress;
+use frame::embed::{Button, Modifiers, Pointer};
+use frame::surface::runtime::Key;
 
 /// The desk's lane: a bar across, the left side up from the middle and the
 /// right side down, the sound's own level at either edge.
@@ -111,4 +113,107 @@ fn a_double_click_puts_a_filter_in_the_loop_and_a_tap_on_the_trip() {
     assert_eq!(parameter(&made, "tap_on_1"), Some(1.0), "{made:?}");
     assert_eq!(parameter(&made, "taps"), Some(1.0), "and the taps are on: {made:?}");
     assert!(parameter(&made, "tap_time_1").is_some_and(|t| (t - 0.5).abs() < 0.03), "{made:?}");
+}
+
+#[test]
+fn delete_takes_a_picked_filter_or_tap_away_after_the_wheel_too() {
+    let library = library();
+    for (opens, at, on, wheels) in [
+        (None, (190.0, 230.0), "fb_on_1", "fb_q_1"),
+        (Some((37.0, 642.0)), (320.0, 222.0), "tap_on_1", "tap_pan_1"),
+    ] {
+        let mut held = effect_face::Held::new();
+        let mut panel = delay_pro(&library, &[]);
+        if let Some(opens) = opens {
+            panel.click(opens, 0.0);
+        }
+        let hear = |panel: &mut PanelSurface, held: &mut effect_face::Held, changes: Vec<Change>| {
+            for change in &changes {
+                if let Change::Parameter { id, value } = change {
+                    held.insert(id.clone(), *value);
+                }
+            }
+            panel.show(held);
+            changes
+        };
+        let made = twice(&mut panel, at);
+        hear(&mut panel, &mut held, made);
+        assert!(panel.has_picked(), "{on}: a new one is picked");
+        let wheel = Pointer::Wheel {
+            x: at.0,
+            y: at.1,
+            notches: 2.0,
+            mods: Modifiers::default(),
+        };
+        let mut turned = panel.pointer(wheel, 2000.0);
+        turned.extend(panel.poll(2500.0));
+        assert!(parameter(&turned, wheels).is_some(), "{turned:?}");
+        hear(&mut panel, &mut held, turned);
+        let press = KeyPress {
+            key: Key::Delete,
+            cap: None,
+            mods: Modifiers::default(),
+            repeats: false,
+        };
+        let gone = panel.key(press, 3000.0).unwrap_or_default();
+        assert_eq!(parameter(&gone, on), Some(0.0), "{on}: {gone:?}");
+    }
+}
+
+/// What `changes` do to `held`, the way a block takes them.
+fn after(held: &[(&'static str, f64)], changes: &[Change]) -> Vec<(&'static str, f64)> {
+    let ids = ["time_sync", "time_l", "time_r", "div_l", "div_r"];
+    let mut now = held.to_vec();
+    for id in ids {
+        if let Some(to) = parameter(changes, id) {
+            now.retain(|(at, _)| *at != id);
+            now.push((id, to));
+        }
+    }
+    now
+}
+
+#[test]
+fn sync_off_keeps_the_time_that_was_heard_and_on_takes_the_nearest_note() {
+    let library = library();
+    // Either side its own note, in a song at 160.
+    let notes = [("link", 0.0), ("div_l", 9.0), ("div_r", 6.0), (effect_face::TEMPO, 160.0)];
+    // Every one of the delay's faces with the switch, not only the Pro.
+    let faces: Vec<_> = library
+        .packages()
+        .iter()
+        .filter(|p| p.face.schema().effect == "delay")
+        .filter_map(|p| {
+            let switch = p
+                .face
+                .controls()
+                .iter()
+                .find(|c| c.writes.iter().any(|(id, _)| id == "time_sync"))?;
+            Some((p, switch.address.clone()))
+        })
+        .collect();
+    assert!(faces.len() > 5, "{}", faces.len());
+    for (package, switch) in faces {
+        let mut panel = PanelSurface::new(Arc::clone(package));
+        panel.show(&notes.iter().map(|(id, v)| ((*id).to_string(), *v)).collect());
+        // One press, one step: the switch and both times together.
+        let off = panel.typed(&switch, "0").unwrap();
+        assert_eq!(parameter(&off, "time_sync"), Some(0.0));
+        assert_eq!(parameter(&off, "time_l"), Some(187.5), "an eighth at 160");
+        assert_eq!(parameter(&off, "time_r"), Some(375.0), "a quarter at 160");
+        assert_eq!(written(&off), ["time_l", "time_r", "time_sync"]);
+        // Off again changes nothing it was set to since.
+        let mut held = after(&notes, &off);
+        panel.show(&held.iter().map(|(id, v)| ((*id).to_string(), *v)).collect());
+        assert_eq!(written(&panel.typed(&switch, "0").unwrap()), ["time_sync"]);
+        // And on: the same notes, or the nearest to a time in between.
+        let on = panel.typed(&switch, "1").unwrap();
+        assert_eq!((parameter(&on, "div_l"), parameter(&on, "div_r")), (Some(9.0), Some(6.0)));
+        held.retain(|(id, _)| *id != "time_l");
+        held.push(("time_l", 290.0));
+        panel.show(&held.iter().map(|(id, v)| ((*id).to_string(), *v)).collect());
+        let on = panel.typed(&switch, "1").unwrap();
+        assert_eq!(parameter(&on, "div_l"), Some(10.0), "290 ms is nearest a dotted eighth, 281");
+        assert_eq!(written(&on), ["div_l", "div_r", "time_sync"]);
+    }
 }
