@@ -315,6 +315,36 @@ mod tests {
         assert_eq!(kept.macros, now.macros);
     }
 
+    /// A knob turned on one screen, and what it moves set by hand on the
+    /// other: it is where it was turned to, and starts from what was set.
+    #[test]
+    fn a_macro_turned_here_keeps_the_middle_set_there() {
+        let knob = |value: f64, middle: f64| signal::Macro {
+            name: "Space".into(),
+            value: parameters::Normalized::new(value),
+            targets: vec![signal::MacroTarget {
+                lane: "a".into(),
+                block: "reverb".into(),
+                param: "mix".into(),
+                middle: Some(signal::Middle {
+                    knob: parameters::Normalized::new(0.5),
+                    value: middle,
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let with = |reverb: f64, knob: signal::Macro| Chain {
+            macros: vec![knob],
+            ..chain(reverb, 0.2)
+        };
+        let was = with(0.3, knob(0.5, 0.3));
+        let mine = with(0.4, knob(0.8, 0.3));
+        let now = with(0.35, knob(0.5, 0.35));
+        assert_eq!(merged(&mine, &was, &now).macros, [knob(0.8, 0.35)]);
+        assert_eq!(merged(&now, &was, &mine).macros, [knob(0.8, 0.35)], "the other way round");
+    }
+
     /// A patch made on the phone while a knob was turned at the device.
     #[test]
     fn a_patch_made_there_joins_the_knob_turned_here() {

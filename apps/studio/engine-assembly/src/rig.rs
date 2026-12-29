@@ -847,3 +847,72 @@ mod missing_files {
         assert!(!missing_capture(&signal::Block::signal("eq", "eq")));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use parameters::Normalized;
+    use signal::{Block, Chain, Layer, Macro, MacroMode, MacroTarget, Middle};
+
+    use super::same_but_values;
+
+    fn chain(knob: Macro) -> Chain {
+        Chain {
+            lanes: vec![Layer {
+                name: "a".into(),
+                blocks: vec![Block::signal("1", "comp")],
+                ..Layer::default()
+            }],
+            macros: vec![knob],
+            ..Chain::default()
+        }
+    }
+
+    fn knob(mode: MacroMode) -> Macro {
+        Macro {
+            name: "Punch".into(),
+            targets: vec![MacroTarget {
+                lane: "a".into(),
+                block: "1".into(),
+                param: "ratio".into(),
+                mode,
+                min: 1.0,
+                max: 8.0,
+                middle: (mode == MacroMode::Set).then(|| Middle {
+                    knob: Normalized::new(0.5),
+                    value: 2.0,
+                }),
+                ..MacroTarget::default()
+            }],
+            ..Macro::default()
+        }
+    }
+
+    /// Turning one writes its values and its middles, and nothing is built
+    /// for it; one that something runs for is another chain with another
+    /// target.
+    #[test]
+    fn a_macro_turned_goes_to_the_rig_that_runs() {
+        let was = chain(knob(MacroMode::Set));
+        let mut now = was.clone();
+        now.lanes[0].blocks[0].params.insert("ratio".into(), 4.0);
+        let turned = &mut now.macros[0];
+        (turned.value, turned.family) = (Normalized::new(0.6), "dynamics".into());
+        turned.targets[0].middle = Some(Middle {
+            knob: Normalized::new(0.5),
+            value: 3.0,
+        });
+        assert!(same_but_values(&was, &now));
+        now.macros.push(Macro {
+            name: "Even".into(),
+            ..knob(MacroMode::Set)
+        });
+        assert!(same_but_values(&was, &now), "one put in writes values too");
+
+        let was = chain(knob(MacroMode::Modulate));
+        let mut now = was.clone();
+        now.macros[0].value = Normalized::new(0.6);
+        assert!(same_but_values(&was, &now));
+        now.macros[0].targets[0].param = "attack".into();
+        assert!(!same_but_values(&was, &now));
+    }
+}

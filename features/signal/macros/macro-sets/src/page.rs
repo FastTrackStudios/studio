@@ -264,7 +264,8 @@ impl<'a> Offers<'a> {
         if effect == STRIP {
             return self.strips(moved);
         }
-        let is_its_own = moved.effect.is_none() && moved.when.is_empty() && moved.tracks.is_empty();
+        // One that only says when is about the recipe's own effects.
+        let is_its_own = moved.effect.is_none() && moved.tracks.is_empty();
         let elsewhere = || {
             let wanted = Wanted {
                 effect,
@@ -276,7 +277,12 @@ impl<'a> Offers<'a> {
             };
             self.effects.find(wanted, !self.set.own_only)
         };
-        let found: Vec<Found<'b>> = if is_its_own { found.to_vec() } else { elsewhere() };
+        let found: Vec<Found<'b>> = if is_its_own {
+            let fits = |found: &&Found<'b>| self.sets.is_any(&moved.when, found.block);
+            found.iter().filter(fits).copied().collect()
+        } else {
+            elsewhere()
+        };
         if moved.is_of_a_band() {
             // (Of each track its own.)
             let mut reserved = std::mem::take(&mut self.reserved);

@@ -181,12 +181,15 @@ fn one_with_a_place_of_its_own_stands_there() {
     }
 }
 
+/// It reads 100 % there, however much of it there is: up it goes to all of it.
 #[test]
 fn a_reverb_stands_in_the_middle_as_it_is_now() {
     let sets = sets();
-    let song = song().track("Kick").effect("reverb", &[("mix", 0.2), ("decay", 0.6)]);
-    let reverb = song.cell(&sets, "Kick", "Reverb");
-    assert!(close(reverb.knob.value.get(), 0.5));
-    let mix = |to: f64| song.turned("Kick", &reverb, to).value("1", "mix").expect("written");
-    assert!(close(mix(0.0), 0.0) && close(mix(1.0), 0.4));
+    for (now, most) in [(0.2, 0.4), (0.7, 1.0)] {
+        let song = song().track("Kick").effect("reverb", &[("mix", now), ("decay", 0.6)]);
+        let reverb = song.cell(&sets, "Kick", "Reverb");
+        let mix = |to: f64| song.turned("Kick", &reverb, to).value("1", "mix").expect("written");
+        assert!(close(mix(0.0), 0.0) && close(mix(1.0), most), "{now}");
+        assert!(close(reverb.knob.value.get(), 0.5), "{now}: {:?}", reverb.knob.value);
+    }
 }

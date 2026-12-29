@@ -26,7 +26,9 @@
 //                   track it is alone on (EQs beside it don't count)
 //   and of another effect, if it says so (one that isn't there is skipped;
 //   the macro is there when its first is):
-//   effect, when    as above
+//   effect          as above
+//   when            as above; of the macro's own effect where it names no other,
+//                   which is then moved so only while it is set like that
 //   tracks (a b)    on the tracks inside with one of these words in their name
 //   region Weight   of an EQ: that region's band; param is then a band's (gain)
 //   hz 57           of an EQ: the band at that place; with

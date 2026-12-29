@@ -80,6 +80,23 @@ fn every_region_that_is_named_is_the_instruments() {
     assert!(wrong.is_empty(), "{wrong:?}");
 }
 
+/// Both ends on one side of what is set now: unless it says so (`bend`), the
+/// end that comes back is held where the middle is.
+#[test]
+fn a_move_that_turns_back_says_so() {
+    let sets = Sets::factory();
+    let mut wrong = Vec::new();
+    for recipe in &sets.recipes {
+        for moved in recipe.moves.iter().filter(|moved| !moved.bend && moved.off.is_none()) {
+            let turns_back = |ends: &[f64], now: f64| matches!(ends, [low, high] if (low - now) * (high - now) > 0.0);
+            if turns_back(&moved.by, 0.0) || turns_back(&moved.times, 1.0) {
+                wrong.push(format!("{}: {}", recipe.id, moved.param));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
 #[test]
 fn a_persons_own_file_adds_a_set_or_takes_ones_place() {
     let mut sets = Sets::factory();

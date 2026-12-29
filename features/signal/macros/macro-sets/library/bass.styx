@@ -2,4 +2,4 @@
 // layer in it that is heard.
 name Bass
 profiles (bass)
-macros (bass-gate bass-even bass-even-full low-cut bass-weight bass-mud bass-thick bass-growl bass-clank bass-clank-open bass-drive bass-dirt regions sub punch bass-fizz duck peaks bass-far)
+macros (bass-even bass-gate low-cut bass-weight bass-growl bass-clank bass-drive bass-mud bass-thick bass-fizz duck)
