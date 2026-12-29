@@ -260,3 +260,17 @@ fn a_knob_turned_in_a_linked_module_is_kept_and_an_untouched_link_stays() {
     assert_eq!(again.playing_patch().chain, read.playing_patch().chain, "as it was left");
     assert_eq!(again.playing_patch().modules, [link("Reverb")]);
 }
+
+#[test]
+fn a_file_is_said_to_be_missing_only_when_its_known_to_be() {
+    let home = tempfile::tempdir().expect("a folder");
+    let files = Files::under(home.path().to_owned(), home.path().join("profiles/Mine.json"));
+    let here = home.path().join("amp.nam");
+    std::fs::write(&here, b"x").expect("written");
+    let has = |path: &std::path::Path| files.has(&path.display().to_string());
+    assert!(has(&here) && !has(&home.path().join("gone.nam")));
+    // By its place in the Signal home, as a panel's list names it.
+    assert!(!files.has("rig-library/guitar/models/No such amp.nam"));
+    // A host's own name for it says nothing of this machine.
+    assert!(files.has("rig-library:guitar/amp.nam"));
+}
