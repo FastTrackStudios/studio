@@ -57,6 +57,8 @@ pub enum Act {
     RowsTo(f32),
     /// An envelope lane as the drag on it would leave it, drawn live.
     Draft(Box<crate::envelope::Draft>),
+    /// A new track made in the panel: the window's, which selects it.
+    NewTrack(crate::gesture::NewTrack),
     /// Start typing this track's name (the view's own, never sent).
     Rename(TrackId),
     /// Start typing on a band under the ruler (a tempo, a meter, a key, a
@@ -2412,7 +2414,7 @@ impl Panel {
         let under = geometry.at(at);
         if under.iter().any(|anchor| anchor.kind == "tcp-empty") {
             return if clicks >= 2 {
-                Out::Commit(vec![Act::Edit(crate::gesture::add_track(&self.scene.borrow().project))])
+                Out::Commit(vec![Act::NewTrack(crate::gesture::add_track(&self.scene.borrow().project))])
             } else {
                 Out::Nothing
             };

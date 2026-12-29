@@ -12,7 +12,7 @@ use dioxus::prelude::*;
 use key_bindings::{Command, NewTracks};
 use project::{HistoryAction, Project as _, ProjectState};
 use track::{Track, TrackId};
-use workspace::{WindowMode, WorkspaceAction};
+use workspace::{ScreensetRef, WindowMode, WorkspaceAction};
 
 use crate::studio::Studio;
 
@@ -102,6 +102,62 @@ fn a_template_pressed_adds_its_tracks_at_the_selection_as_one_step() {
     window.does(|screen| screen.run_action(HistoryAction::Undo.into()));
     window.settle();
     assert_eq!(names(&cody), ["Click"]);
+}
+
+fn new_track(window: &mut Window) {
+    window.does(|screen| screen.run_named("command.insert_track"));
+    window.settle();
+}
+
+/// With only the mixer shown there's no row for a new track to be found on:
+/// it's selected as it's made all the same, and the next goes under it.
+#[test]
+fn new_tracks_go_one_under_the_other_with_only_the_mixer_shown() {
+    let (_room, cody) = person();
+    let mut window = Window::open_on(cody.clone(), None, "Mix");
+    let picked = || cody.borrow().timeline().presence.tracks.clone();
+    window.does(|screen| {
+        let action = timeline::TimelineAction::SelectTracks {
+            tracks: vec![TrackId(1)],
+            how: timeline::Pick::Only,
+        };
+        screen.run_action(action.into());
+    });
+    for new in 2..=4 {
+        new_track(&mut window);
+        assert_eq!(picked(), [TrackId(new)], "the new one is selected");
+    }
+    assert_eq!(names(&cody), ["Click", "Track 2", "Track 3", "Track 4"]);
+    assert_eq!(window.screen.renders.arrangement.get(), 0, "no arrangement shown");
+    // One step each, and what was selected before it is again.
+    for before in [3, 2, 1] {
+        window.does(|screen| screen.run_action(HistoryAction::Undo.into()));
+        window.settle();
+        assert_eq!(picked(), [TrackId(before)], "selected as before it was made");
+        assert_eq!(names(&cody).len() as u64, before);
+    }
+}
+
+/// An arrangement shown long after a new track was made leaves the keys
+/// alone: they'd be typed into its name.
+#[test]
+fn an_arrangement_shown_later_doesnt_open_the_new_tracks_name() {
+    let (_room, cody) = person();
+    let mut window = Window::open_on(cody.clone(), None, "Mix");
+    new_track(&mut window);
+    common::advance(1_000.0);
+    window.tick();
+    let edit = WorkspaceAction::RecallScreenset {
+        screenset: ScreensetRef::Name("Edit".into()),
+    };
+    window.does(|screen| screen.run_action(edit.into()));
+    window.settle();
+    assert!(window.screen.renders.arrangement.get() > 0, "the arrangement is shown");
+    assert!(!window.html().contains("data-track-rename"), "no name is being typed");
+    // Made with it shown, its name is ready to type.
+    new_track(&mut window);
+    assert_eq!(names(&cody), ["Click", "Track 2", "Track 3"]);
+    assert!(window.html().contains("data-track-rename=\"3\""), "the new one's name is open");
 }
 
 /// The same press as an agent sends it (`session do`): the command by name.

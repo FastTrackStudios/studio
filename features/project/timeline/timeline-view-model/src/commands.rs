@@ -292,15 +292,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
                 .map_or_else(Vec::new, |at| edit(cursor_to(at)))
         }
         Command::DuplicateTracks | Command::WrapTracks | Command::DissolveFolders => together(crate::track_edits::plan(now.project, &presence.tracks,command)),
-        Command::InsertTrack => {
-            let id = now.project.next_track();
-            edit(Edit::Project(
-                track::TrackAction::AddTrack {
-                    track: track::Track::new(id, "Track"),
-                }
-                .into(),
-            ))
-        }
+        Command::InsertTrack => edit(crate::gesture::add_track_under(now.project, &now.timeline.view.folded, &presence.tracks).edit),
         Command::KeepFolderTake => {
             let Some(range) = presence.time_selection else { return Vec::new() };
             let Some(folder) = selected_folder(now) else {return Vec::new()};
