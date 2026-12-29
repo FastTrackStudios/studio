@@ -993,13 +993,19 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
         }
     };
     let sheet = screen.render_sheet;
-    let mut seen = use_signal(|| sheet.peek().album_space);
-    let invoke = use_callback(move |()| toggle());
+    let mut seen = use_signal(|| sheet.peek().album_key.0);
+    let invoke = use_callback(move |key| match key {
+        super::AlbumKey::Play => toggle(),
+        // As its buttons: not while the album is prepared.
+        super::AlbumKey::Undo if !busy => undo(),
+        super::AlbumKey::Redo if !busy => redo(),
+        super::AlbumKey::Undo | super::AlbumKey::Redo => {}
+    });
     use_effect(move || {
-        let sequence = sheet.read().album_space;
+        let (sequence, key) = sheet.read().album_key;
         if sequence != *seen.peek() {
             seen.set(sequence);
-            invoke.call(());
+            invoke.call(key);
         }
     });
     let previous = index.checked_sub(1).map(|n| songs[n].1.id);
@@ -1036,31 +1042,31 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
     let start = screen.folder_to_start_in();
     rsx! {
         style {{STYLE}}
+        // A key each: were one Escape taken over by the next, the press that
+        // shut a list would shut the page too as it comes up.
         if choosing.read().is_some(){
-            crate::dialogs::Escape{close:move |_|choosing.set(None)}
+            crate::dialogs::Escape{key:"choosing",close:move |_|choosing.set(None)}
         }else if picking(){
-            crate::dialogs::Escape{close:move |_|picking.set(false)}
+            crate::dialogs::Escape{key:"picking",close:move |_|picking.set(false)}
         }else if checking(){
-            crate::dialogs::Escape{close:move |_|checking.set(false)}
+            crate::dialogs::Escape{key:"checking",close:move |_|checking.set(false)}
         }else if opened().is_some(){
-            crate::dialogs::Escape{close:move |_|opened.set(None)}
+            crate::dialogs::Escape{key:"opened",close:move |_|opened.set(None)}
         }else if menu(){
-            crate::dialogs::Escape{close:move |_|menu.set(false)}
+            crate::dialogs::Escape{key:"menu",close:move |_|menu.set(false)}
         }else{
-            crate::dialogs::Escape{close:move |_|on.call(Ask::Close)}
+            crate::dialogs::Escape{key:"page",close:move |_|on.call(Ask::Close)}
         }
         div {class:if opened().is_some(){"album editing"}else{"album"},"data-album":"",tabindex:"0",
             onmounted:move|e|async move{let _=e.set_focus(true).await;},
             onmouseup:move |_|drag.set(None),
             onkeyup:move|e|e.stop_propagation(),onkeydown:move|e|{
                 e.stop_propagation();
-                if e.key().to_string()==" "||e.key().to_string()=="Space"{e.prevent_default();if !e.is_auto_repeating(){toggle();}return;}
-                match e.key(){
-                    Key::Named(NamedKey::Escape)=>if checking(){checking.set(false)}else if opened().is_some(){opened.set(None)}else if menu(){menu.set(false)}else{on.call(Ask::Close)},
-                    Key::Character(c) if (e.modifiers().ctrl()||e.modifiers().meta()) && c.eq_ignore_ascii_case("z")=>{
-                        e.prevent_default();if e.modifiers().shift(){redo()}else{undo()}
-                    }
-                    _=>{}
+                if let Some(key)=super::AlbumKey::of(&e){
+                    e.prevent_default();
+                    if key!=super::AlbumKey::Play||!e.is_auto_repeating(){invoke.call(key);}
+                }else if e.key()==Key::Named(NamedKey::Escape)&&!e.is_auto_repeating(){
+                    if checking(){checking.set(false)}else if opened().is_some(){opened.set(None)}else if menu(){menu.set(false)}else{on.call(Ask::Close)}
                 }
             },
             header {
@@ -1190,8 +1196,8 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                                         }
                                     }
                                     td {
-                                        button {aria_label:"Move {title} up",disabled:busy||up.is_none(),onclick:move |_|change.call((up.clone().ok_or("First song".into()),0)),"↑"}
-                                        button {aria_label:"Move {title} down",disabled:busy||down.is_none(),onclick:move |_|change.call((down.clone().ok_or("Last song".into()),0)),"↓"}
+                                        button {aria_label:"Move {title} up","data-album-up":"{entry_id.0}",disabled:busy||up.is_none(),onclick:move |_|{change.call((up.clone().ok_or("First song".into()),0));selected.set(Some(entry_id));},"↑"}
+                                        button {aria_label:"Move {title} down","data-album-down":"{entry_id.0}",disabled:busy||down.is_none(),onclick:move |_|{change.call((down.clone().ok_or("Last song".into()),0));selected.set(Some(entry_id));},"↓"}
                                     }
                                 }
                             }
@@ -1253,9 +1259,9 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                 if let (Some(set),Some(entry))=(current,focus) {
                     {let set=set.id.clone();rsx!{button {"data-open-mix":"",disabled:busy,onclick:move |_|open_mix.call((set.clone(),entry)),"Open mix"}}}
                 }
-                button {onclick:move |_|checking.toggle(),"Preflight · {issues.len()}"}
+                button {"data-preflight":"",onclick:move |_|checking.toggle(),"Preflight · {issues.len()}"}
                 if checking(){
-                    div{class:"checklist",
+                    div{class:"checklist","data-checklist":"",
                         if issues.is_empty(){"No warnings"}
                         for (entry,title,warnings) in issues{
                             button {onclick:move |_|{

@@ -25,7 +25,9 @@ const READ_BOUNCE_MS: u64 = 250;
 /// finishes (kept from one opening to the next).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderSheet {
-    pub album_space: u64,
+    /// The last of the album page's keys pressed with the focus on the
+    /// window, and how many there were.
+    pub album_key: (u64, AlbumKey),
     pub open: bool,
     pub page: Page,
     pub id: Option<RenderId>,
@@ -37,10 +39,31 @@ pub struct RenderSheet {
     pub folder: Option<String>,
 }
 
+/// What a key does on the album page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AlbumKey {
+    #[default]
+    Play,
+    Undo,
+    Redo,
+}
+
+impl AlbumKey {
+    pub(crate) fn of(e: &KeyboardEvent) -> Option<AlbumKey> {
+        let held = e.modifiers();
+        match e.key() {
+            Key::Character(c) if (held.ctrl() || held.meta()) && c.eq_ignore_ascii_case("z") => {
+                Some(if held.shift() { AlbumKey::Redo } else { AlbumKey::Undo })
+            }
+            key => (e.code() == Code::Space || matches!(key.to_string().as_str(), " " | "Space")).then_some(AlbumKey::Play),
+        }
+    }
+}
+
 impl Default for RenderSheet {
     fn default() -> RenderSheet {
         RenderSheet {
-            album_space: 0,
+            album_key: Default::default(),
             open: false,
             page: Page::Setup,
             id: None,

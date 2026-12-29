@@ -6,7 +6,26 @@ use std::{cell::RefCell, rc::Rc};
 type Dialog = (Rc<()>, EventHandler<()>);
 
 #[derive(Clone, Default)]
-struct Dialogs(Rc<RefCell<Vec<Dialog>>>);
+pub(crate) struct Dialogs(Rc<RefCell<Vec<Dialog>>>);
+
+impl Dialogs {
+    /// Escape goes down in the window: the dialog it's for.
+    pub(crate) fn pressed(&self) -> Option<Rc<()>> {
+        self.0.borrow().last().map(|(id, _)| id.clone())
+    }
+
+    /// It comes up, `pressed` the dialog it went down on. A bubbling keydown
+    /// may already have unmounted the top dialog. Never let its release
+    /// close the one below.
+    pub(crate) fn released(&self, pressed: Option<Rc<()>>) {
+        let top = self.0.borrow().last().cloned();
+        if let Some((id, close)) = top
+            && same_dialog(pressed, &id)
+        {
+            close.call(());
+        }
+    }
+}
 
 /// The window's body, which takes a key pressed while nothing has the focus.
 #[derive(Clone, Default)]
@@ -56,18 +75,9 @@ pub(crate) fn use_dialogs() {
         if event.logical_key != Key::Named(NamedKey::Escape) || event.repeat {
             return;
         }
-        let top = dialogs.0.borrow().last().cloned();
         match event.state {
-            ElementState::Pressed => pressed = top.map(|(id, _)| id),
-            ElementState::Released => {
-                // A bubbling keydown may already have unmounted the top
-                // dialog. Never let its release close the one below.
-                if let Some((id, close)) = top
-                    && same_dialog(pressed.take(), &id)
-                {
-                    close.call(());
-                }
-            }
+            ElementState::Pressed => pressed = dialogs.pressed(),
+            ElementState::Released => dialogs.released(pressed.take()),
         }
     });
 }

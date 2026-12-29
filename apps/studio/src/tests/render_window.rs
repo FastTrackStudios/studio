@@ -134,6 +134,14 @@ fn album_window_reads_the_saved_order_and_entry_controls() {
 
 /// A window on the album page, over a library of two songs in `root`.
 fn on_the_album_page(root: &std::path::Path) -> (super::common::Room, headless_window::Headless, crate::screen::Screen) {
+    on_the_album_page_with(root, &crate::dialogs::Dialogs::default())
+}
+
+/// The same, with what Escape shuts in `dialogs`.
+fn on_the_album_page_with(
+    root: &std::path::Path,
+    dialogs: &crate::dialogs::Dialogs,
+) -> (super::common::Room, headless_window::Headless, crate::screen::Screen) {
     use super::common::{Room, engine};
     use dioxus::prelude::*;
     for song in ["First cut", "Second cut"] {
@@ -154,6 +162,7 @@ fn on_the_album_page(root: &std::path::Path) -> (super::common::Room, headless_w
     let size = (1600, 1000);
     let dom = VirtualDom::new(crate::screen::App)
         .with_root_context(platform)
+        .with_root_context(dialogs.clone())
         .with_root_context(crate::screen::WindowSize(size.0, size.1));
     let mut window = headless_window::Headless::new(dom, size, 0.0);
     window.settle(16.0);
@@ -231,6 +240,67 @@ fn an_album_is_made_on_the_page_of_the_librarys_songs() {
         .collect();
     names.sort_unstable();
     assert_eq!(names, ["New album", "New album 2"]);
+}
+
+/// Escape shuts the list it's pressed in, not the page under it: its press
+/// did, and then its release shut the page. A song moved with its arrow is
+/// the one chosen, and Ctrl+Z takes the move back, wherever the focus was
+/// left.
+#[test]
+fn escape_shuts_one_thing_and_undo_moves_a_song_back() {
+    use super::toolbars::drawn::click;
+    let root = tempfile::tempdir().unwrap();
+    let dialogs = crate::dialogs::Dialogs::default();
+    let (_room, mut window, screen) = on_the_album_page_with(root.path(), &dialogs);
+    // As a native window hears a key: down, the page's own handlers, up.
+    let escape = |window: &mut headless_window::Headless, at_ms: f64| {
+        let pressed = dialogs.pressed();
+        window.key("Escape", at_ms);
+        window.settle(at_ms + 10.0);
+        window.in_runtime(|| dialogs.released(pressed));
+        window.settle(at_ms + 20.0);
+        let _ = window.pixels();
+    };
+    click(&mut window, "[data-album-start]", 100.0);
+    click(&mut window, "[data-song=first-cut]", 200.0);
+    click(&mut window, "[data-song=second-cut]", 300.0);
+    escape(&mut window, 400.0);
+    assert!(window.find("[data-album-songs]").is_none(), "the songs are chosen");
+    assert!(window.find("[data-album]").is_some(), "the page stays under them");
+    for (n, (opens, list)) in [("[data-preflight]", "[data-checklist]"), ("[data-albums]", "[data-new-album]")]
+        .into_iter()
+        .enumerate()
+    {
+        let at = 500.0 + 200.0 * n as f64;
+        click(&mut window, opens, at);
+        assert!(window.find(list).is_some(), "{list} is open");
+        escape(&mut window, at + 100.0);
+        assert!(window.find(list).is_none(), "{list} is shut");
+        assert!(window.find("[data-album]").is_some(), "the page stays under {list}");
+    }
+
+    let order = |window: &mut headless_window::Headless| -> Vec<String> {
+        let read = actions::Action::Read(actions::read::ReadAction::GetSetlists);
+        let made = window.in_runtime(|| screen.run_request(read)).expect("read").expect("an answer");
+        let sets: setlist::Setlists = serde_json::from_value(made).expect("the setlists");
+        let album = sets.setlists().next().expect("the album");
+        album.songs().filter_map(|entry| entry.song()).map(|id| id.0.clone()).collect()
+    };
+    assert_eq!(order(&mut window), ["first-cut", "second-cut"]);
+    let first = "[data-selected=true] [data-album-up]";
+    let on_top = window.middle(first).expect("a song is chosen");
+    click(&mut window, "[data-album-down]", 1000.0);
+    assert_eq!(order(&mut window), ["second-cut", "first-cut"]);
+    let moved = window.middle(first).expect("a song is chosen still");
+    assert!(moved.1 > on_top.1, "the song moved down is: {moved:?} under {on_top:?}");
+    window.press("ctrl+z", 1200.0);
+    window.settle(1210.0);
+    assert_eq!(order(&mut window), ["first-cut", "second-cut"], "moved back");
+    window.press("ctrl+shift+z", 1300.0);
+    window.settle(1310.0);
+    assert_eq!(order(&mut window), ["second-cut", "first-cut"], "and down again");
+    escape(&mut window, 1400.0);
+    assert!(window.find("[data-album]").is_none(), "with nothing open on it, the page is shut");
 }
 
 /// "Open mix" opens the album apart from the window, which stood still for
