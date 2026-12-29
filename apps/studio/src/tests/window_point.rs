@@ -735,22 +735,31 @@ fn the_status_bars_readings_stay_put() {
     assert_eq!(at(&mut window), before);
 }
 
-/// "Ready" beside long notices was cut down to a part of its first letter.
+/// "Ready" beside the notices was cut down to a part of its first letter.
 #[test]
 fn ready_is_shown_whole_or_not_at_all() {
     let (_room, person) = person();
-    let (mut window, screen) = drawn(person, "Edit");
-    settle_layout(&mut window, 100.);
-    let bar = window.find("[data-testid=status-bar]").expect("the bar");
-    let ready = |window: &headless_window::Headless| window.find("[data-testid=status-ready]").expect("it's ready");
-    let (_, y, _, h) = ready(&window);
-    assert!(y >= bar.1 && y + h <= bar.1 + bar.3 + 1.0, "in the bar: {y} {h} {bar:?}");
+    let (mut window, mut screen) = drawn(person, "Edit");
     window.in_runtime(|| {
-        let mut told = screen.told;
-        told.set(Some("Song saved ".repeat(60)));
+        screen.status.show_device(100, 139, Some(2 * 3600));
+        screen.told.set(Some("Song saved".into()));
+        screen.refused.set(Some("Stop recording first".into()));
     });
-    settle_layout(&mut window, 200.);
-    assert!(ready(&window).1 >= bar.1 + 18.0, "under the bar's edge: {:?} {bar:?}", ready(&window));
+    // Its line in the bar, or the one under it, which is out of sight.
+    let shown = |window: &headless_window::Headless| {
+        let room = window.find("[data-testid=status-ready-room]").expect("its room");
+        let ready = window.find("[data-testid=status-ready]").expect("it's ready");
+        let whole = ready.0 + ready.2 <= room.0 + room.2 + 0.5;
+        assert!(ready.1 < room.1 + 1.0 && whole || ready.1 >= room.1 + 18.0, "{ready:?} in {room:?}");
+        whole
+    };
+    let mut seen = Vec::new();
+    for (step, width) in [1600, 900, 640, 560, 520, 480, 440, 400, 360].into_iter().enumerate() {
+        window.resize((width, 900), 200. + 100. * step as f64);
+        seen.push(shown(&window));
+    }
+    assert!(seen[0], "with room for it");
+    assert!(!seen[8], "with none: {seen:?}");
 }
 
 #[cfg(feature = "phone")]

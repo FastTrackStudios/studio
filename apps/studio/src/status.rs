@@ -348,7 +348,7 @@ fn Activity(quiet: bool) -> Element {
         // Whole or not at all: with no room beside the notices it wraps to a
         // line under the bar's, instead of a letter of it staying.
         return rsx! {
-            span { style:"flex:1;min-width:0;height:18px;line-height:18px;display:flex;flex-wrap:wrap;overflow:hidden;",
+            span { "data-testid":"status-ready-room", style:"flex:1;min-width:0;height:18px;line-height:18px;display:flex;flex-wrap:wrap;overflow:hidden;",
                 span { style:"width:0;height:18px;" }
                 span { "data-testid":"status-ready", style:"flex:none;", "Ready" }
             }
