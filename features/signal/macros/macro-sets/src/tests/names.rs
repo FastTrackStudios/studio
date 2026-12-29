@@ -20,6 +20,7 @@ fn a_track_gets_the_set_its_name_says() {
         ("Room", "rooms"),
         ("Drums", "drums"),
         ("Bass DI", "bass"),
+        ("Rhythm", "rhythm-guitar"),
         ("GTR L", "electric-guitar"),
         ("Lead Vox", "lead-vocal"),
         ("BGV 2", "backing-vocal"),

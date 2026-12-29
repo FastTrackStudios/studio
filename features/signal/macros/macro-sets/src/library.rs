@@ -15,15 +15,16 @@ const MASTER: &str = "master";
 
 const PHASES: &str = include_str!("../library/_phases.styx");
 /// The macros, in as many files as they are easier to read in.
-pub(crate) const MACROS: [&str; 4] = [
+pub(crate) const MACROS: [&str; 5] = [
     include_str!("../library/_macros.styx"),
     include_str!("../library/_drums.styx"),
     include_str!("../library/_bass.styx"),
+    include_str!("../library/_guitars.styx"),
     include_str!("../library/_buses.styx"),
 ];
 const EFFECTS: &str = include_str!("../library/_effects.styx");
 /// Every set that comes with the app, by its file's name.
-pub(crate) const FACTORY: [(&str, &str); 19] = [
+pub(crate) const FACTORY: [(&str, &str); 20] = [
     ("acoustic-guitar", include_str!("../library/acoustic-guitar.styx")),
     ("backing-vocal", include_str!("../library/backing-vocal.styx")),
     ("bass", include_str!("../library/bass.styx")),
@@ -38,6 +39,7 @@ pub(crate) const FACTORY: [(&str, &str); 19] = [
     ("lead-vocal", include_str!("../library/lead-vocal.styx")),
     (MASTER, include_str!("../library/master.styx")),
     ("mix-bus", include_str!("../library/mix-bus.styx")),
+    ("rhythm-guitar", include_str!("../library/rhythm-guitar.styx")),
     ("rooms", include_str!("../library/rooms.styx")),
     ("snare", include_str!("../library/snare.styx")),
     ("strings", include_str!("../library/strings.styx")),
