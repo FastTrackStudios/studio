@@ -4,6 +4,7 @@ use item::ItemAction;
 use project::{Project, ProjectState};
 use studio_engine::freeze::frozen;
 use track::TrackId;
+use window_parts::{Button, Field, Tone};
 
 pub(crate) fn edit(engine: &studio_engine::Engine, before: &ProjectState, track: TrackId, tail: Option<f64>) -> Result<ItemAction, String> {
     if &engine.project.state() != before {
@@ -33,7 +34,7 @@ pub(crate) fn Dialog(track: TrackId, mut open: Signal<Option<TrackId>>) -> Eleme
     let thaw = frozen(&song, track).is_some();
     drop(song);
     let label = if thaw { "Unfreeze" } else { "Freeze" };
-    let go = move |_| {
+    let go = use_callback(move |()| {
         if working() {
             return;
         }
@@ -47,22 +48,39 @@ pub(crate) fn Dialog(track: TrackId, mut open: Signal<Option<TrackId>>) -> Eleme
             Some(value)
         };
         begin(&screen, track, seconds, working, error, move || open.set(None));
+    });
+    let mut close = move |()| {
+        if !working() {
+            open.set(None);
+        }
     };
     rsx! {
-        div {style:"position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center;color:#eee;font-size:13px;",
-            onkeydown:move |e|{e.stop_propagation();if e.key().to_string()=="Escape"&&!working(){open.set(None);}},
-            components::OnTop {on_close:move |()|if !working(){open.set(None);}}
-            div {style:"background:#181a20;border:1px solid #414651;border-radius:10px;padding:20px;width:370px;display:flex;flex-direction:column;gap:16px;",
-                strong {style:"font-size:16px;","{label} · {name}"}
-                if !thaw {
-                    div {style:"color:#a2b3ca;","Post-FX · Pre-fader · Stereo float"}
-                    label {"Tail (s)  " input {style:"width:84px;padding:6px;background:#282c34;color:#eee;",value:"{tail}",disabled:working(),oninput:move |e|tail.set(e.value())}}
+        window_parts::Dialog {
+            title: "{label} · {name}",
+            width: 380,
+            over: 9999,
+            onclose: move |()| close(()),
+            if !thaw {
+                div { class: "fts-w-note", "Post-FX · Pre-fader · Stereo float" }
+                div { style: "display:flex; align-items:center; gap:8px;",
+                    span { "Tail (s)" }
+                    Field {
+                        value: tail(),
+                        first: true,
+                        disabled: working(),
+                        aria_label: "Tail (s)",
+                        style: "width:84px;",
+                        oninput: move |typed| tail.set(typed),
+                        onenter: move |()| go.call(()),
+                    }
                 }
-                if !error.read().is_empty(){span {style:"color:#ffbf88;","{error}"}}
-                div {style:"display:flex;gap:10px;justify-content:flex-end;",
-                    button {style:"color:#eee;background:#333945;padding:8px 16px;border-radius:5px;",onclick:move |_|open.set(None),"Cancel"}
-                    button {style:"color:white;background:#2668d5;padding:8px 16px;border-radius:5px;",disabled:working(),onclick:go,if working(){"Working…"}else{"{label}"}}
-                }
+            }
+            if !error.read().is_empty() {
+                span { class: "fts-w-warn", "{error}" }
+            }
+            div { class: "fts-w-foot",
+                Button { onpress: move |()| open.set(None), "Cancel" }
+                Button { tone: Tone::Main, disabled: working(), onpress: move |()| go.call(()), if working() { "Working…" } else { "{label}" } }
             }
         }
     }
@@ -156,13 +174,26 @@ pub(crate) fn LoadWarning() -> Element {
     let name = strip.name.clone();
     drop(song);
     rsx! {
-        div {style:"flex:none;color:inherit;padding:6px 10px;border-radius:5px;font-size:13px;",
-            "{name} · FX used {percent}% of the audio block  "
-            button {style:"background:#2668d5;color:white;padding:4px 10px;",disabled:working(),onclick:move |_|{
-                if !working(){begin(&screen,track,Some(0.),working,error,move || {close();warning.set(None)});}
-            },if working(){"Freezing…"}else{"Freeze"}}
+        div {style:"flex:none;display:flex;align-items:center;gap:8px;color:inherit;padding:0 10px;font-size:13px;",
+            "{name} · FX used {percent}% of the audio block"
+            Button {
+                bar: true,
+                tone: Tone::Main,
+                disabled: working(),
+                onpress: move |()| if !working() { begin(&screen, track, Some(0.), working, error, move || { close(); warning.set(None); }) },
+                if working() { "Freezing…" } else { "Freeze" }
+            }
             if !error().is_empty(){" {error}"}
-            button {title:"Dismiss",disabled:working(),onclick:move |_|{close();dismissed.set(Some(track));warning.set(None);error.set(String::new());},"×"}
+            window_parts::Close {
+                bar: true,
+                title: "Dismiss",
+                onpress: move |()| if !working() {
+                    close();
+                    dismissed.set(Some(track));
+                    warning.set(None);
+                    error.set(String::new());
+                },
+            }
         }
     }
 }

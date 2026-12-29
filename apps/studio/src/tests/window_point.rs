@@ -805,9 +805,13 @@ fn track_and_ruler_menus_accept_pointer_edits_and_undo() {
 fn monitor_panel_changes_the_device_and_song_through_the_window() {
     let (room, studio) = person();
     let (mut window, screen) = draw_with_hub(studio.clone(), "Session", Some(room.hub.clone()));
-    for name in ["open", "Mono", "Dim", "Pfl"] {
-        let at = format!("[data-monitor={name}]");
-        gesture(&mut window, &screen, vec![press(&at, 1), release()]);
+    for at in [
+        "[data-monitor=open]",
+        "[data-choice=monitor-Mono]",
+        "[data-monitor=Dim]",
+        "[data-choice=monitor-PFL]",
+    ] {
+        gesture(&mut window, &screen, vec![press(at, 1), release()]);
     }
     let m = room.hub.borrow().engine().device_settings().output.monitor;
     assert!(m.dim);

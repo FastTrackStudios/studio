@@ -20,6 +20,7 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
 };
 use track::TrackId;
+use window_parts::{Button, Choices, Item, Tone};
 
 #[derive(Default, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -555,7 +556,7 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     let screen_for_names = screen.clone();
-    let apply = move |_| match current(&screen, &request) {
+    let apply = move |()| match current(&screen, &request) {
         Ok(plan) if Some(&plan.token) == token.as_ref() => {
             screen.run_actions(plan.actions);
             open.set(None);
@@ -564,68 +565,122 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
     };
     let selected = choice.block;
     let (matching, every) = (choice.matching, choice.every);
-    let button = "background:#323842;color:#eee;padding:7px 12px;border-radius:4px;";
+    // Which inserts are looked at: opened from one, its own two first.
+    let mut scopes = Vec::new();
+    if selected.is_some() {
+        scopes.push((
+            "This insert",
+            Choice {
+                block: selected,
+                ..Default::default()
+            },
+        ));
+        scopes.push((
+            "All matching",
+            Choice {
+                block: selected,
+                matching: true,
+                ..Default::default()
+            },
+        ));
+    }
+    scopes.push(("Only inserts not running here", Choice::default()));
+    scopes.push((
+        "Every plug-in from another maker",
+        Choice {
+            every: true,
+            ..Default::default()
+        },
+    ));
+    let scope = match (selected.is_some(), matching, every) {
+        (_, _, true) => scopes.len() - 1,
+        (true, false, _) => 0,
+        (true, true, _) => 1,
+        (false, ..) => scopes.len() - 2,
+    };
     rsx! {
-        div {style:"position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center;color:#eee;font-size:13px;",
-            tabindex:"0",
-            onmounted:move|e|async move{let _=e.set_focus(true).await;},
-            onkeydown:move|e|{e.stop_propagation();if e.key().to_string()=="Escape"{e.prevent_default();open.set(None);}},
-            crate::dialogs::Escape {close:move |()|open.set(None)}
-            div {style:"background:#181a20;border:1px solid #414651;border-radius:8px;padding:20px;width:660px;max-width:90vw;max-height:84vh;display:flex;flex-direction:column;gap:12px;",
-                strong{style:"font-size:17px;","Replace with ours · Preview"}
-                if !review(){
-                    div{style:"display:flex;gap:8px;",
-                        if selected.is_some(){
-                            for (all,label) in [(false,"This insert"),(true,"All matching")]{
-                                button{style:button,disabled:matching==all,onclick:move |_|{picked.set(None);open.set(Some(Choice{block:selected,matching:all,..Default::default()}));},"{label}"}
+        window_parts::Dialog {
+            title: "Replace with ours · Preview",
+            width: 700,
+            over: 9999,
+            onclose: move |()| open.set(None),
+            if !review() {
+                Choices {
+                    names: scopes.iter().map(|(name, _)| (*name).to_owned()).collect::<Vec<_>>(),
+                    lit: vec![scope],
+                    mark: "replace",
+                    onpick: move |n: usize| if let Some((_, choice)) = scopes.get(n) {
+                        picked.set(None);
+                        open.set(Some(choice.clone()));
+                    },
+                }
+            }
+            div { class: "fts-w-list", style: "min-height:70px; max-height:44vh;",
+                for (index , line) in lines.iter().enumerate() {
+                    div { class: "fts-w-row", style: "min-height:40px; line-height:1.45;",
+                        if let Some((label, fields)) = line.split_once(" · saved fields ") {
+                            div { class: "fts-w-row-name", style: "padding:6px 0;",
+                                "{label}"
+                                if expanded() == Some(index) {
+                                    div { class: "fts-w-note", style: "padding-top:6px;", "{fields}" }
+                                }
                             }
-                        }
-                        button{style:button,disabled:selected.is_none()&&!every,onclick:move |_|{picked.set(None);open.set(Some(Choice::default()));},"Only inserts not running here"}
-                        button{"data-testid":"replace-every",style:button,disabled:every,onclick:move |_|{picked.set(None);open.set(Some(Choice{every:true,..Default::default()}));},"Every plug-in from another maker"}
-                    }
-                }
-                div{style:"overflow-y:auto;min-height:70px;max-height:44vh;",
-                    for (index,line) in lines.iter().enumerate(){
-                        div{style:"padding:9px 0;border-bottom:1px solid #333943;line-height:1.45;overflow-wrap:anywhere;",
-                            if let Some((label,fields))=line.split_once(" · saved fields "){
-                                "{label} "
-                                button{style:button,onclick:move |_|{
-                                    let next=(expanded()!=Some(index)).then_some(index);
+                            Button {
+                                bar: true,
+                                onpress: move |()| {
+                                    let next = (expanded() != Some(index)).then_some(index);
                                     expanded.set(next);
-                                },if expanded()==Some(index){"Hide saved fields"}else{"Saved fields"}}
-                                if expanded()==Some(index){div{style:"padding-top:6px;color:#acbdd4;","{fields}"}}
-                            }else{"{line}"}
+                                },
+                                if expanded() == Some(index) { "Hide saved fields" } else { "Saved fields" }
+                            }
+                        } else {
+                            div { class: "fts-w-row-name", style: "padding:6px 0;", "{line}" }
                         }
                     }
                 }
-                if review(){
-                    button{style:button,onclick:move |_|review.set(false),"Back"}
-                }else{
-                    div{style:"color:#acbdd4;","The originals are kept, off and out of the lists, with their settings and automation. Bring them back or delete them at the foot of a strip's effects."}
-                    if !prints.is_empty(){
-                        if choosing(){
-                            div{style:"display:flex;flex-direction:column;max-height:125px;overflow-y:auto;",
-                                for id in prints{
-                                    button{style:button,onclick:move |_|{picked.set(Some(id));choosing.set(false);},
-                                        "{id} · " {crate::effects_not_running::place(&screen_for_names.project.peek(), Owner::Track(TrackId(id)))}
-                                    }
+            }
+            if !review() {
+                div { class: "fts-w-note", "The originals are kept, off and out of the lists, with their settings and automation. Bring them back or delete them at the foot of a strip's effects." }
+                if !prints.is_empty() {
+                    if choosing() {
+                        div { class: "fts-w-list well", style: "max-height:125px;",
+                            for id in prints {
+                                Item {
+                                    key: "{id}",
+                                    lit: picked() == Some(id),
+                                    onpress: move |()| {
+                                        picked.set(Some(id));
+                                        choosing.set(false);
+                                    },
+                                    "{id} · "
+                                    {crate::effects_not_running::place(&screen_for_names.project.peek(), Owner::Track(TrackId(id)))}
                                 }
                             }
                         }
-                        div{style:"display:flex;gap:6px;",
-                            button{style:button,onclick:move |_| choosing.toggle(),if let Some(id)=picked(){"Track {id} ▾"}else{"Print track…"}}
-                            button{style:"{button} flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;",title:"{file}",onclick:move |_|browsing.set(true),if file().is_empty(){"Choose WAV…"}else{"{file_name}"}}
-                            if browsing(){crate::reference::WavePicker{open:browsing,title:"Track print",picked:move|path|file.set(path)}}
-                            button{style:button,disabled:picked().is_none()||file().is_empty(),onclick:move |_|review.set(true),"Preview print"}
+                    }
+                    div { style: "flex:none; display:flex; gap:8px;",
+                        Button { onpress: move |()| choosing.toggle(), if let Some(id) = picked() { "Track {id} ▾" } else { "Print track…" } }
+                        Button { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis;", title: "{file}", onpress: move |()| browsing.set(true),
+                            if file().is_empty() { "Choose WAV…" } else { "{file_name}" }
                         }
+                        Button { disabled: picked().is_none() || file().is_empty(), onpress: move |()| review.set(true), "Preview print" }
                     }
                 }
-                if !error.read().is_empty(){span{style:"color:#ffbf88;","{error}"}}
-                div{style:"display:flex;gap:10px;justify-content:flex-end;",
-                    button{style:button,onclick:move |_|open.set(None),"Cancel"}
-                    button{style:"background:#2668d5;color:white;padding:8px 16px;border-radius:4px;",disabled,onclick:apply,if review(){"Use print"}else{"Replace with ours"}}
-                }
             }
+            if !error.read().is_empty() {
+                span { class: "fts-w-warn", "{error}" }
+            }
+            div { class: "fts-w-foot",
+                if review() {
+                    Button { onpress: move |()| review.set(false), "Back" }
+                    div { style: "flex:1;" }
+                }
+                Button { onpress: move |()| open.set(None), "Cancel" }
+                Button { tone: Tone::Main, disabled, onpress: apply, if review() { "Use print" } else { "Replace with ours" } }
+            }
+        }
+        if browsing() {
+            crate::reference::WavePicker { open: browsing, title: "Track print", picked: move |path| file.set(path) }
         }
     }
 }

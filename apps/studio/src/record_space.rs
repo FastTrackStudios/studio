@@ -1,6 +1,7 @@
 //! The drive estimate refreshes independently of the arrangement.
 use crate::screen::Screen;
 use dioxus::prelude::*;
+use window_parts::{Button, Dialog, Tone};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Level {
@@ -56,21 +57,15 @@ pub(crate) fn Confirm() -> Element {
 fn Question(seconds: u64, answer: EventHandler<bool>) -> Element {
     crate::screen::use_dialog_keys();
     rsx! {
-        div {
-            style:"position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center",
-            onkeydown:move |e|{
-                e.stop_propagation();
-                if e.key().to_string()=="Escape"{answer.call(false)}
-            },
-            components::OnTop {on_close:move |()|answer.call(false)}
-            div {
-                role:"alertdialog",aria_modal:"true",aria_label:"Recording drive almost full",
-                style:"padding:20px;background:var(--surface,#181a20);color:var(--text,#eee);border-radius:8px",
-                strong{"Only {seconds} s left on the recording drive"}
-                div {style:"margin-top:16px;display:flex;gap:12px;justify-content:flex-end",
-                    button{"data-testid":"record-cancel",style:"padding:8px 16px;color:white;background:#333945",autofocus:true,onclick:move |_|answer.call(false),"Cancel"}
-                    button{"data-testid":"record-confirm",style:"padding:8px 16px;color:white;background:#2668d5",onclick:move |_|answer.call(true),"Record anyway"}
-                }
+        Dialog {
+            title: "Only {seconds} s left on the recording drive",
+            width: 400,
+            over: 9999,
+            onclose: move |()| answer.call(false),
+            aria_modal: "true",
+            div { class: "fts-w-foot",
+                Button { "data-testid": "record-cancel", onpress: move |()| answer.call(false), "Cancel" }
+                Button { "data-testid": "record-confirm", tone: Tone::Main, onpress: move |()| answer.call(true), "Record anyway" }
             }
         }
     }

@@ -4,6 +4,7 @@
 
 use dioxus::prelude::*;
 use media_finding::Finding;
+use window_parts::{Button, Close, look};
 
 use crate::folder_pick::{For, Pick};
 use crate::screen::Screen;
@@ -70,9 +71,8 @@ pub fn MissingMediaHere() -> Element {
         return rsx! {};
     };
     let lacks = !finding.missing.is_empty();
-    let dot = if lacks { "#f59e0b" } else { "#22c55e" };
+    let dot = if lacks { look::WARN } else { look::GOOD };
     let hand = if lacks { "pointer" } else { "default" };
-    let button = "flex:0 0 auto; height:28px; padding:0 12px; display:flex; align-items:center; border-radius:7px; background:#2e2e33; font-size:12px; cursor:pointer;";
     let beside = screen.clone();
     let choosing = screen.clone();
     // Nothing found yet: it may only not have been looked for (a session's
@@ -81,7 +81,7 @@ pub fn MissingMediaHere() -> Element {
     rsx! {
         div {
             "data-testid": "missing-media",
-            style: "flex:0 0 auto; display:flex; flex-direction:column; border-bottom:1px solid #2e2e33; background:#18181b;",
+            style: "flex:0 0 auto; display:flex; flex-direction:column; border-bottom:1px solid {look::LINE}; background:{look::PANEL};",
             div { style: "min-height:40px; display:flex; align-items:center; gap:10px; padding:0 12px; font-size:13px;",
                 div { style: "flex:0 0 auto; width:8px; height:8px; border-radius:4px; background:{dot};" }
                 div {
@@ -91,13 +91,12 @@ pub fn MissingMediaHere() -> Element {
                     "{says}"
                 }
                 if unsought {
-                    div { "data-testid": "missing-media-find", style: button, onclick: move |_| beside.look_for_media(None), "Find" }
+                    Button { "data-testid": "missing-media-find", onpress: move |()| beside.look_for_media(None), "Find" }
                 }
                 if lacks {
-                    div {
+                    Button {
                         "data-testid": "missing-media-folder",
-                        style: button,
-                        onclick: move |_| {
+                        onpress: move |()| {
                             open.set(false);
                             let mut picking = choosing.picking;
                             picking.set(Some(Pick { what: For::MissingMedia, at: choosing.folder_to_start_in() }));
@@ -105,16 +104,12 @@ pub fn MissingMediaHere() -> Element {
                         "Choose folder…"
                     }
                 }
-                div {
-                    "data-testid": "missing-media-close",
-                    title: "Close",
-                    style: "flex:0 0 auto; width:28px; height:28px; display:flex; align-items:center; justify-content:center; font-size:16px; color:#a1a1aa; cursor:pointer;",
-                    onclick: move |_| { open.set(false); if let Some(home) = home { home.0.call(()); } },
-                    "×"
+                span { "data-testid": "missing-media-close",
+                    Close { onpress: move |()| { open.set(false); if let Some(home) = home { home.0.call(()); } } }
                 }
             }
             if lacks && listing() {
-                div { style: "max-height:180px; overflow-y:auto; padding:0 30px 10px; font-size:12px; line-height:20px; color:#a1a1aa;",
+                div { style: "max-height:180px; overflow-y:auto; padding:0 30px 10px; font-size:12px; line-height:20px; color:{look::SECOND};",
                     for path in finding.missing.iter() {
                         div { key: "{path}", style: "white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{path}" }
                     }
