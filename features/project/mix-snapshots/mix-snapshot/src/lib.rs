@@ -40,6 +40,9 @@
 
 extern crate alloc;
 
+mod choices;
+pub use choices::Choice;
+
 use alloc::{
     collections::{BTreeMap, BTreeSet},
     string::{String, ToString},

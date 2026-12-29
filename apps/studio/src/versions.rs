@@ -150,6 +150,10 @@ fn Panel() -> Element {
     let invalid = only.is_empty() || scope.as_ref().is_some_and(BTreeSet::is_empty);
     let next = SnapshotId(song.snapshots.all().map(|(id, _)| id.0).max().unwrap_or(0) + 1);
     let versions = song.snapshots.all().map(|(id, s)| (id, s.name.clone())).collect::<Vec<_>>();
+    let here = use_memo({
+        let project = screen.project;
+        move || project.read().at_snapshot()
+    })();
     let duplicate = song.snapshots.named(name().trim()).is_some();
     let command = use_callback({
         let screen = screen.clone();
@@ -218,20 +222,6 @@ fn Panel() -> Element {
                     },
                 }
             }
-            div { style: "flex:none; display:flex; gap:8px;",
-                Field {
-                    style: "flex:1 1 0;",
-                    "data-version-name": "yes",
-                    placeholder: "Snapshot name",
-                    value: name(),
-                    oninput: move |text| name.set(text),
-                    onenter: move |()| if !invalid && !nameless { keep.call(entered.clone()) },
-                }
-                Button { tone: Tone::Main, disabled: invalid || nameless, "data-keep-version": "yes",
-                    onpress: move |()| keep.call(store.clone()),
-                    if duplicate { "Replace" } else { "Store" }
-                }
-            }
             // Over the list: the panel grows upwards, and its rows stay under the hand.
             match &*status {
                 Preview::Idle => rsx! {},
@@ -260,7 +250,14 @@ fn Panel() -> Element {
                             let recall = Edit::RecallSnapshot { id, scope: scope.clone(), only: Some(only.clone()) };
                             rsx! {
                                 div { key: "{id.0}", class: "fts-w-row",
-                                    span { class: "fts-w-row-name", "{title}" }
+                                    div { class: "fts-w-row-name", style: "display:flex; align-items:center; gap:6px; flex-wrap:wrap;",
+                                        span { "{title}" }
+                                        match here.filter(|(head, _)| *head == id) {
+                                            Some((_, true)) => rsx! { span { class: "fts-w-here", "data-version-here": "{id.0}", "The mix is here" } },
+                                            Some(_) => rsx! { span { class: "fts-w-note", "data-version-left": "{id.0}", "The mix has changed since" } },
+                                            None => rsx! {},
+                                        }
+                                    }
                                     Button { bar: true, "data-version-compare": "{id.0}",
                                         title: "Hear it against the mix as it is now, both at the same loudness",
                                         onpress: move |()| command.call((Op::Prepare, Some(id.0))),
@@ -274,6 +271,22 @@ fn Panel() -> Element {
                             }
                         }
                     }
+                }
+            }
+            // Under the list, at the foot the panel stands on: it stays where it
+            // is while the list grows.
+            div { style: "flex:none; display:flex; gap:8px;",
+                Field {
+                    style: "flex:1 1 0;",
+                    "data-version-name": "yes",
+                    placeholder: "Snapshot name",
+                    value: name(),
+                    oninput: move |text| name.set(text),
+                    onenter: move |()| if !invalid && !nameless { keep.call(entered.clone()) },
+                }
+                Button { tone: Tone::Main, disabled: invalid || nameless, "data-keep-version": "yes",
+                    onpress: move |()| keep.call(store.clone()),
+                    if duplicate { "Replace" } else { "Store" }
                 }
             }
         }
