@@ -294,6 +294,35 @@ fn a_snapshot_stored_renamed_and_deleted_is_named() {
     assert_eq!(words(&kept, &[delete.into()]), "Snapshot \u{201c}Mix 1\u{201d} deleted");
 }
 
+/// Deleting one said that those taken from it were stored again; replacing
+/// one said that it was deleted.
+#[test]
+fn a_snapshot_deleted_or_replaced_says_only_that() {
+    use mix_snapshot::{SnapshotAction, SnapshotId};
+    let take = |id, name: &str| {
+        ProjectAction::from(SnapshotAction::TakeSnapshot {
+            id: SnapshotId(id),
+            name: name.into(),
+            scope: None,
+            only: None,
+            parent: None,
+        })
+    };
+    let delete = || ProjectAction::from(SnapshotAction::DeleteSnapshot { id: SnapshotId(1) });
+    let kept = song().apply_all(&[take(1, "Mix 1"), take(2, "Mix 2")]).unwrap();
+    assert_eq!(words(&kept, &[delete()]), "Snapshot \u{201c}Mix 1\u{201d} deleted");
+    assert_eq!(words(&kept, &[take(3, "Mix 1")]), "Snapshot \u{201c}Mix 1\u{201d} stored again");
+    let update = SnapshotAction::UpdateSnapshot { id: SnapshotId(2) };
+    assert_eq!(
+        words(&kept, &[volume(SNARE, 0.5), update.into()]),
+        "Snare: volume 0.0 \u{2192} -6.0 dB, snapshot \u{201c}Mix 2\u{201d} stored again"
+    );
+    assert_eq!(
+        words(&kept, &[take(3, "Mix 2"), delete()]),
+        "Snapshot \u{201c}Mix 1\u{201d} deleted, snapshot \u{201c}Mix 2\u{201d} stored again"
+    );
+}
+
 #[test]
 fn a_comment_on_the_mix_is_named_and_an_agents_beside_it_isnt() {
     use comment::{Comment, CommentAction, Moment, Writer};

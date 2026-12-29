@@ -771,3 +771,40 @@ fn a_playing_mute_and_unmute_match_an_effect_kept_running() {
     assert!(samples[2048..3072].iter().all(|s| s.abs() < 1e-6));
     assert!(samples[1023..].windows(2).all(|w| (w[1] - w[0]).abs() < 0.01));
 }
+
+/// Two mixes compared in a quiet loop were levelled and heard with the loud
+/// part after it.
+#[test]
+fn a_comparison_stays_in_the_loop() {
+    let song = Song::new("copies-loop", 128, None);
+    song.track(1, "Tone", None);
+    let second = old_support::RATE as usize;
+    let sound: Vec<f32> = (0..3 * second).map(|n| if n < 2 * second { 0.1 } else { 0.8 }).collect();
+    song.audio(1, 1, 0.0, &sound);
+    let id = mix_snapshot::SnapshotId(1);
+    song.act(mix_snapshot::SnapshotAction::TakeSnapshot {
+        id,
+        name: "Mix 1".into(),
+        scope: None,
+        only: None,
+        parent: None,
+    });
+    let pair = |from, until| song.engine().snapshot_pair(id, from, until);
+    let peak = |audio: &[f32]| audio.iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+    // Both channels of each frame.
+    for heard in pair(0.5, None).expect("from the cursor to the song's end") {
+        assert_eq!(heard.len(), 5 * second);
+        assert!(peak(&heard) > 0.5);
+    }
+    for heard in pair(0.5, Some(1.75)).expect("a loop") {
+        assert_eq!(heard.len(), 5 * second / 2);
+        assert!((0.05..0.2).contains(&peak(&heard)), "as quiet as the loop is: {}", peak(&heard));
+    }
+    for heard in pair(0.5, Some(0.75)).expect("a loop too short to measure once") {
+        assert_eq!(heard.len(), 2 * second, "a second of it");
+        let once = second / 2;
+        assert!(heard[..once] == heard[3 * once..], "the loop, four times");
+    }
+    let past = pair(5.0, Some(9.0)).expect_err("nothing plays there");
+    assert!(past.contains("loop"), "{past}");
+}

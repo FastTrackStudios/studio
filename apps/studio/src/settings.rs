@@ -21,6 +21,7 @@ mod looks;
 mod machine;
 mod pages;
 use actions::Request;
+use audio_device::SYSTEM_DEFAULT;
 use dioxus::prelude::*;
 pub use looks::Installed;
 use machine::Apply;
@@ -678,13 +679,18 @@ enum Listing {
     Input,
 }
 
+/// The one of `devices` that's open.
+fn the_open(devices: &[(String, bool)]) -> Option<String> {
+    devices.iter().find(|(_, open)| *open).map(|(name, _)| name.clone())
+}
+
 /// Audio, as one form: each setting once, a label and its control, and what
 /// it costs (the latency) beside the buffer that sets it.
 #[component]
 fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: EventHandler<AudioChange>) -> Element {
     let mut popup = use_context::<Popups>().open;
-    let output = reading.outputs.iter().find(|name| reading.device.contains(name.as_str())).cloned();
-    let input = reading.inputs.iter().find(|(_, open)| *open).map(|(name, _)| name.clone());
+    let output = the_open(&reading.outputs);
+    let input = the_open(&reading.inputs);
     let open_mark = popup().map(|open| open.mark);
     // A field's list, as the kit's menu under it: the one chosen ticked.
     let mut list = move |which: Listing, names: Vec<String>, on: Option<String>, at: (f64, f64, f64)| {
@@ -731,7 +737,8 @@ fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: Eve
             reading.device.clone()
         }
     });
-    let input_names: Vec<String> = reading.inputs.iter().map(|(name, _)| name.clone()).collect();
+    let names = |devices: &[(String, bool)]| -> Vec<String> { devices.iter().map(|(name, _)| name.clone()).collect() };
+    let (output_names, input_names) = (names(&reading.outputs), names(&reading.inputs));
     let (dot, state) = running(&reading);
     let guard = reading.guard;
     let preroll = reading.seek_preroll;
@@ -745,8 +752,8 @@ fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: Eve
             }
             Field { label: "Output",
                 Select { value: output_shown, open: open_mark == Some("output"), mark: "output", ontoggle: {
-                    let (names, on) = (reading.outputs.clone(), output.clone());
-                    move |at| list(Listing::Output, names.clone(), on.clone(), at)
+                    let on = output.clone();
+                    move |at| list(Listing::Output, output_names.clone(), on.clone(), at)
                 } }
             }
             Field { label: "Input",
@@ -976,7 +983,7 @@ fn Select(value: String, open: bool, mark: &'static str, ontoggle: EventHandler<
             "data-settings-device": "{mark}",
             ondoubleclick:move |_|{
 
-                hardware.call(if mark=="input"{AudioChange::Input("system default".into())}else{AudioChange::Output("system default".into())});
+                hardware.call(if mark=="input"{AudioChange::Input(SYSTEM_DEFAULT.into())}else{AudioChange::Output(SYSTEM_DEFAULT.into())});
             },
             style: "color:{TEXT};font-size:13px;text-align:left;flex:1 1 0; min-width:0; max-width:380px; height:28px; display:flex; align-items:center; gap:8px; padding:0 10px; \
                     border-radius:7px; border:1px solid {border}; background:{GROUND}; cursor:pointer;",
@@ -1417,8 +1424,8 @@ fn reset(page: Section, apply: Callback<serde_json::Value>, audio: EventHandler<
                 AudioChange::SeekPrerollPlayback(seek.playback),
                 AudioChange::SeekPrerollLiveInput(seek.live_input),
                 AudioChange::SeekPrerollLength(seek.ms),
-                AudioChange::Output("system default".into()),
-                AudioChange::Input("system default".into()),
+                AudioChange::Output(SYSTEM_DEFAULT.into()),
+                AudioChange::Input(SYSTEM_DEFAULT.into()),
                 AudioChange::Rate(0),
                 AudioChange::Block(0),
             ] {

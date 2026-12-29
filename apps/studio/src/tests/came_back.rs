@@ -261,3 +261,33 @@ fn the_other_version_opens_as_a_song_of_its_own_beside_mine() {
     opened.engine.open(&folder).unwrap();
     assert_eq!(names(opened.engine.project.state()), ["Kick", "Snare"]);
 }
+
+#[test]
+fn an_unreadable_song_offers_its_history_only_as_a_separate_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("First");
+    let song = dir.path().join("Song");
+    left_unsaved(&first);
+    left_unsaved(&song);
+    let file = song.join("Song.session");
+    let original = std::fs::read_to_string(&file).unwrap();
+    let newer = original.replace("name Kick", "sparkle 3, name Kick");
+    assert_ne!(original, newer);
+    std::fs::write(&file, &newer).unwrap();
+    let mut window = opened(&first);
+    window
+        .room
+        .hub
+        .borrow_mut()
+        .open_song("Song", loading::Opening::Session, song.clone(), None, Box::new(|_, _| Ok(())))
+        .unwrap();
+    window.until("offer a copy", |w| w.shows("unreadable-copy"));
+    window.picture("unreadable.png");
+    assert_eq!(window.engine.session_folder().as_deref(), Some(first.as_path()));
+    window.press("unreadable-copy");
+    let copy = dir.path().join("Song recovered");
+    window.until("a separate copy", |w| w.engine.session_folder().as_deref() == Some(copy.as_path()));
+    assert_eq!(window.tracks(), ["Kick", "Snare"]);
+    window.engine.save().unwrap();
+    assert_eq!(std::fs::read_to_string(file).unwrap(), newer);
+}

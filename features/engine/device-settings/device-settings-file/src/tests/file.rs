@@ -262,3 +262,20 @@ fn guard_starts_on_for_a_new_or_unset_device_and_keeps_a_saved_off() {
     reopened.change(stay()).unwrap();
     assert!(!open().settings().render_ahead.on);
 }
+
+#[test]
+fn what_the_default_inputs_channels_were_called_stays_with_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("device.styx");
+    let mut settings = DeviceSettings::default();
+    for (channel, label) in [("default_input 1", "Vocal"), ("Galaxy 32 5", "Bass")] {
+        settings.recording.inputs.insert(channel.into(), label.into());
+    }
+    std::fs::write(&path, text(&settings)).unwrap();
+    let store = SettingsFile::open(Some(&path), device_settings_conformance::IS_ACTION);
+    assert_eq!(store.trouble(), None);
+    let inputs = store.settings().recording.inputs;
+    assert_eq!(inputs.get("System default 1").map(String::as_str), Some("Vocal"));
+    assert_eq!(inputs.get("Galaxy 32 5").map(String::as_str), Some("Bass"));
+    assert_eq!(inputs.len(), 2, "none twice");
+}
