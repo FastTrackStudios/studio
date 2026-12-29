@@ -241,6 +241,78 @@ fn an_effect_added_from_the_strip_opens_and_its_window_closes() {
     assert!(window.find("[data-effect-window]").is_none(), "closed by Escape");
 }
 
+/// Where an effect's window goes, with plain numbers: right of its strip,
+/// left of it where the strips end, over the master when neither fits, and
+/// one asked for from a track's row only clear of the strip.
+#[test]
+fn an_effects_window_belongs_beside_its_strip() {
+    use crate::screen::{OpenedFrom, StripAcross, beside_strip};
+    let effect = dock_model::dockspace::Rect::new(160.0, 12.0, 1120.0, 760.0);
+    let strip = |left: f32, end: f32, wide: f32| StripAcross {
+        left,
+        right: left + 86.0,
+        end,
+        wide,
+    };
+    let from_strip = |at: StripAcross| beside_strip(effect, at, OpenedFrom::Strip);
+    assert_eq!(from_strip(strip(2900.0, 4800.0, 5120.0)), 2992.0, "right of it");
+    assert_eq!(from_strip(strip(4700.0, 4800.0, 5120.0)), 3574.0, "left of it at the end");
+    assert_eq!(from_strip(strip(1100.0, 2230.0, 2560.0)), 1192.0, "over the master, not over it");
+    assert_eq!(from_strip(strip(600.0, 1110.0, 1440.0)), 314.0, "no room: the side with more");
+    let elsewhere = |at: StripAcross| beside_strip(effect, at, OpenedFrom::Elsewhere);
+    assert_eq!(elsewhere(strip(2900.0, 4800.0, 5120.0)), 160.0, "clear of it already");
+    assert_eq!(elsewhere(strip(400.0, 4800.0, 5120.0)), 492.0, "it would cover it");
+}
+
+/// An effect added on a strip opens its window by that strip, whichever end
+/// of the mixer it's at, under the arrangement or beside it.
+#[test]
+fn an_effects_window_opens_by_its_strip_wherever_the_mixer_is() {
+    for (size, strips) in [((2560, 1440), [3, 22]), ((3840, 1080), [2, 8])] {
+        for (n, track) in strips.into_iter().enumerate() {
+            let song = ProjectState::from_parts((1..=24).map(|id| Track::new(TrackId(id), format!("Track {id}"))), []);
+            let (_room, _cody, mut window, _screen) = mixing_over(song, size);
+            let add = format!("[data-fx-add=Track(TrackId({track}))]");
+            let (left, _, width, _) = window.find(&add).unwrap_or_else(|| panic!("strip {track} in sight at {size:?}"));
+            click(&mut window, &add, 200.0);
+            click(&mut window, "[data-menu-item=EQ]", 300.0);
+            settle(&mut window, 400.0);
+            let (x, _, w, _) = window.find("[data-effect-window]").expect("open");
+            picture(&mut window, &format!("by-its-strip-{}-{n}.png", size.0));
+            let apart = (x - (left + width)).max(left - (x + w));
+            assert!(
+                (0.0..100.0).contains(&apart),
+                "strip {track} at {left}, its window {x} to {} at {size:?}",
+                x + w
+            );
+        }
+    }
+}
+
+/// An effect's window put somewhere by hand opens there again.
+#[test]
+fn an_effects_window_moved_by_hand_opens_where_it_was_put() {
+    let (_room, _cody, mut window, _screen) = an_effects_window();
+    let at = |window: &Headless| window.find("[data-effect-window]").map(|(x, y, ..)| (x, y)).expect("open");
+    let was = at(&window);
+    let close = window.middle("[data-float-close]").expect("its title");
+    let title = (close.0 - 300.0, close.1);
+    window.down(title, 1_300.0);
+    settle(&mut window, 1_320.0);
+    let put = (title.0 + 60.0, title.1 + 90.0);
+    window.move_to(put, true, 1_400.0);
+    settle(&mut window, 1_420.0);
+    window.up(put, 1_500.0);
+    settle(&mut window, 1_520.0);
+    let moved = at(&window);
+    assert_ne!(moved, was, "it went with the hand");
+    click(&mut window, "[data-float-close]", 1_700.0);
+    settle(&mut window, 1_750.0);
+    click(&mut window, "[data-fx-slot-named=EQ]", 1_900.0);
+    settle(&mut window, 1_950.0);
+    assert_eq!(at(&window), moved, "where it was put");
+}
+
 /// The kick through an EQ with a cut in it and a compressor, the EQ's window
 /// open.
 fn an_effects_window() -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
