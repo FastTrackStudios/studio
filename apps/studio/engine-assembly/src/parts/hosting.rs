@@ -14,6 +14,8 @@ use session::SessionHost as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
+type EffectFeeds = Vec<(String, Vec<f64>)>;
+
 impl Engine {
     /// [`run`](Self::run)'s hosting actions (its arms, as they were).
     pub(crate) fn run_hosting(&self, action: &actions::Action, request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
@@ -620,7 +622,7 @@ impl Engine {
     /// # Errors
     ///
     /// [`Settling`]: ask again at the next frame.
-    pub fn effect_feeds(&self, slot: u64) -> Result<Option<Vec<(String, Vec<f64>)>>, Settling> {
+    pub fn effect_feeds(&self, slot: u64) -> Result<Option<EffectFeeds>, Settling> {
         let mix = self.settled_mix()?;
         let id = slot.to_string();
         let own = effect_making::block_feed(&id, "");
@@ -645,7 +647,7 @@ impl Engine {
         }
         // In a chain the engine runs whole: its feeds, by the block's name.
         let read = mix.effects.values().find_map(|node| {
-            let runs = node.blocks.iter().any(|block| *block == id);
+            let runs = node.blocks.contains(&id);
             runs.then(|| node.feeds.clone()).flatten()
         });
         drop(mix);

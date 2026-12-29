@@ -36,6 +36,7 @@ mod old_live_doc;
 mod old_session_sync;
 mod open_over;
 mod overlap;
+mod own_song;
 #[cfg(feature = "showcase")]
 mod phone;
 mod progress;

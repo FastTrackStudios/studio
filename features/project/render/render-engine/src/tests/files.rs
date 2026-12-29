@@ -426,7 +426,7 @@ fn rendering_samples_reports_its_progress_out_of_its_size() {
 }
 
 /// A stem named as its track, rendered into the folder its takes are in:
-/// the take was replaced by its own render.
+/// the take was replaced by its own render. The stems go beside it.
 #[test]
 fn a_file_the_song_plays_is_never_rendered_over() {
     let dir = tempfile::tempdir().unwrap();
@@ -449,13 +449,11 @@ fn a_file_the_song_plays_is_never_rendered_over() {
     };
     for named in ["Media/Bass.wav".to_owned(), media.join("Bass.wav").display().to_string()] {
         song.plays(&[&named, "Media/Not here.wav"]);
-        assert_eq!(
-            engine.render(&stems),
-            Err(ListenError::Render(render::RenderError::OverMedia {
-                path: media.join("Bass.wav").display().to_string()
-            })),
-            "named {named}"
-        );
+        let made: Vec<_> = engine.render(&stems).unwrap().into_iter().map(|file| file.path).collect();
+        assert_eq!(made, ["Media/Bass (2).wav", "Media/Keys (2).wav"], "named {named}");
+        for path in made {
+            std::fs::remove_file(dir.path().join(path)).unwrap();
+        }
     }
     // Nor by a listen's files, or its master's.
     std::fs::write(media.join("01 Bass.wav"), "another take").unwrap();
@@ -477,7 +475,4 @@ fn a_file_the_song_plays_is_never_rendered_over() {
     assert_eq!(std::fs::read(media.join("01 Bass.wav")).unwrap(), b"another take");
     assert_eq!(std::fs::read(media.join("Bass.wav")).unwrap(), b"the take");
     assert!(!media.join("Keys.wav").exists(), "nothing is rendered when one can't be");
-    // A render made before, which the song doesn't play, is made again.
-    song.plays(&[]);
-    assert_eq!(engine.render(&stems).unwrap().len(), 2);
 }

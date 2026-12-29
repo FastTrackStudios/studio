@@ -30,6 +30,10 @@ serde_json.workspace = true
 # The engine's actions, as a plug-in in a child calls them (host-actions/1).
 clap-extensions.workspace = true
 
+# Whether the process that left a region behind has ended.
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
 # The child sleeps on a word of the region, woken by the engine's post (a futex).
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true

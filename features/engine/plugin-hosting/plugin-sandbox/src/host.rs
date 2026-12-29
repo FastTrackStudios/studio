@@ -43,6 +43,7 @@ use serde::de::DeserializeOwned;
 use crate::{
     SandboxedProcessor, Watch,
     launch::{Launch, Launched, Process},
+    leftovers,
     region::{Region, Shape},
     wire::{self, Answer, Asked, Call, CallError, Called, Line, Reply, Request},
 };
@@ -686,14 +687,7 @@ impl SandboxHost {
             .0
             .setup
             .regions
-            // The process, this host (two hosts may share a process), the
-            // instance and the sound: never a name taken.
-            .join(format!(
-                "fts-sandbox-{}-{:x}-{}-{made}",
-                std::process::id(),
-                Arc::as_ptr(&self.0) as usize,
-                instance.0
-            ));
+            .join(leftovers::name(std::process::id(), Arc::as_ptr(&self.0) as usize, instance.0, made));
         let region = Region::create(&path, shape).map_err(|why| PluginError::LoadFailed {
             id: child.plugin.id.to_string(),
             why: format!("its block region: {why}"),
