@@ -4,11 +4,11 @@
 
 use alloc::vec::Vec;
 
-use curve::{Point, thin};
+use curve::Point;
 use parameters::Unit;
 use tempo_map::TempoMap;
 
-use crate::edits::{from_space, is_gain, pin_edges, to_space};
+use crate::edits::{self, from_space, is_gain, pin_edges, to_space};
 use crate::{AutomationAction, AutomationError, Envelope, EnvelopeTime, Span, range};
 
 /// The quietest a gain counts as when a stretch is scaled or smoothed, in
@@ -90,12 +90,9 @@ pub fn repair(envelope: &Envelope, tempo: &TempoMap, seconds: Span, repair: Repa
         Repair::Smooth => {
             // The reach in seconds, as the envelope counts here.
             let reach = REACH_SECONDS * (span.to - span.from) / (seconds.to - seconds.from);
+            let changes = is_continuous(envelope) && differs(&was, &smoothed(envelope, &was, reach));
             let id = envelope.id;
-            return (is_continuous(envelope) && smoothed(envelope, &was, reach) != was).then_some(AutomationAction::SmoothSpan {
-                id,
-                span,
-                reach,
-            });
+            return changes.then_some(AutomationAction::SmoothSpan { id, span, reach });
         }
         Repair::Thin(tolerance) => thinned(envelope, &was, tolerance),
         Repair::Clear => {
@@ -103,7 +100,7 @@ pub fn repair(envelope: &Envelope, tempo: &TempoMap, seconds: Span, repair: Repa
             [Point::new(first.at, first.value), *last].into()
         }
     };
-    (points != was).then(|| AutomationAction::WritePoints {
+    differs(&was, &points).then(|| AutomationAction::WritePoints {
         id: envelope.id,
         points: laid(envelope, &pinned, span, &points),
     })
@@ -228,15 +225,14 @@ fn valued(envelope: &Envelope, points: &[Point], change: impl Fn(f64) -> f64) ->
 
 /// The points of `points` the curve needs to stay within `tolerance`.
 fn thinned(envelope: &Envelope, points: &[Point], tolerance: f64) -> Vec<Point> {
-    let in_space: Vec<Point> = points
-        .iter()
-        .map(|point| Point {
-            value: quiet(envelope, point.value),
-            ..*point
-        })
-        .collect();
-    let keep = thin(&in_space, tolerance);
-    points.iter().zip(keep).filter(|(_, kept)| *kept).map(|(point, _)| *point).collect()
+    let keep = edits::thinned(envelope, points, tolerance);
+    points.iter().zip(keep).filter_map(|(point, kept)| kept.then_some(*point)).collect()
+}
+
+/// Whether `now` is another curve than `was`, rounding aside.
+fn differs(was: &[Point], now: &[Point]) -> bool {
+    let same = |(a, b): (&Point, &Point)| (a.at - b.at).abs() < 1e-9 && (a.value - b.value).abs() < 1e-9 && a.shape == b.shape;
+    was.len() != now.len() || !was.iter().zip(now).all(same)
 }
 
 /// `points` read in even steps and averaged over `reach` to each side, near
@@ -303,7 +299,7 @@ mod tests {
     use alloc::{vec, vec::Vec};
 
     use super::*;
-    use crate::{Automation, EnvelopeId, Target, edits};
+    use crate::{Automation, EnvelopeId, Target};
     use track::TrackId;
 
     fn decibels(value: f64) -> f64 {
@@ -422,11 +418,10 @@ mod tests {
         let mut line = Envelope::new(EnvelopeId(1), Target::Pan(TrackId(1)));
         line.points = vec![Point::new(0.0, -0.5), Point::new(10.0, 0.5)];
         line.number_points();
-        let smooth = after(&line, (2.0, 8.0), Repair::Smooth);
-        let values: Vec<_> = [3.0, 5.0, 7.0].iter().map(|at| smooth.value_at(*at).unwrap()).collect();
-        for (value, there) in values.iter().zip([-0.2, 0.0, 0.2]) {
-            assert!((value - there).abs() < 1e-6, "{values:?}");
-        }
+        assert_eq!(
+            repair(&line, &TempoMap::default(), Span { from: 2.0, to: 8.0 }, Repair::Smooth),
+            None
+        );
     }
 
     #[test]
