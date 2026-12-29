@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::chorus::chain::ChorusChain;
+use crate::phaser::PhaserChain;
 use crate::profiles::{Clock, apply, rate_knob_from};
 use crate::trem::chain::TremChain;
 use crate::wah::chain::WahChain;
@@ -9,7 +10,7 @@ use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::modulation::tempo::TransportInfo;
 use dsp_core::time::{Flavour, MusicalTime, NoteValue};
 use modulation::EngineType;
-use modulation::profiles::{Chain, PROFILES};
+use modulation::profiles::{Chain, PROFILES, circuits};
 
 const SR: f64 = 48_000.0;
 const BPM: f64 = 120.0;
@@ -18,6 +19,7 @@ struct Playing {
     chorus: ChorusChain,
     trem: TremChain,
     wah: WahChain,
+    phaser: PhaserChain,
 }
 
 fn playing(profile: &Profile, controls: &Controls) -> Playing {
@@ -25,8 +27,9 @@ fn playing(profile: &Profile, controls: &Controls) -> Playing {
         chorus: ChorusChain::new(),
         trem: TremChain::new(),
         wah: WahChain::new(),
+        phaser: PhaserChain::new(),
     };
-    apply(profile, controls, &mut p.chorus, &mut p.trem, &mut p.wah);
+    apply(profile, controls, &mut p.chorus, &mut p.trem, &mut p.wah, &mut p.phaser);
     let config = AudioConfig {
         sample_rate: SR,
         max_buffer_size: 512,
@@ -34,6 +37,7 @@ fn playing(profile: &Profile, controls: &Controls) -> Playing {
     p.chorus.update(config);
     p.trem.update(config);
     p.wah.update(config);
+    p.phaser.update(config);
     p
 }
 
@@ -62,7 +66,7 @@ fn engine(profile: &Profile) -> EngineType {
 }
 
 fn named(id: &str) -> &'static Profile {
-    PROFILES.iter().find(|p| p.id == id).expect("a profile")
+    circuits().find(|p| p.id == id).expect("a profile")
 }
 
 /// The first voice's delay as it is drawn is the one the engine reads at,
@@ -318,7 +322,7 @@ fn a_rhythmic_wah_goes_where_it_is_drawn() {
 /// right to left. The line is at its highest there (a tremolo at its lowest).
 #[test]
 fn a_hand_on_the_crest_is_a_hand_on_the_rate() {
-    for profile in PROFILES {
+    for profile in circuits() {
         let across: Vec<f64> = [0.0, 0.25, 0.5, 0.75, 1.0]
             .into_iter()
             .map(|rate| {
@@ -354,7 +358,7 @@ fn a_hand_on_the_crest_is_a_hand_on_the_rate() {
 #[test]
 fn a_synced_window_is_whole_bars() {
     for note in MusicalTime::ALL {
-        for profile in PROFILES {
+        for profile in circuits() {
             // Swung, accented and pushed.
             let controls = Controls {
                 clock: Clock::Synced(note),
@@ -369,6 +373,22 @@ fn a_synced_window_is_whole_bars() {
                 let [(x, bright), (_, none)] = window.lights(picture.cycles_at(beat).expect("synced"));
                 assert!((x - (beat / beats).fract()).abs() < 1.0e-9, "beat {beat} at {x}");
                 assert!(bright == 1.0 && none == 0.0);
+            }
+            // It comes round with them: where the light is, the line is as
+            // high as the sound, however long the song has played.
+            for beat in [0.4, 5.3, 13.7, 29.2, 1_001.6] {
+                let now = picture.cycles_at(beat).expect("synced");
+                let drawn = window.cycles_at(window.lights(now)[0].0);
+                for line in 0..LINES {
+                    let [now, drawn] = [now, drawn].map(|at| picture.value(line, at, 0.0));
+                    let off = now.zip(drawn).map_or(0.0, |(now, drawn)| (now - drawn).abs() / now.abs().max(1.0));
+                    assert!(
+                        now.is_some() == drawn.is_some() && off < 1.0e-6,
+                        "{} at {}, beat {beat}: the light is at {now:?}, the line at {drawn:?}",
+                        profile.id,
+                        note.label()
+                    );
+                }
             }
         }
     }
@@ -391,7 +411,7 @@ fn the_lights_hand_over() {
 
 #[test]
 fn a_scale_reads_both_ways() {
-    for profile in PROFILES {
+    for profile in circuits() {
         let picture = Picture::of(profile, &controls(profile, 0.5), BPM);
         for height in [0.0, 0.3, 1.0] {
             assert!((picture.scale.height(picture.scale.at(height)) - height).abs() < 1.0e-9);
@@ -412,4 +432,59 @@ fn a_scale_reads_both_ways() {
             }
         }
     }
+}
+
+/// Every line of a phaser is a notch that is played: standing still at each
+/// place of its sweep, its response is the one drawn, silent where its lines
+/// are.
+#[test]
+fn a_phasers_notches_are_drawn_where_they_are_played() {
+    let hz: Vec<f64> = (0..60).map(|i| 60.0 * 260.0f64.powf(f64::from(i) / 59.0)).collect();
+    for id in ["phaser", "phaser_deep"] {
+        for (centre, mix) in [(0.3, 1.0), (0.8, 0.7)] {
+            let profile = named(id);
+            let mut controls = controls(profile, 0.5);
+            // Its second knob is where it stands.
+            controls.knobs[1] = centre;
+            (controls.depth, controls.mix) = (0.0, mix);
+            let picture = Picture::of(profile, &controls, BPM);
+            let notches: Vec<f64> = (0..picture.notches()).filter_map(|n| picture.value(n, 0.0, 0.0)).collect();
+            let all: Vec<f64> = notches.iter().chain(&hz).copied().collect();
+            let mut chain = playing(profile, &controls).phaser;
+            let [left, right] = response(|l, r| chain.process(l, r), &all);
+            for (i, hz) in all.iter().enumerate() {
+                for (side, played) in [(Side::First, left[i]), (Side::Second, right[i])] {
+                    let drawn = picture.phaser_db(side, *hz, 0.0);
+                    // As deep as a click that small still measures.
+                    if drawn > -50.0 {
+                        assert!(
+                            (drawn - played).abs() < 0.1,
+                            "{id} {side:?} at {hz:.0} Hz: drawn {drawn:.2} dB, played {played:.2} dB"
+                        );
+                    }
+                }
+            }
+            for n in 0..notches.len() {
+                assert!(left[n] < -9.0, "{id}: a notch at {:.0} Hz is {:.1} dB", notches[n], left[n]);
+                assert!(mix < 1.0 || left[n] < -50.0, "{id}: {:.1} dB at {:.0} Hz", left[n], notches[n]);
+            }
+        }
+    }
+}
+
+/// Its right side is as far ahead in the picture as it is in the sound.
+#[test]
+fn a_phasers_sides_are_as_far_apart_as_they_are_drawn() {
+    let profile = named("phaser");
+    let mut controls = controls(profile, 0.5);
+    controls.knobs[3] = 1.0;
+    let picture = Picture::of(profile, &controls, BPM);
+    let quarter = [Side::First, Side::Second].map(|side| picture.filters_hz(side, 0.25));
+    assert!(
+        quarter[0] > 1_500.0 && quarter[1] < 330.0,
+        "at its top the other is at its foot: {quarter:?}"
+    );
+    controls.knobs[3] = 0.0;
+    let lines = Picture::of(profile, &controls, BPM).lines();
+    assert_eq!(lines.iter().flatten().count(), 2, "with no width there is one side");
 }

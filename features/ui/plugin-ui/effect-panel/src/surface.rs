@@ -16,7 +16,7 @@ use frame::surface::proto::{Axis, ButtonMode, ControlKind, EntryId, FeedFrame, P
 use frame::surface::runtime::{EngineCall, Key, KeyCode, Surface};
 use kurbo::Affine;
 
-use crate::modulation::{Ring, Set};
+use crate::modulation::{self, Ring, Set};
 use crate::rest::{self, Watch};
 use crate::sync;
 use crate::tail::{self, Tail};
@@ -210,8 +210,8 @@ impl PanelSurface {
         self.local.get(tail::SHOWN).copied().unwrap_or(f64::NAN)
     }
 
-    /// Puts a modulation's rings on their lines: their controls and heights.
-    /// None on another effect.
+    /// Puts a modulation's rings on their lines, and its circuit's number where
+    /// it is: their controls and values. None on another effect.
     fn stand_rings(&mut self) -> Vec<(String, f64)> {
         let set = Set {
             schema: self.package.face.schema(),
@@ -222,8 +222,12 @@ impl PanelSurface {
         for (address, height) in &mut self.local {
             if let Some(ring) = Ring::at(address) {
                 *height = ring.height(set);
-                stand.push((address.clone(), *height));
+            } else if address == modulation::CIRCUIT {
+                *height = set.circuit() as f64;
+            } else {
+                continue;
             }
+            stand.push((address.clone(), *height));
         }
         stand
     }
@@ -666,6 +670,10 @@ impl PanelSurface {
             }
             if let Some(ring) = Ring::at(&addr.0) {
                 rings.push((ring, (value != info.default).then_some(real)));
+                continue;
+            }
+            if addr.0 == modulation::CIRCUIT {
+                out.extend(changes(modulation::picking(real)));
                 continue;
             }
             if let Some(local) = self.local.get_mut(&addr.0) {

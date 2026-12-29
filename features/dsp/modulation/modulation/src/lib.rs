@@ -1,5 +1,5 @@
-//! The modulation effects' parameters (chorus, flanger, vibrato, tremolo,
-//! wah: one effect, five circuits), as `parameters` describes any
+//! The modulation effects' parameters (chorus, flanger, phaser, vibrato,
+//! tremolo, wah: one effect, six families of circuits), as `parameters` describes any
 //! processor's, and the tables they're made from: the profiles (the
 //! circuits a person picks, [`profiles`]) and the enums naming the modes
 //! behind them ([`EngineType`], [`EffectType`], [`TremMode`],
@@ -54,10 +54,15 @@ pub mod id {
     pub const KNOB_D: &str = "knobd";
     pub const RATE_SYNC: &str = "rate_sync";
     pub const RATE_NOTE: &str = "rate_div";
+    /// Which of the circuits added since ([`crate::profiles::ADDED`], from 1)
+    /// plays instead of [`PROFILE`]'s; 0 on the ones it lists. A choice is
+    /// saved as its share of the list, so a longer list would open old songs
+    /// on other circuits.
+    pub const ADDED: &str = "circuit_added";
 }
 
 /// How many parameters there are ([`parameters`]' length).
-pub const PARAMETER_COUNT: usize = 11;
+pub const PARAMETER_COUNT: usize = 12;
 
 /// Where parameter `id` is in [`parameters`]: a slot's number for it.
 #[must_use]
@@ -98,6 +103,16 @@ pub fn parameters() -> Vec<Parameter> {
             f64::from(DEFAULT_NOTE)
         )
         .with_steps(NOTE_VALUES),
+        // Its steps are fixed too, with places left for more circuits.
+        Parameter::new(
+            id::ADDED,
+            "Added Circuit",
+            Unit::Number { decimals: 0 },
+            0.0,
+            f64::from(profiles::ADDED_PLACES - 1),
+            0.0
+        )
+        .with_steps(profiles::ADDED_PLACES),
     ]
 }
 
