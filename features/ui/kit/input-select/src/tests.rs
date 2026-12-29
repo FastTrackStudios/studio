@@ -28,7 +28,7 @@ fn current(input: Option<Input>) -> Current {
 fn labels(rows: &[MenuRow]) -> Vec<String> {
     rows.iter()
         .map(|row| match row {
-            MenuRow::Item { label, .. } | MenuRow::Heading(label) => label.clone(),
+            MenuRow::Item { label, .. } | MenuRow::Dotted { label, .. } | MenuRow::Heading(label) => label.clone(),
             MenuRow::Submenu { label, .. } => format!("{label} ▸"),
             MenuRow::Separator => "—".into(),
             MenuRow::Info { label, .. } => label.clone(),
@@ -58,7 +58,9 @@ fn at(menu: &Menu, path: &[&str]) -> usize {
             .find(|(_, (row, up))| {
                 *up == parent
                     && match row {
-                        MenuRow::Item { label: named, .. } | MenuRow::Submenu { label: named, .. } => named == label,
+                        MenuRow::Item { label: named, .. }
+                        | MenuRow::Dotted { label: named, .. }
+                        | MenuRow::Submenu { label: named, .. } => named == label,
                         MenuRow::Heading(_) | MenuRow::Separator | MenuRow::Info { .. } => false,
                     }
             })
