@@ -1924,6 +1924,8 @@ impl Screen {
     /// panels beside it take its room; shown again in the same screenset
     /// (and form class), the layout it was hidden from comes back, the
     /// panel where it was. Anywhere else it opens where its kind lives.
+    /// Where it's all the middle holds (the mixer in Mix), hiding it shows
+    /// the arrangement, the Session screenset's, and never an empty window.
     pub fn toggle_panel(&self, kind: &str) -> Result<(), String> {
         let Some(dock) = self.dock.get() else {
             return Err("the window's panels aren't built yet".to_owned());
@@ -1969,6 +1971,12 @@ impl Screen {
         if dock.shows(kind) {
             let layout = dock.space();
             dock.toggle_kind(kind);
+            if layout.center.is_some() && dock.space().center.is_none() {
+                dock.edit(|space| *space = layout);
+                drop(hidden);
+                crate::launcher::recall(self, crate::launcher::PROJECT);
+                return Ok(());
+            }
             hidden.retain(|each| each.kind != kind);
             hidden.push(Hidden {
                 kind: kind.to_owned(),

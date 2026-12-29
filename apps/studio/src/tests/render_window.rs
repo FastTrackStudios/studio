@@ -118,20 +118,16 @@ fn album_window_reads_the_saved_order_and_entry_controls() {
     }
 }
 
-/// The page isn't a dead end with no setlist: an album is made there, of
-/// the library's songs, in the order they're pressed.
-#[test]
-fn an_album_is_made_on_the_page_of_the_librarys_songs() {
+/// A window on the album page, over a library of two songs in `root`.
+fn on_the_album_page(root: &std::path::Path) -> (super::common::Room, headless_window::Headless, crate::screen::Screen) {
     use super::common::{Room, engine};
-    use super::toolbars::drawn::click;
     use dioxus::prelude::*;
-    let root = tempfile::tempdir().unwrap();
     for song in ["First cut", "Second cut"] {
-        let folder = root.path().join("Songs").join(song);
+        let folder = root.join("Songs").join(song);
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join(format!("{song}.session")), "").unwrap();
     }
-    let config = root.path().join("studio.styx");
+    let config = root.join("studio.styx");
     std::fs::write(&config, "version 1\nsongs \"Songs\"\nsetlists \"Setlists\"\n").unwrap();
     let env = |name: &str| (name == studio_config::ENV_CONFIG).then(|| config.display().to_string());
     let engine = engine();
@@ -154,6 +150,16 @@ fn an_album_is_made_on_the_page_of_the_librarys_songs() {
     });
     window.settle(50.0);
     let _ = window.pixels();
+    (room, window, screen)
+}
+
+/// The page isn't a dead end with no setlist: an album is made there, of
+/// the library's songs, in the order they're pressed.
+#[test]
+fn an_album_is_made_on_the_page_of_the_librarys_songs() {
+    use super::toolbars::drawn::click;
+    let root = tempfile::tempdir().unwrap();
+    let (_room, mut window, screen) = on_the_album_page(root.path());
     click(&mut window, "[data-album-start]", 100.0);
     assert!(window.find("[data-album-songs]").is_some(), "its songs are chosen next");
     click(&mut window, "[data-album-name]", 200.0);
@@ -211,6 +217,28 @@ fn an_album_is_made_on_the_page_of_the_librarys_songs() {
         .collect();
     names.sort_unstable();
     assert_eq!(names, ["New album", "New album 2"]);
+}
+
+/// "Open mix" opens the album apart from the window, which stood still for
+/// all of its songs, and the page gives way to it at once.
+#[test]
+fn an_albums_mix_opens_apart_from_the_window() {
+    use super::toolbars::drawn::click;
+    use dioxus::prelude::*;
+    let root = tempfile::tempdir().unwrap();
+    let (room, mut window, screen) = on_the_album_page(root.path());
+    click(&mut window, "[data-album-start]", 100.0);
+    click(&mut window, "[data-song=first-cut]", 300.0);
+    click(&mut window, "[data-songs-done]", 500.0);
+    let at = window.middle("[data-open-mix]").expect("its first song is chosen");
+    window.down(at, 700.0);
+    window.up(at, 730.0);
+    assert!(
+        room.hub.borrow().opening_in_window(),
+        "opening on a thread of its own: {:?}",
+        window.in_runtime(|| screen.refused.peek().clone())
+    );
+    assert!(!window.in_runtime(|| screen.render_sheet.peek().open), "the page is closed");
 }
 
 #[test]
