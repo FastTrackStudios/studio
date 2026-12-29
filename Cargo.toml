@@ -302,6 +302,8 @@ song-fixture = { path = "features/project/document/song-fixture" }
 song-room = { path = "features/session/sync/song-room" }
 song-structure = { path = "features/project/structure/song-structure" }
 song-template = { path = "features/project/track-templates/song-template" }
+sound-layers = { path = "features/instruments/sampler/sound-layers" }
+sound-layers-engine = { path = "features/instruments/sampler/sound-layers-engine" }
 stage-feed-inprocess = { path = "features/lighting/stage/stage-feed-inprocess" }
 launcher-view = { path = "features/places/launcher/launcher-view" }
 interchange = { path = "features/project/import/interchange" }
