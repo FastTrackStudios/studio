@@ -90,16 +90,15 @@ pub(crate) fn level_label(gain: f64) -> String {
     if db.is_finite() { format!("{db:.1}") } else { "-inf".to_owned() }
 }
 
-/// What a strip's sends section says: where the send it shows goes, and how
-/// many more there are.
-fn send_label(send: &mixer_view_model::StripSend) -> String {
-    const ROOM: f64 = 36.0;
+/// What a strip's sends section says in `room` pixels: where the send it
+/// shows goes, and how many more there are.
+fn send_label(send: &mixer_view_model::StripSend, room: f64) -> String {
     let more = if send.others == 0 {
         String::new()
     } else {
         format!(" +{}", send.others)
     };
-    let (name, _) = ::theme::pages::fit_label(&send.name, ROOM - 5.0 * more.len() as f64, 9.0, 9.0, 0.0);
+    let (name, _) = ::theme::pages::fit_label(&send.name, room - 5.0 * more.len() as f64, 9.0, 9.0, 0.0);
     format!("{name}{more}")
 }
 
@@ -121,6 +120,9 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
     // inset and tighter tracking on the compact face. Keep the full name
     // in track.name for editing and themes that supply their own layout.
     let (name, size) = ::theme::pages::fit_label(&track.name, f64::from(strip_width(look)) - 2., 11., 9., -0.4);
+    // A tall strip has a section for its sends, a short one the space
+    // beside its routing.
+    let send_room = if height >= 480.0 { 36.0 } else { 26.0 };
     let values = Values::new()
         .text("track.name", &track.name)
         .text("track.label", &name)
@@ -189,7 +191,10 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
             },
         )
         .text("track.output", &track.output)
-        .text("track.send_name", &track.send.as_ref().map(send_label).unwrap_or_default())
+        .text(
+            "track.send_name",
+            &track.send.as_ref().map(|send| send_label(send, send_room)).unwrap_or_default(),
+        )
         .text(
             "track.send_level",
             &track.send.as_ref().map(|send| level_label(send.gain)).unwrap_or_default(),
@@ -552,6 +557,27 @@ mod tests {
         let drawn = look.pages.draw(STRIP, size, &values, "k", look.chrome.text, &mut |_, _| {});
         let svg = drawn.expect("drawn").svg;
         assert!(svg.contains("Verb +2</text>") && svg.contains("-6.0</text>"));
+    }
+
+    /// A short strip says it either side of its routing, over nothing else.
+    #[test]
+    fn a_short_strip_says_its_send_beside_its_routing() {
+        let look = ::theme::Look::fts();
+        let mut track = Track::new(track::TrackId(1), 0, "Kick");
+        track.send = Some(to_the_verb());
+        for height in [300.0, 479.0] {
+            let values = strip_values(&look, &track, height as f32, Levels::default(), None);
+            let places = look.pages.places(STRIP, (86.0, height), &values);
+            let at = |name: &str| places.target(name).unwrap_or_else(|| panic!("@{name}, {height} px"));
+            let (to, dots, level) = (at("sends"), at("routing"), at("send-level"));
+            assert!(to.x1 <= dots.x0 && dots.x1 <= level.x0, "{to:?} {dots:?} {level:?}");
+            for other in ["fx", "automation", "trim", "mute", "solo"].map(at) {
+                assert!(
+                    level.intersect(other).is_zero_area() && to.intersect(other).is_zero_area(),
+                    "{other:?}"
+                );
+            }
+        }
     }
 
     /// The input is named on a tall strip and dropped on a short one (FTS's

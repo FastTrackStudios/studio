@@ -15,6 +15,10 @@ const TALL: f64 = 60.0;
 /// A true peak over this, dBTP, is too close to clipping a player.
 const CEILING: f32 = -1.0;
 
+/// What opens from the panel: quiet beside its numbers, one like the other.
+const BUTTON: &str = "flex:none; height:24px; padding:0 8px; box-sizing:border-box; border:1px solid rgba(255,255,255,0.10); \
+                      border-radius:4px; background:transparent; color:#b4b4bd; font-size:11px; text-align:left;";
+
 /// The master's loudness, from the window's levels, heard at `playhead`
 /// (seconds) of a song `length` long while it's `playing`.
 #[component]
@@ -99,7 +103,7 @@ pub fn MasterLoudness(
     let fallback = || {
         rsx! {
                 div { style: "display:flex; align-items:baseline; justify-content:space-between;",
-                    span { "data-reading": "integrated", style: "font-size:28px; font-weight:600; line-height:32px;", "{said(read.integrated)}" }
+                    span { "data-reading": "integrated", style: if integrated_y.is_some() { "font-size:28px; font-weight:600; line-height:32px;" } else { "font-size:13px; line-height:32px;" }, "{said(read.integrated)}" }
                     span { style: "font-size:11px; color:{faint};", "LUFS" }
                 }
                 for (label, name, value, color) in rows.clone() {
@@ -120,7 +124,7 @@ pub fn MasterLoudness(
                     if !curve.read().is_empty() {
                         path { d: "{curve}", stroke: "{accent}", stroke_width: "1.25", fill: "none" }
                     }
-                    if let Some(x) = at() {
+                    if let Some(x) = at().filter(|_| !curve.read().is_empty()) {
                         path { d: "M{x:.1},0 L{x:.1},{TALL}", stroke: "{ink}", stroke_width: "0.5", fill: "none" }
                     }
                 }
@@ -149,9 +153,9 @@ pub fn MasterLoudness(
             ondoubleclick: move |_| on_reset.call(()),
             {display}
             if let Some(open)=on_history{
-                button{"data-master-history":"open",title:"Measure master loudness · Ctrl+Alt+H",
-                    style:"flex:none;background:#282d36;color:{ink};font-size:12px;padding:5px;border-radius:4px;",
-                    ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|open.call(()),"History…"}
+                button{"data-master-history":"open",title:"The song's loudness from start to end · Ctrl+Alt+H",
+                    style:BUTTON,
+                    ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|open.call(()),"Loudness…"}
             }
             if let Some((on, db)) = reference {
                 div { style: "display:flex; height:28px; flex:none; border-radius:6px; overflow:hidden; background:rgba(255,255,255,0.06);",
@@ -177,13 +181,13 @@ pub fn MasterLoudness(
                 }
             }
             if let Some(overview)=on_overview{
-                button{style:"flex:none;background:#282d36;color:{ink};font-size:12px;padding:5px;border-radius:4px;",ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|overview.call(()),"Mix overview"}
+                button{style:BUTTON,ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|overview.call(()),"Mix overview"}
             }
             if let Some(snapshots)=on_snapshots{
-                button{"data-snapshots":"open",title:"Store the mix, or go back to a stored one",style:"flex:none;background:#282d36;color:{ink};font-size:12px;padding:5px;border-radius:4px;",ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|snapshots.call(()),"Snapshots…"}
+                button{"data-snapshots":"open",title:"Store the mix, or go back to a stored one",style:BUTTON,ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|snapshots.call(()),"Snapshots…"}
             }
             if let Some(browse)=on_browse{
-                button{style:"flex:none;background:#282d36;color:{ink};font-size:12px;padding:5px;border-radius:4px;",ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|browse.call(()),"Reference…"}
+                button{style:BUTTON,ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|browse.call(()),"Reference…"}
             }
         }
     }

@@ -25,6 +25,14 @@
       <Instance name="@fx" of="fx" w=72 h=22 bind:x="(w - (w >= 46 ? max(w - 14, 36) : 26)) / 2" bind:y="4" bind:w="(w >= 46 ? max(w - 14, 36) : 26)" bind:visible="w >= 26 && w >= 46" arg:count="track.fx" />
       <Instance name="@fx" of="fx.compact" w=26 h=22 bind:x="(w - (w >= 46 ? max(w - 14, 36) : 26)) / 2" bind:y="4" bind:visible="w >= 26 && w < 46" arg:count="track.fx" />
       <Instance name="@routing" of="routing" w=28 h=22 bind:x="max((((w >= 172 ? 86 : w) - 28) / 2), 1)" bind:y="28" bind:visible="w >= 30" arg:parent_send="track.parent_send" arg:sends="track.sends" arg:receives="track.receives" />
+      <!-- A strip too short for its sends section says its send either side of
+           the routing: where it goes, and how loud. -->
+      <Frame name="@sends" x=2 y=28 w=27 h=22 bind:visible="h < 480 && w >= 78 && track.send_name != \"\"">
+        <Text name="Small send" x=1 y=5 w=27 h=13 size=9 fill="#a1a1aa" bind:text="track.send_name"></Text>
+      </Frame>
+      <Frame name="@send-level" y=28 w=27 h=22 radius=3 bind:x="(w >= 172 ? 86 : w) - 29" bind:visible="h < 480 && w >= 78 && track.send_name != \"\"" bind:fill="ui.hover == \"send-level\" ? #27272a : #00000000">
+        <Text name="Small send level" y=5 w=26 h=13 size=9 text-align="right" bind:text="track.send_level" bind:fill="track.send_quiet ? #71717a : #e4e4e7"></Text>
+      </Frame>
       <Instance name="@arm" of="arm" w=20 h=20 bind:x="(((w >= 172 ? 86 : w) - 20) / 2)" bind:y="h - 54" bind:visible="!ui.mixing && w >= 22" arg:armed="track.armed" />
       <Instance name="@monitor" of="monitor" w=21 h=20 bind:x="(((w >= 172 ? 86 : w) - 20) / 2) + 20" bind:y="h - 54" bind:visible="!ui.mixing && (w >= 172 ? 86 : w) >= 66 && track.armed" arg:mode="track.monitor" />
       <Frame name="@automation" x=2 y=52 w=28 h=42 bind:visible="h < 480 && w >= 78" fill="#17171b">

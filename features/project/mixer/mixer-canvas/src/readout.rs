@@ -95,7 +95,10 @@ impl Reading {
             }
             Self::Loudness(data) => {
                 let [normal, faint, accent, peak] = data.colors.each_ref().map(|c| ink(c));
-                fonts.label(&mut scene, &data.numbers[0], 28, true, 27., false, normal);
+                // Nothing heard yet is a dash like the others', not a thick bar.
+                let heard = data.integrated.is_some();
+                let (size, color) = if heard { (28, normal) } else { (13, faint) };
+                fonts.label(&mut scene, &data.numbers[0], size, heard, 27., false, color);
                 fonts.label(&mut scene, "LUFS", 11, false, 27., true, faint);
                 for (i, label) in ["M", "S", "TP"].into_iter().enumerate() {
                     let y = 52. + 24. * i as f64;
@@ -118,7 +121,7 @@ impl Reading {
                 if let Ok(curve) = kurbo::BezPath::from_svg(&data.curve) {
                     scene.stroke(&kurbo::Stroke::new(1.25), at, accent, None, &curve);
                 }
-                if let Some(x) = data.cursor {
+                if let Some(x) = data.cursor.filter(|_| !data.curve.is_empty()) {
                     scene.stroke(&thin, at, normal, None, &kurbo::Line::new((x, 0.), (x, 60.)));
                 }
             }
