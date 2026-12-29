@@ -763,7 +763,7 @@ fn track_and_ruler_menus_accept_pointer_edits_and_undo() {
     assert_eq!(region().unwrap().color, Some(0xd66666));
     gesture(&mut window, &screen, vec![press("region:1", 2), release()]);
     click(&mut window, "[data-mark-name=yes]", 820.);
-    window.press("Ctrl+a", 870.);
+    window.press(if cfg!(target_os = "macos") { "Cmd+a" } else { "Ctrl+a" }, 870.);
     for key in ["h", "o", "o", "k", "Enter"] {
         window.key(key, 900.)
     }
