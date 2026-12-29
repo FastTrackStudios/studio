@@ -7,6 +7,7 @@ use std::rc::Rc;
 use carrier::{CarrierRef, To};
 use home_machine::{
     desk::{News, Say},
+    effects::{Feeds, Looks, Reading},
     heard::Far,
 };
 use mixer::{Levels, StripId};
@@ -28,6 +29,8 @@ use view_shell::{Shown, Source};
 const PRESENCE_EVERY_MS: f64 = 33.0;
 /// Who this is and what's here, this often: about two seconds.
 const HEARTBEAT_MS: f64 = 2_000.0;
+/// What [`Looks`] counts in, a millisecond.
+const FRAMES: f64 = 48.0;
 
 /// What reaches that computer, and what sounds here.
 pub trait Way {
@@ -59,6 +62,9 @@ pub struct Song {
     gesture: Option<timeline::Gesture>,
     seen: session_people::Seen,
     far: Far,
+    looks: Looks,
+    /// The effects that computer is to be asked about.
+    into: Option<Vec<u64>>,
     presence_changed: bool,
     sent_presence_ms: f64,
     heartbeat_ms: f64,
@@ -95,6 +101,8 @@ impl Song {
             gesture: None,
             seen: session_people::Seen::default(),
             far: Far::default(),
+            looks: Looks::default(),
+            into: None,
             presence_changed: false,
             sent_presence_ms: now_ms,
             heartbeat_ms: now_ms,
@@ -115,6 +123,7 @@ impl Song {
     /// The line is new: what was said on the last one is settled.
     pub fn line_is_new(&mut self) {
         self.far.starts_again();
+        self.looks.starts_again();
         self.lost = self.link.unheard;
     }
 
@@ -150,6 +159,34 @@ impl Song {
         let meters = self.far.meters(clock);
         let tracks = meters.tracks.iter().map(|(track, levels)| (StripId::Track(*track), *levels));
         [(StripId::MASTER, meters.master)].into_iter().chain(tracks).collect()
+    }
+
+    /// What the effect of `slot` shows of itself at that computer, by its
+    /// schema's feed names, with the sound it was read from. None for one
+    /// that shows nothing, and until that computer has said. Asking is what
+    /// has it asked, and what keeps the effect measuring: only for one that's
+    /// drawn, as often as it's drawn.
+    pub fn effect_feeds(&mut self, slot: u64, now_ms: f64) -> Option<Feeds> {
+        // Not by the loudspeaker's clock: it stands still while there's none.
+        if let Some(slots) = self.looks.look(slot, (now_ms * FRAMES) as u64) {
+            self.into = Some(slots);
+        }
+        let (moment, now) = self.way.heard();
+        // Nothing new for a quarter of a second: it's silent.
+        let silent = u64::from(self.way.rate().hz()) / 4;
+        let heard = moment.filter(|moment| now < moment.here + silent).map(|moment| moment.clock);
+        self.looks.shown(slot, heard)
+    }
+
+    /// The effects to ask that computer about now, all in one question; what
+    /// it answers, or that it doesn't, is for [`Song::shows_effects`].
+    pub fn looks_into(&mut self) -> Option<Vec<u64>> {
+        self.into.take()
+    }
+
+    /// What the effects asked about show; none when that computer doesn't say.
+    pub fn shows_effects(&mut self, reading: Option<Reading>) {
+        self.looks.hear(reading);
     }
 
     /// A drag begins or ends: what it does is one step of undo.

@@ -7,7 +7,10 @@ use std::sync::Arc;
 
 use carrier_fake::FakeNetwork;
 use elsewhere_view::{Song, Way};
-use home_machine::desk::Say;
+use home_machine::{
+    desk::Say,
+    effects::{Packed, Reading},
+};
 use mixer::{MixerAction, StripId};
 use session::{Author, DeviceId, DeviceKind, PersonId};
 use sound_stream::Moment;
@@ -17,8 +20,8 @@ use track::{Track, TrackAction, TrackId};
 use transport::{TransportAction, TransportError};
 use view_shell::Source as _;
 
-/// A line that takes what's said, or doesn't.
-struct Line(Cell<bool>);
+/// A line that takes what's said, or doesn't, and what's heard over it.
+struct Line(Cell<bool>, Cell<(Option<Moment>, u64)>);
 
 impl Way for Line {
     fn say(&self, _: Say) -> bool {
@@ -26,7 +29,7 @@ impl Way for Line {
     }
 
     fn heard(&self) -> (Option<Moment>, u64) {
-        (None, 0)
+        self.1.get()
     }
 
     fn rate(&self) -> SampleRate {
@@ -67,7 +70,7 @@ fn gain(song: &Song) -> f64 {
 #[test]
 fn what_is_changed_here_is_there_and_undone_by_whoever_did_it() {
     let network = FakeNetwork::losing(3, 7);
-    let line = Rc::new(Line(Cell::new(true)));
+    let line = Rc::new(Line(Cell::new(true), Cell::default()));
     let mut now = 0.0;
     let mut there = someone(1, &network, &line);
     let names = |name| TrackAction::AddTrack {
@@ -100,7 +103,7 @@ fn what_is_changed_here_is_there_and_undone_by_whoever_did_it() {
 
 #[test]
 fn play_with_the_line_down_says_so_and_isnt_waited_for() {
-    let line = Rc::new(Line(Cell::new(false)));
+    let line = Rc::new(Line(Cell::new(false), Cell::default()));
     let mut here = someone(2, &FakeNetwork::new(), &line);
     let refused = here.execute(Edit::Transport(TransportAction::Play), 0.0);
     assert_eq!(refused, Err(Refusal::from(TransportError::HomeAway)));
@@ -108,4 +111,49 @@ fn play_with_the_line_down_says_so_and_isnt_waited_for() {
     line.0.set(true);
     here.execute(Edit::Transport(TransportAction::Play), 0.0).unwrap();
     assert!(here.shown().playing, "asked for: the button answers at once");
+}
+
+#[test]
+fn what_an_effect_shows_there_is_asked_for_while_its_drawn_and_comes_with_the_sound() {
+    let line = Rc::new(Line(Cell::new(true), Cell::default()));
+    let mut here = someone(2, &FakeNetwork::new(), &line);
+    let answer = |clock: u64, level: f64| {
+        Some(Reading {
+            clock,
+            effects: vec![(7, Some(Packed::of(&[("gain_reduction".to_owned(), vec![level])])))],
+        })
+    };
+    let shown = |here: &mut Song, now_ms: f64| here.effect_feeds(7, now_ms).map(|feeds| feeds[0].1[0]);
+
+    assert_eq!(here.looks_into(), None, "nobody looks at one");
+    assert_eq!(shown(&mut here, 1_000.0), None);
+    assert_eq!((here.looks_into(), here.looks_into()), (Some(vec![7]), None), "asked once");
+    assert_eq!((shown(&mut here, 1_010.0), here.looks_into()), (None, None), "it hasn't answered");
+    // Nobody pressed to hear it: there's no sound to wait for.
+    here.shows_effects(answer(9_000, -2.0));
+    assert_eq!((shown(&mut here, 1_020.0), here.looks_into()), (Some(-2.0), None), "not so soon");
+    assert_eq!((shown(&mut here, 1_200.0), here.looks_into()), (Some(-2.0), Some(vec![7])));
+
+    // Heard: what's shown is what the sound was read with.
+    let hears = |clock: u64, now: u64| {
+        let moment = Moment {
+            here: 500,
+            clock,
+            position: 0.0,
+            rate: 1.0,
+        };
+        line.1.set((Some(moment), now));
+    };
+    hears(10_000, 500);
+    here.shows_effects(answer(10_100, -6.0));
+    assert_eq!(shown(&mut here, 1_210.0), Some(-2.0), "its sound isn't here yet");
+    hears(10_100, 500);
+    assert_eq!(shown(&mut here, 1_220.0), Some(-6.0));
+
+    // An older Session there doesn't answer: it's left alone till the line is new.
+    assert_eq!((shown(&mut here, 1_300.0), here.looks_into()), (Some(-6.0), Some(vec![7])));
+    here.shows_effects(None);
+    assert_eq!((shown(&mut here, 2_000.0), here.looks_into()), (Some(-6.0), None));
+    here.line_is_new();
+    assert_eq!((shown(&mut here, 2_010.0), here.looks_into()), (Some(-6.0), Some(vec![7])));
 }

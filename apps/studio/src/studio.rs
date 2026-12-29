@@ -1688,7 +1688,7 @@ impl Studio {
         if self.grouped.is_some() || self.dragging {
             return;
         }
-        let told = self.steps.read(project);
+        let told = self.steps.read(project, self.clock);
         let Some(telling) = self.telling.as_ref().filter(|_| !told.is_empty()) else {
             return;
         };
