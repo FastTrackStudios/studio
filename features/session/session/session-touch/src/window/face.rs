@@ -1,7 +1,7 @@
 //! An effect in its own look on a phone: its picture played with a finger,
 //! its knobs turned, its lists opened.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use effect_panel::window::use_faces_provider;
 use face_library::{Library, Origin};
@@ -11,28 +11,46 @@ use super::*;
 /// The smallest phone there is.
 const NARROW: (u32, u32) = (360, 780);
 
-fn library() -> Library {
-    let factory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ui/plugin-ui/face-library/factory");
-    let library = Library::open(vec![(factory.join("comp"), Origin::Factory)], effect_schemas::all());
-    assert!(library.refused().is_empty(), "{:#?}", library.refused());
-    library
+/// Where the faces that come with the apps are.
+fn factory() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ui/plugin-ui/face-library/factory")
+}
+
+/// Our effects that have a face for a phone: what adds one, and its name.
+fn on_a_phone() -> impl Iterator<Item = (&'static str, &'static str)> {
+    mixer_view_model::inserts::OFFERED.into_iter().filter(|(processor, _)| {
+        let effect = processor.strip_prefix("fts:").unwrap_or(processor);
+        factory().join(effect).join("pro/phone.frame").exists()
+    })
 }
 
 #[component]
-fn Dressed(size: (u32, u32)) -> Element {
-    use_faces_provider(library);
-    rsx! { Held { page: Page::Mixer, size } }
+fn Dressed(size: (u32, u32), effects: &'static [&'static str]) -> Element {
+    use_faces_provider(|| {
+        let folders = effects.iter().filter_map(|processor| processor.strip_prefix("fts:"));
+        let folders = folders.map(|effect| (factory().join(effect), Origin::Factory));
+        let library = Library::open(folders.collect(), effect_schemas::all());
+        assert!(library.refused().is_empty(), "{:#?}", library.refused());
+        library
+    });
+    rsx! { Held { page: Page::Mixer, size, effects } }
 }
 
-/// The compressor of the band's bass, all of a phone.
+/// The first effect of the band's bass, all of a phone.
 struct Opened {
     window: Headless,
     at: f64,
 }
 
 impl Opened {
+    /// The compressor.
     fn new(size: (u32, u32)) -> Opened {
-        let mut window = Headless::new(VirtualDom::new_with_props(Dressed, DressedProps { size }), size, 0.0);
+        Opened::of(EFFECTS, "Compressor", size)
+    }
+
+    fn of(effects: &'static [&'static str], name: &str, size: (u32, u32)) -> Opened {
+        let dom = VirtualDom::new_with_props(Dressed, DressedProps { size, effects });
+        let mut window = Headless::new(dom, size, 0.0);
         window.settle(0.0);
         window.settle(50.0);
         window.by_finger(true);
@@ -41,7 +59,7 @@ impl Opened {
         if size.0 > size.1 {
             opened.window.wheel((640.0, 250.0), 6.0, 200.0);
         }
-        opened.tap("[data-touch-effect=Compressor]");
+        opened.tap(&format!("[data-touch-effect='{name}']"));
         NOW.with_borrow_mut(|now| now.1.clear());
         opened
     }
@@ -89,6 +107,54 @@ fn value(key: &str) -> Option<f64> {
         let chain = now.0.effects.chain(effect_chains::Owner::Track(bass))?;
         chain.lanes[0].blocks[0].params.get(key).copied()
     })
+}
+
+/// What every effect on a phone is held to. `SESSION_TOUCH_SHOTS=<folder>`
+/// keeps a picture of each page, and `FACE=<effect>` does only that one.
+#[test]
+fn every_page_of_every_face_is_there_for_a_thumb() {
+    let only = std::env::var("FACE").ok();
+    for (processor, name) in on_a_phone() {
+        let effect = processor.trim_start_matches("fts:");
+        if only.as_ref().is_some_and(|only| only != effect) {
+            continue;
+        }
+        let face = face_library::read_package(&factory().join(effect).join("pro"), Origin::Factory, &effect_schemas::all());
+        let phone = face
+            .into_iter()
+            .find_map(Result::ok)
+            .expect("its package")
+            .face
+            .manifest()
+            .phone
+            .clone()
+            .expect("a phone's");
+        for size in [PHONE, NARROW] {
+            let mut opened = Opened::of(Box::leak(Box::new([processor])), name, size);
+            let mut drawn = 0;
+            for page in &phone.pages {
+                let tab = format!("[data-phone-page='{}']", page.name);
+                // (Some are there only while the effect is set for them.)
+                if !opened.is_there(&tab) {
+                    continue;
+                }
+                opened.tap(&tab);
+                let file = page.name.to_lowercase().replace(' ', "-");
+                keep(&mut opened.window, &format!("face-{effect}-{file}-{}.png", size.0));
+                for cell in &page.cells {
+                    let at = effect_face::phone::of_two(&cell.at, [1, 1]);
+                    let there = ["knob", "key"]
+                        .iter()
+                        .find_map(|kind| opened.window.find(&format!("[data-phone-{kind}='{at}']")));
+                    let Some((x, _, w, h)) = there else { continue };
+                    let inside = x >= 0.0 && x + w <= size.0 as f32 + 0.5;
+                    assert!(inside && w >= 44.0 && h >= 44.0, "{effect}, {}: {at} {x} {w} {h}", page.name);
+                    drawn += 1;
+                }
+            }
+            assert!(drawn >= 4, "{effect}: {drawn} controls");
+        }
+    }
 }
 
 #[test]

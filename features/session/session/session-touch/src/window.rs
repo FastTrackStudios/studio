@@ -2,7 +2,7 @@
 //! band's song, and touched. `SESSION_TOUCH_SHOTS=<folder>` keeps the pictures.
 
 use std::cell::{Cell, RefCell};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use dioxus::prelude::*;
 use headless_window::Headless;
@@ -57,11 +57,14 @@ fn playing_feeds() -> crate::Feeds {
     ]
 }
 
-/// The band's song, a compressor and an EQ on the bass.
-fn with_effects() -> ProjectState {
+/// What the bass has in it, unless a test says.
+const EFFECTS: &[&str] = &["fts:comp", "fts:eq"];
+
+/// The band's song, `effects` on the bass.
+fn with_effects(effects: &[&str]) -> ProjectState {
     let project = view_fixtures::named("band").expect("the band").project;
     let bass = project.tracks.all().iter().find(|track| track.name == "Bass").expect("a bass").id;
-    ["fts:comp", "fts:eq"].iter().fold(project, |project, effect| {
+    effects.iter().fold(project, |project, effect| {
         let owner = effect_chains::Owner::Track(bass);
         let added = mixer_view_model::inserts::add(&project, owner, effect);
         match added {
@@ -78,8 +81,9 @@ fn Held(
     #[props(default)] far: Option<Far>,
     #[props(default)] by_reference: bool,
     #[props(default)] alone: bool,
+    #[props(default = EFFECTS)] effects: &'static [&'static str],
 ) -> Element {
-    let mut project = use_signal(with_effects);
+    let mut project = use_signal(|| with_effects(effects));
     let playhead = use_signal(|| 5.0_f64);
     let playing = use_signal(|| true);
     let off = use_signal(|| false);
@@ -155,10 +159,12 @@ fn Held(
             version: known.into(),
         }),
         effects: crate::Effects {
-            parameters: |processor| match processor {
-                "fts:comp" => comp::parameters(),
-                "fts:eq" => eq::parameters(),
-                _ => Vec::new(),
+            parameters: |processor| {
+                // layout:allow(static) every effect's parameters, read once
+                static KNOWN: LazyLock<Vec<effect_face::Schema>> = LazyLock::new(effect_schemas::all);
+                let ours = processor.strip_prefix("fts:");
+                let schema = KNOWN.iter().find(|schema| ours == Some(schema.effect.as_str()));
+                schema.map_or_else(Vec::new, |schema| schema.parameters.clone())
             },
             response: |value, hz| {
                 // A bell an octave wide, so the picture has a curve.
@@ -220,6 +226,7 @@ fn opened_far(page: Page, wide: bool, far: Option<Far>) -> Headless {
                 far,
                 by_reference: false,
                 alone: false,
+                effects: EFFECTS,
             },
         ),
         size,
@@ -302,6 +309,7 @@ fn a_song_heard_by_its_reference_says_so_and_a_press_gives_its_tracks() {
             far: None,
             by_reference: true,
             alone: false,
+            effects: EFFECTS,
         };
         let mut window = Headless::new(VirtualDom::new_with_props(Held, props), size, 0.0);
         window.settle(10.0);
@@ -436,6 +444,7 @@ fn an_effect_by_itself_leads_to_its_strip_and_is_closed() {
             far: None,
             by_reference: false,
             alone: true,
+            effects: EFFECTS,
         };
         let mut window = Headless::new(VirtualDom::new_with_props(Held, props), PHONE, 0.0);
         window.settle(0.0);
@@ -625,6 +634,7 @@ fn a_phone_on_its_side_keeps_its_transport_in_sight() {
             far: None,
             by_reference: false,
             alone: false,
+            effects: EFFECTS,
         };
         let mut window = Headless::new(VirtualDom::new_with_props(Held, props), SIDEWAYS, 0.0);
         window.settle(0.0);
@@ -650,6 +660,7 @@ fn a_phone_on_its_side_has_an_effects_picture_beside_its_controls() {
             far: None,
             by_reference: false,
             alone: false,
+            effects: EFFECTS,
         };
         let mut window = Headless::new(VirtualDom::new_with_props(Held, props), SIDEWAYS, 0.0);
         window.settle(0.0);
