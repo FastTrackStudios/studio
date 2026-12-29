@@ -30,7 +30,10 @@ use std::{
 use carrier::{ConnectionAction, Invite, Network, PeerId};
 pub(crate) use elsewhere_view::Pairing;
 use elsewhere_view::{Line, There};
-use home_machine::desk::{News, Offered, Open, Say};
+use home_machine::{
+    desk::{News, Offered, Open, Say},
+    effects::Reading,
+};
 use media::{MediaId, MediaPeaks};
 use serde::Serialize;
 use session::Author;
@@ -221,6 +224,10 @@ impl Arrives for Arriving {
     fn shows(&self, media: MediaId, peaks: Option<MediaPeaks>) {
         self.engine.home_shows(media, peaks);
     }
+
+    fn shows_effects(&self, reading: Option<Reading>) {
+        self.engine.home_shows_effects(reading);
+    }
 }
 
 /// The way there, as the engine uses it.
@@ -233,6 +240,10 @@ impl studio_engine::Away for Away {
 
     fn look_at(&self, media: &MediaId) {
         self.0.look_at(media);
+    }
+
+    fn look_into(&self, slots: Vec<u64>) {
+        self.0.look_into(slots);
     }
 }
 

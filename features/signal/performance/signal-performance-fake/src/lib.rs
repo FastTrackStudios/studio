@@ -288,6 +288,10 @@ impl RigFiles for FakeFiles {
         !self.missing.iter().any(|missing| missing == path)
     }
 
+    fn keep_capture(&self, from: &str) -> Result<String, PresetError> {
+        Ok(from.replace("/desk/", "/captures/My captures/"))
+    }
+
     fn captures_beside(&self, capture: &str) -> Vec<String> {
         let folder = |path: &str| path.rsplit_once('/').map(|(folder, _)| folder.to_owned());
         self.captures

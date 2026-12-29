@@ -765,6 +765,7 @@ pub fn catalog(face: &Face) -> Catalog {
         (host::HERE, "In a window"),
         (host::ON_B, "Setting B"),
         (host::LESS_MOTION, "Less motion"),
+        (host::MISSING, "Not installed"),
     ] {
         let mut info = ParamInfo::new(address, name, Range::linear(0.0, 1.0, Unit::None));
         if [host::TRACK, host::PRESET].contains(&address) {
