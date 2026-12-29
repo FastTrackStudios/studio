@@ -137,8 +137,7 @@ impl Engine {
     }
 
     fn album_readings(&self, set: &setlist::Resolved, recalling: bool) -> Option<render_engine::album::measurements::Lookup> {
-        let (path, _) = self.picture_cache()?;
-        let folder = path.parent()?.to_owned();
+        let folder = self.reads_folder()?;
         let plan = serde_json::to_vec(&set.setlist).ok()?;
         // A new plan cannot have saved meters. Do not read all media
         // simply because the Album page was opened.
