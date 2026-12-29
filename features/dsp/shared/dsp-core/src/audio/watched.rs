@@ -5,6 +5,19 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
+/// How long a look lasts: longer than the slowest panel takes to look again,
+/// also while the engine puts an edit into the mix, renders ahead (2 s at
+/// most) and has no answer for it. A look that ran out while its panel is
+/// open would empty the picture on screen.
+const LOOK_SECONDS: f64 = 3.0;
+
+/// A look's length in frames at `rate`.
+#[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub const fn look_frames(rate: f64) -> u32 {
+    (LOOK_SECONDS * rate) as u32
+}
+
 /// Frames of measuring left before the audio thread stops.
 #[derive(Debug, Default)]
 pub struct Watched(AtomicU32);

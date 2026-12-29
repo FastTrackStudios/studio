@@ -11,6 +11,7 @@ use std::{
 
 use home_machine::{
     desk::{Answer, Ask, House, MOST_ASKED, News, Open, Peaks, Say, hear_said, told},
+    effects::MOST_LOOKED_AT,
     machines::Rights,
 };
 use iroh::{
@@ -153,6 +154,7 @@ impl Home {
                 Err(why) => Answer::Refused(why),
             },
             Ask::Peaks { media, fine } => Answer::Peaks(self.house.peaks(&media, fine).map(|peaks| Peaks::of(&peaks, fine))),
+            Ask::Effects { slots } => Answer::Effects(self.house.effects(&slots[..slots.len().min(MOST_LOOKED_AT)])),
         }
     }
 

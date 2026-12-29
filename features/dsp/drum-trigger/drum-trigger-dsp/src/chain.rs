@@ -151,6 +151,14 @@ impl TriggerChain {
     /// so onsets stay sample-accurate, leaving the audio path untouched.
     #[inline]
     pub fn detect_tick(&mut self, left: f64, right: f64) -> Option<f64> {
+        let heard = self.hears(left, right);
+        self.found(heard)
+    }
+
+    /// The first half of [`Self::detect_tick`]: what of a sample pair the
+    /// detector hears, after its two filters.
+    #[inline]
+    pub fn hears(&mut self, left: f64, right: f64) -> f64 {
         let mut sc_l = left;
         let mut sc_r = right;
         if self.sc_hpf_freq > 0.0 {
@@ -160,9 +168,13 @@ impl TriggerChain {
             [sc_l, sc_r] = self.sc_lpf.process_frame([sc_l, sc_r]);
         }
 
-        let sc_mono = (sc_l + sc_r) * 0.5;
+        (sc_l + sc_r) * 0.5
+    }
 
-        if let Some(peak_level) = self.detector.tick(sc_mono) {
+    /// The other half: the velocity of a hit found in what it `heard`.
+    #[inline]
+    pub fn found(&mut self, heard: f64) -> Option<f64> {
+        if let Some(peak_level) = self.detector.tick(heard) {
             // Only a hit needs the threshold as a gain: a `powf` a hit, not
             // a `powf` a sample.
             let detect_threshold_gain = 10.0_f64.powf(self.threshold_db / 20.0);

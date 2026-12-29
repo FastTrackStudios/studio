@@ -32,8 +32,8 @@ const TURN_DOWN: &[(&str, &str)] = &[
     ("fts:de-esser", "threshold"),
     ("fts:limiter", "ceiling"),
 ];
-/// The picture's height, px.
-const TALL: f64 = 132.0;
+/// The picture's height over the controls, px.
+pub(crate) const TALL: f64 = 132.0;
 /// The quietest drawn, dB: of an EQ's sound (as in its window), and of a
 /// compressor's.
 const QUIET: (f64, f64) = (-90.0, -60.0);
@@ -136,25 +136,25 @@ pub(crate) fn turns_down(effect: &Shown) -> Option<&'static str> {
 /// How far `effect` turns the sound down, over what comes in and the level
 /// it starts from.
 #[component]
-pub(crate) fn Reduction(effect: Shown, id: BlockId, width: f64) -> Element {
+pub(crate) fn Reduction(effect: Shown, id: BlockId, width: f64, tall: f64) -> Element {
     let turned = use_readings(id, Turned::of);
     let from = turns_down(&effect)
         .and_then(|key| effect.control(key).map(|control| (key, control)))
         .filter(|(_, control)| control.unit == Unit::Decibels)
-        .map(|(key, control)| down(effect.value(key, control.default), QUIET.1, TALL));
+        .map(|(key, control)| down(effect.value(key, control.default), QUIET.1, tall));
     let turned = turned();
     let colour = effect.colour().unwrap_or(INK);
     let came = turned
         .as_ref()
-        .map(|turned| line(turned.came.iter().map(|db| down(*db, QUIET.1, TALL)), width));
+        .map(|turned| line(turned.came.iter().map(|db| down(*db, QUIET.1, tall)), width));
     let by = turned
         .as_ref()
-        .map(|turned| line(turned.by.iter().map(|db| down(*db, -DEEP, TALL)), width));
+        .map(|turned| line(turned.by.iter().map(|db| down(*db, -DEEP, tall)), width));
     rsx! {
-        div { class: "st-turned", "data-touch-turned": "", style: "height:{TALL}px",
-            svg { width: "{width}", height: "{TALL}", view_box: "0 0 {width} {TALL}",
+        div { class: "st-turned", "data-touch-turned": "", style: "height:{tall}px",
+            svg { width: "{width}", height: "{tall}", view_box: "0 0 {width} {tall}",
                 if let Some(came) = came.filter(|came| !came.is_empty()) {
-                    path { d: "{came}L{width} {TALL}L0 {TALL}Z", fill: INK, fill_opacity: SOUND }
+                    path { d: "{came}L{width} {tall}L0 {tall}Z", fill: INK, fill_opacity: SOUND }
                 }
                 if let Some(from) = from {
                     line { x1: "0", x2: "{width}", y1: "{from}", y2: "{from}", stroke: INK, stroke_opacity: "0.5", stroke_dasharray: "4 4" }

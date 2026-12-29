@@ -22,6 +22,8 @@ pub mod keeper;
 pub mod loader;
 #[cfg(test)]
 mod tests_keeper;
+#[cfg(test)]
+mod tests_recent;
 
 /// A folder on a drive that isn't connected.
 pub use connected_drives as drive;
@@ -31,7 +33,7 @@ use files::SongFiles;
 pub const RECENT_FILE: &str = "recent.json";
 
 /// Where Home finds and puts things on this machine.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Places {
     /// Where new projects are made (the config's songs' folder).
     pub songs: PathBuf,
@@ -106,6 +108,9 @@ impl Places {
     /// recent list is never a reason an open fails.
     pub fn note(&self, folder: &Path, at: i64) {
         let Some(file) = &self.recent_file else { return };
+        // Named on a command line, it's a path from there: the same project
+        // twice in the list, and found from no other folder.
+        let folder = &std::path::absolute(folder).unwrap_or_else(|_| folder.to_owned());
         let title = session_title(&files::Disk, folder);
         let mut noted = self.noted();
         // No room: one that isn't there goes before one that is.
@@ -116,10 +121,13 @@ impl Places {
             noted = noted.still_here(|path| path != gone);
         }
         let text = noted.note(&folder.display().to_string(), &title, at).text();
+        // Whole or not at all: with no room left the list that's there stays.
+        let partial = file.with_extension("partial");
         let written = file
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(file, text));
+            .and_then(|()| std::fs::write(&partial, text))
+            .and_then(|()| std::fs::rename(&partial, file));
         if let Err(why) = written {
             tracing::warn!(file = %file.display(), error = %why, "the recent projects weren't kept");
         }

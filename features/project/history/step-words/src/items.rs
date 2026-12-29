@@ -17,6 +17,8 @@ pub(crate) fn changes(before: &ProjectState, after: &ProjectState, changes: &mut
         let (track, what) = match (before.items.get(*id), after.items.get(*id)) {
             (None, Some(now)) => (now.track, "added"),
             (Some(was), None) => (was.track, "deleted"),
+            // Written again as it was: nothing a person did.
+            (Some(was), Some(now)) if was == now => continue,
             (Some(was), Some(now)) => (now.track, how(was, now)),
             (None, None) => continue,
         };

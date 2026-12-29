@@ -13,7 +13,7 @@ use project::{ProjectAction, ProjectState};
 use signal::{Block, ChainAction, parameter_key};
 
 use crate::icon::{I, Icon};
-use crate::live::{Reduction, Spectrum, turns_down};
+use crate::live::{self, Reduction, Spectrum, turns_down};
 use crate::mix::TWICE_MS;
 use crate::slide::{Slide, Slides};
 use crate::strip::{AllEffects, Inside, Switch, Within, whole};
@@ -466,7 +466,7 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
                     Bands { effect: effect.clone(), band: on(), on_band: move |n| band.set(Some(n)) }
                 }
                 if turns_down {
-                    Reduction { effect: effect.clone(), id, width: row }
+                    Reduction { effect: effect.clone(), id, width: row, tall: if beside { TALL } else { live::TALL } }
                 }
                 Slides {
                     on_slide: move |(key, at): (String, f64)| {
