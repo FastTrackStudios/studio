@@ -16,6 +16,9 @@
 
 use audio::Audio;
 use dsp_core::Glide;
+use dynamics_dsp::history::Point;
+pub use dynamics_dsp::panel::Reader;
+use dynamics_dsp::panel::{self, Tap};
 use parameters::{Automated, Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
@@ -132,7 +135,15 @@ pub struct Transient {
     automated: Automated,
     /// The output gain, on its way there.
     level: Glide,
+    /// What its panel draws, while one is open.
+    #[control]
+    shown: Reader,
+    tap: Tap,
 }
+
+/// How finely a panel is shown the gain, frames: an attack is over sooner
+/// than a long block.
+const SHOWN: usize = 64;
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
 
@@ -153,12 +164,15 @@ impl Transient {
     pub fn with_values(values: Values, rate: SampleRate) -> (TransientController, TransientProcessor) {
         let mut shaper = TransientDesigner::new(f64::from(rate.hz()));
         sync(&mut shaper, &values);
+        let (tap, shown) = panel::tap(f64::from(rate.hz()));
         Transient::pair(
             (values, transient::parameters()),
             shaper,
             values.output(),
             Automated::new(transient::parameters()),
             Glide::new(f64::from(rate.hz())),
+            shown,
+            tap,
         )
     }
 }
@@ -216,6 +230,13 @@ impl TransientController {
         self.set_values(all);
     }
 
+    /// What its panel reads while it is open: what is added as a gain over
+    /// 0 dB, what is taken as one under it.
+    #[must_use]
+    pub fn reader(&self) -> Reader {
+        self.shown.lock().clone()
+    }
+
     /// The parameters as last set.
     #[must_use]
     pub fn values(&self) -> Values {
@@ -257,16 +278,29 @@ impl Processor for TransientProcessor {
         };
         let frames = (block.frames as usize).min(out.frames()).min(input.frames());
         let last = input.channels().saturating_sub(1);
-        for k in 0..frames {
-            let (left, right) = tick(
-                &mut self.shaper,
-                self.level.next(self.output),
-                input.channel(0)[k],
-                input.channel(1.min(last))[k],
-            );
-            out.channel_mut(0)[k] = left;
-            if out.channels() > 1 {
-                out.channel_mut(1)[k] = right;
+        let watched = self.tap.is_watched();
+        let step = if watched { SHOWN } else { frames.max(1) };
+        for from in (0..frames).step_by(step) {
+            let part = from..(from + step).min(frames);
+            for k in part.clone() {
+                let (left, right) = tick(
+                    &mut self.shaper,
+                    self.level.next(self.output),
+                    input.channel(0)[k],
+                    input.channel(1.min(last))[k],
+                );
+                out.channel_mut(0)[k] = left;
+                if out.channels() > 1 {
+                    out.channel_mut(1)[k] = right;
+                }
+            }
+            if watched {
+                let point = Point {
+                    input_db: panel::peak_db((0..input.channels()).map(|c| &input.channel(c)[part.clone()])),
+                    output_db: panel::peak_db((0..out.channels()).map(|c| &out.channel(c)[part.clone()])),
+                    reduction_db: -self.shaper.gain_db() as f32,
+                };
+                self.tap.play(part.len(), point);
             }
         }
     }

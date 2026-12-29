@@ -9,7 +9,7 @@
 //! parameter needs no new version (an old face just doesn't show it; an old
 //! Pro is refused for leaving it out, which is the truth).
 
-use effect_face::{Algorithms, Schema};
+use effect_face::{Added, Algorithms, Schema};
 
 /// The compressor's schema version.
 pub const COMP_VERSION: u32 = 1;
@@ -33,6 +33,16 @@ const DYNAMICS_FEEDS: &[&str] = &[
     "output_history",
 ];
 
+/// What an effect that holds a level measures for its own panel
+/// (`dynamics_dsp::panel`): the level it hears now, and the fine traces a
+/// whole window draws.
+const PANEL_FEEDS: &[&str] = &["sidechain", "input_trace", "output_trace", "gain_reduction_trace", "beat_trace"];
+
+/// `feeds`, one list after another.
+fn listed(feeds: &[&[&str]]) -> Vec<String> {
+    feeds.iter().copied().flatten().map(|f| (*f).to_string()).collect()
+}
+
 /// The compressor (`comp`): one stage's parameters, its profiles as its
 /// algorithms.
 #[must_use]
@@ -48,6 +58,7 @@ pub fn comp() -> Schema {
                 .enumerate()
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: comp_feeds(),
     }
@@ -131,8 +142,9 @@ pub fn gate() -> Schema {
                 .enumerate()
                 .map(|(at, name)| (name.to_lowercase(), at as f64))
                 .collect(),
+            added: None,
         }),
-        feeds: DYNAMICS_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[DYNAMICS_FEEDS, PANEL_FEEDS]),
     }
 }
 
@@ -148,11 +160,7 @@ pub fn deesser() -> Schema {
         version: DEESSER_VERSION,
         parameters: deesser::parameters(),
         algorithm: None,
-        feeds: DYNAMICS_FEEDS
-            .iter()
-            .map(|f| (*f).to_string())
-            .chain(["spectrum".to_string()])
-            .collect(),
+        feeds: listed(&[DYNAMICS_FEEDS, PANEL_FEEDS, &["spectrum"]]),
     }
 }
 
@@ -166,6 +174,7 @@ pub fn eq() -> Schema {
         algorithm: Some(Algorithms {
             param: eq::id::MODEL.into(),
             values: eq::MODELS.iter().enumerate().map(|(at, m)| (m.id.to_string(), at as f64)).collect(),
+            added: None,
         }),
         feeds: eq_feeds(),
     }
@@ -205,7 +214,8 @@ const REVERB_FEEDS: &[&str] = &[
 /// The limiter's schema version.
 pub const LIMITER_VERSION: u32 = 1;
 
-/// The limiter (`limiter`).
+/// The limiter (`limiter`): its levels, the traces, and how high a converter
+/// draws what comes out.
 #[must_use]
 pub fn limiter() -> Schema {
     Schema {
@@ -213,14 +223,30 @@ pub fn limiter() -> Schema {
         version: LIMITER_VERSION,
         parameters: limiter::parameters(),
         algorithm: None,
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[LEVEL_FEEDS, PANEL_FEEDS, &["gain_reduction", "output_true_peak"]]),
+    }
+}
+
+/// The true peak limiter's schema version.
+pub const MASTER_LIMITER_VERSION: u32 = 1;
+
+/// The true peak limiter a mix ends with (`master-limiter`), its feeds the
+/// limiter's.
+#[must_use]
+pub fn master_limiter() -> Schema {
+    Schema {
+        effect: "master-limiter".into(),
+        version: MASTER_LIMITER_VERSION,
+        parameters: limiter::master_parameters(),
+        ..limiter()
     }
 }
 
 /// The transient designer's schema version.
 pub const TRANSIENT_VERSION: u32 = 1;
 
-/// The transient designer (`transient`).
+/// The transient designer (`transient`): its levels, the traces, and what it
+/// adds (over 0 dB) or takes.
 #[must_use]
 pub fn transient() -> Schema {
     Schema {
@@ -228,7 +254,7 @@ pub fn transient() -> Schema {
         version: TRANSIENT_VERSION,
         parameters: transient::parameters(),
         algorithm: None,
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[LEVEL_FEEDS, PANEL_FEEDS, &["gain_reduction"]]),
     }
 }
 
@@ -252,6 +278,7 @@ pub fn saturation() -> Schema {
                 .enumerate()
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: saturation_feeds(),
     }
@@ -286,6 +313,7 @@ pub fn delay() -> Schema {
                 .enumerate()
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: DELAY_FEEDS.iter().map(|f| (*f).to_string()).collect(),
     }
@@ -311,6 +339,7 @@ pub fn reverb() -> Schema {
                 .enumerate()
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: REVERB_FEEDS.iter().map(|f| (*f).to_string()).collect(),
     }
@@ -320,8 +349,8 @@ pub fn reverb() -> Schema {
 pub const MODULATION_VERSION: u32 = 1;
 
 /// The modulation effect (`modulation`): its circuits (eleven choruses,
-/// two flangers, three vibratos, three tremolos, three wahs) as its
-/// algorithms, by their persisted ids. No analysis of its own; the levels
+/// two flangers, three vibratos, three tremolos, three wahs, and the two
+/// phasers added since) as its algorithms, by their persisted ids. No analysis of its own; the levels
 /// in and out are the chain's.
 #[must_use]
 pub fn modulation() -> Schema {
@@ -336,6 +365,13 @@ pub fn modulation() -> Schema {
                 .enumerate()
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
+            added: Some(Added {
+                param: modulation::id::ADDED.into(),
+                algorithms: modulation::profiles::ADDED
+                    .iter()
+                    .map(|p| (p.id.to_string(), p.name.to_string()))
+                    .collect(),
+            }),
         }),
         feeds: LEVEL_FEEDS.iter().chain(&MOTION_FEEDS).map(|f| (*f).to_string()).collect(),
     }
@@ -382,6 +418,7 @@ pub fn pitch() -> Schema {
                 .enumerate()
                 .map(|(at, id)| ((*id).to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
     }
@@ -406,6 +443,7 @@ pub fn unison() -> Schema {
                 .enumerate()
                 .map(|(at, id)| ((*id).to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
     }
@@ -493,6 +531,7 @@ pub fn all() -> Vec<Schema> {
         deesser(),
         eq(),
         limiter(),
+        master_limiter(),
         transient(),
         bass_enhancer(),
         saturation(),
@@ -561,6 +600,7 @@ mod tests {
         assert_eq!(reverb().parameters.len(), ::reverb::PARAMETER_COUNT);
         assert!(reverb().parameter("drate_8").is_some());
         assert_eq!(modulation().algorithm_value("flanger"), Some(("profile", 11.0)));
+        assert_eq!(modulation().algorithm_value("phaser"), Some(("circuit_added", 1.0)));
         assert_eq!(modulation().parameters.len(), ::modulation::PARAMETER_COUNT);
         assert_eq!(reverb().feeds, REVERB_FEEDS);
         assert_eq!(delay().feeds, DELAY_FEEDS);
@@ -591,6 +631,16 @@ mod tests {
         for (at, engine) in ::unison::ENGINES.iter().enumerate() {
             assert_eq!(::pitch::ENGINES[at], *engine, "the unison's engines are the shifter's first");
         }
+    }
+
+    #[test]
+    fn what_holds_a_level_shows_what_it_was_and_what_it_is_now() {
+        for schema in [gate(), deesser(), limiter(), master_limiter(), transient(), comp()] {
+            for feed in PANEL_FEEDS.iter().chain(&["gain_reduction", "input", "output"]) {
+                assert_eq!(schema.feeds.iter().filter(|f| f == feed).count(), 1, "{}: {feed}", schema.effect);
+            }
+        }
+        assert!(limiter().feeds.iter().any(|f| f == "output_true_peak"));
     }
 
     #[test]

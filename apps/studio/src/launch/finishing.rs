@@ -18,23 +18,26 @@ use std::{
 
 use studio_engine::Engine;
 
+use crate::launcher::FolderLocks;
+
 /// Normal shutdown bound. An outstanding write gets the same grace
 /// period as a control socket confirmation.
 const AT_MOST: Duration = Duration::from_secs(5);
 
 // layout:allow(static) an exit handler is given nothing: what it finishes is found here
-static ENGINE: Mutex<Option<Arc<Engine>>> = Mutex::new(None);
+static ENGINE: Mutex<Option<(Arc<Engine>, FolderLocks)>> = Mutex::new(None);
 
 // layout:allow(static) a signal handler is given nothing: the pipe that wakes the thread that ends the app
 static WAKE: AtomicI32 = AtomicI32::new(-1);
 
-/// From now on, however this process ends, `engine` is finished first.
-pub fn however_it_ends(engine: Arc<Engine>) {
+/// From now on, however this process ends, `engine` is finished first, with
+/// the song it has open in `locks` said to be closing.
+pub fn however_it_ends(engine: Arc<Engine>, locks: FolderLocks) {
     extern "C" fn at_exit() {
         // Nothing may unwind into C.
         let _ = std::panic::catch_unwind(finish);
     }
-    *ENGINE.lock().unwrap_or_else(PoisonError::into_inner) = Some(engine);
+    *ENGINE.lock().unwrap_or_else(PoisonError::into_inner) = Some((engine, locks));
     // SAFETY: a plain function, there for as long as the process.
     if unsafe { libc::atexit(at_exit) } != 0 {
         tracing::warn!("no exit handler: quitting from the menu may not wait for the last edits");
@@ -47,7 +50,8 @@ pub fn however_it_ends(engine: Arc<Engine>) {
 /// Finish the engine, if it hasn't been: a second caller waits for the first.
 pub fn finish() {
     let mut engine = ENGINE.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some(engine) = engine.take() else { return };
+    let Some((engine, locks)) = engine.take() else { return };
+    locks.closing();
     let folder = engine.session_folder().unwrap_or_default();
     let choice = crate::screen::pending::shown();
     let pending = choice.is_some() || crate::screen::pending::writing() || engine.saving_for().is_some() || !engine.safe_to_close();

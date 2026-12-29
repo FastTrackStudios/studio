@@ -83,10 +83,9 @@ fn the_app_opens_a_session_folder_made_by_actions_and_plays_it() {
         assert!(lanes.iter().any(|lane| lane == name), "{name} is on screen: {lanes:?}");
     }
     assert!(items.iter().any(|item| item == "kick"), "kick is on screen: {items:?}");
-    assert!(
-        window.html().contains("measuring"),
-        "the performance line is there from the first frame"
-    );
+    // The frame rate is a developer's line (`STUDIO_DEV_LINES=1`): not made
+    // for anyone else, as even a hidden one draws a frame at each report.
+    assert!(!window.html().contains("measuring"), "the developer's line is only for who asks");
     play_and_check_meters(&mut room, &mut window, 48_000);
 
     // An edit in the window is in the engine's session, and saved with it.

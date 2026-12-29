@@ -20,6 +20,13 @@ use parameters::{Automated, Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 
+mod live;
+mod master;
+
+pub use live::Reader;
+use live::Watch;
+pub use master::MasterLimiter;
+
 /// Every parameter's plain value, in the contract's order.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Values(pub [f64; PARAMETER_COUNT]);
@@ -112,6 +119,10 @@ pub struct Limiter {
     right: Vec<f64>,
     /// What its envelopes hold.
     automated: Automated,
+    /// What its panel draws, while one is open.
+    #[control]
+    shown: Reader,
+    watch: Watch,
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
@@ -133,6 +144,7 @@ impl Limiter {
     pub fn with_values(values: Values, rate: SampleRate, max_frames: u32) -> (LimiterController, LimiterProcessor) {
         let engine = Engine::new(f64::from(rate.hz()), settings(&values));
         let frames = max_frames as usize;
+        let (watch, shown) = live::watch(f64::from(rate.hz()));
         Limiter::pair(
             (values, limiter::parameters()),
             Box::new(engine),
@@ -141,6 +153,8 @@ impl Limiter {
             vec![0.0; frames],
             vec![0.0; frames],
             Automated::new(limiter::parameters()),
+            shown,
+            watch,
         )
     }
 }
@@ -205,6 +219,12 @@ impl LimiterController {
     #[must_use]
     pub fn values(&self) -> Values {
         self.held.lock().0
+    }
+
+    /// What its panel reads while it is open.
+    #[must_use]
+    pub fn reader(&self) -> Reader {
+        self.shown.lock().clone()
     }
 
     /// The latency the values as last set ask for.
@@ -283,7 +303,13 @@ impl Processor for LimiterProcessor {
                 *into = f64::from(*from);
             }
         }
+        let drive = self.limiter.settings().input_db;
+        let driven = self.watch.before([&self.left[..frames], &self.right[..frames]], drive);
         self.limiter.process(&mut self.left[..frames], &mut self.right[..frames]);
+        if let Some(driven) = driven {
+            let reduction = self.limiter.gain_reduction_db() as f32;
+            self.watch.after(driven, [&self.left[..frames], &self.right[..frames]], reduction);
+        }
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {
                 for (into, from) in out.channel_mut(channel)[..frames].iter_mut().zip(&buffer[..frames]) {
@@ -294,7 +320,5 @@ impl Processor for LimiterProcessor {
     }
 }
 
-mod master;
 #[cfg(test)]
 mod tests;
-pub use master::MasterLimiter;

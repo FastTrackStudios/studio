@@ -4,6 +4,7 @@ mod bass_enhancer;
 mod delay;
 mod gate;
 mod room;
+mod shown;
 mod xml;
 use base64::Engine as _;
 use dioxus::prelude::*;
@@ -15,7 +16,7 @@ use project::{ProjectAction, ProjectState};
 use serde_json::{Value, json};
 use signal::{Block, ChainAction};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     hash::{DefaultHasher, Hash, Hasher},
 };
 use track::TrackId;
@@ -41,9 +42,7 @@ impl Choice {
     }
     pub fn for_insert(song: &ProjectState, id: Option<BlockId>) -> Self {
         let block = id.map(|id| id.0);
-        let restore = block
-            .and_then(|id| song.effects.block(id))
-            .is_some_and(|(_, _, b)| b.replaces.is_some());
+        let restore = id.is_some_and(|id| mixer_view_model::originals::of(song, id).is_some());
         Self {
             block,
             restore,
@@ -253,13 +252,33 @@ fn offline(owner: Owner, layer: &str, block: &str, unloaded: bool) -> ProjectAct
 
 pub(crate) fn plan(engine: &studio_engine::Engine, song: &ProjectState, choice: &Choice) -> Result<Plan, String> {
     if !choice.needs_missing() {
-        return preview(song, &[], choice);
+        let packed: Vec<u64> = song
+            .effects
+            .chains()
+            .iter()
+            .flat_map(|chain| &chain.chain.lanes)
+            .flat_map(|lane| &lane.blocks)
+            .filter(|block| !block.unloaded && shown::wanted(&block.kind.processor().id))
+            .filter_map(|block| block.id.parse().ok())
+            .collect();
+        return preview_running(song, &[], &engine.shown_values(&packed), choice);
     }
     let slots = engine.not_running().ok_or("Engine busy. Preview again")?;
     preview(song, &slots, choice)
 }
 
 pub(crate) fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Choice) -> Result<Plan, String> {
+    preview_running(song, slots, &BTreeMap::new(), choice)
+}
+
+/// `running`: what the plug-ins that save their settings packed show
+/// ([`shown`]), by slot.
+fn preview_running(
+    song: &ProjectState,
+    slots: &[(u64, String)],
+    running: &BTreeMap<u64, Vec<String>>,
+    choice: &Choice,
+) -> Result<Plan, String> {
     let mut lines = Vec::new();
     let mut prints = BTreeSet::new();
     let mut edits = Vec::new();
@@ -325,6 +344,8 @@ pub(crate) fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Cho
                         continue;
                     }
                     old.state.hash(&mut hash);
+                    let texts = running.get(&id);
+                    texts.hash(&mut hash);
                     let label = format!("{place} · #{id} {}", old.name);
                     if let Owner::Track(t) = owner {
                         if studio_engine::freeze::frozen(song, t).is_some_and(|id| song.items.get(id).is_some_and(|i| !i.muted)) {
@@ -338,16 +359,15 @@ pub(crate) fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Cho
                     if choice.print.is_some() {
                         continue;
                     }
-                    let Some(native) = substitute(&processor.id) else {
+                    let shown = texts.and_then(|texts| shown::read(&processor.id, texts));
+                    let Some(native) = shown.as_ref().map(|found| found.native).or_else(|| substitute(&processor.id)) else {
                         let why = match processor.id.as_str() {
                             "ABCDEF019182FAEB5374536C54524732" => {
                                 xml::trigger(&state(old)).unwrap_or_else(|| "Unknown sampler settings".into())
                             }
-                            "565354444C4420646576696C6C6F6364" => {
-                                "Packed preset · Crush, Crunch, Darkness, Release and Mix unavailable".into()
-                            }
+                            "565354444C4420646576696C6C6F6364" => "Its settings can be read only while it runs".into(),
                             "56535453744C616C6974746C65616C74" => {
-                                "Packed preset · Pitch, Formant, Link, Drive, Mix and Mode unavailable".into()
+                                "Its settings can be read only while it runs, and only its Transpose mode has an equivalent".into()
                             }
                             _ => "no equivalent".into(),
                         };
@@ -364,7 +384,10 @@ pub(crate) fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Cho
                     block.key = old.key.clone();
                     block.phase = old.phase.clone();
                     block.module = old.module.clone();
-                    let mut details = settings(old, &mut block);
+                    let mut details = match &shown {
+                        Some(found) => found.carry(&mut block),
+                        None => settings(old, &mut block),
+                    };
                     let mut partial = false;
                     for (key, value) in &old.params {
                         if native == "eq" && key == "556" && (0.0..=1.0).contains(value) {
@@ -385,7 +408,10 @@ pub(crate) fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Cho
                         };
                         details.push_str(&format!(" · automation {:?} {result}", ride.target.parameter));
                     }
-                    let judgment = comparison(native, &block, partial);
+                    let judgment = match &shown {
+                        Some(found) if !partial => found.finding,
+                        _ => comparison(native, &block, partial),
+                    };
                     lines.push(format!("{label} → {} #{} · {judgment} · {details}", block.name, block.id));
                     edits.push(offline(owner, &layer.name, &old.id, true));
                     placed.push((old, owner, owner, block.id.clone()));
@@ -566,7 +592,7 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
                 if review(){
                     button{style:button,onclick:move |_|review.set(false),"Back"}
                 }else{
-                    div{style:"color:#acbdd4;","Originals stay offline with their settings and automation."}
+                    div{style:"color:#acbdd4;","The originals are kept, off and out of the lists, with their settings and automation. Bring them back or delete them at the foot of a strip's effects."}
                     if !prints.is_empty(){
                         if choosing(){
                             div{style:"display:flex;flex-direction:column;max-height:125px;overflow-y:auto;",
@@ -733,6 +759,39 @@ mod tests {
         let again = preview(&after, &[], &every).unwrap();
         assert!(again.actions.is_empty());
         assert!(again.lines[0].contains("no equivalent"), "{:?}", again.lines);
+    }
+    #[test]
+    fn one_that_saves_its_settings_packed_is_replaced_by_what_it_shows_running() {
+        let packed = "565354444C4420646576696C6C6F6364";
+        let song = ProjectState::from_parts([Track::new(TrackId(1), "Rooms")], [])
+            .apply_all(&[change(
+                Owner::Track(TrackId(1)),
+                ChainAction::AddBlock {
+                    layer: signal::MAIN.into(),
+                    block: Block::new("1", signal::BlockKind::from_processor(&PluginId::new(Format::Vst3, packed), packed)),
+                    at: None,
+                },
+            )])
+            .unwrap();
+        let every = Choice {
+            every: true,
+            ..Default::default()
+        };
+        let silent = preview(&song, &[], &every).unwrap();
+        assert!(
+            silent.actions.is_empty() && silent.lines[0].contains("only while it runs"),
+            "{:?}",
+            silent.lines
+        );
+        let texts = ["Off", "2.7", "2.4", "30.0", "20000.0", "Off"].map(String::from).to_vec();
+        let plan = preview_running(&song, &[], &BTreeMap::from([(1, texts)]), &every).unwrap();
+        assert!(plan.lines[0].contains("Close in two tests"), "{:?}", plan.lines);
+        assert_ne!(plan.token, silent.token);
+        let after = apply(&song, plan);
+        assert!(after.effects.block(1).unwrap().2.unloaded);
+        let ours = after.effects.block(2).unwrap().2;
+        assert_eq!(ours.kind.processor().id, "saturation");
+        assert_eq!(ours.params["mix"], 0.3);
     }
     #[test]
     fn an_insert_named_is_replaced_though_it_runs() {

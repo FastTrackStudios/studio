@@ -203,7 +203,7 @@ pub fn TitleLeft(screen: ScreenHandle) -> Element {
     // panel is opened or shut.
     let dock = screen.shown_dock();
     let _ = dock.map(|dock| dock.sets.read().active);
-    let shows = |kind: &str| dock.is_some_and(|dock| dock.shows(kind));
+    let shows = |kind: &str| dock.is_some_and(|dock| in_front(&dock.space(), kind));
     // As X does: a panel of a group opens its group on it, or shuts it.
     let toggle = |kind: &'static str| {
         let toggling = screen.clone();
@@ -240,6 +240,16 @@ pub fn TitleLeft(screen: ScreenHandle) -> Element {
     }
 }
 
+/// Whether the window shows a panel of `kind`: its group open, and on it.
+/// (A tab behind another's is in the layout and not on view: its button
+/// isn't lit, and a press brings it to the front.)
+fn in_front(space: &dock_model::dockspace::Dockspace, kind: &str) -> bool {
+    space.of_kind(kind).any(|panel| {
+        let stack = space.locate(panel.id).and_then(|(_, stack)| space.stack(stack));
+        space.on_screen(panel.id) && stack.and_then(dock_model::dockspace::Stack::active_tab) == Some(panel.id)
+    })
+}
+
 /// The song's own views, at the bar's right (the owner, 2026-12-16): its
 /// progress bar (the top edge), its chart and its lyrics (the right side,
 /// the chart over the lyrics).
@@ -250,7 +260,7 @@ fn SongViews(screen: ScreenHandle) -> Element {
     // panel is opened or shut.
     let dock = screen.shown_dock();
     let _ = dock.map(|dock| dock.sets.read().active);
-    let shows = |kind: &str| dock.is_some_and(|dock| dock.shows(kind));
+    let shows = |kind: &str| dock.is_some_and(|dock| in_front(&dock.space(), kind));
     let toggle = |kind: &'static str| {
         let toggling = screen.clone();
         EventHandler::new(move |()| toggling.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into()))
@@ -887,6 +897,18 @@ mod tests {
         }
         assert!(super::groups(790.).tempo);
     }
+    #[test]
+    fn only_the_view_in_front_of_its_group_is_lit() {
+        use dock_model::dockspace::{Dockspace, Place, Shown, Side};
+        let mut space = Dockspace::empty();
+        let mixer = space.open("mixer", Place::Edge(Side::Bottom)).expect("the bottom group");
+        space.open("fx-row", Place::Edge(Side::Bottom)).expect("a tab beside it");
+        space.activate(mixer).expect("there");
+        assert!(in_front(&space, "mixer") && !in_front(&space, "fx-row"));
+        space.set_shown(Side::Bottom, Shown::Hidden);
+        assert!(!in_front(&space, "mixer"), "its group is shut");
+    }
+
     #[test]
     fn the_clock_says_measures_beats_as_reaper_does() {
         // 120 bpm, 4/4: a beat is 0.5 s, a bar 2 s.

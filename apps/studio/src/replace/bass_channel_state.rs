@@ -256,20 +256,28 @@ fn microphones(new: &mut Block, root: Option<&std::path::Path>) -> String {
         .flatten();
     notes.join(" · ")
 }
+/// The microphones a carried amp plays through: the pack this computer
+/// prefers, else the built-in ones. Without either the amp would have no
+/// speaker, which is another sound altogether.
+fn speaker(new: &mut Block, preferred: Option<String>) -> String {
+    use bass_channel_dsp::pack;
+    let Some(key) = preferred else {
+        return "no microphone pack on this computer · built-in microphones instead".into();
+    };
+    new.params.insert("link_cab".into(), 1.);
+    let state = pack::state(&key);
+    let note = match pack::missing(Some(&state)) {
+        Some(_) => format!("microphone pack {key} isn't on this computer · no speaker until it is"),
+        None => format!("microphone pack {key}"),
+    };
+    new.state = Some(state);
+    note
+}
 pub(super) fn carry(data: &[u8], new: &mut Block) -> String {
     use bass_channel_dsp::pack;
     match read(data, new) {
         Some(n) if new.params.get("cab") == Some(&1.) && ["a_mic", "b_mic"].iter().all(|k| new.params.get(*k).is_none_or(|v| *v < 5.5)) => {
-            let Some(key) = pack::preferred() else {
-                new.params.insert("cab".into(), 0.);
-                return format!("{n} settings carried · no microphone pack selected · cabinet off");
-            };
-            new.params.insert("link_cab".into(), 1.);
-            new.state = Some(pack::state(&key));
-            if pack::load(&key).is_err() {
-                return format!("{n} settings carried · missing microphone pack {key} · cabinet off");
-            }
-            format!("{n} settings carried · microphone pack {key}")
+            format!("{n} settings carried · {}", speaker(new, pack::preferred()))
         }
         Some(38) if data.windows(6).any(|s| s == b"PARAM\0") => {
             "38 legacy settings · check section switches and mic choices · quality unavailable".into()
@@ -285,6 +293,16 @@ pub(super) fn carry(data: &[u8], new: &mut Block) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn an_amp_without_a_pack_keeps_a_speaker() {
+        let mut block = Block::signal("1", "bass-channel");
+        block.params.insert("cab".into(), 1.);
+        assert!(speaker(&mut block, None).contains("built-in microphones"));
+        assert_eq!((block.params["cab"], block.state.as_deref()), (1., None));
+        // A pack chosen here and gone since: said, and named for later.
+        assert!(speaker(&mut block, Some("../gone".into())).contains("no speaker"));
+        assert_eq!(block.state.as_deref(), Some("cabinet:../gone"));
+    }
     #[test]
     fn unavailable_responses_revert_to_built_in_mics() {
         let mut block = Block::signal("1", "bass-channel");

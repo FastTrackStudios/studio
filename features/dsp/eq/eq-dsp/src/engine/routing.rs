@@ -19,6 +19,7 @@ impl FtsEq {
                     b.filter_type = a.filter_type;
                     b.order = a.order;
                     b.fractional_order = a.fractional_order;
+                    b.old_curve = a.old_curve;
                     b.placement = a.placement;
                 }
                 dst.update_band(i);
@@ -98,6 +99,7 @@ impl FtsEq {
                     let fraction = slot.slope.fraction;
                     b.order = order;
                     b.fractional_order = fraction;
+                    b.old_curve = slot.old_curve;
                     b.enabled = b.enabled && (order > 0 || fraction > 1.0e-6);
                     b.placement = slot.placement;
                     let band_enabled = b.enabled;
@@ -120,6 +122,7 @@ impl FtsEq {
                     let fraction = slot.slope.fraction;
                     b.order = order;
                     b.fractional_order = fraction;
+                    b.old_curve = slot.old_curve;
                     b.enabled = b.enabled && (order > 0 || fraction > 1.0e-6);
                     b.placement = slot.placement;
                 }
@@ -137,6 +140,7 @@ impl FtsEq {
                         let fraction = slot.slope.fraction;
                         b.order = order;
                         b.fractional_order = fraction;
+                        b.old_curve = slot.old_curve;
                         b.enabled = b.enabled && (order > 0 || fraction > 1.0e-6);
                         b.placement = slot.placement;
                     }

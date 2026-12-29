@@ -6,6 +6,7 @@
 //! can't read. Its key and the list of computers it knows are kept in this
 //! browser alone; nobody can call it.
 
+mod account;
 mod by_link;
 
 use std::{
@@ -16,6 +17,8 @@ use std::{
     time::Duration,
 };
 
+pub use account::Signed;
+use account_devices::Clock;
 use futures_util::future::{AbortHandle, abortable};
 use home_link::{desk::Desk, pair};
 use home_machine::{
@@ -80,9 +83,26 @@ struct Inner {
 struct Now {
     key: Option<SecretKey>,
     machines: Machines,
+    /// They're in the browser's storage: gone from there, another tab
+    /// signed out.
+    kept: bool,
     endpoint: Option<Endpoint>,
     browser: Option<JsValue>,
+    /// The browser says when the page is looked at again.
+    looks_back: bool,
     sound: Option<JsValue>,
+    clock: Clock,
+    /// Why this browser isn't on the account, or its server can't be asked.
+    went: Option<account::Went>,
+}
+
+impl Now {
+    /// The key isn't this browser's any more, and neither are its lines.
+    fn close(&mut self) {
+        if let Some(endpoint) = self.endpoint.take() {
+            spawn_local(async move { endpoint.close().await });
+        }
+    }
 }
 
 impl Elsewhere {
@@ -90,17 +110,15 @@ impl Elsewhere {
     /// is where the page's engine is served.
     #[must_use]
     pub fn here(scripts: String) -> Elsewhere {
-        let kept = read();
-        let key = kept.as_ref().and_then(|kept| kept.key.parse().ok());
-        Elsewhere(Rc::new(Inner {
+        let here = Elsewhere(Rc::new(Inner {
             scripts,
             now: RefCell::new(Now {
-                // Without its key nobody would let it in by the list.
-                machines: kept.filter(|_| key.is_some()).map(|kept| kept.machines).unwrap_or_default(),
-                key,
+                went: account::went(),
                 ..Now::default()
             }),
-        }))
+        }));
+        here.take_in_kept();
+        here
     }
 
     /// The computers whose songs can be opened here.
@@ -148,6 +166,7 @@ impl Elsewhere {
     }
 
     fn change(&self, change: impl FnOnce(&mut Machines)) -> Result<(), String> {
+        self.take_in_kept();
         let mut now = self.0.now.borrow_mut();
         change(&mut now.machines);
         let key = now.key.as_ref().ok_or("this browser has no key yet")?;
@@ -159,8 +178,31 @@ impl Elsewhere {
         let storage = storage().ok_or("this browser keeps nothing for this page: is it a private window?")?;
         storage
             .set_item(KEPT, &kept)
-            .map_err(|_| "this browser had no room to remember that computer")?;
+            .map_err(|_| "this browser had no room to remember your computers")?;
+        now.kept = true;
         Ok(())
+    }
+
+    /// The page's script that knows this browser, once it's here.
+    async fn browser(&self) -> Result<JsValue, String> {
+        let known = self.0.now.borrow().browser.clone();
+        if let Some(browser) = known {
+            return Ok(browser);
+        }
+        let browser = import(&format!("{}this-browser.js", self.0.scripts)).await?;
+        Ok(self.0.now.borrow_mut().browser.insert(browser).clone())
+    }
+
+    /// This browser's key: the one it has, or a new one.
+    fn key(&self) -> Result<SecretKey, String> {
+        self.take_in_kept();
+        let mut now = self.0.now.borrow_mut();
+        if let Some(key) = &now.key {
+            return Ok(key.clone());
+        }
+        let mut random = [0; 32];
+        getrandom::fill(&mut random).map_err(|why| why.to_string())?;
+        Ok(now.key.insert(SecretKey::from_bytes(&random)).clone())
     }
 
     /// This browser's endpoint, opened if it isn't, in this tab from now on.
@@ -168,7 +210,7 @@ impl Elsewhere {
         if let Some(endpoint) = &self.0.now.borrow().endpoint {
             return Ok(endpoint.clone());
         }
-        let browser = import(&format!("{}this-browser.js", self.0.scripts)).await?;
+        let browser = self.browser().await?;
         let lost = {
             let page = Rc::downgrade(&self.0);
             // The next tab has it: this one's lines end.
@@ -183,22 +225,7 @@ impl Elsewhere {
         // Called at most once, whenever another tab takes over.
         lost.forget();
         let _ = JsFuture::from(Promise::from(mine)).await;
-        // The tab before may have paired since this one was opened.
-        let kept = read();
-        let key = {
-            let mut now = self.0.now.borrow_mut();
-            if let Some((key, kept)) = kept.and_then(|kept| Some((kept.key.parse().ok()?, kept))) {
-                (now.key, now.machines) = (Some(key), kept.machines);
-            }
-            match &now.key {
-                Some(key) => key.clone(),
-                None => {
-                    let mut random = [0; 32];
-                    getrandom::fill(&mut random).map_err(|why| why.to_string())?;
-                    now.key.insert(SecretKey::from_bytes(&random)).clone()
-                }
-            }
-        };
+        let key = self.key()?;
         let reach = Reach::Relayed {
             relays: vec![OUR_RELAY.into()],
         };
@@ -214,12 +241,11 @@ impl Elsewhere {
             })
         };
         let mut now = self.0.now.borrow_mut();
-        if now.browser.is_none() {
+        if !std::mem::replace(&mut now.looks_back, true) {
             call(&browser, "whenBack", &[back.as_ref()])?;
             // Heard for the page's life.
             back.forget();
         }
-        now.browser = Some(browser);
         now.endpoint = Some(endpoint.clone());
         Ok(endpoint)
     }

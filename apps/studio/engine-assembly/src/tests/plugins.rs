@@ -246,6 +246,9 @@ fn the_plugin_hosts_actions_are_served_by_name() {
     .unwrap();
     assert_eq!(parameters.as_array().map(Vec::len), Some(1), "{parameters}");
     assert_eq!(parameters[0]["value"], "-6.00 dB", "the plug-in's own text");
+    let shown = engine.shown_values(&[10, 11]);
+    assert_eq!(shown.keys().collect::<Vec<_>>(), [&10], "11 isn't there");
+    assert_eq!((shown[&10].len(), shown[&10][0].as_str()), (2, "-6.00 dB"));
 
     // Stopped, it's silent; started again, it sounds.
     run(&engine, "plugin_host.stop_processing", json!({"instance": instance})).unwrap();

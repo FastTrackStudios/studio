@@ -241,6 +241,36 @@ fn a_copy_in_a_songs_folder_isnt_opened_as_that_song() {
     assert_eq!(names(&engine), ["One"]);
 }
 
+/// The playhead and the loop are places in a song: one opened from a file
+/// starts at its beginning, whatever the one before it was left at.
+#[test]
+fn a_song_opened_starts_at_its_beginning() {
+    use transport::TransportAction::{Seek, SetLoopRange, SetLooping};
+    let root = tempfile::tempdir().unwrap();
+    let (first, second) = (root.path().join("First"), root.path().join("Second"));
+    let engine = bare();
+    engine.new_session(&first).unwrap();
+    add(&engine, 1, "One");
+    let file = engine.save().unwrap();
+    engine.new_session(&second).unwrap();
+    for action in [
+        SetLoopRange { start: 33.0, end: 35.0 },
+        SetLooping { on: true },
+        Seek { seconds: 25.0 },
+    ] {
+        engine.move_transport(action).unwrap();
+    }
+    engine.render_wav(4 * u64::from(BLOCK)).unwrap();
+    assert!(engine.transport.state().looping, "round a stretch of the second song");
+
+    engine.open_song_file(&file).unwrap();
+    engine.render_wav(4 * u64::from(BLOCK)).unwrap();
+    let state = engine.transport.state();
+    assert_eq!(names(&engine), ["One"]);
+    let at = state.position_at(engine.transport.now());
+    assert_eq!((state.looping, state.playing, at.0), (false, false, 0));
+}
+
 /// Asked to keep a song, and another is open by the time it's done: that
 /// one isn't put in the first's folder.
 #[test]

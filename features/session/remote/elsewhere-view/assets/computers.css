@@ -1,6 +1,12 @@
 .ew-list { background: var(--surface-1, #111114); border: 1px solid var(--rule, #1c1c21); border-radius: 16px; overflow: hidden; margin: 0 0 18px; color: var(--ink, #ececf0); }
 .ew-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 8px 14px 8px 12px; text-align: left; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
 .ew-computer { border-bottom: 1px solid var(--rule-soft, #1c1c21); }
+.ew-row:disabled { cursor: default; }
+.ew-wraps { line-height: 1.4; }
+.ew-account { padding: 14px; border-bottom: 1px solid var(--rule-soft, #1c1c21); display: flex; flex-direction: column; gap: 10px; }
+.ew-account p { margin: 0; line-height: 1.45; }
+.ew-warn { font-size: 14px; font-weight: 600; color: #f5b041; }
+.ew-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .ew-tile { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: #1d1d22; color: #a5a5ae; font-size: 20px; }
 .ew-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ew-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
