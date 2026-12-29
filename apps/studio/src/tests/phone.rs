@@ -193,7 +193,7 @@ impl Run {
     }
 
     /// Frames until `done` holds, `most` at most.
-    fn until(&mut self, what: &str, most: Duration, done: impl Fn(&Run) -> bool) {
+    fn until(&mut self, what: &str, most: Duration, done: impl Fn(&mut Run) -> bool) {
         let until = Instant::now() + most;
         loop {
             self.frame();
