@@ -373,6 +373,8 @@ pub struct Engine {
     /// Renders and listens, offline, through a copy of the song
     /// (`render-engine` over [`mixdown::EngineMixdown`]).
     pub listening: render::ListeningRef,
+    /// What gets a sleeping mix going again.
+    pub(crate) wake: Arc<idle::Wake>,
     /// The live taps (`listen.open_live_tap`), for reading a tap's samples.
     pub live_taps: Arc<dyn render::LiveTapping>,
     /// The finished sound as it leaves, with its place in the song, for
@@ -1221,7 +1223,7 @@ fn start_shared(
     let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
     let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
     let live_taps = Arc::new(taps::EngineTaps {
-        wake,
+        wake: wake.clone(),
         mix: Arc::clone(&mix),
         project: Arc::new(Traced(session.clone())),
         rate: config.rate.hz(),
@@ -1305,6 +1307,7 @@ fn start_shared(
                 .with_jobs(jobs.clone())
                 .with_live_taps(live_taps.clone()),
         )),
+        wake,
         live_taps,
         outgoing,
         history,

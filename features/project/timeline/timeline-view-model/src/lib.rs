@@ -52,6 +52,7 @@ pub mod level;
 pub mod people;
 pub mod pointing;
 pub mod riding;
+pub mod stretch;
 pub mod snapping;
 pub mod song_lanes;
 pub mod take_marks;

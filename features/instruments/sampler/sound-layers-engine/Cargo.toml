@@ -21,6 +21,8 @@ sampler-bank.workspace = true
 sampler-dsp.workspace = true
 serde_json.workspace = true
 sound-layers.workspace = true
+# Where a person's sound packs are (src/shelf.rs).
+studio-utils.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 time.workspace = true
 

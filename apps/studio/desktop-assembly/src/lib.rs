@@ -9,6 +9,7 @@
 //! pass shown on this machine. And what draws lighting items' pictures in the arrangement
 //! ([`item_pictures`]).
 
+pub mod drums;
 pub mod effects;
 pub mod import;
 pub mod remote;
