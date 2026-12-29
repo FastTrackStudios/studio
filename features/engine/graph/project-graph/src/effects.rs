@@ -1,12 +1,11 @@
 //! Which effect nodes a project's chains are (`ProjectState::effects`, a
 //! `signal::Chain` per owner), read from the chains alone.
 //!
-//! - **A plain chain** (one layer, nothing but blocks in order: no macros,
-//!   routing, hit detection, modules, mix phases, layer gain or mute, and
-//!   every block id a slot's number) is one node per block, keyed by the
-//!   block's id ([`Effect::Block`]), as a track's effects always were: a
-//!   hosted plug-in, an instrument at the head, a gate with a key, each
-//!   latency compensated on its own. How a block is run (by its processor,
+//! - **A plain chain** ([`effect_chains::plain`]: one layer, nothing but
+//!   blocks in order, every block id a slot's number) is one node per block,
+//!   keyed by the block's id ([`Effect::Block`]), as a track's effects
+//!   always were: a hosted plug-in, an instrument at the head, a gate with a
+//!   key, each latency compensated on its own. How a block is run (by its processor,
 //!   or in a chain of it alone) is the engine's registry's to say: it
 //!   knows each processor's parameters.
 //! - **Any other chain** is one node, the whole chain run by
@@ -19,7 +18,7 @@
 
 use std::borrow::Cow;
 
-use effect_chains::Owner;
+use effect_chains::{Owner, plain};
 use signal::{Block, BlockKind, Chain, Layer};
 
 /// One effect node: a block of a plain chain, or a whole chain.
@@ -57,24 +56,6 @@ pub fn numbered(key: &str) -> Option<u32> {
 /// The block id that is a slot's number.
 fn block_number(block: &Block) -> Option<u64> {
     block.id.parse::<u64>().ok().filter(|n| n.to_string() == block.id)
-}
-
-/// The layer of `chain` when it is plain: its blocks are nodes of their own.
-pub fn plain(chain: &Chain) -> Option<&Layer> {
-    let [layer] = chain.lanes.as_slice() else { return None };
-    let plain = chain.macros.is_empty()
-        && layer.to.is_none()
-        && layer.sends.is_empty()
-        && layer.trigger.is_none()
-        && layer.midi_hits.is_empty()
-        && layer.notes.is_all()
-        && layer.modules.is_empty()
-        && layer.trims.is_empty()
-        && layer.bypass_phases.is_empty()
-        && layer.gain_db == 0.0
-        && !layer.mute
-        && layer.blocks.iter().all(|block| block_number(block).is_some());
-    plain.then_some(layer)
 }
 
 /// `chain` as a `fts:signal` block: what runs it whole.

@@ -29,7 +29,7 @@ fn actions(writer: &AutomationWriter) -> Vec<AutomationAction> {
         .take()
         .into_iter()
         .filter_map(|written| match written {
-            Written::Action(action) => Some(action),
+            Written::Action { action, .. } => Some(action),
             Written::Engine { .. } => None,
         })
         .collect()
@@ -40,7 +40,7 @@ fn engine(written: &[Written]) -> Vec<Effect> {
         .iter()
         .filter_map(|written| match written {
             Written::Engine { effect, .. } => Some(*effect),
-            Written::Action(_) => None,
+            Written::Action { .. } => None,
         })
         .collect()
 }
@@ -348,7 +348,7 @@ fn a_track_put_in_read_ends_its_latch_there() {
     assert!(
         written
             .iter()
-            .any(|w| matches!(w, Written::Action(AutomationAction::WritePoints { points, .. }) if points.last().unwrap().at == 5.0)),
+            .any(|w| matches!(w, Written::Action { action: AutomationAction::WritePoints { points, .. }, .. } if points.last().unwrap().at == 5.0)),
         "{written:?}"
     );
     writer.transport(Transport::Stop, 9.0);
@@ -439,7 +439,10 @@ fn a_song_left_ends_every_pass_and_lets_go_of_every_hand() {
             let written = writer.take();
             assert_eq!(engine(&written).last(), Some(&Effect::Release), "{mode:?}: {written:?}");
             let passes = written.iter().filter_map(|written| match written {
-                Written::Action(AutomationAction::WritePoints { points, .. }) => Some(points),
+                Written::Action {
+                    action: AutomationAction::WritePoints { points, .. },
+                    ..
+                } => Some(points),
                 _ => None,
             });
             let passes: Vec<_> = passes.collect();
@@ -497,4 +500,34 @@ fn a_ride_under_way_is_told_as_it_grows() {
     writer.transport(Transport::Stop, 4.0);
     assert!(writer.under_way(&mut seen));
     assert_eq!(seen, []);
+}
+
+/// Another control's lane shown while a ride goes on has the number the
+/// ridden one had: the ride is still its own control's, on its own lane.
+#[test]
+fn a_ride_stays_on_its_control_when_the_lanes_are_numbered_again() {
+    let writer = writer(Mode::Latch, Writing::default());
+    writer.transport(Transport::Play, 0.0);
+    let touch = ride(&writer);
+    writer.end(touch, 3.0).unwrap();
+    let lane = |id, target: Target| Envelope {
+        points: vec![Point::new(0.0, 1.0)],
+        armed: true,
+        ..Envelope::new(EnvelopeId(id), target)
+    };
+    let lanes = [lane(1, Target::Pan(TrackId(1))), lane(2, Target::Volume(TrackId(1)))];
+    writer.follow(Automation::from_envelopes(lanes), [(volume(), Mode::Latch)]);
+    writer.transport(Transport::Stop, 4.0);
+    let passes: Vec<_> = writer
+        .take()
+        .into_iter()
+        .filter_map(|written| match written {
+            Written::Action {
+                address,
+                action: AutomationAction::WritePoints { id, .. },
+            } => Some((address, id)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(passes, [(volume(), EnvelopeId(2))]);
 }

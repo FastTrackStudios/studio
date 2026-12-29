@@ -3899,3 +3899,77 @@ fn cuts_between_removals_keep_rides_and_refuse_in_order() {
         actions.pop();
     }
 }
+
+/// What a hand is written on as the song plays: the volumes and pans, a
+/// plug-in's parameters and the knobs of our own effects. A width, a mute, a
+/// switch and a locked fader are only set, and an effect in a chain with a
+/// macro plays no curve at all.
+#[test]
+fn a_hand_is_written_on_faders_pans_and_knobs_only() {
+    use parameters::{Address, Holder, Parameter, ParameterId, Unit, strip};
+    let add = |block| -> ProjectAction {
+        EffectsAction {
+            owner: Chain::Track(TrackId(1)),
+            action: signal::ChainAction::AddBlock {
+                layer: signal::MAIN.into(),
+                block,
+                at: None,
+            },
+        }
+        .into()
+    };
+    let hosted = signal::BlockKind::Plugin(signal::PluginRef {
+        format: signal::PluginFormat::Clap,
+        id: "com.example.gain".into(),
+        name: "Gain".into(),
+        version: None,
+    });
+    let blocks = [
+        signal::Block::signal("7", "comp"),
+        signal::Block::new("8", hosted),
+        signal::Block::signal("9", "drum-trigger"),
+    ];
+    let song = full().apply_all(&blocks.map(add)).unwrap();
+    let set = Some(Unwritten::SetOnly);
+    for holder in [Holder::Track(1), Holder::Send(1), Holder::Master] {
+        for (name, why) in [(strip::VOLUME, None), (strip::PAN, None), (strip::MUTE, set), (strip::WIDTH, set)] {
+            assert_eq!(song.unwritten(&Address::new(holder, name), None), why, "{holder:?} {name}");
+        }
+    }
+    let locked = song
+        .apply(
+            &MixerAction::SetVolumeLocked {
+                id: mixer::StripId::Track(TrackId(1)),
+                locked: true,
+            }
+            .into(),
+        )
+        .unwrap();
+    assert_eq!(locked.unwritten(&Address::new(Holder::Track(1), strip::VOLUME), None), set);
+
+    let threshold = Parameter::new("threshold", "Threshold", Unit::Decibels, -60.0, 0.0, 0.0);
+    let lookahead = Parameter::new("lookahead", "Lookahead", Unit::Milliseconds, 0.0, 20.0, 0.0);
+    let list = Parameter::choice("mode", "Mode", &["Clean", "Punch"]);
+    let listen = Parameter::toggle("listen", "Listen", false);
+    let on = |song: &ProjectState, slot, parameter: &Parameter| {
+        song.unwritten(&Address::new(Holder::Slot(slot), parameter.id.clone()), Some(parameter))
+    };
+    assert_eq!(on(&song, 7, &threshold), None);
+    for parameter in [&lookahead, &list, &listen] {
+        assert_eq!(on(&song, 7, parameter), set, "{}", parameter.name);
+    }
+    assert_eq!(on(&song, 9, &threshold), set, "an instrument");
+    let unknown = |song: &ProjectState, slot, id| song.unwritten(&Address::new(Holder::Slot(slot), ParameterId::Number(id)), None);
+    assert_eq!(unknown(&song, 7, 0), set, "no parameter of ours");
+    assert_eq!(unknown(&song, 8, 0), None, "a plug-in's own");
+    assert_eq!(unknown(&song, 8, automation::SLOT_BYPASS), set);
+    assert_eq!(unknown(&song, 99, 0), set, "an effect that isn't there");
+
+    let with_a_macro = EffectsAction {
+        owner: Chain::Track(TrackId(1)),
+        action: signal::ChainAction::AddMacro { name: "Drive".into() },
+    };
+    let song = song.apply(&with_a_macro.into()).unwrap();
+    assert_eq!(on(&song, 7, &threshold), Some(Unwritten::InChain));
+    assert_eq!(unknown(&song, 8, 0), Some(Unwritten::InChain));
+}

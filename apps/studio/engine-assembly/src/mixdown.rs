@@ -408,7 +408,7 @@ fn sends_out_muted(state: &ProjectState, track: TrackId, actions: &mut Vec<Proje
 fn effects_out(state: &ProjectState, chain: Chain, from: usize, actions: &mut Vec<ProjectAction>) {
     let Some(of) = state.effects.chain(chain) else { return };
     let action = |action| ProjectAction::Effects(EffectsAction { owner: chain, action });
-    match project_graph::effects::plain(of) {
+    match effect_chains::plain(of) {
         Some(layer) => actions.extend(layer.blocks.iter().skip(from).map(|block| {
             action(signal::ChainAction::RemoveBlock {
                 layer: layer.name.clone(),

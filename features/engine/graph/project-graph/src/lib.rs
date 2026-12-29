@@ -347,7 +347,7 @@ pub fn width_of(project: &ProjectState, chain: Chain) -> u16 {
     let wide = project
         .effects
         .chain(chain)
-        .filter(|of| of.inputs > 2 && effects::plain(of).is_some());
+        .filter(|of| of.inputs > 2 && effect_chains::plain(of).is_some());
     let Some(of) = wide else { return 2 };
     let sent = |send: &Send| match (chain, send.to) {
         (Chain::Track(id), routing::Destination::Track { track, channels }) if id == track && send.audio.is_some() => {
@@ -524,7 +524,7 @@ pub fn hit_group(block: &Block) -> Option<u64> {
 /// takes over from the markers so printing the hits never doubles them.
 pub fn sampler_hits(project: &ProjectState, track: TrackId) -> Option<(u64, &signal::Block)> {
     let chain = project.effects.chain(Chain::Track(track))?;
-    let layer = effects::plain(chain)?;
+    let layer = effect_chains::plain(chain)?;
     let source = layer.blocks.iter().find_map(|block| Some((hit_group(block)?, block)))?;
     (!project.items.on(track).any(|item| item.kind == midi_item::KIND)).then_some(source)
 }

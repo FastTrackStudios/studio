@@ -1428,11 +1428,11 @@ fn a_chain_that_reads_as_slots_is_plain() {
         (lettered, false),
     ] {
         assert_eq!(effect_chains::slots::slots_of(&chain).is_ok(), as_slots, "{chain:?}");
-        assert_eq!(effects::plain(&chain).is_some(), as_slots, "{chain:?}");
+        assert_eq!(effect_chains::plain(&chain).is_some(), as_slots, "{chain:?}");
     }
     let named = signal::Chain::serial("chain", vec![Block::signal("13", "gain").param("gain", -6.0)]);
     assert!(
-        effect_chains::slots::slots_of(&named).is_err() && effects::plain(&named).is_some(),
+        effect_chains::slots::slots_of(&named).is_err() && effect_chains::plain(&named).is_some(),
         "plain, though no slot holds a name"
     );
 }
