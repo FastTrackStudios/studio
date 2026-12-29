@@ -3,14 +3,8 @@
 use dock_model::dockspace::{Axis, Dockspace, Node, Panel, Rect, Side};
 use serde::{Deserialize, Serialize};
 
-/// Room the centre keeps beside the edges, px: across, and down (the tools,
-/// the ruler and three tracks).
-const CENTRE: (f32, f32) = (320.0, 300.0);
-/// What it keeps down where [`CENTRE`]'s would leave a mixer less than
-/// [`MIXER`]: a very low window.
-const LOW_CENTRE: f32 = 160.0;
-/// The least a mixer's faders can be ridden in, px (`mixer-view`'s rack).
-const MIXER: f32 = 292.0;
+/// Room the centre always keeps beside the edges, px: across and down.
+const CENTRE: (f32, f32) = (320.0, 160.0);
 /// Between a floating window and the window's edge, px.
 const RIM: f32 = 6.0;
 
@@ -102,9 +96,10 @@ fn made_of(space: &Dockspace) -> String {
 /// comes back on a small one with its centre in sight and every floating
 /// window in reach.
 fn fit(space: &mut Dockspace, (width, height): (f32, f32)) {
-    let down = height - CENTRE.1;
-    let down = if down < MIXER { height - LOW_CENTRE } else { down };
-    for (sides, room) in [([Side::Left, Side::Right], width - CENTRE.0), ([Side::Top, Side::Bottom], down)] {
+    for (sides, room) in [
+        ([Side::Left, Side::Right], width - CENTRE.0),
+        ([Side::Top, Side::Bottom], height - CENTRE.1),
+    ] {
         if room <= 0.0 {
             continue;
         }

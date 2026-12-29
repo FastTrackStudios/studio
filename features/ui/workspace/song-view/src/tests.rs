@@ -214,20 +214,10 @@ fn on_a_smaller_screen_everything_is_within_reach() {
     now.set_edge_size(Side::Bottom, 1200.0);
     now.floats[0].bounds = Rect::new(4200.0, 1300.0, 900.0, 700.0);
     let back = put_back(&now, &made(), (1280.0, 720.0)).unwrap();
-    assert_eq!(back.edges.bottom.size, 420.0, "the arrangement keeps its room");
+    assert_eq!(back.edges.bottom.size, 560.0, "the arrangement keeps its room");
     let bounds = back.floats[0].bounds;
     assert!(bounds.x >= 0.0 && bounds.x + bounds.w <= 1280.0, "{bounds:?}");
     assert!(bounds.y >= 0.0 && bounds.y + bounds.h <= 720.0, "{bounds:?}");
-}
-
-/// The arrangement gives up its rows only where the mixer would have no
-/// room for its faders.
-#[test]
-fn a_low_windows_mixer_keeps_its_faders() {
-    let mixer = |height| put_back(&mixing(), &made(), (1280.0, height)).unwrap().edges.bottom.size;
-    assert_eq!(mixer(800.0), 500.0, "a laptop's");
-    assert_eq!(mixer(592.0), 292.0);
-    assert_eq!(mixer(591.0), 431.0);
 }
 
 /// An effect's window wider than the whole window: as wide as fits, and
