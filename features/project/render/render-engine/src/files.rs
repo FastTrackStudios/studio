@@ -196,7 +196,7 @@ fn write_audio(path: &Path, samples: &[f32], format: Format, replace: bool, dith
         });
     }
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|why| failed(why.to_string()))?;
+        connected_drives::make_for_files(parent).map_err(|why| ListenError::Failed { why })?;
     }
     let mut part = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new("."))).map_err(|why| failed(why.to_string()))?;
     let (bits, float) = match format.sample {
@@ -317,7 +317,7 @@ pub fn tapped(
     let mut writers = Vec::with_capacity(paths.len());
     for (path, part) in paths.iter().zip(&parts) {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|why| failed(path, why.to_string()))?;
+            connected_drives::make_for_files(parent).map_err(|why| ListenError::Failed { why })?;
         }
         writers.push(audio_files::wave::Writer::create(part, spec).map_err(|why| failed(path, why.to_string()))?);
     }
@@ -416,9 +416,7 @@ pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -
         *bytes = bytes.saturating_add(crate::space::wav(file.frames(request.format.sample_rate), request.format));
     }
     for (folder, bytes) in outputs {
-        std::fs::create_dir_all(folder).map_err(|why| ListenError::Failed {
-            why: format!("{}: {why}", folder.display()),
-        })?;
+        connected_drives::make_for_files(folder).map_err(|why| ListenError::Failed { why })?;
         crate::space::require(folder, bytes).map_err(|why| ListenError::Failed { why })?;
     }
     work.total(files.iter().map(|file| file.frames(mix.rate())).sum());

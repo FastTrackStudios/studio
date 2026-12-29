@@ -242,7 +242,7 @@ fn writing(
     if audio.is_empty() || audio.len() % 2 != 0 || audio.iter().any(|s| !s.is_finite()) {
         return Err("Invalid master samples".into());
     }
-    std::fs::create_dir_all(folder).map_err(io)?;
+    connected_drives::make_for_files(folder)?;
     // Both editions and their splits are staged together, with a report for each.
     let bytes = std::iter::once(audio.len() / 2)
         .chain(songs.iter().map(|song| song.frames.len()))
@@ -401,6 +401,12 @@ mod tests {
             assert!((0.23..0.27).contains(&(nonzero as f64 / r.rate as f64)));
         }
         assert!(masters(&audio, 48000, dir.path(), &tags, -1.).is_err());
+        let gone = Path::new("/mnt/A drive that never was/Album");
+        assert_eq!(
+            masters(&audio, 48000, gone, &tags, -1.).unwrap_err(),
+            "/mnt/A drive that never was/Album is on a drive that isn’t connected"
+        );
+        assert!(!gone.exists());
     }
     #[test]
     fn delivery_cues_and_splits_share_the_final_pcm() {

@@ -17,13 +17,14 @@ use launcher_model::{Launcher, Recents, RowKind, RunningOrder, SessionCard, Sess
 use project::ProjectState;
 use setlist::{SetlistId, SetlistStore};
 
-pub mod drive;
 pub mod files;
 pub mod keeper;
 pub mod loader;
 #[cfg(test)]
 mod tests_keeper;
 
+/// A folder on a drive that isn't connected.
+pub use connected_drives as drive;
 use files::SongFiles;
 
 /// The recent projects' file's name, in Studio's data folder.

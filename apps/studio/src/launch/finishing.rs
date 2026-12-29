@@ -72,10 +72,7 @@ pub fn finish() {
         // A stalled state drive must not consume the song's entire grace time.
         within(Duration::from_secs(2), move || {
             let result = (|| -> std::io::Result<_> {
-                let root = dirs::state_dir()
-                    .or_else(dirs::data_local_dir)
-                    .ok_or_else(|| std::io::Error::other("no local state folder"))?
-                    .join("Session/Recovery");
+                let root = super::recovery::local()?;
                 std::fs::create_dir_all(&root)?;
                 let name = song.file_name().unwrap_or_default().to_string_lossy();
                 let dir = tempfile::Builder::new().prefix(&format!("{name} ")).tempdir_in(&root)?;

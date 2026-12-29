@@ -2,10 +2,14 @@
 //! yet. Nothing is made in its place: that would be on this computer's own
 //! disk, and out of sight once the drive is back.
 
-use std::path::{Path, PathBuf};
+use std::{
+    cmp::Ordering,
+    path::{Path, PathBuf},
+};
 
-/// Where systems put the drives that come and go.
-const DRIVES: [&str; 4] = ["/Volumes", "/run/media", "/media", "/mnt"];
+/// Where systems put the drives that come and go, and how many folders down
+/// from there a drive's place is (`/run/media/<user>/<drive>`).
+const DRIVES: [(&str, usize); 4] = [("/Volumes", 1), ("/run/media", 2), ("/media", 2), ("/mnt", 1)];
 
 /// How many links to a drive are followed.
 const LINKS: usize = 8;
@@ -31,7 +35,11 @@ pub fn is_here(folder: &Path) -> bool {
 /// connected.
 #[must_use]
 pub fn away(folder: &Path) -> Option<String> {
-    is_away(folder).then(|| format!("{} is on a drive that isn’t connected", folder.display()))
+    is_away(folder).then(|| isnt_connected(folder))
+}
+
+fn isnt_connected(folder: &Path) -> String {
+    format!("{} is on a drive that isn’t connected", folder.display())
 }
 
 /// Make `folder` when nobody has yet.
@@ -46,6 +54,34 @@ pub fn make(folder: &Path) -> Result<(), String> {
     }
 }
 
+/// Make `folder` for files that are put in it (an export, a setlist), when
+/// nobody has yet. There's no song to know it by: it's away only when what's
+/// there on the way to it is a drive's empty place.
+///
+/// # Errors
+///
+/// It's on a drive that isn't connected, or can't be made: in words.
+pub fn make_for_files(folder: &Path) -> Result<(), String> {
+    let at = followed(folder);
+    if is_away_by(&at, &device) && !at.ancestors().find(|path| path.exists()).is_some_and(is_lived_in) {
+        return Err(isnt_connected(folder));
+    }
+    std::fs::create_dir_all(folder).map_err(|why| format!("{}: {why}", folder.display()))
+}
+
+/// Whether `there`, which is on this computer's own disk, is a folder
+/// somebody made or put something in, where drives go: no drive's empty place.
+fn is_lived_in(there: &Path) -> bool {
+    DRIVES.iter().any(|(drives, down)| {
+        let Ok(below) = there.strip_prefix(drives) else { return false };
+        match below.components().count().cmp(down) {
+            Ordering::Less => false,
+            Ordering::Equal => std::fs::read_dir(there).is_ok_and(|mut inside| inside.next().is_some()),
+            Ordering::Greater => true,
+        }
+    })
+}
+
 /// [`is_away`], `device` saying which disk what's at a path is on (none:
 /// nothing is there).
 fn is_away_by(folder: &Path, device: &dyn Fn(&Path) -> Option<u64>) -> bool {
@@ -53,7 +89,11 @@ fn is_away_by(folder: &Path, device: &dyn Fn(&Path) -> Option<u64>) -> bool {
         // Not even the disk it names (`E:\`).
         return folder.is_absolute();
     };
-    let Some(drives) = DRIVES.iter().map(Path::new).find(|drives| folder.starts_with(drives)) else {
+    let Some(drives) = DRIVES
+        .iter()
+        .map(|(drives, _)| Path::new(drives))
+        .find(|drives| folder.starts_with(drives))
+    else {
         return false;
     };
     // As far as the way to it goes, it's on this computer's own disk.
@@ -166,6 +206,28 @@ mod tests {
             "/Volumes/A drive that never was/Songs is on a drive that isn’t connected"
         );
         assert!(!gone.exists());
+    }
+
+    #[test]
+    fn files_go_in_a_folder_that_is_there_or_can_be_made_and_never_where_a_drive_goes() {
+        let root = tempfile::tempdir().unwrap();
+        let exports = root.path().join("Exports/For the band");
+        make_for_files(&exports).unwrap();
+        make_for_files(&exports).unwrap();
+        assert!(exports.is_dir());
+        for gone in ["/Volumes/A drive that never was/Exports", "/mnt/A drive that never was/Exports"] {
+            assert_eq!(
+                make_for_files(Path::new(gone)).unwrap_err(),
+                format!("{gone} is on a drive that isn’t connected")
+            );
+            assert!(!Path::new(gone).exists());
+        }
+        // Where drives go, a folder somebody made is one like any other.
+        assert!(is_lived_in(Path::new("/mnt/data/Exports")));
+        assert!(is_lived_in(Path::new("/run/media/me/T7/Exports")));
+        for place in ["/", "/mnt", "/run/media/me", "/run/media/me/A drive that never was"] {
+            assert!(!is_lived_in(Path::new(place)), "{place}");
+        }
     }
 
     #[cfg(unix)]

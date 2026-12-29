@@ -289,7 +289,7 @@ impl Run {
         if !request.mix && buses.is_empty() {
             return Err(ListenError::Render(render::RenderError::NoTracks));
         }
-        std::fs::create_dir_all(folder).map_err(|why| failed(folder, why))?;
+        connected_drives::make_for_files(folder).map_err(|why| ListenError::Failed { why })?;
         let parts = Parts::in_folder(folder)?;
         let span = song
             .span
