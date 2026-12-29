@@ -361,6 +361,7 @@ fn a_level_picked_is_written_where_its_track_writes() {
 
     let envelope = Envelope {
         points: vec![curve::Point::new(0.0, 1.0)],
+        armed: true,
         ..Envelope::new(EnvelopeId(1), volume.clone())
     };
     let ridden = after(&bare, &AutomationAction::AddEnvelope { envelope }.into());
