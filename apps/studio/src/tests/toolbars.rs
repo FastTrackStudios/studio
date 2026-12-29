@@ -287,6 +287,45 @@ pub(super) mod drawn {
         assert_eq!(lanes(&window), with_a_clip, "nothing jumps as the selection goes");
     }
 
+    /// A clip double-clicked with the empty editor open under it: the first
+    /// click made the editor grow over the clip, and the second put a note
+    /// in it.
+    #[test]
+    fn a_double_click_on_a_clip_over_the_empty_editor_is_the_clips_both_times() {
+        use item::ItemId;
+        let tracks = (1..=8).map(|n| Track::new(TrackId(n), format!("Track {n}")));
+        let clips = (1..=8).map(|n| midi_item::MidiItem::new().item(ItemId(n), TrackId(n), 0.0, 60.0));
+        let song = ProjectState::from_parts(tracks, clips);
+        let (_room, cody, mut window, screen) = super::super::strip_lists::shown_over(song, (1280, 800), "Session");
+        window.in_runtime(|| {
+            let kind = "midi editor".to_owned();
+            screen.run_action(workspace::DockAction::TogglePanelKind { kind }.into());
+        });
+        window.settle(100.0);
+        window.settle(120.0);
+        let _ = window.pixels();
+        let lanes = |window: &headless_window::Headless| window.find("[data-pointer-capture=lanes]").expect("the arrangement");
+        let (left, top, wide, roomy) = lanes(&window);
+        let before = cody.borrow().project().items;
+        // Low in the arrangement, where the editor comes to be.
+        let at = (left + wide / 2.0, top + roomy - 150.0);
+        for click in [200.0, 300.0] {
+            window.down(at, click);
+            window.up(at, click + 30.0);
+            window.settle(click + 60.0);
+            let _ = window.pixels();
+        }
+        assert_eq!(cody.borrow().timeline().presence.items.len(), 1, "the clip is selected");
+        assert_eq!(cody.borrow().project().items, before, "and nothing in it changed");
+        // The double click over, the editor is as tall as it was left.
+        let (quiet, most) = (std::time::Duration::from_millis(50), std::time::Duration::from_millis(600));
+        let grown = (0..10).any(|turn| {
+            window.settle_until_quiet(1_000.0 * f64::from(turn + 1), quiet, most);
+            lanes(&window).3 < roomy - 100.0
+        });
+        assert!(grown, "the editor has its height");
+    }
+
     /// The rows of the open menu a press on their middle misses.
     fn missed(window: &headless_window::Headless) -> Vec<String> {
         let document = window.document();

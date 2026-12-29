@@ -347,11 +347,11 @@ fn an_undo_or_a_save_waits_for_an_edit_made_in_a_moment() {
         let why = refused.expect_err("not while it's worked out").to_string();
         assert!(why.contains("still being worked out"), "{why}");
     }
-    assert_eq!(before.editing, cody.borrow().project().editing, "nothing undone");
     worked_out(&mut window);
     window
         .does(|screen| screen.run_request(HistoryAction::Undo.into()))
         .expect("undone now");
+    assert_eq!(before.editing, cody.borrow().project().editing, "that edit, and no step before it");
 }
 
 #[test]
