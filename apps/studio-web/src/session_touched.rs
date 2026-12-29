@@ -153,6 +153,15 @@ fn use_live(there: Option<&SongThere>, beat: ReadSignal<u64>) -> Option<session_
     says.then_some(session_touch::Live { of, beat })
 }
 
+/// The faces a phone draws effects with, for the pages under it. They are
+/// served beside the page (`just faces-into`).
+fn use_phone_faces() {
+    async fn file(path: String) -> Option<Vec<u8>> {
+        crate::browser::get_bytes(&format!("faces/{path}")).await
+    }
+    effect_panel::window::use_faces_fetched(effect_schemas::all, file);
+}
+
 /// An effect of a wide page's mixer: its strip, its block, and how many were
 /// opened before it, so that one pressed again shows itself again.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -179,6 +188,7 @@ pub const BESIDE_PX: u32 = 400;
 /// pages' own, over the wide page's `bench`.
 #[component]
 pub fn EffectBeside(opened: Opened, bench: Benched, there: Option<SongThere>, on_close: Callback<()>) -> Element {
+    use_phone_faces();
     let Benched(bench) = bench;
     let mut beat = use_signal(|| 0_u64);
     use_future(move || async move {
@@ -244,6 +254,7 @@ pub fn TouchedSession(
     there: Option<SongThere>,
     line: Option<LineTo>,
 ) -> Element {
+    use_phone_faces();
     let unsaved = use_hook(Unsaved::default);
     // The latest props, for what outlives a render (the frames, the save).
     let latest = use_hook(|| Rc::new(RefCell::new(played.clone())));
@@ -372,7 +383,7 @@ pub fn TouchedSession(
                 if let Some(before) = before {
                     let mut history = history.borrow_mut();
                     if let [action] = &actions[..]
-                        && session_touch::undo::inverse(&before, action).is_some()
+                        && !session_touch::undo::inverse(&before, action).is_empty()
                     {
                         history.did(&before, action);
                     } else {

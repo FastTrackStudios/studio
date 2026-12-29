@@ -80,7 +80,8 @@ impl Reads {
         self.count.load(Ordering::Acquire)
     }
 
-    pub(crate) fn add(&self) {
+    /// It was read once more: who waits is told.
+    pub fn add(&self) {
         let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
         self.count.fetch_add(1, Ordering::Release);
         for waker in waiting.drain(..) {

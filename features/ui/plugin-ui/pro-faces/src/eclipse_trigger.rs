@@ -19,6 +19,8 @@ use crate::eclipse_sound::Sound;
 use crate::kit::Sheet;
 use crate::{Drawn, Pro};
 
+mod phone;
+
 const LOOK: Theme = Theme::YELLOW;
 const NS: &str = "trigger";
 const POWER: &str = "trigger/on";
@@ -72,6 +74,7 @@ pub fn drum_trigger() -> Pro {
         scene,
         size: (Screen::DESK.w, Screen::DESK.h),
         sizes: vec![Drawn::tablet(on(Screen::TABLET).0), strip()],
+        phone: Some((phone::drawn(), phone::controls())),
         controls: sheet.controls,
         views: sheet.views,
         meters: FEEDS.map(|(address, feed)| (format!("{NS}/{address}"), feed.to_string())).into(),

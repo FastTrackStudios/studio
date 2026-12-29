@@ -16,7 +16,23 @@ size (1040 660)
 sizes (
     {place tablet, document tablet.frame, size (1180 820)}
     {place strip, document strip.frame, size (94 96)}
+    {place phone, document phone.frame, size (402 240)}
 )
+
+// The controls under its picture on a phone, in pages: four in a row.
+phone {
+    light "#ffc928"
+    pages (
+        {name "Main", cells (
+            {at "transient/attack", name "Attack"}
+            {at "transient/attack_time", name "Attack time"}
+            {at "transient/sustain", name "Sustain"}
+            {at "transient/sustain_time", name "Sustain time"}
+            {at "transient/output", name "Output"}
+            {at "transient/key_window", name "Key window"}
+        )}
+    )
+}
 
 controls {
     "transient/on" {

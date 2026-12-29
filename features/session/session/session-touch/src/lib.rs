@@ -13,6 +13,7 @@
 
 pub mod bars;
 pub mod effect;
+pub mod face;
 pub mod far;
 pub mod frame;
 mod heard;

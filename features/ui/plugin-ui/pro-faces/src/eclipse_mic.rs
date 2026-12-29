@@ -21,6 +21,8 @@ use crate::eclipse_sound::{DEEP, MARKS, Sound};
 use crate::kit::Sheet;
 use crate::{Drawn, Pro};
 
+mod phone;
+
 const NS: &str = "mic";
 const POWER: &str = "mic/on";
 /// The picture's edge, where a microphone's most is 1.
@@ -91,6 +93,7 @@ pub fn mic_modeling() -> Pro {
         scene,
         size: (Screen::DESK.w, Screen::DESK.h),
         sizes: vec![Drawn::tablet(on(Screen::TABLET).0), strip()],
+        phone: Some((phone::drawn(), phone::controls())),
         controls: sheet.controls,
         views: sheet.views,
         meters: vec![(format!("{NS}/out"), "output".to_string())],
