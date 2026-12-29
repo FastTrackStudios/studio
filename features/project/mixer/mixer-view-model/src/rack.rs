@@ -25,6 +25,21 @@ pub const SLOP: f64 = 4.0;
 pub struct Column {
     pub owner: Owner,
     pub rows: Vec<FxRow>,
+    /// How many effects ours took the place of are kept in the chain: one
+    /// row under the last, if any.
+    pub originals: usize,
+}
+
+impl Column {
+    /// `owner`'s chain, as the rack lists it.
+    #[must_use]
+    pub fn of(project: &ProjectState, owner: Owner) -> Column {
+        Column {
+            owner,
+            rows: crate::fx_rows(project, owner),
+            originals: crate::originals::on(project, owner).len(),
+        }
+    }
 }
 
 /// The rack: every strip's inserts, each strip `width` wide, the inserts in
@@ -45,6 +60,8 @@ pub enum Spot {
     Name(BlockId),
     /// The button that opens its list.
     More(BlockId),
+    /// What ours took the place of, folded: brought back or deleted.
+    Originals(Owner),
     /// The empty slot: an effect to add.
     Add(Owner),
 }
@@ -54,14 +71,23 @@ impl Rack {
         if self.open.contains(&row.slot) { ROW + CONTROLS } else { ROW }
     }
 
-    /// Where each of a column's rows starts, then where its empty slot does.
+    /// Where each of a column's rows starts, then its originals' if it keeps
+    /// any, then where its empty slot does.
     #[must_use]
     pub fn tops(&self, column: &Column) -> Vec<f64> {
         let mut tops = vec![0.0];
-        tops.extend(column.rows.iter().scan(0.0, |y, row| {
-            *y += self.height_of(row);
-            Some(*y)
-        }));
+        let kept = (column.originals > 0).then_some(ROW);
+        tops.extend(
+            column
+                .rows
+                .iter()
+                .map(|row| self.height_of(row))
+                .chain(kept)
+                .scan(0.0, |y, height| {
+                    *y += height;
+                    Some(*y)
+                }),
+        );
         tops
     }
 
@@ -86,7 +112,12 @@ impl Rack {
         let within = |top: f64| (top..top + ROW).contains(&y);
         let row = tops.iter().position(|top| within(*top))?;
         let Some(insert) = column.rows.get(row) else {
-            return Some(Spot::Add(column.owner));
+            let is_kept = row == column.rows.len() && column.originals > 0;
+            return Some(if is_kept {
+                Spot::Originals(column.owner)
+            } else {
+                Spot::Add(column.owner)
+            });
         };
         let x = x - index as f64 * self.width;
         Some(match x {
@@ -149,6 +180,8 @@ pub enum Does {
     List(BlockId),
     /// The list of effects to add, opened.
     Add(Owner),
+    /// The list over the originals kept, opened.
+    Originals(Owner),
 }
 
 /// What `held` let go where it is asks for: a row dragged is moved there (or,
@@ -159,7 +192,8 @@ pub fn released(rack: &Rack, project: &ProjectState, held: &Held, copy: bool) ->
     if held.dragging {
         let Spot::Name(insert) = held.spot else { return None };
         let (column, place) = rack.gap(held.at.0, held.at.1)?;
-        return inserts::dropped(project, insert, rack.columns[column].owner, place, copy).map(Does::Edit);
+        let owner = rack.columns[column].owner;
+        return inserts::dropped(project, insert, owner, inserts::place_of(project, owner, place), copy).map(Does::Edit);
     }
     if rack.at(held.at.0, held.at.1) != Some(held.spot) {
         return None;
@@ -169,6 +203,7 @@ pub fn released(rack: &Rack, project: &ProjectState, held: &Held, copy: bool) ->
         Spot::Name(insert) => Some(Does::Open(insert)),
         Spot::More(insert) => Some(Does::List(insert)),
         Spot::Add(owner) => Some(Does::Add(owner)),
+        Spot::Originals(owner) => Some(Does::Originals(owner)),
     }
 }
 
@@ -193,12 +228,7 @@ mod tests {
 
     fn rack(song: &ProjectState, open: Vec<BlockId>) -> Rack {
         Rack {
-            columns: [KICK, SNARE]
-                .map(|owner| Column {
-                    owner,
-                    rows: crate::fx_rows(song, owner),
-                })
-                .to_vec(),
+            columns: [KICK, SNARE].map(|owner| Column::of(song, owner)).to_vec(),
             width: 86.0,
             open,
         }
@@ -262,6 +292,37 @@ mod tests {
         );
         let wobble = does(&song, (40.0, 10.0), (42.0, 11.0), false);
         assert_eq!(wobble, Some(Does::Open(BlockId(1))), "a hand isn't still");
+    }
+
+    #[test]
+    fn what_ours_replaced_is_one_row_under_the_rest_and_a_drag_counts_past_it() {
+        let mut song = song();
+        // The kick's EQ kept, off, one of ours before it.
+        let off = signal::ChainAction::SetBlockUnloaded {
+            layer: signal::MAIN.into(),
+            block: "1".into(),
+            unloaded: true,
+        };
+        let mut ours = signal::Block::signal("9", "saturation");
+        ours.replaces = Some("1".into());
+        let add = signal::ChainAction::AddBlock {
+            layer: signal::MAIN.into(),
+            block: ours,
+            at: Some(0),
+        };
+        song = song
+            .apply_all(&[inserts::effects(KICK, off), inserts::effects(KICK, add)])
+            .expect("allowed");
+        let press = |x: f64, y: f64| does(&song, (x, y), (x, y), false);
+        assert_eq!(press(40.0, 10.0), Some(Does::Open(BlockId(9))));
+        assert_eq!(press(40.0, 30.0), Some(Does::Open(BlockId(2))));
+        assert_eq!(press(40.0, 50.0), Some(Does::Originals(KICK)));
+        assert_eq!(press(40.0, 70.0), Some(Does::Add(KICK)));
+        assert_eq!(rack(&song, Vec::new()).height(), 4.0 * ROW);
+        let down = does(&song, (40.0, 10.0), (40.0, 35.0), false);
+        assert_eq!(names(&song, down, KICK), ["Compressor", "Saturation"]);
+        let up = does(&song, (40.0, 30.0), (40.0, 5.0), false);
+        assert_eq!(names(&song, up, KICK), ["Compressor", "Saturation"]);
     }
 
     #[test]

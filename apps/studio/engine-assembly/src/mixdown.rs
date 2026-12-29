@@ -748,10 +748,7 @@ impl SongAsItWas {
 /// The song `state` holds, in `session` (or, without one, its media in `media`).
 fn song_of(state: &ProjectState, session: Option<PathBuf>, media: String) -> SongNow {
     SongNow {
-        title: session
-            .as_deref()
-            .and_then(Path::file_name)
-            .map_or_else(|| "Mix".to_string(), |name| name.to_string_lossy().into_owned()),
+        title: session.as_deref().map_or_else(|| "Mix".to_string(), crate::song_name),
         folder: session.map_or(media, |folder| folder.display().to_string()),
         items_end: state.items.all().iter().map(item::Item::end).fold(0.0, f64::max),
         tracks: state.tracks.clone(),

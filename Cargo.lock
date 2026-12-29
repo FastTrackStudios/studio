@@ -23754,6 +23754,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
+name = "step-words"
+version = "26.12.3"
+dependencies = [
+ "automation",
+ "comping",
+ "effect-chains",
+ "history",
+ "item",
+ "mixer",
+ "mixer-view-model",
+ "project",
+ "routing",
+ "signal",
+ "timeline-view-model",
+ "track",
+]
+
+[[package]]
 name = "str_indices"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -24067,6 +24085,7 @@ dependencies = [
  "item-editing",
  "jiff 0.2.46",
  "jobs",
+ "jobs-fake",
  "key-bindings",
  "key-sequence",
  "keyboard-focus",
@@ -24176,6 +24195,7 @@ dependencies = [
  "stage-link",
  "stage-picture",
  "stage-view",
+ "step-words",
  "studio-assembly",
  "studio-config",
  "studio-engine",
@@ -24472,6 +24492,7 @@ dependencies = [
  "jobs",
  "jsfx-host",
  "key-bindings",
+ "launcher-home",
  "launcher-model",
  "libc",
  "light-effect-library",
