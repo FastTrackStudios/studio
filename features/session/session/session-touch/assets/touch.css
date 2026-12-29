@@ -180,7 +180,7 @@
 .st .st-bands button[aria-pressed=true] { background: color-mix(in srgb, var(--b) 18%, var(--surface)); color: var(--b); box-shadow: inset 0 0 0 2px var(--b); }
 .st .st-bands .away { margin-left: auto; color: var(--ink-2); }
 /* Beside the curve, which stays, the controls go by. */
-.st-beside { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-content: start; }
+.st-beside { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-auto-rows: max-content; align-content: start; }
 .st-beside > * { grid-column: 2; }
 .st-beside > .st-curve { grid-column: 1; grid-row: 1 / span 6; align-self: start; position: sticky; top: 0; }
 .st-beside > .st-bands { padding-top: 0; }
