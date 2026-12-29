@@ -308,11 +308,21 @@ pub(crate) async fn fetch(
 /// POST a form to `url`: its status and JSON (null when it isn't any); none:
 /// nothing answered.
 pub(crate) async fn post_form(url: String, body: String) -> Option<(u16, serde_json::Value)> {
+    post(url, "application/x-www-form-urlencoded", None, body).await
+}
+
+/// The same with JSON, for whoever `token` is about.
+pub(crate) async fn post_json(url: String, token: Option<String>, body: String) -> Option<(u16, serde_json::Value)> {
+    post(url, "application/json", token, body).await
+}
+
+async fn post(url: String, kind: &'static str, token: Option<String>, body: String) -> Option<(u16, serde_json::Value)> {
     let request = move |client: reqwest::Client| {
-        client
-            .post(url)
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .body(body)
+        let request = client.post(url).header("Content-Type", kind).body(body);
+        match token {
+            Some(token) => request.bearer_auth(token),
+            None => request,
+        }
     };
     let answer = ask(request, ANSWER).await.ok()?;
     Some((

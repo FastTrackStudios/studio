@@ -56,8 +56,13 @@ impl Tokens {
 
 /// Whom `token` (a JWT) is about, if it says.
 fn subject(token: &str) -> Option<String> {
+    claim(token, "sub")
+}
+
+/// What `token` (a JWT) says as `name`.
+fn claim(token: &str, name: &str) -> Option<String> {
     let claims: serde_json::Value = serde_json::from_slice(&from_base64_url(token.split('.').nth(1)?)?).ok()?;
-    claims.get("sub")?.as_str().map(str::to_owned)
+    claims.get(name)?.as_str().map(str::to_owned)
 }
 
 /// [`base64_url`]'s text as the bytes it is of.
@@ -156,10 +161,25 @@ fn enc(text: &str) -> String {
     super::encode(text)
 }
 
+/// Whether the issuer's page asks who it is of someone signed in there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Login {
+    /// It goes straight back: they're known.
+    #[default]
+    Kept,
+    /// They log in again. What an account takes a new device by
+    /// (`account-devices`): a sign-in alone may be an old one, or copied.
+    Afresh,
+}
+
 /// The issuer's page that signs in and comes back to `redirect_uri`.
-fn authorize_url(issuer: &SignIn, redirect_uri: &str, attempt: &Attempt) -> String {
+fn authorize_url(issuer: &SignIn, redirect_uri: &str, attempt: &Attempt, login: Login) -> String {
+    let prompt = match login {
+        Login::Kept => "",
+        Login::Afresh => "&prompt=login",
+    };
     format!(
-        "{}/oauth2/authorize?response_type=code&client_id={}&redirect_uri={}&scope={}&code_challenge={}&code_challenge_method=S256&state={}",
+        "{}/oauth2/authorize?response_type=code&client_id={}&redirect_uri={}&scope={}&code_challenge={}&code_challenge_method=S256&state={}{prompt}",
         issuer.issuer.trim_end_matches('/'),
         enc(&issuer.client_id),
         enc(redirect_uri),
@@ -267,7 +287,19 @@ fn base64_url(bytes: &[u8]) -> String {
     out
 }
 
-pub use page::{begin, finish, fresh, has_signed_in, is_callback, sign_out, signed_in};
+pub use page::{begin, begin_with, finish, fresh, has_signed_in, is_callback, sign_out, signed_in};
+
+/// The address the kept sign-in is of, if its token says it.
+pub async fn email() -> Option<String> {
+    claim(&fresh_token(0.0).await?, "email")
+}
+
+/// Ask the account server `issuer` for `path` with `body`, as JSON, for
+/// whoever `token` is about: its status and JSON; none: it wasn't reached.
+pub async fn ask_server(issuer: &str, path: &str, token: Option<String>, body: &serde_json::Value) -> Option<(u16, serde_json::Value)> {
+    let url = format!("{}{path}", issuer.trim_end_matches('/'));
+    page::post_json(url, token, body.to_string()).await
+}
 
 /// The access token, refreshed when within `margin_ms` of running out;
 /// none when signed out (or the refresh was refused: then signed out).
@@ -287,7 +319,7 @@ mod page {
     use wasm_bindgen::{JsCast as _, JsValue};
     use wasm_bindgen_futures::JsFuture;
 
-    use super::{After, Attempt, Fresh, PENDING, Pending, TOKENS, Tokens};
+    use super::{After, Attempt, Fresh, Login, PENDING, Pending, TOKENS, Tokens};
 
     fn window() -> Option<web_sys::Window> {
         web_sys::window()
@@ -364,6 +396,11 @@ mod page {
     /// Go to the issuer to sign in, back to `callback` (a path on this origin);
     /// `home` (a path) is where to return if this page's own address can't be read.
     pub fn begin(issuer: &SignIn, callback: &str, home: &str) {
+        begin_with(issuer, callback, home, Login::Kept);
+    }
+
+    /// [`begin`], and the person logs in there as `login` says.
+    pub fn begin_with(issuer: &SignIn, callback: &str, home: &str, login: Login) {
         let Some(attempt) = Attempt::new(random) else { return };
         let Some(window) = window() else { return };
         let return_to = window
@@ -372,7 +409,7 @@ mod page {
             .ok()
             .filter(|href| !href.is_empty())
             .unwrap_or_else(|| home.to_owned());
-        let url = super::authorize_url(issuer, &format!("{}{callback}", origin()), &attempt);
+        let url = super::authorize_url(issuer, &format!("{}{callback}", origin()), &attempt, login);
         let pending = Pending {
             state: attempt.state,
             verifier: attempt.verifier,
@@ -394,11 +431,24 @@ mod page {
 
     /// POST a form to the issuer's token endpoint: its status and JSON.
     async fn token_request(issuer: &str, body: &str) -> Option<(u16, serde_json::Value)> {
+        let url = format!("{}/oauth2/token", issuer.trim_end_matches('/'));
+        post(&url, "application/x-www-form-urlencoded", None, body).await
+    }
+
+    /// POST JSON to `url`: its status and JSON (null when it isn't any).
+    pub(super) async fn post_json(url: String, token: Option<String>, body: String) -> Option<(u16, serde_json::Value)> {
+        post(&url, "application/json", token, &body).await
+    }
+
+    async fn post(url: &str, kind: &str, token: Option<String>, body: &str) -> Option<(u16, serde_json::Value)> {
         let init = web_sys::RequestInit::new();
         init.set_method("POST");
         init.set_body(&wasm_bindgen::JsValue::from_str(body));
-        let request = web_sys::Request::new_with_str_and_init(&format!("{}/oauth2/token", issuer.trim_end_matches('/')), &init).ok()?;
-        request.headers().set("Content-Type", "application/x-www-form-urlencoded").ok()?;
+        let request = web_sys::Request::new_with_str_and_init(url, &init).ok()?;
+        request.headers().set("Content-Type", kind).ok()?;
+        if let Some(token) = token {
+            request.headers().set("Authorization", &format!("Bearer {token}")).ok()?;
+        }
         let response: web_sys::Response = JsFuture::from(window()?.fetch_with_request(&request)).await.ok()?.dyn_into().ok()?;
         let text = JsFuture::from(response.text().ok()?).await.ok()?.as_string()?;
         Some((response.status(), serde_json::from_str(&text).unwrap_or(serde_json::Value::Null)))
@@ -549,7 +599,7 @@ mod page {
 #[path = "native_sign_in.rs"]
 mod page;
 #[cfg(not(target_arch = "wasm32"))]
-pub use page::{by_browser, by_sheet};
+pub use page::{by_browser, by_browser_with, by_sheet, by_sheet_with};
 
 #[cfg(test)]
 mod tests {
@@ -566,7 +616,12 @@ mod tests {
             issuer: "https://auth.fasttrackstudio.app/".into(),
             client_id: "drive".into(),
         };
-        let url = authorize_url(&issuer, "https://next.fasttrackstudio.app/studio/auth/callback", &attempt());
+        let url = authorize_url(
+            &issuer,
+            "https://next.fasttrackstudio.app/studio/auth/callback",
+            &attempt(),
+            Login::Kept,
+        );
         assert!(url.starts_with("https://auth.fasttrackstudio.app/oauth2/authorize?response_type=code&client_id=drive&redirect_uri=https%3A%2F%2Fnext.fasttrackstudio.app%2Fstudio%2Fauth%2Fcallback"));
         assert!(url.contains("code_challenge_method=S256") && url.contains(&format!("state={}", "b".repeat(64))));
         assert!(Attempt::new(|| None).is_none(), "no randomness, no sign-in");

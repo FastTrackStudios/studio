@@ -48,6 +48,7 @@ ableton-remote = { path = "features/session/transport-link/ableton-remote" }
 account = { path = "features/session/accounts/account" }
 account-auth = { path = "features/session/accounts/account-auth" }
 account-conformance = { path = "features/session/accounts/account-conformance" }
+account-devices = { path = "features/session/accounts/account-devices" }
 account-fake = { path = "features/session/accounts/account-fake" }
 account-local = { path = "features/session/accounts/account-local" }
 action-call = { path = "features/control/actions/action-call" }

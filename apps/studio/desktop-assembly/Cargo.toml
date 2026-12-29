@@ -131,10 +131,15 @@ iroh-carrier.workspace = true
 home-link.workspace = true
 home-machine.workspace = true
 listen-link.workspace = true
+# And the account those machines are signed in with.
+account-devices.workspace = true
+drive-access.workspace = true
+web-drive-access.workspace = true
+pollster.workspace = true
 live-tap.workspace = true
 iroh.workspace = true
 getrandom.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
 architect = { workspace = true, features = ["tracing"] }
 # Lighting items drawn as their colour strips (#1144): the engine's evaluator
 # on workers of its own, handed to the arrangement's canvas in tiles.

@@ -854,6 +854,19 @@ pub fn feed_kind(feed: &str) -> FeedKind {
         f if f.starts_with("band_dynamics_") => FeedKind::Scalar {
             range: Range::linear(-36.0, 36.0, Unit::Db),
         },
+        // How a saturator bends the sound (`saturation-engine`'s `Shape`):
+        // the curve evenly from one end to the other, how far the sound goes
+        // along it, and the harmonics that makes.
+        f if ["transfer", "reach", "harmonics"].iter().any(|name| f.starts_with(name)) => FeedKind::History {
+            of: frame::feed::proto::ScalarKind::Scalar {
+                range: Range::linear(-1.0, 1.0, Unit::None),
+            },
+            len: match f.as_bytes()[0] {
+                b't' => 65,
+                b'r' => 3,
+                _ => 7,
+            },
+        },
         f if f.starts_with("band_drive_") || f.starts_with("source_phase_") => FeedKind::Scalar {
             range: Range::linear(0.0, 1.0, Unit::None),
         },
