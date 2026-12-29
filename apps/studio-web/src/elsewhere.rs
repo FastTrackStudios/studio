@@ -293,10 +293,11 @@ pub fn Notice(known: Signal<Known>, silent: Signal<bool>, touched: ReadSignal<bo
             (true, false) => None,
         }
     });
+    // Both ends each time: a window made narrow keeps what it isn't told to let go.
     let at = if touched() {
-        "top:calc(68px + env(safe-area-inset-top, 0px));"
+        "top:calc(68px + env(safe-area-inset-top, 0px)); bottom:auto;"
     } else {
-        "bottom:calc(152px + env(safe-area-inset-bottom, 0px));"
+        "top:auto; bottom:calc(152px + env(safe-area-inset-bottom, 0px));"
     };
     rsx! {
         if let Some(words) = words() {
