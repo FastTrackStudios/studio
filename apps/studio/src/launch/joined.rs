@@ -18,7 +18,9 @@ use std::{
 use carrier::Invite;
 use studio_engine::Engine;
 
-use super::{STARTED, finishing};
+use super::STARTED;
+#[cfg(feature = "window")]
+use super::finishing;
 use crate::closed_there::{Joined, Song, again_with, in_place};
 
 /// How long after its start a host that goes was closing already then, and
