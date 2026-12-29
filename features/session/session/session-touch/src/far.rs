@@ -17,6 +17,19 @@ pub struct Far {
     pub cut: bool,
     /// All is well.
     pub heard: bool,
+    /// The song isn't open there any more (its Session was started again);
+    /// what's drawn is how it last was.
+    pub closed: Option<Closed>,
+}
+
+/// A song the other computer closed.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Closed {
+    pub song: String,
+    /// It's on its way back.
+    pub opens: bool,
+    /// Why it didn't come, or what was lost with it.
+    pub problem: Option<String>,
 }
 
 /// Whether the line is down after `far`: once cut, until all is well again
@@ -30,6 +43,8 @@ pub fn is_down(was: bool, far: Option<&Far>) -> bool {
 pub struct Down {
     cut: Signal<bool>,
     refused: Signal<bool>,
+    /// By the song closed there, not by the line.
+    closed: Signal<bool>,
 }
 
 impl Down {
@@ -39,7 +54,7 @@ impl Down {
 
     /// Whether a press goes through; one that doesn't is said.
     fn lets(mut self, far: ReadSignal<Option<Far>>) -> bool {
-        let down = is_down(*self.cut.peek(), far.peek().as_ref());
+        let down = is_down(*self.cut.peek() && !*self.closed.peek(), far.peek().as_ref());
         if down && !*self.refused.peek() {
             self.refused.set(true);
         }
@@ -55,9 +70,17 @@ pub fn use_gate() -> Down {
     let mut down = Down {
         cut: use_signal(|| is_down(false, far.peek().as_ref())),
         refused: use_signal(|| false),
+        closed: use_signal(|| far.peek().as_ref().is_some_and(|far| far.closed.is_some())),
     };
     use_effect(move || {
-        let now = is_down(*down.cut.peek(), far.read().as_ref());
+        let far = far.read();
+        // Open again, it takes what's pressed before its sound comes.
+        let was = *down.cut.peek() && !*down.closed.peek();
+        let now = is_down(was, far.as_ref());
+        let closed = far.as_ref().is_some_and(|far| far.closed.is_some());
+        if *down.closed.peek() != closed {
+            down.closed.set(closed);
+        }
         if *down.cut.peek() != now {
             down.cut.set(now);
             down.refused.set(false);
@@ -120,12 +143,31 @@ pub fn Cut(down: Down) -> Element {
     let Some(far) = far.as_ref().filter(|_| down.cut()) else {
         return rsx! {};
     };
+    let Some(closed) = &far.closed else {
+        return rsx! {
+            div { class: "st-cut", role: "alert", "data-touch-cut": "",
+                b { "Not connected to {far.name}" }
+                span {
+                    if (down.refused)() { "Nothing was changed. " }
+                    "Trying again…"
+                }
+            }
+        };
+    };
+    let opens = closed.opens;
+    let problem = closed.problem.as_ref().filter(|_| !opens);
+    let again = move |_| {
+        // Not every window keeps a press from a button that's disabled.
+        if !opens {
+            touch.again.call(());
+        }
+    };
     rsx! {
-        div { class: "st-cut", role: "alert", "data-touch-cut": "",
-            b { "Not connected to {far.name}" }
-            span {
-                if (down.refused)() { "Nothing was changed. " }
-                "Trying again…"
+        div { class: "st-cut closed", role: "alert", "data-touch-cut": "closed",
+            b { "{closed.song} was closed on {far.name}" }
+            if let Some(problem) = problem { span { "{problem}" } }
+            button { "data-touch": "open-again", disabled: opens, onclick: again,
+                if opens { "Opening…" } else { "Open again" }
             }
         }
     }

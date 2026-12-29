@@ -797,6 +797,14 @@ pub fn feed_kind(feed: &str) -> FeedKind {
             },
             len: TRACE,
         },
+        // A handful of places and heights in a picture, or the last seconds
+        // of one.
+        f if f.starts_with("motion_") => FeedKind::History {
+            of: frame::feed::proto::ScalarKind::Scalar {
+                range: Range::linear(-1.0, 1.0, Unit::None),
+            },
+            len: HISTORY,
+        },
         // Cents from the note, over the last seconds.
         "pitch_sung" | "pitch_played" => FeedKind::History {
             of: frame::feed::proto::ScalarKind::Scalar {

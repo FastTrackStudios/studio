@@ -21,6 +21,10 @@
 .st-head .far.cut i { background: var(--err-strong); }
 .st-cut { flex: none; display: flex; flex-direction: column; gap: 3px; margin: 0 12px 8px; padding: 12px 16px; border-radius: 14px; background: color-mix(in srgb, var(--err-strong) 72%, black); color: #fff; font-size: 14px; font-weight: 600; }
 .st-cut b { font-size: 18px; font-weight: 750; }
+.st-cut.closed { background: var(--surface-2); color: var(--ink); }
+.st-cut.closed span { color: var(--ink-2); }
+.st .st-cut button { height: 52px; margin-top: 9px; border-radius: 14px; background: var(--accent); color: var(--accent-ink); font-size: 17px; font-weight: 700; }
+.st .st-cut button:disabled { opacity: .5; }
 .st.cut > *:not(.st-head):not(.st-cut):not(.st-under):not(.st-list):not(.st-scrim):not(.st-sheet) { opacity: .35; }
 .st-under { flex: none; }
 .st-fact { flex: none; font-size: 15px; font-weight: 650; color: var(--ink-2); }
