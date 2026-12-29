@@ -352,10 +352,7 @@ fn a_refused_render_says_why_beside_its_button() {
         dioxus_ssr::render(&dom)
     };
     let said = |why: &str, elsewhere: bool| {
-        let html = page(Some(Refused {
-            why: why.into(),
-            elsewhere,
-        }));
+        let html = page(Some(Refused { why: why.into(), elsewhere }));
         let (_, after) = html.split_once("data-render-refused").expect("the reason");
         let (said, _) = after.split_once("data-render-button=\"render\"").expect("the button after it");
         said.to_owned()

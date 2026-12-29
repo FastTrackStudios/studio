@@ -312,6 +312,26 @@ async fn a_new_song_is_made_there_and_what_an_older_home_doesnt_know_is_said_so(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn browsing_neither_opens_a_song_nor_releases_another_desks_fader() {
+    let server = endpoint(SecretKey::generate(), DESK).await;
+    let client = endpoint(SecretKey::generate(), DESK).await;
+    let house = Fake::new();
+    let home = Home::new(house.clone(), Arc::new(|_| Rights::OWN), Arc::new(|_, _| {}));
+    let answering = tokio::spawn({
+        let server = server.clone();
+        async move {
+            let line = server.accept().await.unwrap().await.unwrap();
+            home.answer(line).await
+        }
+    });
+    let rows = crate::desk::library(client, at(&server), "Phone".into()).await.unwrap();
+    assert_eq!(rows.into_iter().map(|row| row.project).collect::<Vec<_>>(), house.projects());
+    assert!(tokio::time::timeout(Duration::from_secs(20), answering).await.unwrap().unwrap());
+    assert!(house.open_now().project.is_none());
+    assert!(house.hands.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_answer_gets_there_before_a_home_that_waits_for_it_goes() {
     let endpoint = endpoint(SecretKey::generate(), DESK).await;
     let house = Fake::new();
