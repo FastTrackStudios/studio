@@ -767,8 +767,7 @@ impl Theme {
         parent: NodeId,
         name: &str,
         address: &str,
-        (x, y, h): (f64, f64, f64),
-        k: f64,
+        (x, y, h, k): (f64, f64, f64, f64),
         heard: Option<(&str, f64, f64)>,
     ) -> (NodeId, Vec<NodeId>) {
         let w = 30.0;

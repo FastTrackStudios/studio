@@ -260,7 +260,7 @@ fn a_band_that_is_pressed_shows_its_controls() {
     let ratio = reach(&pro, "comp/mb_ratio_1").expect("the first is picked");
     // The third goes from 500 Hz to 1.8 kHz. Which one is picked is the
     // face's own: nothing changes in the engine.
-    assert!(pro.click((647.0, 330.0), 0.0).is_empty());
+    assert!(pro.click((664.0, 330.0), 0.0).is_empty());
     pro.show(&block.held);
     assert_eq!(pro.control_at(ratio.0, ratio.1).as_deref(), Some("comp/mb_ratio_3"));
     assert_eq!(reach(&pro, "comp/mb_ratio_1"), None);
@@ -275,7 +275,7 @@ fn a_bands_handle_moves_its_threshold_and_a_crossover_its_edges() {
         face: None,
     };
     // Band 3's handle, at -20 dB in its middle, and where it meets band 2.
-    for (at, name) in [((647.0, 167.0), "mb_threshold_3"), ((589.0, 353.0), "split_2")] {
+    for (at, name) in [((664.0, 167.0), "mb_threshold_3"), ((610.0, 353.0), "split_2")] {
         let mut pro = panel(&library, &block);
         let changes = pro.drag(at, (at.0 + 30.0, at.1 + 30.0), 0.0);
         let moves = |c: &Change| matches!(c, Change::Parameter { id, .. } if id == name);

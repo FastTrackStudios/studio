@@ -1031,8 +1031,7 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
                 by_hand,
                 "Threshold",
                 &a("threshold"),
-                (465.0 * k, 22.0 * k, 74.0 * k),
-                k,
+                (465.0 * k, 22.0 * k, 74.0 * k, k),
                 Some((&a("heard"), lowest, highest)),
             )
             .1,

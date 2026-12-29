@@ -77,6 +77,9 @@ fn fall(colour: &str, from: f64, to: f64) -> Paint {
 /// The graph of the bands: where it is in the window, and its dB.
 #[derive(Clone, Copy)]
 struct Field {
+    /// Its left edge; the dB beside it stand in a column of `beside`.
+    x: f64,
+    beside: f64,
     w: f64,
     h: f64,
     /// 0 dB, and how far under it the floor is.
@@ -89,8 +92,11 @@ impl Field {
     fn new(g: Room) -> Self {
         let h = g.row - g.big - g.on.pick(20.0, 26.0) - g.head;
         let zero = g.zero - g.head;
+        let beside = g.on.pick(38.0, 44.0);
         Self {
-            w: g.right - g.pane,
+            x: g.pane + beside,
+            beside,
+            w: g.right - g.pane - beside,
             h,
             zero,
             tall: h - zero - 26.0,
@@ -116,11 +122,12 @@ pub(super) fn graph(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, parent: Nod
         sheet.take(&comp::band_id("split", split));
     }
     let f = Field::new(g);
-    let mut window = draw::frame("bands", g.pane, g.head, f.w, f.h);
+    let mut window = draw::frame("bands", f.x, g.head, f.w, f.h);
     window.clips_content = true;
     let window = b.add(parent, window);
     ranges(b, f, sheet, window);
     scale(b, f, window);
+    beside(b, g, f, parent);
     reductions(b, f, sheet, window);
     thresholds(b, f, sheet, window);
     // What is pressed: a band's own ground picks it, each from its left edge
@@ -213,7 +220,6 @@ fn ranges(b: &mut Builder<'_>, f: Field, sheet: &Sheet, window: NodeId) {
 
 /// Lines for the dB and the frequencies, faint, with their names.
 fn scale(b: &mut Builder<'_>, f: Field, window: NodeId) {
-    let small = |align| set(10.5, 450.0, eclipse::DIM, align);
     for i in 0..=6 {
         let db = FLOOR * f64::from(i) / 6.0;
         let y = f.down(db);
@@ -221,17 +227,6 @@ fn scale(b: &mut Builder<'_>, f: Field, window: NodeId) {
             window,
             draw::rect("line", 0.0, y - 0.5, f.w, 1.0, hair(if i == 0 { 0.14 } else { 0.05 })),
         );
-        if (1..6).contains(&i) {
-            eclipse::text(
-                b,
-                window,
-                "dB",
-                &format!("−{:.0}", -db),
-                (8.0, y - 8.0),
-                30.0,
-                small(TextAlign::Left),
-            );
-        }
     }
     for (hz, name) in [
         (50.0, "50"),
@@ -247,6 +242,39 @@ fn scale(b: &mut Builder<'_>, f: Field, window: NodeId) {
         b.add(window, draw::rect("line", x - 0.5, f.zero, 1.0, f.h - f.zero, hair(0.05)));
         eclipse::text(b, window, "frequency", name, (x, f.h - 11.0), 40.0, small(TextAlign::Center));
     }
+}
+
+fn small(align: TextAlign) -> eclipse::Type<'static> {
+    set(10.5, 450.0, eclipse::DIM, align)
+}
+
+/// The picture's dB in a column of their own, and what each of the two
+/// scales is of: this one the thresholds', the one at the right the meters'.
+fn beside(b: &mut Builder<'_>, g: Room, f: Field, parent: NodeId) {
+    let column = b.add(parent, draw::frame("threshold scale", g.pane, g.head, f.beside, f.h));
+    let ground = draw::solid(LOOK.ground.floor);
+    b.add(column, draw::rect("ground", 0.0, f.zero, f.beside, f.h - f.zero, ground));
+    b.add(column, draw::rect("edge", f.beside - 1.0, f.zero, 1.0, f.h - f.zero, hair(0.2)));
+    for i in 0..=6 {
+        let db = FLOOR * f64::from(i) / 6.0;
+        let (y, says) = (f.down(db), if i == 0 { "0".into() } else { format!("−{:.0}", -db) });
+        b.add(column, draw::rect("tick", f.beside - 5.0, y - 0.5, 4.0, 1.0, hair(0.2)));
+        // 0 dB is at the column's upper edge.
+        let y = if i == 0 { y + 7.0 } else { y };
+        eclipse::text(b, column, "dB", &says, (f.beside - 9.0, y), 30.0, small(TextAlign::Right));
+    }
+    let y = g.zero - g.on.pick(9.0, 11.0);
+    let name = |align| set(10.5, 500.0, eclipse::TEXT, align);
+    eclipse::text(b, parent, "scale", "Threshold", (g.pane + 8.0, y), 70.0, name(TextAlign::Left));
+    eclipse::text(
+        b,
+        parent,
+        "scale",
+        "Level",
+        (g.on.side(84.0), g.head + 4.0),
+        40.0,
+        name(TextAlign::Right),
+    );
 }
 
 /// What each band takes away, hanging from 0 dB: one line across all of

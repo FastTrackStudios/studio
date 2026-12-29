@@ -880,7 +880,7 @@ fn drawer(b: &mut Builder<'_>, g: Room, bar: NodeId, name: &str, value: f64, x: 
             addr: ParamAddr::new(DRAWER),
             value: if open { 0.0 } else { value },
         }];
-        let tab = LOOK.tab(b, bar, name, (x, 4.0, w, g.on.foot - 8.0), size, open, commands);
+        let tab = LOOK.tab(b, bar, name, (x, 4.0, w, g.on.foot - 8.0), (size, open), commands);
         b.controls.get_mut(&tab).expect("a tab").show_if = Some(if open { here } else { here.negated() });
     }
 }

@@ -462,8 +462,7 @@ impl Theme {
         parent: NodeId,
         label: &str,
         (x, y, w, h): (f64, f64, f64, f64),
-        size: f64,
-        lit: bool,
+        (size, lit): (f64, bool),
         commands: Vec<Command>,
     ) -> NodeId {
         let root = b.add(parent, draw::frame(label, x, y, w, h));
