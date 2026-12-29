@@ -28,6 +28,8 @@ const EXTENSION: &str = "sessionpitch";
 
 /// Where what's heard in one recording is kept.
 pub struct Kept {
+    /// The song's folder.
+    song: PathBuf,
     recording: PathBuf,
     made: Made,
     at: PathBuf,
@@ -66,6 +68,7 @@ impl Kept {
             made: Made::of(&recording)?,
             at: place(&folder, &recording, source)?,
             recording,
+            song: folder,
         })
     }
 
@@ -93,9 +96,7 @@ impl Kept {
         encode(heard, &mut bytes);
         let sum = checksum(&bytes);
         bytes.extend(sum.to_le_bytes());
-        if let Some(folder) = self.at.parent() {
-            fs::create_dir_all(folder)?;
-        }
+        self.make_folder()?;
         // Of this writing's own: two processes, or two threads (a song made
         // ready as it's gone to), may be hearing the same recording.
         static WRITING: AtomicU64 = AtomicU64::new(0);
@@ -106,6 +107,22 @@ impl Kept {
             let _ = fs::remove_file(&partial);
         }
         written
+    }
+
+    /// The folder it goes in: `Peaks` and what's in that, never what `Peaks`
+    /// is in. A song's folder on a drive that has gone, made again, is on this
+    /// computer's own disk, and passes for the song.
+    fn make_folder(&self) -> io::Result<()> {
+        let Some(folder) = self.at.parent() else { return Ok(()) };
+        let is_peaks = |folder: &&Path| folder.file_name().is_some_and(|name| name == PEAKS_FOLDER);
+        // The outermost: a recording elsewhere may be in a `Peaks` of its own.
+        let peaks = folder.ancestors().take_while(|at| *at != self.song).filter(is_peaks).last();
+        if let Some(Err(why)) = peaks.map(fs::create_dir)
+            && why.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(why);
+        }
+        fs::create_dir_all(folder)
     }
 
     /// What the file starts with: its versions, and the recording it's for.
