@@ -458,3 +458,29 @@ fn a_file_is_asked_for_as_the_button_comes_up() {
     let _ = hand.press(&mut panel, press, 2000.0);
     assert_eq!(asked(hand.close(&mut panel, 2020.0)), []);
 }
+
+/// A face calls its controls what it likes; a right press on one has to
+/// name the effect's own parameter, or nothing can be automated there.
+#[test]
+fn a_right_press_finds_the_effects_own_parameter_under_it() {
+    let library = super::library();
+    for (effect, wanted) in [
+        ("comp", &["threshold", "ratio", "attack", "release"][..]),
+        ("eq", &["output_gain"]),
+        ("gate", &["threshold"]),
+        ("reverb", &["mix"]),
+        ("delay", &["mix"]),
+    ] {
+        let mut panel = PanelSurface::new(Arc::clone(view::shown(&library, effect, None).expect("its Pro")));
+        panel.show(&Held::new());
+        let (wide, tall) = panel.package().face.size();
+        let places = (0..tall as usize / 6).flat_map(|y| (0..wide as usize / 6).map(move |x| (x as f64 * 6.0, y as f64 * 6.0)));
+        let found: std::collections::BTreeSet<String> = places.filter_map(|(x, y)| panel.drives_at(x, y)).collect();
+        for wanted in wanted {
+            assert!(found.contains(*wanted), "{effect}: no {wanted} among {found:?}");
+        }
+        let schema = panel.package().face.schema();
+        let unknown: Vec<_> = found.iter().filter(|id| schema.parameter(id).is_none()).collect();
+        assert!(unknown.is_empty(), "{effect}: {unknown:?}");
+    }
+}

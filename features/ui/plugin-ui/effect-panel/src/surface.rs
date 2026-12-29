@@ -731,6 +731,17 @@ impl PanelSurface {
         Some(of.unwrap_or(address)).filter(|address| self.package.face.control(address).is_some())
     }
 
+    /// The effect's parameter that the control at `(x, y)` moves, by its own
+    /// id: what is automated by a right press there.
+    #[must_use]
+    pub fn drives_at(&self, x: f64, y: f64) -> Option<String> {
+        self.addresses_at(x, y).find_map(|address| {
+            let of = self.tail.as_ref().and_then(|(tail, _)| tail.parameter(&address, &self.held));
+            let address = of.unwrap_or(address);
+            self.package.face.drives(&address, &self.held).map(str::to_owned)
+        })
+    }
+
     /// Whether a double-click at `(x, y)` means something to the face
     /// beyond two presses: a picture, a handle, text, a control the design
     /// gives rules. (A button pressed twice is pressed twice.)
