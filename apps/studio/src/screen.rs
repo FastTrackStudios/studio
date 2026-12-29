@@ -1486,7 +1486,11 @@ impl Screen {
         let mut pins = self.pinned_effects;
         pins.write().clear();
         self.effect_places.borrow_mut().clear();
-        self.effect_windows.borrow_mut().clear();
+        // Those open stay, on this song's effects: no hand has put them for
+        // those yet.
+        for window in self.effect_windows.borrow_mut().values_mut() {
+            window.is_placed = false;
+        }
         self.removed_windows.borrow_mut().clear();
         self.working.set(0);
         self.agents_at_work.take();
@@ -2002,6 +2006,7 @@ impl Screen {
             .position(|each| each.kind == kind && each.set == set && each.class == class)
         {
             let back = hidden.remove(at).layout;
+            self.shown_again(&back);
             dock.edit(|space| *space = back);
         } else if !dock.toggle_kind(kind) {
             return Err(format!("this window has no {kind} to show"));
@@ -2128,7 +2133,7 @@ impl Screen {
     /// Effect `block`'s window: the one it has, brought to the front, or a
     /// new one, beside its strip when it's asked for there; a hosted
     /// plug-in's is its own editor.
-    fn open_effect(&self, block: effect_chains::BlockId, from: OpenedFrom) {
+    pub(crate) fn open_effect(&self, block: effect_chains::BlockId, from: OpenedFrom) {
         let hosted = self
             .project
             .peek()
@@ -2205,15 +2210,10 @@ impl Screen {
                 window: self.main_window(),
                 room: strip.map(StripAcross::room),
             };
-            match (by_hand, strip) {
-                (Some(place), _) => (opened.made.x, opened.made.y) = (place.at.x, place.at.y),
-                (None, Some(strip)) => {
-                    opened.made.x = beside_strip(opened.shows(opened.made, kind.as_ref()), strip, from);
-                }
-                (None, None) => {}
+            if let Some(strip) = strip {
+                opened.made.x = beside_strip(opened.shows(opened.made, kind.as_ref()), strip, from);
             }
-            let sized = by_hand.filter(|place| place.is_sized).map(|place| place.at);
-            let window = EffectWindow::opened(opened, sized, kind.as_ref());
+            let window = EffectWindow::opened(opened, by_hand, kind.as_ref());
             let bounds = window.applied;
             self.effect_windows.borrow_mut().insert(panel, window);
             // It was just found there.
@@ -8050,20 +8050,27 @@ struct EffectWindow {
     applied: dock_model::dockspace::Rect,
     /// None once a hand sized it.
     over: Option<OpenedOver>,
-    /// A hand moved or sized it since it opened.
-    is_moved: bool,
+    /// A hand put it where it is.
+    is_placed: bool,
 }
 
 impl EffectWindow {
-    /// Opened `over` the main window for an effect of this `kind`, or as big
-    /// as a hand `sized` it.
-    fn opened(over: OpenedOver, sized: Option<dock_model::dockspace::Rect>, kind: Option<&signal::BlockKind>) -> EffectWindow {
-        EffectWindow {
-            desired: sized.unwrap_or(over.made),
-            applied: sized.unwrap_or_else(|| over.shows(over.made, kind)),
-            over: sized.is_none().then_some(over),
-            is_moved: false,
+    /// Opened `over` the main window for an effect of this `kind`, or where
+    /// a hand put it and as big as a hand made it.
+    fn opened(over: OpenedOver, by_hand: Option<EffectPlace>, kind: Option<&signal::BlockKind>) -> EffectWindow {
+        let mut desired = over.made;
+        if let Some(place) = by_hand {
+            (desired.x, desired.y) = (place.at.x, place.at.y);
         }
+        let sized = by_hand.filter(|place| place.is_sized);
+        let mut window = EffectWindow {
+            desired: sized.map_or(desired, |place| place.at),
+            applied: desired,
+            over: sized.is_none().then_some(over),
+            is_placed: by_hand.is_some(),
+        };
+        window.applied = window.shows(kind);
+        window
     }
 
     /// Found at `bounds`, where a hand may have put it.
@@ -8071,8 +8078,10 @@ impl EffectWindow {
         if bounds == self.applied {
             return;
         }
-        self.is_moved = true;
-        if self.over.is_some() && (bounds.w, bounds.h) == (self.applied.w, self.applied.h) {
+        self.is_placed = true;
+        // Only moved: as big as was asked for still, wherever it's shown
+        // smaller.
+        if (bounds.w, bounds.h) == (self.applied.w, self.applied.h) {
             (self.desired.x, self.desired.y) = (bounds.x, bounds.y);
         } else {
             (self.desired, self.over) = (bounds, None);
@@ -8349,7 +8358,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
     use_context_provider(|| crate::kit::host(&screen));
     let dock = use_dock();
     let mut block = use_signal(|| dock.state(panel).parse::<u64>().unwrap_or_default());
-    let (places, windows) = (screen.effect_places.clone(), screen.effect_windows.clone());
+    let (places, windows, fits) = (screen.effect_places.clone(), screen.effect_windows.clone(), screen.clone());
     let body = use_body();
     let song = screen.project;
     // Its panel is given its state just after it's made.
@@ -8371,7 +8380,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
                 desired: bounds,
                 applied: bounds,
                 over: None,
-                is_moved: false,
+                is_placed: false,
             });
             window.found_at(bounds);
             let shown = window.shows(kind.as_ref());
@@ -8379,12 +8388,13 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
             window.applied = visible;
             // Only where a hand put it: one that was never moved opens
             // beside its strip, wherever that is by then.
-            if window.is_moved {
-                let is_sized = window.over.is_none();
-                places.borrow_mut().insert(state, EffectPlace { at: shown, is_sized });
+            if window.is_placed {
+                let (at, is_sized) = (window.desired, window.over.is_none());
+                places.borrow_mut().insert(state, EffectPlace { at, is_sized });
             }
             drop(windows);
-            if visible != float.bounds {
+            if visible != bounds {
+                fits.fitted_itself(float.id, bounds, visible);
                 dock.edit(|space| space.set_float_bounds(float.id, visible).ok());
             }
         }

@@ -450,6 +450,58 @@ fn an_effects_window_left_open_is_put_there_by_hand_only_when_it_was() {
     );
 }
 
+/// A drum kit's window has one size, less high only where the window lets it
+/// be no higher. It grows with the window by itself: the panels are still
+/// as they were left. The effect after it has its own size, not the kit's.
+#[test]
+fn a_drum_kits_window_growing_with_the_window_leaves_the_panels_as_they_were() {
+    let computer = tempfile::tempdir().expect("a folder");
+    let mut app = App::start(computer.path(), None);
+    let song = app.new_song();
+    let adds = [("10", "layers"), ("11", "eq")].map(|(id, kind)| {
+        let action = signal::ChainAction::AddBlock {
+            layer: signal::MAIN.into(),
+            block: signal::Block::signal(id, kind),
+            at: None,
+        };
+        let owner = effect_chains::Owner::Track(KICK);
+        effect_chains::EffectsAction { owner, action }.into()
+    });
+    app.engine.project.execute_all(adds.to_vec()).expect("a kit and an EQ");
+    app.arrives();
+    let shows = |app: &mut App, block: u64| {
+        app.window.does(|screen| {
+            let dock = screen.shown_dock().expect("a dock");
+            let panel = dock.space().of_kind("effect").next().expect("its window").id;
+            dock.set_state(panel, block.to_string());
+        });
+        app.frames(4);
+        app.window.does(|screen| {
+            let bounds = screen.shown_dock().expect("a dock").space().floats[0].bounds;
+            (bounds.w, bounds.h)
+        })
+    };
+    app.window.does(|screen| {
+        screen.toggle_panel("mixer").expect("the mixer opens");
+        screen.open_effect(effect_chains::BlockId(10), crate::screen::OpenedFrom::Elsewhere);
+    });
+    app.high(600.0);
+    let eq = shows(&mut app, 11);
+    let kit = shows(&mut app, 10);
+    assert_ne!(eq, kit);
+    app.quit();
+
+    let mut app = App::start(computer.path(), Some(&song));
+    assert_eq!(app.mixer(), Some(600.0));
+    for (size, high) in [((1280.0, 704.0), 544.0), ((1600.0, 978.0), 600.0)] {
+        app.window.does(|screen| screen.measured(size));
+        app.frames(4);
+        assert_eq!(app.mixer(), Some(high), "in {size:?}");
+    }
+    assert_eq!(shows(&mut app, 10), kit);
+    assert_eq!(shows(&mut app, 11), eq, "its own size");
+}
+
 #[test]
 fn another_song_in_the_same_place_is_new() {
     let computer = tempfile::tempdir().expect("a folder");
