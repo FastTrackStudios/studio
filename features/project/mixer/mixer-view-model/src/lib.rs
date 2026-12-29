@@ -29,6 +29,8 @@
 //! here, so the screens compile and draw it as "none"): whether it's hidden from the track panel or the mixer (always shown),
 //! fixed lanes and comping, and its height and width.
 
+use std::collections::BTreeSet;
+
 use mixer::{Input, Levels, Monitoring, StripId};
 use project::{ProjectAction, ProjectState};
 use routing::RoutingAction;
@@ -154,6 +156,13 @@ pub struct Strip {
     /// Its take lanes (REAPER's fixed item lanes): more than one, and the
     /// track panel offers to show them.
     pub lane_count: u32,
+    /// A drum folder, whose hits are found and cut as one
+    /// ([`edit_classes_dsp::kit::hit_folders`]).
+    pub finds_hits: bool,
+    /// There's more than one take of it to choose from: its own, or for a
+    /// folder those of the tracks right in it (of all in it, for a drum
+    /// folder). The lane its hits are cut on isn't one.
+    pub has_takes: bool,
     /// Not sounding while something else is soloed (the `mixer` contract's
     /// solo rule): what an implied-solo strip dims by.
     pub silenced_by_solo: bool,
@@ -216,6 +225,8 @@ impl Strip {
             fx_count: 0,
             input_fx_count: 0,
             lane_count: 0,
+            finds_hits: false,
+            has_takes: false,
             silenced_by_solo: false,
             height: None,
             hidden_in_arrangement: false,
@@ -268,6 +279,19 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
     let tracks = project.tracks.all();
     let passes = project.mixer.passes(&project.tracks, &project.routing);
     let depths: Vec<u32> = tracks.iter().map(|track| depth_of(&project.tracks, track.id)).collect();
+    let lanes = |track: TrackId| project.comping(project::lanes::Owner::Track(track)).lanes().len() as u32;
+    let kits = edit_classes_dsp::kit::hit_folders(&project.tracks);
+    // The lane a kit is cut on is no take.
+    let is_cut = |track: TrackId| {
+        let groups = project.editing.groups();
+        groups.iter().flat_map(|group| &group.tracks).any(|t| t.track == track && t.lanes.is_some())
+    };
+    let mut with_takes = BTreeSet::new();
+    for track in tracks.iter().filter(|track| lanes(track.id) > 1 + u32::from(is_cut(track.id))) {
+        let above = std::iter::successors(track.parent, |id| project.tracks.get(*id)?.parent).take(tracks.len());
+        with_takes.extend([Some(track.id), track.parent].into_iter().flatten());
+        with_takes.extend(above.filter(|id| kits.contains(id)));
+    }
     tracks
         .iter()
         .enumerate()
@@ -316,7 +340,9 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 receive_count: project.routing.receives(track.id).count() as u32,
                 fx_count: block_count(project, effect_chains::Owner::Track(track.id)) as u32,
                 input_fx_count: input_chain as u32,
-                lane_count: project.comping(project::lanes::Owner::Track(track.id)).lanes().len() as u32,
+                lane_count: lanes(track.id),
+                finds_hits: kits.contains(&track.id),
+                has_takes: with_takes.contains(&track.id),
                 silenced_by_solo: passes.as_ref().is_some_and(|passes| passes[index] == mixer::Pass::Off),
                 height: track.height,
                 hidden_in_arrangement: project.mixer.look(track.id).hidden_in_arrangement,
@@ -372,6 +398,8 @@ pub fn master(project: &ProjectState) -> Strip {
         fx_count: block_count(project, effect_chains::Owner::Master) as u32,
         input_fx_count: 0,
         lane_count: 0,
+        finds_hits: false,
+        has_takes: false,
         silenced_by_solo: false,
         height: None,
         hidden_in_arrangement: false,

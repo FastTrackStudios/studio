@@ -789,6 +789,8 @@ mod tests {
             let fields = Values::new()
                 .color("track.tint", tint)
                 .flag("track.folder", true)
+                .flag("track.hits", true)
+                .flag("track.takes", true)
                 .flag("track.collapsed", true)
                 // (In hand: on a track that isn't, they're quieter.)
                 .flag("track.selected", true)

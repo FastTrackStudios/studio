@@ -3,7 +3,7 @@ use crate::prelude::*;
 use key_bindings::Command;
 use marker::MarkerAction as M;
 use project::ProjectState;
-use timeline_view_model::{Edit, tools::Target, track_edits};
+use timeline_view_model::{Edit, editing_ui, tools::Target, track_edits};
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Menu {
@@ -334,6 +334,14 @@ pub fn show(
             let selected = if selection.contains(&id) { selection.to_vec() } else { vec![id] };
             let locked = song.mixer.strip(id).volume_locked;
             let folder = song.tracks.all().iter().any(|t| t.parent.is_some_and(|p| selected.contains(&p)));
+            // On the row itself where they're mostly wanted (`tcp.frame`).
+            let tools = if folder_itself(song, id) {
+                vec![("Hits", editing_ui::hits(song, id)), ("Best comp", editing_ui::best_comp(id))]
+            } else if song.comping(project::lanes::Owner::Track(id)).lanes().len() > 1 {
+                vec![("Best comp", editing_ui::best_comp(id))]
+            } else {
+                Vec::new()
+            };
             let song = song.clone();
             let choose = move |command| finish(Edit::Together(track_edits::plan(&song, &selected, command)));
             rsx! {
@@ -344,6 +352,9 @@ pub fn show(
                 }
                 if let Some(path)=path && printable{
                     button{class:"fts-track-menu-item",style:button,onclick:move |_|{open.set(None);path.0.call(id)},if back{"Back to print…"}else{"Mix live from here…"}}
+                }
+                for (label,edit) in tools {
+                    button {"data-track-tool":label,class:"fts-track-menu-item",style:button,onclick:move |_|finish(edit.clone()),"{label}"}
                 }
                 for (label,command) in [("Duplicate tracks",Command::DuplicateTracks),("Wrap in folder",Command::WrapTracks),("Dissolve folder",Command::DissolveFolders)] {
                     if folder || command!=Command::DissolveFolders {
@@ -400,6 +411,11 @@ pub fn show(
             }
         }
     }
+}
+
+/// Whether `track` has tracks in it.
+fn folder_itself(song: &ProjectState, track: TrackId) -> bool {
+    song.tracks.all().iter().any(|t| t.parent == Some(track))
 }
 
 /// Where a menu asked for at `y` of a box `box_height` tall opens: down from

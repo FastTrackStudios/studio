@@ -11,6 +11,8 @@ kind = "library"
 
 [dependencies]
 gain-staging.workspace = true
+# Which folders are a drum kit's: "Hits" is offered on them.
+edit-classes-dsp.workspace = true
 project.workspace = true
 track.workspace = true
 mixer.workspace = true
