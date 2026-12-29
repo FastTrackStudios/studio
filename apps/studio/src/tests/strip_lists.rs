@@ -543,7 +543,7 @@ fn a_strip_counts_its_effects_and_its_plus_adds_one() {
     let others = (10..34).map(|id| Track::new(TrackId(id), format!("Track {id}")));
     let mut song = ProjectState::from_parts([Track::new(KICK, "Kick")].into_iter().chain(others), []);
     let effects = [
-        "pitch-correction",
+        "master-limiter",
         "eq",
         "comp",
         "gate",
@@ -580,7 +580,7 @@ fn a_strip_counts_its_effects_and_its_plus_adds_one() {
     settle(&mut window, 200.0);
     assert_eq!(
         crate::tips::tip_in(&window.document().borrow()).as_deref(),
-        Some("Pitch correction"),
+        Some("True peak limiter"),
         "the first row's name, cut"
     );
 
