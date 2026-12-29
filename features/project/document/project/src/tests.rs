@@ -16,6 +16,8 @@ use track::TrackAction;
 
 use super::*;
 
+mod macros;
+
 fn track(id: u64) -> Track {
     Track::new(TrackId(id), "t")
 }

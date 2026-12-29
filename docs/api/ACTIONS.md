@@ -1,4 +1,4 @@
-# Every action, version 1.25
+# Every action, version 1.26
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -1389,6 +1389,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `edit_block` | One undoable panel gesture, optionally saving editor state with its values. | changes | `block`, `changes`, `editor`?, `layer`, `owner` | 1.0 |
 | `set_block_key` | The layer a block listens to (a gate's key, a sample's hits). | changes | `block`, `key`?, `layer`, `owner` | 1.0 |
 | `set_block_asset` | The file a block needs (a NAM capture, a cab IR). | changes | `asset`?, `block`, `layer`, `owner` | 1.0 |
+| `set_block_text` | One of the words a block keeps: what band 3 of an EQ is called (`name_3`), the instrument its regions are named for (`profile`: `kick`, `lead-vocal`). | changes | `block`, `key`, `layer`, `owner`, `text`? | 1.26 |
 | `set_block_phase` | The mix phase a block belongs to (`None`: outside the mix method). | changes | `block`, `layer`, `owner`, `phase`? | 1.0 |
 | `set_block_analysis` | An offline block's analysis, as it landed (`None`: forgotten). | changes | `analysis`?, `block`, `layer`, `owner` | 1.0 |
 | `mark_analysis_stale` | The audio arriving changed over `range`: every analysed offline block of `layer` (or only `block`) is stale there. | changes | `block`?, `layer`, `owner`, `range` | 1.0 |
@@ -1420,8 +1421,11 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `remove_macro` | Take a macro away; what it moved stays where it is. | destroys | `name`, `owner` | 1.0 |
 | `rename_macro` | Rename a macro. | changes | `name`, `owner`, `to` | 1.0 |
 | `assign_macro` | Let a macro move a block's parameter. | changes | `name`, `owner`, `target` | 1.0 |
-| `unassign_macro` | Stop a macro moving a parameter. | changes | `block`, `lane`, `name`, `owner`, `param` | 1.0 |
+| `unassign_macro` | Stop a macro moving a parameter. | changes | `block`, `lane`, `name`, `on`?, `owner`, `param` | 1.0 |
 | `set_macro` | Turn a macro: each target it sets follows. | changes | `name`, `owner`, `value` | 1.0 |
+| `put_macro` | Put a macro in whole, with what it moves: in the place of the one of that name, or as a new one at `at` (the end when not given). | changes | `at`?, `knob`, `owner` | 1.26 |
+| `move_macro` | Move a macro to place `to` (0 is first). | changes | `name`, `owner`, `to` | 1.26 |
+| `set_macro_set` | Choose which macros the chain is offered beside its own. | changes | `owner`, `set` | 1.26 |
 
 ## effects_move
 

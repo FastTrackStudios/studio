@@ -258,7 +258,7 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "signal_chain",
-        about: "The rest of a chain's edits: replacing a chain or a block whole, renaming, resetting, a block's algorithm, state, key and asset, macros, moving blocks between chains, module and layer presets, analysis",
+        about: "The rest of a chain's edits: replacing a chain or a block whole, renaming, resetting, a block's algorithm, state, key, asset and words (what an EQ's bands are called), macros, moving blocks between chains, module and layer presets, analysis",
         ops: &[
             "effects.replace_block",
             "effects.rename_block",
@@ -267,6 +267,7 @@ pub const SETS: &[Set] = &[
             "effects.set_block_state",
             "effects.set_block_key",
             "effects.set_block_asset",
+            "effects.set_block_text",
             "effects.set_block_analysis",
             "effects.mark_analysis_stale",
             "effects.add_macro",
@@ -275,6 +276,9 @@ pub const SETS: &[Set] = &[
             "effects.assign_macro",
             "effects.unassign_macro",
             "effects.set_macro",
+            "effects.put_macro",
+            "effects.move_macro",
+            "effects.set_macro_set",
             "effects.rename_chain",
             "effects.bypass_chain",
             "effects.replace_chain",

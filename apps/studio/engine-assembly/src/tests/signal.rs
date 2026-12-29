@@ -96,6 +96,7 @@ fn chain_of(blocks: Vec<BlockSpec>) -> String {
         }],
         macros: Vec::new(),
         bypass: false,
+        macro_set: Default::default(),
     })
     .unwrap()
 }
@@ -177,6 +178,7 @@ mod project_chains {
                 .collect(),
             macros: Vec::new(),
             bypass: false,
+            macro_set: Default::default(),
         }
     }
 

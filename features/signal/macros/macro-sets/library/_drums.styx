@@ -1,0 +1,106 @@
+// The macros of drums. Written as _macros.styx. Every sweep starts from what is
+// mixed: that is the middle, or 0 for what isn't there yet. Both ends were
+// rendered and measured on a real kit; the second move of most is what keeps it
+// equally loud.
+macros (
+    // ---------------------------------------------------------------- kick
+    {
+        id kick-gate, name Gate, about "Closes between the hits: less of the other drums"
+        effect gate, phase rescue, family dynamics, reads level, shares true
+        moves ({param threshold, off -70, to (-70 -26)})
+        adds ({param threshold, value -70} {param range, value 40} {param attack, value 0.2} {param hold, value 30} {param release, value 120})
+    }
+    {
+        id kick-even, name Even, about "Brings loud and quiet hits closer together"
+        effect comp, phase rescue, family dynamics, reads relative, rest 0.5, shares true
+        moves (
+            {param threshold, by (10 -10)}
+            {param makeup, by (-2.6 2.6)}
+        )
+        adds ({param threshold, value 0} {param ratio, value 3} {param attack, value 20} {param release, value 90})
+    }
+    {
+        id kick-mud, name Mud, about "What clouds it around 275 Hz"
+        effect eq, phase rescue, family low, reads relative, rest 0.5, shares true
+        moves ({param gain, region Mud, by (-12 9)})
+    }
+    {
+        id kick-box, name Box, about "The cardboard around 500 Hz"
+        effect eq, phase rescue, family low, reads relative, rest 0.5, shares true
+        moves ({param gain, region Box, by (-12 9)})
+    }
+    {
+        id kick-punch, name Punch, about "How hard the front of the hit comes before its body"
+        effect transient, phase tone, family dynamics, reads relative, rest 0.5, shares true, shows transient
+        moves (
+            {param attack, by (-10 9)}
+            {param sustain, by (4 -6)}
+            {param output, by (3.4 -4)}
+            {effect comp, param attack, times (0.5 1.5)}
+            {effect eq, param gain, hz 60, by (-1 1), offset true}
+        )
+        adds ({param attack, value 0} {param sustain, value 0} {param output, value 0})
+    }
+    {
+        id kick-weight, name Weight, about "The thump in the chest, 60 to 145 Hz"
+        effect eq, phase tone, family low, reads relative, rest 0.5, shares true
+        moves (
+            {param gain, region Weight, by (-9 6), offset true}
+            {param output_gain, by (2.4 -2.3), offset true}
+        )
+    }
+    {
+        id kick-sub, name Sub, about "The layer you feel more than hear, below 50 Hz"
+        effect strip, phase tone, family low, reads relative, rest 0.5, shows eq
+        moves ({param volume, tracks (sub), times (0.15 1.7)})
+    }
+    {
+        id kick-knock, name Knock, about "The beater's knock, 2 to 4 kHz: heard on small speakers"
+        effect eq, phase tone, family high, reads relative, rest 0.5, shares true
+        moves (
+            {param gain, region Knock, by (-10 9)}
+            {param output_gain, by (0.2 -0.9), offset true}
+        )
+    }
+    {
+        id kick-click, name Click, about "The click on top, 4 to 8 kHz: fast double kicks stay clear"
+        effect eq, phase tone, family high, reads relative, rest 0.5, shares true
+        moves (
+            {param gain, region Click, by (-12 9)}
+            {param output_gain, by (0.3 -0.9), offset true}
+        )
+    }
+    {
+        id kick-crush, name Crush, about "The squashed copy under it: thicker, the hits stay"
+        effect strip, phase tone, family dynamics, reads relative, rest 0.5, shows comp
+        moves ({param volume, tracks (crush smash parallel), times (0 2.5)})
+    }
+    {
+        id kick-live, name Live, about "How much of the kick as it was played is in it: the beater, the small differences"
+        effect strip, phase tone, family level, reads relative, rest 0.5
+        moves (
+            {param volume, tracks (in out inside outside mic), times (0.1 2.8)}
+            {param volume, tracks (sample shot), times (1.05 0.75)}
+        )
+    }
+    {
+        id kick-clip, name Clip, about "Shaves the tops off: louder in the mix with the same peaks"
+        effect limiter, phase polish, family dynamics, reads level, shares true
+        moves (
+            {param ceiling, off 0, by (0 -7.5)}
+            {param in_gain, by (0 1.8)}
+            {param bypass, to (0 0)}
+        )
+        adds ({param bypass, value 1} {param ceiling, value 0} {param in_gain, value 0} {param release, value 40} {param character, value 0.5} {param true_peak, value 0})
+    }
+    {
+        id kick-room, name Room, about "A short room of its own around the kick"
+        effect reverb, phase depth, family space, reads wet, shares true
+        moves (
+            {param level, times (0 2)}
+            {param decay_time, times (0.7 1.4)}
+            {effect strip, param volume, times (1 1.25)}
+        )
+        adds ({param mix, value 0} {param decay_mode, value 1} {param decay_time, value 0.4} {param predelay, value 4} {param size, value 0.3} {param diffusion, value 1})
+    }
+)

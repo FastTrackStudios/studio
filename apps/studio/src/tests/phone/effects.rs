@@ -68,6 +68,10 @@ pub(super) fn is_seen_at_work(run: &mut Run, setlist: &str) {
         screen.run(shown.set("threshold", -60.0).into());
     });
     run.tap("[data-touch-master] [data-touch=effects]");
+    run.until("its macros", Duration::from_secs(5), |run| {
+        run.has("[data-session-touch=Fx] [data-macro-page=master] [data-macro]")
+    });
+    run.tap("[data-touch-side=Effects]");
     run.until("its effects", Duration::from_secs(5), |run| {
         run.has("[data-session-touch=Fx] [data-touch-effect]")
     });

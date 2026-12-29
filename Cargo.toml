@@ -210,6 +210,7 @@ engraving-canvas = { path = "features/music/engraving/engraving-canvas" }
 eq = { path = "features/dsp/eq/eq" }
 eq-dsp = { path = "features/dsp/eq/eq-dsp" }
 eq-engine = { path = "features/dsp/eq/eq-engine" }
+eq-regions = { path = "features/dsp/eq/eq-regions" }
 eq-view = { path = "features/dsp/eq/eq-view" }
 event-dsp = { path = "features/project/editing-tools/event-dsp" }
 event-report = { path = "features/setlists/events/event-report" }
@@ -361,7 +362,10 @@ lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
 lyrics-view = { path = "features/music/lyrics/lyrics-view" }
 mackie-control = { path = "features/control/control-surfaces/mackie-control" }
+macro-cells = { path = "features/signal/macros/macro-cells" }
 macro-modulation = { path = "features/signal/macros/macro-modulation" }
+macro-page = { path = "features/signal/macros/macro-page" }
+macro-sets = { path = "features/signal/macros/macro-sets" }
 marker = { path = "features/project/markers/marker" }
 media = { path = "features/project/media/media" }
 media-conformance = { path = "features/project/media/media-conformance" }

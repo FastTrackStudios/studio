@@ -20,6 +20,7 @@ pub mod frame;
 mod heard;
 pub mod icon;
 pub mod live;
+mod macros;
 pub mod mix;
 pub mod places;
 pub mod play;
@@ -27,6 +28,7 @@ pub mod record;
 mod sheet;
 mod slide;
 pub mod strip;
+pub mod strips;
 pub mod undo;
 pub mod upright;
 
@@ -233,10 +235,14 @@ pub fn TouchSession(
     // The strip whose effects are shown may be taken away.
     use_effect(move || {
         let mut fx = frame.fx;
-        let was = fx.read().strip;
-        let strip = frame::standing(&host.project.read(), was);
-        if strip != was {
-            fx.set(FxPlace { strip, at: FxDepth::All });
+        let was = fx.read().clone();
+        let strip = frame::standing(&host.project.read(), was.strip);
+        if strip != was.strip {
+            fx.set(FxPlace {
+                strip,
+                at: FxDepth::All,
+                ..was
+            });
         }
     });
     let kept = (frame.kept)();
@@ -283,6 +289,7 @@ pub fn EffectWindow(strip: StripId, effect: effect_chains::BlockId, width: f64, 
     let at = use_signal(|| FxPlace {
         strip: Some(strip),
         at: FxDepth::Effect { block: effect, from: None },
+        ..FxPlace::default()
     });
     use_context_provider(|| Fx(at));
     use_effect(move || {

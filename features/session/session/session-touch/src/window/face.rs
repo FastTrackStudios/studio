@@ -57,6 +57,7 @@ impl Opened {
         window.by_finger(true);
         let mut opened = Opened { window, at: 0.0 };
         opened.tap("[data-touch-strip=Bass] [data-touch=effects]");
+        opened.tap("[data-touch-side=Effects]");
         if size.0 > size.1 {
             opened.window.wheel((640.0, 250.0), 6.0, 200.0);
         }

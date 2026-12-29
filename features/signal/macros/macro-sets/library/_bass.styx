@@ -1,0 +1,91 @@
+// The macros of a bass. Written as _macros.styx. Every sweep is from the value
+// it has now, and was measured at both ends; what one does to the loudness is
+// said where it isn't matched.
+macros (
+    // ---- the Bass Channel: low, mid and high paths, its EQ, its gate.
+    // One effect with many macros, so every one of them shares it. They sit on
+    // the bass itself: on its folder one macro moves every layer that is set ----
+    {
+        id bass-gate, name Gate, about "Shuts between the notes: hum, hiss and string noise"
+        effect bass-channel, phase rescue, family dynamics, reads level, shares true
+        // One end for every bass: higher than -34 it eats the notes of a
+        // clean one.
+        moves ({param threshold, off -96, to (-96 -34)})
+    }
+    {
+        id bass-even, name Even, about "Brings loud and quiet notes closer together"
+        effect bass-channel, phase rescue, family dynamics, reads level, shares true
+        // The low path is loudest when its compression stands a bit over
+        // half way, so its level is brought back up at both ends. One line
+        // for each way a bass is set: half way, far, all the way.
+        moves (
+            {param compression, by (-0.5 0.5)}
+            {param low_level, by (5.5 4), bend true, offset true, when ({fits ({param compression, low 0, high 0.699})})}
+            {param low_level, by (4.3 2.3), bend true, offset true, when ({fits ({param compression, low 0.7, high 0.82})})}
+            {param low_level, by (4.3 1), bend true, offset true, when ({fits ({param compression, low 0.821, high 0.949})})}
+            {param low_level, by (-0.3 0), offset true, when ({fits ({param compression, low 0.95, high 1})})}
+        )
+    }
+    {
+        id bass-weight, name Weight, about "The low end under everything"
+        effect bass-channel, phase tone, family low, reads relative, rest 0.5, shares true
+        // Half matched on purpose: more weight is a little louder.
+        moves (
+            {param low_level, by (-3.5 3), offset true}
+            {param output, by (1.7 -1.5), offset true}
+        )
+    }
+    {
+        id bass-mud, name Mud, about "The cloud around 250 Hz"
+        effect bass-channel, phase tone, family low, reads relative, rest 0.5, shares true
+        moves (
+            {param eq_250, by (-6 4)}
+            {param output, by (1.2 -1), offset true}
+        )
+    }
+    {
+        id bass-thick, name Thick, about "Tight and separate, or thick up into the guitars"
+        effect bass-channel, phase tone, family low, reads relative, rest 0.5, shares true
+        moves (
+            {param low_pass, times (0.6 1.6)}
+            {param output, by (0.5 0.2), bend true, offset true}
+        )
+    }
+    {
+        id bass-growl, name Growl, about "The snarl in the middle: what small speakers play of a bass"
+        effect bass-channel, phase tone, family drive, reads relative, rest 0.5, shares true
+        moves (
+            {param mid_level, by (-8 6), offset true}
+            {param eq_1000, by (-4 3)}
+            {param output, by (0.3 -0.8), offset true}
+        )
+    }
+    {
+        id bass-clank, name Clank, about "Pick and strings"
+        effect bass-channel, phase tone, family high, reads relative, rest 0.5, shares true
+        // The path for the highs does it; where that is all the way up
+        // already, the EQ does more of it.
+        moves (
+            {param eq_1500, by (-4 4)}
+            {param high_level, by (-6 4), offset true, when ({fits ({param high_level, low -48, high -5.01})})}
+            {param output, by (0.8 -1.9), offset true, when ({fits ({param high_level, low -48, high -5.01})})}
+            {param shelf_high, by (-4 7), offset true, when ({fits ({param high_level, low -5, high 0})})}
+            {param high_level, by (-3 0), offset true, when ({fits ({param high_level, low -5, high 0})})}
+        )
+    }
+    {
+        id bass-drive, name Drive, about "How hard the amp is hit"
+        effect bass-channel, phase tone, family drive, reads level, shares true
+        moves (
+            {param mid_drive, by (-0.45 0.45)}
+            {param high_drive, by (-0.45 0.45)}
+            {param mid_level, by (2.5 0), offset true}
+            {param high_level, by (4 0), offset true}
+        )
+    }
+    {
+        id bass-fizz, name Fizz, about "The top of the distortion: smooth, or sharp"
+        effect bass-channel, phase polish, family high, reads relative, rest 0.5, shares true
+        moves ({param shelf_high, by (-9 7), offset true})
+    }
+)

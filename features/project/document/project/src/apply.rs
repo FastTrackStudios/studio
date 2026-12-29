@@ -39,6 +39,7 @@ impl ProjectState {
             self.groups = self.groups.without_track(gone.id);
             self.timebases = self.timebases.clone().without_track(gone.id);
             self.editing = self.editing.without_track(gone.id);
+            self.effects = self.effects.without_track(gone.id);
         }
         let (tracks, items) = (&self.tracks, &self.items);
         self.effects = self.effects.with_owners(|owner| owner_is_there(owner, tracks, items));
@@ -555,6 +556,11 @@ impl ProjectState {
                 next.let_go_of_replaced(&self.effects);
                 next = next.settle(&self.tracks);
             }
+            // It may move other tracks' effects and faders with its own.
+            ProjectAction::Effects(EffectsAction {
+                owner,
+                action: signal::ChainAction::SetMacro { name, value },
+            }) => next = self.turn_macro(*owner, name, *value)?,
             ProjectAction::Effects(action) => {
                 next.effects = self
                     .effects

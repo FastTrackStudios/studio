@@ -472,8 +472,8 @@ fn PhoneRig(live: LiveRef, children: Element) -> Element {
     rsx! {
         div { style: "flex: 1; min-width: 0; min-height: 0; display: flex;",
             onpointermove: move |e| bus.root_move(&e),
-            onpointerup: move |_| bus.root_up(),
-            onpointercancel: move |_| bus.root_up(),
+            onpointerup: move |e| bus.root_up(&e),
+            onpointercancel: move |e| bus.root_up(&e),
             {children}
         }
     }
@@ -553,8 +553,8 @@ fn Root(live: LiveRef, around: Option<Around>) -> Element {
                 }
             },
             onpointermove: move |e| bus.root_move(&e),
-            onpointerup: move |_| bus.root_up(),
-            onpointercancel: move |_| bus.root_up(),
+            onpointerup: move |e| bus.root_up(&e),
+            onpointercancel: move |e| bus.root_up(&e),
             TabletRemote { around }
         }
     }

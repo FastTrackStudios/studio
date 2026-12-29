@@ -30,7 +30,24 @@ fn of_an_effect(project: &ProjectState, owner: Owner, action: &ChainAction) -> O
         let lanes = &project.effects.chain(owner)?.lanes;
         lanes.iter().find(|each| each.name == layer)?.block(block)
     };
+    let chain = project.effects.chain(owner);
+    let knob = |name: &str| chain?.macros.iter().find(|knob| knob.name == name);
     Some(match action {
+        ChainAction::AddBlock { layer, block, .. } => vec![ChainAction::RemoveBlock {
+            layer: layer.clone(),
+            block: block.id.clone(),
+        }],
+        ChainAction::SetMacro { name, .. } => vec![ChainAction::SetMacro {
+            name: name.clone(),
+            value: knob(name)?.value,
+        }],
+        ChainAction::PutMacro { knob: put, .. } => vec![match knob(&put.name) {
+            Some(was) => ChainAction::PutMacro {
+                knob: was.clone(),
+                at: None,
+            },
+            None => ChainAction::RemoveMacro { name: put.name.clone() },
+        }],
         ChainAction::SetBlockParameter {
             layer, block, parameter, ..
         }
@@ -241,6 +258,7 @@ fn same_thing(a: &ProjectAction, b: &ProjectAction) -> bool {
         (ProjectAction::Effects(a), ProjectAction::Effects(b)) => {
             let of = |action: &EffectsAction| match &action.action {
                 ChainAction::SetBlockParameter { block, parameter, .. } => Some((action.owner, block.clone(), vec![parameter.clone()])),
+                ChainAction::SetMacro { name, .. } => Some((action.owner, String::new(), vec![name.clone()])),
                 ChainAction::EditBlock {
                     block,
                     changes,

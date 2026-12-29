@@ -54,6 +54,7 @@ mod building;
 mod edits;
 mod in_beats;
 pub mod lanes;
+mod macros;
 mod new_tracks;
 mod on_beats;
 mod outline;
@@ -825,9 +826,13 @@ fn effects_undo_name(action: &signal::ChainAction) -> &'static str {
         C::SetBlockWet { .. } => "Effect wet",
         C::SetBlockFace { .. } => "Effect view",
         C::SetBlockParameter { .. } | C::ResetBlockParameter { .. } => "Effect parameter",
+        C::SetBlockText { .. } => "Name in effect",
         C::SetBlockState { .. } => "Effect state",
         C::BypassChain { .. } => "Bypass effects",
         C::ReplaceChain { .. } => "Replace effects",
+        C::SetMacro { .. } => "Turn macro",
+        C::AddMacro { .. } | C::RemoveMacro { .. } | C::RenameMacro { .. } => "Macros",
+        C::AssignMacro { .. } | C::UnassignMacro { .. } | C::PutMacro { .. } | C::MoveMacro { .. } | C::SetMacroSet { .. } => "Macros",
         _ => "Edit effects",
     }
 }

@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 use effect_chains::{BlockId, EffectsAction, Owner};
 use mixer::StripId;
 use mixer_view_model::inserts;
-use parameters::{Normalized, Parameter, ParameterId, Unit};
+use parameters::{Normalized, Parameter, Unit};
 use project::{ProjectAction, ProjectState};
 use signal::{Block, ChainAction, parameter_key};
 
@@ -164,6 +164,10 @@ pub struct Shown {
     pub parameters: Vec<Parameter>,
 }
 
+pub(crate) fn processor_colour(processor: &str) -> Option<&'static str> {
+    COLOURS.iter().find(|(id, _)| *id == processor).map(|(_, colour)| *colour)
+}
+
 impl Shown {
     pub fn of(project: &ProjectState, id: BlockId, parameters: impl Fn(&str) -> Vec<Parameter>) -> Option<Shown> {
         let (owner, layer, block) = project.effects.block(id.0)?;
@@ -181,8 +185,7 @@ impl Shown {
 
     /// Its kind's colour, if it has one.
     pub(crate) fn colour(&self) -> Option<&'static str> {
-        let processor = self.block.kind.processor().to_string();
-        COLOURS.iter().find(|(id, _)| *id == processor).map(|(_, colour)| *colour)
+        processor_colour(&self.block.kind.processor().to_string())
     }
 
     /// Control `key`'s own colour: a band's.
@@ -223,13 +226,11 @@ impl Shown {
         })
     }
 
-    /// Control `key` put back to where it starts, if it was moved. An older
-    /// song's value under its place would show through once the key's is let
-    /// go of, so that one is set.
+    /// Control `key` put back to where it starts, if it isn't there. One that
+    /// is known is set to that, not let go of: an older song's value under its
+    /// place would show through, and a macro would take it for untouched.
     pub fn reset(&self, key: &str) -> Option<ProjectAction> {
-        let older = self.place(key).filter(|at| self.block.params.contains_key(&at.to_string()));
-        let older = older.map(|at| &self.parameters[at]);
-        if let Some(control) = older.filter(|control| matches!(control.id, ParameterId::Name(_))) {
+        if let Some(control) = self.control(key) {
             return (self.value(key, control.default) != control.default).then(|| self.set(key, control.default));
         }
         self.block.params.contains_key(key).then(|| {
@@ -512,6 +513,18 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
             }
         }
     }
+}
+
+/// What `effect` shows of itself, `width` logical px wide: an EQ's curve,
+/// its dots to move and `band` marked, or how far it turns the sound down.
+/// `None` for one that has no picture.
+pub(crate) fn picture_of(touch: Touch, effect: Shown, id: BlockId, band: Option<usize>, width: f64) -> Option<Element> {
+    let width = width - 24.0;
+    if effect.is_eq() && effect.model() == 0 {
+        return Some(rsx! { Curve { effect, id, band, width, on_band: move |_| {} } });
+    }
+    let turns_down = touch.live.is_some() && turns_down(&effect).is_some();
+    turns_down.then(|| rsx! { Reduction { effect, id, width, tall: TALL } })
 }
 
 /// The control's own name, without its band's (`B3 Freq`): the page says that.

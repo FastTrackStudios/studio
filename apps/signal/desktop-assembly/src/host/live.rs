@@ -1093,7 +1093,11 @@ impl Desktop {
         let state = self.state.borrow_mut();
         if let Some(rig) = Self::live_rig(&state) {
             for (block, parameter, plain) in &moved {
-                rig.set(&id, block, parameter, *plain);
+                if parameter == signal::BYPASS {
+                    rig.bypass(&id, block, *plain >= 0.5);
+                } else {
+                    rig.set(&id, block, parameter, *plain);
+                }
             }
         }
         if let Some(open) = state.tabs.active()

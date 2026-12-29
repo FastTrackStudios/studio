@@ -506,6 +506,12 @@ fn tap(window: &mut Headless, selector: &str, at: f64) {
     window.settle(at + 60.0);
 }
 
+/// The bass's own effects, from the mixer: its macros come first.
+fn to_the_basss_effects(window: &mut Headless, at: f64) {
+    tap(window, "[data-touch-strip=Bass] [data-touch=effects]", at);
+    tap(window, "[data-touch-side=Effects]", at + 80.0);
+}
+
 fn keep(window: &mut Headless, name: &str) {
     if let Some(folder) = std::env::var_os("SESSION_TOUCH_SHOTS") {
         headless_window::write_png(&std::path::Path::new(&folder).join(name), &window.pixels()).expect("kept");
@@ -567,7 +573,7 @@ fn asked_of_effects() -> Vec<String> {
 fn an_effect_opens_from_its_strip_and_fills_the_page() {
     NOW.with_borrow_mut(|now| now.1.clear());
     let mut window = opened(Page::Tracks, false);
-    tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
+    to_the_basss_effects(&mut window, 100.0);
     assert!(window.find("[data-touch-slide=pan]").is_some(), "the strip's pan");
     keep(&mut window, "native-strip-402.png");
     tap(&mut window, "[data-touch-effect=Compressor]", 300.0);
@@ -608,7 +614,7 @@ fn an_effect_opens_from_its_strip_and_fills_the_page() {
 fn an_eqs_bands_are_dots_on_its_curve() {
     NOW.with_borrow_mut(|now| now.1.clear());
     let mut window = opened(Page::Tracks, false);
-    tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
+    to_the_basss_effects(&mut window, 100.0);
     tap(&mut window, "[data-touch-effect=EQ]", 300.0);
     tap(&mut window, "[data-touch=new-band]", 500.0);
     assert!(window.find("[data-touch-heard]").is_some(), "the sound under its curve");
@@ -745,7 +751,7 @@ fn back_goes_one_level_out_and_then_leaves_the_song() {
     let leave = "[data-touch=leave]";
     let mut window = opened(Page::Tracks, false);
     // An effect, its strip, the page it was opened from.
-    tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 0.0);
+    to_the_basss_effects(&mut window, 0.0);
     tap(&mut window, "[data-touch-effect=Compressor]", 200.0);
     assert!(window.find("[data-touch-effect-page=Compressor]").is_some());
     tap(&mut window, leave, 400.0);
@@ -787,7 +793,7 @@ fn the_songs_over_a_page_go_away_where_they_are_a_page_too() {
 #[test]
 fn fx_pressed_again_shows_all_of_the_strip_and_its_arrows_go_to_the_next() {
     let mut window = opened(Page::Tracks, false);
-    tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 0.0);
+    to_the_basss_effects(&mut window, 0.0);
     tap(&mut window, "[data-touch-effect=EQ]", 200.0);
     tap(&mut window, "[data-touch-tab=FX]", 400.0);
     assert!(window.find("[data-touch-whole=Bass]").is_some());
@@ -887,6 +893,7 @@ fn the_next_song_opens_on_the_page_the_last_was_on() {
         tap(&mut window, "[data-touch=mode]", 10.0);
         tap(&mut window, "[data-touch-mode=Live]", 20.0);
         tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 30.0);
+        tap(&mut window, "[data-touch-side=Effects]", 35.0);
         tap(&mut window, "[data-touch-effect=Compressor]", 40.0);
         tap(&mut window, "[data-touch=songs]", 50.0);
         tap(&mut window, "[data-touch-song-open=false]", 60.0);
@@ -1116,7 +1123,7 @@ fn a_phone_on_its_side_has_an_effects_picture_beside_its_controls() {
         ("EQ", "[data-touch-curve]", "[data-touch-slide=freq_1]"),
     ] {
         let mut window = at(Page::Tracks, SIDEWAYS);
-        tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
+        to_the_basss_effects(&mut window, 100.0);
         window.wheel((640.0, 250.0), 6.0, 200.0);
         window.settle(250.0);
         tap(&mut window, &format!("[data-touch-effect={effect}]"), 300.0);
@@ -1125,6 +1132,99 @@ fn a_phone_on_its_side_has_an_effects_picture_beside_its_controls() {
         let (x, y, ..) = window.find(control).expect("its first control");
         assert!(left + wide <= x && (top - y).abs() < 60.0, "{effect}: {left} {top} {wide}, {x} {y}");
     }
+}
+
+/// The macro `name` as the bass has it, and how many steps wrote it.
+fn macro_of_the_bass(name: &str) -> Option<signal::Macro> {
+    NOW.with_borrow(|now| {
+        let bass = now.0.tracks.all().iter().find(|track| track.name == "Bass")?.id;
+        let chain = now.0.effects.chain(effect_chains::Owner::Track(bass))?;
+        chain.macros.iter().find(|knob| knob.name == name).cloned()
+    })
+}
+
+/// A finger along `selector`, `by` px in ten steps, at `at`.
+fn slide(window: &mut Headless, selector: &str, by: f32, at: f64) {
+    let (x, y) = window.middle(selector).unwrap_or_else(|| panic!("{selector} is there"));
+    window.down((x, y), at);
+    for n in 1..=10_u8 {
+        window.move_to((x + by * f32::from(n) / 10.0, y), true, at + f64::from(n));
+    }
+    window.up((x + by, y), at + 12.0);
+    window.settle(at + 20.0);
+    window.settle(at + 60.0);
+}
+
+#[test]
+fn a_strips_effects_open_as_macros_and_a_finger_turns_one() {
+    NOW.with_borrow_mut(|now| now.1.clear());
+    let mut window = opened(Page::Tracks, false);
+    window.by_finger(true);
+    tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
+    assert!(window.find("[data-macro-page=bass]").is_some(), "a bass's");
+    assert!(asked_of_effects().is_empty(), "looking writes nothing");
+    keep(&mut window, "macros-402.png");
+    let (_, _, wide, high) = window.find("[data-macro=Body]").expect("the bass's body");
+    assert!(wide > 60.0 && high >= 44.0, "{wide} x {high}");
+    slide(&mut window, "[data-macro=Body]", 40.0, 300.0);
+    let knob = macro_of_the_bass("Body").expect("it is the bass's now");
+    assert!(knob.value.get() > knob.rest().get(), "more of it: {:?}", knob.value);
+    let puts = asked_of_effects().iter().filter(|asked| asked.starts_with("PutMacro")).count();
+    assert_eq!(puts, 1, "once, with the first turn");
+    assert!(window.find("[data-macro-picture=Body]").is_some(), "and its picture is shown");
+    keep(&mut window, "macros-turned-402.png");
+}
+
+#[test]
+fn a_tap_on_a_macro_shows_it_close_up_and_back_goes_out_again() {
+    let mut window = opened(Page::Tracks, false);
+    tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
+    // (Over the picture: a press there needs no waiting for a second.)
+    slide(&mut window, "[data-macro=Body]", 40.0, 300.0);
+    tap(&mut window, "[data-macro-picture=Body]", 500.0);
+    assert!(window.find("[data-macro-close=Body]").is_some());
+    keep(&mut window, "macro-close-402.png");
+    assert!(window.find("[data-macro-effect]").is_some(), "from there to the whole effect");
+    tap(&mut window, "[data-touch=leave]", 700.0);
+    assert!(window.find("[data-macro-close]").is_none() && window.find("[data-macro-page=bass]").is_some());
+    tap(&mut window, "[data-touch-side=Effects]", 900.0);
+    assert!(window.find("[data-touch-folder=Tone]").is_some(), "the effects by phase");
+    keep(&mut window, "macros-effects-402.png");
+}
+
+/// From the kick to any strip there is, and back to one of the last.
+#[test]
+fn any_strip_is_two_taps_away_on_the_fx_page() {
+    let mut window = opened(Page::Tracks, false);
+    tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
+    tap(&mut window, "[data-touch=strips]", 300.0);
+    assert!(window.find("[data-touch-to-in=Buses] [data-touch-to=Master]").is_some());
+    keep(&mut window, "go-to-402.png");
+    tap(&mut window, "[data-touch-to-in=Buses] [data-touch-to=Master]", 500.0);
+    assert!(window.find("[data-touch-whole=Master]").is_some());
+    assert!(
+        window.find("[data-touch=strips]").is_some() && window.find("[data-touch-to-in]").is_none(),
+        "the list is gone"
+    );
+    tap(&mut window, "[data-touch=strips]", 700.0);
+    tap(&mut window, "[data-touch-to-in=\"Last\u{a0}used\"] [data-touch-to=Bass]", 900.0);
+    assert!(window.find("[data-touch-whole=Bass]").is_some());
+}
+
+#[test]
+fn kick_macros_open_from_inside_the_drums() {
+    let mut window = opened(Page::Mix, false);
+    tap(&mut window, "[data-touch-into]", 100.0);
+    tap(&mut window, "[data-touch-strip=Kick] [data-touch=effects]", 300.0);
+    assert!(window.find("[data-macro-page=kick]").is_some());
+    keep(&mut window, "empty-kick-402.png");
+    window.by_finger(true);
+    slide(&mut window, "[data-macro=Mud]", -35.0, 500.0);
+    assert!(window.find("[data-macro-picture=Mud]").is_some());
+    keep(&mut window, "kick-402.png");
+    tap(&mut window, "[data-macro-picture=Mud]", 700.0);
+    assert!(window.find("[data-macro-close=Mud]").is_some());
+    keep(&mut window, "kick-eq-402.png");
 }
 
 #[test]
@@ -1193,7 +1293,7 @@ fn a_page_left_with_a_finger_on_it_ends_its_drag() {
     let mut window = opened(Page::Mix, false);
     assert_eq!(left(&mut window, "[data-touch-fader]", (0.0, 30.0)), [true, false]);
     let mut window = opened(Page::Tracks, false);
-    tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
+    to_the_basss_effects(&mut window, 100.0);
     tap(&mut window, "[data-touch-effect=EQ]", 300.0);
     tap(&mut window, "[data-touch=new-band]", 500.0);
     assert_eq!(left(&mut window, "[data-touch-dot=3]", (-20.0, -10.0)), [true, false]);

@@ -1,0 +1,12 @@
+// A synthesizer that plays the tune.
+// "lead" alone is not here: it may be a voice or a guitar.
+name "Synth Lead"
+tracks ("synth lead" "lead synth" synth pluck arp)
+low_cut 120
+regions (
+    {name Mud, low 160, high 450, usual cut}
+    {name Character, low 1000, high 2000, usual sweet}
+    {name Presence, low 2000, high 3000, usual boost}
+    {name Clarity, low 3000, high 4000, usual boost}
+    {name Sharpness, low 7000, high 9000, usual sweet}
+)

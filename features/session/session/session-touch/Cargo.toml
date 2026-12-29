@@ -31,8 +31,10 @@ media.workspace = true
 audio-item.workspace = true
 timeline-lanes.workspace = true
 transport.workspace = true
-# A strip's effects and their controls.
+# A strip's effects and their controls, and what they come to as macros.
 effect-chains.workspace = true
+macro-page.workspace = true
+macro-sets.workspace = true
 signal.workspace = true
 parameters.workspace = true
 # The effects in their own look: a picture to play, and knobs.

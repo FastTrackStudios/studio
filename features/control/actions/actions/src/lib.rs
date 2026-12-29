@@ -2295,6 +2295,7 @@ actions! {
         EditBlock "edit_block" Changes,
         SetBlockKey "set_block_key" Changes,
         SetBlockAsset "set_block_asset" Changes,
+        SetBlockText "set_block_text" Changes,
         SetBlockPhase "set_block_phase" Changes,
         SetBlockAnalysis "set_block_analysis" Changes,
         MarkAnalysisStale "mark_analysis_stale" Changes,
@@ -2328,6 +2329,9 @@ actions! {
         AssignMacro "assign_macro" Changes,
         UnassignMacro "unassign_macro" Changes,
         SetMacro "set_macro" Changes,
+        PutMacro "put_macro" Changes,
+        MoveMacro "move_macro" Changes,
+        SetMacroSet "set_macro_set" Changes,
     }
     EffectsMove("effects_move", effect_chains::EffectsMove, effect_chains::EffectsMove) {
         MoveBlockToChain "move_block_to_chain" Changes,
