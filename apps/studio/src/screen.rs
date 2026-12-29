@@ -2807,7 +2807,7 @@ impl Screen {
         }
         let (asks, actions) = {
             use key_bindings::Command::{CopyItems, CutArea, CutItems, PasteInsert, PasteItems, SmartCopy, SmartCut};
-            let here = matches!(
+            let folder = matches!(
                 command,
                 CopyItems | CutItems | CutArea | PasteItems | PasteInsert | SmartCopy | SmartCut
             )
@@ -2821,7 +2821,7 @@ impl Screen {
             let state = studio.transport().state();
             let (pasted, held_from) = if matches!(command, PasteItems | PasteInsert) {
                 let held = self.held_items.borrow();
-                (held.0.items_in(here.as_deref()), held.1.clone())
+                (held.0.items_in(folder.as_deref()), held.1.clone())
             } else {
                 (Vec::new(), None)
             };
@@ -2829,7 +2829,7 @@ impl Screen {
                 held: &pasted,
                 held_from: held_from.as_ref().map(|(project, song)| item_editing::CopiedFrom {
                     project,
-                    elsewhere: *song != studio.songs() && !self.held_items.borrow().0.is_from(here.as_deref()),
+                    elsewhere: *song != studio.songs() && !self.held_items.borrow().0.is_from(folder.as_deref()),
                 }),
                 project: &project,
                 timeline,
@@ -2856,7 +2856,10 @@ impl Screen {
                 .filter(|copied| !copied.is_empty());
             let mut asked = timeline_view_model::commands::resolve(command, &now);
             if let Some(copied) = copied {
-                *self.held_items.borrow_mut() = (crate::held::Held::new(copied, here), Some((project.clone(), studio.songs())));
+                *self.held_items.borrow_mut() = (crate::held::Held::new(copied, folder), Some((project.clone(), studio.songs())));
+            }
+            if here.is_some() {
+                timeline_view_model::clip_menu::leave_the_cursor(&mut asked);
             }
             let asks = crate::keys::engine_asks(&mut asked);
             (asks, crate::keys::actions(asked))
@@ -4715,9 +4718,10 @@ impl Screen {
         line.set(Some(refused));
     }
 
-    /// Whether a paste has something to put down.
-    fn holds_items(&self) -> bool {
-        !self.held_items.borrow().0.is_empty()
+    /// How many tracks what's been copied or cut is from (none: a paste has
+    /// nothing to put down).
+    fn holds_from(&self) -> usize {
+        self.held_items.borrow().0.tracks()
     }
 
     /// Every surface's mouse bindings now, your changes in them.
@@ -5165,7 +5169,7 @@ pub fn App() -> Element {
         let keys = keymap.keys_for(command.name());
         keys.first().map(|keys| action_list::key_words(keys))
     });
-    let holds = use_callback(move |()| held.holds_items());
+    let holds = use_callback(move |()| held.holds_from());
     use_context_provider(|| timeline_view::MenuCommands { run, keys, holds });
     let mut picking = screen.picking;
     let open = use_callback(move |chosen| {

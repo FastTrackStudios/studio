@@ -5,10 +5,10 @@
 use item::{Item, ItemAction, ItemId};
 use key_bindings::Command;
 use project::ProjectState;
-use timeline::{Presence, Timeline};
+use timeline::{Presence, RazorArea, Timeline, TimelineAction};
 use track::TrackId;
 
-use crate::Edit;
+use crate::{Edit, commands::Asked};
 
 /// The colours a clip is given with one click (a region's are the same).
 pub const COLOURS: [u32; 6] = [0xd66666, 0xe1a753, 0x76bf85, 0x559bea, 0x9875dc, 0xcd77aa];
@@ -36,6 +36,12 @@ impl Here {
     }
 }
 
+/// `asked`, of a command run [`Here`], without what moves the edit cursor (a
+/// paste leaves it at the end of what it put down).
+pub fn leave_the_cursor(asked: &mut Vec<Asked>) {
+    asked.retain(|asked| !matches!(asked, Asked::Edit(Edit::Timeline(TimelineAction::SetEditCursor { .. }))));
+}
+
 /// One row: a command by the words for what it does here.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
@@ -56,6 +62,24 @@ pub struct ClipMenu {
     pub coloured: Vec<ItemId>,
 }
 
+/// Whether `areas` hold any of a clip that isn't locked: on their own
+/// tracks, or inside one that's a folder.
+fn hold_any(project: &ProjectState, areas: &[RazorArea]) -> bool {
+    let within = |mut track: TrackId, folder: TrackId| loop {
+        if track == folder {
+            return true;
+        }
+        let Some(parent) = project.tracks.get(track).and_then(|track| track.parent) else {
+            return false;
+        };
+        track = parent;
+    };
+    let holds =
+        |area: &RazorArea, item: &Item| item.position < area.range.end && area.range.start < item.end() && within(item.track, area.track);
+    let mut free = project.items.all().iter().filter(|item| !item.locked);
+    free.any(|item| areas.iter().any(|area| holds(area, item)))
+}
+
 /// The menu of the clip `id`, asked for at `seconds`: for every clip
 /// selected with it, or the razor areas. None once the clip is gone.
 #[must_use]
@@ -67,7 +91,12 @@ pub fn of_clip(project: &ProjectState, presence: &Presence, id: ItemId, seconds:
         vec![pressed]
     };
     let areas = !presence.razor.is_empty();
-    // A locked clip isn't split or faded (cut and deleted it is: `item`).
+    // What's done to all of them passes over a locked one.
+    let free = if areas {
+        hold_any(project, &presence.razor)
+    } else {
+        picked.iter().any(|item| !item.locked)
+    };
     let inside = |item: &&Item| !item.locked && item.position < seconds && seconds < item.end();
     let reached = picked.iter().any(|item| inside(item));
     let here = Some(Here { seconds, track: None });
@@ -82,7 +111,7 @@ pub fn of_clip(project: &ProjectState, presence: &Presence, id: ItemId, seconds:
         ..row(label, command, reached)
     };
     let split = if areas {
-        row("Split at the area's edges", Command::SplitAtCursor, true)
+        row("Split at the area's edges", Command::SplitAtCursor, free)
     } else {
         at("Split here", Command::SplitAtCursor)
     };
@@ -102,35 +131,46 @@ pub fn of_clip(project: &ProjectState, presence: &Presence, id: ItemId, seconds:
                 at("Fade out from here", Command::FadeOutFromCursor),
             ],
             vec![
+                // Clips are muted whole: an area's aren't those selected.
                 row(
-                    if muted { "Unmute" } else { "Mute" },
+                    if muted && !areas { "Unmute" } else { "Mute" },
                     Command::MuteSelectedItems,
-                    !presence.items.is_empty(),
+                    !areas && !presence.items.is_empty(),
                 ),
-                row("Cut", Command::CutItems, true),
-                row("Copy", Command::CopyItems, true),
-                row("Duplicate", Command::DuplicateItems, true),
-                row("Delete", Command::DeleteSelectedItems, true),
+                row("Cut", Command::CutItems, free),
+                row("Copy", Command::CopyItems, free),
+                row("Duplicate", Command::DuplicateItems, free),
+                row("Delete", Command::DeleteSelectedItems, free),
             ],
         ],
-        coloured: picked.iter().map(|item| item.id).collect(),
+        // Whole clips too.
+        coloured: if areas {
+            Vec::new()
+        } else {
+            picked.iter().map(|item| item.id).collect()
+        },
     })
 }
 
-/// The menu of the empty lane of `track`, asked for at `seconds`; `holds`
-/// when something has been copied or cut.
+/// The menu of the empty lane of `track`, asked for at `seconds`, with what's
+/// been copied or cut from `held` tracks (none: nothing has). From several, a
+/// paste puts each on its own.
 #[must_use]
-pub fn of_lane(project: &ProjectState, track: TrackId, seconds: f64, holds: bool) -> Option<ClipMenu> {
+pub fn of_lane(project: &ProjectState, track: TrackId, seconds: f64, held: usize) -> Option<ClipMenu> {
     let heading = project.tracks.get(track)?.name.clone();
     let here = |track| Some(Here { seconds, track });
     Some(ClipMenu {
         heading,
         groups: vec![vec![
             Row {
-                label: "Paste here",
+                label: if held > 1 {
+                    "Paste here, on their own tracks"
+                } else {
+                    "Paste here"
+                },
                 command: Command::PasteItems,
                 here: here(Some(track)),
-                on: holds,
+                on: held > 0,
             },
             Row {
                 label: "Marker here",
@@ -264,17 +304,52 @@ mod tests {
         for command in [Command::SplitAtCursor, Command::FadeInToCursor, Command::FadeOutFromCursor] {
             assert!(!row(&menu, command).on, "{command:?}");
         }
+        // Passed over by these: nothing would happen, or worse, a paste
+        // after such a copy would put down what was copied before.
+        for command in [
+            Command::CutItems,
+            Command::CopyItems,
+            Command::DuplicateItems,
+            Command::DeleteSelectedItems,
+        ] {
+            assert!(!row(&menu, command).on, "{command:?}");
+        }
+        assert!(row(&menu, Command::MuteSelectedItems).on, "muted it is");
+        presence.items = vec![FIRST, SECOND];
+        let menu = of_clip(&song, &presence, FIRST, 3.0).expect("a clip");
+        assert!(row(&menu, Command::CopyItems).on, "the other one isn't locked");
+    }
+
+    #[test]
+    fn a_menu_in_an_area_is_for_the_area_not_for_the_clips_selected() {
+        let song = song();
+        let mut presence = Presence::default();
+        presence.items = vec![SECOND];
+        presence.razor = vec![RazorArea {
+            track: VOCAL,
+            range: timeline::Range { start: 2.5, end: 3.5 },
+        }];
+        let menu = of_clip(&song, &presence, FIRST, 3.0).expect("a clip");
+        assert_eq!(menu.heading, "Selected area");
         assert!(row(&menu, Command::CopyItems).on);
+        let mute = row(&menu, Command::MuteSelectedItems);
+        assert_eq!((mute.label, mute.on), ("Mute", false), "it would mute the other clip");
+        assert!(menu.coloured.is_empty(), "a colour is a whole clip's");
+        let locked = ItemAction::SetItemLock { id: FIRST, locked: true }.into();
+        let menu = of_clip(&song.apply_all(&[locked]).expect("applies"), &presence, FIRST, 3.0).expect("a clip");
+        assert!(!row(&menu, Command::CopyItems).on, "nothing in it to copy");
     }
 
     #[test]
     fn an_empty_lanes_menu_pastes_on_it_where_it_was_pressed() {
         let song = song();
-        assert!(!row(&of_lane(&song, VOCAL, 20.0, false).expect("a track"), Command::PasteItems).on);
-        let menu = of_lane(&song, VOCAL, 20.0, true).expect("a track");
+        assert!(!row(&of_lane(&song, VOCAL, 20.0, 0).expect("a track"), Command::PasteItems).on);
+        let menu = of_lane(&song, VOCAL, 20.0, 1).expect("a track");
         let held = [song.items.get(FIRST).expect("there").clone()];
         let pasted = run(&song, &Timeline::default(), &row(&menu, Command::PasteItems), &held);
         assert!(pasted.items.all().iter().any(|item| item.position == 20.0 && item.track == VOCAL));
+        let several = row(&of_lane(&song, VOCAL, 20.0, 2).expect("a track"), Command::PasteItems);
+        assert_eq!(several.label, "Paste here, on their own tracks");
         let marked = run(&song, &Timeline::default(), &row(&menu, Command::InsertMarker), &[]);
         assert_eq!(marked.marks.markers()[0].at, 20.0);
     }

@@ -13,7 +13,7 @@ pub fn of(target: Target, song: &ProjectState, presence: &timeline::Presence) ->
     match target {
         Target::Clip(item, seconds) => clip_menu::of_clip(song, presence, item, seconds),
         Target::Lane(track, seconds) => {
-            let holds = try_consume_context::<crate::MenuCommands>().is_some_and(|commands| commands.holds.call(()));
+            let holds = try_consume_context::<crate::MenuCommands>().map_or(0, |commands| commands.holds.call(()));
             clip_menu::of_lane(song, track, seconds, holds)
         }
         _ => None,

@@ -875,8 +875,12 @@ fn a_right_click_on_a_clip_or_an_empty_lane_opens_a_menu_that_works_where_it_was
 
     gesture(&mut window, &screen, vec![right("t=4,track=2"), release()]);
     pick(&mut window, "command.paste_items", 740.);
+    // What isn't an edit of the song is run on the frames after.
+    window.in_runtime(|| (0..4).for_each(|_| screen.tick()));
     assert_eq!(clips(), [(2, 4., true)], "on the lane clicked, where it was");
-    assert_eq!(cody.borrow().timeline().presence.edit_cursor, 1.25);
+    let presence = cody.borrow().timeline().presence.clone();
+    assert_eq!(presence.edit_cursor, 1.25);
+    assert_eq!(presence.items.len(), 1, "what was put down is selected");
 }
 
 #[test]

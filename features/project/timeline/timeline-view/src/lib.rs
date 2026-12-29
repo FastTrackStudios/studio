@@ -221,8 +221,8 @@ pub struct MenuCommands {
     pub run: dioxus::prelude::Callback<(key_bindings::Command, Option<timeline_view_model::clip_menu::Here>)>,
     /// The keys a command is bound to, as a person says them.
     pub keys: dioxus::prelude::Callback<key_bindings::Command, Option<String>>,
-    /// Whether something has been copied or cut.
-    pub holds: dioxus::prelude::Callback<(), bool>,
+    /// How many tracks what's been copied or cut is from.
+    pub holds: dioxus::prelude::Callback<(), usize>,
 }
 
 /// A local insertion waiting for the new track's first laid-out row.
