@@ -669,6 +669,46 @@ chip at the right of the status bar.
 - What each listener's line is like goes to telemetry (`metric::REMOTE_*`):
   numbers and "direct" or "relay", no names, keys or addresses.
 
+### While Session is closed (Linux)
+
+"Reachable when Session is closed", in Settings, Devices & Sharing, is off until
+a person turns it on. The sign-in offers it once, off. With it on, a program without a
+window is started when the person logs in to the computer: the **doorkeeper**,
+`session home` (`apps/studio/src/machines/doorkeeper.rs`). It has no engine, no
+sound card and no song open. It answers the devices that may come in, says
+which songs there are, and for whoever opens one, a copy of one, or makes a
+**new song** (a name and a tempo, in this computer's songs folder), it starts a
+Session without a window that has it.
+
+- **One answers at a time.** The turn is a lock on `<data>/studio/answers.lock`
+  (`machines/turn.rs`), gone with the process that has it, however that ends. A
+  Session that starts asks the doorkeeper for it over a socket of its own; the
+  doorkeeper closes its line, lets go and starts itself anew, waiting as a
+  process of a few pages with no line open. When the Session ends, it is back,
+  in under a second. The devices call again by themselves, on the same key.
+- **The Session it started** says so once the song is open, and only then is the
+  device told. If it ends before that, or can't have its turn within 15 seconds,
+  the doorkeeper keeps the line, or has it back, and the device reads why.
+- **It ends by itself** when nobody was at the song for ten minutes, thirty when
+  the song was changed (`machines/rests.rs`): never while it plays, records or
+  computes, nor before what was changed is on the disk. What was changed since the
+  last save is kept as when a window is closed. Where the song was left is kept
+  too, and it opens there again for a device (`machines/left.rs`).
+- **At the desk**, Session's window opened on the song that's open for a device
+  joins it, as a second window does. Opened on another, it's a Session of its
+  own; the devices stay with the first until that ends.
+- **Closing the window** leaves the doorkeeper. A device that was at the song
+  comes back to it: the doorkeeper opens it again for them, where it was.
+- **A new version** is used from the moment nobody is there: the doorkeeper starts
+  itself anew as the build its command leads to, ten seconds after that was
+  installed.
+- **Turned off**, the unit is stopped and removed, and nothing listens.
+
+It's a unit of the person's own systemd (`session-home.service`), so it starts
+with the login, not when the computer is switched on. A Mac's is not made yet.
+A Session built before the doorkeeper knows no turns: close it before the switch is
+turned on.
+
 ### The same in a browser
 
 Session's web app does it too, on a computer (Chrome tried) and on a phone
