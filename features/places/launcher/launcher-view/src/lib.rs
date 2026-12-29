@@ -385,7 +385,7 @@ pub fn LauncherPage(
                 }
             }
             if here.sheet {
-                MoreSheet { app: here.app, on_press }
+                MoreSheet { app: here.app, thumb: finger || phone, on_press }
             }
             if alone && choosing() {
                 SetsSheet { choices: set_choices(&listed, &here), realtime: matches!(here.top(), Some(Opened::Realtime)), on_press, on_look: move |id| looking.set(Some(id)), on_close: move |()| choosing.set(false) }

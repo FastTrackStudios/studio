@@ -7,7 +7,6 @@ use progress_view_model::Song;
 use project::ProjectAction;
 use tempo_map::TempoMap;
 use time::Seconds;
-use transport::TransportAction;
 
 use crate::Touch;
 use crate::frame::Frame;
@@ -82,7 +81,7 @@ pub(crate) fn MarkRow(mark: Marker) -> Element {
     let (id, at) = (mark.id, mark.at);
     rsx! {
         div { class: "st-markrow", style: "--c:{colour(&mark)}",
-            button { class: "go", "data-touch-place": "{mark.name}", onclick: move |_| touch.run.call(TransportAction::Seek { seconds: at }.into()),
+            button { class: "go", "data-touch-place": "{mark.name}", onclick: move |_| crate::play::seek(touch, at),
                 span { class: "flag", Icon { name: I::Flag, size: 18 } }
                 span { class: "n", if mark.name.is_empty() { "Marker" } else { "{mark.name}" } }
                 span { class: "b num", {at_bar(&touch.project.read().tempo, at)} }
@@ -116,7 +115,7 @@ pub(crate) fn MarkerSheet(id: MarkId) -> Element {
     };
     let bar = at_bar(&touch.project.read().tempo, now.at);
     rsx! {
-        Sheet { name: "Marker at {bar}", on_close: move |()| done(),
+        Sheet { name: "Marker at {bar}", types: true, on_close: move |()| done(),
             div { class: "st-name",
                 input { "data-touch": "marker-name", value: "{typed}", placeholder: "Name", autocomplete: "off", enterkeyhint: "done",
                     oninput: move |event| typed.set(event.value()),

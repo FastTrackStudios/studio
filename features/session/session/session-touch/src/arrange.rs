@@ -18,7 +18,6 @@ use project::ProjectState;
 use time::Seconds;
 use timeline_view_model::level::Level;
 use track::TrackId;
-use transport::TransportAction;
 
 use crate::icon::{I, Icon};
 use crate::mix::colour_of;
@@ -442,7 +441,7 @@ pub fn ArrangePage(width: f64) -> Element {
     let mut go = move |seconds: f64| {
         if is_tap((touch.now_ms)(), *moved.peek()) {
             follow.set(true);
-            touch.run.call(TransportAction::Seek { seconds }.into());
+            play::seek(touch, seconds);
         }
     };
     // Drawn half a page either side of what's in sight; told in half pages.
