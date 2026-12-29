@@ -267,6 +267,13 @@ fn a_bounces_files_are_listed_with_their_loudness_and_true_peak() {
             peak_dbfs: -1.0,
         },
         clips: 0,
+        silent_end_s: None,
+    };
+    let late = BouncedFile {
+        path: "/album/03 Three.wav".into(),
+        frames: 48_000 * 429,
+        silent_end_s: Some(280.0),
+        ..file.clone()
     };
     let report = BounceReport {
         phase: BouncePhase::Failed {
@@ -286,6 +293,12 @@ fn a_bounces_files_are_listed_with_their_loudness_and_true_peak() {
                 phase: BouncePhase::Failed { why: "no media".into() },
                 ..BouncedSong::default()
             },
+            BouncedSong {
+                title: "Three".into(),
+                phase: BouncePhase::Finished,
+                files: vec![late],
+                ..BouncedSong::default()
+            },
         ],
         ..BounceReport::default()
     };
@@ -301,9 +314,11 @@ fn a_bounces_files_are_listed_with_their_loudness_and_true_peak() {
         "Silent: Brass",
         "no media",
         "Failed: not made: Two",
+        "Nothing sounds after 2:29: 4:40 of silence at the end.",
     ] {
         assert!(html.contains(said), "{said}: {html}");
     }
+    assert_eq!(html.matches("Nothing sounds after").count(), 1, "only of the one that does");
 }
 
 fn drawn(page: Page, report: Option<RenderReport>, selected: usize) -> String {

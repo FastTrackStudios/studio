@@ -389,6 +389,18 @@ fn minutes(seconds: f64) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
+/// What is said of a whole song's file of `length_s` that is silent for its
+/// last `silent_s`.
+#[component]
+fn LateEnd(length_s: f64, silent_s: f64) -> Element {
+    let (from, silent) = (minutes(length_s - silent_s), minutes(silent_s));
+    rsx! {
+        div { "data-render-silent-end": "{silent}", style: "color:{WARNING};",
+            "Nothing sounds after {from}: {silent} of silence at the end. A marker named {render::END_MARKER} says where the song ends."
+        }
+    }
+}
+
 /// The render as it goes, and after.
 #[component]
 fn Status(report: RenderReport, selected: usize, close_when_done: bool, back_when_done: bool, on: EventHandler<Ask>) -> Element {
@@ -411,7 +423,7 @@ fn Status(report: RenderReport, selected: usize, close_when_done: bool, back_whe
     let late_end = file
         .as_ref()
         .filter(|_| done && whole)
-        .and_then(|file| silent_end(file).map(|silent| (minutes(file.length_s - silent), minutes(silent))));
+        .and_then(|file| silent_end(file).map(|silent| (file.length_s, silent)));
     rsx! {
         Head { title: "Render", onclose: move |()| on.call(Ask::Close),
             span { class: "fts-w-note", "data-render-format": "", "{report.format}" }
@@ -426,10 +438,8 @@ fn Status(report: RenderReport, selected: usize, close_when_done: bool, back_whe
         if let Some(selected)=file.as_ref(){
             for loss in &selected.losses {div {style: "color:{WARNING};", "{loss}"}}
         }
-        if let Some((from, silent)) = late_end {
-            div { "data-render-silent-end": "{silent}", style: "color:{WARNING};",
-                "Nothing sounds after {from}: {silent} of silence at the end. A marker named {render::END_MARKER} says where the song ends."
-            }
+        if let Some((length_s, silent_s)) = late_end {
+            LateEnd { length_s, silent_s }
         }
         if !running && report.files.len() > 1 {
             {
