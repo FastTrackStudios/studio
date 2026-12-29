@@ -8027,6 +8027,7 @@ dependencies = [
  "gate",
  "libm",
  "multiband-dsp",
+ "wide",
 ]
 
 [[package]]

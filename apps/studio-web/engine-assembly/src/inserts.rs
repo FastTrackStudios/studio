@@ -193,7 +193,7 @@ pub fn new(rate: SampleRate, run: &Run<'_>) -> (Insert, EffectSlot) {
                 .expect("valid engine rate and built-in microphones"),
             bass_channel::parameters()
         ),
-        "limiter" => fixed!(limiter_engine::Limiter::new(rate, MAX_FRAMES), limiter::parameters()),
+        "limiter" => variable!(limiter_engine::Limiter::new(rate, MAX_FRAMES), limiter::parameters()),
         "delay" => fixed!(delay_engine::Delay::new(rate, MAX_FRAMES), delay::parameters(), collect),
         "reverb" => fixed!(reverb_engine::Reverb::new(rate, MAX_FRAMES), reverb::parameters(), collect),
         "modulation" => fixed!(

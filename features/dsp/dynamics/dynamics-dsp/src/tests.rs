@@ -10,3 +10,4 @@ mod golden;
 mod history;
 mod model;
 mod pro_c_parity;
+mod true_peak;

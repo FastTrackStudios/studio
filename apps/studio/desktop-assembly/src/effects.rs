@@ -793,7 +793,7 @@ fn built_in(
                 }
             )
         }
-        "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames)),
+        "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames), latency),
         "master-limiter" => made!(limiter_engine::MasterLimiter::new(making.rate, making.max_frames)),
         "saturation" => made!(
             saturation_engine::Saturation::insert(making.rate, making.max_frames, &block.id),
