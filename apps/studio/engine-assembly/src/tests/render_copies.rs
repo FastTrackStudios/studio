@@ -706,6 +706,34 @@ fn master_skips_muted_effects_but_a_tap_or_pre_fader_send_still_hears_them() {
 }
 
 #[test]
+fn a_point_at_an_effect_the_chain_hasnt_is_refused_and_not_rendered_silent() {
+    use render::{Listening as _, Mixdown as _};
+    let host = host();
+    let song = Song::playing("no-such-place", 128, Some(&host));
+    song.track(1, "Tone", None);
+    song.track(2, "Plain", None);
+    song.audio(1, 1, 0., &[0.5; 4096]);
+    song.effect(Owner::Track(TrackId(1)), 10, &format!("clap:{GAIN_ID}"), &[(0, 0.5)]);
+    let refused = |track, at: render::Tap| {
+        let point = render::Point { track: TrackId(track), at };
+        let engine = song.engine();
+        let tapped = engine.mixdown.start_tapped(std::slice::from_ref(&point), 0., 1., 2048).err();
+        let alone = engine.mixdown.start(&render::Hears::Point { point: point.clone() }, 0., 1.).err();
+        let live = engine.listening.open_live_tap(point, None).err().map(|why| why.to_string());
+        assert_eq!(tapped, alone, "a render says the same either way");
+        assert_eq!(live.is_some(), tapped.is_some(), "and so does a live tap: {live:?}");
+        tapped
+    };
+    assert_eq!(refused(1, render::Tap::FxIn { place: 1 }), None);
+    assert_eq!(refused(1, render::Tap::FxOut { place: 1 }), None);
+    let past = Some("track 1 has no effect at place 2: its last is at 1".to_owned());
+    assert_eq!(refused(1, render::Tap::FxIn { place: 2 }), past);
+    assert_eq!(refused(1, render::Tap::FxOut { place: 2 }), past);
+    let none = Some("track 2 has no effects, so no place 1".to_owned());
+    assert_eq!(refused(2, render::Tap::FxIn { place: 1 }), none);
+}
+
+#[test]
 fn a_playing_mute_and_unmute_match_an_effect_kept_running() {
     fn play(rest: bool) -> Vec<f32> {
         let host = host();
