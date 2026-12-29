@@ -177,6 +177,43 @@ fn a_missing_cab_leaves_the_rest_of_the_rig() {
     assert!(close(heard[heard.len() - 1], 0.05));
 }
 
+/// A file the list named by its place in the Signal home is looked for
+/// there, not under the folder the host was started in: it sounds as the
+/// same file named by its path does.
+#[test]
+fn a_file_named_by_its_place_in_the_signal_home_plays() {
+    const HOME: &str = "SIGNAL_HOME";
+    /// Set in the run of this test that has a Signal home of its own.
+    const INSIDE: &str = "SIGNAL_CLAP_TEST_INSIDE";
+    const NAMED: &str = "rig-library/guitar/cabs/2x12.wav";
+    if std::env::var_os(INSIDE).is_none() {
+        let home = tempfile::tempdir().expect("a folder");
+        let file = home.path().join(NAMED);
+        std::fs::create_dir_all(file.parent().expect("its folder")).expect("made");
+        std::fs::write(&file, signal_dsp::wav::write_mono_f32(&[1.0, -0.5, 0.25], 48_000)).expect("written");
+        let ran = std::process::Command::new(std::env::current_exe().expect("this test"))
+            .args(["--exact", "tests::rig::a_file_named_by_its_place_in_the_signal_home_plays"])
+            .env(HOME, home.path())
+            .env(INSIDE, "1")
+            .output()
+            .expect("run");
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
+        return;
+    }
+    let heard = |path: &str| {
+        let cabinet = Block::signal("cab", "cab").asset(AssetRef::path(path));
+        let patches = Patches {
+            patches: vec![("amp".into(), Chain::serial("amp", vec![cabinet]))],
+            playing: "amp".into(),
+        };
+        run(&mut Rig::build(&patches, RATE, BLOCK).expect("built"), 8, |_, _| {})
+    };
+    let home = std::path::PathBuf::from(std::env::var_os(HOME).expect("a home"));
+    let by_path = heard(&home.join(NAMED).display().to_string());
+    assert_ne!(by_path, heard("/nowhere/gone.wav"), "the cabinet is heard");
+    assert_eq!(heard(NAMED), by_path);
+}
+
 /// A state loaded while it plays may name another patch: that one, and no
 /// other word, is one to load.
 #[test]

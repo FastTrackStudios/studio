@@ -21,7 +21,7 @@ use routing::{Channels, Destination, RoutingAction, RoutingError, Send, SendId, 
 use track::TrackId;
 
 use crate::list::{MOST, Row, folded};
-use crate::{Edit, db_label, modes};
+use crate::{Edit, StripSend, db_label, modes, output};
 
 /// The second pair, REAPER's 3/4: where an effect with a sidechain listens.
 pub const ASIDE: Channels = Channels { start: 2, count: 2 };
@@ -81,6 +81,28 @@ pub fn out_of(project: &ProjectState, track: TrackId) -> Vec<SendRow> {
         .sends_from(track)
         .map(|send| row(project, send, send.to_track_id()))
         .collect()
+}
+
+/// The send `track`'s strip shows: the last one made that carries sound, its
+/// way out aside (the output says that one).
+#[must_use]
+pub fn shown(project: &ProjectState, track: TrackId) -> Option<StripSend> {
+    let way_out = match output::output(project, track) {
+        output::Output::Bus { send, .. } | output::Output::Card { send, .. } => Some(send),
+        output::Output::Parent | output::Output::Nowhere => None,
+    };
+    let own = |send: &&Send| send.audio.is_some() && Some(send.id) != way_out;
+    let last = project.routing.sends_from(track).filter(own).max_by_key(|send| send.id)?;
+    let level = parameters::Address::new(parameters::Holder::Send(last.id.0), parameters::strip::VOLUME);
+    let SendRow { id, name, gain, muted, .. } = row(project, last, last.to_track_id());
+    Some(StripSend {
+        id,
+        name,
+        gain,
+        muted,
+        rides: project.automation.on(&level).is_some_and(|envelope| project.plays(envelope)),
+        others: project.routing.sends_from(track).filter(own).count() - 1,
+    })
 }
 
 /// Send `id` as the strip it leaves shows it; none when there's no such send.

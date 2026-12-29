@@ -33,6 +33,7 @@ mod eq;
 mod gate;
 mod limiter;
 mod master_limiter;
+mod mic_modeling;
 mod modulation;
 mod nam;
 mod pitch;
@@ -54,6 +55,7 @@ pub const FILES: &[Files] = &[
     gate::FILES,
     limiter::FILES,
     master_limiter::FILES,
+    mic_modeling::FILES,
     modulation::FILES,
     nam::FILES,
     pitch::FILES,

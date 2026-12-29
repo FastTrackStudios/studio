@@ -254,6 +254,7 @@ pub fn TouchedSession(
             says: there.mark(),
             cut: there.is_cut_off(),
             heard: there.is_heard(),
+            asks: there.asks_for_a_tap(),
             closed: there.to_open_again().map(|(_, song)| session_touch::Closed {
                 song: song.clone(),
                 opens: there.opening.is_some(),
@@ -315,11 +316,12 @@ pub fn TouchedSession(
     }
 }
 
-/// The song's line to its computer: `always`, or while it's no longer heard.
+/// The song's line to its computer: `always`, or while there's more to it
+/// than the mark by the song's name says.
 #[component]
 fn Elsewhere(known: ReadSignal<Known>, on: EventHandler<Do>, always: bool) -> Element {
     let known = known.read();
-    let Some(there) = known.there.clone().filter(|there| always || !there.is_heard()) else {
+    let Some(there) = known.there.clone().filter(|there| always || there.wants_a_row()) else {
         return rsx! {};
     };
     rsx! {

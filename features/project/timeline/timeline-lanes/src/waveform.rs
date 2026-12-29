@@ -31,7 +31,7 @@ pub fn points_for(width: f32) -> usize {
 pub fn waveform(peaks: &MediaPeaks, offset: f64, length: f64, rate: f64, points: usize) -> Vec<f32> {
     let points = points.max(1);
     let mut out = vec![0.0; points];
-    columns(peaks, &Warp::straight(offset, rate), 0.0, length / points as f64, &mut out);
+    columns(peaks, (&Warp::straight(offset, rate), false), 0.0, length / points as f64, &mut out);
     out
 }
 
@@ -39,9 +39,10 @@ pub fn waveform(peaks: &MediaPeaks, offset: f64, length: f64, rate: f64, points:
 /// of `out.len()` columns `step` seconds of the item wide, the first `from`
 /// seconds into an item that plays its media as `warp` says (its offset
 /// and rate, its stretch markers, backwards): each read from the coarsest level that still gives every
-/// column a peak. Past the media's end, 0. What the arrangement's canvas
-/// keeps a chunk at a time (`arrangement_canvas::Waves`).
-pub fn columns(peaks: &MediaPeaks, warp: &Warp, from: f64, step: f64, out: &mut [f32]) {
+/// column a peak. Past the media's end, 0, or its start again when it's
+/// `looped`, as it sounds. What the arrangement's canvas keeps a chunk at a
+/// time (`arrangement_canvas::Waves`).
+pub fn columns(peaks: &MediaPeaks, (warp, looped): (&Warp, bool), from: f64, step: f64, out: &mut [f32]) {
     let hz = f64::from(peaks.rate);
     let straight = warp.is_straight();
     let per_column = (step * warp.rate * hz).max(f64::MIN_POSITIVE);
@@ -60,15 +61,34 @@ pub fn columns(peaks: &MediaPeaks, warp: &Warp, from: f64, step: f64, out: &mut 
     };
     let window = f64::from(level.samples_per_peak.max(1));
     let (count, channels) = (level.count(), usize::from(level.channels.max(1)));
-    for (column, out) in out.iter_mut().enumerate() {
-        let (start, until) = covers(column);
+    let loudest = |start: f64, until: f64| {
         let a = ((start / window).floor().max(0.0) as usize).min(count);
         let b = ((until / window).ceil().max(0.0) as usize).clamp(a, count).max((a + 1).min(count));
-        *out = (a..b)
+        (a..b)
             .flat_map(|peak| (0..channels).map(move |channel| level.pair(channel, peak)))
             .fold(0.0_f32, |loudest, (max, min)| loudest.max(max.abs()).max(min.abs()))
-            .min(1.0);
+            .min(1.0)
+    };
+    let round = looped.then(|| frames(peaks)).filter(|frames| *frames > 0.0);
+    for (column, out) in out.iter_mut().enumerate() {
+        let (start, until) = covers(column);
+        *out = match round {
+            None => loudest(start, until),
+            Some(frames) if until - start >= frames => loudest(0.0, frames),
+            Some(frames) => {
+                let first = start.rem_euclid(frames);
+                let past = first + (until - start) - frames;
+                let again = if past > 0.0 { loudest(0.0, past) } else { 0.0 };
+                loudest(first, first + (until - start)).max(again)
+            }
+        };
     }
+}
+
+/// How many frames `peaks`' media has, to its finest window.
+fn frames(peaks: &MediaPeaks) -> f64 {
+    let finest = peaks.levels.iter().min_by_key(|level| level.samples_per_peak);
+    finest.map_or(0.0, |level| level.count() as f64 * f64::from(level.samples_per_peak))
 }
 
 /// A clip's audio from its media's peaks: the part it plays, at its rate,
@@ -77,6 +97,8 @@ pub struct PeaksWave {
     pub peaks: std::sync::Arc<MediaPeaks>,
     /// Which second of its media plays when.
     pub warp: Warp,
+    /// Whether it plays its media again past its end.
+    pub looped: bool,
     /// How long it plays, seconds.
     pub length: f64,
 }
@@ -96,6 +118,7 @@ impl arrangement_canvas::Wave for PeaksWave {
             self.warp.rate.to_bits(),
             markers,
             self.warp.reversed.map(f64::to_bits),
+            self.looped,
         ))
     }
 
@@ -104,7 +127,7 @@ impl arrangement_canvas::Wave for PeaksWave {
     }
 
     fn columns(&self, from: f64, step: f64, out: &mut [f32]) -> bool {
-        columns(&self.peaks, &self.warp, from, step, out);
+        columns(&self.peaks, (&self.warp, self.looped), from, step, out);
         true
     }
 }
@@ -162,7 +185,7 @@ mod tests {
         // An item from 1 s into its media: its columns from 4 s in are its
         // media's from 5 s, as an item starting there draws them.
         let mut out = vec![0.0; 64];
-        columns(&peaks, &Warp::straight(1.0, 1.0), 4.0, 2.0 / 64.0, &mut out);
+        columns(&peaks, (&Warp::straight(1.0, 1.0), false), 4.0, 2.0 / 64.0, &mut out);
         assert_eq!(out, waveform(&peaks, 5.0, 2.0, 1.0, 64));
     }
 
@@ -183,6 +206,23 @@ mod tests {
         // Past the media's end: nothing.
         let past = waveform(&peaks, 9.0, 2.0, 1.0, 64);
         assert!(past[..30].iter().all(|amp| *amp > 0.85) && past[34..].iter().all(|amp| *amp == 0.0));
+    }
+
+    #[test]
+    fn a_looped_item_draws_its_media_again_past_its_end() {
+        let peaks = growing();
+        // From 5 s, 25 s of ten: the rest of it, the whole again, and again.
+        let mut out = vec![0.0; 100];
+        columns(&peaks, (&Warp::straight(5.0, 1.0), true), 0.0, 0.25, &mut out);
+        assert_eq!(out[20..60], waveform(&peaks, 0.0, 10.0, 1.0, 40));
+        assert_eq!(out[60..], out[20..60]);
+        // A column over the seam has the end's loudness and the start's.
+        let mut seam = vec![0.0; 1];
+        columns(&peaks, (&Warp::straight(9.5, 1.0), true), 0.0, 1.0, &mut seam);
+        assert!(seam[0] > 0.98, "{}", seam[0]);
+        // One wider than its media: all of it.
+        columns(&peaks, (&Warp::straight(3.0, 1.0), true), 0.0, 25.0, &mut seam);
+        assert!(seam[0] > 0.98, "{}", seam[0]);
     }
 
     #[test]
@@ -210,17 +250,20 @@ mod tests {
             ..Warp::straight(0.0, 1.0)
         };
         let mut out = [0.0; 4];
-        columns(&peaks, &warp, 0.0, 0.5, &mut out);
+        columns(&peaks, (&warp, false), 0.0, 0.5, &mut out);
         for (amp, end) in out.iter().zip([0.25, 0.5, 0.55, 0.6]) {
             assert!((amp - end).abs() < 0.02, "{amp} at {end}");
         }
         let mut backwards = [0.0; 2];
         columns(
             &peaks,
-            &Warp {
-                reversed: Some(10.0),
-                ..Warp::straight(0.0, 1.0)
-            },
+            (
+                &Warp {
+                    reversed: Some(10.0),
+                    ..Warp::straight(0.0, 1.0)
+                },
+                false,
+            ),
             0.0,
             5.0,
             &mut backwards,

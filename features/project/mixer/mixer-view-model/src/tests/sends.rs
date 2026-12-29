@@ -372,3 +372,53 @@ fn a_level_picked_is_written_where_its_track_writes() {
     );
     assert_eq!(sends::ridden(&set(&ridden, Mode::Read), &level), None);
 }
+
+/// What the strip shows is the last send made, its way out aside; its level
+/// is held, reset and typed as a fader's, and one an envelope plays is set
+/// in the list.
+#[test]
+fn a_strip_shows_the_send_made_last_and_holds_its_level() {
+    use crate::hit::{Control, Drag, Entry, Menu, Press, press};
+    let strip = |project: &ProjectState| {
+        let strips = crate::strips(project, None);
+        strips.into_iter().find(|strip| strip.id == BASS.into()).expect("the bass")
+    };
+    let mut project = project();
+    let shown = strip(&project).send.expect("its send");
+    assert_eq!(
+        (shown.id, shown.name.as_str(), shown.gain, shown.others),
+        (SendId(9), "Drums", 1.0, 0)
+    );
+    let Edit::Project(add) = sends::add(&project, BASS, SNARE) else {
+        panic!("one action")
+    };
+    project = after(&project, &add);
+    let bass = strip(&project);
+    let id = SendId(10);
+    let shown = bass.send.clone().expect("the new one");
+    assert_eq!((shown.id, shown.name.as_str(), shown.others), (id, "Snare", 1));
+
+    let level = Drag::Send(id);
+    assert_eq!(press(Control::SendLevel, &bass), Press::Hold(level));
+    let set = |gain| Edit::from(RoutingAction::SetSendLevel { id, gain });
+    assert_eq!(crate::gesture::set(level, BASS.into(), 0.5), Some(set(0.5)));
+    assert_eq!(crate::gesture::reset(level, &bass), Some(set(1.0)));
+    assert_eq!(crate::entry::typed(Entry::Send(id), &bass, "-inf"), Ok(set(0.0)));
+    assert_eq!(crate::entry::shown(Entry::Send(id), &bass), "0.0");
+    // Only its own strip's: a group has other sends.
+    assert_eq!(crate::gang::held(&project, BASS.into(), level, 0.5, false), [(BASS.into(), 0.5)]);
+
+    let played = crate::Strip {
+        send: Some(crate::StripSend { rides: true, ..shown }),
+        ..bass
+    };
+    assert_eq!(press(Control::SendLevel, &played), Press::Open(Menu::Sends));
+}
+
+/// The way out is what the output says: it isn't shown as a send too.
+#[test]
+fn a_tracks_way_out_is_no_send_on_its_strip() {
+    let own = after(&project(), &RoutingAction::SetParentSend { track: BASS, on: false }.into());
+    assert_eq!(crate::output::label(&own, BASS), "Drums");
+    assert_eq!(sends::shown(&own, BASS), None);
+}

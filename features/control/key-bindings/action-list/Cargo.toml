@@ -16,4 +16,5 @@ action-call.workspace = true
 serde_json.workspace = true
 # The filter and a key capture hold the keyboard from the window's keys.
 keyboard-focus.workspace = true
+window-parts.workspace = true
 dioxus.workspace = true
