@@ -725,7 +725,7 @@ impl Processor for DelayChain {
         self.taps.update(config.sample_rate);
 
         // Update LR offset smoother and delay line
-        self.lr_offset_smoother.set_time_ms(5.0, config.sample_rate);
+        self.lr_offset_smoother.set_time_ms(20.0, config.sample_rate);
         self.lr_offset_smoother.set_target(self.lr_offset_ms);
 
         // Ensure delay line is large enough for max offset at this sample rate

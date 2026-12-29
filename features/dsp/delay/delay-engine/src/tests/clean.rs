@@ -179,6 +179,8 @@ fn switches() -> Vec<Switch> {
     add(plain, id::PAN, 0.0, -1.0);
     add(plain, id::WIDTH, 1.0, 0.0);
     add(plain, id::WIDTH, 1.0, 2.0);
+    add(plain, id::RIGHT_LATE, 8.0, 0.0);
+    add(plain, id::RIGHT_LATE, 8.0, 25.0);
     add(plain, id::FREEZE, 0.0, 1.0);
     add(plain, id::DUCK_LOOP, 0.0, 1.0);
     add(plain, id::TIME_CHANGE, 0.0, 1.0);
