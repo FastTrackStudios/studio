@@ -425,7 +425,9 @@ pub enum SessionError {
     Refused { path: String, why: ProjectError },
     #[error("{path} is a song old Studio saved: import it into a new session folder (it is left as it is)")]
     OldStudio { path: String },
-    #[error("{path} is in the folder of the song {song:?}, and a folder opens as its one song: open it as its own song, a copy in a folder of its own")]
+    #[error(
+        "{path} is in the folder of the song {song:?}, and a folder opens as its one song: open it as its own song, a copy in a folder of its own"
+    )]
     InAnotherSongsFolder { path: String, song: String },
     #[error("`{name}` can't be a light show's name: give it a name that's a file name")]
     ShowName { name: String },

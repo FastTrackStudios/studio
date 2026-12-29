@@ -4143,8 +4143,8 @@ impl Screen {
         };
         // The song file this was started on, another song's folder around it.
         if let Some(file) = self.platform.home.as_ref().and_then(|places| places.asks.take()) {
-            let mut asked = self.status.another_song;
-            asked.set(crate::another_song::asked(&file));
+            let mut asked = self.status.own_song;
+            asked.set(crate::own_song::asked(&file));
         }
         let stepped = match (&self.platform.hub, &self.platform.home) {
             (Some(hub), Some(places)) => crate::machines::step(&mut hub.borrow_mut(), places, now, opened.as_ref()),
@@ -5211,7 +5211,7 @@ pub fn App() -> Element {
             // A folder chosen (missing files, an imported song's first save).
             crate::folder_pick::FolderPickHere {}
             crate::came_back::Ask {}
-            crate::another_song::Ask {}
+            crate::own_song::Ask {}
             {close_prompt}
             // The title bar's menus (the clock's units, the tempo's note,
             // the timebase, the count-in's bars).

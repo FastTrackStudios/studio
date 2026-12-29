@@ -177,7 +177,7 @@ impl Engine {
                     // Before the song open is left.
                     session_history::refuse_in_another_songs_folder(Path::new(path)).map_err(|why| {
                         let why = match why {
-                            SessionError::InAnotherSongsFolder { path, song } => {
+                            session_history::SessionError::InAnotherSongsFolder { path, song } => {
                                 project_file::ProjectFileError::InAnotherSongsFolder { path, song }
                             }
                             why => project_file::ProjectFileError::Disk {
@@ -747,7 +747,7 @@ pub fn refuse_in_another_songs_folder(path: &Path) -> Result<(), OpenError> {
 /// [`refuse_in_another_songs_folder`] refuses, to be asked about.
 pub fn song_it_is_beside(path: &Path) -> Option<String> {
     match session_history::refuse_in_another_songs_folder(path) {
-        Err(SessionError::InAnotherSongsFolder { song, .. }) => Some(song),
+        Err(session_history::SessionError::InAnotherSongsFolder { song, .. }) => Some(song),
         Err(_) | Ok(()) => None,
     }
 }

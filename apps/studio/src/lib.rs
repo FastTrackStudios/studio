@@ -52,7 +52,6 @@ pub mod benchrun;
 pub mod bounce_command;
 /// What Studio's browser shows: the selected track's rig, the Songs folder, recent sessions.
 pub mod browse;
-mod another_song;
 mod came_back;
 #[cfg(feature = "window")]
 mod closing;
@@ -110,6 +109,7 @@ mod mix_overview;
 mod mix_transfer;
 mod monitor;
 pub mod opening;
+mod own_song;
 #[cfg(feature = "phone")]
 pub mod phone;
 pub mod presses;

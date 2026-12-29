@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use crate::{Opened, SessionError, SessionHistory, own_file::song_file, refuse_in_another_songs_folder};
+use crate::{Opened, SessionError, SessionHistory, copy_into, folder_for, refuse_in_another_songs_folder, song_file};
 use mixer::MixerAction;
 use project::{ProjectAction, ProjectState};
 use project_file::{ProjectFileAction, ProjectFileError, ProjectFiles as _, When};
@@ -307,4 +307,55 @@ fn a_history_from_somewhere_else_never_names_a_file_outside_its_folder() {
         assert_eq!(worked(folder, 0.5), file, "{name}");
     }
     assert_eq!(says(&other), 0.3);
+}
+
+#[test]
+fn a_text_in_another_songs_folder_opens_as_its_own_beside_it_playing_the_same_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Plague/Mix");
+    let song = text_at(&folder.join("Plague.session"), 0.8);
+    worked(&song, 0.5);
+    let loud = text_at(&folder.join("Loud.session"), 0.2);
+    let audio = |state: ProjectState| audio_item::sources(state.items.all()).map(str::to_owned).collect::<Vec<_>>();
+    let text = fs::read_to_string(&loud).unwrap();
+    let state = session_text::from_text(&text).unwrap();
+    let item = audio_item::AudioItem::new("media/kick.wav").item(item::ItemId(1), TrackId(1), 0.0, 1.0);
+    let state = state.apply_all(&[ProjectAction::Item(item::ItemAction::AddItem { item })]).unwrap();
+    assert_eq!(audio(state.clone()), ["media/kick.wav"]);
+    fs::write(&loud, session_text::to_text(&state)).unwrap();
+    let before = fs::read(&loud).unwrap();
+
+    let session = opened(&song);
+    let refused = session.run(
+        ProjectFileAction::OpenSession {
+            name: None,
+            path: Some(loud.display().to_string()),
+        },
+        When(1),
+    );
+    let Err(ProjectFileError::InAnotherSongsFolder { song: whose, .. }) = refused else {
+        panic!("{refused:?}")
+    };
+    assert_eq!(whose, "Plague");
+    let own = ProjectFileAction::OpenAsItsOwnSong {
+        path: loud.display().to_string(),
+    };
+    let made = dir.path().join("Plague/Loud/Loud.session");
+    let done = session.run(own.clone(), When(2)).unwrap();
+    assert_eq!(
+        done,
+        project_file::FileDone::Saved {
+            path: made.display().to_string()
+        }
+    );
+    assert_eq!((at(&session), session.text_file()), (0.2, Some(made.clone())));
+    let whole = folder.join("media/kick.wav").display().to_string();
+    assert_eq!(audio(session.state()), [whole]);
+    assert_eq!(fs::read(&loud).unwrap(), before, "left as it is");
+    assert_eq!(says(&song), 0.5);
+    // Again: another copy, never over the first; and never in a song's folder.
+    assert_eq!(folder_for(&loud), dir.path().join("Plague/Loud 2"));
+    assert!(matches!(copy_into(&loud, &folder), Err(SessionError::AlreadyASession { .. })));
+    session.run(own, When(3)).unwrap();
+    assert_eq!(session.text_file(), Some(dir.path().join("Plague/Loud 2/Loud 2.session")));
 }

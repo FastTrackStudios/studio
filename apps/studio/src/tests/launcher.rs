@@ -17,7 +17,7 @@ use studio_engine::{Config, Output};
 /// machine (423 ms at load 40, 40 ms alone).
 const NEW_PROJECT_MS: f64 = 300.0;
 
-fn places(root: &std::path::Path) -> Places {
+pub(super) fn places(root: &std::path::Path) -> Places {
     Places {
         home: launcher_home::Places {
             songs: root.join("Songs"),
@@ -27,6 +27,7 @@ fn places(root: &std::path::Path) -> Places {
             person: None,
         },
         locks: home::FolderLocks::default(),
+        asks: std::cell::Cell::default(),
     }
 }
 

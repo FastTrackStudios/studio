@@ -35,13 +35,14 @@ fn place(folder: &Path) -> String {
 
 const CHOICE: &str = "display:flex;align-items:baseline;justify-content:space-between;gap:20px;padding:14px 16px;border:1px solid #52525b;border-radius:8px;background:#303036;color:#fff;font-size:15px;text-align:left;cursor:pointer;";
 const FIRST: &str = "border-color:#2563c4;background:#2563c4;";
-const CLOSE: &str = "flex:none;width:32px;height:32px;margin:-6px -8px 0 0;font-size:18px;color:inherit;background:transparent;cursor:pointer;";
+const CLOSE: &str =
+    "flex:none;width:32px;height:32px;margin:-6px -8px 0 0;font-size:18px;color:inherit;background:transparent;cursor:pointer;";
 
 /// The question, in front of everything.
 #[component]
 pub(crate) fn Ask() -> Element {
     let screen: Screen = use_context();
-    let mut asking = screen.status.another_song;
+    let mut asking = screen.status.own_song;
     let Some(Asked { file, song }) = asking() else {
         return rsx! {};
     };
@@ -50,7 +51,7 @@ pub(crate) fn Ask() -> Element {
     let folder = file.parent().unwrap_or(Path::new(".")).display().to_string();
     let copying = screen.clone();
     rsx! {
-        div { role:"dialog", "aria-modal":"true", tabindex:"0", "data-testid":"another-song-ask",
+        div { role:"dialog", "aria-modal":"true", tabindex:"0", "data-testid":"own-song-ask",
             style:"position:absolute;inset:0;z-index:119;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.6);",
             onmounted:move |event| async move { let _ = event.set_focus(true).await; },
             onkeydown:move |e:KeyboardEvent| {
@@ -61,7 +62,7 @@ pub(crate) fn Ask() -> Element {
             div { style:"display:flex;flex-direction:column;gap:10px;width:520px;max-width:94%;padding:24px;background:#202024;color:#eee;border-radius:10px;font-size:15px;",
                 div { style:"display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:6px;",
                     strong { style:"font-size:17px;", "“{title}” is in the folder of “{song}”" }
-                    button { "data-testid":"another-song-close", title:"Close", style:CLOSE, onclick:move |_| asking.set(None), "×" }
+                    button { "data-testid":"own-song-close", title:"Close", style:CLOSE, onclick:move |_| asking.set(None), "×" }
                 }
                 button { "data-testid":"open-as-its-own-song", style:"{CHOICE}{FIRST}",
                     onclick:move |_| {
