@@ -435,14 +435,14 @@ mod tests {
     #[test]
     fn a_computed_edit_is_listed_by_its_name() {
         let mut steps = Steps::default();
-        steps.read(&song(1.0));
+        steps.read(&song(1.0), 0);
         steps.made(By::You, Way::New, 1);
         steps.last_is_called("Best comp, Bass".into());
-        assert_eq!(steps.read(&song(0.5))[0].words, "Best comp, Bass");
+        assert_eq!(steps.read(&song(0.5), 0)[0].words, "Best comp, Bass");
         steps.made(By::You, Way::Undo, 2);
-        assert_eq!(steps.read(&song(1.0))[0].words, "Undo: Best comp, Bass");
+        assert_eq!(steps.read(&song(1.0), 0)[0].words, "Undo: Best comp, Bass");
         steps.made(By::You, Way::New, 3);
-        steps.read(&song(0.5));
+        steps.read(&song(0.5), 0);
         assert_eq!(read(&steps), [(By::You, "Snare: volume 0.0 \u{2192} -6.0 dB", false)]);
     }
 
