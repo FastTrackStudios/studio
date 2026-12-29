@@ -3,6 +3,7 @@
 //! lane over it, and at the left what it does to one hit, to pull.
 
 use frame::document::proto::NodeId;
+use frame::feed::proto::ValueFormat;
 use frame::surface::kit::draw;
 use frame::surface::proto::{Axis, Condition, CurveInput, DragMode, HandleAxis, PlotRange};
 use frame::surface::widgets::Builder;
@@ -125,8 +126,8 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
         b,
         bar,
         (id::KEY_WINDOW, "Key window"),
-        (14.0, 150.0 * g.on.pick(1.0, 1.15)),
-        whole(),
+        (14.0, 160.0 * g.on.pick(1.0, 1.15)),
+        ValueFormat::decimals(0),
     );
     finish(b, g, root, above);
 }

@@ -9,7 +9,7 @@ use frame::surface::proto::{Axis, Condition, CurveInput, DragMode, HandleAxis, P
 use frame::surface::widgets::Builder;
 
 use crate::eclipse::{self, Screen, Theme, at, number, width};
-use crate::eclipse_deck::{Deck, Room, finish, ground, hair, shown_while, whole};
+use crate::eclipse_deck::{Deck, Room, finish, ground, hair, shown_while};
 use crate::eclipse_levels::{Drawing, Levels, TRACES, handle};
 use crate::eclipse_menu::{Above, Face};
 use crate::kit::Sheet;
@@ -328,8 +328,8 @@ fn controls(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
         &[],
         false,
     );
-    deck.beside(b, root, ("lookahead", "Lookahead"), 0, number(1, false));
-    deck.beside(b, root, ("link", "Stereo link"), 1, whole());
+    deck.beside(b, root, ("lookahead", "Lookahead"), 0, ValueFormat::decimals(1));
+    deck.beside(b, root, ("link", "Stereo link"), 1, ValueFormat::decimals(0));
     let own = shown_while(b, g, root, "split", highs());
     deck.beside(b, own, ("split", "Split"), 2, hertz);
 }
