@@ -8,7 +8,6 @@
 //! (`came_back`). The next save is in its own file, and both texts from
 //! before are kept beside it as copies.
 
-use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 

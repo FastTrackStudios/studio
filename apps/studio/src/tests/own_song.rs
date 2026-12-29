@@ -52,9 +52,10 @@ impl Opened {
         while !there(self) {
             assert!(
                 begun.elapsed() < Duration::from_secs(20),
-                "{what}: refused {:?}, tracks {:?}",
+                "{what}: refused {:?}, tracks {:?}, asked {}",
                 self.screen.refused.peek().clone(),
-                self.tracks()
+                self.tracks(),
+                self.asks()
             );
             self.frame();
             std::thread::sleep(Duration::from_millis(2));
@@ -113,6 +114,7 @@ fn a_song_file_in_another_songs_folder_opens_as_its_own() {
     let mut room = Room::new(engine.clone(), 0);
     let cody = room.join(1, "Cody");
     cody.borrow_mut().set_recorder(engine.clone());
+    room.follows(&cody);
     room.pump();
     let home = Rc::new(super::launcher::places(root.path()));
     let (window, screen) = draw_with_home(cody.clone(), "Session", Some(room.hub.clone()), Some(home.clone()));
