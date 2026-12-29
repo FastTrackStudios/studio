@@ -112,6 +112,8 @@ pub struct Wave {
     pub start: f64,
     pub length: f64,
     pub muted: bool,
+    /// It plays its recording again past its end.
+    looped: bool,
     warp: Warp,
     level: Level,
 }
@@ -124,6 +126,7 @@ impl Wave {
             start: item.position,
             length: item.length,
             muted: item.muted,
+            looped: item.loop_source,
             warp: Warp::of(item),
             level: Level::of(item, Some(audio.gain)),
         })
@@ -154,7 +157,7 @@ pub fn shape(block: &Block, from: f64, step: f64, points: usize, peaks: impl Fn(
         let into = from + first as f64 * step - wave.start;
         one.clear();
         one.resize(count, 0.0);
-        timeline_lanes::waveform::columns(&peaks, &wave.warp, into, step, &mut one);
+        timeline_lanes::waveform::columns(&peaks, (&wave.warp, wave.looped), into, step, &mut one);
         loudest.resize(points, 0.0_f32);
         for (n, (all, here)) in loudest[first..].iter_mut().zip(&one).enumerate() {
             let level = wave.level.at(into + (n as f64 + 0.5) * step, wave.length).abs() as f32;

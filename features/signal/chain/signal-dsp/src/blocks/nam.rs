@@ -6,13 +6,15 @@
 //! without its file loading (the host loads the bytes) or its DI
 //! calibration cache (the rig's, desktop-only).
 
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use dsp_core::audio::sides::{self, Reader, Tap};
 use dsp_core::rate_match::RateMatch;
 use neural_amp_modeler::NamModel;
 
-use crate::block::{BlockProcessor, Unavailable};
+use crate::block::{BlockProcessor, Feeds, Unavailable};
 use crate::param::{ParamSpec, Unit};
 
 /// The `nam` contract's trims, in its order (`nam::number`): ids and range
@@ -46,6 +48,9 @@ pub struct Nam {
     out_mono: Vec<f64>,
     input: f64,
     output: f64,
+    /// The sound before and after it, kept while its panel looks.
+    tap: Tap,
+    shown: Reader,
 }
 
 impl Nam {
@@ -64,6 +69,7 @@ impl Nam {
             Some(matched) => model.reset(own, matched.inner_block()),
             None => model.reset(sr, max_block),
         }
+        let (tap, shown) = sides::sides(sr);
         Ok(Self {
             model,
             matched,
@@ -71,6 +77,8 @@ impl Nam {
             out_mono: vec![0.0; max_block],
             input: 1.0,
             output: 1.0,
+            tap,
+            shown,
         })
     }
 }
@@ -95,6 +103,11 @@ impl BlockProcessor for Nam {
             .map_or(0, |matched| u32::try_from(matched.latency()).unwrap_or(0))
     }
 
+    fn feeds(&self) -> Option<Feeds> {
+        let shown = self.shown.clone();
+        Some(Arc::new(move || shown.feeds()))
+    }
+
     fn reset(&mut self) {
         self.in_mono.iter_mut().for_each(|s| *s = 0.0);
         if let Some(matched) = &mut self.matched {
@@ -107,6 +120,10 @@ impl BlockProcessor for Nam {
         let (Some(inp), Some(out)) = (self.in_mono.get_mut(..n), self.out_mono.get_mut(..n)) else {
             return;
         };
+        let watched = self.tap.is_watched();
+        if watched {
+            self.tap.before(left.iter().copied().take(n));
+        }
         for ((m, l), r) in inp.iter_mut().zip(left.iter()).zip(right.iter()) {
             *m = (f64::from(*l) + f64::from(*r)) * 0.5 * self.input;
         }
@@ -118,6 +135,9 @@ impl BlockProcessor for Nam {
             let v = dsp_core::num::narrow(*y * self.output);
             *l = v;
             *r = v;
+        }
+        if watched {
+            self.tap.after(left.iter().copied().take(n), n);
         }
     }
 }

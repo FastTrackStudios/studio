@@ -8,11 +8,11 @@ what is still missing: `face-gaps.txt`.
 | | |
 |---|---|
 | Block kinds | 15 |
-| Algorithms | 116 |
+| Algorithms | 117 |
 | More set-ups the FX row picks a face for by the block's name or capture (`#` —) | 9 |
-| Algorithms with a face | 114 |
-| Algorithms with a face of their own | 60 |
-| Parameters a face control reaches | 256 of 2285 |
+| Algorithms with a face | 115 |
+| Algorithms with a face of their own | 61 |
+| Parameters a face control reaches | 256 of 2287 |
 
 **How a face is drawn.** A face has versions for other rooms (the row's, the desktop's, the tall one, the
 iPad's, the phone's, an amp's other proportions: the columns below). The FX row draws whichever fills its box
@@ -62,28 +62,28 @@ Not reached by any face: `pre_sync`, `pre_div`, `width`, `diffusion`, `bass`, `c
 
 ## delay
 
-Web: yes. Algorithm parameter: `profile`. Parameters: 138.
+Web: yes. Algorithm parameter: `profile`. Parameters: 139.
 
 | # | Algorithm | Status | Face (FX row) | Desktop | iPad | Phone | Bound |
 |---|---|---|---|---|---|---|---|
-| 0 | Digital | family face | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 138 |
-| 1 | Filtered | its own | `72-dly-filter` | `72-dly-filter` | `72-dly-filter-ipad` | `72-dly-filter-phone` | 5 of 138 |
-| 2 | Tape | its own | `60-dly-tape` | `60-dly-tape` | `60-dly-tape-ipad` | `60-dly-tape-phone` | 5 of 138 |
-| 3 | Oil Can | its own | `69-dly-oil-can` | `69-dly-oil-can` | `69-dly-oil-can-ipad` | `69-dly-oil-can-phone` | 5 of 138 |
-| 4 | Bucket Brigade | its own | `62-dly-analog` | `62-dly-analog` | `62-dly-analog-ipad` | `62-dly-analog-phone` | 5 of 138 |
-| 5 | Lo-Fi | its own | `63-dly-lo-fi` | `63-dly-lo-fi` | `63-dly-lo-fi-ipad` | `63-dly-lo-fi-phone` | 5 of 138 |
-| 6 | Pitch | fallback (not its own) | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 138 |
-| 7 | Shimmer | its own | `64-dly-shimmer` | `64-dly-shimmer` | `64-dly-shimmer-ipad` | `64-dly-shimmer-phone` | 5 of 138 |
-| 8 | Multi-Tap | its own | `70-dly-multitap` | `70-dly-multitap` | `70-dly-multitap-ipad` | `70-dly-multitap-phone` | 5 of 138 |
-| 9 | Rhythmic | its own | `67-dly-rhythm` | `67-dly-rhythm` | `67-dly-rhythm-ipad` | `67-dly-rhythm-phone` | 6 of 138 |
-| 10 | Drum | its own | `68-dly-drum` | `68-dly-drum` | `68-dly-drum-ipad` | `68-dly-drum-phone` | 5 of 138 |
-| 11 | Reverse | its own | `65-dly-reverse` | `65-dly-reverse` | `65-dly-reverse-ipad` | `65-dly-reverse-phone` | 5 of 138 |
-| 12 | Spectral | its own | `71-dly-spectral` | `71-dly-spectral` | `71-dly-spectral-ipad` | `71-dly-spectral-phone` | 5 of 138 |
-| 13 | Diffuse | fallback (not its own) | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 138 |
+| 0 | Digital | family face | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 139 |
+| 1 | Filtered | its own | `72-dly-filter` | `72-dly-filter` | `72-dly-filter-ipad` | `72-dly-filter-phone` | 5 of 139 |
+| 2 | Tape | its own | `60-dly-tape` | `60-dly-tape` | `60-dly-tape-ipad` | `60-dly-tape-phone` | 5 of 139 |
+| 3 | Oil Can | its own | `69-dly-oil-can` | `69-dly-oil-can` | `69-dly-oil-can-ipad` | `69-dly-oil-can-phone` | 5 of 139 |
+| 4 | Bucket Brigade | its own | `62-dly-analog` | `62-dly-analog` | `62-dly-analog-ipad` | `62-dly-analog-phone` | 5 of 139 |
+| 5 | Lo-Fi | its own | `63-dly-lo-fi` | `63-dly-lo-fi` | `63-dly-lo-fi-ipad` | `63-dly-lo-fi-phone` | 5 of 139 |
+| 6 | Pitch | fallback (not its own) | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 139 |
+| 7 | Shimmer | its own | `64-dly-shimmer` | `64-dly-shimmer` | `64-dly-shimmer-ipad` | `64-dly-shimmer-phone` | 5 of 139 |
+| 8 | Multi-Tap | its own | `70-dly-multitap` | `70-dly-multitap` | `70-dly-multitap-ipad` | `70-dly-multitap-phone` | 5 of 139 |
+| 9 | Rhythmic | its own | `67-dly-rhythm` | `67-dly-rhythm` | `67-dly-rhythm-ipad` | `67-dly-rhythm-phone` | 6 of 139 |
+| 10 | Drum | its own | `68-dly-drum` | `68-dly-drum` | `68-dly-drum-ipad` | `68-dly-drum-phone` | 5 of 139 |
+| 11 | Reverse | its own | `65-dly-reverse` | `65-dly-reverse` | `65-dly-reverse-ipad` | `65-dly-reverse-phone` | 5 of 139 |
+| 12 | Spectral | its own | `71-dly-spectral` | `71-dly-spectral` | `71-dly-spectral-ipad` | `71-dly-spectral-phone` | 5 of 139 |
+| 13 | Diffuse | fallback (not its own) | `61-dly-digital` | `61-dly-digital` | `61-dly-digital-ipad` | `61-dly-digital-phone` | 3 of 139 |
 
 Reached by a face: `time_l`, `time_sync`, `div_l`, `feedback`, `duck`, `mix`.
 
-Not reached by any face: `profile`, `time_r`, `div_r`, `link`, `tone`, `drive`, `wow`, `flutter`, `chara`, `charb`, `fb_on_1`, `fb_shape_1`, `fb_freq_1`, `fb_gain_1`, `fb_q_1`, `fb_slope_1`, `fb_pan_1`, `fb_on_2`, `fb_shape_2`, `fb_freq_2`, `fb_gain_2`, `fb_q_2`, `fb_slope_2`, `fb_pan_2`, `fb_on_3`, `fb_shape_3`, `fb_freq_3`, `fb_gain_3`, `fb_q_3`, `fb_slope_3`, `fb_pan_3`, `fb_on_4`, `fb_shape_4`, `fb_freq_4`, `fb_gain_4`, `fb_q_4`, `fb_slope_4`, `fb_pan_4`, `fb_on_5`, `fb_shape_5`, `fb_freq_5`, `fb_gain_5`, `fb_q_5`, `fb_slope_5`, `fb_pan_5`, `fb_on_6`, `fb_shape_6`, `fb_freq_6`, `fb_gain_6`, `fb_q_6`, `fb_slope_6`, `fb_pan_6`, `fb_routing`, `fb_automute`, `fb_boost`, `stereo`, `fb_cross`, `fb_inv_l`, `fb_inv_r`, `pan`, `width`, `freeze`, `fb_duck`, `time_change`, `diffusion`, `diff_size`, `diff_place`, `pitch`, `pitch_place`, `taps`, `main_level`, `main_pan`, `tap_on_1`, `tap_time_1`, `tap_level_1`, `tap_pan_1`, `tap_on_2`, `tap_time_2`, `tap_level_2`, `tap_pan_2`, `tap_on_3`, `tap_time_3`, `tap_level_3`, `tap_pan_3`, `tap_on_4`, `tap_time_4`, `tap_level_4`, `tap_pan_4`, `tap_on_5`, `tap_time_5`, `tap_level_5`, `tap_pan_5`, `tap_on_6`, `tap_time_6`, `tap_level_6`, `tap_pan_6`, `tap_on_7`, `tap_time_7`, `tap_level_7`, `tap_pan_7`, `tap_on_8`, `tap_time_8`, `tap_level_8`, `tap_pan_8`, `tap_on_9`, `tap_time_9`, `tap_level_9`, `tap_pan_9`, `tap_on_10`, `tap_time_10`, `tap_level_10`, `tap_pan_10`, `tap_on_11`, `tap_time_11`, `tap_level_11`, `tap_pan_11`, `tap_on_12`, `tap_time_12`, `tap_level_12`, `tap_pan_12`, `tap_on_13`, `tap_time_13`, `tap_level_13`, `tap_pan_13`, `tap_on_14`, `tap_time_14`, `tap_level_14`, `tap_pan_14`, `tap_on_15`, `tap_time_15`, `tap_level_15`, `tap_pan_15`.
+Not reached by any face: `profile`, `time_r`, `div_r`, `link`, `tone`, `drive`, `wow`, `flutter`, `chara`, `charb`, `fb_on_1`, `fb_shape_1`, `fb_freq_1`, `fb_gain_1`, `fb_q_1`, `fb_slope_1`, `fb_pan_1`, `fb_on_2`, `fb_shape_2`, `fb_freq_2`, `fb_gain_2`, `fb_q_2`, `fb_slope_2`, `fb_pan_2`, `fb_on_3`, `fb_shape_3`, `fb_freq_3`, `fb_gain_3`, `fb_q_3`, `fb_slope_3`, `fb_pan_3`, `fb_on_4`, `fb_shape_4`, `fb_freq_4`, `fb_gain_4`, `fb_q_4`, `fb_slope_4`, `fb_pan_4`, `fb_on_5`, `fb_shape_5`, `fb_freq_5`, `fb_gain_5`, `fb_q_5`, `fb_slope_5`, `fb_pan_5`, `fb_on_6`, `fb_shape_6`, `fb_freq_6`, `fb_gain_6`, `fb_q_6`, `fb_slope_6`, `fb_pan_6`, `fb_routing`, `fb_automute`, `fb_boost`, `stereo`, `fb_cross`, `fb_inv_l`, `fb_inv_r`, `pan`, `width`, `freeze`, `fb_duck`, `time_change`, `diffusion`, `diff_size`, `diff_place`, `pitch`, `pitch_place`, `taps`, `main_level`, `main_pan`, `tap_on_1`, `tap_time_1`, `tap_level_1`, `tap_pan_1`, `tap_on_2`, `tap_time_2`, `tap_level_2`, `tap_pan_2`, `tap_on_3`, `tap_time_3`, `tap_level_3`, `tap_pan_3`, `tap_on_4`, `tap_time_4`, `tap_level_4`, `tap_pan_4`, `tap_on_5`, `tap_time_5`, `tap_level_5`, `tap_pan_5`, `tap_on_6`, `tap_time_6`, `tap_level_6`, `tap_pan_6`, `tap_on_7`, `tap_time_7`, `tap_level_7`, `tap_pan_7`, `tap_on_8`, `tap_time_8`, `tap_level_8`, `tap_pan_8`, `tap_on_9`, `tap_time_9`, `tap_level_9`, `tap_pan_9`, `tap_on_10`, `tap_time_10`, `tap_level_10`, `tap_pan_10`, `tap_on_11`, `tap_time_11`, `tap_level_11`, `tap_pan_11`, `tap_on_12`, `tap_time_12`, `tap_level_12`, `tap_pan_12`, `tap_on_13`, `tap_time_13`, `tap_level_13`, `tap_pan_13`, `tap_on_14`, `tap_time_14`, `tap_level_14`, `tap_pan_14`, `tap_on_15`, `tap_time_15`, `tap_level_15`, `tap_pan_15`, `unity_center`.
 
 ## eq
 
@@ -172,6 +172,7 @@ Web: yes. Algorithm parameter: `profile`. Parameters: 1154.
 | 13 | Bluebox Alt | its own | `123-sat-bluebox-alt` | `123-sat-bluebox-alt` | — | `123-sat-bluebox-alt-phone` | 6 of 1154 |
 | 14 | Bluebox Alt Low | its own | `124-sat-bluebox-alt-low` | `124-sat-bluebox-alt-low` | — | `124-sat-bluebox-alt-low-phone` | 6 of 1154 |
 | 15 | Bluebox Alt High | its own | `125-sat-bluebox-alt-high` | `125-sat-bluebox-alt-high` | — | `125-sat-bluebox-alt-high-phone` | 6 of 1154 |
+| 16 | Deluxe Parallel | its own | `136-sat-deluxe-parallel` | `136-sat-deluxe-parallel` | — | `136-sat-deluxe-parallel-phone` | 6 of 1154 |
 
 Reached by a face: `drive`, `q_point`, `sag`, `tilt`, `mix`, `output`.
 
@@ -179,36 +180,36 @@ Not reached by any face: `profile`, `chara`, `charb`, `eshape_1`, `efreq_1`, `eg
 
 ## modulation
 
-Web: yes. Algorithm parameter: `profile`. Parameters: 11.
+Web: yes. Algorithm parameter: `profile`. Parameters: 12.
 
 | # | Algorithm | Status | Face (FX row) | Desktop | iPad | Phone | Bound |
 |---|---|---|---|---|---|---|---|
-| 0 | Juno | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 11 |
-| 1 | CE-2 | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 11 |
-| 2 | Dimension | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 11 |
-| 3 | Small Clone | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 11 |
-| 4 | Tri-Chorus | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 11 |
-| 5 | SCF | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 11 |
-| 6 | Julia | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 11 |
-| 7 | Bucket Brigade | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 11 |
-| 8 | Tape | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 11 |
-| 9 | Orbit | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 11 |
-| 10 | Clean | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 11 |
-| 11 | Flanger | family face | `104-mod-flanger` | `104-mod-flanger` | `104-mod-flanger-ipad` | `104-mod-flanger-phone` | 4 of 11 |
-| 12 | Analog Flanger | family face | `104-mod-flanger` | `104-mod-flanger` | `104-mod-flanger-ipad` | `104-mod-flanger-phone` | 4 of 11 |
-| 13 | Vibrato | family face | `102-motion-vibrato` | `102-motion-vibrato` | `102-motion-vibrato-ipad` | `102-motion-vibrato-phone` | 3 of 11 |
-| 14 | CE-1 Vibrato | family face | `102-motion-vibrato` | `102-motion-vibrato` | `102-motion-vibrato-ipad` | `102-motion-vibrato-phone` | 3 of 11 |
-| 15 | Juno Vibrato | family face | `102-motion-vibrato` | `102-motion-vibrato` | `102-motion-vibrato-ipad` | `102-motion-vibrato-phone` | 3 of 11 |
-| 16 | Opto | family face | `101-motion-tremolo` | `101-motion-tremolo` | `101-motion-tremolo-ipad` | `101-motion-tremolo-phone` | 4 of 11 |
-| 17 | Stereo | family face | `101-motion-tremolo` | `101-motion-tremolo` | `101-motion-tremolo-ipad` | `101-motion-tremolo-phone` | 4 of 11 |
-| 18 | Harmonic | family face | `101-motion-tremolo` | `101-motion-tremolo` | `101-motion-tremolo-ipad` | `101-motion-tremolo-phone` | 4 of 11 |
-| 19 | Auto Wah | family face | `30-wah-row` | `30-wah-unit` | — | `30-wah-phone` | 1 of 11 |
-| 20 | Pedal | family face | `30-wah-row` | `30-wah-unit` | — | `30-wah-phone` | 1 of 11 |
-| 21 | Rhythmic | family face | `30-wah-row` | `30-wah-unit` | — | `30-wah-phone` | 1 of 11 |
+| 0 | Juno | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 12 |
+| 1 | CE-2 | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 12 |
+| 2 | Dimension | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 12 |
+| 3 | Small Clone | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 12 |
+| 4 | Tri-Chorus | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 12 |
+| 5 | SCF | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 12 |
+| 6 | Julia | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 12 |
+| 7 | Bucket Brigade | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 12 |
+| 8 | Tape | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 12 |
+| 9 | Orbit | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 12 |
+| 10 | Clean | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 4 of 12 |
+| 11 | Flanger | family face | `104-mod-flanger` | `104-mod-flanger` | `104-mod-flanger-ipad` | `104-mod-flanger-phone` | 4 of 12 |
+| 12 | Analog Flanger | family face | `104-mod-flanger` | `104-mod-flanger` | `104-mod-flanger-ipad` | `104-mod-flanger-phone` | 4 of 12 |
+| 13 | Vibrato | family face | `102-motion-vibrato` | `102-motion-vibrato` | `102-motion-vibrato-ipad` | `102-motion-vibrato-phone` | 3 of 12 |
+| 14 | CE-1 Vibrato | family face | `102-motion-vibrato` | `102-motion-vibrato` | `102-motion-vibrato-ipad` | `102-motion-vibrato-phone` | 3 of 12 |
+| 15 | Juno Vibrato | family face | `102-motion-vibrato` | `102-motion-vibrato` | `102-motion-vibrato-ipad` | `102-motion-vibrato-phone` | 3 of 12 |
+| 16 | Opto | family face | `101-motion-tremolo` | `101-motion-tremolo` | `101-motion-tremolo-ipad` | `101-motion-tremolo-phone` | 4 of 12 |
+| 17 | Stereo | family face | `101-motion-tremolo` | `101-motion-tremolo` | `101-motion-tremolo-ipad` | `101-motion-tremolo-phone` | 4 of 12 |
+| 18 | Harmonic | family face | `101-motion-tremolo` | `101-motion-tremolo` | `101-motion-tremolo-ipad` | `101-motion-tremolo-phone` | 4 of 12 |
+| 19 | Auto Wah | family face | `30-wah-row` | `30-wah-unit` | — | `30-wah-phone` | 1 of 12 |
+| 20 | Pedal | family face | `30-wah-row` | `30-wah-unit` | — | `30-wah-phone` | 1 of 12 |
+| 21 | Rhythmic | family face | `30-wah-row` | `30-wah-unit` | — | `30-wah-phone` | 1 of 12 |
 
 Reached by a face: `profile`, `rate`, `depth`, `mix`, `knoba`, `knobc`, `knobd`.
 
-Not reached by any face: `output`, `knobb`, `rate_sync`, `rate_div`.
+Not reached by any face: `output`, `knobb`, `rate_sync`, `rate_div`, `circuit_added`.
 
 ## pitch
 

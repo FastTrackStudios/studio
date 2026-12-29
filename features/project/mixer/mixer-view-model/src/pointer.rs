@@ -102,6 +102,7 @@ pub fn entry_of(drag: Drag) -> Option<Entry> {
         Drag::Volume => Some(Entry::Volume),
         Drag::Pan => Some(Entry::Pan),
         Drag::Trim => Some(Entry::Trim),
+        Drag::Send(id) => Some(Entry::Send(id)),
         Drag::Width => None,
     }
 }
@@ -123,7 +124,7 @@ pub fn place_of(drag: Drag) -> Place {
     match drag {
         Drag::Volume => Place::MixerFader,
         Drag::Pan | Drag::Width => Place::MixerPan,
-        Drag::Trim => Place::MixerKnob,
+        Drag::Trim | Drag::Send(_) => Place::MixerKnob,
     }
 }
 
