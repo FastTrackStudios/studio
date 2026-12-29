@@ -47,4 +47,5 @@ tracing.workspace = true
 
 [dev-dependencies]
 group.workspace = true
+routing.workspace = true
 dioxus-ssr.workspace = true

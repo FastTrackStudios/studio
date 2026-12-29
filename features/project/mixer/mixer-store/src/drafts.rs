@@ -47,7 +47,7 @@ pub enum Held {
     /// The input trim, dB.
     Trim,
     /// A send's level.
-    Send(mixer_view_model::SendId),
+    Send(routing::SendId),
 }
 
 impl Held {

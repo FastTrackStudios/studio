@@ -47,7 +47,6 @@ pub mod input;
 pub mod inserts;
 mod keying;
 pub use keying::key_title;
-pub use routing::SendId;
 pub mod spill;
 pub use keying::{loaded, sources_gone};
 pub mod list;
@@ -67,7 +66,7 @@ pub mod transfer;
 /// The send a strip shows: where the last one made goes, and its level.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StripSend {
-    pub id: SendId,
+    pub id: routing::SendId,
     /// The track or the outputs it goes to, by name.
     pub name: String,
     pub gain: f64,

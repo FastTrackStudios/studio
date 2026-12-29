@@ -533,7 +533,7 @@ mod tests {
 
     fn to_the_verb() -> mixer_view_model::StripSend {
         mixer_view_model::StripSend {
-            id: mixer_view_model::SendId(1),
+            id: routing::SendId(1),
             name: "Verb".into(),
             gain: 0.5,
             muted: false,
