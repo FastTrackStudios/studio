@@ -301,7 +301,7 @@ reasons! {
     }
     gain_staging::Refused {
         NotFound: NoSuchTrack;
-        Refused: NoTracks EmptySpan NoSuchLevel Silent;
+        Refused: NoTracks EmptySpan NoSuchLevel Silent Stopped;
         Failed: NotMeasured;
     }
     timebase::TimebaseError {
@@ -343,7 +343,7 @@ reasons! {
         NotFound: NoSuchItem NoSuchTrack;
         Refused: NothingThere OutOfRange NothingToDo;
         NotServed: Listens;
-        Failed: Media;
+        Failed: Media Stopped;
         => inside: Item;
     }
     project::ProjectRefusal {

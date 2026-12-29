@@ -189,6 +189,14 @@ impl OnDisk {
         })
     }
 
+    /// Whether they are, byte for byte, what the last of `saved` wrote.
+    pub fn is_last_of(&self, saved: &[(i64, Written)]) -> bool {
+        saved
+            .iter()
+            .max_by_key(|(seq, _)| *seq)
+            .is_some_and(|(_, written)| written.song == self.song_hash && written.show == self.show_hash())
+    }
+
     /// The files' hashes, noted as saying `text` between them.
     pub fn written(&self, text: &str) -> Written {
         Written {

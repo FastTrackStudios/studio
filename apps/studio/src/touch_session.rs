@@ -147,6 +147,9 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
             }
             let mut refused = screen.refused;
             let mut hub = hub.borrow_mut();
+            if !crate::launcher::local_song(&screen, &mut hub, &setlist, (screen.platform.now_ms)()) {
+                return;
+            }
             // Entries are numbered within their set.
             let action = if hub.sets().shown.as_ref() == Some(&setlist) {
                 PerformAction::GoToSong { entry }
@@ -176,12 +179,6 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let now_ms = screen.platform.now_ms;
     let far = crate::machines::use_far();
     let elsewhere = use_memo(move || far.read().is_some());
-    // What the recordings look like, from this device's engine: it asks the
-    // other computer for a song that's there.
-    let store = use_hook(|| screen.peak_store().map(|(peaks, _)| peaks));
-    let looks = store.is_some();
-    let shaped = use_callback(move |id: media::MediaId| store.as_ref().and_then(|store| media::PeakStore::peaks(&**store, id)));
-    let version = screen.peaks;
     let again = use_callback(|()| crate::machines::open_again());
     // What an effect shows of itself, from this device's engine; what it said
     // last while the engine changes its mix.
@@ -226,10 +223,6 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
             hear,
         }),
         again,
-        shapes: looks.then(|| session_touch::Shapes {
-            of: shaped,
-            version: version.into(),
-        }),
         effects: session_touch::Effects {
             parameters: |processor| {
                 let name = processor.strip_prefix("fts:").unwrap_or_default();
@@ -259,6 +252,8 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let me = crate::review::use_writer(&screen);
     let slots = Slots {
         review: Some(rsx! { session_touch::review::ReviewHere { width, me } }),
+        arrange: Some(rsx! { crate::touch_arrange::Arrange {} }),
+        tracks: Some(rsx! { crate::touch_arrange::Tracks {} }),
         chart: Some(rsx! {
             div { "data-home-chart": "live", style: "position:absolute; inset:0; overflow-y:auto;",
                 crate::screen::ChartSheet { width: across, height: None, stand: false, bare: true }

@@ -170,6 +170,76 @@ fn the_proposal_picks_each_phrase_s_take_cuts_between_hits_and_flattens_to_it() 
     assert_eq!(flat[at(8.1)..at(15.9)], three[at(8.1)..at(15.9)], "phrase B is take 3");
 }
 
+/// Jobs that ask one to stop at step `at`, and keep how it stood then.
+struct StopAt {
+    board: jobs_fake::BoardJobs,
+    at: u64,
+    stood: std::sync::Mutex<Option<jobs::Job>>,
+}
+
+impl jobs::Jobs for StopAt {
+    fn start(&self, label: String, total: u64, cancellable: bool) -> jobs::JobId {
+        self.board.start(label, total, cancellable)
+    }
+    fn progress(&self, id: jobs::JobId, done: u64, total: u64) -> Result<(), jobs::JobError> {
+        self.board.progress(id, done, total)?;
+        if done == self.at {
+            *self.stood.lock().unwrap() = self.board.list().pop();
+            self.board.cancel(id)?;
+        }
+        Ok(())
+    }
+    fn finish(&self, id: jobs::JobId) {
+        self.board.finish(id);
+    }
+    fn is_cancelled(&self, id: jobs::JobId) -> bool {
+        self.board.is_cancelled(id)
+    }
+    fn list(&self) -> Vec<jobs::Job> {
+        self.board.list()
+    }
+    fn cancel(&self, id: jobs::JobId) -> Result<(), jobs::JobError> {
+        self.board.cancel(id)
+    }
+}
+
+/// Three takes in two phrases: six times there is something to hear.
+#[test]
+fn a_best_comp_says_how_far_it_is_and_stops_between_two_takes() {
+    let (mut song, media) = song();
+    let bass = TrackId(8);
+    song.tracks = Tracks::from_tracks([
+        Track::new(bass, "Bass"),
+        Track {
+            parent: Some(bass),
+            ..Track::new(TrackId(1), "Bass DI")
+        },
+    ]);
+    let stops_at = |at| {
+        let jobs = std::sync::Arc::new(StopAt {
+            board: jobs_fake::BoardJobs::new(),
+            at,
+            stood: Default::default(),
+        });
+        let best = CompAnalysisAction::ProposeBestComp {
+            stretches: Vec::new(),
+            phrase_bars: 4.0,
+            auto: true,
+        };
+        let comped = EditingEngine::new(media.clone())
+            .with_jobs(jobs.clone())
+            .analyse_comps(&song, Some(bass), None, &best);
+        assert!(jobs::Jobs::list(&*jobs).is_empty(), "off the board, however it ended");
+        let stood = jobs.stood.lock().unwrap().take();
+        (comped.map(drop), stood.map(|job| (job.label, job.done, job.total)))
+    };
+    let stood = Some(("Best comp, Bass".to_owned(), 4, 6));
+    assert_eq!(stops_at(4), (Err(editing::RequestError::Cancelled), stood));
+    let (stopped, _) = stops_at(6);
+    assert_eq!(stopped, Err(editing::RequestError::Cancelled), "the last of them too");
+    assert_eq!(stops_at(7), (Ok(()), None), "never more than there are");
+}
+
 #[test]
 fn the_comp_s_seams_are_surveyed_where_its_takes_meet() {
     let (mut song, media) = song();

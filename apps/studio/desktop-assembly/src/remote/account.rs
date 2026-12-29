@@ -22,7 +22,7 @@ use web_drive_access::{
     sign_in::{self, Login},
 };
 
-use super::{ENDED, MACHINES, Remote, write};
+use super::{MACHINES, Remote, alone, write};
 
 /// Where this device's person may sign in, and how that goes.
 pub(super) struct Account {
@@ -110,14 +110,25 @@ impl Remote {
             turn: tokio::sync::Mutex::default(),
             talk: Mutex::default(),
         };
-        if self.0.account.set(account).is_err() {
-            return Ok(());
+        if self.0.account.set(account).is_ok() {
+            self.ask_if_signed_in();
         }
+        Ok(())
+    }
+
+    /// The account's devices are asked for from now on, if there's one; also
+    /// when another program on this computer was signed in.
+    pub(super) fn ask_if_signed_in(&self) {
         let has_one = {
             let now = self.now();
             now.machines.account.is_some() || now.machines.leaving
         };
-        if has_one { self.ask_every_minute() } else { Ok(()) }
+        if has_one
+            && self.0.account.get().is_some()
+            && let Err(why) = self.ask_every_minute()
+        {
+            tracing::warn!(%why, "the account's devices aren't asked for");
+        }
     }
 
     /// None where nobody can sign in.
@@ -440,22 +451,26 @@ impl Remote {
     /// let in any more is sent away in any case.
     fn apply(&self, change: impl FnOnce(&mut Machines)) {
         let mut now = self.now();
+        let _alone = alone(&self.0.folder);
+        self.read_anew(&mut now);
         let before = now.machines.clone();
         change(&mut now.machines);
-        if let Some(account) = self.0.account.get() {
+        if !now.unreadable
+            && let Some(account) = self.0.account.get()
+        {
             let mut talk = account.talk();
             let lately = talk.kept.is_some_and(|at| at.elapsed() < KEPT_EVERY);
             if !(lately && same_but_for_time(&before, &now.machines)) {
                 match write(&self.0.folder.join(MACHINES), &now.machines) {
-                    Ok(()) => talk.kept = Some(Instant::now()),
+                    Ok(file) => {
+                        now.file = file;
+                        talk.kept = Some(Instant::now());
+                    }
                     Err(why) => now.problem = Some(format!("your devices couldn't be kept: {why}")),
                 }
             }
         }
-        now.lines
-            .values()
-            .filter(|(who, _, _)| !now.machines.may(&who.to_string()).listen)
-            .for_each(|(_, _, line)| line.close(ENDED.into(), b"not let in any more"));
+        now.send_away();
     }
 }
 

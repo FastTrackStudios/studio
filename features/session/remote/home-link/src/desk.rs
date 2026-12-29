@@ -60,6 +60,9 @@ pub enum Way {
 pub enum AskError {
     #[error("that computer can't be reached just now")]
     NotThere,
+    /// It heard, and doesn't know what was asked.
+    #[error("Session on that computer is older than this one and doesn't do that: update it there")]
+    Older,
     #[error("{0}")]
     Refused(String),
 }
@@ -122,6 +125,7 @@ impl Desk {
     pub fn ask(&self, ask: Ask) -> impl Future<Output = Result<Answer, AskError>> + Send + use<> {
         let connection = self.connection();
         async move {
+            let line = connection.clone();
             let answer = async {
                 let (mut sending, mut receiving) = connection?.open_bi().await.ok()?;
                 frame::write(&mut sending, &said(&ask)).await.then_some(())?;
@@ -130,18 +134,49 @@ impl Desk {
             match answer.await {
                 Some(Answer::Refused(why)) => Err(AskError::Refused(why)),
                 Some(answer) => Ok(answer),
+                None if line.is_some_and(|line| line.close_reason().is_none()) => Err(AskError::Older),
                 None => Err(AskError::NotThere),
             }
         }
     }
 }
 
+/// Read the rows on a separate desk line. No song or audio stream is joined.
+/// Older homes can still list their projects, without matching copies by id.
+pub async fn library(endpoint: Endpoint, home: EndpointAddr, name: String) -> Result<Vec<home_machine::desk::Listing>, AskError> {
+    let read = async {
+        let desk = Desk::open(endpoint, home, name, Arc::new(|_| {}));
+        while desk.way() == Way::Trying {
+            time::sleep(Duration::from_millis(50)).await;
+        }
+        if desk.way() == Way::NotLetIn {
+            return Err(AskError::Refused("this device is no longer paired".into()));
+        }
+        match desk.ask(Ask::Library).await {
+            Ok(Answer::Library(rows)) => Ok(rows),
+            Err(AskError::Older) => match desk.ask(Ask::Projects).await? {
+                Answer::Projects(rows) => Ok(rows.into_iter().map(Into::into).collect()),
+                _ => Err(AskError::Older),
+            },
+            Err(why) => Err(why),
+            _ => Err(AskError::Older),
+        }
+    };
+    time::timeout(Duration::from_secs(10), read)
+        .await
+        .unwrap_or(Err(AskError::NotThere))
+}
+
 impl Drop for Desk {
     fn drop(&mut self) {
         let mut now = self.0.now();
         now.left = true;
-        now.line = None;
+        let line = now.line.take();
         drop(now);
+        // Cancellation can win the select in keep before it closes the connection.
+        if let Some((connection, _)) = line {
+            connection.close(DONE.into(), b"left");
+        }
         self.0.left.notify_one();
     }
 }
@@ -157,12 +192,15 @@ async fn keep(endpoint: Endpoint, home: EndpointAddr, name: String, hear: Hear, 
                 Some(ConnectionError::ApplicationClosed(close)) if close.error_code == NOT_LET_IN.into()
             );
             connection.close(DONE.into(), b"left");
+            {
+                let mut now = state.now();
+                now.line = None;
+                now.way = if refused { Way::NotLetIn } else { Way::Trying };
+            }
+            // After that: whoever hears it may ask at once.
             if up {
                 hear(Heard::Down);
             }
-            let mut now = state.now();
-            now.line = None;
-            now.way = if refused { Way::NotLetIn } else { Way::Trying };
             Some(up)
         };
         let up = tokio::select! {

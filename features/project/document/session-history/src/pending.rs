@@ -5,6 +5,7 @@ use std::{
     fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard, TryLockError},
 };
 
 use sha2::{Digest, Sha256};
@@ -52,14 +53,27 @@ impl SessionHistory {
         Pending::write(spare, &base, &state)
     }
 
-    /// The current history includes every in-memory edit. A busy document
-    /// must answer again before its last window can go away.
+    /// Every history includes every in-memory edit: of the song open, of
+    /// those kept ready beside it, and none is being left for another just
+    /// now. A busy document must answer again before its last window can go
+    /// away. Never waits.
     pub fn safe_to_close(&self) -> bool {
+        // Nothing changes place while these are held: each is in one of them.
+        let (Some(_leaving), Some(_switching)) = (at_once(&self.shared.leaving), at_once(&self.shared.switching)) else {
+            return false;
+        };
+        let Some(prepared) = at_once(&self.shared.prepared) else {
+            return false;
+        };
+        let beside: Vec<SessionHistory> = prepared.values().map(|song| song.doc.clone()).collect();
+        drop(prepared);
+        std::iter::once(self).chain(&beside).all(SessionHistory::is_whole)
+    }
+
+    /// [`safe_to_close`](Self::safe_to_close) of this one song.
+    fn is_whole(&self) -> bool {
         let Ok(inner) = self.shared.inner.try_lock() else { return false };
-        let Some(folder) = &inner.folder else { return true };
-        folder.confirmed.try_lock().is_ok_and(|upto| inner.doc.is_at(&upto.version))
-            && folder.store.failed().is_none()
-            && folder.waiting.age().is_none()
+        inner.folder.as_ref().is_none_or(|folder| folder.is_whole(&inner.doc))
     }
 
     /// A local window's validated edit. Called only on its recovery worker.
@@ -90,6 +104,15 @@ impl SessionHistory {
         } else {
             Pending::write(&path, &base.0, state).map(Some)
         }
+    }
+}
+
+/// `lock`, if nobody has it now: never waited for.
+fn at_once<T>(lock: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
+    match lock.try_lock() {
+        Ok(held) => Some(held),
+        Err(TryLockError::Poisoned(held)) => Some(held.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
     }
 }
 

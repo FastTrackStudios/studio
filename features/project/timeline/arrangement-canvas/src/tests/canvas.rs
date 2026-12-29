@@ -288,10 +288,11 @@ fn take_lanes_comp_areas_and_points_are_placed_and_points_off_screen_are_not() {
     assert_eq!(painted.placed, 4, "{painted:?}");
 }
 
-#[test]
-fn a_heads_meter_is_two_bars_from_its_strips_levels() {
+/// One row `height` tall in a panel `panel` wide, its head drawn by `page`
+/// with a meter, and a painter that has been told its levels.
+fn metered(page: &'static str, values: Values, (panel, height): (f64, f64)) -> (Lanes, Painter, crate::Levels) {
     let mut lanes = Lanes::empty(Pages::fts());
-    lanes.panel = 280.0;
+    lanes.panel = panel;
     let meter = crate::MeterSlot {
         rect: kurbo::Rect::new(270.0, 2.0, 274.0, 68.0),
         ink: peniko::Color::WHITE,
@@ -299,15 +300,15 @@ fn a_heads_meter_is_two_bars_from_its_strips_levels() {
     };
     let head = crate::Head {
         strip: None,
-        page: "tcp.row",
-        values: Values::new(),
+        page,
+        values,
         key: 7,
         meter: Some(meter),
         at_height: None,
     };
     lanes.rows.push(Row {
         top: 0.0,
-        height: 71.0,
+        height: height + 1.0,
         page: "lane.track",
         values: Values::new(),
         key: 1,
@@ -323,6 +324,12 @@ fn a_heads_meter_is_two_bars_from_its_strips_levels() {
     // The lanes laid out (where each head's meter is), then the moving
     // layer over them: the meters are drawn there, never in the lanes.
     painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new());
+    (lanes, painter, levels)
+}
+
+#[test]
+fn a_heads_meter_is_two_bars_from_its_strips_levels() {
+    let (lanes, mut painter, levels) = metered("tcp.row", Values::new(), (280.0, 70.0));
     let commands = |painter: &mut Painter| {
         let mut scene = anyrender::Scene::new();
         painter.paint_moving(&lanes, &camera(0.0, 100.0), None, 1.0, &mut scene);
@@ -331,6 +338,115 @@ fn a_heads_meter_is_two_bars_from_its_strips_levels() {
     let silent = commands(&mut painter);
     levels.set("7", (0.5, 0.25));
     assert_eq!(commands(&mut painter), silent + 2, "left and right, each a bar");
+    levels.set("7", (0.0, 0.0));
+    assert_eq!(commands(&mut painter), silent, "nothing at silence");
+}
+
+/// A phone's page: three named tracks, two sections over the bar numbers.
+fn narrow() -> Lanes {
+    let mut lanes = Lanes::empty(Pages::fts());
+    lanes.narrow = true;
+    (lanes.ruler, lanes.top) = (50.0, 50.0);
+    lanes.bands = vec![crate::Band {
+        top: 0.0,
+        height: 28.0,
+        values: Values::new(),
+        key: 1,
+    }];
+    for (n, name) in ["Verse", "Chorus"].into_iter().enumerate() {
+        lanes.marks.push(crate::BandMark {
+            band: 0,
+            start: n as f64 * 8.0,
+            nudge: 0.0,
+            end: Some(n as f64 * 8.0 + 8.0),
+            width: 0.0,
+            page: "band.region",
+            values: Values::new().text("marker.label", name),
+            key: n as u64,
+            yields: false,
+        });
+    }
+    for (n, name) in ["Kick", "Bass", "Voice"].into_iter().enumerate() {
+        let head = crate::Head {
+            strip: None,
+            page: "tcp.row",
+            values: Values::new().text("row.name", name),
+            key: n as u64,
+            meter: None,
+            at_height: None,
+        };
+        lanes.rows.push(Row {
+            top: n as f64 * 71.0,
+            height: 71.0,
+            page: "lane.track",
+            values: Values::new(),
+            key: 1,
+            fill: None,
+            head: Some(head),
+            layers: Vec::new(),
+            follow: None,
+            scales: true,
+        });
+    }
+    lanes
+}
+
+#[test]
+fn a_narrow_page_names_its_lanes_and_lights_the_section_playing() {
+    let lanes = narrow();
+    let camera = Camera {
+        scroll: 0.0,
+        zoom: 20.0,
+        top: 0.0,
+        width: 402.0,
+        height: 600.0,
+        rows: 1.0,
+    };
+    let mut painter = Painter::new();
+    let mut moving = |lanes: &Lanes, camera: &Camera, play| {
+        let mut scene = anyrender::Scene::new();
+        let placed = painter.paint_moving(lanes, camera, play, 1.0, &mut scene).placed;
+        (placed, scene.commands.len())
+    };
+    let (names, still) = moving(&lanes, &camera, None);
+    assert_eq!(names, 3, "each track's name on its lane");
+    let (lit, playing) = moving(&lanes, &camera, Some((3.0, 0.0)));
+    assert_eq!(lit, 4, "and the section the playhead is in");
+    assert!(playing > still, "what's to come veiled, and the knob");
+    assert_eq!(moving(&lanes, &camera, Some((17.0, 0.0))).0, 3, "past the last section none is lit");
+    let thin = Camera { rows: 0.2, ..camera };
+    assert_eq!(moving(&lanes, &thin, None).0, 0, "no name on a row too low for one");
+    let wide = Lanes {
+        narrow: false,
+        ..lanes.clone()
+    };
+    assert_eq!(
+        moving(&wide, &camera, Some((3.0, 0.0))).0,
+        0,
+        "a window's lanes have the panel for that"
+    );
+}
+
+/// A finger's row has its level along a line, under the fader's mark.
+#[test]
+fn a_level_along_a_line_is_one_bar_and_the_mark_it_reaches_over_it() {
+    let values = Values::new()
+        .num("track.fader", 0.5)
+        .num("track.volume", 1.0)
+        .num("track.depth", 0.0)
+        .flag("track.folder", false)
+        .flag("ui.recording", false);
+    let (lanes, mut painter, levels) = metered("tcp.finger", values, (402.0, 60.0));
+    let commands = |painter: &mut Painter| {
+        let mut scene = anyrender::Scene::new();
+        painter.paint_moving(&lanes, &camera(0.0, 100.0), None, 1.0, &mut scene);
+        scene.commands.len()
+    };
+    let silent = commands(&mut painter);
+    levels.set("7", (0.1, 0.3));
+    assert_eq!(commands(&mut painter), silent + 1, "short of the mark: the louder side, one bar");
+    levels.set("7", (0.9, 0.3));
+    assert_eq!(commands(&mut painter), silent + 2, "past it: the mark again, over the bar");
     levels.set("7", (0.0, 0.0));
     assert_eq!(commands(&mut painter), silent, "nothing at silence");
 }

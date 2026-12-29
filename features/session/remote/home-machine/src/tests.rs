@@ -504,6 +504,23 @@ fn the_account_is_good_for_a_week_after_the_servers_last_word() {
 }
 
 #[test]
+fn an_answer_that_wasnt_written_down_still_counts_when_the_list_is_read_again() {
+    let mut before = Machines::default();
+    before.hear_account("me", "ann", &[listed("me", "linux")], 1_000);
+    let read = before.clone();
+    before.hear_account("me", "ann", &[listed("me", "linux")], 5_000);
+    let heard = |mut read: Machines| {
+        read.heard_already(&before);
+        read.account.map(|account| account.heard)
+    };
+    assert_eq!(heard(read.clone()), Some(5_000));
+    assert_eq!(heard(Machines::default()), None, "signed out in between");
+    let mut other = Machines::default();
+    other.hear_account("me", "ben", &[listed("me", "linux")], 2_000);
+    assert_eq!(heard(other), Some(2_000));
+}
+
+#[test]
 fn a_list_from_before_there_were_accounts_still_opens() {
     let before = r#"{"on":true,"quiet_here":true,"known":[
         {"key":"a","name":"Laptop","may":{"listen":true,"edit":true,"record":false},"offers":false}]}"#;

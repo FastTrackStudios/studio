@@ -132,7 +132,7 @@ pub(crate) struct Hosted {
     pub bundle: PathBuf,
     pub instance: PluginInstance<Host>,
     pub notices: Arc<Notices>,
-    flush_since: Option<Instant>,
+    flush_since: Option<(u32, Instant)>,
     pub link: Arc<Link>,
     pub ports: Ports,
     pub lifecycle: Lifecycle,
@@ -359,6 +359,7 @@ impl State {
     /// it was, and handed to the audio thread, which stops the old one and
     /// sends it back to be deactivated here ([`State::answer_requests`]).
     pub fn swap_in(&mut self, instance: InstanceId, copy: &Path, state: &[u8]) -> Result<(), String> {
+        let windows = self.editors.windows.clone();
         let running = self.hosted(instance).map_err(|why| why.to_string())?;
         let (plugin, fts, offline) = (running.plugin.clone(), Arc::clone(&running.fts), running.offline);
         let Created {
@@ -404,6 +405,12 @@ impl State {
             }
             None => return Err("it has no processor to swap under".into()),
         }
+        // Only after the swap has been accepted. A refused replacement
+        // must leave the existing window attached and working.
+        let reopen = hosted.editor.take().is_some();
+        if reopen {
+            close_editor(hosted, windows.as_deref());
+        }
         let old = std::mem::replace(&mut hosted.instance, new);
         hosted.retiring.push(old);
         hosted.notices = notices;
@@ -411,6 +418,9 @@ impl State {
         hosted.link.set_parameters(parameters(&mut hosted.instance));
         hosted.link.forget_sent();
         refresh_latency(hosted);
+        if reopen && let Err(why) = self.open_editor(instance) {
+            eprintln!("could not reopen the editor after replacing its plug-in ({why})");
+        }
         Ok(())
     }
 
@@ -767,7 +777,19 @@ impl State {
     fn restart_held(&mut self, instance: InstanceId) {
         let Ok(hosted) = self.hosted(instance) else { return };
         let bundle = hosted.bundle.clone();
-        let state = self.save_state(instance).unwrap_or_default();
+        let state = match self.save_state(instance) {
+            Ok(state) => state,
+            Err(PluginError::StillProcessing) => {
+                if let Ok(hosted) = self.hosted(instance) {
+                    hosted.notices.restart.store(true, Ordering::Release);
+                }
+                return;
+            }
+            Err(why) => {
+                eprintln!("kept the current plug-in because its state could not be saved ({why})");
+                return;
+            }
+        };
         if let Err(why) = self.swap_in(instance, &bundle, &state) {
             let Ok(hosted) = self.hosted(instance) else { return };
             if why == SWAP_WAITING {
@@ -973,7 +995,13 @@ fn answer_flush(hosted: &mut Hosted, saving: bool) -> Result<(), PluginError> {
         }
         _ => Duration::ZERO,
     };
-    let remaining = grace.saturating_sub(hosted.flush_since.get_or_insert_with(Instant::now).elapsed());
+    let serviced = hosted.notices.flushed.load(Ordering::Acquire);
+    let (last, since) = hosted.flush_since.get_or_insert_with(|| (serviced, Instant::now()));
+    if *last != serviced {
+        *last = serviced;
+        *since = Instant::now();
+    }
+    let remaining = grace.saturating_sub(since.elapsed());
     if !saving && !remaining.is_zero() {
         return Ok(());
     }
@@ -1034,6 +1062,10 @@ fn answer_flush(hosted: &mut Hosted, saving: bool) -> Result<(), PluginError> {
                     if !active.audio.access_shared_handler(|shared| Arc::ptr_eq(&shared.notices, notices)) {
                         link.parked.store(Some(active));
                         return None;
+                    }
+                    if notices.flushed.load(Ordering::Acquire) != serviced {
+                        link.parked.store(Some(active));
+                        return if saving { None } else { Some(Vec::new()) };
                     }
                     let asked = Notices::take(&notices.flush);
                     if Notices::take(&link.immediate) {

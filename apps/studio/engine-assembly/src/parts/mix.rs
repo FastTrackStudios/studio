@@ -193,6 +193,7 @@ pub(crate) struct Mix {
     /// Each trimmed track's trim (a fader of its own at the centre: one
     /// gain both sides, ramped as a fader is).
     pub(crate) trims: BTreeMap<TrackId, Fader>,
+    pub(crate) phases: BTreeMap<project_graph::PhaseRun, effect_slot::phase::Controller>,
     /// Each send's level and pan, applied (a fader of its own).
     pub(crate) sends: BTreeMap<routing::SendId, Fader>,
     /// Every strip's meter, as readers read them.
@@ -1455,6 +1456,11 @@ impl Mix {
         made: Option<&std::collections::BTreeSet<Effect>>,
         by_track: &document::ByTrack,
     ) {
+        for (run, control) in &mut self.phases {
+            if let Some((on, db, lanes)) = run.settings(project, strips::played) {
+                control.follow(on, db, lanes);
+            }
+        }
         let shared = |id: &Effect| made.is_some_and(|made| !made.contains(id));
         let rolling = self.transport_clock.sent().playing;
         let effects_span = tracing::info_span!("mix.effects", effects = self.effects.len()).entered();
@@ -2640,6 +2646,9 @@ impl Mix {
                 Role::PreFx(track) => {
                     self.pre_faders.remove(&track);
                 }
+                Role::Phase(run) => {
+                    self.phases.remove(&run);
+                }
                 Role::Trim(track) => {
                     self.trims.remove(&track);
                 }
@@ -2727,6 +2736,11 @@ impl Mix {
             Role::PreFx(track) => {
                 let (fader, processor) = StripFader::new(strips::PRE_FX, self.rate);
                 self.pre_faders.insert(track, Fader::new(fader));
+                self.graph.add(processor)
+            }
+            Role::Phase(run) => {
+                let (controller, processor) = effect_slot::phase::PhaseMix::new(self.rate);
+                self.phases.insert(run, controller);
                 self.graph.add(processor)
             }
             Role::Trim(track) => {

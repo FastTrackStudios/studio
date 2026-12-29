@@ -1,12 +1,7 @@
 //! What the pages decide, as plain values.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
-
 use effect_chains::Owner;
-use item::ItemId;
-use marker::{MarkId, Marker, MarkerAction, Region};
-use media::{Decoded, MediaId, MediaPeaks};
+use marker::{MarkId, MarkerAction, Region};
 use mixer::{Levels, MixerAction, StripId};
 use mixer_view_model::Edit;
 use parameters::{Normalized, ParameterId};
@@ -16,7 +11,6 @@ use routing::{RoutingAction, Send, SendId};
 use track::{Track, TrackAction, TrackId};
 use transport::TransportAction;
 
-use crate::arrange::{Block, Pinch, flags, in_sight, is_tap, lanes, shape, ticks, zoomed};
 use crate::bars::{is_light, landing, names, position};
 use crate::effect::{Graph, Shown};
 use crate::far::{Far, is_down};
@@ -293,89 +287,6 @@ fn a_fader_goes_as_far_as_the_finger_and_stops_at_its_ends() {
 }
 
 #[test]
-fn a_shut_group_is_one_lane_with_what_is_in_it() {
-    let mut item = item::Item::new(item::ItemId(1), KICK, "audio", 2.0, 4.0);
-    item.color = Some(0x20_40_60);
-    let project = after(a_song(), [item::ItemAction::AddItem { item }.into()]);
-    let open = lanes(&project, &BTreeSet::new());
-    assert_eq!(
-        open.iter().map(|lane| (lane.name.as_str(), lane.blocks.len())).collect::<Vec<_>>(),
-        [("Drums", 0), ("Kick", 1), ("Vox", 0), ("Vox mon", 0)]
-    );
-    let shut = lanes(&project, &BTreeSet::from([DRUMS]));
-    assert_eq!(
-        shut.iter().map(|lane| (lane.name.as_str(), lane.blocks.len())).collect::<Vec<_>>(),
-        [("Drums", 1), ("Vox", 0), ("Vox mon", 0)]
-    );
-    assert_eq!(shut[0].blocks[0].colour, "#204060", "the item's own, at its edge");
-    assert_eq!(
-        shut[0].ground.as_deref(),
-        Some(rows(&project, None, None)[0].colour.as_str()),
-        "on the group's"
-    );
-    assert!(open.iter().chain(&shut[1..]).all(|lane| lane.ground.is_none()));
-}
-
-#[test]
-fn only_what_is_in_sight_is_drawn_and_specks_as_one() {
-    let block = |start, length| Block {
-        start,
-        length,
-        colour: String::new(),
-        muted: false,
-        waves: Vec::new(),
-    };
-    let blocks = [block(0.0, 1.0), block(10.0, 0.1), block(10.1, 0.1), block(50.0, 1.0)];
-    assert_eq!(in_sight(&blocks, 5.0, 40.0, 10.0).len(), 1);
-    assert_eq!(in_sight(&blocks, 5.0, 40.0, 100.0).len(), 2);
-}
-
-#[test]
-fn bar_lines_thin_out_as_the_song_shrinks() {
-    let project = a_song();
-    let bars = |zoom| ticks(&project, 0.0, 16.0, zoom).into_iter().map(|(bar, _)| bar).collect::<Vec<_>>();
-    assert_eq!(bars(40.0), [1, 2, 3, 4, 5, 6, 7, 8]);
-    assert_eq!(bars(10.0), [1, 5]);
-    assert_eq!(zoomed(10.0, 0.01, 4.0), 4.0, "never smaller than the whole song");
-}
-
-#[test]
-fn what_is_between_two_fingers_stays_between_them() {
-    // At 10 px a second, scrolled to 100: 30 s is under the middle of a phone.
-    let pinch = Pinch::begin(80.0, 200.0, 100.0, 10.0);
-    let (zoom, left) = pinch.to(160.0, 200.0, 1.0);
-    assert_eq!((zoom, (left + 200.0) / zoom), (20.0, 30.0));
-    let (zoom, left) = pinch.to(160.0, 120.0, 1.0);
-    assert_eq!((left + 120.0) / zoom, 30.0, "and goes where they go");
-    assert_eq!(pinch.to(1.0, 200.0, 4.0), (4.0, 0.0), "the whole song at least");
-}
-
-#[test]
-fn a_press_that_stops_the_lanes_goes_nowhere() {
-    assert!(!is_tap(1_000.0, 950.0));
-    assert!(is_tap(1_000.0, 700.0));
-    assert!(is_tap(0.0, f64::NEG_INFINITY), "never moved");
-}
-
-#[test]
-fn a_marker_has_the_room_before_the_next() {
-    let add = |id, at| {
-        ProjectAction::from(MarkerAction::AddMarker {
-            marker: Marker::new(MarkId(id), at, "Fill"),
-        })
-    };
-    let project = after(ProjectState::default(), [add(1, 20.0), add(2, 10.0), add(3, 21.0)]);
-    let seen = |from, to| {
-        flags(&project, from, to, 10.0)
-            .into_iter()
-            .map(|(mark, room)| (mark.at, room))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(seen(0.0, 20.5), [(10.0, 98.0), (20.0, 30.0)], "one a thumb still finds");
-    assert_eq!(seen(20.5, 30.0), [(21.0, 220.0)]);
-}
-
-#[test]
 fn every_track_but_a_group_can_be_armed() {
     let project = after(a_song(), [MixerAction::SetRecordArm { id: VOX, armed: true }.into()]);
     let armed: Vec<_> = armables(&project).into_iter().map(|row| (row.name, row.armed)).collect();
@@ -430,66 +341,6 @@ fn a_drag_is_one_step_back_and_again() {
     history.step(true);
     let _ = after(project, history.step(true));
     assert!(history.step(true).is_empty());
-}
-
-#[test]
-fn a_shut_groups_waveform_is_the_loudest_of_its_recordings_each_where_it_plays() {
-    let recorded = |loud: f32| {
-        let mono = (0..48_000 * 4).map(|n| if n % 2 == 0 { loud } else { -loud }).collect();
-        Arc::new(MediaPeaks::of(&Decoded::new(48_000, 48_000, vec![mono])))
-    };
-    let known = |media: &MediaId| match media.0.as_str() {
-        "quiet.wav" => Some(recorded(0.25)),
-        "loud.wav" => Some(recorded(0.5)),
-        _ => None,
-    };
-    let add = |id, track, name: &str, at, gain| {
-        let audio = audio_item::AudioItem {
-            gain,
-            ..audio_item::AudioItem::new(name)
-        };
-        let item = audio.item(ItemId(id), track, at, 4.0);
-        item::ItemAction::AddItem { item }.into()
-    };
-    let project = after(
-        a_song(),
-        [
-            add(1, DRUMS, "quiet.wav", 0.0, 1.0),
-            add(2, KICK, "loud.wav", 2.0, 1.0),
-            add(3, KICK, "gone.wav", 0.0, 1.0),
-        ],
-    );
-    let shut = lanes(&project, &BTreeSet::from([DRUMS]));
-    let drawn = in_sight(&shut[0].blocks, 0.0, 10.0, 1.0);
-    assert_eq!((drawn.len(), drawn[0].waves.len()), (1, 3), "one block of three recordings");
-    let loudest = shape(&drawn[0], 0.0, 1.0, 6, known);
-    let near = |found: f32, wanted: f32| (found - wanted).abs() < 0.01;
-    for (found, wanted) in loudest.iter().zip([0.25, 0.25, 0.5, 0.5, 0.5, 0.5]) {
-        assert!(near(*found, wanted), "{loudest:?}");
-    }
-    assert!(
-        shape(&drawn[0], 0.0, 1.0, 6, |_| None).is_empty(),
-        "nothing known: no line that says silence"
-    );
-}
-
-/// A loop is drawn as it sounds: its recording again and again, not once
-/// with silence after it.
-#[test]
-fn a_looped_recording_is_drawn_the_whole_way_along() {
-    let one = (0..48_000).map(|n| if n % 2 == 0 { 0.5 } else { -0.5 }).collect();
-    let peaks = Arc::new(MediaPeaks::of(&Decoded::new(48_000, 48_000, vec![one])));
-    let drawn_as = |looped| {
-        let mut item = audio_item::AudioItem::new("beat.wav").item(ItemId(1), KICK, 0.0, 4.0);
-        item.loop_source = looped;
-        let project = after(a_song(), [item::ItemAction::AddItem { item }.into()]);
-        let shut = lanes(&project, &BTreeSet::from([DRUMS]));
-        let drawn = in_sight(&shut[0].blocks, 0.0, 10.0, 1.0);
-        shape(&drawn[0], 0.0, 1.0, 4, |_| Some(peaks.clone()))
-    };
-    let heard = |loudest: Vec<f32>| loudest.into_iter().map(|loud| loud > 0.45).collect::<Vec<_>>();
-    assert_eq!(heard(drawn_as(false)), [true, false, false, false], "it ends after its second");
-    assert_eq!(heard(drawn_as(true)), [true; 4]);
 }
 
 #[test]
