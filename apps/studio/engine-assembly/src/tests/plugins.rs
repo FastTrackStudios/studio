@@ -982,8 +982,14 @@ fn phase_folders_keep_real_inserts_and_their_delays_in_both_hosts() {
         click_track(&engine, 1);
         let gain = gain_slot(10, -6.);
         add(&engine, 1, if grouped { gain.phase(signal::Phase::Tone) } else { gain });
-        assert_eq!(engine.latency().unwrap(), sound::DELAY);
+        engine.wait_for_plugins(std::time::Duration::from_secs(60)).unwrap();
         let heard = from_the_start(&engine, 48000);
+        assert!(
+            matches!(statuses(&engine).as_slice(), [EffectStatus::Ready { latency: sound::DELAY, .. }]),
+            "{:?}",
+            statuses(&engine)
+        );
+        assert_eq!(engine.latency().unwrap(), sound::DELAY);
         assert!(heard.iter().any(|sample| sample.abs() > 1e-5));
         if grouped {
             engine
@@ -1001,11 +1007,15 @@ fn phase_folders_keep_real_inserts_and_their_delays_in_both_hosts() {
             let faded = left(engine.render_wav(48000).unwrap());
             let dry = dry(96000);
             let delayed = &dry[48000 - sound::DELAY as usize..];
-            assert!(faded[1024..].iter().zip(&delayed[1024..]).all(|(a, b)| a == b));
+            assert_eq!(
+                faded[1024..].iter().zip(&delayed[1024..]).position(|(a, b)| a != b),
+                None,
+                "sandbox {sandbox}"
+            );
         }
         heard
     };
-    for sandbox in [false, true] {
+    for sandbox in [true, false] {
         let flat = render(sandbox, false);
         let grouped = render(sandbox, true);
         assert_eq!(flat.iter().zip(&grouped).position(|(a, b)| a != b), None, "sandbox {sandbox}");

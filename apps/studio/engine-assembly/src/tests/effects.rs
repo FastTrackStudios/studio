@@ -2580,6 +2580,7 @@ fn phase_switch_fades_the_group_once_while_playing() {
     );
     add(&engine, 1, slot(11, "clap:com.example.gain").phase(signal::Phase::Tone));
     let from = 47 * 512;
+    engine.wait_for_plugins(std::time::Duration::from_secs(60)).unwrap();
     let first = from_the_start(&engine, from);
     run(
         &engine,
