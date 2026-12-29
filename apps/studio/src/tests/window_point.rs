@@ -218,9 +218,12 @@ fn what_is_soloed_is_said_beside_the_transport_and_cleared_there() {
     window.settle(100.0);
     let _ = window.pixels();
     let (left, _, wide, _) = window.find("[data-soloed=\"2\"]").expect("both are said");
-    let panels = window.find("[data-title-button=fx]").expect("the panels' buttons");
+    let panels = window.find("[data-title-button=editor]").expect("the panels' buttons");
     let back = window.find("[data-title-button=back]").expect("the transport");
-    assert!(left > panels.0 + panels.2 && left + wide < back.0, "between the panels and the transport");
+    assert!(
+        left > panels.0 + panels.2 && left + wide < back.0,
+        "between the panels and the transport"
+    );
     assert_eq!(window.find("[data-title-clock]"), Some(clock), "which stays where it is");
     let out = std::path::Path::new(crate::tests::target_tmpdir()).join("toolbars");
     std::fs::create_dir_all(&out).expect("a folder for the picture");
