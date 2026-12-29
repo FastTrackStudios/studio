@@ -28842,7 +28842,6 @@ dependencies = [
  "plugin-host-fake",
  "processor",
  "processor-conformance",
- "rtrb 0.4.1",
  "test-plugins",
  "time 26.12.3",
  "transport",
