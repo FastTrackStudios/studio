@@ -29,7 +29,6 @@ pub struct Signals {
     pub there: Signal<Option<SongThere>>,
     pub read: Signal<Option<Rc<SongRead>>>,
     pub came: Signal<u32>,
-    pub silent: Signal<bool>,
 }
 
 pub struct Sitting {
@@ -160,8 +159,10 @@ impl Sitting {
             looked_ms: Cell::new(0.0),
         });
         sitting.tell();
-        // Loaded again in the middle of it (a phone does, for its memory).
-        if let Some(key) = storage().and_then(|storage| storage.get_item(SAT_AT).ok()?) {
+        // Loaded again in the middle of it (a phone does, for its memory). At
+        // another address something else was asked for.
+        let at_it = crate::opening::Opening::from_page().setlist.as_deref().is_some_and(super::is);
+        if let Some(key) = storage().filter(|_| at_it).and_then(|storage| storage.get_item(SAT_AT).ok()?) {
             let again = Rc::clone(&sitting);
             spawn_forever(async move {
                 if again.look(&key).await.is_ok() {
@@ -273,15 +274,9 @@ impl Sitting {
         }
         self.now.borrow_mut().at = None;
         remember(None);
-        let Signals {
-            mut there,
-            mut read,
-            mut silent,
-            ..
-        } = self.signals;
+        let Signals { mut there, mut read, .. } = self.signals;
         there.set(None);
         read.set(None);
-        silent.set(false);
     }
 
     /// Call the computer `key`, and ask what it has once it answers.
@@ -654,17 +649,10 @@ impl Sitting {
                 _ => now.at.as_ref().map(|at| at.shown()),
             },
         };
-        let (mut known, mut silent) = (self.signals.known, self.signals.silent);
-        let quiet = now
-            .at
-            .as_ref()
-            .is_some_and(|at| at.now.borrow().song.is_some() && at.visit.sounds() != Some(true));
+        let mut known = self.signals.known;
         drop(now);
         if *known.peek() != next {
             known.set(next);
-        }
-        if *silent.peek() != quiet {
-            silent.set(quiet);
         }
     }
 }
@@ -760,6 +748,7 @@ impl Computer {
             inside: now.closed.is_some() || now.song.as_ref().is_some_and(|song| song.whole),
             closely: now.closely,
             sounds: sound.sounds,
+            waits_for_a_tap: now.song.is_some() && self.visit.sounds() != Some(true),
             direct: sound.direct,
             delay_ms: ms(sound.delay),
             round_trip_ms: ms(sound.round_trip),

@@ -48,6 +48,11 @@ fn capture() -> Vec<u8> {
 
 /// Both channels, the left then the right.
 fn render(block: BlockSpec) -> Vec<f32> {
+    render_seen(block, false).0
+}
+
+/// The same, with what its panel draws at the end when one looks at it.
+fn render_seen(block: BlockSpec, look: bool) -> (Vec<f32>, Vec<(String, Vec<f64>)>) {
     let preset = Preset {
         name: "nam".into(),
         inputs: 2,
@@ -73,6 +78,11 @@ fn render(block: BlockSpec) -> Vec<f32> {
     let (graph, report) = graph::build(&preset, &options);
     assert!(report.all_active(), "{:?}", report.blocks);
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let feeds = graph.feeds();
+    let [(id, shown)] = &feeds[..] else {
+        panic!("one block, not {}", feeds.len())
+    };
+    assert_eq!(id, "amp");
     let (mut controller, mut processor) = crate::processor_pair();
     let _ = processor.install(graph);
     let tau = std::f32::consts::TAU;
@@ -81,12 +91,15 @@ fn render(block: BlockSpec) -> Vec<f32> {
     let mut at = 0;
     while at < FRAMES {
         let end = (at + 300).min(FRAMES);
+        if look && at % 1500 == 600 {
+            drop(shown());
+        }
         processor.process(&mut [&mut left[at..end], &mut right[at..end]], 2, end - at, &[], &[]);
         at = end;
     }
     controller.collect();
     left.extend(right);
-    left
+    (left, if look { shown() } else { Vec::new() })
 }
 
 /// FNV-1a over the samples' bits.
@@ -127,4 +140,17 @@ fn an_old_nam_blocks_trims_play_as_before() {
     assert_eq!(hash(&render(nam(("input_db", 6.0), ("output_db", -4.5)))), old);
     // And the trims are heard: another value, another sound.
     assert_ne!(hash(&render(nam(("input_db", 0.0), ("output_db", -4.5)))), old);
+}
+
+/// Its panel reads the sound before and after it, and looking changes no
+/// sample.
+#[test]
+fn a_panel_that_looks_at_a_capture_changes_no_sample() {
+    let block = || nam(("input_db", 6.0), ("output_db", -4.5));
+    let (looked, feeds) = render_seen(block(), true);
+    assert_eq!(hash(&looked), hash(&render(block())));
+    for name in ["spectrum_input", "spectrum"] {
+        let (_, levels) = feeds.iter().find(|(feed, _)| feed == name).expect(name);
+        assert!(levels.iter().any(|db| *db > -40.0), "{name}: it was heard");
+    }
 }
