@@ -950,7 +950,7 @@ dependencies = [
 [[package]]
 name = "app-shell"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=bedba8b10ee0747690a7243d86a64c3eb8037517#bedba8b10ee0747690a7243d86a64c3eb8037517"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=8703a29344d5c48bf48cdbb7fb140abd065dbd95#8703a29344d5c48bf48cdbb7fb140abd065dbd95"
 dependencies = [
  "dioxus",
  "futures-channel",
@@ -965,7 +965,7 @@ dependencies = [
 [[package]]
 name = "app-shell-native"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=bedba8b10ee0747690a7243d86a64c3eb8037517#bedba8b10ee0747690a7243d86a64c3eb8037517"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=8703a29344d5c48bf48cdbb7fb140abd065dbd95#8703a29344d5c48bf48cdbb7fb140abd065dbd95"
 dependencies = [
  "anyrender",
  "anyrender_vello",
@@ -997,6 +997,8 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry 0.31.0",
  "tracing-subscriber",
+ "wayland-backend",
+ "wayland-client",
 ]
 
 [[package]]
@@ -8393,6 +8395,7 @@ dependencies = [
  "modulation",
  "modulation-dsp",
  "parameters",
+ "pitch",
  "plugin-input",
  "reverb",
  "serde_json",
@@ -8416,6 +8419,7 @@ dependencies = [
  "eq",
  "gate",
  "limiter",
+ "mic-modeling",
  "modulation",
  "nam",
  "pitch",
@@ -9671,7 +9675,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=d31e15a7fc084b595177d6d0899e2ccd228c8c35#d31e15a7fc084b595177d6d0899e2ccd228c8c35"
+source = "git+https://github.com/FastTrackStudios/frame?rev=1e98a0274bae4069dc779eef5b6b0c2963304d0d#1e98a0274bae4069dc779eef5b6b0c2963304d0d"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -15326,6 +15330,7 @@ dependencies = [
  "dioxus",
  "mixer",
  "mixer-view-model",
+ "routing",
  "tracing",
  "track",
 ]
@@ -15349,6 +15354,7 @@ dependencies = [
  "mixer-store",
  "mixer-view-model",
  "project",
+ "routing",
  "signal",
  "strip-art",
  "theme",
@@ -18949,6 +18955,7 @@ dependencies = [
  "frame",
  "gate",
  "limiter",
+ "mic-modeling",
  "modulation",
  "modulation-dsp",
  "nam",
@@ -22443,6 +22450,7 @@ dependencies = [
  "serde_json",
  "signal",
  "signal-dsp",
+ "tempfile",
  "test-plugins",
  "tracing",
  "tracing-subscriber",
@@ -22481,6 +22489,7 @@ dependencies = [
  "serde_json",
  "signal",
  "signal-dsp",
+ "studio-utils",
  "tracing",
  "vocal-leveling-dsp",
 ]
@@ -24374,7 +24383,6 @@ dependencies = [
  "sound-layers-engine",
  "sound-link",
  "sound-stream",
- "studio-utils",
  "sync",
  "synth",
  "synth-dsp",

@@ -1919,7 +1919,9 @@ static SHUT_ON_OPEN: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new
 
 /// The folders of `project` at the top level, named in `names` (any case,
 /// at any depth), or holding the whole of a chart (an item of their own
-/// with its text), that `seen` hasn't had yet, now in it.
+/// with its text), that `seen` hasn't had yet, now in it. A folder with the
+/// whole song in it stays open, and those in it are the top level: shut, the
+/// song would be one row.
 fn shut_on_open(project: &ProjectState, names: &[String], seen: &mut std::collections::HashSet<track::TrackId>) -> Vec<track::TrackId> {
     let tracks = project.tracks.all();
     let holds_chart = |track: track::TrackId| {
@@ -1928,11 +1930,23 @@ fn shut_on_open(project: &ProjectState, names: &[String], seen: &mut std::collec
             .on(track)
             .any(|item| item.data.contains_key(midi_conventions::chart::SOURCE))
     };
+    let inside = |folder: Option<track::TrackId>| tracks.iter().filter(move |track| track.parent == folder);
+    let mut top = None;
+    loop {
+        let mut rows = inside(top);
+        let (Some(only), None) = (rows.next(), rows.next()) else { break };
+        // A chart's row is the whole chart. Seen before, what's made in it
+        // since isn't for this to shut.
+        if inside(Some(only.id)).next().is_none() || holds_chart(only.id) || !seen.insert(only.id) {
+            break;
+        }
+        top = Some(only.id);
+    }
     tracks
         .iter()
-        .filter(|track| tracks.iter().any(|inside| inside.parent == Some(track.id)))
+        .filter(|track| inside(Some(track.id)).next().is_some())
         .filter(|track| {
-            track.parent.is_none() || names.iter().any(|name| name.eq_ignore_ascii_case(track.name.trim())) || holds_chart(track.id)
+            track.parent == top || names.iter().any(|name| name.eq_ignore_ascii_case(track.name.trim())) || holds_chart(track.id)
         })
         .filter(|track| seen.insert(track.id))
         .map(|track| track.id)
@@ -1989,6 +2003,43 @@ mod shut_tests {
                 *SHUT_ON_OPEN
             );
         }
+    }
+
+    /// A mix with one folder over all of it (a REAPER project's output
+    /// headroom) opened as one row.
+    #[test]
+    fn a_folder_with_the_whole_song_in_it_stays_open() {
+        let inside = |id: u64, name: &str, parent: Option<u64>| track::Track {
+            parent: parent.map(track::TrackId),
+            ..track::Track::new(track::TrackId(id), name)
+        };
+        let mut tracks = vec![
+            inside(1, "Headroom", None),
+            inside(2, "Drums", Some(1)),
+            inside(3, "Kick", Some(2)),
+            inside(4, "Vocals", Some(1)),
+            inside(5, "Lead", Some(4)),
+            inside(6, "Guide", Some(1)),
+        ];
+        let mut project = ProjectState {
+            tracks: track::Tracks::from_tracks(tracks.clone()),
+            ..ProjectState::default()
+        };
+        let mut seen = std::collections::HashSet::new();
+        assert_eq!(
+            shut_on_open(&project, &[], &mut seen),
+            [track::TrackId(2), track::TrackId(4)],
+            "a row for each family in it"
+        );
+        tracks.push(inside(7, "Snare", Some(6)));
+        project.tracks = track::Tracks::from_tracks(tracks.clone());
+        assert!(shut_on_open(&project, &[], &mut seen).is_empty(), "one made in it later stays open");
+        tracks.push(inside(8, "Another", None));
+        project.tracks = track::Tracks::from_tracks(tracks);
+        assert!(
+            shut_on_open(&project, &[], &mut seen).is_empty(),
+            "nor does it shut when it isn't the only one any more"
+        );
     }
 
     #[test]

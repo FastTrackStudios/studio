@@ -6,12 +6,17 @@ name "Amp"
 version 1.0.0
 author FastTrackStudios
 license CC-BY-4.0
-description "Every part of the amp simulator: the input into its capture and the output after it. The amp and its cabinet are files the block holds, not parameters."
+description "Every part of the amp: its capture and its cabinet, the sound before and after them, how hard it is driven and how loud it comes out."
 kind pro
 effect amp-sim
 schema 1
 document face.frame
-size (960 360)
+size (1040 660)
+
+sizes (
+    {place tablet, document tablet.frame, size (1180 820)}
+    {place strip, document strip.frame, size (94 96)}
+)
 
 controls {
     "amp/on" {
@@ -37,11 +42,12 @@ controls {
 }
 
 files {
-    "amp/choose_amp" { label "Amp capture", accepts (nam), state amp }
+    "amp/choose_amp" { label "Amp", accepts (nam), state amp }
     "amp/choose_cab" { label "Cabinet", accepts (wav), state cab }
 }
 
 meters {
-    "amp/in" input
+    "amp/before" spectrum_input
+    "amp/after" spectrum
     "amp/out" output
 }

@@ -12,6 +12,8 @@ kind = "ui"
 [dependencies]
 mixer-view-model.workspace = true
 mixer.workspace = true
+# Which send a hand is on.
+routing.workspace = true
 track.workspace = true
 dioxus.workspace = true
 tracing.workspace = true
