@@ -90,6 +90,8 @@ tracing.workspace = true
 sampler-bank.workspace = true
 nam-engine.workspace = true
 amp-sim-engine.workspace = true
+# The Signal home, where a chain's files are (`signal`).
+studio-utils.workspace = true
 guide-instrument.workspace = true
 # The built-ins' contracts: their parameters by name.
 reverb.workspace = true

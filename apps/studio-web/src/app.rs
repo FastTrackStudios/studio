@@ -70,6 +70,14 @@ fn reads_song(tab: Tab) -> bool {
     )
 }
 
+/// Whether the song is read again from tab `was` to `next`: the Session
+/// set's pages edit it, one copy between them, and every other page, and
+/// they when they're come back to, have what its file says.
+fn is_read_again(was: Option<Tab>, next: Option<Tab>) -> bool {
+    let edits = |tab: Option<Tab>| tab.and_then(Tab::set) == Some(launcher_model::navigation::TabSet::Session);
+    was != next && !(edits(was) && edits(next))
+}
+
 /// Why the page didn't open.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Refused {
@@ -514,7 +522,8 @@ pub fn Studio(ready: Ready) -> Element {
                 Some(_) => {}
                 None => order.set(None),
             }
-            if next.tab().is_some_and(reads_song) && (chart.peek().is_none() || was.song != next.song || was.top() != next.top()) {
+            let anew = was.song != next.song || was.top() != next.top() || is_read_again(was.tab(), next.tab());
+            if next.tab().is_some_and(reads_song) && (chart.peek().is_none() || anew) {
                 read_shown.clone()(&next);
             }
             if next.top().is_none() {
@@ -529,6 +538,8 @@ pub fn Studio(ready: Ready) -> Element {
     #[cfg(feature = "session-pages")]
     {
         let (gone_there, came, either) = (go.clone(), away.came, either.clone());
+        // Once: the next song that comes was pressed.
+        let was_on = use_hook(|| Rc::new(std::cell::Cell::new(crate::elsewhere::page_asked(&Opening::from_page()))));
         use_effect(move || {
             if came() == 0 {
                 return;
@@ -542,7 +553,11 @@ pub fn Studio(ready: Ready) -> Element {
             }
             let set = launcher_model::navigation::Opened::Setlist(setlist::SetlistId(elsewhere_view::SET.into()));
             let next = Where::at(launcher_model::navigation::Place::Home).within(crate::product::get().app);
-            gone_there.clone()(next.push(set).show_tab(Tab::Session));
+            gone_there.clone()(
+                next.push(set)
+                    .show_tab(Tab::Session)
+                    .show_tab(was_on.take().unwrap_or(Tab::Session)),
+            );
         });
         let (go, read, read_shown) = (go.clone(), away.read, read_shown.clone());
         use_effect(move || {
@@ -970,8 +985,14 @@ pub fn Studio(ready: Ready) -> Element {
     };
     #[cfg(feature = "session-pages")]
     let on_play = {
-        let act = act.clone();
+        let (act, listen) = (act.clone(), listen.clone());
         use_callback(move |()| {
+            let Some(id) = library::setlist_of(&at.peek().stack) else { return };
+            // The library's: the song shown, whichever of the set was on.
+            if !crate::elsewhere::is(&id.0) {
+                let n = at.peek().song;
+                return listen.clone()(&id, n);
+            }
             // Read before acting: acting writes the position.
             let on = position.peek().playing;
             act.clone()(match on {
@@ -1031,17 +1052,16 @@ pub fn Studio(ready: Ready) -> Element {
                 };
                 rsx! {
                     div { style: "position:absolute; inset:0;",
-                        match line.filter(|_| !touched) {
-                            Some(line) => rsx! {
-                                crate::elsewhere::Over { project, playhead, playing, progress: progress.clone(), line, on_play, on_seek: seek }
-                                div { style: "position:absolute; inset:{crate::elsewhere::OVER_PX}px 0 0 0;", crate::split::Split { chunk: crate::split::Chunk::Session(props) } }
-                            },
-                            None => rsx! {
-                                crate::split::Split { chunk: crate::split::Chunk::Session(props) }
-                                if !touched {
-                                    launcher_view::ModeSwitch { mode: mode(), on_mode: set_mode }
+                        if touched {
+                            crate::split::Split { chunk: crate::split::Chunk::Session(props) }
+                        } else {
+                            crate::strip::Strip { project, playhead, playing: playing && seconds() >= 0.0, progress: progress.clone(), on_play, on_seek: seek,
+                                match line {
+                                    Some(line) => rsx! { crate::elsewhere::Line { line } },
+                                    None => rsx! { launcher_view::ModeSwitch { mode: mode(), on_mode: set_mode } },
                                 }
-                            },
+                            }
+                            div { style: "position:absolute; inset:{crate::strip::STRIP_PX}px 0 0 0;", crate::split::Split { chunk: crate::split::Chunk::Session(props) } }
                         }
                     }
                 }

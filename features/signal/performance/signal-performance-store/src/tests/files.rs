@@ -1,6 +1,6 @@
 //! Profiles, setups, captures and presets on disk.
 
-use crate::{Files, home, load_profile, load_setup, profile_path, save_profile, save_setup, setup_path};
+use crate::{Files, home, load_profile, load_setup, play_from, profile_path, save_profile, save_setup, setup_path};
 use signal_performance::{PerformAction, RigFiles, presets::BlockPreset, setup::owners_default};
 
 fn starter() -> signal_performance::Profile {
@@ -25,6 +25,24 @@ fn a_setup_saved_then_loaded_round_trips() {
     let setup = owners_default();
     save_setup(&path, &setup).unwrap();
     assert_eq!(load_setup(&path).unwrap(), setup);
+}
+
+#[test]
+fn an_input_switched_by_hand_is_kept_beside_the_rest_of_the_setup() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("setup.json");
+    let mut setup = owners_default();
+    setup.rig_index = 1;
+    save_setup(&path, &setup).unwrap();
+    play_from(&path, "X-Touch INT", true).unwrap();
+    play_from(&path, "Stage 88", false).unwrap();
+    play_from(&path, "X-Touch INT", false).unwrap();
+    setup.ports = [("X-Touch INT".into(), false), ("Stage 88".into(), false)].into();
+    assert_eq!(load_setup(&path).unwrap(), setup);
+
+    std::fs::write(&path, "not a setup").unwrap();
+    assert!(play_from(&path, "Stage 88", true).is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "not a setup", "left alone");
 }
 
 /// His tuned profile is where signal-live kept it: these paths must not move.

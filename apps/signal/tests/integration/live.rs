@@ -227,6 +227,16 @@ fn an_agent_drives_the_window_and_every_refusal_says_why() {
         Err(LiveError::NoSuchPatch { .. })
     ));
 
+    // A MIDI input switched on, and one that isn't there.
+    let play_from = |port: &str| LiveAction::PlayFrom {
+        port: port.into(),
+        on: true,
+    };
+    let state = must(&desktop, play_from("faders"));
+    let on = [json!({ "port": "Keys", "on": true }), json!({ "port": "Faders", "on": true })];
+    assert_eq!(state["keyboards"], json!(on));
+    assert!(matches!(ask(&desktop, play_from("Organ")), Err(LiveError::NoSuchPort { .. })));
+
     // Unload: the sound stops.
     let unloaded = must(&desktop, LiveAction::UnloadRig);
     assert_eq!(unloaded["rig"]["rig"], "unloaded", "{unloaded}");

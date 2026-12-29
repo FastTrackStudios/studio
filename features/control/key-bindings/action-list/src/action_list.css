@@ -1,68 +1,47 @@
-/* The Action List (action-list): Session's panel palette, as the Track
-   Manager and the bays have it. */
+/* The Action List (action-list), in the colours of Session's windows
+   (window-parts' README). */
 .fts-al {
   position: relative; width: 100%; height: 100%;
   display: flex; flex-direction: column; min-width: 0; min-height: 0;
-  background: #18191c; color: #e5e7eb; font-size: 12px;
+  background: #16171a; color: #e8e9ec; font-size: 13px;
 }
-.fts-al-head, .fts-al-bar {
-  flex: none; height: 34px; display: flex; align-items: center; gap: 8px;
-  padding: 0 10px; border-bottom: 1px solid #2a2c31;
-}
-.fts-al-title { flex: none; font-weight: 600; margin-right: 6px; }
-.fts-al-spacer { flex: 1 1 auto; }
-.fts-al-tab { flex: none; padding: 4px 10px; border-radius: 6px; color: #8b9099; cursor: pointer; }
-.fts-al-tab.on { background: #26282e; color: #e5e7eb; }
-.fts-al-filter {
-  flex: 0 1 280px; min-width: 100px; height: 24px; padding: 0 8px;
-  border-radius: 6px; border: 1px solid #2a2c31; background: #1d1e22;
-  color: #e5e7eb; font-size: 12px;
-}
-.fts-al-filter:focus { border-color: #2f6fea; outline: none; }
-.fts-al-check { flex: none; display: flex; align-items: center; gap: 4px; color: #8b9099; }
-.fts-al-count { flex: none; color: #8b9099; }
-.fts-al-rows { flex: 1 1 0; min-height: 0; overflow-y: scroll; }
-.fts-al-more { padding: 10px 12px; color: #5d6169; }
+.fts-al-head, .fts-al-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; }
+.fts-al-head { padding: 8px 10px 0; }
+.fts-al-bar { padding: 8px 10px; gap: 14px; border-bottom: 1px solid #2a2c31; }
+.fts-al-spacer { flex: 1 1 0; }
+.fts-al-count { flex: none; color: #969eab; font-size: 12px; font-variant-numeric: tabular-nums; }
+.fts-al-rows { flex: 1 1 0; min-height: 0; overflow-y: scroll; padding: 4px; }
+.fts-al-more { padding: 10px 12px; color: #969eab; }
 
-.fts-al-row {
-  min-height: 28px; display: flex; align-items: center; gap: 8px;
-  padding: 2px 10px; border-bottom: 1px solid #1f2024;
-}
-.fts-al-row:hover { background: #202126; }
-.fts-al-name {
-  flex: 0 0 300px; min-width: 0; overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; font-family: ui-monospace, Menlo, monospace; font-size: 11px;
-}
-.fts-al-effect { flex: none; width: 62px; color: #5d6169; font-size: 10px; }
-.fts-al-effect.destroys { color: #d97757; }
-.fts-al-keys { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.fts-al-row { min-height: 30px; display: flex; align-items: center; gap: 10px; padding: 3px 6px 3px 8px; border-radius: 6px; }
+.fts-al-row:hover { background: #202226; }
+.fts-al-row.lit { background: #22395f; }
+.fts-al-name { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 10px; overflow: hidden; }
+.fts-al-said { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fts-al-program { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #969eab; font-size: 11px; }
+.fts-al-keys { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
+.fts-al-acts { flex: none; width: 112px; display: flex; align-items: center; justify-content: flex-end; gap: 4px; opacity: 0; }
+.fts-al-row:hover .fts-al-acts, .fts-al-row.lit .fts-al-acts { opacity: 1; }
 .fts-al-chip {
-  display: flex; align-items: center; gap: 4px; height: 20px; padding: 0 2px 0 7px;
-  border-radius: 4px; background: #26282e; border: 1px solid #2f3238;
-  font-family: ui-monospace, Menlo, monospace; font-size: 11px;
+  position: relative; flex: none; display: flex; align-items: center; height: 22px; padding: 0 16px;
+  border-radius: 5px; background: #26282d; border: 1px solid #2a2c31; color: #e8e9ec; font-size: 12px; white-space: nowrap;
 }
-.fts-al-chip.yours { border-color: #2f6fea; }
-.fts-al-chip-x { padding: 0 4px; color: #8b9099; cursor: pointer; }
-.fts-al-chip-x:hover { color: #e5e7eb; }
-.fts-al-add { height: 20px; padding: 0 7px; display: flex; align-items: center; border-radius: 4px; color: #8b9099; cursor: pointer; }
-.fts-al-add:hover { background: #26282e; color: #e5e7eb; }
+.fts-al-chip.yours { border-color: #3b82f6; }
+.fts-al-chip-x { position: absolute; top: 0; right: 0; width: 16px; text-align: center; line-height: 20px; color: #969eab; opacity: 0; cursor: pointer; }
+.fts-al-chip-x.back { right: auto; left: 0; }
+.fts-al-chip:hover .fts-al-chip-x { opacity: 1; }
+.fts-al-chip-x:hover { color: #ffffff; }
 .fts-al-capture {
-  height: 20px; padding: 0 8px; display: flex; align-items: center; border-radius: 4px;
-  border: 1px solid #2f6fea; color: #e5e7eb; outline: none;
+  height: 22px; padding: 0 8px; display: flex; align-items: center; border-radius: 5px;
+  border: 1px solid #3b82f6; color: #e8e9ec; font-size: 12px; outline: none;
 }
-.fts-al-button {
-  flex: none; height: 22px; padding: 0 9px; display: flex; align-items: center;
-  border-radius: 5px; background: #26282e; color: #e5e7eb; cursor: pointer;
-}
-.fts-al-button:hover { background: #30333a; }
-
 .fts-al-place { padding: 6px 0 8px; border-bottom: 1px solid #2a2c31; }
 .fts-al-place-name { padding: 4px 10px 6px; font-weight: 600; }
 .fts-al-mouse { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 10px 2px 22px; min-height: 26px; }
-.fts-al-held { flex: none; width: 120px; color: #8b9099; }
-.fts-al-does { flex: none; min-width: 120px; padding: 2px 8px; border-radius: 4px; background: #1d1e22; border: 1px solid #2a2c31; cursor: pointer; }
-.fts-al-does.yours { border-color: #2f6fea; }
+.fts-al-held { flex: none; width: 120px; color: #969eab; }
+.fts-al-does { flex: none; min-width: 120px; padding: 2px 8px; border-radius: 5px; background: #111214; border: 1px solid #2a2c31; cursor: pointer; }
+.fts-al-does.yours { border-color: #3b82f6; }
 .fts-al-offers { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 4px 128px; }
-.fts-al-offer { padding: 2px 8px; border-radius: 4px; background: #26282e; color: #c9ccd2; cursor: pointer; }
-.fts-al-offer:hover { background: #30333a; }
-.fts-al-offer.on { background: #22314f; color: #e5e7eb; }
+.fts-al-offer { padding: 2px 8px; border-radius: 5px; background: #26282d; color: #e8e9ec; cursor: pointer; }
+.fts-al-offer:hover { background: #31343a; }
+.fts-al-offer.on { background: #22395f; color: #e8e9ec; }

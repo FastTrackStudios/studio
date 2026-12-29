@@ -59,6 +59,8 @@ mod signal;
 mod split;
 #[cfg(feature = "lights-pages")]
 mod stage_link;
+#[cfg(feature = "session-pages")]
+mod strip;
 
 pub use product::Product;
 

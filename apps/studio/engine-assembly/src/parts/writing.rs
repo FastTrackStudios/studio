@@ -1153,12 +1153,8 @@ impl Engine {
             return Some(f64::from(u8::from(block.bypass)));
         }
         let has = listed.get(place as usize)?;
-        // Kept by its name, or by its place.
-        let set = block
-            .params
-            .get(&signal::parameter_key(&has.id))
-            .or_else(|| block.params.get(&place.to_string()));
-        Some(has.normalize(set.copied().unwrap_or(has.default)).get())
+        let set = block.held(&listed, place as usize);
+        Some(has.normalize(set.unwrap_or(has.default)).get())
     }
 
     /// A strip's volume or pan, or an effect's parameter, about to be touched in a writing mode with

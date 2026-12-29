@@ -232,6 +232,7 @@ dependencies = [
  "key-bindings",
  "keyboard-focus",
  "serde_json",
+ "window-parts",
 ]
 
 [[package]]
@@ -21719,6 +21720,7 @@ dependencies = [
  "audio-item",
  "comp",
  "comping",
+ "delay",
  "dioxus",
  "effect-chains",
  "eq",
@@ -21731,6 +21733,7 @@ dependencies = [
  "parameters",
  "progress-view-model",
  "project",
+ "reverb",
  "routing",
  "signal",
  "song-key",
@@ -22383,6 +22386,7 @@ dependencies = [
  "launcher-model",
  "limiter-engine",
  "media",
+ "midi",
  "midi-device",
  "midi-ports",
  "modulation-engine",
@@ -22420,6 +22424,8 @@ dependencies = [
  "song-base-project",
  "song-key",
  "sound-card",
+ "synth-dsp",
+ "synth-engine",
  "tempfile",
  "tempo-map",
  "time 26.12.3",
@@ -22496,6 +22502,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "held-notes",
  "midi",
  "note-range",
  "parameters",
@@ -22743,6 +22750,7 @@ dependencies = [
  "signal-performance",
  "signal-performance-conformance",
  "signal-performance-fake",
+ "synth",
  "transient",
  "unison",
 ]
@@ -22848,6 +22856,7 @@ dependencies = [
  "eq-engine",
  "gate-engine",
  "limiter-engine",
+ "midi",
  "modulation-engine",
  "nam-engine",
  "parameters",
@@ -22864,6 +22873,8 @@ dependencies = [
  "signal-engine",
  "signal-performance",
  "signal-rig-link",
+ "synth-dsp",
+ "synth-engine",
  "time 26.12.3",
  "transient-engine",
  "unison-engine",
@@ -24254,6 +24265,7 @@ dependencies = [
  "wgpu 30.0.2",
  "wgpu_context",
  "which-key",
+ "window-parts",
  "workspace",
 ]
 
@@ -24362,6 +24374,7 @@ dependencies = [
  "sound-layers-engine",
  "sound-link",
  "sound-stream",
+ "studio-utils",
  "sync",
  "synth",
  "synth-dsp",
@@ -24648,6 +24661,7 @@ dependencies = [
  "strip-meter",
  "studio-config",
  "studio-mcp",
+ "studio-utils",
  "surface-host",
  "sync",
  "synth",
@@ -29991,6 +30005,15 @@ name = "winapi-x86_64-pc-windows-gnu"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
+
+[[package]]
+name = "window-parts"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "dioxus-ssr",
+ "keyboard-focus",
+]
 
 [[package]]
 name = "windows"
