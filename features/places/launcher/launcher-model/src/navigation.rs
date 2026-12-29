@@ -806,6 +806,19 @@ impl Where {
             .find(|tab| tab.set() == Some(set) && top.tabs().contains(tab))
     }
 
+    /// Where a thumb's Session pages lead besides themselves (their foot has
+    /// only those): the app's other sets, and More's pages that aren't among
+    /// them. The Overview is Back's.
+    pub fn beside_session(&self) -> Vec<(&'static str, crate::Press)> {
+        let sets = self
+            .sets()
+            .into_iter()
+            .filter(|set| !matches!(set, TabSet::Session | TabSet::Overview));
+        let sets = sets.map(|set| (set.name(), crate::Press::Tab(set.main())));
+        let more = self.app.more().iter().filter(|more| !matches!(more, More::Session | More::Mixer));
+        sets.chain(more.map(|more| (more.name(), crate::Press::More(*more)))).collect()
+    }
+
     /// The pill's sets: the top's that this app has.
     pub fn sets(&self) -> Vec<TabSet> {
         let sets: Vec<TabSet> = self

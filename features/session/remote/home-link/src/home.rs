@@ -30,6 +30,9 @@ use crate::{DONE, NOT_LET_IN, PATIENCE, frame};
 
 /// What the device with this key may do.
 pub type May = Arc<dyn Fn(EndpointId) -> Rights + Send + Sync>;
+/// Told what the device with this key says it's called, once a line. It may
+/// take its time.
+pub type Called = Arc<dyn Fn(EndpointId, &str) + Send + Sync>;
 
 /// How often the desk is told how the transport and the meters are.
 const TELLS: Duration = Duration::from_millis(40);
@@ -37,18 +40,21 @@ const TELLS: Duration = Duration::from_millis(40);
 const ANYWAY: Duration = Duration::from_secs(1);
 /// Asks answered at once, for one desk.
 const AT_ONCE: usize = 4;
+/// The longest a name is, in bytes.
+const MOST_NAME: usize = 1024;
 
 /// Answers every desk. Clone it to share it.
 #[derive(Clone)]
 pub struct Home {
     house: Arc<dyn House>,
     may: May,
+    called: Called,
 }
 
 impl Home {
     #[must_use]
-    pub fn new(house: Arc<dyn House>, may: May) -> Home {
-        Home { house, may }
+    pub fn new(house: Arc<dyn House>, may: May, called: Called) -> Home {
+        Home { house, may, called }
     }
 
     /// See to `connection`, which asked for [`crate::DESK`], until it ends.
@@ -66,6 +72,7 @@ impl Home {
                 () = self.tell(sending, &done, refusals) => {}
                 () = self.hear(who, receiving, &done, &refused) => {}
                 () = self.asked(who, &connection) => {}
+                () = self.named(who, &connection) => {}
             }
             self.house.hands_off();
         }
@@ -120,6 +127,19 @@ impl Home {
                 Err(_) => return,
             }
         }
+    }
+
+    /// Its name, which may not be the one it was paired by. The line goes on
+    /// without one: a device from before this says none.
+    async fn named(&self, who: EndpointId, connection: &Connection) {
+        if let Ok(mut receiving) = connection.accept_uni().await
+            && let Some(name) = frame::read(&mut receiving, MOST_NAME).await
+            && let Ok(name) = String::from_utf8(name)
+        {
+            let called = Arc::clone(&self.called);
+            tokio::task::spawn_blocking(move || called(who, &name));
+        }
+        std::future::pending::<()>().await;
     }
 
     async fn asked(&self, who: EndpointId, connection: &Connection) {
