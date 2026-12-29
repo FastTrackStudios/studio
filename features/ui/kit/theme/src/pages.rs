@@ -20,7 +20,7 @@
 //! arguments (`arg:ink`, Frame's); the view draws its content there.
 
 use std::fmt;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use frame::theme::runtime::{Fields, Rgba, Schema, TextAlign, TextRun, Theme, Value};
 use kurbo::{Affine, Point, Rect};
@@ -31,7 +31,7 @@ use kurbo::{Affine, Point, Rect};
 pub use frame::theme::runtime::Canvas;
 
 use crate::look::Color;
-use crate::spec;
+use crate::spec::{self, Moving};
 
 mod svg;
 
@@ -134,8 +134,21 @@ static FTS: LazyLock<Pages> =
 #[derive(Clone)]
 pub struct Pages {
     themes: Vec<Arc<Theme>>,
+    /// What they were compiled from, and with less of them live
+    /// ([`Pages::moving`]), once asked for.
+    from: Arc<Source>,
     /// Why the pack's pages didn't layer over FTS's, when they didn't.
     pub layering: Option<String>,
+}
+
+/// A pack's files (label and markup) and its mode, and its pages compiled
+/// with only what moves by itself live.
+#[derive(Default)]
+struct Source {
+    files: Vec<(String, String)>,
+    mode: Option<String>,
+    metered: OnceLock<Vec<Arc<Theme>>>,
+    ridden: OnceLock<Vec<Arc<Theme>>>,
 }
 
 impl PartialEq for Pages {
@@ -167,21 +180,61 @@ impl Pages {
     /// # Errors
     /// The pack's own files don't compile.
     pub fn compile(files: &[(&str, &str)], mode: Option<&str>) -> Result<Pages, String> {
+        let (themes, layering) = Self::themes(files, mode, &SCHEMA, || FTS.themes[0].clone())?;
+        let owned = files.iter().map(|(label, markup)| ((*label).to_owned(), (*markup).to_owned()));
+        let from = Arc::new(Source {
+            files: owned.collect(),
+            mode: mode.map(str::to_owned),
+            ..Source::default()
+        });
+        Ok(Pages { themes, from, layering })
+    }
+
+    /// These pages with only `what` live ([`spec::Moving`]): for a view whose
+    /// still parts are kept by all their other fields ([`Values::still_key`]),
+    /// so that a moving meter paints the meter and not the buttons beside it.
+    /// Compiled the first time they are asked for; these pages themselves
+    /// should that fail.
+    #[must_use]
+    pub fn moving(&self, what: Moving) -> Pages {
+        let once = match what {
+            Moving::Meters => &self.from.metered,
+            Moving::Ridden => &self.from.ridden,
+        };
+        let themes = once.get_or_init(|| {
+            let files: Vec<(&str, &str)> = self
+                .from
+                .files
+                .iter()
+                .map(|(label, markup)| (label.as_str(), markup.as_str()))
+                .collect();
+            let below = || Pages::fts().moving(what).themes[0].clone();
+            Self::themes(&files, self.from.mode.as_deref(), &what.schema(), below)
+                .map_or_else(|_| self.themes.clone(), |(themes, _)| themes)
+        });
+        Pages {
+            themes: themes.clone(),
+            ..self.clone()
+        }
+    }
+
+    /// The themes of a pack's files over FTS's, compiled for `schema`, and why
+    /// they didn't layer when they didn't: then `below` is FTS's own.
+    fn themes(
+        files: &[(&str, &str)],
+        mode: Option<&str>,
+        schema: &Schema,
+        below: impl FnOnce() -> Arc<Theme>,
+    ) -> Result<(Vec<Arc<Theme>>, Option<String>), String> {
         let mut layered: Vec<(&str, &str)> = fts_theme::FILES.to_vec();
         layered.extend_from_slice(files);
         let joined = |errors: Vec<frame::theme::runtime::Diagnostic>| errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
-        match Theme::from_sources(&layered, SCHEMA.clone(), mode) {
-            Ok(theme) => Ok(Pages {
-                themes: vec![Arc::new(theme)],
-                layering: None,
-            }),
+        match Theme::from_sources(&layered, schema.clone(), mode) {
+            Ok(theme) => Ok((vec![Arc::new(theme)], None)),
             Err(over) if !files.is_empty() => {
                 // The pack's pages alone, then FTS's for what it lacks.
-                let own = Theme::from_sources(files, SCHEMA.clone(), mode).map_err(joined)?;
-                Ok(Pages {
-                    themes: vec![Arc::new(own), FTS.themes[0].clone()],
-                    layering: Some(joined(over)),
-                })
+                let own = Theme::from_sources(files, schema.clone(), mode).map_err(joined)?;
+                Ok((vec![Arc::new(own), below()], Some(joined(over))))
             }
             Err(errors) => Err(joined(errors)),
         }
@@ -488,6 +541,13 @@ impl Values {
         })
     }
 
+    /// [`Values::key`] without the meters: what a recording of a page's still
+    /// parts is kept by where only the meters are live ([`Pages::moving`]).
+    #[must_use]
+    pub fn still_key(&self) -> String {
+        self.key_where(|slot| crate::spec::FIELDS.get(slot).is_none_or(|field| !Moving::Meters.has(field.name)))
+    }
+
     fn key_where(&self, keep: impl Fn(usize) -> bool) -> String {
         use std::fmt::Write as _;
         let mut out = String::with_capacity(64);
@@ -743,7 +803,8 @@ mod tests {
                     assert_eq!(rect.x0, 78.);
                     assert_eq!(places.target("best-comp").unwrap().x0 - rect.x1, 4.);
                 }
-                assert!(rect.height() >= 24. && rect.y0 >= 30. && rect.y1 <= size.1, "{id} {rect:?}");
+                let switches = places.target("mute").unwrap();
+                assert!(rect.height() >= 20. && rect.y0 >= switches.y1 && rect.y1 <= size.1, "{id} {rect:?}");
                 let (before, _) = svg.split_once(&format!(">{label}</text>")).unwrap();
                 assert!(before.rsplit_once("<text").unwrap().1.contains("rgb(244,244,245)"));
             }
@@ -751,7 +812,7 @@ mod tests {
     }
 
     #[test]
-    fn track_switches_share_a_line_without_covering_the_name_or_the_second_row() {
+    fn track_switches_share_a_line_beside_the_name_or_under_it_and_leave_the_last_line() {
         let pages = Pages::fts();
         let fields = Values::new().flag("ui.recording", true).num("row.lead", 56.);
         for height in [26., 36., 58., 70.] {
@@ -760,12 +821,16 @@ mod tests {
             let arm = target("arm");
             let mute = target("mute");
             let solo = target("solo");
-            assert!(arm.x1 <= target("name").x0 && mute.x1 <= solo.x0 && solo.x1 <= 343.);
+            let name = target("name");
+            assert!(mute.x1 <= solo.x0 && solo.x1 <= 343.);
             for rect in [arm, mute, solo] {
                 assert_eq!(rect.size(), kurbo::Size::new(24., 24.));
-                assert_eq!(rect.y0, target("name").y0);
-                assert!(rect.y1 <= height.min(30.));
+                assert_eq!(rect.y0, arm.y0);
+                assert!(rect.intersect(name).is_zero_area(), "{height}: {rect:?} on {name:?}");
+                assert!(rect.y1 <= height.min(38.));
             }
+            // From 40 on the name has a line of its own over them.
+            assert_eq!(name.y1 <= arm.y0, height >= 40., "{height}: {name:?}");
         }
     }
 
@@ -782,8 +847,9 @@ mod tests {
             let input = places.target("input").unwrap();
             assert_eq!(monitor.x0, 78.);
             assert!(monitor.x1 < input.x0);
-            assert_eq!(monitor.height(), 24.);
-            assert_eq!(input.height(), 24.);
+            for rect in [monitor, input] {
+                assert!(rect.height() >= 20. && rect.y0 >= places.target("mute").unwrap().y1);
+            }
             assert_eq!(input.x1, if automation { 262. } else { 286. });
         }
     }

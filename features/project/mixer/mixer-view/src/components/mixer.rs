@@ -223,7 +223,7 @@ pub fn MixerPanel(
                 });
                 mixer_canvas::Strip {
                     guid: track.guid.clone(),
-                    key: hash_of(&values.static_key()),
+                    key: hash_of(&values.still_key()),
                     values,
                     step,
                 }
