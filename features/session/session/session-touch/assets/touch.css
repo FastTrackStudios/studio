@@ -126,12 +126,12 @@
 .st-arr { flex: 1 1 0; min-height: 0; position: relative; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; scrollbar-width: none; border-top: 1px solid var(--rule-soft); }
 .st-arr::-webkit-scrollbar { display: none; }
 .st-canvas { position: relative; }
-.st-ruler { position: sticky; top: 0; z-index: 3; height: 64px; background: var(--desk); }
-.st .st-ruler button { position: absolute; top: 0; height: 36px; overflow: hidden; white-space: nowrap; text-align: left; padding: 0 8px; border-radius: 6px; font-size: 14px; font-weight: 700; background: color-mix(in srgb, var(--c) 60%, var(--desk)); border-right: 2px solid var(--desk); }
-.st-ruler .tick { position: absolute; top: 38px; height: 26px; padding-left: 5px; border-left: 1px solid var(--rule); font-size: 12px; font-weight: 600; color: var(--ink-3); line-height: 26px; pointer-events: none; }
-.st .st-ruler .mark { top: 38px; height: 24px; z-index: 1; padding: 0 6px; font-size: 12px; border-radius: 0 6px 6px 0; border: 0; border-left: 3px solid var(--c); background: var(--surface-2); }
+.st-ruler { position: sticky; top: 0; z-index: 6; height: 84px; background: var(--desk); }
+.st .st-ruler button { position: absolute; top: 0; height: 42px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; padding: 0 8px; border-radius: 8px; font-size: 14px; font-weight: 700; background: color-mix(in srgb, var(--c) 60%, var(--desk)); border-right: 2px solid var(--desk); }
+.st-ruler .tick { position: absolute; top: 44px; height: 40px; padding-left: 5px; border-left: 1px solid var(--rule); font-size: 13px; font-weight: 600; color: var(--ink-3); line-height: 40px; pointer-events: none; }
+.st .st-ruler .mark { top: 44px; height: 38px; z-index: 1; padding: 0 10px 0 8px; font-size: 13px; border-radius: 0 8px 8px 0; border: 0; border-left: 3px solid var(--c); background: var(--surface-2); }
 .st-lane { position: absolute; left: 0; right: 0; border-bottom: 1px solid var(--rule-soft); }
-.st-lane .nm { position: sticky; left: 0; z-index: 2; display: inline-flex; align-items: center; height: 24px; max-width: 150px; margin: 3px 0 0 4px; padding: 0 8px; border-radius: 7px; background: rgba(5,8,15,.82); font-size: 13px; font-weight: 650; }
+.st-lane .nm { position: sticky; left: 0; z-index: 5; display: inline-flex; align-items: center; height: 24px; max-width: 150px; margin: 3px 0 0 4px; padding: 0 8px; border-radius: 7px; background: rgba(5,8,15,.82); font-size: 13px; font-weight: 650; }
 .st-lane .nm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-item { position: absolute; top: 2px; bottom: 2px; border-radius: 5px; background: color-mix(in srgb, var(--c) 42%, var(--surface)); border-left: 2px solid var(--c); }
 .st-item.muted { opacity: .35; }
@@ -140,6 +140,9 @@
 .st-head-line { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; z-index: 4; pointer-events: none; left: 0; }
 .st-zoom { position: absolute; right: 12px; bottom: calc(var(--st-foot) + 86px); z-index: 5; display: flex; gap: 6px; }
 .st .st-zoom button { min-width: 52px; height: 52px; padding: 0 14px; border-radius: 26px; background: var(--pill); border: 1px solid var(--rule); font-weight: 700; display: flex; align-items: center; justify-content: center; }
+/* A finger has the other one to zoom with. */
+.st .st-zoom .mouse { display: none; }
+@media (hover: hover) and (pointer: fine) { .st .st-zoom .mouse { display: flex; } }
 .st .st-zoom button[aria-pressed=true] { color: var(--accent-hover); border-color: var(--accent); }
 
 /* Record: arm by the row, what was taken under it. */

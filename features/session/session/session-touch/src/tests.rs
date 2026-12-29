@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use item::ItemId;
-use marker::{MarkId, MarkerAction, Region};
+use marker::{MarkId, Marker, MarkerAction, Region};
 use media::{Decoded, MediaId, MediaPeaks};
 use mixer::{Levels, MixerAction, StripId};
 use mixer_view_model::Edit;
@@ -14,7 +14,7 @@ use routing::{RoutingAction, Send, SendId};
 use track::{Track, TrackAction, TrackId};
 use transport::TransportAction;
 
-use crate::arrange::{Block, in_sight, lanes, shape, ticks, zoomed};
+use crate::arrange::{Block, Pinch, flags, in_sight, is_tap, lanes, shape, ticks, zoomed};
 use crate::far::{Far, is_down};
 use crate::mix::{Goes, buses, dragged, goes, meter, rows, set_gain};
 use crate::places::{Spot, left_at, spots};
@@ -192,6 +192,35 @@ fn bar_lines_thin_out_as_the_song_shrinks() {
     assert_eq!(bars(40.0), [1, 2, 3, 4, 5, 6, 7, 8]);
     assert_eq!(bars(10.0), [1, 5]);
     assert_eq!(zoomed(10.0, 0.01, 4.0), 4.0, "never smaller than the whole song");
+}
+
+#[test]
+fn what_is_between_two_fingers_stays_between_them() {
+    // At 10 px a second, scrolled to 100: 30 s is under the middle of a phone.
+    let pinch = Pinch::begin(80.0, 200.0, 100.0, 10.0);
+    let (zoom, left) = pinch.to(160.0, 200.0, 1.0);
+    assert_eq!((zoom, (left + 200.0) / zoom), (20.0, 30.0));
+    let (zoom, left) = pinch.to(160.0, 120.0, 1.0);
+    assert_eq!((left + 120.0) / zoom, 30.0, "and goes where they go");
+    assert_eq!(pinch.to(1.0, 200.0, 4.0), (4.0, 0.0), "the whole song at least");
+}
+
+#[test]
+fn a_press_that_stops_the_lanes_goes_nowhere() {
+    assert!(!is_tap(1_000.0, 950.0));
+    assert!(is_tap(1_000.0, 700.0));
+    assert!(is_tap(0.0, f64::NEG_INFINITY), "never moved");
+}
+
+#[test]
+fn a_marker_has_the_room_before_the_next() {
+    let add = |id, at| ProjectAction::from(MarkerAction::AddMarker {
+        marker: Marker::new(MarkId(id), at, "Fill"),
+    });
+    let project = after(ProjectState::default(), [add(1, 20.0), add(2, 10.0), add(3, 21.0)]);
+    let seen = |from, to| flags(&project, from, to, 10.0).into_iter().map(|(mark, room)| (mark.at, room)).collect::<Vec<_>>();
+    assert_eq!(seen(0.0, 20.5), [(10.0, 98.0), (20.0, 30.0)], "one a thumb still finds");
+    assert_eq!(seen(20.5, 30.0), [(21.0, 220.0)]);
 }
 
 #[test]

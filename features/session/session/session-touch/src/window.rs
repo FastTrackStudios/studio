@@ -1,7 +1,7 @@
 //! The pages drawn as the phone app draws them (Blitz), over a made-up
 //! band's song, and touched. `SESSION_TOUCH_SHOTS=<folder>` keeps the pictures.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use dioxus::prelude::*;
@@ -11,6 +11,7 @@ use mixer::{Levels, StripId};
 use project::ProjectState;
 use timeline_view_model::Edit;
 use track::TrackId;
+use transport::TransportAction;
 
 use crate::{Far, Page, SetSong, Touch, TouchSession};
 
@@ -23,6 +24,8 @@ const TOKENS: &str = ":root { --desk:#05080f; --surface:#0e141d; --surface-2:#17
 thread_local! {
     // layout:allow(static) what a test's window made of the presses, read after
     static NOW: RefCell<(ProjectState, Vec<Edit>)> = RefCell::default();
+    // layout:allow(static) the page's clock, ms
+    static CLOCK: Cell<f64> = const { Cell::new(0.0) };
 }
 
 #[component]
@@ -88,7 +91,7 @@ fn Held(page: Page, wide: bool, #[props(default)] far: Option<Far>) -> Element {
             of: shaped,
             version: known.into(),
         }),
-        now_ms: || 0.0,
+        now_ms: || CLOCK.get(),
     });
     let width = f64::from(if wide { TABLET.0 } else { PHONE.0 });
     rsx! {
@@ -252,6 +255,43 @@ fn a_thumbs_way_over_the_mixer_moves_no_fader() {
     }
     window.up((x + 70.0, y - 99.0), 20.0);
     assert_eq!(NOW.with_borrow(|now| now.1.len()), 0);
+}
+
+#[test]
+fn only_a_press_on_the_arrangement_goes_to_a_place() {
+    let sought = || {
+        NOW.with_borrow(|now| {
+            let seek = |edit: &Edit| match edit {
+                Edit::Transport(TransportAction::Seek { seconds }) => Some(*seconds),
+                _ => None,
+            };
+            now.1.iter().filter_map(seek).collect::<Vec<_>>()
+        })
+    };
+    NOW.with_borrow_mut(|now| now.1.clear());
+    let mut window = opened(Page::Arrange, false);
+    let (x, y) = window.middle("[data-touch-lane=Kick]").map(|(_, y)| (200.0, y)).expect("a lane");
+    // The lanes moved along with a finger, and up.
+    for (across, up) in [(-14.0, 0.0), (0.0, -14.0)] {
+        CLOCK.set(CLOCK.get() + 1_000.0);
+        window.down((x, y), CLOCK.get());
+        for n in 1..10_u8 {
+            window.move_to((x + across * f32::from(n), y + up * f32::from(n)), true, 10.0);
+        }
+        window.up((x + across * 9.0, y + up * 9.0), CLOCK.get());
+        window.settle(CLOCK.get());
+        assert_eq!(sought(), [0.0; 0]);
+        // A press straight after only stops them.
+        window.down((x, y), CLOCK.get());
+        window.up((x, y), CLOCK.get() + 10.0);
+        window.settle(CLOCK.get());
+        assert_eq!(sought(), [0.0; 0]);
+    }
+    CLOCK.set(CLOCK.get() + 1_000.0);
+    window.down((x, y), CLOCK.get());
+    window.up((x, y), CLOCK.get() + 10.0);
+    window.settle(CLOCK.get());
+    assert_eq!(sought().len(), 1, "a press goes there");
 }
 
 #[test]

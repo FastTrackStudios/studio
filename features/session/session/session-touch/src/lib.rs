@@ -101,6 +101,8 @@ pub fn TouchSession(
     use_context_provider(|| Shows(shows));
     let bus = use_signal(|| None);
     use_context_provider(|| mix::Into(bus));
+    let kept = arrange::use_kept();
+    use_context_provider(|| kept);
     let down = far::use_gate();
     let place = play::use_place();
     use_context_provider(|| place);
