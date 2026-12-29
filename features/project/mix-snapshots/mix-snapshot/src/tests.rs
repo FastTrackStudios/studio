@@ -1032,9 +1032,10 @@ fn a_recall_bypasses_the_effects_added_since() {
     ]);
     let with = song.snapshot(None, None);
     assert!(!same(&kept, &with));
-    song.recall(&kept, None);
+    assert_eq!(song.recall(&kept, None).switched_off, [BlockId(9)], "and it says which");
     let now = song.snapshot(None, None);
     assert!(!now.fx[&BlockId(9)].enabled);
+    assert!(song.recall(&kept, None).switched_off.is_empty(), "it's off already");
     assert!(same(&kept, &now), "it sounds as it did");
     song.recall(&with, None);
     assert!(same(&with, &song.snapshot(None, None)), "and the later mix has it");

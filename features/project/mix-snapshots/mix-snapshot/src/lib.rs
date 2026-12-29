@@ -412,6 +412,8 @@ pub struct Recall {
     /// (state, parameters, on or off).
     pub changes: Vec<Change>,
     pub missing: Vec<Missing>,
+    /// The effects on now that were added since: bypassed by `changes`.
+    pub switched_off: Vec<BlockId>,
 }
 
 /// The actions that put `snapshot` back onto `mix`: only its scope, only
@@ -540,8 +542,9 @@ fn on_and_off(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
         };
         for layer in &owned.chain.lanes {
             for block in layer.blocks.iter().filter(|block| !block.bypass) {
-                let added = block.id.parse().is_ok_and(|id| !snapshot.fx.contains_key(&BlockId(id)));
-                if added {
+                let id = block.id.parse().ok().map(BlockId);
+                if let Some(id) = id.filter(|id| !snapshot.fx.contains_key(id)) {
+                    out.switched_off.push(id);
                     out.changes.push(on(ChainAction::BypassBlock {
                         layer: layer.name.clone(),
                         block: block.id.clone(),
