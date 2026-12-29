@@ -38,6 +38,9 @@ pub struct Ready {
     pub link_for: Option<Option<people::PersonKey>>,
     /// Nobody is signed in: the issuer to sign in with, and the way back.
     pub sign_in: Option<(SignIn, String)>,
+    /// The account this browser is put on, for the person's other computers,
+    /// and the way back.
+    pub account: Option<(SignIn, String)>,
 }
 
 impl PartialEq for Ready {
@@ -106,6 +109,13 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         false => browser::config().await,
     };
     let link = opening.share.clone().map(|(org, token)| ShareLink { org: OrgId(org), token });
+    #[cfg(feature = "session-pages")]
+    let on_account = config.as_ref().and_then(|config| {
+        let server = crate::elsewhere::account(config.account.as_deref(), &browser::origin())?;
+        Some((server, config.callback.clone()))
+    });
+    #[cfg(not(feature = "session-pages"))]
+    let on_account = None;
     // `/demo`: the live sandbox the deploy names, joined with no sign-in (src/demo.rs).
     let sandbox = match (opening.demo, &config) {
         (true, Some(config)) => match &config.demo {
@@ -119,6 +129,10 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         Some(config) => {
             // The issuer coming back: the code traded, the page goes back where it began.
             if studio_web_assembly::sign_in::is_callback(&config.callback) {
+                #[cfg(feature = "session-pages")]
+                if crate::elsewhere::came_back(on_account.as_ref()).await {
+                    return Err("Signed in: going back…".into());
+                }
                 studio_web_assembly::sign_in::finish(&config.callback, &browser::home()).await?;
                 return Err("Signed in: going back…".into());
             }
@@ -278,6 +292,7 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         shared,
         link_for,
         sign_in,
+        account: on_account,
     })
 }
 
@@ -328,6 +343,7 @@ pub fn Studio(ready: Ready) -> Element {
         sandbox,
         shared,
         sign_in,
+        account,
         ..
     } = ready;
     use_hook(|| {
@@ -345,7 +361,7 @@ pub fn Studio(ready: Ready) -> Element {
     };
     // A song on another of this person's computers plays there.
     #[cfg(feature = "session-pages")]
-    let away = crate::elsewhere::use_away();
+    let away = crate::elsewhere::use_away(account);
     #[cfg(feature = "session-pages")]
     let either = use_hook(|| Rc::new(crate::elsewhere::Either::new(player, away.clone())));
     #[cfg(feature = "session-pages")]
