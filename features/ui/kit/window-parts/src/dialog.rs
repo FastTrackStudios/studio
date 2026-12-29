@@ -56,7 +56,7 @@ pub fn Dialog(
                 closes(&event, onclose);
             },
             div { class: "fts-w-box", role: "dialog", aria_label: "{title}", style: "width:{width}px; max-height:88%;", ..attributes,
-                Head { title, onclose, {beside} }
+                Head { title: title.clone(), onclose, {beside} }
                 {children}
             }
         }
@@ -87,7 +87,7 @@ pub fn Corner(
             },
             onkeydown: move |event| closes(&event, onclose),
             ..attributes,
-            Head { title, onclose, {beside} }
+            Head { title: title.clone(), onclose, {beside} }
             {children}
         }
     }
