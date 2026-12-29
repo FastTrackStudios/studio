@@ -312,7 +312,8 @@ pub fn switched<'a>(project: &ProjectState, which: Switch, controls: impl IntoIt
     lanes_up(changes)
 }
 
-/// `changes`, and the arrangement's lanes brought up when they show one.
+/// `changes`, and the arrangement's lanes brought up when they show one:
+/// after them, as only the edits a list starts with are one step together.
 fn lanes_up(changes: Vec<AutomationAction>) -> Vec<Action> {
     let shows = changes.iter().any(|change| {
         matches!(
@@ -321,11 +322,7 @@ fn lanes_up(changes: Vec<AutomationAction>) -> Vec<Action> {
         )
     });
     let lanes = shows.then_some(TimelineAction::ShowAllAutomation { on: true });
-    lanes
-        .into_iter()
-        .map(Action::from)
-        .chain(changes.into_iter().map(Action::from))
-        .collect()
+    changes.into_iter().map(Action::from).chain(lanes.map(Action::from)).collect()
 }
 
 /// A line's name pressed: its lane shown, and its track the one selected.

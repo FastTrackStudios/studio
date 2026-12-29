@@ -111,7 +111,7 @@ fn one_switch_does_one_lane_and_the_headings_all_of_them_as_one_step() {
     // The one that's hidden is shown; then all are, and all go.
     assert_eq!(
         switched(&song, Switch::Show, all.iter().copied()),
-        [lanes_up.clone(), shown(2, true)]
+        [shown(2, true), lanes_up.clone()]
     );
     assert_eq!(switched(&song, Switch::Show, [all[0]]), [shown(1, false)]);
     let clear = switched(&song, Switch::Clear, all.iter().copied());
@@ -126,7 +126,7 @@ fn one_switch_does_one_lane_and_the_headings_all_of_them_as_one_step() {
     let pan = controls(&lines)[0];
     let made = switched(&song, Switch::Arm, [pan]);
     assert!(
-        matches!(&made[..], [first, Action::Automation(AutomationAction::Automate { address, .. })] if *first == lanes_up && *address == pan.address),
+        matches!(&made[..], [Action::Automation(AutomationAction::Automate { address, .. }), then] if *then == lanes_up && *address == pan.address),
         "{made:?}"
     );
     assert!(switched(&song, Switch::Bypass, [pan]).is_empty());
