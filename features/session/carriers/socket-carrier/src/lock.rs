@@ -42,7 +42,7 @@ const CLOSING: &str = "closing";
 
 /// How long a relay may take to answer at its door: one that's there does
 /// in under a millisecond, on a busy computer in some more.
-const KNOCK: Duration = Duration::from_secs(2);
+const KNOCK: Duration = Duration::from_secs(1);
 
 /// How often a closing host is looked at again.
 const LOOK: Duration = Duration::from_millis(50);
@@ -288,6 +288,7 @@ pub fn claim(folder: &Path, socket: &Path) -> io::Result<Claim> {
         closing: false,
     };
     let mut took_over = None;
+    let mut held = 0;
     // Each round either takes the lock, finds a live host, or clears a
     // stale lock (one at most per round): a few rounds settle any race.
     for _ in 0..8 {
@@ -316,8 +317,12 @@ pub fn claim(folder: &Path, socket: &Path) -> io::Result<Claim> {
                 match lease.try_lock() {
                     Ok(()) => {}
                     Err(fs::TryLockError::WouldBlock) => {
-                        if let Some(live) = hosted(folder) {
-                            return Ok(Claim::Join(live));
+                        // Someone else may only be looking at it, or be just
+                        // taking it: asked again before it's called held.
+                        held += 1;
+                        if held < 3 {
+                            std::thread::sleep(LOOK / 5);
+                            continue;
                         }
                         if let Some(there) = there.filter(Holder::is_here) {
                             return Err(io::Error::new(
