@@ -2,12 +2,12 @@
 //! person's among that session's, edited like any other. The transport is
 //! that computer's as it is heard here, and a move of it is sent there.
 
-use std::rc::Rc;
+use std::{collections::VecDeque, rc::Rc};
 
 use carrier::{CarrierRef, To};
 use home_machine::{
     desk::{News, Say},
-    effects::{Feeds, Looks, Reading},
+    effects::{Feeds, Looks, Question, Reading},
     heard::Far,
 };
 use mixer::{Levels, StripId};
@@ -63,8 +63,8 @@ pub struct Song {
     seen: session_people::Seen,
     far: Far,
     looks: Looks,
-    /// The effects that computer is to be asked about.
-    into: Option<Vec<u64>>,
+    /// The questions that computer is to be asked about its effects.
+    into: VecDeque<Question>,
     presence_changed: bool,
     sent_presence_ms: f64,
     heartbeat_ms: f64,
@@ -102,7 +102,7 @@ impl Song {
             seen: session_people::Seen::default(),
             far: Far::default(),
             looks: Looks::default(),
-            into: None,
+            into: VecDeque::new(),
             presence_changed: false,
             sent_presence_ms: now_ms,
             heartbeat_ms: now_ms,
@@ -124,6 +124,7 @@ impl Song {
     pub fn line_is_new(&mut self) {
         self.far.starts_again();
         self.looks.starts_again();
+        self.into.clear();
         self.lost = self.link.unheard;
     }
 
@@ -168,9 +169,7 @@ impl Song {
     /// drawn, as often as it's drawn.
     pub fn effect_feeds(&mut self, slot: u64, now_ms: f64) -> Option<Feeds> {
         // Not by the loudspeaker's clock: it stands still while there's none.
-        if let Some(slots) = self.looks.look(slot, (now_ms * FRAMES) as u64) {
-            self.into = Some(slots);
-        }
+        self.into.extend(self.looks.look(slot, (now_ms * FRAMES) as u64));
         let (moment, now) = self.way.heard();
         // Nothing new for a quarter of a second: it's silent.
         let silent = u64::from(self.way.rate().hz()) / 4;
@@ -178,15 +177,16 @@ impl Song {
         self.looks.shown(slot, heard)
     }
 
-    /// The effects to ask that computer about now, all in one question; what
-    /// it answers, or that it doesn't, is for [`Song::shows_effects`].
-    pub fn looks_into(&mut self) -> Option<Vec<u64>> {
-        self.into.take()
+    /// What to ask that computer about its effects now; what it answers, or
+    /// that it doesn't, is for [`Song::shows_effects`].
+    pub fn looks_into(&mut self) -> Option<Question> {
+        self.into.pop_front()
     }
 
-    /// What the effects asked about show; none when that computer doesn't say.
-    pub fn shows_effects(&mut self, reading: Option<Reading>) {
-        self.looks.hear(reading);
+    /// What the effects asked about in question `number` show; none when that
+    /// computer doesn't say.
+    pub fn shows_effects(&mut self, number: u64, reading: Option<Reading>) {
+        self.looks.hear(number, reading);
     }
 
     /// A drag begins or ends: what it does is one step of undo.

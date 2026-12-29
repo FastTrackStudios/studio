@@ -30,7 +30,7 @@ use actions::{Action, ActionError, Refusal};
 use audio::AudioBuffer;
 use home_machine::{
     desk::{Hand, News, Say},
-    effects::{Feeds, Looks, Reading},
+    effects::{Feeds, Looks, Question, Reading},
     heard::Far,
 };
 use media::{Built, MediaError, MediaId, MediaPeaks};
@@ -49,11 +49,11 @@ pub trait Away: Send + Sync {
     /// A recording is being looked at, and home hasn't said yet what it looks
     /// like: asked for once. Quick, for a window asks as it draws.
     fn look_at(&self, media: &MediaId);
-    /// The effects of `slots` are being looked at: ask what they show. The
-    /// answer, or that there's none, is what
+    /// Effects are being looked at: ask what they show. The answer, or that
+    /// there's none, is what
     /// [`home_shows_effects`](crate::Engine::home_shows_effects) is told.
     /// As quick.
-    fn look_into(&self, slots: Vec<u64>);
+    fn look_into(&self, question: Question);
 }
 
 /// Shared by whatever of the engine answers for home.
@@ -152,8 +152,8 @@ impl Elsewhere {
     pub(crate) fn effect_feeds(&self, slot: u64) -> Option<Option<Feeds>> {
         self.with(|now| {
             let clock = now.hearing.as_ref()?.now();
-            if let Some(slots) = now.looks.look(slot, clock) {
-                now.away.look_into(slots);
+            if let Some(question) = now.looks.look(slot, clock) {
+                now.away.look_into(question);
             }
             let heard = now.heard();
             now.looks.shown(slot, heard)
@@ -455,9 +455,10 @@ impl crate::Engine {
         self.elsewhere.version.fetch_add(1, Ordering::AcqRel);
     }
 
-    /// What the effects asked about show, home says; none that it doesn't.
-    pub fn home_shows_effects(&self, reading: Option<Reading>) {
-        self.elsewhere.with(|now| now.looks.hear(reading));
+    /// What the effects asked about in question `number` show, home says;
+    /// none that it doesn't.
+    pub fn home_shows_effects(&self, number: u64, reading: Option<Reading>) {
+        self.elsewhere.with(|now| now.looks.hear(number, reading));
     }
 
     /// Another song is open at home: its recordings may have the last one's names.
@@ -538,7 +539,7 @@ mod tests {
         down: AtomicBool,
         said: Mutex<Vec<Say>>,
         looked: Mutex<BTreeMap<String, u32>>,
-        into: Mutex<Vec<Vec<u64>>>,
+        into: Mutex<Vec<Question>>,
     }
 
     impl Away for Line {
@@ -549,8 +550,8 @@ mod tests {
         fn look_at(&self, media: &MediaId) {
             *self.looked.lock().unwrap().entry(media.0.clone()).or_default() += 1;
         }
-        fn look_into(&self, slots: Vec<u64>) {
-            self.into.lock().unwrap().push(slots);
+        fn look_into(&self, question: Question) {
+            self.into.lock().unwrap().push(question);
         }
     }
 
@@ -608,13 +609,17 @@ mod tests {
         engine.hear_home(spare, hearing);
         let read = || engine.effect_feeds(7).unwrap();
         assert!(read().is_none() && read().is_none());
-        assert_eq!(*line.into.lock().unwrap(), [[7]], "one question at a time");
+        let asked = Question { number: 1, slots: vec![7] };
+        assert_eq!(*line.into.lock().unwrap(), [asked], "one question till home has answered");
         let shows = |clock: u64, level: f64| {
             let feeds = Packed::of(&[("input".to_owned(), vec![level])]);
-            engine.home_shows_effects(Some(Reading {
-                clock,
-                effects: vec![(7, Some(feeds))],
-            }));
+            engine.home_shows_effects(
+                1,
+                Some(Reading {
+                    clock,
+                    effects: vec![(7, Some(feeds))],
+                }),
+            );
         };
         (0..4).for_each(|n| feed.give(packet(9_000 + n * 64)));
         heard.fill(0, &mut [0.0; 128]);

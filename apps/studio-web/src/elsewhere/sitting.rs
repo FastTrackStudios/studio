@@ -11,6 +11,7 @@ use dioxus::prelude::*;
 use drive_access::SignIn;
 use elsewhere_view::{Account, Do, Known, Line, Pairing, Shapes, Song, There, Way};
 use home_machine::desk::{News, Offered, Open, Say};
+use home_machine::effects::Question;
 use launcher_model::SongSheet;
 use session::{Author, DeviceId, DeviceKind, PersonId};
 use sound_stream::Moment;
@@ -756,13 +757,15 @@ fn ask_what_they_look_like(visit: &Rc<Visit>, song: &Taken) {
     }
 }
 
-/// The effects drawn asked about, once the last answer is here.
+/// The effects drawn asked about, when it's time to.
 fn ask_what_effects_show(visit: &Rc<Visit>, song: &Rc<RefCell<Song>>) {
-    let Some(slots) = song.borrow_mut().looks_into() else { return };
+    let Some(Question { number, slots }) = song.borrow_mut().looks_into() else {
+        return;
+    };
     let (visit, song) = (Rc::clone(visit), Rc::clone(song));
     spawn_forever(async move {
         let reading = visit.effects_show(slots).await;
-        song.borrow_mut().shows_effects(reading);
+        song.borrow_mut().shows_effects(number, reading);
     });
 }
 
