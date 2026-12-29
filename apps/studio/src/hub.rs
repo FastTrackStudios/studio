@@ -368,6 +368,11 @@ impl Hub {
         self.opening.is_some()
     }
 
+    /// What's opening inside the windows now; empty with nothing.
+    pub(crate) fn opening_name(&self) -> &str {
+        self.opening.as_ref().map_or("", crate::opening::InWindow::name)
+    }
+
     /// Whether the windows still wait for what's opening: the load is laid
     /// over them till they have the song.
     pub fn windows_wait(&self) -> bool {

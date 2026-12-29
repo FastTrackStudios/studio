@@ -195,24 +195,39 @@ fn a_song_an_agent_opens_is_read_beside_the_window_and_its_folder_is_held() {
         shots: None,
     };
     let slot = Slot { inbox, window: 0 };
-    // What it answers, and the frames the window drew meanwhile.
-    let mut ask = |opened: &mut Opened, action: ProjectFileAction| {
-        let request = actions::Request {
-            by: author(1),
-            action: action.into(),
-        };
+    let run = |action: actions::Action| agent_socket::Host::run(&host, None, actions::Request { by: author(1), action });
+    let serve = |opened: &mut Opened| {
+        let screen = opened.screen.clone();
+        opened.window.in_runtime(|| slot.serve(&screen, &screen.platform))
+    };
+    // What it answers, and the frames the window drew meanwhile; and what's
+    // answered to those asked before the first of them.
+    let during = |opened: &mut Opened, action: ProjectFileAction, others: Vec<actions::Action>| {
         std::thread::scope(|scope| {
-            let answered = scope.spawn(|| agent_socket::Host::run(&host, None, request));
-            let mut frames = 0;
+            let answered = scope.spawn(|| run(action.into()));
+            let (mut frames, mut others, mut said) = (0, others, Vec::new());
             while !answered.is_finished() {
-                let screen = opened.screen.clone();
-                let served = opened.window.in_runtime(|| slot.serve(&screen, &screen.platform));
+                let served = serve(opened);
                 let hub = opened.room.hub.clone();
-                frames += usize::from(served == 0 && hub.borrow().opening_in_window());
+                let opening = hub.borrow().opening_in_window();
+                let before_a_frame = if opening { std::mem::take(&mut others) } else { Vec::new() };
+                for other in before_a_frame {
+                    let run = &run;
+                    let other = scope.spawn(move || run(other));
+                    while !other.is_finished() {
+                        serve(opened);
+                    }
+                    said.push(other.join().unwrap());
+                }
+                frames += usize::from(served == 0 && opening);
                 opened.frame();
             }
-            (answered.join().unwrap(), frames)
+            (answered.join().unwrap(), frames, said)
         })
+    };
+    let ask = |opened: &mut Opened, action: ProjectFileAction| {
+        let (answer, frames, _) = during(opened, action, Vec::new());
+        (answer, frames)
     };
     let open = |path: &Path| ProjectFileAction::OpenSession {
         name: None,
@@ -226,11 +241,43 @@ fn a_song_an_agent_opens_is_read_beside_the_window_and_its_folder_is_held() {
     assert!(in_another, "{refused:?}");
     assert_eq!(home.locks.held().as_deref(), river.parent());
 
-    let (answer, frames) = ask(&mut opened, open(shore.parent().unwrap()));
+    // An edit then would go with the song on its way out, a new song take
+    // the place of the one coming.
+    let others = vec![
+        mixer::MixerAction::SetVolume {
+            id: mixer::StripId::Master,
+            gain: 0.5,
+        }
+        .into(),
+        ProjectFileAction::NewSession(project_file::NewSong::default()).into(),
+    ];
+    let (answer, frames, said) = during(&mut opened, open(shore.parent().unwrap()), others);
     assert_eq!(answer.unwrap(), Some(serde_json::json!({ "done": "done" })));
     assert!(frames > 0, "the window drew while it was read");
+    assert_eq!(said.len(), 2);
+    for said in said {
+        let not_yet = matches!(said, Err(actions::Refusal::ProjectFile(ProjectFileError::NotYet { .. })));
+        assert!(not_yet, "{said:?}");
+    }
     assert_eq!(opened.tracks(), ["Loud drums"], "and has it once it's answered");
     assert_eq!(home.locks.held().as_deref(), shore.parent());
+
+    // By another path to it, it's no other Studio's.
+    #[cfg(unix)]
+    {
+        let link = root.path().join("Shore link");
+        std::os::unix::fs::symlink(shore.parent().unwrap(), &link).unwrap();
+        home.locks.take(&link).unwrap();
+        assert_eq!(home.locks.held().as_deref(), shore.parent());
+    }
+
+    // Saved elsewhere, that folder is the one held.
+    let elsewhere = songs.join("Shore, later");
+    let save_as = ProjectFileAction::SaveSession {
+        to: Some(elsewhere.display().to_string()),
+    };
+    ask(&mut opened, save_as).0.unwrap();
+    opened.until("it's held there", |_| home.locks.held().as_deref() == Some(&*elsewhere));
 
     // A new one has no folder yet: the last one's is anybody's.
     let (answer, _) = ask(&mut opened, ProjectFileAction::NewSession(project_file::NewSong::default()));

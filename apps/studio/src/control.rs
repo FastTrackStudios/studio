@@ -238,6 +238,8 @@ impl Slot {
         for job in jobs {
             let before = platform.studio.borrow().published_version();
             let answer = match job.ask {
+                Ask::Run(request) if let Some(why) = opens_first(&request.action, platform) => Answer::Ran(Err(why)),
+                Ask::Apart(_, _, true) if let Some(why) = replaces_the_song(platform) => Answer::Apart(Err(why), None),
                 Ask::HistoryReady(disk) => Answer::HistoryReady(platform.studio.borrow().song(), screen.history_wait(disk)),
                 Ask::InsertSong => Answer::InsertSong(Box::new(platform.studio.borrow().state())),
                 Ask::Inserts(before, actions) => {
@@ -352,8 +354,31 @@ fn is_another_song(action: &actions::Action) -> bool {
     use project_file::ProjectFileAction as File;
     matches!(
         action,
-        actions::Action::ProjectFile(File::NewSession(_) | File::OpenAsItsOwnSong { .. })
+        actions::Action::ProjectFile(File::NewSession(_) | File::OpenAsItsOwnSong { .. } | File::ImportOldSession { .. })
     )
+}
+
+/// Why `action` can't be done while a song is opening: an edit would be made
+/// on the song on its way out, and be gone with it; another song would take
+/// the place of the one coming, the folder held being that one's.
+fn opens_first(action: &actions::Action, platform: &Platform) -> Option<Refusal> {
+    let edits = action.is_document_edit() || matches!(action, actions::Action::History(_));
+    if edits {
+        return replaces_the_song(platform);
+    }
+    let hub = platform.hub.as_ref().filter(|_| is_another_song(action))?.borrow();
+    hub.opening_in_window().then(|| still_opening(hub.opening_name()))
+}
+
+/// The refusal of an edit while the song open is about to be another.
+fn replaces_the_song(platform: &Platform) -> Option<Refusal> {
+    let hub = platform.hub.as_ref()?.borrow();
+    hub.engine_is_opening().then(|| still_opening(hub.opening_name()))
+}
+
+fn still_opening(name: &str) -> Refusal {
+    let why = format!("{name} is still opening: ask again once it's open");
+    Refusal::ProjectFile(project_file::ProjectFileError::NotYet { why })
 }
 
 /// The song `action` opens in place of the one open, where the window has

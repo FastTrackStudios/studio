@@ -263,6 +263,8 @@ impl FolderLocks {
                 self.locks().coming = Some((folder.to_path_buf(), lock));
                 Ok(())
             }
+            // The song open, by another path to its folder.
+            studio_assembly::FolderClaim::Join(host) if host.socket == socket => Ok(()),
             studio_assembly::FolderClaim::Join(host) => Err(is_elsewhere(folder, &host)),
         }
     }

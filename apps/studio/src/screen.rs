@@ -3830,6 +3830,13 @@ impl Screen {
                 self.saving_since.set(None);
                 saving.set(false);
             }
+            // Saved elsewhere, the song is in that folder from here on.
+            if matches!(asked, AskedFor::SaveAs(_))
+                && ran.answer.is_ok()
+                && let (Some(places), Some(hub)) = (&self.platform.home, &self.platform.hub)
+            {
+                places.holds_the_open_song(&hub.borrow());
+            }
             let mut failure = self.status.save_error;
             failure.set(ran.answer.err().map(|why| why.to_string()));
             return;
