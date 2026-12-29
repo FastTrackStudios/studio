@@ -950,7 +950,7 @@ dependencies = [
 [[package]]
 name = "app-shell"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=bedba8b10ee0747690a7243d86a64c3eb8037517#bedba8b10ee0747690a7243d86a64c3eb8037517"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=8703a29344d5c48bf48cdbb7fb140abd065dbd95#8703a29344d5c48bf48cdbb7fb140abd065dbd95"
 dependencies = [
  "dioxus",
  "futures-channel",
@@ -965,7 +965,7 @@ dependencies = [
 [[package]]
 name = "app-shell-native"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=bedba8b10ee0747690a7243d86a64c3eb8037517#bedba8b10ee0747690a7243d86a64c3eb8037517"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=8703a29344d5c48bf48cdbb7fb140abd065dbd95#8703a29344d5c48bf48cdbb7fb140abd065dbd95"
 dependencies = [
  "anyrender",
  "anyrender_vello",
@@ -997,6 +997,8 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry 0.31.0",
  "tracing-subscriber",
+ "wayland-backend",
+ "wayland-client",
 ]
 
 [[package]]
