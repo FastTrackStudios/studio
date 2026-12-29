@@ -388,6 +388,11 @@ fn a_built_in_effect_lists_its_parameters_by_its_contracts_names() {
     let mix = reverb::position(reverb::id::MIX).unwrap() as u32;
     let mut reverb = effect_block(10, "fts:reverb", "");
     reverb.params.insert(mix.to_string(), 1.0);
+    // Kept both ways: its name's is the one that plays.
+    let decay = reverb::position(reverb::id::DECAY).unwrap();
+    reverb
+        .params
+        .extend([(decay.to_string(), 0.9), (reverb::id::DECAY.to_owned(), 0.25)]);
     add(&engine, 1, reverb);
     let listed = run(&engine, "plugin_query.list_effect_parameters", json!({"slot": 10}))
         .unwrap()
@@ -398,6 +403,7 @@ fn a_built_in_effect_lists_its_parameters_by_its_contracts_names() {
     assert_eq!(mix_listed["name"], json!("Mix"));
     assert_eq!(mix_listed["id"], json!(reverb::id::MIX));
     assert_eq!(mix_listed["normalized"], json!(1.0));
+    assert_eq!(listed[decay]["normalized"], json!(0.25));
     // One the slot doesn't hold reads the contract's default.
     let size = reverb::position(reverb::id::SIZE).unwrap();
     let default = reverb::parameters()[size].default;

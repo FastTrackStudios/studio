@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 use effect_chains::{BlockId, EffectsAction, Owner};
 use mixer::StripId;
 use mixer_view_model::inserts;
-use parameters::{Normalized, Parameter, Unit};
+use parameters::{Normalized, Parameter, ParameterId, Unit};
 use project::{ProjectAction, ProjectState};
 use signal::{Block, ChainAction, parameter_key};
 
@@ -160,13 +160,20 @@ impl Shown {
     }
 
     pub fn control(&self, key: &str) -> Option<&Parameter> {
-        self.parameters.iter().find(|parameter| parameter_key(&parameter.id) == key)
+        self.place(key).map(|at| &self.parameters[at])
+    }
+
+    /// Where control `key` is in its processor's list.
+    fn place(&self, key: &str) -> Option<usize> {
+        self.parameters.iter().position(|parameter| parameter_key(&parameter.id) == key)
     }
 
     /// Control `key`'s value now; `fallback` for one it hasn't.
     pub fn value(&self, key: &str, fallback: f64) -> f64 {
-        let held = self.block.params.get(key).copied();
-        held.or_else(|| Some(self.control(key)?.default)).unwrap_or(fallback)
+        let Some(at) = self.place(key) else {
+            return self.block.params.get(key).copied().unwrap_or(fallback);
+        };
+        self.block.held(&self.parameters, at).unwrap_or(self.parameters[at].default)
     }
 
     fn act(&self, action: ChainAction) -> ProjectAction {
@@ -183,8 +190,15 @@ impl Shown {
         })
     }
 
-    /// Control `key` put back to where it starts, if it was moved.
+    /// Control `key` put back to where it starts, if it was moved. An older
+    /// song's value under its place would show through once the key's is let
+    /// go of, so that one is set.
     pub fn reset(&self, key: &str) -> Option<ProjectAction> {
+        let older = self.place(key).filter(|at| self.block.params.contains_key(&at.to_string()));
+        let older = older.map(|at| &self.parameters[at]);
+        if let Some(control) = older.filter(|control| matches!(control.id, ParameterId::Name(_))) {
+            return (self.value(key, control.default) != control.default).then(|| self.set(key, control.default));
+        }
         self.block.params.contains_key(key).then(|| {
             self.act(ChainAction::ResetBlockParameter {
                 layer: self.layer.clone(),
