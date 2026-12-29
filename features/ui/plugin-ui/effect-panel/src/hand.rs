@@ -96,6 +96,11 @@ impl Hand {
         self.finger = true;
     }
 
+    /// A press owned by the surrounding page cannot also reset a knob.
+    pub(crate) fn forget_press(&mut self) {
+        self.last = None;
+    }
+
     /// A button went down.
     pub fn press(&mut self, panel: &mut PanelSurface, press: Press, t: f64) -> Heard {
         let (x, y) = press.at;

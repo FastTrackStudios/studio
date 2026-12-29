@@ -27,7 +27,7 @@ phone {
         {name "EQ band", most 6, used "reverb/pon_{n}", spread "reverb/pq_{n}", when ({at "reverb/page", is (1)}), tint {of "reverb/pfreq_{n}", range (20 20000), log true, shades ("#bcbcbc")}}
     )
     pages (
-        {name "Main", cells (
+        {name "Main", sets {at "reverb/page", to 0}, cells (
             {at "reverb/profile", name "Space"}
             {at "reverb/mix", name "Mix"}
             {at "reverb/decay", name "Decay", when ({at "reverb/decay_mode", is (0)})}
@@ -40,7 +40,7 @@ phone {
             {at "reverb/width", name "Width"}
             {at "reverb/tone", name "Tone"}
         )}
-        {name "Space", cells (
+        {name "Space", sets {at "reverb/page", to 0}, cells (
             {at "reverb/chara", name "Reflections", when ({at "reverb/profile", is (1 2 3)})}
             {at "reverb/charb", name "Crossfeed", when ({at "reverb/profile", is (1 2 3)})}
             {at "reverb/chara", name "Bass cut", when ({at "reverb/profile", is (6)})}
@@ -90,7 +90,7 @@ phone {
             {at "reverb/pshape_{n}", name "Shape"}
             {at "reverb/pplace_{n}", name "Place"}
         )}
-        {name "Time", cells (
+        {name "Time", sets {at "reverb/page", to 0}, cells (
             {at "reverb/decay", name "Decay", when ({at "reverb/decay_mode", is (0)})}
             {at "reverb/decay_time", name "Decay", when ({at "reverb/decay_mode", is (1)})}
             {at "reverb/decay_div", name "Decay", when ({at "reverb/decay_mode", is (2)})}
@@ -102,7 +102,7 @@ phone {
             {at "reverb/pre_sync", name "Sync"}
             {at "reverb/freeze", name "Freeze"}
         )}
-        {name "Gate", cells (
+        {name "Gate", sets {at "reverb/page", to 0}, cells (
             {at "reverb/gate", name "Gate"}
             {at "reverb/gate_hold", name "Hold", when ({at "reverb/gate_sync", is (0)})}
             {at "reverb/gate_div", name "Hold", when ({at "reverb/gate_sync", is (1)})}

@@ -21,8 +21,8 @@ pub fn brief(text: &str, signed: bool) -> String {
     let decimals = number.split_once('.').map_or(0, |(_, after)| after.len());
     let short = |value: f64| usize::from(value < 100.0 && value.fract() != 0.0);
     match unit {
-        "Hz" if value >= 1000.0 => of(value / 1000.0, 1) + "k",
-        "kHz" => of(value, 1) + "k",
+        "Hz" if value >= 1000.0 => of(value / 1000.0, short(value / 1000.0)) + "k",
+        "kHz" | "k" => of(value, short(value)) + "k",
         "ms" if value >= 1000.0 => of(value / 1000.0, 2) + "s",
         "Hz" | "ms" => of(value, short(value)),
         "%" => of(value, 0),
@@ -58,6 +58,8 @@ mod tests {
         assert_eq!(brief("3.5 dB", true), "+3.5");
         assert_eq!(brief("-0.0 dB", true), "0.0", "nothing has no sign");
         assert_eq!(brief("-inf dB", false), "−∞");
+        assert_eq!(brief("20.00 kHz", false), "20k");
+        assert_eq!(brief("1200 Hz", false), "1.2k");
         assert_eq!(brief("4.30 kHz", false), "4.3k");
         assert_eq!(brief("440.0 Hz", false), "440");
         assert_eq!(brief("62.5 Hz", false), "62.5");

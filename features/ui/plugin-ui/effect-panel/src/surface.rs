@@ -448,6 +448,10 @@ impl PanelSurface {
         &self.local
     }
 
+    pub(crate) fn held_values(&self) -> &Held {
+        &self.held
+    }
+
     /// Control `address` at `value`, in its own units: what a control
     /// somewhere else on the page (a phone's knob) does to it.
     pub fn set(&mut self, address: &str, value: f64) -> Vec<Change> {

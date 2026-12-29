@@ -439,16 +439,15 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
     };
     if drawn != Some(false) {
         let back = rsx! {
-            button { class: "st-out", "data-touch": "back-out", aria_label: "Back to {whose}", onclick: move |_| within.set(Some(Inside::Strip(strip))), Icon { name: I::Out, size: 24 } }
+            button { class: "st-out", "data-touch": "back-out", aria_label: "Back to {whose}", onclick: move |_| fx.go(FxDepth::All), Icon { name: I::Out, size: 24 } }
         };
         return rsx! {
             div { class: "st-in", "data-touch-effect-page": "{name}",
                 if !together {
                     AllEffects { of: strip, on: false }
                 }
-                div { class: "st-face", crate::face::BlockFace { id, before: back } }
+                div { class: "st-face", crate::face::BlockFace { id, before: (!framed).then_some(back) } }
             }
-            NowBar {}
         };
     }
     let colour = effect.colour();

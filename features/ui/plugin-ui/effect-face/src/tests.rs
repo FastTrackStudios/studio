@@ -678,9 +678,11 @@ fn on_a_phone(phone: &str) -> Result<Face, Refusal> {
 #[test]
 fn a_phones_pages_name_the_packages_own_controls() {
     let page = |cells: &str| format!("phone {{light \"#ffc928\", pages ({{name Main, cells ({cells})}})}}");
-    let face = on_a_phone(&page("{at opto/gain}")).unwrap_or_else(|why| panic!("{why}"));
+    let face = on_a_phone(&page("{at opto/gain, mark {at 0, says Off}}")).unwrap_or_else(|why| panic!("{why}"));
     let phone = face.manifest().phone.as_ref().expect("its pages");
     assert_eq!(phone.pages[0].cells[0].at, "opto/gain");
+    assert_eq!(phone.marked("opto/gain", 0.0), Some("Off"));
+    assert_eq!(phone.marked("opto/gain", 1.0), None);
     let why = |phone: &str| on_a_phone(phone).err().map(|why| why.to_string()).unwrap_or_default();
     assert!(
         why(&page("{at opto/loudness}")).contains("no control \"opto/loudness\""),

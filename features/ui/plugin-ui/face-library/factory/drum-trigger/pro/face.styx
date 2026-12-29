@@ -35,8 +35,8 @@ phone {
         )}
         {name "Hears", cells (
             {at "trigger/algorithm", name "Finds hits", says ("By level" "By spectrum" "By spectrum, steady" "By highs" "By tone" "By tone, onsets" "Quiet hits")}
-            {at "trigger/sc_hpf", name "Low cut"}
-            {at "trigger/sc_lpf", name "High cut"}
+            {at "trigger/sc_hpf", name "Low cut", mark {at 0, says "Off"}}
+            {at "trigger/sc_lpf", name "High cut", mark {at 0, says "Off"}}
             {at "trigger/listen", name "Listen"}
         )}
     )

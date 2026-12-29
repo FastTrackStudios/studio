@@ -43,7 +43,11 @@ fn of_an_effect(project: &ProjectState, owner: Owner, action: &ChainAction) -> O
             block,
             changes,
             editor: None,
-        } => put_back(held(layer, block)?, (layer.as_str(), block.as_str()), changes.iter().map(|(parameter, _)| parameter)),
+        } => put_back(
+            held(layer, block)?,
+            (layer.as_str(), block.as_str()),
+            changes.iter().map(|(parameter, _)| parameter),
+        ),
         ChainAction::BypassBlock { layer, block, .. } => vec![ChainAction::BypassBlock {
             layer: layer.clone(),
             block: block.clone(),

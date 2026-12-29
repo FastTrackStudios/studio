@@ -118,9 +118,18 @@ pub struct Cell {
     /// What its choices are called here; none: as the control has them.
     #[facet(default)]
     pub says: Vec<String>,
+    /// A value displayed as a word instead of a number.
+    #[facet(default)]
+    pub mark: Option<Mark>,
     /// It is there while all of these hold.
     #[facet(default)]
     pub when: Vec<When>,
+}
+
+#[derive(Facet, Debug, Clone, PartialEq)]
+pub struct Mark {
+    pub at: f64,
+    pub says: String,
 }
 
 /// A control at one of some places, in its own units.
@@ -197,7 +206,21 @@ impl Cell {
             at: at.into(),
             name: name.into(),
             says: Vec::new(),
+            mark: None,
             when: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn off(self, value: f64) -> Cell {
+        self.marked(value, "Off")
+    }
+
+    #[must_use]
+    pub fn marked(self, at: f64, says: &str) -> Cell {
+        Cell {
+            mark: Some(Mark { at, says: says.into() }),
+            ..self
         }
     }
 
@@ -296,6 +319,18 @@ impl Phone {
         self.pages.iter().find_map(|page| {
             let cell = page.cells.iter().find(|cell| !cell.says.is_empty() && named(page, cell))?;
             Some(&cell.says[..])
+        })
+    }
+
+    #[must_use]
+    pub fn marked(&self, address: &str, value: f64) -> Option<&str> {
+        self.pages.iter().find_map(|page| {
+            page.cells.iter().find_map(|cell| {
+                let mark = cell.mark.as_ref().filter(|mark| (mark.at - value).abs() < 1e-6)?;
+                self.numbers(page)
+                    .any(|numbers| of_two(&cell.at, numbers) == address)
+                    .then_some(mark.says.as_str())
+            })
         })
     }
 

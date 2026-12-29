@@ -1,7 +1,7 @@
 /* An effect on a phone: a picture over pages of knobs. Nothing has a box: the
    page's own ground is behind all of it, and the effect's one colour is what
    is lit. */
-.pf { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; display: flex; flex-direction: column; color: #f5f6f8; font-variant-numeric: tabular-nums; letter-spacing: -.012em; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.pf { background: #000; font-family: var(--font, system-ui), sans-serif; position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; display: flex; flex-direction: column; color: #f5f6f8; font-variant-numeric: tabular-nums; letter-spacing: -.012em; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .pf button { margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font-family: inherit; letter-spacing: inherit; text-align: center; touch-action: manipulation; }
 .pf-head { flex: none; height: 44px; display: flex; align-items: center; padding: 0 16px 0 10px; }
 .pf-head b { font-size: 20px; font-weight: 600; letter-spacing: -.02em; white-space: nowrap; }
@@ -23,8 +23,8 @@
 .pf-says b { margin-left: 8px; font-weight: 600; color: #fff; }
 .pf-says i { flex: none; font-style: normal; }
 .pf-deck { flex: 1 1 0; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
-.pf-tabs, .pf-bands { display: flex; align-items: center; height: 44px; padding: 0 10px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.pf .pf-tabs button { flex: none; height: 44px; padding: 0 10px; font-size: 15px; font-weight: 500; color: rgba(255,255,255,.42); white-space: nowrap; }
+.pf-tabs, .pf-bands { box-sizing: border-box; width: 100%; touch-action: pan-x pan-y; display: flex; align-items: center; height: 44px; padding: 0 10px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.pf .pf-tabs button { flex: 0 0 auto; height: 44px; padding: 0 10px; font-size: 15px; font-weight: 500; color: rgba(255,255,255,.42); white-space: nowrap; }
 .pf .pf-tabs button.on { color: #fff; }
 .pf-bands > span { flex: none; padding: 0 10px; font-size: 15px; color: rgba(255,255,255,.42); }
 .pf .pf-bands button { flex: none; width: 44px; height: 44px; font-size: 17px; font-weight: 600; color: rgba(255,255,255,.42); }

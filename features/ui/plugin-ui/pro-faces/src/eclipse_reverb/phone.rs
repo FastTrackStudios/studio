@@ -147,15 +147,15 @@ pub(super) fn controls() -> Phone {
             row("EQ band", &AFTER, vec![When::is(PAGE, &[AFTER.page])]),
         ],
         pages: vec![
-            Page::new("Main", main),
-            Page::new("Space", space),
+            Page::new("Main", main).sets(PAGE, DECAY.page),
+            Page::new("Space", space).sets(PAGE, DECAY.page),
             Page::new("Decay EQ", ringing)
                 .of("Decay band")
                 .sets(PAGE, DECAY.page)
                 .while_(loops()),
             Page::new("EQ", eq).of("EQ band").sets(PAGE, AFTER.page),
-            Page::new("Time", time),
-            Page::new("Gate", gate),
+            Page::new("Time", time).sets(PAGE, DECAY.page),
+            Page::new("Gate", gate).sets(PAGE, DECAY.page),
         ],
     }
     .phone()

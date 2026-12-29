@@ -51,6 +51,14 @@
             }, true);
         </script>
         <script>
+            // A mouse has no implicit capture. Keep the release with the phone
+            // control that began the drag even when the pointer leaves its bounds.
+            document.addEventListener("pointerdown", event => {
+                const control = event.target.closest?.(".pf [data-pointer-capture]");
+                if (control && event.pointerType === "mouse" && event.button === 0) {
+                    control.setPointerCapture(event.pointerId);
+                }
+            }, true);
             // The other half of the window that never moves (the style above): Safari
             // hands a drag nothing in the window can scroll to the page, and to the
             // glass while the keyboard is up. Such a drag, and a pinch, stop here; an

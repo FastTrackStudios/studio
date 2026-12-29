@@ -6,8 +6,10 @@
 
 use frame::embed::{Button, Modifiers, Pointer};
 
+use crate::Change;
 use crate::hand::{Hand, Heard, Press};
 use crate::surface::PanelSurface;
+use effect_face::Held;
 
 /// How far beside a handle it is still taken, designed px: with the handle's
 /// own size, a thumb's width.
@@ -28,6 +30,9 @@ pub struct Fingers {
     /// Each finger down, by its own number, the first first.
     down: Vec<(i32, Point)>,
     on: On,
+    /// Only parameters actually moved are put back on cancellation.
+    before: Held,
+    moved: std::collections::BTreeSet<String>,
     /// A tap means something to the page around the picture: it adds nothing.
     presses: bool,
     /// The last touch was one finger that didn't move.
@@ -107,6 +112,11 @@ impl Fingers {
     }
 
     fn first(&mut self, hand: &mut Hand, panel: &mut PanelSurface, at: Point, t: f64) -> Heard {
+        self.before.clone_from(panel.held_values());
+        self.moved.clear();
+        if self.presses {
+            hand.forget_press();
+        }
         let near = panel.grip_near(at, REACH);
         let far_from_all = near.is_none() && panel.is_ground(at.0, at.1);
         if far_from_all && panel.takes_double_click(at.0, at.1) {
@@ -125,7 +135,11 @@ impl Fingers {
             button: Button::Left,
             mods: Modifiers::default(),
         };
-        hand.press(panel, press, t)
+        let mut heard = hand.press(panel, press, t);
+        if self.presses {
+            heard.changes.clear();
+        }
+        heard
     }
 
     /// Finger `id` is at `at`.
@@ -136,7 +150,7 @@ impl Fingers {
         finger.1 = at;
         let first = self.down[0].0 == id;
         let wide = self.apart();
-        match &mut self.on {
+        let heard = match &mut self.on {
             On::Playing { still: Some(from), .. } if first && far(*from, at) <= SLOP => Heard::default(),
             On::Playing { off, still } if first => {
                 // From here on, less what it took to be a slide.
@@ -157,7 +171,13 @@ impl Fingers {
                 ..Heard::default()
             },
             _ => Heard::default(),
+        };
+        for change in &heard.changes {
+            if let Change::Parameter { id, .. } = change {
+                self.moved.insert(id.clone());
+            }
         }
+        heard
     }
 
     /// Finger `id` came up.
@@ -167,7 +187,7 @@ impl Fingers {
         self.down.retain(|(finger, _)| *finger != id);
         let done = std::mem::replace(&mut self.on, On::Over);
         self.pressed = first && matches!(done, On::Playing { still: Some(_), .. } | On::Ground { .. });
-        let heard = match done {
+        let mut heard = match done {
             On::Playing { .. } if first => hand.release(panel, at, Button::Left, t),
             On::Ground { at: (x, y) } if first && !self.presses => {
                 let button = Button::Left;
@@ -188,6 +208,9 @@ impl Fingers {
                 Heard::default()
             }
         };
+        if self.pressed && self.presses {
+            heard.changes.clear();
+        }
         if self.down.is_empty() {
             self.on = On::Nothing;
         }
@@ -197,15 +220,23 @@ impl Fingers {
     /// The system took the touch away: what a finger moved goes back.
     pub fn cancel(&mut self, (hand, panel): (&mut Hand, &mut PanelSurface), t: f64) -> Heard {
         self.down.clear();
-        match std::mem::take(&mut self.on) {
+        let mut heard = match std::mem::take(&mut self.on) {
             On::Playing { .. } => hand.cancel(panel, t),
-            On::Spreading { address, from, .. } => Heard {
-                changes: panel.set(&address, from),
+            On::Spreading { .. } => Heard {
                 held: Some(false),
                 ..Heard::default()
             },
-            On::Nothing | On::Ground { .. } | On::Over => Heard::default(),
-        }
+            On::Nothing | On::Ground { .. } | On::Over => return Heard::default(),
+        };
+        let schema = panel.package().face.schema();
+        heard.changes = std::mem::take(&mut self.moved)
+            .into_iter()
+            .map(|id| {
+                let value = schema.value(&self.before, &id);
+                Change::Parameter { id, value }
+            })
+            .collect();
+        heard
     }
 
     /// Whether a finger holds a handle or spreads something.

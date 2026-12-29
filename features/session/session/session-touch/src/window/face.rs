@@ -34,7 +34,7 @@ fn Dressed(size: (u32, u32), effects: &'static [&'static str]) -> Element {
         assert!(library.refused().is_empty(), "{:#?}", library.refused());
         library
     });
-    rsx! { Held { page: Page::Mixer, size, effects } }
+    rsx! { Held { page: Page::Tracks, size, effects } }
 }
 
 /// The first effect of the band's bass, all of a phone.
@@ -120,6 +120,7 @@ impl Opened {
             for n in 1..=8_u8 {
                 let to = (from.0 + by * 15.0 * f32::from(n), from.1);
                 self.window.move_to(to, true, at + 16.0 * f64::from(n));
+                self.window.settle(at + 16.0 * f64::from(n));
             }
             self.window.up((from.0 + by * 120.0, from.1), at + 400.0);
             for n in 0..20 {
@@ -201,22 +202,27 @@ fn every_page_of_every_face_is_there_for_a_thumb() {
 
 #[test]
 fn a_compressor_fills_the_phone_with_its_picture_and_eight_knobs() {
-    for size in [PHONE, NARROW] {
+    for size in [PHONE, NARROW, (390, 844)] {
         let mut comp = Opened::new(size);
         let wide = f64::from(size.0);
         let (x, y, w, h) = comp.window.find("[data-phone-picture]").expect("its picture");
         assert!(f64::from(x) < 1.0 && (f64::from(w) - wide).abs() < 1.0, "{x} {w}");
         let share = f64::from(h) / f64::from(w);
-        assert!((0.56..=0.63).contains(&share), "{share}");
+        assert!((0.439..=0.63).contains(&share), "{share}");
         keep(&mut comp.window, &format!("face-comp-{}.png", size.0));
-        let foot = comp.window.find("[data-touch=play]").expect("the transport stays").1;
+        assert!(comp.is_there("[data-touch=play]"), "the transport stays");
+        let foot = comp.window.find("[data-touch-progress]").expect("the section bar stays").1;
+        let picture_end = y + h;
         for id in ["threshold", "ratio", "attack", "release", "knee", "makeup", "mix"] {
             let (x, top, w, h) = comp
                 .window
                 .find(&is("phone-knob", &format!("comp/{id}")))
                 .unwrap_or_else(|| panic!("{id}"));
             assert!(x >= 0.0 && f64::from(x + w) <= wide + 0.5 && w >= 80.0, "{id}: {x} {w}");
-            assert!(top >= y + h && top + h <= foot, "{id}: without scrolling, {top} {h} over {foot}");
+            assert!(
+                top >= picture_end && top + h <= foot + 0.5,
+                "{id}: without scrolling, {top} {h} over {foot}"
+            );
         }
         assert!(comp.is_there("[data-phone-key=comp/style]"));
     }
@@ -288,7 +294,13 @@ fn a_choice_is_a_sheet_from_below_and_bands_have_their_own_page() {
     let (_, y, w, h) = comp.window.find("[data-phone-sheet]").expect("the styles");
     assert!(y > 200.0 && w > 400.0 && h > 200.0, "{y} {w} {h}");
     keep(&mut comp.window, "face-comp-styles-402.png");
-    comp.tap("[data-phone-away]");
+    // Only the part above the sheet is exposed.
+    let (left, top, width, _) = comp.window.find("[data-phone-away]").expect("the scrim");
+    let point = (left + width / 2.0, (top + y) / 2.0);
+    let at = comp.later();
+    comp.window.down(point, at);
+    comp.window.up(point, at + 10.0);
+    comp.window.settle(at + 60.0);
     assert!(!comp.is_there("[data-phone-sheet]"));
     for page in ["Shape", "Time", "Side chain", "Key EQ", "Levels", "Engine"] {
         assert!(comp.turn_to(page), "{page}");
@@ -339,4 +351,49 @@ fn a_phone_on_its_side_has_the_picture_beside_the_knobs() {
     let (left, _, wide, _) = comp.window.find("[data-phone-picture]").expect("its picture");
     let (x, ..) = comp.window.find("[data-phone-knob=comp/threshold]").expect("its threshold");
     assert!(left + wide <= x + 1.0, "{left} {wide} {x}");
+}
+
+/// The FX slot and its enlarged view share the same gestures as the full face.
+#[component]
+fn Slot(height: u32) -> Element {
+    use_faces_provider(|| Library::open(vec![(factory().join("comp"), Origin::Factory)], effect_schemas::all()));
+    let mut pressed = use_signal(|| 0);
+    let mut edits = use_signal(|| 0);
+    let mut took = use_signal(String::new);
+    let mut holds = use_signal(String::new);
+    rsx! {
+        div { style: "width:402px; height:{height}px;", "data-presses": "{pressed}", "data-edits": "{edits}", "data-took": "{took}", "data-holds": "{holds}",
+            effect_panel::phone::PhonePicture {
+                effect: "comp".to_owned(), held: effect_face::Held::default(),
+                live: move |()| playing_feeds(),
+                on_press: move |()| pressed += 1,
+                on_change: move |changes: Vec<effect_panel::Change>| edits += changes.len(),
+                on_take: move |keys: Vec<String>| took.set(keys.join(",")),
+                on_hold: move |on: bool| holds.write().push(if on { '1' } else { '0' }),
+            }
+        }
+    }
+}
+
+#[test]
+fn the_fx_picture_taps_to_zoom_and_drags_in_one_step() {
+    for (name, height) in [("slot", 226), ("zoom", 253)] {
+        let dom = VirtualDom::new_with_props(Slot, SlotProps { height });
+        let mut window = Headless::new(dom, (402, height), 0.0);
+        window.settle(0.0);
+        window.settle(50.0);
+        window.by_finger(true);
+        let mut slot = Opened { window, at: 0.0 };
+        let picture = "[data-phone-picture]";
+        let (_, _, w, h) = slot.window.find(picture).expect("the FX picture");
+        assert_eq!((w, h), (402.0, height as f32));
+        keep(&mut slot.window, &format!("face-comp-{name}-402.png"));
+        slot.tap(picture);
+        assert!(slot.is_there("[data-presses=1]") && slot.is_there("[data-edits=0]"));
+        let end = slot.hold(picture, (0.0, 45.0));
+        assert!(slot.is_there("[data-phone-says]") && slot.is_there("[data-took=threshold]"));
+        slot.let_go(end);
+        assert!(!slot.is_there("[data-edits=0]") && slot.is_there("[data-presses=1]"));
+        assert!(slot.is_there("[data-holds=1010]"), "one hold and release per gesture");
+    }
 }

@@ -88,6 +88,8 @@ struct Seen {
 #[derive(Clone, PartialEq)]
 struct Wired {
     playing: Playing,
+    /// Overlapping touches stay one undo step until the last release.
+    holds: Rc<std::cell::Cell<usize>>,
     seen: Signal<Seen>,
     /// The controls in a finger, by address: said at the top of the picture.
     says: Signal<Vec<String>>,
@@ -100,6 +102,7 @@ struct Wired {
 fn use_wired(on_change: EventHandler<Vec<Change>>, on_hold: Option<EventHandler<bool>>) -> Wired {
     let wired = Wired {
         playing: use_hook(Playing::default),
+        holds: use_hook(Rc::default),
         seen: use_signal(Seen::default),
         says: use_signal(Vec::new),
         picking: use_signal(|| None),
@@ -130,7 +133,13 @@ impl Wired {
             }
         }
         let hold = |now: bool| {
-            if let Some(on_hold) = self.on_hold.filter(|_| heard.held == Some(now)) {
+            if heard.held != Some(now) {
+                return;
+            }
+            let before = self.holds.get();
+            let after = if now { before + 1 } else { before.saturating_sub(1) };
+            self.holds.set(after);
+            if let Some(on_hold) = self.on_hold.filter(|_| (before == 0) != (after == 0)) {
                 on_hold.call(now);
             }
         };
@@ -193,11 +202,14 @@ impl Wired {
     }
 
     /// A finger took control `address` of the deck, or let go of what it had.
-    fn hold(&self, address: Option<&String>) {
+    fn hold(&self, address: &str, on: bool) {
         let mut says = self.says;
-        says.set(address.cloned().into_iter().collect());
+        says.write().retain(|held| held != address);
+        if on {
+            says.write().push(address.to_owned());
+        }
         self.hear(Heard {
-            held: Some(address.is_some()),
+            held: Some(on),
             ..Heard::default()
         });
     }
@@ -337,6 +349,11 @@ pub fn PhoneFace(
     // On its side a phone has the picture beside the controls.
     let beside = wide > tall && tall > 0.0;
     let across = if beside { (wide * 0.5).min((tall - HEAD) / TALL) } else { width };
+    let height = if beside || tall <= 0.0 {
+        across * TALL
+    } else {
+        (tall - HEAD - deck::height(width)).clamp(width * 0.44, width * TALL)
+    };
     let typed = typing.read().clone().map(|(address, text)| {
         let (name, _) = shown.called(&phone, &address);
         (name, shown.text(&address), address, text)
@@ -366,7 +383,7 @@ pub fn PhoneFace(
                 }
             }
             div { class: "pf-body", class: if !on { "off" },
-                div { class: "pf-picture", style: "width:{across}px; height:{across * TALL}px;",
+                div { class: "pf-picture", style: "width:{across}px; height:{height}px;",
                     Picture { package: Shared(Arc::clone(&package)), held: held.clone(), files: files.clone(), live, wired: wired.clone() }
                 }
                 div { class: "pf-deck",

@@ -1,9 +1,13 @@
 //! The controls under a picture: pages of cells that all have one size, a
 //! row to pick the page and one to pick the band.
 
+use dioxus::html::{ScrollLogicalPosition, ScrollToOptions};
 use dioxus::prelude::*;
 use effect_face::Held;
 use effect_face::phone::{Bands, Each, of_band};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use super::brief::brief;
 use super::controls::{Kind, Shown};
@@ -15,6 +19,16 @@ use crate::window::Shared;
 const LARGEST: f64 = 98.0;
 /// Beside the four, px.
 const SIDES: f64 = 12.0;
+
+fn knob_size(width: f64) -> f64 {
+    ((width - SIDES) / 4.0).clamp(60.0, LARGEST)
+}
+
+/// A tab row, two rows of controls, their gap and padding.
+pub(super) fn height(width: f64) -> f64 {
+    let size = knob_size(width);
+    44.0 + 2.0 * (size * TALL + caption(size) * 1.3).ceil() + 10.0 + 18.0
+}
 
 /// What of the deck is looked at.
 #[derive(Clone, Copy, PartialEq)]
@@ -41,6 +55,7 @@ pub(super) fn Deck(
     looked: Looked,
     width: f64,
 ) -> Element {
+    let tabs: Rc<RefCell<BTreeMap<usize, Rc<MountedData>>>> = use_hook(Rc::default);
     let face = &package.0.face;
     let Some(phone) = face.manifest().phone.clone() else {
         return rsx! {};
@@ -68,7 +83,7 @@ pub(super) fn Deck(
     // With no band there is nothing on a band's page.
     let empty = bands.is_some() && band.is_none();
     let cells = if empty { Vec::new() } else { shown.cells(on, of) };
-    let size = ((width - SIDES) / 4.0).clamp(60.0, LARGEST);
+    let size = knob_size(width);
     let chips = bands.map(|bands| {
         let there = shown.bands(bands).into_iter();
         there.map(|n| (n, shown.tint(bands, n))).collect::<Vec<_>>()
@@ -78,11 +93,26 @@ pub(super) fn Deck(
         div { class: "pf-tabs", role: "tablist", "data-phone-tabs": "",
             for ((place, name), sets) in names.into_iter().zip(turns) {
                 button { key: "{place}", role: "tab", "data-phone-page": "{name}", aria_selected: "{place == at}", class: if place == at { "on" },
+                    onmounted: {
+                        let tabs = Rc::clone(&tabs);
+                        move |event| { tabs.borrow_mut().insert(place, event.data()); }
+                    },
                     onclick: {
+                        let tabs = Rc::clone(&tabs);
                         let wired = wired.clone();
                         move |_| {
                             if let Some(set) = &sets {
                                 wired.set(&set.at, set.to);
+                            }
+                            if let Some(tab) = tabs.borrow().get(&place).cloned() {
+                                spawn(async move {
+                                    // Hosts without programmatic scrolling still allow swiping.
+                                    let _ = tab.scroll_to_with_options(ScrollToOptions {
+                                        behavior: ScrollBehavior::Instant,
+                                        vertical: ScrollLogicalPosition::Nearest,
+                                        horizontal: ScrollLogicalPosition::Nearest,
+                                    }).await;
+                                });
                             }
                             page.set(place);
                             nth.set([1, 1]);
@@ -208,7 +238,7 @@ fn ControlCell(
                 Knob {
                     id: address, name, text, at, from, size, light,
                     on_turn: move |at: f64| turn.turn(&turned, at),
-                    on_hold: move |on: bool| hold.hold(on.then_some(&held)),
+                    on_hold: move |on: bool| hold.hold(&held, on),
                     on_reset: move |()| back.reset(&reset),
                     on_type: move |()| typing.set(Some((typed.clone(), String::new()))),
                 }

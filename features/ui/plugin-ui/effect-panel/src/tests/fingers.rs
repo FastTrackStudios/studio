@@ -136,8 +136,8 @@ fn a_tap_on_empty_ground_adds_a_band_and_a_slide_over_it_doesnt() {
     assert_eq!(slid, 0, "a thumb on its way");
     eq.down(1, (x, y));
     assert!(eq.up(1) > 0);
-    assert_eq!(eq.held.get("on_1"), Some(&1.0), "{:?}", eq.held);
-    assert_eq!(eq.panel.picked(), Some(1), "and it is the one looked at");
+    let band = eq.panel.picked().expect("the added band is selected");
+    assert_eq!(eq.held.get(&format!("on_{band}")), Some(&1.0), "{:?}", eq.held);
 }
 
 #[test]
@@ -147,25 +147,27 @@ fn two_fingers_spread_a_band_as_one_gesture() {
     eq.down(1, at);
     eq.up(1);
     eq.t += 1_000.0;
-    let spread = ("eq/b1_q".to_owned(), eq.held.get("q_1").copied().unwrap_or(1.0));
-    let q = eq.panel.package().face.value("eq/b1_q", &eq.held).expect("a Q");
-    let spread = (spread.0, q);
+    let band = eq.panel.picked().expect("the new band");
+    let address = format!("eq/b{band}_q");
+    let frequency = format!("freq_{band}");
+    let q = eq.panel.package().face.value(&address, &eq.held).expect("a Q");
+    let spread = (address.clone(), q);
     let before = eq.held.clone();
     eq.down(1, at);
     let (a, b) = ((at.0 - 40.0, at.1), (at.0 + 40.0, at.1));
     eq.moved(1, a);
     eq.act(|fingers, played, t| fingers.down(played, (2, b), Some(spread), t));
-    assert_eq!(eq.fingers.spreads(), Some("eq/b1_q"));
-    let placed = eq.held["freq_1"];
+    assert_eq!(eq.fingers.spreads(), Some(address.as_str()));
+    let placed = eq.held[&frequency];
     eq.moved(1, (a.0 - 40.0, a.1));
     eq.moved(2, (b.0 + 40.0, b.1));
-    let wide = eq.panel.package().face.value("eq/b1_q", &eq.held).expect("a Q");
+    let wide = eq.panel.package().face.value(&address, &eq.held).expect("a Q");
     assert!((wide - q / 2.0).abs() < 0.02, "twice as far apart is twice as wide: {q} to {wide}");
     eq.up(1);
     // The one that is left moves nothing more.
     assert_eq!(eq.moved(2, (b.0 + 200.0, b.1 + 50.0)), 0);
     eq.up(2);
-    assert_eq!(eq.held["freq_1"], placed, "it stays where the first finger had it");
+    assert_eq!(eq.held[&frequency], placed, "it stays where the first finger had it");
     assert_eq!(eq.holds, [true, false], "one step back");
     assert_ne!(eq.held, before);
 }

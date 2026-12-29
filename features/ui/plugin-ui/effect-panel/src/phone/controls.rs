@@ -36,6 +36,15 @@ impl Shown<'_> {
     /// Its value in words.
     #[must_use]
     pub fn text(&self, address: &str) -> String {
+        if let Some(word) = self
+            .face
+            .manifest()
+            .phone
+            .as_ref()
+            .and_then(|phone| phone.marked(address, self.value(address)))
+        {
+            return word.into();
+        }
         match self.kind(address) {
             Some(Kind::Choice { at, names }) => names.get(at).cloned().unwrap_or_default(),
             Some(Kind::Switch { on }) => if on { "On" } else { "Off" }.into(),

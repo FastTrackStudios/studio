@@ -45,6 +45,18 @@ thread_local! {
 /// What every effect measures here: a bass's low end and its harmonics, and
 /// four notes a compressor turns down by up to 9 dB.
 fn playing_feeds() -> crate::Feeds {
+    // Optional two-column meter capture for screenshots. No audio in the fixture.
+    if let Ok(path) = std::env::var("SESSION_TOUCH_METERS") {
+        let rows = std::fs::read_to_string(path).expect("input and reduction in dB");
+        let (input, reduction): (Vec<f64>, Vec<f64>) = rows
+            .lines()
+            .map(|row| {
+                let (x, y) = row.split_once(' ').expect("two columns");
+                (x.parse().expect("input dB"), y.parse().expect("reduction dB"))
+            })
+            .unzip();
+        return vec![("input_trace".into(), input), ("gain_reduction_trace".into(), reduction)];
+    }
     let across = |of: fn(f64) -> f64| (0..480).map(|n| of(f64::from(n) / 479.0)).collect::<Vec<_>>();
     vec![
         (
