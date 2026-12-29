@@ -2313,6 +2313,7 @@ actions! {
         AddLayerSend "add_layer_send" Changes,
         RemoveLayerSend "remove_layer_send" Destroys,
         SetLayerTrigger "set_layer_trigger" Changes,
+        SetLayerNotes "set_layer_notes" Changes,
         BypassPhase "bypass_phase" Changes,
         SetPhaseMakeup "set_phase_makeup" Changes,
         BypassChain "bypass_chain" Changes,

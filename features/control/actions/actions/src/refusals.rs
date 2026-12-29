@@ -581,7 +581,7 @@ reasons! {
         NotFound: NoSuchLayer NoSuchBlock NoSuchModule NoSuchMacro NoSuchTarget NoSuchParameter NoSuchSend NoSuchPreset
             NoSuchEffect UnknownParameter;
         Conflict: LayerExists BlockExists ModuleExists MacroExists TargetExists SendExists PresetExists LayerInUse;
-        Refused: FactoryPreset OutOfRange BadName NotFinite WetOutOfRange FeedsItself WrongLevel;
+        Refused: FactoryPreset OutOfRange BadName BadNotes NotFinite WetOutOfRange FeedsItself WrongLevel;
         Failed: PresetFiles;
     }
     project_export::ExportError {

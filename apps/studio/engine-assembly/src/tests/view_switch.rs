@@ -111,6 +111,10 @@ impl LivePatches for Rebuilt {
     fn bypassed(&self, _: &str, _: &str) -> Option<bool> {
         None
     }
+    fn set_notes(&self, patch: &str, layer: &str, _: &signal::Notes) -> Result<(), PatchesError> {
+        self.0.lock().expect("one thread").push(format!("{patch}: notes of {layer}"));
+        Ok(())
+    }
     fn take_peak(&self) -> f32 {
         0.0
     }
@@ -175,4 +179,30 @@ fn a_value_taken_back_is_heard() {
     assert!(rig.0.lock().expect("one thread").is_empty(), "set as it plays");
     assert!(crate::rig::follow_state(&rig, Some(&turned), Some(&was)));
     assert_eq!(*rig.0.lock().expect("one thread"), ["clean"]);
+}
+
+/// A split moved is told to the layer as it plays, with nothing built again:
+/// a key held over it goes on.
+#[test]
+fn a_layers_notes_changed_builds_nothing() {
+    let state = |notes: signal::Notes| {
+        let mut chain = Chain::serial("clean", vec![Block::signal("comp", "comp")]);
+        chain.lanes[0].name = "pad".into();
+        chain.lanes[0].notes = notes;
+        let patches = Patches {
+            patches: vec![("clean".into(), chain)],
+            playing: "clean".into(),
+        };
+        serde_json::to_string(&patches).expect("plain data")
+    };
+    let (was, now) = (
+        state(signal::Notes::default()),
+        state(signal::Notes {
+            transpose: -12,
+            ..signal::Notes::default()
+        }),
+    );
+    let rig = Rebuilt::default();
+    assert!(crate::rig::follow_state(&rig, Some(&was), Some(&now)));
+    assert_eq!(*rig.0.lock().expect("one thread"), ["clean: notes of pad"]);
 }

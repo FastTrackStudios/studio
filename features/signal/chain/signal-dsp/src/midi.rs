@@ -72,3 +72,37 @@ impl MidiEvent {
         }
     }
 }
+
+/// `event` as the three bytes it is on a cable.
+pub(crate) const fn to_bytes(event: plugin_processors::Midi) -> [u8; 3] {
+    use plugin_processors::Midi;
+    match event {
+        Midi::NoteOn { channel, note, velocity } => [0x90 | (channel & 0x0f), note, velocity],
+        Midi::NoteOff { channel, note } => [0x80 | (channel & 0x0f), note, 0],
+        Midi::Cc { channel, cc, value } => [0xb0 | (channel & 0x0f), cc, value],
+        Midi::PitchBend { channel, value } => {
+            let raised = (value.saturating_add(8192)).cast_unsigned();
+            [0xe0 | (channel & 0x0f), (raised & 0x7f) as u8, ((raised >> 7) & 0x7f) as u8]
+        }
+    }
+}
+
+/// The message of these bytes, if a block takes that kind.
+pub(crate) const fn from_bytes([status, data, value]: [u8; 3]) -> Option<plugin_processors::Midi> {
+    use plugin_processors::Midi;
+    let channel = status & 0x0f;
+    Some(match status & 0xf0 {
+        0x90 if value > 0 => Midi::NoteOn {
+            channel,
+            note: data,
+            velocity: value,
+        },
+        0x80 | 0x90 => Midi::NoteOff { channel, note: data },
+        0xb0 => Midi::Cc { channel, cc: data, value },
+        0xe0 => Midi::PitchBend {
+            channel,
+            value: (((value as i16) << 7) | data as i16) - 8192,
+        },
+        _ => return None,
+    })
+}
