@@ -373,12 +373,19 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
     let selected = try_use_context::<Browse>().map(|browse| browse.selected);
     let restore = selected.is_some_and(|selected| *selected.peek() == card.path);
     let path = card.path.clone();
-    let current = others.and_then(|other| other.list.read().current.clone());
     let resume = try_use_context::<crate::ReturnToSong>();
-    let here = away.is_some_and(|device| {
-        current
-            .as_ref()
-            .is_some_and(|(key, project)| key == &device.key && *project == device.project)
+    // Even when this device's copy wins the row, the remote session still
+    // has its own Return, Pause and Leave actions.
+    let here = others.is_some_and(|other| {
+        let list = other.list.read();
+        let Some((key, project)) = &list.current else { return false };
+        let same = |device: &launcher_model::OnDevice| key == &device.key && *project == device.project;
+        away.is_some_and(same)
+            || card.song_id.as_ref().is_some_and(|id| {
+                list.rows
+                    .iter()
+                    .any(|row| row.song_id.as_ref() == Some(id) && row.device.as_ref().is_some_and(same))
+            })
     });
     let artist = card.artist.clone().unwrap_or_default();
     let sets = card.sets.join(", ");

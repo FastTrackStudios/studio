@@ -566,7 +566,7 @@ pub(crate) fn use_library() {
         list,
         open: Callback::new(move |device: launcher_model::OnDevice| {
             let which = if device.open {
-                super::Which::Open
+                super::Which::Open(Some(device.project))
             } else {
                 super::Which::Offered(device.project, false)
             };

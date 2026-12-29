@@ -99,8 +99,8 @@ struct Taken {
 /// Which song there.
 #[derive(Clone)]
 enum Which {
-    /// The one that's open.
-    Open,
+    /// Join the song being shown. A list row also names the song it expects.
+    Open(Option<u64>),
     /// One it offers, or a copy of it.
     Offered(u64, bool),
     New(String, Option<f64>),
@@ -179,7 +179,7 @@ impl Sitting {
             let again = Rc::clone(&sitting);
             spawn_forever(async move {
                 if again.look(&key, None).await.is_ok() {
-                    let done = again.enter(Which::Open).await;
+                    let done = again.enter(Which::Open(None)).await;
                     if done.is_err() {
                         // Not at every load: its songs are listed.
                         remember(None);
@@ -267,7 +267,7 @@ impl Sitting {
             }
             Do::Open { project, copy } => self.go(Which::Offered(project, copy)),
             Do::New { name, bpm } => self.go(Which::New(name, bpm)),
-            Do::Join => self.go(Which::Open),
+            Do::Join => self.go(Which::Open(None)),
             Do::Back => {
                 self.leave_if(|_| true);
                 self.say(Ok(()));
@@ -364,7 +364,7 @@ impl Sitting {
                     .map(|project| project.name.clone())
             };
             match &which {
-                Which::Open => now.open.project.clone().map(|(_, name)| name),
+                Which::Open(_) => now.open.project.clone().map(|(_, name)| name),
                 Which::Offered(id, _) => named(*id),
                 Which::New(name, _) => Some(if name.is_empty() { "a new song".to_owned() } else { name.clone() }),
             }
@@ -385,13 +385,13 @@ impl Sitting {
     async fn entered(&self, at: &Rc<Computer>, which: Which) -> Result<(), String> {
         // One opened where none was is where it was left there.
         let before = at.now.borrow().open.project.clone();
-        let asked = !matches!(which, Which::Open);
+        let asked = !matches!(which, Which::Open(_));
         let is_new = matches!(which, Which::New(..));
         let open = match which {
             Which::Offered(project, copy) => opened_there(at, project, copy).await?,
             Which::New(name, bpm) => at.visit.new_song(name, bpm).await?,
             // What it has open is among the first things it says.
-            Which::Open => {
+            Which::Open(expected) => {
                 let until = crate::show::now_ms() + 5_000.0;
                 // Not waited for once it has said that none is.
                 let may_come = || {
@@ -402,7 +402,7 @@ impl Sitting {
                 while may_come() && crate::show::now_ms() < until {
                     after(Duration::from_millis(50)).await;
                 }
-                at.now.borrow().open.clone()
+                at.now.borrow().open.clone().for_join(expected)?
             }
         };
         if open.project.is_none() {
@@ -908,7 +908,7 @@ impl Sitting {
             list,
             open: Callback::new(move |device: launcher_model::OnDevice| {
                 let which = if device.open {
-                    Which::Open
+                    Which::Open(Some(device.project))
                 } else {
                     Which::Offered(device.project, false)
                 };

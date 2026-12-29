@@ -106,8 +106,8 @@ enum Asked {
 
 /// Which song there.
 enum Which {
-    /// The one that's open.
-    Open,
+    /// Join the song being shown. A list row also names the song it expects.
+    Open(Option<u64>),
     /// One it offers, or a copy of it.
     Offered(u64, bool),
     New(String, Option<f64>),
@@ -593,7 +593,7 @@ impl Machines {
         match action {
             Do::Open { project, copy } => self.goes(Which::Offered(project, copy)),
             Do::New { name, bpm } => self.goes(Which::New(name, bpm)),
-            Do::Join => self.goes(Which::Open),
+            Do::Join => self.goes(Which::Open(None)),
             Do::Back => self.now().asked = Some(Asked::Back),
             Do::Listen { closely } => {
                 let listens = if closely { Listens::Closely } else { Listens::Mixing };
@@ -713,7 +713,7 @@ impl Machines {
         let open = match which {
             Which::Offered(project, copy) => visit.journey.open(project, copy),
             Which::New(name, bpm) => visit.journey.new_song(name, bpm),
-            Which::Open => Ok(visit.arrives.open()),
+            Which::Open(expected) => visit.arrives.open().for_join(expected),
         };
         let open = open.inspect_err(|_| {
             // The song it's at is as it was.
@@ -988,7 +988,7 @@ fn go(machines: &Arc<Machines>, hub: &mut Hub, which: Which, now_ms: f64) -> Res
         return Err("stop recording first".into());
     }
     let name = match &which {
-        Which::Open => visit.arrives.open().project.map(|(_, name)| name),
+        Which::Open(_) => visit.arrives.open().project.map(|(_, name)| name),
         Which::Offered(id, _) => {
             let projects = visit.projects.lock().unwrap_or_else(PoisonError::into_inner);
             projects

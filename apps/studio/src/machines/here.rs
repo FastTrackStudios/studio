@@ -267,6 +267,14 @@ impl House for Here {
     }
 
     fn open(&self, project: u64, copy: bool) -> Result<Open, String> {
+        // Another device may have opened the same row since this desk listed it.
+        // Join it without stopping playback or seeking back to the beginning.
+        if !copy {
+            let open = self.what_is_open();
+            if open.opening.is_none() && open.project.as_ref().is_some_and(|(id, _)| *id == project) {
+                return Ok(open);
+            }
+        }
         self.opened(songs::find(&self.places, project)?, copy)
     }
 

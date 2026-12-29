@@ -85,6 +85,15 @@ pub struct Open {
 const LOAD_IT_AGAIN: &str = " again: this page is from before an update, and what was just changed on it wasn't taken. Load it again";
 
 impl Open {
+    /// A refresh may be older than the song on the other computer.
+    /// Never take a person to an unrelated song on a stale press.
+    pub fn for_join(self, expected: Option<u64>) -> Result<Self, String> {
+        if expected.is_some_and(|id| self.project.as_ref().is_none_or(|(open, _)| *open != id)) {
+            return Err("the song on that computer changed. Choose it again from the list".into());
+        }
+        Ok(self)
+    }
+
     /// The same for a page that stays on a song that isn't open any more: one
     /// from before 26.12.4 fetches it afresh only when it hears of another
     /// project. Every window is told; those that know this undo it
@@ -325,4 +334,16 @@ pub fn told(message: &impl Serialize) -> Vec<u8> {
 /// [`Unknown`].
 pub fn hear_told<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, Unknown> {
     postcard::from_bytes(bytes).map_err(|_| Unknown)
+}
+
+#[test]
+fn a_stale_song_row_cannot_join_the_song_that_replaced_it() {
+    let open = Open {
+        project: Some((7, "Song".into())),
+        ..Default::default()
+    };
+    assert!(open.clone().for_join(Some(8)).is_err());
+    assert!(Open::default().for_join(Some(7)).is_err());
+    assert_eq!(open.clone().for_join(Some(7)), Ok(open.clone()));
+    assert_eq!(open.clone().for_join(None), Ok(open));
 }
