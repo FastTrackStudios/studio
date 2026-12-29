@@ -283,7 +283,9 @@ fn a_patch_built_again_keeps_its_notes() {
     played.change(&keys(0, 40));
     assert!(played.control.play("b"));
     let past_the_tail = (signal::TAIL_SECONDS * 48_000.0 / 128.0) as u32 + 100;
-    (0..past_the_tail).for_each(|_| drop(played.hear(&[])));
+    for _ in 0..past_the_tail {
+        played.hear(&[]);
+    }
     assert!(played.control.has_stale(), "it was stopped with sound in it");
     played.control.freshen();
     played.hear(&[up(60)]);
