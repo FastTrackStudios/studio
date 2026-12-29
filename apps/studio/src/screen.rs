@@ -2120,7 +2120,11 @@ impl Screen {
         let stepped = 28.0 * (count % 6) as f32;
         // Clear of the list it was picked in, at the left.
         let left = dock.space().edges.get(Side::Left).clone();
-        let listed = if left.root.is_some() && left.shown == dock_model::dockspace::Shown::Open { left.size + 12.0 } else { 0.0 };
+        let listed = if left.root.is_some() && left.shown == dock_model::dockspace::Shown::Open {
+            left.size + 12.0
+        } else {
+            0.0
+        };
         dock.edit(|space| {
             let Some(float) = space
                 .floats
