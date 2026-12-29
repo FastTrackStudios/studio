@@ -71,7 +71,14 @@ impl Apart {
                 return;
             }
             let request = quantise(group);
-            let Ok(result) = apart.engine.work_out(on.clone(), &Action::Edit(request.clone())) else {
+            // Nobody asked for it, so nothing says it's worked out; and it's
+            // of no use once the song is another.
+            let changed = {
+                let (apart, version) = (apart.clone(), version.clone());
+                move || apart.still_open().is_err() || apart.shared.version() != version
+            };
+            let quietly = studio_engine::Stop::when(changed).quietly();
+            let Ok(result) = apart.engine.work_out(on.clone(), &Action::Edit(request.clone()), &quietly) else {
                 return;
             };
             if apart.still_open().is_ok() && apart.shared.version() == version {

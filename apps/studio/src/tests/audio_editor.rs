@@ -334,7 +334,13 @@ fn an_undo_or_a_save_waits_for_an_edit_made_in_a_moment() {
     use project_file::ProjectFileAction;
     let mut room = room();
     let (cody, mut window) = with_hits(&mut room, &[1.0, 3.0]);
-    let before = cody.borrow().project();
+    // What an undo would take back; the kinds may be marked at any moment.
+    let lanes = || {
+        let song = cody.borrow().project();
+        let tracks = &song.editing.groups()[0].tracks;
+        tracks.iter().map(|track| track.lanes).collect::<Vec<_>>()
+    };
+    let before = lanes();
     let again = EditRequest::MarkKinds { group: EditGroupId(1) };
     let (undone, saved) = window.does(|screen| {
         screen.run_audio_edit(audio_editor_view::Edit::Engine(vec![audio_editor_view::Ask::Edit(again)]));
@@ -347,7 +353,7 @@ fn an_undo_or_a_save_waits_for_an_edit_made_in_a_moment() {
         let why = refused.expect_err("not while it's worked out").to_string();
         assert!(why.contains("still being worked out"), "{why}");
     }
-    assert_eq!(before.editing, cody.borrow().project().editing, "nothing undone");
+    assert_eq!(before, lanes(), "nothing undone");
     worked_out(&mut window);
     window
         .does(|screen| screen.run_request(HistoryAction::Undo.into()))

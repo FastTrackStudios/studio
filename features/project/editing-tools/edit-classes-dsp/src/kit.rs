@@ -179,6 +179,32 @@ pub fn kit_folder(preset: &Preset, tracks: &Tracks) -> Option<TrackId> {
         .map(|(id, _)| id)
 }
 
+/// The folders whose hits are found and cut as one: a drum kit's (named one,
+/// or with a kick, a snare or a tom right in it) and percussion's. A drum's
+/// own folder inside a kit's isn't one, and nor is the band's around it.
+#[must_use]
+pub fn hit_folders(tracks: &Tracks) -> Vec<TrackId> {
+    let (drums, percussion) = (presets::drums(), presets::percussion());
+    let is_named = |t: &Track| is_group_folder(&drums, &t.name);
+    let is_drum = |t: &Track| {
+        let is_of = |preset| class_of_name(preset, &t.name).is_some_and(|class| class.detects);
+        !is_named(t) && !is_percussion_folder(&t.name) && is_of(&drums) && !is_of(&percussion)
+    };
+    let mut found: Vec<TrackId> = Vec::new();
+    // A folder comes before what's in it.
+    for track in tracks.all() {
+        let mut inside = tracks.all().iter().filter(|t| t.parent == Some(track.id)).peekable();
+        if inside.peek().is_none() {
+            continue;
+        }
+        let in_a_kit = || found.iter().any(|kit| is_under(tracks, track.id, *kit));
+        if is_percussion_folder(&track.name) || !in_a_kit() && (is_named(track) || inside.any(is_drum)) {
+            found.push(track.id);
+        }
+    }
+    found
+}
+
 /// What `folder` (a track on its own as well) is edited as: a drum kit when
 /// it's named one or has a kick, a snare or a tom in it, else (or when it's
 /// named percussion) percussion.

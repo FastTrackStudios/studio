@@ -686,6 +686,41 @@ fn check_span(span: Span) -> Result<(), RequestError> {
 }
 
 impl EditRequest {
+    /// What it's called while it's worked out.
+    #[must_use]
+    pub fn called(&self) -> &'static str {
+        match self {
+            EditRequest::SetUpKit { .. } | EditRequest::SetUpLanes { .. } => "Edit lanes",
+            EditRequest::MarkKinds { .. } => "Kit pieces",
+            EditRequest::Detect { .. } => "Hits",
+            EditRequest::AddSnappedEvent { .. } => "Add hit",
+            EditRequest::Apply { .. } => "Edit",
+            EditRequest::Fix { .. } => "Fix hits",
+            EditRequest::Plan { .. } | EditRequest::QuantizeEvents { .. } | EditRequest::Requantize { .. } => "Quantize",
+            EditRequest::Revert { .. } => "As recorded",
+            EditRequest::Place { .. } | EditRequest::Stretch { .. } => "Move hit",
+            EditRequest::Delete { .. } => "Delete hits",
+            EditRequest::RemoveSpan { .. } => "Remove",
+            EditRequest::FillGaps { .. } => "Fill gaps",
+            EditRequest::Level { .. } => "Even out hits",
+            EditRequest::FindZones { .. } | EditRequest::GridFromNotes { .. } => "Fills",
+            EditRequest::EventsToNotes { .. } => "Hits to MIDI",
+            EditRequest::KeyFromEvents { .. } => "Triggers",
+            EditRequest::RenewIds { .. } => "Renew hits",
+            EditRequest::Bench { .. } => "Speed",
+        }
+    }
+
+    /// [`called`](Self::called), and what it's done to (`Hits, Drums`).
+    #[must_use]
+    pub fn called_on(&self, name: &str) -> String {
+        if name.is_empty() {
+            self.called().into()
+        } else {
+            alloc::format!("{}, {name}", self.called())
+        }
+    }
+
     /// The group it edits.
     #[must_use]
     pub fn group(&self) -> EditGroupId {
