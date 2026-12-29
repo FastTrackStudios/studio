@@ -212,6 +212,14 @@ fn switch_venue(screen: &Screen, busk: Signal<Busk>, venue: &str) {
     });
 }
 
+/// Whether the engine has somebody's song open
+/// ([`has_a_song`](studio_engine::Engine::has_a_song)), not Realtime's own
+/// show.
+#[must_use]
+pub fn has_a_song(screen: &Screen) -> bool {
+    screen.platform.hub.as_ref().is_some_and(|hub| hub.borrow().engine().has_a_song())
+}
+
 /// Realtime made ready to play: [`default_steps`] run, then, once the desk
 /// has its columns, the default look up (when nothing is up yet).
 pub fn realtime_defaults(screen: &Screen, busk: Signal<Busk>) {
@@ -224,6 +232,10 @@ pub fn realtime_defaults(screen: &Screen, busk: Signal<Busk>) {
         let steps = default_steps(&screen.project.peek());
         for step in steps {
             for _ in 0..100 {
+                // A song opened meanwhile isn't written to, nor played.
+                if has_a_song(&screen) {
+                    return;
+                }
                 match run_here_or_engine(&screen, step.clone()) {
                     Ok(_) => break,
                     Err(why) => {
@@ -239,6 +251,9 @@ pub fn realtime_defaults(screen: &Screen, busk: Signal<Busk>) {
                 break;
             }
             futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
+        }
+        if has_a_song(&screen) {
+            return;
         }
         // The look the busk names (it remembers the last), else the default,
         // played on this desk: let go of first, so playing it lands.
