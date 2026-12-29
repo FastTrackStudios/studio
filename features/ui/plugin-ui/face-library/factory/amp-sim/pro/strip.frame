@@ -1,0 +1,15 @@
+<Document id="5549a302-6ae9-58fd-a7c1-c5d2b2f4a130">
+  <Page name="Surface" id="3290c1aa-2dcd-563c-b5b6-08b7e368e684">
+    <Frame name="The sound in a strip" id="38c6709a-5d7e-5d2f-a782-9263e608ed87" w=94 h=96>
+      <Frame name="picture" id="5681a5b2-9ba5-50d1-8e18-b8c39b882cfb" x=6 y=4 w=81 h=84 radius=9 clip=true fill="#111111">
+        <Frame name="before" id="be67a30d-16d4-5bae-8f23-729dd5bee325" y=-2 w=81 h=88 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"amp/before"}}},"kind":{"Plot":{"style":"Line","x":{"Log":{"f_max":16000.0,"f_min":20.0}},"y":{"curve":"Linear","max":2.0,"min":-86.0}}},"slots":[{"node":"c77db4c5-7797-5773-bd6b-8c9a19325d00","role":"Area"}],"tint_shades":false,"to_edges":true}}>
+          <Vector name="area" id="c77db4c5-7797-5773-bd6b-8c9a19325d00" w=81 h=88 fill="#9c9c9c4d" />
+        </Frame>
+        <Frame name="after" id="cc960efc-f108-5d62-bf76-20dfc1f2569c" y=-2 w=81 h=88 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"amp/after"}}},"kind":{"Plot":{"style":"Line","x":{"Log":{"f_max":16000.0,"f_min":20.0}},"y":{"curve":"Linear","max":2.0,"min":-86.0}}},"slots":[{"node":"79b0cc14-c9b6-58bb-939d-036c2fcdde9a","role":"Area"},{"node":"8c318768-f6ea-521b-835b-64fd77ea8d21","role":"Trace"}],"tint_shades":false,"to_edges":true}}>
+          <Vector name="area" id="79b0cc14-c9b6-58bb-939d-036c2fcdde9a" w=81 h=88 fill="#ff944066" />
+          <Vector name="line" id="8c318768-f6ea-521b-835b-64fd77ea8d21" w=81 h=88 stroke="#ffd9b8" stroke-weight=1.4 stroke-cap="round" stroke-join="round" />
+        </Frame>
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

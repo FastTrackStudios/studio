@@ -20,7 +20,7 @@ fx = ["std", "plugin-processors/files", "plugin-processors/gate", "plugin-proces
 # the control thread. Their apply stages are always there.
 offline = ["std", "dep:vocal-leveling-dsp"]
 # The NAM amp block (neural-amp-modeler, pure Rust).
-nam = ["std", "dep:neural-amp-modeler", "dep:nam"]
+nam = ["std", "dsp-core/audio", "dep:neural-amp-modeler", "dep:nam"]
 
 [dependencies]
 signal.workspace = true

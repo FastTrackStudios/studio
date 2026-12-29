@@ -40,7 +40,7 @@ use dsp_core::levels::{Levels, Side};
 use serde::{Deserialize, Serialize};
 
 // The plugins' processor interface; callers outside name it in plugin-processors.
-pub(crate) use plugin_processors::{BlockProcessor, Midi, ModSourceSpec};
+pub(crate) use plugin_processors::{BlockProcessor, Feeds, Midi, ModSourceSpec};
 
 use crate::host::{AssetRef, SignalHost};
 use crate::param::ParamSpec;

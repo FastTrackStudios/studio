@@ -641,14 +641,15 @@ macro_rules! made {
     }};
     // An engine whose latency follows its values: its controller says the
     // latency they ask for, and the most it can be.
-    ($pair:expr, latency_collect) => {{
+    ($pair:expr, latency_collect) => {{ made!($pair, latency_collect, fed_by None) }};
+    ($pair:expr, latency_collect, fed_by $feeds:expr) => {{
         let (controller, processor) = $pair;
         let controller = std::sync::Arc::new(controller);
         let kept = std::sync::Arc::clone(&controller);
         let most_latency = controller.most_latency();
         return Ok(Made {
             compressor_meters: None,
-            feeds: None,
+            feeds: $feeds,
             processor: Box::new(processor),
             parameters: Box::new(move |values: &Values| {
                 #[allow(clippy::let_unit_value)]
@@ -887,8 +888,17 @@ fn built_in(
                 Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
             }
         ),
-        "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),
-        "unison" => made!(unison_engine::Unison::new(making.rate, making.max_frames), latency),
+        "pitch" => {
+            let (controller, processor) = pitch_engine::Pitch::new(making.rate, making.max_frames);
+            let feeds = read_by_panel(controller.reader(), pitch_engine::Reader::feeds);
+            made!((controller, processor), latency_collect, fed_by feeds)
+        }
+        "unison" => made!(
+            unison_engine::Unison::new(making.rate, making.max_frames),
+            latency,
+            |_| None,
+            |controller: &unison_engine::UnisonController| read_by_panel(controller.reader(), unison_engine::Reader::feeds)
+        ),
         "pitch-correction" => Ok(pitch_correction_made(making)),
         "transient" => {
             let (controller, processor) = transient_engine::Transient::new(making.rate);
@@ -917,14 +927,16 @@ fn built_in(
             let capture = block.state.as_deref().ok_or_else(|| failed("its state names no capture".into()))?;
             let (controller, processor) = nam_engine::NeuralAmp::new(making.rate, making.max_frames);
             controller.load(Path::new(capture)).map_err(|why| failed(why.to_string()))?;
-            made!((controller, processor), latency_collect)
+            let feeds = read_by_panel(controller.reader(), nam_engine::Reader::feeds);
+            made!((controller, processor), latency_collect, fed_by feeds)
         }
         "amp-sim" => {
             let text = block.state.as_deref().ok_or_else(|| failed("its state names no rig".into()))?;
             let rig: amp_sim::Rig = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
             let (controller, processor) = amp_sim_engine::AmpSim::new(making.rate, making.max_frames);
             controller.load(&rig).map_err(|why| failed(why.to_string()))?;
-            made!((controller, processor), latency_collect)
+            let feeds = read_by_panel(controller.reader(), amp_sim_engine::Reader::feeds);
+            made!((controller, processor), latency_collect, fed_by feeds)
         }
         "synth" => {
             let (controller, processor) = synth_engine::Synth::new(making.max_frames, making.rate.hz() as f32);

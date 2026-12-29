@@ -1,0 +1,15 @@
+<Document id="a6c0066d-36ae-50c1-8e95-3668bf95bd12">
+  <Page name="Surface" id="ebab8948-cdaa-57fe-af4a-36c4e7fd8ba5">
+    <Frame name="Tuning in a strip" id="effd05ac-873d-53b6-9bdf-0cfe60c0f63b" w=94 h=96>
+      <Frame name="picture" id="9994238a-a875-5fd9-9983-1d8ff12fad16" x=6 y=4 w=81 h=84 radius=9 clip=true fill="#111111">
+        <Rectangle name="note" id="55782593-786a-5b01-9d91-0e97fcc661b6" y=41.7 w=81 h=0.6 fill="#d8d8d833" />
+        <Frame name="tune/sung" id="d4fad571-7b71-5443-a042-a4d1f7e89eca" x=-162 w=243 h=84 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"tune/sung"}}},"kind":{"Plot":{"style":"Line","x":{"Time":{"len":240}},"y":{"curve":"Linear","max":100.0,"min":-100.0}}},"slots":[{"node":"e876bba6-f0d8-5263-8412-fac9d96883e9","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="line" id="e876bba6-f0d8-5263-8412-fac9d96883e9" w=243 h=84 stroke="#c8c8c899" stroke-cap="round" stroke-join="round" />
+        </Frame>
+        <Frame name="tune/played" id="8a74376d-6247-5dd8-8b8b-0041be0592dd" x=-162 w=243 h=84 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"tune/played"}}},"kind":{"Plot":{"style":"Line","x":{"Time":{"len":240}},"y":{"curve":"Linear","max":100.0,"min":-100.0}}},"slots":[{"node":"d3ccfdd4-dbf0-5af7-ae68-4fc5ee061096","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="line" id="d3ccfdd4-dbf0-5af7-ae68-4fc5ee061096" w=243 h=84 stroke="#46e07c" stroke-weight=1.6 stroke-cap="round" stroke-join="round" />
+        </Frame>
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

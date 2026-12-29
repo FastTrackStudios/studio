@@ -127,7 +127,8 @@ screenshot) shows which machine it is.
 **Files.** A package can pick a file the block holds (an amp's capture, a
 cabinet's impulse response) with a `files` entry: a Frame button bound to the
 action `<key>` opens the picker, and the file's name shows in the text param
-`<key>/name`. The file goes into the block's asset, or one field of its state:
+`<key>/name`. The file goes into the block's asset (into its state where a
+preset keeps the path there, as a capture player's), or one field of its state:
 
 ```styx
 files {
