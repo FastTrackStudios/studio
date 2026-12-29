@@ -367,6 +367,8 @@ pub(crate) struct EffectNode {
     pub(crate) collect: effects::Collect,
     /// What takes its block's new state while it plays.
     pub(crate) take_state: Option<effect_making::TakeState>,
+    /// What strikes its keys by hand.
+    pub(crate) strike: Option<effect_making::Strike>,
     /// It has just taken one: its latency may be another.
     restated: bool,
     /// What takes the song's chords, and whether it has them.
@@ -2969,6 +2971,7 @@ impl Mix {
                                 blocks,
                                 collect: made.collect,
                                 take_state: made.state,
+                                strike: made.strike,
                                 restated: false,
                                 chords: made.chords,
                                 chords_given: false,
@@ -3047,6 +3050,7 @@ impl Mix {
                                 blocks: Vec::new(),
                                 collect: Box::new(|| {}),
                                 take_state: None,
+                                strike: None,
                                 restated: false,
                                 chords: None,
                                 chords_given: false,

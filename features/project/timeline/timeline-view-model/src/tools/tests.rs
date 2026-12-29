@@ -1724,6 +1724,91 @@ fn bending_a_segment_previews_the_curve_then_writes_only_its_shape() {
     assert_eq!(pan_after(&scene, &out), [(1., 0.), (3., 0.5)]);
 }
 
+/// The curve inside the time selection goes up and down as one, the rest
+/// stays; clicked there, it still takes a point.
+#[test]
+fn the_curve_in_the_time_selection_is_dragged_as_one() {
+    let (scene, geometry, mut tool) = pan_lane();
+    scene.borrow_mut().timeline.presence.time_selection = Some(timeline::Range { start: 2.0, end: 4.0 });
+    let none = tool::Held::default();
+    // 3.5 s: after the last point the curve holds 0.5, 15 px above centre.
+    let on = Point { x: 3.5 * PPS, y: 217.0 };
+    let down = Point { x: on.x, y: 226.0 };
+    assert_eq!(tool.input(&geometry, &press(on, none)), Out::Nothing);
+    let Out::Preview { actions, readout } = tool.input(&geometry, &Input::Move { at: down, held: none }) else {
+        panic!("drawn as it goes")
+    };
+    assert_eq!(readout.as_deref(), Some("-15 %"));
+    assert!(
+        matches!(actions.as_slice(), [Act::Draft(draft)] if draft.envelope.points.len() > 2),
+        "{actions:?}"
+    );
+    let out = tool.input(&geometry, &Input::Release { at: down, held: none });
+    assert_eq!(
+        pan_after(&scene, &out),
+        [(1.0, 0.0), (2.0, 0.25), (2.0, -0.05), (3.0, 0.2), (4.0, 0.2), (4.0, 0.5)]
+    );
+
+    let _ = tool.input(&geometry, &press(on, none));
+    let clicked = tool.input(&geometry, &Input::Release { at: on, held: none });
+    assert_eq!(pan_after(&scene, &clicked), [(1.0, 0.0), (3.0, 0.5), (3.5, 0.5)]);
+
+    // Ctrl+Shift: its moves get smaller, about the middle of them.
+    let both = tool::Held {
+        ctrl: true,
+        shift: true,
+        ..Default::default()
+    };
+    let _ = tool.input(&geometry, &press(on, both));
+    let half = Point { x: on.x, y: 232.0 };
+    let out = tool.input(&geometry, &Input::Release { at: half, held: both });
+    let scaled = pan_after(&scene, &out);
+    assert_eq!((scaled[1], scaled[2], scaled[3]), ((2.0, 0.25), (2.0, 0.31), (3.0, 0.44)));
+
+    // Outside it, a press on the curve makes a point, as ever.
+    let outside = Point { x: 5.0 * PPS, y: 217.0 };
+    let _ = tool.input(&geometry, &press(outside, none));
+    let out = tool.input(&geometry, &Input::Release { at: outside, held: none });
+    assert_eq!(pan_after(&scene, &out).last(), Some(&(5.0, 0.5)));
+}
+
+/// A ride's points are a few pixels apart: a drag inside the time selection
+/// that lands on one takes the stretch, never that one out of the curve. A
+/// click still selects it, and one with room around it still goes alone.
+#[test]
+fn a_ride_dragged_in_the_time_selection_goes_as_one_wherever_its_taken() {
+    let (scene, geometry, mut tool) = pan_lane();
+    let end = 2.0 + 80.0 / PPS;
+    let ride = (0..=10).map(|n| curve::Point::new(2.0 + f64::from(n) * 8.0 / PPS, 0.5)).collect();
+    let ridden = automation::AutomationAction::WritePoints {
+        id: automation::EnvelopeId(7),
+        points: ride,
+    };
+    let project = scene.borrow().project.apply(&ProjectAction::Automation(ridden)).expect("a ride");
+    scene.borrow_mut().project = project;
+    scene.borrow_mut().timeline.presence.time_selection = Some(timeline::Range { start: 1.5, end });
+    let none = tool::Held::default();
+    // On the sixth point, at 0.5: 15 px above the middle.
+    let on = Point { x: 2.4 * PPS, y: 217.0 };
+    let down = Point { x: on.x, y: 226.0 };
+    let _ = tool.input(&geometry, &press(on, none));
+    let out = tool.input(&geometry, &Input::Release { at: down, held: none });
+    let after = pan_after(&scene, &out);
+    let inside: Vec<_> = after
+        .iter()
+        .filter(|(at, _)| (2.0..end - 0.01).contains(at))
+        .map(|(_, value)| *value)
+        .collect();
+    assert_eq!(inside, [0.2; 10], "all of it: {after:?}");
+
+    let _ = tool.input(&geometry, &press(on, none));
+    let clicked = tool.input(&geometry, &Input::Release { at: on, held: none });
+    assert!(
+        matches!(&clicked, Out::Commit(acts) if matches!(acts.as_slice(), [Act::Edit(Edit::Timeline(timeline::TimelineAction::SelectEnvelopePoints { set, .. }))] if set.ids.len() == 1)),
+        "a click selects: {clicked:?}"
+    );
+}
+
 #[test]
 fn an_envelope_point_dragged_is_drawn_as_it_goes_then_written_once() {
     let (scene, geometry, mut tool) = pan_lane();

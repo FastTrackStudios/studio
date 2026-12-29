@@ -252,6 +252,38 @@ fn a_copy_seen_empty_as_the_others_come_back_is_never_taken_into_their_next_song
     assert!(names(&away).is_empty(), "to be filled with the next");
 }
 
+/// Where no songs are kept, a copy of theirs stays one whatever has come into
+/// it as the others are seen: it goes for the next one they open. A song made
+/// there before is its own, and stays.
+#[test]
+fn a_copy_where_no_songs_are_kept_is_theirs_however_soon_they_are_seen() {
+    let root = tempfile::tempdir().unwrap();
+    let home = song(&root.path().join("A"), "A1");
+    let first = home.document();
+    // They're seen once the song is there, and before they've said its name.
+    for says_first in [true, false] {
+        let away = SessionHistory::new(2);
+        away.joins(false);
+        if says_first {
+            assert!(away.follow(first));
+            assert_eq!(away.receive_of(first, whole(&home)), Ok(true));
+        } else {
+            away.receive(whole(&home)).unwrap();
+        }
+        away.joins(false);
+        assert!(away.is_a_copy(), "says first: {says_first}");
+        assert!(away.follow(first));
+        assert_eq!(names(&away), ["A1"]);
+        assert!(away.follow(first + 1), "says first: {says_first}");
+        assert!(names(&away).is_empty());
+    }
+    let own = SessionHistory::new(3);
+    add_track(&own, 1, "only here");
+    own.joins(false);
+    own.joins(false);
+    assert!(!own.is_a_copy() && !own.follow(first));
+}
+
 /// `session`'s song as it's opened from its folder on another day.
 fn reopened(session: &SessionHistory) -> SessionHistory {
     let folder = session.folder().expect("in a folder");
