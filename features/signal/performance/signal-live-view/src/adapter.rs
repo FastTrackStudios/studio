@@ -873,6 +873,21 @@ impl Rig {
         }
     }
 
+    /// The player's own file at `from` in the place of `missing`, wherever
+    /// the rig plays from it: copied among the captures, one step to undo.
+    pub fn stand_in(&self, missing: &str, from: &std::path::Path) {
+        // The dialog is open beside the window: the rig may have been closed.
+        let Ok(mut next) = self.profile.try_peek().map(|profile| profile.clone()) else {
+            return;
+        };
+        let kept = match self.live.files.keep_capture(&from.display().to_string()) {
+            Ok(kept) => kept,
+            Err(why) => return self.say(format!("Not changed: {why}")),
+        };
+        crate::rig::stand_in(&mut next, missing, &kept);
+        self.change(next);
+    }
+
     /// Turn macro `name` of the playing patch to `value` (0 to 1): every
     /// parameter it moves, in the profile (the engine sets them).
     pub fn set_macro(&self, name: &str, value: f64) {
