@@ -101,6 +101,9 @@ pub enum Midi {
     },
 }
 
+/// What a block shows of itself, by its feeds' names: read by its panel.
+pub type Feeds = alloc::sync::Arc<dyn Fn() -> alloc::vec::Vec<(String, alloc::vec::Vec<f64>)> + Send + Sync>;
+
 /// One block, compiled in: the interface Signal's chain holds every block
 /// through, and the one a block's own CLAP form wraps (nice-plug, in
 /// `apps/plugins/*`), so both forms are the same processor.
@@ -164,6 +167,20 @@ pub trait BlockProcessor: Send {
     /// Frames of latency it adds.
     fn latency(&self) -> u32 {
         0
+    }
+
+    /// Of a block that is one fixed filter (a cabinet): its impulse
+    /// response, and the rate it is played at. For whoever draws it, and off
+    /// the audio thread only: it is a copy.
+    fn impulse(&self) -> Option<(alloc::vec::Vec<f32>, f64)> {
+        None
+    }
+
+    /// What it shows of itself while it plays, for its panel, beside the
+    /// levels into and out of it. Called off the audio thread; whoever reads
+    /// it keeps it measuring.
+    fn feeds(&self) -> Option<Feeds> {
+        None
     }
 
     /// A MIDI event at the start of the next piece (instrument blocks: the

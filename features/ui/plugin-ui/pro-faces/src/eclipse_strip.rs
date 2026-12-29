@@ -315,3 +315,80 @@ pub fn reverb() -> Drawn {
         },
     )
 }
+
+/// A sound's: what goes in in grey, up to `high` Hz, and what comes out of
+/// it over it in `look`.
+pub fn sound(id: &str, ns: &str, look: eclipse::Theme, high: f64) -> Drawn {
+    small(
+        "The sound in a strip",
+        id,
+        84.0,
+        |b, window, size| {
+            // A px a dB. A little taller than the window: what fits in it is
+            // not cut to its round corners, and a spectrum goes on past them.
+            let size = (size.0, size.1 + 4.0);
+            for (name, body, line) in [
+                ("before", at("#9c9c9c", 0.3), None),
+                ("after", at(look.light, 0.4), Some(look.pale)),
+            ] {
+                let heard = b.add(window, draw::frame(name, 0.0, -2.0, size.0, size.1));
+                let area = eclipse::trace(b, heard, size, Some(draw::solid(&body)), None);
+                let mut control = Control::new(ControlKind::Plot {
+                    style: PlotStyle::Line,
+                    x: Axis::Log { f_min: LOW, f_max: high },
+                    y: PlotRange::linear(-86.0, 2.0),
+                })
+                .bound(Binding::stream(format!("{ns}/{name}")))
+                .slot(SlotRole::Area, area.0);
+                if let Some(line) = line {
+                    let line = eclipse::trace(b, heard, size, None, Some((draw::solid(line), 1.4)));
+                    control = control.slot(SlotRole::Trace, line.0);
+                }
+                control.to_edges = true;
+                b.controls.insert(heard, control);
+            }
+        },
+        |_, _| {},
+    )
+}
+
+/// A cabinet's: what it does to every frequency, in `look`.
+pub fn response(look: eclipse::Theme) -> Drawn {
+    small(
+        "A response in a strip",
+        "fts.cab.pro strip",
+        84.0,
+        |b, window, size| {
+            // 24 dB over 0 to 48 under it.
+            let size = (size.0, size.1 * 96.0 / 72.0);
+            let plot = b.add(window, draw::frame("response", 0.0, -size.1 / 4.0, size.0, size.1));
+            let drawing = crate::eclipse_cab::drawing(size);
+            drawing.body(b, plot, "response", -1000.0, draw::solid(&at(look.light, 0.4)));
+            drawing.line(b, plot, "response", (draw::solid(look.pale), 1.4), None);
+        },
+        |_, _| {},
+    )
+}
+
+/// Pitch correction's: the pitch sung in grey, and the pitch played in
+/// `look`, round the note.
+pub fn tuning([sung, played]: [&str; 2], look: eclipse::Theme) -> Drawn {
+    small(
+        "Tuning in a strip",
+        "fts.pitch-correction.pro strip",
+        84.0,
+        |b, window, size| {
+            let line = draw::rect("note", 0.0, size.1 / 2.0 - 0.3, size.0, 0.6, draw::solid(&at(eclipse::RIM, 0.2)));
+            b.add(window, line);
+            // The last of the history, a third of it.
+            let wide = (size.0 * 3.0, size.1);
+            for (stream, paint, pen) in [(sung, at("#c8c8c8", 0.6), 1.0), (played, look.light.to_string(), 1.6)] {
+                let holder = b.add(window, draw::frame(stream, size.0 - wide.0, 0.0, wide.0, wide.1));
+                let line = eclipse::trace(b, holder, wide, None, Some((draw::solid(&paint), pen)));
+                b.controls
+                    .insert(holder, crate::eclipse_tuning::pitch_plot(stream).slot(SlotRole::Trace, line.0));
+            }
+        },
+        |_, _| {},
+    )
+}
