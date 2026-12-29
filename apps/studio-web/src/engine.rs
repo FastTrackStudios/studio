@@ -625,7 +625,7 @@ mod web {
     /// The longest a place's sound is waited for before it plays with what is here.
     const FETCHING: std::time::Duration = std::time::Duration::from_secs(4);
 
-    use super::{EnginePlayer, Hears, Media, Next, SETTLING, astray, engine_base, now_ms};
+    use super::{EnginePlayer, Hears, Media, Next, SETTLING, astray, engine_base, heard_of, now_ms, silent_kits};
 
     fn words(why: JsValue) -> String {
         why.as_string()
