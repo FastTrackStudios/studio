@@ -41,6 +41,7 @@ fn main() {
             track: track.into(),
             preset: preset.into(),
             on_b: false,
+            missing: std::env::var_os("MISSING").is_some(),
         }));
     }
     panel.show_less_motion(std::env::var_os("LESS").is_some());

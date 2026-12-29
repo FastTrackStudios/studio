@@ -24852,6 +24852,7 @@ dependencies = [
  "lyrics-view",
  "media",
  "mixer",
+ "mixer-view-model",
  "notation-view",
  "palette 26.12.3",
  "people",
