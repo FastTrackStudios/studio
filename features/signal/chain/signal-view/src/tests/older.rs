@@ -47,47 +47,48 @@ fn every_window_shows_what_an_older_song_set() {
 
 /// Their type, their times and what those are in (a reverb's decay in
 /// seconds or as a note, a delay's time as a note): the window picks its
-/// knobs by them.
+/// knobs by them. The positions are those of a real song's vocal effects.
 #[test]
 fn an_older_reverb_and_delay_say_their_type_and_times() {
     use reverb::id;
-    let last = (reverb::profiles::PROFILES.len() - 1) as f64;
-    let room = older("reverb", &[(0, 4.0 / last), (9, 1.0), (77, 0.5), (78, 0.2)]);
-    assert!((room[id::PROFILE] - 4.0).abs() < 1e-9, "the fifth type");
-    assert_eq!(room[id::MIX], 1.0, "all reverb: it's on a send");
+    let near = |value: f64, wanted: f64| assert!((value - wanted).abs() < 1e-3, "{value}, not {wanted}");
+    let room = older(
+        "reverb",
+        &[(0, 7.0 / 22.0), (2, 0.25), (9, 1.0), (77, 0.5), (78, 0.223_653_406_777_575_23)],
+    );
+    let types = |held: &Held| reverb::profiles::PROFILES[held[id::PROFILE] as usize].name;
+    assert_eq!(types(&room), "Room");
+    assert_eq!((room[id::SIZE], room[id::MIX]), (0.25, 1.0), "all reverb: it's on a send");
     assert_eq!(room[id::DECAY_MODE], 1.0, "in seconds");
-    assert!(
-        (room[id::DECAY_TIME] - 0.1 * 1_200.0_f64.powf(0.2)).abs() < 1e-6,
-        "{}",
-        room[id::DECAY_TIME]
-    );
-    let throw = older("reverb", &[(0, 1.0), (9, 1.0), (77, 1.0), (79, 0.3)]);
-    assert_eq!((throw[id::PROFILE], throw[id::DECAY_MODE]), (last, 2.0), "as a note");
-    assert_eq!(
-        throw[id::DECAY_NOTE],
-        (0.3 * f64::from(reverb::NOTE_VALUES - 1)).round(),
-        "which one"
-    );
+    near(room[id::DECAY_TIME], 0.4);
+
+    let throw = older("reverb", &[(0, 2.0 / 22.0), (9, 1.0), (77, 0.5), (78, 0.506_642_918_829_256)]);
+    assert_eq!(types(&throw), "Cathedral");
+    near(throw[id::DECAY_TIME], 8.0);
     assert_eq!(throw[id::SIZE], 0.5, "never set: where it starts");
 
-    let slap = older("delay", &[(1, 0.3), (3, 0.0), (4, 0.5), (5, 0.5), (6, 1.0), (7, 0.1), (13, 1.0)]);
-    assert_eq!(slap[delay::id::TIME_SYNC], 0.0, "in ms");
-    let ms = delay::MIN_TIME_MS * (delay::MAX_TIME_MS / delay::MIN_TIME_MS).powf(0.3);
-    assert!(
-        (slap[delay::id::TIME_LEFT] - ms).abs() < 1e-6,
-        "{} is {ms}",
-        slap[delay::id::TIME_LEFT]
+    let short = older("reverb", &[(0, 4.0 / 22.0), (9, 1.0), (77, 1.0), (79, 0.15)]);
+    assert_eq!((short[id::DECAY_MODE], short[id::DECAY_NOTE]), (2.0, 3.0), "as a note, the fourth");
+
+    let slap = older(
+        "delay",
+        &[(1, 0.304_718_802_132_620_2), (3, 0.0), (4, 0.5), (5, 0.5), (6, 1.0), (13, 1.0)],
     );
-    let throw = older("delay", &[(3, 1.0), (4, 0.35), (13, 1.0)]);
-    assert_eq!(throw[delay::id::TIME_SYNC], 1.0, "as a note");
-    assert_eq!(throw[delay::id::NOTE_LEFT], (0.35 * f64::from(delay::NOTE_VALUES - 1)).round());
+    assert_eq!(slap[delay::id::TIME_SYNC], 0.0, "in ms");
+    near(slap[delay::id::TIME_LEFT], 110.0);
+    let throw = older("delay", &[(3, 1.0), (4, 0.15), (5, 0.5), (6, 1.0), (13, 1.0)]);
+    assert_eq!(
+        (throw[delay::id::TIME_SYNC], throw[delay::id::NOTE_LEFT]),
+        (1.0, 3.0),
+        "as a note, the fourth"
+    );
 }
 
 /// A knob turned in such a song writes the parameter's name beside its
 /// number; the engine plays the name's, and it's the one shown.
 #[test]
 fn a_knob_turned_in_an_older_song_is_the_only_one_that_moves() {
-    let set = [("0".to_owned(), 0.25), ("2".to_owned(), 0.8), ("13".to_owned(), 0.35)];
+    let set = [("0".to_owned(), 0.25), ("1".to_owned(), 0.8), ("13".to_owned(), 0.35)];
     let before = shown("reverb", set.clone());
     let after = shown("reverb", set.into_iter().chain([(reverb::id::DECAY.to_owned(), 0.81)]));
     let moved: Vec<_> = (before.parameters.iter().zip(before.values.iter().zip(&after.values)))
