@@ -472,6 +472,8 @@ pub fn ArrangementView(
     // A track's name being typed: this window's only, never sent.
     let menu = use_signal(|| None::<crate::arrangement_menu::Menu>);
     let over = try_use_context::<components::Over>();
+    // A menu opens over the whole window: a short arrangement cut it off.
+    let window_room = try_use_context::<components::WindowRoom>().map(|room| (room.0)());
     let mut curve_menu = use_signal(crate::arrangement_menu::CurveMenu::default);
     let mark_draft = use_signal(|| None::<marker::MarkerAction>);
     let drafting = use_signal(|| None::<timeline_view_model::envelope::Draft>);
@@ -558,6 +560,8 @@ pub fn ArrangementView(
     let bounds = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64, 0.0f64))));
     let document_view = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline::View::default())));
     let origin = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
+    // What the lanes' box adds to a point in it, for a menu over the window.
+    let layer = window_room.map_or((0.0, 0.0), |_| (origin.get().0 as f32, origin.get().1 as f32));
     // The surface itself, to measure again: on mount it may not be laid out yet.
     let surface = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<std::rc::Rc<MountedData>>)));
     // Pointer moves over the lanes, counted to measure the surface again now and then.
@@ -981,6 +985,10 @@ pub fn ArrangementView(
     let local_selection = use_signal(Selection::default);
     let selection = try_consume_context::<Signal<Selection>>().unwrap_or(local_selection);
     let mut lane_tip = use_signal(|| None::<(f64, f64, String)>);
+    // What the row's control under the pointer is, and which one that is:
+    // nothing once it's pressed, until the pointer is on another.
+    let mut row_tip = use_signal(|| None::<components::ToldWords>);
+    let row_on = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<String>)));
     let hit_guide = use_signal(|| None::<f64>);
     let hit_drag = use_hook(|| Rc::new(std::cell::RefCell::new(None::<hits::Drag>)));
     let hit_snap = timeline_view_model::snapping::Snapping::of(&view, timeline_view_model::ruler(&project), false);
@@ -1724,7 +1732,7 @@ pub fn ArrangementView(
                             let from = (
                                 tracks[*i].clone(),
                                 *i as u32,
-                                row_h.to_bits(),
+                                (row_w.to_bits(), row_h.to_bits()),
                                 depths[*i],
                                 view.is_folded(track),
                                 std::sync::Arc::as_ptr(&look) as usize,
@@ -1734,7 +1742,7 @@ pub fn ArrangementView(
                                 _ => std::sync::Arc::new(crate::tcp::row_targets(
                                     &look,
                                     &tracks[*i],
-                                    row_h,
+                                    (row_w, row_h),
                                     depths[*i],
                                     tracks[*i].selected,
                                     view.is_folded(track),
@@ -1747,7 +1755,7 @@ pub fn ArrangementView(
                             tracks[*i].id,
                             *top,
                             *height,
-                            std::sync::Arc::new(crate::tcp::row_targets(&look, &tracks[*i], row_h, 0, false, false)),
+                            std::sync::Arc::new(crate::tcp::row_targets(&look, &tracks[*i], (row_w, row_h), 0, false, false)),
                         )),
                     },
                     ArrangeRowKind::EnvelopeLane { .. } => None,
@@ -2454,7 +2462,7 @@ pub fn ArrangementView(
             let (rows_laid, rows_moved) = (rows_laid.clone(), rows_moved.clone());
             let (lanes_at, tools, drawn_geometry, scene, told) =
                 (lanes_at.clone(), tools.clone(), drawn_geometry.clone(), scene.clone(), told.clone());
-            let last_at = last_at.clone();
+            let (last_at, row_on) = (last_at.clone(), row_on.clone());
             std::rc::Rc::new(move |(client_x, client_y): At, keys: ::tool::Held, pressed: bool| {
                 let (mut mine, mut cursor_now) = (mine, cursor_now);
                 // Held past the view's top or left: at its edge, so a
@@ -2469,6 +2477,19 @@ pub fn ArrangementView(
                 };
                 let Some(geometry) = drawn_geometry() else { return Vec::new() };
                 let over_panel = !held && !pressed && at.is_some_and(|point| point.x < 0.);
+                let on = at
+                    .filter(|_| over_panel)
+                    .and_then(|at| Some((at, timeline_view_model::tools::row_control_at(&geometry, at)?)));
+                let on_id = on.as_ref().map(|(_, (control, _))| control.id.to_string());
+                if *row_on.borrow() != on_id {
+                    row_on.replace(on_id);
+                    let (mut signal, (left, top)) = (row_tip, origin.get());
+                    signal.set(on.and_then(|(at, on)| {
+                        let (says, rect) = (timeline_view_model::tools::row_says(&scene.borrow(), on)?, on.0.rect);
+                        let (across, down) = (client_x - left - at.x, client_y - top - at.y);
+                        Some((says, [rect.x + across, rect.y + down, rect.w, rect.h]))
+                    }));
+                }
                 if over_panel || showing_lanes || lane_tip.peek().is_some() {
                     let tip = at.and_then(|at| {
                         let text = if over_panel {
@@ -3111,20 +3132,31 @@ pub fn ArrangementView(
                 PlayFeed { position: play_position, playing, play: play.clone(), jumps: play_jumps }
                 // An armed track's input list, under its field: the tools'
                 // coordinates back to this box's (`lanes_at`, the other way).
-                {crate::arrangement_menu::show(menu,curve_menu,&project,&timeline.presence,
-                    if matches!(menu().map(|m|m.target),Some(timeline_view_model::tools::Target::Point(..)|timeline_view_model::tools::Target::Curve(..))){
-                        (row_w-scrolled.get().0 as f32,RULER_H+band_count*MARKER_BAND_H-scrolled.get().1 as f32)
-                    }else
-                    if matches!(menu().map(|m|m.target),Some(timeline_view_model::tools::Target::Track(_) | timeline_view_model::tools::Target::Control(..) | timeline_view_model::tools::Target::Automation(_))){
-                        (row_w,RULER_H+band_count*MARKER_BAND_H-scrolled.get().1 as f32)
-                    }else{(row_w-scrolled.get().0 as f32,RULER_H+band_count*MARKER_BAND_H)},(w,h-header_h),run)}
+                {crate::arrangement_menu::show(menu, curve_menu, &project, &timeline.presence, {
+                    use timeline_view_model::tools::Target;
+                    let (across, down) = scrolled.get();
+                    let left = match menu().map(|menu| menu.target) {
+                        Some(Target::Track(_) | Target::Control(..) | Target::Automation(_)) => row_w,
+                        _ => row_w - across as f32,
+                    };
+                    let top = match menu().map(|menu| menu.target) {
+                        Some(Target::Track(_) | Target::Control(..) | Target::Automation(_) | Target::Point(..) | Target::Curve(..)) => -down as f32,
+                        _ => 0.0,
+                    } + RULER_H + band_count * MARKER_BAND_H;
+                    (
+                        (layer.0 + left, layer.1 + top),
+                        window_room.map_or((w, h - header_h), |(w, h)| (w as f32, h as f32)),
+                        window_room.is_some(),
+                    )
+                }, run)}
                 if let Some((open, field)) = choosing_input() {
                     if let Some(strip) = tracks.iter().find(|strip| strip.id == mixer::StripId::Track(open)) {
                         crate::tcp::InputList {
                             track: strip.clone(),
-                            left: (field.x + f64::from(row_w)) as f32,
-                            top: (field.y + field.h - scrolled.get().1) as f32 + RULER_H + band_count * MARKER_BAND_H,
+                            left: layer.0 + (field.x + f64::from(row_w)) as f32,
+                            top: layer.1 + (field.y + field.h - scrolled.get().1) as f32 + RULER_H + band_count * MARKER_BAND_H,
                             width: field.w as f32,
+                            window: window_room,
                             onchosen: move |()| {
                                 let mut choosing = choosing_input;
                                 choosing.set(None);
@@ -3184,6 +3216,7 @@ pub fn ArrangementView(
                     // release comes here (a release outside never came, and a
                     // pan stayed held).
                     "data-pointer-capture": "lanes",
+                    "data-tips": "",
                     onmounted: {
                         let (origin, surface) = (origin.clone(), surface.clone());
                         move |evt: MountedEvent| {
@@ -3240,6 +3273,7 @@ pub fn ArrangementView(
                         let press = pointing.press.clone();
                         move |evt: MouseEvent| {
                             let (at, button) = (evt.client_coordinates(), button_of(&evt));
+                            row_tip.set(None);
                             // A menu opens where the tip is.
                             if button == ::tool::Button::Right {
                                 lane_tip.set(None);
@@ -3282,6 +3316,8 @@ pub fn ArrangementView(
                     },
                     onmouseleave: move |_| {
                         lane_tip.set(None);
+                        row_tip.set(None);
+                        row_on.replace(None);
                         if let Some(handler) = on_pointer {
                             handler.call(None);
                         }
@@ -3294,6 +3330,7 @@ pub fn ArrangementView(
                         let wheel = pointing.wheel.clone();
                         move |evt: WheelEvent| {
                             evt.prevent_default();
+                            row_tip.set(None);
                             // The DOM's convention, as a tool's: positive is down
                             // and right.
                             let (lines, across) = match evt.delta() {
@@ -3306,6 +3343,7 @@ pub fn ArrangementView(
                             wheel((client.x, client.y), (lines, across), ::tool::Held { ctrl: m.ctrl(), shift: m.shift(), alt: m.alt(), meta: m.meta() });
                         }
                     },
+                    components::Told { words: row_tip }
                     // Where the lanes' box is, unmoved by any scroll: what
                     // the published geometry (lanes' coordinates, its
                     // `visible` the scroll) is placed against in the window.
@@ -3749,7 +3787,10 @@ const PUBLISH_REST_MS: u64 = 300;
 
 /// A panel row's hit areas, with what they were laid out from: its strip,
 /// index, height, depth, whether it's folded, and the look.
-type RowTargets = ((Track, u32, u32, u32, bool, usize), std::sync::Arc<Vec<(String, kurbo::Rect)>>);
+type RowTargets = (
+    (Track, u32, (u32, u32), u32, bool, usize),
+    std::sync::Arc<Vec<(String, kurbo::Rect)>>,
+);
 
 /// A number for `parts`.
 fn key_of_parts(parts: impl std::hash::Hash) -> u64 {

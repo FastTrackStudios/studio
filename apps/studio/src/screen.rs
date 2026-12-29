@@ -5346,6 +5346,12 @@ pub fn App() -> Element {
     // Every press in the window, for an open menu to shut on.
     let mut presses = use_signal(|| 0_u64);
     use_context_provider(|| components::WindowPresses(presses));
+    // What a button in a panel drops over the whole window, and how big that is.
+    use_context_provider(components::WindowMenu::new);
+    let viewport: Option<Viewport> = try_use_context();
+    let given: WindowSize = try_use_context().unwrap_or_default();
+    let room = use_memo(move || viewport.map_or((f64::from(given.0), f64::from(given.1)), |size| (size.0)()));
+    use_context_provider(|| components::WindowRoom(room.into()));
     let over = use_context_provider(|| screen.over.clone());
     // The window's body, focused again when a menu that had the keys goes.
     let mut body = use_signal(|| None::<std::rc::Rc<MountedData>>);
@@ -5487,6 +5493,7 @@ pub fn App() -> Element {
                     move |password: String| screen.choose_link_mode_with(crate::link_mode::Choice::Remote, Some(&password))
                 },
             }
+            components::WindowMenuHere {}
         }
     }
 }
@@ -5652,7 +5659,8 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
     } else {
         2. * window_buttons_width(&screen)
     };
-    let groups = crate::title_bar::groups(measured().unwrap_or(width) - reserved);
+    let bar_width = measured().unwrap_or(width) - reserved;
+    let groups = crate::title_bar::groups(bar_width);
     let performing = screen.clone();
     let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
     // Ignition says where its sound goes, beside the link.
@@ -5711,7 +5719,7 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
                 crate::title_bar::TitleLeft { screen: ScreenHandle(screen.clone()) }
             }
             if commands && !(screen.render_sheet.read().open && screen.render_sheet.read().page == render_view::Page::Album) {
-                crate::title_bar::TitleMiddle { screen: ScreenHandle(screen.clone()), groups }
+                crate::title_bar::TitleMiddle { screen: ScreenHandle(screen.clone()), width: bar_width, groups }
             }
             // Its empty space moves the window (a double press zooms it), as
             // the shell's own title does: the setlist's slot would hold it.
@@ -5968,7 +5976,7 @@ fn catalog() -> Catalog {
             "MIX",
             Place::Edge(Side::Bottom),
             Chrome::Bare,
-            |_| rsx! { MixerPanelHere {} },
+            |_| rsx! { MixerInDock {} },
         ),
         kind(
             "browser",
@@ -7429,6 +7437,16 @@ const TRANSPORT_WITH_PROGRESS: f32 = 52.0;
 /// loop and record.
 const TRANSPORT_BUTTONS: bool = false;
 
+/// A window narrower than this is a laptop's: its panels leave the song more
+/// of it, where nobody has said how wide they are.
+const SMALL_WINDOW: f64 = 1400.0;
+
+/// Whether this window is a laptop's ([`SMALL_WINDOW`]).
+fn use_small_window() -> Memo<bool> {
+    let room = try_use_context::<components::WindowRoom>();
+    use_memo(move || room.is_some_and(|room| (1.0..SMALL_WINDOW).contains(&(room.0)().0)))
+}
+
 /// The thin track panel's width, pixels: the track's number and name.
 const THIN_TRACK_PANEL: f32 = 150.0;
 
@@ -8381,7 +8399,8 @@ const PEAKS_EVERY_MS: f64 = 150.0;
 fn ArrangementPanel() -> Element {
     // This panel's own track panel width, from its state in the dock.
     let (dock, me) = (use_dock(), use_panel());
-    let tcp = track_panel_width(&dock.state(me));
+    let small = use_small_window();
+    let tcp = track_panel_width(&dock.state(me)).or_else(|| small().then_some(timeline_view::tcp::NARROW));
     rsx! { ArrangementHere { tcp } }
 }
 
@@ -8614,8 +8633,28 @@ fn BrowserHere() -> Element {
     }
 }
 
+/// The mixer in a dock, which keeps whether its loudness is folded: until
+/// that's been said, it is in a laptop's window.
 #[component]
-pub fn MixerPanelHere() -> Element {
+fn MixerInDock() -> Element {
+    const FOLDED: [&str; 2] = ["loudness=shown", "loudness=folded"];
+    let (dock, me) = (use_dock(), use_panel());
+    let small = use_small_window();
+    let mut said = use_signal(|| FOLDED.iter().position(|said| *said == dock.state(me)).map(|n| n == 1));
+    rsx! {
+        MixerPanelHere {
+            folded: said().unwrap_or(small()),
+            on_fold: move |folded: bool| {
+                said.set(Some(folded));
+                dock.set_state(me, FOLDED[usize::from(folded)].to_owned());
+            },
+        }
+    }
+}
+
+/// The mixer; its master's loudness `folded` where it folds (`on_fold`).
+#[component]
+pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold: Option<EventHandler<bool>>) -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.mixer);
     // What the mixer is drawn from and nothing else, each kept until it
@@ -8696,6 +8735,11 @@ pub fn MixerPanelHere() -> Element {
         }
     });
     let unavailable = screen.unavailable_slots;
+    let engine = screen.platform.hub.clone();
+    let why_not = use_callback(move |block: effect_chains::BlockId| {
+        let slots = engine.as_ref()?.borrow().engine().pending_or_missing()?;
+        slots.into_iter().find(|(slot, _)| *slot == block.0).map(|(_, why)| why)
+    });
     let open = use_callback(move |block: effect_chains::BlockId| {
         if opening.project.peek().effects.block(block.0).is_some_and(|(_, _, b)| b.unloaded) {
             let mut refused = opening.refused;
@@ -8728,6 +8772,7 @@ pub fn MixerPanelHere() -> Element {
         show_only: Some(show_only),
         refused: screen.refused,
         unavailable: unavailable.into(),
+        why_not: Some(why_not),
         song: project_now.into(),
         timeline: timeline_now.into(),
         replace,
@@ -8759,6 +8804,8 @@ pub fn MixerPanelHere() -> Element {
     use_context_provider(|| mixer_view::InsertsShown(inserts_shown));
     let length = use_memo(move || project_now.read().end());
     let width = mixer_view::components::strip::strip_width(&theme::current::use_look());
+    // "Show all" is left of the master and of its loudness.
+    let all_at = width + if folded { 24.0 } else { 142.0 };
     let measuring = screen.long.read().iter().any(long::UnderWay::measures);
     let cancelling = screen.clone();
     // No levels of its own: the window feeds every meter (`App`'s `MeterFeed`).
@@ -8777,12 +8824,12 @@ pub fn MixerPanelHere() -> Element {
         div { "data-master": "", style: "flex:0 0 {width}px; width:{width}px; height:100%; border-left:1px solid rgba(255,255,255,0.12);",
             MixerPanel { project, timeline: Some(timeline), levels: None, execute, meter: Some(screen.mixer.clone()), master: true }
         }
-        crate::reference::LoudnessHere { length }
+        crate::reference::LoudnessHere { length, folded, on_fold }
         if measuring {
             button { style:"position:absolute; top:2px; right:8px; z-index:6; padding:4px 8px; border:0; background:#202024; color:#d4d4d8; font-size:12px;", title:"Stop measuring", onclick:move |_|cancelling.stop_measuring(),"Measuring gain…  Cancel" }
         }
         if let Some((id,vca))=(screen.mixer_scope)() && let Some(track)=project_now.read().tracks.get(id){
-            button{"data-show-all":"mixer",style:"position:absolute;top:3px;right:228px;z-index:6;background:#176cbc;color:white;border-radius:4px;border:none;padding:5px 9px;",
+            button{"data-show-all":"mixer",style:"position:absolute;top:3px;right:{all_at}px;z-index:6;background:#176cbc;color:white;border-radius:4px;border:none;padding:5px 9px;",
                 onclick:move |_|all.run_action(mixer::MixerViewAction::ShowOnly{track:None,vca:false}.into()),
                 {format!("{} {}   ×   Show all",if vca{"VCA"}else{"Only"},track.name)}
             }
@@ -8798,8 +8845,12 @@ pub fn MixerPanelHere() -> Element {
 /// alone: saved layouts hold it).
 const EDITOR: &str = "midi editor";
 
+/// How tall the editor is with nothing to edit, px: its one line.
+const NO_EDITOR: f32 = 44.0;
+
 /// The editor of what's selected: a MIDI item's notes, or an audio item's
-/// track, its kit, or the folder opened.
+/// track, its kit, or the folder opened. Opened with nothing selected it's
+/// one line tall, and as tall as it was left from the first item on.
 #[component]
 pub(crate) fn EditorPanel() -> Element {
     let screen: Screen = use_context();
@@ -8821,6 +8872,16 @@ pub(crate) fn EditorPanel() -> Element {
                 .is_some_and(|folder| project.tracks.get(folder).is_some()),
         }
     });
+    let nothing = use_memo(move || {
+        !audio() && midi_editor_view::model::opened(screen.project.read().items.all(), &screen.timeline.read().presence.items).is_none()
+    });
+    // Not small again as the selection comes and goes: the arrangement above
+    // it would jump at every click beside a clip.
+    let used = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
+    if !nothing() {
+        used.set(true);
+    }
+    dock::host::use_fit((nothing() && !used.get()).then_some(NO_EDITOR));
     // The notes sung on one audio item's track, while they're asked for.
     let notes = use_memo(move || audio() && screen.tuning_shown.read().open && screen.audio_shown.read().folder.is_none());
     if notes() {
@@ -9133,7 +9194,7 @@ fn ParameterEnvelopeMenu() -> Element {
     let Some(descriptor) = catalog.get(&processor) else {
         return rsx! {};
     };
-    let Some((address, _)) = mixer_view_model::effect_rides::panel_parameter(&song, request.slot, &request.key, &descriptor.parameters)
+    let Some((address, parameter)) = mixer_view_model::effect_rides::panel_parameter(&song, request.slot, &request.key, &descriptor.parameters)
     else {
         return rsx! {};
     };
@@ -9144,7 +9205,7 @@ fn ParameterEnvelopeMenu() -> Element {
         div {style:"position:fixed;inset:0;z-index:1000;",onmousedown:move |_|menu.set(None),
             components::OnTop {on_close:move |()|menu.set(None)}
             div {style:"position:fixed;left:clamp(0px,{x}px,100vw - 206px);top:clamp(0px,{y}px,100vh - 190px);width:200px;display:flex;flex-direction:column;padding:5px;background:#25282d;color:#ebedf0;border:1px solid #474c54;font-size:13px;",onmousedown:move |e|e.stop_propagation(),
-                span {style:"padding:5px;color:#9ab5c9;","{request.key}"}
+                span {style:"padding:5px;color:#9ab5c9;","{parameter.name}"}
                 for row in rows {
                     match row {
                         Row::Pick{label,checked,edit}=>rsx!{
