@@ -134,6 +134,13 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         move || screen.platform.studio.borrow_mut().drag(false)
     });
     let now_ms = screen.platform.now_ms;
+    let far = crate::machines::use_far();
+    // What the recordings look like, from this device's engine: it asks the
+    // other computer for a song that's there.
+    let store = use_hook(|| screen.peak_store().map(|(peaks, _)| peaks));
+    let looks = store.is_some();
+    let shaped = use_callback(move |id: media::MediaId| store.as_ref().and_then(|store| media::PeakStore::peaks(&**store, id)));
+    let version = screen.peaks;
     use_context_provider(|| Touch {
         project: screen.project.into(),
         playhead: playhead.into(),
@@ -148,13 +155,19 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         undo,
         record: Some(record),
         recording: recording.into(),
+        far: far.into(),
+        shapes: looks.then(|| session_touch::Shapes {
+            of: shaped,
+            version: version.into(),
+        }),
         now_ms,
     });
     rsx! {
         div { "data-home-session": "touch", style: "position:absolute; inset:0;",
             TouchSession {
                 page: page_of(page), width, wide: width > launcher_view::PHONE_WIDTH,
-                under: rsx! { crate::machines::Elsewhere { always: page == SessionPage::Arrangement } },
+                extra: rsx! { crate::machines::Elsewhere { always: true } },
+                under: rsx! { crate::machines::Elsewhere { always: false } },
             }
         }
     }
