@@ -21,7 +21,7 @@ pub fn ReviewPanelHere() -> Element {
     let playing = use_memo(move || transport.read().playing);
     let run = use_callback({
         let screen = screen.clone();
-        move |action: CommentAction| screen.run_action(project::ProjectAction::from(action).into())
+        move |action: CommentAction| screen.run(project::ProjectAction::from(action).into())
     });
     let go = use_callback({
         let screen = screen.clone();
