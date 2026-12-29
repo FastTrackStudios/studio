@@ -588,7 +588,10 @@ fn recall_gives_the_changes_and_moves_the_head() {
         .expect("allowed");
     assert_eq!(snapshots.head, Some(s(1)));
     song.run(&recall.changes);
-    assert!(same(&song.snapshot(None, None), snapshots.get(s(1)).expect("there")));
+    // All of it, but for the send made since, which stays.
+    assert_eq!(recall.newer.sends, [SendId(9)]);
+    let differ = differences(&song.snapshot(None, None), snapshots.get(s(1)).expect("there"), None);
+    assert!(differ.iter().all(|one| one.subject == Subject::Send(SendId(9))), "{differ:?}");
     assert_eq!(
         snapshots
             .apply(
@@ -1129,22 +1132,20 @@ fn going_back_leaves_what_was_made_since_and_says_what() {
             },
         })
     };
+    // It changes everything, and sends 9 from track 3.
     song.run(&scramble());
-    let changed = song.sent();
     song.run(&[
         sampler("9", Chain::Track(t(2))),
         sampler("10", Chain::Track(t(6))),
-        sending(8, 3, 5),
-        sending(9, 6, 5),
+        sending(10, 6, 5),
         Change::Mixer(M::SetVolume {
             id: t(6).into(),
             gain: 0.3,
         }),
     ]);
-    assert_ne!(changed, Song::new().sent());
     let since = Newer {
         tracks: [t(6)].to_vec(),
-        sends: [SendId(8)].to_vec(),
+        sends: [SendId(9)].to_vec(),
         effects: [BlockId(9)].to_vec(),
     };
     let back = song.go_back(&kept, None);
@@ -1152,7 +1153,7 @@ fn going_back_leaves_what_was_made_since_and_says_what() {
     assert!(back.switched_off.is_empty() && back.missing.is_empty());
     let (_, _, gate) = song.effects.block(9).expect("the effect");
     assert!(!gate.bypass);
-    assert_eq!(song.sent(), [(1, 4, 5), (2, 2, 5), (8, 3, 5), (9, 6, 5)]);
+    assert_eq!(song.sent(), [(1, 4, 5), (2, 2, 5), (9, 3, 5), (10, 6, 5)]);
     assert_eq!(song.mixer.strip(t(6)).gain, 0.3);
     // All else is as it was kept: only the newer differ.
     let subjects: BTreeSet<Subject> = differences(&kept, &song.snapshot(None, None), None)
@@ -1163,8 +1164,8 @@ fn going_back_leaves_what_was_made_since_and_says_what() {
     assert_eq!(
         subjects,
         [
-            Subject::Send(SendId(8)),
             Subject::Send(SendId(9)),
+            Subject::Send(SendId(10)),
             Subject::Effect(BlockId(9)),
             Subject::Effect(BlockId(10))
         ]
@@ -1175,7 +1176,7 @@ fn going_back_leaves_what_was_made_since_and_says_what() {
     // Heard as it was, they are off.
     let heard = song.recall(&kept, None);
     assert_eq!(heard.switched_off, [BlockId(9)]);
-    assert_eq!(song.sent(), [(1, 4, 5), (2, 2, 5), (9, 6, 5)]);
+    assert_eq!(song.sent(), [(1, 4, 5), (2, 2, 5), (10, 6, 5)]);
 }
 
 #[test]
