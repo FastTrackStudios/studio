@@ -392,6 +392,7 @@ midi-selection = { path = "features/items/midi/midi-selection" }
 midi-sync = { path = "features/session/transport-link/midi-sync" }
 mix-snapshot = { path = "features/project/mix-snapshots/mix-snapshot" }
 mix-variants = { path = "features/project/mix-snapshots/mix-variants" }
+mix-wave = { path = "features/project/transport/mix-wave" }
 mixer = { path = "features/project/mixer/mixer" }
 mixer-canvas = { path = "features/project/mixer/mixer-canvas" }
 mixer-store = { path = "features/project/mixer/mixer-store" }
