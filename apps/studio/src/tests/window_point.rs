@@ -741,6 +741,37 @@ fn status_keeps_notices_reachable_and_opens_once_for_a_write_fault() {
     assert_eq!(window.find("[data-lanes=origin]").unwrap(), origin);
 }
 
+/// The status list opens over what was pressed for it, inside the window,
+/// and says which effects are off without another press.
+#[cfg(not(feature = "phone"))]
+#[test]
+fn the_status_list_opens_where_it_was_pressed_and_names_what_is_off() {
+    let (_room, person) = person();
+    let (mut window, mut screen) = drawn(person, "Edit");
+    window.in_runtime(|| {
+        screen.effects_not_running.set(vec![crate::effects_not_running::NotRunning {
+            name: "EQ".into(),
+            why: "not on this computer".into(),
+            on: vec!["Bass".into()],
+        }]);
+    });
+    settle_layout(&mut window, 100.);
+    let bar = window.find("[data-testid=status-bar]").unwrap();
+    let wide = bar.2;
+    let presses = [(wide * 0.5, wide * 0.5 - 280.), (20., 0.), (wide - 300., wide - 580.)];
+    for (n, (x, left)) in presses.into_iter().enumerate() {
+        let (now, at) = (200. + n as f64 * 400., (x, bar.1 + 11.));
+        click_pixel(&mut window, at, now);
+        settle_layout(&mut window, now + 100.);
+        let list = window.find("[data-testid=status-list]").expect("open");
+        assert!((list.0 - left).abs() < 1.5, "pressed at {x}: {list:?}");
+        assert!(window.find("[data-listed=effects-not-running]").is_some(), "named");
+        click_pixel(&mut window, at, now + 200.);
+        settle_layout(&mut window, now + 300.);
+        assert!(!window.in_runtime(|| *screen.status.open.peek()));
+    }
+}
+
 /// The bar's readings stay where they are when a track is armed (the
 /// drive's time left), a notice comes, or a number gets longer.
 #[cfg(not(feature = "phone"))]
