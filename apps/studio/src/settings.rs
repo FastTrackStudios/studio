@@ -1235,7 +1235,7 @@ mod tests {
             headless_window::write_png(std::path::Path::new(&file), &window.pixels()).unwrap();
         }
         if CROSS {
-            let at = window.middle("[data-settings-close] button").expect("its cross");
+            let at = window.middle("[data-settings-close]").expect("its cross");
             window.down(at, 40.0);
             window.up(at, 60.0);
             window.settle(80.0);
