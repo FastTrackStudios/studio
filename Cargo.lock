@@ -6782,6 +6782,7 @@ dependencies = [
 name = "device-settings-file"
 version = "26.12.3"
 dependencies = [
+ "audio-device",
  "device-settings",
  "device-settings-conformance",
  "key-bindings",
@@ -20481,6 +20482,9 @@ dependencies = [
  "raw-window-handle 0.6.2",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
  "web-sys",
  "windows-sys 0.61.2",
 ]

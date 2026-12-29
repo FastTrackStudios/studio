@@ -1427,7 +1427,13 @@ fn a_take_swiped_into_a_quantized_kit_is_quantized_with_it() {
         list: None,
     };
     let partial = engine.edit(quantized.clone(), delete(vec![first[0].clone()]));
-    assert!(matches!(partial, Err(editing::RequestError::Conflicts { conflicts }) if conflicts[0].starts_with("partial-delete")));
+    let refused = partial.unwrap_err();
+    assert!(matches!(&refused, editing::RequestError::Conflicts { conflicts } if conflicts[0].starts_with("partial-delete")));
+    let said = refused.to_string();
+    assert!(
+        said.starts_with("the hits at 3.") && said.contains(" s: a deleted hit shares its slice"),
+        "{said}"
+    );
     let (gone, ..) = run(&engine, &quantized, delete(first.clone()));
     let silent = |song: &Song| {
         let group = group(song);

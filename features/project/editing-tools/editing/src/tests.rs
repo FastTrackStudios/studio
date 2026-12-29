@@ -2294,3 +2294,16 @@ fn a_marker_moved_is_called_so() {
     };
     assert_eq!(request.called_on("Drums"), "Move marker, Drums");
 }
+
+#[test]
+fn hits_in_each_others_way_are_refused_with_where_and_why() {
+    let clash = |at: &str| format!("order at {at} s (e4, e5): sent past each other (12.0 ms apart): send both, or delete one");
+    let said = |conflicts| RequestError::Conflicts { conflicts }.to_string();
+    let one = "the hits at 1.250 s: sent past each other (12.0 ms apart): send both, or delete one";
+    assert_eq!(said(vec![clash("1.250")]), one);
+    assert_eq!(
+        said(vec![clash("1.250"), clash("2.5"), clash("3.5")]),
+        format!("{one} (and 2 more)")
+    );
+    assert_eq!(said(vec!["written another way".into()]), "written another way");
+}
