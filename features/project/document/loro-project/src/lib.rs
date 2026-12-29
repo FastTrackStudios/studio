@@ -52,8 +52,8 @@ use effect_chains::old::{ChainSlots, Slot};
 use group::{Group, Groups};
 use item::{Fade, Item, ItemId, KindData, KindValue};
 use loro::{
-    ContainerTrait, EncodedBlobMode, ExportMode, LoroDoc, LoroError, LoroMap, LoroMovableList, LoroResult, LoroValue, UndoManager,
-    VersionVector,
+    ChangeMeta, ContainerTrait, EncodedBlobMode, ExportMode, ID, LoroDoc, LoroError, LoroMap, LoroMovableList, LoroResult, LoroValue,
+    UndoManager, VersionVector,
 };
 use marker::{Marker, Marks, Region};
 use midi_conventions::chart;
@@ -204,6 +204,11 @@ const SIGNAL_BLOCK_ORDER: &str = "signal-block-order";
 
 /// The origin of a commit that is no undo step. Local: never kept or sent.
 const UNSTEPPED: &str = "unstepped";
+
+/// How much done apart is a song of its own rather than the first steps of
+/// two people in an empty one ([`LoroProject::holds_another`]): a track with
+/// its strip is some twenty.
+pub const A_SONG: usize = 1000;
 
 fn validated(shown: &ProjectState, before: &ProjectState, actions: &[ProjectAction], mending: bool) -> Result<ProjectState, ProjectError> {
     let mut after = shown.apply_all(actions)?;
@@ -841,6 +846,14 @@ impl LoroProject {
         VersionVector::decode(their_version).is_ok_and(|theirs| self.doc.oplog_vv().includes_vv(&theirs))
     }
 
+    /// The same for what `author` did alone.
+    pub fn includes_of(&self, author: u64, their_version: &[u8]) -> bool {
+        VersionVector::decode(their_version).is_ok_and(|theirs| {
+            let has = self.doc.oplog_vv().get(&author).copied().unwrap_or(0);
+            theirs.get(&author).is_none_or(|end| *end <= has)
+        })
+    }
+
     /// Whether all `change` adds to this copy is by authors `theirs` knows;
     /// not so for bytes that aren't a change, or that hold a whole copy.
     pub fn adds_only_by(&self, change: &[u8], theirs: impl Fn(u64) -> bool) -> bool {
@@ -853,6 +866,56 @@ impl LoroProject {
                 .partial_end_vv
                 .iter()
                 .all(|(peer, end)| theirs(*peer) || here.get(peer).is_some_and(|known| known >= end))
+    }
+
+    /// Who has done what here, for others' changes to be held to. Taken with
+    /// this copy held; the looking, which a large change makes long, isn't.
+    pub fn begun(&self) -> Begun {
+        Begun {
+            has: self.doc.oplog_vv(),
+            let_in: BTreeSet::new(),
+        }
+    }
+
+    /// Whether another song was mixed into this one: two beginnings, each
+    /// with much done that knows nothing of the other. Two people who began
+    /// an empty song together have a step or two apart, not a song.
+    pub fn holds_another(&self) -> bool {
+        let authors: Vec<u64> = self.doc.oplog_vv().keys().copied().collect();
+        let beginnings: Vec<ID> = authors
+            .iter()
+            .filter_map(|author| begins(&self.doc, *author).map(|_| ID::new(*author, 0)))
+            .collect();
+        if beginnings.len() < 2 {
+            return false;
+        }
+        let mut changes: Vec<ChangeMeta> = Vec::new();
+        let heads: Vec<ID> = self.doc.oplog_frontiers().iter().collect();
+        let walked = self.doc.travel_change_ancestors(&heads, &mut |change| {
+            changes.push(change);
+            std::ops::ControlFlow::Continue(())
+        });
+        if walked.is_err() {
+            return false;
+        }
+        changes.sort_by_key(|change| (change.lamport, change.id.peer));
+        // What each change knows of, by the beginnings it goes back to.
+        let mut known: BTreeMap<(u64, i32), BTreeSet<usize>> = BTreeMap::new();
+        let mut apart = vec![0usize; beginnings.len()];
+        for change in &changes {
+            let mut from: BTreeSet<usize> = beginnings.iter().position(|begins| *begins == change.id).into_iter().collect();
+            let before = (change.id.counter > 0).then(|| ID::new(change.id.peer, change.id.counter - 1));
+            for id in change.deps.iter().chain(before) {
+                if let Some(theirs) = known.range((id.peer, i32::MIN)..=(id.peer, id.counter)).next_back() {
+                    from.extend(theirs.1);
+                }
+            }
+            if let [only] = from.iter().copied().collect::<Vec<_>>()[..] {
+                apart[only] += change.len;
+            }
+            known.insert((change.id.peer, change.id.counter), from);
+        }
+        apart.iter().filter(|done| **done >= A_SONG).count() >= 2
     }
 
     /// Whether this copy has just what a copy at `version` has. Asked of
@@ -1131,6 +1194,107 @@ pub fn merged(base: &ProjectState, ours: &ProjectState, theirs: &ProjectState) -
         copy.receive(&[other.missing_from(&copy.version())]).expect(OWN);
     }
     copy.state()
+}
+
+/// What a document held at one moment, by who did it
+/// ([`LoroProject::begun`]).
+#[derive(Debug, Clone)]
+pub struct Begun {
+    has: VersionVector,
+    /// Authors whose beginnings are the document's though they aren't in it.
+    let_in: BTreeSet<u64>,
+}
+
+/// What a change has that rests on nothing the document has: something done
+/// in an empty copy, or a whole other song, which taking it in would mix with
+/// this one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Beginning {
+    /// Who began something.
+    pub authors: Vec<u64>,
+    /// How many steps were made from there on.
+    pub much: usize,
+}
+
+impl Begun {
+    /// The same, with what `authors` begin taken for the document's.
+    #[must_use]
+    pub fn letting_in(mut self, authors: &BTreeSet<u64>) -> Begun {
+        self.let_in.extend(authors);
+        self
+    }
+
+    /// Whether there's nothing in it.
+    pub fn is_empty(&self) -> bool {
+        self.has.is_empty()
+    }
+
+    /// The authors who did more in `change` than it has of them; nobody for
+    /// bytes that aren't a change.
+    pub fn lacks(&self, change: &[u8]) -> Vec<u64> {
+        let Ok(meta) = LoroDoc::decode_import_blob_meta(change, true) else {
+            return Vec::new();
+        };
+        let has = |author| self.has.get(author).copied().unwrap_or(0);
+        let ends = meta.partial_end_vv.iter();
+        ends.filter(|(author, end)| has(author) < **end)
+            .map(|(author, _)| *author)
+            .collect()
+    }
+
+    /// What `change` begins, by authors the document has nothing of; nothing
+    /// for bytes that aren't a change.
+    pub fn begins(&self, change: &[u8]) -> Beginning {
+        let Ok(meta) = LoroDoc::decode_import_blob_meta(change, true) else {
+            return Beginning::default();
+        };
+        let new: Vec<u64> = meta
+            .partial_end_vv
+            .keys()
+            .copied()
+            .filter(|author| {
+                self.has.get(author).is_none()
+                    && !self.let_in.contains(author)
+                    && meta.partial_start_vv.get(author).is_none_or(|from| *from == 0)
+            })
+            .collect();
+        if new.is_empty() {
+            return Beginning::default();
+        }
+        // What rests on nothing goes in an empty copy; the rest waits there.
+        // Detached: only who did what is read, no song is made of it.
+        let apart = LoroDoc::new();
+        apart.detach();
+        if apart.import(change).is_err() {
+            return Beginning::default();
+        }
+        // A song without its first steps, for one that has nothing.
+        if self.is_empty() && apart.is_shallow() {
+            return Beginning {
+                authors: new,
+                much: usize::MAX,
+            };
+        }
+        let authors: Vec<u64> = new.into_iter().filter(|author| begins(&apart, *author).is_some()).collect();
+        if authors.is_empty() {
+            return Beginning::default();
+        }
+        // Theirs and everybody's who went on from there: a song is begun
+        // with a few steps, and most of it done by others.
+        let done = apart.oplog_vv();
+        let much = done
+            .iter()
+            .map(|(author, steps)| usize::try_from(steps - self.has.get(author).copied().unwrap_or(0)).unwrap_or(0))
+            .sum();
+        Beginning { authors, much }
+    }
+}
+
+/// `author`'s first change in `doc`, when it rests on nothing: the beginning
+/// of a document.
+fn begins(doc: &LoroDoc, author: u64) -> Option<ChangeMeta> {
+    doc.get_change(ID::new(author, 0))
+        .filter(|first| first.id.counter == 0 && first.deps.is_empty())
 }
 
 fn changes_since(doc: &LoroDoc, version: &VersionVector) -> Vec<u8> {

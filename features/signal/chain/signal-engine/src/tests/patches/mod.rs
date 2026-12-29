@@ -4,4 +4,5 @@
 
 mod conformance;
 mod lined_up;
+mod notes;
 mod switching;

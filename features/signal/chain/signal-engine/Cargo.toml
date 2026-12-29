@@ -23,6 +23,7 @@ signal.workspace = true
 rtrb.workspace = true
 
 [dev-dependencies]
+note-range.workspace = true
 architect = { workspace = true, features = ["rt"] }
 # The processor contract's promises (tests/conformance.rs).
 processor-conformance.workspace = true

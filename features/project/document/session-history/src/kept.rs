@@ -934,6 +934,8 @@ impl SessionHistory {
                     doc,
                     id: crate::fresh_document(),
                     folder: None,
+                    fresh: true,
+                    let_in: Default::default(),
                     kept: Kept::untitled(&title, version),
                 };
                 SongFile::untitled(title)

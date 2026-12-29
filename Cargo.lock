@@ -21614,6 +21614,7 @@ name = "session-link"
 version = "26.12.3"
 dependencies = [
  "carrier",
+ "carrier-conformance",
  "carrier-fake",
  "serde",
  "serde_json",
@@ -22193,6 +22194,7 @@ name = "signal"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "note-range",
  "parameters",
  "plugin-host",
  "proptest",
@@ -22436,6 +22438,7 @@ dependencies = [
  "libm",
  "nam",
  "neural-amp-modeler",
+ "note-range",
  "plugin-processors",
  "serde",
  "serde_json",
@@ -22452,6 +22455,7 @@ dependencies = [
  "architect",
  "audio",
  "midi",
+ "note-range",
  "parameters",
  "plugin-processors",
  "processor",
@@ -24155,6 +24159,7 @@ dependencies = [
  "value-drag",
  "video-view",
  "view-fixtures",
+ "view-shell",
  "vocal-tuning",
  "vocal-tuning-dsp",
  "wgpu 30.0.2",
@@ -24512,6 +24517,7 @@ dependencies = [
  "session",
  "session-history",
  "session-host",
+ "session-link",
  "session-text",
  "set-performance",
  "set-playback",

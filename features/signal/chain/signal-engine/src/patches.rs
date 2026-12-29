@@ -55,8 +55,9 @@ use std::{
 
 use audio::{Audio, AudioBuffer};
 use midi::{Midi, MidiEvent};
-use processor::{Direction, Event as _, Format, Inputs, Kind, Outputs, Port, Processor};
-use signal::{Chain, HEARD_FRAMES, Patches, PatchesError};
+use processor::{Direction, Event as _, Events, Format, Inputs, Kind, Outputs, Port, Processor};
+use signal::{Chain, ChainAction, HEARD_FRAMES, Notes, Patches, PatchesError};
+use signal_dsp::layer_notes::LayerNotes;
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent};
 
@@ -69,6 +70,9 @@ pub const TAILS: usize = 2;
 /// Room for the patches rebuilt while they sounded, ringing out: those in
 /// [`TAILS`], and those fading as they're over it.
 const RETIRED: usize = 16;
+/// Room for changes on their way to the audio thread: a split dragged
+/// changes a layer's every block, many times a second.
+const CHANGES: usize = 256;
 
 /// The rig's MIDI goes to every block that listens (a pitch corrector's notes).
 const PORTS: &[Port] = &[
@@ -196,6 +200,15 @@ impl Keys {
     }
 }
 
+/// A change on its way to the audio thread, and what it replaced on its way
+/// back.
+enum Change {
+    /// The patch, built again.
+    Patch(Box<Patch>),
+    /// The notes of layer `layer`, for its block `block`.
+    Notes { layer: usize, block: usize, notes: Box<Notes> },
+}
+
 /// One block of a patch, ready to run.
 struct Stage {
     processor: Box<dyn Processor>,
@@ -205,6 +218,11 @@ struct Stage {
     output: usize,
     /// Its MIDI input, among its inputs, when it has one.
     midi: Option<usize>,
+    /// Which of the rig's notes reach it: its layer's.
+    notes: LayerNotes,
+    /// Its MIDI input holds what it must hear of its layer's notes changed
+    /// since it last ran.
+    told_of_change: bool,
     /// Its timeline input, among its inputs, when it has one.
     timeline: Option<usize>,
     /// The tempo it's told while none is followed. Only what stands still
@@ -225,6 +243,22 @@ struct Stage {
     /// The sound going through it or past it, and what it rings on with.
     ring: Ringing,
     running: bool,
+}
+
+impl Stage {
+    /// It plays `notes` from its next block on; those it played are left in
+    /// their place. Real-time safe.
+    fn change_notes(&mut self, notes: &mut Notes) {
+        let Some(heard) = self.midi.and_then(|port| self.buffers.input::<Midi>(port)) else {
+            return;
+        };
+        if !std::mem::replace(&mut self.told_of_change, true) {
+            heard.clear();
+        }
+        self.notes.change(notes, &mut |bytes| {
+            heard.push(MidiEvent { offset: 0, bytes });
+        });
+    }
 }
 
 /// A patch's blocks, lane by lane (the chain's layers).
@@ -352,6 +386,14 @@ struct Run<'a> {
     left: bool,
 }
 
+/// `event` into a block's MIDI `heard`, as `notes` play it.
+fn hear(notes: &mut LayerNotes, event: MidiEvent, heard: &mut Events<MidiEvent>) {
+    let offset = event.offset;
+    notes.hear(event.bytes, &mut |bytes| {
+        heard.push(MidiEvent { offset, bytes });
+    });
+}
+
 /// `work` through every block of `stages` not bypassed (and what the
 /// bypassed ones still ring with). Real-time safe.
 fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>, work: &mut AudioBuffer) {
@@ -373,7 +415,9 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
         }
         let steady = stage.ring.steady(on, lengths);
         if let Some(heard) = stage.midi.and_then(|port| stage.buffers.input::<Midi>(port)) {
-            heard.clear();
+            if !std::mem::take(&mut stage.told_of_change) {
+                heard.clear();
+            }
             // Bypassed or in another patch, it missed notes ending.
             if block.start != stage.heard_to || (stage.missed && !run.left) {
                 stage.missed = false;
@@ -382,13 +426,13 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
                     down.hear(event);
                 }
                 for event in down.caught_up() {
-                    heard.push(event);
+                    hear(&mut stage.notes, event, heard);
                 }
                 // And keys going down: a chord held over the switch steers
                 // this one's pitch too.
                 if !run.left {
                     for event in down.events().take(KEYS_TOLD) {
-                        heard.push(event);
+                        hear(&mut stage.notes, event, heard);
                     }
                 }
             }
@@ -399,7 +443,7 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
                 if not_its(event) {
                     stage.missed = true;
                 } else {
-                    heard.push(event.at(event.offset - told.at));
+                    hear(&mut stage.notes, event.at(event.offset - told.at), heard);
                 }
             }
         }
@@ -744,10 +788,10 @@ pub struct PatchesControl {
     wanted: Arc<AtomicUsize>,
     /// What the control side knows of each patch, in the rig's order.
     tables: Mutex<Vec<Built>>,
-    /// Patches rebuilt, on their way to the audio thread, by place; the
-    /// ones they replace come back on `returns`, freed here.
-    swaps: Mutex<rtrb::Producer<(usize, Box<Patch>)>>,
-    returns: Mutex<rtrb::Consumer<Box<Patch>>>,
+    /// What changed in a patch, on its way to the audio thread, in order;
+    /// what it replaces comes back on `returns`, freed here.
+    swaps: Mutex<rtrb::Producer<(usize, Change)>>,
+    returns: Mutex<rtrb::Consumer<Change>>,
     making: Making,
     make: MakeBlock,
     /// The output's peak since it was last read, as `f32` bits.
@@ -845,6 +889,48 @@ impl PatchesControl {
             kept.bypass = bypass;
         }
         true
+    }
+
+    /// Which notes layer `layer` of patch `patch` plays, from the next block
+    /// on, with nothing built and nothing cut: a held key goes on until it's
+    /// released, and the layer's pedals are where the player has them, or up
+    /// when it no longer follows them.
+    ///
+    /// # Errors
+    ///
+    /// No such patch or layer, notes no layer can play, or the audio thread
+    /// hasn't taken the last changes yet.
+    pub fn set_notes(&self, patch: &str, layer: &str, notes: &Notes) -> Result<(), PatchesError> {
+        self.collect_returns();
+        let mut tables = self.tables();
+        let at = tables
+            .iter()
+            .position(|built| built.id == patch)
+            .ok_or_else(|| PatchesError::NoPatch { id: patch.to_owned() })?;
+        let action = ChainAction::SetLayerNotes {
+            layer: layer.to_owned(),
+            notes: notes.clone(),
+        };
+        let chain = tables[at].chain.apply(&action).map_err(|why| PatchesError::Refused {
+            patch: patch.to_owned(),
+            why: Box::new(why),
+        })?;
+        let place = chain.lanes.iter().position(|lane| lane.name == layer).unwrap_or_default();
+        let blocks = chain.lanes[place].blocks.len();
+        let mut swaps = self.swaps.lock().unwrap_or_else(PoisonError::into_inner);
+        if swaps.slots() < blocks {
+            return Err(PatchesError::Busy);
+        }
+        for block in 0..blocks {
+            let change = Change::Notes {
+                layer: place,
+                block,
+                notes: Box::new(notes.clone()),
+            };
+            swaps.push((at, change)).map_err(|_| PatchesError::Busy)?;
+        }
+        tables[at].chain = chain;
+        Ok(())
     }
 
     /// Whether block `block` of patch `patch` is bypassed.
@@ -1022,7 +1108,7 @@ impl PatchesControl {
         self.swaps
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push((at, Box::new(patch)))
+            .push((at, Change::Patch(Box::new(patch))))
             .map_err(|_| PatchesError::Busy)?;
         tables[at] = built;
         Ok(())
@@ -1243,6 +1329,8 @@ fn build_stages(
         let asked = Arc::new(AtomicU32::new(latency));
         stages.push(Stage {
             midi,
+            notes: LayerNotes::new(layer.notes.clone()),
+            told_of_change: false,
             timeline,
             unled: (block.kind == signal::BlockKind::Signal("modulation".into())).then_some(120.0),
             heard_to: 0,
@@ -1301,8 +1389,8 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
     let panics = Arc::new(Panics::default());
     // A second's room: a tuner reading a few times a second keeps up.
     let (taps, ring) = rtrb::RingBuffer::new(making.rate.hz() as usize);
-    let (give, swaps) = rtrb::RingBuffer::new(16);
-    let (returns, taken_back) = rtrb::RingBuffer::new(64);
+    let (give, swaps) = rtrb::RingBuffer::new(CHANGES);
+    let (returns, taken_back) = rtrb::RingBuffer::new(CHANGES + RETIRED);
     let tempo = Arc::new(AtomicU64::new(0));
     let control = Arc::new(PatchesControl {
         freshened: Mutex::default(),
@@ -1360,8 +1448,8 @@ pub struct PatchesProcessor {
     /// ringing on (they go back to the control side when they're done).
     #[expect(clippy::vec_box, reason = "handed back through the ring as a box")]
     retired: Vec<Box<Patch>>,
-    swaps: rtrb::Consumer<(usize, Box<Patch>)>,
-    returns: rtrb::Producer<Box<Patch>>,
+    swaps: rtrb::Consumer<(usize, Change)>,
+    returns: rtrb::Producer<Change>,
     lengths: Lengths,
     wanted: Arc<AtomicUsize>,
     peak: Arc<AtomicU32>,
@@ -1399,12 +1487,12 @@ impl PatchesProcessor {
         !self.retired.is_empty()
     }
 
-    /// A patch handed back to the control side to be freed. Real-time safe:
-    /// the ring (64) is emptied at every rebuild; were it ever full, the
-    /// patch is leaked rather than freed on the audio thread.
-    fn give_back(&mut self, patch: Box<Patch>) {
-        if let Err(rtrb::PushError::Full(patch)) = self.returns.push(patch) {
-            std::mem::forget(patch);
+    /// What a change replaced, handed back to the control side to be freed.
+    /// Real-time safe: the ring is emptied at every change; were it
+    /// ever full, it is leaked rather than freed on the audio thread.
+    fn give_back(&mut self, change: Change) {
+        if let Err(rtrb::PushError::Full(change)) = self.returns.push(change) {
+            std::mem::forget(change);
         }
     }
 
@@ -1421,7 +1509,7 @@ impl PatchesProcessor {
         }
         self.take_swaps();
         while let Some(retired) = self.retired.pop() {
-            self.give_back(retired);
+            self.give_back(Change::Patch(retired));
         }
         for (at, patch) in self.patches.iter_mut().enumerate() {
             if at != self.playing && patch.running {
@@ -1433,22 +1521,33 @@ impl PatchesProcessor {
         false
     }
 
-    /// Patches rebuilt on the control side, swapped in. Real-time safe.
+    /// What changed on the control side, taken in: patches rebuilt, layers'
+    /// notes. Real-time safe.
     fn take_swaps(&mut self) {
         // Room for the one it replaces to ring out in: else, next block.
         while self.retired.len() < RETIRED
-            && let Ok((at, patch)) = self.swaps.pop()
+            && let Ok((at, change)) = self.swaps.pop()
         {
             let Some(slot) = self.patches.get_mut(at) else {
-                self.give_back(patch);
+                self.give_back(change);
                 continue;
+            };
+            let patch = match change {
+                Change::Patch(patch) => patch,
+                Change::Notes { layer, block, mut notes } => {
+                    if let Some(stage) = slot.lanes.get_mut(layer).and_then(|lane| lane.stages.get_mut(block)) {
+                        stage.change_notes(&mut notes);
+                    }
+                    self.give_back(Change::Notes { layer, block, notes });
+                    continue;
+                }
             };
             let old = std::mem::replace(slot, patch);
             if old.running {
                 // As a switch: the old one fades out and rings on.
                 self.retired.push(old);
             } else {
-                self.give_back(old);
+                self.give_back(Change::Patch(old));
             }
         }
     }
@@ -1674,7 +1773,7 @@ impl PatchesProcessor {
                 n += 1;
             } else {
                 let patch = self.retired.swap_remove(n);
-                self.give_back(patch);
+                self.give_back(Change::Patch(patch));
             }
         }
         out.channels_mut()
