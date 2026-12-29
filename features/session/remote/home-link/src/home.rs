@@ -146,8 +146,6 @@ impl Home {
     fn answered(&self, who: EndpointId, ask: Ask) -> Answer {
         let may = (self.may)(who);
         match ask {
-            // As the meters are: whoever may listen may see it.
-            Ask::Effects { slots } => Answer::Effects(self.house.effects(&slots[..slots.len().min(MOST_LOOKED_AT)])),
             _ if !may.edit => Answer::Refused("this computer may only listen".into()),
             Ask::Projects => Answer::Projects(self.house.projects()),
             Ask::Open { project, copy } => match self.house.open(project, copy) {
@@ -155,6 +153,7 @@ impl Home {
                 Err(why) => Answer::Refused(why),
             },
             Ask::Peaks { media, fine } => Answer::Peaks(self.house.peaks(&media, fine).map(|peaks| Peaks::of(&peaks, fine))),
+            Ask::Effects { slots } => Answer::Effects(self.house.effects(&slots[..slots.len().min(MOST_LOOKED_AT)])),
         }
     }
 
