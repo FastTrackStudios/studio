@@ -142,7 +142,7 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
     there
         .run
         .until("its recordings' shapes, from there", Duration::from_secs(30), |run| {
-            run.has("[data-touch-wave]")
+            arrange::drawn(run, "item%peaks").is_some()
         });
     there.run.run_for(Duration::from_secs(2));
     there.shot("6-arrangement");

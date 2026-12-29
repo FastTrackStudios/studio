@@ -187,6 +187,9 @@ pub struct Headless {
     repeating: bool,
     /// Presses are a finger's ([`Headless::by_finger`]).
     finger: bool,
+    /// The fingers on the screen, in the order they came down
+    /// ([`Headless::finger_down`]).
+    fingers: Vec<(u64, At)>,
     /// They are another finger's, the first still down.
     second: bool,
 }
@@ -235,6 +238,7 @@ impl Headless {
             ran: false,
             repeating: false,
             finger: false,
+            fingers: Vec::new(),
             second: false,
         };
         headless.settle(now_ms);
@@ -417,6 +421,60 @@ impl Headless {
         self.nudged = (0.0, 0.0);
         self.pointer = Some(at);
         self.send(UiEvent::PointerUp(self.pointer_event(at, MouseEventButtons::None)), now_ms);
+    }
+
+    /// Finger `id` put on the screen at `at`, beside those already there:
+    /// the page is told of them all, as a real screen's window tells it
+    /// (a pinch is two of these).
+    pub fn finger_down(&mut self, id: u64, at: At, now_ms: f64) {
+        self.fingers.retain(|(other, _)| *other != id);
+        self.fingers.push((id, at));
+        let event = self.finger_event(id, at, MouseEventButtons::Primary);
+        self.send(UiEvent::PointerDown(event), now_ms);
+    }
+
+    /// Finger `id`, on the screen, moved to `at`.
+    pub fn finger_moved(&mut self, id: u64, at: At, now_ms: f64) {
+        if let Some(finger) = self.fingers.iter_mut().find(|(other, _)| *other == id) {
+            finger.1 = at;
+            let event = self.finger_event(id, at, MouseEventButtons::Primary);
+            self.send(UiEvent::PointerMove(event), now_ms);
+        }
+    }
+
+    /// Finger `id` lifted where it was: the page is told of those left.
+    pub fn finger_up(&mut self, id: u64, now_ms: f64) {
+        if let Some(at) = self.lifted(id) {
+            let event = self.finger_event(id, at, MouseEventButtons::None);
+            self.send(UiEvent::PointerUp(event), now_ms);
+        }
+    }
+
+    /// Finger `id` taken by the system (a call, a swipe home): cancelled.
+    pub fn finger_cancelled(&mut self, id: u64, now_ms: f64) {
+        if let Some(at) = self.lifted(id) {
+            let event = self.finger_event(id, at, MouseEventButtons::None);
+            self.send(UiEvent::PointerCancel(event), now_ms);
+        }
+    }
+
+    /// Finger `id` off the screen: where it was, if it was there.
+    fn lifted(&mut self, id: u64) -> Option<At> {
+        let index = self.fingers.iter().position(|(other, _)| *other == id)?;
+        Some(self.fingers.remove(index).1)
+    }
+
+    /// What finger `id` did at `at`, with every finger on the screen.
+    fn finger_event(&self, id: u64, at: At, buttons: MouseEventButtons) -> BlitzPointerEvent {
+        let one = |id: u64, at: At, buttons| BlitzPointerEvent {
+            id: BlitzPointerId::Finger(id),
+            is_primary: self.fingers.first().is_none_or(|(first, _)| *first == id),
+            ..self.pointer_event(at, buttons)
+        };
+        let event = one(id, at, buttons);
+        let down = self.fingers.iter().map(|(id, at)| one(*id, *at, MouseEventButtons::Primary));
+        event.active_pointers.borrow_mut().extend(down);
+        event
     }
 
     /// The middle button pressed at `at` (a pan, as a person drags one).

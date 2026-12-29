@@ -44,6 +44,7 @@ use session_people as people;
 use timeline::Timeline;
 use timeline::Tool;
 use timeline_view::ArrangementView;
+use timeline_view::tcp::RowsFor;
 use timeline_view_model::Edit;
 use timeline_view_model::people::Someone;
 use transport::{Transport, TransportAction, TransportState};
@@ -8534,9 +8535,18 @@ pub fn input_action(sent: input_select::Sent) -> Action {
 }
 
 /// The arrangement with no dock around it (Home's Session tab): `tcp`
-/// is the track panel's width, the look's own when `None`.
+/// is the track panel's width, the look's own when `None`. On a
+/// `phone`'s page the window's toolbars, the pointer's line and the key's
+/// lane leave their room to the tracks. With `only_tracks` the panel is all
+/// there is, as wide as the page, its rows for fingers: record arm among
+/// their buttons with `arm`.
 #[component]
-pub fn ArrangementHere(tcp: Option<f32>) -> Element {
+pub fn ArrangementHere(
+    tcp: Option<f32>,
+    #[props(default)] phone: bool,
+    #[props(default)] only_tracks: bool,
+    #[props(default)] arm: bool,
+) -> Element {
     let screen: Screen = use_context();
     // Its knobs where the envelopes, or this hand, have them.
     let tracks_alone = use_memo(|| None);
@@ -8625,6 +8635,8 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
             }
         }
     });
+    let desk = !phone;
+    let frame = try_use_context::<session_touch::Frame>();
     rsx! {
     div {
         style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
@@ -8636,13 +8648,13 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
         crate::align::Window {}
         // The left rail (the track templates in Organize and Record):
         // none in a mode that shows none there.
-        crate::toolbars::LeftToolbar {}
+        if desk { crate::toolbars::LeftToolbar {} }
         // The arrangement in the rest, its own box for what's drawn
         // over it in its coordinates (the pointer's line).
         div { style: "position:relative; flex:1 1 0; min-width:0; height:100%; display:flex;",
         ArrangementView {
             // A scroll or a zoom moves only the canvas until the view rests (old Studio's).
-            view_settle_ms: 120,
+            view_settle_ms: if only_tracks { 0 } else { 120 },
             driver: Some(screen.driver.clone()),
             pointer: Some(screen.agent_pointer.clone()),
             meter: Some(screen.arrangement.clone()),
@@ -8651,22 +8663,33 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
             play_position: screen.playhead,
             playing: Some(playing.into()),
             execute,
-            on_open: move |what| opening.open_editor(what),
-            add_effect,
+            on_open: move |what| match (what, frame) {
+                // On a phone a track's effects are a page, never a window.
+                (timeline_view_model::tools::Opens::Effects(track), Some(frame)) => {
+                    opening.pick_track(track);
+                    frame.open_fx(mixer::StripId::Track(track));
+                }
+                _ => opening.open_editor(what),
+            },
+            on_master_fx: frame.map(|frame| EventHandler::new(move |()| frame.open_fx(mixer::StripId::MASTER))),
+            add_effect: desk.then_some(add_effect),
             track_panel_width: tcp,
+            narrow: phone && !only_tracks,
+            rows_for: if only_tracks { RowsFor::Fingers { arm } } else { RowsFor::Mouse },
+            only_tracks,
             // The window's title bar carries its commands (`WindowButtons`);
             // the toolbars are the window's (`toolbars.rs`).
             toolbar: false,
-            top_bar: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Top } },
-            corner: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Track } },
-            below_tracks: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Tcp } },
+            top_bar: desk.then(|| rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Top } }),
+            corner: rsx! { if desk { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Track } } },
+            below_tracks: desk.then(|| rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Tcp } }),
             bands_open: (screen.ruler_open)(),
             // The loop on the ruler (its band, a drag there sets it).
             loop_range: (screen.transport)().loop_range,
             looping: (screen.transport)().looping,
             people: Some(screen.people.into()),
             found: Some(screen.found_places.into()),
-            key_and_chords,
+            key_and_chords: key_and_chords && desk,
             me: screen.me.read().clone(),
             media: screen.media.read().clone(),
             on_pointer: move |at| pointing.pointer_at(at),
@@ -8691,7 +8714,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
                 }
             },
         }
-        OwnPointer { row_w } }
+        if desk { OwnPointer { row_w } } }
         }
         }
 }
