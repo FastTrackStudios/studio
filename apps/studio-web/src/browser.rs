@@ -163,6 +163,19 @@ pub fn touched() -> bool {
     false
 }
 
+/// This page is an app on an iPhone's or iPad's Home Screen, which keeps its
+/// storage apart from the browser's (no other system's says so, nor does it).
+pub fn on_home_screen() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window().is_some_and(|window| {
+            js_sys::Reflect::get(&window.navigator(), &"standalone".into()).is_ok_and(|alone| alone.as_bool() == Some(true))
+        })
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
 /// Its height, the same way.
 pub fn use_height() -> Signal<f64> {
     use_side(inner_height)
