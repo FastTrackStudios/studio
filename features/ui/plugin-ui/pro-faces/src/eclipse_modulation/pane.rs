@@ -1,6 +1,6 @@
 //! The pane at the left, on the picture's own scale: where each voice stands
-//! between the sides and how far it goes, or what a flanger's comb and a
-//! wah's filter do to each frequency now.
+//! between the sides and how far it goes, or what a flanger's comb, a phaser's
+//! notches and a wah's filter do to each frequency now.
 
 use super::*;
 use crate::eclipse_menu::{self as menus, Icon};
@@ -26,7 +26,7 @@ pub(super) fn pane(b: &mut Builder<'_>, g: Room, reads: &Reads, root: NodeId) {
     let plot = b.add(window, draw::frame("plot", 0.0, g.top - g.head, size.0, size.1));
     let between = shown_while(b, g, plot, "sides", one_of(&["chorus", "vibrato", "tremolo"]));
     sides(b, g, between, &reads.motion(w), size);
-    let filtered = shown_while(b, g, plot, "response", one_of(&["flanger", "wah"]));
+    let filtered = shown_while(b, g, plot, "response", one_of(&["flanger", "phaser", "wah"]));
     // The same as the window beside it asks, so that it is worked out once.
     response(b, g, filtered, &reads.now(motion::live(g.right - g.pane), w), size);
     b.add(window, draw::rect("edge", w - 1.0, 0.0, 1.0, h - 22.0, hair(0.14)));
@@ -78,8 +78,8 @@ fn sides(b: &mut Builder<'_>, g: Room, parent: NodeId, inputs: &[CurveInput], (w
 }
 
 fn response(b: &mut Builder<'_>, g: Room, parent: NodeId, inputs: &[CurveInput], (w, h): (f64, f64)) {
-    for (families, zero) in [("flanger", COMB_ZERO), ("wah", WAH_ZERO)] {
-        let holder = shown_while(b, g, parent, "0 dB", one_of(&[families]));
+    for (families, zero) in [(&["flanger", "phaser"][..], COMB_ZERO), (&["wah"], WAH_ZERO)] {
+        let holder = shown_while(b, g, parent, "0 dB", one_of(families));
         let x = 24.0 + zero * (w - 50.0);
         b.add(holder, draw::rect("line", x, -6.0, 1.0, h + 12.0, hair(0.16)));
         let t = quiet(11.5, eclipse::DIM, TextAlign::Center);
@@ -112,7 +112,7 @@ pub(super) fn switch(b: &mut Builder<'_>, g: Room, root: NodeId) {
             picked(&["trem_harmonic"]),
             one_of(&["chorus", "vibrato", "tremolo"]),
         ),
-        ("Response", 106.0, picked(&[]), one_of(&["flanger", "wah"])),
+        ("Response", 106.0, picked(&[]), one_of(&["flanger", "phaser", "wah"])),
         ("Bands", 88.0, picked(&[]), picked(&["trem_harmonic"])),
     ];
     for (name, w, but, when) in kinds {

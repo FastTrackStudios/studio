@@ -1,6 +1,6 @@
-//! The modulation effects on the engine: `modulation-dsp`'s three chains
+//! The modulation effects on the engine: `modulation-dsp`'s four chains
 //! (delay modulation for the chorus, flanger and vibrato; the tremolo; the
-//! wah) as one [`processor::Processor`], ports `in` and `out` (stereo
+//! wah; the phaser) as one [`processor::Processor`], ports `in` and `out` (stereo
 //! sound), latency none.
 //!
 //! A controller/processor pair. Its parameters are the `modulation`
@@ -22,7 +22,7 @@
 //! while nobody does.
 //!
 //! **Tempo.** A synced tremolo or wah follows the transport (a synced chorus,
-//! flanger or vibrato turns at its note's rate, and leans towards the beat:
+//! flanger, phaser or vibrato turns at its note's rate, and leans towards the beat:
 //! `ChorusChain::set_transport`): the processor
 //! takes the transport's [`Timeline`] on its `timeline` input and plays
 //! each run of a block at the run's tempo and place, counted in quarter
@@ -43,10 +43,11 @@ use dsp_core::Glide;
 use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::modulation::tempo::TransportInfo;
 use dsp_core::playable;
-use modulation::profiles::{Chain, Circuit, PROFILES, Profile};
+use modulation::profiles::{self, Chain, Circuit, Profile};
 use modulation::{EngineType, PARAMETER_COUNT, id};
 use modulation_dsp::chorus::chain::{ChorusChain, build_engine};
 use modulation_dsp::chorus::engine::StereoEngine;
+use modulation_dsp::phaser::PhaserChain;
 use modulation_dsp::profiles::{Clock, Controls};
 use modulation_dsp::trem::chain::TremChain;
 use modulation_dsp::wah::chain::WahChain;
@@ -88,7 +89,7 @@ impl Values {
     /// The profile these select.
     #[must_use]
     pub fn profile(&self) -> &'static Profile {
-        &PROFILES[(self.0[PROFILE].round().max(0.0) as usize).min(PROFILES.len() - 1)]
+        profiles::circuit(profiles::picked(self.0[PROFILE], self.0[ADDED]))
     }
 
     /// The panel's controls these are, as `modulation_dsp::profiles::apply`
@@ -120,7 +121,7 @@ impl Values {
     pub fn engine(&self) -> Option<EngineType> {
         match self.profile().voicing.circuit {
             Circuit::Delay { engine, .. } => Some(engine),
-            Circuit::Tremolo { .. } | Circuit::Wah { .. } => None,
+            Circuit::Tremolo { .. } | Circuit::Wah { .. } | Circuit::Phaser => None,
         }
     }
 }
@@ -138,6 +139,7 @@ const KNOB_C: usize = 7;
 const KNOB_D: usize = 8;
 const RATE_SYNC: usize = 9;
 const RATE_NOTE: usize = 10;
+const ADDED: usize = 11;
 
 /// The places above, checked against the contract's ids (by a test).
 #[must_use]
@@ -154,15 +156,17 @@ pub fn places() -> Vec<(usize, &'static str)> {
         (KNOB_D, id::KNOB_D),
         (RATE_SYNC, id::RATE_SYNC),
         (RATE_NOTE, id::RATE_NOTE),
+        (ADDED, id::ADDED),
     ]
 }
 
-/// The three chains, every one kept for the effect's life: switching
+/// The four chains, every one kept for the effect's life: switching
 /// circuits is a dispatch, not a rebuild (the plug-in's).
 pub struct Chains {
     pub chorus: ChorusChain,
     pub trem: TremChain,
     pub wah: WahChain,
+    pub phaser: PhaserChain,
     /// The chain the last block ran, so a switch resets the incoming one
     /// rather than resuming a half-finished sweep.
     pub current: Chain,
@@ -179,6 +183,7 @@ impl Chains {
             chorus: ChorusChain::new(),
             trem: TremChain::new(),
             wah: WahChain::new(),
+            phaser: PhaserChain::new(),
             current: Chain::Delay,
         };
         chains.point(values);
@@ -189,6 +194,7 @@ impl Chains {
         chains.chorus.update(config);
         chains.trem.update(config);
         chains.wah.update(config);
+        chains.phaser.update(config);
         chains
     }
 
@@ -204,9 +210,17 @@ impl Chains {
                 Chain::Delay => self.chorus.reset(),
                 Chain::Tremolo => self.trem.reset(),
                 Chain::Wah => self.wah.reset(),
+                Chain::Phaser => self.phaser.reset(),
             }
         }
-        modulation_dsp::profiles::apply(profile, &values.controls(), &mut self.chorus, &mut self.trem, &mut self.wah);
+        modulation_dsp::profiles::apply(
+            profile,
+            &values.controls(),
+            &mut self.chorus,
+            &mut self.trem,
+            &mut self.wah,
+            &mut self.phaser,
+        );
         chain
     }
 
@@ -221,10 +235,12 @@ impl Chains {
         self.chorus.set_transport(transport);
         self.trem.set_transport(transport);
         self.wah.set_transport(transport);
+        self.phaser.set_transport(transport);
         match self.current {
             Chain::Delay => self.chorus.process(left, right),
             Chain::Tremolo => self.trem.process(left, right),
             Chain::Wah => self.wah.process(left, right),
+            Chain::Phaser => self.phaser.process(left, right),
         }
     }
 }

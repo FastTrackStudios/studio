@@ -1,6 +1,7 @@
-//! What a flanger's comb and a wah's filter do to each frequency, dB.
+//! What a flanger's comb, a phaser's notches and a wah's filter do to each
+//! frequency, dB.
 
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 use std::ops::{Add, Div, Mul};
 
 use modulation::profiles::Circuit;
@@ -8,10 +9,11 @@ use modulation::profiles::Circuit;
 use super::{Moment, Picture, Side};
 use crate::chorus::chain::{engine_makeup, mix_gains};
 use crate::chorus::engine::feedback_makeup;
+use crate::phaser;
 use crate::wah::filter::{WahFilter, mix_weights};
 
-/// The rate the wah's filter is drawn at. Its curve hardly differs at another.
-const RATE: f64 = 48_000.0;
+/// The rate the filters are drawn at. Their curves hardly differ at another.
+pub(super) const RATE: f64 = 48_000.0;
 /// Quieter than this is drawn as this.
 const FLOOR_DB: f64 = -90.0;
 
@@ -86,6 +88,20 @@ impl Picture {
                 sum + Complex::from(wet * gain) * late / (Complex::from(1.0) + Complex::from(-s.feedback) * late)
             })
             .db()
+    }
+
+    /// What one side of a phaser does at `hz`, dB, `cycles` into its sweep:
+    /// the sound with what its filters make of it, that fed back.
+    #[must_use]
+    pub fn phaser_db(&self, side: Side, hz: f64, cycles: f64) -> f64 {
+        let s = &self.settings;
+        let feedback = s.feedback.clamp(0.0, phaser::MOST_FED_BACK);
+        // An allpass turns the phase twice as far as a lowpass there does.
+        let turned = (phaser::warped(hz, RATE) / phaser::warped(self.filters_hz(side, cycles), RATE)).atan() / PI;
+        let turned = Complex::delayed(turned * (2 * self.notches()) as f64);
+        let phased = Complex::from(0.5 * phaser::makeup(feedback)) * (Complex::from(1.0) + turned)
+            / (Complex::from(1.0) + Complex::from(-feedback) * turned);
+        (Complex::from(1.0 - s.mix) + Complex::from(s.mix) * phased).db()
     }
 
     /// What the wah does at `hz`, dB, standing at `position` (0 to 1).
