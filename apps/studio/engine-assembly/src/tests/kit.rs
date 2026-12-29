@@ -63,7 +63,7 @@ pub(super) fn text(kit: &Instrument) -> String {
     serde_json::to_string(&Saved::new(kit.clone())).expect("plain data")
 }
 
-fn set(kit: &Instrument, change: LayerChange) -> Instrument {
+pub(super) fn set(kit: &Instrument, change: LayerChange) -> Instrument {
     kit.apply(&Action::SetLayer { layer: LAYER, change }).expect("a change it takes")
 }
 
@@ -92,6 +92,10 @@ fn edit(engine: &Engine, state: &str) {
             action,
         }))
         .unwrap();
+}
+
+fn loudest(sound: &[f32]) -> f32 {
+    sound.iter().fold(0.0_f32, |most, sample| most.max(sample.abs()))
 }
 
 fn made(engine: &Engine) -> u64 {
@@ -127,7 +131,6 @@ fn an_edit_is_followed_while_the_kit_plays_and_it_isnt_made_again() {
     edit(&engine, &text(&set(&kit, LayerChange::LevelDb(-6.0))));
     let after = left(engine.render_wav(96_000 - 80 * 512).unwrap());
     assert_eq!(made(&engine), was, "the same player goes on");
-    let loudest = |sound: &[f32]| sound.iter().fold(0.0_f32, |most, sample| most.max(sample.abs()));
     // The second note, once the level has glided there: struck less hard
     // than the first, so against the same note unedited.
     let (_follower, mut by_itself) = player(&kit);
@@ -168,4 +171,41 @@ fn a_kit_whose_pack_is_gone_plays_the_rest() {
     assert!(matches!(engine.effects()[0].status, EffectStatus::Ready { .. }));
     play(&engine);
     assert!(left(engine.render_wav(48_000).unwrap()).iter().all(|sample| *sample == 0.0));
+}
+
+/// Stopped long enough for the whole mix to be asleep: a strike wakes it.
+#[test]
+fn a_key_struck_by_hand_is_heard_while_the_song_stands_still() {
+    let pack = Pack::new();
+    let kit = pack.kit();
+    let engine = engine_with("fts:layers", Some(text(&kit)));
+    assert_eq!(loudest(&left(engine.render_wav(5 * 48_000).unwrap())), 0.0);
+    assert!(engine.strike(10, 60, 100));
+    let heard = left(engine.render_wav(24_000).unwrap());
+    assert!(loudest(&heard) > 0.01, "{}", loudest(&heard));
+    assert!(!engine.strike(11, 60, 100), "there is no such block");
+}
+
+#[test]
+fn a_state_being_tried_is_heard_and_the_song_doesnt_have_it() {
+    let pack = Pack::new();
+    let kit = pack.kit();
+    let engine = engine_with("fts:layers", Some(text(&kit)));
+    let song = engine.project.state();
+    let strike = || {
+        // A level that was changed glides to where it is now.
+        engine.render_wav(BLOCK.into()).unwrap();
+        assert!(engine.strike(10, 60, 100));
+        // The key is let go of after a second.
+        loudest(&left(engine.render_wav(3 * 48_000).unwrap()))
+    };
+    let as_it_was = strike();
+    assert!(engine.hear_state(10, &text(&set(&kit, LayerChange::LevelDb(-6.0)))));
+    let ratio = strike() / as_it_was;
+    assert!((ratio - 0.501).abs() < 0.01, "6 dB quieter ({ratio})");
+    assert_eq!(engine.project.state(), song);
+    assert!(!engine.hear_state(10, "a kit"), "and what is no kit isn't taken");
+    // Put in the song it is the same.
+    edit(&engine, &text(&set(&kit, LayerChange::LevelDb(-6.0))));
+    assert!((strike() / as_it_was - 0.501).abs() < 0.01);
 }

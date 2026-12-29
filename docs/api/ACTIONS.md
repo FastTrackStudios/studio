@@ -1,4 +1,4 @@
-# Every action, version 1.23
+# Every action, version 1.24
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -355,6 +355,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_shapes` | Give selected points' segments a shape (and a tension). | changes | `set`, `shape`, `tension`? | 1.0 |
 | `ramp_between` | One segment from `from` to `to` in `shape`; what lay between goes. | destroys | `from`, `id`, `shape`, `to` | 1.0 |
 | `thin_points` | Drop the points (these, or those in `span`, or all) the curve can lose and stay within `tolerance` (in the parameter's space). | destroys | `id`, `ids`?, `span`?, `tolerance` | 1.0 |
+| `smooth_span` | Take the wobble out of the curve in `span`: each value averaged with those up to `reach` before and after it. | destroys | `id`, `reach`, `span` | 1.24 |
 | `shift_span` | Move every point after `from` by `by` (a ripple; the curve up to `from` unchanged). | changes | `by`, `from`, `id` | 1.0 |
 | `cut_span` | Delete what lies in `span` (the curve outside unchanged); with `close`, pull what follows back by its length. | destroys | `close`, `id`, `span` | 1.0 |
 | `copy_span` | Copy `span` of one envelope onto the parameter at `to`, starting at `at`, replacing what was there; the envelope is made (as `new_id`) when `to` has none. | changes | `at`, `convert`, `from`, `new_id`, `span`, `to` | 1.0 |
@@ -1523,7 +1524,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `measure_mix` | MIX_MEASURE (and `balance`, by [`balance`]). | reads |  | 1.0 |
 | `measure_sections` | AUTOMATION_SECTIONS. | reads |  | 1.0 |
 | `render_points` | LISTEN_RENDER. | reads |  | 1.0 |
-| `render_mix` | MIX_RENDER. | reads |  | 1.0 |
+| `render_mix` | Renders files and answers once they're written, which takes minutes for a long song: [`ListenAction::StartRender`] answers at once and says how far it is. | reads |  | 1.0 |
 | `open_live_tap` | LISTEN_LIVE `on: true`. | reads | `keep_s`?, `point` | 1.0 |
 | `close_live_tap` | LISTEN_LIVE `on: false`. | reads | `point` | 1.0 |
 | `read_live_taps` | LISTEN_LIVE_READ. | reads |  | 1.0 |

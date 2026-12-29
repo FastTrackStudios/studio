@@ -151,7 +151,7 @@ pub fn TopToolbar(actions: Vec<ToolbarAction>) -> Element {
     rsx! {
         div {
             style: "position:relative; display:flex; flex-direction:row; gap:4px; height:{BUTTON_H + 8.0}px; \
-                    flex:1 1 0; min-width:0; overflow-x:scroll; overflow-y:hidden; \
+                    flex:1 1 0; min-width:0; overflow-x:scroll; overflow-y:hidden; scrollbar-width:none; \
                     padding:4px 6px; align-items:center;",
             for action in actions {
                 ToolbarButton {

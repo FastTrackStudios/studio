@@ -626,6 +626,17 @@ chip at the right of the status bar.
 - **When the line drops** home goes on and keeps the song. The window says
   "Connection lost" and joins again by itself. A move of the transport made
   meanwhile is refused, never kept for later; an edit goes there once it's back.
+- **Home started again** opened its song anew: every device goes on in that at
+  once. What was done on one while home was away, or just before, may not be in
+  it (`session_host::Host::is_lost`): it's kept beside, in "Not taken in", and
+  its person is told where. A page in a browser says to make the last changes
+  again. A page from before 26.12.4 stays on the old song by itself: home finds
+  it (`Door::finds_one_behind`) and leads it to the song, with a word on what
+  became of its changes (`Open::for_one_behind`). With no song open yet, home's
+  door names no session to anyone: the song stays on the device as it was, says
+  that it was closed there, and goes on once it's open again.
+- **One side newer than the other.** A word that isn't known is passed over; the
+  page says it's out of date and to load it again, an app says to update it.
 - **A song takes nothing but changes to itself.** Home looks at what a copy says
   it holds and at what it sends before any of it goes on (`session_link::door`),
   and its history looks again (`SessionHistory`), whatever song it's said to be

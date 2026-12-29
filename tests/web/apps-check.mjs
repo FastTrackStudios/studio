@@ -50,7 +50,7 @@ const APPS = [
     // `foreign` is a link to another app's place.
     places: ["Home", "Setlists", "Sessions"], own: "Sessions", foreign: "/signal",
     overview: ["Overview", "Teams", "Chart", "Lyrics"],
-    view: ["Session", "Mixer", "FX", "Editor"],
+    view: ["Session", "Mixer", "Editor"],
     // On a phone and a tablet the same set is a thumb's pages (session-touch).
     touch: ["Play", "Mixer", "Arrange", "Takes"],
     shows: (tab) => tab === "Mixer"

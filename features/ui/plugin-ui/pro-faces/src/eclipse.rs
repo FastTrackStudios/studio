@@ -1407,7 +1407,7 @@ pub fn quiet(
     let holder = |b: &mut Builder<'_>, parent: NodeId| b.add(parent, draw::frame("drawn", 0.0, 0.0, size.0, size.1));
     let idle = holder(b, grip);
     only(b, idle, nothing.clone());
-    for (when, opacity) in [(always.clone().negated(), 0.42), (always, 1.0)] {
+    for (when, opacity) in [(always.clone().negated(), 0.26), (always, 1.0)] {
         let own = holder(b, idle);
         only(b, own, when);
         let drawn = handle(b, own);
