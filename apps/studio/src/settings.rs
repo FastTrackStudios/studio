@@ -351,25 +351,21 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
     };
     let hardware = use_callback(change);
     use_context_provider(|| hardware);
-    // The open dropdown, and where this root is in the window (what the
-    // window's coordinates a field gives are measured from).
-    let mut popup = use_context_provider(|| Popups(Signal::new(None))).0;
-    let mut origin = use_signal(|| (0.0f64, 0.0f64));
+    let Popups { open: mut popup, mut root } = use_context_provider(|| Popups {
+        open: Signal::new(None),
+        root: Signal::new(None),
+    });
     rsx! {
         div {
             "data-settings": "",
             onresize:move |e|if let Ok(size)=e.get_content_box_size(){narrow.set(size.width<710.);stacked.set(size.width<475.);},
             style: "position:relative; flex:1 1 0; min-height:0; min-width:0; display:flex;flex-direction:{stack}; color:{TEXT}; font-family:{FONT}; font-size:13px;",
-            onmounted: move |event| async move {
-                if let Ok(rect) = event.data().get_client_rect().await {
-                    origin.set((rect.origin.x, rect.origin.y));narrow.set(rect.size.width<710.);stacked.set(rect.size.width<475.);
-                }
-            },
+            onmounted: move |event| root.set(Some(event.data())),
             if let Some(open) = popup() {
                 components::Menu {
                     rows: open.rows.clone(),
-                    left: open.at.0 - origin().0,
-                    top: open.at.1 - origin().1,
+                    left: open.at.0,
+                    top: open.at.1,
                     width: open.width,
                     on_pick: move |n: usize| (open.pick)(n),
                     on_close: move |()| popup.set(None),
@@ -650,15 +646,19 @@ struct Popup {
     /// Which field asked (its chevron points up while it's open).
     mark: &'static str,
     rows: Vec<components::MenuRow>,
-    /// Where, in the window: the field's foot, its left.
+    /// Where, in Settings: the field's left and its foot.
     at: (f64, f64),
     width: f64,
     pick: Rc<dyn Fn(usize)>,
 }
 
-/// The open dropdown, if one is: the pages ask for it, the root draws it.
+/// The open dropdown, if one is: the pages ask for it, the root draws it, and
+/// a field measures itself against the root.
 #[derive(Clone, Copy)]
-struct Popups(Signal<Option<Popup>>);
+struct Popups {
+    open: Signal<Option<Popup>>,
+    root: Signal<Option<Rc<MountedData>>>,
+}
 
 /// Which device list is open, if either.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -671,7 +671,7 @@ enum Listing {
 /// it costs (the latency) beside the buffer that sets it.
 #[component]
 fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: EventHandler<AudioChange>) -> Element {
-    let mut popup = use_context::<Popups>().0;
+    let mut popup = use_context::<Popups>().open;
     let output = reading.outputs.iter().find(|name| reading.device.contains(name.as_str())).cloned();
     let input = reading.inputs.iter().find(|(_, open)| *open).map(|(name, _)| name.clone());
     let open_mark = popup().map(|open| open.mark);
@@ -936,12 +936,24 @@ fn Field(#[props(into)] label: String, #[props(default)] dim: bool, children: El
 
 #[component]
 /// A dropdown's face: the value chosen and a chevron; pressed, it says
-/// where its foot is in the window and how wide it is (`(left, foot,
+/// where its foot is in Settings and how wide it is (`(left, foot,
 /// width)`), for its list to drop there.
 fn Select(value: String, open: bool, mark: &'static str, ontoggle: EventHandler<(f64, f64, f64)>) -> Element {
     let hardware = use_context::<Callback<AudioChange>>();
-    let mut width = use_signal(|| 300.0f64);
-    let mut position = use_signal(|| (0., 0.));
+    let root = use_context::<Popups>().root;
+    let mut face = use_signal(|| None::<Rc<MountedData>>);
+    // Measured at the press: as it's mounted nothing is laid out yet (every
+    // side is 0), and later the page is scrolled and the window resized.
+    let toggle = move || {
+        spawn(async move {
+            let (Some(root), Some(face)) = (root.peek().clone(), face.peek().clone()) else {
+                return;
+            };
+            if let (Ok(root), Ok(face)) = (root.get_client_rect().await, face.get_client_rect().await) {
+                ontoggle.call((face.min_x() - root.min_x(), face.max_y() - root.min_y(), face.width()));
+            }
+        });
+    };
     let mut focused = use_signal(|| false);
     let chevron = if open { "M4 10l4-4 4 4" } else { "M4 6l4 4 4-4" };
     let border = if open || focused() { ACCENT } else { RULE };
@@ -949,9 +961,7 @@ fn Select(value: String, open: bool, mark: &'static str, ontoggle: EventHandler<
         button {
             aria_label:mark, tabindex:"0",
             onfocus:move |_|focused.set(true),onblur:move |_|focused.set(false),
-            onkeydown:move |e| if activates(&e) {
-                ontoggle.call((position().0,position().1,width()));
-            },
+            onkeydown:move |e| if activates(&e) {toggle();},
             "data-settings-device": "{mark}",
             ondoubleclick:move |_|{
 
@@ -959,16 +969,8 @@ fn Select(value: String, open: bool, mark: &'static str, ontoggle: EventHandler<
             },
             style: "color:{TEXT};font-size:13px;text-align:left;flex:1 1 0; min-width:0; max-width:380px; height:28px; display:flex; align-items:center; gap:8px; padding:0 10px; \
                     border-radius:7px; border:1px solid {border}; background:{GROUND}; cursor:pointer;",
-            onmounted: move |event| async move {
-                if let Ok(rect) = event.data().get_client_rect().await {
-                    width.set(rect.size.width);
-                    position.set((rect.origin.x,rect.origin.y+30.));
-                }
-            },
-            onclick: move |event| {
-                let (client, inside) = (event.client_coordinates(), event.element_coordinates());
-                ontoggle.call((client.x - inside.x, client.y - inside.y + 30.0, width()));
-            },
+            onmounted: move |event| face.set(Some(event.data())),
+            onclick: move |_| toggle(),
             span { style: "flex:1 1 0; min-width:0; white-space:nowrap; overflow:hidden;", "{value}" }
             svg { key: "{open}", width: "14", height: "14", view_box: "0 0 16 16", style: "flex:none; width:14px; height:14px;",
                 path { d: chevron, fill: "none", stroke: DIM, stroke_width: "1.6", stroke_linecap: "round", stroke_linejoin: "round" }

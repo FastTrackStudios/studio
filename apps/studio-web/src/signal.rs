@@ -28,7 +28,9 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use launcher_model::navigation::Tab;
-use signal_live_view::{AudioDevice, AudioHere, AudioPanel, LinkState, Live, LiveLink, LiveRef, Practice, RigHere, RigMode, RigState};
+use signal_live_view::{
+    AskFile, AudioDevice, AudioHere, AudioPanel, FileAsked, LinkState, Live, LiveLink, LiveRef, Practice, RigHere, RigMode, RigState,
+};
 use signal_performance::Profile;
 use studio_web_assembly::LinkedRig;
 
@@ -418,6 +420,21 @@ fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<
         })
     });
     use_context_provider(|| AudioHere(panel.into()));
+    // A file of the player's own for a block whose file isn't on the site or
+    // in Drive: kept in this browser, and the rig loaded again with it.
+    let on_ask = use_callback(move |asked: FileAsked| {
+        spawn(async move {
+            match choose(&asked).await {
+                Ok(true) => {
+                    on_load.call(false);
+                    on_load.call(true);
+                }
+                Ok(false) => {}
+                Err(why) => (asked.chosen)(Err(why)),
+            }
+        });
+    });
+    use_context_provider(|| AskFile(on_ask));
     // Made again as the rig's state changes (the sidebar reads it once, the
     // page holds its `Live`): a one-item list keyed by the state, the way
     // Dioxus remounts for certain.
@@ -692,6 +709,30 @@ async fn start(_profile: &Profile, _library: Option<&Library>, _engine: Option<c
     Err("only a browser starts a rig this way".into())
 }
 
+/// The browser's dialog for the file `asked` for, and the one picked kept
+/// here in its place. Whether one was.
+///
+/// # Errors
+///
+/// It isn't a file the block plays, or the browser didn't keep it.
+#[cfg(target_arch = "wasm32")]
+async fn choose(asked: &FileAsked) -> Result<bool, String> {
+    let Some(bytes) = web::pick(asked.kind).await else {
+        return Ok(false);
+    };
+    asked.plays(&bytes)?;
+    if studio_web_assembly::choose_file(&asked.missing, bytes).await {
+        Ok(true)
+    } else {
+        Err("this browser doesn't keep files (a private window?)".to_owned())
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn choose(_asked: &FileAsked) -> Result<bool, String> {
+    Err("only a browser asks this way".into())
+}
+
 /// The input and its channel, from the worklet's rig (practice).
 async fn use_input(started: &Started, device: &str, channel: u32) -> Result<(), String> {
     #[cfg(target_arch = "wasm32")]
@@ -927,6 +968,30 @@ mod web {
         JsFuture::from(response.array_buffer().ok()?).await.ok()
     }
 
+    /// The file of `kind` a person picks in the browser's dialog; none when
+    /// it's closed without one. Asked for as they press, or it isn't shown.
+    pub async fn pick(kind: &str) -> Option<Vec<u8>> {
+        let input = web_sys::window()?.document()?.create_element("input").ok()?;
+        input.set_attribute("type", "file").ok()?;
+        // A phone greys out an ending it doesn't know, without the second.
+        let accept = if kind == "wav" {
+            ".wav,audio/wav"
+        } else {
+            ".nam,application/octet-stream"
+        };
+        input.set_attribute("accept", accept).ok()?;
+        let answered = Promise::new(&mut |done, _| {
+            for event in ["change", "cancel"] {
+                let _ = input.add_event_listener_with_callback(event, &done);
+            }
+        });
+        input.dyn_ref::<web_sys::HtmlElement>()?.click();
+        JsFuture::from(answered).await.ok()?;
+        let file = Reflect::get_u32(&Reflect::get(&input, &"files".into()).ok()?, 0).ok()?;
+        let bytes = ask(&file, "arrayBuffer", &[]).await.ok()?;
+        Some(Uint8Array::new(&bytes).to_vec())
+    }
+
     /// A path as a URL's path: each segment encoded (the captures' names have spaces and `+`).
     fn url_path(path: &str) -> String {
         path.split('/')
@@ -990,6 +1055,10 @@ mod web {
             let (library, gone) = (library.clone(), gone.clone());
             future_to_promise(async move {
                 let named = path.as_string().unwrap_or_default();
+                // The one chosen here in its place first.
+                if let Some(chosen) = studio_web_assembly::chosen_file(&named).await {
+                    return Ok(Uint8Array::from(chosen.as_slice()).buffer().into());
+                }
                 // A file that isn't there: the block passes its sound through, and says so.
                 let bytes = match source_of(&named) {
                     Source::Site(path) => site_bytes(&format!("{}{}", signal_base(), url_path(&path)))

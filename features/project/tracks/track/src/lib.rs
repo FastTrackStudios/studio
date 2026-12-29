@@ -24,7 +24,7 @@
 
 extern crate alloc;
 
-use alloc::{string::String, vec::Vec};
+use alloc::{borrow::ToOwned as _, format, string::String, vec::Vec};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -34,6 +34,18 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
 pub struct TrackId(pub u64);
+
+/// The name a new track called `name` takes: itself, or numbered past the
+/// ones `taken` (`Kick 2`).
+pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(name) {
+        return name.to_owned();
+    }
+    (2_u32..)
+        .map(|n| format!("{name} {n}"))
+        .find(|numbered| !taken(numbered))
+        .expect("some number is free")
+}
 
 /// One track.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

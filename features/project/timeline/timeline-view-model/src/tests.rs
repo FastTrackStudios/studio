@@ -375,6 +375,14 @@ fn a_double_click_on_empty_track_panel_space_adds_the_next_track() {
         })),
         "after the highest id, named by its place"
     );
+    let named = ProjectState::from_parts([Track::new(TrackId(1), "Track 1"), Track::new(TrackId(7), "Track 3")], []);
+    assert_eq!(
+        crate::gesture::add_track(&named),
+        crate::Edit::Project(ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(8), "Track 4")
+        })),
+        "a name another has is passed over"
+    );
 }
 
 #[test]

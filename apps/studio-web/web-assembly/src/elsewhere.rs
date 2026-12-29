@@ -23,6 +23,7 @@ use home_link::{desk::Desk, pair};
 use home_machine::{
     code::Code,
     desk::{Answer, Ask, Offered, Open, Say, Unknown},
+    effects::Reading,
     machines::{Machine, Machines},
 };
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayUrl, SecretKey};
@@ -354,6 +355,15 @@ impl Visit {
     pub async fn looks_like(&self, media: MediaId, fine: bool) -> Option<MediaPeaks> {
         match self.desk.ask(Ask::Peaks { media, fine }).await {
             Ok(Answer::Peaks(peaks)) => peaks.map(home_machine::desk::Peaks::unpacked),
+            _ => None,
+        }
+    }
+
+    /// What the effects of `slots` show there just now; none when that
+    /// computer doesn't say.
+    pub async fn effects_show(&self, slots: Vec<u64>) -> Option<Reading> {
+        match self.desk.ask(Ask::Effects { slots }).await {
+            Ok(Answer::Effects(reading)) => Some(reading),
             _ => None,
         }
     }

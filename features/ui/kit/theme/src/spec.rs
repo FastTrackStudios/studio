@@ -1783,7 +1783,7 @@ pub fn schema() -> Schema {
 pub enum Moving {
     /// Its meters.
     Meters,
-    /// And the controls an envelope rides: the fader and the pan.
+    /// And the controls an envelope rides: the fader, the pan and the send.
     Ridden,
 }
 
@@ -1797,6 +1797,7 @@ impl Moving {
             "track.volume_label",
             "track.volume_label_w",
             "track.pan",
+            "track.send_level",
         ];
         name.starts_with("meter.") || (self == Moving::Ridden && ridden.contains(&name))
     }

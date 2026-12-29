@@ -155,6 +155,12 @@ impl Run {
             step: "opening",
         };
         run.run_for(Duration::from_millis(400));
+        // This engine has no sound device, and the notice of that opens by
+        // itself over the page: read and shut, as a person would, or a later
+        // press lands on it.
+        if run.has("[data-testid=status-list]") {
+            run.tap("[data-testid=status-toggle]");
+        }
         run
     }
 
