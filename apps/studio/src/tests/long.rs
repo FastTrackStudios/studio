@@ -345,8 +345,9 @@ fn a_song_is_edited_undone_saved_and_shut_while_its_best_comp_is_worked_out() {
     // An edit made since is undone and done again, and the comp goes on.
     song.does(volume(0.5)).expect("a fader moves");
     song.does_next(HistoryAction::Undo);
-    song.until("undone", |song| gain(&song.song()) == 1.0);
-    assert_eq!(song.working(), 1);
+    song.until("undone, the comp still at it", |song| {
+        (gain(&song.song()), song.working()) == (1.0, 1)
+    });
     song.does_next(HistoryAction::Redo);
     song.until("done again", |song| gain(&song.song()) == 0.5);
     song.save();
