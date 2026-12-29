@@ -49,6 +49,12 @@ const STYLE: &str = r#"
 .album .needle{position:absolute;top:0;bottom:0;width:2px;background:#fff}
 .album .scrub {cursor:ew-resize;color:#a7ceff}
 .album footer{padding-top:9px;border-top:1px solid #323740}
+.album .songs{display:flex;flex-direction:column;gap:10px;width:min(560px,92%);max-height:80%;background:#1c2026;border:1px solid #373e48;border-radius:8px;padding:16px}
+.album .songs .found{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.album .songs .found button{display:flex;gap:10px;align-items:baseline;border-color:transparent;background:transparent}
+.album .songs .found button:hover{background:#24282f}
+.album .songs .found button.in{background:#203555}
+.album .none{display:grid;gap:14px;justify-items:center;padding:12vh 20px;color:#b4becd;text-align:center}
 .album .veil{position:absolute;inset:0;z-index:5;background:#0009;display:grid;place-items:center}
 .album .chooser{background:#191c22;display:flex;flex-direction:column;gap:12px;width:600px;height:550px;padding:20px}
 .album .chooser button{text-align:left}
@@ -133,6 +139,78 @@ fn sets(screen: &Screen) -> Result<Setlists, String> {
         .map_err(|e| e.to_string())?
         .ok_or("No setlists")?;
     serde_json::from_value(value).map_err(|e| e.to_string())
+}
+
+/// The songs an album can be made of: the library's.
+fn songs_there(screen: &Screen) -> Result<song::Library, String> {
+    let read = actions::Action::Read(actions::read::ReadAction::GetLibrary { query: None });
+    let answer = screen.run_request(read).map_err(|why| why.to_string())?;
+    serde_json::from_value(answer.unwrap_or_default()).map_err(|why| why.to_string())
+}
+
+/// What pressing `song` in the list of songs does to the album: in at its
+/// end, or, in already, out again.
+fn pressed(set: &Setlist, song: &song::Song) -> SetlistAction {
+    let there = set.songs().filter(|entry| entry.song() == Some(&song.id)).last();
+    match there {
+        Some(entry) => SetlistAction::RemoveEntry {
+            setlist: set.id.clone(),
+            entry: entry.id,
+        },
+        None => launcher_model::editing::add_song(set, song),
+    }
+}
+
+/// The album's songs chosen from the library, over the page: pressed in
+/// the order they come.
+#[component]
+fn Songs(set: Setlist, there: Result<song::Library, String>, run: EventHandler<Vec<SetlistAction>>, on_close: EventHandler<()>) -> Element {
+    let mut query = use_signal(String::new);
+    let found = there.as_ref().map(|library| {
+        let found = launcher_model::editing::search(library, &query(), usize::MAX, usize::MAX);
+        found.into_iter().map(|placed| placed.song.clone()).collect::<Vec<_>>()
+    });
+    let place = |song: &song::Song| set.songs().position(|entry| entry.song() == Some(&song.id));
+    let id = set.id.clone();
+    rsx! {
+        div {class:"veil",onmousedown:move |e|e.stop_propagation(),onkeydown:move |e|{
+            e.stop_propagation();
+            if e.key()==Key::Named(NamedKey::Escape){on_close.call(());}
+        },
+            div {class:"songs","data-album-songs":"",
+                header {
+                    label {style:"flex:1","Album"
+                        input {style:"width:100%",value:"{set.name}",onchange:move |e|{
+                            let name=e.value().trim().to_owned();
+                            if !name.is_empty(){run.call(vec![SetlistAction::RenameSetlist{setlist:id.clone(),name}]);}
+                        }}
+                    }
+                    label {style:"flex:1","Find a song"
+                        input {style:"width:100%",value:"{query}",onmounted:move |e|async move{let _=e.set_focus(true).await;},oninput:move |e|query.set(e.value())}
+                    }
+                }
+                small {"Press the songs in the album's order. Press one again to take it out."}
+                div {class:"found",
+                    match &found {
+                        Err(why)=>rsx!{span{class:"amber","{why}"}},
+                        Ok(found) if found.is_empty()=>rsx!{span{"No songs found. A song is in the library once its folder is in your songs folder (Settings, Files)."}},
+                        Ok(found)=>rsx!{for song in found.iter().cloned(){
+                            {let (at,set)=(place(&song),set.clone());rsx!{
+                                button {key:"{song.id.0}","data-song":"{song.id.0}",aria_pressed:at.is_some(),
+                                    class:if at.is_some(){"in"}else{""},
+                                    onclick:move |_|run.call(vec![pressed(&set,&song)]),
+                                    span{style:"flex:0 0 26px;color:#a1adbf",if let Some(at)=at{"{at+1}"}}
+                                    span{style:"flex:1;text-align:left","{song.title}"}
+                                    small{{song.artist.clone().unwrap_or_default()}}
+                                }
+                            }}
+                        }},
+                    }
+                }
+                footer {span{style:"flex:1","{set.songs().count()} songs"} button {class:"primary","data-songs-done":"",onclick:move |_|on_close.call(()),"Done"}}
+            }
+        }
+    }
 }
 
 fn monitor(screen: &Screen, command: AlbumCommand) -> Result<AlbumReport, String> {
@@ -595,6 +673,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
     let mut ref_width = use_signal(|| 1.);
     let mut menu = use_signal(|| false);
     let mut picking = use_signal(|| false);
+    let mut choosing = use_signal(|| None::<Result<song::Library, String>>);
     let mut compare = use_signal(|| false);
     let mut drag = use_signal(|| None::<(EntryId, usize, f64)>);
     let mut paused = use_signal(|| None::<(Option<u64>, f64, bool)>);
@@ -683,6 +762,49 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                 }
             }
         }
+    });
+    // The album itself: made, named, its songs put in and taken out.
+    let make = use_callback({
+        let screen = screen.clone();
+        move |actions: Vec<SetlistAction>| {
+            for action in actions {
+                if let Err(why) = screen.run_request(actions::Action::Setlist(action)) {
+                    error.set(why.to_string());
+                    break;
+                }
+            }
+            *generation.write() += 1;
+            stored.set(None);
+            library.set(sets(&screen));
+            audition.call(AlbumCommand::Read);
+            *revision.write() += 1;
+        }
+    });
+    let choose_songs = use_callback({
+        let screen = screen.clone();
+        move |()| choosing.set(Some(songs_there(&screen)))
+    });
+    let new_album = use_callback(move |()| {
+        let new = launcher_model::editing::NewSet {
+            name: "New album".into(),
+            kind: setlist::Kind::Studio,
+            ..Default::default()
+        };
+        let made = library
+            .peek()
+            .as_ref()
+            .ok()
+            .and_then(|sets| launcher_model::editing::make(sets, &new));
+        let Some((id, actions)) = made else { return };
+        menu.set(false);
+        make.call(actions);
+        chosen.set(Some(id));
+        selected.set(None);
+        paused.set(None);
+        past.write().clear();
+        future.write().clear();
+        status.set(AlbumReport::default());
+        choose_songs.call(());
     });
     let undo = move || {
         let edit = past.peek().last().cloned();
@@ -824,7 +946,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
     let previous = index.checked_sub(1).map(|n| songs[n].1.id);
     let next = songs.get(index + 1).map(|(_, e)| e.id);
     let transition = focused.map_or(0., |m| (m.to - m.from - 5.).max(0.));
-    let title = current.map_or("Setlist", |s| s.name.as_str());
+    let title = current.map_or("No album yet", |s| s.name.as_str());
     let why = report
         .error
         .clone()
@@ -855,7 +977,9 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
     let start = screen.folder_to_start_in();
     rsx! {
         style {{STYLE}}
-        if picking(){
+        if choosing.read().is_some(){
+            crate::dialogs::Escape{close:move |_|choosing.set(None)}
+        }else if picking(){
             crate::dialogs::Escape{close:move |_|picking.set(false)}
         }else if checking(){
             crate::dialogs::Escape{close:move |_|checking.set(false)}
@@ -893,8 +1017,10 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                                 },"{set.name}"}
                             }}
                         }
+                        button {"data-new-album":"",onclick:move |_|new_album.call(()),"+ New album"}
                     }
                 }
+                if current.is_some(){button {disabled:busy,onclick:move |_|choose_songs.call(()),"Songs…"}}
                 button {disabled:busy||past.read().is_empty(),onclick:move |_|undo(),"Undo"}
                 button {disabled:busy||future.read().is_empty(),onclick:move |_|redo(),"Redo"}
                 div {style:"flex:1"}
@@ -928,6 +1054,16 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
             }
             div {class:"desk",
             div {class:"list",
+                if songs.is_empty(){
+                    div {class:"none",
+                        "An album is its songs in order: levelled against each other, with the gaps between them, exported as masters."
+                        if current.is_some(){
+                            button {class:"primary",onclick:move |_|choose_songs.call(()),"Choose its songs"}
+                        }else{
+                            button {class:"primary","data-album-start":"",onclick:move |_|new_album.call(()),"New album"}
+                        }
+                    }
+                }
                 table {
                     thead {tr {for (h,w) in [("#","4%"),("Song / master","21%"),("Time","10%"),("Transition","9%"),("Trim dB","7%"),("Δ median LU","10%"),("LUFS-I","6%"),("LUFS-S max","8%"),("dBTP","6%"),("Compare","12%"),("Order","7%")]{th {style:"width:{w}","{h}"}}}}
                     tbody {
@@ -1073,6 +1209,9 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                 div {class:"deliver", crate::delivery::Masters {bounce,album_page:true,planned_limit,album_ready:ready}}
             }
             if picking(){WavPicker{start,pick:move|v|choose(v)}}
+            if let (Some(there),Some(set))=(choosing(),current){
+                Songs {set:set.clone(),there,run:move |actions|make.call(actions),on_close:move |()|choosing.set(None)}
+            }
         }
     }
 }

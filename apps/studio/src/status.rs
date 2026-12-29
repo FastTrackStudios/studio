@@ -15,6 +15,9 @@ pub(crate) struct Status {
     pub late_parts: Signal<Vec<crate::late_parts::LatePart>>,
     pub read_until: Signal<Option<f64>>,
     pub saving: Signal<bool>,
+    /// Who did what to the song ([`crate::steps`]), and whether it's listed.
+    pub steps: Signal<crate::steps::Shown>,
+    pub steps_open: Signal<bool>,
     pub save_error: Signal<Option<String>>,
     pub came_back: crate::came_back::Shown,
 }
@@ -27,7 +30,23 @@ struct Device {
 }
 
 impl Status {
+    /// The steps as they are now, and how old: to ten seconds, so the
+    /// line's drawn again only when it reads otherwise.
+    fn sample_steps(mut self, screen: &Screen) {
+        let studio = screen.platform.studio.borrow();
+        let now = studio.clock() / 10 * 10;
+        let lines = studio.steps();
+        let shown = self.steps.peek();
+        if shown.lines == lines && (lines.is_empty() || shown.now == now) {
+            return;
+        }
+        drop(shown);
+        let lines = lines.to_vec();
+        self.steps.set(crate::steps::Shown { lines, now });
+    }
+
     pub fn sample(mut self, screen: &Screen, slow: bool) {
+        self.sample_steps(screen);
         let Some(hub) = &screen.platform.hub else { return };
         let engine = hub.borrow().engine().clone();
         let jobs = engine.jobs.list();
@@ -98,6 +117,9 @@ fn job_text(job: &Job) -> String {
     }
     if job.label == "Loading waveforms" {
         return format!("Waveforms {} of {}", job.done, job.total);
+    }
+    if job.label == studio_engine::LOADING_AUDIO {
+        return format!("{} {} of {}", job.label, job.done, job.total);
     }
     format!("{}  {:.0}%", job.label, 100. * job.done as f64 / job.total as f64)
 }
@@ -395,6 +417,7 @@ pub(crate) fn Bar() -> Element {
                         if !stage { Numbers { compact:true } }
                     }
                     if !stage {
+                        crate::steps::LastStep {}
                         crate::came_back::InBar {}
                         CancelMeasurement {}
                         crate::machines::EngineChip {}
@@ -495,6 +518,11 @@ mod tests {
         let (board, id) = board.start("Exporting", 100, true);
         let board = board.progress(id, 25, 100).unwrap();
         assert_eq!(newest(board.jobs()), "Exporting  25%   +2");
+        let (board, audio) = board.start(studio_engine::LOADING_AUDIO, 0, false);
+        assert_eq!(newest(board.jobs()), "Loading audio   +3");
+        let board = board.progress(audio, 66, 228).unwrap();
+        assert_eq!(newest(board.jobs()), "Loading audio 66 of 228   +3");
+        let board = board.finish(audio);
         assert!(newest(board.cancel(id).unwrap().jobs()).starts_with("Stopping"));
     }
 }

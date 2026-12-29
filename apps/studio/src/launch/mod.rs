@@ -1164,9 +1164,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             hub.add_window(
                 platform.studio.clone(),
                 if options.headless {
-                    studio_assembly::copy
+                    crate::hub::Reads::InPlace
                 } else {
-                    studio_assembly::copy_reading_apart
+                    crate::hub::Reads::Apart
                 },
             );
         }
@@ -1754,6 +1754,23 @@ fn send_dmx(engine: &Engine, output: dmx_out::Output) -> Result<(), String> {
         .map_err(|why| format!("--dmx-to/--dmx-usb: {why:?}"))
 }
 
+/// Whether `path`, which isn't there, may be made a new song's folder: not
+/// when it reads as a song that was meant to be there (a `.session` file),
+/// or a word that isn't one of the app's commands.
+fn makes_a_song(path: &Path) -> Result<(), String> {
+    let file = path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("session"));
+    if file {
+        return Err(format!("there's no song at {}", path.display()));
+    }
+    if path.components().count() == 1 && !path.is_absolute() {
+        let name = path.display();
+        return Err(format!(
+            "\"{name}\" is no command and no song here. A new song: `new \"{name}\"`, or `./{name}` for a folder here"
+        ));
+    }
+    Ok(())
+}
+
 /// Open `path`: a session folder (made if it isn't there), or a file the
 /// engine imports; a song old Studio saved, imported into `import_to` when
 /// it's given, and refused (the import offered) when it isn't.
@@ -1774,6 +1791,7 @@ fn open(engine: &Engine, path: &Path, import_to: Option<&Path>) -> Result<(), St
         return Ok(());
     }
     if !path.exists() && !is_project_file(path) {
+        makes_a_song(path)?;
         engine.new_session(path).map_err(|why| why.to_string())?;
         eprintln!("studio: a new session in {}", path.display());
         return Ok(());
@@ -2064,6 +2082,16 @@ mod tests {
         );
         assert_eq!(args(&["new", "Sleigh Ride"]), [songs.join("Sleigh Ride").display().to_string()]);
         assert_eq!(args(&["Song", "--null"]), ["Song", "--null"], "anything else as it is");
+    }
+
+    #[test]
+    fn a_song_that_isnt_there_is_said_not_made() {
+        let refused = |path: &str| makes_a_song(Path::new(path)).unwrap_err();
+        assert_eq!(refused("Songs/First/First.session"), "there's no song at Songs/First/First.session");
+        assert!(refused("actions").starts_with("\"actions\" is no command and no song here"));
+        for made in ["Songs/First", "./First", "/tmp/First"] {
+            assert_eq!(makes_a_song(Path::new(made)), Ok(()), "{made}");
+        }
     }
 
     fn parsed(args: &[&str]) -> Result<Options, String> {
