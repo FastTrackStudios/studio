@@ -24,7 +24,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 
-use crate::menu_find::{MOST, found, typed};
+use crate::menu_find::{MOST, found, keeps, typed};
 
 /// The platform's own menus, where the app has them (a Mac's): a [`Menu`]
 /// pops one up instead of drawing its own. Given its rows, where in the
@@ -190,6 +190,13 @@ pub fn list_height(rows: &[MenuRow]) -> f64 {
     rows.iter().map(row_height).sum::<f64>() + 2.0 * LIST_EDGE
 }
 
+/// How tall a menu of `rows` gets, whatever of `finds` is typed for, px.
+#[must_use]
+pub fn tallest(rows: &[MenuRow], finds: &[MenuRow]) -> f64 {
+    // Nothing typed is said by every row: the most there can be of each.
+    list_height(rows).max(list_height(&found(finds, "", MOST).rows))
+}
+
 /// How tall the line that says what's typed is, over a list, px.
 pub const FIND: f64 = 28.0;
 
@@ -319,10 +326,11 @@ pub fn Menu(
             }
         };
     }
-    // Where it goes is by the menu's own rows, whatever is typed: the line
-    // stays under the eyes as the list below it changes.
+    // Where it goes is by the longest it gets, whatever is typed: the line
+    // stays under the eyes as the list below it changes, and none of what's
+    // found is past the room's foot.
     let field = if searches { FIND } else { 0.0 };
-    let (left, top) = within((left, top), (width, field + list_height(&rows)), room);
+    let (left, top) = within((left, top), (width, field + tallest(&rows, &finds)), room);
     let all = flatten(&rows).len();
     let searching = !asked().trim().is_empty();
     let (rows, at) = if searching {
@@ -384,9 +392,13 @@ pub fn Menu(
                 "Escape" if !asked.peek().is_empty() => find(String::new()),
                 "Escape" => on_close.call(()),
                 key => {
-                    let spelt = typed(&asked.peek(), key, shortcut).filter(|_| searches);
-                    let Some(spelt) = spelt else { return };
-                    find(spelt);
+                    let now = asked.peek().clone();
+                    if !searches || !keeps(&now, key, shortcut) {
+                        return;
+                    }
+                    if let Some(spelt) = typed(&now, key, shortcut) {
+                        find(spelt);
+                    }
                 }
             }
             event.prevent_default();
@@ -623,6 +635,23 @@ mod tests {
         assert_eq!(flyout((590.0, 50.0), 30.0, size, None), (186.0, -6.0));
         // Neither side has room: over its own list, whole all the same.
         assert_eq!(flyout((100.0, 50.0), 6.0, size, Some((350.0, 600.0))), (44.0, -6.0));
+    }
+
+    /// Low in the window the found rows ran off its foot: the menu was put
+    /// where its own few rows fit.
+    #[test]
+    fn a_menu_has_room_for_what_typing_finds() {
+        let few = [MenuRow::item("Master", true)];
+        let many = |heading: &str| {
+            let named = (1..=30).map(|n| MenuRow::item(&format!("Verb {n}"), false));
+            std::iter::once(MenuRow::Heading(heading.into())).chain(named).collect::<Vec<_>>()
+        };
+        let finds = [many("Send to"), many("Goes to")].concat();
+        let shown = list_height(&found(&finds, "verb", MOST).rows);
+        assert_eq!(tallest(&few, &finds), shown);
+        assert!(FIND + shown <= 300.0, "whole in a mixer 300 tall: {shown}");
+        assert_eq!(tallest(&few, &[]), list_height(&few), "nothing to find");
+        assert_eq!(tallest(&finds, &finds), list_height(&finds), "its own rows are more");
     }
 
     #[test]
