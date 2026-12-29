@@ -212,7 +212,7 @@ mod page {
             style { {STYLE} }
             main { class: "listen", "data-listen": if on { "on" } else { "off" },
                 h1 { "Session" }
-                if asks && !on {
+                if asks && !on && now != Going::Over {
                     label { "This link asks for a password"
                         input { r#type: "password", "data-listen-password": "", autocomplete: "off", value: "{typed}",
                             oninput: move |event| typed.set(event.value()),
