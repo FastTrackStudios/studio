@@ -69,6 +69,12 @@ impl AtLogin {
 /// The song open in a Session it started is written before that ends, so it's
 /// given time to.
 fn unit_of(command: &Path) -> Result<String, String> {
+    if !command.is_file() {
+        return Err(format!(
+            "{} isn't there any more: quit Session, open it again and turn this on then",
+            command.display()
+        ));
+    }
     let named = command.to_str().filter(|path| !path.contains(['"', '\\', '\n', '$']));
     let named = named.ok_or_else(|| format!("systemd can't start {}: its name has signs it doesn't take", command.display()))?;
     let named = named.replace('%', "%%");
@@ -92,6 +98,8 @@ fn unit_of(command: &Path) -> Result<String, String> {
 /// leads to the newest one, when this is one of those it has led to; else
 /// `me`, the program itself.
 pub(super) fn command(bin: Option<&Path>, me: &Path) -> PathBuf {
+    // What Linux calls a program whose file was replaced since it started.
+    let me = me.to_str().and_then(|me| me.strip_suffix(" (deleted)")).map_or(me, Path::new);
     let installs = |program: &Path| program.canonicalize().ok()?.parent()?.parent().map(Path::to_path_buf);
     let name = me.file_name().unwrap_or_default();
     let installed = bin.map(|bin| bin.join(name));
@@ -121,17 +129,20 @@ mod tests {
             units: root.path().join("systemd/user"),
             ask: noted,
         };
-        let command = Path::new("/home/somebody/.local/bin/session");
+        let command = &root.path().join("session");
         assert!(!login.is_on());
         login.turn(false, command).expect("nothing to turn off");
+        assert!(login.turn(true, command).is_err(), "a program that isn't there");
+        assert!(!login.units.exists());
+        std::fs::write(command, "").unwrap();
         assert_eq!(ASKED.take(), ["daemon-reload"]);
 
         login.turn(true, command).unwrap();
         assert_eq!(ASKED.take(), ["daemon-reload", "enable --now session-home.service"]);
         let unit = login.units.join(UNIT);
         let text = std::fs::read_to_string(&unit).unwrap();
-        let starts = "ExecStart=\"/home/somebody/.local/bin/session\" home --as \"/home/somebody/.local/bin/session\"\n";
-        assert!(text.contains(starts), "{text}");
+        let starts = format!("ExecStart=\"{0}\" home --as \"{0}\"\n", command.display());
+        assert!(text.contains(&starts), "{text}");
         // What systemd does when it's asked to.
         let wants = login.units.join("default.target.wants");
         std::fs::create_dir(&wants).unwrap();
@@ -145,10 +156,16 @@ mod tests {
 
     #[test]
     fn a_folder_systemd_would_read_otherwise_is_written_as_it_is_or_refused() {
-        let text = unit_of(Path::new("/home/a 100% b/session")).unwrap();
-        assert!(text.contains("\"/home/a 100%% b/session\" home"), "{text}");
-        assert!(unit_of(Path::new("/home/a \"b\"/session")).is_err());
-        assert!(unit_of(Path::new("/home/$a/session")).is_err());
+        let root = tempfile::tempdir().unwrap();
+        let unit = |name: &str| {
+            let command = root.path().join(name);
+            std::fs::write(&command, "").unwrap();
+            unit_of(&command)
+        };
+        let text = unit("a 100% b").unwrap();
+        assert!(text.contains("/a 100%% b\" home"), "{text}");
+        assert!(unit("a \"b\"").is_err());
+        assert!(unit("$a").is_err());
     }
 
     #[test]
@@ -167,6 +184,9 @@ mod tests {
         assert_eq!(command(Some(&bin), &old), old, "none is installed");
         symlink(newest, bin.join("session")).unwrap();
         assert_eq!(command(Some(&bin), &old), bin.join("session"));
+        let replaced = PathBuf::from(format!("{} (deleted)", old.display()));
+        assert_eq!(command(Some(&bin), &replaced), bin.join("session"));
+        assert_eq!(command(None, &replaced), old, "by its own name");
         let built = root.join("target/debug/session");
         assert_eq!(command(Some(&bin), &built), built, "one that was built here isn't it");
         assert_eq!(command(None, &built), built);

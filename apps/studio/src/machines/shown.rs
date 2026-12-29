@@ -399,9 +399,10 @@ fn NewSong(button: String, row: &'static str, open: Signal<bool>) -> Element {
     };
     rsx! {
         div { style: "{row}",
-            input { "data-testid": "engine-new-name", style: "{field} flex:1;", placeholder: "Name of the new song", value: "{name}",
+            input { "data-testid": "engine-new-name", style: "{field} flex:1;", placeholder: "Name of the new song", aria_label: "Name of the new song", value: "{name}",
+                onmounted: move |event| async move { let _ = event.set_focus(true).await; },
                 oninput: move |event| name.set(event.value()), onkeydown: move |event| pressed(event) }
-            input { "data-testid": "engine-new-tempo", style: "{field} width:52px; flex:none;", title: "Beats a minute, 20 to 400", value: "{bpm}",
+            input { "data-testid": "engine-new-tempo", style: "{field} width:52px; flex:none;", title: "Beats a minute, 20 to 400", aria_label: "Tempo, beats a minute", value: "{bpm}",
                 oninput: move |event| bpm.set(event.value()), onkeydown: move |event| pressed(event) }
             button { "data-testid": "engine-new-make", style: "{button}", disabled: tempo.is_none(), onclick: move |_| make(), "Make it" }
         }

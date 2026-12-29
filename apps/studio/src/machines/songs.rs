@@ -79,6 +79,8 @@ pub(super) fn copied(places: &Places, song: &Song) -> Result<Song, String> {
 
 /// The longest name a new song is given.
 const LONGEST: usize = 80;
+/// And on the disk, whose names end at 255 with all that's added to them.
+const MOST_BYTES: usize = 200;
 
 /// A new song called `name`, as somebody typed it at another device: its
 /// folder is one in the songs' folder, whatever they typed.
@@ -86,7 +88,8 @@ pub(super) fn new_one(places: &Places, name: &str, bpm: Option<f64>) -> Result<S
     if let Some(bpm) = bpm.filter(|bpm| !(MIN_BPM..=MAX_BPM).contains(bpm)) {
         return Err(format!("a song's tempo is from {MIN_BPM} to {MAX_BPM}, not {bpm}"));
     }
-    let name: String = name.trim().trim_start_matches('.').chars().take(LONGEST).collect();
+    let mut name: String = name.trim().trim_start_matches('.').chars().take(LONGEST).collect();
+    name.truncate(name.floor_char_boundary(MOST_BYTES));
     let mut name = if name.trim().is_empty() {
         String::new()
     } else {
@@ -115,9 +118,21 @@ pub(crate) fn begin_at(engine: &Engine, bpm: f64) -> Result<(), String> {
     Ok(())
 }
 
-/// A copy of the song in `from`, called as its new folder `to` is.
+/// A copy of the song in `from`, called as its new folder `to` is; nothing of
+/// it when it can't be made.
 pub(super) fn copy_song(from: &Path, to: &Path) -> std::io::Result<()> {
-    copy_folder(from, to)?;
+    std::fs::create_dir(to)?;
+    let copied = fill(from, to);
+    if copied.is_err()
+        && let Err(why) = std::fs::remove_dir_all(to)
+    {
+        tracing::warn!(%why, "half a copy of a song is left");
+    }
+    copied
+}
+
+fn fill(from: &Path, to: &Path) -> std::io::Result<()> {
+    copy_into(from, to)?;
     let files = std::fs::read_dir(to)?.filter_map(|entry| Some(entry.ok()?.path()));
     let texts: Vec<PathBuf> = files
         .filter(|file| file.extension().is_some_and(|ending| ending == "session") && file.is_file())
@@ -129,20 +144,27 @@ pub(super) fn copy_song(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// A song's folder and all that's in it, in a new folder; without the lock of
-/// whoever has it open. Files share their disk space where the disk can.
-fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::fs::create_dir(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
+/// All that's in a song's folder, into another; without the lock of whoever
+/// has it open. Files share their disk space where the disk can.
+fn copy_into(from: &Path, to: &Path) -> std::io::Result<()> {
+    let entries: std::io::Result<Vec<_>> = std::fs::read_dir(from)?.collect();
+    let mut entries = entries?;
+    // What makes a folder a song comes last: a copy that's cut off isn't one.
+    entries.sort_by_key(|entry| {
+        let name = entry.file_name();
+        Path::new(&name).extension().is_some_and(|ending| ending == "session") || name == ".session-history"
+    });
+    for entry in entries {
         let (path, name) = (entry.path(), entry.file_name());
         if name == ".lock" {
             continue;
         }
+        let to = to.join(name);
         if path.is_dir() {
-            copy_folder(&path, &to.join(name))?;
+            std::fs::create_dir(&to)?;
+            copy_into(&path, &to)?;
         } else {
-            std::fs::copy(&path, to.join(name))?;
+            std::fs::copy(&path, to)?;
         }
     }
     Ok(())
@@ -171,10 +193,24 @@ pub(super) mod tests {
             std::fs::write(from.join(file), file).unwrap();
         }
         let to = root.path().join("Song copy");
-        copy_folder(&from, &to).unwrap();
+        copy_song(&from, &to).unwrap();
         let there = |file: &str| to.join(file).exists();
-        assert!(there("Song.session") && there("Media/bass.wav") && !there(".lock"));
-        assert!(copy_folder(&from, &to).is_err(), "never over one that's there");
+        assert!(there("Song copy.session") && there("Media/bass.wav") && !there(".lock"));
+        assert!(copy_song(&from, &to).is_err(), "never over one that's there");
+        assert!(there("Media/bass.wav"), "which stays as it is");
+    }
+
+    #[test]
+    fn nothing_is_left_of_a_copy_that_cant_be_made() {
+        let root = tempfile::tempdir().unwrap();
+        let from = root.path().join("Song");
+        std::fs::create_dir(&from).unwrap();
+        std::fs::write(from.join("Song.session"), "a song").unwrap();
+        // Nothing can be read from it.
+        std::os::unix::fs::symlink(from.join("nowhere"), from.join("Media")).unwrap();
+        let to = root.path().join("Song copy");
+        assert!(copy_song(&from, &to).is_err());
+        assert!(!to.exists());
     }
 
     #[test]
@@ -218,6 +254,7 @@ pub(super) mod tests {
             assert_eq!(named(typed), folder, "{typed}");
         }
         assert_eq!(named(&"a".repeat(500)).len(), LONGEST);
+        assert_eq!(named(&"歌".repeat(80)), "歌".repeat(66), "as much as the disk takes");
         std::fs::create_dir(places.songs.join("Blue sky")).unwrap();
         assert_eq!(named("Blue sky"), "Blue sky 2", "never one that's there");
         for bpm in [0.0, -90.0, 1e9, f64::NAN] {

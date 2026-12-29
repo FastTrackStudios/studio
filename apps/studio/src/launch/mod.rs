@@ -94,7 +94,7 @@ use crate::{
     hub::Hub,
     machines::{
         doorkeeper,
-        rests::{Looks, Rests},
+        rests::{Looks, Next, Rests},
     },
     screen::Platform,
     studio::{Parts, Studio, Who},
@@ -827,10 +827,14 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         }
         claimed => claimed.transpose()?.flatten(),
     };
+    let mut plays_elsewhere = false;
     let (joining, mut lock) = match (&options.join, &folder) {
         (_, Some(_)) => match claimed {
             Some(Claimed::Host(lock)) => (None, Some(lock)),
-            Some(Claimed::Join(invite)) => (Some(invite), None),
+            Some(Claimed::Join { invite, for_a_device }) => {
+                plays_elsewhere = for_a_device;
+                (Some(invite), None)
+            }
             None => (None, None),
         },
         (Some(invite), None) => {
@@ -899,6 +903,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     }
     if let (Some(_), Some(folder)) = (&joining, &folder) {
         engine.use_media_of(folder);
+    }
+    if plays_elsewhere {
+        engine.tell(
+            "This song is playing or recording for one of your other devices, so this window has only joined it. Stop it and open Session again to record here or open another song."
+                .into(),
+        );
     }
     // The configuration, read once: where the songs and setlists are, who one is.
     let (config, accounts) = crate::library::open(&engine, env, &crate::library::platform(), &crate::library::read_file)
@@ -974,7 +984,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // it (Signal, on this machine or a phone). Session hosts it; so do
     // Ignition and Studio unless they follow another's (`--follow-session`).
     let hosts = match product() {
-        Product::Session => true,
+        // One without a window, for somebody at another device, leaves it to
+        // the one at the desk.
+        Product::Session => !options.for_others,
         Product::Ignition | Product::Studio => options.follow_session.is_none(),
         Product::Signal => false,
     };
@@ -1028,8 +1040,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 if let Some(bpm) = options.tempo {
                     crate::machines::songs::begin_at(&engine, bpm)?;
                 }
-                if options.for_others
-                    && let Some(seconds) = crate::machines::left_at(&path)
+                if product() == Product::Session
+                    && let Some(seconds) = crate::machines::left_at(folder.as_deref().unwrap_or(&path), options.for_others)
                     && let Err(why) = transport::Transport::execute(&*engine.transport, transport::TransportAction::SeekNow { seconds })
                 {
                     tracing::debug!(%why, "the song isn't where it was left");
@@ -1294,8 +1306,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 .map_err(|why| format!("rejoining the session: {why}"))
         }));
     }
+    // One run for an agent's work, or to look at a song once, isn't there for
+    // anybody's other devices.
+    let is_there = !options.headless || options.for_others || (options.keep && options.output != Output::Offline);
     if product() == Product::Session
         && joining.is_none()
+        && is_there
         && let Some(data) = crate::library::platform().data_dir.as_deref()
     {
         let places = launcher_home::Places::of(&config, Some(data), env);
@@ -1392,6 +1408,11 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         {
             crate::lights_link::configure(settings);
         }
+        // What stops it from there on is asked for by `headless` itself.
+        #[cfg(feature = "window")]
+        if options.for_others {
+            finishing::however_it_ends(engine.clone(), locks.clone());
+        }
         headless(&platforms, &engine, options.keep, options.for_others)
     } else {
         // Each window's title: the stage desk's own (what the desktop places
@@ -1463,7 +1484,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     #[cfg(feature = "window")]
     finishing::finish();
     // With no window (or none ever opened) nothing above had it.
-    if options.headless || options.drive {
+    if (options.headless && !(options.for_others && cfg!(feature = "window"))) || options.drive {
         crate::machines::ends(&engine);
         engine.finish();
     }
@@ -1650,23 +1671,45 @@ fn new_project_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Re
 /// Whether this process hosts a session folder or joins its host.
 enum Claimed {
     Host(studio_assembly::FolderLock),
-    Join(Invite),
+    Join {
+        invite: Invite,
+        /// That one has no window, and plays or records for somebody at
+        /// another device just now.
+        for_a_device: bool,
+    },
 }
 
 /// Host `folder`, or join whoever hosts it on this machine. The relay is
 /// readied first (its socket answers), the lock taken naming it, and only
 /// then is the folder opened, by the winner alone; a loser's relay stops
 /// unshared. One that's closing it is waited for, not joined: `windowed`,
-/// with a window that says so. `only_join`: hosting isn't asked for
-/// (`--join <folder>`).
+/// with a window that says so. So is Session's own without a window, there
+/// for somebody at another device: it closes for a window that wants its
+/// song, unless it's playing or recording for them. `only_join`: hosting
+/// isn't asked for (`--join <folder>`).
 fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool, windowed: bool) -> Result<Claimed, String> {
+    let mut for_a_device = false;
+    if windowed && !only_join && product() == Product::Session && studio_assembly::folder_host(folder).is_some() {
+        match crate::machines::lets_go(folder) {
+            Some(true) => {
+                eprintln!("session: the song was open for another device: it goes on in this window");
+                if !crate::machines::until_let_go(folder) {
+                    return Err("the song isn't open here: the Session that had it for another device is still closing it. Open it again in a moment.".into());
+                }
+            }
+            plays => for_a_device = plays.is_some(),
+        }
+    }
     let join = |holder: studio_assembly::FolderHost| {
         eprintln!(
             "studio: {} is open in Studio already (process {}): joining it",
             folder.display(),
             holder.pid
         );
-        Claimed::Join(Invite::socket(&holder.socket.to_string_lossy()))
+        Claimed::Join {
+            invite: Invite::socket(&holder.socket.to_string_lossy()),
+            for_a_device,
+        }
     };
     if let Some(holder) = studio_assembly::folder_host(folder) {
         return Ok(join(holder));
@@ -2098,8 +2141,8 @@ pub(crate) fn stop_on_signal() {
 
 /// Every window drawn off screen and ticked at 60 Hz until the process is
 /// stopped: a Studio for agents to act on (`--headless --keep`). One that
-/// plays on `for_others`, at another device, ends once they've been gone for
-/// a while.
+/// plays on `for_others`, at another device, stops once they've gone, and
+/// ends after a while.
 fn headless_kept(platforms: &[Platform], for_others: Option<&Engine>) -> Result<(), String> {
     let mut windows = Vec::new();
     for platform in platforms {
@@ -2131,8 +2174,15 @@ fn headless_kept(platforms: &[Platform], for_others: Option<&Engine>) -> Result<
             looked = std::time::Instant::now();
             let others = |platform: &Platform| !platform.studio.borrow().others().is_empty();
             let somebody = crate::machines::has_guests() || platforms.iter().any(others);
-            if rests.is_over(Looks::at(engine, somebody), looked, faster.unwrap_or(1)) {
-                stop("nobody has been at the song for a while");
+            crate::machines::somebody_is_here(somebody);
+            match rests.next(Looks::at(engine, somebody), looked, faster.unwrap_or(1)) {
+                Next::GoesOn => {}
+                Next::Stops => {
+                    if let Err(why) = transport::Transport::execute(&*engine.transport, transport::TransportAction::Stop) {
+                        tracing::debug!(%why, "it plays on for nobody");
+                    }
+                }
+                Next::Ends => stop("nobody has been at the song for a while"),
             }
         }
         for (dom, screen) in &mut windows {

@@ -12,12 +12,20 @@ use studio_engine::Engine;
 const UNCHANGED: Duration = Duration::from_secs(10 * 60);
 const CHANGED: Duration = Duration::from_secs(30 * 60);
 
+/// How long a line may be gone and its person still be counted as there: a
+/// song plays on for them meanwhile, and stops then.
+pub(super) const GONE: Duration = Duration::from_secs(60);
+
 /// What it looks at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Looks {
-    /// Somebody is at the song, or it's doing something: playing, recording,
-    /// making a file, or not written yet.
-    pub busy: bool,
+    /// Somebody is at the song.
+    pub somebody: bool,
+    pub plays: bool,
+    /// It records, or is making a file.
+    pub works: bool,
+    /// Something isn't on the disk yet.
+    pub writes: bool,
     /// It was changed since it was saved.
     pub changed: bool,
 }
@@ -26,30 +34,46 @@ pub(crate) struct Looks {
 #[derive(Debug, Default)]
 pub(crate) struct Rests(Option<Instant>);
 
+/// What it does now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Next {
+    GoesOn,
+    /// It plays for nobody.
+    Stops,
+    Ends,
+}
+
 impl Rests {
-    /// Whether it ends, as things are at `now`; `faster` for a try of it.
-    pub(crate) fn is_over(&mut self, looks: Looks, now: Instant, faster: u32) -> bool {
-        if looks.busy {
+    /// As things are at `now`; `faster` for a try of it.
+    pub(crate) fn next(&mut self, looks: Looks, now: Instant, faster: u32) -> Next {
+        if looks.somebody || looks.works || looks.writes {
             self.0 = None;
-            return false;
+            return Next::GoesOn;
         }
-        let waits = if looks.changed { CHANGED } else { UNCHANGED } / faster.max(1);
-        now.saturating_duration_since(*self.0.get_or_insert(now)) >= waits
+        let gone = now.saturating_duration_since(*self.0.get_or_insert(now)) * faster.max(1);
+        let rests = if looks.changed { CHANGED } else { UNCHANGED };
+        match looks.plays {
+            true if gone >= GONE => Next::Stops,
+            false if gone >= rests => Next::Ends,
+            _ => Next::GoesOn,
+        }
     }
 }
 
 impl Looks {
+    /// Whether ending it now would break something off.
+    pub(crate) fn is_busy(self) -> bool {
+        self.works || (self.plays && self.somebody)
+    }
+
     /// `somebody` else is at the song.
     pub(crate) fn at(engine: &Engine, somebody: bool) -> Looks {
         use {jobs::Jobs as _, transport::Transport as _};
-        let writes = || !engine.safe_to_close() || !matches!(engine.unwritten(), std::task::Poll::Ready(None));
-        let busy = somebody
-            || engine.transport.sent().playing
-            || crate::studio::Recording::recording(engine)
-            || !engine.jobs.list().is_empty()
-            || writes();
         Looks {
-            busy,
+            somebody,
+            plays: engine.transport.sent().playing,
+            works: crate::studio::Recording::recording(engine) || !engine.jobs.list().is_empty(),
+            writes: !engine.safe_to_close() || !matches!(engine.unwritten(), std::task::Poll::Ready(None)),
             // Not known for a moment while it's being changed.
             changed: engine.song_stands().is_none_or(|(saved, _)| saved == Some(false)),
         }
@@ -61,13 +85,13 @@ mod tests {
     use super::*;
 
     const ALONE: Looks = Looks {
-        busy: false,
+        somebody: false,
+        plays: false,
+        works: false,
+        writes: false,
         changed: false,
     };
-    const CHANGED_ALONE: Looks = Looks {
-        busy: false,
-        changed: true,
-    };
+    const CHANGED_ALONE: Looks = Looks { changed: true, ..ALONE };
     const MINUTE: Duration = Duration::from_secs(60);
 
     #[test]
@@ -75,24 +99,46 @@ mod tests {
         let begins = Instant::now();
         let after = |looks: Looks, minutes: u32| {
             let mut rests = Rests::default();
-            assert!(!rests.is_over(looks, begins, 1));
-            rests.is_over(looks, begins + MINUTE * minutes, 1)
+            assert_eq!(rests.next(looks, begins, 1), Next::GoesOn);
+            rests.next(looks, begins + MINUTE * minutes, 1)
         };
-        assert!(!after(ALONE, 9) && after(ALONE, 10));
-        assert!(!after(CHANGED_ALONE, 29) && after(CHANGED_ALONE, 30));
+        assert_eq!((after(ALONE, 9), after(ALONE, 10)), (Next::GoesOn, Next::Ends));
+        assert_eq!((after(CHANGED_ALONE, 29), after(CHANGED_ALONE, 30)), (Next::GoesOn, Next::Ends));
     }
 
     #[test]
-    fn whoever_comes_back_has_the_whole_time_again() {
+    fn whoever_comes_back_has_the_whole_time_again_and_work_is_never_broken_off() {
         let begins = Instant::now();
+        let somebody = Looks { somebody: true, ..ALONE };
+        let works = Looks { works: true, ..ALONE };
+        let writes = Looks { writes: true, ..ALONE };
+        assert!(works.is_busy() && !somebody.is_busy() && !writes.is_busy());
+        for looks in [somebody, works, writes] {
+            let mut rests = Rests::default();
+            let mut at = |looks: Looks, minute: u32| rests.next(looks, begins + MINUTE * minute, 1);
+            assert_eq!(at(ALONE, 0), Next::GoesOn);
+            assert_eq!(at(looks, 9), Next::GoesOn);
+            assert_eq!(at(looks, 200), Next::GoesOn, "never while something goes on");
+            assert_eq!(at(ALONE, 201), Next::GoesOn);
+            assert_eq!(at(ALONE, 210), Next::GoesOn);
+            assert_eq!(at(ALONE, 211), Next::Ends);
+        }
+    }
+
+    #[test]
+    fn a_song_that_plays_for_nobody_is_stopped_after_a_minute_and_then_rests() {
+        let begins = Instant::now();
+        let after = |seconds| begins + Duration::from_secs(seconds);
+        let plays = Looks { plays: true, ..ALONE };
         let mut rests = Rests::default();
-        assert!(!rests.is_over(ALONE, begins, 1));
-        let busy = Looks { busy: true, ..ALONE };
-        assert!(!rests.is_over(busy, begins + MINUTE * 9, 1));
-        assert!(!rests.is_over(busy, begins + MINUTE * 200, 1), "never while something goes on");
-        assert!(!rests.is_over(ALONE, begins + MINUTE * 201, 1));
-        assert!(!rests.is_over(ALONE, begins + MINUTE * 210, 1));
-        assert!(rests.is_over(ALONE, begins + MINUTE * 211, 1));
+        assert_eq!(rests.next(plays, after(0), 1), Next::GoesOn);
+        assert_eq!(rests.next(plays, after(59), 1), Next::GoesOn, "a line that's back in a moment");
+        assert_eq!(rests.next(plays, after(60), 1), Next::Stops);
+        assert_eq!(rests.next(ALONE, after(61), 1), Next::GoesOn);
+        assert_eq!(rests.next(ALONE, after(600), 1), Next::Ends);
+        let heard = Looks { somebody: true, ..plays };
+        assert!(heard.is_busy() && !plays.is_busy(), "for somebody, not for nobody");
+        assert_eq!(rests.next(heard, after(9_000), 1), Next::GoesOn);
     }
 
     #[test]
@@ -101,7 +147,7 @@ mod tests {
         let engine = crate::tests::common::engine();
         engine.new_session(&folder.path().join("A song")).expect("a song");
         assert_eq!(Looks::at(&engine, false), ALONE);
-        assert!(Looks::at(&engine, true).busy, "somebody is there");
+        assert!(Looks::at(&engine, true).somebody);
         let track = track::Track::new(track::TrackId(1), "Bass");
         let by = session::Author::LOCAL;
         let action = track::TrackAction::AddTrack { track }.into();
@@ -113,7 +159,7 @@ mod tests {
         }
         use transport::Transport as _;
         engine.transport.execute(transport::TransportAction::Play).expect("it plays");
-        assert!(Looks::at(&engine, false).busy);
+        assert!(Looks::at(&engine, false).plays);
         engine.finish();
     }
 }

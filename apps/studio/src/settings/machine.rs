@@ -255,7 +255,17 @@ fn act(action: Do) {
 pub(super) fn Computers() -> Element {
     let shown = use_shown();
     let mut typed = use_signal(String::new);
-    let Some(s) = shown() else { return rsx! {} };
+    let Some(s) = shown() else {
+        // Only a window that joined another Session's song has none.
+        if crate::launch::product() != crate::launch::Product::Session {
+            return rsx! {};
+        }
+        return rsx! {
+            Group {title:"Your other computers",
+                Note {"This window has only joined a song that another Session on this computer has open. Your devices and their switches are here once this window is closed and Session opened by itself."}
+            }
+        };
+    };
     let on_account = account::devices(&s);
     let signed = s.home.account.clone();
     let mut home = s.home;
@@ -279,7 +289,7 @@ pub(super) fn Computers() -> Element {
             if signed_in {
                 Note {"A computer paired with a code comes in by the same switch as your devices."}
             } else {
-                Offer {label:"Open this computer's projects from them",on:home.on,listening:home.listening}
+                Offer {label:"Open this computer's projects from them",on:home.on,listening:home.listening,waits:home.waits}
                 if let Some(on) = when_closed { WhenClosed {on} }
                 Note {"Only computers paired here can reach it. They can open, play and change its projects, and hear them."}
             }
@@ -335,10 +345,11 @@ pub(super) fn Computers() -> Element {
 
 /// Whether others may open this computer's projects, and how that goes.
 #[component]
-fn Offer(label: String, on: bool, listening: bool) -> Element {
+fn Offer(label: String, on: bool, listening: bool, waits: bool) -> Element {
     let how = match (on, listening) {
         (false, _) => "Off",
         (true, true) => "On",
+        (true, false) if waits => "On, in another Session on this computer",
         (true, false) => "Starting…",
     };
     rsx! {
@@ -409,7 +420,7 @@ fn YourDevices(devices: Vec<home_machine::machines::Machine>) -> Element {
                     Press {"data-testid":"account-out",style:BUTTON,onclick:move|()|account::ask(Ask::SignOut),"Sign out"}
                 }
                 if !words.is_empty() { Note {"{words}"} }
-                Offer {label:"Let your devices open this computer's projects",on:s.home.on,listening:s.home.listening}
+                Offer {label:"Let your devices open this computer's projects",on:s.home.on,listening:s.home.listening,waits:s.home.waits}
                 if let Some(on) = s.when_closed.filter(|_| s.home.on) { WhenClosed {on} }
                 for device in devices {
                     Field {key:"{device.key}",label:"{device.name}",

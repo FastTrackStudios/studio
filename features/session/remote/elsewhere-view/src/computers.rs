@@ -366,8 +366,8 @@ fn NewSong(waits: bool, on: EventHandler<Do>) -> Element {
                 name: name.peek().trim().to_owned(),
                 bpm: Some(bpm),
             });
+            // What was typed is there again if it's refused.
             asks.set(false);
-            name.set(String::new());
         }
     };
     let mut pressed = move |event: Event<KeyboardData>| {

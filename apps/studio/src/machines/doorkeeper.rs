@@ -11,7 +11,7 @@
 //! version, and waits as a process of a few pages that has opened no line.
 
 use std::{
-    io,
+    io::{self, IsTerminal as _},
     os::unix::process::CommandExt as _,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -33,9 +33,9 @@ use transport::{TransportAction, TransportError, TransportState};
 
 use super::{
     account,
-    left::Left,
+    left::{Left, Then},
     songs::{self, Song},
-    turn::{self, Says, Turn},
+    turn::{Says, Turn},
 };
 
 /// Open the song named for somebody at another device: what it adds to the
@@ -77,10 +77,21 @@ impl Starts {
     }
 
     fn session(&self, song: &Song) -> io::Result<Child> {
+        // It names its song's folder as it goes: not for the system's
+        // journal, which keeps what this program says.
+        let says = || {
+            if io::stderr().is_terminal() {
+                Stdio::inherit()
+            } else {
+                Stdio::null()
+            }
+        };
         Command::new(&self.command)
             .args(self.args(song))
             .envs(of_the_desktop(&asked_of_systemd()))
             .stdin(Stdio::null())
+            .stdout(says())
+            .stderr(says())
             .spawn()
     }
 
@@ -150,6 +161,8 @@ impl Newer {
 
 /// How often it looks whether it's stopped, or another version is installed.
 const LOOKS: Duration = Duration::from_secs(1);
+/// How long a window at the desk takes to have the folder of its song.
+const COMES_WITHIN: Duration = Duration::from_secs(10);
 /// The longest a song is waited for as a Session opens it.
 const OPENS_WITHIN: Duration = Duration::from_secs(300);
 
@@ -168,8 +181,6 @@ pub(crate) fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resu
         .clone()
         .ok_or("this computer names no folder for what Session keeps")?;
     let folder = data.join("studio");
-    let config = studio_config::load(env, &platform, &crate::library::read_file).map_err(|why| format!("the configuration: {why}"))?;
-    let places = Places::of(&config, Some(&data), env);
 
     let mine = Turn::take(&folder).transpose().unwrap_or_else(|| {
         eprintln!("session: a Session answers this computer's other devices: waiting for it to end");
@@ -181,15 +192,26 @@ pub(crate) fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resu
         drop(turn);
         return Err(starts.begin_again(&starts.command).to_string());
     }
+    // As it is now, for the same reason.
+    let config = studio_config::load(env, &platform, &crate::library::read_file).map_err(|why| format!("the configuration: {why}"))?;
+    let places = Places::of(&config, Some(&data), env);
     crate::launch::stop_on_signal();
     let sockets = agent_socket::runtime_path();
-    agent_socket::private_folder(&sockets).map_err(|why| format!("{}: {why}", sockets.display()))?;
-    let socket = sockets.join(format!("home-{}.sock", std::process::id()));
-    let hears = turn::listen(&socket)
-        .and_then(|hears| turn.is_asked_for_at(&socket).map(|()| hears))
-        .map_err(|why| format!("{}: {why}", socket.display()))?;
+    let door = agent_socket::private_folder(&sockets)
+        .and_then(|_| turn.is_asked_for(&folder, &sockets))
+        .map_err(|why| format!("{}: {why}", sockets.display()))?;
 
     let keeper = Arc::new(Keeper::new(places, starts.clone()));
+    let (mut comes_at_the_desk, mut goes_on) = (None, None);
+    match Left::just_now(&folder, launcher_home::unix_ms()) {
+        Some((song, Then::AtTheDesk)) => {
+            // Said from the first word on: whoever was at it waits.
+            keeper.comes_at_the_desk(Some(&song));
+            comes_at_the_desk = Some((song, Instant::now()));
+        }
+        Some((song, Then::GoesOn)) => goes_on = Some(song),
+        _ => {}
+    }
     let remote = Remote::new(folder.clone(), crate::agent_devices::host_name());
     remote.offer(remote::Offer {
         house: keeper.clone(),
@@ -205,57 +227,90 @@ pub(crate) fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resu
         tracing::warn!(%why, "the account's devices aren't known");
     }
     // Somebody was at it as the window it was in closed.
-    if let Some(song) = Left::to_go_on_with(&folder, launcher_home::unix_ms()) {
+    if let Some(song) = goes_on {
         let keeper = Arc::clone(&keeper);
         super::apart(move || {
-            if let Err(why) = keeper.opened(Song { folder: song, new: None }, false) {
-                tracing::warn!(%why, "the song a window was closed on isn't open for whoever was at it");
+            // What went wrong names the song.
+            if keeper.opened(Song { folder: song, new: None }, false).is_err() {
+                tracing::warn!("the song a window was closed on isn't open for whoever was at it");
             }
         });
     }
     eprintln!("session: this computer's songs can be opened from its person's other devices");
     let mut newer = Newer { began_as, seen: None };
     let by = loop {
-        match hears.recv_timeout(LOOKS) {
-            Ok(said) => match said.says.clone() {
-                Says::DidntOpen(why) => {
-                    keeper.didnt_open(why);
-                    said.done();
-                }
-                Says::MyTurn(open) => {
-                    keeper.gives_way(open);
-                    remote.leave();
-                    drop(turn);
-                    _ = std::fs::remove_file(&socket);
-                    said.done();
-                    break me;
-                }
-            },
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                if crate::launch::is_stopped() {
-                    remote.leave();
-                    _ = std::fs::remove_file(&socket);
-                    return Ok(());
-                }
-                if keeper.is_opening() {
-                    continue;
-                }
-                let_go_of_the_ended();
-                if newer.is_installed(Build::of(&starts.command), Instant::now()) && remote.status().here_now.is_empty() {
-                    remote.leave();
-                    drop(turn);
-                    _ = std::fs::remove_file(&socket);
-                    break starts.command.clone();
-                }
+        let Some(said) = door.hears(LOOKS) else {
+            if crate::launch::is_stopped() {
+                remote.leave();
+                return Ok(());
             }
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err("nobody could ask for its turn any more".into()),
+            remote.look_again_on_the_disk();
+            if let Some((song, since)) = &comes_at_the_desk
+                && !comes(song, since.elapsed())
+            {
+                keeper.comes_at_the_desk(None);
+                comes_at_the_desk = None;
+            }
+            if keeper.is_opening() {
+                continue;
+            }
+            let_go_of_the_ended();
+            // Nothing is open here: whoever is on the line calls again.
+            if newer.is_installed(Build::of(&starts.command), Instant::now()) {
+                remote.leave();
+                break starts.command.clone();
+            }
+            continue;
+        };
+        match said.says.clone() {
+            Says::DidntOpen(why) => {
+                keeper.didnt_open(why);
+                said.done();
+            }
+            Says::MySong(song) if keeper.lets_go_of(&song) => said.done(),
+            Says::MySong(_) => said.not_mine(),
+            Says::MyTurn(open) => {
+                keeper.gives_way(open);
+                remote.leave();
+                drop(door);
+                drop(turn);
+                said.done();
+                return Err(goes_after(&starts, begins_as(&starts, &newer.began_as, me)));
+            }
         }
     };
+    drop(door);
+    drop(turn);
+    Err(goes_after(&starts, by))
+}
+
+/// Which program it is from now on: `me` still, unless another build was
+/// installed since. That's asked of what the command leads to, which may be a
+/// script that starts this one.
+fn begins_as(starts: &Starts, began_as: &Option<Build>, me: PathBuf) -> PathBuf {
+    if Build::of(&starts.command) == *began_as {
+        me
+    } else {
+        starts.command.clone()
+    }
+}
+
+/// It begins again, as `by`: why it couldn't, when this comes back.
+fn goes_after(starts: &Starts, by: PathBuf) -> String {
     let why = starts.begin_again(&by);
     // This build may be gone from the disk.
     tracing::warn!(%why, "it begins again by the command that starts it");
-    Err(format!("it couldn't begin again: {}", starts.begin_again(&starts.command)))
+    format!("it couldn't begin again: {}", starts.begin_again(&starts.command))
 }
+
+/// Whether the window at the desk that wanted `song`, `since` then, is still
+/// on its way: it has the song's folder until it asks for its turn.
+fn comes(song: &Path, since: Duration) -> bool {
+    let has_it = || studio_assembly::folder_host(song).is_some() || studio_assembly::folder_closing(song).is_some();
+    since < COMES_WITHIN || (since < OPENS_WITHIN && has_it())
+}
+
+const AT_THE_DESK: &str = "Session was opened there just now: open the song again";
 
 /// Said of the sound and the transport while there's no song.
 const RATE: u32 = 48_000;
@@ -273,8 +328,9 @@ struct Now {
     opening: Option<String>,
     /// Open in the Session that answers from now on.
     open: Option<Open>,
-    /// Whoever waits for the Session that was started.
-    waits: Option<mpsc::Sender<Result<Open, String>>>,
+    /// Whoever waits for the Session that was started, and the song it's
+    /// started for.
+    waits: Option<(PathBuf, mpsc::Sender<Result<Open, String>>)>,
 }
 
 impl Keeper {
@@ -308,7 +364,7 @@ impl Keeper {
 
     fn in_a_session(&self, song: &Song) -> Result<Open, String> {
         let (tell, told) = mpsc::channel();
-        self.now().waits = Some(tell);
+        self.now().waits = Some((song.folder.clone(), tell));
         let mut session = self
             .starts
             .session(song)
@@ -316,7 +372,13 @@ impl Keeper {
         let until = Instant::now() + OPENS_WITHIN;
         loop {
             match told.recv_timeout(Duration::from_millis(100)) {
-                Ok(opened) => return opened,
+                Ok(opened) => {
+                    if opened.is_err() {
+                        // It has the song's folder until it's gone.
+                        end(&session);
+                    }
+                    return opened;
+                }
                 Err(_) if Instant::now() > until => {
                     end(&session);
                     return Err("it's taking too long to open there".into());
@@ -334,10 +396,25 @@ impl Keeper {
 
     /// The Session it started for somebody says why it can't open the song.
     fn didnt_open(&self, why: String) {
-        if let Some(waits) = self.now().waits.take() {
+        if let Some((_, waits)) = self.now().waits.take() {
             // Whoever asked may have gone.
             _ = waits.send(Err(why));
         }
+    }
+
+    /// A window at the desk wants `song`: the Session that is still opening it
+    /// for somebody ends. Whether there was one.
+    fn lets_go_of(&self, song: &Path) -> bool {
+        let waits = self.now().waits.take_if(|(opening, _)| opening == song);
+        if let Some((_, waits)) = &waits {
+            _ = waits.send(Err(AT_THE_DESK.into()));
+        }
+        waits.is_some()
+    }
+
+    /// `song` is being opened in a window at the desk, or isn't any more.
+    fn comes_at_the_desk(&self, song: Option<&Path>) {
+        self.now().opening = song.map(studio_engine::song_name);
     }
 
     /// Another Session answers from now on: `with` the song it was started
@@ -346,8 +423,8 @@ impl Keeper {
         let mut now = self.now();
         let waits = now.waits.take();
         now.open = with.clone();
-        if let Some(waits) = waits {
-            let opened = with.ok_or_else(|| "Session was opened there just now: open the song again".to_owned());
+        if let Some((_, waits)) = waits {
+            let opened = with.ok_or_else(|| AT_THE_DESK.to_owned());
             // Whoever asked may have gone.
             _ = waits.send(opened);
         }
@@ -541,13 +618,74 @@ mod tests {
             }
             if desk {
                 keeper.gives_way(None);
-                let why = asks.join().unwrap().unwrap_err();
-                assert!(why.starts_with("Session was opened there just now"), "{why}");
+                assert_eq!(asks.join().unwrap(), Err(AT_THE_DESK.into()));
             } else {
                 keeper.didnt_open("the drive isn't there".into());
                 assert_eq!(asks.join().unwrap(), Err("the drive isn't there".into()));
             }
         }
+    }
+
+    /// Whether the program that wrote its number to `file` is gone.
+    fn is_gone(file: &Path) -> bool {
+        let number: libc::pid_t = std::fs::read_to_string(file).unwrap().trim().parse().unwrap();
+        // SAFETY: a child of this process, asked about and told nothing.
+        unsafe { libc::waitpid(number, std::ptr::null_mut(), libc::WNOHANG) != 0 }
+    }
+
+    #[test]
+    fn a_window_at_the_desk_has_the_song_that_was_still_opening_for_somebody() {
+        let root = tempfile::tempdir().unwrap();
+        let project = a_song(root.path());
+        let number = root.path().join("number");
+        let keeper = keeper(root.path(), &format!("echo $$ > {}; exec sleep 60", number.display()));
+        let asks = {
+            let keeper = Arc::clone(&keeper);
+            std::thread::spawn(move || keeper.open(project, false))
+        };
+        let until = Instant::now() + Duration::from_secs(20);
+        while !std::fs::read_to_string(&number).is_ok_and(|text| text.ends_with('\n')) {
+            assert!(Instant::now() < until, "it's started");
+            std::thread::yield_now();
+        }
+        assert!(!keeper.lets_go_of(Path::new("/songs/Another")));
+        assert!(keeper.lets_go_of(&root.path().join("Songs/A song")));
+        assert_eq!(asks.join().unwrap(), Err(AT_THE_DESK.into()));
+        while !is_gone(&number) {
+            assert!(Instant::now() < until, "the Session it started holds the song's folder no longer");
+            std::thread::yield_now();
+        }
+        assert!(!keeper.lets_go_of(&root.path().join("Songs/A song")), "it has none now");
+    }
+
+    #[test]
+    fn whoever_was_at_a_song_reads_that_it_opens_at_the_desk() {
+        let root = tempfile::tempdir().unwrap();
+        a_song(root.path());
+        let keeper = keeper(root.path(), "exit 3");
+        let song = root.path().join("Songs/A song");
+        keeper.comes_at_the_desk(Some(&song));
+        assert_eq!(keeper.open_now().opening.as_deref(), Some("A song"));
+        assert!(keeper.new_song("Another", None).is_err(), "one at a time");
+        keeper.comes_at_the_desk(None);
+        assert_eq!(keeper.open_now(), Open::default());
+        assert!(comes(&song, Duration::ZERO), "it takes a moment to have the folder");
+        assert!(!comes(&song, COMES_WITHIN), "it never came");
+    }
+
+    #[test]
+    fn it_begins_again_as_the_newest_build_there_is() {
+        let root = tempfile::tempdir().unwrap();
+        let command = root.path().join("session");
+        std::fs::write(&command, "one").unwrap();
+        let starts = Starts {
+            command: command.clone(),
+            given: Vec::new(),
+        };
+        let (began_as, me) = (Build::of(&command), PathBuf::from("/installs/one/session"));
+        assert_eq!(begins_as(&starts, &began_as, me.clone()), me);
+        std::fs::write(&command, "another").unwrap();
+        assert_eq!(begins_as(&starts, &began_as, me), command);
     }
 
     #[test]
