@@ -175,7 +175,8 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet, kind: &K
     }
     let power = format!("{}/on", kind.ns);
     look.header(b, root, g.on, kind.name, &power);
-    look.window(b, root, g.on, kind.name);
+    let heading = look.window(b, root, g.on, kind.name);
+    look.rest(b, heading, g.on);
     look.footer(b, root, g.on);
     finish(b, g, root, above);
 }

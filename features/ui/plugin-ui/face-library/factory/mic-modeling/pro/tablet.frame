@@ -688,6 +688,12 @@
             <Text name="letter" id="b3f93df1-136b-5c40-9ab7-d617de9fbff7" x=-2 y=5.005 w=32 h=18 fill="#ffffff" font="Instrument Sans" size=13 weight=500 text-align="center">B</Text>
           </Frame>
         </Frame>
+        <Frame name="More" id="2c2655d4-9d07-5488-8cbd-2e391b0a8e41" x=1126.65 y=10 w=40 h=36 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Action":{"id":"host/more"}}},"kind":{"Button":{"mode":"Trigger"}},"slots":[{"node":"f6d778f7-31c8-51b0-a9e3-d53617d89f7c","role":"Hovered"}],"tint_shades":false,"to_edges":false}}>
+          <Rectangle name="hover" id="f6d778f7-31c8-51b0-a9e3-d53617d89f7c" x=5 y=3 w=30 h=30 radius=15 fill="#c2c2c21f" />
+          <Frame name="icon" id="b1a26422-5ae7-5dfb-9e9a-e1d0c4a0b7d5" x=8 y=6 w=24 h=24>
+            <Vector name="line" id="447b7edd-18ed-58b6-9f31-ce532378d791" w=24 h=24 stroke="#b5b5b5" stroke-weight=1.35 stroke-cap="round" stroke-join="round" geometry="M 6 7.5 H 18 M 6 12 H 14 M 6 16.5 H 18" />
+          </Frame>
+        </Frame>
       </Frame>
       <Frame name="bottom bar" id="f6608e86-fd7d-5fe6-bf50-252eae79f1c5" y=772 w=1180 h=48 fill="#0a0a0a">
         <Rectangle name="rule" id="9a0095b8-ec21-51f6-b687-b9ff2fd0091d" w=1180 h=1 fill="#c2c2c21a" />

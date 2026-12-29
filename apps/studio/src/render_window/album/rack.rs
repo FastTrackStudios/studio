@@ -92,7 +92,7 @@ pub(super) fn Rack(
     let mut chain: signal::Chain =
         serde_json::from_str(if saved.is_empty() { &original } else { saved }).unwrap_or_else(|_| effect_chains::new_chain(Owner::Master));
     output(&mut chain, &album, false);
-    let (part, set_id, title) = (*part, set.id.clone(), name(title));
+    let (part, set_id, title) = (*part, set.id.clone(), setlist::song_name(title));
     let save = use_callback(move |(chain, next): (signal::Chain, bool)| {
         let action = |album| SetlistAction::SetEntryMaster {
             setlist: set_id.clone(),
