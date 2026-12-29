@@ -112,7 +112,7 @@ pub(crate) fn draw_with_home(
 }
 
 /// A place as `session point` reads it.
-fn place(words: &str) -> Target {
+pub(crate) fn place(words: &str) -> Target {
     crate::window_pointer::element_target(words).unwrap_or_else(|| Target::parse(words).expect("a place"))
 }
 
@@ -141,7 +141,7 @@ fn release() -> PointerInput {
 
 /// One step of a pointing, as the window takes it in on a frame, the frame
 /// after drawn.
-fn step(window: &mut headless_window::Headless, screen: &Screen, input: PointerInput, at_ms: f64) -> Value {
+pub(crate) fn step(window: &mut headless_window::Headless, screen: &Screen, input: PointerInput, at_ms: f64) -> Value {
     let pointed = window.in_runtime(|| screen.from(Source::AgentPointer, || crate::control::point_in(screen, input)));
     window.settle(at_ms);
     pointed.unwrap_or_else(|why| panic!("the step was refused: {why}"))

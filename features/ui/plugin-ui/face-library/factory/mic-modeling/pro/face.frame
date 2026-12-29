@@ -137,8 +137,8 @@
           <Rectangle name="peak" id="0be9aa73-d252-5ba0-b4ee-a399f9513208" x=17 w=6 h=1.5 fill="#ffffff" />
         </Frame>
       </Frame>
-      <Frame name="peak" id="5a5d5359-dbdd-596a-929b-136d9f1e32dd" x=970 y=48 w=40 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"mic/out"}}},"format":{"decimals":1,"minus":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":3000.0,"lowest":false},"kind":"Readout","slots":[{"node":"132373cc-7752-57f5-8483-46ed3f45d903","role":"Value"}],"tint_shades":false,"to_edges":false}}>
-        <Text name="value" id="132373cc-7752-57f5-8483-46ed3f45d903" x=-2 y=0.23500000000000032 w=42 h=15 fill="#e4e4e4" font="Instrument Sans" size=11 weight=450 letter-spacing=0.6599999999999999 text-align="center" />
+      <Frame name="peak" id="5a5d5359-dbdd-596a-929b-136d9f1e32dd" x=970 y=48 w=40 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"mic/out"}}},"format":{"decimals":1,"marks":[{"at":-120.0,"label":"−∞"}],"minus":true,"sign":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":3000.0,"lowest":false},"kind":"Readout","slots":[{"node":"132373cc-7752-57f5-8483-46ed3f45d903","role":"Value"}],"tint_shades":false,"to_edges":false}}>
+        <Text name="value" id="132373cc-7752-57f5-8483-46ed3f45d903" x=-2 y=0.23500000000000032 w=42 h=15 fill="#e4e4e4" font="Instrument Sans" size=11 weight=450 letter-spacing=0.6599999999999999 text-align="center" motion={[{"input":"or(param(mic/out/over),0)","target":{"fill":{"colors":["#e4e4e4","#ffbc71"]}}}]} />
       </Frame>
       <Rectangle name="deck" id="326c8cda-4891-5f14-99e7-bbd1fb991928" y=449 w=926 h=175 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#0a0a0a00","position":0.0},{"color":"#0a0a0ab8","position":0.16},{"color":"#0a0a0aed","position":0.4},{"color":"#0a0a0af7","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} />
       <Rectangle name="light" id="475469f5-166c-5dfc-861a-239d25d4072b" x=18.1 y=174.4 w=143.8 h=37.8 radius=18.9 fill="#cdb9a002" />

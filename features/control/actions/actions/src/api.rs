@@ -64,6 +64,7 @@ pub const ARRIVED: &[(&str, ApiVersion)] = &[
     ("review.take_away", ApiVersion::new(1, 26)),
     ("review_read.list_comments", ApiVersion::new(1, 26)),
     ("review_read.wait_for_comments", ApiVersion::new(1, 26)),
+    ("effects.set_block_text", ApiVersion::new(1, 26)),
     ("timeline.cycle_ripple", ApiVersion::new(1, 19)),
     ("arrange.glue_items", ApiVersion::new(1, 19)),
     ("command.glue_items", ApiVersion::new(1, 19)),

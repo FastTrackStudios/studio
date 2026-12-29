@@ -67,7 +67,7 @@ pub(crate) fn song_bands(
         .iter()
         .map(|mark| Tempo {
             at: mark.at,
-            tempo: typed(&song_lanes::Retype::Tempo { index: mark.index }).unwrap_or_else(|| Chip::says(format!("{:.0}", mark.bpm))),
+            tempo: typed(&song_lanes::Retype::Tempo { index: mark.index }).unwrap_or_else(|| Chip::says(value_drag::tempo_text(mark.bpm))),
             meter: typed(&song_lanes::Retype::Signature { index: mark.index })
                 .unwrap_or_else(|| Chip::says(format!("{}/{}", mark.signature.numerator, mark.signature.denominator))),
         })
@@ -217,6 +217,22 @@ mod tests {
             condensed.more.iter().map(|band| band.name).collect::<Vec<_>>(),
             ["Key"],
             "condensed, the key alone: the chart track shows the chords"
+        );
+    }
+
+    #[test]
+    fn a_tempos_chip_says_the_decimals_it_has() {
+        let mark = |at, bpm| song_lanes::TempoMark {
+            at,
+            bpm,
+            signature: song_lanes::parse_signature("4/4").expect("a meter"),
+            index: None,
+        };
+        let tempo = [mark(0.0, 120.0), mark(8.0, 127.5)];
+        let shown = song_bands(&[], &[], (&tempo, &[], &[]), None, (false, false), &[]).tempo;
+        assert_eq!(
+            shown.iter().map(|mark| mark.tempo.text.as_str()).collect::<Vec<_>>(),
+            ["120", "127.5"]
         );
     }
 

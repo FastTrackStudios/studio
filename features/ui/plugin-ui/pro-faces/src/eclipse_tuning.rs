@@ -28,7 +28,7 @@ const POINTS: usize = 240;
 /// What the meter of what comes out is high, dB.
 const LOUD: f64 = 60.0;
 
-/// Pitch correction's own look.
+/// The tuning's own look.
 ///
 /// # Panics
 /// If it draws a parameter twice or one the contract lacks (a literal).
@@ -51,7 +51,7 @@ pub fn pitch_correction() -> Pro {
     let notes = (0..SWITCH_IDS.len()).map(|note| (format!("{NS}/key-{note}"), format!("pitch_key_{note}")));
     Pro {
         effect: "pitch-correction",
-        name: "Pitch Correction",
+        name: "Tuning",
         description: "Every part of live pitch correction: the pitch sung and the pitch played over the last seconds, the note it is brought to, the notes it may go to, and how fast and how much of the way it is brought there.",
         schema: effect_schemas::PITCH_CORRECTION_VERSION,
         scene,

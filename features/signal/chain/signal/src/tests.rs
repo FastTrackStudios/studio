@@ -297,6 +297,24 @@ fn the_small_block_settings_each_land() {
         .phase,
         None
     );
+    let text = |text: Option<&str>| ChainAction::SetBlockText {
+        layer: l.clone(),
+        block: b.clone(),
+        key: s("name_3"),
+        text: text.map(s),
+    };
+    let named = on(text(Some(" Mud ")));
+    assert_eq!(g(&named).texts["name_3"], "Mud");
+    for gone in [None, Some(" ")] {
+        assert!(g(&named.apply(&text(gone)).unwrap()).texts.is_empty(), "{gone:?}");
+    }
+    let nameless = ChainAction::SetBlockText {
+        layer: l.clone(),
+        block: b.clone(),
+        key: s(" "),
+        text: Some(s("Mud")),
+    };
+    assert_eq!(named.apply(&nameless), Err(SignalError::BadName { name: s(" ") }));
     let state = g(&on(ChainAction::SetBlockState {
         layer: l.clone(),
         block: b.clone(),

@@ -97,6 +97,11 @@ impl SampleEngine {
     }
 
     pub fn note_on(&mut self, note: u8, velocity: u8) {
+        let turn = self.take_turn(note);
+        self.in_turn(turn, note, |engine| engine.struck(note, velocity));
+    }
+
+    fn struck(&mut self, note: u8, velocity: u8) {
         // NI-piano Color / Dynamic Range, before anything looks at velocity.
         // Color is a velocity offset (r[keys.piano.color.velocity-offset]), so
         // it has to land here or zone selection, the per-velocity volume and
@@ -574,6 +579,10 @@ impl SampleEngine {
     }
 
     pub(crate) fn note_off_with_velocity_on_line(&mut self, note: u8, release_velocity: u8) {
+        self.in_turn(self.turn_of(note), note, |engine| engine.let_go(note, release_velocity));
+    }
+
+    fn let_go(&mut self, note: u8, release_velocity: u8) {
         self.keys_down[usize::from(note & 127)] = false;
         // A pair let go of before its trill began: it doesn't begin.
         if self.trill_due.as_ref().is_some_and(|due| due.1 == note) {
@@ -1035,6 +1044,7 @@ impl SampleEngine {
         self.tune_rng = super::TUNE_RNG_SEED;
         self.zone_rr_random_state = super::TUNE_RNG_SEED;
         self.zone_rr_last_slots.clear();
+        self.forget_turns();
     }
 
     /// Zone-mode trigger. Looks up every zone matching `(note, velocity)`
@@ -1596,11 +1606,12 @@ impl SampleEngine {
             return;
         };
         let scale = ov.cc1_scale.get(usize::from(self.cc1)).copied().unwrap_or(100);
-        let v = ((u32::from(velocity) * u32::from(scale)) / 100).max(1) as u8;
         let keep = std::mem::replace(&mut self.articulation, name(&ov.articulation));
+        let outer = std::mem::replace(&mut self.overlay_scale, scale);
         self.suppress_random_tune = true;
-        self.trigger_zoned_short(note, v);
+        self.trigger_zoned_short(note, super::turns::overlaid(velocity, scale));
         self.suppress_random_tune = false;
+        self.overlay_scale = outer;
         self.articulation = keep;
     }
 
@@ -1612,6 +1623,10 @@ impl SampleEngine {
         let avoid = usize::from(a.rr_random_avoid_last).min(3);
         let n = a.rr;
         if avoid == 0 || n == 0 {
+            return None;
+        }
+        // A written note's turn is counted among the zones there are.
+        if self.turn.is_some() {
             return None;
         }
         let key = usize::from(note & 127);
@@ -1652,6 +1667,9 @@ impl SampleEngine {
         let a = self.patch.spec.articulation(artic_id)?;
         if a.rr_sequence.is_empty() {
             return None;
+        }
+        if let Some(recording) = self.sequence_turn(a, velocity) {
+            return Some(recording);
         }
         let seq = a.rr_sequence.clone();
         let band = Self::short_band(a, velocity).map_or(0, |b| b.0);
@@ -2664,6 +2682,7 @@ impl SampleEngine {
         // scan); a key covered by no band for this velocity sounds the
         // nearest band rather than nothing.
         let mut in_band = 0usize;
+        let mut band = 0..=127;
         let mut nearest_band: Option<(i32, usize)> = None;
         for &i in cands {
             let z = &zones[i as usize];
@@ -2671,6 +2690,9 @@ impl SampleEngine {
                 continue;
             }
             if velocity >= z.vel_min && velocity <= z.vel_max {
+                if in_band == 0 {
+                    band = z.vel_min..=z.vel_max;
+                }
                 in_band += 1;
             } else {
                 let lo = z.vel_min as i32 - velocity as i32;
@@ -2682,7 +2704,7 @@ impl SampleEngine {
             }
         }
         if in_band > 0 {
-            let mut want = rr % in_band;
+            let mut want = self.layer_turn(artic, rr, &band, in_band).unwrap_or(rr % in_band);
             for &i in cands {
                 let z = &zones[i as usize];
                 if passes(z) && velocity >= z.vel_min && velocity <= z.vel_max {
@@ -3648,13 +3670,23 @@ impl SampleEngine {
         // Packed key: trigger discriminant | note (+1, 0 = None) | velocity.
         let rr_key = ((trigger as u8 as u64) << 16) | ((event_note.map_or(0, |n| n as u64 + 1)) << 8) | velocity as u64;
         let last_slot = self.zone_rr_last_slots.get(&rr_key).copied();
+        let turn = self.turn;
+        // The zones of one strength cover the same velocities.
+        let strength = &self.patch.spec.zones[all_indices[0]];
+        let strength = strength.vel_min..=strength.vel_max;
+        let forced = self.forced_rr.map(|number| {
+            move |of: usize| match turn {
+                Some(turn) => turn.alternate(of, |other| other == velocity || strength.contains(&other)),
+                None => number as usize % of,
+            }
+        });
         let selected_rr_slot = select_zone_rr_slot(
             &self.patch.spec.zones,
             all_indices,
             rr_idx,
             last_slot,
             &mut self.zone_rr_random_state,
-            self.forced_rr,
+            forced,
             &mut self.rr_slots_scratch,
         );
         // Never grown here, on the audio thread: full, it starts over (the

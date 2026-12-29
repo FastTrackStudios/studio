@@ -805,6 +805,8 @@ mod tests {
             let fields = Values::new()
                 .color("track.tint", tint)
                 .flag("track.folder", true)
+                .flag("track.hits", true)
+                .flag("track.takes", true)
                 .flag("track.collapsed", true)
                 // (In hand: on a track that isn't, they're quieter.)
                 .flag("track.selected", true)
@@ -828,6 +830,29 @@ mod tests {
                 assert!(before.rsplit_once("<text").unwrap().1.contains("rgb(244,244,245)"));
             }
         }
+    }
+
+    /// "Hits" is a kit's folder's, and "Best comp" a row's with takes to
+    /// choose from: a folder of neither has the line to itself.
+    #[test]
+    fn a_folders_tools_are_there_where_theyre_of_use() {
+        let pages = Pages::fts();
+        let shown = |hits: bool, takes: bool, armed: bool| {
+            let fields = Values::new()
+                .flag("track.folder", !armed)
+                .flag("track.hits", hits)
+                .flag("track.takes", takes);
+            let places = pages.places(
+                "tcp.row",
+                (343., 70.),
+                &fields.flag("track.armed", armed).num("row.lead", 80.).num("row.less", 0.),
+            );
+            ["hits", "best-comp"].map(|tool| places.target(tool).map(|place| place.x0))
+        };
+        assert_eq!(shown(false, false, false), [None, None]);
+        assert_eq!(shown(true, true, false), [Some(78.), Some(116.)]);
+        assert_eq!(shown(false, true, false), [None, Some(78.)], "in the first one's place");
+        assert_eq!(shown(false, true, true), [None, None], "an armed track's input is there");
     }
 
     #[test]

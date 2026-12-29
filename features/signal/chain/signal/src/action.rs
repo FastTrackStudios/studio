@@ -112,6 +112,17 @@ pub enum ChainAction {
     },
     /// Let go of the value set on a parameter: its default applies again.
     ResetBlockParameter { layer: String, block: String, parameter: String },
+    /// One of the words a block keeps: what band 3 of an EQ is called
+    /// (`name_3`), the instrument its regions are named for (`profile`:
+    /// `kick`, `lead-vocal`). `None`, or nothing in it: taken away, and the
+    /// effect says its own again.
+    SetBlockText {
+        layer: String,
+        block: String,
+        key: String,
+        #[serde(default)]
+        text: Option<String>,
+    },
     /// Load a state into a block (a hosted plug-in's own): the values set
     /// over the old one go.
     SetBlockState {
@@ -681,6 +692,7 @@ impl Chain {
                 target.state.clone_from(state);
                 target.algorithm = None;
                 target.params.clear();
+                target.texts.clear();
                 target.analysis = None;
                 target.asset = None;
                 target.fallback = None;
@@ -736,6 +748,18 @@ impl Chain {
                         block: block.clone(),
                         parameter: parameter.clone(),
                     });
+                }
+            }
+            ChainAction::SetBlockText { layer, block, key, text } => {
+                check_name(key)?;
+                let texts = &mut next.block_mut(layer, block)?.texts;
+                match text.as_deref().map(str::trim).filter(|text| !text.is_empty()) {
+                    Some(text) => {
+                        texts.insert(key.clone(), text.into());
+                    }
+                    None => {
+                        texts.remove(key);
+                    }
                 }
             }
             ChainAction::SetBlockState { layer, block, state } => {

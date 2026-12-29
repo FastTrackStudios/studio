@@ -58,6 +58,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     action("command.delete_selected_items", "Delete"),
                     action("command.ripple_delete", "Delete and Close Up"),
                     action("command.toggle_clean_up", "Clean Up…"),
+                    action("command.toggle_no_hit_markers", "Drum Markers Without a Hit…"),
                     MenuItem::Separator,
                     action("command.insert_marker", "Insert Marker"),
                 ],

@@ -2492,7 +2492,8 @@ pub fn ArrangementView(
                 match press? {
                     Press::Drag(start) => {
                         if !double {
-                            *drag.borrow_mut() = Some(start);
+                            let lone = found.map(|found| crate::found::lone_markers(&found.peek())).unwrap_or_default();
+                            *drag.borrow_mut() = Some(start.alone_at(&lone));
                         }
                         Some(Vec::new())
                     }

@@ -79,7 +79,7 @@ impl Held {
         for (controller, channels) in LEANED_ON.iter().zip(&mut self.leaned) {
             while *channels != 0 {
                 let bytes = [0xb0 | channels.trailing_zeros() as u8, *controller, 0];
-                if !each(MidiEvent { offset, bytes }) {
+                if !each(MidiEvent { offset, bytes, turn: None }) {
                     return false;
                 }
                 *channels &= *channels - 1;
@@ -87,7 +87,7 @@ impl Held {
         }
         while self.bent != 0 {
             let bytes = [0xe0 | self.bent.trailing_zeros() as u8, 0, 0x40];
-            if !each(MidiEvent { offset, bytes }) {
+            if !each(MidiEvent { offset, bytes, turn: None }) {
                 return false;
             }
             self.bent &= self.bent - 1;
