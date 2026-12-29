@@ -1,0 +1,43 @@
+// Which phase of the mix an effect belongs to, when nobody has said: the
+// first line that fits. The phases are rescue, tone, polish, relational,
+// depth and creative.
+//
+// effect   what it is
+// when     one of these holds (none given: always). In each, all of it holds:
+//   called   one of these words is in its name
+//   keyed    another track opens it (a side chain)
+//   cuts     it is an EQ that only takes away
+//   fits     each parameter lies between low and high
+phases (
+    {effect gate, phase rescue}
+    {effect drum-trigger, phase rescue}
+    {effect mic-modeling, phase rescue}
+    {effect pitch-correction, phase rescue}
+    {effect eq, phase rescue, when (
+        {called (cut cuts low rescue corrective ring notch)}
+        {cuts true}
+    )}
+    {effect eq, phase tone}
+    {effect comp, phase relational, when ({keyed true})}
+    // Fast on, slow off: it evens the level out rather than shape the sound.
+    {effect comp, phase rescue, when (
+        {called (level leveler leveller even rescue)}
+        {fits ({param attack, low 0, high 5} {param release, low 200, high 10000} {param mix, low 0.9, high 1})}
+    )}
+    {effect comp, phase tone}
+    {effect transient, phase tone}
+    {effect saturation, phase tone}
+    {effect bass-enhancer, phase tone}
+    {effect bass-channel, phase tone}
+    {effect amp-sim, phase tone}
+    {effect nam, phase tone}
+    {effect cab, phase tone}
+    {effect de-esser, phase polish}
+    {effect limiter, phase polish}
+    {effect master-limiter, phase polish}
+    {effect reverb, phase depth}
+    {effect delay, phase depth}
+    {effect unison, phase depth}
+    {effect modulation, phase creative}
+    {effect pitch, phase creative}
+)

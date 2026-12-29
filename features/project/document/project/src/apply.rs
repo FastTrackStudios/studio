@@ -44,6 +44,7 @@ impl ProjectState {
             self.groups = self.groups.without_track(gone.id);
             self.timebases = self.timebases.clone().without_track(gone.id);
             self.editing = self.editing.without_track(gone.id);
+            self.effects = self.effects.without_track(gone.id);
         }
         let (tracks, items) = (&self.tracks, &self.items);
         self.effects = self.effects.with_owners(|owner| owner_is_there(owner, tracks, items));
@@ -77,6 +78,11 @@ impl ProjectState {
         let tracks = &self.tracks;
         self.comp_holds.retain(|track, _| tracks.get(*track).is_some());
         self.live_tracks = self.live_tracks.retain(|track| tracks.get(track).is_some());
+        // What was said stays; what it was about is gone.
+        let gone: Vec<TrackId> = self.comments.tracks().filter(|track| tracks.get(*track).is_none()).collect();
+        for track in gone {
+            self.comments = core::mem::take(&mut self.comments).without_track(track);
+        }
         let mut unlevel: Vec<LevelerAction> = Vec::new();
         for (track, leveler) in self.levelers.tracks() {
             if tracks.get(track).is_none() {
@@ -527,6 +533,7 @@ impl ProjectState {
                 let now = next.tempo.clone();
                 let on_beats = follows && next.timebases.project.follows_beats();
                 next.rides_stay_on_their_sections(self, |at| if on_beats { on_its_beat(&self.tempo, &now, at) } else { at });
+                next.pin_comments(follows);
             }
             ProjectAction::Timebase(action) => next.timebases = self.timebases.apply(&self.tracks, action)?,
             ProjectAction::Marker(action) => next.marks = self.marks.apply(action)?,
@@ -563,6 +570,11 @@ impl ProjectState {
                 next.let_go_of_replaced(&self.effects);
                 next = next.settle(&self.tracks);
             }
+            // It may move other tracks' effects and faders with its own.
+            ProjectAction::Effects(EffectsAction {
+                owner,
+                action: signal::ChainAction::SetMacro { name, value },
+            }) => next = self.turn_macro(*owner, name, *value)?,
             ProjectAction::Effects(action) => {
                 next.effects = self
                     .effects
@@ -704,6 +716,15 @@ impl ProjectState {
             ProjectAction::Safety(action) => next.safety = self.safety.apply(action)?,
             ProjectAction::Declared(action) => next.declared = self.declared.apply(action)?,
             ProjectAction::SeekPreroll(action) => next.seek_preroll = self.seek_preroll.apply(action)?,
+            ProjectAction::Comments(action) => {
+                if let CommentAction::AddComment { comment } = action
+                    && let Some(track) = comment.track
+                {
+                    self.track_is_there(track)?;
+                }
+                next.comments = self.comments.apply(action)?;
+                next.pin_comments(true);
+            }
             ProjectAction::Palette(action) => next.show.palettes = self.show.palettes.apply(action)?,
             ProjectAction::Desk(action) => next.show.desk = self.show.desk.apply(action)?,
             ProjectAction::Levelers(action) => {
@@ -769,6 +790,7 @@ impl ProjectState {
             | ProjectAction::Safety(_)
             | ProjectAction::Declared(_)
             | ProjectAction::SeekPreroll(_)
+            | ProjectAction::Comments(_)
             | ProjectAction::Palette(_)
             | ProjectAction::Desk(_)
             | ProjectAction::Levelers(_)

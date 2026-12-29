@@ -149,6 +149,7 @@ fn chain(block: BlockSpec, macros: Vec<Macro>) -> Preset {
         }],
         macros,
         bypass: false,
+        macro_set: Default::default(),
     }
 }
 

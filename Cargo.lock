@@ -268,6 +268,7 @@ dependencies = [
  "changes",
  "chart",
  "chart-document",
+ "comment",
  "comping",
  "control-surface",
  "dmx-out",
@@ -5362,6 +5363,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "comment"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 26.12.3",
+ "track",
+]
+
+[[package]]
 name = "comp"
 version = "26.12.3"
 dependencies = [
@@ -5425,9 +5439,11 @@ version = "26.12.3"
 dependencies = [
  "dioxus",
  "dioxus-primitives",
+ "headless-window",
  "keyboard-focus",
  "lucide-dioxus",
  "theme",
+ "web-time",
 ]
 
 [[package]]
@@ -14355,6 +14371,7 @@ version = "26.12.3"
 dependencies = [
  "automation",
  "chart-document",
+ "comment",
  "comping",
  "curve",
  "editing",
@@ -14609,6 +14626,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "macro-cells"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "futures-timer",
+ "headless-window",
+ "signal",
+]
+
+[[package]]
 name = "macro-modulation"
 version = "26.12.3"
 dependencies = [
@@ -14617,6 +14644,42 @@ dependencies = [
  "parameters",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "macro-page"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "effect-chains",
+ "headless-window",
+ "macro-cells",
+ "macro-sets",
+ "parameters",
+ "project",
+ "signal",
+ "track",
+]
+
+[[package]]
+name = "macro-sets"
+version = "26.12.3"
+dependencies = [
+ "bass-channel",
+ "effect-chains",
+ "effect-schemas",
+ "eq",
+ "eq-regions",
+ "facet",
+ "facet-styx",
+ "item",
+ "mixer",
+ "parameters",
+ "project",
+ "routing",
+ "signal",
+ "thiserror 2.0.21",
+ "track",
 ]
 
 [[package]]
@@ -15329,6 +15392,23 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mix-review"
+version = "26.12.3"
+dependencies = [
+ "comment",
+ "item",
+ "jiff 0.2.46",
+ "marker",
+ "mixer",
+ "project",
+ "serde",
+ "serde_json",
+ "song-place",
+ "tempo-map",
+ "track",
 ]
 
 [[package]]
@@ -19249,6 +19329,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "automation",
+ "comment",
  "comping",
  "curve",
  "editing",
@@ -19289,6 +19370,7 @@ name = "project-conformance"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "comment",
  "comping",
  "curve",
  "editing",
@@ -21199,6 +21281,7 @@ version = "26.12.3"
 dependencies = [
  "anyrender",
  "atomic_float",
+ "components",
  "crossbeam-channel",
  "dioxus",
  "dioxus-ssr",
@@ -21712,6 +21795,7 @@ version = "26.12.3"
 dependencies = [
  "audio-item",
  "automation-conformance",
+ "comment",
  "comping",
  "effect-chains",
  "history",
@@ -21737,6 +21821,7 @@ dependencies = [
  "tempfile",
  "tempo-map",
  "thiserror 2.0.21",
+ "timebase",
  "tracing",
  "track",
  "track-conformance",
@@ -21788,6 +21873,7 @@ version = "26.12.3"
 dependencies = [
  "automation",
  "chart-document",
+ "comment",
  "comping",
  "curve",
  "editing",
@@ -21840,6 +21926,8 @@ dependencies = [
  "eq",
  "headless-window",
  "item",
+ "macro-page",
+ "macro-sets",
  "marker",
  "media",
  "mixer",
@@ -22723,6 +22811,7 @@ dependencies = [
  "futures-util",
  "key-bindings",
  "kurbo 0.13.1",
+ "macro-cells",
  "parameters",
  "parley 0.12.0",
  "serde_json",
@@ -23917,6 +24006,7 @@ name = "step-words"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "comment",
  "comping",
  "effect-chains",
  "eq-regions",
@@ -24186,6 +24276,7 @@ dependencies = [
  "chart-apply",
  "chart-editing",
  "clean-up-view",
+ "comment",
  "comping",
  "components",
  "crash-report",
@@ -24601,6 +24692,7 @@ dependencies = [
  "chart-reader",
  "clap-host",
  "click-instrument",
+ "comment",
  "comp",
  "comp-engine",
  "comping",
@@ -24698,6 +24790,7 @@ dependencies = [
  "midi-selection",
  "midi-sync",
  "midir",
+ "mix-review",
  "mix-snapshot",
  "mixer",
  "modulation",
@@ -24790,6 +24883,7 @@ dependencies = [
  "song",
  "song-chart",
  "song-key",
+ "song-place",
  "song-template",
  "sound-card",
  "sound-layers",

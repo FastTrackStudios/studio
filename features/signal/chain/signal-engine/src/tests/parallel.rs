@@ -54,6 +54,7 @@ fn split_and_sum() -> Chain {
         lanes: vec![post, main, amp_l, amp_r],
         macros: Vec::new(),
         bypass: false,
+        macro_set: Default::default(),
     }
 }
 

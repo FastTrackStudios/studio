@@ -26,10 +26,20 @@ pub enum DragEvent {
     End,
 }
 
-/// A drag, and the scope of the control it began on.
+type Handler = Rc<dyn Fn(DragEvent)>;
+
+/// The app root's drag forwarder. `Copy`: a signal handle.
+#[derive(Clone, Copy)]
+pub struct DragBus {
+    active: Signal<Option<Drag>>,
+}
+
+/// A drag that is on.
 #[derive(Clone)]
 struct Drag {
-    handler: Rc<dyn Fn(DragEvent)>,
+    /// Whose moves it hears. `None`: anyone's.
+    pointer: Option<i32>,
+    handler: Handler,
     /// Kept in the control's scope (an event handler runs in its own
     /// component's), so it goes with the control. The bus outlives both: a
     /// foot changes the patch, and the macro held isn't there any more. Its
@@ -43,12 +53,10 @@ impl Drag {
             (self.handler)(event);
         }
     }
-}
 
-/// The app root's drag forwarder. `Copy`: a signal handle.
-#[derive(Clone, Copy)]
-pub struct DragBus {
-    active: Signal<Option<Drag>>,
+    fn is_of(&self, event: &PointerEvent) -> bool {
+        self.pointer.is_none_or(|pointer| pointer == event.pointer_id())
+    }
 }
 
 impl DragBus {
@@ -65,12 +73,22 @@ impl DragBus {
         try_use_context::<Self>()
     }
 
-    /// Start a drag: `handler` receives every move until the release, or
-    /// until the control calling this is gone.
-    pub fn begin(mut self, handler: impl Fn(DragEvent) + 'static) {
+    /// Start a drag: `handler` receives every move until the release.
+    pub fn begin(self, handler: impl Fn(DragEvent) + 'static) {
+        self.start(None, Rc::new(handler));
+    }
+
+    /// Start a drag of `pointer`: another finger on the screen neither moves
+    /// nor ends it.
+    pub fn begin_of(self, pointer: i32, handler: impl Fn(DragEvent) + 'static) {
+        self.start(Some(pointer), Rc::new(handler));
+    }
+
+    fn start(mut self, pointer: Option<i32>, handler: Handler) {
         self.end();
         self.active.set(Some(Drag {
-            handler: Rc::new(handler),
+            pointer,
+            handler,
             control: CopyValue::new(()),
         }));
     }
@@ -96,7 +114,7 @@ impl DragBus {
     /// move unless a handler prevents it).
     pub fn root_move(self, e: &PointerEvent) {
         let drag = self.active.read().clone();
-        let Some(drag) = drag else { return };
+        let Some(drag) = drag.filter(|drag| drag.is_of(e)) else { return };
         e.prevent_default();
         let p = e.client_coordinates();
         drag.tell(DragEvent::Move { x: p.x, y: p.y });
@@ -105,8 +123,10 @@ impl DragBus {
     /// The root element's `onpointerup` — and its `onpointercancel`: a
     /// touch the system took back (a notification, a gesture) ends the drag
     /// just as a release does.
-    pub fn root_up(self) {
-        self.end();
+    pub fn root_up(self, e: &PointerEvent) {
+        if self.active.read().as_ref().is_some_and(|drag| drag.is_of(e)) {
+            self.end();
+        }
     }
 }
 

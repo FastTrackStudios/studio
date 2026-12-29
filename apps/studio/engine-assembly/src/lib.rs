@@ -507,6 +507,8 @@ pub struct Engine {
     followed_open: std::sync::atomic::AtomicU64,
     /// Who waits for the song being opened to be in place.
     in_place: parts::in_place::InPlace,
+    /// The comments on the mix as each asker last saw them.
+    looks: Mutex<parts::review::Looks>,
     /// Each person's timeline presence (edit cursor, time selection, loop
     /// range, selection, razor areas) asked of the engine by a front end
     /// with no window of its own (an agent, the command line), by author:
@@ -1444,6 +1446,7 @@ fn start_shared(
         songs_seen: warmed(opens_at_start),
         followed_open: std::sync::atomic::AtomicU64::new(opens_at_start),
         in_place,
+        looks: Mutex::new(parts::review::Looks::new()),
         midi_clock: midi_ports::Clock::monotonic(),
         parts: std::sync::RwLock::new(BTreeMap::new()),
         importing: std::sync::RwLock::new(None),
@@ -1524,6 +1527,7 @@ impl Engine {
             | Action::EffectsMove(_)
             | Action::TrackMarks(_)
             | Action::PointsOfInterest(_)
+            | Action::Comments(_)
             | Action::MixVariants(_)
             | Action::CompHolds(_)
             | Action::SongKey(_)
@@ -1566,6 +1570,7 @@ impl Engine {
             Action::AutomationWriting(_) => self.run_writing(&action, asked),
             Action::Reference(_) => self.run_reference(&action, asked),
             Action::GainStaging(_) => self.run_gain_staging(&action, asked),
+            Action::Review(_) | Action::ReviewRead(_) => self.run_review(&action, asked),
             Action::EffectsRead(_) | Action::PluginHost(_) | Action::PluginQuery(_) | Action::Presets(_) => {
                 self.run_hosting(&action, asked)
             }

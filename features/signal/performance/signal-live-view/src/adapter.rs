@@ -920,6 +920,12 @@ impl Rig {
         self.keep_tapped();
     }
 
+    /// A finger takes a knob, or lets go of it: till then it is one step to
+    /// undo.
+    pub fn hold_knob(&self, held: bool) {
+        self.live.history.borrow_mut().hold(held);
+    }
+
     /// Turn macro `name` of the playing patch to `value` (0 to 1): every
     /// parameter it moves, in the profile (the engine sets them).
     pub fn set_macro(&self, name: &str, value: f64) {
@@ -940,7 +946,12 @@ impl Rig {
     fn send_moved(&self, moved: &[(String, String, f64)]) {
         let id = self.profile.peek().playing_id();
         for (block, parameter, value) in moved {
-            if !self.live.rig.set(&id, block, parameter, *value) {
+            let is_there = if parameter == signal::BYPASS {
+                self.live.rig.bypass(&id, block, *value >= 0.5)
+            } else {
+                self.live.rig.set(&id, block, parameter, *value)
+            };
+            if !is_there {
                 tracing::debug!(%id, %block, %parameter, "the rig has no such parameter");
             }
         }

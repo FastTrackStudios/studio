@@ -1,0 +1,139 @@
+// Rhythm guitars share an EQ and add their level changes at its output.
+macros (
+    // ------------------------------------------------------------- rescue
+    {
+        id rhythm-tight, name Tight, about "The low end below the notes: full, or tight and out of the bass's way"
+        effect eq, phase rescue, family low, reads relative, rest 0.5, shares true
+        moves (
+            {param gain, hz 95, shape low-shelf, q 0.71, by (5 -12)}
+            {param output_gain, by (-0.7 1), offset true}
+        )
+    }
+    // --------------------------------------------------------------- tone
+    {
+        id rhythm-chug, name Chug, about "How far the palm mutes thump out of the wall"
+        effect eq, phase tone, family low, reads relative, rest 0.5, shares true
+        moves (
+            {param dynrange, hz 135, q 1, by (-9 7)}
+            {param gain, hz 135, q 1, by (-4 5), offset true}
+            {param output_gain, by (1.5 -1.8), offset true}
+        )
+    }
+    {
+        id rhythm-mud, name Mud, about "The cloud from 200 to 400 Hz"
+        effect eq, phase tone, family low, reads relative, rest 0.5, shares true
+        moves (
+            {param gain, hz 290, q 0.9, by (-8 6)}
+            {param output_gain, by (2.7 -2.7), offset true}
+        )
+    }
+    {
+        id rhythm-mids, name Mids, about "Scooped, or forward in the middle"
+        effect eq, phase tone, family low, reads relative, rest 0.5, shares true
+        moves (
+            {param gain, hz 850, q 0.6, by (-8 6)}
+            {param output_gain, by (2.8 -2.8), offset true}
+        )
+    }
+    {
+        id rhythm-bite, name Bite, about "2 to 4 kHz: laid back, or in your face"
+        effect eq, phase tone, family high, reads relative, rest 0.5, shares true
+        moves (
+            {param gain, hz 2700, q 0.7, by (-8 6)}
+            {param output_gain, by (1.5 -2.1), offset true}
+        )
+    }
+    {
+        id rhythm-drive, name Drive, about "More distortion on top of the amp's: denser, dirtier, not louder"
+        effect saturation, phase tone, family drive, reads level
+        moves (
+            {param mix, off 0, to (0 1)}
+            {param drive, by (0 0.35)}
+            {param output, by (0 -1.5)}
+        )
+        adds (
+            {param profile, value 4}
+            {param drive, value 0.25}
+            {param mix, value 0}
+            {param output, value 0}
+        )
+    }
+    {
+        id rhythm-glue, name Glue, about "Chugs and long chords at one level, without pumping"
+        effect comp, phase tone, family dynamics, reads level
+        moves (
+            {param ratio, off 1, by (0 4)}
+            {param threshold, by (0 -4)}
+            {param makeup, by (0 4), offset true, when ({fits ({param automake, low 0, high 0.5})})}
+        )
+        adds (
+            {param autothr, value 1}
+            {param ratio, value 1}
+            {param threshold, value -20}
+            {param attack, value 20}
+            {param release, value 140}
+            {param knee, value 6}
+        )
+    }
+    // ------------------------------------------------------------- polish
+    {
+        id rhythm-fizz, name Fizz, about "The sand on top, above 4.5 kHz: smooth, or raw"
+        effect eq, phase polish, family high, reads relative, rest 0.5, shares true
+        moves (
+            {param gain, hz 5100, shape high-shelf, q 0.71, by (-16 9)}
+            {param output_gain, by (0.5 -0.7), offset true}
+        )
+    }
+    // --------------------------------------------------------- relational
+    {
+        id rhythm-voice, name "Vocal room", about "Steps out of the middle where a voice sits; the sides stay"
+        effect eq, phase relational, family high, reads level, shares true
+        moves (
+            {param gain, hz 2100, side mid, q 0.5, by (0 -12)}
+            {param output_gain, by (0 0.6), offset true}
+        )
+    }
+    // -------------------------------------------------------------- depth
+    {
+        id rhythm-width, name Width, about "Left against right: narrow for a verse, wide for the chorus"
+        effect eq, phase depth, family motion, reads relative, rest 0.5, shares true
+        moves (
+            {param gain, hz 240, shape high-shelf, side side, q 0.71, by (-12 5)}
+            {param output_gain, by (1.9 -1.9), offset true}
+        )
+    }
+    {
+        id rhythm-room, name Room, about "A small room around the amps: from dry to standing in it"
+        effect reverb, phase depth, family space, reads level
+        // (Mix turns the dry sound down: little mix and a loud wet instead.)
+        moves ({param mix, off 0, to (0 0.16)})
+        adds (
+            {param profile, value 9}
+            {param wet_gain, value 9}
+            {param decay_mode, value 1}
+            {param decay_time, value 0.6}
+            {param predelay, value 8}
+            {param mix, value 0}
+        )
+    }
+    // ----------------------------------------------------------- creative
+    {
+        id rhythm-radio, name Radio, about "Small and thin, as from a radio: for an intro, before the band comes in"
+        effect eq, phase creative, family motion, reads level, shares true
+        moves (
+            {param gain, hz 1300, q 0.7, by (0 6)}
+            {param gain, hz 420, shape low-shelf, q 0.71, by (0 -24)}
+            {param gain, hz 2100, shape high-shelf, q 0.71, by (0 -20)}
+            {param output_gain, by (0 1), offset true}
+        )
+    }
+    // ------------------------------------- an amp that still plays, if any
+    {
+        id rhythm-gain, name Gain, about "How hard the amp is hit"
+        effect nam, phase tone, family drive, reads relative, rest 0.5
+        moves (
+            {param input_db, by (-10 8)}
+            {param output_db, by (2 -1), offset true}
+        )
+    }
+)

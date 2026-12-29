@@ -308,6 +308,7 @@ mod tests {
             }],
             macros: Vec::new(),
             bypass: false,
+            macro_set: Default::default(),
         }
     }
 

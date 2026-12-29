@@ -454,7 +454,8 @@ fn block(project: &ProjectState, slot: &Slot, pins: Option<&signal::Pins>, insta
 /// refused, as everything else a slot can't hold. An effect of REAPER's
 /// played as Studio's own is its original while its values are untouched.
 fn pinned_slots(chain: &signal::Chain) -> Result<(Vec<Slot>, Vec<Option<signal::Pins>>), effect_chains::slots::MappingError> {
-    let mut plain = chain.clone();
+    // A macro whose values are in its effects is written with them.
+    let mut plain = chain.clone().with_running_macros();
     let mut pins = Vec::new();
     for block in plain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks) {
         if block.pins.is_some() {
@@ -530,7 +531,9 @@ pub(crate) fn chain(project: &ProjectState, track: TrackId, instances: &mut i32)
 pub(crate) fn input_chain(project: &ProjectState, track: TrackId, instances: &mut i32) -> Option<Result<String, usize>> {
     let chain = project.effects.chain(Owner::Input(track))?;
     if chain.bypass {
-        return Some(Err(effect_chains::slots::slots_of(chain).map_or(1, |slots| slots.len().max(1))));
+        return Some(Err(
+            effect_chains::slots::slots_of(&chain.clone().with_running_macros()).map_or(1, |slots| slots.len().max(1))
+        ));
     }
     Some(slots_written(project, Owner::Input(track), instances)?.map(|(_, blocks)| format!("    <FXCHAIN_REC\n{HEADER}{blocks}    >\n")))
 }
@@ -570,7 +573,9 @@ pub(crate) fn unwritten(project: &ProjectState) -> usize {
                 Some(Err(count)) => count,
                 _ => 0,
             },
-            Owner::Item(_) | Owner::Monitoring => effect_chains::slots::slots_of(&owned.chain).map_or(1, |slots| slots.len()),
+            Owner::Item(_) | Owner::Monitoring => {
+                effect_chains::slots::slots_of(&owned.chain.clone().with_running_macros()).map_or(1, |slots| slots.len())
+            }
         })
         .sum()
 }
