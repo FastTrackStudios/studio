@@ -250,7 +250,7 @@ fn a_new_sends_level_is_set_on_its_strip() {
     settle(&mut window, 100.0);
     let gain = || cody.borrow().project().routing.sends()[0].gain;
     let input = PointerInput::Place {
-        at: Target::parse(&format!("mixer.send-level[track={}]", value("Track 2"))).expect("a target"),
+        at: Target::parse("mixer.send-level[track=Track 2]").expect("a target"),
     };
     let there = window
         .in_runtime(|| crate::control::point_in(&screen, input))
