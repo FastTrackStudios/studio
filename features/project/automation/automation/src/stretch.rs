@@ -9,7 +9,7 @@ use parameters::Unit;
 use tempo_map::TempoMap;
 
 use crate::edits::{from_space, is_gain, pin_edges, to_space};
-use crate::{AutomationAction, Envelope, EnvelopeTime, Span, range};
+use crate::{AutomationAction, AutomationError, Envelope, EnvelopeTime, Span, range};
 
 /// The quietest a gain counts as when a stretch is scaled or smoothed, in
 /// dB: a fade to silence isn't a slope down to −150.
@@ -19,8 +19,8 @@ const QUIET_DB: f64 = -60.0;
 /// wobble goes, a move over a bar stays.
 const REACH_SECONDS: f64 = 0.3;
 
-/// How far apart the curve is read to be smoothed, in seconds.
-const STEP_SECONDS: f64 = 0.05;
+/// How many times the curve is read within that reach.
+const STEPS_IN_REACH: usize = 6;
 
 /// The most the curve is read at: a longer stretch is read in bigger steps.
 const MOST_STEPS: usize = 20_000;
@@ -87,7 +87,16 @@ pub fn repair(envelope: &Envelope, tempo: &TempoMap, seconds: Span, repair: Repa
             let middle = (low + high) / 2.0;
             valued(envelope, &was, |value| middle + (value - middle) * factor)
         }
-        Repair::Smooth => smoothed(envelope, &was, seconds.to - seconds.from)?,
+        Repair::Smooth => {
+            // The reach in seconds, as the envelope counts here.
+            let reach = REACH_SECONDS * (span.to - span.from) / (seconds.to - seconds.from);
+            let id = envelope.id;
+            return (is_continuous(envelope) && smoothed(envelope, &was, reach) != was).then_some(AutomationAction::SmoothSpan {
+                id,
+                span,
+                reach,
+            });
+        }
         Repair::Thin(tolerance) => thinned(envelope, &was, tolerance),
         Repair::Clear => {
             let (first, last) = (was.first()?, was.last()?);
@@ -98,6 +107,34 @@ pub fn repair(envelope: &Envelope, tempo: &TempoMap, seconds: Span, repair: Repa
         id: envelope.id,
         points: laid(envelope, &pinned, span, &points),
     })
+}
+
+/// The curve in `span` averaged over `reach` to each side
+/// ([`AutomationAction::SmoothSpan`]).
+pub(crate) fn plan_smooth(envelope: &Envelope, span: Span, reach: f64) -> Result<Envelope, AutomationError> {
+    let span = span.check()?;
+    if !(reach.is_finite() && reach > 0.0) {
+        return Err(AutomationError::BadReach { reach });
+    }
+    if !is_continuous(envelope) {
+        return Err(AutomationError::NotContinuous);
+    }
+    let mut next = envelope.clone();
+    if envelope.points.is_empty() || span.to <= span.from {
+        return Ok(next);
+    }
+    let pinned = pin_edges(envelope, span);
+    let points = smoothed(envelope, &inside(&pinned.points, span), reach);
+    let points = laid(envelope, &pinned, span, &points);
+    if let (Some(first), Some(last)) = (points.first(), points.last()) {
+        next.number_points();
+        next.retain_points(|point| point.at < first.at || point.at > last.at);
+        for point in &points {
+            let id = next.next_point_id();
+            next.insert(id, *point);
+        }
+    }
+    Ok(next)
 }
 
 /// The curve `envelope` has between `seconds`, as points at their own
@@ -202,16 +239,16 @@ fn thinned(envelope: &Envelope, points: &[Point], tolerance: f64) -> Vec<Point> 
     points.iter().zip(keep).filter(|(_, kept)| *kept).map(|(point, _)| *point).collect()
 }
 
-/// `points` read in even steps and averaged, `seconds` long as heard. The
-/// average reaches as far to one side as to the other, so it reaches less
-/// near an end: the ends keep their values and a straight line stays one.
-fn smoothed(envelope: &Envelope, points: &[Point], seconds: f64) -> Option<Vec<Point>> {
-    if !is_continuous(envelope) {
-        return None;
-    }
-    let (from, to) = (points.first()?.at, points.last()?.at);
-    let steps = ((seconds / STEP_SECONDS) as usize).clamp(2, MOST_STEPS);
-    let reach = ((REACH_SECONDS / seconds * steps as f64) as usize).max(1);
+/// `points` read in even steps and averaged over `reach` to each side, near
+/// an end only as far as the end is: the ends keep their values and a
+/// straight line stays one.
+fn smoothed(envelope: &Envelope, points: &[Point], reach: f64) -> Vec<Point> {
+    let (Some(first), Some(last)) = (points.first(), points.last()) else {
+        return Vec::new();
+    };
+    let (from, to) = (first.at, last.at);
+    let steps = (((to - from) / reach * STEPS_IN_REACH as f64) as usize).clamp(2, MOST_STEPS);
+    let reach = ((reach / (to - from) * steps as f64) as usize).max(1);
     let at = |n: usize| {
         if n == steps {
             to
@@ -220,11 +257,11 @@ fn smoothed(envelope: &Envelope, points: &[Point], seconds: f64) -> Option<Vec<P
         }
     };
     let mut values: Vec<f64> = (0..=steps)
-        .map(|n| curve::value_at(points, at(n)).map(|value| quiet(envelope, value)))
-        .collect::<Option<_>>()?;
-    // A jump on the edge itself: the ends are what the curve comes in and goes out at.
-    values[0] = quiet(envelope, points.first()?.value);
-    values[steps] = quiet(envelope, points.last()?.value);
+        .map(|n| quiet(envelope, curve::value_at(points, at(n)).unwrap_or(first.value)))
+        .collect();
+    // Where it jumps on an end, the side of the jump that's inside.
+    values[0] = quiet(envelope, first.value);
+    values[steps] = quiet(envelope, last.value);
     // Twice over: once leaves corners where a jump comes into reach.
     for _ in 0..2 {
         let mut sums = Vec::with_capacity(steps + 2);
@@ -247,7 +284,7 @@ fn smoothed(envelope: &Envelope, points: &[Point], seconds: f64) -> Option<Vec<P
             Point::new(at(n), if gone { 0.0 } else { from_space(&envelope.target, *value) })
         })
         .collect();
-    Some(thinned(envelope, &even, fine(envelope)))
+    thinned(envelope, &even, fine(envelope))
 }
 
 /// A difference nobody hears: 0.05 dB on a gain, 0.2 % of any other range.
@@ -410,10 +447,10 @@ mod tests {
         let mut mute = Envelope::new(EnvelopeId(1), Target::Mute(TrackId(1)));
         mute.points = vec![Point::new(0.0, 0.0), Point::new(5.0, 1.0)];
         assert!(!is_continuous(&mute));
-        assert_eq!(
-            repair(&mute, &TempoMap::default(), Span { from: 1.0, to: 6.0 }, Repair::Smooth),
-            None
-        );
+        let span = Span { from: 1.0, to: 6.0 };
+        assert_eq!(repair(&mute, &TempoMap::default(), span, Repair::Smooth), None);
+        assert_eq!(plan_smooth(&mute, span, 0.3), Err(AutomationError::NotContinuous));
+        assert_eq!(plan_smooth(&was, span, 0.0), Err(AutomationError::BadReach { reach: 0.0 }));
     }
 
     /// Thinned, it stays as near as it was told; again, there's nothing left to lose.

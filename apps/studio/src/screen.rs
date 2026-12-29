@@ -2259,6 +2259,7 @@ impl Screen {
             }
             Action::Automation(
                 A::ThinPoints { id, .. }
+                | A::SmoothSpan { id, .. }
                 | A::CutSpan { id, .. }
                 | A::ClearPoints { id, .. }
                 | A::ClearAuthored { id, .. }
