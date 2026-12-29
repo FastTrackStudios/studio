@@ -98,7 +98,8 @@ const WARNING: &str = "#ffc181";
 /// `selected` shown). The form starts as `defaults` and stays as it's left
 /// until the window closes. `tracks` are a stem render's; `past` the renders
 /// from before the setup offers to open; `soloed` the names of what's
-/// soloed now, all a master render has; `refused` why the last press on
+/// soloed now, all a master render has; `without` each effect heard in the
+/// mix that isn't running, as an export would miss it; `refused` why the last press on
 /// Render made nothing; `close_when_done` and `back_when_done` its two
 /// checkboxes.
 #[component]
@@ -117,6 +118,7 @@ pub fn RenderWindow(
     selected: usize,
     tracks: Vec<TrackId>,
     #[props(default)] soloed: Vec<String>,
+    #[props(default)] without: Vec<String>,
     #[props(default)] refused: Option<Refused>,
     /// Whether a folder can be chosen here ([`Ask::ChooseFolder`]).
     #[props(default)]
@@ -143,7 +145,7 @@ pub fn RenderWindow(
             match (page, report) {
                 (Page::Bounce, _) if bounce.is_some() => rsx! { BounceStatus { report: bounce.unwrap_or_default(), on } },
                 (Page::Status, Some(report)) => rsx! { Status { report, selected, close_when_done, back_when_done, on } },
-                _ => rsx! { SetupPage { masters, setup, tracks, soloed, refused, browses, in_a_set, past, on } },
+                _ => rsx! { SetupPage { masters, setup, tracks, soloed, without, refused, browses, in_a_set, past, on } },
             }
         }
     }
@@ -193,6 +195,7 @@ fn SetupPage(
     mut setup: Signal<Setup>,
     tracks: Vec<TrackId>,
     soloed: Vec<String>,
+    without: Vec<String>,
     refused: Option<Refused>,
     browses: bool,
     in_a_set: bool,
@@ -243,6 +246,14 @@ fn SetupPage(
                     span { style: "width:96px;" }
                     span { style: "min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:4px 10px; border-radius:6px; background:{SOLO}; color:#1c1917; font-weight:600;", {solo_line(&soloed)} }
                     {button("Whole mix", "clear-solo", false, move |_| on.call(Ask::ClearSolo))}
+                }
+            }
+            if !without.is_empty() {
+                div { "data-render-without": "{without.len()}", style: "display:flex; gap:8px; color:{WARNING};",
+                    span { style: "flex:none; width:96px;" }
+                    div { style: "min-width:0; max-height:76px; overflow-y:auto;",
+                        for said in &without { div { "{said}" } }
+                    }
                 }
             }
             if bouncing {

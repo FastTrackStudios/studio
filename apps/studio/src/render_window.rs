@@ -426,6 +426,15 @@ pub fn RenderHere() -> Element {
         });
         its.map(|track| track.name.clone()).collect()
     };
+    // What an export would go without, as things are.
+    let without = {
+        let _ = screen.unavailable_slots.read();
+        let hub = screen.platform.hub.as_ref().filter(|_| now.page == Page::Setup);
+        let slots = hub.and_then(|hub| hub.borrow().engine().pending_or_missing());
+        slots.map_or_else(Vec::new, |slots| {
+            studio_engine::left_out_of_an_export(&screen.project.read(), &slots)
+        })
+    };
     let shown = report();
     let mut start = {
         let screen = screen.clone();
@@ -577,7 +586,7 @@ pub fn RenderHere() -> Element {
                 if now.page == Page::Album {
                     album::AlbumPage { on,bounce:bounce() }
                 } else {
-                RenderWindow { masters: rsx!{crate::delivery::Masters { bounce: bounce() }}, defaults: again(&screen, &now), browses: BROWSES, page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past, selected: now.selected, tracks, soloed, refused: refusal(), close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
+                RenderWindow { masters: rsx!{crate::delivery::Masters { bounce: bounce() }}, defaults: again(&screen, &now), browses: BROWSES, page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past, selected: now.selected, tracks, soloed, without, refused: refusal(), close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
                 }
             }
         }

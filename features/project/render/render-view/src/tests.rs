@@ -539,6 +539,23 @@ fn a_solo_is_said_before_the_master_is_rendered() {
     assert!(setup_with(names(&["Kick", "Snare", "Bass", "Vox"])).contains("Solo: Kick, Snare and 2 more"));
 }
 
+/// What an export would go without is said before Render is pressed.
+#[test]
+fn effects_that_arent_running_are_said_before_the_render() {
+    #[allow(non_snake_case)]
+    fn Host(without: Vec<String>) -> Element {
+        rsx! { RenderWindow { page: Page::Setup, report: None, selected: 0, tracks: Vec::new(), without, close_when_done: false, back_when_done: true, on: move |_: Ask| {} } }
+    }
+    let setup_with = |without: Vec<String>| {
+        let mut dom = VirtualDom::new_with_props(Host, without);
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    };
+    assert!(!setup_with(Vec::new()).contains("data-render-without"));
+    let shown = setup_with(vec!["Lead: Mic isn\u{2019}t running".to_owned()]);
+    assert!(shown.contains("data-render-without") && shown.contains("Lead: Mic isn\u{2019}t running"));
+}
+
 /// Back from a render goes on with the form as it was left: it was made anew
 /// from Settings, and a second render in 32-bit float came out in 24-bit.
 #[test]
