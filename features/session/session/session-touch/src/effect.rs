@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 use effect_chains::{BlockId, EffectsAction, Owner};
 use mixer::StripId;
 use mixer_view_model::inserts;
-use parameters::{Normalized, Parameter, ParameterId, Unit};
+use parameters::{Normalized, Parameter, Unit};
 use project::{ProjectAction, ProjectState};
 use signal::{Block, ChainAction, parameter_key};
 

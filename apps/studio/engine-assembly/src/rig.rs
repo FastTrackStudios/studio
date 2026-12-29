@@ -863,7 +863,7 @@ mod tests {
                 ..Layer::default()
             }],
             macros: vec![knob],
-            ..Chain::default()
+            ..Chain::serial("Rig", vec![])
         }
     }
 
