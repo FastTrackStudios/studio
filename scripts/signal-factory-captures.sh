@@ -3,8 +3,8 @@
 # FastTrackStudios/signal-factory-captures, cloned there (or brought up to
 # date). Run before a Signal build bundles the factory library
 # (scripts/bundle/macos.sh does for APP=signal). Needs read access to that
-# repo; without it the build ships the presets with no captures (they pass
-# the guitar through) and says so.
+# repo; without it it says so, and the bundle fails its check
+# (scripts/signal-factory-check.sh) unless SIGNAL_WITHOUT_CAPTURES=1.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="$ROOT/apps/signal/factory/captures"

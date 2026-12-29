@@ -1988,9 +1988,16 @@ impl LiveRig for Unplugged {
 }
 
 /// No files: an unplugged rig keeps nothing.
-struct NoFiles;
+#[derive(Default)]
+struct NoFiles {
+    /// The files its blocks name that weren't found where it plays.
+    missing: Vec<String>,
+}
 
 impl RigFiles for NoFiles {
+    fn has(&self, path: &str) -> bool {
+        !self.missing.iter().any(|each| each == path)
+    }
     fn save_profile(&self, _: &Profile) {}
     fn profiles(&self) -> Vec<String> {
         Vec::new()
@@ -2088,7 +2095,7 @@ impl Live {
                 profile: std::cell::RefCell::new(profile.clone()),
                 rig,
             }),
-            Arc::new(NoFiles),
+            Arc::new(NoFiles::default()),
             None,
             "Not running".to_owned(),
             0,
@@ -2117,13 +2124,22 @@ impl Live {
                 profile: std::cell::RefCell::new(profile.clone()),
                 rig,
             }),
-            Arc::new(NoFiles),
+            Arc::new(NoFiles::default()),
             None,
             device,
             128,
             profile.clone(),
             profile,
         )
+    }
+    /// The same rig, `missing` the files its blocks name that weren't found
+    /// where it plays (a browser's fetches): their blocks say so.
+    #[must_use]
+    pub fn without(self, missing: Vec<String>) -> Live {
+        Live {
+            files: Arc::new(NoFiles { missing }),
+            ..self
+        }
     }
 }
 
@@ -2954,6 +2970,21 @@ mod tests {
             assert!(rig.undo(), "still there to undo");
             assert_ne!(overrides(rig), changed);
         });
+    }
+
+    /// In a browser the files it couldn't fetch are the ones that aren't here.
+    #[test]
+    fn a_page_says_the_files_it_couldnt_fetch() {
+        let held = || {
+            let rig = Arc::new(FakeRig::new(&guitar().rig_patches()));
+            Live::held(rig, "This browser".to_owned(), guitar())
+        };
+        let all = |live: &Live| crate::rig::missing(&guitar(), |path| live.files.has(path));
+        assert_eq!(all(&held()), []);
+        let blocks = crate::rig::blocks(&guitar());
+        let file = blocks.iter().find_map(|block| crate::rig::files_of(block).pop()).unwrap();
+        let gone = all(&held().without(vec![file.clone()]));
+        assert!(!gone.is_empty() && gone.iter().all(|each| file.ends_with(&each.file)), "{gone:?}");
     }
 
     /// The rig made again while the player tunes: still muted, still tuning.

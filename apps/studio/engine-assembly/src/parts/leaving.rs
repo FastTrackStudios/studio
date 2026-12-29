@@ -575,6 +575,17 @@ impl Engine {
         self.session.document()
     }
 
+    /// Whether what's open is somebody's song: kept in a folder, imported
+    /// from a file, or the session joined's (or left with a copy of it). An
+    /// app that makes a show of its own (Ignition's Realtime) makes it only
+    /// where there's none: in the document the engine started with. Never
+    /// waits on whoever is changing the song.
+    pub fn has_a_song(&self) -> bool {
+        self.session.folder().is_some()
+            || self.opened_as().is_some()
+            || self.leaving.joined.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+    }
+
     /// Whether the song open could be given a folder of its own: it has
     /// none, there's somewhere to keep it, and it's this Studio's, not that
     /// of a session joined whose others are there.

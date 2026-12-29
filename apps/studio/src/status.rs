@@ -28,10 +28,46 @@ pub(crate) struct Status {
 struct Device {
     recording_seconds_left: Option<u64>,
     lost: bool,
+    /// The readings in a line: the list's, and what a script reads.
     text: String,
+    readings: Vec<Reading>,
 }
 
+/// One of the bar's readings, and the room kept for it (px), so a number
+/// that grows moves none of its neighbours.
+#[derive(Clone, PartialEq, serde::Serialize)]
+struct Reading {
+    text: String,
+    room: u16,
+}
+
+impl Reading {
+    fn new(text: impl Into<String>, room: u16) -> Reading {
+        Reading { text: text.into(), room }
+    }
+}
+
+/// [`Reading::room`]: "CPU 100%", "999 dropouts", "Unsaved" at the bar's size.
+const LOAD_ROOM: u16 = 62;
+const DROPOUTS_ROOM: u16 = 86;
+const SAVED_ROOM: u16 = 52;
+
 impl Status {
+    /// The device as a test has it: its load, its dropouts, and the drive's
+    /// time left (told while a track is armed).
+    #[cfg(test)]
+    pub(crate) fn show_device(mut self, load: u16, dropouts: usize, recording_seconds_left: Option<u64>) {
+        self.device.set(Device {
+            recording_seconds_left,
+            readings: vec![
+                Reading::new("48000 Hz · 256 frames", 0),
+                Reading::new(format!("CPU {load}%"), LOAD_ROOM),
+                Reading::new(count(dropouts, "dropout", "dropouts"), DROPOUTS_ROOM),
+            ],
+            ..Device::default()
+        });
+    }
+
     /// The steps as they are now, and how old: to ten seconds, so the
     /// line's drawn again only when it reads otherwise.
     fn sample_steps(mut self, screen: &Screen) {
@@ -72,33 +108,32 @@ impl Status {
         let status = engine.device_status();
         let mut parts = Vec::new();
         if let Some(config) = status.config {
-            parts.push(format!("{} Hz · {} frames", config.rate.hz(), config.block_frames));
+            parts.push(Reading::new(format!("{} Hz · {} frames", config.rate.hz(), config.block_frames), 0));
         }
         if let Some(cpu) = engine.audio_load() {
-            parts.push(format!("CPU {cpu:.0}%"));
+            parts.push(Reading::new(format!("CPU {cpu:.0}%"), LOAD_ROOM));
         }
         let dropouts = engine.dropouts();
-        parts.push(count(dropouts as usize, "dropout", "dropouts"));
+        parts.push(Reading::new(count(dropouts as usize, "dropout", "dropouts"), DROPOUTS_ROOM));
         tracing::trace!(target:"studio::device_clock",frames=status.frames,late=status.xruns,dropouts,playing=screen.transport.peek().playing,guard=engine.device_settings().render_ahead.on,"device clock");
         let waiting = engine.saving_for();
         if screen.slow_save() || waiting.is_some_and(|age| age.as_secs() >= 3) {
-            parts.push("Saving… Waiting for the drive".into());
+            parts.push(Reading::new("Saving… Waiting for the drive", SAVED_ROOM));
         } else if *self.saving.peek() || waiting.is_some() {
-            parts.push("Saving…".into());
+            parts.push(Reading::new("Saving…", SAVED_ROOM));
         } else if let Some(saved) = engine.song_saved() {
-            parts.push(
-                if saved && screen.unwritten.peek().is_none() && self.save_error.peek().is_none() {
-                    "Saved"
-                } else {
-                    "Unsaved"
-                }
-                .into(),
-            );
+            let kept = saved && screen.unwritten.peek().is_none() && self.save_error.peek().is_none();
+            parts.push(Reading::new(if kept { "Saved" } else { "Unsaved" }, SAVED_ROOM));
         }
         let now = Device {
             recording_seconds_left: engine.recording_seconds_left(),
             lost: status.lost || matches!(engine.device_name().as_str(), "" | "offline"),
-            text: parts.join("   ·   "),
+            text: parts
+                .iter()
+                .map(|reading| reading.text.as_str())
+                .collect::<Vec<_>>()
+                .join("   ·   "),
+            readings: parts,
         };
         if *self.device.peek() != now {
             self.device.set(now);
@@ -132,6 +167,7 @@ fn measurement(jobs: &[Job]) -> Option<&Job> {
         .find(|job| matches!(job.label.as_str(), "Analysing audio" | "Measuring loudness"))
 }
 
+/// The newest work and how many more there are; empty with none.
 fn newest(jobs: &[Job]) -> String {
     if let Some(job) = measurement(jobs) {
         return job_text(job);
@@ -139,7 +175,7 @@ fn newest(jobs: &[Job]) -> String {
     // Each uncached file also has its own cancel button inside the list.
     let batch = jobs.iter().any(|j| j.label == "Loading waveforms");
     let mut visible = jobs.iter().rev().filter(|j| !batch || !j.label.starts_with("Peaks for "));
-    let Some(job) = visible.next() else { return "Status".into() };
+    let Some(job) = visible.next() else { return String::new() };
     let mut title = job_text(job);
     let more = visible.count();
     if more > 0 {
@@ -287,8 +323,10 @@ fn JobsList() -> Element {
     }
 }
 
+/// What's being done; with nothing to do and nothing wrong (`quiet`), that
+/// it's ready.
 #[component]
-fn Activity() -> Element {
+fn Activity(quiet: bool) -> Element {
     let screen: Screen = use_context();
     let opening = use_hook(|| {
         let hub = screen.platform.hub.as_ref()?;
@@ -308,7 +346,22 @@ fn Activity() -> Element {
             title
         }
     };
+    if quiet && text.is_empty() {
+        return rsx! { Ready {} };
+    }
     rsx! {span{style:"flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;","{text}"}}
+}
+
+/// "Ready", whole or not at all: with no room beside the notices it wraps to
+/// a line under the bar's, instead of a part of its first letter staying.
+#[component]
+fn Ready() -> Element {
+    rsx! {
+        span { "data-testid":"status-ready-room", style:"flex:1;min-width:0;height:18px;line-height:18px;display:flex;flex-wrap:wrap;overflow:hidden;",
+            span { style:"width:0;height:18px;" }
+            span { "data-testid":"status-ready", style:"flex:none;", "Ready" }
+        }
+    }
 }
 
 #[component]
@@ -328,15 +381,40 @@ fn CancelMeasurement() -> Element {
     }
 }
 
+/// The device's readings in the list, for a window too narrow for them in
+/// the bar.
 #[component]
-fn Numbers(#[props(default)] compact: bool) -> Element {
+fn Details() -> Element {
     let screen: Screen = use_context();
     let device = (screen.status.device)();
     rsx! {
-        if let Some(seconds)=device.recording_seconds_left.filter(|s|compact || *s>=300) {
+        if let Some(seconds) = device.recording_seconds_left.filter(|left| *left >= 300) {
             crate::record_space::TimeLeft { seconds }
         }
-        span{class:if compact{"studio-readings"}else{"studio-details"},"{device.text}"}
+        span { class: "studio-details", "{device.text}" }
+    }
+}
+
+/// The device's readings at the bar's right end, each in room of its own:
+/// what comes and goes in the bar does so to the left of them.
+#[component]
+fn Readings() -> Element {
+    let screen: Screen = use_context();
+    let mut open = screen.status.open;
+    let device = screen.status.device.read();
+    let dim = theme::current::use_look().chrome.text_dim.css();
+    rsx! {
+        button {
+            class: "studio-readings",
+            "data-testid": "status-readings",
+            title: "Status (F8)",
+            style: "flex:none; align-items:center; gap:14px; padding:0 10px; white-space:nowrap; font-size:12px; \
+                    font-variant-numeric:tabular-nums; color:{dim}; background:transparent; cursor:pointer;",
+            onclick: move |_| open.toggle(),
+            for (at, reading) in device.readings.iter().enumerate() {
+                span { key: "{at}", style: "min-width:{reading.room}px; text-align:left;", "{reading.text}" }
+            }
+        }
     }
 }
 
@@ -389,6 +467,8 @@ pub(crate) fn Bar() -> Element {
     if labels.len() > 2 {
         summary.push_str(&format!("   +{}", labels.len() - 2));
     }
+    let device = screen.status.device;
+    let left = use_memo(move || device.read().recording_seconds_left)();
     let tone = if urgent { look.meters.warn } else { chrome.text };
     let visible = if open() && (!stage || urgent) { "flex" } else { "none" };
     let mut menu = screen.status_menu;
@@ -412,16 +492,19 @@ pub(crate) fn Bar() -> Element {
                         onclick: move |_| open.toggle(),
                         if let Some(warning) = stalled {
                             span { "data-testid":"sound-standstill", style:"color:{tone.css()};flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left;", "{warning}" }
-                        } else if !stage { Activity {} }
+                        } else if !stage { Activity { quiet: !urgent } }
                         if !summary.is_empty() {
                             span { style: "color:{tone.css()}; overflow:hidden; text-overflow:ellipsis;", "●   {summary}" }
                         }
-                        if !stage { Numbers { compact:true } }
+                        if !stage && let Some(seconds) = left {
+                            crate::record_space::TimeLeft { seconds }
+                        }
                     }
                     if !stage {
                         crate::steps::LastStep {}
                         crate::came_back::InBar {}
                         CancelMeasurement {}
+                        Readings {}
                         crate::machines::EngineChip {}
                     }
                 }
@@ -491,7 +574,7 @@ pub(crate) fn Bar() -> Element {
                         "Following · Sync"
                     }
                 }
-                Numbers {}
+                Details {}
             }
         }
         if let Some(choice) = review() {
@@ -503,6 +586,7 @@ pub(crate) fn Bar() -> Element {
 // Narrow windows keep the readings inside the list.
 const CSS: &str = "
 .studio-details { padding:6px 12px; font-size:12px; }
+.studio-readings { display:flex; }
 @media (max-width:1199px) { .studio-readings { display:none; } }
 @media (min-width:1200px) { .studio-details { display:none; } }
 ";
@@ -510,8 +594,41 @@ const CSS: &str = "
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ROOMS: [u32; 5] = [8, 20, 28, 60, 200];
+
+    fn rooms() -> Element {
+        rsx! {
+            for width in ROOMS {
+                div { key:"{width}", "data-room":"{width}",
+                    style:"width:{width}px;height:21px;display:flex;align-items:center;white-space:nowrap;font-size:12px;",
+                    Ready {}
+                }
+            }
+        }
+    }
+
+    /// Beside a full line of notices it was cut down to a part of its "R".
+    #[test]
+    fn ready_is_shown_whole_or_not_at_all() {
+        let mut window = headless_window::Headless::new(VirtualDom::new(rooms), (400, 200), 0.0);
+        window.settle(20.0);
+        let whole = ROOMS.map(|width| {
+            let at = |mark: &str| window.find(&format!("[data-room={width}] [data-testid={mark}]"));
+            let room = at("status-ready-room").expect("its room");
+            // Found only where it can be seen.
+            at("status-ready").is_some_and(|ready| {
+                let inside = ready.0 + ready.2 <= room.0 + room.2 && ready.1 + ready.3 <= room.1 + room.3;
+                assert!(inside, "a part of it at {width}: {ready:?} in {room:?}");
+                inside
+            })
+        });
+        assert_eq!(whole, [false, false, false, true, true]);
+    }
+
     #[test]
     fn newest_counts_work_and_groups_waveforms() {
+        assert_eq!(newest(&[]), "", "nothing being done says nothing");
         let (board, batch) = jobs::JobBoard::default().start("Loading waveforms", 12, false);
         let board = board.progress(batch, 3, 12).unwrap();
         let (board, _) = board.start("Peaks for Kick", 20, true);

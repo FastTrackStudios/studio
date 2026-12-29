@@ -42,14 +42,19 @@ fn mixing() -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
     mixing_over(song, (1600, 1100))
 }
 
-/// Cody's window, `size` big, with the mixer shown over `song`, every folder open.
+/// [`shown_over`] with the mixer alone.
 fn mixing_over(song: ProjectState, size: (u32, u32)) -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
+    shown_over(song, size, "Mix")
+}
+
+/// Cody's window, `size` big, showing `song` in `screenset`, every folder open.
+pub(super) fn shown_over(song: ProjectState, size: (u32, u32), screenset: &str) -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
     let engine = engine();
     engine.project.execute_all(song.building_actions()).expect("the song builds");
     let mut room = Room::new(engine, 0);
     let cody = room.join(1, "Cody");
     room.pump();
-    let (mut window, screen) = drawn(size, cody.clone(), "Mix");
+    let (mut window, screen) = drawn(size, cody.clone(), screenset);
     // A song opens with its folders shut.
     let folders: Vec<TrackId> = song.tracks.all().iter().filter_map(|track| track.parent).collect();
     window.in_runtime(|| {
@@ -61,7 +66,54 @@ fn mixing_over(song: ProjectState, size: (u32, u32)) -> (Room, Rc<RefCell<Studio
     (room, cody, window, screen)
 }
 
-fn settle(window: &mut Headless, at_ms: f64) {
+/// A song whose tracks are all in one folder (a mix under its output
+/// headroom) opens on the families in it, each one strip and one row. That
+/// folder shut, the mixer had one strip and the arrangement one row.
+#[test]
+fn a_song_all_in_one_folder_opens_on_the_families_in_it() {
+    let (headroom, drums, kick, vocals, lead) = (TrackId(1), TrackId(2), TrackId(3), TrackId(4), TrackId(5));
+    let within = |parent, id, name: &str| Track {
+        parent: Some(parent),
+        ..Track::new(id, name)
+    };
+    let song = ProjectState::from_parts(
+        [
+            Track::new(headroom, "Headroom"),
+            within(headroom, drums, "Drums"),
+            within(drums, kick, "Kick"),
+            within(headroom, vocals, "Vocals"),
+            within(vocals, lead, "Lead"),
+        ],
+        [],
+    );
+    let engine = engine();
+    engine.project.execute_all(song.building_actions()).expect("the song builds");
+    let mut room = Room::new(engine, 0);
+    let person = room.join(1, "Mixing");
+    room.pump();
+    let (mut window, screen) = drawn((1600, 1100), person.clone(), "Mix");
+    settle(&mut window, 50.0);
+    picture(&mut window, "one-folder.png");
+    let strips: Vec<&str> = ["Headroom", "Drums", "Kick", "Vocals", "Lead"]
+        .into_iter()
+        .filter(|name| {
+            let at = Target::parse(&format!("mixer.name[track={name}]")).expect("a target");
+            window
+                .in_runtime(|| crate::control::point_in(&screen, PointerInput::Place { at }))
+                .is_ok()
+        })
+        .collect();
+    assert_eq!(strips, ["Headroom", "Drums", "Vocals"], "the families, each shut");
+    let studio = person.borrow();
+    let view = &studio.timeline().view;
+    assert_eq!(
+        [headroom, drums, vocals].map(|track| view.is_folded(track)),
+        [false, true, true],
+        "the arrangement's rows are the same"
+    );
+}
+
+pub(super) fn settle(window: &mut Headless, at_ms: f64) {
     for frame in 0..4 {
         window.settle(at_ms + f64::from(frame) * 16.0);
         let _ = window.pixels();
@@ -85,7 +137,7 @@ fn press(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
 
 /// [`press`], as a mouse does it: the button is let go a moment later, with
 /// the list already open.
-fn press_by_mouse(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
+pub(super) fn press_by_mouse(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
     let input = PointerInput::Place {
         at: Target::parse(target).expect("a target"),
     };
@@ -237,6 +289,182 @@ fn a_strips_sends_open_and_a_track_picked_there_is_sent_to() {
     assert!(room.engine.project.state().routing.sends()[0].muted, "and in the engine");
 }
 
+/// A new send's level is on its strip, and the hand sets it there: dragged,
+/// it's written once let go; a double click is 0 dB.
+#[test]
+fn a_new_sends_level_is_set_on_its_strip() {
+    let song = ProjectState::from_parts((1..=6).map(|id| Track::new(TrackId(id), format!("Track {id}"))), []);
+    let (_room, cody, mut window, screen) = mixing_over(song, (2560, 1440));
+    let add = mixer_view_model::sends::add(&cody.borrow().project(), KICK, VERB);
+    window
+        .in_runtime(|| screen.answered(|screen| screen.run(add.into())))
+        .expect("sent");
+    settle(&mut window, 100.0);
+    let gain = || cody.borrow().project().routing.sends()[0].gain;
+    let input = PointerInput::Place {
+        at: Target::parse("mixer.send-level[track=Track 2]").expect("a target"),
+    };
+    let there = window
+        .in_runtime(|| crate::control::point_in(&screen, input))
+        .expect("its level is on the strip");
+    let [x, y] = [0, 1].map(|n| there["at"][n].as_f64().expect("a point") as f32);
+    picture(&mut window, "a-sends-level.png");
+    window.down((x, y), 300.0);
+    settle(&mut window, 320.0);
+    window.move_to((x, y + 30.0), true, 400.0);
+    settle(&mut window, 420.0);
+    picture(&mut window, "a-sends-level-held.png");
+    assert_eq!(gain(), 1.0, "nothing is written while it's held");
+    window.up((x, y + 30.0), 500.0);
+    settle(&mut window, 520.0);
+    assert!(gain() < 0.9, "turned down: {}", gain());
+    assert!(window.find("[data-menu]").is_none(), "no list opened over it");
+    let twice = PointerInput::Press {
+        at: Target::parse("mixer.send-level[track=Track 2]").expect("a target"),
+        held: Held::NONE,
+        button: Button::Left,
+        clicks: 2,
+    };
+    window
+        .in_runtime(|| crate::control::point_in(&screen, twice))
+        .expect("the mixer took it");
+    settle(&mut window, 1_000.0);
+    assert_eq!(gain(), 1.0, "a double click is 0 dB");
+}
+
+/// Where `target` is in the window.
+fn where_is(window: &mut Headless, screen: &Screen, target: &str) -> (f32, f32) {
+    let input = PointerInput::Place {
+        at: Target::parse(target).expect("a target"),
+    };
+    let there = window
+        .in_runtime(|| crate::control::point_in(screen, input))
+        .unwrap_or_else(|why| panic!("{target}: {why}"));
+    let [x, y] = [0, 1].map(|n| there["at"][n].as_f64().expect("a point") as f32);
+    (x, y)
+}
+
+/// A double click as a hand makes one: press, let go, press, let go, the
+/// pointer a pixel on by the second. The window counts it by the clock on
+/// the wall (500 ms), so on a computer too busy for that it's pressed again.
+fn double_click(window: &mut Headless, (x, y): (f32, f32), at_ms: f64) {
+    for _ in 0..5 {
+        let began = std::time::Instant::now();
+        for on in [0.0, 1.0] {
+            window.move_to((x + on, y), false, at_ms);
+            window.down((x + on, y), at_ms);
+            window.move_to((x + on, y + on), true, at_ms);
+            window.up((x + on, y + on), at_ms);
+        }
+        if began.elapsed().as_millis() < 450 {
+            break;
+        }
+    }
+    settle(window, at_ms + 20.0);
+}
+
+/// A double click with the mouse puts each of a strip's values back.
+#[test]
+fn a_double_click_with_the_mouse_puts_a_strips_value_back() {
+    use mixer::{MixerAction, StripId};
+    let song = ProjectState::from_parts((1..=6).map(|id| Track::new(TrackId(id), format!("Track {id}"))), []);
+    let (_room, cody, mut window, screen) = mixing_over(song, (2560, 1440));
+    let send = mixer_view_model::sends::add(&cody.borrow().project(), KICK, VERB);
+    window
+        .in_runtime(|| screen.answered(|screen| screen.run(send.into())))
+        .expect("sent");
+    let id = cody.borrow().project().routing.sends()[0].id;
+    let kick = StripId::Track(KICK);
+    window
+        .in_runtime(|| {
+            screen.run_action(MixerAction::SetVolume { id: kick, gain: 0.25 }.into());
+            screen.run_action(MixerAction::SetPan { id: kick, pan: -0.5 }.into());
+            screen.run_action(MixerAction::SetTrim { id: KICK, db: 6.0 }.into());
+            screen.answered(|screen| screen.run(mixer_view_model::sends::set_level(id, 0.25).into()))
+        })
+        .expect("turned down");
+    settle(&mut window, 100.0);
+    let values = || {
+        let song = cody.borrow().project();
+        let strip = song.mixer.strip(KICK);
+        [strip.gain, strip.pan, strip.trim, song.routing.sends()[0].gain]
+    };
+    let mut expected = [0.25, -0.5, 6.0, 0.25];
+    assert_eq!(values(), expected);
+    for (n, (control, rest)) in [("fader", 1.0), ("pan", 0.0), ("trim", 0.0), ("send-level", 1.0)]
+        .into_iter()
+        .enumerate()
+    {
+        let at = where_is(&mut window, &screen, &format!("mixer.{control}[track=Track 2]"));
+        double_click(&mut window, at, 1_000.0 * (n + 1) as f64);
+        expected[n] = rest;
+        assert_eq!(values(), expected, "{control}");
+    }
+}
+
+/// A control lights up under the pointer at once: going over another one
+/// asks for a frame, going on over the same one doesn't.
+#[test]
+fn the_pointer_over_another_control_of_a_strip_asks_for_a_frame() {
+    let (_room, _cody, mut window, screen) = mixing();
+    let [fader, pan] = ["fader", "pan"].map(|control| where_is(&mut window, &screen, &format!("mixer.{control}[track=Kick]")));
+    window.move_to(fader, false, 200.0);
+    settle(&mut window, 220.0);
+    window.take_ran();
+    window.move_to((fader.0 + 1.0, fader.1), false, 300.0);
+    assert!(!window.take_ran(), "still the fader");
+    window.move_to(pan, false, 400.0);
+    assert!(window.take_ran(), "the pan");
+}
+
+/// And a track row's knob.
+#[test]
+fn a_double_click_with_the_mouse_puts_a_track_rows_volume_back() {
+    let engine = engine();
+    let song = ProjectState::from_parts([Track::new(KICK, "Kick")], []);
+    engine.project.execute_all(song.building_actions()).expect("the song builds");
+    let mut room = Room::new(engine, 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let (mut window, screen) = drawn((2560, 1440), cody.clone(), "Edit");
+    settle(&mut window, 50.0);
+    window.in_runtime(|| {
+        screen.run_action(
+            mixer::MixerAction::SetVolume {
+                id: mixer::StripId::Track(KICK),
+                gain: 0.25,
+            }
+            .into(),
+        );
+    });
+    settle(&mut window, 100.0);
+    let gain = || cody.borrow().project().mixer.strip(KICK).gain;
+    assert_eq!(gain(), 0.25);
+    let knob = where_is(&mut window, &screen, &format!("tcp:{}@volume", KICK.0));
+    double_click(&mut window, knob, 1_000.0);
+    assert_eq!(gain(), 1.0);
+}
+
+/// And a knob on an effect's face.
+#[test]
+fn a_double_click_with_the_mouse_puts_an_effects_knob_back() {
+    let (_room, cody, mut window, _screen) = an_effects_window();
+    windows_own_bar(&mut window, 1_200.0);
+    click(&mut window, "[data-effect-after]", 1_800.0);
+    settle(&mut window, 1_850.0);
+    let comp = || cody.borrow().project().effects.block(2).expect("the compressor").2.clone();
+    let attack = || comp().params.get("attack").copied();
+    let (x, y) = on_the_face(&window, "comp/attack");
+    window.down((x, y), 2_000.0);
+    window.move_to((x, y - 36.0), true, 2_100.0);
+    settle(&mut window, 2_120.0);
+    window.up((x, y - 36.0), 2_200.0);
+    settle(&mut window, 2_220.0);
+    assert!(attack().is_some_and(|ms| ms > 10.0), "turned: {:?}", attack());
+    double_click(&mut window, (x, y), 3_000.0);
+    assert_eq!(attack(), Some(3.0), "as the compressor comes");
+}
+
 /// A press anywhere else in the window shuts a strip's list, the
 /// arrangement above the mixer included.
 #[test]
@@ -273,6 +501,78 @@ fn an_effect_added_from_the_strip_opens_and_its_window_closes() {
     assert!(window.in_runtime(|| screen.key(escape(), false, false)), "Escape is the window's");
     settle(&mut window, 850.0);
     assert!(window.find("[data-effect-window]").is_none(), "closed by Escape");
+}
+
+/// Where an effect's window goes, with plain numbers: right of its strip,
+/// left of it where the strips end, over the master when neither fits, and
+/// one asked for from a track's row only clear of the strip.
+#[test]
+fn an_effects_window_belongs_beside_its_strip() {
+    use crate::screen::{OpenedFrom, StripAcross, beside_strip};
+    let effect = dock_model::dockspace::Rect::new(160.0, 12.0, 1120.0, 760.0);
+    let strip = |left: f32, end: f32, wide: f32| StripAcross {
+        left,
+        right: left + 86.0,
+        end,
+        wide,
+    };
+    let from_strip = |at: StripAcross| beside_strip(effect, at, OpenedFrom::Strip);
+    assert_eq!(from_strip(strip(2900.0, 4800.0, 5120.0)), 2992.0, "right of it");
+    assert_eq!(from_strip(strip(4700.0, 4800.0, 5120.0)), 3574.0, "left of it at the end");
+    assert_eq!(from_strip(strip(1100.0, 2230.0, 2560.0)), 1192.0, "over the master, not over it");
+    assert_eq!(from_strip(strip(600.0, 1110.0, 1440.0)), 314.0, "no room: the side with more");
+    let elsewhere = |at: StripAcross| beside_strip(effect, at, OpenedFrom::Elsewhere);
+    assert_eq!(elsewhere(strip(2900.0, 4800.0, 5120.0)), 160.0, "clear of it already");
+    assert_eq!(elsewhere(strip(400.0, 4800.0, 5120.0)), 492.0, "it would cover it");
+}
+
+/// An effect added on a strip opens its window by that strip, whichever end
+/// of the mixer it's at, under the arrangement or beside it.
+#[test]
+fn an_effects_window_opens_by_its_strip_wherever_the_mixer_is() {
+    for (size, strips) in [((2560, 1440), [3, 22]), ((3840, 1080), [2, 8])] {
+        for (n, track) in strips.into_iter().enumerate() {
+            let song = ProjectState::from_parts((1..=24).map(|id| Track::new(TrackId(id), format!("Track {id}"))), []);
+            let (_room, _cody, mut window, _screen) = mixing_over(song, size);
+            let add = format!("[data-fx-add=Track(TrackId({track}))]");
+            let (left, _, width, _) = window.find(&add).unwrap_or_else(|| panic!("strip {track} in sight at {size:?}"));
+            click(&mut window, &add, 200.0);
+            click(&mut window, "[data-menu-item=EQ]", 300.0);
+            settle(&mut window, 400.0);
+            let (x, _, w, _) = window.find("[data-effect-window]").expect("open");
+            picture(&mut window, &format!("by-its-strip-{}-{n}.png", size.0));
+            let apart = (x - (left + width)).max(left - (x + w));
+            assert!(
+                (0.0..100.0).contains(&apart),
+                "strip {track} at {left}, its window {x} to {} at {size:?}",
+                x + w
+            );
+        }
+    }
+}
+
+/// An effect's window put somewhere by hand opens there again.
+#[test]
+fn an_effects_window_moved_by_hand_opens_where_it_was_put() {
+    let (_room, _cody, mut window, _screen) = an_effects_window();
+    let at = |window: &Headless| window.find("[data-effect-window]").map(|(x, y, ..)| (x, y)).expect("open");
+    let was = at(&window);
+    let close = window.middle("[data-float-close]").expect("its title");
+    let title = (close.0 - 300.0, close.1);
+    window.down(title, 1_300.0);
+    settle(&mut window, 1_320.0);
+    let put = (title.0 + 60.0, title.1 + 90.0);
+    window.move_to(put, true, 1_400.0);
+    settle(&mut window, 1_420.0);
+    window.up(put, 1_500.0);
+    settle(&mut window, 1_520.0);
+    let moved = at(&window);
+    assert_ne!(moved, was, "it went with the hand");
+    click(&mut window, "[data-float-close]", 1_700.0);
+    settle(&mut window, 1_750.0);
+    click(&mut window, "[data-fx-slot-named=EQ]", 1_900.0);
+    settle(&mut window, 1_950.0);
+    assert_eq!(at(&window), moved, "where it was put");
 }
 
 /// The kick through an EQ with a cut in it and a compressor, the EQ's window
@@ -795,6 +1095,28 @@ fn snapshot_window_recalls_only_ticked_kinds_in_one_undo() {
     window.key("Escape", 800.);
     settle(&mut window, 820.);
     assert!(window.find("[data-mix-versions]").is_none());
+}
+
+/// What was opened over the panels goes first, wherever the focus is: what's
+/// picked under it stays picked.
+#[test]
+fn escape_puts_away_the_snapshots_and_the_steps_before_whats_picked() {
+    use dioxus::prelude::WritableExt as _;
+    let (_room, _studio, mut window, screen) = mixing();
+    window.in_runtime(|| {
+        screen.run_command(key_bindings::Command::MixVersions);
+        let mut steps = screen.status.steps_open;
+        steps.set(true);
+    });
+    settle(&mut window, 100.);
+    let there = |window: &headless_window::Headless| ["[data-mix-versions]", "[data-testid=steps]"].map(|list| window.find(list).is_some());
+    assert_eq!(there(&window), [true, true]);
+    let escape = || crate::keys::chord("Escape", false, false, false, false).expect("a key");
+    for (at, left) in [(200., [false, true]), (300., [false, false])] {
+        assert!(window.in_runtime(|| screen.key(escape(), false, false)));
+        settle(&mut window, at);
+        assert_eq!(there(&window), left);
+    }
 }
 
 #[test]

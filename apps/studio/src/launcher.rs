@@ -177,6 +177,9 @@ pub fn IgnitionHere(
     /// (Realtime: [`launcher_view::NoSetPanel`]); none: the arrangement.
     #[props(default)]
     no_set: Option<Element>,
+    /// A song open with no set: its name.
+    #[props(default)]
+    own_song: Option<String>,
 ) -> Element {
     use ignition_pages::pages::Pages;
     use launcher_model::ignition::{Ask, IN_THE_SONG};
@@ -295,9 +298,17 @@ pub fn IgnitionHere(
     }
     let settings = crate::screen::use_open_settings_on(&screen);
     let on_settings = move |()| settings.call(None);
+    let played = screen.clone();
+    let on_play = move |()| {
+        use song_arrangement::Ask;
+        let ask = if *playing.peek() { Ask::Pause } else { Ask::Play };
+        for action in crate::ignition_arrangement::transport_of(ask) {
+            played.run_action(action.into());
+        }
+    };
     let arrangement = wide.then(|| no_set.unwrap_or_else(|| rsx! { crate::ignition_arrangement::IgnitionArrangement {} }));
     rsx! {
-        Pages { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, venue, wire: Some(wire.into()), arrangement, output: output(), on_output, on_settings, playing: playing(), progress }
+        Pages { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, venue, wire: Some(wire.into()), arrangement, output: output(), on_output, on_settings, playing: playing(), progress, own_song, on_play }
     }
 }
 
@@ -1288,12 +1299,27 @@ pub fn LauncherPanel() -> Element {
     // Ignition's pages have their own foot, in the window's.
     let alone = at.read().app.is_its_view_alone();
     let page = if matches!(at.read().top(), Some(Opened::Realtime)) {
-        // Realtime here: no set, so no song's venue to show yet.
         let tab = at.read().tab().unwrap_or(Tab::Ignition);
-        let stage = crate::stage_pane::venue_named(&realtime_venue(&screen.project.read()));
+        // Ignition with a song opened on its own, or joined: shown as it is.
+        // Its name arrives as it's opened, and this is asked again then.
+        let name = screen.song_name.read().clone();
+        let song =
+            (alone && shown.is_none() && crate::lights_busk::has_a_song(&screen)).then(|| name.unwrap_or_else(|| "Shared song".to_owned()));
+        let project = screen.project.read();
+        let id = if song.is_some() {
+            show_import::pairing::venue_of(&project)
+        } else {
+            // Realtime: no set, so no song's venue to show yet.
+            Some(realtime_venue(&project))
+        };
+        let stage = id.as_deref().and_then(crate::stage_pane::venue_named);
         let here = stage.is_some();
+        // What the stage is, in words: the paired venue's name.
+        let venue = id.is_some().then(|| realtime_venue_name(&project));
+        let no_set = song.is_none().then(|| rsx! { launcher_view::NoSetPanel {} });
+        let unlit = song.is_some() && !crate::lights_busk::has_lights(&project);
         rsx! {
-            if here && makes_its_own_show(at.read().app, shown.as_ref()) {
+            if here && makes_its_own_show(at.read().app, shown.as_ref(), song.is_some()) {
                 RealtimeDefaults {}
             }
             IgnitionHere {
@@ -1304,12 +1330,17 @@ pub fn LauncherPanel() -> Element {
                         div { "data-home-stage": "realtime", style: "position:absolute; inset:0;",
                             crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
                         }
+                    } else if !unlit {
+                        div { class: "gn-no-stage", "data-home-stage": "none", "No venue" }
+                    }
+                    if unlit {
+                        crate::lights_busk::AddLights {}
                     }
                 },
-                // What the stage is, in words: the paired venue's name.
-                venue: Some(realtime_venue_name(&screen.project.read())),
+                venue,
                 wide: width() > launcher_view::PHONE_WIDTH,
-                no_set: rsx! { launcher_view::NoSetPanel {} },
+                no_set,
+                own_song: song,
             }
         }
     } else {
@@ -1695,11 +1726,12 @@ pub fn PlaceRailHere() -> Element {
 }
 
 /// Whether Realtime in `app` pairs its default venue and makes its desk, in
-/// the project open: Ignition with no set, where the project is its own. A
-/// song of the set `shown` keeps its venue and desk as they are, and so
-/// does what another app has open.
-fn makes_its_own_show(app: launcher_model::navigation::App, shown: Option<&SetlistId>) -> bool {
-    app.is_its_view_alone() && shown.is_none()
+/// the project open: Ignition with no set and no song, where the project is
+/// its own. A song of the set `shown` keeps its venue and desk as they are;
+/// so does a song opened on its own or joined (`has_a_song`), which Session
+/// may have open too, and what another app has open.
+fn makes_its_own_show(app: launcher_model::navigation::App, shown: Option<&SetlistId>, has_a_song: bool) -> bool {
+    app.is_its_view_alone() && shown.is_none() && !has_a_song
 }
 
 /// Where an app that is its view alone goes when the set its engine shows
@@ -1778,12 +1810,13 @@ mod starting {
     use setlist::SetlistId;
 
     #[test]
-    fn realtime_never_makes_a_desk_in_a_song_of_a_set() {
+    fn realtime_never_makes_a_desk_in_a_song() {
         use launcher_model::navigation::App;
         let sunday = SetlistId("sunday".into());
-        assert!(super::makes_its_own_show(App::Ignition, None));
-        assert!(!super::makes_its_own_show(App::Ignition, Some(&sunday)));
-        assert!(!super::makes_its_own_show(App::default(), None), "Studio's open project");
+        assert!(super::makes_its_own_show(App::Ignition, None, false));
+        assert!(!super::makes_its_own_show(App::Ignition, Some(&sunday), true));
+        assert!(!super::makes_its_own_show(App::Ignition, None, true), "a song opened on its own");
+        assert!(!super::makes_its_own_show(App::default(), None, false), "Studio's open project");
     }
 
     #[test]

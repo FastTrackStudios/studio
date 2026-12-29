@@ -139,7 +139,8 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     let place = ((columns[4] + 8.0, g.row - 14.0 * k), 26.0 * k);
     deck.knob(b, root, (id::OUTPUT, "Output", "dB"), place, number(1, true));
     LOOK.header(b, root, g.on, "Pitch", POWER);
-    LOOK.window(b, root, g.on, "Pitch");
+    let heading = LOOK.window(b, root, g.on, "Pitch");
+    LOOK.rest(b, heading, g.on);
     LOOK.footer(b, root, g.on);
     finish(b, g, root, above);
 }

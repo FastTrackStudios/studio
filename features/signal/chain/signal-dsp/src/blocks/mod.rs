@@ -27,6 +27,7 @@ use crate::block::{BlockProcessor, BuildContext, Unavailable};
 use crate::param::ParamSpec;
 use crate::state::BlockSpec;
 
+pub mod awaiting;
 pub mod cab;
 #[cfg(feature = "nam")]
 pub mod nam;
@@ -83,6 +84,9 @@ pub fn parameter_ids(name: &str, algorithm: Option<&str>) -> Option<Vec<&'static
 /// [`Unavailable`] when this build doesn't make it or its file is missing.
 pub fn build(name: &str, spec: &BlockSpec, cx: &BuildContext<'_>) -> Result<Box<dyn BlockProcessor>, Unavailable> {
     match name {
+        #[cfg(feature = "nam")]
+        "nam" if awaiting::no_file_yet(spec) => Ok(Box::new(awaiting::Awaiting(nam::PARAMS))),
+        "cab" if awaiting::no_file_yet(spec) => Ok(Box::new(awaiting::Awaiting(cab::PARAMS))),
         #[cfg(feature = "nam")]
         "nam" => Ok(Box::new(nam::Nam::from_bytes(
             &cx.asset_bytes(spec)?,

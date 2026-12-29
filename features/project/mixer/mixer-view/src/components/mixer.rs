@@ -191,6 +191,7 @@ pub fn MixerPanel(
     let look = ::theme::current::use_look();
     let width = super::strip::strip_width(&look);
     let hover = use_hook(mixer_canvas::Hover::new);
+    let mut hovered = use_signal(|| 0u64);
     let shown: Vec<(Track, bool, bool)> = track_list
         .iter()
         .enumerate()
@@ -210,7 +211,8 @@ pub fn MixerPanel(
             .enumerate()
             .map(|(i, (track, stepped, _))| {
                 let top = if *stepped { STEP_H } else { 0.0 };
-                let values = super::strip::strip_values(&look, track, (strip_h - top).max(1.0), Levels::default(), None);
+                let values = super::strip::strip_values(&look, track, (strip_h - top).max(1.0), Levels::default(), None)
+                    .text("ui.pressed", super::strip::pressed(&track.guid, drafts));
                 let step = stepped.then(|| {
                     let own = track.color.map(|c| ::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
                     let values = ::theme::pages::Values::new()
@@ -719,6 +721,7 @@ pub fn MixerPanel(
                 MeterFeed { levels }
             }
             MeterCopy { guids: shown.iter().map(|(track, ..)| track.guid.clone()).collect::<Vec<_>>(), meters: meters.clone() }
+            HoverCopy { hovered }
 
             super::touch::RideCopy { meters: meters.clone(), drafts, scene: super::touch::Shared(scene.clone()) }
 
@@ -789,6 +792,9 @@ pub fn MixerPanel(
                         let on = evt.element_coordinates();
                         let (x, y) = (on.x + scroll.get(), on.y);
                         hover.set(under(x, y).and_then(|(index, name, _)| Some((shown.get(index)?.0.guid.clone(), Control::named(name.as_deref()?)?.name()))));
+                        if *hovered.peek() != hover.changes() {
+                            hovered.set(hover.changes());
+                        }
                         // The tool hears where the pointer is (no button
                         // held: a drag's moves are its own): Enter types there.
                         if evt.held_buttons().is_empty() {
@@ -1263,6 +1269,7 @@ impl Typing {
             Entry::Volume => &["readout", "fader"],
             Entry::Pan => &["pan"],
             Entry::Trim => &["trim"],
+            Entry::Send(_) => &["send-level"],
             Entry::Name => &["name"],
             Entry::Notes => &["notes"],
         };
@@ -1423,6 +1430,15 @@ fn MeterCopy(guids: Vec<String>, meters: mixer_canvas::Meters) -> Element {
             },
         );
     }
+    rsx! {}
+}
+
+/// The pointer over another control: runs, and draws nothing. The window then
+/// asks the canvas for its new picture, which it does of a canvas the pointer
+/// is on, and of any once something ran; the pointer is on the surface.
+#[component]
+fn HoverCopy(hovered: ReadSignal<u64>) -> Element {
+    hovered();
     rsx! {}
 }
 
