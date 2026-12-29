@@ -446,7 +446,7 @@ pub struct Studio {
     prune_behind: bool,
     /// The loop range the transport had when this window came to its song:
     /// a stretch of the song before, never this one's.
-    left_loop: Option<transport::LoopRange>,
+    pub(crate) left_loop: Option<transport::LoopRange>,
     /// While a history step is open on this copy (an agent's batch, a
     /// script's run): the version it opened at, and when. Its steps are
     /// sent to everyone once, when it closes, so the engine takes the
