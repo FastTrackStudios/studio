@@ -1,10 +1,10 @@
-//! The Pro's parts, drawn with frame's kit and plain nodes: sections,
-//! ring knobs, toggles, segmented choices, cycling chips and meters. Each
-//! control drawn records which parameter it writes ([`Sheet`]).
+//! The parts of a Pro still in the old look, drawn with frame's kit and plain
+//! nodes: sections, ring knobs, toggles, file pickers and meters. Each control
+//! drawn records which parameter it writes ([`Sheet`]).
 
 use frame::document::proto::{CornerRadii, NodeId, TextAlign, Transform};
 use frame::surface::kit::{Place, draw};
-use frame::surface::proto::{Binding, ButtonMode, Condition, Control, ControlKind, Orientation, SlotRole};
+use frame::surface::proto::{Binding, ButtonMode, Control, ControlKind, Orientation, SlotRole};
 use frame::surface::widgets::Builder;
 use parameters::{Parameter, ParameterId, Unit};
 
@@ -142,20 +142,6 @@ impl Sheet {
         });
         parameter
     }
-
-    /// The parameter a control recorded at `address` shows.
-    ///
-    /// # Panics
-    /// An address nothing recorded.
-    pub fn shown(&self, address: &str) -> Parameter {
-        let address = self.address(address);
-        let c = self
-            .controls
-            .iter()
-            .find(|c| c.address == address)
-            .unwrap_or_else(|| panic!("nothing at {address}"));
-        c.shown.as_ref().map_or_else(|| c.parameter.clone(), |(p, _)| p.clone())
-    }
 }
 
 /// Move node `id` so its top-left is at `(x, y)` in its parent.
@@ -213,13 +199,6 @@ pub fn label(
 pub fn knob(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, short: &str, at: (f64, f64), size: f64) -> NodeId {
     let parameter = sheet.take(id);
     ring(b, sheet, parent, &parameter, id, short, at, size)
-}
-
-/// A second ring knob on a control already recorded at `address` (one
-/// the EQ graph draws too: the selected band's frequency).
-pub fn knob_again(b: &mut Builder<'_>, sheet: &Sheet, parent: NodeId, address: &str, short: &str, at: (f64, f64), size: f64) -> NodeId {
-    let parameter = sheet.shown(address);
-    ring(b, sheet, parent, &parameter, address, short, at, size)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -309,79 +288,6 @@ fn chip(b: &mut Builder<'_>, parent: NodeId, text: &str, (x, y, w, h): (f64, f64
     root
 }
 
-/// One segment per option of choice parameter `id`, `(x, y, w, h)` in all.
-pub fn segments(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, rect: (f64, f64, f64, f64), short: &[&str]) -> NodeId {
-    let parameter = sheet.take(id);
-    segments_of(b, &parameter, &sheet.address(id), parent, rect, short)
-}
-
-fn segments_of(
-    b: &mut Builder<'_>,
-    parameter: &Parameter,
-    address: &str,
-    parent: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    short: &[&str],
-) -> NodeId {
-    let Unit::Choice(names) = &parameter.unit else {
-        panic!("{address} isn't a choice")
-    };
-    let address = address.to_string();
-    let mut row = draw::frame(&parameter.name, x, y, w, h);
-    row.fills = vec![draw::solid(WELL)];
-    row.corner_radii = CornerRadii::uniform(4.0);
-    let row = b.add(parent, draw::stroked(row, LINE, 1.0));
-    let count = names.len();
-    let each = w / count as f64;
-    for (at, name) in names.iter().enumerate() {
-        let text = short.get(at).copied().unwrap_or(name.as_str());
-        let mut cell = draw::frame(name, at as f64 * each, 0.0, each, h);
-        cell.fills = vec![];
-        let cell = b.add(row, cell);
-        let mut lit = draw::rect("lit", 1.0, 1.0, each - 2.0, h - 2.0, draw::solid(&format!("{ACCENT}30")));
-        lit.corner_radii = CornerRadii::uniform(3.0);
-        let lit = b.add(cell, draw::stroked(lit, ACCENT, 1.0));
-        if at > 0 {
-            b.add(cell, draw::rect("rule", 0.0, 4.0, 1.0, h - 8.0, draw::solid(LINE)));
-        }
-        b.add(
-            cell,
-            draw::text("text", text, 0.0, (h - 11.0) / 2.0 - 1.0, each, 9.5, TEXT, TextAlign::Center),
-        );
-        let control = Control::new(ControlKind::Button {
-            mode: ButtonMode::Select {
-                index: at as u32,
-                count: count as u32,
-            },
-        })
-        .bound(Binding::param(address.clone()))
-        .slot(SlotRole::Led, lit.0);
-        b.controls.insert(cell, control);
-    }
-    row
-}
-
-/// A frame `(x, y, w, h)` that is a control of no value, shown only while
-/// choice `address` is one of `values`: everything in it hides, and stops
-/// taking the hand, with it (a page; one band's or one source's controls).
-/// What is drawn in it is placed in its own coordinates.
-pub fn shown_when(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    address: &str,
-    values: &[f64],
-) -> NodeId {
-    let mut frame = draw::frame(name, x, y, w, h);
-    frame.fills = vec![];
-    let id = b.add(parent, frame);
-    let mut control = Control::new(ControlKind::Readout);
-    control.show_if = Some(Condition::any_of(address.to_string(), values));
-    b.controls.insert(id, control);
-    id
-}
-
 /// A file picker at `(x, y, w, h)`: its label, the chosen file's name (the
 /// text param `<key>/name`) and a button invoking action `key`, which the
 /// panel answers with the files on offer.
@@ -410,95 +316,6 @@ pub fn file_picker(b: &mut Builder<'_>, parent: NodeId, key: &str, label: &str, 
     b.add(chip, draw::text("text", "Choose…", 0.0, 6.5, 94.0, 9.5, TEXT, TextAlign::Center));
     let press = Control::new(ControlKind::Button { mode: ButtonMode::Trigger }).bound(Binding::action(key.to_string()));
     b.controls.insert(chip, press);
-    root
-}
-
-/// One cell per option of choice parameter `id`, `columns` to a row,
-/// `(x, y, w, h)` in all: a choice too long for one row (the profiles, a
-/// band's styles).
-pub fn grid(
-    b: &mut Builder<'_>,
-    sheet: &mut Sheet,
-    parent: NodeId,
-    id: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    columns: usize,
-) -> NodeId {
-    let parameter = sheet.take(id);
-    let address = sheet.address(id);
-    let Unit::Choice(names) = &parameter.unit else {
-        panic!("{address} isn't a choice")
-    };
-    let mut well = draw::frame(&parameter.name, x, y, w, h);
-    well.fills = vec![draw::solid(WELL)];
-    well.corner_radii = CornerRadii::uniform(4.0);
-    let well = b.add(parent, draw::stroked(well, LINE, 1.0));
-    let count = names.len();
-    let rows = count.div_ceil(columns);
-    let (cw, ch) = (w / columns as f64, h / rows as f64);
-    for (at, name) in names.iter().enumerate() {
-        let (cx, cy) = ((at % columns) as f64 * cw, (at / columns) as f64 * ch);
-        let mut cell = draw::frame(name, cx, cy, cw, ch);
-        cell.fills = vec![];
-        let cell = b.add(well, cell);
-        let mut lit = draw::rect("lit", 1.0, 1.0, cw - 2.0, ch - 2.0, draw::solid(&format!("{ACCENT}30")));
-        lit.corner_radii = CornerRadii::uniform(3.0);
-        let lit = b.add(cell, draw::stroked(lit, ACCENT, 1.0));
-        b.add(
-            cell,
-            draw::text("text", name, 2.0, (ch - 11.0) / 2.0 - 1.0, cw - 4.0, 9.5, TEXT, TextAlign::Center),
-        );
-        let control = Control::new(ControlKind::Button {
-            mode: ButtonMode::Select {
-                index: at as u32,
-                count: count as u32,
-            },
-        })
-        .bound(Binding::param(address.clone()))
-        .slot(SlotRole::Led, lit.0);
-        b.controls.insert(cell, control);
-    }
-    well
-}
-
-/// A strip on a control already recorded at `address` (one shown in its
-/// own units: a note value by its name).
-pub fn strip_again(
-    b: &mut Builder<'_>,
-    sheet: &Sheet,
-    parent: NodeId,
-    address: &str,
-    legend: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-) -> NodeId {
-    let address = sheet.address(address);
-    let mut root = draw::frame(legend, x, y, w, h);
-    root.fills = vec![draw::solid(WELL)];
-    root.corner_radii = CornerRadii::uniform(4.0);
-    let root = b.add(parent, draw::stroked(root, LINE, 1.0));
-    let text_y = (h - 11.0) / 2.0 - 2.0;
-    let split = if legend.is_empty() { 0.0 } else { 58.0_f64.min(w * 0.4) };
-    if !legend.is_empty() {
-        b.add(
-            root,
-            draw::text("legend", legend, 8.0, text_y, split - 8.0, 8.5, DIM, TextAlign::Left),
-        );
-    }
-    let value = b.add(
-        root,
-        draw::text("value", "", split, text_y, w - split - 8.0, 9.5, TEXT, TextAlign::Right),
-    );
-    let track = b.add(root, draw::frame("track", 4.0, h - 4.0, w - 8.0, 2.0));
-    let mut thumb = draw::rect("thumb", 0.0, 0.0, 14.0, 2.0, draw::solid(ACCENT));
-    thumb.corner_radii = CornerRadii::uniform(1.0);
-    let thumb = b.add(track, thumb);
-    let control = Control::new(ControlKind::Fader {
-        orientation: Orientation::Horizontal,
-    })
-    .bound(Binding::param(address))
-    .slot(SlotRole::Thumb, thumb.0)
-    .slot(SlotRole::Value, value.0);
-    b.controls.insert(root, control);
     root
 }
 
@@ -585,114 +402,6 @@ pub const NOTES: [&str; 21] = [
 
 /// The host's tempo as a view reads it (`effect_face::TEMPO`).
 pub const TEMPO: &str = "@bpm";
-
-/// Note-value parameter `id` (an index into [`NOTES`]) recorded as drawn
-/// at its own address, shown as the note it is.
-pub fn note(sheet: &mut Sheet, id: &str) {
-    let parameter = sheet
-        .parameters
-        .iter()
-        .find(|p| matches!(&p.id, ParameterId::Name(n) if n == id))
-        .unwrap_or_else(|| panic!("no parameter {id}"))
-        .clone();
-    let shown = Parameter {
-        default: parameter.default,
-        ..Parameter::choice(ParameterId::name(id), &parameter.name, &NOTES)
-    };
-    sheet.map(id, id, shown, "");
-}
-
-/// What one of a lit picture's inputs reads instead of the address frame
-/// gave it: a control of the Pro, in the units the picture wants.
-pub enum Input {
-    At(String),
-}
-
-/// The lit picture placed at `root` (frame's `viz.delay_taps`,
-/// `viz.reverb_space`, `viz.mod_lfo`), each of its inputs (by the
-/// provider's or the shader's name) read as `input` says; an input it
-/// names none for is left as it is.
-pub fn rebind(b: &mut Builder<'_>, root: NodeId, input: impl Fn(&str) -> Option<Input>) {
-    use frame::document::proto::ShaderInputSource;
-    use frame::surface::proto::{CurveInput, InputSource};
-    let curve = |inputs: &mut Vec<CurveInput>| {
-        for each in inputs.iter_mut() {
-            match input(&each.name) {
-                Some(Input::At(addr)) => {
-                    each.source = InputSource::Param {
-                        addr: frame::surface::proto::ParamAddr::new(addr),
-                    }
-                }
-                None => {}
-            }
-        }
-    };
-    let mut stack = vec![root];
-    while let Some(id) = stack.pop() {
-        if let Some(control) = b.controls.get_mut(&id)
-            && let ControlKind::Curve { inputs, .. } = &mut control.kind
-        {
-            curve(inputs);
-        }
-        if let Some(n) = b.scene.node_mut(id) {
-            if let Some(fx) = n.shader.as_mut() {
-                for each in &mut fx.inputs {
-                    match &mut each.source {
-                        ShaderInputSource::Curve { inputs, .. } => curve(inputs),
-                        ShaderInputSource::Param { .. } => match input(&each.name) {
-                            Some(Input::At(addr)) => {
-                                each.source = ShaderInputSource::Param {
-                                    addr: frame::surface::proto::ParamAddr::new(addr),
-                                }
-                            }
-                            None => {}
-                        },
-                        _ => {}
-                    }
-                }
-            }
-            stack.extend(n.children.iter().copied());
-        }
-    }
-}
-
-/// The block's levels in and out (the chain's taps either side of it,
-/// streams `<ns>/in` and `<ns>/out`): two bars each, `tall`, from `(x, y)`.
-pub fn levels(b: &mut Builder<'_>, parent: NodeId, ns: &str, (x, y, tall): (f64, f64, f64)) {
-    let input = format!("{ns}/in");
-    let output = format!("{ns}/out");
-    let bars: [(&str, &str, Option<u8>, &str); 4] = [
-        ("IN", &input, Some(0), ACCENT),
-        ("", &input, Some(1), ACCENT),
-        ("OUT", &output, Some(0), AMBER),
-        ("", &output, Some(1), AMBER),
-    ];
-    let mut at = x;
-    for (name, stream, channel, color) in bars {
-        meter(b, parent, stream, channel, (at, y, 10.0, tall), color, false);
-        if !name.is_empty() {
-            label(b, parent, name, (at - 4.0, y + tall + 4.0, 40.0), 8.0, DIM, TextAlign::Left);
-        }
-        at += if channel == Some(0) { 13.0 } else { 30.0 };
-    }
-}
-
-/// One line per option of choice `address` (`lines[i]` for option `i`), at
-/// `rect`, each shown only while its option is chosen: a profile's voice.
-pub fn line_per_option(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    address: &str,
-    lines: &[&str],
-    (x, y, w): (f64, f64, f64),
-    size: f64,
-    color: &str,
-) {
-    for (at, text) in lines.iter().enumerate() {
-        let shown = shown_when(b, parent, &format!("line {at}"), (x, y, w, size + 6.0), address, &[at as f64]);
-        label(b, shown, text, (0.0, 0.0, w), size, color, TextAlign::Left);
-    }
-}
 
 /// The contract's parameter `id`, as it is.
 pub fn contract(sheet: &Sheet, id: &str) -> Parameter {
