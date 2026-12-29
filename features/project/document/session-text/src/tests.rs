@@ -1980,8 +1980,13 @@ fn bad_text_is_refused_with_where() {
     let error = refusal(&good.replace("\nitems ()", "\nitems (\n    {id 4, track 9, kind audio, at 0, length 1}\n)"));
     assert!(matches!(error.problem, Problem::NotKept { what: "item", .. }), "{error}");
 
-    let error = refusal(&good.replace("{id 1, name One}", "{id 1, name One, pan 3}"));
-    assert!(matches!(error.problem, Problem::NotKept { what: "track", .. }), "{error}");
+    // A number too far names itself, and how far it goes.
+    let track = |with: &str| refusal(&good.replace("{id 1, name One}", &format!("{{id 1, name One, {with}}}")));
+    let error = track("pan 3");
+    assert_eq!(error.line, track_line);
+    assert_eq!(error.problem.to_string(), "this track's pan is 3, and it goes from -1 to 1");
+    let error = track("gain 13.5dB").problem.to_string();
+    assert_eq!(error, "this track's gain is 13.50 dB, and it goes from -inf dB to 12.04 dB");
 
     let error = refusal("tracks ()\n");
     assert_eq!(error.problem, Problem::Missing { field: "version" });
@@ -3826,6 +3831,31 @@ effects (
     );
     let params = of(&from_text(&layered).expect("the layered file reads"));
     assert_eq!((params["1"], params["3"], params["4"]), (0.4, 0.0, 0.5));
+}
+
+/// Effects written twice for one track are refused as that, with both lines
+/// (a chain written by hand beside the track's own `effects`).
+#[test]
+fn a_tracks_effects_in_two_places_are_named() {
+    let text = to_text(&song());
+    let flat = text.lines().position(|line| line == "effects (").expect("its effects") as u32 + 2;
+    let chain = "{owner {track 1}, name \"Extra\", lanes ({name \"Main\", blocks ({id \"99\", kind {signal \"delay\"}})})}";
+    let error = refusal(&format!("{text}signal-chains (\n    {chain}\n)\n"));
+    assert_eq!(error.problem, Problem::EffectsTwice { first: flat }, "{error}");
+    assert_eq!(error.line as usize, text.lines().count() + 2, "{error}");
+}
+
+/// A chain that breaks a rule of its own says which.
+#[test]
+fn a_chain_refused_says_the_chains_reason() {
+    let good = to_text(&ProjectState::from_parts([Track::new(TrackId(1), "One")], []));
+    let layer = |id| format!("{{name \"Main\", blocks ({{id \"{id}\", kind {{signal \"delay\"}}}})}}");
+    let lanes = format!("{} {}", layer(7), layer(8));
+    let error = refusal(&format!(
+        "{good}signal-chains (\n    {{owner {{track 1}}, name \"One\", lanes ({lanes})}}\n)\n"
+    ));
+    assert!(matches!(error.problem, Problem::Refused { .. }), "{error}");
+    assert!(error.to_string().contains("Main"), "it names the layer: {error}");
 }
 
 #[test]
