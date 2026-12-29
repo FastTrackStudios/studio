@@ -327,6 +327,8 @@ struct Played {
     /// Held while text on the face is typed into: the window's own keys
     /// stand aside.
     typing: Option<keyboard_focus::Claim>,
+    /// The window's it's in: its hand is heard outside the runtime.
+    keyboard: keyboard_focus::Keyboard,
     /// What was done, until the drawing hands it on.
     heard: Heard,
     /// Has the drawing hand on what was done, and the window draw it.
@@ -342,6 +344,7 @@ impl Played {
             started: Instant::now(),
             pressed: (0.0, 0.0),
             typing: None,
+            keyboard: keyboard_focus::Keyboard::here(),
             heard: Heard::default(),
             update,
         }
@@ -357,7 +360,7 @@ impl Played {
         let t = self.t();
         let done = act(&mut self.hand, &mut self.panel, t);
         if self.panel.is_edited() {
-            self.typing.get_or_insert_with(keyboard_focus::claim);
+            self.typing.get_or_insert_with(|| self.keyboard.claim());
         } else {
             self.typing = None;
         }

@@ -12766,6 +12766,9 @@ dependencies = [
 [[package]]
 name = "keyboard-focus"
 version = "26.12.3"
+dependencies = [
+ "dioxus",
+]
 
 [[package]]
 name = "keyboard-types"
