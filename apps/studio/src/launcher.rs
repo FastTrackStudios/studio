@@ -854,6 +854,13 @@ pub fn LauncherPanel() -> Element {
             song,
         },
     );
+    // A phone's other computers: listed on its Home, and a song on one is a
+    // set of its own (a window has its chip, and shows the song itself).
+    let elsewhere = cfg!(feature = "phone").then(|| {
+        use_context_provider(|| launcher_view::AlsoOnHome(Callback::new(|()| rsx! { crate::machines::Computers {} })));
+        let known = crate::machines::use_known();
+        use_memo(move || crate::machines::as_a_set(&known.read()))
+    });
     let go = {
         let (screen, loader, editing) = (screen.clone(), loader.clone(), editing.clone());
         move |next: Where| {
@@ -865,6 +872,12 @@ pub fn LauncherPanel() -> Element {
                 Opened::Session(_) | Opened::Show(_) | Opened::Realtime => None,
             });
             match setlist {
+                // Nothing of it is on this device to read.
+                Some(setlist) if setlist.0 == elsewhere_view::SET => {
+                    loader.close();
+                    reads.set(std::collections::HashMap::new());
+                    order.set(elsewhere.and_then(|elsewhere| elsewhere.peek().clone()));
+                }
                 Some(setlist) if order.peek().as_ref().map(|order| &order.id) != Some(&setlist) => {
                     // The Overview from the setlist's own information,
                     // now; the songs' sessions after, the one shown first.
@@ -1125,6 +1138,23 @@ pub fn LauncherPanel() -> Element {
             }
         });
     }
+    // A song elsewhere came, or another there: shown, on the Session set's
+    // first page. Left: Home, where the computers are.
+    if let Some(elsewhere) = elsewhere {
+        let mut go = go.clone();
+        use_effect(move || {
+            let set = Opened::Setlist(SetlistId(elsewhere_view::SET.into()));
+            let here = at.peek().clone();
+            let home = Where::at(launcher_model::navigation::Place::Home).within(here.app);
+            let there = here.stack.contains(&set);
+            match elsewhere.read().is_some() {
+                true if there => go(here),
+                true => go(home.push(set).show_tab(Tab::Session)),
+                false if there => go(home),
+                false => {}
+            }
+        });
+    }
     // Live: the set showing is the one open, on the song showing.
     let current = screen.set.read().current;
     let shown = screen.platform.hub.as_ref().and_then(|hub| hub.borrow().sets().shown.clone());
@@ -1133,8 +1163,10 @@ pub fn LauncherPanel() -> Element {
         .as_ref()
         .filter(|order| Some(&order.id) == shown.as_ref())
         .and_then(|order| order.songs().get(at.read().song).map(|row| row.entry));
-    let live = showing.is_some() && showing == current;
-    let playing = shown.is_some() && order.read().as_ref().map(|order| &order.id) == shown.as_ref() && screen.transport.read().playing;
+    let away = order.read().as_ref().is_some_and(|order| order.id.0 == elsewhere_view::SET);
+    let live = away || showing.is_some() && showing == current;
+    let playing =
+        (away || shown.is_some() && order.read().as_ref().map(|order| &order.id) == shown.as_ref()) && screen.transport.read().playing;
     let guide = screen
         .platform
         .hub

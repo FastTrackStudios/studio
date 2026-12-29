@@ -48,6 +48,8 @@ pub fn control(control: &PatchesControl, command: Command) -> Result<Value, Stri
             "playing": control.playing(),
             "peak": control.take_peak(),
             "blocks": control.blocks(),
+            // The patch's own: the page adds its device's, which only it knows.
+            "round_trip_frames": control.latency(),
         })),
         Command::Heard => Ok(json!(control.heard())),
         // The page keeps its own profile.

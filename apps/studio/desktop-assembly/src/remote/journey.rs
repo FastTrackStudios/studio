@@ -3,7 +3,7 @@
 
 use std::{
     sync::{Arc, Mutex, PoisonError},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use home_link::desk::{self as line, Desk, Heard};
@@ -11,24 +11,14 @@ use home_machine::desk::{Answer, Ask, News, Offered, Open, Say};
 use iroh::{Endpoint, EndpointAddr, EndpointId};
 use iroh_carrier::{Traffic, Tunnels};
 use media::{MediaId, MediaPeaks};
-use sound_link::{
-    Line, Route,
-    away::{self, Ear, Mouth, listen},
-};
-use sound_stream::{Buffer, Counts, Depth, Hearing, Speaker, message::From, speaker};
+use sound_link::listening::{self, Listening};
+use sound_stream::{Buffer, Counts, Feed, Hearing, Moment, Packet, Speaker, speaker_at};
 use tokio::{runtime::Runtime, task::JoinHandle};
 
 use super::Remote;
 
 /// How long the sound waits here before it's heard.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Listens {
-    /// As little as the line allows.
-    #[default]
-    Mixing,
-    /// A second and a half, so nothing the line does is heard.
-    Closely,
-}
+pub type Listens = sound_link::listening::Listens;
 
 /// What comes, to whoever has the engine here. None of it waits long.
 pub trait Arrives: Send + Sync + 'static {
@@ -55,23 +45,43 @@ pub enum Way {
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Told {
     pub desk: Way,
-    /// The sound is coming.
-    pub sounds: bool,
-    pub direct: Option<bool>,
-    pub round_trip: Option<Duration>,
-    /// From home's engine making a frame to it being heard here.
-    pub delay: Option<Duration>,
-    pub counts: Counts,
-    /// Frames a second at home; not this device's, nothing can be heard.
-    pub rate: u32,
+    pub sound: listening::Told,
 }
 
-struct Shared {
-    told: Mutex<Told>,
-    listens: Mutex<Listens>,
+/// This device's loudspeakers: sound at any other rate is converted to theirs,
+/// and the window says so.
+struct Room {
     arrives: Arc<dyn Arrives>,
-    /// This device's own frames a second.
     rate: u32,
+}
+
+struct Player {
+    feed: Feed,
+    hearing: Hearing,
+}
+
+impl listening::Room for Room {
+    type Player = Player;
+
+    fn player(&self, rate: u32, buffer: Buffer) -> Option<Player> {
+        let (feed, speaker, hearing) = speaker_at(rate, self.rate, buffer);
+        self.arrives.sounds(speaker, hearing.clone());
+        Some(Player { feed, hearing })
+    }
+}
+
+impl listening::Player for Player {
+    fn give(&mut self, packet: Packet) {
+        self.feed.give(packet);
+    }
+
+    fn set_buffer(&mut self, buffer: Buffer) {
+        self.feed.set_buffer(buffer);
+    }
+
+    fn heard(&self) -> (Option<Moment>, Counts) {
+        (self.hearing.moment(), self.hearing.counts().0)
+    }
 }
 
 /// Dropping it is leaving.
@@ -79,7 +89,9 @@ pub struct Journey {
     runtime: Arc<Runtime>,
     desk: Arc<Desk>,
     tunnels: Tunnels,
-    shared: Arc<Shared>,
+    arrives: Arc<dyn Arrives>,
+    listening: Arc<Listening>,
+    rate: u32,
     endpoint: Endpoint,
     home: EndpointAddr,
     sound: Mutex<Option<JoinHandle<()>>>,
@@ -112,19 +124,15 @@ impl Remote {
                 Heard::Down => {}
             })
         };
-        let shared = Arc::new(Shared {
-            told: Mutex::default(),
-            listens: Mutex::new(listens),
-            arrives,
-            rate,
-        });
         let journey = Journey {
             desk: Arc::new(Desk::open(endpoint.clone(), home.clone(), hear)),
             tunnels: Tunnels::new(endpoint.clone(), home.clone(), Traffic::default()),
             endpoint,
             home,
             sound: Mutex::default(),
-            shared,
+            arrives,
+            listening: Arc::new(Listening::new(listens)),
+            rate,
             runtime: Arc::clone(&runtime),
         };
         Ok(journey)
@@ -142,8 +150,12 @@ impl Journey {
     /// meanwhile, so not before there's something to hear.
     pub fn hear(&self) {
         self.sound.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(|| {
-            self.runtime
-                .spawn(sound(self.endpoint.clone(), self.home.clone(), Arc::clone(&self.shared)))
+            let room = Room {
+                arrives: Arc::clone(&self.arrives),
+                rate: self.rate,
+            };
+            let hears = listening::keep(self.endpoint.clone(), self.home.clone(), room, Arc::clone(&self.listening));
+            self.runtime.spawn(hears)
         });
     }
 
@@ -155,7 +167,7 @@ impl Journey {
     /// Ask what `media` looks like: told to [`Arrives::shows`], roughly at
     /// first and then finely.
     pub fn look_at(&self, media: &MediaId) {
-        let (desk, shared, media) = (Arc::clone(&self.desk), Arc::clone(&self.shared), media.clone());
+        let (desk, arrives, media) = (Arc::clone(&self.desk), Arc::clone(&self.arrives), media.clone());
         self.runtime.spawn(async move {
             for fine in [false, true] {
                 let ask = Ask::Peaks {
@@ -163,13 +175,13 @@ impl Journey {
                     fine,
                 };
                 match desk.ask(ask).await {
-                    Ok(Answer::Peaks(Some(peaks))) => shared.arrives.shows(media.clone(), Some(peaks.unpacked())),
+                    Ok(Answer::Peaks(Some(peaks))) => arrives.shows(media.clone(), Some(peaks.unpacked())),
                     _ if fine => {}
                     _ => {
                         // Home is still working it out, or away: asked again
                         // when it's next looked at.
                         tokio::time::sleep(LOOKS_AGAIN).await;
-                        shared.arrives.shows(media.clone(), None);
+                        arrives.shows(media.clone(), None);
                         return;
                     }
                 }
@@ -205,18 +217,20 @@ impl Journey {
     }
 
     pub fn listen(&self, listens: Listens) {
-        *self.shared.listens.lock().unwrap_or_else(PoisonError::into_inner) = listens;
+        self.listening.choose(listens);
     }
 
     #[must_use]
     pub fn told(&self) -> Told {
-        let mut told = *self.shared.told.lock().unwrap_or_else(PoisonError::into_inner);
-        told.desk = match self.desk.way() {
+        let desk = match self.desk.way() {
             line::Way::Trying => Way::Trying,
             line::Way::Up => Way::Up,
             line::Way::NotLetIn => Way::NotLetIn,
         };
-        told
+        Told {
+            desk,
+            sound: self.listening.told(),
+        }
     }
 }
 
@@ -229,119 +243,3 @@ impl Drop for Journey {
 }
 
 const LOOKS_AGAIN: Duration = Duration::from_secs(1);
-
-impl Shared {
-    fn buffer(&self, round_trip: Duration) -> Buffer {
-        match *self.listens.lock().unwrap_or_else(PoisonError::into_inner) {
-            Listens::Mixing => Buffer::mixing(self.rate, round_trip),
-            Listens::Closely => Buffer::listening(self.rate),
-        }
-    }
-
-    fn told(&self, tell: impl FnOnce(&mut Told)) {
-        tell(&mut self.told.lock().unwrap_or_else(PoisonError::into_inner));
-    }
-}
-
-/// Listen for as long as it's asked for: one line after another, one speaker
-/// all along, so what the last line brought is played while the next one
-/// comes, and that one begins where it ended.
-async fn sound(endpoint: Endpoint, home: EndpointAddr, shared: Arc<Shared>) {
-    let mut playing: Option<Playing> = None;
-    let mut wait = AT_FIRST;
-    loop {
-        let since = playing.as_ref().map_or(0, |playing| playing.next);
-        let from = |round_trip| From {
-            back_ms: (shared.buffer(round_trip).least as u64 * 1_000 / u64::from(shared.rate.max(1))) as u32,
-            since,
-        };
-        match listen(&endpoint, home.clone(), Depth::default(), from).await {
-            Ok((ear, mouth)) if ear.rate() != shared.rate => {
-                // Nothing is resampled in secret: whoever listens is told.
-                shared.told(|told| told.rate = ear.rate());
-                drop((ear, mouth));
-                wait = AT_MOST;
-            }
-            Ok((ear, mouth)) => {
-                let playing = playing.get_or_insert_with(|| {
-                    let buffer = shared.buffer(ear.line().map_or(Duration::ZERO, |line| line.round_trip));
-                    let (feed, speaker, hearing) = speaker(ear.rate(), buffer);
-                    shared.arrives.sounds(speaker, hearing.clone());
-                    Playing { feed, hearing, next: 0 }
-                });
-                shared.told(|told| (told.rate, told.sounds) = (ear.rate(), true));
-                hear(ear, mouth, playing, &shared).await;
-                shared.told(|told| (told.sounds, told.direct, told.round_trip, told.delay) = (false, None, None, None));
-                wait = AT_FIRST;
-            }
-            Err(why) => tracing::debug!(%why, "no sound from that machine yet"),
-        }
-        tokio::time::sleep(wait).await;
-        wait = (wait * 2).min(AT_MOST);
-    }
-}
-
-const AT_FIRST: Duration = Duration::from_millis(250);
-const AT_MOST: Duration = Duration::from_secs(5);
-
-struct Playing {
-    feed: sound_stream::Feed,
-    hearing: Hearing,
-    /// Home's frame that comes next.
-    next: u64,
-}
-
-/// How often home is told what's heard, and its clock is asked for.
-const TELLS: Duration = Duration::from_millis(500);
-
-/// One line, until it ends.
-async fn hear(mut ear: Ear, mut mouth: Mouth, playing: &mut Playing, shared: &Shared) {
-    let mut tells = tokio::time::interval(TELLS);
-    let mut asked = (0_u32, Instant::now());
-    let mut buffer = None;
-    loop {
-        tokio::select! {
-            heard = ear.next() => match heard {
-                Ok(Some(away::Heard::Sound(packet))) => {
-                    playing.next = packet.end();
-                    playing.feed.give(packet);
-                }
-                Ok(Some(away::Heard::Clock { number, clock })) if number == asked.0 => {
-                    let half = asked.1.elapsed() / 2;
-                    let made = clock + (half.as_secs_f64() * f64::from(ear.rate())) as u64;
-                    let behind = playing.hearing.moment().map(|moment| made.saturating_sub(moment.clock));
-                    let delay = behind.map(|frames| Duration::from_secs_f64(frames as f64 / f64::from(ear.rate())));
-                    shared.told(|told| told.delay = delay);
-                }
-                Ok(Some(_)) => {}
-                Ok(None) => return,
-                Err(why) => {
-                    tracing::info!(%why, "the sound from that machine stopped: it's asked for again");
-                    return;
-                }
-            },
-            _ = tells.tick() => {
-                let line = ear.line();
-                shared.told(|told| {
-                    told.direct = line.map(|Line { route, .. }| route == Route::Direct);
-                    told.round_trip = line.map(|line| line.round_trip);
-                    told.counts = playing.hearing.counts().0;
-                });
-                // The buffer is as long as was chosen, if that has changed.
-                let chosen = *shared.listens.lock().unwrap_or_else(PoisonError::into_inner);
-                if buffer.replace(chosen).is_some_and(|before| before != chosen) {
-                    playing.feed.set_buffer(shared.buffer(line.map_or(Duration::ZERO, |line| line.round_trip)));
-                }
-                asked = (asked.0.wrapping_add(1), Instant::now());
-                if mouth.ask(asked.0).await.is_err() {
-                    return;
-                }
-                if let Some(moment) = playing.hearing.moment()
-                    && mouth.heard(moment.clock).await.is_err()
-                {
-                    return;
-                }
-            }
-        }
-    }
-}

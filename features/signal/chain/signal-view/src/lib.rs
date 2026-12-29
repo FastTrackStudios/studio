@@ -77,8 +77,7 @@ pub struct Live {
 #[derive(Clone, Copy)]
 pub struct LiveTaps(pub ReadSignal<Live>);
 
-/// A block's feeds: each one's name and its values.
-pub type Feeds = Vec<(String, Vec<f64>)>;
+use effect_panel::window::Feeds;
 
 /// The way to a block's own feeds (its bands' moving gains, its spectra), as
 /// context, for a host with an engine. Asked by each panel drawn, for its
@@ -89,6 +88,15 @@ pub struct ReadFeeds {
     pub of: Callback<String, Option<Feeds>>,
     /// Moves each time the feeds are worth reading again.
     pub beat: ReadSignal<u64>,
+}
+
+impl ReadFeeds {
+    /// `block`'s feeds now; whoever asks is run again on the next beat, also
+    /// when there are none (its effect may still be being made).
+    fn now(&self, block: &str) -> Feeds {
+        let _ = self.beat.read();
+        self.of.call(block.to_string()).unwrap_or_default()
+    }
 }
 
 /// Every chain gesture there is, and its binding; one the editor can't do
@@ -709,6 +717,36 @@ fn BlockFace(
     let on_bypass = use_callback(move |bypass: bool| {
         let _ = execute.call(edit::bypass_block(whose, &bypass_layer, &bypass_id, bypass));
     });
+    let (fed, processor, at) = (block.id.clone(), block.processor.clone(), block.index as usize);
+    let live = use_callback(move |()| {
+        let readings = meters.read();
+        let mut feeds = readings.as_ref().map(panel_feeds).unwrap_or_default();
+        if processor == "fts:de-esser"
+            && let Some(readings) = readings.as_ref()
+        {
+            feeds.push(("spectrum".into(), readings.spectrum_db.iter().copied().map(f64::from).collect()));
+        }
+        if let Some(read) = own_feeds {
+            for (name, values) in read.now(&fed) {
+                // The compressor's own readings say its levels already.
+                if !feeds.iter().any(|(fed, _)| *fed == name) {
+                    feeds.push((name, values));
+                }
+            }
+        }
+        // The chain's taps either side of the block: its levels in and out,
+        // for any effect (the compressor's own readings say them already).
+        if !feeds.iter().any(|(name, _)| name == "input")
+            && let Some(live) = taps
+        {
+            let live = live.0.read();
+            if let (Some(into), Some(out)) = (live.levels.get(at), live.levels.get(at + 1)) {
+                feeds.push(("input".into(), vec![f64::from(*into); 2]));
+                feeds.push(("output".into(), vec![f64::from(*out); 2]));
+            }
+        }
+        feeds
+    });
     // A built-in effect with a Pro in the faces library: its panel is the
     // Pro or the face the block chose, drawn by frame.
     let faces = try_use_context::<effect_panel::window::Faces>();
@@ -727,40 +765,11 @@ fn BlockFace(
             .is_some_and(|(faces, effect)| faces.library.read().is_ok_and(|l| l.pro(effect).is_some()));
     if packaged && let Some(effect) = effect {
         let held = panel_held(&block);
-        let mut feeds = meters.read().as_ref().map(panel_feeds).unwrap_or_default();
-        if block.processor == "fts:de-esser"
-            && let Some(readings) = meters.read().as_ref()
-        {
-            feeds.push(("spectrum".into(), readings.spectrum_db.iter().copied().map(f64::from).collect()));
-        }
-        // The chain's taps either side of the block: its levels in and out,
-        // for any effect (the compressor's own readings say them already).
-        if let Some(read) = own_feeds {
-            // Before its feeds: a panel drawn while its effect is still being
-            // made has none, and is drawn again on the next beat.
-            let _ = read.beat.read();
-            for (name, values) in read.of.call(block.id.clone()).unwrap_or_default() {
-                // The compressor's own readings say its levels already.
-                if !feeds.iter().any(|(fed, _)| *fed == name) {
-                    feeds.push((name, values));
-                }
-            }
-        }
-        if !feeds.iter().any(|(name, _)| name == "input")
-            && let Some(live) = taps
-        {
-            let levels = live.0.read().levels.clone();
-            let at = block.index as usize;
-            if let (Some(into), Some(out)) = (levels.get(at), levels.get(at + 1)) {
-                feeds.push(("input".into(), vec![f64::from(*into); 2]));
-                feeds.push(("output".into(), vec![f64::from(*out); 2]));
-            }
-        }
         let (layer, id) = (layer.clone(), block.id.clone());
         let on_change = move |changes: Vec<effect_panel::Change>| send_panel_changes(execute, whose, &layer, &id, changes);
         return rsx! {
             div { style: if floating { "width:100%; height:100%; min-width:0; min-height:0;" } else { "width:900px; max-width:100%; height:620px;" },
-                effect_panel::window::EffectPanel { slot:block.id.clone(),effect, held, face: block.view.clone(), feeds, files: effect_face::Files { asset: block.asset.clone(), state: block.state.clone() }, on_change, on_hold }
+                effect_panel::window::EffectPanel { slot:block.id.clone(),effect, held, face: block.view.clone(), live, files: effect_face::Files { asset: block.asset.clone(), state: block.state.clone() }, on_change, on_hold }
             }
         };
     }
@@ -816,8 +825,8 @@ fn panel_edit(whose: ChainOwner, layer: &str, id: &str, changes: Vec<effect_pane
             effect_panel::Change::Face(face) => edit::set_face(whose, layer, id, face),
             effect_panel::Change::Asset(path) => edit::set_asset(whose, layer, id, path),
             effect_panel::Change::State(state) => edit::set_state(whose, layer, id, state),
-            // The panel's own question: it never reaches a host.
-            effect_panel::Change::Pick(_) => continue,
+            // The panel's own questions, and the window's: they change no block.
+            effect_panel::Change::Pick(_) | effect_panel::Change::Ask(_) => continue,
         });
     }
     if !writes.is_empty() {

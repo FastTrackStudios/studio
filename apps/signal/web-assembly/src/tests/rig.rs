@@ -134,3 +134,17 @@ fn a_profile_plays_its_patches_switched_and_changed_by_command() {
     let state = command::control(&control, Command::State).unwrap();
     assert_eq!(state["playing"], "drive/drive");
 }
+
+/// The rig says how late its patch is; the page adds the browser's part.
+#[test]
+fn the_state_says_how_late_the_patch_is() {
+    for (on, late) in [(1.0, 47), (0.0, 0)] {
+        let mut limiter = Block::signal("limiter", "limiter");
+        limiter.params.insert("true_peak".into(), on);
+        let mut rig = WebRig::load(&one(limiter), Arc::new(Assets::default()), RATE, QUANTUM).unwrap();
+        let control = rig.control().clone();
+        play(&mut rig, &input(480));
+        let state = command::control(&control, Command::State).unwrap();
+        assert_eq!(state["round_trip_frames"], late);
+    }
+}

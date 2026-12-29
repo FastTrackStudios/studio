@@ -1,6 +1,9 @@
 //! The brickwall limiter on the engine: `dynamics-dsp`'s [`Limiter`] as a
-//! [`processor::Processor`], ports `in` and `out` (stereo sound), latency
-//! none (its attack is instant, with no look-ahead).
+//! [`processor::Processor`], ports `in` and `out` (stereo sound). With its
+//! true-peak switch off it has no latency (its attack is instant); with it
+//! on, the look-ahead that holds the peaks between samples
+//! ([`true_peak::LATENCY`]). In a graph, turning the switch waits until the
+//! graph compensates the new latency; an envelope can't turn it.
 //!
 //! A controller/processor pair. Its parameters are the `limiter` contract's
 //! (`limiter::parameters()`; a parameter's place there is its number on an
@@ -11,7 +14,7 @@
 //! `6985ad98f`). Nothing a setting does allocates.
 
 use audio::Audio;
-use dynamics_dsp::limiter::{Limiter as Engine, Settings};
+use dynamics_dsp::limiter::{Limiter as Engine, Settings, true_peak};
 use limiter::{PARAMETER_COUNT, id};
 use parameters::{Automated, Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
@@ -76,6 +79,12 @@ pub fn settings(values: &Values) -> Settings {
     }
 }
 
+/// The latency `values` ask for, frames.
+#[must_use]
+pub fn latency_of(values: &Values) -> u32 {
+    if settings(values).true_peak { true_peak::LATENCY as u32 } else { 0 }
+}
+
 /// Why a parameter wasn't set.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum LimiterError {
@@ -94,6 +103,10 @@ pub struct Limiter {
     #[control]
     held: (Values, Vec<Parameter>),
     limiter: Box<Engine>,
+    /// The values last taken, and the latency a graph compensates (`None`
+    /// run by hand: the switch is heard at once).
+    taken: Values,
+    granted: Option<u32>,
     /// The block in `f64`, left and right.
     left: Vec<f64>,
     right: Vec<f64>,
@@ -123,6 +136,8 @@ impl Limiter {
         Limiter::pair(
             (values, limiter::parameters()),
             Box::new(engine),
+            values,
+            None,
             vec![0.0; frames],
             vec![0.0; frames],
             Automated::new(limiter::parameters()),
@@ -191,6 +206,32 @@ impl LimiterController {
     pub fn values(&self) -> Values {
         self.held.lock().0
     }
+
+    /// The latency the values as last set ask for.
+    #[must_use]
+    pub fn latency(&self) -> u32 {
+        latency_of(&self.held.lock().0)
+    }
+
+    /// The most latency it can have: with the true-peak switch on.
+    #[must_use]
+    pub const fn most_latency(&self) -> u32 {
+        true_peak::LATENCY as u32
+    }
+}
+
+impl LimiterProcessor {
+    /// Play the values last taken: in a graph, the true-peak switch waits
+    /// until its latency is the one granted.
+    fn follow(&mut self) {
+        let mut settings = settings(&self.taken);
+        if self.granted.is_some_and(|frames| frames != latency_of(&self.taken)) {
+            settings.true_peak = self.limiter.settings().true_peak;
+        }
+        if self.limiter.settings() != settings {
+            self.limiter.set_settings(settings);
+        }
+    }
 }
 
 impl Processor for LimiterProcessor {
@@ -206,6 +247,15 @@ impl Processor for LimiterProcessor {
         PORTS
     }
 
+    fn latency(&self) -> u32 {
+        self.limiter.latency() as u32
+    }
+
+    fn compensate(&mut self, frames: u32) {
+        self.granted = Some(frames);
+        self.follow();
+    }
+
     fn automate(&mut self, _at: u64, index: u32, value: f64) {
         self.automated.hold(index, value);
     }
@@ -217,12 +267,11 @@ impl Processor for LimiterProcessor {
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         if self.values.updated() | self.automated.moved() {
-            let mut values = *self.values.read();
-            self.automated.over(&mut values.0, |_| true);
-            let settings = settings(&values);
-            if self.limiter.settings() != settings {
-                self.limiter.set_settings(settings);
-            }
+            self.taken = *self.values.read();
+            // The switch moves the latency, and waits for the graph: not from an envelope.
+            let latency = latency_of(&self.taken);
+            self.automated.over(&mut self.taken.0, |next| latency_of(&Values(*next)) == latency);
+            self.follow();
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
             return;

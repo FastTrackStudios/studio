@@ -278,7 +278,13 @@ impl Playout {
     /// `packet` arrived: in the order it was sent.
     pub fn arrive(&mut self, packet: Packet) {
         if let Some(next) = self.next {
-            self.counts.lost += packet.clock.saturating_sub(next);
+            let lost = packet.clock.saturating_sub(next);
+            self.counts.lost += lost;
+            // What's from before so long a gap is of no use to anyone.
+            if lost > self.buffer.most as u64 {
+                self.counts.skipped += self.leave_out(self.held) as u64;
+                self.playing = false;
+            }
         }
         self.next = Some(packet.end());
         if packet.frames() == 0 {
@@ -294,6 +300,15 @@ impl Playout {
         self.queue.push_back(Held { packet, silent });
         if self.held > self.buffer.most.max(self.buffer.least) {
             let behind = self.held - self.buffer.least;
+            self.counts.skipped += self.leave_out(behind) as u64;
+        }
+    }
+
+    /// `frames` came since the device last asked. More than would ever be
+    /// held: it was closed (a call), and goes on where home is now.
+    pub fn asked_after(&mut self, frames: usize) {
+        if frames > self.buffer.most.max(self.buffer.least) {
+            let behind = self.held.saturating_sub(self.buffer.least);
             self.counts.skipped += self.leave_out(behind) as u64;
         }
     }

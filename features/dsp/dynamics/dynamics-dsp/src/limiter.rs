@@ -10,6 +10,10 @@
 //! nice-plug's `process`. Gains are worked out in `f64` here where the
 //! shell used nice-plug's `f32` `db_to_gain`.
 //!
+//! With [`Settings::true_peak`] on, a short look-ahead stage after that
+//! ([`true_peak`]) holds what a converter draws between the samples under
+//! the ceiling as well; without it the limiter has no latency.
+//!
 //! No allocation anywhere: the state is two channels of a few numbers.
 
 use dsp_core::Glide;
@@ -26,8 +30,8 @@ pub struct Settings {
     pub release_ms: f64,
     /// The ceiling stage: 0 a transparent hard clip, 1 the sine shaper.
     pub character: f64,
-    /// Detect inter-sample peaks (a 4-point estimate), so the ceiling holds
-    /// in dBTP.
+    /// The ceiling holds between the samples too (dBTP), for
+    /// [`true_peak::LATENCY`] frames of look-ahead.
     pub true_peak: bool,
 }
 
@@ -84,6 +88,7 @@ struct Channel {
     envelope: f64,
     clip: GoldenClip,
     isp: IspEstimator,
+    true_peak: true_peak::TruePeak,
 }
 
 impl Channel {
@@ -92,6 +97,7 @@ impl Channel {
             envelope: 1.0,
             clip: GoldenClip::new(),
             isp: IspEstimator::default(),
+            true_peak: true_peak::TruePeak::new(),
         }
     }
 
@@ -99,6 +105,7 @@ impl Channel {
         self.envelope = 1.0;
         self.clip.reset();
         self.isp.reset();
+        self.true_peak.reset();
     }
 
     /// One sample already in the ceiling's domain (|1| is the ceiling);
@@ -159,6 +166,12 @@ impl Limiter {
         limiter
     }
 
+    /// How many frames it delays the sound by with the settings as set.
+    #[must_use]
+    pub const fn latency(&self) -> usize {
+        if self.settings.true_peak { true_peak::LATENCY } else { 0 }
+    }
+
     /// The settings as set.
     #[must_use]
     pub const fn settings(&self) -> Settings {
@@ -167,6 +180,12 @@ impl Limiter {
 
     /// Take `settings` from the next sample on.
     pub fn set_settings(&mut self, settings: Settings) {
+        if settings.true_peak != self.settings.true_peak {
+            // What it held when it was last switched off is long gone.
+            for channel in &mut self.channels {
+                channel.true_peak.reset();
+            }
+        }
         self.settings = settings;
         self.in_gain = gain(settings.input_db);
         self.ceiling = gain(settings.ceiling_db);
@@ -203,8 +222,14 @@ impl Limiter {
                 } else {
                     1.0 / inv_ceiling
                 };
-                *sample = channel.tick(normalized, self.release_coeff, character, true_peak) * ceiling;
+                let mut played = channel.tick(normalized, self.release_coeff, character, true_peak);
                 deepest = deepest.min(channel.envelope);
+                if true_peak {
+                    let (held, gain) = channel.true_peak.tick(played, self.release_coeff);
+                    played = held;
+                    deepest = deepest.min(channel.envelope * gain);
+                }
+                *sample = played * ceiling;
             }
         }
         self.gain_reduction_db = if deepest > 0.0 { -20.0 * deepest.log10() } else { 0.0 };
@@ -277,3 +302,4 @@ mod tests {
     }
 }
 pub mod master;
+pub mod true_peak;

@@ -6,6 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use dioxus::prelude::*;
+use elsewhere_view::{Do, Known};
 use launcher_model::device_mode::DeviceMode;
 use launcher_model::navigation::Tab;
 use launcher_model::{RowKind, RunningOrder};
@@ -16,6 +17,7 @@ use show_position::SongOf;
 use timeline_view_model::Edit;
 use view_shell::Source;
 
+use crate::elsewhere::{LineTo, SongThere};
 use crate::session_view::{Keep, Played, SessionSource};
 use crate::show::now_ms;
 
@@ -80,12 +82,21 @@ fn save(unsaved: &Unsaved, keep: Option<&Keep>) {
 }
 
 #[component]
-pub fn TouchedSession(tab: Tab, project: ProjectState, song: SongOf, played: Played, touch: Touched) -> Element {
+pub fn TouchedSession(
+    tab: Tab,
+    project: ProjectState,
+    song: SongOf,
+    played: Played,
+    touch: Touched,
+    there: Option<SongThere>,
+    line: Option<LineTo>,
+) -> Element {
     let unsaved = use_hook(Unsaved::default);
     // The latest props, for what outlives a render (the frames, the save).
     let latest = use_hook(|| Rc::new(RefCell::new(played.clone())));
     *latest.borrow_mut() = played.clone();
-    let source = use_hook({
+    // The page's own song, or the one on another computer: that one keeps itself, and its undo.
+    let own = use_hook({
         let unsaved = unsaved.clone();
         let (project, song, played) = (project.clone(), song.clone(), played.clone());
         move || {
@@ -104,8 +115,12 @@ pub fn TouchedSession(tab: Tab, project: ProjectState, song: SongOf, played: Pla
             )))
         }
     });
+    let source: Rc<RefCell<dyn Source>> = match &there {
+        Some(there) => there.song.clone(),
+        None => own.clone(),
+    };
     let history = use_hook(|| Rc::new(RefCell::new(History::default())));
-    let mut shown = use_signal(|| project.clone());
+    let mut shown = use_signal(|| source.borrow().project().clone());
     let mut playhead = use_signal(|| source.borrow().playhead(now_ms()));
     let mut playing = use_signal(|| source.borrow().shown().playing);
     let mut looping = use_signal(|| false);
@@ -124,17 +139,18 @@ pub fn TouchedSession(tab: Tab, project: ProjectState, song: SongOf, played: Pla
     if *handed.borrow() != project {
         *handed.borrow_mut() = project.clone();
         if unsaved.borrow().is_none() && *shown.peek() != project {
-            source.borrow_mut().read_again(project.clone());
+            own.borrow_mut().read_again(project.clone());
             *history.borrow_mut() = History::default();
             shown.set(project.clone());
         }
     }
     use_future({
-        let (source, unsaved, latest) = (source.clone(), unsaved.clone(), latest.clone());
+        let (source, unsaved, latest, there) = (source.clone(), unsaved.clone(), latest.clone(), there.clone());
         move || {
-            let (source, unsaved, latest) = (source.clone(), unsaved.clone(), latest.clone());
+            let (source, unsaved, latest, there) = (source.clone(), unsaved.clone(), latest.clone(), there.clone());
             async move {
                 let metered = Cell::new(0.0);
+                let mut version = None;
                 loop {
                     crate::browser::next_frame().await;
                     let now = now_ms();
@@ -142,6 +158,12 @@ pub fn TouchedSession(tab: Tab, project: ProjectState, song: SongOf, played: Pla
                     let (at, on) = (source.borrow().playhead(now), source.borrow().shown());
                     if (*playhead.peek() - at).abs() > 1e-4 {
                         playhead.set(at);
+                    }
+                    // Changed by whoever else is in it.
+                    let now_at = there.as_ref().map(|there| there.song.borrow().version());
+                    if version != now_at {
+                        version = now_at;
+                        shown.set(source.borrow().project().clone());
                     }
                     if *playing.peek() != on.playing {
                         playing.set(on.playing);
@@ -188,15 +210,26 @@ pub fn TouchedSession(tab: Tab, project: ProjectState, song: SongOf, played: Pla
         }
     });
     let undo = use_callback({
-        let (source, history) = (source.clone(), history.clone());
+        let (source, history, there) = (source.clone(), history.clone(), there.clone());
         move |back: bool| {
+            if let Some(there) = &there {
+                // Nothing left to take back: nothing happens.
+                let _ = there.song.borrow_mut().step(back);
+                return;
+            }
             let actions = history.borrow_mut().step(back);
             if !actions.is_empty() && source.borrow_mut().execute(Edit::Together(actions), now_ms()).is_ok() {
                 shown.set(source.borrow().project().clone());
             }
         }
     });
-    let held = use_callback(move |on: bool| history.borrow_mut().hold(on));
+    let held = use_callback({
+        let there = there.clone();
+        move |on: bool| match &there {
+            Some(there) => there.song.borrow().hold(on),
+            None => history.borrow_mut().hold(on),
+        }
+    });
     let on_open = touch.on_open;
     let go = use_callback(move |n: usize| on_open.call(n));
     let recording = use_signal(|| false);
@@ -218,7 +251,24 @@ pub fn TouchedSession(tab: Tab, project: ProjectState, song: SongOf, played: Pla
         now_ms,
     });
     let Touched { width, mode, on_mode, .. } = touch;
+    let extra = match line {
+        Some((known, on)) => rsx! { Elsewhere { known, on, always: true } },
+        None => rsx! { launcher_view::ModeSwitch { mode, on_mode } },
+    };
+    let under = line.map(|(known, on)| rsx! { Elsewhere { known, on, always: tab == Tab::Session } });
     rsx! {
-        TouchSession { page: page_of(tab), width, wide: width > WIDE, extra: rsx! { launcher_view::ModeSwitch { mode, on_mode } } }
+        TouchSession { page: page_of(tab), width, wide: width > WIDE, extra, under }
+    }
+}
+
+/// The song's line to its computer: `always`, or while it's no longer heard.
+#[component]
+fn Elsewhere(known: ReadSignal<Known>, on: EventHandler<Do>, always: bool) -> Element {
+    let known = known.read();
+    let Some(there) = known.there.clone().filter(|there| always || !there.is_heard()) else {
+        return rsx! {};
+    };
+    rsx! {
+        div { style: "padding:0 12px 4px", elsewhere_view::SongLine { there, on } }
     }
 }

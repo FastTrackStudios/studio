@@ -133,7 +133,10 @@ fn keep_sound(engine: &Engine, sound: &mut sound_taken::Sound, wanted: audio_ses
     let session = studio_assembly::audio_session();
     let (stop, card) = sound.look(
         session.news(),
-        engine.transport.sent().playing,
+        sound_taken::Song {
+            playing: engine.transport.sent().playing,
+            elsewhere: engine.is_elsewhere(),
+        },
         engine.device_status().frames,
         std::time::Instant::now(),
     );

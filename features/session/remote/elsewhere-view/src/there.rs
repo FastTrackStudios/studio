@@ -1,0 +1,170 @@
+//! That computer, and the line to it, in words.
+
+use home_machine::desk::Offered;
+use serde::Serialize;
+
+/// The other computer, looked at or being sat at.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct There {
+    pub key: String,
+    pub name: String,
+    pub line: Line,
+    /// The song it has open.
+    pub open: Option<String>,
+    /// And its number among the `projects`.
+    pub open_id: Option<u64>,
+    pub opening: Option<String>,
+    pub projects: Vec<Offered>,
+    /// Whether this window is at that song.
+    pub inside: bool,
+    pub closely: bool,
+    pub sounds: bool,
+    pub direct: Option<bool>,
+    pub delay_ms: Option<u64>,
+    pub round_trip_ms: Option<u64>,
+    /// Times the sound broke off.
+    pub breaks: u64,
+    /// Nothing can be heard: its frames a second, and this computer's.
+    pub rates_differ: Option<(u32, u32)>,
+    /// It's converted, from its frames a second to this device's.
+    pub converted: Option<(u32, u32)>,
+}
+
+impl There {
+    /// Whether all is well: its sound comes.
+    #[must_use]
+    pub fn is_heard(&self) -> bool {
+        self.line == Line::Up && self.sounds && self.opening.is_none()
+    }
+
+    /// A computer being called, before anything's known of it.
+    #[must_use]
+    pub fn called(key: String, name: String) -> There {
+        There {
+            key,
+            name,
+            line: Line::Connecting,
+            open: None,
+            open_id: None,
+            opening: None,
+            projects: Vec::new(),
+            inside: false,
+            closely: false,
+            sounds: false,
+            direct: None,
+            delay_ms: None,
+            round_trip_ms: None,
+            breaks: 0,
+            rates_differ: None,
+            converted: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Line {
+    Connecting,
+    Up,
+    /// It was up: it's tried until it is again.
+    Dropped,
+    NotLetIn,
+}
+
+/// The line in a few words.
+#[must_use]
+pub fn line(there: &There) -> String {
+    match there.line {
+        Line::Connecting => "Connecting…".into(),
+        Line::Dropped => "Connection lost · Joining again…".into(),
+        Line::NotLetIn => "Not let in there".into(),
+        Line::Up if !there.inside => match &there.opening {
+            Some(name) => format!("Opening {name}…"),
+            None => "Connected".into(),
+        },
+        Line::Up => {
+            if let Some((theirs, ours)) = there.rates_differ {
+                return format!("No sound: {theirs} Hz there, {ours} Hz here");
+            }
+            match (&there.open, &there.opening) {
+                (_, Some(name)) => return format!("Opening {name}…"),
+                (None, None) => return "No song open there".into(),
+                (Some(_), None) => {}
+            }
+            if !there.sounds {
+                return "Waiting for sound…".into();
+            }
+            let way = there.direct.map(|direct| if direct { "Direct" } else { "Relay" }.to_owned());
+            let delay = there.delay_ms.map(|ms| format!("{ms} ms"));
+            let converted = there
+                .converted
+                .map(|(theirs, ours)| format!("{} → {} kHz", f64::from(theirs) / 1e3, f64::from(ours) / 1e3));
+            let said: Vec<String> = delay.into_iter().chain(way).chain(converted).collect();
+            if said.is_empty() { "Connected".into() } else { said.join(" · ") }
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub(crate) fn there() -> There {
+        There {
+            key: "k".into(),
+            name: "Studio".into(),
+            line: Line::Up,
+            open: Some("A song".into()),
+            open_id: None,
+            opening: None,
+            projects: Vec::new(),
+            inside: true,
+            closely: false,
+            sounds: true,
+            direct: Some(true),
+            delay_ms: Some(62),
+            round_trip_ms: Some(12),
+            breaks: 0,
+            rates_differ: None,
+            converted: None,
+        }
+    }
+
+    #[test]
+    fn the_line_is_said_in_a_few_words() {
+        assert_eq!(line(&there()), "62 ms · Direct");
+        let relay = There {
+            direct: Some(false),
+            ..there()
+        };
+        assert_eq!(line(&relay), "62 ms · Relay");
+        let between = There { direct: None, ..there() };
+        assert_eq!(line(&between), "62 ms");
+        let converted = There {
+            converted: Some((44_100, 48_000)),
+            ..there()
+        };
+        assert_eq!(line(&converted), "62 ms · Direct · 44.1 → 48 kHz");
+        let none = There { open: None, ..there() };
+        assert_eq!(line(&none), "No song open there");
+        let looked_at = There { inside: false, ..there() };
+        assert_eq!(line(&looked_at), "Connected");
+        let opening = There {
+            opening: Some("Another".into()),
+            ..looked_at
+        };
+        assert_eq!(line(&opening), "Opening Another…");
+        let silent = There { sounds: false, ..there() };
+        assert_eq!(line(&silent), "Waiting for sound…");
+        let dropped = There {
+            line: Line::Dropped,
+            ..there()
+        };
+        assert_eq!(line(&dropped), "Connection lost · Joining again…");
+        let rates = There {
+            rates_differ: Some((48_000, 44_100)),
+            ..there()
+        };
+        assert_eq!(line(&rates), "No sound: 48000 Hz there, 44100 Hz here");
+    }
+}

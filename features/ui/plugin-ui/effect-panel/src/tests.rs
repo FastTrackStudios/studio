@@ -228,25 +228,59 @@ fn the_meters_take_the_engines_feeds() {
     shot(&mut pro, "comp-pro-metering.png");
 }
 
+/// Where a hand finds control `address`, the middle of where it can be
+/// pressed; none while it is out of sight.
+fn reach(panel: &PanelSurface, address: &str) -> Option<(f64, f64)> {
+    const STEP: f64 = 12.0;
+    let (w, h) = panel.size();
+    let count = |length: f64| (length / STEP) as u32;
+    let mut points = Vec::new();
+    for row in 0..count(h) {
+        points.extend((0..count(w)).map(|column| (f64::from(column) * STEP, f64::from(row) * STEP)));
+    }
+    points.retain(|at| panel.control_at(at.0, at.1).as_deref() == Some(address));
+    let middle = |of: fn(&(f64, f64)) -> f64| points.iter().map(of).sum::<f64>() / points.len() as f64;
+    (!points.is_empty()).then(|| (middle(|at| at.0), middle(|at| at.1)))
+}
+
 #[test]
-fn the_band_selector_shows_one_bands_controls_at_a_time() {
+fn a_band_that_is_pressed_shows_its_controls() {
     let library = library();
-    let block = Block {
-        held: Held::new(),
+    let with = |bands: f64| Block {
+        held: [("bands".to_string(), bands)].into_iter().collect(),
         face: None,
     };
+    let one = panel(&library, &with(0.0));
+    assert!(reach(&one, "comp/ratio").is_some(), "one band has the compressor's own");
+    assert_eq!(reach(&one, "comp/mb_ratio_1"), None);
+
+    let block = with(3.0);
     let mut pro = panel(&library, &block);
-    let at = pro.centre_of("comp/mb_threshold_1").expect("band 1's threshold");
-    assert_eq!(pro.control_at(at.0, at.1).as_deref(), Some("comp/mb_threshold_1"));
-    // The selector is the face's own: choosing band 3 changes nothing in the engine.
-    // The selector: six segments across 660 px at (512, 532) on the Pro.
-    let third = (512.0 + 660.0 / 6.0 * 2.5, 532.0 + 11.0);
-    assert_eq!(pro.control_at(third.0, third.1).as_deref(), Some("comp/mb_view"));
-    let changes = pro.click(third, 0.0);
-    assert!(changes.is_empty(), "{changes:?}");
+    assert_eq!(reach(&pro, "comp/ratio"), None);
+    let ratio = reach(&pro, "comp/mb_ratio_1").expect("the first is picked");
+    // The third goes from 500 Hz to 1.8 kHz. Which one is picked is the
+    // face's own: nothing changes in the engine.
+    assert!(pro.click((664.0, 330.0), 0.0).is_empty());
     pro.show(&block.held);
-    assert_eq!(pro.control_at(at.0, at.1).as_deref(), Some("comp/mb_threshold_3"));
+    assert_eq!(pro.control_at(ratio.0, ratio.1).as_deref(), Some("comp/mb_ratio_3"));
+    assert_eq!(reach(&pro, "comp/mb_ratio_1"), None);
     shot(&mut pro, "comp-pro-band-3.png");
+}
+
+#[test]
+fn a_bands_handle_moves_its_threshold_and_a_crossover_its_edges() {
+    let library = library();
+    let block = Block {
+        held: [("bands".to_string(), 3.0)].into_iter().collect(),
+        face: None,
+    };
+    // Band 3's handle, at -20 dB in its middle, and where it meets band 2.
+    for (at, name) in [((664.0, 167.0), "mb_threshold_3"), ((610.0, 353.0), "split_2")] {
+        let mut pro = panel(&library, &block);
+        let changes = pro.drag(at, (at.0 + 30.0, at.1 + 30.0), 0.0);
+        let moves = |c: &Change| matches!(c, Change::Parameter { id, .. } if id == name);
+        assert!(!changes.is_empty() && changes.iter().all(moves), "{name}: {changes:?}");
+    }
 }
 
 /// A new block of `effect` shows its Pro, and a hand on `knob` writes `param`.
@@ -312,11 +346,17 @@ fn eq_pro(library: &Library, held: &Held) -> PanelSurface {
     panel
 }
 
-/// Where a band at `hz` and `db` sits on the EQ Pro's graph: 1176 × 380
-/// at (12, 48), 20 Hz–20 kHz across, ±6 dB (the default range) down.
+/// Where a bell at `hz` and `db` sits on the EQ's graph: 14 Hz to 23.5 kHz
+/// across 922, 0 dB at 264 and ±6 dB (the default range) 182 above it.
 fn on_graph(hz: f64, db: f64) -> (f64, f64) {
-    let u = (hz / 20.0).log10() / 3.0;
-    (12.0 + u * 1176.0, 48.0 + 190.0 - db / 6.0 * 190.0)
+    let across = (hz / 14.0).ln() / (23_500.0_f64 / 14.0).ln();
+    (across * 922.0, 264.0 - db / 6.0 * 182.0)
+}
+
+/// An EQ with a bell at 400 Hz, flat.
+fn one_bell() -> Held {
+    let set = [("on_1", 1.0), ("type_1", 0.0), ("freq_1", 400.0), ("gain_1", 0.0)];
+    set.map(|(id, value)| (id.to_string(), value)).into()
 }
 
 fn parameter(changes: &[Change], id: &str) -> Option<f64> {
@@ -348,8 +388,7 @@ fn a_new_eq_shows_its_pro() {
 #[test]
 fn a_hand_on_a_band_handle_moves_its_band() {
     let library = library();
-    let mut held = Held::new();
-    // Band 1 starts a low shelf at 400 Hz, flat.
+    let mut held = one_bell();
     let at = on_graph(400.0, 0.0);
     let mut pro = eq_pro(&library, &held);
     let to = (at.0 + 120.0, at.1 - 60.0);
@@ -357,8 +396,8 @@ fn a_hand_on_a_band_handle_moves_its_band() {
     let freq = parameter(&moved, "freq_1").expect("band 1's frequency written");
     let gain = parameter(&moved, "gain_1").expect("band 1's gain written");
     assert!(freq > 600.0, "{moved:?}");
-    // 60 px of the 190 from 0 to +6 dB.
-    assert!((gain - 60.0 / 190.0 * 6.0).abs() < 0.2, "{moved:?}");
+    // 60 px of the 182 from 0 to +6 dB.
+    assert!((gain - 60.0 / 182.0 * 6.0).abs() < 0.2, "{moved:?}");
     for change in &moved {
         change.apply(&mut held, &mut None);
     }
@@ -368,25 +407,26 @@ fn a_hand_on_a_band_handle_moves_its_band() {
 }
 
 #[test]
-fn the_selected_bands_knobs_write_its_parameters() {
+fn the_picked_bands_knobs_write_its_parameters() {
     let library = library();
-    let held = Held::new();
+    let mut held = one_bell();
+    for (id, value) in [("on_2", 1.0), ("type_2", 0.0), ("freq_2", 4_000.0), ("gain_2", 3.0)] {
+        held.insert(id.to_string(), value);
+    }
     let mut pro = eq_pro(&library, &held);
-    let knob = pro.centre_of("eq/dynthr_1").expect("band 1's dynamic threshold");
-    assert_eq!(pro.control_at(knob.0, knob.1).as_deref(), Some("eq/dynthr_1"));
-    let turned = pro.drag(knob, (knob.0, knob.1 - 60.0), 0.0);
-    let threshold = parameter(&turned, "dynthr_1").expect("written");
-    assert!(threshold > -18.0, "{turned:?}");
-    // The graph's Q is Pro-Q's; the contract holds √2 times it.
+    assert_eq!(reach(&pro, "eq/b1_q"), None, "no band is picked");
+    pro.click(on_graph(400.0, 0.0), 0.0);
+    pro.show(&held);
+    let knob = reach(&pro, "eq/b1_q").expect("band 1's Q");
+    let turned = pro.drag(knob, (knob.0, knob.1 - 40.0), 0.0);
+    assert!(parameter(&turned, "q_1").is_some_and(|q| q > 1.0), "{turned:?}");
+    // The panel says a bell's own Q; the contract holds √2 times it.
     let q = pro.typed("eq/b1_q", "2").unwrap();
     assert!((parameter(&q, "q_1").unwrap() - 2.0 * std::f64::consts::SQRT_2).abs() < 1e-9);
-    // The selector is the face's own: band 5's controls in the same place.
-    // The selector: 24 segments across 800 px at (22, 462) on the Pro.
-    let fifth = (22.0 + 800.0 / 24.0 * 4.5, 462.0 + 11.0);
-    assert_eq!(pro.control_at(fifth.0, fifth.1).as_deref(), Some("eq/band_view"));
-    assert!(pro.click(fifth, 0.0).is_empty());
+    pro.click(on_graph(4_000.0, 3.0), 100.0);
     pro.show(&held);
-    assert_eq!(pro.control_at(knob.0, knob.1).as_deref(), Some("eq/dynthr_5"));
+    assert!(reach(&pro, "eq/b2_q").is_some(), "the other band's now");
+    assert_eq!(reach(&pro, "eq/b1_q"), None);
 }
 
 #[test]
@@ -407,8 +447,11 @@ fn the_eq_pro_shows_the_selected_hardware_models_controls() {
     .into_iter()
     .collect();
     let mut pro = eq_pro(&library, &held);
-    let neve = pro.centre_of("eq/neve_low_gain").expect("the Neve's low gain");
-    assert_eq!(pro.control_at(neve.0, neve.1).as_deref(), Some("eq/neve_low_gain"));
+    // The engine's drawer has the picked model's own controls, and no other's.
+    assert!(pro.click((1011.0, 24.0), 0.0).is_empty());
+    pro.show(&held);
+    assert!(reach(&pro, "eq/neve_low_gain").is_some(), "the Neve's low gain");
+    assert_eq!(reach(&pro, "eq/pultec_low_boost"), None);
     pro.feed("spectrum", &pink(128), 0.0);
     shot(&mut pro, "eq-pro-neve.png");
 }
@@ -723,33 +766,16 @@ fn a_delay_face_writes_its_time_and_a_phaser_plays_the_flanger() {
 }
 
 #[test]
-fn the_pro_veils_what_the_selected_algorithm_doesnt_read() {
+fn the_pro_shows_what_the_selected_algorithm_reads() {
     let library = library();
-    // The core: its threshold reachable, the LA-2A model's knobs veiled.
-    let block = Block {
-        held: Held::new(),
-        face: None,
+    let seen = |held: Held| {
+        let mut pro = panel(&library, &Block { held, face: None });
+        shot(&mut pro, "comp-pro-model.png");
+        ["comp/threshold", "comp/la2a_peak_reduction", "comp/mix"].map(|address| reach(&pro, address).is_some())
     };
-    let pro = panel(&library, &block);
-    let threshold = pro.centre_of("comp/threshold").unwrap();
-    let la2a = pro.centre_of("comp/la2a_peak_reduction").unwrap();
-    assert_eq!(pro.control_at(threshold.0, threshold.1).as_deref(), Some("comp/threshold"));
-    assert_eq!(pro.control_at(la2a.0, la2a.1), None, "the LA-2A's knob is veiled on the core");
-    // The LA-2A: the other way round, and the mix still reachable.
-    let block = Block {
-        held: [("profile".to_string(), 2.0)].into_iter().collect(),
-        face: None,
-    };
-    let mut pro = panel(&library, &block);
-    assert_eq!(
-        pro.control_at(threshold.0, threshold.1),
-        None,
-        "the threshold is veiled on the LA-2A"
-    );
-    assert_eq!(pro.control_at(la2a.0, la2a.1).as_deref(), Some("comp/la2a_peak_reduction"));
-    let mix = pro.centre_of("comp/mix").unwrap();
-    assert_eq!(pro.control_at(mix.0, mix.1).as_deref(), Some("comp/mix"));
-    shot(&mut pro, "comp-pro-la2a-veiled.png");
+    assert_eq!(seen(Held::new()), [true, false, true], "the compressor's own");
+    let la2a = [("profile".to_string(), 2.0)].into_iter().collect();
+    assert_eq!(seen(la2a), [false, true, true], "the LA-2A's two, and the mix");
 }
 
 #[test]

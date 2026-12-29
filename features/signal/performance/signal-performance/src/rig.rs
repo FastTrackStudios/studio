@@ -135,7 +135,9 @@ pub struct DeviceHealth {
     pub xruns: u64,
     /// Input frames dropped.
     pub input_dropped: u64,
-    /// The device's input and output latency together, frames.
+    /// How late what's played is heard, frames: the device's input and
+    /// output, and what the patch playing (and the mix it goes through)
+    /// holds the sound back by.
     pub round_trip_frames: u32,
 }
 

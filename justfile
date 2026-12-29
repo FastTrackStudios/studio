@@ -605,6 +605,11 @@ install-ignition:
 bundle-ios mode="sim":
     bash scripts/bundle/ios.sh {{mode}}
 
+# Whether every iPhone app compiles for iOS, with no bundle made: on a Mac
+# with Xcode, before a release's tag (`APPS="session signal"` for some).
+check-ios:
+    bash scripts/bundle/ios.sh check
+
 # On a Mac: Apple silicon and Intel in one file, target/studio-connect-ableton/studio-connect-ableton-macos.zip
 studio-connect-ableton-mac:
     command -v rustup >/dev/null && rustup target add aarch64-apple-darwin x86_64-apple-darwin || true
@@ -657,7 +662,7 @@ engine-into out:
     bash web/engine/build.sh
     test -f web/engine/dist/fixture/drums.wav || cargo run -q -p studio-web-engine --example fixture -- web/engine/dist/fixture
     mkdir -p {{out}}/media
-    cp web/engine/dist/studio-web-engine.wasm web/engine/dist/media-decoder.wasm web/engine/dist/*.js {{out}}/
+    cp web/engine/dist/*.wasm web/engine/dist/*.js {{out}}/
     cp web/engine/dist/fixture/*.wav {{out}}/media/
 
 # Ignition's stage (apps/studio-web/stage-page, its own wasm, bundled by dx) beside the

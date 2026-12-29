@@ -43,7 +43,8 @@ pub fn parameters() -> Vec<Parameter> {
         Parameter::new(id::RELEASE, "Release", Unit::Milliseconds, 5.0, 500.0, 100.0).with_taper(Taper::Skewed { factor: 0.5 }),
         // The ceiling stage: 0 a transparent hard clip, 1 the sine shaper.
         Parameter::new(id::CHARACTER, "Character", Unit::Percent, 0.0, 1.0, 0.5),
-        // Inter-sample peaks detected, so the ceiling holds in dBTP.
+        // The ceiling holds between the samples too (dBTP), for a look-ahead
+        // of 47 frames. Off, the limiter adds no latency.
         Parameter::toggle(id::TRUE_PEAK, "True Peak", true),
     ]
 }

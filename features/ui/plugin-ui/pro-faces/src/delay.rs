@@ -40,9 +40,10 @@ pub fn delay() -> Pro {
         schema: effect_schemas::DELAY_VERSION,
         scene,
         size: (W, H),
+        sizes: Vec::new(),
         controls: sheet.controls,
         views: sheet.views,
-        meters: vec![(format!("{NS}/in"), "input"), (format!("{NS}/out"), "output")],
+        meters: vec![(format!("{NS}/in"), "input".into()), (format!("{NS}/out"), "output".into())],
         files: Vec::new(),
         power: Some(POWER.into()),
     }
@@ -73,6 +74,14 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
     let levels = kit::section(b, page, "Output", (884.0, 160.0, 304.0, 220.0));
     kit::levels(b, levels, NS, (18.0, 28.0, 160.0));
     kit::knob(b, sheet, levels, delay::id::MIX, "Mix", (210.0, 92.0), 64.0);
+    kit::toggle(
+        b,
+        sheet,
+        levels,
+        delay::id::UNITY_CENTER,
+        "UNITY AT CENTER",
+        (144.0, 176.0, 132.0, 26.0),
+    );
 
     time(b, sheet, page, (12.0, 388.0, 470.0, 240.0));
     feedback(b, sheet, page, (490.0, 388.0, 300.0, 240.0));

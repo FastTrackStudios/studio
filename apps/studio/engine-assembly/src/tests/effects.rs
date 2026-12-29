@@ -739,9 +739,10 @@ fn the_compressor_gate_and_limiter_are_built_in_and_take_their_slots_values() {
         [
             EffectStatus::Ready { name: "comp", latency: 0 },
             EffectStatus::Ready { name: "gate", latency: 0 },
+            // Its true-peak switch starts on, and looks ahead.
             EffectStatus::Ready {
                 name: "limiter",
-                latency: 0
+                latency: 47
             },
         ]
     );
@@ -947,6 +948,17 @@ fn deesser_latency_tracks_lookahead_and_split_oversampling() {
         ]
     };
     stays_aligned("fts:de-esser", &settings(2.0, 0.0), &settings(8.0, 1.0), (96, 395));
+}
+
+#[test]
+fn two_tracks_stay_aligned_when_a_limiters_true_peak_switch_turns_while_playing() {
+    let parameters = limiter::parameters();
+    let at = limiter::position(limiter::id::TRUE_PEAK).unwrap();
+    let (on, off) = ([value_of(&parameters, at, 1.0)], [value_of(&parameters, at, 0.0)]);
+    stays_aligned("fts:limiter", &on, &off, (47, 0));
+    stays_aligned("fts:limiter", &off, &on, (0, 47));
+    // A song whose limiter says nothing of the switch has it on, as before.
+    stays_aligned("fts:limiter", &[], &off, (47, 0));
 }
 
 #[test]

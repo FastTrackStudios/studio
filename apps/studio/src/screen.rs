@@ -219,6 +219,9 @@ type KeysFrom = (
     Option<key_bindings::ReaperKeys>,
 );
 
+/// What was copied or cut last, with the project it was in and which open song that was.
+type HeldItems = (crate::held::Held, Option<(ProjectState, u64)>);
+
 /// Media files and their lengths, seconds, from the thread that looks.
 type MediaScan = std::sync::mpsc::Receiver<Vec<(String, f64)>>;
 
@@ -525,7 +528,7 @@ pub struct Screen {
     deferred: Rc<RefCell<std::collections::VecDeque<Action>>>,
     /// What was copied or cut last, for the next paste, the project it was
     /// in then, and which of the songs opened here that was.
-    held_items: Rc<RefCell<(crate::held::Held, Option<(ProjectState, u64)>)>>,
+    held_items: Rc<RefCell<HeldItems>>,
     /// What the engine was asked apart from the frames (hits, a comp's
     /// analysis, quantising: it listens to the audio) and its answers, taken
     /// in each frame ([`Screen::take_engine_answers`]).
@@ -1502,7 +1505,7 @@ impl Screen {
             && self.project.peek().tracks.get(track).is_none()
         {
             return Err(actions::Refusal::Action(actions::ActionError::BadArguments {
-                name: Action::AudioEditorView(asked.clone()).name().to_string(),
+                name: Action::AudioEditorView(*asked).name().to_string(),
                 why: format!("there's no track {}", track.0),
             }));
         }
@@ -4118,8 +4121,9 @@ impl Screen {
             (Some(hub), Some(places)) => crate::machines::step(&mut hub.borrow_mut(), places, now, opened.as_ref()),
             _ => Ok(false),
         };
-        // A song opened from elsewhere is shown, not left behind Home.
-        if stepped == Ok(true) && self.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
+        // A song opened from elsewhere is shown, not left behind Home. (A
+        // phone has no other window: its Home goes to the song's pages.)
+        if stepped == Ok(true) && !cfg!(feature = "phone") && self.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
             crate::launcher::recall(self, crate::launcher::PROJECT);
         }
         if let Err(why) = opened.unwrap_or(Ok(())).and(stepped.map(drop)) {
@@ -4854,6 +4858,13 @@ const OPENED_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 /// How often it looks whether an effect's looks are read.
 const LOOK_READ_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
 
+/// Where this build's effects are played, for those with a drawing for it.
+const PLACE: Option<effect_face::Place> = if cfg!(feature = "phone") {
+    Some(effect_face::Place::Tablet)
+} else {
+    None
+};
+
 /// Once the song is open and nothing else is opening, what its effects are
 /// drawn with is read and made, off this thread: the first one opened is
 /// there at once. Effects it hasn't are read when they're opened.
@@ -4877,7 +4888,7 @@ async fn looks_ahead(screen: Screen, library: effect_panel::window::PanelLibrary
             futures_timer::Delay::new(LOOK_READ_EVERY).await;
         }
         let looks = screen.effect_looks.peek().clone();
-        library.make_ahead(&looks, effect, face.as_deref());
+        library.make_ahead(&looks, effect, face.as_deref(), PLACE);
     }
 }
 
@@ -4939,6 +4950,7 @@ pub fn App() -> Element {
     };
     use_hook(|| screen.installed_looks.library.set(faces.library.clone()).ok());
     use_context_provider(|| effect_panel::window::OpensWith(screen.effect_looks));
+    use_context_provider(|| effect_panel::window::At(PLACE));
     let envelope_request = use_signal(|| None::<effect_panel::window::EnvelopeRequest>);
     use_context_provider(|| effect_panel::window::EnvelopeHost(envelope_request));
     let window = screen.clone();
@@ -7655,7 +7667,7 @@ fn InsertLevels(id: u64) -> Element {
         if !any() {
             return rsx! {};
         }
-        match enabled().then(|| readings()).flatten() {
+        match enabled().then(&*readings).flatten() {
             Some([input, output]) => format!("In {}  Out {} dB", peak(input), peak(output)),
             None => "I/O".into(),
         }
@@ -7863,6 +7875,15 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
     let running = screen.clone();
     let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
     let (turn, hold) = use_face_hand(&screen);
+    let undoing = screen.clone();
+    let undo = use_callback(move |redo: bool| {
+        let step = if redo {
+            project::HistoryAction::Redo
+        } else {
+            project::HistoryAction::Undo
+        };
+        undoing.run_action(step.into());
+    });
     if let Some(listening) = screen.platform.hub.clone() {
         let beat = screen.live_beat;
         let enabled = use_signal(|| false);
@@ -7908,7 +7929,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         // Listed, though there's one: only a list's keys are heeded, and what
         // one effect's window holds (its other setting) isn't the next one's.
         for id in [block()] {
-            signal_view::window::EffectWindow { key: "{id}", library:ReadSignal::from(screen.presets), tools:rsx!{EffectTools{id}}, matched:move |(saved,on_b)|rsx!{crate::versions::EffectMatch{id,saved,on_b}}, chains: chains.clone(), block: id, track: track.clone(), registry: registry.clone(), catalog: catalog(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
+            signal_view::window::EffectWindow { key: "{id}", library:ReadSignal::from(screen.presets), tools:rsx!{EffectTools{id}}, matched:move |(saved,on_b)|rsx!{crate::versions::EffectMatch{id,saved,on_b}}, chains: chains.clone(), block: id, track: track.clone(), registry: registry.clone(), catalog: catalog(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()), undo }
         }
     }
 }

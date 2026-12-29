@@ -187,73 +187,73 @@
           <Frame name="Space" id="b508f6f9-1f88-5a74-a1c4-6803880b0c10" x=12 w=1176 h=96 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
             <Text name="title" id="bf1a9dc6-d40d-50d2-8c8d-6d529d1b9655" x=10 y=6 w=1156 h=13 fill="#5d6574" size=9>SPACE</Text>
             <Frame name="Space" id="a36a5112-c9ea-5609-82a8-bf1a1520d59e" x=10 y=22 w=1156 h=64 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
-              <Frame name="Triode" id="dd1c086d-73e9-5122-a402-cfb2b3677b60" w=144.5 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":0}}}},"slots":[{"node":"2ef99d4c-bc91-5e56-bd34-6912777fd280","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="2ef99d4c-bc91-5e56-bd34-6912777fd280" x=1 y=1 w=142.5 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="e63052ea-4c69-5bf9-b14e-a4acb8bccfd3" x=2 y=9.5 w=140.5 h=13 fill="#d9dde5" size=9.5 text-align="center">Triode</Text>
+              <Frame name="Triode" id="dd1c086d-73e9-5122-a402-cfb2b3677b60" w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":0}}}},"slots":[{"node":"2ef99d4c-bc91-5e56-bd34-6912777fd280","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="2ef99d4c-bc91-5e56-bd34-6912777fd280" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="e63052ea-4c69-5bf9-b14e-a4acb8bccfd3" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Triode</Text>
               </Frame>
-              <Frame name="Pentode" id="33c08bc8-7923-54fa-ada5-12b3bd694672" x=144.5 w=144.5 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":1}}}},"slots":[{"node":"2ba9f42b-ad55-5b95-b5a6-c82676e18b25","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="2ba9f42b-ad55-5b95-b5a6-c82676e18b25" x=1 y=1 w=142.5 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="8c2b8c67-cc16-5dad-af62-27a79e2286d6" x=2 y=9.5 w=140.5 h=13 fill="#d9dde5" size=9.5 text-align="center">Pentode</Text>
+              <Frame name="Pentode" id="33c08bc8-7923-54fa-ada5-12b3bd694672" x=128.44444444444446 w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":1}}}},"slots":[{"node":"2ba9f42b-ad55-5b95-b5a6-c82676e18b25","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="2ba9f42b-ad55-5b95-b5a6-c82676e18b25" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="8c2b8c67-cc16-5dad-af62-27a79e2286d6" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Pentode</Text>
               </Frame>
-              <Frame name="Tape" id="a2e4236e-ae03-5b8f-9d3a-c4624178483e" x=289 w=144.5 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":2}}}},"slots":[{"node":"d3cf89a0-023e-5339-a7a4-73d95e975fc2","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="d3cf89a0-023e-5339-a7a4-73d95e975fc2" x=1 y=1 w=142.5 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="324ddca7-8d6a-5548-b391-d8a9e89afadb" x=2 y=9.5 w=140.5 h=13 fill="#d9dde5" size=9.5 text-align="center">Tape</Text>
+              <Frame name="Tape" id="a2e4236e-ae03-5b8f-9d3a-c4624178483e" x=256.8888888888889 w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":2}}}},"slots":[{"node":"d3cf89a0-023e-5339-a7a4-73d95e975fc2","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="d3cf89a0-023e-5339-a7a4-73d95e975fc2" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="324ddca7-8d6a-5548-b391-d8a9e89afadb" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Tape</Text>
               </Frame>
-              <Frame name="Hot Tape" id="6853c036-9a20-5eb0-9b2c-740eb0b4a7ff" x=433.5 w=144.5 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":3}}}},"slots":[{"node":"cb7d8ec6-5fa6-5c8c-94d4-ffcbf48c7951","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="cb7d8ec6-5fa6-5c8c-94d4-ffcbf48c7951" x=1 y=1 w=142.5 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="5be50019-fa07-53df-aca5-fdefeeead12b" x=2 y=9.5 w=140.5 h=13 fill="#d9dde5" size=9.5 text-align="center">Hot Tape</Text>
+              <Frame name="Hot Tape" id="6853c036-9a20-5eb0-9b2c-740eb0b4a7ff" x=385.33333333333337 w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":3}}}},"slots":[{"node":"cb7d8ec6-5fa6-5c8c-94d4-ffcbf48c7951","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="cb7d8ec6-5fa6-5c8c-94d4-ffcbf48c7951" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="5be50019-fa07-53df-aca5-fdefeeead12b" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Hot Tape</Text>
               </Frame>
-              <Frame name="Transformer" id="70bdd455-0626-5504-bcae-15da2564018b" x=578 w=144.5 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":4}}}},"slots":[{"node":"e6111554-ab6a-58b0-bbaf-ca6970978bf9","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="e6111554-ab6a-58b0-bbaf-ca6970978bf9" x=1 y=1 w=142.5 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="e32135c0-6496-542a-b626-a06c9654797c" x=2 y=9.5 w=140.5 h=13 fill="#d9dde5" size=9.5 text-align="center">Transformer</Text>
+              <Frame name="Transformer" id="70bdd455-0626-5504-bcae-15da2564018b" x=513.7777777777778 w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":4}}}},"slots":[{"node":"e6111554-ab6a-58b0-bbaf-ca6970978bf9","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="e6111554-ab6a-58b0-bbaf-ca6970978bf9" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="e32135c0-6496-542a-b626-a06c9654797c" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Transformer</Text>
               </Frame>
-              <Frame name="Transistor" id="2b9411f5-b8aa-5c04-b30f-d915605f57c8" x=722.5 w=144.5 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":5}}}},"slots":[{"node":"acff9804-4827-5dd2-a82f-11c7ab2a6b97","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="acff9804-4827-5dd2-a82f-11c7ab2a6b97" x=1 y=1 w=142.5 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="e72ad202-ed89-534e-98c8-921e290adf52" x=2 y=9.5 w=140.5 h=13 fill="#d9dde5" size=9.5 text-align="center">Transistor</Text>
+              <Frame name="Transistor" id="2b9411f5-b8aa-5c04-b30f-d915605f57c8" x=642.2222222222223 w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":5}}}},"slots":[{"node":"acff9804-4827-5dd2-a82f-11c7ab2a6b97","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="acff9804-4827-5dd2-a82f-11c7ab2a6b97" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="e72ad202-ed89-534e-98c8-921e290adf52" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Transistor</Text>
               </Frame>
-              <Frame name="Fuzz" id="56874981-fd92-5162-8273-7228e4bbaa14" x=867 w=144.5 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":6}}}},"slots":[{"node":"72ac5d68-4934-57e5-8197-2614d712026c","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="72ac5d68-4934-57e5-8197-2614d712026c" x=1 y=1 w=142.5 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="3add5cd8-e507-53b7-aa64-32d764af7c01" x=2 y=9.5 w=140.5 h=13 fill="#d9dde5" size=9.5 text-align="center">Fuzz</Text>
+              <Frame name="Fuzz" id="56874981-fd92-5162-8273-7228e4bbaa14" x=770.6666666666667 w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":6}}}},"slots":[{"node":"72ac5d68-4934-57e5-8197-2614d712026c","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="72ac5d68-4934-57e5-8197-2614d712026c" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="3add5cd8-e507-53b7-aa64-32d764af7c01" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Fuzz</Text>
               </Frame>
-              <Frame name="Clip" id="c8828137-0c9e-50b0-be91-da5213b31e3b" x=1011.5 w=144.5 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":7}}}},"slots":[{"node":"06a4f424-bd5e-5546-b9aa-f207b748e700","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="06a4f424-bd5e-5546-b9aa-f207b748e700" x=1 y=1 w=142.5 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="ccb65da0-7840-5e9c-b670-11b093adb72b" x=2 y=9.5 w=140.5 h=13 fill="#d9dde5" size=9.5 text-align="center">Clip</Text>
+              <Frame name="Clip" id="c8828137-0c9e-50b0-be91-da5213b31e3b" x=899.1111111111112 w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":7}}}},"slots":[{"node":"06a4f424-bd5e-5546-b9aa-f207b748e700","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="06a4f424-bd5e-5546-b9aa-f207b748e700" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="ccb65da0-7840-5e9c-b670-11b093adb72b" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Clip</Text>
               </Frame>
-              <Frame name="Bitcrush" id="6dec6d0d-ab1c-5e45-ba37-c492ac5d6494" x=0.00 y=32 w=128.44 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":8}}}},"slots":[{"node":"30111f10-6f65-5cb0-a2c9-836ab4b7820c","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="30111f10-6f65-5cb0-a2c9-836ab4b7820c" x=1 y=1 w=126.44 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="e3637a81-8498-5009-bdc1-8fa277cdc144" x=2 y=9.5 w=124.44 h=13 fill="#d9dde5" size=9.5 text-align="center">Bitcrush</Text>
+              <Frame name="Bitcrush" id="6dec6d0d-ab1c-5e45-ba37-c492ac5d6494" x=1027.5555555555557 w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":8}}}},"slots":[{"node":"30111f10-6f65-5cb0-a2c9-836ab4b7820c","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="30111f10-6f65-5cb0-a2c9-836ab4b7820c" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="e3637a81-8498-5009-bdc1-8fa277cdc144" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Bitcrush</Text>
               </Frame>
-              <Frame name="Deluxe" id="c91bf8e5-c4be-5228-9210-bdca8c8343d2" x=128.44 y=32 w=128.44 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":9}}}},"slots":[{"node":"792de46b-1c8b-5dad-85c2-92bcb4d2e6b8","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="792de46b-1c8b-5dad-85c2-92bcb4d2e6b8" x=1 y=1 w=126.44 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="54aa5ab6-d735-5b8a-b1e2-bf5883eab534" x=2 y=9.5 w=124.44 h=13 fill="#d9dde5" size=9.5 text-align="center">Deluxe</Text>
+              <Frame name="Deluxe" id="c91bf8e5-c4be-5228-9210-bdca8c8343d2" y=32 w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":9}}}},"slots":[{"node":"792de46b-1c8b-5dad-85c2-92bcb4d2e6b8","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="792de46b-1c8b-5dad-85c2-92bcb4d2e6b8" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="54aa5ab6-d735-5b8a-b1e2-bf5883eab534" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Deluxe</Text>
               </Frame>
-              <Frame name="Bluebox" id="2caf253c-a2cc-5530-8cdb-7507f58ae4d5" x=256.88 y=32 w=128.44 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":10}}}},"slots":[{"node":"16656efb-71a7-500d-8569-91469a3be0d8","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="16656efb-71a7-500d-8569-91469a3be0d8" x=1 y=1 w=126.44 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="bf6dc080-a813-522b-b9f5-d15958928190" x=2 y=9.5 w=124.44 h=13 fill="#d9dde5" size=9.5 text-align="center">Bluebox</Text>
+              <Frame name="Bluebox" id="2caf253c-a2cc-5530-8cdb-7507f58ae4d5" x=128.44444444444446 y=32 w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":10}}}},"slots":[{"node":"16656efb-71a7-500d-8569-91469a3be0d8","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="16656efb-71a7-500d-8569-91469a3be0d8" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="bf6dc080-a813-522b-b9f5-d15958928190" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Bluebox</Text>
               </Frame>
-              <Frame name="Bluebox Low" id="28c5ca11-056c-5585-97e9-cc6c5ef2aa50" x=385.32 y=32 w=128.44 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":11}}}},"slots":[{"node":"58846f08-1c37-5375-b4f4-efe078ff31d7","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="58846f08-1c37-5375-b4f4-efe078ff31d7" x=1 y=1 w=126.44 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="ca0cd4f7-33ee-590b-a29a-c30d64fbdf2f" x=2 y=9.5 w=124.44 h=13 fill="#d9dde5" size=9.5 text-align="center">Bluebox Low</Text>
+              <Frame name="Bluebox Low" id="28c5ca11-056c-5585-97e9-cc6c5ef2aa50" x=256.8888888888889 y=32 w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":11}}}},"slots":[{"node":"58846f08-1c37-5375-b4f4-efe078ff31d7","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="58846f08-1c37-5375-b4f4-efe078ff31d7" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="ca0cd4f7-33ee-590b-a29a-c30d64fbdf2f" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Bluebox Low</Text>
               </Frame>
-              <Frame name="Bluebox High" id="6edce825-2e4a-5897-bdf8-21eed9ef29c7" x=513.76 y=32 w=128.44 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":12}}}},"slots":[{"node":"b0110afe-884c-531b-b466-2d86b683d524","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="b0110afe-884c-531b-b466-2d86b683d524" x=1 y=1 w=126.44 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="7c7b13b8-3bb9-5cd1-ac87-8ffcd7672a27" x=2 y=9.5 w=124.44 h=13 fill="#d9dde5" size=9.5 text-align="center">Bluebox High</Text>
+              <Frame name="Bluebox High" id="6edce825-2e4a-5897-bdf8-21eed9ef29c7" x=385.33333333333337 y=32 w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":12}}}},"slots":[{"node":"b0110afe-884c-531b-b466-2d86b683d524","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="b0110afe-884c-531b-b466-2d86b683d524" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="7c7b13b8-3bb9-5cd1-ac87-8ffcd7672a27" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Bluebox High</Text>
               </Frame>
-              <Frame name="Bluebox Alt" id="cecbae90-177f-5659-866a-44ba36f1c184" x=642.20 y=32 w=128.44 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":13}}}},"slots":[{"node":"72ae930b-187a-5db6-b98b-a12c36668169","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="72ae930b-187a-5db6-b98b-a12c36668169" x=1 y=1 w=126.44 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="dfb3e734-26ee-5f6d-bbfd-b29d3198af80" x=2 y=9.5 w=124.44 h=13 fill="#d9dde5" size=9.5 text-align="center">Bluebox Alt</Text>
+              <Frame name="Bluebox Alt" id="cecbae90-177f-5659-866a-44ba36f1c184" x=513.7777777777778 y=32 w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":13}}}},"slots":[{"node":"72ae930b-187a-5db6-b98b-a12c36668169","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="72ae930b-187a-5db6-b98b-a12c36668169" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="dfb3e734-26ee-5f6d-bbfd-b29d3198af80" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Bluebox Alt</Text>
               </Frame>
-              <Frame name="Bluebox Alt Low" id="2c63019a-d196-58a9-b474-03c77bf85ad8" x=770.64 y=32 w=128.44 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":14}}}},"slots":[{"node":"04099590-5dcb-5c24-b3dd-94d8f9fd0deb","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="04099590-5dcb-5c24-b3dd-94d8f9fd0deb" x=1 y=1 w=126.44 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="1fe1e86a-0934-599f-adc5-53c2eedec938" x=2 y=9.5 w=124.44 h=13 fill="#d9dde5" size=9.5 text-align="center">Bluebox Alt Low</Text>
+              <Frame name="Bluebox Alt Low" id="2c63019a-d196-58a9-b474-03c77bf85ad8" x=642.2222222222223 y=32 w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":14}}}},"slots":[{"node":"04099590-5dcb-5c24-b3dd-94d8f9fd0deb","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="04099590-5dcb-5c24-b3dd-94d8f9fd0deb" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="1fe1e86a-0934-599f-adc5-53c2eedec938" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Bluebox Alt Low</Text>
               </Frame>
-              <Frame name="Bluebox Alt High" id="25d6b5b5-8c1f-5abb-b663-b4c62b09fa05" x=899.08 y=32 w=128.44 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":15}}}},"slots":[{"node":"00acb61c-5dcf-5b16-8a0f-e9bc69938931","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="00acb61c-5dcf-5b16-8a0f-e9bc69938931" x=1 y=1 w=126.44 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="0b9fabc0-b0e5-5821-90e5-c1472ee5d5ca" x=2 y=9.5 w=124.44 h=13 fill="#d9dde5" size=9.5 text-align="center">Bluebox Alt High</Text>
+              <Frame name="Bluebox Alt High" id="25d6b5b5-8c1f-5abb-b663-b4c62b09fa05" x=770.6666666666667 y=32 w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":15}}}},"slots":[{"node":"00acb61c-5dcf-5b16-8a0f-e9bc69938931","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="00acb61c-5dcf-5b16-8a0f-e9bc69938931" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="0b9fabc0-b0e5-5821-90e5-c1472ee5d5ca" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Bluebox Alt High</Text>
               </Frame>
-              <Frame name="Deluxe Parallel" id="4d7c9a78-04ab-5f9a-a3a3-3f9e735bc5a3" x=1027.52 y=32 w=128.44 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":16}}}},"slots":[{"node":"520c8046-2e96-5aa1-aa8f-7200c4130217","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                <Rectangle name="lit" id="520c8046-2e96-5aa1-aa8f-7200c4130217" x=1 y=1 w=126.44 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                <Text name="text" id="cb954a81-d8ec-5d80-b5cc-b8e5c75a35f2" x=2 y=9.5 w=124.44 h=13 fill="#d9dde5" size=9.5 text-align="center">Deluxe Parallel</Text>
+              <Frame name="Deluxe Parallel" id="e28f9070-bc4f-55c3-99ea-9302b8186eb8" x=899.1111111111112 y=32 w=128.44444444444446 h=32 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/profile"}}},"kind":{"Button":{"mode":{"Select":{"count":17,"index":16}}}},"slots":[{"node":"d2085c18-5691-5ac9-bb7a-dfa9a969c1e9","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                <Rectangle name="lit" id="d2085c18-5691-5ac9-bb7a-dfa9a969c1e9" x=1 y=1 w=126.44444444444446 h=30 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                <Text name="text" id="ac139086-4339-5988-9971-c23174cd1b24" x=2 y=9.5 w=124.44444444444446 h=13 fill="#d9dde5" size=9.5 text-align="center">Deluxe Parallel</Text>
               </Frame>
             </Frame>
           </Frame>
@@ -1038,9 +1038,9 @@
                   <Rectangle name="lit" id="b66c7e39-da9b-59bd-9681-7afa0a8f3b2c" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
                   <Text name="text" id="791ec551-4980-5f6d-9506-6c44143a65d1" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Clear Iron</Text>
                 </Frame>
-                <Frame name="Punch Tape" id="cc3c0286-ccc9-520c-bbf9-1788c9d7d132" x=366 y=203 w=122 h=29 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_style_1"}}},"kind":{"Button":{"mode":{"Select":{"count":39,"index":38}}}},"slots":[{"node":"475a686d-b5e5-5985-8d78-e3b95275a039","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                  <Rectangle name="lit" id="475a686d-b5e5-5985-8d78-e3b95275a039" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                  <Text name="text" id="12071d4e-c34a-5430-854e-7cde51e529a3" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Punch Tape</Text>
+                <Frame name="Punch Tape" id="2fa59720-ebfe-504f-8746-2417119268fc" x=366 y=203 w=122 h=29 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_style_1"}}},"kind":{"Button":{"mode":{"Select":{"count":39,"index":38}}}},"slots":[{"node":"510f33e9-7643-5af5-a69e-cc3e0e0f5ade","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                  <Rectangle name="lit" id="510f33e9-7643-5af5-a69e-cc3e0e0f5ade" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                  <Text name="text" id="a1d58f6e-bdcb-5b12-ae24-7d172115a33d" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Punch Tape</Text>
                 </Frame>
               </Frame>
               <Frame name="Band 1 Drive" id="9b5e330a-163f-5b33-9d96-7d28c845b9a0" x=658.4 y=46 w=83.2 h=110.98181818181818 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_drive_1"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"463b4207-6d4c-5895-9f12-f69466ae6bf5","role":"ValueArc"},{"node":"58735bc6-b539-5e29-a599-f2b7815c3819","role":"Needle"},{"node":"562225f6-81a6-5c76-befd-13b40132a527","role":"Value"},{"node":"b126534c-135c-59ef-af48-3005f58fdfe7","role":"Label"}],"tint_shades":false,"to_edges":false}}>
@@ -1377,9 +1377,9 @@
                   <Rectangle name="lit" id="557ab4cb-01a6-58ee-b3b6-32f36173bf14" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
                   <Text name="text" id="405b2358-c018-556a-a1e0-20fdb62adf64" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Clear Iron</Text>
                 </Frame>
-                <Frame name="Punch Tape" id="13b0e677-1cd1-5701-bdfc-18a77b79b586" x=366 y=203 w=122 h=29 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_style_2"}}},"kind":{"Button":{"mode":{"Select":{"count":39,"index":38}}}},"slots":[{"node":"7d4b2447-430f-5771-b1d4-9fda94500907","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                  <Rectangle name="lit" id="7d4b2447-430f-5771-b1d4-9fda94500907" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                  <Text name="text" id="8fe1a561-5ef8-5487-b446-c999d5127e78" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Punch Tape</Text>
+                <Frame name="Punch Tape" id="52af971f-94e0-567f-9eab-53a68e84b0c4" x=366 y=203 w=122 h=29 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_style_2"}}},"kind":{"Button":{"mode":{"Select":{"count":39,"index":38}}}},"slots":[{"node":"a3876ca6-927a-53a8-a43d-65cc028657cc","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                  <Rectangle name="lit" id="a3876ca6-927a-53a8-a43d-65cc028657cc" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                  <Text name="text" id="d1f1135f-913e-597e-8f4e-72567015120c" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Punch Tape</Text>
                 </Frame>
               </Frame>
               <Frame name="Band 2 Drive" id="de70e43c-d07c-5362-a903-4258bee6b696" x=658.4 y=46 w=83.2 h=110.98181818181818 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_drive_2"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"b25cf4f2-6239-5585-b7b8-ce1c5c1c5b5a","role":"ValueArc"},{"node":"5da357cf-76d1-5ff8-989b-5dee97c84577","role":"Needle"},{"node":"c3c2d3fc-d97c-5bea-9316-7a421fdcaf34","role":"Value"},{"node":"8a047525-1773-5203-951f-9bf903e85cde","role":"Label"}],"tint_shades":false,"to_edges":false}}>
@@ -1716,9 +1716,9 @@
                   <Rectangle name="lit" id="71cedbac-d848-5469-bc8b-f16a074fb829" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
                   <Text name="text" id="20020e83-2124-5c55-8643-0fa7653d32da" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Clear Iron</Text>
                 </Frame>
-                <Frame name="Punch Tape" id="a0081b40-4031-5da4-adce-b0e35eabfa26" x=366 y=203 w=122 h=29 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_style_3"}}},"kind":{"Button":{"mode":{"Select":{"count":39,"index":38}}}},"slots":[{"node":"58a9fd65-6058-5619-8c23-f8ab35a267d7","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                  <Rectangle name="lit" id="58a9fd65-6058-5619-8c23-f8ab35a267d7" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                  <Text name="text" id="65f6fa2a-5d5f-5bd2-836d-dd42bc8c13f6" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Punch Tape</Text>
+                <Frame name="Punch Tape" id="9a22424f-cd42-5dcc-a53f-3366eadb999b" x=366 y=203 w=122 h=29 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_style_3"}}},"kind":{"Button":{"mode":{"Select":{"count":39,"index":38}}}},"slots":[{"node":"c16ec4b1-7ee5-549c-a7df-aff0700af3db","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                  <Rectangle name="lit" id="c16ec4b1-7ee5-549c-a7df-aff0700af3db" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                  <Text name="text" id="9eb59155-1385-53fd-a80b-526a762ec4b2" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Punch Tape</Text>
                 </Frame>
               </Frame>
               <Frame name="Band 3 Drive" id="f9821147-62ab-5394-835f-54cf13cf0d0b" x=658.4 y=46 w=83.2 h=110.98181818181818 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_drive_3"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"ad71eeea-6fa1-58ac-8ca8-98f32d598b06","role":"ValueArc"},{"node":"50184991-2d50-55f6-8ff7-3f331d56b0bd","role":"Needle"},{"node":"82b92417-aecb-5f31-8ae1-505e9c201933","role":"Value"},{"node":"1bc5cc63-165d-5080-9642-4013dcd290f0","role":"Label"}],"tint_shades":false,"to_edges":false}}>
@@ -2055,9 +2055,9 @@
                   <Rectangle name="lit" id="9be7ef06-b12e-5bee-b2b9-da38474be07a" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
                   <Text name="text" id="7b297c66-a552-5b58-baf7-c3066b9776da" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Clear Iron</Text>
                 </Frame>
-                <Frame name="Punch Tape" id="11b45219-641b-5ec3-bd1c-ea8b86d4fcb6" x=366 y=203 w=122 h=29 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_style_4"}}},"kind":{"Button":{"mode":{"Select":{"count":39,"index":38}}}},"slots":[{"node":"d66d1449-2579-5ad7-b529-f9967192de28","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                  <Rectangle name="lit" id="d66d1449-2579-5ad7-b529-f9967192de28" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                  <Text name="text" id="6d7eaf69-7631-5b15-ab23-5e957c01f994" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Punch Tape</Text>
+                <Frame name="Punch Tape" id="139b7089-1336-5323-8588-91a4b33dc815" x=366 y=203 w=122 h=29 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_style_4"}}},"kind":{"Button":{"mode":{"Select":{"count":39,"index":38}}}},"slots":[{"node":"89e296f4-ea87-541b-bfbe-179f15870b96","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                  <Rectangle name="lit" id="89e296f4-ea87-541b-bfbe-179f15870b96" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                  <Text name="text" id="cb3372f8-f1b9-5548-ba7d-3f84b79b41fd" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Punch Tape</Text>
                 </Frame>
               </Frame>
               <Frame name="Band 4 Drive" id="48c8235a-af2a-50d4-b11d-53dca0fcc0f2" x=658.4 y=46 w=83.2 h=110.98181818181818 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_drive_4"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"80e8e424-4168-5599-bed7-9d163387015e","role":"ValueArc"},{"node":"52480140-7366-54ce-b305-cf6a65867343","role":"Needle"},{"node":"cb4a844b-8568-5671-a977-c8566b34e55b","role":"Value"},{"node":"70bf496a-24eb-565a-a9cf-3302f77cef5e","role":"Label"}],"tint_shades":false,"to_edges":false}}>
@@ -2394,9 +2394,9 @@
                   <Rectangle name="lit" id="c48eda7b-2d90-5475-9ac4-b9691f3f8a49" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
                   <Text name="text" id="4a07d8b6-1b96-5098-bfec-c73e2af43122" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Clear Iron</Text>
                 </Frame>
-                <Frame name="Punch Tape" id="b514c99f-7b51-5b16-99aa-7701455eaada" x=366 y=203 w=122 h=29 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_style_5"}}},"kind":{"Button":{"mode":{"Select":{"count":39,"index":38}}}},"slots":[{"node":"c9756707-63cb-5e9c-9af8-a31608c782bb","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                  <Rectangle name="lit" id="c9756707-63cb-5e9c-9af8-a31608c782bb" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                  <Text name="text" id="f33e3536-a8d0-5bb2-ab9f-3293709dc9f2" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Punch Tape</Text>
+                <Frame name="Punch Tape" id="2838247d-162e-511c-89af-1bcf71beaec7" x=366 y=203 w=122 h=29 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_style_5"}}},"kind":{"Button":{"mode":{"Select":{"count":39,"index":38}}}},"slots":[{"node":"f8923ad9-3255-52da-a41c-e9dee3b641e0","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                  <Rectangle name="lit" id="f8923ad9-3255-52da-a41c-e9dee3b641e0" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                  <Text name="text" id="828f24b8-fb9e-5d68-a533-099d1927dc16" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Punch Tape</Text>
                 </Frame>
               </Frame>
               <Frame name="Band 5 Drive" id="646d1b7c-7e18-520c-b567-21ea4598a2a6" x=658.4 y=46 w=83.2 h=110.98181818181818 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_drive_5"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"23bbdea9-6029-5878-9ebb-1b06f5dbea9a","role":"ValueArc"},{"node":"2e1d4722-3060-5923-8ff8-7984a3d03335","role":"Needle"},{"node":"9bb48340-352f-5bf9-9cdd-da83287cf57c","role":"Value"},{"node":"a5faee02-f1e5-5df1-b14f-274a0ce8b544","role":"Label"}],"tint_shades":false,"to_edges":false}}>
@@ -2733,9 +2733,9 @@
                   <Rectangle name="lit" id="0f0385e9-0ff3-5325-acea-f2de2fd82040" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
                   <Text name="text" id="8a79668f-6c4c-56c0-855a-7d68ea6065ff" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Clear Iron</Text>
                 </Frame>
-                <Frame name="Punch Tape" id="d0aff7e6-735f-559e-acff-3ef1de92094c" x=366 y=203 w=122 h=29 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_style_6"}}},"kind":{"Button":{"mode":{"Select":{"count":39,"index":38}}}},"slots":[{"node":"eb4f395b-59b4-509c-ab03-c30f52948df9","role":"Led"}],"tint_shades":false,"to_edges":false}}>
-                  <Rectangle name="lit" id="eb4f395b-59b4-509c-ab03-c30f52948df9" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
-                  <Text name="text" id="a3ae21f7-0428-5b84-a5fa-f2ba7b0c6623" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Punch Tape</Text>
+                <Frame name="Punch Tape" id="bf600bdd-f1d1-58bf-a58e-2629d3a1f6fb" x=366 y=203 w=122 h=29 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_style_6"}}},"kind":{"Button":{"mode":{"Select":{"count":39,"index":38}}}},"slots":[{"node":"02992a36-9688-5c85-bf3a-1f36e663b02a","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+                  <Rectangle name="lit" id="02992a36-9688-5c85-bf3a-1f36e663b02a" x=1 y=1 w=120 h=27 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+                  <Text name="text" id="4a75fdf3-e070-5db6-9d16-4bc814b752f0" x=2 y=8 w=118 h=13 fill="#d9dde5" size=9.5 text-align="center">Punch Tape</Text>
                 </Frame>
               </Frame>
               <Frame name="Band 6 Drive" id="c604a749-953b-5c85-8508-63284a0e3534" x=658.4 y=46 w=83.2 h=110.98181818181818 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"sat/mb_drive_6"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"5ba67ba8-b1cf-508a-9347-a5a38cb8b2a5","role":"ValueArc"},{"node":"34c0bcc1-1559-585f-8396-6ab8976bf59a","role":"Needle"},{"node":"b4d4b3f3-79f4-5f5b-8936-b75accda343b","role":"Value"},{"node":"fd015c2d-4354-552f-b4a1-12ca5255cc39","role":"Label"}],"tint_shades":false,"to_edges":false}}>

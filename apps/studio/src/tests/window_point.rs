@@ -657,6 +657,8 @@ fn a_drop_from_outside_the_lanes_follows_live_banners() {
     }
 }
 
+/// The desktop's status bar; a phone has none.
+#[cfg(not(feature = "phone"))]
 #[test]
 fn status_keeps_notices_reachable_and_opens_once_for_a_write_fault() {
     let (_room, person) = person();
@@ -705,6 +707,21 @@ fn status_keeps_notices_reachable_and_opens_once_for_a_write_fault() {
     settle_layout(&mut window, 800.);
     assert!(!opened(&mut window));
     assert_eq!(window.find("[data-lanes=origin]").unwrap(), origin);
+}
+
+#[cfg(feature = "phone")]
+#[test]
+fn a_phone_shows_no_status_bar_until_something_is_refused() {
+    let (_room, person) = person();
+    let (mut window, mut screen) = drawn(person, "Edit");
+    settle_layout(&mut window, 100.);
+    assert!(window.find("[data-testid=status-bar]").is_none());
+    window.in_runtime(|| screen.refused.set(Some("Stop recording first".into())));
+    settle_layout(&mut window, 200.);
+    let said = window.middle("[data-testid=refused]").expect("said, not only not done");
+    click_pixel(&mut window, said, 300.);
+    settle_layout(&mut window, 400.);
+    assert!(window.find("[data-testid=status-bar]").is_none(), "read, and gone");
 }
 
 #[test]

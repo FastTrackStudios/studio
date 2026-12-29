@@ -47,9 +47,10 @@ pub fn unison() -> Pro {
         schema: effect_schemas::UNISON_VERSION,
         scene,
         size: (W, H),
+        sizes: Vec::new(),
         controls: sheet.controls,
         views: sheet.views,
-        meters: vec![(format!("{NS}/in"), "input"), (format!("{NS}/out"), "output")],
+        meters: vec![(format!("{NS}/in"), "input".into()), (format!("{NS}/out"), "output".into())],
         files: Vec::new(),
         power: Some(POWER.into()),
     }

@@ -17,6 +17,8 @@
 //! walks it: the pill's way, the same `Where`. One test a process: the
 //! variable is the process's.
 
+mod elsewhere;
+
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Mutex, Once, PoisonError};

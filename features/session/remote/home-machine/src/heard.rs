@@ -104,7 +104,19 @@ impl Far {
         }
     }
 
-    /// The transport as it's heard, by this device's clock, which reads `now`.
+    /// This device's clock, at `now` of its `rate`, counted at home's: a
+    /// [`Moment`]'s `here` is.
+    #[must_use]
+    pub fn clock(&self, now: u64, rate: SampleRate) -> u64 {
+        let homes = self.told.as_ref().map_or(rate, |told| told.state.rate);
+        if homes == rate {
+            return now;
+        }
+        (now as f64 * f64::from(homes.hz()) / f64::from(rate.hz())) as u64
+    }
+
+    /// The transport as it's heard, by this device's [`clock`](Self::clock),
+    /// which reads `now`.
     #[must_use]
     pub fn state(&self, moment: Option<Moment>, now: u64, rate: SampleRate) -> TransportState {
         let told = self.told.as_ref().map_or(TransportState::new(rate, 120.0), |told| told.state);
@@ -131,7 +143,7 @@ impl Far {
     }
 
     /// The transport once all that was asked for is done, by this device's
-    /// clock. Its place is home's as it will be heard.
+    /// [`clock`](Self::clock). Its place is home's as it will be heard.
     #[must_use]
     pub fn sent(&self, moment: Option<Moment>, now: u64, rate: SampleRate) -> TransportState {
         let base = match (&self.told, moment) {

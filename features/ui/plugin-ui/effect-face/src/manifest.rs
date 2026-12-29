@@ -57,6 +57,10 @@ pub struct Manifest {
     pub document: String,
     /// The document's size as designed, `(width height)`.
     pub size: Vec<f64>,
+    /// The same controls laid out for other places, each a document of its
+    /// own. Where there is none for a place, [`Self::document`] is drawn.
+    #[facet(default)]
+    pub sizes: Vec<Drawing>,
     /// Its controls, by their Frame address (`opto/peak_reduction`).
     #[facet(default)]
     pub controls: BTreeMap<String, ControlSpec>,
@@ -87,6 +91,27 @@ pub struct Manifest {
     /// player's alike. Its controls must map onto each effect.
     #[facet(default)]
     pub also: Vec<Also>,
+}
+
+/// Where a face is drawn, other than in a window on a desk.
+#[derive(Facet, Debug, Clone, Copy, PartialEq, Eq)]
+#[facet(rename_all = "snake_case")]
+#[repr(u8)]
+pub enum Place {
+    /// A screen played with fingers, as large as a tablet.
+    Tablet,
+    /// A strip of the mixer: a small picture of what the effect does.
+    Strip,
+}
+
+/// A package drawn for one place ([`Manifest::sizes`]).
+#[derive(Facet, Debug, Clone, PartialEq)]
+pub struct Drawing {
+    pub place: Place,
+    /// Its Frame document, a file in the package (`tablet.frame`).
+    pub document: String,
+    /// The document's size as designed, `(width height)`.
+    pub size: Vec<f64>,
 }
 
 /// Another effect a package serves ([`Manifest::also`]).

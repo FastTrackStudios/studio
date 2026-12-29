@@ -1,6 +1,6 @@
 //! `process`, called by hand: the limiter on the engine plays exactly what
 //! dynamics-dsp's limiter plays called directly, parameter changes
-//! included; it has no latency, as an impulse measures; no sample passes the
+//! included; its latency is what an impulse measures; no sample passes the
 //! ceiling; nothing is allocated on the audio thread while another thread
 //! changes its parameters; and a slot's list of values is the whole truth.
 
@@ -132,10 +132,18 @@ fn it_plays_what_dynamics_dsp_plays_called_directly_through_parameter_changes() 
 
 #[test]
 fn its_declared_latency_is_what_an_impulse_measures() {
-    // Below the ceiling, a hard clip: the impulse comes out where it went in.
+    impulse(0.0, 0);
+    impulse(1.0, 47);
+}
+
+/// Below the ceiling, a hard clip: the impulse comes out `latency` frames
+/// after it went in.
+fn impulse(true_peak: f64, latency: u32) {
     let mut values = Values::default();
     values.0[limiter::position(id::CHARACTER).unwrap()] = 0.0;
-    let (_, mut limiter) = Limiter::with_values(values, RATE, FRAMES);
+    values.0[limiter::position(id::TRUE_PEAK).unwrap()] = true_peak;
+    let (controller, mut limiter) = Limiter::with_values(values, RATE, FRAMES);
+    assert_eq!((controller.latency(), controller.most_latency()), (latency, 47));
     let mut rig = Rig::new(&limiter, &FORMAT);
     let mut heard = Vec::new();
     let mut block = Block::new(0, FRAMES, RATE);
@@ -155,6 +163,32 @@ fn its_declared_latency_is_what_an_impulse_measures() {
         .enumerate()
         .fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
     assert_eq!(peak.0 as u32 - (FRAMES + 100), limiter.latency());
+    assert_eq!(limiter.latency(), latency);
+}
+
+/// In a graph the switch is heard on the frame its latency is compensated
+/// from, and an envelope on it does nothing.
+#[test]
+fn the_switch_waits_for_the_graph() {
+    let (controller, mut limiter) = Limiter::new(RATE, FRAMES);
+    let mut rig = Rig::new(&limiter, &FORMAT);
+    let mut block = Block::new(0, FRAMES, RATE);
+    let mut run = |limiter: &mut crate::LimiterProcessor| {
+        rig.clear_inputs(FRAMES);
+        rig.run(limiter, &block);
+        block = block.next();
+    };
+    limiter.compensate(47);
+    let switch = limiter::position(id::TRUE_PEAK).unwrap() as u32;
+    limiter.automate(0, switch, 0.0);
+    run(&mut limiter);
+    assert_eq!(limiter.latency(), 47, "an envelope moved the latency");
+    limiter.release_automation();
+    controller.set_index(switch, Normalized::new(0.0)).unwrap();
+    assert_eq!(controller.latency(), 0);
+    run(&mut limiter);
+    assert_eq!(limiter.latency(), 47, "it moved before the graph did");
+    limiter.compensate(0);
     assert_eq!(limiter.latency(), 0);
 }
 

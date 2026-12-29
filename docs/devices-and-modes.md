@@ -634,7 +634,63 @@ chip at the right of the status bar.
 - What each listener's line is like goes to telemetry (`metric::REMOTE_*`):
   numbers and "direct" or "relay", no names, keys or addresses.
 
-Designed, not built: the same in the browser; a link that only listens;
+### The same in a browser
+
+Session's web app does it too, on a computer (Chrome tried) and on a phone
+(WebKit tried, at a phone's size): Home lists **Computers**, one is paired with
+the code it shows in Settings, Devices & Sharing, and its open song or another
+of its projects opens as a set of one song (`another-computer` in the address:
+nothing of the song's or the computer's is there). The pages are the web app's
+own, `session-touch`'s on a phone, the arrangement and the mixer with the
+transport over them on a wide screen.
+
+- **The browser's key** is made in it and kept in its storage, never in the
+  address, history, a log or telemetry; the code is typed, never in a link.
+  Home lists it by what it is ("Safari on iPhone") and forgets it like any
+  computer. Safari deletes a site's storage after seven days of use without a
+  visit, unless the site is on the Home Screen: it's paired again then.
+- **Always through the relay**: a browser has no other way. The line under the
+  song says so, with the delay heard.
+- **Sound** starts in the press that opens the song or plays it, at the song's
+  own rate (nothing to change on the computer), in an AudioWorklet; no
+  SharedArrayBuffer is needed. It plays with the silent switch on, keeps the
+  screen on while it plays, and starts again by itself when the page is seen
+  again or a press is made.
+- **The page takes the song's session and the waveforms it shows**, never the
+  recordings.
+- A tab loaded again comes back to the song. A second tab takes the place of
+  the first: one key is one listener.
+- **Not in the browser yet**: the desktop's docks, menus and plug-in windows; a
+  phone's arrangement is for looking at.
+
+| Part | Where |
+|---|---|
+| The song's copy, the list, the line, waveforms asked for, as plain values | `features/session/remote/elsewhere-view` |
+| The endpoint, the key, pairing and the calls | `apps/studio-web/web-assembly/src/elsewhere.rs` |
+| Taking turns with the page | `apps/studio-web/src/elsewhere.rs`, `elsewhere/sitting.rs` |
+| Decoding and playing | `web/engine/far-sound-module`, `web/engine/js/far-sound*.js` |
+
+### On the iPhone
+
+The Session app does it as the desktop's window does (it is the same program:
+`apps/studio/src/machines.rs`), on the pages a phone has: Home lists
+**Computers** as the web app's does (`elsewhere-view`'s own list), and a song
+there is a set of one, on the Session tabs, with the line under its name.
+
+- **At home the line is straight** (iOS asks once whether Session may use the
+  local network; refused, it goes through the relay), so the delay is shorter
+  than the browser's.
+- **The screen locked**: it plays on, for the app plays sound in the background
+  as it does for its own songs. Through a call, or another app's sound, the
+  song plays on at home, where others may hear it, and is heard again where it
+  is by then (`devices/sound_taken.rs`). A song of the phone's own waits for
+  Play after five seconds.
+- **The phone plays one rate** (48 kHz). A song at another is converted to it,
+  and the line says so ("44.1 → 48 kHz"): `sound-stream`'s `convert.rs`, a
+  windowed sinc of 128 frames, flat to 20 kHz. So does a computer whose sound
+  card is set to another rate. The browser needs none of it.
+
+Designed, not built: a link that only listens;
 recording from the other computer, which is the same as a second person
 recording in a shared song (the sound's clock, the rights and a reserved
 `fts/session/media/1` leave room for it).

@@ -856,6 +856,39 @@ pub fn item_words(kind: setlist::ItemKind) -> &'static str {
 }
 
 impl RunningOrder {
+    /// A set of the one song `title`, which is no setlist here and whose
+    /// session is on no disk of this device's.
+    pub fn of_one(id: SetlistId, name: String, title: String) -> RunningOrder {
+        RunningOrder {
+            id,
+            name,
+            detail: String::new(),
+            venue: String::new(),
+            notes: String::new(),
+            cued: false,
+            rows: vec![Row {
+                entry: EntryId(0),
+                what: RowKind::Song {
+                    number: 1,
+                    artist: None,
+                    key: None,
+                    tempo: None,
+                    // Not said: the set doesn't end it.
+                    length: None,
+                    folder: None,
+                },
+                title,
+                notes: String::new(),
+                segue: false,
+                art: None,
+            }],
+            facts: SetFacts::default(),
+            teams: Vec::new(),
+            lights: Vec::new(),
+            rigs: Vec::new(),
+        }
+    }
+
     /// Song `entry`'s lighting, when it's been read.
     pub fn lights_of(&self, entry: EntryId) -> Option<&SongLights> {
         self.lights.iter().find(|(each, _)| *each == entry).map(|(_, lights)| lights)

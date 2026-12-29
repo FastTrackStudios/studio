@@ -6,12 +6,17 @@ name "EQ"
 version 1.0.0
 author FastTrackStudios
 license CC-BY-4.0
-description "Every part of the EQ: 24 bands on the graph over the live spectrum, each band's shape, slope, placement, dynamics, spectral and side-chain controls, the output, phase and the hardware models' own."
+description "Every part of the EQ: 24 bands on the graph over the live spectrum, the picked band's controls beside it, the output, phase and the hardware models' own."
 kind pro
 effect eq
 schema 1
 document face.frame
-size (1200 824)
+size (1040 660)
+
+sizes (
+    {place tablet, document tablet.frame, size (1180 820)}
+    {place strip, document strip.frame, size (94 96)}
+)
 
 controls {
     "eq/on" {
@@ -19,13 +24,6 @@ controls {
         range (0 1)
         default 1
         bypass true
-    }
-    "eq/model" {
-        label "Model"
-        range (0 5)
-        default 0
-        labels ("Default" "Pultec EQP-1A" "Neve 1073" "API 550A" "SSL E" "SSL G")
-        writes ({param model})
     }
     "eq/b1_used" {
         label "B1 On"
@@ -69,6 +67,95 @@ controls {
         default 0
         unit "dB"
         writes ({param dynrange_1})
+    }
+    "eq/b1_threshold" {
+        label "B1 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_1})
+    }
+    "eq/b1_attack" {
+        label "B1 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_1})
+    }
+    "eq/b1_release" {
+        label "B1 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_1})
+    }
+    "eq/b1_auto" {
+        label "B1 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_1})
+    }
+    "eq/b1_relative" {
+        label "B1 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_1})
+    }
+    "eq/b1_key" {
+        label "B1 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_1})
+    }
+    "eq/b1_spectral" {
+        label "B1 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_1})
+    }
+    "eq/b1_density" {
+        label "B1 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_1})
+    }
+    "eq/b1_tilt" {
+        label "B1 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_1})
+    }
+    "eq/b1_filtered" {
+        label "B1 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_1})
+    }
+    "eq/b1_side_low" {
+        label "B1 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_1})
+    }
+    "eq/b1_side_high" {
+        label "B1 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_1})
     }
     "eq/b1_q" {
         label "B1 Q"
@@ -141,6 +228,95 @@ controls {
         unit "dB"
         writes ({param dynrange_2})
     }
+    "eq/b2_threshold" {
+        label "B2 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_2})
+    }
+    "eq/b2_attack" {
+        label "B2 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_2})
+    }
+    "eq/b2_release" {
+        label "B2 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_2})
+    }
+    "eq/b2_auto" {
+        label "B2 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_2})
+    }
+    "eq/b2_relative" {
+        label "B2 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_2})
+    }
+    "eq/b2_key" {
+        label "B2 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_2})
+    }
+    "eq/b2_spectral" {
+        label "B2 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_2})
+    }
+    "eq/b2_density" {
+        label "B2 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_2})
+    }
+    "eq/b2_tilt" {
+        label "B2 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_2})
+    }
+    "eq/b2_filtered" {
+        label "B2 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_2})
+    }
+    "eq/b2_side_low" {
+        label "B2 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_2})
+    }
+    "eq/b2_side_high" {
+        label "B2 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_2})
+    }
     "eq/b2_q" {
         label "B2 Q"
         range (0.025 40)
@@ -211,6 +387,95 @@ controls {
         default 0
         unit "dB"
         writes ({param dynrange_3})
+    }
+    "eq/b3_threshold" {
+        label "B3 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_3})
+    }
+    "eq/b3_attack" {
+        label "B3 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_3})
+    }
+    "eq/b3_release" {
+        label "B3 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_3})
+    }
+    "eq/b3_auto" {
+        label "B3 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_3})
+    }
+    "eq/b3_relative" {
+        label "B3 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_3})
+    }
+    "eq/b3_key" {
+        label "B3 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_3})
+    }
+    "eq/b3_spectral" {
+        label "B3 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_3})
+    }
+    "eq/b3_density" {
+        label "B3 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_3})
+    }
+    "eq/b3_tilt" {
+        label "B3 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_3})
+    }
+    "eq/b3_filtered" {
+        label "B3 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_3})
+    }
+    "eq/b3_side_low" {
+        label "B3 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_3})
+    }
+    "eq/b3_side_high" {
+        label "B3 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_3})
     }
     "eq/b3_q" {
         label "B3 Q"
@@ -283,6 +548,95 @@ controls {
         unit "dB"
         writes ({param dynrange_4})
     }
+    "eq/b4_threshold" {
+        label "B4 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_4})
+    }
+    "eq/b4_attack" {
+        label "B4 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_4})
+    }
+    "eq/b4_release" {
+        label "B4 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_4})
+    }
+    "eq/b4_auto" {
+        label "B4 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_4})
+    }
+    "eq/b4_relative" {
+        label "B4 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_4})
+    }
+    "eq/b4_key" {
+        label "B4 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_4})
+    }
+    "eq/b4_spectral" {
+        label "B4 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_4})
+    }
+    "eq/b4_density" {
+        label "B4 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_4})
+    }
+    "eq/b4_tilt" {
+        label "B4 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_4})
+    }
+    "eq/b4_filtered" {
+        label "B4 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_4})
+    }
+    "eq/b4_side_low" {
+        label "B4 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_4})
+    }
+    "eq/b4_side_high" {
+        label "B4 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_4})
+    }
     "eq/b4_q" {
         label "B4 Q"
         range (0.025 40)
@@ -353,6 +707,95 @@ controls {
         default 0
         unit "dB"
         writes ({param dynrange_5})
+    }
+    "eq/b5_threshold" {
+        label "B5 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_5})
+    }
+    "eq/b5_attack" {
+        label "B5 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_5})
+    }
+    "eq/b5_release" {
+        label "B5 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_5})
+    }
+    "eq/b5_auto" {
+        label "B5 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_5})
+    }
+    "eq/b5_relative" {
+        label "B5 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_5})
+    }
+    "eq/b5_key" {
+        label "B5 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_5})
+    }
+    "eq/b5_spectral" {
+        label "B5 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_5})
+    }
+    "eq/b5_density" {
+        label "B5 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_5})
+    }
+    "eq/b5_tilt" {
+        label "B5 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_5})
+    }
+    "eq/b5_filtered" {
+        label "B5 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_5})
+    }
+    "eq/b5_side_low" {
+        label "B5 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_5})
+    }
+    "eq/b5_side_high" {
+        label "B5 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_5})
     }
     "eq/b5_q" {
         label "B5 Q"
@@ -425,6 +868,95 @@ controls {
         unit "dB"
         writes ({param dynrange_6})
     }
+    "eq/b6_threshold" {
+        label "B6 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_6})
+    }
+    "eq/b6_attack" {
+        label "B6 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_6})
+    }
+    "eq/b6_release" {
+        label "B6 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_6})
+    }
+    "eq/b6_auto" {
+        label "B6 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_6})
+    }
+    "eq/b6_relative" {
+        label "B6 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_6})
+    }
+    "eq/b6_key" {
+        label "B6 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_6})
+    }
+    "eq/b6_spectral" {
+        label "B6 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_6})
+    }
+    "eq/b6_density" {
+        label "B6 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_6})
+    }
+    "eq/b6_tilt" {
+        label "B6 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_6})
+    }
+    "eq/b6_filtered" {
+        label "B6 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_6})
+    }
+    "eq/b6_side_low" {
+        label "B6 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_6})
+    }
+    "eq/b6_side_high" {
+        label "B6 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_6})
+    }
     "eq/b6_q" {
         label "B6 Q"
         range (0.025 40)
@@ -495,6 +1027,95 @@ controls {
         default 0
         unit "dB"
         writes ({param dynrange_7})
+    }
+    "eq/b7_threshold" {
+        label "B7 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_7})
+    }
+    "eq/b7_attack" {
+        label "B7 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_7})
+    }
+    "eq/b7_release" {
+        label "B7 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_7})
+    }
+    "eq/b7_auto" {
+        label "B7 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_7})
+    }
+    "eq/b7_relative" {
+        label "B7 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_7})
+    }
+    "eq/b7_key" {
+        label "B7 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_7})
+    }
+    "eq/b7_spectral" {
+        label "B7 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_7})
+    }
+    "eq/b7_density" {
+        label "B7 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_7})
+    }
+    "eq/b7_tilt" {
+        label "B7 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_7})
+    }
+    "eq/b7_filtered" {
+        label "B7 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_7})
+    }
+    "eq/b7_side_low" {
+        label "B7 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_7})
+    }
+    "eq/b7_side_high" {
+        label "B7 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_7})
     }
     "eq/b7_q" {
         label "B7 Q"
@@ -567,6 +1188,95 @@ controls {
         unit "dB"
         writes ({param dynrange_8})
     }
+    "eq/b8_threshold" {
+        label "B8 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_8})
+    }
+    "eq/b8_attack" {
+        label "B8 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_8})
+    }
+    "eq/b8_release" {
+        label "B8 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_8})
+    }
+    "eq/b8_auto" {
+        label "B8 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_8})
+    }
+    "eq/b8_relative" {
+        label "B8 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_8})
+    }
+    "eq/b8_key" {
+        label "B8 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_8})
+    }
+    "eq/b8_spectral" {
+        label "B8 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_8})
+    }
+    "eq/b8_density" {
+        label "B8 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_8})
+    }
+    "eq/b8_tilt" {
+        label "B8 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_8})
+    }
+    "eq/b8_filtered" {
+        label "B8 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_8})
+    }
+    "eq/b8_side_low" {
+        label "B8 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_8})
+    }
+    "eq/b8_side_high" {
+        label "B8 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_8})
+    }
     "eq/b8_q" {
         label "B8 Q"
         range (0.025 40)
@@ -637,6 +1347,95 @@ controls {
         default 0
         unit "dB"
         writes ({param dynrange_9})
+    }
+    "eq/b9_threshold" {
+        label "B9 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_9})
+    }
+    "eq/b9_attack" {
+        label "B9 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_9})
+    }
+    "eq/b9_release" {
+        label "B9 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_9})
+    }
+    "eq/b9_auto" {
+        label "B9 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_9})
+    }
+    "eq/b9_relative" {
+        label "B9 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_9})
+    }
+    "eq/b9_key" {
+        label "B9 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_9})
+    }
+    "eq/b9_spectral" {
+        label "B9 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_9})
+    }
+    "eq/b9_density" {
+        label "B9 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_9})
+    }
+    "eq/b9_tilt" {
+        label "B9 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_9})
+    }
+    "eq/b9_filtered" {
+        label "B9 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_9})
+    }
+    "eq/b9_side_low" {
+        label "B9 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_9})
+    }
+    "eq/b9_side_high" {
+        label "B9 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_9})
     }
     "eq/b9_q" {
         label "B9 Q"
@@ -709,6 +1508,95 @@ controls {
         unit "dB"
         writes ({param dynrange_10})
     }
+    "eq/b10_threshold" {
+        label "B10 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_10})
+    }
+    "eq/b10_attack" {
+        label "B10 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_10})
+    }
+    "eq/b10_release" {
+        label "B10 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_10})
+    }
+    "eq/b10_auto" {
+        label "B10 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_10})
+    }
+    "eq/b10_relative" {
+        label "B10 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_10})
+    }
+    "eq/b10_key" {
+        label "B10 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_10})
+    }
+    "eq/b10_spectral" {
+        label "B10 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_10})
+    }
+    "eq/b10_density" {
+        label "B10 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_10})
+    }
+    "eq/b10_tilt" {
+        label "B10 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_10})
+    }
+    "eq/b10_filtered" {
+        label "B10 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_10})
+    }
+    "eq/b10_side_low" {
+        label "B10 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_10})
+    }
+    "eq/b10_side_high" {
+        label "B10 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_10})
+    }
     "eq/b10_q" {
         label "B10 Q"
         range (0.025 40)
@@ -779,6 +1667,95 @@ controls {
         default 0
         unit "dB"
         writes ({param dynrange_11})
+    }
+    "eq/b11_threshold" {
+        label "B11 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_11})
+    }
+    "eq/b11_attack" {
+        label "B11 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_11})
+    }
+    "eq/b11_release" {
+        label "B11 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_11})
+    }
+    "eq/b11_auto" {
+        label "B11 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_11})
+    }
+    "eq/b11_relative" {
+        label "B11 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_11})
+    }
+    "eq/b11_key" {
+        label "B11 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_11})
+    }
+    "eq/b11_spectral" {
+        label "B11 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_11})
+    }
+    "eq/b11_density" {
+        label "B11 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_11})
+    }
+    "eq/b11_tilt" {
+        label "B11 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_11})
+    }
+    "eq/b11_filtered" {
+        label "B11 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_11})
+    }
+    "eq/b11_side_low" {
+        label "B11 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_11})
+    }
+    "eq/b11_side_high" {
+        label "B11 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_11})
     }
     "eq/b11_q" {
         label "B11 Q"
@@ -851,6 +1828,95 @@ controls {
         unit "dB"
         writes ({param dynrange_12})
     }
+    "eq/b12_threshold" {
+        label "B12 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_12})
+    }
+    "eq/b12_attack" {
+        label "B12 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_12})
+    }
+    "eq/b12_release" {
+        label "B12 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_12})
+    }
+    "eq/b12_auto" {
+        label "B12 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_12})
+    }
+    "eq/b12_relative" {
+        label "B12 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_12})
+    }
+    "eq/b12_key" {
+        label "B12 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_12})
+    }
+    "eq/b12_spectral" {
+        label "B12 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_12})
+    }
+    "eq/b12_density" {
+        label "B12 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_12})
+    }
+    "eq/b12_tilt" {
+        label "B12 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_12})
+    }
+    "eq/b12_filtered" {
+        label "B12 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_12})
+    }
+    "eq/b12_side_low" {
+        label "B12 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_12})
+    }
+    "eq/b12_side_high" {
+        label "B12 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_12})
+    }
     "eq/b12_q" {
         label "B12 Q"
         range (0.025 40)
@@ -921,6 +1987,95 @@ controls {
         default 0
         unit "dB"
         writes ({param dynrange_13})
+    }
+    "eq/b13_threshold" {
+        label "B13 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_13})
+    }
+    "eq/b13_attack" {
+        label "B13 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_13})
+    }
+    "eq/b13_release" {
+        label "B13 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_13})
+    }
+    "eq/b13_auto" {
+        label "B13 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_13})
+    }
+    "eq/b13_relative" {
+        label "B13 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_13})
+    }
+    "eq/b13_key" {
+        label "B13 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_13})
+    }
+    "eq/b13_spectral" {
+        label "B13 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_13})
+    }
+    "eq/b13_density" {
+        label "B13 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_13})
+    }
+    "eq/b13_tilt" {
+        label "B13 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_13})
+    }
+    "eq/b13_filtered" {
+        label "B13 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_13})
+    }
+    "eq/b13_side_low" {
+        label "B13 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_13})
+    }
+    "eq/b13_side_high" {
+        label "B13 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_13})
     }
     "eq/b13_q" {
         label "B13 Q"
@@ -993,6 +2148,95 @@ controls {
         unit "dB"
         writes ({param dynrange_14})
     }
+    "eq/b14_threshold" {
+        label "B14 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_14})
+    }
+    "eq/b14_attack" {
+        label "B14 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_14})
+    }
+    "eq/b14_release" {
+        label "B14 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_14})
+    }
+    "eq/b14_auto" {
+        label "B14 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_14})
+    }
+    "eq/b14_relative" {
+        label "B14 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_14})
+    }
+    "eq/b14_key" {
+        label "B14 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_14})
+    }
+    "eq/b14_spectral" {
+        label "B14 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_14})
+    }
+    "eq/b14_density" {
+        label "B14 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_14})
+    }
+    "eq/b14_tilt" {
+        label "B14 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_14})
+    }
+    "eq/b14_filtered" {
+        label "B14 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_14})
+    }
+    "eq/b14_side_low" {
+        label "B14 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_14})
+    }
+    "eq/b14_side_high" {
+        label "B14 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_14})
+    }
     "eq/b14_q" {
         label "B14 Q"
         range (0.025 40)
@@ -1063,6 +2307,95 @@ controls {
         default 0
         unit "dB"
         writes ({param dynrange_15})
+    }
+    "eq/b15_threshold" {
+        label "B15 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_15})
+    }
+    "eq/b15_attack" {
+        label "B15 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_15})
+    }
+    "eq/b15_release" {
+        label "B15 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_15})
+    }
+    "eq/b15_auto" {
+        label "B15 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_15})
+    }
+    "eq/b15_relative" {
+        label "B15 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_15})
+    }
+    "eq/b15_key" {
+        label "B15 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_15})
+    }
+    "eq/b15_spectral" {
+        label "B15 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_15})
+    }
+    "eq/b15_density" {
+        label "B15 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_15})
+    }
+    "eq/b15_tilt" {
+        label "B15 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_15})
+    }
+    "eq/b15_filtered" {
+        label "B15 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_15})
+    }
+    "eq/b15_side_low" {
+        label "B15 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_15})
+    }
+    "eq/b15_side_high" {
+        label "B15 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_15})
     }
     "eq/b15_q" {
         label "B15 Q"
@@ -1135,6 +2468,95 @@ controls {
         unit "dB"
         writes ({param dynrange_16})
     }
+    "eq/b16_threshold" {
+        label "B16 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_16})
+    }
+    "eq/b16_attack" {
+        label "B16 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_16})
+    }
+    "eq/b16_release" {
+        label "B16 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_16})
+    }
+    "eq/b16_auto" {
+        label "B16 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_16})
+    }
+    "eq/b16_relative" {
+        label "B16 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_16})
+    }
+    "eq/b16_key" {
+        label "B16 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_16})
+    }
+    "eq/b16_spectral" {
+        label "B16 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_16})
+    }
+    "eq/b16_density" {
+        label "B16 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_16})
+    }
+    "eq/b16_tilt" {
+        label "B16 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_16})
+    }
+    "eq/b16_filtered" {
+        label "B16 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_16})
+    }
+    "eq/b16_side_low" {
+        label "B16 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_16})
+    }
+    "eq/b16_side_high" {
+        label "B16 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_16})
+    }
     "eq/b16_q" {
         label "B16 Q"
         range (0.025 40)
@@ -1205,6 +2627,95 @@ controls {
         default 0
         unit "dB"
         writes ({param dynrange_17})
+    }
+    "eq/b17_threshold" {
+        label "B17 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_17})
+    }
+    "eq/b17_attack" {
+        label "B17 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_17})
+    }
+    "eq/b17_release" {
+        label "B17 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_17})
+    }
+    "eq/b17_auto" {
+        label "B17 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_17})
+    }
+    "eq/b17_relative" {
+        label "B17 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_17})
+    }
+    "eq/b17_key" {
+        label "B17 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_17})
+    }
+    "eq/b17_spectral" {
+        label "B17 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_17})
+    }
+    "eq/b17_density" {
+        label "B17 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_17})
+    }
+    "eq/b17_tilt" {
+        label "B17 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_17})
+    }
+    "eq/b17_filtered" {
+        label "B17 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_17})
+    }
+    "eq/b17_side_low" {
+        label "B17 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_17})
+    }
+    "eq/b17_side_high" {
+        label "B17 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_17})
     }
     "eq/b17_q" {
         label "B17 Q"
@@ -1277,6 +2788,95 @@ controls {
         unit "dB"
         writes ({param dynrange_18})
     }
+    "eq/b18_threshold" {
+        label "B18 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_18})
+    }
+    "eq/b18_attack" {
+        label "B18 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_18})
+    }
+    "eq/b18_release" {
+        label "B18 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_18})
+    }
+    "eq/b18_auto" {
+        label "B18 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_18})
+    }
+    "eq/b18_relative" {
+        label "B18 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_18})
+    }
+    "eq/b18_key" {
+        label "B18 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_18})
+    }
+    "eq/b18_spectral" {
+        label "B18 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_18})
+    }
+    "eq/b18_density" {
+        label "B18 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_18})
+    }
+    "eq/b18_tilt" {
+        label "B18 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_18})
+    }
+    "eq/b18_filtered" {
+        label "B18 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_18})
+    }
+    "eq/b18_side_low" {
+        label "B18 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_18})
+    }
+    "eq/b18_side_high" {
+        label "B18 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_18})
+    }
     "eq/b18_q" {
         label "B18 Q"
         range (0.025 40)
@@ -1347,6 +2947,95 @@ controls {
         default 0
         unit "dB"
         writes ({param dynrange_19})
+    }
+    "eq/b19_threshold" {
+        label "B19 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_19})
+    }
+    "eq/b19_attack" {
+        label "B19 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_19})
+    }
+    "eq/b19_release" {
+        label "B19 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_19})
+    }
+    "eq/b19_auto" {
+        label "B19 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_19})
+    }
+    "eq/b19_relative" {
+        label "B19 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_19})
+    }
+    "eq/b19_key" {
+        label "B19 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_19})
+    }
+    "eq/b19_spectral" {
+        label "B19 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_19})
+    }
+    "eq/b19_density" {
+        label "B19 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_19})
+    }
+    "eq/b19_tilt" {
+        label "B19 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_19})
+    }
+    "eq/b19_filtered" {
+        label "B19 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_19})
+    }
+    "eq/b19_side_low" {
+        label "B19 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_19})
+    }
+    "eq/b19_side_high" {
+        label "B19 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_19})
     }
     "eq/b19_q" {
         label "B19 Q"
@@ -1419,6 +3108,95 @@ controls {
         unit "dB"
         writes ({param dynrange_20})
     }
+    "eq/b20_threshold" {
+        label "B20 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_20})
+    }
+    "eq/b20_attack" {
+        label "B20 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_20})
+    }
+    "eq/b20_release" {
+        label "B20 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_20})
+    }
+    "eq/b20_auto" {
+        label "B20 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_20})
+    }
+    "eq/b20_relative" {
+        label "B20 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_20})
+    }
+    "eq/b20_key" {
+        label "B20 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_20})
+    }
+    "eq/b20_spectral" {
+        label "B20 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_20})
+    }
+    "eq/b20_density" {
+        label "B20 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_20})
+    }
+    "eq/b20_tilt" {
+        label "B20 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_20})
+    }
+    "eq/b20_filtered" {
+        label "B20 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_20})
+    }
+    "eq/b20_side_low" {
+        label "B20 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_20})
+    }
+    "eq/b20_side_high" {
+        label "B20 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_20})
+    }
     "eq/b20_q" {
         label "B20 Q"
         range (0.025 40)
@@ -1489,6 +3267,95 @@ controls {
         default 0
         unit "dB"
         writes ({param dynrange_21})
+    }
+    "eq/b21_threshold" {
+        label "B21 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_21})
+    }
+    "eq/b21_attack" {
+        label "B21 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_21})
+    }
+    "eq/b21_release" {
+        label "B21 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_21})
+    }
+    "eq/b21_auto" {
+        label "B21 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_21})
+    }
+    "eq/b21_relative" {
+        label "B21 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_21})
+    }
+    "eq/b21_key" {
+        label "B21 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_21})
+    }
+    "eq/b21_spectral" {
+        label "B21 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_21})
+    }
+    "eq/b21_density" {
+        label "B21 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_21})
+    }
+    "eq/b21_tilt" {
+        label "B21 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_21})
+    }
+    "eq/b21_filtered" {
+        label "B21 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_21})
+    }
+    "eq/b21_side_low" {
+        label "B21 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_21})
+    }
+    "eq/b21_side_high" {
+        label "B21 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_21})
     }
     "eq/b21_q" {
         label "B21 Q"
@@ -1561,6 +3428,95 @@ controls {
         unit "dB"
         writes ({param dynrange_22})
     }
+    "eq/b22_threshold" {
+        label "B22 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_22})
+    }
+    "eq/b22_attack" {
+        label "B22 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_22})
+    }
+    "eq/b22_release" {
+        label "B22 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_22})
+    }
+    "eq/b22_auto" {
+        label "B22 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_22})
+    }
+    "eq/b22_relative" {
+        label "B22 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_22})
+    }
+    "eq/b22_key" {
+        label "B22 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_22})
+    }
+    "eq/b22_spectral" {
+        label "B22 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_22})
+    }
+    "eq/b22_density" {
+        label "B22 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_22})
+    }
+    "eq/b22_tilt" {
+        label "B22 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_22})
+    }
+    "eq/b22_filtered" {
+        label "B22 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_22})
+    }
+    "eq/b22_side_low" {
+        label "B22 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_22})
+    }
+    "eq/b22_side_high" {
+        label "B22 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_22})
+    }
     "eq/b22_q" {
         label "B22 Q"
         range (0.025 40)
@@ -1631,6 +3587,95 @@ controls {
         default 0
         unit "dB"
         writes ({param dynrange_23})
+    }
+    "eq/b23_threshold" {
+        label "B23 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_23})
+    }
+    "eq/b23_attack" {
+        label "B23 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_23})
+    }
+    "eq/b23_release" {
+        label "B23 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_23})
+    }
+    "eq/b23_auto" {
+        label "B23 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_23})
+    }
+    "eq/b23_relative" {
+        label "B23 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_23})
+    }
+    "eq/b23_key" {
+        label "B23 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_23})
+    }
+    "eq/b23_spectral" {
+        label "B23 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_23})
+    }
+    "eq/b23_density" {
+        label "B23 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_23})
+    }
+    "eq/b23_tilt" {
+        label "B23 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_23})
+    }
+    "eq/b23_filtered" {
+        label "B23 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_23})
+    }
+    "eq/b23_side_low" {
+        label "B23 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_23})
+    }
+    "eq/b23_side_high" {
+        label "B23 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_23})
     }
     "eq/b23_q" {
         label "B23 Q"
@@ -1703,6 +3748,95 @@ controls {
         unit "dB"
         writes ({param dynrange_24})
     }
+    "eq/b24_threshold" {
+        label "B24 Dyn Threshold"
+        range (-90 0)
+        default -18
+        unit "dB"
+        writes ({param dynthr_24})
+    }
+    "eq/b24_attack" {
+        label "B24 Dyn Attack"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynatk_24})
+    }
+    "eq/b24_release" {
+        label "B24 Dyn Release"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param dynrel_24})
+    }
+    "eq/b24_auto" {
+        label "B24 Dyn Auto"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param dynauto_24})
+    }
+    "eq/b24_relative" {
+        label "B24 Dyn Relative"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynrelmode_24})
+    }
+    "eq/b24_key" {
+        label "B24 Dyn Ext SC"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param dynkey_24})
+    }
+    "eq/b24_spectral" {
+        label "B24 Spectral"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectral_24})
+    }
+    "eq/b24_density" {
+        label "B24 Spectral Density"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param specdens_24})
+    }
+    "eq/b24_tilt" {
+        label "B24 Spectral Tilt"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param spectilt_24})
+    }
+    "eq/b24_filtered" {
+        label "B24 SC Filter"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param scfilt_24})
+    }
+    "eq/b24_side_low" {
+        label "B24 SC Low"
+        range (20 20000)
+        default 20
+        log true
+        unit "Hz"
+        writes ({param sclo_24})
+    }
+    "eq/b24_side_high" {
+        label "B24 SC High"
+        range (20 20000)
+        default 20000
+        log true
+        unit "Hz"
+        writes ({param schi_24})
+    }
     "eq/b24_q" {
         label "B24 Q"
         range (0.025 40)
@@ -1738,2230 +3872,26 @@ controls {
         labels ("3 dB" "6 dB" "12 dB" "18 dB" "24 dB" "30 dB")
         writes ({param db_range})
     }
-    "eq/show_pre" {
-        label "Input Analyser"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
+    "eq/drawer" {
+        label "Drawer"
+        range (0 2)
+        default 0
+        labels ("Closed" "Band" "Engine")
         local true
     }
-    "eq/show_post" {
-        label "Output Analyser"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
+    "eq/analyser" {
+        label "Analyser"
+        range (0 3)
+        default 0
+        labels ("In and out" "In only" "Out only" "Off")
         local true
     }
-    "eq/show_ext" {
-        label "Side-chain Analyser"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        local true
-    }
-    "eq/band_view" {
-        label "Band"
-        range (0 23)
-        default 0
-        labels ("1" "2" "3" "4" "5" "6" "7" "8" "9" "10" "11" "12" "13" "14" "15" "16" "17" "18" "19" "20" "21" "22" "23" "24")
-        local true
-    }
-    "eq/spectral_1" {
-        label "B1 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_1})
-    }
-    "eq/dynthr_1" {
-        label "B1 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_1})
-    }
-    "eq/dynatk_1" {
-        label "B1 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_1})
-    }
-    "eq/dynrel_1" {
-        label "B1 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_1})
-    }
-    "eq/specdens_1" {
-        label "B1 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_1})
-    }
-    "eq/sclo_1" {
-        label "B1 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_1})
-    }
-    "eq/schi_1" {
-        label "B1 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_1})
-    }
-    "eq/dynauto_1" {
-        label "B1 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_1})
-    }
-    "eq/dynrelmode_1" {
-        label "B1 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_1})
-    }
-    "eq/dynkey_1" {
-        label "B1 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_1})
-    }
-    "eq/scfilt_1" {
-        label "B1 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_1})
-    }
-    "eq/spectilt_1" {
-        label "B1 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_1})
-    }
-    "eq/spectral_2" {
-        label "B2 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_2})
-    }
-    "eq/dynthr_2" {
-        label "B2 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_2})
-    }
-    "eq/dynatk_2" {
-        label "B2 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_2})
-    }
-    "eq/dynrel_2" {
-        label "B2 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_2})
-    }
-    "eq/specdens_2" {
-        label "B2 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_2})
-    }
-    "eq/sclo_2" {
-        label "B2 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_2})
-    }
-    "eq/schi_2" {
-        label "B2 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_2})
-    }
-    "eq/dynauto_2" {
-        label "B2 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_2})
-    }
-    "eq/dynrelmode_2" {
-        label "B2 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_2})
-    }
-    "eq/dynkey_2" {
-        label "B2 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_2})
-    }
-    "eq/scfilt_2" {
-        label "B2 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_2})
-    }
-    "eq/spectilt_2" {
-        label "B2 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_2})
-    }
-    "eq/spectral_3" {
-        label "B3 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_3})
-    }
-    "eq/dynthr_3" {
-        label "B3 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_3})
-    }
-    "eq/dynatk_3" {
-        label "B3 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_3})
-    }
-    "eq/dynrel_3" {
-        label "B3 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_3})
-    }
-    "eq/specdens_3" {
-        label "B3 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_3})
-    }
-    "eq/sclo_3" {
-        label "B3 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_3})
-    }
-    "eq/schi_3" {
-        label "B3 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_3})
-    }
-    "eq/dynauto_3" {
-        label "B3 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_3})
-    }
-    "eq/dynrelmode_3" {
-        label "B3 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_3})
-    }
-    "eq/dynkey_3" {
-        label "B3 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_3})
-    }
-    "eq/scfilt_3" {
-        label "B3 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_3})
-    }
-    "eq/spectilt_3" {
-        label "B3 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_3})
-    }
-    "eq/spectral_4" {
-        label "B4 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_4})
-    }
-    "eq/dynthr_4" {
-        label "B4 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_4})
-    }
-    "eq/dynatk_4" {
-        label "B4 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_4})
-    }
-    "eq/dynrel_4" {
-        label "B4 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_4})
-    }
-    "eq/specdens_4" {
-        label "B4 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_4})
-    }
-    "eq/sclo_4" {
-        label "B4 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_4})
-    }
-    "eq/schi_4" {
-        label "B4 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_4})
-    }
-    "eq/dynauto_4" {
-        label "B4 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_4})
-    }
-    "eq/dynrelmode_4" {
-        label "B4 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_4})
-    }
-    "eq/dynkey_4" {
-        label "B4 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_4})
-    }
-    "eq/scfilt_4" {
-        label "B4 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_4})
-    }
-    "eq/spectilt_4" {
-        label "B4 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_4})
-    }
-    "eq/spectral_5" {
-        label "B5 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_5})
-    }
-    "eq/dynthr_5" {
-        label "B5 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_5})
-    }
-    "eq/dynatk_5" {
-        label "B5 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_5})
-    }
-    "eq/dynrel_5" {
-        label "B5 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_5})
-    }
-    "eq/specdens_5" {
-        label "B5 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_5})
-    }
-    "eq/sclo_5" {
-        label "B5 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_5})
-    }
-    "eq/schi_5" {
-        label "B5 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_5})
-    }
-    "eq/dynauto_5" {
-        label "B5 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_5})
-    }
-    "eq/dynrelmode_5" {
-        label "B5 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_5})
-    }
-    "eq/dynkey_5" {
-        label "B5 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_5})
-    }
-    "eq/scfilt_5" {
-        label "B5 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_5})
-    }
-    "eq/spectilt_5" {
-        label "B5 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_5})
-    }
-    "eq/spectral_6" {
-        label "B6 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_6})
-    }
-    "eq/dynthr_6" {
-        label "B6 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_6})
-    }
-    "eq/dynatk_6" {
-        label "B6 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_6})
-    }
-    "eq/dynrel_6" {
-        label "B6 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_6})
-    }
-    "eq/specdens_6" {
-        label "B6 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_6})
-    }
-    "eq/sclo_6" {
-        label "B6 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_6})
-    }
-    "eq/schi_6" {
-        label "B6 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_6})
-    }
-    "eq/dynauto_6" {
-        label "B6 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_6})
-    }
-    "eq/dynrelmode_6" {
-        label "B6 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_6})
-    }
-    "eq/dynkey_6" {
-        label "B6 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_6})
-    }
-    "eq/scfilt_6" {
-        label "B6 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_6})
-    }
-    "eq/spectilt_6" {
-        label "B6 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_6})
-    }
-    "eq/spectral_7" {
-        label "B7 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_7})
-    }
-    "eq/dynthr_7" {
-        label "B7 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_7})
-    }
-    "eq/dynatk_7" {
-        label "B7 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_7})
-    }
-    "eq/dynrel_7" {
-        label "B7 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_7})
-    }
-    "eq/specdens_7" {
-        label "B7 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_7})
-    }
-    "eq/sclo_7" {
-        label "B7 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_7})
-    }
-    "eq/schi_7" {
-        label "B7 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_7})
-    }
-    "eq/dynauto_7" {
-        label "B7 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_7})
-    }
-    "eq/dynrelmode_7" {
-        label "B7 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_7})
-    }
-    "eq/dynkey_7" {
-        label "B7 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_7})
-    }
-    "eq/scfilt_7" {
-        label "B7 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_7})
-    }
-    "eq/spectilt_7" {
-        label "B7 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_7})
-    }
-    "eq/spectral_8" {
-        label "B8 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_8})
-    }
-    "eq/dynthr_8" {
-        label "B8 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_8})
-    }
-    "eq/dynatk_8" {
-        label "B8 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_8})
-    }
-    "eq/dynrel_8" {
-        label "B8 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_8})
-    }
-    "eq/specdens_8" {
-        label "B8 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_8})
-    }
-    "eq/sclo_8" {
-        label "B8 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_8})
-    }
-    "eq/schi_8" {
-        label "B8 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_8})
-    }
-    "eq/dynauto_8" {
-        label "B8 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_8})
-    }
-    "eq/dynrelmode_8" {
-        label "B8 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_8})
-    }
-    "eq/dynkey_8" {
-        label "B8 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_8})
-    }
-    "eq/scfilt_8" {
-        label "B8 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_8})
-    }
-    "eq/spectilt_8" {
-        label "B8 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_8})
-    }
-    "eq/spectral_9" {
-        label "B9 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_9})
-    }
-    "eq/dynthr_9" {
-        label "B9 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_9})
-    }
-    "eq/dynatk_9" {
-        label "B9 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_9})
-    }
-    "eq/dynrel_9" {
-        label "B9 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_9})
-    }
-    "eq/specdens_9" {
-        label "B9 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_9})
-    }
-    "eq/sclo_9" {
-        label "B9 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_9})
-    }
-    "eq/schi_9" {
-        label "B9 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_9})
-    }
-    "eq/dynauto_9" {
-        label "B9 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_9})
-    }
-    "eq/dynrelmode_9" {
-        label "B9 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_9})
-    }
-    "eq/dynkey_9" {
-        label "B9 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_9})
-    }
-    "eq/scfilt_9" {
-        label "B9 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_9})
-    }
-    "eq/spectilt_9" {
-        label "B9 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_9})
-    }
-    "eq/spectral_10" {
-        label "B10 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_10})
-    }
-    "eq/dynthr_10" {
-        label "B10 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_10})
-    }
-    "eq/dynatk_10" {
-        label "B10 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_10})
-    }
-    "eq/dynrel_10" {
-        label "B10 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_10})
-    }
-    "eq/specdens_10" {
-        label "B10 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_10})
-    }
-    "eq/sclo_10" {
-        label "B10 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_10})
-    }
-    "eq/schi_10" {
-        label "B10 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_10})
-    }
-    "eq/dynauto_10" {
-        label "B10 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_10})
-    }
-    "eq/dynrelmode_10" {
-        label "B10 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_10})
-    }
-    "eq/dynkey_10" {
-        label "B10 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_10})
-    }
-    "eq/scfilt_10" {
-        label "B10 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_10})
-    }
-    "eq/spectilt_10" {
-        label "B10 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_10})
-    }
-    "eq/spectral_11" {
-        label "B11 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_11})
-    }
-    "eq/dynthr_11" {
-        label "B11 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_11})
-    }
-    "eq/dynatk_11" {
-        label "B11 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_11})
-    }
-    "eq/dynrel_11" {
-        label "B11 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_11})
-    }
-    "eq/specdens_11" {
-        label "B11 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_11})
-    }
-    "eq/sclo_11" {
-        label "B11 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_11})
-    }
-    "eq/schi_11" {
-        label "B11 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_11})
-    }
-    "eq/dynauto_11" {
-        label "B11 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_11})
-    }
-    "eq/dynrelmode_11" {
-        label "B11 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_11})
-    }
-    "eq/dynkey_11" {
-        label "B11 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_11})
-    }
-    "eq/scfilt_11" {
-        label "B11 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_11})
-    }
-    "eq/spectilt_11" {
-        label "B11 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_11})
-    }
-    "eq/spectral_12" {
-        label "B12 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_12})
-    }
-    "eq/dynthr_12" {
-        label "B12 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_12})
-    }
-    "eq/dynatk_12" {
-        label "B12 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_12})
-    }
-    "eq/dynrel_12" {
-        label "B12 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_12})
-    }
-    "eq/specdens_12" {
-        label "B12 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_12})
-    }
-    "eq/sclo_12" {
-        label "B12 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_12})
-    }
-    "eq/schi_12" {
-        label "B12 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_12})
-    }
-    "eq/dynauto_12" {
-        label "B12 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_12})
-    }
-    "eq/dynrelmode_12" {
-        label "B12 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_12})
-    }
-    "eq/dynkey_12" {
-        label "B12 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_12})
-    }
-    "eq/scfilt_12" {
-        label "B12 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_12})
-    }
-    "eq/spectilt_12" {
-        label "B12 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_12})
-    }
-    "eq/spectral_13" {
-        label "B13 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_13})
-    }
-    "eq/dynthr_13" {
-        label "B13 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_13})
-    }
-    "eq/dynatk_13" {
-        label "B13 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_13})
-    }
-    "eq/dynrel_13" {
-        label "B13 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_13})
-    }
-    "eq/specdens_13" {
-        label "B13 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_13})
-    }
-    "eq/sclo_13" {
-        label "B13 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_13})
-    }
-    "eq/schi_13" {
-        label "B13 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_13})
-    }
-    "eq/dynauto_13" {
-        label "B13 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_13})
-    }
-    "eq/dynrelmode_13" {
-        label "B13 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_13})
-    }
-    "eq/dynkey_13" {
-        label "B13 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_13})
-    }
-    "eq/scfilt_13" {
-        label "B13 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_13})
-    }
-    "eq/spectilt_13" {
-        label "B13 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_13})
-    }
-    "eq/spectral_14" {
-        label "B14 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_14})
-    }
-    "eq/dynthr_14" {
-        label "B14 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_14})
-    }
-    "eq/dynatk_14" {
-        label "B14 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_14})
-    }
-    "eq/dynrel_14" {
-        label "B14 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_14})
-    }
-    "eq/specdens_14" {
-        label "B14 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_14})
-    }
-    "eq/sclo_14" {
-        label "B14 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_14})
-    }
-    "eq/schi_14" {
-        label "B14 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_14})
-    }
-    "eq/dynauto_14" {
-        label "B14 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_14})
-    }
-    "eq/dynrelmode_14" {
-        label "B14 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_14})
-    }
-    "eq/dynkey_14" {
-        label "B14 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_14})
-    }
-    "eq/scfilt_14" {
-        label "B14 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_14})
-    }
-    "eq/spectilt_14" {
-        label "B14 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_14})
-    }
-    "eq/spectral_15" {
-        label "B15 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_15})
-    }
-    "eq/dynthr_15" {
-        label "B15 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_15})
-    }
-    "eq/dynatk_15" {
-        label "B15 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_15})
-    }
-    "eq/dynrel_15" {
-        label "B15 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_15})
-    }
-    "eq/specdens_15" {
-        label "B15 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_15})
-    }
-    "eq/sclo_15" {
-        label "B15 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_15})
-    }
-    "eq/schi_15" {
-        label "B15 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_15})
-    }
-    "eq/dynauto_15" {
-        label "B15 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_15})
-    }
-    "eq/dynrelmode_15" {
-        label "B15 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_15})
-    }
-    "eq/dynkey_15" {
-        label "B15 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_15})
-    }
-    "eq/scfilt_15" {
-        label "B15 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_15})
-    }
-    "eq/spectilt_15" {
-        label "B15 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_15})
-    }
-    "eq/spectral_16" {
-        label "B16 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_16})
-    }
-    "eq/dynthr_16" {
-        label "B16 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_16})
-    }
-    "eq/dynatk_16" {
-        label "B16 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_16})
-    }
-    "eq/dynrel_16" {
-        label "B16 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_16})
-    }
-    "eq/specdens_16" {
-        label "B16 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_16})
-    }
-    "eq/sclo_16" {
-        label "B16 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_16})
-    }
-    "eq/schi_16" {
-        label "B16 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_16})
-    }
-    "eq/dynauto_16" {
-        label "B16 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_16})
-    }
-    "eq/dynrelmode_16" {
-        label "B16 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_16})
-    }
-    "eq/dynkey_16" {
-        label "B16 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_16})
-    }
-    "eq/scfilt_16" {
-        label "B16 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_16})
-    }
-    "eq/spectilt_16" {
-        label "B16 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_16})
-    }
-    "eq/spectral_17" {
-        label "B17 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_17})
-    }
-    "eq/dynthr_17" {
-        label "B17 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_17})
-    }
-    "eq/dynatk_17" {
-        label "B17 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_17})
-    }
-    "eq/dynrel_17" {
-        label "B17 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_17})
-    }
-    "eq/specdens_17" {
-        label "B17 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_17})
-    }
-    "eq/sclo_17" {
-        label "B17 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_17})
-    }
-    "eq/schi_17" {
-        label "B17 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_17})
-    }
-    "eq/dynauto_17" {
-        label "B17 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_17})
-    }
-    "eq/dynrelmode_17" {
-        label "B17 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_17})
-    }
-    "eq/dynkey_17" {
-        label "B17 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_17})
-    }
-    "eq/scfilt_17" {
-        label "B17 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_17})
-    }
-    "eq/spectilt_17" {
-        label "B17 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_17})
-    }
-    "eq/spectral_18" {
-        label "B18 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_18})
-    }
-    "eq/dynthr_18" {
-        label "B18 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_18})
-    }
-    "eq/dynatk_18" {
-        label "B18 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_18})
-    }
-    "eq/dynrel_18" {
-        label "B18 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_18})
-    }
-    "eq/specdens_18" {
-        label "B18 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_18})
-    }
-    "eq/sclo_18" {
-        label "B18 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_18})
-    }
-    "eq/schi_18" {
-        label "B18 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_18})
-    }
-    "eq/dynauto_18" {
-        label "B18 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_18})
-    }
-    "eq/dynrelmode_18" {
-        label "B18 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_18})
-    }
-    "eq/dynkey_18" {
-        label "B18 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_18})
-    }
-    "eq/scfilt_18" {
-        label "B18 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_18})
-    }
-    "eq/spectilt_18" {
-        label "B18 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_18})
-    }
-    "eq/spectral_19" {
-        label "B19 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_19})
-    }
-    "eq/dynthr_19" {
-        label "B19 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_19})
-    }
-    "eq/dynatk_19" {
-        label "B19 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_19})
-    }
-    "eq/dynrel_19" {
-        label "B19 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_19})
-    }
-    "eq/specdens_19" {
-        label "B19 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_19})
-    }
-    "eq/sclo_19" {
-        label "B19 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_19})
-    }
-    "eq/schi_19" {
-        label "B19 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_19})
-    }
-    "eq/dynauto_19" {
-        label "B19 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_19})
-    }
-    "eq/dynrelmode_19" {
-        label "B19 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_19})
-    }
-    "eq/dynkey_19" {
-        label "B19 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_19})
-    }
-    "eq/scfilt_19" {
-        label "B19 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_19})
-    }
-    "eq/spectilt_19" {
-        label "B19 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_19})
-    }
-    "eq/spectral_20" {
-        label "B20 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_20})
-    }
-    "eq/dynthr_20" {
-        label "B20 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_20})
-    }
-    "eq/dynatk_20" {
-        label "B20 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_20})
-    }
-    "eq/dynrel_20" {
-        label "B20 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_20})
-    }
-    "eq/specdens_20" {
-        label "B20 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_20})
-    }
-    "eq/sclo_20" {
-        label "B20 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_20})
-    }
-    "eq/schi_20" {
-        label "B20 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_20})
-    }
-    "eq/dynauto_20" {
-        label "B20 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_20})
-    }
-    "eq/dynrelmode_20" {
-        label "B20 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_20})
-    }
-    "eq/dynkey_20" {
-        label "B20 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_20})
-    }
-    "eq/scfilt_20" {
-        label "B20 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_20})
-    }
-    "eq/spectilt_20" {
-        label "B20 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_20})
-    }
-    "eq/spectral_21" {
-        label "B21 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_21})
-    }
-    "eq/dynthr_21" {
-        label "B21 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_21})
-    }
-    "eq/dynatk_21" {
-        label "B21 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_21})
-    }
-    "eq/dynrel_21" {
-        label "B21 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_21})
-    }
-    "eq/specdens_21" {
-        label "B21 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_21})
-    }
-    "eq/sclo_21" {
-        label "B21 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_21})
-    }
-    "eq/schi_21" {
-        label "B21 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_21})
-    }
-    "eq/dynauto_21" {
-        label "B21 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_21})
-    }
-    "eq/dynrelmode_21" {
-        label "B21 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_21})
-    }
-    "eq/dynkey_21" {
-        label "B21 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_21})
-    }
-    "eq/scfilt_21" {
-        label "B21 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_21})
-    }
-    "eq/spectilt_21" {
-        label "B21 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_21})
-    }
-    "eq/spectral_22" {
-        label "B22 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_22})
-    }
-    "eq/dynthr_22" {
-        label "B22 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_22})
-    }
-    "eq/dynatk_22" {
-        label "B22 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_22})
-    }
-    "eq/dynrel_22" {
-        label "B22 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_22})
-    }
-    "eq/specdens_22" {
-        label "B22 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_22})
-    }
-    "eq/sclo_22" {
-        label "B22 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_22})
-    }
-    "eq/schi_22" {
-        label "B22 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_22})
-    }
-    "eq/dynauto_22" {
-        label "B22 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_22})
-    }
-    "eq/dynrelmode_22" {
-        label "B22 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_22})
-    }
-    "eq/dynkey_22" {
-        label "B22 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_22})
-    }
-    "eq/scfilt_22" {
-        label "B22 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_22})
-    }
-    "eq/spectilt_22" {
-        label "B22 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_22})
-    }
-    "eq/spectral_23" {
-        label "B23 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_23})
-    }
-    "eq/dynthr_23" {
-        label "B23 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_23})
-    }
-    "eq/dynatk_23" {
-        label "B23 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_23})
-    }
-    "eq/dynrel_23" {
-        label "B23 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_23})
-    }
-    "eq/specdens_23" {
-        label "B23 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_23})
-    }
-    "eq/sclo_23" {
-        label "B23 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_23})
-    }
-    "eq/schi_23" {
-        label "B23 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_23})
-    }
-    "eq/dynauto_23" {
-        label "B23 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_23})
-    }
-    "eq/dynrelmode_23" {
-        label "B23 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_23})
-    }
-    "eq/dynkey_23" {
-        label "B23 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_23})
-    }
-    "eq/scfilt_23" {
-        label "B23 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_23})
-    }
-    "eq/spectilt_23" {
-        label "B23 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_23})
-    }
-    "eq/spectral_24" {
-        label "B24 Spectral"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectral_24})
-    }
-    "eq/dynthr_24" {
-        label "B24 Dyn Threshold"
-        range (-90 0)
-        default -18
-        unit "dB"
-        writes ({param dynthr_24})
-    }
-    "eq/dynatk_24" {
-        label "B24 Dyn Attack"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynatk_24})
-    }
-    "eq/dynrel_24" {
-        label "B24 Dyn Release"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param dynrel_24})
-    }
-    "eq/specdens_24" {
-        label "B24 Spectral Density"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param specdens_24})
-    }
-    "eq/sclo_24" {
-        label "B24 SC Low"
-        range (20 20000)
-        default 20
-        log true
-        unit "Hz"
-        writes ({param sclo_24})
-    }
-    "eq/schi_24" {
-        label "B24 SC High"
-        range (20 20000)
-        default 20000
-        log true
-        unit "Hz"
-        writes ({param schi_24})
-    }
-    "eq/dynauto_24" {
-        label "B24 Dyn Auto"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param dynauto_24})
-    }
-    "eq/dynrelmode_24" {
-        label "B24 Dyn Relative"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynrelmode_24})
-    }
-    "eq/dynkey_24" {
-        label "B24 Dyn Ext SC"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param dynkey_24})
-    }
-    "eq/scfilt_24" {
-        label "B24 SC Filter"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param scfilt_24})
-    }
-    "eq/spectilt_24" {
-        label "B24 Spectral Tilt"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param spectilt_24})
-    }
-    "eq/output_gain" {
-        label "Output"
-        range (-36 36)
-        default 0
-        unit "dB"
-        writes ({param output_gain})
-    }
-    "eq/output_pan" {
-        label "Output Pan"
-        range (-1 1)
-        default 0
-        writes ({param output_pan})
-    }
-    "eq/gain_scale" {
-        label "Scale"
-        range (0 200)
-        default 100
-        unit "%"
-        writes ({param gain_scale})
-    }
-    "eq/tune_peak_q_comp" {
-        label "Tune: Peak Q Comp"
-        range (0 1)
-        default 0.105
-        writes ({param tune_peak_q_comp})
-    }
-    "eq/auto_gain" {
-        label "Auto Gain"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param auto_gain})
-    }
-    "eq/delta" {
-        label "Delta"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param delta})
-    }
-    "eq/auto_range" {
-        label "Auto Range"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param auto_range})
-    }
-    "eq/phase_invert" {
-        label "Phase Invert"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param phase_invert})
-    }
-    "eq/output_pan_mode" {
-        label "Pan Mode"
-        range (0 1)
-        default 0
-        labels ("Left/Right" "Mid/Side")
-        writes ({param output_pan_mode})
+    "eq/phase_mode" {
+        label "Phase Mode"
+        range (0 2)
+        default 0
+        labels ("Zero Latency" "Natural Phase" "Linear Phase")
+        writes ({param phase_mode})
     }
     "eq/character" {
         label "Character"
@@ -3970,12 +3900,33 @@ controls {
         labels ("Clean" "Subtle" "Warm")
         writes ({param character})
     }
-    "eq/phase_mode" {
-        label "Phase Mode"
-        range (0 2)
+    "eq/delta" {
+        label "Delta"
+        range (0 1)
         default 0
-        labels ("Zero Latency" "Natural Phase" "Linear Phase")
-        writes ({param phase_mode})
+        labels ("Off" "On")
+        writes ({param delta})
+    }
+    "eq/gain_scale" {
+        label "Scale"
+        range (0 200)
+        default 100
+        unit "%"
+        writes ({param gain_scale})
+    }
+    "eq/output_gain" {
+        label "Output"
+        range (-36 36)
+        default 0
+        unit "dB"
+        writes ({param output_gain})
+    }
+    "eq/model" {
+        label "Model"
+        range (0 5)
+        default 0
+        labels ("Default" "Pultec EQP-1A" "Neve 1073" "API 550A" "SSL E" "SSL G")
+        writes ({param model})
     }
     "eq/linear_phase_res" {
         label "Linear Phase Resolution"
@@ -3991,17 +3942,17 @@ controls {
         labels ("Off" "Gain-Q" "Classic")
         writes ({param proportional_q})
     }
-    "eq/analyzer_freeze" {
-        label "Analyzer Freeze"
+    "eq/output_pan_mode" {
+        label "Pan Mode"
         range (0 1)
         default 0
-        labels ("Off" "On")
-        writes ({param analyzer_freeze})
+        labels ("Left/Right" "Mid/Side")
+        writes ({param output_pan_mode})
     }
     "eq/analyzer_resolution" {
         label "Analyzer Resolution"
         range (0 3)
-        default 1
+        default 2
         labels ("1024" "2048" "4096" "8192")
         writes ({param analyzer_resolution})
     }
@@ -4012,11 +3963,51 @@ controls {
         labels ("Slow" "Medium" "Fast" "Very Fast")
         writes ({param analyzer_speed})
     }
+    "eq/output_pan" {
+        label "Output Pan"
+        range (-1 1)
+        default 0
+        writes ({param output_pan})
+    }
+    "eq/tune_peak_q_comp" {
+        label "Tune: Peak Q Comp"
+        range (0 1)
+        default 0.105
+        writes ({param tune_peak_q_comp})
+    }
     "eq/analyzer_tilt" {
         label "Analyzer Tilt"
         range (0 6)
         default 4.5
         writes ({param analyzer_tilt})
+    }
+    "eq/auto_gain" {
+        label "Auto Gain"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param auto_gain})
+    }
+    "eq/phase_invert" {
+        label "Phase Invert"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param phase_invert})
+    }
+    "eq/auto_range" {
+        label "Auto Range"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param auto_range})
+    }
+    "eq/analyzer_freeze" {
+        label "Analyzer Freeze"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param analyzer_freeze})
     }
     "eq/pultec_eq_in" {
         label "Pultec EQ In"
@@ -4242,26 +4233,12 @@ controls {
         unit "Hz"
         writes ({param ssl_hpf})
     }
-    "eq/ssl_lpf" {
-        label "SSL LPF"
-        range (3000 22000)
-        default 22000
-        unit "Hz"
-        writes ({param ssl_lpf})
-    }
     "eq/ssl_lf_freq" {
         label "SSL LF Freq"
         range (30 450)
         default 100
         unit "Hz"
         writes ({param ssl_lf_freq})
-    }
-    "eq/ssl_lf_gain" {
-        label "SSL LF Gain"
-        range (-15 15)
-        default 0
-        unit "dB"
-        writes ({param ssl_lf_gain})
     }
     "eq/ssl_lmf_freq" {
         label "SSL LMF Freq"
@@ -4270,13 +4247,6 @@ controls {
         unit "Hz"
         writes ({param ssl_lmf_freq})
     }
-    "eq/ssl_lmf_gain" {
-        label "SSL LMF Gain"
-        range (-15 15)
-        default 0
-        unit "dB"
-        writes ({param ssl_lmf_gain})
-    }
     "eq/ssl_hmf_freq" {
         label "SSL HMF Freq"
         range (600 7000)
@@ -4284,19 +4254,40 @@ controls {
         unit "Hz"
         writes ({param ssl_hmf_freq})
     }
-    "eq/ssl_hmf_gain" {
-        label "SSL HMF Gain"
-        range (-15 15)
-        default 0
-        unit "dB"
-        writes ({param ssl_hmf_gain})
-    }
     "eq/ssl_hf_freq" {
         label "SSL HF Freq"
         range (1500 16000)
         default 8000
         unit "Hz"
         writes ({param ssl_hf_freq})
+    }
+    "eq/ssl_lpf" {
+        label "SSL LPF"
+        range (3000 22000)
+        default 22000
+        unit "Hz"
+        writes ({param ssl_lpf})
+    }
+    "eq/ssl_lf_gain" {
+        label "SSL LF Gain"
+        range (-15 15)
+        default 0
+        unit "dB"
+        writes ({param ssl_lf_gain})
+    }
+    "eq/ssl_lmf_gain" {
+        label "SSL LMF Gain"
+        range (-15 15)
+        default 0
+        unit "dB"
+        writes ({param ssl_lmf_gain})
+    }
+    "eq/ssl_hmf_gain" {
+        label "SSL HMF Gain"
+        range (-15 15)
+        default 0
+        unit "dB"
+        writes ({param ssl_hmf_gain})
     }
     "eq/ssl_hf_gain" {
         label "SSL HF Gain"
@@ -4324,5 +4315,53 @@ controls {
 meters {
     "eq/spectrum" spectrum
     "eq/spectrum_pre" spectrum_input
-    "eq/sidechain" spectrum_sidechain
+    "eq/out" output
+    "eq/b1_now" band_gain_1
+    "eq/b1_heard" band_trigger_1
+    "eq/b2_now" band_gain_2
+    "eq/b2_heard" band_trigger_2
+    "eq/b3_now" band_gain_3
+    "eq/b3_heard" band_trigger_3
+    "eq/b4_now" band_gain_4
+    "eq/b4_heard" band_trigger_4
+    "eq/b5_now" band_gain_5
+    "eq/b5_heard" band_trigger_5
+    "eq/b6_now" band_gain_6
+    "eq/b6_heard" band_trigger_6
+    "eq/b7_now" band_gain_7
+    "eq/b7_heard" band_trigger_7
+    "eq/b8_now" band_gain_8
+    "eq/b8_heard" band_trigger_8
+    "eq/b9_now" band_gain_9
+    "eq/b9_heard" band_trigger_9
+    "eq/b10_now" band_gain_10
+    "eq/b10_heard" band_trigger_10
+    "eq/b11_now" band_gain_11
+    "eq/b11_heard" band_trigger_11
+    "eq/b12_now" band_gain_12
+    "eq/b12_heard" band_trigger_12
+    "eq/b13_now" band_gain_13
+    "eq/b13_heard" band_trigger_13
+    "eq/b14_now" band_gain_14
+    "eq/b14_heard" band_trigger_14
+    "eq/b15_now" band_gain_15
+    "eq/b15_heard" band_trigger_15
+    "eq/b16_now" band_gain_16
+    "eq/b16_heard" band_trigger_16
+    "eq/b17_now" band_gain_17
+    "eq/b17_heard" band_trigger_17
+    "eq/b18_now" band_gain_18
+    "eq/b18_heard" band_trigger_18
+    "eq/b19_now" band_gain_19
+    "eq/b19_heard" band_trigger_19
+    "eq/b20_now" band_gain_20
+    "eq/b20_heard" band_trigger_20
+    "eq/b21_now" band_gain_21
+    "eq/b21_heard" band_trigger_21
+    "eq/b22_now" band_gain_22
+    "eq/b22_heard" band_trigger_22
+    "eq/b23_now" band_gain_23
+    "eq/b23_heard" band_trigger_23
+    "eq/b24_now" band_gain_24
+    "eq/b24_heard" band_trigger_24
 }

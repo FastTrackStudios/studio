@@ -70,6 +70,7 @@ pub use chrome::{NowPlaying, NowPress, shows_now_playing};
 pub use icons::{I, Icon};
 use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
 pub use pages::fixture_test::{FixturePicker, FixtureTester};
+pub use pages::home::AlsoOnHome;
 use pages::home::{HomeView, LightShowsView, SignalView};
 pub use pages::mode::{ModeSwitch, with_setting};
 pub use pages::shared::{

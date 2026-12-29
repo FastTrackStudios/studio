@@ -278,7 +278,7 @@ fn a_reader_sees_the_key_the_loudness_and_the_bands_allocating_nothing() {
     assert_eq!(seen.band_reduction, [0.0; 6]);
     assert!(seen.threshold < -30.0, "a key this quiet pulls it down: {}", seen.threshold);
     let feeds = seen.feeds();
-    assert_eq!(feeds.len(), 15);
+    assert_eq!(feeds.len(), 19);
 
     // Unread for a second it stops. A panel opened again isn't told what
     // was so the last time: nothing, then what plays now.
@@ -296,7 +296,7 @@ fn a_reader_sees_the_key_the_loudness_and_the_bands_allocating_nothing() {
         );
         assert!(again.input_mean.iter().all(|x| *x == -96.0));
         assert_eq!(again.threshold, -30.0, "as set");
-        assert_eq!(again.feeds().len(), 15);
+        assert_eq!(again.feeds().len(), 19);
     }
     playing.tone(8, 1_000.0, [0.05; 2]);
     let soon = reader.read();

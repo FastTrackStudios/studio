@@ -75,9 +75,16 @@ struct Choosing(Signal<bool>);
 
 /// The page over [`Touch`] (in context), `width` logical px wide; at
 /// `wide` (a tablet) in two panes where that helps. `extra` stands under
-/// the set's songs: the host's own (what this device plays).
+/// the set's songs: the host's own (what this device plays). `under` stands
+/// under the song's name: what must be seen without looking for it.
 #[component]
-pub fn TouchSession(page: Page, width: f64, wide: bool, #[props(default)] extra: Option<Element>) -> Element {
+pub fn TouchSession(
+    page: Page,
+    width: f64,
+    wide: bool,
+    #[props(default)] extra: Option<Element>,
+    #[props(default)] under: Option<Element>,
+) -> Element {
     let mut choosing = use_signal(|| false);
     use_context_provider(|| Choosing(choosing));
     let place = play::use_place();
@@ -97,6 +104,7 @@ pub fn TouchSession(page: Page, width: f64, wide: bool, #[props(default)] extra:
                     if let Some(extra) = extra { div { class: "st-extra", {extra} } }
                 }
             } else {
+                {under}
                 match page {
                     Page::Play => rsx! { play::PlayPage { wide } },
                     Page::Mixer => rsx! { mix::MixerPage { width, wide } },

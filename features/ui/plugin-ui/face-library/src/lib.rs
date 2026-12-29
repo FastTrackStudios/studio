@@ -28,7 +28,7 @@ mod reads;
 
 pub use reads::{Reads, Wanted};
 
-use effect_face::{Face, Manifest, PackageKind, Refusal, Schema, manifest};
+use effect_face::{Face, Manifest, PackageKind, Place, Refusal, Schema, host, manifest};
 use frame::document::proto::Scene;
 use frame::surface::proto::{ActionInfo, Catalog, ControlKind, EntryId, FeedInfo, FeedKind, ParamInfo, ParamKind, Range, Source, Unit};
 use frame::surface::runtime::Surface;
@@ -51,6 +51,17 @@ pub struct Package {
     pub catalog: Catalog,
     pub folder: PathBuf,
     pub origin: Origin,
+    /// The same face drawn for other places.
+    pub sizes: Vec<(Place, Arc<Package>)>,
+}
+
+impl Package {
+    /// The package as it is drawn at `place` (`None` a window on a desk).
+    #[must_use]
+    pub fn at(self: &Arc<Self>, place: Option<Place>) -> Arc<Package> {
+        let own = self.sizes.iter().find(|(p, _)| Some(*p) == place);
+        Arc::clone(own.map_or(self, |(_, package)| package))
+    }
 }
 
 /// Every package in a set of folders, kept current. A clone shares its
@@ -511,25 +522,37 @@ fn manifest_of(folder: &Path) -> Result<Manifest, Refusal> {
     guarded(folder, read)?
 }
 
-/// The package `manifest` describes, its drawing read, as each effect it
+/// The package `manifest` describes, its drawings read, as each effect it
 /// serves has it.
 fn drawn(manifest: &Manifest, folder: &Path, origin: Origin, schemas: &[Schema]) -> Vec<Result<Package, Refusal>> {
-    let read = || match frame::document::io::load_surface(folder.join(&manifest.document)) {
-        Ok(scene) => {
-            let serving = manifest.serving();
-            serving.iter().map(|one| checked(one, &scene, folder, origin, schemas)).collect()
-        }
-        Err(e) => vec![Err(Refusal {
+    let scene_of = |document: &str| {
+        frame::document::io::load_surface(folder.join(document)).map_err(|e| Refusal {
             package: manifest.id.clone(),
             reasons: vec![format!("its document: {e}")],
-        })],
+        })
     };
-    guarded(folder, read).unwrap_or_else(|refusal| vec![Err(refusal)])
+    let read = || {
+        let scene = scene_of(&manifest.document)?;
+        let sizes = manifest.sizes.iter().map(|sized| Ok((sized, scene_of(&sized.document)?)));
+        let sizes: Vec<_> = sizes.collect::<Result<_, Refusal>>()?;
+        let serving = manifest.serving();
+        Ok(serving
+            .iter()
+            .map(|one| checked(one, (&scene, &sizes), folder, origin, schemas))
+            .collect())
+    };
+    guarded(folder, read).flatten().unwrap_or_else(|refusal| vec![Err(refusal)])
 }
 
 /// `manifest` (the package as one effect has it) checked against that
-/// effect, over its drawing `scene`.
-fn checked(manifest: &Manifest, scene: &Scene, folder: &Path, origin: Origin, schemas: &[Schema]) -> Result<Package, Refusal> {
+/// effect, over its drawing `scene` and those for other places.
+fn checked(
+    manifest: &Manifest,
+    (scene, sizes): (&Scene, &[(&effect_face::Drawing, Scene)]),
+    folder: &Path,
+    origin: Origin,
+    schemas: &[Schema],
+) -> Result<Package, Refusal> {
     let refuse = |why: String| Refusal {
         package: manifest.id.clone(),
         reasons: vec![why],
@@ -542,20 +565,49 @@ fn checked(manifest: &Manifest, scene: &Scene, folder: &Path, origin: Origin, sc
     })?;
     let face = effect_face::check(manifest, schema)?;
     let catalog = catalog(&face);
-    let issues = binding_issues(scene, &catalog, &face);
+    let mut issues = binding_issues(scene, &catalog, &face);
+    for (sized, scene) in sizes {
+        // One for a place may leave controls out; what it has is bound right.
+        issues.extend(unbound(&Surface::from_scene(scene.clone()), &catalog, &sized.document));
+    }
     if !issues.is_empty() {
         return Err(Refusal {
             package: face.id().into(),
             reasons: issues,
         });
     }
-    Ok(Package {
+    let package = |face: Face, scene: &Scene, sizes| Package {
         face,
         scene: scene.clone(),
-        catalog,
+        catalog: catalog.clone(),
         folder: folder.to_path_buf(),
         origin,
-    })
+        sizes,
+    };
+    let sizes = (sizes.iter())
+        .filter_map(|(sized, scene)| {
+            let face = face.sized(effect_face::dimensions(&sized.size)?);
+            Some((sized.place, Arc::new(package(face, scene, Vec::new()))))
+        })
+        .collect();
+    Ok(package(face, scene, sizes))
+}
+
+/// What is wrong with the bindings of a face's drawing `named`.
+fn unbound(surface: &Surface, catalog: &Catalog, named: &str) -> Vec<String> {
+    let mut issues = Vec::new();
+    for control in surface.controls.values() {
+        for issue in control.validate(catalog) {
+            let issue = issue.to_string();
+            if issue != "control is not bound to anything" {
+                let issue = format!("{named}: {issue}");
+                if !issues.contains(&issue) {
+                    issues.push(issue);
+                }
+            }
+        }
+    }
+    issues
 }
 
 /// What a face's document doesn't match in its mapping: a document control
@@ -563,15 +615,7 @@ fn checked(manifest: &Manifest, scene: &Scene, folder: &Path, origin: Origin, sc
 /// or meter no document control shows.
 fn binding_issues(scene: &Scene, catalog: &Catalog, face: &Face) -> Vec<String> {
     let surface = Surface::from_scene(scene.clone());
-    let mut issues = Vec::new();
-    for control in surface.controls.values() {
-        for issue in control.validate(catalog) {
-            let issue = issue.to_string();
-            if !issues.contains(&issue) && issue != "control is not bound to anything" {
-                issues.push(format!("its document: {issue}"));
-            }
-        }
-    }
+    let mut issues = unbound(&surface, catalog, "its document");
     let mut shown: Vec<String> = Vec::new();
     for control in surface.controls.values() {
         if let Some(binding) = &control.binding {
@@ -701,6 +745,26 @@ pub fn catalog(face: &Face) -> Catalog {
         name.kind = ParamKind::Text;
         params.push(name);
     }
+    // What its header has of the window it's in.
+    for ask in host::Ask::ALL {
+        actions.push(ActionInfo {
+            id: EntryId::new(ask.address()),
+            name: ask.name().into(),
+            group: None,
+        });
+    }
+    for (address, name) in [
+        (host::TRACK, "Track"),
+        (host::PRESET, "Preset"),
+        (host::HERE, "In a window"),
+        (host::ON_B, "Setting B"),
+    ] {
+        let mut info = ParamInfo::new(address, name, Range::linear(0.0, 1.0, Unit::None));
+        if [host::TRACK, host::PRESET].contains(&address) {
+            info.kind = ParamKind::Text;
+        }
+        params.push(info);
+    }
     Catalog {
         id: face.id().to_string(),
         version: face.manifest().schema,
@@ -720,6 +784,18 @@ pub fn feed_kind(feed: &str) -> FeedKind {
         "input_history" | "output_history" | "input_mean_history" | "output_mean_history" => FeedKind::History {
             of: frame::feed::proto::ScalarKind::Level,
             len: HISTORY,
+        },
+        // The same, finer: across a whole window, and with the song's beats.
+        "input_trace" | "output_trace" => FeedKind::History {
+            of: frame::feed::proto::ScalarKind::Level,
+            len: TRACE,
+        },
+        "gain_reduction_trace" => FeedKind::gr_history(TRACE),
+        "beat_trace" => FeedKind::History {
+            of: frame::feed::proto::ScalarKind::Scalar {
+                range: Range::linear(0.0, 2.0, Unit::None),
+            },
+            len: TRACE,
         },
         // Cents from the note, over the last seconds.
         "pitch_sung" | "pitch_played" => FeedKind::History {
@@ -787,6 +863,9 @@ fn tail_range() -> Range {
 
 /// Points in a trace, bins in a spectrum.
 pub const HISTORY: u32 = 240;
+
+/// How many points a trace across a whole window has.
+pub const TRACE: u32 = 480;
 pub const SPECTRUM_BINS: u16 = 128;
 
 fn unit(text: &str) -> Unit {

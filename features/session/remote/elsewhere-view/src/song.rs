@@ -1,0 +1,361 @@
+//! The song itself, as every view's source: a copy of it here, one more
+//! person's among that session's, edited like any other. The transport is
+//! that computer's as it is heard here, and a move of it is sent there.
+
+use std::rc::Rc;
+
+use carrier::{CarrierRef, To};
+use home_machine::{
+    desk::{News, Say},
+    heard::Far,
+};
+use mixer::{Levels, StripId};
+use project::{HistoryAction, Project as _, ProjectAction, ProjectRef, ProjectState};
+use session::{Author, DeviceKind, PersonKind, Pointer, Presence, Role, Session, SessionAction};
+use session_link::{
+    frame::{Frame, Said},
+    link::Link,
+};
+use sound_stream::Moment;
+use sync::{SharedDocument as _, SharedDocumentRef};
+use time::SampleRate;
+use timeline::{Timeline, Tool};
+use timeline_view_model::{Edit, Refusal, gesture::PointerAt, people::Someone};
+use transport::{TransportAction, TransportError, TransportState};
+use view_shell::{Shown, Source};
+
+/// Presence goes out at most this often, milliseconds (30 a second).
+const PRESENCE_EVERY_MS: f64 = 33.0;
+/// Who this is and what's here, this often: about two seconds.
+const HEARTBEAT_MS: f64 = 2_000.0;
+
+/// What reaches that computer, and what sounds here.
+pub trait Way {
+    /// In its turn; false while it can't be reached.
+    fn say(&self, say: Say) -> bool;
+    /// The last of that computer's frames given to the loudspeaker, and the
+    /// frame that leaves it now, by this device's clock.
+    fn heard(&self) -> (Option<Moment>, u64);
+    /// That clock's frames a second.
+    fn rate(&self) -> SampleRate;
+}
+
+/// The song on that computer.
+pub struct Song {
+    author: Author,
+    name: String,
+    device: DeviceKind,
+    way: Rc<dyn Way>,
+    project: ProjectRef,
+    /// What's drawn: the copy's state, read once a change arrives.
+    state: ProjectState,
+    /// Counts up as that changes.
+    version: u64,
+    link: Link,
+    session: Session,
+    timeline: Timeline,
+    pointer: Option<Pointer>,
+    tool: Tool,
+    gesture: Option<timeline::Gesture>,
+    seen: session_people::Seen,
+    far: Far,
+    presence_changed: bool,
+    sent_presence_ms: f64,
+    heartbeat_ms: f64,
+}
+
+impl Song {
+    /// Taking part as `author` on a `device`, seen as `name` by the others:
+    /// `project` and `shared` are one empty copy, `carrier` the way into the
+    /// session it's filled from.
+    #[must_use]
+    pub fn new(
+        (author, name, device): (Author, String, DeviceKind),
+        (project, shared): (ProjectRef, SharedDocumentRef),
+        carrier: CarrierRef,
+        way: Rc<dyn Way>,
+        now_ms: f64,
+    ) -> Song {
+        let mut song = Song {
+            author,
+            name,
+            device,
+            way,
+            state: project.state(),
+            version: 0,
+            project,
+            link: Link::new(shared, carrier),
+            session: Session::default(),
+            timeline: Timeline::default(),
+            pointer: None,
+            tool: Tool::Pointer,
+            gesture: None,
+            seen: session_people::Seen::default(),
+            far: Far::default(),
+            presence_changed: false,
+            sent_presence_ms: now_ms,
+            heartbeat_ms: now_ms,
+        };
+        let join = song.join(now_ms);
+        song.session = song.session.apply(author, &join).expect("a new session takes its first person");
+        song.heartbeat(now_ms);
+        song
+    }
+
+    /// That computer says how things are there.
+    pub fn hear(&mut self, news: News) {
+        self.far.hear(news);
+    }
+
+    /// The line is new: what was said on the last one is settled.
+    pub fn line_is_new(&mut self) {
+        self.far.starts_again();
+    }
+
+    /// How many tracks and items are here so far.
+    #[must_use]
+    pub fn holds(&self) -> (u32, u32) {
+        (self.state.tracks.len() as u32, self.state.items.all().len() as u32)
+    }
+
+    /// Counts up each time the song changes, here or there.
+    #[must_use]
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// The meters of what's heard now, for the strips' own names.
+    pub fn levels(&mut self) -> Vec<(StripId, Levels)> {
+        let clock = self.way.heard().0.map(|moment| moment.clock);
+        let meters = self.far.meters(clock);
+        let tracks = meters.tracks.iter().map(|(track, levels)| (StripId::Track(*track), *levels));
+        [(StripId::MASTER, meters.master)].into_iter().chain(tracks).collect()
+    }
+
+    /// A drag begins or ends: what it does is one step of undo.
+    pub fn hold(&self, on: bool) {
+        if on {
+            self.project.begin_group();
+        } else {
+            self.project.end_group();
+        }
+    }
+
+    /// This person's last step taken back, or made again.
+    ///
+    /// # Errors
+    ///
+    /// There is none.
+    pub fn step(&mut self, back: bool) -> Result<(), Refusal> {
+        let step = if back { HistoryAction::Undo } else { HistoryAction::Redo };
+        self.edit(vec![ProjectAction::History(step)])
+    }
+
+    /// The transport as it's heard here.
+    fn heard(&self) -> (TransportState, u64) {
+        let (moment, now) = self.way.heard();
+        (self.far.state(moment, now, self.way.rate()), now)
+    }
+
+    fn edit(&mut self, mut actions: Vec<ProjectAction>) -> Result<(), Refusal> {
+        let before = self.link.shared.version();
+        match actions.len() {
+            1 => self.project.execute(actions.remove(0))?,
+            _ => self.project.execute_all(actions)?,
+        }
+        self.link.send_since(before);
+        self.read();
+        Ok(())
+    }
+
+    fn read(&mut self) {
+        self.state = self.project.state();
+        self.version += 1;
+    }
+
+    fn join(&self, now_ms: f64) -> SessionAction {
+        SessionAction::Join {
+            name: self.name.clone(),
+            kind: PersonKind::Human,
+            role: Role::Member,
+            device: self.device,
+            at_ms: now_ms,
+        }
+    }
+
+    fn presence(&self) -> Presence {
+        Presence {
+            timeline: self.timeline.presence.clone(),
+            chart: Default::default(),
+            pointer: self.pointer.map(|pointer| Pointer {
+                tool: self.tool,
+                ..pointer
+            }),
+            playhead: None,
+            gesture: self.gesture.clone(),
+            midi: Default::default(),
+        }
+    }
+
+    fn hello(&self, now_ms: f64) -> Frame {
+        Frame::Session(Said {
+            by: self.author,
+            actions: vec![
+                self.join(now_ms),
+                SessionAction::SetPresence {
+                    presence: self.presence(),
+                    at_ms: now_ms,
+                },
+            ],
+        })
+    }
+
+    /// Say who this is and what's here; forget whoever went quiet.
+    fn heartbeat(&mut self, now_ms: f64) {
+        let hello = self.hello(now_ms);
+        self.link.send(To::Everyone, &hello);
+        self.link.say_version();
+        self.session = self.session.expire(now_ms);
+        self.heartbeat_ms = now_ms;
+    }
+
+    fn say_presence(&mut self, now_ms: f64) {
+        self.presence_changed = false;
+        self.sent_presence_ms = now_ms;
+        let set = SessionAction::SetPresence {
+            presence: self.presence(),
+            at_ms: now_ms,
+        };
+        if let Ok(next) = self.session.apply(self.author, &set) {
+            self.session = next;
+        }
+        let by = self.author;
+        self.link.send(To::Everyone, &Frame::Session(Said { by, actions: vec![set] }));
+    }
+
+    fn take_in(&mut self, now_ms: f64) {
+        let arrived = self.link.take_in();
+        for said in &arrived.said {
+            for action in &said.actions {
+                // Someone joining again, or presence before their join: their next heartbeat says both.
+                if let Ok(next) = self.session.apply(said.by, action) {
+                    self.session = next;
+                }
+            }
+        }
+        for peer in &arrived.joined {
+            let hello = self.hello(now_ms);
+            self.link.send(To::Peer(*peer), &hello);
+            self.link.send(To::Peer(*peer), &Frame::Version(self.link.shared.version()));
+        }
+        if arrived.changed {
+            self.read();
+            let state = &self.state;
+            self.timeline = self.timeline.prune(
+                |track| state.tracks.get(track).is_some(),
+                |item| state.items.get(item).is_some(),
+                |_| true,
+            );
+        }
+    }
+}
+
+impl Source for Song {
+    fn project(&self) -> &ProjectState {
+        &self.state
+    }
+
+    fn timeline(&self) -> &Timeline {
+        &self.timeline
+    }
+
+    fn playhead(&self, _now_ms: f64) -> f64 {
+        let (transport, now) = self.heard();
+        transport.rate.seconds(transport.position_at(now)).0
+    }
+
+    /// What's been asked for: a button pressed answers at once, though the
+    /// sound comes a moment later.
+    fn shown(&self) -> Shown {
+        let (moment, now) = self.way.heard();
+        let sent = self.far.sent(moment, now, self.way.rate());
+        Shown {
+            playing: sent.playing,
+            looping: sent.looping,
+        }
+    }
+
+    fn execute(&mut self, edit: Edit, _now_ms: f64) -> Result<(), Refusal> {
+        match edit {
+            Edit::Project(action) => self.edit(vec![action]),
+            Edit::Together(actions) => self.edit(actions),
+            Edit::Timeline(action) => {
+                self.timeline = self.timeline.apply(&action)?;
+                self.presence_changed = true;
+                Ok(())
+            }
+            Edit::Transport(action) => self.make_move(action),
+            // Said to that engine by its own window; there's no word for them on the line yet.
+            Edit::Engine(_) | Edit::Preset(_) => Err(Refusal::NoEngine),
+        }
+    }
+
+    fn tick(&mut self, now_ms: f64) {
+        self.take_in(now_ms);
+        if self.presence_changed && now_ms - self.sent_presence_ms >= PRESENCE_EVERY_MS {
+            self.say_presence(now_ms);
+        }
+        if now_ms - self.heartbeat_ms >= HEARTBEAT_MS {
+            self.heartbeat(now_ms);
+        }
+    }
+
+    fn pointer(&mut self, at: Option<PointerAt>) {
+        let pointer = at.map(|at| Pointer {
+            seconds: at.seconds,
+            track: at.track,
+            tool: Tool::Pointer,
+            down: at.across,
+        });
+        if self.pointer != pointer {
+            self.pointer = pointer;
+            self.presence_changed = true;
+        }
+    }
+
+    fn gesture(&mut self, tool: Tool, gesture: Option<timeline::Gesture>) {
+        if (self.tool, &self.gesture) != (tool, &gesture) {
+            self.tool = tool;
+            self.gesture = gesture;
+            self.presence_changed = true;
+        }
+    }
+
+    fn people(&mut self, now_ms: f64) -> Vec<Someone> {
+        session_people::others(&self.session, self.author, now_ms, &mut self.seen)
+    }
+
+    fn me(&self) -> Someone {
+        session_people::me(&self.session, self.author)
+    }
+}
+
+impl Song {
+    fn make_move(&mut self, action: TransportAction) -> Result<(), Refusal> {
+        let (moment, now) = self.way.heard();
+        // Refused here first, so a press that can't do anything says why.
+        self.far.sent(moment, now, self.way.rate()).apply(action, now)?;
+        let say = self.far.asks(action);
+        let sent = self.way.say(say.clone());
+        if sent {
+            Ok(())
+        } else {
+            // Never said, so it isn't one that's waited for.
+            if let Say::Move { number, .. } = say {
+                let why = String::new();
+                self.far.hear(News::Refused { number, why });
+            }
+            Err(TransportError::HomeAway.into())
+        }
+    }
+}

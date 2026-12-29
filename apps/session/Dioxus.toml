@@ -56,7 +56,10 @@ MinimumOSVersion = "16.0"
 UILaunchScreen = {}
 UIUserInterfaceStyle = "Dark"
 # The show link: Ignition and Signal on the venue's network follow it.
-NSLocalNetworkUsageDescription = "Session keeps Ignition and Signal on your network on its song and place."
+NSLocalNetworkUsageDescription = "Session opens songs on your other computers, and keeps Ignition and Signal on its song and place."
+# The Record page, and an audio interface's inputs: without it iOS ends the app
+# the moment it opens them.
+NSMicrophoneUsageDescription = "Session records your songs: it listens to the microphone or your audio interface's inputs."
 # The set keeps playing with the screen locked or another app up.
 UIBackgroundModes = ["audio"]
 ITSAppUsesNonExemptEncryption = false

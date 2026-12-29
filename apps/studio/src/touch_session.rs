@@ -102,6 +102,9 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
             let (Some((setlist, entry)), Some(hub)) = (entry, screen.platform.hub.clone()) else {
                 return;
             };
+            if setlist.0 == elsewhere_view::SET {
+                return;
+            }
             let mut refused = screen.refused;
             let mut hub = hub.borrow_mut();
             // Entries are numbered within their set.
@@ -149,7 +152,10 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     });
     rsx! {
         div { "data-home-session": "touch", style: "position:absolute; inset:0;",
-            TouchSession { page: page_of(page), width, wide: width > launcher_view::PHONE_WIDTH }
+            TouchSession {
+                page: page_of(page), width, wide: width > launcher_view::PHONE_WIDTH,
+                under: rsx! { crate::machines::Elsewhere { always: page == SessionPage::Arrangement } },
+            }
         }
     }
 }

@@ -114,6 +114,9 @@ impl LivePatches for Rebuilt {
     fn take_peak(&self) -> f32 {
         0.0
     }
+    fn latency(&self) -> u32 {
+        0
+    }
     fn blocks(&self) -> u64 {
         0
     }

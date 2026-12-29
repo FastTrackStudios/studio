@@ -34,6 +34,10 @@ plugin-input.workspace = true
 frame = { workspace = true, features = ["embed"] }
 kurbo.workspace = true
 
+[[example]]
+name = "cost"
+required-features = ["window"]
+
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { workspace = true, optional = true }
 

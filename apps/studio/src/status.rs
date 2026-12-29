@@ -182,6 +182,10 @@ fn notices(screen: &Screen) -> Notices {
         } else if why.starts_with("Save failed:") {
             list.save_refused = true;
             list.urgent.push("Save failed".into());
+        } else if cfg!(feature = "phone") {
+            // A phone has no other place that says so: a press that did nothing.
+            list.save_refused = true;
+            list.urgent.push("Not done".into());
         } else {
             list.other.push("Action refused".into());
         }
@@ -301,8 +305,12 @@ pub(crate) fn Bar() -> Element {
         }
     });
     let watch = screen.clone();
+    // A phone's pages keep their height, as a stage screen's do: only what
+    // can't wait is said there.
+    let phone = cfg!(feature = "phone");
     let stage = use_memo(move || {
-        *watch.mode.read() == workspace::WindowMode::Live
+        phone
+            || *watch.mode.read() == workspace::WindowMode::Live
             || matches!(
                 watch.screenset_read().as_deref(),
                 Some(crate::studio::STAGE | crate::studio::MUSIC_STAND | crate::studio::SIGNAL_LIVE)
@@ -333,27 +341,29 @@ pub(crate) fn Bar() -> Element {
     let review = use_signal(|| None::<crate::replace::Choice>);
     rsx! {
         style { {CSS} }
-        div {
-            "data-testid": "status-bar",
-            style: "flex:0 0 22px; height:22px; box-sizing:border-box; display:flex; z-index:65; \
-                    background:{chrome.surface_sunken.css()}; border-top:1px solid {chrome.border.css()};",
-            if !stage || urgent {
-                button {
-                    "data-testid": "status-toggle",
-                    title: "Status (F8)",
-                    aria_expanded: open(),
-                    style: "flex:1; min-width:0; display:flex; align-items:center; gap:18px; padding:0 10px; white-space:nowrap; \
-                            font-size:12px; color:{chrome.text_dim.css()}; background:transparent; cursor:pointer;",
-                    onclick: move |_| open.toggle(),
-                    if !stage { Activity {} }
-                    if !summary.is_empty() {
-                        span { style: "color:{tone.css()}; overflow:hidden; text-overflow:ellipsis;", "●   {summary}" }
+        if !phone || urgent {
+            div {
+                "data-testid": "status-bar",
+                style: "flex:0 0 22px; height:22px; box-sizing:border-box; display:flex; z-index:65; \
+                        background:{chrome.surface_sunken.css()}; border-top:1px solid {chrome.border.css()};",
+                if !stage || urgent {
+                    button {
+                        "data-testid": "status-toggle",
+                        title: "Status (F8)",
+                        aria_expanded: open(),
+                        style: "flex:1; min-width:0; display:flex; align-items:center; gap:18px; padding:0 10px; white-space:nowrap; \
+                                font-size:12px; color:{chrome.text_dim.css()}; background:transparent; cursor:pointer;",
+                        onclick: move |_| open.toggle(),
+                        if !stage { Activity {} }
+                        if !summary.is_empty() {
+                            span { style: "color:{tone.css()}; overflow:hidden; text-overflow:ellipsis;", "●   {summary}" }
+                        }
+                        if !stage { Numbers { compact:true } }
                     }
-                    if !stage { Numbers { compact:true } }
-                }
-                if !stage {
-                    CancelMeasurement {}
-                    crate::machines::EngineChip {}
+                    if !stage {
+                        CancelMeasurement {}
+                        crate::machines::EngineChip {}
+                    }
                 }
             }
         }

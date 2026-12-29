@@ -405,6 +405,10 @@
             <Text name="value" id="435d19e2-2725-5d7a-af33-3498b4048848" x=-54.4 y=67.7309090909091 w=192 h=19 fill="#dfe0e3" size=13.818181818181818 weight=600 letter-spacing=0.5527272727272727 text-align="center" />
             <Text name="legend" id="53839aa2-87d6-5789-aed9-8abe1e1b411b" x=-54.4 y=89.84 w=192 h=19 fill="#dfe0e3" size=13.818181818181818 weight=700 letter-spacing=0.5527272727272727 text-align="center">Mix</Text>
           </Frame>
+          <Frame name="UNITY AT CENTER" id="6845c7aa-efaf-5899-8ee0-e184292a9680" x=144 y=176 w=132 h=26 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"delay/unity_center"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"183a7944-2768-50a1-bbf8-ee32ffb2174d","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+            <Rectangle name="lit" id="183a7944-2768-50a1-bbf8-ee32ffb2174d" w=132 h=26 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+            <Text name="text" id="af14845c-5081-5b3e-8d2d-08dcd35eae8f" y=6.5 w=132 h=13 fill="#d9dde5" size=9.5 text-align="center">UNITY AT CENTER</Text>
+          </Frame>
         </Frame>
         <Frame name="Time" id="364263e0-9f71-5be9-b382-23478ae49f12" x=12 y=388 w=470 h=240 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
           <Text name="title" id="398b1f02-2a09-5c53-841c-fff6f14b7ed2" x=10 y=6 w=450 h=13 fill="#5d6574" size=9>TIME</Text>

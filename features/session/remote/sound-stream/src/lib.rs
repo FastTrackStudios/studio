@@ -12,11 +12,16 @@
 //! - [`Playout`]: the listener's buffer, which finds the shortest delay the
 //!   line allows and never changes a sample.
 //! - [`speaker()`]: that buffer in a device's callback, fed from anywhere, and
-//!   what is heard of home, for anyone to read.
+//!   what is heard of home, for anyone to read. A device that can't play
+//!   home's rate has it converted ([`speaker_at`]), and whoever asks for that
+//!   says so.
+//! - [`bare`]: both across to a page's `AudioWorklet` and back.
 #![forbid(unsafe_code)]
 
+pub mod bare;
 mod bits;
 pub mod code;
+mod convert;
 pub mod message;
 mod packet;
 mod playout;
@@ -27,7 +32,7 @@ pub use self::code::Depth;
 pub use self::packet::{Packet, Place};
 pub use self::playout::{Buffer, Counts, Played, Playout};
 pub use self::sorter::Sorter;
-pub use self::speaker::{Feed, Hearing, Moment, Speaker, speaker};
+pub use self::speaker::{Feed, Hearing, Moment, Speaker, speaker, speaker_at};
 
 /// Bytes that don't say what they should.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

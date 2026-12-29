@@ -55,7 +55,8 @@ pub fn comp() -> Schema {
 
 /// The compressor's feeds beside every dynamics effect's: spectra (its key's
 /// behind the side-chain's level and EQ), momentary loudness, the key's
-/// level, the threshold in force and the mean beside the peak history; and
+/// level, the threshold in force, the mean beside the peak history and the fine
+/// trace a whole window draws, with its beats; and
 /// per band (`band_reduction_3`) its gain reduction.
 const COMP_FEEDS: &[&str] = &[
     "spectrum",
@@ -67,6 +68,10 @@ const COMP_FEEDS: &[&str] = &[
     "auto_threshold",
     "input_mean_history",
     "output_mean_history",
+    "input_trace",
+    "output_trace",
+    "gain_reduction_trace",
+    "beat_trace",
 ];
 
 fn comp_feeds() -> Vec<String> {
@@ -472,6 +477,19 @@ pub fn all() -> Vec<Schema> {
     ]
 }
 
+pub const BASS_ENHANCER_VERSION: u32 = 1;
+
+#[must_use]
+pub fn bass_enhancer() -> Schema {
+    Schema {
+        effect: "bass-enhancer".into(),
+        version: BASS_ENHANCER_VERSION,
+        parameters: bass_enhancer::parameters(),
+        algorithm: None,
+        feeds: vec!["spectrum_input".into(), "spectrum_wet".into()],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -543,18 +561,5 @@ mod tests {
         assert!(amp_sim().parameter("input_db").is_some());
         assert_eq!(nam().parameters.len(), ::nam::PARAMETER_COUNT);
         assert_eq!(cab().parameters.len(), 1);
-    }
-}
-
-pub const BASS_ENHANCER_VERSION: u32 = 1;
-
-#[must_use]
-pub fn bass_enhancer() -> Schema {
-    Schema {
-        effect: "bass-enhancer".into(),
-        version: BASS_ENHANCER_VERSION,
-        parameters: bass_enhancer::parameters(),
-        algorithm: None,
-        feeds: vec!["spectrum_input".into(), "spectrum_wet".into()],
     }
 }

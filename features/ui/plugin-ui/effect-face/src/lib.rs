@@ -22,16 +22,17 @@
 
 mod check;
 mod face;
+pub mod host;
 pub mod law;
 pub mod manifest;
 mod schema;
 
-pub use self::check::{Refusal, check};
+pub use self::check::{Refusal, check, dimensions};
 pub use self::face::{
     BYPASS, Control, DEFAULT_TEMPO, Edit, Face, FileEdit, Files, Held, NOTES, Refused, Role, Synced, TEMPO, View, note_beats, tempo,
     typed_beats,
 };
-pub use self::manifest::{Also, Law, Manifest, PackageKind, SyncedSpec};
+pub use self::manifest::{Also, Drawing, Law, Manifest, PackageKind, Place, SyncedSpec};
 pub use self::schema::{Algorithms, Schema};
 
 /// A manifest's text read as a manifest (not yet checked).

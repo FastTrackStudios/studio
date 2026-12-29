@@ -188,6 +188,40 @@ fn inner_height() -> f64 {
     900.0
 }
 
+/// `pressed` whenever the space bar is, but where one types, for as long as
+/// its component is there.
+pub fn use_space(pressed: Callback<()>) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsCast as _;
+        type Heard = wasm_bindgen::closure::Closure<dyn FnMut(web_sys::KeyboardEvent)>;
+        let heard = use_hook(|| {
+            let heard = Heard::new(move |event: web_sys::KeyboardEvent| {
+                let on = event.target().and_then(|on| on.dyn_into::<web_sys::HtmlElement>().ok());
+                let types =
+                    on.is_some_and(|on| matches!(on.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT") || on.is_content_editable());
+                if event.code() != "Space" || event.repeat() || types {
+                    return;
+                }
+                // Nor does it scroll the page, nor press the button pressed last.
+                event.prevent_default();
+                pressed.call(());
+            });
+            if let Some(window) = web_sys::window() {
+                let _ = window.add_event_listener_with_callback("keydown", heard.as_ref().unchecked_ref());
+            }
+            std::rc::Rc::new(heard)
+        });
+        use_drop(move || {
+            if let Some(window) = web_sys::window() {
+                let _ = window.remove_event_listener_with_callback("keydown", (*heard).as_ref().unchecked_ref());
+            }
+        });
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = pressed;
+}
+
 /// `ms` milliseconds, on the page's own timer.
 pub async fn sleep(ms: u32) {
     web_page::sleep(ms).await;
