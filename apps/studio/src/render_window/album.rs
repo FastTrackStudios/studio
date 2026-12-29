@@ -1010,7 +1010,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
         .error
         .clone()
         .or_else(|| all.as_ref().err().cloned())
-        .unwrap_or_else(|| error());
+        .unwrap_or_else(|| error.read().clone());
     let rack_set = id.clone();
     let refresh = use_callback(move |path: Option<String>| {
         *generation.write() += 1;
@@ -1267,7 +1267,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                 }
                 div {class:"deliver", crate::delivery::Masters {bounce,album_page:true,album:current.map(|set|set.name.clone()).unwrap_or_default(),planned_limit,album_ready:ready}}
             }
-            if picking(){WavPicker{start,pick:move|v|choose(v)}}
+            if picking(){WavPicker{start,pick:choose}}
             if let (Some(there),Some(set))=(choosing(),current){
                 Songs {set:set.clone(),there,run:move |actions|make.call(actions),on_close:move |()|choosing.set(None)}
             }

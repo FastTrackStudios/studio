@@ -23,7 +23,8 @@ the Render window over the window.
     stereo or mono);
   - the level (as it is, −14 LUFS with a −1 dBTP ceiling, or peak −1 dBFS);
   - the name (`$project`, `$track`, `$tracknumber`, `$region`) and folder
-    (`Renders`).
+    (`Renders`). A file already there is never written over: the next one is
+    `Song (2).wav`, and the files of one render all get the same number.
 
   The renders kept beside the song are listed under **Past renders**; a
   press opens one as it was.

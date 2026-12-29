@@ -488,6 +488,9 @@ pub struct Screen {
     /// The body's size, px: what a layout put back fits in (`looks`).
     #[cfg(feature = "window")]
     size: Rc<Cell<(f32, f32)>>,
+    /// The panels put back as they were left, while nobody moved them.
+    #[cfg(feature = "window")]
+    fitted: Rc<RefCell<Option<looks::Fitted>>>,
     removed_windows: Rc<RefCell<Vec<(u64, signal::BlockKind)>>>,
     /// The mixer shown: an agent's pointer on it, its scroll
     /// (`mixer_view.*`), where its strips are.
@@ -846,6 +849,8 @@ impl Screen {
             effect_places: Rc::default(),
             #[cfg(feature = "window")]
             size: Rc::default(),
+            #[cfg(feature = "window")]
+            fitted: Rc::default(),
             panels_across: Rc::default(),
             removed_windows: Rc::default(),
             pinned_effects: Signal::new(Vec::new()),
@@ -4320,6 +4325,11 @@ impl Screen {
             let _span = tracing::info_span!("ui.step_opening").entered();
             self.platform.hub.as_ref().and_then(|hub| hub.borrow_mut().step_opening(now))
         };
+        // The song file this was started on, another song's folder around it.
+        if let Some(file) = self.platform.home.as_ref().and_then(|places| places.asks.take()) {
+            let mut asked = self.status.own_song;
+            asked.set(crate::own_song::asked(&file));
+        }
         let stepped = match (&self.platform.hub, &self.platform.home) {
             (Some(hub), Some(places)) => crate::machines::step(&mut hub.borrow_mut(), places, now, opened.as_ref()),
             _ => Ok(false),
@@ -5421,6 +5431,7 @@ pub fn App() -> Element {
             // A folder chosen (missing files, an imported song's first save).
             crate::folder_pick::FolderPickHere {}
             crate::came_back::Ask {}
+            crate::own_song::Ask {}
             {close_prompt}
             // The title bar's menus (the clock's units, the tempo's note,
             // the timebase, the count-in's bars).
@@ -8055,6 +8066,8 @@ fn EffectTools(id: u64) -> Element {
     let mut pins = screen.pinned_effects;
     let pinned = pins.read().contains(&id);
     let mut open = use_signal(|| false);
+    // Where the list of sources opens: under its button, in the window.
+    let mut under = use_signal(|| (0., 0.));
     let mut filter = use_signal(String::new);
     let project = screen.project;
     // The limiter precedes the fader. An imported post-gain can undo
@@ -8111,12 +8124,20 @@ fn EffectTools(id: u64) -> Element {
             }
         }
         if let Some((title,rows))=visible(){
-            div{style:"position:relative; display:flex;",
-                button{style:"{style} max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;",onclick:move |_|{filter.set(String::new());open.toggle();},"{title}"}
-                if open(){
+            button{"data-key-from":"",style:"{style} max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;",onclick:move |e|{
+                    let (at,inside)=(e.client_coordinates(),e.element_coordinates());
+                    under.set((at.x-inside.x,at.y-inside.y+30.));
+                    filter.set(String::new());
+                    open.toggle();
+                },"{title}"}
+            if open(){
+                // The list is a child of the layer that catches a press
+                // beside it. Next to it, in a window that clips what it
+                // holds, the layer was above the list for the pointer: no
+                // row could be picked and the wheel did nothing.
+                div{style:"position:fixed; inset:0; z-index:90;",onmousedown:move |_|open.set(false),
                     components::OnTop{on_close:move |()|open.set(false)}
-                    div{style:"position:fixed; inset:0; z-index:90;",onmousedown:move |_|open.set(false)}
-                    div{style:"position:absolute; z-index:91; top:30px; right:0; width:245px; padding:5px; background:#202024; box-shadow:0 6px 20px #0009;",
+                    div{"data-key-list":"",style:"position:absolute; left:clamp(0px,{under().0}px,100vw - 255px); top:clamp(0px,{under().1}px,100vh - 284px); width:245px; padding:5px; background:#202024; box-shadow:0 6px 20px #0009;",onmousedown:move |e|e.stop_propagation(),
                         input{style:"{style} width:100%; box-sizing:border-box;", placeholder:"Find source track", value:"{filter}",
                             onmounted:move |e|async move{let _=e.set_focus(true).await;},
                             oninput:move |e|filter.set(e.value()),
@@ -8129,7 +8150,7 @@ fn EffectTools(id: u64) -> Element {
                         div{style:"max-height:240px;overflow:auto;",
                             for row in rows{
                                 match row{
-                                    Row::Pick{label,checked,edit}=>rsx!{button{style:"{style} display:block; width:100%; text-align:left;",onclick:move |_|pick.call(edit.clone()),if checked{"✓ "}"{label}"}},
+                                    Row::Pick{label,checked,edit}=>rsx!{button{"data-key-row":"{label}",style:"{style} display:block; width:100%; box-sizing:border-box; text-align:left;",onclick:move |_|pick.call(edit.clone()),if checked{"✓ "}"{label}"}},
                                     Row::Dim(why)=>rsx!{div{style:"font-size:12px; color:#999; padding:6px;","{why}"}},
                                     _=>rsx!{}
                                 }

@@ -166,7 +166,7 @@ pub(crate) fn InBar() -> Element {
     }
 }
 
-const CHOICE: &str = "display:flex;align-items:baseline;justify-content:space-between;gap:20px;padding:14px 16px;border:1px solid #52525b;border-radius:8px;background:#303036;color:#fff;font-size:15px;text-align:left;cursor:pointer;";
+const CHOICE: &str = "display:flex;align-items:baseline;justify-content:space-between;gap:20px;padding:12px 14px;border:1px solid #2a2c31;border-radius:6px;background:#26282d;color:#e8e9ec;font-size:13px;text-align:left;cursor:pointer;";
 
 /// The question itself, in front of the song.
 #[component]
@@ -199,9 +199,13 @@ pub(crate) fn Ask() -> Element {
                 if e.key() == Key::Named(NamedKey::Escape) { shown.asking.set(false); }
             },
             crate::dialogs::Escape { close:move |()| shown.asking.set(false) }
-            div { style:"display:flex;flex-direction:column;gap:10px;width:520px;max-width:94%;padding:24px;background:#202024;color:#eee;border-radius:10px;font-size:15px;",
-                strong { style:"font-size:17px;", "Which version of {name}?" }
+            div { style:"display:flex;flex-direction:column;gap:10px;width:520px;max-width:94%;padding:24px;background:#1b1c20;border:1px solid #2a2c31;color:#e8e9ec;border-radius:10px;font-size:13px;",
+                strong { style:"font-size:15px;font-weight:600;", "Which version of {name}?" }
                 div { style:"color:#c4c4cb;margin-bottom:6px;", "Its file was changed outside Session while it had changes you hadn’t saved." }
+                // First: it has everything from either, and most want just that.
+                button { "data-testid":"choose-both", style:"{CHOICE}border-color:#3b82f6;background:#3b82f6;color:#fff;", onclick:move |_| keep(&both),
+                    span { "Both together" } span { style:"color:#dbe6fb;font-size:13px;", "nothing is lost" }
+                }
                 button { "data-testid":"choose-file", style:CHOICE, onclick:move |_| go(&to_file, file.clone(), CHOSEN),
                     span { "The song file" } span { style:"color:#c4c4cb;font-size:13px;", "written {outside}" }
                 }
@@ -209,9 +213,6 @@ pub(crate) fn Ask() -> Element {
                     button { "data-testid":"choose-mine", style:CHOICE, onclick:move |_| go(&to_mine, mine.clone(), CHOSEN),
                         span { "My unsaved changes" } span { style:"color:#c4c4cb;font-size:13px;", "last one {unsaved}" }
                     }
-                }
-                button { "data-testid":"choose-both", style:CHOICE, onclick:move |_| keep(&both),
-                    span { "Both together" } span { style:"color:#c4c4cb;font-size:13px;", "what is open now" }
                 }
                 div { style:"color:#a1a1aa;font-size:13px;", "The others stay in the song’s history." }
             }

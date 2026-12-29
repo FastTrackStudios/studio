@@ -782,22 +782,29 @@ fn without_extension(path: &str) -> &str {
     path.strip_suffix(FILE_EXTENSION).unwrap_or(path)
 }
 
+/// `state`, a song's in the folder `own`, its media beside it named by its
+/// whole path.
+pub(crate) fn named_whole(state: ProjectState, own: &Path) -> ProjectState {
+    let Ok(own) = std::path::absolute(own) else { return state };
+    let whole =
+        |source: &str| (!source.is_empty() && Path::new(source).is_relative()).then(|| own.join(source).to_string_lossy().into_owned());
+    let named: Vec<ProjectAction> = audio_item::sources_changed(state.items.all(), whole)
+        .into_iter()
+        .map(ProjectAction::Item)
+        .collect();
+    state.apply_all(&named).unwrap_or(state)
+}
+
 impl SessionHistory {
     /// The song as its text is written in another folder: media beside it is
     /// named by its whole path, or the copy would look for it there and play
     /// nothing.
     pub fn for_another_folder(&self) -> ProjectState {
         let state = self.state();
-        let Some(own) = self.folder().and_then(|own| std::path::absolute(own).ok()) else {
-            return state;
-        };
-        let whole =
-            |source: &str| (!source.is_empty() && Path::new(source).is_relative()).then(|| own.join(source).to_string_lossy().into_owned());
-        let named: Vec<ProjectAction> = audio_item::sources_changed(state.items.all(), whole)
-            .into_iter()
-            .map(ProjectAction::Item)
-            .collect();
-        state.apply_all(&named).unwrap_or(state)
+        match self.folder() {
+            Some(own) => named_whole(state, &own),
+            None => state,
+        }
     }
 
     /// A backup of the song as it is: a session folder of plain files.
@@ -1043,10 +1050,21 @@ impl ProjectFiles for SessionHistory {
                 path: Some(path),
             } => {
                 self.open(Path::new(path)).map_err(|why| match why {
-                    crate::SessionError::InAnotherSongsFolder { .. } => ProjectFileError::InAnotherSongsFolder { path: path.clone() },
+                    crate::SessionError::InAnotherSongsFolder { path, song } => ProjectFileError::InAnotherSongsFolder { path, song },
                     why => disk_error(why),
                 })?;
                 return Ok(FileDone::Done);
+            }
+            ProjectFileAction::OpenAsItsOwnSong { path } => {
+                let text = Path::new(path);
+                let file = crate::copy_into(text, &crate::folder_for(text)).map_err(|why| ProjectFileError::Disk {
+                    path: path.clone(),
+                    why: why.to_string(),
+                })?;
+                self.open(&file).map_err(disk_error)?;
+                return Ok(FileDone::Saved {
+                    path: file.display().to_string(),
+                });
             }
             ProjectFileAction::OpenSession { name: Some(name), .. } => {
                 let changed = self.inner().open_version(name, now)?;
@@ -1093,7 +1111,8 @@ impl ProjectFiles for SessionHistory {
                 let unsaved = folder.join(crate::HISTORY).exists();
                 let there = || ProjectFileError::AlreadyThere { path: file.clone() };
                 if path != own && crate::own_file::is_a_songs(folder) {
-                    return Err(ProjectFileError::InAnotherSongsFolder { path: file });
+                    let song = project_file::title_of(&own.display().to_string());
+                    return Err(ProjectFileError::InAnotherSongsFolder { path: file, song });
                 }
                 if path == own {
                     if unsaved {
