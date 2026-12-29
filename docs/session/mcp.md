@@ -38,7 +38,7 @@ claude mcp add session -- session mcp
 
 | Set | Holds | Offered at the start |
 |---|---|---|
-| `multitrack` | the set and the song read (`read_get_setlist`, `read_get_project`, `studio_use_song`), the song's notes (`song_notes_read`, `song_notes_write`), the transport, the faders (`mixer_set_volume`, `_pan`, `_mute`, `_solo`, `_trim`, `_polarity`, `routing_set_send_level`), mix snapshots, `listen_measure_mix`, `listen_listen`, `listen_align_mics`, history marks, undo, save | yes (41 tools, about 28,000 characters) |
+| `multitrack` | the set and the song read (`read_get_setlist`, `read_get_project`, `studio_use_song`), the song's notes (`song_notes_read`, `song_notes_write`), the comments on the mix (`review_*`, `review_read_*`), the transport, the faders (`mixer_set_volume`, `_pan`, `_mute`, `_solo`, `_trim`, `_polarity`, `routing_set_send_level`), mix snapshots, `listen_measure_mix`, `listen_listen`, `listen_align_mics`, history marks, undo, save | yes (41 tools, about 28,000 characters) |
 | `drums` | a kit, or any parts edited together: set up, hits found, a preview, quantise, what is left to judge, settle or accept it, listen, export a copy (the `edit-drums` prompt; about 60,000 characters, where `edit` is 370,000) | no |
 | `songs` | the library, a setlist's order, keys, arrangements, tempos, notes and transitions, performing it, a song's key change | no |
 | `mix` | sends, routing, plug-ins and Signal chains on tracks (`effects_*`), presets, snapshots, variants, groups, vocal leveling | no |
@@ -108,6 +108,30 @@ For continuous playback use
 inside the command for A/B, using `"entry":null` for the reference.
 Stop with `{"command":{"op":"stop"}}`.
 
+## Comments on the mix
+
+People listen to a mix on their phone and say what they hear where they hear
+it. The comments are the song's own, in its document: every device that has
+the song open has them at once, and they're saved with it.
+
+| Call | What it does |
+|---|---|
+| `review_read_list_comments {done?, brief?}` | every open comment in song order: its `id`, `text`, who (`by`, `agent`), when, `at` and `until` (clock, seconds, bar, beat), `section` with its nth, the `track` it's about, what was `playing` there by folder, the `replies`; and `next` |
+| `review_read_wait_for_comments {next, within}` | answers when somebody else says something: a new comment, a reply, changed words, one opened again (`new: true` marks them). `within` seconds, up to an hour; `timed_out` says nothing came. Without `next`: what nobody has answered, at once |
+| `review_reply {to, text, done?}` | an answer under a comment; `done: true` ticks it off too |
+| `review_comment {text, at, until?, track?}` | one of the agent's own. A place is `72.4`, `"1:12.4"`, `{bar, beat?}` or `{section, nth?, bar?}`; a section alone as `until` is its end |
+| `review_mark_done {id, done?}`, `review_rewrite {id, text}`, `review_take_away {id}` | tick off or open again (anyone's); change or remove its own |
+
+What an agent writes shows under its own name: `name` in the call, else
+`FTS_AGENT_NAME`, else what the MCP client calls itself (`claude-code` is
+"Claude Code"). It is no step of the undo of the person whose window it works
+in, and nobody's undo takes away what somebody else said.
+
+From a shell: `session do review_read.wait_for_comments within=600`, `session
+do review.reply to=c7f3k9x2m text="Voice down 1.5 dB" name=Mixer`.
+`comments.*` are the document's own actions the pages use; an agent uses
+`review.*`.
+
 ## The workflow
 
 1. **Read the set.** `read_get_setlist {setlist}`: its entries (song, title, key,
@@ -134,6 +158,7 @@ Stop with `{"command":{"op":"stop"}}`.
 | Prompt | The calls, in order |
 |---|---|
 | `mix-a-song {song, brief}` | `studio_use_song` → `read_get_project` → `mix_snapshot_take_snapshot` → **gain stage** `listen_measure_mix`, `mixer_set_volume` / `mixer_set_trim` → **balance** `mixer_set_volume`, `_pan`, `_mute`, `_solo`, `routing_set_send_level` → **tone** `effects_add_layer`, `effects_add_block`, `effects_set_block_parameter`, `effects_bypass_block`, `listen_listen`, `mix_variants_*` → `mix_snapshot_compare_snapshot` / `recall` → `project_file_save_session` |
+| `answer-comments {song}` | `review_read_list_comments` → `mix_snapshot_take_snapshot` → for each: `listen_measure_mix` over its range, the change, `listen_measure_mix` again → `review_reply` → `project_file_save_session` → `review_read_wait_for_comments` |
 | `mix-drums {song, bus}` | the `drum-mixing` skill (`~/.claude/skills/drum-mixing`) is the workflow: open the song, snapshot → polarity and alignment (`listen_align_mics` on the times the hits play now, its answer in the track's `align` block; never `item_slip_item` on an edited kit) → leveling (`editing_add_edit_group`, `edit_mark_kinds`, `edit_detect`, `edit_level`, `edit_read_events`) → the -23 LUFS lock (`listen_measure_mix`, `mixer_set_volume` on the folder) → balance → gates (`effects_*`, `effects_set_block_key`) → tone |
 | `edit-drums {song, feel}` | open the song → `edit_set_up_kit` → `edit_detect`, `editing_set_detect_settings` per drum → `edit_read_judge` (timing before) → `edit_read_preview` (what it would do, nothing changed) → `edit_quantize_events` (all mics cut alike, one undo step) → `edit_read_judge` (timing after, the places to listen to, worst first), `edit_place`, `edit_fix`, `editing_mark_events` → `project_file_save_session` or `project_export_export_project` |
 | `edit-and-comp {song, change}` | `read_get_project` → `project_history_mark_history` → `item_split_item`, `item_move_item`, `item_slip_item`, `item_set_fades`, `edit_*` → `takes_explode_takes`, `comping_add_lane`, `comping_create_comp`, `comping_comp_whole_lane`, `comp_analysis_*` → `history_undo` / `project_history_restore_history` → save |
@@ -434,8 +459,11 @@ so and pass.
 ### Master history
 
 Open **Loudness…** beside the master or press Ctrl+Alt+H. The window measures
-a stereo render of the open mix. Each point covers 100 ms. The white trace
-is integrated LUFS so far, blue is short-term LUFS and orange is the true
+a stereo render of the open mix: the time selection if there is one, else the
+loop when it's on, else the whole song. **Song** at its top measures the
+whole of it then. Each point covers 100 ms. The white trace
+is integrated LUFS so far, blue is short-term LUFS (the last 3 s, those before
+a selection or loop too, as in the song) and orange is the true
 peak within that interval. Point or click to find the highest peak in a
 column. Left and Right move one reading, Enter seeks and Escape closes.
 Reopen to measure edits. Missing inserts follow the same fallback as a render.
@@ -561,15 +589,15 @@ can work between compatible settings and stay put at other settings.
 | Built-in effect | Settings that can require a new graph or loaded model |
 |---|---|
 | Bass Channel | Transpose |
-| Bass Enhancer | Oversampling |
+| Bass enhancer | Oversampling |
 | Compressor | Lookahead, oversampling |
 | De-esser | Lookahead |
 | Delay, reverb | Profile, including changes to the convolution source |
 | EQ | Model, character, phase mode |
 | Gate | Style |
-| Mic modeling | Source, models, dual and stereo routing |
+| Microphone | Source, models, dual and stereo routing |
 | Modulation | Circuit |
-| Pitch correction | Voice and latency |
+| Tuning | Voice and latency |
 | Pitch | Algorithm |
 | Saturation | Profile, multiband mode and band layout |
 

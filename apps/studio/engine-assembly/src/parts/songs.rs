@@ -308,6 +308,15 @@ fn run_document(
             let differences = query.answer(&state.mix_variants, &state.snapshots, mix).map_err(Refusal::MixRead)?;
             answer(serde_json::to_value(differences))
         }
+        // Its own comments: nobody listening to it is waited for here.
+        Action::Review(ask) => {
+            let (id, actions) = super::review::said(ask, &doc.state())?;
+            project::Project::execute_all(doc, actions).map_err(Refusal::from)?;
+            Ok(super::review::done(&doc.state(), &id))
+        }
+        Action::ReviewRead(comment::ask::ReviewQuery::ListComments { done, brief }) => {
+            answer(serde_json::to_value(mix_review::Review::of(&doc.state(), *done, *brief)))
+        }
         Action::ProjectHistory(step) => {
             let revision = doc
                 .apply(step.clone(), by, history::When(now_seconds()))

@@ -28,7 +28,9 @@ const COLORS: [&str; 6] = ["#ffac69", "#f0ce78", "#78d9bf", "#83baf9", "#bb9cf6"
 
 pub(super) fn draw(props: FaceProps) -> Element {
     let slot = props.session.as_ref().map(|s| s.slot.clone()).unwrap_or_default();
-    rsx! { Editor { key:"{slot}", face:props } }
+    rsx! {
+        components::DropdownRoom{style:"position:relative;width:100%;height:100%", Editor { key:"{slot}", face:props } }
+    }
 }
 
 fn plain(face: &FaceProps, i: usize) -> f64 {
@@ -76,6 +78,10 @@ struct Link {
     muted: bool,
     depth: f64,
     id: ParameterId,
+}
+
+fn slot(route: usize) -> String {
+    format!("Slot {}", route + 1)
 }
 
 fn source_label(from: usize) -> String {
@@ -160,9 +166,13 @@ fn Field(index: usize, param: Parameter, value: f64, links: Vec<Link>, label: St
                 }
             }else{
                 match &param.unit{
-                    Unit::Choice(names)=>rsx!{
-                        select { "aria-label":"{label}", value:"{value}", onchange:move |e|if let Ok(v)=e.value().parse(){send(v);},
-                            for (i,name) in names.iter().enumerate(){option{value:"{i}",selected:i==value as usize,"{name}"}}
+                    Unit::Choice(names)=>{
+                        let (start,back,typed)=(param.default,send.clone(),display.clone());
+                        rsx!{
+                            components::Dropdown{class:"sat-choice",aria_label:"{label}",shown:display.clone(),
+                                rows:components::choices(names,Some(value as usize)),
+                                onpick:move |i|send(i as f64),onreset:move |()|back(start),
+                                ontype:move |()|entry.set(Some(typed.clone()))}
                         }
                     },
                     Unit::Toggle=>rsx!{button{class:if value>=0.5{"lit"}else{""},onclick:move |_|send(if value>=0.5{0.0}else{1.0}),"{display}"}},
@@ -372,8 +382,8 @@ fn Editor(face: FaceProps) -> Element {
                         let at=STEP_OPTIONS+source()*48+selected*3;
                         rsx!{
                             div {class:"sat-row",{field(&face,o+16,"Length")}{field(&face,SOURCE_SHAPE+source()*SHAPE_STRIDE+6,"Snap")}{field(&face,o+27,"Randomness")}
-                            div {class:"sat-field",span{"Edit step"}select{value:"{selected}",onchange:move |e|if let Ok(v)=e.value().parse(){step.set(v);},
-                            for i in 0..length{option{value:"{i}",selected:i==selected,"Step {i+1}"}}}}
+                            div {class:"sat-field",span{"Edit step"}components::Dropdown{class:"sat-choice",aria_label:"Edit step",shown:format!("Step {}",selected+1),
+                                rows:components::choices((1..=length).map(|i|format!("Step {i}")),Some(selected)),onpick:move |i|step.set(i)}}
                             {field(&face,at,"Step glide")}{field(&face,at+1,"Curve")}{field(&face,at+2,"Variation")}}
                             {sequence::draw(&face,source(),length,step)}
                             div {class:"sat-row sat-steps",for i in 0..plain(&face,o+16).round() as usize{{field(&face,o+i,&format!("Step {}",i+1))}}}
@@ -381,8 +391,8 @@ fn Editor(face: FaceProps) -> Element {
                     }
                     {route_list(&face,route,source,pad,show_pads,selected,group)}
                     div {class:"sat-row",
-                        div {class:"sat-field",span{"Route"} select {value:"{route()}",onchange:move |e|if let Ok(v)=e.value().parse(){route.set(v);},
-                            for i in 0..MAX_MOD_SLOTS{option{value:"{i}",selected:route()==i,"Slot {i+1}"}}}}
+                        div {class:"sat-field",span{"Route"} components::Dropdown{class:"sat-choice",aria_label:"Route",shown:slot(route()),
+                            rows:components::choices((0..MAX_MOD_SLOTS).map(slot),Some(route())),onpick:move |i|route.set(i)}}
                         {field(&face,r,"From")}{field(&face,r+1,"Destination")}{field(&face,r+2,"Depth")}{field(&face,SLOT_FLAGS+2*route(),"Bypass")}{field(&face,SLOT_FLAGS+2*route()+1,"Invert")}
                     }
                 }
@@ -595,6 +605,19 @@ mod tests {
     }
 
     #[test]
+    fn the_lists_offer_every_style_quality_and_channel_mode() {
+        let parameters = saturation::parameters();
+        let offered = |name: &str| {
+            parameters
+                .iter()
+                .any(|p| matches!(&p.unit, Unit::Choice(names) if names.iter().any(|n| n == name)))
+        };
+        for name in ["Warm Tube", "16x HQ", "32x HQ", "Mid / Side"] {
+            assert!(offered(name), "{name}");
+        }
+    }
+
+    #[test]
     fn panel_renders_the_contract_and_dsp_curves() {
         for (count, app) in [(3, fixture::<3> as fn() -> Element), (6, fixture::<6>)] {
             let mut dom = VirtualDom::new(app);
@@ -610,20 +633,21 @@ mod tests {
                 "Link all",
                 "MIDI learn",
                 "Copy A to B",
-                "Mix bus · polish",
-                "Warm Tube",
                 "Global mix",
                 "Band 1 Drive",
-                "16x HQ",
                 "Tempo sync",
-                "Slot 50",
+                "Load preset…",
+                "Slot 1",
                 "Drive pan",
                 "Presence",
-                "Mid / Side",
-                "32x HQ",
             ] {
                 assert!(html.contains(text), "{text}");
             }
+            // The lists are drawn when they're opened: the page says what's chosen.
+            assert!(
+                !html.contains("Slot 50") && !html.contains("<select"),
+                "no list is on the page unopened"
+            );
             if let Some(dir) = std::env::var_os("SATURATION_SCREENSHOTS") {
                 std::fs::write(
                     std::path::Path::new(&dir).join(format!("bands-{count}.html")),

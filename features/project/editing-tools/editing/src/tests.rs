@@ -2218,3 +2218,92 @@ fn snapshots_share_detections_until_a_group_changes_and_keep_the_same_wire_forma
     assert!(Arc::ptr_eq(&before.groups, &snapshot.groups));
     assert!(!Arc::ptr_eq(&before.groups, &renamed.groups));
 }
+
+// ── moving a marker ─────────────────────────────────────────────────────
+
+/// `event`, riding `leader` as one of a pair.
+fn paired(event: Event, leader: &str) -> Event {
+    let ride = Ride {
+        leader: id(leader),
+        kind: RideKind::Pair,
+    };
+    Event {
+        ride: Some(ride),
+        flags: BTreeSet::from([Flag::Pair]),
+        ..event
+    }
+}
+
+#[test]
+fn a_marker_takes_those_that_ride_it_along() {
+    let e = with_events(vec![
+        paired(ev("grace", "A", 0.95), "main"),
+        paired(ev("before", "A", 0.90), "grace"),
+        paired(ev("main", "A", 1.0), "far"),
+        ev("far", "A", 3.0),
+        ev("other", "B", 1.0),
+    ]);
+    let moved = g(&e).marker_moved(&id("main"), 1.25).expect("nothing in the way");
+    let there: Vec<(&str, f64)> = moved.iter().map(|event| (event.id.0.as_str(), event.at)).collect();
+    assert_eq!(there.len(), 3, "{there:?}");
+    for ((name, at), (want, place)) in there.iter().zip([("main", 1.25), ("grace", 1.20), ("before", 1.15)]) {
+        assert!(*name == want && (at - place).abs() < 1e-9, "{there:?}");
+    }
+    for event in &moved {
+        let was = g(&e).event(&event.id).expect("it was there");
+        assert_eq!((&event.ride, &event.flags), (&was.ride, &was.flags), "a pair as it was");
+        assert_eq!((event.origin, event.found_at), (Origin::Manual, Some(was.at)));
+    }
+}
+
+#[test]
+fn a_marker_is_not_put_on_another_of_its_class() {
+    let e = with_events(vec![
+        paired(ev("grace", "A", 0.95), "main"),
+        ev("main", "A", 1.0),
+        ev("next", "A", 1.5),
+        ev("other", "B", 2.0),
+    ]);
+    let moved = |to| g(&e).marker_moved(&id("main"), to);
+    let next = Err(EditingError::EventExists { id: id("next") });
+    assert_eq!(moved(1.505), next);
+    assert_eq!(moved(1.552), next, "what rides it would be on it");
+    assert!(moved(2.0).is_ok(), "another class's");
+    assert!(moved(0.955).is_ok(), "where what rides it was");
+    assert!(matches!(moved(f64::NAN), Err(EditingError::NotATime { .. })));
+    assert_eq!(
+        g(&e).marker_moved(&id("gone"), 1.0),
+        Err(EditingError::NoSuchEvent { id: id("gone") })
+    );
+}
+
+#[test]
+fn of_two_that_ride_each_other_the_one_moved_leads() {
+    let e = with_events(vec![paired(ev("a", "A", 1.0), "b"), paired(ev("b", "A", 1.05), "a")]);
+    let moved = g(&e).marker_moved(&id("a"), 1.2).expect("nothing in the way");
+    assert_eq!(moved.iter().map(|event| event.ride.is_some()).collect::<Vec<_>>(), [false, true]);
+}
+
+#[test]
+fn a_marker_moved_is_called_so() {
+    let request = EditRequest::MoveMarker {
+        group: G,
+        id: id("a"),
+        to: Shift::By { ms: 5.0 },
+        snap: false,
+    };
+    assert_eq!(request.called_on("Drums"), "Move marker, Drums");
+}
+
+#[test]
+fn hits_in_each_others_way_are_refused_with_where_and_why() {
+    let clash = |at: &str| format!("order at {at} s (e4, e5): sent past each other (12.0 ms apart): send both, or delete one");
+    let said = |conflicts| RequestError::Conflicts { conflicts }.to_string();
+    let one = "the hits at 1.250 s: sent past each other (12.0 ms apart): send both, or delete one";
+    assert_eq!(said(vec![clash("1.250")]), one);
+    assert_eq!(
+        said(vec![clash("1.250"), clash("2.5"), clash("3.5")]),
+        format!("{one} (and 2 more)")
+    );
+    assert_eq!(said(vec!["written another way".into()]), "written another way");
+}

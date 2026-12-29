@@ -593,7 +593,12 @@ pub struct Screen {
     pub clean_up: clean_up_view::Kept,
     /// What it wants worked out next, once it has stopped changing.
     clean_up_wanted: Rc<RefCell<Option<PreviewWanted>>>,
-    /// The places it lists, drawn on their tracks.
+    /// What the engine heard under the drum markers.
+    pub no_hit_said: Signal<no_hit_view::Said>,
+    /// When it's to listen again, and the kits it's still listening to.
+    no_hit_wanted: Rc<Cell<Option<f64>>>,
+    no_hit_asked: Rc<RefCell<Vec<editing::EditGroupId>>>,
+    /// The places a list has, drawn on their tracks.
     pub found_places: Signal<Vec<timeline_view::Found>>,
     /// What the engine last said to the audio editor's reads.
     pub audio_reads: Signal<audio_editor_view::Reads>,
@@ -890,6 +895,9 @@ impl Screen {
             clean_up_said: Signal::new(clean_up_view::Said::default()),
             clean_up: clean_up_view::Kept::default(),
             clean_up_wanted: Rc::default(),
+            no_hit_said: Signal::new(no_hit_view::Said::default()),
+            no_hit_wanted: Rc::default(),
+            no_hit_asked: Rc::default(),
             found_places: Signal::new(Vec::new()),
             computing: Rc::default(),
             long: Signal::new(Vec::new()),
@@ -1492,6 +1500,7 @@ impl Screen {
         self.insert_panel.clone().set(None);
         self.print_path.clone().set(None);
         self.versions.clone().set(false);
+        self.master_history.clone().set(false);
         self.matched.clone().set(Default::default());
         self.alternates.clone().write().clear();
         let mut failure = self.status.save_error;
@@ -1512,6 +1521,10 @@ impl Screen {
         hearing.set(0);
         self.clean_up_wanted.take();
         self.clean_up.forget_song();
+        self.no_hit_wanted.take();
+        self.no_hit_asked.take();
+        let mut heard = self.no_hit_said;
+        heard.set(no_hit_view::Said::default());
         // Named by the last song's tracks: this one's have the same numbers.
         let next = {
             let shown = self.audio_shown.peek();
@@ -3726,6 +3739,75 @@ impl Screen {
         self.send_asks(&apart, vec![(query, AskedFor::CleanUp(number))]);
     }
 
+    /// The drum markers have changed: they're listened to again once they've
+    /// stopped ([`ask_no_hit`](Self::ask_no_hit)).
+    pub(crate) fn listen_for_hits(&self) {
+        self.no_hit_wanted.set(Some(self.now() + PREVIEW_AFTER_MS));
+        let mut said = self.no_hit_said;
+        if !said.peek().listening {
+            said.write().listening = true;
+        }
+    }
+
+    /// Every kit's markers listened to, one ask a kit, once the last are
+    /// answered and nothing is about to change them.
+    fn ask_no_hit(&self) {
+        let due = self.no_hit_wanted.get().is_some_and(|due| self.now() >= due);
+        if !due || self.still_working().0 > 0 || !self.no_hit_asked.borrow().is_empty() {
+            return;
+        }
+        let Some(apart) = self.platform.studio.borrow().apart() else {
+            return;
+        };
+        self.no_hit_wanted.take();
+        let kits: Vec<editing::EditGroupId> = {
+            let project = self.project.peek();
+            let marked = project
+                .editing
+                .groups()
+                .iter()
+                .filter(|group| !group.events.is_empty() && matches!(group.preset.name.as_str(), "drums" | "percussion"));
+            marked.map(|group| group.id).collect()
+        };
+        let mut said = self.no_hit_said;
+        if kits.is_empty() {
+            said.set(no_hit_view::Said::default());
+            return;
+        }
+        let ask = |group: &editing::EditGroupId| {
+            let query = editing::EditQuery::NoHit {
+                group: *group,
+                span: None,
+                limit: None,
+            };
+            (Action::EditRead(query), AskedFor::NoHit(*group))
+        };
+        let asks = kits.iter().map(ask).collect();
+        *self.no_hit_asked.borrow_mut() = kits;
+        self.send_asks(&apart, asks);
+    }
+
+    /// What was heard under one kit's markers, beside the others'.
+    fn no_hit_answered(&self, kit: editing::EditGroupId, answer: Result<Option<serde_json::Value>, actions::Refusal>) {
+        self.no_hit_asked.borrow_mut().retain(|asked| *asked != kit);
+        let refused = answer.as_ref().err().map(ToString::to_string);
+        let mut said = self.no_hit_said;
+        let mut said = said.write();
+        let kits = self.project.peek().editing.clone();
+        let mut heard: Vec<_> = said
+            .heard
+            .iter()
+            .filter(|(id, _)| *id != kit && kits.group(*id).is_some())
+            .cloned()
+            .collect();
+        if let Some(editing::EditAnswer::NoHit(found)) = answered(answer) {
+            heard.push((kit, found));
+        }
+        said.heard = Rc::new(heard);
+        said.refused = refused;
+        said.listening = !self.no_hit_asked.borrow().is_empty() || self.no_hit_wanted.get().is_some();
+    }
+
     /// What an edit of the `named` items made is selected with them, as its
     /// key does: the next edit reaches all of it (Put Back joins the pieces).
     fn select_made(&self, named: &[item::ItemId], answer: serde_json::Value) {
@@ -3857,6 +3939,10 @@ impl Screen {
             });
             let mut reads = self.audio_reads;
             reads.write().judged = Some((number, said));
+            return;
+        }
+        if let AskedFor::NoHit(kit) = asked {
+            self.no_hit_answered(kit, ran.answer);
             return;
         }
         if let AskedFor::CleanUp(number) = asked {
@@ -4443,13 +4529,19 @@ impl Screen {
         if stepped == Ok(true) && !cfg!(feature = "phone") && self.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
             crate::launcher::recall(self, crate::launcher::PROJECT);
         }
-        if let Err(why) = opened.unwrap_or(Ok(())).and(stepped.map(drop)) {
+        if matches!(&opened, Some(Err(_)))
+            && let Some(offer) = self.platform.hub.as_ref().and_then(|hub| hub.borrow_mut().refused_song())
+        {
+            let mut unreadable = self.status.came_back.unreadable;
+            unreadable.set(Some(offer));
+        } else if let Err(why) = opened.unwrap_or(Ok(())).and(stepped.map(drop)) {
             let mut refused = self.refused;
             refused.set(Some(why));
         }
         // Before the answers: an edit that lands is drawn first, and what
         // the Clean Up window wants of the song after it asked then.
         self.ask_clean_up();
+        self.ask_no_hit();
         // What the engine is done with is the song's that is open still.
         self.take_engine_answers();
         // First: the engine moved to another song (or session), every
@@ -5564,6 +5656,7 @@ pub fn App() -> Element {
             // A folder chosen (missing files, an imported song's first save).
             crate::folder_pick::FolderPickHere {}
             crate::came_back::Ask {}
+            crate::came_back::RefusedSong {}
             crate::own_song::Ask {}
             {close_prompt}
             // The title bar's menus (the clock's units, the tempo's note,
@@ -6237,6 +6330,14 @@ fn catalog() -> Catalog {
             |_| rsx! { crate::dialogs::Floats { crate::bays::CleanUpHere {} } },
         ),
         kind(
+            key_bindings::command::NO_HIT_MARKERS,
+            "Drum Markers Without a Hit",
+            "HITS",
+            floating(180.0, 100.0, 620.0, 420.0),
+            Chrome::Bare,
+            |_| rsx! { crate::bays::NoHitMarkersHere {} },
+        ),
+        kind(
             key_bindings::command::ROUTING_MATRIX,
             "Routing Matrix",
             "ROUTE",
@@ -6896,6 +6997,8 @@ enum AskedFor {
     BestComp(track::TrackId),
     /// The Clean Up window shows what an edit would do, by its number.
     CleanUp(u64),
+    /// The list of drum markers with no hit under them, one kit's.
+    NoHit(editing::EditGroupId),
     /// The place found is where the edit cursor goes.
     Cursor,
     /// The files found are played from where they are.
@@ -6937,7 +7040,7 @@ impl AskedFor {
     fn is_waited_for(&self) -> bool {
         !matches!(
             self,
-            AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_) | AskedFor::Staging(_)
+            AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_) | AskedFor::NoHit(_) | AskedFor::Staging(_)
         )
     }
 
@@ -6952,6 +7055,7 @@ impl AskedFor {
             | AskedFor::BestComp(_)
             | AskedFor::Staging(_) => true,
             AskedFor::CleanUp(_)
+            | AskedFor::NoHit(_)
             | AskedFor::Cursor
             | AskedFor::MissingMedia
             | AskedFor::Preview(_)
@@ -8474,6 +8578,18 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         Some(effect_chains::Owner::Item(_)) => "Item".to_owned(),
         None => String::new(),
     };
+    let folders: Vec<String> = match owner {
+        Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => {
+            tracks.names(track).into_iter().skip(1).map(str::to_owned).collect()
+        }
+        // A clip is on a track, which says what plays in it.
+        Some(effect_chains::Owner::Item(item)) => {
+            let on = moved.peek().items.get(item).map(|item| item.track);
+            on.map(|track| tracks.names(track).into_iter().map(str::to_owned).collect())
+                .unwrap_or_default()
+        }
+        Some(effect_chains::Owner::Master | effect_chains::Owner::Monitoring) | None => Vec::new(),
+    };
     let registry = use_hook(signal_view::builtin::registry);
     let kind = use_memo(move || moved.read().effects.block(block()).map(|(_, _, b)| b.kind.processor().id));
     let catalog = use_memo(move || kind().map_or_else(signal_view_model::Catalog::default, |name| signal_view::builtin::for_panel(&name)));
@@ -8534,7 +8650,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         // Listed, though there's one: only a list's keys are heeded, and what
         // one effect's window holds (its other setting) isn't the next one's.
         for id in [block()] {
-            signal_view::window::EffectWindow { key: "{id}", library:ReadSignal::from(screen.presets), tools:rsx!{EffectTools{id}}, matched:move |(saved,on_b)|rsx!{crate::versions::EffectMatch{id,saved,on_b}}, chains: chains.clone(), block: id, track: track.clone(), registry: registry.clone(), catalog: catalog(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()), undo, missing: screen.unavailable_slots.read().contains(&id) }
+            signal_view::window::EffectWindow { key: "{id}", library:ReadSignal::from(screen.presets), tools:rsx!{EffectTools{id}}, matched:move |(saved,on_b)|rsx!{crate::versions::EffectMatch{id,saved,on_b}}, chains: chains.clone(), block: id, track: track.clone(), folders: folders.clone(), registry: registry.clone(), catalog: catalog(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()), undo, missing: screen.unavailable_slots.read().contains(&id) }
         }
     }
 }
@@ -8807,7 +8923,7 @@ fn BrowserHere() -> Element {
     let screen: Screen = use_context();
     let library = use_hook({
         let screen = screen.clone();
-        move || browser::Libraries(Rc::new(crate::browse::StudioLibrary { screen }) as Rc<dyn browser::Library>)
+        move || browser::Libraries(Rc::new(crate::browse::StudioLibrary::new(screen)) as Rc<dyn browser::Library>)
     });
     use_context_provider(|| library);
     // What it reads: the project (the rig, its patch; the track's
@@ -8832,7 +8948,7 @@ fn BrowserHere() -> Element {
         }
         *revision
     };
-    rsx! { browser::Browser { revision
+    rsx! { browser::Browser { revision, follows: screen.shown_dock().is_some_and(|dock| dock.shows("inspector"))
         }
     }
 }

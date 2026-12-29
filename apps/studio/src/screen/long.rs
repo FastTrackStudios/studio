@@ -252,11 +252,11 @@ impl Screen {
         let Some(this) = self.long.peek().iter().find(is_it).cloned() else {
             return false;
         };
-        // Its thread hears of it at its next look, and the line says so. What
-        // is landing this very moment is left to land.
-        if self.stop(&this.long)
-            && let Some(hub) = &self.platform.hub
-        {
+        if !self.stop(&this.long) {
+            return false;
+        }
+        // Its thread hears of it at its next look, and the line says so.
+        if let Some(hub) = &self.platform.hub {
             let _ = hub.borrow().engine().jobs.cancel(job.id);
         }
         true

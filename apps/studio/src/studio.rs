@@ -312,6 +312,13 @@ impl Apart {
                 None,
             )),
             Action::EditRead(_) | Action::ArrangeRead(_) => Ok((Some(self.engine.read_edit(self.project.state(), &action)?), None)),
+            Action::ReviewRead(query) => {
+                let still_open = || self.still_open();
+                Ok((
+                    Some(self.engine.read_comments(&query, &self.project, &self.shared, &still_open)?),
+                    None,
+                ))
+            }
             action => match action.project() {
                 Some(step) => {
                     // Only item actions can change a compared take. Reading
@@ -446,7 +453,7 @@ pub struct Studio {
     prune_behind: bool,
     /// The loop range the transport had when this window came to its song:
     /// a stretch of the song before, never this one's.
-    left_loop: Option<transport::LoopRange>,
+    pub(crate) left_loop: Option<transport::LoopRange>,
     /// While a history step is open on this copy (an agent's batch, a
     /// script's run): the version it opened at, and when. Its steps are
     /// sent to everyone once, when it closes, so the engine takes the
@@ -545,6 +552,22 @@ pub trait Recording {
     }
     /// What a read of `project` answers.
     fn read_edit(&self, project: ProjectState, query: &Action) -> Result<Value, Refusal>;
+    /// The comments on a window's copy, or a wait for the next of them:
+    /// never on the window's thread.
+    fn read_comments(
+        &self,
+        _query: &comment::ask::ReviewQuery,
+        _copy: &ProjectRef,
+        _shared: &SharedDocumentRef,
+        _still_open: &dyn Fn() -> Result<(), Refusal>,
+    ) -> Result<Value, Refusal> {
+        Err(refused("Nothing reads the comments here"))
+    }
+    /// What an agent says about the mix, said on a window's copy; and what
+    /// it's answered.
+    fn review_on(&self, _ask: &comment::ask::ReviewAction, _copy: &ProjectRef) -> Result<Option<Value>, Refusal> {
+        Err(refused("Nothing takes comments here"))
+    }
     /// The sound card's open input channels, by name, the first the
     /// engine's input 1: what a track can record from.
     fn input_names(&self) -> Vec<String>;
@@ -616,6 +639,21 @@ impl Recording for studio_engine::Engine {
 
     fn serve(&self, request: Request) -> Result<Option<Value>, Refusal> {
         self.run(request)
+    }
+
+    fn read_comments(
+        &self,
+        query: &comment::ask::ReviewQuery,
+        copy: &ProjectRef,
+        shared: &SharedDocumentRef,
+        still_open: &dyn Fn() -> Result<(), Refusal>,
+    ) -> Result<Value, Refusal> {
+        self.read_comments(query, copy, shared, still_open)
+    }
+
+    fn review_on(&self, ask: &comment::ask::ReviewAction, copy: &ProjectRef) -> Result<Option<Value>, Refusal> {
+        let id = self.review_on(ask, copy)?;
+        Ok(self.reviewed(copy, &id))
     }
 
     fn analyse_comps(&self, project: ProjectState, analysis: &actions::CompAnalysisRequest, stop: &Stop) -> Result<Value, Refusal> {
@@ -1300,7 +1338,7 @@ impl Studio {
                 request.action,
                 Action::ProjectHistory(history::HistoryAction::BeginHistoryStep { .. })
             );
-            opens || request.action.is_document_edit()
+            opens || request.action.is_document_edit() || matches!(request.action, Action::Review(_))
         });
         let done = self.execute_here(edit, request, now_ms);
         span.record("outcome", if done.is_ok() { "done" } else { "refused" });
@@ -1342,6 +1380,7 @@ impl Studio {
         if let Some(project) = action.project() {
             let state = self.project.state();
             studio_engine::unless_compared(&state, std::slice::from_ref(&project))?;
+            let is_said = matches!(&project, ProjectAction::Comments(said) if said.is_an_agents());
             // The window owns this undo step. Give its caller the same
             // report as a standalone engine.
             let report = studio_engine::edit_report(&state, &project);
@@ -1357,7 +1396,11 @@ impl Studio {
                 edit.mark("document done");
             }
             self.named = self.named.joined(now);
-            self.stepped(before);
+            if is_said {
+                self.said(before);
+            } else {
+                self.stepped(before);
+            }
             return Ok(report);
         }
         let answer = |value: Result<Value, serde_json::Error>| Ok(Some(value.expect("our own values serialize")));
@@ -1389,6 +1432,16 @@ impl Studio {
                 self.named = self.named.joined(now);
                 self.stepped(before);
                 Ok(None)
+            }
+            // What an agent says about the mix: said on this copy, under
+            // its own name, and no step of this person's undo.
+            Action::Review(ref ask) => {
+                let engine = self.recorder.clone().ok_or_else(|| ActionError::NotServed {
+                    name: action.name().to_string(),
+                })?;
+                let answer = engine.review_on(ask, &self.project)?;
+                self.said(before);
+                Ok(answer)
             }
             // The cue list by hand and the desk's presses: the engine's,
             // where the lights are played (and what's live there, read).
@@ -1810,6 +1863,16 @@ impl Studio {
         self.prune();
     }
 
+    /// An agent said something about the mix since `before`: sent to
+    /// everyone, and no step of this window's (its undo doesn't take it back).
+    fn said(&mut self, before: sync::Version) {
+        // While a history step is open it's sent with the rest of it.
+        if self.grouped.is_none() {
+            self.host.announce_since(before);
+        }
+        self.prune();
+    }
+
     /// `by` made a step, or went through the undo: listed when the song
     /// after it is read ([`Studio::read_steps`]).
     fn made(&mut self, by: crate::steps::By) {
@@ -2030,6 +2093,7 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::Show(action) => action.into(),
         ProjectAction::TrackMarks(action) => action.into(),
         ProjectAction::PointsOfInterest(action) => action.into(),
+        ProjectAction::Comments(action) => action.into(),
         ProjectAction::MixVariants(action) => action.into(),
         ProjectAction::CompHolds(action) => action.into(),
         ProjectAction::SongKey(action) => action.into(),

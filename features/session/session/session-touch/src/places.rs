@@ -13,13 +13,6 @@ use crate::frame::Frame;
 use crate::icon::{I, Icon};
 use crate::sheet::{Sheet, Showing};
 
-/// A marker's colour, where it has none of its own.
-const PLAIN: u32 = 0xf4_c352;
-
-pub(crate) fn colour(mark: &Marker) -> String {
-    format!("#{:06x}", mark.color.unwrap_or(PLAIN) & 0xff_ffff)
-}
-
 /// A marker at `seconds`, unnamed, its number after every other's.
 pub fn left_at(marks: &Marks, seconds: f64) -> Marker {
     let markers = marks.markers().iter().map(|mark| mark.id.0);

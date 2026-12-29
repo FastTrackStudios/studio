@@ -52,6 +52,33 @@ mod on_disk {
     project_file_conformance::suite!(saved);
 }
 
+/// Going back to an older mix is often the answer to a comment: it stays,
+/// and on its beat where the song's items stay on theirs.
+#[test]
+fn what_was_said_since_stays_when_the_song_goes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = in_folder(&dir.path().join("Song"));
+    let run = |action: ProjectAction| session.execute_all(&[action]).expect("done");
+    let beats = timebase::Timebase::Beats;
+    run(timebase::TimebaseAction::SetProjectTimebase { timebase: beats }.into());
+    run(tempo_map::TempoAction::SetSongTempo { bpm: 60.0 }.into());
+    add(&session, 1, "Bass");
+    let mark = HistoryAction::MarkHistory { name: "Slow".into() };
+    session.apply(mark, By::default(), history::When(2_000)).unwrap();
+    run(tempo_map::TempoAction::SetSongTempo { bpm: 120.0 }.into());
+    let ada = comment::Writer::person(2, "Ada");
+    let said = comment::Comment::new(ada, 1, comment::Moment::at(4.0), "too fast");
+    let id = said.id.clone();
+    run(comment::CommentAction::AddComment { comment: said }.into());
+    let to = RestoreTo::Mark { name: "Slow".into() };
+    session
+        .apply(HistoryAction::RestoreHistory { to }, By::default(), history::When(3_000))
+        .unwrap();
+    let state = session.state();
+    let at = state.comments.get(&id).expect("still said").at;
+    assert_eq!((at.seconds, at.beat), (8.0, Some(8.0)));
+}
+
 #[test]
 fn going_back_to_a_mark_is_one_new_step_that_one_undo_takes_back() {
     let dir = tempfile::tempdir().unwrap();

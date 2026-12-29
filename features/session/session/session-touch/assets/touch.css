@@ -231,6 +231,27 @@
 .st .st-in-head .st-up.framed { padding-left: 16px; color: var(--ink); }
 .st-in-head .st-up .of { font-size: 15px; font-weight: 600; color: var(--ink-3); }
 .st .st-in-head .st-key { flex: none; width: 52px; height: 48px; }
+.st .st-in-head button.st-whose { height: 48px; }
+/* The strips to go to: the last ones beside each other, the others in their folders. */
+.st-to { display: flex; flex-direction: column; padding: 0 12px 8px; }
+.st-to .of { flex: none; width: 100%; padding: 6px 2px; font-size: 12px; font-weight: 500; color: var(--ink-3); }
+.st .st-to button { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; border-radius: 11px; font-size: 16px; font-weight: 500; text-align: left; }
+.st-to button i { flex: none; width: 8px; height: 8px; border-radius: 4px; }
+.st-to .n { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st .st-to button[aria-current=true] { background: var(--surface-2); }
+.st-to.few { flex-flow: row wrap; gap: 6px; }
+.st .st-to.few button { background: var(--surface-2); }
+/* Macros, or the effects themselves. */
+.st .st-track-head { height: 44px; padding: 0 8px 0 6px; gap: 0; }
+.st .st-track-head .st-step { width: 36px; height: 44px; color: var(--t3, var(--ink-3)); }
+.st .st-track-head button.st-whose { flex: 0 1 auto; height: 44px; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
+.st-sides { margin-left: auto; flex: none; display: flex; }
+.st .st-sides button { height: 44px; padding: 0 11px; font-size: 15px; font-weight: 500; color: var(--t3, var(--ink-3)); }
+.st .st-sides button[aria-pressed=true] { color: var(--tx, #fff); }
+.st-silence { display: flex; gap: 8px; padding: 0 12px 8px; }
+.st .st-silence .st-key { flex: 1 1 0; height: 48px; }
+.st-folder { padding: 14px 0 0; height: 30px; font-size: 13px; font-weight: 400; color: var(--t3, var(--ink-3)); }
+.st-order { margin: 0; padding: 0 4px; font-size: 14px; color: var(--ink-3); }
 .st-slides { display: grid; gap: 8px; padding: 0 12px 8px; align-content: start; }
 .st-slides .st-fader { height: 58px; }
 .st-off .st-slides, .st-off .st-curve, .st-off .st-turned { opacity: .5; }
@@ -247,9 +268,12 @@
 .st-switch i { position: absolute; top: 11px; left: 5px; width: 26px; height: 26px; border-radius: 50%; background: var(--ink-2); transition: transform .12s; }
 .st-switch[aria-checked=true]::before { background: var(--accent); }
 .st-switch[aria-checked=true] i { transform: translateX(24px); background: #fff; }
-.st-effects { display: grid; gap: 8px; padding: 6px 12px 12px; }
-.st-effect { display: flex; align-items: center; height: 58px; padding-right: 6px; border-radius: 14px; background: var(--surface-2); }
-.st .st-effect .go { flex: 1 1 0; min-width: 0; height: 58px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 16px; text-align: left; font-size: 17px; font-weight: 650; }
+.st-effects { display: flex; flex-direction: column; padding: 6px 0 12px 20px; }
+.st-effect { display: flex; align-items: center; height: 52px; padding-right: 10px; border-bottom: 1px solid var(--hair, var(--rule)); }
+.st .st-effect .go { flex: 1 1 0; min-width: 0; height: 52px; display: flex; align-items: center; gap: 14px; text-align: left; font-size: 17px; font-weight: 400; }
+.st .st-effect .go::before { content: ""; flex: none; width: 3px; height: 20px; border-radius: 2px; background: var(--fx-ink); }
+.st .st-effect .st-power { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; color: var(--fx-ink); }
+.st .st-effect.off .st-power { color: var(--t3, var(--ink-3)); }
 .st-effect .n { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-effect.off .go, .st-off .st-effect .go { opacity: .5; }
 .st-all { display: flex; align-items: center; height: 48px; padding: 0 6px 0 16px; }

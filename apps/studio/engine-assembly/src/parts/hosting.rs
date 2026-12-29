@@ -7,12 +7,15 @@
 use crate::*;
 #[allow(unused_imports)]
 use account::Accounts as _;
+use effect_chains::{EffectsAnswer, EffectsQuery, Owner};
+use eq_regions::{Bands, Profiles};
 #[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
+use std::sync::LazyLock;
 
 /// Normal editor captures stay short. A save shares the full sandbox
 /// deadline across all the editors it asks.
@@ -20,6 +23,28 @@ const SAVE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 const WINDOW_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 type EffectFeeds = Vec<(String, Vec<f64>)>;
+
+/// What the bands of `block`, an equaliser on `owner`, are called and do;
+/// nothing for any other block. (A person's own instruments are on their
+/// screen: here a track is one of those that come with the equaliser.)
+fn bands_in_words(song: &project::ProjectState, owner: Owner, block: &signal::Block) -> Vec<String> {
+    static PROFILES: LazyLock<Profiles> = LazyLock::new(Profiles::factory);
+    if !matches!(&block.kind, signal::BlockKind::Signal(kind) if kind == "eq") {
+        return Vec::new();
+    }
+    let tracks = match owner {
+        Owner::Track(track) | Owner::Input(track) => song.tracks.names(track),
+        Owner::Item(item) => song.items.get(item).map(|item| song.tracks.names(item.track)).unwrap_or_default(),
+        Owner::Master | Owner::Monitoring => Vec::new(),
+    };
+    let chosen = block.texts.get(eq_regions::PROFILE).map(String::as_str);
+    let bands = Bands {
+        values: &block.params,
+        texts: &block.texts,
+        profile: PROFILES.choose(chosen, tracks),
+    };
+    bands.in_words()
+}
 
 impl Engine {
     /// Phase runs by last block, with input and output RMS in dBFS.
@@ -45,7 +70,11 @@ impl Engine {
         match action {
             // The project's effects, its signal chains as they are.
             Action::EffectsRead(query) => {
-                let answered = query.answer(&self.project.state().effects).map_err(Refusal::Effects)?;
+                let state = self.project.state();
+                let mut answered = query.answer(&state.effects).map_err(Refusal::Effects)?;
+                if let (EffectsQuery::GetBlock { owner, .. }, EffectsAnswer::Block { block, bands }) = (query, &mut answered) {
+                    *bands = bands_in_words(&state, *owner, block);
+                }
                 Ok(answer(serde_json::to_value(answered)))
             }
             // A hosted plug-in's lifecycle, through the host (refused as not

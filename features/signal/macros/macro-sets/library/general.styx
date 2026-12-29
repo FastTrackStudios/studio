@@ -1,0 +1,5 @@
+// Any track whose name says no instrument.
+name Track
+own_only true
+regions (Weight Box Presence Air)
+macros (low-cut regions gate even punch drive de-ess duck peaks room reverb echo width)

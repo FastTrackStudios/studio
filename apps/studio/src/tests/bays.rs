@@ -46,6 +46,7 @@ fn each_opens_floating_from_its_command_and_closes_by_it() {
         ("command.toggle_track_manager", "track manager", "data-track-manager"),
         ("command.toggle_envelope_manager", "envelope manager", "data-envelope-manager"),
         ("command.toggle_clean_up", "clean up", "data-clean-up"),
+        ("command.toggle_no_hit_markers", "no hit markers", "data-no-hit"),
         ("command.toggle_routing_matrix", "routing matrix", "data-routing-matrix"),
         ("command.toggle_action_list", "action list", "data-action-list"),
     ] {
@@ -546,6 +547,22 @@ fn a_mic_edited_alone_and_a_groove_are_the_last_songs_only() {
     let shown = window.does(|screen| screen.audio_shown.peek().clone());
     assert!(shown.alone.is_empty() && shown.folder.is_none() && shown.quantise.groove.is_none());
     assert_eq!(shown.quantise.grid, Some(8), "what isn't about a track stays");
+}
+
+/// It went on measuring the song that's shut, or showing its loudness.
+#[test]
+fn the_loudness_window_shuts_with_the_song_it_measures() {
+    let (room, studio) = person();
+    let mut window = Window::open_on(studio.clone(), None, "Session");
+    let shown = |window: &mut Window| {
+        window.tick();
+        window.settle();
+        window.does(|screen| *screen.master_history.peek())
+    };
+    window.does(|screen| screen.run_command(key_bindings::Command::MasterHistory));
+    assert!(shown(&mut window), "open while the song is");
+    open_another(&room, &studio);
+    assert!(!shown(&mut window));
 }
 
 #[test]

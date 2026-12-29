@@ -1,0 +1,5 @@
+// Piano, organ and other keys.
+name Keys
+tracks (keys keyboard keyboards organ rhodes wurlitzer clav)
+profiles (piano)
+macros (low-cut regions even punch drive duck peaks room reverb echo motion width)

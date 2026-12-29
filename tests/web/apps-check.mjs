@@ -716,6 +716,7 @@ async function run() {
     check(`${tag}: a group opens on its tracks`, (await until(`${folded} === 0`, 3000)) === true);
     await touch(panel[2] - 110, 2 * 61 + 30);
     check(`${tag}: FX on a track shows its effects`, (await until(`!!document.querySelector("[data-session-touch=Fx] [data-touch-whole=Bells]")`, 3000)) === true);
+    check(`${tag}: as macros first`, (await until(`!!document.querySelector("[data-session-touch=Fx] [data-macro-page] [data-macro]")`, 3000)) === true);
     await tap("[data-touch=leave]");
     check(`${tag}: Back from there is the page it was pressed on`, (await until(`!!document.querySelector("[data-session-touch=Tracks]")`, 3000)) === true);
 

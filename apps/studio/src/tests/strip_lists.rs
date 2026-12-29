@@ -433,7 +433,7 @@ fn where_is(window: &mut Headless, screen: &Screen, target: &str) -> (f32, f32) 
 /// A double click as a hand makes one: press, let go, press, let go, the
 /// pointer a pixel on by the second. The window counts it by the clock on
 /// the wall (500 ms), so on a computer too busy for that it's pressed again.
-fn double_click(window: &mut Headless, (x, y): (f32, f32), at_ms: f64) {
+pub(super) fn double_click(window: &mut Headless, (x, y): (f32, f32), at_ms: f64) {
     for _ in 0..5 {
         let began = std::time::Instant::now();
         for on in [0.0, 1.0] {
@@ -1437,6 +1437,36 @@ fn snapshot_window_recalls_only_ticked_kinds_in_one_undo() {
     window.key("Escape", 800.);
     settle(&mut window, 820.);
     assert!(window.find("[data-mix-versions]").is_none());
+}
+
+/// The whole song was measured, minutes of it, for the chorus being mixed.
+#[test]
+fn the_loudness_of_the_part_being_mixed_is_offered_before_the_whole_songs() {
+    use dioxus::prelude::WritableExt as _;
+    let (_room, _studio, mut window, screen) = mixing();
+    let mut open = screen.master_history;
+    window.in_runtime(|| open.set(true));
+    settle(&mut window, 100.);
+    assert!(window.find("[data-loudness-of=Song]").is_some());
+    assert!(window.find("[data-choice=loudness-of-Song]").is_none(), "nothing to choose");
+    // Close the first panel before opening another. Changing the signal
+    // twice in a frame would leave the original measurement mounted.
+    window.in_runtime(|| open.set(false));
+    settle(&mut window, 170.);
+    assert!(window.find("[data-loudness-of]").is_none());
+    window.in_runtime(|| {
+        let range = Some(timeline::Range { start: 0.5, end: 1.5 });
+        screen.run(timeline_view_model::Edit::Timeline(timeline::TimelineAction::SetTimeSelection {
+            range,
+        }));
+    });
+    settle(&mut window, 240.);
+    window.in_runtime(|| open.set(true));
+    settle(&mut window, 310.);
+    assert!(window.find("[data-loudness-of=Selection]").is_some());
+    click(&mut window, "[data-choice=loudness-of-Song]", 400.);
+    settle(&mut window, 420.);
+    assert!(window.find("[data-loudness-of=Song]").is_some());
 }
 
 /// Several were kept, and none said which one the mix was at; and the field

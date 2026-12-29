@@ -14,7 +14,7 @@
 //!
 //! [`EditQuery`] are the reads; their answers are the algorithms' values.
 
-use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
+use alloc::{boxed::Box, collections::BTreeMap, format, string::String, vec::Vec};
 
 use comping::CompingAction;
 use item::ItemAction;
@@ -236,6 +236,17 @@ pub enum EditRequest {
         snap: bool,
         #[serde(default)]
         note: String,
+    },
+    /// Move an event's marker and nothing of what's heard: to the attack
+    /// near where it's put on its first source, unless not. It is as loud as
+    /// what is under it there, and a hand's from then on. What rides it goes
+    /// with it, as far from it as it was.
+    MoveMarker {
+        group: EditGroupId,
+        id: EventId,
+        to: Shift,
+        #[serde(default = "yes")]
+        snap: bool,
     },
     /// Write a whole edit in one step, solved at once. Old `DRUMS_APPLY`.
     Apply {
@@ -544,6 +555,18 @@ pub enum EditQuery {
         #[serde(default)]
         limit: Option<u32>,
     },
+    /// The markers with no hit under them: where none of its class's mics
+    /// hears a stroke begin. One approved has been listened to and is not
+    /// listed again.
+    NoHit {
+        group: EditGroupId,
+        /// Only the markers that play here.
+        #[serde(default)]
+        span: Option<Span>,
+        /// How many to list, 200 unless said.
+        #[serde(default)]
+        limit: Option<u32>,
+    },
     /// What a request would come to, with nothing changed: every event's
     /// move, the timing before and after, the places to listen to after.
     Preview {
@@ -586,6 +609,25 @@ pub struct EventFilter {
     pub compact: bool,
 }
 
+/// `conflicts` for a person: the first, without its kind and the events'
+/// ids (`order at 1.250 s (e4, e5): why`), and how many more there are.
+fn in_the_way(conflicts: &[String]) -> String {
+    let Some(first) = conflicts.first() else {
+        return "the hits get in each other's way".into();
+    };
+    let said = || {
+        let (place, rest) = first.split_once(" (")?;
+        let (_, at) = place.split_once(" at ")?;
+        let (_, why) = rest.split_once("): ")?;
+        Some(format!("the hits at {at}: {why}"))
+    };
+    let said = said().unwrap_or_else(|| first.clone());
+    match conflicts.len() {
+        1 => said,
+        more => format!("{said} (and {} more)", more - 1),
+    }
+}
+
 /// Why a computed edit was refused.
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "error", rename_all = "snake_case")]
@@ -618,7 +660,7 @@ pub enum RequestError {
     #[error("a slice would be shorter than its attack")]
     ShorterThanItsAttack,
     /// An apply that can't be done without a choice: each conflict said.
-    #[error("{} conflicts", conflicts.len())]
+    #[error("{}", in_the_way(conflicts))]
     Conflicts { conflicts: Vec<String> },
     #[error("events struck together ({} and {}) can't be deleted apart", first.0, second.0)]
     StruckTogether { first: EventId, second: EventId },
@@ -694,6 +736,7 @@ impl EditRequest {
             EditRequest::MarkKinds { .. } => "Kit pieces",
             EditRequest::Detect { .. } => "Hits",
             EditRequest::AddSnappedEvent { .. } => "Add hit",
+            EditRequest::MoveMarker { .. } => "Move marker",
             EditRequest::Apply { .. } => "Edit",
             EditRequest::Fix { .. } => "Fix hits",
             EditRequest::Plan { .. } | EditRequest::QuantizeEvents { .. } | EditRequest::Requantize { .. } => "Quantize",
@@ -729,6 +772,7 @@ impl EditRequest {
             | EditRequest::SetUpLanes { group, .. }
             | EditRequest::Detect { group, .. }
             | EditRequest::AddSnappedEvent { group, .. }
+            | EditRequest::MoveMarker { group, .. }
             | EditRequest::Apply { group, .. }
             | EditRequest::Fix { group, .. }
             | EditRequest::Plan { group, .. }
@@ -771,6 +815,7 @@ impl EditRequest {
             | EditRequest::MarkKinds { .. }
             | EditRequest::Detect { .. }
             | EditRequest::AddSnappedEvent { .. }
+            | EditRequest::MoveMarker { .. }
             | EditRequest::Level { .. }
             | EditRequest::FindZones { .. }
             | EditRequest::GridFromNotes { .. }
@@ -827,6 +872,10 @@ impl EditRequest {
             | EditRequest::KeyFromEvents { .. } => Ok(()),
             EditRequest::FindZones { span: Some(span), .. } | EditRequest::GridFromNotes { span: Some(span), .. } => check_span(*span),
             EditRequest::Detect { span, .. } => span.map_or(Ok(()), check_span),
+            EditRequest::MoveMarker { id, to, .. } => {
+                known(core::slice::from_ref(id))?;
+                Ok(to.check()?)
+            }
             EditRequest::AddSnappedEvent { at, .. } => {
                 if at.is_finite() {
                     Ok(())
@@ -974,6 +1023,7 @@ impl EditQuery {
             | EditQuery::Zones { group }
             | EditQuery::ChangeList { group }
             | EditQuery::WrittenNotes { group, .. }
+            | EditQuery::NoHit { group, .. }
             | EditQuery::Judge { group, .. } => *group,
             EditQuery::Preview { request, .. } => {
                 return match **request {
@@ -990,6 +1040,7 @@ impl EditQuery {
             }
             EditQuery::Audit { span: Some(span), .. }
             | EditQuery::Slices { span: Some(span), .. }
+            | EditQuery::NoHit { span: Some(span), .. }
             | EditQuery::NotesInStep { span: Some(span), .. } => check_span(*span),
             EditQuery::Fundamental { class, band_hz, .. } => match band_hz.or_else(|| group.preset.class(class).and_then(|c| c.band_hz)) {
                 None => Err(RequestError::NoBand { class: class.clone() }),
@@ -1013,6 +1064,7 @@ impl EditQuery {
             | EditQuery::Bars { .. }
             | EditQuery::Slices { span: None, .. }
             | EditQuery::Compare { .. }
+            | EditQuery::NoHit { span: None, .. }
             | EditQuery::NotesInStep { span: None, .. }
             | EditQuery::NoteMap { .. }
             | EditQuery::Settings { .. }

@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum I {
+    Power,
     Play,
     Pause,
     Back,
@@ -41,6 +42,7 @@ pub enum I {
 impl I {
     fn path(self) -> &'static str {
         match self {
+            I::Power => "M12 3v9M6 6a9 9 0 1012 0",
             I::Play => "M7 4.5v15l12.5-7.5z",
             I::Pause => "M6 4h4.2v16H6zM13.8 4H18v16h-4.2z",
             I::Back => "M12.2 12L22 5.6v12.8zM2 12l9.8-6.4v12.8z",

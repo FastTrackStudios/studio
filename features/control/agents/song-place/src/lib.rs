@@ -36,8 +36,20 @@ pub fn project_with_sections(inner: &dyn Surface) -> Result<(ProjectState, &'sta
     if !project.marks.regions().is_empty() {
         return Ok((project, "regions"));
     }
-    let chart = inner.call("read.get_chart", json!({})).unwrap_or(Value::Null);
-    let regions = chart_regions(&project.tempo, &chart);
+    with_chart_sections(project, &inner.call("read.get_chart", json!({})).unwrap_or(Value::Null))
+}
+
+/// `project` with the sections of `chart` (`read.get_chart`'s answer) laid
+/// as regions when it has none of its own; and where its sections came from.
+///
+/// # Errors
+///
+/// The chart's sections don't lay on the song.
+pub fn with_chart_sections(project: ProjectState, chart: &Value) -> Result<(ProjectState, &'static str), Fault> {
+    if !project.marks.regions().is_empty() {
+        return Ok((project, "regions"));
+    }
+    let regions = chart_regions(&project.tempo, chart);
     if regions.is_empty() {
         return Ok((project, "none"));
     }
@@ -110,6 +122,13 @@ pub fn seconds_of_bar(tempo: &TempoMap, bar: i32, beat: f64) -> f64 {
 /// its fraction: 2.5 is the and of two) and quarter-note beats.
 #[must_use]
 pub fn place_of(tempo: &TempoMap, at: f64) -> Value {
+    let (bar, beat) = bar_and_beat(tempo, at);
+    json!({ "seconds": round(at), "bar": bar, "beat": beat, "beats": round(tempo.beats_at(Seconds(at)).0) })
+}
+
+/// The bar `at` seconds is in, and the beat of it (from 1, with its fraction).
+#[must_use]
+pub fn bar_and_beat(tempo: &TempoMap, at: f64) -> (i32, f64) {
     let bar = tempo.bar_at(Seconds(at + 1e-9));
     let beat = f64::from(bar.beat) + bar.fraction;
     let beat = if (beat - beat.round()).abs() < 1e-6 {
@@ -117,7 +136,7 @@ pub fn place_of(tempo: &TempoMap, at: f64) -> Value {
     } else {
         round(beat)
     };
-    json!({ "seconds": round(at), "bar": bar.bar, "beat": beat, "beats": round(tempo.beats_at(Seconds(at)).0) })
+    (bar.bar, beat)
 }
 
 /// The section `at` seconds is in, by name and which of that name it is

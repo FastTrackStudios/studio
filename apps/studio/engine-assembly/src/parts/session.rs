@@ -194,24 +194,33 @@ impl Engine {
                 if let ProjectFileAction::SaveSession { to: Some(to) } = file {
                     self.keep_media_where_it_is(Path::new(to.strip_suffix(".session").unwrap_or(to)));
                 }
-                let was = match file {
+                let folder = match file {
                     ProjectFileAction::OpenSession {
                         name: None,
                         path: Some(path),
                     } => {
                         let path = Path::new(path);
                         let in_file = path.extension().is_some_and(|e| e.eq_ignore_ascii_case(session_history::EXTENSION));
-                        Some(self.song_opens_in(if in_file { path.parent().unwrap_or(Path::new(".")) } else { path }))
+                        Some(if in_file { path.parent().unwrap_or(Path::new(".")) } else { path })
                     }
                     _ => None,
                 };
+                // A version of this song (by its name) isn't another song.
+                let another = matches!(file, ProjectFileAction::NewSession(_)) || folder.is_some_and(|folder| self.opens_another(folder));
+                let was = folder.map(|folder| self.song_opens_in(folder));
                 let done = {
                     // A recording just stopping is put in its song first.
                     let _step = self.recording_step();
+                    if another {
+                        self.comes_in_place(true, false, None);
+                    }
                     self.files.run(file.clone(), project_file::When(now_seconds()))
                 };
                 let done = done
                     .inspect_err(|_| {
+                        if another {
+                            self.in_place.is_not();
+                        }
                         if let Some(was) = &was {
                             self.media_in(was);
                         }
@@ -321,7 +330,8 @@ impl Engine {
     /// Studio saved is refused, nothing written, with the import offered
     /// ([`OpenError::OldSession`], [`import_old_session`](Self::import_old_session)),
     /// and so is a `.session` in another song's folder
-    /// ([`refuse_in_another_songs_folder`]).
+    /// ([`refuse_in_another_songs_folder`]). Another song's folder opens at
+    /// its beginning, as with [`open_song_file`](Self::open_song_file).
     pub fn open(&self, path: &Path) -> Result<Open, OpenError> {
         self.open_path(path, false, None)
     }
@@ -355,9 +365,6 @@ impl Engine {
         self.refuse_old(path)?;
         refuse_in_another_songs_folder(path)?;
         self.leave_song()?;
-        if new_document {
-            self.leave_loop();
-        }
         // A load of its own, unless the caller began one (and finishes it).
         let name = path
             .file_stem()
@@ -380,16 +387,6 @@ impl Engine {
         opened
     }
 
-    /// The loop is a stretch of the song left: the next doesn't go round it.
-    fn leave_loop(&self) {
-        use transport::Transport as _;
-        if self.transport.sent().looping
-            && let Err(error) = self.move_transport(transport::TransportAction::SetLooping { on: false })
-        {
-            tracing::warn!(%error, "the song opened goes round the last one's loop");
-        }
-    }
-
     /// [`open`](Self::open)'s work, reported into the load going on.
     fn open_reported(&self, path: &Path, new_document: bool, in_window: Option<OnceInPlace>) -> Result<Open, OpenError> {
         let is = |extension: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension));
@@ -400,8 +397,7 @@ impl Engine {
                 path.parent().unwrap_or(Path::new("."))
             };
             self.loading.reading_folder(folder);
-            let opened = self.opens_another(folder);
-            let another = new_document && opened;
+            let another = self.opens_another(folder);
             if in_window.is_some() {
                 self.opens_at(if another { 0.0 } else { self.playhead() });
             }
@@ -409,7 +405,7 @@ impl Engine {
             let how = {
                 // A recording just stopping is put in its song first.
                 let _step = self.recording_step();
-                self.comes_in_place(another, opened, in_window);
+                self.comes_in_place(another, another, in_window);
                 self.session.open(path)
             };
             // One that doesn't open leaves the song open its own media.
@@ -450,8 +446,8 @@ impl Engine {
         // File > Open and imports over an automatically kept song both
         // leave the previous history and save destination behind.
         let into_nothing = self.session.folder().is_none() && self.project.state().tracks.is_empty();
-        let opened = new_document || into_nothing || self.is_kept_here();
-        if new_document || self.is_kept_here() {
+        let another = new_document || self.is_kept_here();
+        if another {
             {
                 let _step = self.recording_step();
                 self.session.blank();
@@ -462,7 +458,7 @@ impl Engine {
         }
         let mut actions = self.project.state().clearing_actions();
         actions.extend(building);
-        self.comes_in_place(new_document, opened, in_window);
+        self.comes_in_place(another, another || into_nothing, in_window);
         self.filled_by(|| self.project.execute_all(actions)).inspect_err(|_| {
             self.in_place.is_not();
             self.media_in(&was);
@@ -483,9 +479,11 @@ impl Engine {
         self.leave_song()?;
         let made = {
             let _step = self.recording_step();
+            self.comes_in_place(true, false, None);
             self.session.create(folder)
         };
-        let (how, _) = SessionOpened::of(made?);
+        let made = made.inspect_err(|_| self.in_place.is_not())?;
+        let (how, _) = SessionOpened::of(made);
         self.song_transport.made();
         // Opened as every song is (nothing to move in an empty one): what
         // is put in it later isn't taken for a song just opened.
@@ -894,4 +892,19 @@ fn whole_paths(state: &ProjectState, at: impl Fn(&str) -> Option<std::path::Path
         .into_iter()
         .map(Into::into)
         .collect()
+}
+
+impl OpenError {
+    /// A refused file can have an older, readable history. Only a copy may
+    /// use it. Called on the opening thread while the folder is held.
+    pub fn refused_song(&self, path: &Path) -> Option<(&'static str, Option<ProjectState>)> {
+        use session_history::ReadFailure;
+        let Self::Session(why) = self else { return None };
+        let reason = match why.read_failure()? {
+            ReadFailure::Newer => "This song needs a newer version of Session.",
+            ReadFailure::Damaged => "Session couldn’t read part of this song.",
+            ReadFailure::Drive => return None,
+        };
+        Some((reason, SessionHistory::readable_history(path)))
+    }
 }
