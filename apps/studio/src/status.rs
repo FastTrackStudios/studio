@@ -182,6 +182,10 @@ fn notices(screen: &Screen) -> Notices {
         } else if why.starts_with("Save failed:") {
             list.save_refused = true;
             list.urgent.push("Save failed".into());
+        } else if cfg!(feature = "phone") {
+            // A phone has no other place that says so: a press that did nothing.
+            list.save_refused = true;
+            list.urgent.push("Not done".into());
         } else {
             list.other.push("Action refused".into());
         }
