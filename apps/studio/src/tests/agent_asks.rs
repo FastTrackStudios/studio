@@ -461,12 +461,24 @@ fn an_edit_made_is_never_called_refused_because_the_disk_is_behind() {
         })
     };
     let said = |answer: &Option<serde_json::Value>| answer.as_ref().and_then(|answer| answer["not_on_disk"].as_str().map(str::to_owned));
-    // A busy computer's disk may still be behind with the song made above.
+    // A busy computer's disk may be behind with what was done before: asked
+    // again once it isn't.
     let on_disk = |ask: &mut dyn FnMut(Action) -> Answered, id: u64| {
-        (1..=20).any(|n| {
-            let answer = ask(level(id, 0.9 - f64::from(n) / 100.0)).expect("made");
-            said(&answer).is_none()
-        })
+        let until = std::time::Instant::now() + Duration::from_secs(60);
+        let mut volume = 0.9;
+        loop {
+            while engine.saving_for().is_some() && std::time::Instant::now() < until {
+                std::thread::park_timeout(Duration::from_millis(5));
+            }
+            volume -= 0.001;
+            let answer = ask(level(id, volume)).expect("made");
+            if said(&answer).is_none() {
+                return true;
+            }
+            if std::time::Instant::now() >= until {
+                return false;
+            }
+        }
     };
     assert!(on_disk(&mut ask, 1), "on the disk before it's answered");
 
