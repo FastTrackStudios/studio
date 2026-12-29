@@ -1251,7 +1251,7 @@ impl Engine {
     /// song's latency: neither is ridden), while the song plays on a track
     /// that writes.
     pub fn rides(&self, address: &Address) -> bool {
-        const NOT_PLAYED: [&str; 3] = ["drum-trigger", "synth", "sampler"];
+        const NOT_PLAYED: [&str; 4] = ["drum-trigger", "synth", "sampler", "layers"];
         let Holder::Slot(block) = address.holder else { return false };
         if !self.transport.sent().playing {
             return false;

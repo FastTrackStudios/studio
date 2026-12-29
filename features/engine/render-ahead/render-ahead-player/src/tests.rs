@@ -850,3 +850,43 @@ fn a_starved_worker_recovers_even_when_it_finishes_exactly_at_the_playhead() {
     assert_eq!(p.window(256., 128, None), Heard::Took(Some(1)));
     assert_eq!(p.heard().master[0], 256.);
 }
+
+/// The 128-frame outgoing test seeks at a block boundary with 200 frames
+/// of compensation. The old chunk spans the landing, 72 frames into a
+/// block. Hold the worker before the cut, then after it but before audio.
+#[test]
+fn a_locate_inside_a_block_waits_for_both_sides_of_the_cut() {
+    let (mut p, mut rings, control, counters) = player(16);
+    p.restart(0., 128, 0);
+    let generation = p.generation();
+    assert!(rings.filled.push(chunk(generation, 0, 0, 1024, 1.)).is_ok());
+    assert!(p.jump(256, 96_000., 456));
+    for start in [0., 128., 96_000.] {
+        assert!(p.ready(128));
+        assert_eq!(p.window(start, 128, None), Heard::Took(Some(5)));
+    }
+    let early = p.ready(128);
+    control.cut(1, 456);
+    control.jumps_taken.store(1, Ordering::Release);
+    if early {
+        // The worker published the cut between ready and window.
+        p.window(96_128., 128, None);
+        panic!(
+            "accepted old audio across landing, paused={}, prime={:?}",
+            control.paused.load(Ordering::SeqCst),
+            p.prime
+        );
+    }
+    assert!(!p.ready(128));
+    let mut next = chunk(generation, 1, 456, 256, 2.);
+    next.start = 96_200.;
+    assert!(rings.filled.push(next).is_ok());
+    assert!(p.ready(128));
+    assert_eq!(p.window(96_128., 128, None), Heard::Took(Some(5)));
+    assert_eq!(p.heard().master[..144], [1.; 144]);
+    assert_eq!(p.heard().master[144..], [2.; 112]);
+    assert!(p.ready(128));
+    assert_eq!(p.window(96_256., 128, None), Heard::Took(Some(5)));
+    assert_eq!(count(&counters.underruns), 0);
+    assert_eq!(p.generation(), generation);
+}

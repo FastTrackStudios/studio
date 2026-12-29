@@ -48,6 +48,10 @@ pub fn save(path: &Path, instrument: &Instrument) -> Result<(), FileError> {
 /// When there is no such file, it isn't a saved instrument, or a newer
 /// version wrote it.
 pub fn open(path: &Path) -> Result<Instrument, FileError> {
-    let saved: Saved = serde_json::from_slice(&fs::read(path)?)?;
+    read(&fs::read(path)?)
+}
+
+pub(crate) fn read(text: &[u8]) -> Result<Instrument, FileError> {
+    let saved: Saved = serde_json::from_slice(text)?;
     Ok(saved.open()?)
 }

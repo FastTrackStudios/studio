@@ -372,6 +372,7 @@ impl ProjectFile {
                 title: song.title.clone(),
                 file: song.path.clone(),
                 version: song.open.clone(),
+                came_back: None,
             })),
         }
     }
@@ -733,6 +734,40 @@ pub struct SongFileRow {
     pub title: String,
     pub file: Option<String>,
     pub version: String,
+    /// What it came back with, until it's saved or gone back from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub came_back: Option<CameBack>,
+}
+
+/// What a song was opened with that isn't in the file it was last saved to:
+/// everything was kept, and nobody has said yet which is wanted.
+/// `project_history.restore_history` goes back to the file (`saved_file`)
+/// or to the song as it was here (`step`, `before`), either undone as any
+/// step; saving keeps the song as it is now.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CameBack {
+    /// Changes made here and never saved: when the last was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved: Option<When>,
+    /// The file was written by something else after its last save here, and
+    /// what it changed came in: when it was written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<When>,
+    /// With `outside`: the history's step with the song as it was here
+    /// before that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<u64>,
+    /// With both: the version of the song that holds the file as it was found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_kept_as: Option<String>,
+}
+
+impl CameBack {
+    /// Whether two people's, or one person's two, versions of the song met:
+    /// somebody has to say which is wanted.
+    pub fn is_a_question(&self) -> bool {
+        self.unsaved.is_some() && self.outside.is_some()
+    }
 }
 
 /// What [`ProjectFile::answer`] gives.

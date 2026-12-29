@@ -26,6 +26,10 @@ marker.workspace = true
 tempo-map.workspace = true
 time.workspace = true
 song-key.workspace = true
+# The recordings' shapes in the arrangement, as the desktop's lanes draw them.
+media.workspace = true
+audio-item.workspace = true
+timeline-lanes.workspace = true
 transport.workspace = true
 
 [dev-dependencies]

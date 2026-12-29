@@ -172,12 +172,24 @@ pub struct OpenStep {
 /// What a named step nobody ended says after its name.
 pub const UNFINISHED: &str = " (unfinished)";
 
-/// What to go back to: a step by its revision, or a mark by its name.
+/// What to go back to: a step by its revision, a mark by its name, or the
+/// song's file as it is on disk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RestoreTo {
-    Step { revision: Revision },
-    Mark { name: String },
+    Step {
+        revision: Revision,
+    },
+    Mark {
+        name: String,
+    },
+    /// The song's own file: what was saved last, or what something else
+    /// has written there since.
+    SavedFile,
+    /// A version its file keeps, by name; the version open stays the one open.
+    Version {
+        name: String,
+    },
 }
 
 /// How long a named step stays open unless told (old `STEP_TIMEOUT_S`).
@@ -483,6 +495,8 @@ impl History {
                         }
                         format!("Back to {name}")
                     }
+                    RestoreTo::Version { name } => format!("Back to {name}"),
+                    RestoreTo::SavedFile => String::from("Back to the saved file"),
                 };
                 next = next.record(NewStep {
                     by,
@@ -747,6 +761,10 @@ pub enum HistoryError {
     NoSuchStep { revision: Revision },
     #[error("step {} can't be gone back to: the song as it was then isn't kept", revision.0)]
     NotRestorable { revision: Revision },
+    #[error("the song has no version called {name:?}")]
+    NoSuchVersion { name: String },
+    #[error("the song's saved file can't be gone back to: {why}")]
+    NoSavedFile { why: String },
 }
 
 /// The history as a store keeps it beside the document: every step kept as

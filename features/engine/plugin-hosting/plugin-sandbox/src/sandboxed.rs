@@ -243,6 +243,7 @@ impl SandboxedProcessor {
             frames,
             rate: block.rate.hz(),
             start: block.start,
+            live: !self.offline,
         });
         self.write_runs(inputs, frames);
         for channel in 0..usize::from(self.region.shape().channels) {

@@ -7,7 +7,7 @@ use frame::feed::proto::ValueFormat;
 use frame::surface::kit::draw;
 use frame::surface::proto::{
     AddRule, Assign, Axis, Binding, Chord, Command, Condition, Control, ControlKind, CurveInput, DragMode, DragRule, HandleAxis, Interact,
-    ParamAddr, Placement, PlotRange, PlotStyle, Share, Show, SlotRole, WheelRule,
+    ParamAddr, PlotRange, PlotStyle, Share, SlotRole, WheelRule,
 };
 use frame::surface::widgets::Builder;
 use parameters::{Parameter, ParameterId, Unit};
@@ -16,7 +16,8 @@ use delay::{filters, id};
 
 use crate::eclipse::{self, Form, Knob, Screen, Theme, at, number, set};
 use crate::eclipse_deck::{
-    Deck, Room, balance, caption, constants, dashed, finish, ground, hair, only_while, sets, shown_while, slotted, whole,
+    Deck, Room, balance, caption, constants, dashed, finish, follows, ground, hair, only_while, sets, shown_while, slotted, unit_reads,
+    whole,
 };
 use crate::eclipse_menu::{self as menus, Above, Face, Icon, Row};
 use crate::kit::{NOTES, Sheet, contract};
@@ -799,7 +800,11 @@ fn controls(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
             let timed = Condition::on(sync.clone());
             only_while(b, made, if noted { timed } else { timed.negated() });
             if noted {
-                length(b, made, g, &format!("{NS}/ms_{which}"));
+                let ms = ValueFormat {
+                    unit: Some("ms".into()),
+                    ..ValueFormat::decimals(0)
+                };
+                unit_reads(b, made, g, Binding::param(format!("{NS}/ms_{which}")), ms);
             }
         }
     }
@@ -850,27 +855,6 @@ fn controls(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
     {
         deck.beside(b, root, named, column, ValueFormat::decimals(0));
     }
-}
-
-/// How long the note of knob `made` is now, in the place of its unit.
-fn length(b: &mut Builder<'_>, made: NodeId, g: Room, address: &str) {
-    let unit = b.controls.get_mut(&made).and_then(|c| {
-        let at = c.slots.iter().position(|s| s.role == SlotRole::Unit)?;
-        Some(c.slots.remove(at).node)
-    });
-    if let Some(n) = unit.and_then(|id| b.scene.node_mut(NodeId(id))) {
-        n.visible = false;
-    }
-    let (reach, r) = (g.big + 7.0, g.big);
-    let holder = b.add(made, draw::frame("length", 0.0, reach + r * 0.42 - 9.0, reach * 2.0, 18.0));
-    let small = set((r * 0.27).max(10.0), 450.0, eclipse::DIM, TextAlign::Center);
-    let value = eclipse::text(b, holder, "value", "", (reach, 9.0), r * 2.0, small);
-    let format = ValueFormat {
-        unit: Some("ms".into()),
-        ..ValueFormat::decimals(0)
-    };
-    let shown = Control::new(ControlKind::Readout).bound(Binding::param(address)).formatted(format);
-    b.controls.insert(holder, shown.slot(SlotRole::Value, value.0));
 }
 
 /// The scale either way from the ground, what comes back alone, and all of
@@ -933,22 +917,8 @@ fn footer(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
 
 /// The picked filter's own, in the place of the knobs.
 fn picked_filter(b: &mut Builder<'_>, deck: &mut Deck<'_>, (each, grip): (NodeId, NodeId)) {
-    let g = deck.room;
-    let k = g.on.pick(1.0, 1.3);
-    let (w, h) = (704.0, 138.0);
-    // Dark from where the deck's largest knobs begin to glow.
-    let top = g.deck + 7.0;
-    let tall = g.bottom - top;
-    let mut holder = draw::frame("filter", 0.0, top, g.right + 4.0, tall);
-    let floor = |alpha: f64| at(LOOK.ground.floor, alpha);
-    holder.fills = vec![draw::linear(
-        180.0,
-        &[(0.0, &floor(0.0)), (0.04, &floor(0.98)), (0.1, &floor(1.0)), (1.0, &floor(1.0))],
-    )];
-    let holder = b.add(deck.above.root, holder);
-    menus::blocks(b, holder, (g.right + 4.0, tall));
-    let inside = eclipse::enlarged(b, holder, (14.0, (tall - h * k) / 2.0 + g.on.pick(6.0, 8.0), w, h), k);
-    let shell = LOOK.panel(b, inside, "shell", (w, h), 1.0).root;
+    let h = 138.0;
+    let (holder, shell) = deck.picked(b, "filter", (704.0, h));
     LOOK.power(b, shell, &band(id::FILTER_ON), (20.0, 14.0, 28.0, 26.0));
     let act = |b: &mut Builder<'_>, name: &str, sign: Icon, x: f64, command: Command| {
         menus::act(b, shell, name, sign, (x, 27.0), vec![command]);
@@ -1016,17 +986,6 @@ fn picked_filter(b: &mut Builder<'_>, deck: &mut Deck<'_>, (each, grip): (NodeId
     deck.choice(b, shell, (id::FILTER_ROUTING, "Joined"), place, Face::Raised, &joined, &[], false);
     deck.word(b, shell, (id::FILTER_AUTO_MUTE, "Auto mute"), (584.0, 89.0, 80.0, 28.0));
     b.controls.insert(holder, follows(each, grip));
-}
-
-/// A panel for the picked item of `each`, where it is drawn.
-fn follows(each: NodeId, grip: NodeId) -> Control {
-    Control::new(ControlKind::Popover {
-        anchor: Some(grip.0),
-        placement: Placement::Pinned,
-        gap: 0.0,
-        show: Show::Active,
-        context: Some(each.0),
-    })
 }
 
 /// The taps' drawer: one trip round the loop, up to fifteen more repeats
