@@ -889,7 +889,7 @@ mod tests {
             let g = super::groups(f64::from(width));
             let middle = 200 + 64 * i32::from(g.monitor) + 144 * i32::from(g.position) + 192 * i32::from(g.tempo);
             let right = 64 * i32::from(g.click) + 136 * i32::from(g.rate) + 160 * i32::from(g.views);
-            let left = 196 * i32::from(g.panels);
+            let left = 232 * i32::from(g.panels);
             assert!(middle + 2 * left.max(right) <= width, "{width} {g:?}");
         }
         assert!(super::groups(790.).tempo);
