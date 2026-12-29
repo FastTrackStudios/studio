@@ -160,7 +160,8 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet, kind: Ki
     });
     levels.pane_switch(b, root, "Curve", &shown);
     let big = |column: usize| ((columns[column] * g.right, g.row), g.big);
-    deck.knob(b, root, (id::INPUT, "Input", "dB"), big(0), number(1, true));
+    let input = deck.knob(b, root, (id::INPUT, "Input", "dB"), big(0), number(1, true));
+    b.controls.get_mut(&input).expect("a knob").arc_from = Some(0.0);
     deck.knob(b, root, (id::CEILING, "Ceiling", "dB"), big(1), number(1, false));
     deck.knob(b, root, (id::RELEASE, "Release", "ms"), big(2), whole());
     // A switch at a knob's shoulder, clear of the knob and of its light.
