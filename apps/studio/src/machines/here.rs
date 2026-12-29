@@ -49,6 +49,10 @@ struct Now {
     /// The open song's size, and when it was counted.
     holds: Option<(Instant, (u32, u32))>,
     told: Option<(Instant, u64)>,
+    /// The way in the others take, and since when one of them that didn't
+    /// follow to the song open here is led to it.
+    door: Option<Arc<session_link::door::Door>>,
+    leads: Option<Instant>,
 }
 
 struct Wanted {
@@ -68,6 +72,12 @@ impl Here {
 
     fn now(&self) -> MutexGuard<'_, Now> {
         self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The way in the others take: the same for as long as Session runs, for
+    /// it knows which of them have the song.
+    pub(super) fn door(&self) -> Arc<session_link::door::Door> {
+        Arc::clone(self.now().door.get_or_insert_with(|| Arc::new(self.engine.door())))
     }
 
     pub(super) fn offered_at(&self, rate: u32) {
@@ -121,6 +131,25 @@ impl Here {
         answered
             .recv_timeout(OPENS_WITHIN)
             .unwrap_or_else(|_| Err("no window opened it there".into()))
+    }
+
+    fn what_is_open(&self) -> Open {
+        // A song played from another computer isn't this one's to give.
+        let folder = self.engine.session_folder().filter(|_| !self.engine.is_elsewhere());
+        let mut now = self.now();
+        let holds = match now.holds {
+            Some((at, holds)) if at.elapsed() < COUNTS => holds,
+            _ => {
+                let holds = size_of(&self.engine);
+                now.holds = Some((Instant::now(), holds));
+                holds
+            }
+        };
+        Open {
+            holds: if folder.is_some() { holds } else { (0, 0) },
+            project: folder.map(|folder| (project_id(&folder.display().to_string()), name_of(&folder))),
+            opening: now.opening.clone(),
+        }
     }
 
     fn put(&self, action: TransportAction) {
@@ -203,6 +232,8 @@ impl Here {
 /// The longest a song is waited for as it opens in the window.
 const OPENS_WITHIN: Duration = Duration::from_secs(300);
 const COUNTS: Duration = Duration::from_millis(500);
+/// How long a page from before an update is told what became of it: it's read.
+const LEADS: Duration = Duration::from_secs(8);
 
 impl House for Here {
     fn projects(&self) -> Vec<Offered> {
@@ -232,25 +263,20 @@ impl House for Here {
         let mut now = self.now();
         (now.opening, now.holds) = (None, None);
         drop(now);
-        opened.map(|()| self.open_now())
+        opened.map(|()| self.what_is_open())
     }
 
     fn open_now(&self) -> Open {
-        // A song played from another computer isn't this one's to give.
-        let folder = self.engine.session_folder().filter(|_| !self.engine.is_elsewhere());
+        let open = self.what_is_open();
         let mut now = self.now();
-        let holds = match now.holds {
-            Some((at, holds)) if at.elapsed() < COUNTS => holds,
-            _ => {
-                let holds = size_of(&self.engine);
-                now.holds = Some((Instant::now(), holds));
-                holds
-            }
-        };
-        Open {
-            holds: if folder.is_some() { holds } else { (0, 0) },
-            project: folder.map(|folder| (project_id(&folder.display().to_string()), name_of(&folder))),
-            opening: now.opening.clone(),
+        if now.door.as_ref().is_some_and(|door| door.finds_one_behind()) {
+            tracing::warn!("a page or an app elsewhere didn't follow to the song open here: led to it");
+            now.leads = Some(Instant::now());
+        }
+        if open.opening.is_none() && now.leads.is_some_and(|since| since.elapsed() < LEADS) {
+            open.for_one_behind()
+        } else {
+            open
         }
     }
 

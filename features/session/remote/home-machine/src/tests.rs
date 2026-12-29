@@ -315,6 +315,40 @@ fn what_an_effect_shows_moves_with_the_sound() {
     assert_eq!(looks.shown(8, None), None);
 }
 
+/// A page from before it could follow a song opened anew hears of another
+/// project, and what it shows after "Opening" says what to do; a window that
+/// knows the word hears what's open.
+#[test]
+fn a_page_that_stays_behind_is_led_to_the_song() {
+    let open = desk::Open {
+        project: Some((7, "A song".into())),
+        holds: (1, 2),
+        opening: None,
+    };
+    let led = open.clone().for_one_behind();
+    assert_ne!(led.project.as_ref().unwrap().0, 7);
+    assert!(
+        led.opening
+            .as_ref()
+            .unwrap()
+            .starts_with("A song again: this page is from before an update")
+    );
+    let heard = |open: &desk::Open| {
+        let News::Open(heard) = desk::hear_told(&desk::told(&News::Open(open.clone()))).unwrap() else {
+            panic!("that's what is open")
+        };
+        heard.as_it_is()
+    };
+    assert_eq!(heard(&led), open, "whoever knows the word isn't led anywhere");
+    let opening = desk::Open {
+        opening: Some("A song".into()),
+        ..open.clone()
+    };
+    assert_eq!((heard(&open), heard(&opening)), (open, opening));
+    let nothing = desk::Open::default();
+    assert_eq!(nothing.clone().for_one_behind(), nothing, "nothing is open: nothing to be led to");
+}
+
 fn listed(key: &str, kind: &str) -> Listed {
     Listed {
         key: key.into(),

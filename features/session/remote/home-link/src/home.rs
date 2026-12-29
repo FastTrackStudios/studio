@@ -80,7 +80,8 @@ impl Home {
             if bytes.is_empty() {
                 continue;
             }
-            let Ok(say) = hear_said::<Say>(&bytes) else { return };
+            // A word from after an update there: the ones known are done.
+            let Ok(say) = hear_said::<Say>(&bytes) else { continue };
             let may = (self.may)(who).edit;
             let house = Arc::clone(&self.house);
             let said = tokio::task::spawn_blocking(move || match say {

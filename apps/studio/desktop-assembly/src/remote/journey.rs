@@ -28,6 +28,8 @@ pub trait Arrives: Send + Sync + 'static {
     /// The desk's line is new.
     fn back(&self);
     fn news(&self, news: News);
+    /// Home said something this Session is too old to know.
+    fn unknown(&self);
     /// The sound comes from this from now on.
     fn sounds(&self, speaker: Speaker, hearing: Hearing);
     /// What a recording asked for looks like; none when home can't say yet.
@@ -126,6 +128,7 @@ impl Remote {
             Arc::new(move |heard| match heard {
                 Heard::Up => arrives.back(),
                 Heard::News(news) => arrives.news(news),
+                Heard::Unknown => arrives.unknown(),
                 Heard::Down => {}
             })
         };
