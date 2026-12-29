@@ -1,9 +1,9 @@
 //! Each song's window as it was left on this computer, put back when the
 //! song is opened again: the zoom and the scroll both ways, the folders
 //! open, the lanes and takes shown, the selected track, the panels (the
-//! mixer and its height), the effects' windows and whether the metronome
-//! clicks. What is kept and how it's read is [`song_view`]'s; this is when,
-//! and the file.
+//! mixer and its height), the effects' windows, whether the metronome
+//! clicks, the loop and where it was played to. What is kept and how it's
+//! read is [`song_view`]'s; this is when, and the file.
 //!
 //! The first window looks once a frame ([`follow`]), after it followed the
 //! engine to a song and before that song's view is fitted
@@ -33,7 +33,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use song_view::{Arrangement, ByHand, Panels, SongView};
+use song_view::{Arrangement, ByHand, Looped, Panels, SongView};
 use studio_engine::Engine;
 use sync::SharedDocument as _;
 use transport::Transport as _;
@@ -86,6 +86,8 @@ struct Shown {
     noted: Option<Noted>,
     /// Its panels as they were last seen, here or the last time.
     panels: Option<Panels>,
+    /// Where it was played to when it was last looked at, seconds.
+    seconds: Option<f64>,
 }
 
 struct Waiting {
@@ -100,7 +102,14 @@ struct Waiting {
 struct Noted {
     arrangement: Arrangement,
     layout: Option<NotedLayout>,
-    click: Option<bool>,
+    asked: Option<Asked>,
+}
+
+/// How the transport was set in a song: its click, and its loop.
+#[derive(Clone, Copy, PartialEq)]
+struct Asked {
+    click: bool,
+    looped: Option<Looped>,
 }
 
 /// The screen shown and its layout, the effects pinned and what a hand did
@@ -204,21 +213,15 @@ impl Window {
             && is_held(engine, &waiting.view) == Some(true)
         {
             self.studio.borrow_mut().arrange_as(&waiting.view.arrangement);
-            waiting.click(engine);
+            waiting.play_as_left(engine, &mut self.studio.borrow_mut());
             waiting.arranged = true;
-            if let Some(seconds) = waiting.view.seconds
-                && !engine.transport.state().playing
-            {
-                // A place the transport won't go to: it stays at the start.
-                let _ = engine.transport.execute(transport::TransportAction::Seek { seconds });
-            }
         }
     }
 
     /// Another song is in the window: the last one's view is left to be
     /// written, this one's is read.
     fn come(&mut self, engine: &Engine) {
-        self.files.leave();
+        self.files.leave(self.shown.as_ref().and_then(|shown| shown.seconds));
         let _ = self.wake.try_send(()); // Full: awake already.
         let file = engine.session_folder().and_then(|folder| self.files.file_of(&folder));
         let waiting = file.as_deref().and_then(|file| self.files.read(file)).map(|view| Waiting {
@@ -233,6 +236,7 @@ impl Window {
             waiting,
             noted: None,
             panels: None,
+            seconds: None,
         });
     }
 
@@ -245,7 +249,16 @@ impl Window {
         }
         let Some(shown) = self.shown.as_mut() else { return };
         // A set's song opens whole, and one not here yet has no look.
-        if screen.in_a_set() || screen.is_empty() {
+        if screen.in_a_set() {
+            // Closing a set leaves the current song open. Its live transport
+            // then takes precedence over a loop kept when mixing it alone.
+            if let Some(waiting) = shown.waiting.as_mut() {
+                waiting.view.looped = None;
+                waiting.view.seconds = None;
+            }
+            return;
+        }
+        if screen.is_empty() {
             return;
         }
         if let Some(waiting) = shown.waiting.as_mut() {
@@ -256,8 +269,9 @@ impl Window {
         }
         // Fitted to a smaller window they are kept as they were left.
         let left = screen.fit_again();
-        let click = clicks(&engine, shown.place);
-        let Some(noted) = noted(screen, click, shown.noted.as_ref()) else {
+        let asked = asked(&engine, shown.place, &self.studio.borrow());
+        shown.seconds = played_to(&engine, shown.place).or(shown.seconds);
+        let Some(noted) = noted(screen, asked, shown.noted.as_ref()) else {
             return;
         };
         let studio = self.studio.borrow();
@@ -272,7 +286,8 @@ impl Window {
             shown.panels = left.map_or_else(of, |left| Some((*left).clone()));
         }
         let mut view = SongView::new(studio.version().0, noted.arrangement.clone(), shown.panels.clone());
-        view.click = noted.click;
+        view.click = noted.asked.map(|asked| asked.click);
+        view.looped = noted.asked.and_then(|asked| asked.looped);
         shown.noted = Some(noted);
         self.files.notes.lock().unwrap_or_else(PoisonError::into_inner).now = Some(Note {
             place: shown.place,
@@ -283,18 +298,38 @@ impl Window {
     }
 }
 
-/// Whether the metronome clicks in the song at `place`; none once the
-/// engine is at another.
-fn clicks(engine: &Engine, place: u64) -> Option<bool> {
-    let on = engine.transport.sent().metronome;
+/// How the transport is set in the song at `place`; none once the engine is
+/// at another.
+fn asked(engine: &Engine, place: u64, studio: &Studio) -> Option<Asked> {
+    let sent = engine.transport.sent();
+    let looped = sent
+        .loop_range
+        .filter(|range| Some(*range) != studio.left_loop)
+        .map(|range| Looped {
+            start: sent.rate.seconds(range.start).0,
+            end: sent.rate.seconds(range.end).0,
+            on: sent.looping,
+        });
+    let asked = Asked {
+        click: sent.metronome,
+        looped,
+    };
     // Asked last: it was still this song's.
-    (engine.session_document().0 == place).then_some(on)
+    (engine.session_document().0 == place).then_some(asked)
+}
+
+/// Where the song at `place` is played to, seconds; none once the engine is
+/// at another.
+fn played_to(engine: &Engine, place: u64) -> Option<f64> {
+    let state = engine.transport.state();
+    let seconds = state.rate.seconds(state.position_at(engine.transport.now())).0;
+    (engine.session_document().0 == place).then_some(seconds.max(0.0))
 }
 
 /// How `screen` looks, if that's another way than `before`. A screen that
 /// isn't the song's (Home) says nothing of the panels: they stay as noted.
-fn noted(screen: &Screen, click: Option<bool>, before: Option<&Noted>) -> Option<Noted> {
-    let click = click.or_else(|| before.and_then(|before| before.click));
+fn noted(screen: &Screen, asked: Option<Asked>, before: Option<&Noted>) -> Option<Noted> {
+    let asked = asked.or_else(|| before.and_then(|before| before.asked));
     let studio = screen.studio().borrow();
     let (timeline, met, by_hand) = (studio.timeline(), studio.folders_met(), screen.left_by_hand());
     let arranged = before.is_some_and(|before| before.arrangement.is_of(timeline, by_hand, met.len()));
@@ -310,13 +345,13 @@ fn noted(screen: &Screen, click: Option<bool>, before: Option<&Noted>) -> Option
         })
     });
     let layout = layout.flatten();
-    if arranged && layout.is_none() && before.is_some_and(|before| before.click == click) {
+    if arranged && layout.is_none() && before.is_some_and(|before| before.asked == asked) {
         return None;
     }
     Some(Noted {
         arrangement: Arrangement::of(timeline, by_hand, met.iter().copied()),
         layout: layout.or_else(|| before.and_then(|before| before.layout.clone())),
-        click,
+        asked,
     })
 }
 
@@ -344,19 +379,34 @@ impl Waiting {
                 return (now - since > ARRIVES_WITHIN_MS).then_some(false);
             }
             studio.borrow_mut().arrange_as(&self.view.arrangement);
-            self.click(engine);
+            self.play_as_left(engine, &mut studio.borrow_mut());
             self.arranged = true;
         }
         screen.look_as(&self.view).then_some(true)
     }
 
-    /// The metronome on or off, as it was in this song.
-    fn click(&self, engine: &Engine) {
-        if let Some(on) = self.view.click
-            && engine.transport.sent().metronome != on
-            && let Err(why) = engine.transport.execute(transport::TransportAction::SetMetronome { on })
-        {
-            tracing::debug!(%why, "the metronome isn't as it was in this song");
+    /// The transport as it was in this song: the metronome, the loop, and
+    /// the playhead, unless somebody moved it or plays already.
+    fn play_as_left(&self, engine: &Engine, studio: &mut Studio) {
+        use transport::TransportAction::{Seek, SetLoopRange, SetLooping, SetMetronome};
+        let now = engine.transport.sent();
+        let click = self.view.click.filter(|on| *on != now.metronome);
+        let looped = self
+            .view
+            .looped
+            .filter(|_| !now.playing && !now.looping && now.loop_range == studio.left_loop)
+            .into_iter();
+        let looped = looped.flat_map(|Looped { start, end, on }| [SetLoopRange { start, end }, SetLooping { on }]);
+        let at_start = !now.playing && now.position_at(engine.transport.now()).0 == 0;
+        let seconds = self.view.seconds.filter(|_| at_start);
+        let asked = click.map(|on| SetMetronome { on }).into_iter().chain(looped);
+        for action in asked.chain(seconds.map(|seconds| Seek { seconds })) {
+            let range = matches!(action, SetLoopRange { .. });
+            match engine.transport.execute(action) {
+                Ok(()) if range => studio.left_loop = None,
+                Ok(()) => {}
+                Err(why) => tracing::debug!(%why, "the transport isn't as it was in this song"),
+            }
         }
     }
 }
@@ -379,10 +429,11 @@ impl Files {
         SongView::read(&text)
     }
 
-    /// The song noted last is left: another comes.
-    fn leave(&self) {
+    /// The song noted last is left, played to `seconds`: another comes.
+    fn leave(&self, seconds: Option<f64>) {
         let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(note) = notes.now.take() {
+        if let Some(mut note) = notes.now.take() {
+            note.view.seconds = seconds.or(note.view.seconds);
             notes.left.push(note);
         }
     }
@@ -408,12 +459,10 @@ impl Files {
     /// another.
     fn as_open(&self, mut note: Note) -> Note {
         let Some(engine) = self.engine.upgrade() else { return note };
-        let state = engine.transport.state();
-        let seconds = state.rate.seconds(state.position_at(engine.transport.now())).0;
         let file = engine.session_folder().and_then(|folder| self.file_of(&folder));
         // Asked last: still this song's, all of it.
-        if engine.session_document().0 == note.place {
-            note.view.seconds = Some(seconds.max(0.0));
+        if let Some(seconds) = played_to(&engine, note.place) {
+            note.view.seconds = Some(seconds);
             note.file = file.or(note.file);
         }
         note

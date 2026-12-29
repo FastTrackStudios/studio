@@ -5425,9 +5425,11 @@ version = "26.12.3"
 dependencies = [
  "dioxus",
  "dioxus-primitives",
+ "headless-window",
  "keyboard-focus",
  "lucide-dioxus",
  "theme",
+ "web-time",
 ]
 
 [[package]]
@@ -15465,8 +15467,11 @@ dependencies = [
  "automation",
  "automation-writing",
  "comp",
+ "comping",
  "curve",
  "deesser",
+ "edit-classes-dsp",
+ "editing",
  "effect-chains",
  "eq",
  "gain-staging",
@@ -16257,6 +16262,17 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+]
+
+[[package]]
+name = "no-hit-view"
+version = "26.12.3"
+dependencies = [
+ "audio-editor-view",
+ "dioxus",
+ "editing",
+ "theme",
+ "track",
 ]
 
 [[package]]
@@ -21184,6 +21200,7 @@ version = "26.12.3"
 dependencies = [
  "anyrender",
  "atomic_float",
+ "components",
  "crossbeam-channel",
  "dioxus",
  "dioxus-ssr",
@@ -24275,6 +24292,7 @@ dependencies = [
  "mixer-store",
  "mixer-view",
  "mixer-view-model",
+ "no-hit-view",
  "notation-view",
  "notes-view",
  "objc2 0.6.5",

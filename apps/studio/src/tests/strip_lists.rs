@@ -1700,6 +1700,36 @@ fn snapshot_window_recalls_only_ticked_kinds_in_one_undo() {
     assert!(window.find("[data-mix-versions]").is_none());
 }
 
+/// The whole song was measured, minutes of it, for the chorus being mixed.
+#[test]
+fn the_loudness_of_the_part_being_mixed_is_offered_before_the_whole_songs() {
+    use dioxus::prelude::WritableExt as _;
+    let (_room, _studio, mut window, screen) = mixing();
+    let mut open = screen.master_history;
+    window.in_runtime(|| open.set(true));
+    settle(&mut window, 100.);
+    assert!(window.find("[data-loudness-of=Song]").is_some());
+    assert!(window.find("[data-choice=loudness-of-Song]").is_none(), "nothing to choose");
+    // Close the first panel before opening another. Changing the signal
+    // twice in a frame would leave the original measurement mounted.
+    window.in_runtime(|| open.set(false));
+    settle(&mut window, 170.);
+    assert!(window.find("[data-loudness-of]").is_none());
+    window.in_runtime(|| {
+        let range = Some(timeline::Range { start: 0.5, end: 1.5 });
+        screen.run(timeline_view_model::Edit::Timeline(timeline::TimelineAction::SetTimeSelection {
+            range,
+        }));
+    });
+    settle(&mut window, 240.);
+    window.in_runtime(|| open.set(true));
+    settle(&mut window, 310.);
+    assert!(window.find("[data-loudness-of=Selection]").is_some());
+    click(&mut window, "[data-choice=loudness-of-Song]", 400.);
+    settle(&mut window, 420.);
+    assert!(window.find("[data-loudness-of=Song]").is_some());
+}
+
 /// Several were kept, and none said which one the mix was at; and the field
 /// went from under the hand as the list grew.
 #[test]
