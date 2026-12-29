@@ -180,10 +180,10 @@ pub fn FxRow(
         FX_SIDE_W
     };
     let row_h = fx_h(main_width, window_h);
-    // A song on: its scope picker and marks share the side, so the ON
-    // button and the gaps give them room.
+    // A song on: its scope picker and marks share the side, or a missing
+    // file's name and button do, so the ON button and the gaps give them room.
     let song_on = rig.song.read().is_some();
-    let (gap, on_h) = if song_on { (8, 44) } else { (10, 64) };
+    let (gap, on_h) = if song_on || missing.is_some() { (8, 44) } else { (10, 64) };
     let on_button = format!(
         "display: flex; align-items: center; justify-content: center; border: none; border-radius: {R_MD}; background: {}; color: {}; font-weight: 800; letter-spacing: 0.06em; font-family: {FONT}; cursor: pointer;",
         pick(on, LIVE, FILL_ON),
@@ -219,9 +219,9 @@ pub fn FxRow(
             } else {
                 div { style: "width: {side}px; flex-shrink: 0; display: flex; flex-direction: column; gap: {gap}px; padding: 16px; border-right: 1px solid {RULE}; box-sizing: border-box;",
                     span { style: "font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
-                    span { style: "font-size: 22px; font-weight: 750; white-space: nowrap; overflow: hidden; color: {pick(marked, super::song_scope::SONG, INK)};", "{name}" }
+                    span { style: "flex-shrink: 0; font-size: 22px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {pick(marked, super::song_scope::SONG, INK)};", "{name}" }
                     if let Some(missing) = missing {
-                        FileMissing { missing, compact: false }
+                        FileMissing { missing, compact: song_on }
                     }
                     super::song_scope::ScopePicker {}
                     super::song_scope::OverrideMarks { block: block.id.clone(), names: names.clone() }
@@ -271,7 +271,10 @@ fn FileMissing(missing: rig::Missing, compact: bool) -> Element {
     };
     rsx! {
         if !compact {
-            span { "data-fx-missing": "{missing.file}", style: "font-size: 13px; font-weight: 650; line-height: 1.35; color: {WARN}; overflow: hidden; text-overflow: ellipsis;", "File missing: {missing.file}" }
+            div { "data-fx-missing": "{missing.file}", title: "{missing.file}", style: "flex-shrink: 0; display: flex; flex-direction: column; min-width: 0; font-size: 13px; line-height: 17px; color: {WARN};",
+                span { style: "font-weight: 700;", "File missing" }
+                span { style: "white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{missing.file}" }
+            }
         }
         if let Some(ask) = ask {
             button {
