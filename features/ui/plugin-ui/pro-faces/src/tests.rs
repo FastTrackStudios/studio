@@ -26,7 +26,10 @@ fn every_pro_draws_every_parameter_and_checks() {
             .find(|s| s.effect == pro.effect)
             .expect("a schema");
         let drawn: Vec<&str> = pro.controls.iter().filter(|c| !c.local).map(ProControl::id).collect();
-        let missing: Vec<&str> = schema.ids().filter(|id| !drawn.contains(id)).collect();
+        let missing: Vec<&str> = schema
+            .ids()
+            .filter(|id| !drawn.contains(id) && !unheard(pro.effect).contains(id))
+            .collect();
         assert!(missing.is_empty(), "{}: not drawn: {missing:?}", pro.effect);
         effect_face::load(&manifest(&pro), &schema, pro.effect).unwrap_or_else(|why| panic!("{why}"));
     }
@@ -245,12 +248,12 @@ fn the_delay_and_reverb_pictures_follow_the_hosts_tempo() {
     // Synced on an eighth (as a new one opens) at 100 bpm: 300 ms, not the free time.
     let synced = held(&[(::delay::id::TIME_LEFT, 500.0), (effect_face::TEMPO, 100.0)]);
     assert_eq!(at(&echo, &synced, "delay/bpm_picture"), 100.0);
-    assert!((at(&echo, &synced, "delay/time_picture") - 300.0).abs() < 1e-9);
+    assert!((at(&echo, &synced, "delay/ms_left") - 300.0).abs() < 1e-9);
     assert_eq!(
         at(
             &echo,
             &held(&[(::delay::id::TIME_SYNC, 0.0), (::delay::id::TIME_LEFT, 500.0)]),
-            "delay/time_picture"
+            "delay/ms_left"
         ),
         500.0
     );
@@ -272,7 +275,7 @@ fn the_delay_and_reverb_pictures_follow_the_hosts_tempo() {
 /// strip: the same controls, so what is a parameter at the desk is one there.
 #[test]
 fn a_drawing_for_each_place_checks_as_its_own_face() {
-    for pro in [eq(), comp()] {
+    for pro in [eq(), comp(), delay()] {
         let schema = effect_schemas::all()
             .into_iter()
             .find(|s| s.effect == pro.effect)

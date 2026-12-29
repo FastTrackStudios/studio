@@ -8968,6 +8968,7 @@ version = "26.12.3"
 name = "face-library"
 version = "26.12.3"
 dependencies = [
+ "delay",
  "dirs",
  "effect-face",
  "effect-schemas",
@@ -21564,6 +21565,7 @@ dependencies = [
  "audio-item",
  "automation-conformance",
  "comping",
+ "effect-chains",
  "history",
  "history-conformance",
  "item",
@@ -21579,6 +21581,7 @@ dependencies = [
  "session-text",
  "sha2 0.10.9",
  "show",
+ "signal",
  "song-chart",
  "sync",
  "sync-conformance",
@@ -23363,6 +23366,40 @@ dependencies = [
  "audio-device-conformance",
  "cpal",
  "rtrb 0.4.1",
+ "time 26.12.3",
+]
+
+[[package]]
+name = "sound-layers"
+version = "26.12.3"
+dependencies = [
+ "note-range",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sound-layers-engine"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio",
+ "deterministic",
+ "dsp-core",
+ "hound",
+ "midi",
+ "note-range",
+ "processor",
+ "processor-conformance",
+ "sample-stream",
+ "sampler-bank",
+ "sampler-dsp",
+ "serde_json",
+ "sound-layers",
+ "tempfile",
+ "thiserror 2.0.21",
  "time 26.12.3",
 ]
 

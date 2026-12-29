@@ -340,7 +340,7 @@ pub fn keyed(package: &Package, held: &Held, touched: Option<&str>, key: Control
             package.face.edit(&address, range.to_real(to)).ok()?
         }
     };
-    let changes = changes(edits);
+    let changes = changes(crate::sync::kept(&package.face, held, edits));
     (!changes.is_empty()).then_some(Keyed::Changes(changes))
 }
 

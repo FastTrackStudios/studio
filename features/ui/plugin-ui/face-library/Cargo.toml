@@ -10,6 +10,7 @@ description = "The face and Pro packages in the factory and personal library fol
 kind = "ui"
 
 [dependencies]
+delay.workspace = true
 effect-face.workspace = true
 frame.workspace = true
 dirs = "7"

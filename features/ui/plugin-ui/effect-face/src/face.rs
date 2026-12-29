@@ -53,6 +53,17 @@ pub fn note_beats(index: f64) -> f64 {
     straight * [1.0, 1.5, 2.0 / 3.0][index % 3]
 }
 
+/// The note value nearest to `beats` quarter notes by ear (in proportion):
+/// its index into [`NOTES`].
+#[must_use]
+pub fn nearest_note(beats: f64) -> f64 {
+    let away = |note: &f64| (note_beats(*note) / beats.max(1e-6)).ln().abs();
+    (0..NOTES.len())
+        .map(|i| i as f64)
+        .min_by(|a, b| away(a).total_cmp(&away(b)))
+        .unwrap_or_default()
+}
+
 /// A note value as typed (`1/8`, `1/8.` or `1/8d` dotted, `1/8t`
 /// triplet, `1/4 dotted`), in quarter notes.
 #[must_use]
@@ -113,6 +124,9 @@ pub struct View {
     pub range: (f64, f64),
     /// While the effect plays a note value instead, that note's length.
     pub synced: Option<Synced>,
+    /// The time in quarter notes at the host's tempo, which can be moved
+    /// ([`Face::move_view`]).
+    pub beats: bool,
 }
 
 /// A view's time as a note value: while parameter `when` is at `is`, the
@@ -124,6 +138,13 @@ pub struct Synced {
     pub is: f64,
     pub note: String,
     pub seconds: bool,
+}
+
+impl Synced {
+    /// A quarter note's length at the host's tempo, in the time's own unit.
+    fn beat(&self, held: &Held) -> f64 {
+        60.0 / tempo(held) * if self.seconds { 1.0 } else { 1000.0 }
+    }
 }
 
 /// One control, checked.
@@ -328,12 +349,43 @@ impl Face {
             return tempo(held);
         }
         match &v.synced {
-            Some(s) if (self.schema.value(held, &s.when) - s.is).abs() < 0.5 => {
-                let seconds = note_beats(self.schema.value(held, &s.note)) * 60.0 / tempo(held);
-                if s.seconds { seconds } else { seconds * 1000.0 }
+            Some(s) if self.plays_notes(s, held) => {
+                let beats = note_beats(self.schema.value(held, &s.note));
+                if v.beats { beats } else { beats * s.beat(held) }
             }
+            Some(s) if v.beats => self.schema.value(held, &v.param) / s.beat(held),
             _ => self.schema.value(held, &v.param),
         }
+    }
+
+    fn plays_notes(&self, s: &Synced, held: &Held) -> bool {
+        (self.schema.value(held, &s.when) - s.is).abs() < 0.5
+    }
+
+    /// What view `v` shows of an effect nobody has touched.
+    #[must_use]
+    pub fn view_default(&self, v: &View) -> f64 {
+        v.law.to_face(self.viewed(v, &Held::new()))
+    }
+
+    /// The edits for the view in beats at `address` moved to `value`: the
+    /// time or, while the effect plays a note value, the note nearest to it
+    /// by ear (in proportion). `None`: no view that moves.
+    #[must_use]
+    pub fn move_view(&self, address: &str, value: f64, held: &Held) -> Option<Vec<Edit>> {
+        let v = self.views.iter().find(|v| v.beats && v.address == address)?;
+        let s = v.synced.as_ref()?;
+        let beats = v.law.to_engine(value).max(1e-6);
+        // Back to where it starts: a reset, whatever the tempo.
+        if (value - self.view_default(v)).abs() < 1e-6 {
+            let id = if self.plays_notes(s, held) { &s.note } else { &v.param };
+            return self.schema.parameter(id).map(|p| vec![(id.clone(), p.default)]);
+        }
+        if self.plays_notes(s, held) {
+            return Some(vec![(s.note.clone(), nearest_note(beats))]);
+        }
+        let p = self.schema.parameter(&v.param)?;
+        Some(vec![(v.param.clone(), p.clamp(beats * s.beat(held)))])
     }
 
     /// What control `c` shows: its first write's parameter read back

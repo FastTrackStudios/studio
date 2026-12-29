@@ -155,7 +155,6 @@ impl Theme {
     #[expect(dead_code, reason = "saturation is not drawn in Eclipse yet")]
     pub const RED: Self = Self::of("#ff4b3e", "#ffb9b0");
     /// Delay.
-    #[expect(dead_code, reason = "the delay is not drawn in Eclipse yet")]
     pub const BLUE: Self = Self::of("#4aa8ff", "#a9d4ff");
     /// Reverb.
     #[expect(dead_code, reason = "the reverb is not drawn in Eclipse yet")]
@@ -837,6 +836,18 @@ impl Theme {
             ceiling_db: 0.0,
         };
         bar(b, parent, "level", (stream, Some(channel)), at_, span, (gauge, false), &colours);
+    }
+
+    /// One channel of what the effect adds to the music, as [`Self::level`]
+    /// in its own light.
+    pub fn added(&self, b: &mut Builder<'_>, parent: NodeId, stream: &str, channel: u8, at_: (f64, f64, f64), span: &Span) {
+        let colours = [(0.0, self.pale), (0.3, self.light), (1.0, self.light)];
+        let gauge = ControlKind::Gauge {
+            sweep_degrees: 0.0,
+            floor_db: span.floor,
+            ceiling_db: 0.0,
+        };
+        bar(b, parent, "added", (stream, Some(channel)), at_, span, (gauge, false), &colours);
     }
 
     /// What is taken away: a meter that hangs from 0 dB.

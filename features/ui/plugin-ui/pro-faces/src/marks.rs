@@ -1,7 +1,7 @@
 //! A lit picture's family drawn in plain vectors: a tag naming the family
-//! and a mark of its own along the lane's foot (tape's wow, an analog
-//! machine's hiss, a plate's ringing, a spring's coils, a gate's cliff),
-//! each shown only while one of the family's machines is chosen.
+//! and a mark of its own along the lane's foot (a plate's ringing, a
+//! spring's coils, a gate's cliff), each shown only while one of the
+//! family's spaces is chosen.
 //!
 //! Frame's echo and space pictures colour and mark the family only in
 //! their GPU shaders; a window without them (Blitz on the CPU, a
@@ -18,18 +18,6 @@ use crate::kit;
 /// A family's own mark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
-    /// Crisp, even ticks (a digital delay).
-    Ticks,
-    /// A slow wave (tape's wow).
-    Wow,
-    /// Scattered grain (an analog machine's hiss).
-    Hiss,
-    /// Rising steps (a pitch ladder).
-    Ladder,
-    /// Beats, every fourth one bigger (a rhythmic delay).
-    Beats,
-    /// Small stars (anything else).
-    Sparks,
     /// Short bars close together, falling (a room's flutter).
     Flutter,
     /// One long swell (a hall).
@@ -154,57 +142,6 @@ fn mark(b: &mut Builder<'_>, parent: NodeId, family: &Family, (w, h): (f64, f64)
     };
     let steps = |n: usize| (0..=n).map(move |i| i as f64 / n as f64);
     match family.mark {
-        Mark::Ticks => {
-            for t in steps(32) {
-                bar(b, x0 + t * span, mid - amp * 0.6, mid + amp * 0.6, 1.2);
-            }
-        }
-        Mark::Wow => {
-            let points: Vec<_> = steps(160)
-                .map(|t| (x0 + t * span, mid + amp * 0.8 * (t * std::f64::consts::TAU * 6.0).sin()))
-                .collect();
-            line(b, &points, 1.6);
-        }
-        Mark::Hiss => {
-            for i in 0..90 {
-                let (u, v) = (grain(i, 1), grain(i, 2));
-                dot(b, x0 + u * span, mid + (v - 0.5) * amp * 2.0, 0.6 + grain(i, 3) * 0.9);
-            }
-        }
-        Mark::Ladder => {
-            let rungs = 8;
-            for i in 0..rungs {
-                let t = f64::from(i) / f64::from(rungs);
-                let y = mid + amp - (f64::from(i) / f64::from(rungs - 1)) * amp * 2.0;
-                line(b, &[(x0 + t * span, y), (x0 + (t + 0.8 / f64::from(rungs)) * span, y)], 1.6);
-            }
-        }
-        Mark::Beats => {
-            for i in 0..=24 {
-                let big = i % 4 == 0;
-                dot(b, x0 + f64::from(i) / 24.0 * span, mid, if big { 3.2 } else { 1.8 });
-            }
-        }
-        Mark::Sparks => {
-            for i in 0..14 {
-                let (cx, cy, r) = (
-                    x0 + (f64::from(i) + 0.5) / 14.0 * span,
-                    mid + (grain(i, 5) - 0.5) * amp * 1.6,
-                    3.0 + grain(i, 6) * 2.0,
-                );
-                let star = draw::polygon(&[
-                    (cx, cy - r),
-                    (cx + r * 0.25, cy - r * 0.25),
-                    (cx + r, cy),
-                    (cx + r * 0.25, cy + r * 0.25),
-                    (cx, cy + r),
-                    (cx - r * 0.25, cy + r * 0.25),
-                    (cx - r, cy),
-                    (cx - r * 0.25, cy - r * 0.25),
-                ]);
-                b.add(parent, draw::path("spark", 0.0, 0.0, w, h, star, solid()));
-            }
-        }
         Mark::Flutter => {
             for t in steps(60) {
                 let tall = amp * 1.2 * (1.0 - t).powf(1.5) + 1.0;
