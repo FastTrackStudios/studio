@@ -8,7 +8,7 @@ use render::{
 };
 use track::TrackId;
 
-use crate::geometry::{labels_that_fit, loudness_line, loudness_y, meter_at, readout, slices_across, waveform};
+use crate::geometry::{labels_that_fit, loudness_line, loudness_y, meter_at, readout, silent_end, slices_across, waveform};
 use crate::setup::{Heard, Level, Over, Setup, Songs};
 use crate::{Ask, Page, RenderWindow};
 
@@ -113,6 +113,45 @@ fn loudness_and_the_meter_sit_on_their_scales() {
     );
     assert_eq!((meter_at(-60.0), meter_at(3.0), meter_at(-100.0)), (0.0, 1.0, 0.0));
     assert!((meter_at(0.0) - 60.0 / 63.0).abs() < 1e-9);
+}
+
+/// A song with something far to its right renders minutes of silence after
+/// it, and the window said nothing.
+#[test]
+fn a_whole_song_that_ends_in_silence_says_from_where() {
+    let quiet = vec![[0.00002, -0.00002]; 2];
+    let ending = |silent: usize| {
+        let mut file = file(true);
+        file.series.peaks.extend(vec![quiet.clone(); silent]);
+        file.length_s += silent as f64;
+        file
+    };
+    assert_eq!(silent_end(&ending(4)), None, "a few seconds are nothing to say");
+    assert_eq!(silent_end(&ending(312)), Some(312.0));
+    let mut partway = ending(312);
+    partway.series.peaks.truncate(100);
+    assert_eq!(silent_end(&partway), None, "not all there yet");
+    let mut empty = ending(312);
+    empty.series.peaks.fill(quiet.clone());
+    assert_eq!(silent_end(&empty), None, "silent all through isn't a late end");
+
+    let done = report(Phase::Finished, vec![ending(312)]);
+    let html = drawn(Page::Status, Some(done.clone()), 0);
+    assert!(html.contains("Nothing sounds after 0:04: 5:12 of silence at the end."), "{html}");
+    let mut passage = done.clone();
+    passage.request.request.range = Range::TimeSelection;
+    assert!(
+        !drawn(Page::Status, Some(passage), 0).contains("Nothing sounds after"),
+        "the ends asked for"
+    );
+    let running = RenderReport {
+        phase: Phase::Running { file: 0 },
+        ..done
+    };
+    assert!(
+        !drawn(Page::Status, Some(running), 0).contains("Nothing sounds after"),
+        "not before it's done"
+    );
 }
 
 #[test]
