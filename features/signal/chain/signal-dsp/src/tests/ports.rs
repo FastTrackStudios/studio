@@ -238,6 +238,7 @@ fn a_reset_port_hears_no_hit_from_before_it() {
             },
         ],
         macros: vec![],
+        macro_set: Default::default(),
     };
     let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];
     let make = |s: &Arc<Session>, name: &str| {

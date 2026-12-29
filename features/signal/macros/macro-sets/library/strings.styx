@@ -1,0 +1,5 @@
+// Strings and brass, played or sampled.
+name "Strings and brass"
+tracks (orchestra)
+profiles (strings brass)
+macros (low-cut regions even punch drive duck peaks room reverb width)

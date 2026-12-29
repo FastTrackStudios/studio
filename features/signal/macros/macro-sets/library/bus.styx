@@ -1,0 +1,7 @@
+// Several instruments on one fader.
+name Bus
+tracks (bus buss buses group submix "mix bus" "inst bus" "vox bus" "vocal bus" "guitar bus")
+profile general
+own_only true
+regions (Weight Box Presence Air)
+macros (low-cut regions glue thick drive duck loud width)

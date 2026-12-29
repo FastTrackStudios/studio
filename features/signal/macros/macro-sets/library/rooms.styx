@@ -1,0 +1,5 @@
+// The microphones in the room, and rooms made for the drums.
+name Rooms
+tracks (room rooms ambience "drum room" "room verb")
+profile cymbals
+macros (low-cut regions gate crush drive duck peaks reverb width)

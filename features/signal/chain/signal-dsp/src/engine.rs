@@ -481,6 +481,7 @@ impl Graph {
                 outputs: 0,
                 lanes: Vec::new(),
                 macros: Vec::new(),
+                macro_set: Default::default(),
             },
             &crate::graph::BuildOptions {
                 sample_rate: 48_000.0,

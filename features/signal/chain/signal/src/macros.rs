@@ -61,6 +61,10 @@ pub struct Macro {
     /// Empty, or a word this app doesn't know: its effect's own.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub family: String,
+    /// What it was made from in a starting set (`punch`, `region:Weight`):
+    /// under another name it is still that one, and isn't offered again.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub origin: String,
     /// The block whose picture shows what it does, by its id (of this chain,
     /// or of the chain its targets are on). `None`: the first it moves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -121,6 +125,26 @@ impl Macro {
         if let Some(id) = self.shows.as_deref().and_then(new) {
             self.shows = Some(id);
         }
+    }
+}
+
+/// Which macros a chain is offered beside its own: a starting set follows
+/// from what its track is, and offers what the chain doesn't have yet.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MacroSet {
+    /// The set chosen by hand. `None`: the one the track's name says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// What isn't offered any more, by its [`Macro::origin`]: taken out by
+    /// hand.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub without: Vec<String>,
+}
+
+impl MacroSet {
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
     }
 }
 
@@ -381,6 +405,7 @@ impl Chain {
             knob.targets.retain(|target| !target.is_in_the_value());
             had == 0 || !knob.targets.is_empty()
         });
+        self.macro_set = MacroSet::default();
         self
     }
 }

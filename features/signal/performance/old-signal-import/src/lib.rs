@@ -235,6 +235,7 @@ fn patch(
         macros: Vec::new(),
         lanes,
         bypass: false,
+        macro_set: Default::default(),
     };
     // Old Signal's macro bar (`signal_performance::macros`), each knob then
     // where the patch kept it: old Signal's saved offsets from rest.

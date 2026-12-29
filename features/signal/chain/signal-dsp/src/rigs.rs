@@ -68,6 +68,7 @@ pub fn dsp_chain() -> Preset {
                 ..Default::default()
             },
         ],
+        macro_set: Default::default(),
     }
 }
 
@@ -127,6 +128,7 @@ pub fn guitar_rig(amp: AssetRef, cab: AssetRef) -> Preset {
                 ..Default::default()
             },
         ],
+        macro_set: Default::default(),
     }
 }
 

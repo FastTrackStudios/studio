@@ -832,7 +832,7 @@ fn effects_undo_name(action: &signal::ChainAction) -> &'static str {
         C::ReplaceChain { .. } => "Replace effects",
         C::SetMacro { .. } => "Turn macro",
         C::AddMacro { .. } | C::RemoveMacro { .. } | C::RenameMacro { .. } => "Macros",
-        C::AssignMacro { .. } | C::UnassignMacro { .. } | C::PutMacro { .. } | C::MoveMacro { .. } => "Macros",
+        C::AssignMacro { .. } | C::UnassignMacro { .. } | C::PutMacro { .. } | C::MoveMacro { .. } | C::SetMacroSet { .. } => "Macros",
         _ => "Edit effects",
     }
 }

@@ -1,0 +1,4 @@
+// The voice in front.
+name "Lead vocal"
+profiles (lead-vocal)
+macros (low-cut regions gate even punch thick drive de-ess duck peaks room reverb echo motion width)

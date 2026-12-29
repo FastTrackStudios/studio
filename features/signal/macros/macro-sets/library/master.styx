@@ -1,0 +1,7 @@
+// Everything: the last thing before the speakers.
+name Master
+tracks (master)
+profile general
+own_only true
+regions (Weight Warmth Presence Air)
+macros (regions glue drive loud finish width)

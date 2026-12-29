@@ -257,6 +257,7 @@ fn one_block(name: &str) -> signal::Chain {
         }],
         macros: Vec::new(),
         bypass: false,
+        macro_set: Default::default(),
     }
 }
 

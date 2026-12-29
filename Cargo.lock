@@ -14594,6 +14594,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "macro-sets"
+version = "26.12.3"
+dependencies = [
+ "effect-chains",
+ "effect-schemas",
+ "eq",
+ "eq-regions",
+ "facet",
+ "facet-styx",
+ "item",
+ "mixer",
+ "parameters",
+ "project",
+ "signal",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "macro-string"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

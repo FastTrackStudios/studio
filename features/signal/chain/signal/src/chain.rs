@@ -34,7 +34,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::block::Block;
-use crate::macros::Macro;
+use crate::macros::{Macro, MacroSet};
 use crate::notes::Notes;
 
 const fn two() -> u16 {
@@ -56,6 +56,9 @@ pub struct Chain {
     pub lanes: Vec<Layer>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub macros: Vec<Macro>,
+    /// Which macros it is offered beside those.
+    #[serde(default, skip_serializing_if = "MacroSet::is_default")]
+    pub macro_set: MacroSet,
     /// The whole chain switched off: its input passes through.
     #[serde(default, skip_serializing_if = "core::ops::Not::not")]
     pub bypass: bool,
@@ -324,6 +327,7 @@ impl Chain {
             }],
             macros: Vec::new(),
             bypass: false,
+            macro_set: Default::default(),
         }
     }
 

@@ -164,6 +164,7 @@ impl NullCase {
                 ..LaneSpec::default()
             }],
             macros,
+            macro_set: Default::default(),
         };
         let frames = 48_000_usize;
         // Every macro moves every 997 frames (prime: never on a block

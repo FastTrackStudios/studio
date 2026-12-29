@@ -1,0 +1,4 @@
+// A bass, its amp, or the bass on a synth.
+name Bass
+profiles (bass)
+macros (low-cut regions gate even punch thick gain capture-gain drive sub duck peaks room width)

@@ -1,0 +1,17 @@
+// The controls of an effect that a hand reaches for first: beside what a
+// macro of it moves, when that macro is looked at closely.
+effects (
+    {effect comp, first (threshold ratio attack release makeup mix knee)}
+    {effect gate, first (threshold range attack hold release)}
+    {effect limiter, first (in_gain ceiling release character)}
+    {effect master-limiter, first (in_gain ceiling release)}
+    {effect de-esser, first (range threshold hp lp)}
+    {effect saturation, first (drive tilt output mix)}
+    {effect delay, first (time_l time_r feedback mix tone)}
+    {effect reverb, first (decay size predelay tone damping width mix)}
+    {effect modulation, first (rate depth output mix)}
+    {effect transient, first (attack sustain attack_time sustain_time output)}
+    {effect bass-enhancer, first (boost harmonics)}
+    {effect nam, first (input_db output_db)}
+    {effect amp-sim, first (input_db output_db)}
+)

@@ -21,7 +21,7 @@ use crate::SEPARATOR;
 use crate::block::{AssetRef, Block, BlockKind};
 use crate::chain::{Chain, Layer, LayerSend, Module, Phase, PhaseTrim, Trigger};
 use crate::delay_times::Since;
-use crate::macros::{Macro, MacroTarget};
+use crate::macros::{Macro, MacroSet, MacroTarget};
 use crate::notes::Notes;
 use crate::offline::{Analysis, Range};
 use crate::preset::Owner;
@@ -298,6 +298,8 @@ pub enum ChainAction {
     },
     /// Move a macro to place `to` (0 is first).
     MoveMacro { name: String, to: u32 },
+    /// Choose which macros the chain is offered beside its own.
+    SetMacroSet { set: MacroSet },
 }
 
 /// Why an action on a chain or a preset was refused.
@@ -784,7 +786,7 @@ impl Chain {
                 let texts = &mut next.block_mut(layer, block)?.texts;
                 match text.as_deref().map(str::trim).filter(|text| !text.is_empty()) {
                     Some(text) => {
-                        texts.insert(key.clone(), text.to_owned());
+                        texts.insert(key.clone(), text.into());
                     }
                     None => {
                         texts.remove(key);
@@ -1102,6 +1104,12 @@ impl Chain {
                 let knob = next.macros.remove(from);
                 let to = place(Some(*to), next.macros.len())?;
                 next.macros.insert(to, knob);
+            }
+            ChainAction::SetMacroSet { set } => {
+                if let Some(id) = &set.id {
+                    check_name(id)?;
+                }
+                next.macro_set.clone_from(set);
             }
         }
         // A delay always says how it is timed, whatever put it here or took

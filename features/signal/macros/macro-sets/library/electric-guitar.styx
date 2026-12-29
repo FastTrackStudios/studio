@@ -1,0 +1,4 @@
+// An electric guitar, or a wall of them.
+name "Electric guitar"
+profiles (electric-guitar)
+macros (low-cut regions gate even punch gain capture-gain drive duck peaks room reverb echo motion width)

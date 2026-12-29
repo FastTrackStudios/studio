@@ -1,0 +1,4 @@
+// An acoustic guitar.
+name "Acoustic guitar"
+profiles (acoustic-guitar)
+macros (low-cut regions even punch drive duck peaks room reverb echo motion width)

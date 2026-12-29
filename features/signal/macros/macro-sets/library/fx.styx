@@ -1,0 +1,4 @@
+// Risers, hits, noises: what is there for the effect.
+name "Sound effects"
+profiles (fx)
+macros (low-cut regions punch drive duck peaks reverb echo motion width)

@@ -1,0 +1,5 @@
+// Pads, leads and other synths.
+name Synth
+tracks (synth synths arp)
+profiles (pad synth-lead)
+macros (low-cut regions even punch drive duck peaks reverb echo motion width)

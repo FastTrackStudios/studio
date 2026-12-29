@@ -413,6 +413,7 @@ fn a_kit_piece_triggers_its_sample_and_sums_on_its_bus() {
             lane("Kick"),
         ],
         macros: vec![],
+        macro_set: Default::default(),
     };
     let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];
     let (g, report) = graph::build(&preset, &opts(&factories, &host));
@@ -475,6 +476,7 @@ fn a_routing_loop_is_refused_not_run() {
             },
         ],
         macros: vec![],
+        macro_set: Default::default(),
     };
     let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];
     let (g, report) = graph::build(&preset, &opts(&factories, &NoHost));
@@ -531,6 +533,7 @@ fn a_hit_on_one_track_plays_the_sample_on_another() {
             },
         ],
         macros: vec![],
+        macro_set: Default::default(),
     };
     let session = std::sync::Arc::new(Session {
         id: SessionId("kit".into()),
@@ -739,6 +742,7 @@ fn parallel_lanes_sum_in_line() {
             },
         ],
         macros: vec![],
+        macro_set: Default::default(),
     };
     let factories: [&dyn BlockFactory; 2] = [&LateFactory, &BuiltinFactory];
     let (g, report) = graph::build(&preset, &opts(&factories, &NoHost));
@@ -772,6 +776,7 @@ fn phases_are_made_gain_neutral() {
             ..lane("Snare")
         }],
         macros: vec![],
+        macro_set: Default::default(),
     };
     let chain = vec![
         BlockSpec::signal("rescue", "eq")
@@ -845,6 +850,7 @@ fn a_reset_clears_the_reverbs() {
                 ..lane("Verb")
             }],
             macros: vec![],
+            macro_set: Default::default(),
         };
         let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];
         let (g, _) = graph::build(&preset, &opts(&factories, &NoHost));
@@ -897,6 +903,7 @@ fn placed_hits_play_on_their_frames() {
             },
         ],
         macros: vec![],
+        macro_set: Default::default(),
     };
     let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];
     let (mut g, _) = graph::build(
@@ -1017,6 +1024,7 @@ fn a_phase_switched_off_adds_no_latency() {
                 },
             ],
             macros: vec![],
+            macro_set: Default::default(),
         };
         let factories: [&dyn BlockFactory; 2] = [&LateFactory, &BuiltinFactory];
         let (g, _) = graph::build(&preset, &opts(&factories, &NoHost));

@@ -363,6 +363,7 @@ lyrics = { path = "features/music/lyrics/lyrics" }
 lyrics-view = { path = "features/music/lyrics/lyrics-view" }
 mackie-control = { path = "features/control/control-surfaces/mackie-control" }
 macro-modulation = { path = "features/signal/macros/macro-modulation" }
+macro-sets = { path = "features/signal/macros/macro-sets" }
 marker = { path = "features/project/markers/marker" }
 media = { path = "features/project/media/media" }
 media-conformance = { path = "features/project/media/media-conformance" }

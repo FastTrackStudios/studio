@@ -158,6 +158,7 @@ fn preset(bypass_piano: bool) -> Preset {
             },
         ],
         macros: vec![],
+        macro_set: Default::default(),
     }
 }
 
