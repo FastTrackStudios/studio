@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use elsewhere_view::{Do, Known};
-use launcher_model::device_mode::DeviceMode;
+use launcher_model::device_mode::{DeviceMode, Mode};
 use launcher_model::navigation::Tab;
 use launcher_model::{RowKind, RunningOrder};
 use project::ProjectState;
@@ -262,6 +262,16 @@ pub fn TouchedSession(
             }),
         })
     }));
+    // The page's own set, by its references: its tracks are one press away.
+    let Touched { width, mode, on_mode, .. } = touch;
+    let by_reference = use_memo(use_reactive!(|mode| mode.hears_references()));
+    let hear = use_callback(move |reference: bool| {
+        on_mode.call(DeviceMode {
+            mode: Mode::Full,
+            reference,
+            ..mode
+        });
+    });
     let asks = line;
     let again = use_callback(move |()| {
         let Some((known, on)) = &asks else { return };
@@ -290,6 +300,10 @@ pub fn TouchedSession(
         record: None,
         recording: recording.into(),
         far: far.into(),
+        heard: crate::product::get().plays_tracks().then(|| session_touch::Heard {
+            by_reference: by_reference.into(),
+            hear,
+        }),
         again,
         shapes: looks.then(|| session_touch::Shapes {
             of: shaped,
@@ -303,9 +317,9 @@ pub fn TouchedSession(
             },
             response: eq_view::registered::response,
         },
+        live: None,
         now_ms,
     });
-    let Touched { width, mode, on_mode, .. } = touch;
     let extra = match line {
         Some((known, on)) => rsx! { Elsewhere { known, on, always: true } },
         None => rsx! { launcher_view::ModeSwitch { mode, on_mode } },
