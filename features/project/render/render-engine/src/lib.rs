@@ -363,15 +363,25 @@ impl RenderEngine {
 
     /// What `request` renders, file by file, interleaved stereo at the
     /// mix's rate, not written: each planned file and its samples (a whole
-    /// song for the command line, as it always was).
+    /// song for the command line, as it always was). `begun` is told which
+    /// job it is, when it's one; `stop` set, it ends as that job cancelled does.
     ///
     /// # Errors
     ///
-    /// The plan's refusals; the mix failing.
-    pub fn render_samples(&self, request: &render::RenderRequest) -> Result<Vec<(render::PlannedFile, Vec<f32>)>, ListenError> {
+    /// The plan's refusals; the mix failing; [`ListenError::Cancelled`].
+    pub fn render_samples(
+        &self,
+        request: &render::RenderRequest,
+        stop: Arc<std::sync::atomic::AtomicBool>,
+        begun: impl FnOnce(JobId),
+    ) -> Result<Vec<(render::PlannedFile, Vec<f32>)>, ListenError> {
         render::check(request).map_err(ListenError::Render)?;
         let files = render::plan(request, self.mix.song().song()).map_err(ListenError::Render)?;
         let mut work = Work::start(self.jobs.as_ref(), "Rendering".into());
+        work.stop = Some(stop);
+        if let Some(id) = work.id {
+            begun(id);
+        }
         // The job's size, as `render` gives it (`files.rs`): without it the
         // board read 0 of 0 throughout (`Engine::render_song_wav`).
         work.total(files.iter().map(|file| file.frames(self.mix.rate())).sum());

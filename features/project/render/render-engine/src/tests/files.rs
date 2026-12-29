@@ -414,7 +414,9 @@ fn rendering_samples_reports_its_progress_out_of_its_size() {
     let dir = tempfile::tempdir().unwrap();
     let board = Arc::new(Recorded(jobs_fake::BoardJobs::new(), std::sync::Mutex::default()));
     let engine = RenderEngine::new(song(dir.path())).with_jobs(board.clone());
-    let files = engine.render_samples(&request(Source::Master, Range::WholeSong)).unwrap();
+    let files = engine
+        .render_samples(&request(Source::Master, Range::WholeSong), Arc::default(), |_| {})
+        .unwrap();
     let frames = (files[0].1.len() / 2) as u64;
     let seen = board.1.lock().unwrap().clone();
     assert!(!seen.is_empty(), "it reported progress");
@@ -423,6 +425,29 @@ fn rendering_samples_reports_its_progress_out_of_its_size() {
         "every report out of {frames}: {seen:?}"
     );
     assert_eq!(seen.last().map(|(done, _)| *done), Some(frames), "and it ends done");
+}
+
+/// Two renders at once have one name on the board: whoever waits for one is
+/// told which job it is, and stops that one alone.
+#[test]
+fn rendering_samples_says_which_job_it_is_and_ends_by_its_own_stop() {
+    use jobs::Jobs as _;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    let board = Arc::new(Recorded(jobs_fake::BoardJobs::new(), std::sync::Mutex::default()));
+    let another = board.start("Rendering".into(), 0, true);
+    let engine = RenderEngine::new(song(dir.path())).with_jobs(board.clone());
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut ours = None;
+    let ended = engine.render_samples(&request(Source::Master, Range::WholeSong), stop.clone(), |id| {
+        ours = Some(id);
+        stop.store(true, Ordering::Relaxed);
+    });
+    assert_eq!(ended, Err(ListenError::Cancelled));
+    assert_eq!(ours, Some(jobs::JobId(another.0 + 1)));
+    assert!(board.1.lock().unwrap().is_empty(), "it went no further");
+    let left: Vec<_> = board.list().iter().map(|job| (job.id, job.cancelled)).collect();
+    assert_eq!(left, [(another, false)], "the other goes on");
 }
 
 /// A stem named as its track, rendered into the folder its takes are in:

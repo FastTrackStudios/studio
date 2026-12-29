@@ -931,7 +931,9 @@ impl agent_socket::Host for Host {
         Ok(json!(crate::master_history::measure(
             &self.engine,
             &song.tempo,
-            render::Range::WholeSong
+            render::Range::WholeSong,
+            Default::default(),
+            |_| {}
         )?))
     }
     fn align_tracks(&self, window: Option<usize>, args: &Value) -> Result<Value, String> {

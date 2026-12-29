@@ -513,6 +513,26 @@ fn a_render_waits_for_the_scan_and_hears_the_plug_in() {
     assert!(ready(&engine));
 }
 
+/// The loudness window shut, or another part picked in it, while the
+/// plug-ins were still being found: the song rendered for nobody after.
+#[test]
+fn a_render_nobody_waits_for_any_more_doesnt_begin_when_the_scan_ends() {
+    let scan = Arc::new(Scan::default());
+    let engine = engine(&scan);
+    let stop = Arc::new(AtomicBool::new(false));
+    let (finishing, leaving) = (Arc::clone(&scan), Arc::clone(&stop));
+    let finisher = std::thread::spawn(move || {
+        finishing.until_a_render_waits();
+        leaving.store(true, Ordering::SeqCst);
+        finishing.finish();
+    });
+    let mut begun = None;
+    let ended = engine.render_range_wav(render::Range::Span { from: 0.0, to: 1.0 }, stop, |job| begun = Some(job));
+    finisher.join().unwrap();
+    assert!(matches!(ended, Err(RenderError::Stopped)));
+    assert_eq!(begun, None, "no job of it on the board");
+}
+
 #[test]
 fn a_render_is_refused_naming_the_slots_when_the_scan_doesnt_end_in_time() {
     let scan = Arc::new(Scan::default());
