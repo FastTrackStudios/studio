@@ -154,6 +154,22 @@ pub struct FadersShown(pub Signal<Option<TrackId>>);
 /// What a strip needs under the rack for a fader a hand can ride.
 const STRIP: f64 = 292.0;
 
+/// An effect row's ends, px: its lamp, and its list's dots. (The press zones
+/// under them are the view model's, a little wider.)
+const LAMP_W: f64 = 15.0;
+const MORE_W: f64 = 12.0;
+
+/// An effect's name as its row has room for it, and at what size: whole, or
+/// smaller, or with its middle left out. Never cut through a letter.
+fn row_name(name: &str, width: f64) -> (std::borrow::Cow<'_, str>, f64) {
+    let name = match name {
+        "Mic modelling" => "Mic model",
+        "Compressor" => "Comp",
+        name => name,
+    };
+    ::theme::pages::fit_label(name, width - LAMP_W - MORE_W - 2.0, 11.0, 9.5, 0.0)
+}
+
 /// How tall the rack is in a mixer `room` tall, its rows `height`: under half
 /// of it, and in a low mixer what the strips leave (it scrolls).
 fn rack_height(height: f64, room: f64) -> f64 {
@@ -284,15 +300,18 @@ pub(super) fn InsertRack(
                                             "data-fx-slot-named": "{row.name}",
                                             "data-bypassed": "{!row.enabled}",
                                             style: "position:absolute; left:0; right:0; top:{top}px; height:{ROW}px; display:flex; align-items:center; border-bottom:1px solid {rule}; font-size:11px; color:{text}; opacity:{opacity};",
-                                            div { style: "flex:0 0 18px; display:flex; justify-content:center;",
+                                            div { style: "flex:0 0 {LAMP_W}px; display:flex; justify-content:center;",
                                                 if project.effects.block(row.slot.0).is_some_and(|(_,_,block)|block.unloaded){
                                                     span{style:"color:{faint};","–"}
                                                 }else if missing.contains(&row.slot.0) {
                                                     span{"data-unavailable":"{row.guid}",style:"color:#ffbc71;font-weight:800;font-size:14px;","!"}
                                                 }else{ div { style: "width:7px; height:7px; border-radius:50%; box-sizing:border-box; border:1px solid {lamp}; background:{fill};" }}
                                             }
-                                            div { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", match row.name.as_str(){"Mic modelling"=>rsx!{"Mic model"},"Compressor"=>rsx!{"Comp"},name=>rsx!{"{name}"}} }
-                                            div { "data-fx-slot-list": "{row.name}", style: "flex:0 0 18px; text-align:center; color:{faint};", "⋮" }
+                                            {
+                                                let (name, size) = row_name(&row.name, width);
+                                                rsx! { div { style: "flex:1 1 0; min-width:0; overflow:hidden; white-space:nowrap; font-size:{size}px;", "{name}" } }
+                                            }
+                                            div { "data-fx-slot-list": "{row.name}", style: "flex:0 0 {MORE_W}px; text-align:center; color:{faint};", "⋮" }
                                         }
                                     }
                                     if column.originals > 0 {
@@ -475,6 +494,19 @@ mod tests {
         assert_eq!(rack_height(180.0, 280.0), 2.0 * ROW, "add and one insert at least");
         assert_eq!(rack_height(180.0, 600.0), 180.0, "all of it where there's room");
         assert_eq!(rack_height(900.0, 1000.0), 440.0);
+    }
+
+    #[test]
+    fn an_effects_name_is_whole_or_says_something_is_left_out() {
+        assert_eq!(row_name("Reverb", 86.0), ("Reverb".into(), 11.0));
+        assert_eq!(row_name("Compressor", 86.0).0, "Comp");
+        let (long, size) = row_name("Hall for the lead vocal", 86.0);
+        assert!(long.contains('…') && size < 11.0, "{long} at {size}");
+        assert_eq!(
+            row_name("Hall for the lead vocal", 236.0).0,
+            "Hall for the lead vocal",
+            "the master's wide row"
+        );
     }
 }
 
