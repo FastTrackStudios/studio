@@ -648,12 +648,13 @@ fn a_real_plug_ins_own_change_is_saved_while_its_window_is_open() {
     let instance = plugin_host::InstanceId(listed[0]["instance"].as_u64().expect("its instance"));
     let host = engine.plugin_host().expect("hosting");
     let gain = host.parameters(instance).unwrap()[0].id.clone();
+    engine.transport.execute(TransportAction::Stop).unwrap();
+    engine.render_wav(u64::from(BLOCK)).unwrap();
     host.set_value(instance, gain, parameters::Normalized::new((-20.0 + 60.0) / 72.0))
         .unwrap();
     engine.writing.editor_shown(instance, true);
     assert_eq!(gain_text(&engine), "-20.00 dB", "the plug-in holds it; the document doesn't");
-    // Played a block: the plug-in has taken it into its own state.
-    from_the_start(&engine, u64::from(BLOCK));
+    // No block between the change and Save.
     let saved = engine.save().unwrap();
     drop(engine);
     let again = self::engine();
@@ -805,4 +806,161 @@ fn a_preset_change_keeps_every_envelope_on_its_parameter() {
         );
         is_gained_by(&from_the_start(&engine, 9_600), -12.0, &format!("with the {level} preset"));
     }
+}
+
+fn stopped_host<H: plugin_host::PluginHost + plugin_audio::PluginSound + 'static>(host: H, format: plugin_host::Format) -> Engine {
+    use std::sync::Arc;
+    let host = Arc::new(host);
+    host.scan(vec![format]);
+    let sound = Arc::clone(&host);
+    let hosting = effect_making::Hosting {
+        host: host as plugin_host::PluginHostRef,
+        sound: Box::new(move |id, rate, _| sound.sound(id, rate)),
+        reloading: None,
+        feed: None,
+        catalog: None,
+        prepare_apart: None,
+        late_answers: None,
+        rescan: None,
+        offline_failure: None,
+    };
+    studio_parts::start_hosting(
+        Config {
+            output: Output::Offline,
+            block_frames: BLOCK,
+            ..Config::default()
+        },
+        Some(hosting),
+    )
+    .unwrap()
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum EditorCase {
+    SaveImmediately,
+    Bypassed,
+    Vst3,
+}
+
+fn stopped_round_trip(make: impl Fn() -> Engine, id: &str, case: EditorCase) {
+    use plugin_host::PluginHost as _;
+    use project_file::{ProjectFileAnswer, ProjectFileQuery, ProjectFiles as _};
+    let folder = tempfile::tempdir().unwrap();
+    let engine = make();
+    engine.new_session(&folder.path().join("Song")).unwrap();
+    click_track(&engine, 1);
+    let mut block = effect_block(10, id, "Gain");
+    block.bypass = case == EditorCase::Bypassed;
+    add(&engine, 1, block);
+    engine.wait_for_plugins(std::time::Duration::from_secs(60)).unwrap();
+    let _ = engine.transport.execute(TransportAction::Stop);
+    engine.render_wav(u64::from(BLOCK)).unwrap();
+    let instance = |engine: &Engine| {
+        let listed = run(engine, "plugin_query.list_effects", json!({"track":1})).unwrap().unwrap();
+        plugin_host::InstanceId(listed[0]["instance"].as_u64().unwrap())
+    };
+    let before = instance(&engine);
+    let host = engine.plugin_host().unwrap();
+    let gain = host.parameters(before).unwrap()[0].clone();
+    let expected = host.text_value(before, gain.id.clone(), "-12 dB".into()).unwrap();
+    if case == EditorCase::Vst3 {
+        let probe = host.parameters(before).unwrap()[1].id.clone();
+        host.set_value(before, probe, parameters::Normalized::new(1.0)).unwrap();
+    }
+    assert_ne!(host.value(before, gain.id.clone()).unwrap(), expected);
+    let saved = engine.save().unwrap();
+    let unsaved = || {
+        matches!(
+            engine.session.read(ProjectFileQuery::ListVersions),
+            ProjectFileAnswer::Versions { unsaved: Some(true), .. }
+        )
+    };
+    assert!(!unsaved());
+    run(&engine, "plugin_query.open_editor", json!({"slot":10})).unwrap();
+    // The CLAP editor asks for a flush, the VST3 view calls performEdit.
+    // No block runs before saving.
+    if case != EditorCase::SaveImmediately {
+        // Drive the ordinary control loop until the host answers the
+        // request. No audio and no explicit save are needed for Unsaved.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while engine.project.state().effects.block(10).unwrap().2.state.is_none() {
+            engine.writing_tick();
+            assert!(std::time::Instant::now() < deadline, "no editor gesture");
+            std::thread::yield_now();
+        }
+        assert!(unsaved());
+    }
+    if case == EditorCase::Bypassed {
+        let held = engine.project.state().effects.block(10).unwrap().2.state.clone();
+        engine
+            .project
+            .execute(ProjectAction::History(project::HistoryAction::Undo))
+            .unwrap();
+        assert!(engine.project.state().effects.block(10).unwrap().2.state.is_none());
+        engine
+            .project
+            .execute(ProjectAction::History(project::HistoryAction::Redo))
+            .unwrap();
+        assert_eq!(engine.project.state().effects.block(10).unwrap().2.state, held);
+        engine.finish();
+    } else {
+        engine.save().unwrap();
+        assert!(!unsaved());
+    }
+    assert!(engine.project.state().effects.block(10).unwrap().2.state.is_some());
+    drop(host);
+    drop(engine);
+    let again = make();
+    again.open(&saved).unwrap();
+    again.wait_for_plugins(std::time::Duration::from_secs(60)).unwrap();
+    again.render_wav(u64::from(BLOCK)).unwrap();
+    let restored = again.plugin_host().unwrap().value(instance(&again), gain.id).unwrap();
+    assert!((restored.get() - expected.get()).abs() < 0.00001, "{restored:?} vs {expected:?}");
+}
+
+#[test]
+fn stopped_clap_editor_gesture_survives_save_and_reopen() {
+    let make = || {
+        stopped_host(
+            clap_host::ClapHost::new(clap_host::Setup {
+                folders: vec![test_plugins::bundles().good.clone()],
+                editors: clap_host::main_thread::Editors {
+                    floating: true,
+                    windows: None,
+                    main_loop: None,
+                },
+                ..Default::default()
+            }),
+            plugin_host::Format::Clap,
+        )
+    };
+    stopped_round_trip(make, &gain_delay(), EditorCase::SaveImmediately);
+    stopped_round_trip(make, &gain_delay(), EditorCase::Bypassed);
+}
+
+#[test]
+fn stopped_vst3_controller_turn_survives_save_and_reopen() {
+    stopped_round_trip(
+        || {
+            stopped_host(
+                vst3_host::Vst3Host::new(vst3_host::Setup {
+                    folders: vec![test_plugins::vst3().folder.clone()],
+                    editors: true,
+                    windows: None,
+                    find: None,
+                    main_loop: None,
+                    offline: false,
+                }),
+                plugin_host::Format::Vst3,
+            )
+        },
+        &format!("vst3:{}", test_plugins::VST3_GAIN_DELAY),
+        EditorCase::Vst3,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn stopped_sandboxed_clap_gesture_survives_save_and_reopen() {
+    stopped_round_trip(engine, &gain_delay(), EditorCase::SaveImmediately);
 }
