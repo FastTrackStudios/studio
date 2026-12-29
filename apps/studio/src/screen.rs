@@ -592,7 +592,7 @@ pub struct Screen {
     /// (None: no engine here, or no panel), read every [`LIVE_EVERY_FRAMES`].
     pub live: Signal<Option<signal_view::Live>>,
     /// Counts those reads: a panel with feeds of its own reads them again.
-    live_beat: Signal<u64>,
+    pub(crate) live_beat: Signal<u64>,
     taps: Rc<RefCell<crate::live::Taps>>,
     /// The signal presets the engine keeps, looked at every [`PRESETS_EVERY_FRAMES`].
     pub presets: Signal<signal::Presets>,
