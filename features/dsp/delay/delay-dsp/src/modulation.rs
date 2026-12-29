@@ -292,6 +292,54 @@ impl Wow {
     }
 }
 
+/// Turns the repeats down by how loud the input is, in dB: nothing up to
+/// `from_db`, all of `depth_db` from [`delay::DUCK_OVER_DB`] above it, evenly
+/// in between. Where [`DuckingFollower`] waits for loud notes, this one
+/// follows a voice's words and lets the repeats up between them.
+#[derive(Default)]
+pub struct LevelDucker {
+    pub depth_db: f64,
+    pub from_db: f64,
+    /// The depth on its way to `depth_db`, so turning it never clicks.
+    depth: f64,
+    power: f64,
+    level: f64,
+    /// How much of the way one sample goes: the power's 5 ms (also the
+    /// depth's), the level's up and down.
+    steps: [f64; 3],
+}
+
+impl LevelDucker {
+    const POWER_MS: f64 = 5.0;
+    const UP_MS: f64 = 40.0;
+    const DOWN_MS: f64 = 60.0;
+
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        self.steps = [Self::POWER_MS, Self::UP_MS, Self::DOWN_MS].map(|ms| -(-1000.0 / (ms * sample_rate)).exp_m1());
+    }
+
+    pub fn reset(&mut self) {
+        (self.depth, self.power, self.level) = (self.depth_db, 0.0, 0.0);
+    }
+
+    /// Whether it turns anything down, now or in a moment.
+    #[must_use]
+    pub fn on(&self) -> bool {
+        self.depth_db > 0.0 || self.depth > 1e-3
+    }
+
+    /// The repeats' gain (0 to 1) as `left` and `right` come in.
+    pub fn tick(&mut self, left: f64, right: f64) -> f64 {
+        let [quick, up, down] = self.steps;
+        self.depth += (self.depth_db - self.depth) * quick;
+        self.power += (left.mul_add(left, right * right) * 0.5 - self.power) * quick;
+        let now = self.power.max(0.0).sqrt();
+        self.level += (now - self.level) * if now > self.level { up } else { down };
+        let over = 20.0f64.mul_add(self.level.max(1e-9).log10(), -self.from_db);
+        10f64.powf(self.depth * (over / delay::DUCK_OVER_DB).clamp(0.0, 1.0) / -20.0)
+    }
+}
+
 // r[impl delay.modulation.ducking]
 /// Envelope follower for ducking — ducks delay output when dry input is loud.
 ///
@@ -637,6 +685,39 @@ mod tests {
             max = max.max(v);
         }
         assert!(max - min > 0.1, "Wow should produce variation: range={}", max - min);
+    }
+
+    #[test]
+    fn the_level_ducker_follows_the_input_in_decibels() {
+        let mut d = LevelDucker {
+            depth_db: 12.0,
+            from_db: -48.0,
+            ..LevelDucker::default()
+        };
+        d.set_sample_rate(48_000.0);
+        d.reset();
+        let mut after = |peak: f64, seconds: f64| {
+            let mut gain = 1.0;
+            for n in 0..(seconds * 48_000.0) as usize {
+                let x = peak * (n as f64 * 0.13).sin();
+                gain = d.tick(x, x);
+            }
+            20.0 * gain.log10()
+        };
+        let peak = |rms_db: f64| 10f64.powf(rms_db / 20.0) * 2f64.sqrt();
+        assert_eq!(after(peak(-60.0), 0.5), 0.0, "under where it starts: as they are");
+        let half = after(peak(-36.0), 0.5);
+        assert!((half + 6.0).abs() < 0.3, "halfway: half as far down, {half}");
+        let all = after(peak(-10.0), 0.5);
+        assert!((all + 12.0).abs() < 0.01, "loud: all the way, {all}");
+        let soon = after(0.0, 0.05);
+        assert!(soon < -6.0, "not let go at once, {soon}");
+        assert_eq!(after(0.0, 0.5), 0.0, "and up again in the pause");
+        d.depth_db = 0.0;
+        for _ in 0..4_800 {
+            d.tick(0.5, 0.5);
+        }
+        assert!(!d.on(), "turned off, it rests");
     }
 
     #[test]

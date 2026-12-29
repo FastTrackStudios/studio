@@ -12,7 +12,7 @@ use dsp_core::num;
 
 use crate::engine::{DelayEngine, DelayStyle};
 use crate::loop_fx::{self, Colour, LoopFx};
-use crate::modulation::{Diffuser, DuckingFollower};
+use crate::modulation::{Diffuser, DuckingFollower, LevelDucker};
 use crate::taps::Taps;
 
 // r[impl delay.chain.signal-flow]
@@ -293,6 +293,8 @@ pub struct DelayChain {
     diffuser_l: Diffuser,
     diffuser_r: Diffuser,
     pub ducker: DuckingFollower,
+    /// The repeats turned down by the input's level ([`LevelDucker`]).
+    pub level_ducker: LevelDucker,
     sample_rate: f64,
 
     // Accent internal state
@@ -507,6 +509,7 @@ impl DelayChain {
             diffuser_l: Diffuser::new(48000.0, false),
             diffuser_r: Diffuser::new(48000.0, true),
             ducker: DuckingFollower::new(),
+            level_ducker: LevelDucker::default(),
             sample_rate: 48000.0,
 
             accent_phase_l: 0.0,
@@ -560,6 +563,7 @@ impl Processor for DelayChain {
         self.diffuser_l.reset();
         self.diffuser_r.reset();
         self.ducker.reset();
+        self.level_ducker.reset();
 
         self.accent_phase_l = 0.0;
         self.accent_phase_r = 0.0;
@@ -696,6 +700,7 @@ impl Processor for DelayChain {
         self.diffuser_l.update(config.sample_rate, false);
         self.diffuser_r.update(config.sample_rate, true);
 
+        self.level_ducker.set_sample_rate(config.sample_rate);
         self.ducker.set_sample_rate(config.sample_rate);
         self.ducker.update_coeffs();
 
@@ -1164,6 +1169,11 @@ impl DelayChain {
             if self.ducking_enabled {
                 wet_l *= duck_gain;
                 wet_r *= duck_gain;
+            }
+            if self.level_ducker.on() {
+                let gain = self.level_ducker.tick(dry_l, dry_r);
+                wet_l *= gain;
+                wet_r *= gain;
             }
 
             // Track the loop level for the in-loop repeat-dynamics trim

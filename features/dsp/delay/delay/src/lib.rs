@@ -63,6 +63,11 @@ pub mod id {
     pub const MIX: &str = "mix";
     /// Fade in repeats before fading out the original at half travel.
     pub const UNITY_CENTER: &str = "unity_center";
+    /// How far the repeats go down, dB, while something loud comes in
+    /// ([`super::DUCK_OVER_DB`] over [`DUCK_FROM`] or more); 0: not at all.
+    pub const DUCK_DEPTH: &str = "duck_depth";
+    /// The input's level the repeats start to go down at, dBFS.
+    pub const DUCK_FROM: &str = "duck_from";
     pub const CHARACTER_A: &str = "chara";
     pub const CHARACTER_B: &str = "charb";
 
@@ -108,6 +113,9 @@ pub mod id {
     pub const TAP_PAN: &str = "tap_pan";
 }
 
+/// How far over [`id::DUCK_FROM`] the input is when the repeats are down by
+/// all of [`id::DUCK_DEPTH`], dB. In between they follow it evenly.
+pub const DUCK_OVER_DB: f64 = 24.0;
 /// How many taps are placed besides the machine's own.
 pub const PLACED_TAPS: usize = 15;
 /// How much feedback [`id::BOOST`] adds at its top: with the feedback at
@@ -184,7 +192,7 @@ fn note(id: &str, name: &str) -> Parameter {
 }
 
 /// How many parameters one stage has ([`parameters`]' length).
-pub const PARAMETER_COUNT: usize = place::UNITY_CENTER + 1;
+pub const PARAMETER_COUNT: usize = place::DUCK_LEVEL + 2;
 
 /// Where the groups of [`parameters`] start: a slot numbers a parameter by
 /// its place, so a group is only ever added at the end.
@@ -204,6 +212,8 @@ pub mod place {
     pub const TAPS: usize = COLOUR + 8;
     pub const TAP: usize = 4;
     pub const UNITY_CENTER: usize = TAPS + 3 + super::PLACED_TAPS * TAP;
+    /// How far the input's level turns the repeats down, then from where.
+    pub const DUCK_LEVEL: usize = UNITY_CENTER + 1;
 }
 
 /// Where parameter `id` (stage 1's) is in [`parameters`]: a slot's number for it.
@@ -277,6 +287,8 @@ pub fn parameters() -> Vec<Parameter> {
         ]);
     }
     all.push(Parameter::toggle(id::UNITY_CENTER, "Unity at Center", false));
+    all.push(Parameter::new(id::DUCK_DEPTH, "Duck Depth", Unit::Decibels, 0.0, 36.0, 0.0));
+    all.push(Parameter::new(id::DUCK_FROM, "Duck From", Unit::Decibels, -72.0, 0.0, -48.0));
     all
 }
 
@@ -381,7 +393,7 @@ mod tests {
         assert_eq!((place::FILTER_ROUTING, place::SIDES, place::COLOUR, place::TAPS), (58, 60, 67, 75));
         assert_eq!(position(id::UNITY_CENTER), Some(138));
         assert_eq!(parameters()[138].default, 0.);
-        assert_eq!(PARAMETER_COUNT, 139);
+        assert_eq!(PARAMETER_COUNT, 141);
     }
 
     /// What was added since does nothing until it's turned: a delay saved

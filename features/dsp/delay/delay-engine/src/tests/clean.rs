@@ -181,6 +181,8 @@ fn switches() -> Vec<Switch> {
     add(plain, id::WIDTH, 1.0, 2.0);
     add(plain, id::FREEZE, 0.0, 1.0);
     add(plain, id::DUCK_LOOP, 0.0, 1.0);
+    add(plain, id::DUCK_DEPTH, 0.0, 36.0);
+    add(&[("duck_depth", 24.0)], id::DUCK_FROM, 0.0, -72.0);
     add(plain, id::TIME_CHANGE, 0.0, 1.0);
     const AFTER: &[(&str, f64)] = &[("diff_place", 1.0), ("pitch_place", 1.0)];
     const SMEARED: &[(&str, f64)] = &[("diffusion", 1.0)];

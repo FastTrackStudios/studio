@@ -1165,5 +1165,8 @@ fn rest(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
     for (id, name, x) in [(id::BOOST, "Boost", 64.0), (id::DIFFUSION_SIZE, "Smear size", 148.0)] {
         deck.small(b, page, (id, name), ((x, 116.0), 19.0), whole());
     }
+    for (id, name, x) in [(id::DUCK_DEPTH, "Duck by level", 365.0), (id::DUCK_FROM, "from", 449.0)] {
+        deck.small(b, page, (id, name), ((x, 116.0), 19.0), number(0, false));
+    }
     menus::window_bar(b, page, (PAGE.0 - 26.0 - 136.0, 104.0, 136.0));
 }

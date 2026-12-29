@@ -147,6 +147,8 @@ pub fn places() -> Vec<(usize, String)> {
         (DUCK, id::DUCK),
         (MIX, id::MIX),
         (place::UNITY_CENTER, id::UNITY_CENTER),
+        (place::DUCK_LEVEL, id::DUCK_DEPTH),
+        (place::DUCK_LEVEL + 1, id::DUCK_FROM),
         (CHARACTER_A, id::CHARACTER_A),
         (CHARACTER_B, id::CHARACTER_B),
         (place::FILTER_ROUTING, id::FILTER_ROUTING),
@@ -345,6 +347,8 @@ pub fn sync_at(chain: &mut DelayChain, values: &Values, config: AudioConfig, tem
     chain.ducking_enabled = v[DUCK] > 0.001 || chain.duck_gate;
     chain.ducker.amount = v[DUCK];
     chain.ducker.threshold = 0.1;
+    chain.level_ducker.depth_db = v[place::DUCK_LEVEL];
+    chain.level_ducker.from_db = v[place::DUCK_LEVEL + 1];
     chain.mix = v[MIX];
     chain.unity_center = v[place::UNITY_CENTER] >= 0.5;
     chain.boost = v[place::SIDES + side::BOOST];

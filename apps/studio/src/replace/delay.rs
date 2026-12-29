@@ -4,6 +4,8 @@ use signal::Block;
 
 /// How late our right side plays, ms.
 const SIDE_OFFSET_MS: f64 = 8.;
+/// How far over its start our ducking is all the way down, dB.
+const DUCK_OVER_DB: f64 = 24.;
 
 fn milliseconds(x: f64) -> f64 {
     let mut left = (0., 5.);
@@ -35,19 +37,36 @@ fn filter_shape(cut: bool, slope: f64, peak: f64, style: f64) -> Option<(f64, f6
     Some((ours, q.clamp(0.1, 24.)))
 }
 
-/// How loud the first repeat comes back, from its input and output levels.
-/// An envelope that turns either down while something plays becomes what it
-/// takes off on average: ours cannot follow a sound that quiet.
-fn main_level(value: impl Fn(usize) -> f64) -> f64 {
+/// How loud the first repeat comes back, from its input and output levels, and
+/// how far an envelope that turns either down lets it sink: our main level,
+/// duck depth and where the ducking starts, dBFS.
+fn loudness(value: impl Fn(usize) -> f64) -> [(&'static str, f64); 3] {
     const ENVELOPES: [f64; 2] = [25., 26.];
     const LEVELS: [f64; 2] = [85., 88.];
+    // Fitted on 24 s of a voice through both: under -48 dBFS nothing, evenly
+    // more up to -24.
+    const FROM_DB: f64 = -48.;
+    const WHOLE_DB: f64 = 16.5;
     let ducked: f64 = (0..value(756).clamp(0., 40.) as usize)
         .map(|slot| 757 + 5 * slot)
         .filter(|at| ENVELOPES.contains(&value(*at)) && value(at + 3) == 1. && LEVELS.contains(&value(at + 4)))
-        .map(|at| value(at + 1).clamp(0., 1.).powf(2.6))
+        .map(|at| WHOLE_DB * value(at + 1).clamp(0., 1.).powf(2.6))
         .sum();
-    let level = value(83) * 10_f64.powf((value(747) + value(749) - 15. * ducked) / 20.);
-    if level.is_finite() { level.clamp(0., 1.) } else { 1. }
+    let level = 20. * value(83).max(1e-6).log10() + value(747) + value(749);
+    let level = if level.is_finite() { level } else { 0. };
+    // Ours is never louder than what went in: what it would be over that, the
+    // ducking takes off first.
+    let over = level.clamp(0., ducked);
+    let from = if ducked > 0. {
+        FROM_DB + DUCK_OVER_DB * over / ducked
+    } else {
+        FROM_DB
+    };
+    [
+        ("main_level", 10_f64.powf(level.min(0.) / 20.)),
+        ("duck_depth", ducked - over),
+        ("duck_from", from),
+    ]
 }
 
 fn decode(data: &[u8]) -> Option<(f64, f64, f64, Option<f64>)> {
@@ -120,7 +139,7 @@ pub(super) fn carry(bytes: &[u8], new: &mut Block) -> String {
     }
     if value(82) == 1. {
         new.params.insert("taps".into(), 1.);
-        new.params.insert("main_level".into(), main_level(value));
+        new.params.extend(loudness(value).map(|(k, v)| (k.to_owned(), v)));
     }
     let time = ms.min(4000.);
     let feedback = fb.min(1.1);
@@ -146,7 +165,7 @@ pub(super) fn carry(bytes: &[u8], new: &mut Block) -> String {
         format!("Free time {time:.1} ms")
     };
     format!(
-        "{timing}, feedback {:.1}%, mix {:.1}% (unity at center), {filters} loop filters with slope, resonance and pan, crossfeed, polarity and level · original only: time and feedback pan, offset, read mode, additional taps, filter styles, effects, ducking (its average is in the level), modulation, MIDI and routing",
+        "{timing}, feedback {:.1}%, mix {:.1}% (unity at center), {filters} loop filters with slope, resonance and pan, crossfeed, polarity, level and ducking · original only: time and feedback pan, offset, read mode, additional taps, filter styles, effects, other modulation, MIDI and routing",
         feedback * 100.,
         mix * 100.
     )
@@ -203,7 +222,8 @@ mod tests {
         assert_eq!(level(&[]), 1.);
         assert!((level(&[(747, -6.), (749, 2.)]) - 0.631).abs() < 0.001);
         assert_eq!(level(&[(749, 4.)]), 1., "never louder than ours goes");
-        // Two envelopes, one on the input and one on the repeats: 11 dB.
+        // Two envelopes, one on the input and one on the repeats: 12 dB, of
+        // which 2 go for the level ours hasn't.
         let ducked = [
             (749, 2.),
             (756, 2.),
@@ -216,11 +236,20 @@ mod tests {
             (765, 1.),
             (766, 85.),
         ];
-        assert!((level(&ducked) - 0.36).abs() < 0.005);
+        let p = carried(&ducked).params;
+        assert_eq!(p["main_level"], 1.);
+        assert!((p["duck_depth"] - 9.94).abs() < 0.05, "{}", p["duck_depth"]);
+        assert!((p["duck_from"] + 44.).abs() < 0.05, "{}", p["duck_from"]);
+        let mut quiet = ducked;
+        quiet[0].1 = -4.;
+        let p = carried(&quiet).params;
+        assert!((p["main_level"] - 0.631).abs() < 0.001);
+        assert_eq!(p["duck_from"], -48.);
         let mut upward = ducked;
         upward[4].1 = 0.;
         upward[8].1 = 0.;
         assert_eq!(level(&upward), 1.);
+        assert_eq!(carried(&upward).params["duck_depth"], 0.);
         assert!(!carried(&[(82, 0.)]).params.contains_key("main_level"));
     }
 
