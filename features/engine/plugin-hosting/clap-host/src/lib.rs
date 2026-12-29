@@ -186,7 +186,9 @@ impl ClapHost {
             let given = state.give_audio(instance)?;
             let (sender, receiver) = architect::rt::commands::<ParameterIn>(QUEUE);
             for value in &given.waiting {
-                let _ = sender.send(*value);
+                if sender.send(*value).is_ok() && value.at == 0 {
+                    given.link.immediate.store(true, Ordering::Release);
+                }
             }
             let (producer, consumer) = rtrb::RingBuffer::new(QUEUE);
             *lock(&given.link.queue) = Some(sender);

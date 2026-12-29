@@ -286,18 +286,22 @@ pub fn ruler_range(from_x: f64, to_x: f64, pixels_per_second: f64, grid: Option<
 /// ([`ruler_range`]) becomes the loop range and the time selection with
 /// it. Never a seek: the playhead stays where it is. Nothing for a click.
 pub fn loop_drag(from_x: f64, to_x: f64, pixels_per_second: f64, grid: Option<f64>) -> Vec<Edit> {
-    ruler_range(from_x, to_x, pixels_per_second, grid).map_or_else(Vec::new, |range| {
-        // Logic's cycle area: dragging a range there loops it.
-        vec![
-            TimelineAction::SetTimeSelection { range: Some(range) }.into(),
-            TransportAction::SetLoopRange {
-                start: range.start,
-                end: range.end,
-            }
-            .into(),
-            TransportAction::SetLooping { on: true }.into(),
-        ]
-    })
+    ruler_range(from_x, to_x, pixels_per_second, grid).map_or_else(Vec::new, looped)
+}
+
+/// `range` looped, and the time selection with it: a stretch dragged across
+/// the ruler (Logic's cycle area), a section picked from its menu.
+#[must_use]
+pub fn looped(range: timeline::Range) -> Vec<Edit> {
+    vec![
+        TimelineAction::SetTimeSelection { range: Some(range) }.into(),
+        TransportAction::SetLoopRange {
+            start: range.start,
+            end: range.end,
+        }
+        .into(),
+        TransportAction::SetLooping { on: true }.into(),
+    ]
 }
 
 /// The arrangement's surface scrolled to `left`, `top` pixels (the wheel,

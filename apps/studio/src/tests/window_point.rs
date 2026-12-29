@@ -204,6 +204,35 @@ fn the_title_bars_tempo_is_dragged_up_by_an_agents_pointer() {
     assert_eq!(tempo_now(), 120.0, "the drag is one step");
 }
 
+/// A soloed track out of sight silences the song: how many are soloed is said
+/// beside the transport, which stays where it is, and a press clears them.
+#[test]
+fn what_is_soloed_is_said_beside_the_transport_and_cleared_there() {
+    let (_room, cody) = person();
+    let (mut window, screen) = drawn(cody.clone(), "Session");
+    let clock = window.find("[data-title-clock]").expect("the transport");
+    assert!(window.find("[data-soloed]").is_none(), "nothing is soloed");
+    for id in [TrackId(1), TrackId(2)] {
+        window.in_runtime(|| screen.run_action(mixer::MixerAction::SetSolo { id, soloed: true }.into()));
+    }
+    window.settle(100.0);
+    let _ = window.pixels();
+    let (left, _, wide, _) = window.find("[data-soloed=\"2\"]").expect("both are said");
+    let panels = window.find("[data-title-button=editor]").expect("the panels' buttons");
+    let back = window.find("[data-title-button=back]").expect("the transport");
+    assert!(
+        left > panels.0 + panels.2 && left + wide < back.0,
+        "between the panels and the transport"
+    );
+    assert_eq!(window.find("[data-title-clock]"), Some(clock), "which stays where it is");
+    let out = std::path::Path::new(crate::tests::target_tmpdir()).join("toolbars");
+    std::fs::create_dir_all(&out).expect("a folder for the picture");
+    headless_window::write_png(&out.join("soloed.png"), &window.pixels()).expect("pictured");
+    gesture(&mut window, &screen, vec![press("[data-soloed]", 1), release()]);
+    assert!(!cody.borrow().project().mixer.soloing(), "cleared");
+    assert!(window.find("[data-soloed]").is_none(), "and gone");
+}
+
 /// The title bar's progress button (#1402): a press shows the progress
 /// bar and lights the button, a second hides it. The bar renders before
 /// the dock is built, and the button kept the dock it rendered with
@@ -213,6 +242,11 @@ fn the_progress_bars_button_shows_and_hides_it() {
     let lit = |window: &headless_window::Headless| window.find("[data-title-button=progress][data-lit=true]").is_some();
     let (_room, cody) = person();
     let (mut window, screen) = drawn(cody, "Session");
+    assert!(window.find("[data-title-button=mixer]").is_some(), "the panels' buttons are drawn");
+    assert!(
+        window.find("[data-title-button=fx]").is_none(),
+        "the effect chain has none: it's in the View menu"
+    );
     let top = |screen: &Screen| screen.dock().expect("the dock is built").space().edges.top.shown;
     assert_ne!(
         window.in_runtime(|| top(&screen)),
@@ -713,6 +747,37 @@ fn status_keeps_notices_reachable_and_opens_once_for_a_write_fault() {
     settle_layout(&mut window, 800.);
     assert!(!opened(&mut window));
     assert_eq!(window.find("[data-lanes=origin]").unwrap(), origin);
+}
+
+/// The status list opens over what was pressed for it, inside the window,
+/// and says which effects are off without another press.
+#[cfg(not(feature = "phone"))]
+#[test]
+fn the_status_list_opens_where_it_was_pressed_and_names_what_is_off() {
+    let (_room, person) = person();
+    let (mut window, mut screen) = drawn(person, "Edit");
+    window.in_runtime(|| {
+        screen.effects_not_running.set(vec![crate::effects_not_running::NotRunning {
+            name: "EQ".into(),
+            why: "not on this computer".into(),
+            on: vec!["Bass".into()],
+        }]);
+    });
+    settle_layout(&mut window, 100.);
+    let bar = window.find("[data-testid=status-bar]").unwrap();
+    let wide = bar.2;
+    let presses = [(wide * 0.5, wide * 0.5 - 280.), (20., 0.), (wide - 300., wide - 580.)];
+    for (n, (x, left)) in presses.into_iter().enumerate() {
+        let (now, at) = (200. + n as f64 * 400., (x, bar.1 + 11.));
+        click_pixel(&mut window, at, now);
+        settle_layout(&mut window, now + 100.);
+        let list = window.find("[data-testid=status-list]").expect("open");
+        assert!((list.0 - left).abs() < 1.5, "pressed at {x}: {list:?}");
+        assert!(window.find("[data-listed=effects-not-running]").is_some(), "named");
+        click_pixel(&mut window, at, now + 200.);
+        settle_layout(&mut window, now + 300.);
+        assert!(!window.in_runtime(|| *screen.status.open.peek()));
+    }
 }
 
 /// The bar's readings stay where they are when a track is armed (the

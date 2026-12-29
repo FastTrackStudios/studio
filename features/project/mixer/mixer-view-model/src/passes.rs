@@ -45,13 +45,13 @@ pub fn control_rows(song: &ProjectState, id: mixer::StripId, control: crate::hit
     envelope_rows(song, Address::new(holder, name))
 }
 
+/// The rows of one parameter's envelope. One that has none is automated in
+/// one press: its lane made, shown and armed as one step, so the next move
+/// of the control while the song plays is written.
 pub fn envelope_rows(song: &ProjectState, address: Address) -> Vec<Row> {
     let Some(lane) = song.automation.on(&address) else {
-        return vec![Row::Pick {
-            label: "Show envelope".into(),
-            checked: false,
-            edit: toggle(song, address),
-        }];
+        let new_id = free(song);
+        return vec![pick("Automate".into(), Action::Automate { address, new_id })];
     };
     let id = lane.id;
     let mut rows = vec![Row::Heading("Automation".into())];
@@ -87,6 +87,15 @@ pub fn envelope_rows(song: &ProjectState, address: Address) -> Vec<Row> {
     rows
 }
 
+/// The first number no envelope has.
+fn free(song: &ProjectState) -> EnvelopeId {
+    let mut id = EnvelopeId(1);
+    while song.automation.get(id).is_some() {
+        id.0 += 1;
+    }
+    id
+}
+
 fn toggle(song: &ProjectState, target: Address) -> Edit {
     let action = if let Some(lane) = song.automation.on(&target) {
         Action::ShowEnvelope {
@@ -94,14 +103,10 @@ fn toggle(song: &ProjectState, target: Address) -> Edit {
             visible: !lane.visible,
         }
     } else {
-        let mut id = EnvelopeId(1);
-        while song.automation.get(id).is_some() {
-            id.0 += 1;
-        }
         Action::AddEnvelope {
             envelope: Envelope {
                 visible: true,
-                ..Envelope::new(id, target)
+                ..Envelope::new(free(song), target)
             },
         }
     };
@@ -127,6 +132,7 @@ pub fn on_master(song: &ProjectState, edit: &Edit) -> bool {
     let target = match action {
         Action::ShowEnvelope { id, .. } => song.automation.get(*id).map(|lane| &lane.target),
         Action::AddEnvelope { envelope } => Some(&envelope.target),
+        Action::Automate { address, .. } => Some(address),
         _ => None,
     };
     target.and_then(|address| song.mode_owner(address)) == Some(automation::ModeOwner::Master)
@@ -138,6 +144,7 @@ pub fn reveal(edit: &Edit) -> Option<bool> {
     match edit {
         Edit::Project(project::ProjectAction::Automation(Action::ShowEnvelope { visible, .. })) => Some(*visible),
         Edit::Project(project::ProjectAction::Automation(Action::AddEnvelope { envelope })) if envelope.visible => Some(true),
+        Edit::Project(project::ProjectAction::Automation(Action::Automate { .. })) => Some(true),
         _ => None,
     }
 }
@@ -268,7 +275,7 @@ mod tests {
         use crate::hit::Control;
         let mut song = ProjectState::from_parts([track::Track::new(VOX, "Vox")], []);
         let pan = address(VOX, strip::PAN);
-        for name in ["Show envelope", "Arm", "Bypass", "Remove envelope"] {
+        for name in ["Automate", "Arm", "Bypass", "Remove envelope"] {
             let edit = control_rows(&song, VOX.into(), Control::Pan, None)
                 .into_iter()
                 .find_map(|row| match row {
@@ -279,6 +286,22 @@ mod tests {
             song = apply(&song, edit);
             assert_eq!(song.automation.on(&pan).is_some(), name != "Remove envelope");
             assert!(song.automation.on(&address(VOX, strip::VOLUME)).is_none());
+        }
+    }
+
+    #[test]
+    fn a_control_is_automated_in_one_press_and_its_lane_comes_up() {
+        let song = ProjectState::from_parts([track::Track::new(VOX, "Vox")], []);
+        for (id, master) in [(VOX.into(), false), (mixer::StripId::MASTER, true)] {
+            let rows = control_rows(&song, id, crate::hit::Control::Fader, None);
+            let [Row::Pick { label, edit, .. }] = &rows[..] else {
+                panic!("one row: {rows:?}")
+            };
+            assert_eq!(label, "Automate");
+            assert_eq!((reveal(edit), on_master(&song, edit)), (Some(true), master));
+            let after = apply(&song, edit.clone());
+            let lane = &after.automation.envelopes()[0];
+            assert!(lane.visible && lane.armed && lane.points.is_empty());
         }
     }
 

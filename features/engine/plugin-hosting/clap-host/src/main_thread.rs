@@ -132,6 +132,7 @@ pub(crate) struct Hosted {
     pub bundle: PathBuf,
     pub instance: PluginInstance<Host>,
     pub notices: Arc<Notices>,
+    flush_since: Option<Instant>,
     pub link: Arc<Link>,
     pub ports: Ports,
     pub lifecycle: Lifecycle,
@@ -290,6 +291,7 @@ impl State {
                 bundle: bundle.to_path_buf(),
                 instance,
                 notices,
+                flush_since: None,
                 link: Arc::clone(&link),
                 ports,
                 lifecycle: Lifecycle::Inactive,
@@ -594,6 +596,7 @@ impl State {
 
     pub fn save_state(&mut self, instance: InstanceId) -> Result<Vec<u8>, PluginError> {
         let hosted = self.hosted(instance)?;
+        answer_flush(hosted, true)?;
         let mut handle = hosted.instance.plugin_handle();
         let state = handle.get_extension::<PluginState>().ok_or(PluginError::BadState {
             why: "it keeps no state".into(),
@@ -700,10 +703,7 @@ impl State {
             if Notices::take(&notices.callback) {
                 hosted.instance.call_on_main_thread_callback();
             }
-            if notices.flush.load(Ordering::Acquire) && !hosted.link.active.load(Ordering::Acquire) {
-                Notices::take(&notices.flush);
-                flush(hosted, None);
-            }
+            let _ = answer_flush(hosted, false);
             if Notices::take(&notices.latency) && hosted.link.active.load(Ordering::Acquire) {
                 refresh_latency(hosted);
             }
@@ -950,6 +950,124 @@ fn clap_window(parent: ParentWindow) -> Window<'static> {
         ParentWindow::Cocoa { view } => Window::from_cocoa_nsview(view as *mut std::ffi::c_void),
         ParentWindow::Win32 { window } => Window::from_win32_hwnd(window as *mut std::ffi::c_void),
     }
+}
+
+/// Give a running device time to take the gesture in its ordinary block.
+/// Save cannot defer to the next host tick if the transport has stopped.
+fn answer_flush(hosted: &mut Hosted, saving: bool) -> Result<(), PluginError> {
+    let requested = hosted.notices.flush.load(Ordering::Acquire);
+    if !hosted.link.active.load(Ordering::Acquire) {
+        if requested && Notices::take(&hosted.notices.flush) {
+            flush(hosted, None);
+        }
+        return Ok(());
+    }
+    let pending = hosted.link.immediate.load(Ordering::Acquire) || hosted.waiting.iter().any(|value| value.at == 0);
+    if !(requested || saving && pending) {
+        hosted.flush_since = None;
+        return Ok(());
+    }
+    let grace = match hosted.lifecycle {
+        Lifecycle::Processing { rate, max_frames } if hosted.out && rate > 0 => {
+            Duration::from_secs_f64(f64::from(max_frames) / f64::from(rate)).min(Duration::from_millis(100)) + TICK
+        }
+        _ => Duration::ZERO,
+    };
+    let remaining = grace.saturating_sub(hosted.flush_since.get_or_insert_with(Instant::now).elapsed());
+    if !saving && !remaining.is_zero() {
+        return Ok(());
+    }
+    let Some(params) = hosted.instance.plugin_handle().get_extension::<PluginParams>() else {
+        return Ok(());
+    };
+    // An activated instance needs a symbolic CLAP audio thread, distinct
+    // from the main thread. Only its owner can run flush_active or process.
+    let link = &hosted.link;
+    let notices = &hosted.notices;
+    let audio = &mut hosted.audio;
+    let waiting = &mut hosted.waiting;
+    let changes = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("CLAP flush".into())
+            .spawn_scoped(scope, move || {
+                crate::handlers::mark_audio_thread();
+                let mut input = EventBuffer::with_capacity(16);
+                let mut output = EventBuffer::with_capacity(32);
+                let mut put = |value: ParameterIn| {
+                    input.push(&ParamValueEvent::new(
+                        0,
+                        ClapId::new(value.id),
+                        Pckn::match_all(),
+                        value.value,
+                        Cookie::empty(),
+                    ));
+                };
+                if let Some(processor) = audio {
+                    waiting.retain(|value| {
+                        if value.at == 0 {
+                            put(*value);
+                        }
+                        value.at != 0
+                    });
+                    Notices::take(&notices.flush);
+                    params.flush_active(&mut processor.plugin_handle(), &input.as_input(), &mut output.as_output());
+                } else {
+                    if !remaining.is_zero() {
+                        std::thread::park_timeout(remaining);
+                    }
+                    if !notices.flush.load(Ordering::Acquire) && !link.immediate.load(Ordering::Acquire) {
+                        return Some(Vec::new());
+                    }
+                    // A block already running gets to finish. Only the save
+                    // worker waits. A busy processor is retried next tick.
+                    let until = Instant::now() + TICK;
+                    let mut active = loop {
+                        if let Some(active) = link.parked.take() {
+                            break active;
+                        }
+                        if !saving || Instant::now() >= until {
+                            return None;
+                        }
+                        std::thread::yield_now();
+                    };
+                    // A rebuilt plug-in may be waiting for its first block.
+                    if !active.audio.access_shared_handler(|shared| Arc::ptr_eq(&shared.notices, notices)) {
+                        link.parked.store(Some(active));
+                        return None;
+                    }
+                    let asked = Notices::take(&notices.flush);
+                    if Notices::take(&link.immediate) {
+                        active.later.reverse();
+                        for _ in 0..link::QUEUE {
+                            let Some(value) = active.values.pop() else { break };
+                            if value.at == 0 {
+                                put(value);
+                            } else {
+                                active.later.push(value);
+                            }
+                        }
+                        active.later.reverse();
+                    }
+                    if asked || input.iter().next().is_some() {
+                        params.flush_active(&mut active.audio.plugin_handle(), &input.as_input(), &mut output.as_output());
+                    }
+                    link.parked.store(Some(active));
+                }
+                Some(output.iter().filter_map(ParameterOut::of).collect::<Vec<_>>())
+            })
+            .ok()?
+            .join()
+            .ok()?
+    })
+    .ok_or(PluginError::StillProcessing)?;
+    hosted.flush_since = None;
+    for change in changes {
+        if let ParameterOut::Value(id, value) = change {
+            link.remember(id, value);
+        }
+        link.note(change);
+    }
+    Ok(())
 }
 
 /// CLAP's `params.flush` on the main thread (inactive): `value` in, and
