@@ -190,6 +190,12 @@ fn native_items(rows: &[components::MenuRow], first: usize) -> Vec<MenuItem> {
                 checked: *checked,
                 enabled: *enabled,
             },
+            MenuRow::Dotted { label, checked, .. } => MenuItem::Check {
+                id: n.to_string(),
+                label: label.clone(),
+                checked: *checked,
+                enabled: true,
+            },
             MenuRow::Info { label, value } => MenuItem::Action {
                 id: n.to_string(),
                 label: format!("{label}:  {value}"),
