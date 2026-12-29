@@ -548,6 +548,10 @@ fn a_strip_counts_its_effects_and_its_plus_adds_one() {
         "saturation",
         "transient",
         "limiter",
+        "eq",
+        "comp",
+        "gate",
+        "saturation",
         "delay",
     ];
     for effect in effects {
@@ -566,7 +570,7 @@ fn a_strip_counts_its_effects_and_its_plus_adds_one() {
         let node = doc.query_selector("[data-fx-all]").expect("a selector").expect("a count");
         doc.get_node(node).expect("there").text_content()
     };
-    assert_eq!(count_says, "8 FX ▾");
+    assert_eq!(count_says, "12 FX ▾");
     let (plus, count) = (window.find(&add).expect("a plus"), window.find(&all).expect("a count"));
     assert!(plus.0 + plus.2 <= count.0 + 0.5, "side by side: {plus:?}, {count:?}");
 
@@ -593,7 +597,7 @@ fn a_strip_counts_its_effects_and_its_plus_adds_one() {
     click(&mut window, &add, 700.0);
     click(&mut window, "[data-menu-item=EQ]", 800.0);
     settle(&mut window, 900.0);
-    assert_eq!(mixer_view_model::fx_rows(&cody.borrow().project(), kick).len(), 9, "one more");
+    assert_eq!(mixer_view_model::fx_rows(&cody.borrow().project(), kick).len(), 13, "one more");
 }
 
 /// Where an effect's window goes, with plain numbers: right of its strip,
