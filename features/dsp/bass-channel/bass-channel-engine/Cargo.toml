@@ -12,6 +12,7 @@ kind = "impl"
 [dependencies]
 bass-channel.workspace = true
 bass-channel-dsp.workspace = true
+dsp-core.workspace = true
 amp-sim-dsp.workspace = true
 parameters.workspace = true
 serde_json.workspace = true
