@@ -61,6 +61,7 @@ pub mod rack;
 pub mod rides;
 pub mod sends;
 pub mod staging;
+pub mod tip;
 pub mod transfer;
 
 /// The send a strip shows: where the last one made goes, and its level.

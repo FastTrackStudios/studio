@@ -192,6 +192,9 @@ pub fn MixerPanel(
     let width = super::strip::strip_width(&look);
     let hover = use_hook(mixer_canvas::Hover::new);
     let mut hovered = use_signal(|| 0u64);
+    // What the control under the pointer is ([`tip`]): nothing once it's
+    // pressed or the strips roll under it, until the pointer is on another.
+    let mut tip = use_signal(|| None::<super::told::Words>);
     let shown: Vec<(Track, bool, bool)> = track_list
         .iter()
         .enumerate()
@@ -749,6 +752,7 @@ pub fn MixerPanel(
             // takes every press, move and wheel.
             div {
                 "data-pointer-capture": "strips",
+                "data-tips": "",
                 style: "position:relative; flex:1 1 0; min-height:0; overflow:{cut};",
                 onresize: move |evt| {
                     if let Ok(size_box) = evt.get_content_box_size()
@@ -775,6 +779,7 @@ pub fn MixerPanel(
                     let (view_w, wheel) = (view_w.clone(), wheel.clone());
                     move |evt: WheelEvent| {
                         evt.prevent_default();
+                        tip.set(None);
                         let lines = match evt.delta() {
                             dioxus::html::geometry::WheelDelta::Lines(lines) => lines.y + lines.x,
                             dioxus::html::geometry::WheelDelta::Pixels(px) => (px.y + px.x) / WHEEL_PX,
@@ -784,16 +789,23 @@ pub fn MixerPanel(
                     }
                 },
                 onmousemove: {
-                    let (under, scroll, shown, hover) = (under.clone(), scroll.clone(), shown.clone(), hover.clone());
+                    let (under, scroll, shown, hover, canvas_strips) =
+                        (under.clone(), scroll.clone(), shown.clone(), hover.clone(), canvas_strips.clone());
                     let (tools, aimed) = (tools.clone(), aimed.clone());
                     move |evt: MouseEvent| {
                         // Where on the surface (its canvas has the same
                         // coordinates): the strips' coordinates, scrolled.
                         let on = evt.element_coordinates();
                         let (x, y) = (on.x + scroll.get(), on.y);
-                        hover.set(under(x, y).and_then(|(index, name, _)| Some((shown.get(index)?.0.guid.clone(), Control::named(name.as_deref()?)?.name()))));
+                        let aimed_at = under(x, y).and_then(|(index, name, _)| Some((index, Control::named(name.as_deref()?)?)));
+                        hover.set(aimed_at.and_then(|(index, area)| Some((shown.get(index)?.0.guid.clone(), area.name()))));
                         if *hovered.peek() != hover.changes() {
                             hovered.set(hover.changes());
+                            let open = list_open.peek().is_some() || typing.peek().is_some() || choosing_input.peek().is_some();
+                            tip.set(aimed_at.filter(|_| !open).and_then(|(index, area)| {
+                                let strip = canvas_strips.strips.get(index)?;
+                                strip_tip(&shown.get(index)?.0, area, strip, &aimed.borrow(), scroll.get())
+                            }));
                         }
                         // The tool hears where the pointer is (no button
                         // held: a drag's moves are its own): Enter types there.
@@ -845,6 +857,7 @@ pub fn MixerPanel(
                         let client = evt.client_coordinates();
                         surface_top.set(client.y - on.y);
                         origin.set((client.x - on.x, client.y - on.y));
+                        tip.set(None);
                         let at = tool::Point { x: on.x + scroll.get(), y: on.y };
                         let button = if evt.trigger_button() == Some(dioxus::html::input_data::MouseButton::Secondary) { tool::Button::Right } else { tool::Button::Left };
                         let raw = tool_host::host::Raw::Down { at, held: held_of(evt.modifiers()), button, clicks: 1 };
@@ -886,6 +899,7 @@ pub fn MixerPanel(
                     },
                     style: "position:absolute; left:0; top:0; right:0; bottom:0;",
                 }
+                super::told::Told { words: tip }
                 // Where the strips' box is, unmoved by the scroll: what the
                 // published geometry is placed against.
                 div { "data-strips": "origin", "data-geometry": "mixer", style: "position:absolute; left:0; top:0; right:0; bottom:0; pointer-events:none;" }
@@ -1319,6 +1333,18 @@ fn hash_of(text: &str) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut hasher);
     hasher.finish()
+}
+
+/// What a pointer resting on control `on` of `track` is told, and its box on
+/// the surface, the strips rolled by `scroll`. A name is said when `drawn`
+/// had to cut it.
+fn strip_tip(track: &Track, on: Control, drawn: &mixer_canvas::Strip, placed: &tool::Geometry, scroll: f64) -> Option<super::told::Words> {
+    let says = match on {
+        Control::Name => (drawn.values.text_of("track.label")? != track.name).then(|| track.name.clone())?,
+        on => mixer_view_model::tip::tip(on, track)?,
+    };
+    let at = placed.get(&format!("strip:{}@{}", track.guid, on.name()))?.rect;
+    Some((says, [at.x - scroll, at.y, at.w, at.h]))
 }
 
 /// What the mixer publishes of what it draws: each strip (`strip:<guid>`,
