@@ -11,6 +11,8 @@ kind = "impl"
 
 [dependencies]
 audio.workspace = true
+# Nothing is made where a drive goes that isn't connected.
+connected-drives.workspace = true
 rtrb.workspace = true
 render.workspace = true
 track.workspace = true

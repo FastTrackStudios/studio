@@ -741,6 +741,8 @@ impl Engine {
                         effects::Unmade::Host {
                             error: PluginError::NoSuchPlugin { .. },
                         } => "not on this computer".to_owned(),
+                        // Its name is beside it wherever this is said.
+                        effects::Unmade::Failed { why, .. } => why.clone(),
                         why => why.to_string(),
                     },
                 )),

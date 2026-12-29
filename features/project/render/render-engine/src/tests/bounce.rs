@@ -191,6 +191,18 @@ fn parts_left_by_an_app_that_went_are_taken_away_and_nothing_else_is() {
 }
 
 #[test]
+fn nothing_is_made_where_a_drive_goes_that_isnt_connected() {
+    let gone = Path::new("/mnt/A drive that never was/Renders");
+    let why = "The drive “A drive that never was” isn’t connected: /mnt/A drive that never was/Renders";
+    let bounces = bounces();
+    let refused = bounces.start(vec![song("One")], asked(), gone.to_path_buf()).unwrap_err();
+    assert!(refused.to_string().contains(why), "{refused}");
+    let refused = crate::files::write(&gone.join("Mix.wav"), &[0.0; 8], asked().format(RATE)).unwrap_err();
+    assert!(refused.to_string().contains(why), "{refused}");
+    assert!(!gone.exists());
+}
+
+#[test]
 fn a_name_taken_during_the_bounce_is_never_overwritten() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("Mix.wav");
