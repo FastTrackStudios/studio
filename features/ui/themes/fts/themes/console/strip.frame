@@ -42,7 +42,7 @@
         <Text name="Small auto" w=28 h=12 y=15 size=8 text-align="center" fill="#a1a1aa">Auto</Text>
         <Text name="Small mode" w=28 h=13 y=26 size=9 text-align="center" bind:text="track.automation" bind:fill="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : #d4d4d8)))))"></Text>
       </Frame>
-      <Frame name="@trim" x=56 y=52 w=28 h=42 bind:visible="h < 480 && w >= 84 && track.trim_label != \"\"" fill="#17171b">
+      <Frame name="@trim" x=56 bind:x="(w >= 172 ? 86 : w) - 30" y=52 w=28 h=42 bind:visible="h < 480 && w >= 84 && track.trim_label != \"\"" fill="#17171b">
         <Vector name="Small gain mark" x=8 y=4 w=12 h=10 geometry="M 1.5 9 A 5 5 0 1 1 10.5 9 M 6 6 L 8.5 3" stroke-weight=1.2 stroke="#a1a1aa" />
         <Text name="Trim" w=28 h=12 y=15 size=8 text-align="center" fill="#a1a1aa">Gain</Text>
         <Text name="Gain" w=28 h=13 y=26 size=9 text-align="center" bind:text="track.trim_label" fill="#d4d4d8"></Text>

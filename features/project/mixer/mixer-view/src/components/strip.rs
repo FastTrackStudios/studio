@@ -723,6 +723,37 @@ mod tests {
         }
     }
 
+    /// At every size a strip is given, no control is over another.
+    #[test]
+    fn a_strips_controls_are_apart_at_every_width_and_height() {
+        let look = ::theme::Look::fts();
+        let mut track = Track::new(track::TrackId(1), 0, "Kick");
+        track.send = Some(to_the_verb());
+        track.record_input = Some(mixer::Input::Audio { channel: 2 });
+        for (width, armed) in [86.0, 96.0, 108.0, 120.0]
+            .into_iter()
+            .flat_map(|width| [(width, false), (width, true)])
+        {
+            track.armed = armed;
+            for height in [240.0, 300.0, 340.0, 371.0, 479.0, 480.0, 600.0, 900.0] {
+                let values = strip_values(&look, &track, (width, height), Levels::default(), None);
+                let places = look.pages.places(STRIP, (f64::from(width), f64::from(height)), &values);
+                assert!(places.target("mute").is_some() && places.target("fader").is_some());
+                for (n, (one, a)) in places.targets.iter().enumerate() {
+                    for (other, b) in &places.targets[n + 1..] {
+                        // (The clip light is the head of the fader's way.)
+                        let within = ["clip", "fader"].contains(&one.as_str()) && ["clip", "fader"].contains(&other.as_str());
+                        let shared = a.intersect(*b);
+                        assert!(
+                            within || shared.width() <= 1.0 || shared.height() <= 1.0,
+                            "{width} by {height}, armed {armed}: @{one} {a:?} and @{other} {b:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     /// The input is named on a tall strip and dropped on a short one (FTS's
     /// strip, REAPER's shape): the page laid out at the height it's given.
     #[test]
