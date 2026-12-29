@@ -680,7 +680,7 @@ fn the_delay_shows_its_pro() {
 
 #[test]
 fn the_delays_time_l_is_its_pictures_time() {
-    a_new_block_shows_its_pro_and_a_knob_writes("delay", "delay/time", "time_l", "delay-pro-time.png");
+    a_new_block_shows_its_pro_and_a_knob_writes("delay", "delay/div_l", "div_l", "delay-pro-time.png");
 }
 
 #[test]
@@ -923,11 +923,7 @@ fn a_picker_offers_the_accepted_files_by_name() {
 #[test]
 fn the_pictures_follow_the_knobs() {
     let library = library();
-    // The delay Pro: its picture's feedback and mix in 0…1 from the knobs'
-    // parameters, its family from the machine.
     let pro = view::shown(&library, "delay", None).unwrap();
-    let face = &pro.face;
-    let at = |held: &Held, address: &str| face.values(held).into_iter().find(|(a, _)| a == address).map(|(_, v)| v);
     let tape = delay::profiles::PROFILES.iter().position(|p| p.id == "tape").unwrap() as f64;
     let held: Held = [
         ("feedback".to_string(), 0.9),
@@ -936,9 +932,6 @@ fn the_pictures_follow_the_knobs() {
     ]
     .into_iter()
     .collect();
-    assert_eq!(at(&held, "delay/feedback_picture"), Some(0.9));
-    assert_eq!(at(&held, "delay/mix_picture"), Some(0.25));
-    assert_eq!(at(&held, "delay/family_picture"), Some(1.0), "tape draws as the tape family");
     let mut panel = PanelSurface::new(Arc::clone(pro));
     panel.show(&held);
     shot(&mut panel, "delay-pro-feedback-high.png");
@@ -964,6 +957,8 @@ fn the_pictures_follow_the_knobs() {
         "the picture's time isn't listed as unconnected"
     );
 }
+
+mod delay_lane;
 
 /// Enter types into the control last touched, or else the first that
 /// writes the engine; the power switch takes no typed value.
@@ -1094,9 +1089,9 @@ fn the_delays_picture_and_a_typed_note_follow_the_hosts_tempo() {
         .map(|(k, v)| (k.to_string(), v))
         .collect()
     };
-    assert_eq!(at(&song(90.0), "delay/time_picture"), Some(500.0));
-    assert_eq!(at(&song(90.0), "delay/bpm_picture"), Some(90.0));
-    assert_eq!(at(&song(150.0), "delay/time_picture"), Some(300.0));
+    assert_eq!(at(&song(90.0), "delay/ms_left"), Some(500.0));
+    assert_eq!(at(&song(90.0), "delay/beats_left"), Some(0.75));
+    assert_eq!(at(&song(150.0), "delay/ms_left"), Some(300.0));
     // A synced note is the same share of a beat at any tempo, so its
     // picture is too; a free time sits against the song's beat grid.
     let free = |bpm: f64| -> Held {
@@ -1111,7 +1106,7 @@ fn the_delays_picture_and_a_typed_note_follow_the_hosts_tempo() {
     shot(&mut panel, "delay-pro-free-at-150.png");
     panel.show(&song(150.0));
     // A quarter note typed on the free time, at the song's 150: 400 ms.
-    let typed = panel.typed("delay/time", "1/4").unwrap();
+    let typed = panel.typed("delay/time_l", "1/4").unwrap();
     assert_eq!(
         typed,
         vec![Change::Parameter {
@@ -1122,7 +1117,7 @@ fn the_delays_picture_and_a_typed_note_follow_the_hosts_tempo() {
     // No tempo from the host: 120.
     panel.show(&Held::new());
     assert_eq!(
-        panel.typed("delay/time", "1/4").unwrap(),
+        panel.typed("delay/time_l", "1/4").unwrap(),
         vec![Change::Parameter {
             id: "time_l".into(),
             value: 500.0

@@ -570,7 +570,33 @@ pub const FILES: &[(&str, &[u8])] = &[
     ),
     ("delay/oil-can/face.styx", include_bytes!("../factory/delay/oil-can/face.styx")),
     ("delay/pro/face.frame", include_bytes!("../factory/delay/pro/face.frame")),
+    (
+        "delay/pro/face.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/delay/pro/face.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "delay/pro/face.frame.assets/manifest.json",
+        include_bytes!("../factory/delay/pro/face.frame.assets/manifest.json"),
+    ),
     ("delay/pro/face.styx", include_bytes!("../factory/delay/pro/face.styx")),
+    ("delay/pro/strip.frame", include_bytes!("../factory/delay/pro/strip.frame")),
+    (
+        "delay/pro/strip.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/delay/pro/strip.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "delay/pro/strip.frame.assets/manifest.json",
+        include_bytes!("../factory/delay/pro/strip.frame.assets/manifest.json"),
+    ),
+    ("delay/pro/tablet.frame", include_bytes!("../factory/delay/pro/tablet.frame")),
+    (
+        "delay/pro/tablet.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/delay/pro/tablet.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "delay/pro/tablet.frame.assets/manifest.json",
+        include_bytes!("../factory/delay/pro/tablet.frame.assets/manifest.json"),
+    ),
     ("delay/reverse/face.frame", include_bytes!("../factory/delay/reverse/face.frame")),
     (
         "delay/reverse/face.frame.assets/f0d52c2f97abf8af7d0a0f182a071cf8f9edc91f74a4e7535bef91996296917c.wgsl",

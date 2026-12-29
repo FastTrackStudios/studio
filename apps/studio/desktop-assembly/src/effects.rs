@@ -738,7 +738,14 @@ fn built_in(
                 }) as effect_making::EffectFeeds)
             }
         ),
-        "delay" => made!(delay_engine::Delay::new(making.rate, making.max_frames), collect),
+        "delay" => made!(
+            delay_engine::Delay::new(making.rate, making.max_frames),
+            collect,
+            |controller: &Arc<delay_engine::DelayController>| {
+                let controller = Arc::clone(controller);
+                Some(Arc::new(move || controller.feeds()) as effect_making::EffectFeeds)
+            }
+        ),
         "eq" => {
             let (controller, processor) = eq_engine::Eq::from_slot(&block.params, making.rate, making.max_frames);
             let label = if block.name.is_empty() {

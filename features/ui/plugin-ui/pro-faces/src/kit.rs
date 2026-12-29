@@ -95,6 +95,7 @@ impl Sheet {
             law: law.to_string(),
             range,
             synced: None,
+            beats: false,
         });
         address
     }
@@ -106,6 +107,16 @@ impl Sheet {
         let address = self.view(name, param, "@same", range);
         if let Some(view) = self.views.last_mut() {
             view.synced = Some((when.to_string(), is, note.to_string()));
+        }
+        address
+    }
+
+    /// [`Self::synced_view`] in quarter notes at the host's tempo, which a
+    /// handle can move: it sets the time, or the note nearest to it.
+    pub fn beats_view(&mut self, name: &str, param: &str, range: (f64, f64), synced: (&str, f64, &str)) -> String {
+        let address = self.synced_view(name, param, range, synced);
+        if let Some(view) = self.views.last_mut() {
+            view.beats = true;
         }
         address
     }

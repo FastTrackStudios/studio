@@ -6,7 +6,7 @@ use frame::document::proto::{NodeId, Scene, Size, TextAlign};
 
 use frame::surface::kit::draw;
 use frame::surface::proto::{
-    Axis, Binding, Control, ControlKind, CurveInput, CurveRef, EntryId, InputSource, PlotRange, PlotStyle, SlotRole,
+    Axis, Binding, Condition, Control, ControlKind, CurveInput, CurveRef, EntryId, InputSource, PlotRange, PlotStyle, SlotRole,
 };
 use frame::surface::widgets::Builder;
 
@@ -177,6 +177,66 @@ pub fn comp() -> Drawn {
                 lowest: true,
             });
             b.controls.insert(holder, control);
+        },
+    )
+}
+
+/// The delay's: a bar of its repeats, left up and right down, and its time.
+pub fn delay() -> Drawn {
+    use crate::eclipse_delay as own;
+    small(
+        "Delay in a strip",
+        "fts.delay.pro strip",
+        70.0,
+        |b, window, size| {
+            let (w, h) = (size.0 - 6.0, size.1 / 2.0 - 4.0);
+            let middle = size.1 / 2.0;
+            b.add(
+                window,
+                draw::rect("ground", 0.0, middle - 0.3, size.0, 0.6, draw::solid(&at(eclipse::WHITE, 0.14))),
+            );
+            b.add(
+                window,
+                draw::rect("sound", 5.0, 6.0, 1.6, size.1 - 12.0, draw::solid(&at(eclipse::BRIGHT, 0.7))),
+            );
+            for (name, turned) in [("left", false), ("right", true)] {
+                let mut half = draw::frame(name, 5.0, middle - if turned { 0.0 } else { h }, w, h);
+                if turned {
+                    (half.transform.d, half.transform.ty) = (-1.0, middle + h);
+                }
+                let half = b.add(window, half);
+                let mut curve = |series: &str, pens: &[(f64, &str, f64)]| {
+                    let holder = b.add(half, draw::frame(series, 0.0, 0.0, w, h));
+                    let bar = CurveInput::constant("show", 2.0);
+                    let mut control = own::repeats_line(own::repeats_inputs(w, bar), format!("{name}_{series}"));
+                    for (pen, colour, alpha) in pens {
+                        let paint = draw::solid(&at(colour, *alpha));
+                        let slot = if *pen > 0.0 {
+                            (SlotRole::Trace, eclipse::trace(b, holder, (w, h), None, Some((paint, *pen))))
+                        } else {
+                            (SlotRole::Area, eclipse::trace(b, holder, (w, h), Some(paint), None))
+                        };
+                        control = control.slot(slot.0, slot.1.0);
+                    }
+                    b.controls.insert(holder, control);
+                };
+                let look = own::LOOK;
+                curve("lit", &[(0.0, look.light, 0.45)]);
+                curve("stems", &[(4.0, look.light, 0.16), (1.7, look.pale, 0.95)]);
+            }
+        },
+        |b, root| {
+            for (address, note) in [("delay/time_l", false), ("delay/div_l", true)] {
+                let holder = b.add(root, draw::frame("time", 6.0, 78.0, W - 15.0, 16.0));
+                let light = set(10.0, 450.0, own::LOOK.pale, TextAlign::Right);
+                let value = eclipse::text(b, holder, "value", "", (W - 15.0, 8.0), 60.0, light);
+                let mut control = Control::new(ControlKind::Readout)
+                    .bound(Binding::param(address))
+                    .slot(SlotRole::Value, value.0);
+                let synced = Condition::on("delay/time_sync");
+                control.show_if = Some(if note { synced } else { synced.negated() });
+                b.controls.insert(holder, control);
+            }
         },
     )
 }

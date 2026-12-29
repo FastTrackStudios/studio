@@ -263,6 +263,9 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
                 seconds: unit == Some(Unit::Seconds),
             })
         });
+        if spec.beats && spec.synced.is_none() {
+            refuse(at("only a synced time is in beats".into()));
+        }
         match Checked::new(&spec.law) {
             Ok(law) => views.push(crate::face::View {
                 address: address.clone(),
@@ -270,6 +273,7 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
                 law,
                 range,
                 synced,
+                beats: spec.beats,
             }),
             Err(why) => refuse(at(why)),
         }
@@ -305,6 +309,13 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
             refuse(format!("it ignores \"{id}\", which {} hasn't got", schema.effect));
         }
     }
+    for id in &manifest.unheard {
+        if schema.parameter(id).is_none() {
+            refuse(format!("it leaves out \"{id}\", which {} hasn't got", schema.effect));
+        } else if written.contains(id.as_str()) {
+            refuse(format!("it leaves out \"{id}\", and a control writes it"));
+        }
+    }
     // A parameter without a control isn't refused: the effect got it after the
     // Pro was made. It's marked as a face's are ([`Face::pro_settings`]).
     if manifest.kind == PackageKind::Pro && !manifest.ignores.is_empty() {
@@ -321,9 +332,10 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
             reasons,
         });
     }
+    let left_out = |id: &str| manifest.ignores.iter().chain(&manifest.unheard).any(|i| i == id);
     let extras = schema
         .ids()
-        .filter(|id| !written.contains(*id) && !manifest.ignores.iter().any(|i| i == id) && selects.as_ref().is_none_or(|(p, _)| p != id))
+        .filter(|id| !written.contains(*id) && !left_out(id) && selects.as_ref().is_none_or(|(p, _)| p != id))
         .map(str::to_string)
         .collect();
     Ok(Face::new(
