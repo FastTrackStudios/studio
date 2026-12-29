@@ -211,14 +211,18 @@ pub fn SettingsWindow() -> Element {
     let on_audio = move |change: AudioChange| source.change(change);
     #[cfg(feature = "window")]
     let windows: Option<app_shell::ui::Windows> = try_use_context();
-    // Escape closes the window; a field and an open list take theirs first.
+    let close = use_callback(move |()| {
+        #[cfg(feature = "window")]
+        if let Some(windows) = &windows {
+            windows.0.close(&app_shell::WindowId::new(WINDOW));
+        }
+    });
+    // Its cross, Escape and Ctrl+W close the window; a field and an open
+    // list take their Escape first.
     let onkeydown = move |event: KeyboardEvent| {
-        if event.key() == Key::Named(NamedKey::Escape) {
+        if closes(&event.key(), event.modifiers()) {
             event.prevent_default();
-            #[cfg(feature = "window")]
-            if let Some(windows) = &windows {
-                windows.0.close(&app_shell::WindowId::new(WINDOW));
-            }
+            close.call(());
         }
     };
     rsx! {
@@ -229,7 +233,8 @@ pub fn SettingsWindow() -> Element {
                 let _ = event.set_focus(true).await;
             },
             onkeydown,
-            TitleStrip {}
+            window_parts::Parts {}
+            TitleStrip { onclose: close }
             div { style: "flex:1 1 0; min-height:0; display:flex;",
                 Settings { read, on_audio, section, view }
             }
@@ -237,21 +242,46 @@ pub fn SettingsWindow() -> Element {
     }
 }
 
-/// The strip along the window's top: its lights' room, its title, and a
-/// grip that moves the window (a double press zooms it).
+/// A key that closes the window: Escape, or Ctrl+W (⌘W on a Mac).
+fn closes(key: &Key, held: Modifiers) -> bool {
+    match key {
+        Key::Named(NamedKey::Escape) => true,
+        Key::Character(typed) => typed.eq_ignore_ascii_case("w") && (held.ctrl() || held.meta()),
+        _ => false,
+    }
+}
+
+/// A Mac draws its own lights on the window; elsewhere it has no frame, and
+/// the strip has the cross.
+const CROSS: bool = cfg!(all(feature = "window", not(target_os = "macos")));
+
+/// The strip along the window's top: its lights' room, its title, a grip
+/// that moves the window (a double press zooms it) and its cross.
 #[component]
-fn TitleStrip() -> Element {
+fn TitleStrip(onclose: EventHandler<()>) -> Element {
+    // As wide as the cross's own place: the title stays in the middle.
+    let left = if CROSS { 36 } else { 0 };
     let title = rsx! {
         div { style: "flex:1 1 0; min-width:0; height:{STRIP_H}px; display:flex; align-items:center; justify-content:center; \
                       font-size:13px; font-weight:600; color:{DIM};",
             "Settings"
         }
     };
-    let style = format!("flex:none; height:{STRIP_H}px; display:flex; border-bottom:1px solid {RULE}; background:{SIDEBAR};");
+    let style = format!("flex:1 1 0; min-width:0; height:{STRIP_H}px; display:flex; padding-left:{left}px; box-sizing:border-box;");
     #[cfg(feature = "window")]
-    return rsx! { app_shell::ui::DragArea { style, {title} } };
+    let grip = rsx! { app_shell::ui::DragArea { style, {title} } };
     #[cfg(not(feature = "window"))]
-    rsx! { div { style, {title} } }
+    let grip = rsx! { div { style, {title} } };
+    rsx! {
+        div { style: "flex:none; height:{STRIP_H}px; display:flex; align-items:center; border-bottom:1px solid {RULE}; background:{SIDEBAR};",
+            {grip}
+            if CROSS {
+                div { "data-settings-close": "", style: "flex:none; width:36px; display:flex; justify-content:center;",
+                    window_parts::Close { onpress: onclose }
+                }
+            }
+        }
+    }
 }
 
 /// Settings: the sections, and the chosen one's page.
@@ -1178,6 +1208,38 @@ mod tests {
         assert_eq!(search_page("Export", &matches_for("export"), Section::General), Section::Export);
         assert!(matches_for("unknown preference").is_empty());
         assert!(!field_matches("Input", ""));
+    }
+
+    #[test]
+    fn its_cross_escape_and_ctrl_w_close_the_window() {
+        let w = Key::Character("w".into());
+        assert!(closes(&Key::Named(NamedKey::Escape), Modifiers::empty()));
+        assert!(closes(&w, Modifiers::CONTROL) && closes(&w, Modifiers::META));
+        assert!(!closes(&w, Modifiers::empty()), "typed in a field");
+        #[component]
+        fn Strip() -> Element {
+            let shut = use_context::<Rc<Cell<u32>>>();
+            rsx! {
+                window_parts::Parts {}
+                div { style: "width:700px; height:120px; background:{GROUND}; font-family:{FONT};",
+                    TitleStrip { onclose: move |()| shut.set(shut.get() + 1) }
+                }
+            }
+        }
+        let shut = Rc::new(Cell::new(0));
+        let dom = VirtualDom::new(Strip).with_root_context(shut.clone());
+        let mut window = headless_window::Headless::new(dom, (700, 120), 0.0);
+        window.settle(20.0);
+        if let Some(file) = std::env::var_os("SETTINGS_STRIP_PNG") {
+            headless_window::write_png(std::path::Path::new(&file), &window.pixels()).unwrap();
+        }
+        if CROSS {
+            let at = window.middle("[data-settings-close] button").expect("its cross");
+            window.down(at, 40.0);
+            window.up(at, 60.0);
+            window.settle(80.0);
+            assert_eq!(shut.get(), 1);
+        }
     }
 
     #[test]
