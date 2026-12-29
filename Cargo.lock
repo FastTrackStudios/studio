@@ -21004,6 +21004,7 @@ version = "26.12.3"
 name = "sandboxed-plugin"
 version = "26.12.3"
 dependencies = [
+ "rustix 1.1.6",
  "studio-sandbox-assembly",
  "telemetry",
 ]
@@ -24417,6 +24418,7 @@ dependencies = [
  "jobs",
  "jsfx-host",
  "key-bindings",
+ "launcher-home",
  "launcher-model",
  "libc",
  "light-effect-library",
