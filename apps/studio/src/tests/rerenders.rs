@@ -444,3 +444,25 @@ fn status_keeps_the_page_still_as_a_job_advances() {
     assert!(board.is_cancelled(id));
     board.finish(id);
 }
+
+#[test]
+fn sound_standstill_replaces_activity_in_the_footer_only_until_recovery() {
+    use dioxus::prelude::*;
+    let mut room = Room::new(engine(), 0);
+    let person = room.join(1, "Editor");
+    room.pump();
+    let mut window = Window::open(person, Some(room.hub.clone()));
+    let line = "Sound is standing still: waiting for Compressor on Snare";
+    window.does(|s| {
+        let mut warning = s.status.standstill;
+        warning.set(Some(line.into()));
+    });
+    window.settle();
+    assert!(window.html().contains(line));
+    window.does(|s| {
+        let mut warning = s.status.standstill;
+        warning.set(None);
+    });
+    window.settle();
+    assert!(!window.html().contains("sound-standstill"));
+}
