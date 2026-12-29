@@ -383,7 +383,7 @@ fn ModePicker(screen: crate::screen::ScreenHandle) -> Element {
             div {
                 "data-mode": "{label}",
                 class: "fts-mode",
-                title: "The workspace's mode: what the window shows, and its toolbars",
+                title: "Mode: which tools the toolbars show",
                 style: "box-sizing:border-box; height:22px; display:flex; align-items:center; gap:5px; padding:0 7px 0 8px; border-radius:5px; border:1px solid {RIM}; background:{FACE}; \
                         cursor:pointer; font-size:12px; font-weight:500; line-height:1; color:{INK}; white-space:nowrap;",
                 onmounted: move |event| menu.mounted(&event),
