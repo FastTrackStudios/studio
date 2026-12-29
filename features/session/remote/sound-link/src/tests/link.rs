@@ -2,14 +2,14 @@ use std::{
     net::SocketAddr,
     sync::{
         Arc,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicU32, AtomicU64, Ordering},
     },
     time::Duration,
 };
 
 use iroh::{Endpoint, EndpointAddr, SecretKey};
-use sound_stream::{Depth, Packet, Place, code::round_to_24, message::From};
-use tokio::task::JoinHandle;
+use sound_stream::{Buffer, Counts, Depth, Moment, Packet, Place, code::round_to_24, message::From};
+use tokio::{task::JoinHandle, time::Instant};
 
 use super::proxy::{Bad, Dice, proxy};
 use crate::{
@@ -17,6 +17,7 @@ use crate::{
     away::{Ear, Heard, Mouth, listen},
     device::{Reach, open},
     home::{Home, Mix, Source},
+    listening::{Listening, Player, Room, Told, keep},
 };
 
 /// A mix that's all there at once: `packets` of them, any floats at all.
@@ -93,13 +94,17 @@ async fn endpoint(address: &str, protocols: Vec<Vec<u8>>) -> Endpoint {
 
 /// Home on this machine, open to all but `shut`.
 async fn rig(packets: u64, shut: Option<&Endpoint>) -> Rig {
-    let endpoint = endpoint("127.0.0.1:0", vec![SOUND.to_vec()]).await;
     let readers = Arc::new(AtomicU32::new(0));
-    let shut = shut.map(Endpoint::id);
-    let source = Arc::new(Whole {
+    let whole = Whole {
         packets,
         readers: Arc::clone(&readers),
-    });
+    };
+    rig_of(Arc::new(whole), readers, shut).await
+}
+
+async fn rig_of(source: Arc<dyn Source>, readers: Arc<AtomicU32>, shut: Option<&Endpoint>) -> Rig {
+    let endpoint = endpoint("127.0.0.1:0", vec![SOUND.to_vec()]).await;
+    let shut = shut.map(Endpoint::id);
     let home = Home::new(source, Arc::new(move |who| Some(who) != shut));
     let (answering, there) = (home.clone(), endpoint.clone());
     let answering = tokio::spawn(async move {
@@ -275,6 +280,102 @@ async fn a_listener_who_says_anything_else_is_gone_and_the_others_hear_on() {
     drop((ear, _mouth));
     good.close().await;
     rig.wait_empty().await;
+}
+
+/// An engine that has made this many frames, and whoever has listened.
+#[derive(Clone, Default)]
+struct Engine {
+    made: Arc<AtomicU64>,
+    readers: Arc<AtomicU32>,
+}
+
+struct Following {
+    next: u64,
+    engine: Engine,
+}
+
+impl Source for Engine {
+    fn rate(&self) -> u32 {
+        48_000
+    }
+
+    fn read(&self, _back: u64, since: u64) -> Box<dyn Mix> {
+        self.readers.fetch_add(1, Ordering::Relaxed);
+        Box::new(Following {
+            next: since.max(self.made.load(Ordering::Relaxed)),
+            engine: self.clone(),
+        })
+    }
+}
+
+impl Mix for Following {
+    fn take(&mut self, frames: usize) -> Option<Packet> {
+        let end = self.next + frames as u64;
+        (end <= self.engine.made.load(Ordering::Relaxed)).then(|| Packet {
+            clock: std::mem::replace(&mut self.next, end),
+            places: vec![],
+            samples: vec![0.0; frames * 2],
+        })
+    }
+}
+
+/// Hears each packet as it comes.
+#[derive(Default)]
+struct Hears(Option<Moment>);
+
+impl Player for Hears {
+    fn give(&mut self, packet: Packet) {
+        self.0 = Some(Moment {
+            clock: packet.end(),
+            ..Moment::default()
+        });
+    }
+    fn set_buffer(&mut self, _buffer: Buffer) {}
+    fn heard(&self) -> (Option<Moment>, Counts) {
+        (self.0, Counts::default())
+    }
+}
+
+struct Quiet;
+
+impl Room for Quiet {
+    type Player = Hears;
+
+    fn player(&self, _rate: u32, _buffer: Buffer) -> Option<Hears> {
+        Some(Hears::default())
+    }
+}
+
+/// A home too busy to make any sound answers all the same: its sound is late
+/// here, over the same line, and is heard again as soon as it's made.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_home_that_makes_no_sound_for_five_seconds_is_late_and_never_called_again() {
+    let engine = Engine::default();
+    let rig = rig_of(Arc::new(engine.clone()), Arc::clone(&engine.readers), None).await;
+    let away = endpoint("127.0.0.1:0", vec![]).await;
+    let listening = Arc::new(Listening::default());
+    let hears = tokio::spawn(keep(away, rig.address(rig.port()), Quiet, Arc::clone(&listening)));
+    let until = async |most: Duration, wanted: &dyn Fn(Told) -> bool, plays: bool| {
+        let started = Instant::now();
+        let mut packets = tokio::time::interval(Duration::from_millis(5));
+        while !wanted(listening.told()) {
+            packets.tick().await;
+            if plays {
+                engine.made.fetch_add(240, Ordering::Relaxed);
+            }
+            assert!(started.elapsed() < most, "{:?}", listening.told());
+        }
+    };
+    let long = Duration::from_secs(20);
+    until(long, &|told| told.sounds && told.delay.is_some(), true).await;
+    let stood_still = Instant::now();
+    until(long, &|told| !told.sounds, false).await;
+    tokio::time::sleep_until(stood_still + Duration::from_secs(5)).await;
+    let told = listening.told();
+    assert!(!told.sounds && told.delay.is_some() && told.round_trip.is_some(), "{told:?}");
+    until(Duration::from_secs(2), &|told| told.sounds, true).await;
+    assert_eq!(engine.readers.load(Ordering::Relaxed), 1, "the same line all along");
+    hears.abort();
 }
 
 impl Mouth {
