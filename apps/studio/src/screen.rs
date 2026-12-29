@@ -5671,7 +5671,8 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
     } else {
         2. * window_buttons_width(&screen)
     };
-    let groups = crate::title_bar::groups(measured().unwrap_or(width) - reserved);
+    let bar_width = measured().unwrap_or(width) - reserved;
+    let groups = crate::title_bar::groups(bar_width);
     let performing = screen.clone();
     let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
     // Ignition says where its sound goes, beside the link.
@@ -5730,7 +5731,7 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
                 crate::title_bar::TitleLeft { screen: ScreenHandle(screen.clone()) }
             }
             if commands && !(screen.render_sheet.read().open && screen.render_sheet.read().page == render_view::Page::Album) {
-                crate::title_bar::TitleMiddle { screen: ScreenHandle(screen.clone()), groups }
+                crate::title_bar::TitleMiddle { screen: ScreenHandle(screen.clone()), width: bar_width, groups }
             }
             // Its empty space moves the window (a double press zooms it), as
             // the shell's own title does: the setlist's slot would hold it.
@@ -8787,6 +8788,11 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
         }
     });
     let unavailable = screen.unavailable_slots;
+    let engine = screen.platform.hub.clone();
+    let why_not = use_callback(move |block: effect_chains::BlockId| {
+        let slots = engine.as_ref()?.borrow().engine().pending_or_missing()?;
+        slots.into_iter().find(|(slot, _)| *slot == block.0).map(|(_, why)| why)
+    });
     let open = use_callback(move |block: effect_chains::BlockId| {
         if opening.project.peek().effects.block(block.0).is_some_and(|(_, _, b)| b.unloaded) {
             let mut refused = opening.refused;
@@ -8819,6 +8825,7 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
         show_only: Some(show_only),
         refused: screen.refused,
         unavailable: unavailable.into(),
+        why_not: Some(why_not),
         song: project_now.into(),
         timeline: timeline_now.into(),
         replace,
@@ -8891,8 +8898,12 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
 /// alone: saved layouts hold it).
 const EDITOR: &str = "midi editor";
 
+/// How tall the editor is with nothing to edit, px: its one line.
+const NO_EDITOR: f32 = 44.0;
+
 /// The editor of what's selected: a MIDI item's notes, or an audio item's
-/// track, its kit, or the folder opened.
+/// track, its kit, or the folder opened. Opened with nothing selected it's
+/// one line tall, and as tall as it was left from the first item on.
 #[component]
 pub(crate) fn EditorPanel() -> Element {
     let screen: Screen = use_context();
@@ -8914,6 +8925,16 @@ pub(crate) fn EditorPanel() -> Element {
                 .is_some_and(|folder| project.tracks.get(folder).is_some()),
         }
     });
+    let nothing = use_memo(move || {
+        !audio() && midi_editor_view::model::opened(screen.project.read().items.all(), &screen.timeline.read().presence.items).is_none()
+    });
+    // Not small again as the selection comes and goes: the arrangement above
+    // it would jump at every click beside a clip.
+    let used = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
+    if !nothing() {
+        used.set(true);
+    }
+    dock::host::use_fit((nothing() && !used.get()).then_some(NO_EDITOR));
     // The notes sung on one audio item's track, while they're asked for.
     let notes = use_memo(move || audio() && screen.tuning_shown.read().open && screen.audio_shown.read().folder.is_none());
     if notes() {

@@ -10,7 +10,7 @@ use track::TrackId;
 
 use crate::geometry::{labels_that_fit, loudness_line, loudness_y, meter_at, readout, silent_end, slices_across, waveform};
 use crate::setup::{Heard, Level, Over, Setup, Songs};
-use crate::{Ask, Page, RenderWindow};
+use crate::{Ask, Page, Refused, RenderWindow};
 
 /// A 4 s stereo file in slices of a second: the third slice clips on the left.
 fn file(stats: bool) -> FileReport {
@@ -343,24 +343,26 @@ fn drawn(page: Page, report: Option<RenderReport>, selected: usize) -> String {
 fn a_refused_render_says_why_beside_its_button() {
     #[allow(non_snake_case)]
     #[component]
-    fn Host(refused: Option<String>) -> Element {
-        rsx! { RenderWindow { page: Page::Setup, report: None, selected: 0, tracks: Vec::new(), refused, close_when_done: false, back_when_done: false, on: move |_: Ask| {} } }
+    fn Host(refused: Option<Refused>) -> Element {
+        rsx! { RenderWindow { page: Page::Setup, report: None, selected: 0, tracks: Vec::new(), browses: true, refused, close_when_done: false, back_when_done: false, on: move |_: Ask| {} } }
     }
-    let page = |refused: Option<render::RenderError>| {
-        let mut dom = VirtualDom::new_with_props(
-            Host,
-            HostProps {
-                refused: refused.map(|why| why.to_string()),
-            },
-        );
+    let page = |refused: Option<Refused>| {
+        let mut dom = VirtualDom::new_with_props(Host, HostProps { refused });
         dom.rebuild_in_place();
         dioxus_ssr::render(&dom)
     };
-    let html = page(Some(render::RenderError::NoRegions));
-    let (_, after) = html.split_once("data-render-refused").expect("the reason");
-    let (said, _) = after.split_once("data-render-button=\"render\"").expect("the button after it");
-    assert!(said.contains("The song has no regions"), "{said}");
-    assert!(!said.contains("data-choice"), "in the buttons' row: {said}");
+    let said = |why: &str, elsewhere: bool| {
+        let html = page(Some(Refused { why: why.into(), elsewhere }));
+        let (_, after) = html.split_once("data-render-refused").expect("the reason");
+        let (said, _) = after.split_once("data-render-button=\"render\"").expect("the button after it");
+        said.to_owned()
+    };
+    let no_regions = said(&render::RenderError::NoRegions.to_string(), false);
+    assert!(no_regions.contains("The song has no regions"), "{no_regions}");
+    assert!(!no_regions.contains("data-choice"), "in the buttons' row: {no_regions}");
+    assert!(!no_regions.contains("Choose folder…"), "another folder doesn't help: {no_regions}");
+    let away = said("The drive “T7” isn’t connected: /Volumes/T7/Exports", true);
+    assert!(away.contains("“T7” isn’t connected") && away.contains("Choose folder…"), "{away}");
     assert!(!page(None).contains("data-render-refused"), "nothing refused, nothing said");
 }
 
