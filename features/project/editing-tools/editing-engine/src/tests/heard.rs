@@ -66,8 +66,9 @@ fn a_plain_item_sounds_as_it_does_one_sample_at_a_time() {
                 for (i, sample) in heard.samples.iter().enumerate() {
                     let t = heard.time(i);
                     let ought = at(&item, &played, t);
-                    // On its very edge it may begin a sample sooner or later.
-                    let edge = (t - item.position).abs().min((t - item.end()).abs()) < 1.5 / heard.rate;
+                    // On its very edge, or its recording's, it may begin a sample sooner or later.
+                    let edges = [t - item.position, t - item.end(), item.content_time(t)];
+                    let edge = edges.iter().any(|from| from.abs() < 1.5 / heard.rate);
                     assert!(
                         edge || (f64::from(*sample) - ought).abs() < 1e-4,
                         "{channels:?} {position} {offset} {rate} at {t}: {sample} for {ought}"

@@ -182,20 +182,20 @@ pub fn similarity(hits: &[Strike], reference: &[Strike]) -> f64 {
     if hits.is_empty() && reference.is_empty() {
         return 1.0;
     }
-    let hits = by_class(hits);
-    let reference = by_class(reference);
+    let played = hits.len() + reference.len();
+    let (hits, reference) = (by_class(hits), by_class(reference));
     let steps = (LINE_UP / LINE_UP_STEP).round() as i32;
     let shared = (-steps..=steps)
         .map(|k| {
             let by = f64::from(k) * LINE_UP_STEP;
             reference
                 .iter()
-                .filter_map(|(class, played)| Some(shared_strokes(hits.get(class)?, played, by)))
+                .filter_map(|(class, strokes)| Some(shared_strokes(hits.get(class)?, strokes, by)))
                 .sum::<usize>()
         })
         .max()
         .unwrap_or(0);
-    2.0 * shared as f64 / (hits.len() + reference.len()) as f64
+    2.0 * shared as f64 / played as f64
 }
 
 /// When each class is struck, in order.

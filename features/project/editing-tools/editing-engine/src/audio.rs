@@ -5,6 +5,8 @@
 //! (`audio_item::warp`), scaled by its gain and faded (linearly) at its
 //! ends; overlapping items (a crossfade) add.
 
+use std::{borrow::Cow, ops::Range};
+
 use audio_item::{AudioItem, ChannelMode, warp::Warp};
 use editing::{RequestError, Song, service::source_of};
 use item::{Item, KindValue};
@@ -121,6 +123,37 @@ enum Source {
 }
 
 impl Source {
+    /// `frames` of `channels`, or as many as there are; of a recording
+    /// that's all here, the whole of it.
+    fn piece(&mut self, channels: Range<usize>, frames: Range<usize>) -> Result<Piece<'_>, RequestError> {
+        match self {
+            Self::Loaded(audio) => Ok(Piece {
+                channels: channels.map(|channel| Cow::from(audio.channel(channel))).collect(),
+                first: 0,
+            }),
+            Self::Reader { file, buffer, count, .. } => {
+                *count = 0;
+                let (each, end) = (file.channels(), frames.end.min(file.frames() as usize));
+                let mut pieces = vec![Vec::with_capacity(end.saturating_sub(frames.start)); channels.len()];
+                let mut at = frames.start;
+                while at < end {
+                    let read = file.read(at as u64, buffer).min(end - at);
+                    if read == 0 {
+                        return Err(short());
+                    }
+                    for (piece, channel) in pieces.iter_mut().zip(channels.clone()) {
+                        piece.extend(buffer[..read * each].iter().skip(channel).step_by(each));
+                    }
+                    at += read;
+                }
+                Ok(Piece {
+                    channels: pieces.into_iter().map(Cow::from).collect(),
+                    first: frames.start,
+                })
+            }
+        }
+    }
+
     fn sample(&mut self, channel: usize, index: usize) -> Result<f32, RequestError> {
         match self {
             Self::Loaded(audio) => Ok(audio.channel(channel).get(index).copied().unwrap_or(0.)),
@@ -138,14 +171,18 @@ impl Source {
                     *first = index.saturating_sub(1);
                     *count = file.read(*first, buffer);
                     if index - *first >= *count as u64 {
-                        return Err(RequestError::Media {
-                            why: "short audio read during detection".into(),
-                        });
+                        return Err(short());
                     }
                 }
                 Ok(buffer[(index - *first) as usize * file.channels() + channel])
             }
         }
+    }
+}
+
+fn short() -> RequestError {
+    RequestError::Media {
+        why: "short audio read during detection".into(),
     }
 }
 
@@ -174,12 +211,11 @@ fn mix<'a>(decoded: impl IntoIterator<Item = (&'a Item, Source)>, rate: f64, (fr
         if first >= last {
             continue;
         }
-        if let Source::Loaded(audio) = &audio
-            && is_straight(item)
-        {
-            let start = item.content_time(from + first as f64 / rate) * native;
-            let channels: Vec<&[f32]> = channels.map(|c| audio.channel(c)).collect();
-            straight(&channels, (start, item.rate * native / rate), &mut played, last - first);
+        if is_straight(item) {
+            let (start, step) = (item.content_time(from + first as f64 / rate) * native, item.rate * native / rate);
+            let ends = ((last - first) as f64).mul_add(step, start).max(0.0) as usize + 2;
+            let recording = audio.piece(channels, start.max(0.0) as usize..ends)?;
+            recording.straight((start, step), &mut played, last - first);
             let level = |i: usize| gain * faded(item, from + (first + i) as f64 / rate);
             add_faded(
                 &mut samples[first..last],
@@ -225,41 +261,50 @@ fn is_straight(item: &Item) -> bool {
 /// seconds is no nearer.
 const ON_A_FRAME: f64 = 1e-5;
 
-/// `count` frames of `channels`' mean into `played`, from frame `start` on,
-/// `step` frames each; silence before the recording begins and after it ends.
-fn straight(channels: &[&[f32]], (start, step): (f64, f64), played: &mut Vec<f32>, count: usize) {
-    played.clear();
-    let near = start.round();
-    if step == 1.0 && near >= 0.0 && (start - near).abs() < ON_A_FRAME {
-        played.resize(count, 0.0);
-        for channel in channels {
-            let there = channel.get(near as usize..).unwrap_or_default();
-            played.iter_mut().zip(there).for_each(|(out, sample)| *out += sample);
-        }
-    } else {
-        let sample = |channel: &[f32], at: usize| channel.get(at).copied().unwrap_or(0.0);
-        played.extend((0..count).map(|i| {
-            let at = (i as f64).mul_add(step, start);
-            if at < 0.0 {
-                return 0.0;
+/// What an item plays of a recording: its channels, from frame `first` on.
+struct Piece<'a> {
+    channels: Vec<Cow<'a, [f32]>>,
+    first: usize,
+}
+
+impl Piece<'_> {
+    /// `count` frames of the channels' mean into `played`, from the
+    /// recording's frame `start` on, `step` frames each; silence before it
+    /// begins and after it ends.
+    fn straight(&self, (start, step): (f64, f64), played: &mut Vec<f32>, count: usize) {
+        played.clear();
+        let near = start.round();
+        if step == 1.0 && near >= 0.0 && (start - near).abs() < ON_A_FRAME {
+            played.resize(count, 0.0);
+            for channel in &self.channels {
+                let there = channel.get(near as usize - self.first..).unwrap_or_default();
+                played.iter_mut().zip(there).for_each(|(out, sample)| *out += sample);
             }
-            let (k, frac) = (at as usize, at.fract() as f32);
-            let between = |channel: &&[f32]| {
-                let a = sample(channel, k);
-                a + (sample(channel, k + 1) - a) * frac
-            };
-            channels.iter().map(between).sum()
-        }));
-    }
-    if channels.len() > 1 {
-        let count = channels.len() as f32;
-        played.iter_mut().for_each(|sample| *sample /= count);
+        } else {
+            let sample = |channel: &[f32], at: usize| channel.get(at - self.first).copied().unwrap_or(0.0);
+            played.extend((0..count).map(|i| {
+                let at = (i as f64).mul_add(step, start);
+                if at < 0.0 {
+                    return 0.0;
+                }
+                let (k, frac) = (at as usize, at.fract() as f32);
+                let between = |channel: &Cow<'_, [f32]>| {
+                    let a = sample(channel, k);
+                    a + (sample(channel, k + 1) - a) * frac
+                };
+                self.channels.iter().map(between).sum()
+            }));
+        }
+        if self.channels.len() > 1 {
+            let count = self.channels.len() as f32;
+            played.iter_mut().for_each(|sample| *sample /= count);
+        }
     }
 }
 
 /// Which of the samples in `heard` are clear of `item`'s fades, counted from
 /// the first of them; the first sample of all is at `from`.
-fn whole(item: &Item, (from, rate): (f64, f64), heard: std::ops::Range<usize>) -> std::ops::Range<usize> {
+fn whole(item: &Item, (from, rate): (f64, f64), heard: Range<usize>) -> Range<usize> {
     let index = |t: f64| (((t - from) * rate).max(0.0) as usize).clamp(heard.start, heard.end) - heard.start;
     // A sample to spare: a fade ends between two.
     let begins = index(item.position + item.fade_in.seconds + 2.0 / rate);
@@ -269,7 +314,7 @@ fn whole(item: &Item, (from, rate): (f64, f64), heard: std::ops::Range<usize>) -
 
 /// `played` added to `out`: at `gain` in `whole`, at each one's own `level`
 /// outside it.
-fn add_faded(out: &mut [f32], played: &[f32], gain: f32, level: &dyn Fn(usize) -> f32, whole: std::ops::Range<usize>) {
+fn add_faded(out: &mut [f32], played: &[f32], gain: f32, level: &dyn Fn(usize) -> f32, whole: Range<usize>) {
     for i in (0..whole.start).chain(whole.end..out.len()) {
         out[i] += played[i] * level(i);
     }
