@@ -1214,7 +1214,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `add_comment` | Say something about a place in the song, or answer someone (`to`). | changes | `comment` | 1.26 |
 | `edit_comment` | Change the words of a comment or reply of one's own. | changes | `by`, `id`, `text` | 1.26 |
 | `set_comment_done` | Tick a comment off, or open it again. | changes | `by`, `done`, `id` | 1.26 |
-| `remove_comment` | Remove one's own comment or reply. Replies stay at their original place. | destroys | `by`, `id` | 1.26 |
+| `remove_comment` | Remove one's own comment or reply. | destroys | `by`, `id` | 1.26 |
 
 ## mix_variants
 
