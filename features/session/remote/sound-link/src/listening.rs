@@ -142,11 +142,16 @@ struct Playing<P> {
 }
 
 const AT_FIRST: Duration = Duration::from_millis(250);
-const AT_MOST: Duration = Duration::from_secs(5);
+/// A home that isn't there takes ten seconds to be given up each time, so
+/// it's hardly ever called; one that's back is heard within a second or two.
+const AT_MOST: Duration = Duration::from_secs(1);
+/// Until sound that can't be played here is tried again.
+const CANNOT: Duration = Duration::from_secs(5);
 /// How often home is told what's heard, and its clock is asked for.
 const TELLS: Duration = Duration::from_millis(500);
 /// Home sends all the time, its silence too: without a packet for this long
-/// the sound has stopped, though the line isn't given up for another while.
+/// the sound is late. That says nothing about the line: a busy home makes
+/// none for seconds and answers all the same.
 const QUIET: Duration = Duration::from_millis(1_500);
 
 /// Listen to the machine at `home` in `room`, for as long as this is kept
@@ -185,7 +190,7 @@ pub async fn keep<R: Room>(endpoint: Endpoint, home: impl Into<Called>, room: R,
                     }
                     None => {
                         drop((ear, mouth));
-                        wait = AT_MOST;
+                        time::sleep(CANNOT).await;
                     }
                 }
             }

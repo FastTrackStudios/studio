@@ -117,13 +117,14 @@ fn relay_map(relays: &[String]) -> Result<RelayMap, LinkError> {
 
 /// What a connection is allowed. A listener that stops reading holds up a
 /// second or two of sound here at most; the rest is lost to it alone. One
-/// that's gone without a word is missed after ten seconds.
+/// that's gone without a word is missed after ten seconds. Each second there's
+/// a word from the other end, so whoever can't wait that long knows sooner.
 fn transport() -> QuicTransportConfigBuilder {
     let gone = Duration::from_secs(10).try_into().expect("ten seconds is a time QUIC can write");
     QuicTransportConfig::builder()
         .send_window(1 << 20)
         .max_idle_timeout(Some(gone))
-        .keep_alive_interval(Duration::from_secs(3))
+        .keep_alive_interval(Duration::from_secs(1))
         .congestion_controller_factory(Arc::new(Steady::default()))
 }
 

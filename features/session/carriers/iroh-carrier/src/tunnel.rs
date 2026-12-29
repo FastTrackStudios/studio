@@ -22,7 +22,9 @@ use crate::{
 
 /// How long between one try and the next: at first, and at most.
 const AT_FIRST: Duration = Duration::from_millis(250);
-const AT_MOST: Duration = Duration::from_secs(5);
+const AT_MOST: Duration = Duration::from_secs(1);
+/// When home said no.
+const REFUSED: Duration = Duration::from_secs(5);
 /// Messages kept for a line that isn't up for the first time yet: whoever
 /// connects says hello at once.
 const KEPT: usize = 16;
@@ -156,15 +158,17 @@ impl State {
 async fn dig(endpoint: Endpoint, home: EndpointAddr, me: PeerId, state: Arc<State>) {
     let mut wait = AT_FIRST;
     while !state.now().left {
+        let mut refused = false;
         let line = async {
             let connection = endpoint.connect(home.clone(), SESSION).await.map_err(|why| why.to_string())?;
             let ended = hold(&connection, me, &state).await;
             state.down();
             connection.close(DONE.into(), b"left");
-            match connection.close_reason() {
-                Some(ConnectionError::ApplicationClosed(close)) if close.error_code == NOT_LET_IN.into() => Err(String::from("not let in")),
-                _ => Ok(ended),
-            }
+            refused = matches!(
+                connection.close_reason(),
+                Some(ConnectionError::ApplicationClosed(close)) if close.error_code == NOT_LET_IN.into()
+            );
+            if refused { Err(String::from("not let in")) } else { Ok(ended) }
         };
         let tried = tokio::select! {
             tried = line => tried,
@@ -177,7 +181,7 @@ async fn dig(endpoint: Endpoint, home: EndpointAddr, me: PeerId, state: Arc<Stat
             Err(why) => tracing::debug!(error = %why, "no line to that machine's session yet"),
         }
         tokio::select! {
-            () = time::sleep(wait) => wait = (wait * 2).min(AT_MOST),
+            () = time::sleep(if refused { REFUSED } else { wait }) => wait = (wait * 2).min(AT_MOST),
             () = state.left.notified() => return,
         }
     }

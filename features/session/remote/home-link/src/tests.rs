@@ -1,6 +1,11 @@
 use std::{
-    sync::{Arc, Mutex, mpsc},
-    time::Duration,
+    net::SocketAddr,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    time::{Duration, Instant},
 };
 
 use home_machine::{
@@ -8,30 +13,40 @@ use home_machine::{
     desk::{Answer, Ask, Hand, House, News, Offered, Open, Say},
     machines::Rights,
 };
-use iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey, endpoint::presets};
+use iroh::{
+    Endpoint, EndpointAddr, RelayMode, SecretKey,
+    endpoint::{QuicTransportConfig, presets},
+};
 use media::{MediaId, MediaPeaks, PeakLevel, PeakPairs};
 use mixer::Levels;
 use parameters::{Address, Holder, strip};
 use time::SampleRate;
-use tokio::task::JoinHandle;
+use tokio::{net::UdpSocket, task::JoinHandle};
 use track::TrackId;
 use transport::{TransportAction, TransportError, TransportState};
 
 use crate::{
     DESK, HELLO, PAIRING,
-    desk::{AskError, Desk, Heard, Way},
+    desk::{AskError, Desk, Heard, Way, silence},
     hello,
     home::Home,
     pair::{self, PairError},
 };
 
 async fn endpoint(key: SecretKey, protocol: &[u8]) -> Endpoint {
+    endpoint_at("127.0.0.1:0", key, protocol, Duration::from_secs(1)).await
+}
+
+/// One that has a word from the other end at least each `alive`.
+async fn endpoint_at(address: &str, key: SecretKey, protocol: &[u8], alive: Duration) -> Endpoint {
+    let transport = QuicTransportConfig::builder().keep_alive_interval(alive).build();
     Endpoint::builder(presets::Minimal)
         .relay_mode(RelayMode::Disabled)
         .secret_key(key)
         .alpns(vec![protocol.to_vec()])
+        .transport_config(transport)
         .clear_ip_transports()
-        .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>().unwrap())
+        .bind_addr(address.parse::<SocketAddr>().unwrap())
         .unwrap()
         .bind()
         .await
@@ -145,9 +160,44 @@ async fn home(house: Arc<Fake>, key: SecretKey, may: Rights) -> (Endpoint, JoinH
 }
 
 async fn desk(home: &Endpoint) -> (Desk, mpsc::Receiver<Heard>) {
+    desk_from(endpoint(SecretKey::generate(), DESK).await, at(home))
+}
+
+fn desk_from(endpoint: Endpoint, home: EndpointAddr) -> (Desk, mpsc::Receiver<Heard>) {
     let (heard, hearing) = mpsc::channel();
     let hear = Arc::new(move |news| _ = heard.send(news));
-    (Desk::open(endpoint(SecretKey::generate(), DESK).await, at(home), hear), hearing)
+    (Desk::open(endpoint, home, hear), hearing)
+}
+
+/// A cable to `home` that can be pulled out: nobody is told, nothing comes.
+/// Home is on IPv4 and a desk on IPv6, so neither finds a way around it.
+async fn cable(home: &Endpoint) -> (EndpointAddr, Arc<AtomicBool>, JoinHandle<()>) {
+    let away = UdpSocket::bind("[::1]:0").await.unwrap();
+    let near = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let there = EndpointAddr::new(home.id()).with_ip_addr(away.local_addr().unwrap());
+    let (home, plugged) = (home.bound_sockets()[0], Arc::new(AtomicBool::new(true)));
+    let carries = Arc::clone(&plugged);
+    let carrying = tokio::spawn(async move {
+        let (mut out, mut back) = (vec![0; 65_536], vec![0; 65_536]);
+        let mut desk = None;
+        loop {
+            let (socket, bytes, to) = tokio::select! {
+                came = away.recv_from(&mut out) => {
+                    let (length, from) = came.unwrap();
+                    desk = Some(from);
+                    (&near, &out[..length], home)
+                }
+                came = near.recv_from(&mut back) => {
+                    let Some(desk) = desk else { continue };
+                    (&away, &back[..came.unwrap().0], desk)
+                }
+            };
+            if carries.load(Ordering::Relaxed) {
+                socket.send_to(bytes, to).await.unwrap();
+            }
+        }
+    });
+    (there, plugged, carrying)
 }
 
 /// What comes until `wanted` has it.
@@ -301,6 +351,44 @@ async fn a_line_that_drops_comes_back_by_itself() {
         .expect("no hand is left on it");
     assert_eq!(*house.hands.lock().unwrap(), [Some(Hand::Holds(0.5)), None]);
     assert!(desk.ask(Ask::Projects).await.is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dead_line_is_noticed_in_seconds_and_is_back_as_soon_as_it_can_be() {
+    let (home, _answering) = home(Fake::new(), SecretKey::generate(), Rights::OWN).await;
+    let (there, plugged, _carrying) = cable(&home).await;
+    let away = endpoint_at("[::1]:0", SecretKey::generate(), DESK, Duration::from_secs(1)).await;
+    let (desk, hearing) = desk_from(away, there);
+    until(&hearing, |heard| (heard == Heard::Up).then_some(()));
+    plugged.store(false, Ordering::Relaxed);
+    let pulled = Instant::now();
+    until(&hearing, |heard| (heard == Heard::Down).then_some(()));
+    let noticed = pulled.elapsed();
+    assert!(noticed > Duration::from_secs(4) && noticed < Duration::from_secs(8), "{noticed:?}");
+    assert_ne!(desk.way(), Way::Up);
+    // Long enough that it's being called again.
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    plugged.store(true, Ordering::Relaxed);
+    let back = Instant::now();
+    until(&hearing, |heard| (heard == Heard::Up).then_some(()));
+    assert!(back.elapsed() < Duration::from_secs(3), "{:?}", back.elapsed());
+    assert!(desk.ask(Ask::Projects).await.is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_line_with_nothing_to_say_isnt_dead() {
+    // A home that lets anyone in and never says a word.
+    let home = endpoint_at("127.0.0.1:0", SecretKey::generate(), DESK, Duration::from_secs(5)).await;
+    let (there, plugged, _carrying) = cable(&home).await;
+    let _answering = tokio::spawn(async move { home.accept().await.unwrap().await.unwrap().closed().await });
+    let away = endpoint_at("[::1]:0", SecretKey::generate(), DESK, Duration::from_millis(100)).await;
+    let line = away.connect(there, DESK).await.unwrap();
+    let looks = Duration::from_millis(50);
+    let silent = tokio::time::timeout(Duration::from_secs(2), silence(&line, looks)).await;
+    assert!(silent.is_err(), "it answers when it's asked whether it's there");
+    plugged.store(false, Ordering::Relaxed);
+    let silent = tokio::time::timeout(Duration::from_secs(5), silence(&line, looks)).await;
+    assert!(silent.is_ok());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
