@@ -62,6 +62,7 @@ fn Question(seconds: u64, answer: EventHandler<bool>) -> Element {
                 e.stop_propagation();
                 if e.key().to_string()=="Escape"{answer.call(false)}
             },
+            components::OnTop {on_close:move |()|answer.call(false)}
             div {
                 role:"alertdialog",aria_modal:"true",aria_label:"Recording drive almost full",
                 style:"padding:20px;background:var(--surface,#181a20);color:var(--text,#eee);border-radius:8px",

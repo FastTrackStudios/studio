@@ -75,6 +75,7 @@ fn Controls() -> Element {
         div{style:"position:absolute;inset:0;z-index:900;display:flex;align-items:flex-start;justify-content:center;",
             onmousedown:move |_|open.set(false),
             onkeydown:move|e|if e.key().to_string()=="Escape"{open.set(false);e.stop_propagation()},
+            components::OnTop{on_close:move |()|open.set(false)}
             div{style:"margin-top:8px;width:360px;padding:16px;display:flex;flex-direction:column;gap:10px;background:#202328;border:1px solid #50555e;border-radius:8px;color:#edf1f6;font-size:13px;box-shadow:0 8px 24px #0009;",
                 onmousedown:move|e|e.stop_propagation(),
                 div{style:ROW,

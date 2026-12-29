@@ -384,6 +384,7 @@ pub fn Menu(chip: ReadSignal<Chip>, open: Signal<bool>) -> Element {
     };
     let toggle = if on { "Turn the phone link off" } else { "Turn the phone link on" };
     rsx! {
+        components::OnTop { on_close: move |()| open.set(false) }
         div { style: "position:absolute; inset:0; z-index:40;", onclick: move |_| open.set(false) }
         div {
             style: "position:absolute; top:4px; right:8px; z-index:41; width:300px; padding:6px; background:#17181b; border:1px solid #2a2c31; \

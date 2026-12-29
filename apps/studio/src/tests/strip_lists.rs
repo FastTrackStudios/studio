@@ -42,14 +42,19 @@ fn mixing() -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
     mixing_over(song, (1600, 1100))
 }
 
-/// Cody's window, `size` big, with the mixer shown over `song`, every folder open.
+/// [`shown_over`] with the mixer alone.
 fn mixing_over(song: ProjectState, size: (u32, u32)) -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
+    shown_over(song, size, "Mix")
+}
+
+/// Cody's window, `size` big, showing `song` in `screenset`, every folder open.
+pub(super) fn shown_over(song: ProjectState, size: (u32, u32), screenset: &str) -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
     let engine = engine();
     engine.project.execute_all(song.building_actions()).expect("the song builds");
     let mut room = Room::new(engine, 0);
     let cody = room.join(1, "Cody");
     room.pump();
-    let (mut window, screen) = drawn(size, cody.clone(), "Mix");
+    let (mut window, screen) = drawn(size, cody.clone(), screenset);
     // A song opens with its folders shut.
     let folders: Vec<TrackId> = song.tracks.all().iter().filter_map(|track| track.parent).collect();
     window.in_runtime(|| {
@@ -108,7 +113,7 @@ fn a_song_all_in_one_folder_opens_on_the_families_in_it() {
     );
 }
 
-fn settle(window: &mut Headless, at_ms: f64) {
+pub(super) fn settle(window: &mut Headless, at_ms: f64) {
     for frame in 0..4 {
         window.settle(at_ms + f64::from(frame) * 16.0);
         let _ = window.pixels();
@@ -132,7 +137,7 @@ fn press(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
 
 /// [`press`], as a mouse does it: the button is let go a moment later, with
 /// the list already open.
-fn press_by_mouse(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
+pub(super) fn press_by_mouse(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
     let input = PointerInput::Place {
         at: Target::parse(target).expect("a target"),
     };
