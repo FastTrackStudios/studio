@@ -154,3 +154,61 @@ fn a_macro_about_a_region_finds_its_band_in_any_of_the_eqs() {
     let first = weight.knob.targets.first().expect("it moves something");
     assert_eq!((first.block.as_str(), first.param.as_str()), ("2", "gain_3"));
 }
+
+/// A band somebody used for a narrow notch before.
+#[test]
+fn a_low_cut_doesnt_ring_like_what_its_band_was_before() {
+    let sets = sets();
+    let mut song = song().track("Kick").effect("eq", &[("on_3", 0.0), ("q_3", 14.0)]);
+    let cut = song.cell(&sets, "Kick", "Low cut");
+    song.turn(&sets, "Kick", "Low cut", 0.5);
+    let q = band(&song, &cut, "q").expect("written");
+    assert!((0.5..=1.0).contains(&q), "{q}");
+}
+
+/// Its bands can't be read, so it isn't moved; another comes in once.
+#[test]
+fn beside_a_model_of_an_old_desk_one_eq_comes_in() {
+    let sets = sets();
+    let mut song = song().track("Kick").effect("eq", &[("model", 1.0)]);
+    for name in ["Weight", "Knock", "Weight"] {
+        song.turn(&sets, "Kick", name, 0.7);
+    }
+    assert_eq!(song.effects("Kick").iter().filter(|effect| **effect == "eq").count(), 2);
+}
+
+/// What the folder's macro has got ready on the track inside is no one
+/// else's there.
+#[test]
+fn a_band_a_folders_macro_moves_isnt_offered_to_the_tracks_own() {
+    let sets = sets();
+    let mut song = song().folder("Kick").track("Kick In").effect("eq", &[]).chosen("kick");
+    song.turn(&sets, "Kick", "Weight", 0.8);
+    song.turn(&sets, "Kick", "Weight", 0.5);
+    let params = |cell: &Cell| -> BTreeSet<String> {
+        let own = cell.knob.targets.iter().filter(|target| target.block == "1");
+        own.map(|target| target.param.clone()).collect()
+    };
+    let folders = params(&song.cell(&sets, "Kick", "Weight"));
+    assert!(!folders.is_empty());
+    for cell in &song.page(&sets, "Kick In").cells {
+        assert!(folders.is_disjoint(&params(cell)), "{} has it too", cell.knob.name);
+    }
+}
+
+/// Moved on the EQ itself, the tile reads what plays.
+#[test]
+fn a_region_reads_what_its_band_is_on() {
+    let sets = sets();
+    let mut song = flat();
+    song.turn(&sets, "Kick", "Weight", 0.75);
+    let gain = song.cell(&sets, "Kick", "Weight").knob.targets[0].param.clone();
+    let set = ChainAction::SetBlockParameter {
+        layer: MAIN.to_owned(),
+        block: "1".to_owned(),
+        parameter: gain,
+        value: -2.0,
+    };
+    song.does(song.owner("Kick"), set);
+    assert_eq!(song.cell(&sets, "Kick", "Weight").says.as_deref(), Some("-2.0 dB"));
+}

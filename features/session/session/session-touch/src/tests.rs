@@ -748,3 +748,35 @@ fn a_compressors_figure_is_the_deepest_just_now_and_its_picture_keeps_every_peak
         "an effect that doesn't"
     );
 }
+
+/// The first turn of a macro brings its effect in: one drag, one step.
+#[test]
+fn a_macros_first_turn_is_taken_back_whole() {
+    let song = a_song();
+    let sets = macro_sets::Sets::factory();
+    let owner = Owner::Track(KICK);
+    let page = |song: &ProjectState| sets.page(&macro_sets::Place::of(song, owner).expect("there"));
+    let first = page(&song);
+    let punch = first.cell("Punch").expect("a kick's");
+    assert!(punch.adds.is_some());
+    let mut history = History::default();
+    let mut made = song.clone();
+    history.hold(true);
+    for to in [0.2, 0.4, 0.7] {
+        let actions = page(&made)
+            .cell("Punch")
+            .expect("it stays")
+            .turned(&made, owner, Normalized::new(to));
+        for action in actions {
+            history.did(&made, &action);
+            made = after(made, [action]);
+        }
+    }
+    history.hold(false);
+    let turned = made.clone();
+    made = after(made, history.step(true));
+    assert_eq!(made.effects, song.effects, "nothing of it is left");
+    assert!(history.step(true).is_empty(), "it was one step");
+    made = after(made, history.step(false));
+    assert_eq!(made.effects, turned.effects, "and it can be had again");
+}

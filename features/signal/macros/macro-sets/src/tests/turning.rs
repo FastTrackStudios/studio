@@ -193,3 +193,16 @@ fn a_reverb_stands_in_the_middle_as_it_is_now() {
         assert!(close(reverb.knob.value.get(), 0.5), "{now}: {:?}", reverb.knob.value);
     }
 }
+
+/// Also one whose first turn brings its EQ in: with a cut and nothing else
+/// on it, that EQ would be there to rescue.
+#[test]
+fn a_macro_that_brings_its_effect_in_stays_in_its_group() {
+    let sets = sets();
+    for (name, to) in [("Weight", 0.3), ("Low cut", 0.4), ("Punch", 0.4), ("Drive", 0.6)] {
+        let mut song = song().track("Kick");
+        let before = song.cell(&sets, "Kick", name).phase;
+        song.turn(&sets, "Kick", name, to);
+        assert_eq!(song.cell(&sets, "Kick", name).phase, before, "{name}");
+    }
+}

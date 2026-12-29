@@ -927,14 +927,14 @@ fn a_strips_effects_open_as_macros_and_a_finger_turns_one() {
     assert!(window.find("[data-macro-page=bass]").is_some(), "a bass's");
     assert!(asked_of_effects().is_empty(), "looking writes nothing");
     keep(&mut window, "macros-402.png");
-    let (_, _, wide, high) = window.find("[data-macro=Weight]").expect("the bass's weight");
+    let (_, _, wide, high) = window.find("[data-macro=Body]").expect("the bass's body");
     assert!(wide > 60.0 && high >= 44.0, "{wide} x {high}");
-    slide(&mut window, "[data-macro=Weight]", 40.0, 300.0);
-    let knob = macro_of_the_bass("Weight").expect("it is the bass's now");
+    slide(&mut window, "[data-macro=Body]", 40.0, 300.0);
+    let knob = macro_of_the_bass("Body").expect("it is the bass's now");
     assert!(knob.value.get() > knob.rest().get(), "more of it: {:?}", knob.value);
     let puts = asked_of_effects().iter().filter(|asked| asked.starts_with("PutMacro")).count();
     assert_eq!(puts, 1, "once, with the first turn");
-    assert!(window.find("[data-macro-picture=Weight]").is_some(), "and its picture is shown");
+    assert!(window.find("[data-macro-picture=Body]").is_some(), "and its picture is shown");
     keep(&mut window, "macros-turned-402.png");
 }
 
@@ -943,9 +943,9 @@ fn a_tap_on_a_macro_shows_it_close_up_and_back_goes_out_again() {
     let mut window = opened(Page::Tracks, false);
     tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
     // (Over the picture: a press there needs no waiting for a second.)
-    slide(&mut window, "[data-macro=Weight]", 40.0, 300.0);
-    tap(&mut window, "[data-macro-picture=Weight]", 500.0);
-    assert!(window.find("[data-macro-close=Weight]").is_some());
+    slide(&mut window, "[data-macro=Body]", 40.0, 300.0);
+    tap(&mut window, "[data-macro-picture=Body]", 500.0);
+    assert!(window.find("[data-macro-close=Body]").is_some());
     keep(&mut window, "macro-close-402.png");
     assert!(window.find("[data-macro-effect]").is_some(), "from there to the whole effect");
     tap(&mut window, "[data-touch=leave]", 700.0);

@@ -554,3 +554,56 @@ fn an_effect_put_in_anothers_place_is_let_go_of() {
     };
     assert_eq!(moved(&reaching().apply(&replace, there).unwrap()), 1);
 }
+
+/// A track taken out of the song: what comes next gets its number and its
+/// effect's.
+#[test]
+fn a_macro_lets_go_of_a_track_that_is_gone() {
+    let without = reaching().with_owners(|owner| owner != T2);
+    assert_eq!(moved(&without), 1, "its strip is another matter");
+    let without = without.without_track(TrackId(2));
+    assert_eq!(moved(&without), 0);
+}
+
+#[test]
+fn an_effect_moved_to_another_track_stays_on_its_folders_macro() {
+    let to = EffectsMove::MoveBlockToChain {
+        block: "4".into(),
+        owner: Owner::Master,
+        layer: None,
+        at: None,
+    };
+    let after = reaching().move_block(&to, there).unwrap();
+    assert_eq!(after.block(4).map(|(owner, ..)| owner), Some(Owner::Master));
+    assert_eq!(moved(&after), 2);
+}
+
+/// Chains go in one after the other: a folder's macro may be there before the
+/// effects it moves are.
+#[test]
+fn a_chain_replaced_takes_only_what_was_in_it_off_a_macro() {
+    let mut chains = reaching();
+    let to_come = signal::MacroTarget {
+        lane: MAIN.into(),
+        block: "7".into(),
+        param: "output_gain".into(),
+        on: Some(Owner::Track(TrackId(3)).into()),
+        ..Default::default()
+    };
+    let assign = EffectsAction {
+        owner: T1,
+        action: C::AssignMacro {
+            name: "Size".into(),
+            target: to_come,
+        },
+    };
+    chains = chains.apply(&assign, there).unwrap();
+    assert_eq!(moved(&chains), 3);
+    let replace = EffectsAction {
+        owner: T2,
+        action: C::ReplaceChain {
+            chain: Chain::serial("track 2", vec![eq("5")]),
+        },
+    };
+    assert_eq!(moved(&chains.apply(&replace, there).unwrap()), 2, "effect 4 left, 7 is yet to come");
+}

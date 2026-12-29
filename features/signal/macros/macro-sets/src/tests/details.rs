@@ -106,3 +106,15 @@ fn one_on_another_track_is_set_there() {
     song.apply(&[fader.set_to(0.25).expect("it can be set")]);
     assert_eq!(song.project.mixer.strip(TrackId(3)).gain, 0.25);
 }
+
+/// Nothing is heard of a band that is off: there is nothing to turn yet.
+#[test]
+fn one_that_isnt_on_yet_has_none() {
+    let sets = sets();
+    let mut song = song().track("Kick").effect("eq", &[]);
+    assert!(song.cell(&sets, "Kick", "Weight").is_waiting());
+    assert!(details(&sets, &song, "Kick", "Weight").is_empty());
+    song.turn(&sets, "Kick", "Weight", 0.7);
+    assert!(!song.cell(&sets, "Kick", "Weight").is_waiting());
+    assert!(!details(&sets, &song, "Kick", "Weight").is_empty());
+}

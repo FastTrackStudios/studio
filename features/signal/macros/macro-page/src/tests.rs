@@ -222,3 +222,51 @@ fn a_finger_only_ever_writes_to_what_it_took() {
     }
     assert!(turned > 100, "it turned some: {turned}");
 }
+
+/// Where `name`'s cell is: left, top, width, height.
+fn cell(window: &Headless, name: &str) -> (f32, f32, f32, f32) {
+    let at = window.find(&format!("[data-macro=\"{name}\"]"));
+    at.unwrap_or_else(|| panic!("{name} is on the page"))
+}
+
+/// As many rows as it has: a phase never lies over the next.
+#[test]
+fn no_two_cells_lie_over_each_other() {
+    let mut window = opened();
+    for owner in [BASS, KICK, NEW] {
+        change(&mut window, |shown| shown.owner = owner);
+        window.settle(20.0);
+        let page = page(&shown(&mut window));
+        let cells: Vec<_> = page.cells.iter().map(|of| (&of.knob.name, cell(&window, &of.knob.name))).collect();
+        for (n, (name, (left, top, wide, high))) in cells.iter().enumerate() {
+            assert!(*wide > 60.0 && *high >= 44.0, "{name}: {wide} x {high}");
+            for (other, (x, y, w, h)) in &cells[n + 1..] {
+                let apart = left + wide <= x + 0.5 || x + w <= left + 0.5 || top + high <= y + 0.5 || y + h <= top + 0.5;
+                assert!(apart, "{name} and {other}");
+            }
+        }
+    }
+}
+
+/// Another song comes on under the finger, its track with the same number and
+/// the same macros.
+#[test]
+fn a_drag_ends_with_its_song() {
+    let mut window = opened();
+    let name = page(&shown(&mut window)).cells[0].knob.name.clone();
+    let at = window.middle(&format!("[data-macro=\"{name}\"]")).expect("its first");
+    window.down(at, 30.0);
+    window.move_to((at.0 + 30.0, at.1), true, 40.0);
+    window.settle(45.0);
+    let written = SEEN.with_borrow(|seen| seen.written.len());
+    assert!(written > 0, "it turned");
+    change(&mut window, |shown| shown.song = 1);
+    window.settle(50.0);
+    window.move_to((at.0 + 60.0, at.1), true, 60.0);
+    window.up((at.0 + 60.0, at.1), 70.0);
+    window.settle(80.0);
+    SEEN.with_borrow(|seen| {
+        assert_eq!(seen.written.len(), written, "nothing is written to the next song");
+        assert_eq!(seen.held, 0, "and the drag is over");
+    });
+}

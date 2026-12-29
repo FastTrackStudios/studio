@@ -467,3 +467,110 @@ fn what_is_gone_is_left_alone_and_what_moved_is_found() {
     assert_eq!(set, [(MAIN, "1", -50.0)]);
     assert_eq!(now(&turned.chain, "1", "threshold"), -50.0);
 }
+
+/// A band the macro has for itself, off at rest: 12 dB either way at 95 Hz.
+fn with_a_band() -> Chain {
+    let apart = |param: &str, min: f32, max: f32, was: f64| MacroTarget {
+        block: "2".into(),
+        param: param.into(),
+        min,
+        max,
+        middle: Some(Middle { knob: half(), value: was }),
+        apart: true,
+        ..threshold(half())
+    };
+    let targets = vec![
+        apart("gain_3", -12.0, 12.0, 0.0),
+        apart("on_3", 1.0, 1.0, 0.0),
+        apart("freq_3", 95.0, 95.0, 1000.0),
+    ];
+    chain(targets, half())
+}
+
+fn set(chain: &mut Chain, block: usize, params: &[(&str, f64)]) {
+    let params = params.iter().map(|(id, value)| ((*id).into(), *value));
+    chain.lanes[0].blocks[block].params.extend(params);
+}
+
+/// Somebody draws a band of their own on the EQ, and it is the one the macro
+/// had ready.
+#[test]
+fn a_band_switched_on_by_hand_is_where_the_macro_goes_on() {
+    for hz in [1000.0, 3000.0] {
+        let mut by_hand = with_a_band();
+        set(&mut by_hand, 1, &[("on_3", 1.0), ("gain_3", 3.0), ("freq_3", hz)]);
+        let band = |chain: &Chain| ["on_3", "freq_3", "gain_3"].map(|param| now(chain, "2", param));
+        let next = turn(&by_hand, 0.501);
+        let [on, freq, gain] = band(&next);
+        assert_eq!([on, freq], [1.0, hz], "it stays where it was drawn");
+        assert!((gain - 3.0).abs() < 0.05, "no jump: {gain}");
+        assert_eq!(band(&turn(&turn(&next, 0.9), 0.5)), [1.0, hz, 3.0], "and is there again");
+    }
+}
+
+/// Set by hand while it is turned up, it has a sound at the knob's middle
+/// too: nothing drops out there.
+#[test]
+fn a_band_set_by_hand_beside_the_middle_stays_on_through_it() {
+    let mut by_hand = turn(&with_a_band(), 0.75);
+    set(&mut by_hand, 1, &[("gain_3", 2.0)]);
+    let mut last = 2.0;
+    let mut turned = by_hand;
+    for step in (40..75).rev() {
+        turned = turn(&turned, f64::from(step) / 100.0);
+        let gain = now(&turned, "2", "gain_3");
+        assert_eq!([now(&turned, "2", "on_3"), now(&turned, "2", "freq_3")], [1.0, 95.0], "at {step}");
+        assert!(gain < last && last - gain < 0.5, "at {step}: {last} to {gain}");
+        last = gain;
+    }
+}
+
+#[test]
+fn an_effect_switched_on_by_hand_is_where_its_macro_goes_on() {
+    let apart = |target: MacroTarget| MacroTarget {
+        middle: Some(Middle {
+            knob: Normalized::MIN,
+            value: target.middle.map_or(0.0, |middle| middle.value),
+        }),
+        apart: true,
+        ..target
+    };
+    let switch = MacroTarget {
+        param: BYPASS.into(),
+        min: 0.0,
+        max: 0.0,
+        middle: Some(Middle {
+            knob: Normalized::MIN,
+            value: 1.0,
+        }),
+        ..threshold(half())
+    };
+    let mut by_hand = chain(vec![apart(threshold(half())), apart(switch)], Normalized::MIN);
+    // It was off; now it isn't, and works at -30.
+    set(&mut by_hand, 0, &[("threshold", -30.0)]);
+    let next = turn(&by_hand, 0.01);
+    assert!((now(&next, "1", "threshold") + 30.0).abs() < 0.5, "no jump");
+    let back = turn(&turn(&next, 0.8), 0.0);
+    assert!(!back.lanes[0].blocks[0].bypass, "whoever switched it on wants it on");
+    assert_eq!(now(&back, "1", "threshold"), -30.0);
+}
+
+/// With its last effect a starting set's macro goes, and is offered again;
+/// one somebody made stays.
+#[test]
+fn a_starting_sets_macro_goes_with_its_effect() {
+    let mut before = chain(vec![threshold(half())], half());
+    before.macros[0].origin = "punch".into();
+    before.macros.push(Macro {
+        name: "Mine".into(),
+        targets: vec![threshold(half())],
+        ..Macro::default()
+    });
+    let remove = ChainAction::RemoveBlock {
+        layer: MAIN.into(),
+        block: "1".into(),
+    };
+    let after = before.apply(&remove).expect("it is there");
+    let left: Vec<(&str, usize)> = after.macros.iter().map(|knob| (knob.name.as_str(), knob.targets.len())).collect();
+    assert_eq!(left, [("Mine", 0)]);
+}
