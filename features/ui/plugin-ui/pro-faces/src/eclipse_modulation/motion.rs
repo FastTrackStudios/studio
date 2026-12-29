@@ -325,7 +325,9 @@ fn lights(b: &mut Builder<'_>, plot: NodeId, inputs: &[CurveInput], size: (f64, 
             let mut holder = draw::frame("tail", -TAIL, 0.0, tail.0, tail.1);
             holder.opacity = 0.0;
             moves(&mut holder, Target::X, fed("light", light * 2), (0.0, size.0));
-            moves(&mut holder, Target::Opacity, shines.clone(), (0.0, 1.0));
+            // It only decorates: the light it is behind says where the sound is.
+            let trails = format!("{shines} * (1 - or(param({}), 0))", effect_face::host::LESS_MOTION);
+            moves(&mut holder, Target::Opacity, trails, (0.0, 1.0));
             let holder = b.add(plot, holder);
             of.line(b, holder, &format!("tail_{}_{}", light + 1, line + 1), None, (fades(1.0), 2.4));
             bead(b, plot, colour(line), 3.5, |n| {

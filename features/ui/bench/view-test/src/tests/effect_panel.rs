@@ -15,7 +15,8 @@ use effect_panel::HostBar;
 use effect_panel::files::Offered;
 use effect_panel::view::{Change, Looks};
 use effect_panel::window::{
-    EffectPanel, EffectView, Faces, FileSources, HostHeader, OpensWith, WindowFocus, use_faces_provider, use_window_focus,
+    EffectPanel, EffectView, Faces, FileSources, HostHeader, LessMotion, OpensWith, WindowFocus, use_faces_provider, use_less_motion,
+    use_window_focus,
 };
 use face_library::{Library, Origin};
 use headless_window::Headless;
@@ -46,6 +47,10 @@ const MENU: &str = r##"<Frame id="00000000-0000-0000-0000-000000000050" name="mo
 const CHOOSE: &str = r##"<Frame id="00000000-0000-0000-0000-000000000070" name="Choose" x=300 y=140 w=60 h=40 fill="#404448" control={{"kind":{"Button":{"mode":"Trigger"}},"binding":{"source":{"Action":{"id":"tone/choose"}},"curve":"Linear","min":0.0,"max":1.0},"slots":[]}}></Frame>"##;
 const FILES: &str = "files { \"tone/choose\" { label Capture, accepts (nam), asset true } }\n";
 
+/// A plate that is there only when less motion is wanted, and where.
+const STILL: &str = r##"<Frame id="00000000-0000-0000-0000-000000000071" name="still" x=300 y=180 w=60 h=40 fill="#f0f0f0" control={{"kind":"Readout","slots":[],"show_if":{"addr":"host/less_motion","any_of":[],"at_least":0.5,"not":false}}}></Frame>"##;
+const STILL_AT: (f32, f32) = (330.0, 200.0);
+
 fn write(folder: &Path, (id, name, kind): (&str, &str, &str), controls: &str, ground: &str, body: &str) {
     std::fs::create_dir_all(folder).expect("a package folder");
     let manifest = format!(
@@ -74,7 +79,7 @@ fn library(name: &str) -> Library {
         (BENCH, "Bench", "pro"),
         &all,
         "#20242c",
-        &(knob(80) + &hold(210) + &bright(340) + MENU),
+        &(knob(80) + &hold(210) + &bright(340) + MENU + STILL),
     );
     write(
         &own.join("night"),
@@ -117,6 +122,8 @@ struct Host {
     strip: bool,
     /// In a window whose own bars the face's header stands for.
     header: bool,
+    /// What the system says about less motion.
+    less: Rc<Cell<bool>>,
     /// The keys that came as far as the window, going down.
     passed: Rc<RefCell<Vec<String>>>,
     page: Rc<RefCell<Option<Page>>>,
@@ -131,6 +138,7 @@ struct Page {
     shown: Signal<(Held, Option<String>)>,
     open: Signal<bool>,
     focus: Signal<WindowFocus>,
+    less: Signal<LessMotion>,
     /// The look each effect opens with.
     looks: Signal<Looks>,
     faces: Signal<Faces>,
@@ -148,6 +156,9 @@ fn Root() -> Element {
     let open = use_signal(|| true);
     let beat = use_signal(|| 0u64);
     let focus = use_window_focus();
+    let system = Rc::clone(&host.less);
+    use_less_motion(move || system.get());
+    let less = use_context::<Signal<LessMotion>>();
     let looks = use_signal(Looks::default);
     use_context_provider(|| OpensWith(looks));
     let bar = use_signal(HostBar::default);
@@ -174,6 +185,7 @@ fn Root() -> Element {
         shown,
         open,
         focus,
+        less,
         looks,
         faces,
         beat,
@@ -568,6 +580,35 @@ fn a_key_held_as_the_window_loses_the_keyboard_is_let_go() {
         assert_eq!(opened.asked(), [holds(1.0), holds(0.0)], "strip: {strip}");
         opened.page(|mut page| page.focus.set(WindowFocus(true)));
         assert_eq!(opened.asked().len(), 2);
+    }
+}
+
+#[test]
+fn an_open_panel_follows_what_the_system_says_about_motion() {
+    for strip in [false, true] {
+        let said = |name: &str, less: bool| {
+            let host = Host {
+                strip,
+                less: Rc::new(Cell::new(less)),
+                ..Host::default()
+            };
+            opened_in(&format!("motion-{name}-{strip}"), Held::new(), None, host)
+        };
+        let plate = |opened: &mut Opened| {
+            let (x, y) = opened.on_face(STILL_AT);
+            let drawn = opened.window.pixels();
+            let at = (y as usize * drawn.width as usize + x as usize) * 4;
+            drawn.rgba[at..at + 3] == [0xf0; 3]
+        };
+        assert!(plate(&mut said("from-the-start", true)), "strip: {strip}");
+        let mut opened = said("while-open", false);
+        for less in [false, true, false] {
+            // As the window finds it when it next looks.
+            opened.host.less.set(less);
+            opened.page(|mut page| page.less.set(LessMotion(less)));
+            assert_eq!(plate(&mut opened), less, "strip: {strip}");
+        }
+        assert!(opened.asked().is_empty(), "nothing of the song's changed");
     }
 }
 

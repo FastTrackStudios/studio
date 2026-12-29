@@ -1,5 +1,6 @@
 //! `picture <package folder> <out.png> [scale] [click x,y]…`
-//! (`PLACE=tablet` or `strip`: the drawing for that place.)
+//! (`PLACE=tablet` or `strip`: the drawing for that place. `LESS=1`: as someone
+//! sees it who asked for less motion. `LOUD=-30`: a sound that loud, in dB.)
 use effect_panel::PanelSurface;
 use std::sync::Arc;
 fn main() {
@@ -42,6 +43,8 @@ fn main() {
             on_b: false,
         }));
     }
+    panel.show_less_motion(std::env::var_os("LESS").is_some());
+    let loud: f64 = std::env::var("LOUD").map_or(-10.0, |db| db.parse().unwrap());
     // A chord's harmonics over a falling floor, as fine as the EQ's feed,
     // `by` semitones higher.
     let shifted = |lift: f64, by: f64| {
@@ -273,7 +276,7 @@ fn main() {
             panel.feed("output_trace", &of(|p| p.0 + p.1), now);
             panel.feed("gain_reduction_trace", &of(|p| p.1), now);
             panel.feed("beat_trace", &beats, now);
-            panel.feed("input", &[-10.0], now);
+            panel.feed("input", &[loud], now);
             if let Some(repeats) = &repeats {
                 panel.feed("repeats", repeats, now);
                 panel.feed("loop_left", &looped, now);
@@ -300,7 +303,7 @@ fn main() {
                 shape(format!("_band_{n}"), drive(&format!("mb_drive_{n}")));
             }
             for n in 1..=6 {
-                panel.feed(&format!("band_input_{n}"), &[-11.0 - 3.0 * f64::from(n)], now);
+                panel.feed(&format!("band_input_{n}"), &[loud - 1.0 - 3.0 * f64::from(n)], now);
                 panel.feed(&format!("band_drive_{n}"), &[drive(&format!("mb_drive_{n}"))], now);
             }
             for n in 1..=8 {
