@@ -285,7 +285,7 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
             "track.automation",
             mixer_view_model::modes::mode_label(track.automation_mode).unwrap_or("Trim"),
         )
-        .flag("ui.automation", at.automation || track.id == mixer::StripId::MASTER)
+        .flag("ui.automation", true)
         .text("ui.hover", at.hover.unwrap_or(""))
         .text("ui.pressed", "")
 }
@@ -299,7 +299,7 @@ pub(crate) fn row_targets(
     height: f32,
     depth: u32,
     selected: bool,
-    (collapsed, automation): (bool, bool),
+    collapsed: bool,
 ) -> Vec<(String, kurbo::Rect)> {
     let at = RowAt {
         index,
@@ -309,7 +309,6 @@ pub(crate) fn row_targets(
         collapsed,
         renaming: None,
         hover: None,
-        automation,
     };
     look.pages
         .places(
@@ -330,8 +329,6 @@ pub(crate) struct RowAt<'a> {
     pub(crate) collapsed: bool,
     pub(crate) renaming: Option<&'a str>,
     pub(crate) hover: Option<&'static str>,
-    /// Automation shown in the window: the row's button for it.
-    pub(crate) automation: bool,
 }
 
 /// An armed row's input list, open under its input field: the
@@ -420,7 +417,6 @@ pub fn TrackRow(
         collapsed,
         renaming: renaming.as_deref(),
         hover: hover(),
-        automation: true,
     };
     let values = row_values(&look, &track, at);
     let drawn = painted::draw(&look, "tcp.row", (width, height), &values, &format!("tcp{}", track.guid));
@@ -795,7 +791,6 @@ mod tests {
                             collapsed: false,
                             renaming: None,
                             hover: None,
-                            automation: true,
                         },
                     );
                 }
@@ -867,20 +862,14 @@ mod tests {
     }
 
     #[test]
-    fn an_armed_rows_input_gives_way_to_the_automation_button_only_while_it_shows() {
+    fn an_armed_rows_input_gives_way_to_the_automation_button() {
         let look = Look::fts();
         let mut track = Track::new(track::TrackId(1), 0, "Kick");
         track.armed = true;
-        let input = |automation| {
-            let targets = row_targets(&look, &track, 0, 70.0, 0, false, (false, automation));
-            targets
-                .into_iter()
-                .find(|(name, _)| name == "input")
-                .map(|(_, at)| at)
-                .expect("an armed row's input")
-        };
-        assert_eq!((input(false).x0, input(false).x1), (91.0, 286.0), "the whole line");
-        assert_eq!((input(true).x0, input(true).x1), (91.0, 262.0), "short of the button");
+        let targets = row_targets(&look, &track, 0, 70.0, 0, false, false);
+        let input = targets.into_iter().find(|(name, _)| name == "input").map(|(_, at)| at);
+        let input = input.expect("an armed row's input");
+        assert_eq!((input.x0, input.x1), (91.0, 262.0), "short of the button");
     }
 
     #[test]
@@ -909,7 +898,6 @@ mod tests {
                 collapsed: false,
                 renaming: None,
                 hover: None,
-                automation: true,
             },
         );
         for name in values.named() {

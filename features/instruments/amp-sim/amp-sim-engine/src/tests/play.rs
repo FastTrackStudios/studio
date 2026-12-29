@@ -48,6 +48,11 @@ fn fill(rig: &mut Rig, n: usize) {
 }
 
 fn through_the_engine(changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
+    through(changes, false)
+}
+
+/// The same, a panel that looks at it now and then or none.
+fn through(changes: &[(usize, &str, f64)], look: bool) -> [Vec<f32>; 2] {
     let (controller, mut amp) = AmpSim::new(rate(), FRAMES);
     controller.play(models(0, true, FRAMES)).expect("room for a rig");
     let mut rig = Rig::new(&amp, &FORMAT);
@@ -63,13 +68,23 @@ fn through_the_engine(changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
             controller.play(models(1, false, FRAMES)).expect("room for a rig");
         }
         fill(&mut rig, n);
-        rig.run(&mut amp, &block);
+        if look && n % 5 == 2 {
+            drop(controller.reader().feeds());
+        }
+        architect::rt::assert_no_alloc(|| rig.run(&mut amp, &block));
         let played = rig.output::<Audio>(0).expect("a sound out");
         for (channel, out) in out.iter_mut().enumerate() {
             out.extend_from_slice(played.channel(channel));
         }
         block = block.next();
         controller.collect();
+    }
+    if look {
+        let feeds = controller.reader().feeds();
+        for name in ["spectrum_input", "spectrum"] {
+            let (_, levels) = feeds.iter().find(|(feed, _)| feed == name).expect("a side");
+            assert!(levels.iter().any(|db| *db > -40.0), "{name}: it was heard");
+        }
     }
     out
 }
@@ -106,6 +121,14 @@ fn by_hand() -> [Vec<f32>; 2] {
         out[1].extend(out_right);
     }
     out
+}
+
+/// Looking at it changes no sample of the sound, and allocates nothing on
+/// the audio thread.
+#[test]
+fn a_panel_that_looks_changes_no_sample() {
+    let bits = |look: bool| through(CHANGES, look).map(|side| side.iter().map(|s| s.to_bits()).collect::<Vec<_>>());
+    assert!(bits(false) == bits(true));
 }
 
 #[test]

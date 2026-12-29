@@ -8,6 +8,7 @@
 //! there ([`crate::gang::held_riding`] moves a group so).
 
 use automation::Mode;
+use automation_writing::UnderWay;
 use curve::{Point, Scaling};
 use mixer::StripId;
 use parameters::{Address, Holder, strip};
@@ -37,10 +38,16 @@ pub struct Ride {
     pub value: f64,
     /// What the envelope says there.
     pub envelope: f64,
+    /// Held by a hand on a control the song has no envelope of yet: the
+    /// value is all of it, none of it the strip's own level.
+    pub first: bool,
 }
 
-fn riding(rides: &[Ride], id: StripId, drag: Drag) -> Option<f64> {
-    rides.iter().find(|ride| ride.on == (id, drag)).map(|ride| ride.envelope)
+pub(crate) fn riding(rides: &[Ride], id: StripId, drag: Drag) -> Option<f64> {
+    rides
+        .iter()
+        .find(|ride| ride.on == (id, drag) && !ride.first)
+        .map(|ride| ride.envelope)
 }
 
 /// The strip's own value that shows `seen` where `rides` play now: a fader's
@@ -72,6 +79,9 @@ pub fn typed(rides: &[Ride], edit: crate::Edit) -> crate::Edit {
 /// What a strip's `own` value shows where `rides` play now.
 #[must_use]
 pub fn shown(rides: &[Ride], id: StripId, drag: Drag, own: f64) -> f64 {
+    if let Some(ride) = rides.iter().find(|ride| ride.on == (id, drag) && ride.first) {
+        return ride.value;
+    }
     match (riding(rides, id, drag), drag) {
         (Some(envelope), Drag::Volume) => own * envelope,
         (Some(envelope), _) => envelope,
@@ -164,10 +174,33 @@ impl Rides {
                         envelope
                     },
                     envelope,
+                    first: false,
                 })
             })
             .collect()
     }
+}
+
+/// `rides` with what hands hold now in place of what their envelopes say: a
+/// latched fader stays where it was let go of, as it's heard. `to` as in
+/// [`Rides::on`].
+#[must_use]
+pub fn held(mut rides: Vec<Ride>, project: &ProjectState, to: Option<track::TrackId>, under_way: &[UnderWay]) -> Vec<Ride> {
+    for one in under_way {
+        let Some(value) = one.held else { continue };
+        let Some((on, level)) = shown_on(project, to, &one.address) else {
+            continue;
+        };
+        let first = !project.automation.on(&one.address).is_some_and(|envelope| project.plays(envelope));
+        rides.retain(|ride| ride.on != on);
+        rides.push(Ride {
+            on,
+            value: if first || on.1 != Drag::Volume { value } else { value * level },
+            envelope: value,
+            first,
+        });
+    }
+    rides
 }
 
 #[cfg(test)]
@@ -204,6 +237,7 @@ mod tests {
             on: (kick, Drag::Pan),
             value: -0.5,
             envelope: -0.5,
+            first: false,
         }];
         assert_eq!(own(&panned, kick, Drag::Pan, 0.2), None, "the envelope is the pan");
     }
@@ -257,6 +291,7 @@ mod tests {
             on: (KICK.into(), Drag::Volume),
             value: 0.25,
             envelope: 0.5,
+            first: false,
         };
         assert_eq!(at, [half]);
         assert_eq!(Rides::of(&song).at(2.0).len(), 1, "the track's own");
@@ -271,11 +306,43 @@ mod tests {
                 [Ride {
                     on: (StripId::Track(KICK), Drag::Volume),
                     value: 0.75,
-                    envelope: 0.75
+                    envelope: 0.75,
+                    first: false,
                 }],
                 "{mode:?}"
             );
         }
+    }
+
+    /// A fader latched and let go of shows what's held, not the old curve:
+    /// times its own level over an envelope, all of it where there's none.
+    #[test]
+    fn a_latched_fader_stays_where_it_was_let_go_of() {
+        let kick = StripId::Track(KICK);
+        let half = mixer::MixerAction::SetVolume { id: kick, gain: 0.5 }.into();
+        let song = song(Mode::Latch).apply(&half).expect("allowed");
+        let latched = |parameter: &str| UnderWay {
+            address: Address::new(Holder::Track(1), parameter),
+            pass: Some(1),
+            held: Some(0.5),
+            values: vec![(1.0, 0.5)],
+        };
+        let now = held(
+            Rides::of(&song).at(2.0),
+            &song,
+            None,
+            &[latched(strip::VOLUME), latched(strip::PAN)],
+        );
+        assert_eq!(shown(&now, kick, Drag::Volume, 0.5), 0.25);
+        assert_eq!((now[0].value, now[0].first), (0.25, false));
+        assert_eq!((now[1].value, now[1].first), (0.5, true), "no pan envelope yet");
+        assert_eq!(own(&now, kick, Drag::Pan, 0.3), Some(0.3), "told as it's shown");
+        assert_eq!(shown(&now, kick, Drag::Pan, 0.0), 0.5);
+        let let_go = UnderWay {
+            held: None,
+            ..latched(strip::VOLUME)
+        };
+        assert_eq!(held(Rides::of(&song).at(2.0), &song, None, &[let_go]), Rides::of(&song).at(2.0));
     }
 
     #[test]
