@@ -62,6 +62,9 @@ pub struct Song {
     presence_changed: bool,
     sent_presence_ms: f64,
     heartbeat_ms: f64,
+    over: bool,
+    /// Whether what isn't known to be heard yet may never be.
+    lost: bool,
 }
 
 impl Song {
@@ -95,6 +98,8 @@ impl Song {
             presence_changed: false,
             sent_presence_ms: now_ms,
             heartbeat_ms: now_ms,
+            over: false,
+            lost: false,
         };
         let join = song.join(now_ms);
         song.session = song.session.apply(author, &join).expect("a new session takes its first person");
@@ -110,6 +115,21 @@ impl Song {
     /// The line is new: what was said on the last one is settled.
     pub fn line_is_new(&mut self) {
         self.far.starts_again();
+        self.lost = self.link.unheard;
+    }
+
+    /// Whether this copy is of no use any more: that computer doesn't take it
+    /// for its song, or opened the song anew. One begun afresh is.
+    #[must_use]
+    pub fn is_over(&self) -> bool {
+        self.over
+    }
+
+    /// Whether something changed here never got there: the line dropped, or
+    /// it was refused, before it was heard.
+    #[must_use]
+    pub fn is_unheard(&self) -> bool {
+        self.lost && self.link.unheard
     }
 
     /// How many tracks and items are here so far.
@@ -235,6 +255,8 @@ impl Song {
 
     fn take_in(&mut self, now_ms: f64) {
         let arrived = self.link.take_in();
+        self.over |= arrived.refused || arrived.moved;
+        self.lost |= arrived.refused;
         for said in &arrived.said {
             for action in &said.actions {
                 // Someone joining again, or presence before their join: their next heartbeat says both.

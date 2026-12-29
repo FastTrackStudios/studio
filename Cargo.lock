@@ -21614,6 +21614,7 @@ name = "session-link"
 version = "26.12.3"
 dependencies = [
  "carrier",
+ "carrier-conformance",
  "carrier-fake",
  "serde",
  "serde_json",
@@ -24158,6 +24159,7 @@ dependencies = [
  "value-drag",
  "video-view",
  "view-fixtures",
+ "view-shell",
  "vocal-tuning",
  "vocal-tuning-dsp",
  "wgpu 30.0.2",
@@ -24515,6 +24517,7 @@ dependencies = [
  "session",
  "session-history",
  "session-host",
+ "session-link",
  "session-text",
  "set-performance",
  "set-playback",
