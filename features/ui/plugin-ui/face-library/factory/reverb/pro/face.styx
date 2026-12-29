@@ -198,6 +198,19 @@ controls {
         unit "s"
         local true
     }
+    "reverb/rings_all" {
+        label "Rings"
+        range (0 120)
+        default 0
+        unit "s"
+        local true
+    }
+    "reverb/told" {
+        label "Told"
+        range (0 1000)
+        default 0
+        local true
+    }
     "reverb/don_1" {
         label "Decay On"
         range (0 1)
@@ -1056,7 +1069,5 @@ meters {
     "reverb/wet" wet
     "reverb/spectrum" spectrum_wet
     "reverb/spectrum_in" spectrum_input
-    "reverb/tail_curve" tail_curve
     "reverb/tail_past" tail_past
-    "reverb/seconds" tail_seconds
 }
