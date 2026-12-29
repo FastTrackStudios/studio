@@ -90,6 +90,8 @@ enum Ask {
 enum Answer {
     HistoryReady(u64, Result<bool, &'static str>),
     Saving(mpsc::Receiver<Result<Option<Value>, Refusal>>),
+    /// The song at this path is on its way: whether it opened.
+    Opening(String, mpsc::Receiver<Result<(), String>>),
     Ran(Result<Option<Value>, Refusal>),
     InsertSong(Box<project::ProjectState>),
     Changed,
@@ -237,6 +239,8 @@ impl Slot {
         for job in jobs {
             let before = platform.studio.borrow().published_version();
             let answer = match job.ask {
+                Ask::Run(request) if let Some(why) = opens_first(&request.action, platform) => Answer::Ran(Err(why)),
+                Ask::Apart(_, _, true) if let Some(why) = replaces_the_song(platform) => Answer::Apart(Err(why), None),
                 Ask::HistoryReady(disk) => Answer::HistoryReady(platform.studio.borrow().song(), screen.history_wait(disk)),
                 Ask::InsertSong => Answer::InsertSong(Box::new(platform.studio.borrow().state())),
                 Ask::Inserts(before, actions) => {
@@ -270,9 +274,20 @@ impl Slot {
                         }
                     })
                 }
-                Ask::Run(request) => {
-                    Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.timed_request(request.action, job.edit)))
-                }
+                Ask::Run(request) => screen.from(crate::studio::Source::Socket, || match opens(&request.action, platform) {
+                    Some(path) => match screen.socket_open(path) {
+                        Ok(opened) => Answer::Opening(path.to_owned(), opened),
+                        Err(why) => Answer::Ran(Err(Refusal::ProjectFile(why))),
+                    },
+                    None => {
+                        let another = is_another_song(&request.action);
+                        let ran = screen.timed_request(request.action, job.edit);
+                        if let (true, Ok(_), Some(places), Some(hub)) = (another, &ran, &platform.home, &platform.hub) {
+                            places.holds_the_open_song(&hub.borrow());
+                        }
+                        Answer::Ran(ran)
+                    }
+                }),
                 Ask::Freeze(before, edit) => {
                     // Check and commit on the same window turn. The song could
                     // have changed while the offline mix rendered.
@@ -336,6 +351,52 @@ impl Slot {
         }
         served
     }
+}
+
+/// Whether `action` puts a song the engine makes in place of the one open.
+fn is_another_song(action: &actions::Action) -> bool {
+    use project_file::ProjectFileAction as File;
+    matches!(
+        action,
+        actions::Action::ProjectFile(File::NewSession(_) | File::OpenAsItsOwnSong { .. } | File::ImportOldSession { .. })
+    )
+}
+
+/// Why `action` can't be done while a song is opening: an edit would be made
+/// on the song on its way out, and be gone with it; another song would take
+/// the place of the one coming, the folder held being that one's.
+fn opens_first(action: &actions::Action, platform: &Platform) -> Option<Refusal> {
+    let edits = action.is_document_edit() || matches!(action, actions::Action::History(_));
+    if edits {
+        return replaces_the_song(platform);
+    }
+    let hub = platform.hub.as_ref().filter(|_| is_another_song(action))?.borrow();
+    hub.opening_in_window().then(|| still_opening(hub.opening_name()))
+}
+
+/// The refusal of an edit while the song open is about to be another.
+fn replaces_the_song(platform: &Platform) -> Option<Refusal> {
+    let hub = platform.hub.as_ref()?.borrow();
+    hub.engine_is_opening().then(|| still_opening(hub.opening_name()))
+}
+
+fn still_opening(name: &str) -> Refusal {
+    let why = format!("{name} is still opening: ask again once it's open");
+    Refusal::ProjectFile(project_file::ProjectFileError::NotYet { why })
+}
+
+/// The song `action` opens in place of the one open, where the window has
+/// Home to open it from.
+fn opens<'a>(action: &'a actions::Action, platform: &Platform) -> Option<&'a str> {
+    use project_file::ProjectFileAction::OpenSession;
+    let actions::Action::ProjectFile(OpenSession {
+        name: None,
+        path: Some(path),
+    }) = action
+    else {
+        return None;
+    };
+    (!path.is_empty() && platform.home.is_some() && platform.hub.is_some()).then_some(path)
 }
 
 /// What a window is and shows, for `windows`.
@@ -455,6 +516,13 @@ impl Host {
                     why: "Save worker closed before confirmation".into(),
                 }))
             })));
+        }
+        if let Answer::Opening(path, opened) = answer {
+            let opened = opened.recv().unwrap_or_else(|_| Err("the window closed before it was open".into()));
+            return Some(Answer::Ran(match opened {
+                Ok(()) => Ok(serde_json::to_value(project_file::FileDone::Done).ok()),
+                Err(why) => Err(Refusal::ProjectFile(project_file::ProjectFileError::Disk { path, why })),
+            }));
         }
         // A worker handoff has no result yet. Keep timing through Stepped.
         let edit = edit.filter(|_| !matches!(answer, Answer::Apart(..)));
@@ -1534,7 +1602,11 @@ pub(crate) fn draw(
     let handles = slot.borrow().clone().ok_or("the window didn't build")?;
     // One frame of the window's own: what it takes from the engine (peaks,
     // the media's details) taken in, then drawn.
-    drawn.in_runtime(|| handles.tick());
+    drawn.in_runtime(|| {
+        handles.tick();
+        // A window looks for it every other second.
+        handles.follow_song_name();
+    });
     drawn.settle(0.0);
     drawn.in_runtime(|| handles.redraw());
     drawn.settle(0.0);

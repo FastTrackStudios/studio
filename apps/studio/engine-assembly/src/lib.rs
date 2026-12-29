@@ -52,6 +52,7 @@ mod peaks;
 mod quiet;
 pub mod rig;
 mod song_analysis;
+mod song_differences;
 mod song_transport;
 mod stop;
 mod taps;
@@ -62,7 +63,7 @@ pub use parts::chart_piano::ChartPiano;
 pub(crate) use parts::devices::Device;
 pub use parts::devices::{at_startup, on_saved_output};
 pub use parts::gain_staging::gain_staged;
-pub use parts::health::ProcessorMeter;
+pub use parts::health::{Outside, ProcessorMeter};
 pub(crate) use parts::hosting::Hosted;
 pub use parts::hosting::{EffectReport, Settling};
 pub use parts::import_export::song_name;
@@ -472,6 +473,8 @@ pub struct Engine {
     /// (`patch_import.pairing`): a session that copied a venue in, opened,
     /// is paired and its copy dropped (features/lighting/WIRING.md).
     paired: Mutex<Option<Result<show_import::pairing::Migration, show_import::pairing::PairError>>>,
+    /// Looking whether something else wrote the song's file.
+    looking_outside: Arc<std::sync::atomic::AtomicBool>,
     /// What the session just opened had of its drums' markers moved to hit
     /// items (`show_import::drum_markers`; read with
     /// `lighting_item_read.drum_hits`'s `opened`).
@@ -1061,6 +1064,7 @@ fn start_shared(
         faders: BTreeMap::new(),
         pre_faders: BTreeMap::new(),
         trims: BTreeMap::new(),
+        phases: BTreeMap::new(),
         sends: BTreeMap::new(),
         meters: meters.clone(),
         players: BTreeMap::new(),
@@ -1430,6 +1434,7 @@ fn start_shared(
         pictures,
         recorder,
         paired: Mutex::new(None),
+        looking_outside: Arc::default(),
         drums_moved: Mutex::new(None),
         fixture_tests: Mutex::default(),
         frozen: Mutex::new(None),
