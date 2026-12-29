@@ -366,16 +366,39 @@ pub struct Painted {
     pub live: usize,
 }
 
+/// Which of the strips' parts are painted. In a window the still ones and
+/// the live ones are layers over each other: a meter moves sixty times a
+/// second, and what it stands on doesn't.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Parts {
+    All,
+    /// All but the live ones.
+    Still,
+    /// Meters, and the controls that envelopes move.
+    Live,
+}
+
+impl Parts {
+    const fn still(self) -> bool {
+        matches!(self, Parts::All | Parts::Still)
+    }
+
+    const fn live(self) -> bool {
+        matches!(self, Parts::All | Parts::Live)
+    }
+}
+
 impl Painter {
     #[must_use]
     pub fn new() -> Painter {
         Painter::default()
     }
 
-    /// The strips the camera sees, at `scale` device pixels a logical one,
-    /// each strip's live parts with its meter's reading.
+    /// `parts` of the strips the camera sees, at `scale` device pixels a
+    /// logical one, each strip's live parts with its meter's reading.
     pub fn paint(
         &mut self,
+        parts: Parts,
         strips: &Strips,
         camera: &Camera,
         (meters, hover): (Option<&Meters>, Option<&Hover>),
@@ -404,9 +427,11 @@ impl Painter {
             let x = index as f64 * strips.width - camera.scroll;
             let mut top = 0.0;
             if let Some(step) = &strip.step {
-                let size = (strips.width, strips.step_h);
-                let recorded = self.recorded(strips, step.key, STEP, size, &step.values, &mut painted);
-                scene.append_shared(&recorded, window * Affine::translate((x, 0.0)));
+                if parts.still() {
+                    let size = (strips.width, strips.step_h);
+                    let recorded = self.recorded(strips, step.key, STEP, size, &step.values, &mut painted);
+                    scene.append_shared(&recorded, window * Affine::translate((x, 0.0)));
+                }
                 top = strips.step_h;
             }
             let size = (strips.width, (camera.height - top).max(1.0));
@@ -421,8 +446,14 @@ impl Painter {
                 ),
                 None => (std::borrow::Cow::Borrowed(&strip.values), strip.key),
             };
-            let recorded = self.recorded(strips, key, STRIP, size, &values, &mut painted);
-            scene.append_shared(&recorded, at);
+            painted.placed += 1;
+            if parts.still() {
+                let recorded = self.recorded(strips, key, STRIP, size, &values, &mut painted);
+                scene.append_shared(&recorded, at);
+            }
+            if !parts.live() {
+                continue;
+            }
             let reading = meters.map(|meters| meters.get(&strip.guid)).unwrap_or_default();
             let moved = meters.map(|meters| meters.moved(&strip.guid)).unwrap_or_default();
             // Its live parts: as last painted while what they're drawn from
@@ -475,7 +506,6 @@ impl Painter {
                 }
             };
             scene.append_shared(&live, at);
-            painted.placed += 1;
         }
         scene.pop_layer();
         painted
@@ -515,18 +545,25 @@ impl Painter {
 /// refresh (the arrangement's, old Studio's "while anything moves").
 const KEEP_MOVING: std::time::Duration = std::time::Duration::from_millis(150);
 
-/// A frame painted: what it was drawn from (the strips by identity, the
-/// camera, the meters' change count), its size, and the scene.
-type Frame = ((usize, Camera, u64, u64), (u32, u32), anyrender::Scene);
+/// What a frame was painted from: the strips by identity, the camera, and
+/// how often the meters (0 where they aren't drawn) and the hover changed.
+#[derive(Clone, Copy, PartialEq)]
+struct Frame {
+    strips: usize,
+    camera: Camera,
+    meters: u64,
+    hover: u64,
+}
 
 struct Widget {
+    parts: Parts,
     strips: Rc<RefCell<Option<Rc<Strips>>>>,
     aim: Aim,
     meters: Option<Meters>,
     hover: Option<Hover>,
     meter: Option<Meter>,
     painter: Painter,
-    kept: Option<Frame>,
+    painted: Option<Frame>,
     size: Rc<Cell<(f64, f64)>>,
     resized: Told,
     moved: Option<web_time::Instant>,
@@ -558,22 +595,8 @@ impl blitz_dom::Widget for Widget {
             height: logical.1,
             ..self.aim.get().unwrap_or_default()
         };
-        let drawn = (
-            Rc::as_ptr(&strips) as usize,
-            camera,
-            self.meters.as_ref().map_or(0, Meters::changes),
-            self.hover.as_ref().map_or(0, Hover::changes),
-        );
-        if let Some((from, size, scene)) = &self.kept
-            && *from == drawn
-            && *size == (width, height)
-        {
-            if let Some(meter) = &self.meter {
-                meter.reused();
-            }
-            return scene.clone();
-        }
-        if self.kept.as_ref().is_none_or(|(from, _, _)| from.1.scroll != camera.scroll) {
+        let frame = self.frame(&strips, camera);
+        if self.painted.is_none_or(|was| was.camera.scroll != camera.scroll) {
             self.moved = Some(web_time::Instant::now());
         }
         let mut scene = anyrender::Scene::new();
@@ -585,20 +608,33 @@ impl blitz_dom::Widget for Widget {
             live = tracing::field::Empty
         );
         let _painting = span.enter();
-        let painted = self
-            .painter
-            .paint(&strips, &camera, (self.meters.as_ref(), self.hover.as_ref()), scale, &mut scene);
+        let painted = self.painter.paint(
+            self.parts,
+            &strips,
+            &camera,
+            (self.meters.as_ref(), self.hover.as_ref()),
+            scale,
+            &mut scene,
+        );
         span.record("placed", painted.placed);
         span.record("recorded", painted.recorded);
         span.record("live", painted.live);
+        let was = self.painted.replace(frame);
         if let Some(meter) = &self.meter {
-            meter.painted(painted, started.elapsed());
+            if was == Some(frame) {
+                meter.reused();
+            } else {
+                meter.painted(painted, started.elapsed());
+            }
         }
-        self.kept = Some((drawn, (width, height), scene.clone()));
         scene
     }
 
     fn accessible_children(&self) -> Vec<blitz_dom::AccessibleChild> {
+        // The still layer speaks for both.
+        if !self.parts.still() {
+            return Vec::new();
+        }
         let Some(strips) = self.strips.borrow().clone() else {
             return Vec::new();
         };
@@ -614,14 +650,26 @@ impl blitz_dom::Widget for Widget {
     }
 
     fn needs_redraw(&self) -> bool {
-        let strips = self.strips.borrow().as_ref().map(|strips| Rc::as_ptr(strips) as usize);
         self.moved.is_some_and(|at| at.elapsed() < KEEP_MOVING)
-            || self.kept.as_ref().is_some_and(|((ptr, camera, changes, hovered), _, _)| {
-                Some(*ptr) != strips
-                    || self.aim.get().is_some_and(|aim| aim.scroll != camera.scroll)
-                    || self.meters.as_ref().is_some_and(|meters| meters.changes() != *changes)
-                    || self.hover.as_ref().is_some_and(|hover| hover.changes() != *hovered)
+            || self.painted.is_some_and(|was| {
+                let strips = self.strips.borrow();
+                let camera = Camera {
+                    scroll: self.aim.get().map_or(was.camera.scroll, |aim| aim.scroll),
+                    ..was.camera
+                };
+                strips.as_ref().is_none_or(|strips| self.frame(strips, camera) != was)
             })
+    }
+}
+
+impl Widget {
+    fn frame(&self, strips: &Rc<Strips>, camera: Camera) -> Frame {
+        Frame {
+            strips: Rc::as_ptr(strips) as usize,
+            camera,
+            meters: self.meters.as_ref().filter(|_| self.parts.live()).map_or(0, Meters::changes),
+            hover: self.hover.as_ref().map_or(0, Hover::changes),
+        }
     }
 }
 
@@ -658,72 +706,47 @@ pub fn Canvas(
     // New strips reach the widget through the shared cell; it notices and
     // asks for a frame (`needs_redraw`). No attribute changes: an element
     // changing restyles the page, and the window then paints all of it.
-    #[cfg(not(target_arch = "wasm32"))]
-    let widget = use_hook({
-        let (shared, aim, meters, hover, meter, size, resized) = (
-            strips.0.clone(),
-            aim.clone(),
-            meters.clone(),
-            hover.clone(),
-            meter.clone(),
-            size.clone(),
-            resized.clone(),
-        );
-        move || {
-            CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget {
-                strips: shared,
-                aim,
-                meters,
-                hover,
-                meter,
-                painter: Painter::new(),
-                kept: None,
-                size,
-                resized,
-                moved: None,
-            }))
+    let widget = |parts: Parts| {
+        let live = parts.live();
+        Widget {
+            parts,
+            strips: strips.0.clone(),
+            aim: aim.clone(),
+            meters: meters.clone(),
+            hover: hover.clone(),
+            // What the mixer costs is the layer's that keeps moving.
+            meter: meter.clone().filter(|_| live),
+            painter: Painter::new(),
+            painted: None,
+            // The still one is measured: they are the same size.
+            size: if parts.still() { size.clone() } else { Rc::default() },
+            resized: if parts.still() { resized.clone() } else { Rc::default() },
+            moved: None,
         }
-    });
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let [still, live] =
+        use_hook(|| [Parts::Still, Parts::Live].map(|parts| CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(widget(parts)))));
     // In a browser, in a canvas of its own (`web_canvas`), painted on the CPU.
     #[cfg(target_arch = "wasm32")]
-    let widget = use_hook({
-        let (shared, aim, meters, hover, meter, size, resized) = (
-            strips.0.clone(),
-            aim.clone(),
-            meters.clone(),
-            hover.clone(),
-            meter.clone(),
-            size.clone(),
-            resized.clone(),
-        );
-        move || {
-            web_canvas::Hosted::new(Widget {
-                strips: shared,
-                aim,
-                meters,
-                hover,
-                meter,
-                painter: Painter::new(),
-                kept: None,
-                size,
-                resized,
-                moved: None,
-            })
-        }
-    });
+    let widget = use_hook(|| web_canvas::Hosted::new(widget(Parts::All)));
     #[cfg(target_arch = "wasm32")]
     return rsx! {
         web_canvas::WidgetCanvas { widget, style: "display:block; pointer-events:none; {style}" }
     };
+    // Side by side in one element: the window paints them in the same frame,
+    // so a scroll moves both.
     #[cfg(not(target_arch = "wasm32"))]
     rsx! {
-        object {
-            "data-strips-canvas": "",
-            data: widget,
-            style: "display:block; {style}",
+        div { style: "{style}",
+            object { "data-strips-canvas": "", data: still, style: LAYER }
+            object { "data-strips-live": "", data: live, style: "{LAYER} pointer-events:none;" }
         }
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+const LAYER: &str = "display:block; position:absolute; left:0; top:0; right:0; bottom:0;";
 
 #[cfg(test)]
 mod tests {
@@ -754,7 +777,7 @@ mod tests {
             width: 860.0,
             height: 600.0,
         };
-        let first = painter.paint(&strips, &camera, (None, None), 1.0, &mut anyrender::Scene::new());
+        let first = painter.paint(Parts::All, &strips, &camera, (None, None), 1.0, &mut anyrender::Scene::new());
         assert_eq!((first.placed, first.recorded), (10, 10), "ten strips across 860 px");
         let meters = Meters::new();
         meters.set(
@@ -765,15 +788,30 @@ mod tests {
                 ..Reading::default()
             },
         );
-        let again = painter.paint(&strips, &camera, (Some(&meters), None), 1.0, &mut anyrender::Scene::new());
+        let again = painter.paint(
+            Parts::All,
+            &strips,
+            &camera,
+            (Some(&meters), None),
+            1.0,
+            &mut anyrender::Scene::new(),
+        );
         assert_eq!(
             (again.recorded, again.live),
             (0, 1),
             "a meter moving records nothing: its strip's live parts alone are painted again"
         );
-        let still = painter.paint(&strips, &camera, (Some(&meters), None), 1.0, &mut anyrender::Scene::new());
+        let still = painter.paint(
+            Parts::All,
+            &strips,
+            &camera,
+            (Some(&meters), None),
+            1.0,
+            &mut anyrender::Scene::new(),
+        );
         assert_eq!(still.live, 0, "nothing moved: every strip's live parts as last painted");
         let scrolled = painter.paint(
+            Parts::All,
             &strips,
             &Camera { scroll: 43.0, ..camera },
             (Some(&meters), None),
@@ -785,6 +823,48 @@ mod tests {
             (11, 1),
             "half a strip along: one more on screen, recorded once"
         );
+    }
+
+    #[test]
+    fn a_moving_meter_leaves_the_still_layer_as_it_is() {
+        let meters = Meters::new();
+        let shown = Rc::new(strips(4));
+        let widget = |parts| Widget {
+            parts,
+            strips: Rc::new(RefCell::new(Some(shown.clone()))),
+            aim: Aim::new(),
+            meters: Some(meters.clone()),
+            hover: None,
+            meter: None,
+            painter: Painter::new(),
+            painted: None,
+            size: Rc::default(),
+            resized: Rc::default(),
+            moved: None,
+        };
+        let layers = [Parts::Still, Parts::Live].map(|parts| {
+            let mut widget = widget(parts);
+            widget.painted = Some(widget.frame(&shown, Camera::default()));
+            widget
+        });
+        let wants = || layers.each_ref().map(blitz_dom::Widget::needs_redraw);
+        assert_eq!(wants(), [false, false]);
+        let left = 0.8;
+        meters.set(
+            "3",
+            Reading {
+                left,
+                ..Reading::default()
+            },
+        );
+        assert_eq!(wants(), [false, true], "a meter is the live layer's");
+        for layer in &layers {
+            layer.aim.set(Camera {
+                scroll: 5.0,
+                ..Camera::default()
+            });
+        }
+        assert_eq!(wants(), [true, true], "a scroll is both's");
     }
 
     #[test]
