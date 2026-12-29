@@ -210,7 +210,8 @@ pub fn MixerPanel(
             .enumerate()
             .map(|(i, (track, stepped, _))| {
                 let top = if *stepped { STEP_H } else { 0.0 };
-                let values = super::strip::strip_values(&look, track, (strip_h - top).max(1.0), Levels::default(), None);
+                let values = super::strip::strip_values(&look, track, (strip_h - top).max(1.0), Levels::default(), None)
+                    .text("ui.pressed", super::strip::pressed(&track.guid, drafts));
                 let step = stepped.then(|| {
                     let own = track.color.map(|c| ::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
                     let values = ::theme::pages::Values::new()

@@ -60,6 +60,16 @@ pub(crate) fn held_drafts(track: &mut Track, drafts: mixer_store::Drafts) {
     }
 }
 
+/// The control of strip `guid` in the hand, as its page's `ui.pressed` names
+/// it: the page says its value beside it. A strip moved along with the one
+/// under the pointer says its own.
+pub(crate) fn pressed(guid: &str, drafts: mixer_store::Drafts) -> &'static str {
+    [(Held::Volume, Control::Fader), (Held::Pan, Control::Pan)]
+        .into_iter()
+        .find(|(held, _)| drafts.in_hand(guid, *held))
+        .map_or("", |(_, control)| control.name())
+}
+
 /// A strip's width: the pack's `mcp.strip` as it drew it.
 #[must_use]
 pub fn strip_width(look: &Look) -> f32 {
@@ -218,7 +228,7 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
     // The size the strip was painted at (layout's), once it has been.
     let mut painted = use_signal(|| (f64::from(width), f64::from(height)));
     let size = *painted.read();
-    let values = strip_values(&look, &track, size.1 as f32, levels, hover());
+    let values = strip_values(&look, &track, size.1 as f32, levels, hover()).text("ui.pressed", pressed(&track.guid, drafts));
     // Where its hit areas are at that size: the boxes scripts point at.
     let places = look.pages.places(STRIP, size, &values);
     let ink = ::theme::pages::paint_of(look.chrome.text);
@@ -457,6 +467,28 @@ mod tests {
         assert!(readout(&track).contains("\"0.0\""), "unity reads 0.0");
         track.volume = 0.5;
         assert!(readout(&track).contains("\"-6.0\""), "half the gain reads -6.0");
+    }
+
+    /// A fader or a pan knob in the hand says its value beside it, on a low
+    /// strip as on a tall one; let go, the strip has no numbers over it.
+    #[test]
+    fn what_the_hand_holds_says_its_value_beside_it() {
+        let look = ::theme::Look::fts();
+        let mut track = Track::new(track::TrackId(1), 0, "Kick");
+        (track.volume, track.pan) = (0.25, -0.3);
+        let drawn = |pressed: &str, height: f64| {
+            let values = strip_values(&look, &track, height as f32, Levels::default(), None).text("ui.pressed", pressed);
+            look.pages
+                .draw(STRIP, (86.0, height), &values, "k", look.chrome.text, &mut |_, _| {})
+                .expect("drawn")
+                .svg
+        };
+        for height in [340.0, 800.0] {
+            assert!(drawn("fader", height).contains("-12.0"), "the fader, {height} px");
+            assert!(drawn("pan", height).contains("L30"), "the pan, {height} px");
+            let still = drawn("", height);
+            assert!(!still.contains("-12.0") && !still.contains("L30"), "nothing held, {height} px");
+        }
     }
 
     /// The input is named on a tall strip and dropped on a short one (FTS's
