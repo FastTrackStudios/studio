@@ -225,7 +225,9 @@ impl Theme {
     /// A menu, closed until a control opens it; `item` is the repeated thing it
     /// is about, if it is about one.
     pub fn menu(&self, b: &mut Builder<'_>, above: Above, name: &str, w: f64, rows: Vec<Row>, item: Option<NodeId>) -> NodeId {
-        let tall = above.on.pick(30.0, 40.0);
+        // A long list's rows stand closer, as far as a hand still hits them.
+        let fits = ((above.on.h - 12.0) / rows.len() as f64).floor();
+        let tall = above.on.pick(fits.clamp(28.0, 30.0), fits.clamp(36.0, 40.0));
         let root = self.menu_ground(b, above, name, (w, rows.len() as f64 * tall + 12.0));
         let hover = b.add(root, passed_over((6.0, 6.0, w - 12.0, tall), 0.13));
         let items = rows

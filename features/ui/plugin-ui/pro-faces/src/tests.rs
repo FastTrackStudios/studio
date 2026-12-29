@@ -321,7 +321,7 @@ fn a_menu_longer_than_its_panel_is_refused() {
             root: b.add(root, frame::surface::kit::draw::frame("floating", 0.0, 0.0, on.w, on.h)),
             on,
         };
-        let rows = (0..22).map(|i| Row::option(&i.to_string(), "eq/one", f64::from(i))).collect();
+        let rows = (0..24).map(|i| Row::option(&i.to_string(), "eq/one", f64::from(i))).collect();
         Theme::BLUE.menu(b, above, "too long", 140.0, rows, None);
     });
 }
