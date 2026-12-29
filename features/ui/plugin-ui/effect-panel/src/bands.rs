@@ -18,9 +18,14 @@
 //! (0: from `focus`, Hz; 1: from `note`, semitones over A0; 2: from the note
 //! played, which nobody knows here) and `octaves` to `band` and `edges`.
 
+//!
+//! And [`CAB`], what a cabinet does to every frequency (`response`, a feed),
+//! at the `level` it comes out, dB: `response`.
+
 use frame::surface::runtime::{CurveInputs, Series};
 
 pub const BASS: &str = "bass.band";
+pub const CAB: &str = "cab.response";
 
 /// A crossover's slope: 24 dB an octave.
 const STEEP: i32 = 4;
@@ -76,6 +81,16 @@ pub fn bass(inputs: &CurveInputs) -> Vec<Series> {
     };
     let (band, edges) = crate::levels::between(from, from * inputs.or("octaves", 2.5).exp2());
     vec![Series::new("band", band), Series::new("edges", edges)]
+}
+
+/// What a cabinet does to every frequency, at its level.
+pub fn cab(inputs: &CurveInputs) -> Vec<Series> {
+    let Some(response) = inputs.feeds.get("response") else {
+        return Vec::new();
+    };
+    let (xs, level) = (inputs.xs(), inputs.or("level", 0.0));
+    let line = xs.iter().filter_map(|&hz| Some((hz, response.level(hz, hz, hz)? + level)));
+    vec![Series::new("response", line.collect())]
 }
 
 #[cfg(test)]

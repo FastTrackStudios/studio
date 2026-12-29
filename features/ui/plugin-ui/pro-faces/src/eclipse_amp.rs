@@ -20,6 +20,18 @@ use crate::{Drawn, Pro, ProFile};
 /// field of the block's state it goes in (`None`: the block's own file).
 type Held = (&'static str, &'static str, &'static [&'static str], Option<&'static str>);
 
+/// The lines of an amp's and a cabinet's picture, Hz.
+pub(crate) const MIDDLE_LINES: [(f64, &str); 8] = [
+    (50.0, ""),
+    (100.0, "100"),
+    (200.0, ""),
+    (500.0, ""),
+    (1000.0, "1k"),
+    (2000.0, ""),
+    (5000.0, ""),
+    (10_000.0, "10k"),
+];
+
 struct Kind {
     effect: &'static str,
     ns: &'static str,
@@ -128,20 +140,7 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet, kind: &K
     };
     ground(b, look, g, root);
     levels.lines(b, root, &MARKS);
-    sound.lines(
-        b,
-        root,
-        &[
-            (50.0, ""),
-            (100.0, "100"),
-            (200.0, ""),
-            (500.0, ""),
-            (1000.0, "1k"),
-            (2000.0, ""),
-            (5000.0, ""),
-            (10_000.0, "10k"),
-        ],
-    );
+    sound.lines(b, root, &MIDDLE_LINES);
     levels.scale(b, root, &MARKS);
 
     // What moves.
@@ -182,7 +181,7 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet, kind: &K
 }
 
 /// What it has loaded: its name, large, on a button that asks for another.
-fn file(b: &mut Builder<'_>, look: Theme, parent: NodeId, (key, name): (&str, &str), (x, y, w, h): (f64, f64, f64, f64)) {
+pub(crate) fn file(b: &mut Builder<'_>, look: Theme, parent: NodeId, (key, name): (&str, &str), (x, y, w, h): (f64, f64, f64, f64)) {
     let root = b.add(parent, draw::frame(name, x, y, w, h));
     look.raised(b, root, (w, h));
     let quiet = set(11.0, 450.0, eclipse::DIM, TextAlign::Center);

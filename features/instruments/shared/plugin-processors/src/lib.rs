@@ -159,6 +159,13 @@ pub trait BlockProcessor: Send {
         0
     }
 
+    /// Of a block that is one fixed filter (a cabinet): its impulse
+    /// response, and the rate it is played at. For whoever draws it, and off
+    /// the audio thread only: it is a copy.
+    fn impulse(&self) -> Option<(alloc::vec::Vec<f32>, f64)> {
+        None
+    }
+
     /// A MIDI event at the start of the next piece (instrument blocks: the
     /// sampler). Effects ignore it.
     fn midi(&mut self, event: Midi) {

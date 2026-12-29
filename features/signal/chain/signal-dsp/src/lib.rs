@@ -63,6 +63,8 @@ pub mod null_test;
 pub mod offline;
 pub mod param;
 pub mod platform;
+#[cfg(feature = "std")]
+pub mod response;
 pub mod rigs;
 pub mod session;
 pub mod state;

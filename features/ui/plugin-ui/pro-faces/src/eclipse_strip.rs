@@ -349,6 +349,24 @@ pub fn sound(id: &str, ns: &str, look: eclipse::Theme, high: f64) -> Drawn {
     )
 }
 
+/// A cabinet's: what it does to every frequency, in `look`.
+pub fn response(look: eclipse::Theme) -> Drawn {
+    small(
+        "A response in a strip",
+        "fts.cab.pro strip",
+        84.0,
+        |b, window, size| {
+            // 24 dB over 0 to 48 under it.
+            let size = (size.0, size.1 * 96.0 / 72.0);
+            let plot = b.add(window, draw::frame("response", 0.0, -size.1 / 4.0, size.0, size.1));
+            let drawing = crate::eclipse_cab::drawing(size);
+            drawing.body(b, plot, "response", -1000.0, draw::solid(&at(look.light, 0.4)));
+            drawing.line(b, plot, "response", (draw::solid(look.pale), 1.4), None);
+        },
+        |_, _| {},
+    )
+}
+
 /// Pitch correction's: the pitch sung in grey, and the pitch played in
 /// `look`, round the note.
 pub fn tuning([sung, played]: [&str; 2], look: eclipse::Theme) -> Drawn {

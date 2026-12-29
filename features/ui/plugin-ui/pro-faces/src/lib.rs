@@ -11,6 +11,7 @@
 mod eclipse;
 mod eclipse_amp;
 mod eclipse_bass;
+mod eclipse_cab;
 mod eclipse_comp;
 mod eclipse_deck;
 mod eclipse_deesser;
@@ -32,7 +33,6 @@ mod eclipse_tuning;
 mod eclipse_unison;
 pub mod hardware;
 mod kit;
-mod small;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -42,6 +42,7 @@ use parameters::{Parameter, ParameterId, Taper, Unit};
 
 pub use self::eclipse_amp::{amp_sim, nam};
 pub use self::eclipse_bass::enhancer;
+pub use self::eclipse_cab::cab;
 pub use self::eclipse_comp::comp;
 pub use self::eclipse_deesser::deesser;
 pub use self::eclipse_delay::delay;
@@ -55,7 +56,6 @@ pub use self::eclipse_saturation::saturation;
 pub use self::eclipse_transient::transient;
 pub use self::eclipse_tuning::pitch_correction;
 pub use self::eclipse_unison::unison;
-pub use self::small::cab;
 
 /// Every effect's Pro.
 #[must_use]

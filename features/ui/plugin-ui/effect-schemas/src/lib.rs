@@ -474,8 +474,8 @@ pub fn nam() -> Schema {
 pub const CAB_VERSION: u32 = 1;
 
 /// The cabinet on its own (`cab`, `amp_sim::cab`): its level after the
-/// impulse response, the response a file its block names. No algorithm,
-/// no analysis of its own.
+/// impulse response, the response a file its block names. No algorithm; it
+/// shows what the response does to every frequency.
 #[must_use]
 pub fn cab() -> Schema {
     Schema {
@@ -483,7 +483,7 @@ pub fn cab() -> Schema {
         version: CAB_VERSION,
         parameters: amp_sim::cab::parameters(),
         algorithm: None,
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[LEVEL_FEEDS, &["spectrum_response"]]),
     }
 }
 
