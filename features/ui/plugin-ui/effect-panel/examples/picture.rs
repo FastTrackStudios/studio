@@ -245,6 +245,18 @@ fn main() {
             if bass {
                 panel.feed("spectrum_wet", &low(2..9, -14.0), now);
             }
+            if effect == "cab" {
+                // A twelve-inch speaker: a low bump, a rise at 3 kHz, then down.
+                let response = |i: u32| {
+                    let hz = 20.0 * 1000f64.powf((f64::from(i) + 0.5) / 128.0);
+                    let hump = |at: f64, wide: f64, high: f64| high * (-((hz / at).log2() / wide).powi(2)).exp();
+                    let low = -10.0 * (1.0 + (78.0 / hz).powi(4)).log10();
+                    let high = -10.0 * (1.0 + (hz / 4300.0).powi(6)).log10();
+                    let rough = (f64::from(i) * 0.9).sin() * 0.7 + (f64::from(i) * 2.3).sin() * 0.5;
+                    low + high + hump(120.0, 0.6, 5.0) + hump(2900.0, 0.55, 7.0) - hump(480.0, 0.8, 4.0) + rough - 7.0
+                };
+                panel.feed("spectrum_response", &(0..128).map(response).collect::<Vec<_>>(), now);
+            }
             if effect == "pitch-correction" {
                 let line: Vec<f64> = (0..240).map(sung).collect();
                 let played: Vec<f64> = line.iter().map(|cents| cents * 0.16).collect();

@@ -258,6 +258,27 @@ fn the_guitar_rig_plays_a_capture() {
     assert!(peak(&out[0]) > 1e-3 && peak(&out[1]) > 1e-3, "silent rig");
 }
 
+/// A panel asks a graph what its cabinet does to every frequency; no other
+/// block is one fixed filter.
+#[test]
+fn a_cabinet_in_a_chain_says_what_it_does_to_every_frequency() {
+    let ir: Vec<f32> = (0..512).map(|i| (-(i as f32) / 40.0).exp()).collect();
+    let host = MemoryHost::default().with("cab.wav", crate::wav::write_mono_f32(&ir, 48_000));
+    let mut preset = Preset::passthrough();
+    preset.lanes[0].blocks = vec![
+        BlockSpec::signal("up", "gain"),
+        BlockSpec::signal("box", "cab").asset(AssetRef::path("cab.wav")),
+    ];
+    let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];
+    let (graph, report) = graph::build(&preset, &opts(&factories, &host));
+    assert!(report.all_active(), "{report:?}");
+    let responses = graph.responses();
+    let [(id, response)] = &responses[..] else { panic!("one cabinet, not {}", responses.len()) };
+    let levels = response.levels();
+    assert_eq!(id, "box");
+    assert!(levels[10] > -0.5 && levels[120] < -20.0, "it takes the highs off: {levels:?}");
+}
+
 /// The NAM block compiled in against its CLAP form, macros on its params.
 #[test]
 #[ignore = "needs SIGNAL_TEST_NAM, a .nam model"]
