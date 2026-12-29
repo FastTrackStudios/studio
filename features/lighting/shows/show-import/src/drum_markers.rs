@@ -84,7 +84,7 @@ pub fn migration(project: &ProjectState) -> Migration {
         return Migration::default();
     }
     let mut actions = Vec::new();
-    let mut next_track = project.tracks.all().iter().map(|t| t.id.0).max().unwrap_or(0) + 1;
+    let mut next_track = project.next_track().0;
     let mut next_item = project.items.all().iter().map(|i| i.id.0).max().unwrap_or(0) + 1;
     let mut add_track = |name: &str, parent: Option<TrackId>, actions: &mut Vec<ProjectAction>| {
         let id = TrackId(next_track);

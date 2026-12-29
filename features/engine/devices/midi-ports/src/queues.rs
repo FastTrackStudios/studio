@@ -60,7 +60,11 @@ impl Arrivals {
         }
         let mut message = [0; 3];
         message[..len].copy_from_slice(&bytes[..len]);
-        let event = MidiEvent { offset: 0, bytes: message };
+        let event = MidiEvent {
+            offset: 0,
+            bytes: message,
+            turn: None,
+        };
         let passed = settings::unpack(self.settings.load(Ordering::Acquire)).pass(event);
         let Some(passed) = self.with_its_key(event, passed) else { return };
         let stamped = Stamped {
@@ -212,6 +216,7 @@ impl InputReader {
                 let event = MidiEvent {
                     offset: stamp::offset_in_block(message.at_us, window, frames, rate),
                     bytes: message.bytes,
+                    turn: None,
                 };
                 held.heard(&event);
                 each(slot, event);

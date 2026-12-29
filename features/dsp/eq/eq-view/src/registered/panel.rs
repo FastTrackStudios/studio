@@ -320,7 +320,9 @@ fn Field(
                     }
                 }
             } else {
-                input { style, aria_label: "{label}", r#type: "text", inputmode: "decimal", value: "{typed_as(plain)}",
+                input { "data-number": "{label}", style, aria_label: "{label}", r#type: "text", inputmode: "decimal", value: "{typed_as(plain)}",
+                    onkeydown: move |event| event.stop_propagation(),
+                    onkeyup: move |event| event.stop_propagation(),
                     onchange: move |evt| if let Some(v) = parse.call(evt.value()) { change.call(v); }
                 }
             }

@@ -274,3 +274,59 @@ fn an_instance_of_a_live_host_told_it_renders_offline_is_set_up_so() {
         assert_eq!(f64::from_le_bytes(component[8..16].try_into().unwrap()), told);
     }
 }
+
+/// A separate controller, sending a real performEdit from createView.
+/// Leave its gain alone after the turn. Only the component makes sound.
+#[test]
+fn a_split_controllers_turn_reaches_the_sound() {
+    let host = Vst3Host::new(Setup {
+        editors: true,
+        ..host_setup()
+    });
+    let (instance, mut effect) = running(&host, BLOCK);
+    let mut rig = Rig::new(&effect, &BUFFERS);
+    let mut hear = |n: u64| {
+        rig.clear_inputs(BLOCK);
+        rig.input::<Audio>(0).unwrap().channel_mut(0).fill(1.0);
+        rig.run(&mut effect, &Block::new(n * u64::from(BLOCK), BLOCK, SampleRate::constant(RATE)));
+        rig.output::<Audio>(0).unwrap().channel(0)[sound::DELAY as usize]
+    };
+    assert!((hear(0) - 1.).abs() < 1e-6);
+    let probe = ParameterId::Number(1);
+    host.set_value(instance, probe.clone(), Normalized::new(1.)).unwrap();
+    host.open_editor(instance).unwrap();
+    let told = host.changes(instance).unwrap();
+    assert!(
+        told.iter().any(|change| matches!(
+            change,
+            plugin_host::ParameterChange::Value {
+                parameter: ParameterId::Number(0),
+                ..
+            }
+        )),
+        "{told:?}"
+    );
+    // Probe would otherwise put the transport position on the outputs.
+    host.set_value(instance, probe, Normalized::new(0.)).unwrap();
+    let expected = sound::gain_factor(-12., false);
+    // Save before the processor has run. Simulate a controller which
+    // saves no parameters of its own by omitting its opaque stream.
+    let stopped = host.save_state(instance).unwrap();
+    let (old, ui) = stopped.vst3_parts().unwrap();
+    let mut without_ui = plugin_host::State::vst3(old, &[]);
+    without_ui.0.extend_from_slice(&stopped.0[8 + old.len() + ui.len()..]);
+    let (other, mut copy) = running(&host, BLOCK);
+    host.load_state(other, without_ui).unwrap();
+    let mut reopened = Rig::new(&copy, &BUFFERS);
+    reopened.clear_inputs(BLOCK);
+    reopened.input::<Audio>(0).unwrap().channel_mut(0).fill(1.0);
+    reopened.run(&mut copy, &Block::new(0, BLOCK, SampleRate::constant(RATE)));
+    let restored = reopened.output::<Audio>(0).unwrap().channel(0)[sound::DELAY as usize];
+    assert!((restored - expected).abs() < 1e-6, "reopened {restored}, wanted {expected}");
+    let actual = hear(1);
+    assert!((actual - expected).abs() < 1e-6, "heard {actual}, wanted {expected}");
+    let state = host.save_state(instance).unwrap();
+    let (component, _) = state.vst3_parts().unwrap();
+    let saved = f64::from_le_bytes(component[..8].try_into().unwrap());
+    assert_eq!(saved, host.value(instance, ParameterId::Number(0)).unwrap().get());
+}

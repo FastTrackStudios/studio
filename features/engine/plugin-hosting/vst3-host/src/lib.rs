@@ -134,8 +134,6 @@ struct Hosted {
     bundle: PathBuf,
     /// Its editor while open. Dropped before `made` (field order).
     editor: Option<Editor>,
-    /// Values for its sound's next block, once the graph has its sound.
-    values: Option<rtrb::Producer<(u32, f64)>>,
     made: Made,
     lifecycle: Lifecycle,
     /// The main it runs wide, once it took it: what a remade one is given.
@@ -416,7 +414,6 @@ impl PluginHost for Vst3Host {
                     class,
                     bundle,
                     editor: None,
-                    values: None,
                     made,
                     lifecycle: Lifecycle::Inactive,
                     main: None,
@@ -496,11 +493,7 @@ impl PluginHost for Vst3Host {
             let id = known(hosted, &parameter)?;
             let value = on_its_step(hosted, id, value);
             hosted.made.set_value(id, value);
-            if let Some(values) = hosted.values.as_mut() {
-                // A full queue drops it: the controller has it, and the next
-                // value set or state loaded carries it to the component.
-                let _ = values.push((id, value.get()));
-            }
+            hosted.made.told.set(id, value.get(), false);
             Ok(())
         })
     }
@@ -558,11 +551,6 @@ impl PluginHost for Vst3Host {
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         self.with_instance(instance, move |hosted| {
             hosted.made.load(&state).map_err(|why| PluginError::BadState { why })?;
-            // The loaded values, to the sound too (its component has them
-            // from the state; the controller's own may differ).
-            if let Some(values) = hosted.values.as_mut() {
-                send_all(&hosted.made, values);
-            }
             Ok(())
         })
     }
@@ -746,9 +734,6 @@ fn remake(
     Ok(saved.0.len() as u64)
 }
 
-/// Values set on the control side, waiting for the sound's next block.
-const VALUES: usize = 1024;
-
 impl Vst3Host {
     /// The sound of `instance`, as its own type: refused unless it's
     /// active. A second sound takes the values from the first.
@@ -757,16 +742,12 @@ impl Vst3Host {
             let (Lifecycle::Active { max_frames, .. } | Lifecycle::Processing { max_frames, .. }) = hosted.lifecycle else {
                 return Err(PluginError::NotActive);
             };
-            let (mut producer, consumer) = rtrb::RingBuffer::new(VALUES);
-            // The component hears values only as it processes: every value
-            // the controller holds goes with the first block.
-            send_all(&hosted.made, &mut producer);
-            hosted.values = Some(producer);
+            let values = hosted.made.told.replace(hosted.made.values());
             Ok(Vst3Processor::new(audio::Making {
                 processor: audio::AudioHalf(hosted.made.processor.clone()),
                 ports: hosted.made.ports.clone(),
                 parameters: hosted.made.parameters.iter().map(|(id, _)| *id).collect(),
-                values: consumer,
+                values,
                 max_frames,
                 rate: f64::from(rate),
                 latency: hosted.made.latency().0,
@@ -781,16 +762,6 @@ impl Vst3Host {
 impl plugin_audio::PluginSound for Vst3Host {
     fn sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn processor::Processor>, PluginError> {
         Ok(Box::new(self.processor(instance, rate)?))
-    }
-}
-
-/// Every parameter's value as the controller holds it, onto `values` (as
-/// many as fit).
-fn send_all(made: &Made, values: &mut rtrb::Producer<(u32, f64)>) {
-    for (id, _) in &made.parameters {
-        if values.push((*id, made.value(*id).get())).is_err() {
-            return;
-        }
     }
 }
 

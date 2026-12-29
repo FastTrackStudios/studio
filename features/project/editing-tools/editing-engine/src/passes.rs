@@ -151,6 +151,7 @@ impl EditingEngine {
                 // The overlap gives the transient detector context at each seam.
                 let region = Span::between((from - 0.25).max(start), (to + 0.25).min(end));
                 let (action, warnings) = detect::analyse(&pass, &kit, Some(region), classes, patch, |items, range| {
+                    work.goes_on()?;
                     if !items.iter().any(|i| i.position < range.1 && i.end() > range.0) {
                         return Ok(None);
                     }

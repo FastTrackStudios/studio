@@ -85,6 +85,9 @@ struct Made {
     by: By,
     way: Way,
     at: i64,
+    /// What was asked for, when that says more than what it changed
+    /// (`Best comp, Bass`).
+    called: Option<String>,
 }
 
 /// The steps made in this window, as its undo has them.
@@ -125,7 +128,14 @@ impl Steps {
     /// ([`Steps::read`]).
     pub(crate) fn made(&mut self, by: By, way: Way, at: i64) {
         self.depth += if way == Way::Undo { -1 } else { 1 };
-        self.made.push(Made { by, way, at });
+        self.made.push(Made { by, way, at, called: None });
+    }
+
+    /// The step just made is a computed edit's, known by its name.
+    pub(crate) fn last_is_called(&mut self, name: String) {
+        if let Some(last) = self.made.last_mut().filter(|made| made.way == Way::New) {
+            last.called = Some(name);
+        }
     }
 
     /// The song as it is now, `at` (seconds): what was made since the last
@@ -148,21 +158,21 @@ impl Steps {
             let kind = said.as_ref().map_or_else(Default::default, |said| said.kind);
             let track = said.as_ref().and_then(|said| said.track).map(|track| track.0);
             let words = said.map_or_else(|| "A setting changed".to_owned(), |said| said.words);
-            for Made { by, way, at } in made {
+            for Made { by, way, at, called } in made {
                 let (words, kind) = match way {
                     Way::New | Way::Back(_) => {
                         let back = match &way {
                             Way::Back(recall) => step_words::went_back(now, recall),
                             _ => None,
                         };
-                        let words = back.unwrap_or_else(|| words.clone());
+                        let words = back.or(called).unwrap_or_else(|| words.clone());
                         self.push(Line {
                             by,
                             words: words.clone(),
                             at,
                             undone: false,
                         });
-                        (words.clone(), kind)
+                        (words, kind)
                     }
                     Way::Undo => (format!("Undo: {}", self.back()), history::ChangeKind::Undo),
                     Way::Redo => (format!("Redo: {}", self.forward()), history::ChangeKind::Undo),
@@ -435,6 +445,20 @@ mod tests {
             read(&steps),
             [(By::You, mine, false), (By::You, "Snare: volume -6.0 \u{2192} 0.0 dB", false)]
         );
+    }
+
+    #[test]
+    fn a_computed_edit_is_listed_by_its_name() {
+        let mut steps = Steps::default();
+        steps.read(&song(1.0), 0);
+        steps.made(By::You, Way::New, 1);
+        steps.last_is_called("Best comp, Bass".into());
+        assert_eq!(steps.read(&song(0.5), 0)[0].words, "Best comp, Bass");
+        steps.made(By::You, Way::Undo, 2);
+        assert_eq!(steps.read(&song(1.0), 0)[0].words, "Undo: Best comp, Bass");
+        steps.made(By::You, Way::New, 3);
+        steps.read(&song(0.5), 0);
+        assert_eq!(read(&steps), [(By::You, "Snare: volume 0.0 \u{2192} -6.0 dB", false)]);
     }
 
     #[test]

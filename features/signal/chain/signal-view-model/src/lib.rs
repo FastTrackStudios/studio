@@ -15,6 +15,8 @@
 //! The view never changes anything itself: its host runs the edit through
 //! the one `execute` it was given, and draws the chain that comes back.
 
+use std::collections::BTreeMap;
+
 use effect_chains::{EffectChains, EffectsAction, Owner};
 use face_form::FormFactor;
 use parameters::Parameter;
@@ -104,6 +106,8 @@ pub struct BlockView {
     /// Each parameter's plain value, in the same order: the block's, or the
     /// default.
     pub values: Vec<f64>,
+    /// What it keeps in words (an equaliser: what its bands are called).
+    pub texts: BTreeMap<String, String>,
     /// The macros with a target on it.
     pub macros: Vec<String>,
     /// The module it's in.
@@ -243,6 +247,7 @@ pub fn chain_view(
                     view: block.face.clone(),
                     parameters,
                     values,
+                    texts: block.texts.clone(),
                     macros: macros_on(&layer.name, &block.id),
                     module: block.module.clone(),
                 };

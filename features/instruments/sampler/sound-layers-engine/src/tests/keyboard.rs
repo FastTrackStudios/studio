@@ -111,10 +111,12 @@ fn a_layer_that_comes_in_later_knows_the_pedal_and_the_wheel() {
     let pedal = MidiEvent {
         offset: 0,
         bytes: [0xb0, 64, 127],
+        turn: None,
     };
     let wheel = MidiEvent {
         offset: 0,
         bytes: [0xe0, 0, 127],
+        turn: None,
     };
     let note = [strike(0, 60, 100), MidiEvent::note_off(500, 0, 60)];
     let after = |before: &[MidiEvent]| {
@@ -143,6 +145,7 @@ fn a_flood_from_the_wheel_never_leaves_a_key_sounding() {
         let wheel = (0..60u8).map(|n| MidiEvent {
             offset: u32::from(n),
             bytes: [0xe0, n, 64 + step % 2],
+            turn: None,
         });
         let last = (step == 5).then_some(MidiEvent::note_off(100, 0, 60));
         player.block(&wheel.chain(last).collect::<Vec<_>>());

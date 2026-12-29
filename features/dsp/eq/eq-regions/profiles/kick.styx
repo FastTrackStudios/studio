@@ -1,0 +1,12 @@
+// An acoustic kick drum.
+name Kick
+tracks (kick kik "kick drum" "bass drum" bassdrum bd)
+low_cut 30
+regions (
+    {name Rumble, low 30, high 60, usual sweet}
+    {name Weight, low 60, high 145, usual boost}
+    {name Mud, low 180, high 320, usual cut}
+    {name Box, low 350, high 800, usual cut}
+    {name Knock, low 2000, high 3500, usual boost}
+    {name Click, low 3500, high 8000, usual boost}
+)

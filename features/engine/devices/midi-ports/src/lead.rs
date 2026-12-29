@@ -93,7 +93,7 @@ impl Processor for ClockOut {
         let mut send = |slot, offset, bytes| {
             let _ = to.push(ToPort {
                 slot,
-                event: MidiEvent { offset, bytes },
+                event: MidiEvent { offset, bytes, turn: None },
             });
         };
         while let Ok(leading) = self.changes.pop() {

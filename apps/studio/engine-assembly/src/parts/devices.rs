@@ -5,8 +5,10 @@
 
 #[allow(unused_imports)]
 use crate::*;
+
 #[allow(unused_imports)]
 use account::Accounts as _;
+use audio_device::SYSTEM_DEFAULT;
 #[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
@@ -337,29 +339,30 @@ impl Engine {
         self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().input_names()
     }
 
-    /// The devices a track can record from, by name (the sound card's
-    /// input devices: every PipeWire source, on Linux), each with whether
-    /// it's the one open: its channels are the open inputs.
+    /// The devices a track can record from, by name (the system's default,
+    /// then the sound card's input devices: every PipeWire source, on
+    /// Linux), each with whether it's the one open: its channels are the
+    /// open inputs.
     pub fn input_devices(&self) -> Vec<(String, bool)> {
-        let open = self.physical_input_names();
-        let is_open = |device: &str| {
-            open.first()
-                .is_some_and(|first| first.strip_prefix(device).is_some_and(|rest| rest.starts_with(' ')))
-        };
-        sound_card::device_names()
-            .1
-            .into_iter()
-            .map(|device| {
-                let open = is_open(&device);
-                (device, open)
-            })
-            .collect()
+        let open = self.opened_devices().and_then(|(_, input)| input);
+        with_the_open(sound_card::offered().1, open.as_deref())
     }
 
-    /// The devices the engine can play on, by name (the sound card's
-    /// output devices): what the window's audio settings offer.
-    pub fn output_devices(&self) -> Vec<String> {
-        sound_card::device_names().0
+    /// The devices the engine can play on, by name (the system's default,
+    /// then the sound card's output devices), each with whether it's the
+    /// one open: what the window's audio settings offer.
+    pub fn output_devices(&self) -> Vec<(String, bool)> {
+        let open = self.opened_devices().and_then(|(output, _)| output);
+        with_the_open(sound_card::offered().0, open.as_deref())
+    }
+
+    /// The sound card's output and input as they're open; none without one
+    /// (offline, or a window heard in another app).
+    fn opened_devices(&self) -> Option<(Option<String>, Option<String>)> {
+        match &*self.device.lock().unwrap_or_else(PoisonError::into_inner) {
+            Device::SoundCard(card) => Some(card.opened()),
+            Device::Offline(_) | Device::Null(_) => None,
+        }
     }
 
     /// What the output is called, and what it's doing.
@@ -424,29 +427,42 @@ const GOES_ON_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
 /// system takes a few to have one ready.
 const TRIED_EACH_SECOND: std::time::Duration = std::time::Duration::from_secs(15);
 
+/// `devices`, each with whether it's the one `open`.
+fn with_the_open(devices: Vec<String>, open: Option<&str>) -> Vec<(String, bool)> {
+    let known = devices.into_iter().map(|device| {
+        let is_open = open == Some(device.as_str());
+        (device, is_open)
+    });
+    known.collect()
+}
+
 /// The devices `chosen` names, over the ones `open`.
 fn named_by(chosen: &audio_device::OutputChoice, open: &sound_card::Choice) -> sound_card::Choice {
-    sound_card::Choice {
+    let is_named = !chosen.output_device.trim().is_empty() && !chosen.is_system_default();
+    let mut next = sound_card::Choice {
         // None chosen: what's open stays (a rig's interface); the
         // system's default chosen: the computer's own output.
-        output: if chosen.is_system_default() {
-            String::new()
-        } else if chosen.output_device.trim().is_empty() {
-            open.output.clone()
-        } else {
+        output: if is_named {
             chosen.output_device.clone()
+        } else if chosen.is_system_default() {
+            String::new()
+        } else {
+            open.output.clone()
         },
         buffer: chosen.buffer_size,
-        // The same for the input: none chosen keeps what's open.
-        input: if chosen.input_is_system_default() {
-            String::new()
-        } else if chosen.input_device.trim().is_empty() {
-            open.input.clone()
-        } else {
-            chosen.input_device.clone()
-        },
         ..open.clone()
+    };
+    // The same for the input: none chosen keeps what's open. The system's
+    // default beside an output chosen by name is said outright (an empty
+    // one is that output's own).
+    if chosen.input_is_system_default() && is_named {
+        next.input = SYSTEM_DEFAULT.to_owned();
+    } else if chosen.input_is_system_default() {
+        next.input = String::new();
+    } else if !chosen.input_device.trim().is_empty() {
+        next.input = chosen.input_device.clone();
     }
+    next
 }
 
 /// Values needed before the engine has opened its library.
@@ -495,6 +511,42 @@ impl Device {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn the_systems_default_input_is_not_a_named_outputs_own_and_a_rig_keeps_its_interface() {
+        let chosen = |output: &str, input: &str| audio_device::OutputChoice {
+            output_device: output.into(),
+            input_device: input.into(),
+            ..Default::default()
+        };
+        let rig = sound_card::Choice {
+            output: "Galaxy 32".into(),
+            input_from: 4,
+            ..Default::default()
+        };
+        assert_eq!(named_by(&chosen("", ""), &rig), rig, "none chosen: what's open stays");
+        assert_eq!(named_by(&chosen("", SYSTEM_DEFAULT), &rig), rig, "and opens no other input");
+        assert_eq!(named_by(&chosen("", "Galaxy 32"), &rig).input, "Galaxy 32");
+        let beside = named_by(&chosen("Speakers", SYSTEM_DEFAULT), &rig);
+        assert_eq!((beside.output.as_str(), beside.input.as_str()), ("Speakers", SYSTEM_DEFAULT));
+        let back = named_by(&chosen("Galaxy 32", "Galaxy 32"), &beside);
+        assert_eq!(back.input_from, 4, "the rig's channel is still known");
+        // Both the system's: as the engine starts, so nothing opens again.
+        let both = named_by(&chosen("default_output", "default_input"), &sound_card::Choice::default());
+        assert_eq!(both, sound_card::Choice::default());
+    }
+
+    #[test]
+    fn the_device_open_is_marked_in_the_list() {
+        let marked = |open| with_the_open(vec![SYSTEM_DEFAULT.into(), "Galaxy 32".into(), "Galaxy 32 Pro".into()], open);
+        let open: Vec<String> = marked(Some("Galaxy 32"))
+            .into_iter()
+            .filter(|(_, open)| *open)
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(open, ["Galaxy 32"]);
+        assert!(marked(None).iter().all(|(_, open)| !open));
+    }
 
     #[test]
     fn a_sleep_is_what_only_one_clock_counted() {
