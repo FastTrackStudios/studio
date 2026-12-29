@@ -4,18 +4,19 @@
 
 /** This tab is the one that's a device from now on. A device has one key and
  * is in one place, so the tab before stops: `lost` is called there. */
-export function takeOver(lost) {
+export function takeOver(lost, browse = false) {
   return new Promise((mine) => {
     if (!navigator.locks) {
-      mine();
+      mine(!browse);
       return;
     }
     navigator.locks
-      .request('fts-other-computers', { steal: true }, () => {
-        mine();
+      .request('fts-other-computers', browse ? { ifAvailable: true } : { steal: true }, (lock) => {
+        mine(!!lock);
+        if (!lock) return;
         return new Promise(() => {});
       })
-      .catch(() => lost());
+      .catch(() => { mine(false); lost(); });
   });
 }
 

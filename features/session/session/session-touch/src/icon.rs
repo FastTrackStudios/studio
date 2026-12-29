@@ -24,6 +24,18 @@ pub enum I {
     Buses,
     Pen,
     Close,
+    Leave,
+    Tracks,
+    Arrange,
+    Mix,
+    Fx,
+    Review,
+    Takes,
+    Songs,
+    Chart,
+    Lyrics,
+    Progress,
+    Quiet,
 }
 
 impl I {
@@ -49,6 +61,18 @@ impl I {
             I::Buses => "M4 6h10M18 6h2M4 12h2M10 12h10M4 18h10M18 18h2M14 4v4M6 10v4M14 16v4",
             I::Pen => "M4 20h4L19 9l-4-4L4 16z",
             I::Close => "M6 6l12 12M18 6L6 18",
+            I::Leave => "M15 5l-7 7 7 7",
+            I::Tracks => "M4 6h16M4 12h16M4 18h16M8 4v4M14 10v4M10 16v4",
+            I::Arrange => "M4 6h9M9 12h11M4 18h7",
+            I::Mix => "M6 4v16M12 4v16M18 4v16M3.5 14h5M9.5 8h5M15.5 16h5",
+            I::Fx => "M12 6a7 7 0 100 14 7 7 0 000-14zM12 13l3.5-4.5",
+            I::Review => "M4 5h16v11H11l-4 4v-4H4z",
+            I::Takes => "M12 4a8 8 0 100 16 8 8 0 000-16zM12 9a3 3 0 100 6 3 3 0 000-6z",
+            I::Songs => "M5 5h14M5 10h14M5 15h9M5 20h6",
+            I::Chart => "M9 18V6l10-2v11M6.5 15.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM16.5 12.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z",
+            I::Lyrics => "M4 7h16M4 12h11M4 17h14",
+            I::Progress => "M3 12h3M12 12h9M9 9a3 3 0 100 6 3 3 0 000-6z",
+            I::Quiet => "M4 9v6h4l5 4V5L8 9zM17 9.5l4 5M21 9.5l-4 5",
         }
     }
 }

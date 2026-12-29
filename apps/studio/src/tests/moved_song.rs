@@ -24,7 +24,7 @@ struct Slow {
 }
 
 impl Recording for Slow {
-    fn work_out(&self, song: ProjectState, _: &Action) -> Result<studio_engine::WorkedOut, Refusal> {
+    fn work_out(&self, song: ProjectState, _: &Action, _: &studio_engine::Stop) -> Result<studio_engine::WorkedOut, Refusal> {
         self.asked.fetch_add(1, Ordering::Relaxed);
         let next = {
             let mut waiting = self.meanwhile.lock().unwrap();

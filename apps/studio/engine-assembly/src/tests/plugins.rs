@@ -964,3 +964,60 @@ fn stopped_vst3_controller_turn_survives_save_and_reopen() {
 fn stopped_sandboxed_clap_gesture_survives_save_and_reopen() {
     stopped_round_trip(engine, &gain_delay(), EditorCase::SaveImmediately);
 }
+
+#[test]
+fn phase_folders_keep_real_inserts_and_their_delays_in_both_hosts() {
+    let render = |sandbox: bool, grouped: bool| {
+        let engine = if sandbox {
+            engine()
+        } else {
+            stopped_host(
+                clap_host::ClapHost::new(clap_host::Setup {
+                    folders: vec![test_plugins::bundles().good.clone()],
+                    ..Default::default()
+                }),
+                plugin_host::Format::Clap,
+            )
+        };
+        click_track(&engine, 1);
+        let gain = gain_slot(10, -6.);
+        add(&engine, 1, if grouped { gain.phase(signal::Phase::Tone) } else { gain });
+        engine.wait_for_plugins(std::time::Duration::from_secs(60)).unwrap();
+        let heard = from_the_start(&engine, 48000);
+        assert!(
+            matches!(statuses(&engine).as_slice(), [EffectStatus::Ready { latency: sound::DELAY, .. }]),
+            "{:?}",
+            statuses(&engine)
+        );
+        assert_eq!(engine.latency().unwrap(), sound::DELAY);
+        assert!(heard.iter().any(|sample| sample.abs() > 1e-5));
+        if grouped {
+            engine
+                .project
+                .execute(ProjectAction::Effects(effect_chains::EffectsAction {
+                    owner: effect_chains::Owner::Track(TrackId(1)),
+                    action: signal::ChainAction::BypassPhase {
+                        layer: signal::MAIN.into(),
+                        phase: signal::Phase::Tone,
+                        bypass: true,
+                    },
+                }))
+                .unwrap();
+            assert_eq!(engine.latency().unwrap(), sound::DELAY);
+            let faded = left(engine.render_wav(48000).unwrap());
+            let dry = dry(96000);
+            let delayed = &dry[48000 - sound::DELAY as usize..];
+            assert_eq!(
+                faded[1024..].iter().zip(&delayed[1024..]).position(|(a, b)| a != b),
+                None,
+                "sandbox {sandbox}"
+            );
+        }
+        heard
+    };
+    for sandbox in [true, false] {
+        let flat = render(sandbox, false);
+        let grouped = render(sandbox, true);
+        assert_eq!(flat.iter().zip(&grouped).position(|(a, b)| a != b), None, "sandbox {sandbox}");
+    }
+}

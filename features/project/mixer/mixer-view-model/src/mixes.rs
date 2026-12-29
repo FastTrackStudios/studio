@@ -135,6 +135,10 @@ pub fn menu(project: &ProjectState) -> Vec<Row> {
     if kept.all().next().is_some() {
         list.push(Row::Separator);
     }
+    // Going back ends a compare first: what it leaves and what's missing is
+    // worked out on the mix that's there then.
+    let own = heard.and_then(|id| project.apply(&SnapshotAction::CompareSnapshot { id }.into()).ok());
+    let own = own.as_ref().unwrap_or(project);
     // The newest first.
     let mut mixes: Vec<_> = kept.all().collect();
     mixes.reverse();
@@ -160,15 +164,15 @@ pub fn menu(project: &ProjectState) -> Vec<Row> {
             if !choices.is_empty() {
                 rows.insert(1, Row::Sub("Recall only".into(), choices));
             }
-            let recall = mix_snapshot::go_back(snapshot, None, None, project.mix());
-            let since = newer(project, &recall.newer);
+            let recall = mix_snapshot::go_back(snapshot, None, None, own.mix());
+            let since = newer(own, &recall.newer);
             if !since.is_empty() {
                 rows.insert(0, Row::Sub(format!("Newer, left as it is ({})", since.len()), folded(since, MOST)));
             }
             let gone = recall.missing;
             if !gone.is_empty() {
                 let label = format!("Missing ({})", gone.len());
-                let details = gone.into_iter().map(|part| Row::Dim(missing(project, snapshot, part))).collect();
+                let details = gone.into_iter().map(|part| Row::Dim(missing(own, snapshot, part))).collect();
                 rows.insert(0, Row::Sub(label, folded(details, MOST)));
             }
             Row::Sub(snapshot.name.clone(), rows)

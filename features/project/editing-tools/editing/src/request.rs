@@ -14,7 +14,7 @@
 //!
 //! [`EditQuery`] are the reads; their answers are the algorithms' values.
 
-use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
+use alloc::{boxed::Box, collections::BTreeMap, format, string::String, vec::Vec};
 
 use comping::CompingAction;
 use item::ItemAction;
@@ -586,6 +586,25 @@ pub struct EventFilter {
     pub compact: bool,
 }
 
+/// `conflicts` for a person: the first, without its kind and the events'
+/// ids (`order at 1.250 s (e4, e5): why`), and how many more there are.
+fn in_the_way(conflicts: &[String]) -> String {
+    let Some(first) = conflicts.first() else {
+        return "the hits get in each other's way".into();
+    };
+    let said = || {
+        let (place, rest) = first.split_once(" (")?;
+        let (_, at) = place.split_once(" at ")?;
+        let (_, why) = rest.split_once("): ")?;
+        Some(format!("the hits at {at}: {why}"))
+    };
+    let said = said().unwrap_or_else(|| first.clone());
+    match conflicts.len() {
+        1 => said,
+        more => format!("{said} (and {} more)", more - 1),
+    }
+}
+
 /// Why a computed edit was refused.
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "error", rename_all = "snake_case")]
@@ -618,7 +637,7 @@ pub enum RequestError {
     #[error("a slice would be shorter than its attack")]
     ShorterThanItsAttack,
     /// An apply that can't be done without a choice: each conflict said.
-    #[error("{} conflicts", conflicts.len())]
+    #[error("{}", in_the_way(conflicts))]
     Conflicts { conflicts: Vec<String> },
     #[error("events struck together ({} and {}) can't be deleted apart", first.0, second.0)]
     StruckTogether { first: EventId, second: EventId },
@@ -686,6 +705,41 @@ fn check_span(span: Span) -> Result<(), RequestError> {
 }
 
 impl EditRequest {
+    /// What it's called while it's worked out.
+    #[must_use]
+    pub fn called(&self) -> &'static str {
+        match self {
+            EditRequest::SetUpKit { .. } | EditRequest::SetUpLanes { .. } => "Edit lanes",
+            EditRequest::MarkKinds { .. } => "Kit pieces",
+            EditRequest::Detect { .. } => "Hits",
+            EditRequest::AddSnappedEvent { .. } => "Add hit",
+            EditRequest::Apply { .. } => "Edit",
+            EditRequest::Fix { .. } => "Fix hits",
+            EditRequest::Plan { .. } | EditRequest::QuantizeEvents { .. } | EditRequest::Requantize { .. } => "Quantize",
+            EditRequest::Revert { .. } => "As recorded",
+            EditRequest::Place { .. } | EditRequest::Stretch { .. } => "Move hit",
+            EditRequest::Delete { .. } => "Delete hits",
+            EditRequest::RemoveSpan { .. } => "Remove",
+            EditRequest::FillGaps { .. } => "Fill gaps",
+            EditRequest::Level { .. } => "Even out hits",
+            EditRequest::FindZones { .. } | EditRequest::GridFromNotes { .. } => "Fills",
+            EditRequest::EventsToNotes { .. } => "Hits to MIDI",
+            EditRequest::KeyFromEvents { .. } => "Triggers",
+            EditRequest::RenewIds { .. } => "Renew hits",
+            EditRequest::Bench { .. } => "Speed",
+        }
+    }
+
+    /// [`called`](Self::called), and what it's done to (`Hits, Drums`).
+    #[must_use]
+    pub fn called_on(&self, name: &str) -> String {
+        if name.is_empty() {
+            self.called().into()
+        } else {
+            alloc::format!("{}, {name}", self.called())
+        }
+    }
+
     /// The group it edits.
     #[must_use]
     pub fn group(&self) -> EditGroupId {
