@@ -5,7 +5,7 @@
 
 use std::collections::VecDeque;
 
-use effect_face::{DEFAULT_TEMPO, Edit, Held, NOTES, note_beats, tempo};
+use effect_face::{DEFAULT_TEMPO, Edit, Held, nearest_note, note_beats, tempo};
 use frame::surface::runtime::{CurveInputs, Series};
 use parameters::Parameter;
 use reverb::live::{FIRST_SHOWN, POINTS, RIDGES, SHOWN_S, SOONEST_S};
@@ -84,11 +84,14 @@ fn seconds(height: f64, shown: f64) -> f64 {
     SOONEST_S * (shown / SOONEST_S).powf(height)
 }
 
-/// The note `beats` long, or the nearest by ear.
-fn nearest(beats: f64) -> f64 {
-    let away = |note: &f64| (note_beats(*note) / beats.max(1e-6)).ln().abs();
-    let notes = (0..NOTES.len()).map(|i| i as f64);
-    notes.min_by(|a, b| away(a).total_cmp(&away(b))).unwrap_or(0.0)
+/// The sound of the reverb at one moment.
+struct Moment {
+    /// Which one it is, from the first.
+    number: u64,
+    /// When, ms.
+    at: f64,
+    /// Its level at each of [`POINTS`] frequencies, dB.
+    levels: Vec<f64>,
 }
 
 /// A reverb's tail, as its panel has heard it.
@@ -100,9 +103,10 @@ pub(crate) struct Tail {
     /// without its decay bands.
     curve: Vec<f64>,
     plain: Vec<f64>,
-    /// Its level at each of [`POINTS`] frequencies, dB, with when (ms); the
-    /// latest first.
-    past: VecDeque<(f64, Vec<f64>)>,
+    /// The latest first.
+    past: VecDeque<Moment>,
+    /// How many moments there have been.
+    heard: u64,
 }
 
 impl Tail {
@@ -113,6 +117,7 @@ impl Tail {
             curve: Vec::new(),
             plain: Vec::new(),
             past: VecDeque::new(),
+            heard: 0,
         }
     }
 
@@ -164,7 +169,7 @@ impl Tail {
     pub fn moved(&self, address: &str, to: f64, held: &Held, shown: f64) -> Option<Vec<Edit>> {
         let v = self.values(held);
         let to_s = seconds(to, shown_s(shown));
-        let note = |s: f64| nearest(s / v.beat_s());
+        let note = |s: f64| nearest_note(s / v.beat_s());
         let (id, value) = match address {
             RING => {
                 let (shortest, longest) = self.span;
@@ -202,22 +207,22 @@ impl Tail {
     }
 
     /// Keeps `levels`, and of what came before no more than the picture
-    /// tells apart.
+    /// tells apart: every second moment from about half a second ago, every
+    /// fourth from twice that, and so on.
     fn keep(&mut self, t: f64, levels: Vec<f64>, most_ms: f64) {
-        if self.past.front().is_some_and(|(at, _)| *at > t) {
+        if self.past.front().is_some_and(|m| m.at > t) {
             self.past.clear();
         }
-        self.past.push_front((t, levels));
-        let mut later = t;
-        let mut first = true;
-        self.past.retain(|(at, _)| {
-            let age = t - at;
-            let kept = first || (later - at >= (age * 0.06).max(15.0) && age <= most_ms * 1.2);
-            first = false;
-            if kept {
-                later = *at;
-            }
-            kept
+        self.heard += 1;
+        self.past.push_front(Moment {
+            number: self.heard,
+            at: t,
+            levels,
+        });
+        self.past.retain(|m| {
+            let age = t - m.at;
+            let one_in = 1_u64 << (age / 500.0).max(1.0).log2().ceil() as u32;
+            age <= most_ms * 1.2 && m.number.is_multiple_of(one_in)
         });
     }
 
@@ -229,14 +234,10 @@ impl Tail {
             .flat_map(|k| {
                 let age = if k == 0 { 0.0 } else { ridge_s(k, shown) };
                 let at = t - age * 1000.0;
-                let moment = self
-                    .past
-                    .iter()
-                    .find(|(then, _)| *then <= at)
-                    .filter(|(then, _)| at - then < 400.0 + 200.0 * age);
+                let moment = self.past.iter().find(|m| m.at <= at).filter(|m| at - m.at < 400.0 + 200.0 * age);
                 let ring = &ring;
                 (0..POINTS).map(move |p| {
-                    let level = moment.map_or(f64::NEG_INFINITY, |(_, levels)| levels[p]) - 60.0 * age / ring[p];
+                    let level = moment.map_or(f64::NEG_INFINITY, |m| m.levels[p]) - 60.0 * age / ring[p];
                     ((level - FLOOR_DB) / (TOP_DB - FLOOR_DB)).clamp(0.0, 1.0).powf(1.35)
                 })
             })
@@ -284,19 +285,23 @@ fn shown_s(shown: f64) -> f64 {
     SHOWN_S[i.min(SHOWN_S.len() - 1)]
 }
 
-/// `levels` at [`POINTS`] frequencies, each the power a sixth of an octave
-/// around it holds.
+/// `levels` at [`POINTS`] frequencies, each the power around it, what is
+/// nearest the most, a sixth of an octave either way.
 fn smooth(levels: &[f64]) -> Vec<f64> {
     let last = levels.len() - 1;
-    let reach = last as f64 / (HIGH_HZ / LOW_HZ).log2() / 12.0;
+    let reach = (last as f64 / (HIGH_HZ / LOW_HZ).log2() / 6.0).max(1.0);
     let power: Vec<f64> = levels.iter().map(|db| 10.0_f64.powf(db / 10.0)).collect();
     (0..POINTS)
         .map(|p| {
             let middle = p as f64 / (POINTS - 1) as f64 * last as f64;
-            let first = (middle - reach).round().max(0.0) as usize;
-            let end = ((middle + reach).round() as usize).min(last);
-            let around = &power[first..=end];
-            10.0 * (around.iter().sum::<f64>() / around.len() as f64).max(1e-12).log10()
+            let first = (middle - reach).ceil().max(0.0) as usize;
+            let end = ((middle + reach).floor() as usize).min(last);
+            let (sum, all) = (first..=end).fold((0.0, 0.0), |(sum, all), i| {
+                let away = (i as f64 - middle) / reach;
+                let part = (1.0 - away * away).powi(2);
+                (sum + part * power[i], all + part)
+            });
+            10.0 * (sum / all.max(1e-12)).max(1e-12).log10()
         })
         .collect()
 }
@@ -439,7 +444,23 @@ mod tests {
         for k in &far {
             assert!(row(*k)[110] < row(*k)[10], "the highs die first");
         }
-        assert!(tail.past.len() < 90, "{} kept", tail.past.len());
+    }
+
+    #[test]
+    fn a_sound_is_kept_as_long_as_it_is_shown_and_no_finer_than_it_shows() {
+        // All of it, over 8 s and over two minutes.
+        for (shown, frames) in [(1.0, 1200), (3.0, 9000)] {
+            let mut tail = Tail::new();
+            tail.hear("tail_curve", &[100.0; 128], 0.0, shown);
+            let mut past = Vec::new();
+            for frame in 0..frames {
+                past = tail.hear("spectrum_wet", &[-30.0; 128], f64::from(frame) * 16.0, shown).unwrap();
+            }
+            for k in 0..RIDGES {
+                assert!(past[k * POINTS] > 0.2, "nothing at ridge {k} of {}", SHOWN_S[shown as usize]);
+            }
+            assert!(tail.past.len() < 400, "{} kept", tail.past.len());
+        }
     }
 
     #[test]

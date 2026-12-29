@@ -353,12 +353,14 @@ impl Deck<'_> {
 /// The unit of knob `made` gives way to what `of` is now, as `format` has it:
 /// how long a note is.
 pub fn unit_reads(b: &mut Builder<'_>, made: NodeId, g: Room, of: Binding, format: ValueFormat) {
-    let unit = b.controls.get_mut(&made).and_then(|c| {
-        let at = c.slots.iter().position(|s| s.role == SlotRole::Unit)?;
-        Some(c.slots.remove(at).node)
-    });
-    if let Some(n) = unit.and_then(|id| b.scene.node_mut(NodeId(id))) {
-        n.visible = false;
+    if let Some(control) = b.controls.get_mut(&made) {
+        control.slots.retain(|slot| slot.role != SlotRole::Unit);
+    }
+    let within = b.scene.node(made).map(|n| n.children.clone()).unwrap_or_default();
+    for id in within {
+        if let Some(n) = b.scene.node_mut(id).filter(|n| n.name == "unit") {
+            n.visible = false;
+        }
     }
     let (reach, r) = (g.big + 7.0, g.big);
     let holder = b.add(made, draw::frame("length", 0.0, reach + r * 0.42 - 9.0, reach * 2.0, 18.0));

@@ -10,8 +10,8 @@ use std::rc::Rc;
 use crate::Modifiers;
 use dioxus::prelude::*;
 use effect_face::{Held, Schema};
-use effect_panel::view::{Change, Looks};
 use effect_panel::HostBar;
+use effect_panel::view::{Change, Looks};
 use effect_panel::window::{EffectPanel, EffectView, HostHeader, OpensWith, WindowFocus, use_faces_provider, use_window_focus};
 use face_library::{Library, Origin};
 use headless_window::Headless;
@@ -443,7 +443,10 @@ fn a_value_typed_from_the_keyboard_is_typed_over_its_control_and_escape_leaves_i
     opened.window.settle(opened.now);
     let (x, y) = opened.window.middle("[data-value-entry]").expect("the field");
     let at = opened.on_face(drive);
-    assert!((x - at.0).abs() < 30.0 && (y - at.1).abs() < 30.0, "at ({x}, {y}), its control at {at:?}");
+    assert!(
+        (x - at.0).abs() < 30.0 && (y - at.1).abs() < 30.0,
+        "at ({x}, {y}), its control at {at:?}"
+    );
     // Escape: the value stays, and the next key is the panel's.
     opened.window.key("4", opened.now);
     opened.window.key("Escape", opened.now);

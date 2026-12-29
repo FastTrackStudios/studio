@@ -18,9 +18,7 @@ use reverb::profiles::PROFILES;
 use reverb::{DECAY_BANDS, POST_EQ_BANDS, band_id, id};
 
 use crate::eclipse::{self, Form, Knob, Screen, Theme, at, number, set};
-use crate::eclipse_deck::{
-    Deck, Room, caption, dashed, finish, follows, ground, hair, only_while, sets, shown_while, slotted, unit_reads, whole,
-};
+use crate::eclipse_deck::{Deck, Room, caption, finish, follows, ground, hair, only_while, sets, shown_while, slotted, unit_reads, whole};
 use crate::eclipse_menu::{self as menus, Above, Face, Family, Icon, Row};
 use crate::kit::{NOTES, Sheet, contract};
 use crate::{Drawn, Pro};
@@ -441,8 +439,9 @@ impl Field {
             320.0,
             t,
         );
-        self.place(b, holder, "Pre-delay", WAIT);
-        let decay = self.place(b, holder, "Decay", RING);
+        // It is most often at the axis's foot, on the ground's line.
+        self.place(b, holder, ("Pre-delay", 13.0), WAIT);
+        let decay = self.place(b, holder, ("Decay", 0.0), RING);
         only_while(b, decay, timed());
         bands
     }
@@ -481,7 +480,8 @@ impl Field {
     }
 
     /// The handle at the axis's own end that moves `address` along it.
-    fn place(self, b: &mut Builder<'_>, holder: NodeId, name: &str, address: &str) -> NodeId {
+    /// Its name is `up` from its middle.
+    fn place(self, b: &mut Builder<'_>, holder: NodeId, (name, up): (&str, f64), address: &str) -> NodeId {
         let g = self.g;
         let plot = self.layer(b, holder, name);
         let side = g.on.pick(28.0, 44.0);
@@ -489,7 +489,15 @@ impl Field {
         let c = side / 2.0;
         let t = set(g.on.pick(11.0, 12.5), 450.0, eclipse::DIM, TextAlign::Right);
         let named = eclipse::width(name, g.on.pick(11.0, 12.5));
-        eclipse::text(b, grip, "name", name, (c - 46.0, c), named + 6.0, t);
+        eclipse::text(
+            b,
+            grip,
+            "name",
+            name,
+            (c - if up == 0.0 { 46.0 } else { 16.0 }, c - up),
+            named + 6.0,
+            t,
+        );
         let mut reach = draw::rect("reach", c - 40.0, c - 0.5, 28.0, 1.0, draw::solid(&at(LOOK.pale, 0.4)));
         reach.name = "reach".into();
         b.add(grip, reach);
