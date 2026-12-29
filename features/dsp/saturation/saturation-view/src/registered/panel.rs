@@ -167,11 +167,12 @@ fn Field(index: usize, param: Parameter, value: f64, links: Vec<Link>, label: St
             }else{
                 match &param.unit{
                     Unit::Choice(names)=>{
-                        let (start,back)=(param.default,send.clone());
+                        let (start,back,typed)=(param.default,send.clone(),display.clone());
                         rsx!{
                             components::Dropdown{class:"sat-choice",aria_label:"{label}",shown:display.clone(),
                                 rows:components::choices(names,Some(value as usize)),
-                                onpick:move |i|send(i as f64),onreset:move |()|back(start)}
+                                onpick:move |i|send(i as f64),onreset:move |()|back(start),
+                                ontype:move |()|entry.set(Some(typed.clone()))}
                         }
                     },
                     Unit::Toggle=>rsx!{button{class:if value>=0.5{"lit"}else{""},onclick:move |_|send(if value>=0.5{0.0}else{1.0}),"{display}"}},

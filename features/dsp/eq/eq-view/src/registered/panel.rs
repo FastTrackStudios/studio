@@ -293,13 +293,16 @@ fn Field(
 ) -> Element {
     let mut editing = use_signal(|| false);
     let mut text = use_signal(String::new);
+    let mut typing = move || {
+        text.set(plain.to_string());
+        editing.set(true);
+    };
     let style = "width:100%;box-sizing:border-box;background:#202b38;border:1px solid #354353;border-radius:4px;color:#edf4ff;padding:6px;font:13px system-ui";
     rsx! {
         div { style: "display:grid;gap:5px;min-width:90px;flex:1",
             ondoubleclick: move |evt| {
                 if evt.modifiers().alt() {
-                    text.set(plain.to_string());
-                    editing.set(true);
+                    typing();
                 } else {
                     change.call(default);
                 }
@@ -323,7 +326,8 @@ fn Field(
                     shown: options.get(plain as usize).cloned().unwrap_or_default(),
                     rows: components::choices(&options, Some(plain as usize)),
                     onpick: move |n| change.call(n as f64),
-                    onreset: move |()| change.call(default) }
+                    onreset: move |()| change.call(default),
+                    ontype: move |()| typing() }
             } else {
                 input { style, aria_label: "{label}", r#type: "text", inputmode: "decimal", value: "{typed_as(plain)}",
                     onchange: move |evt| if let Some(v) = parse.call(evt.value()) { change.call(v); }

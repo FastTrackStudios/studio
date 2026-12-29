@@ -82,8 +82,16 @@ impl MenuRow {
         MenuRow::Submenu { label: label.into(), rows }
     }
 
+    /// What it says, when it's a choice that can be picked.
+    pub(crate) fn choice(&self) -> Option<&str> {
+        match self {
+            MenuRow::Item { label, enabled: true, .. } | MenuRow::Dotted { label, .. } => Some(label),
+            _ => None,
+        }
+    }
+
     fn pickable(&self) -> bool {
-        matches!(self, MenuRow::Item { enabled: true, .. } | MenuRow::Dotted { .. })
+        self.choice().is_some()
     }
 
     /// What the keys stop on: a choice, or a submenu with rows to open.
@@ -266,6 +274,9 @@ pub struct WindowKeys(pub Callback<()>);
 /// `finds` are more choices, items under headings, seen only as typing finds
 /// them: a pick of one is numbered on from the last of `rows`. A menu that
 /// has them is always drawn, as the platform's own has nowhere to type.
+///
+/// `on_press` is told of every press on a menu that's drawn, on its list or
+/// on the layer round it, before the menu does anything about it.
 #[component]
 pub fn Menu(
     rows: Vec<MenuRow>,
@@ -280,6 +291,7 @@ pub fn Menu(
     /// What the line to type in says while nothing is.
     #[props(default = "Type to find".to_owned())]
     find_hint: String,
+    #[props(default)] on_press: Option<EventHandler<MouseEvent>>,
     on_pick: EventHandler<usize>,
     on_close: EventHandler<()>,
 ) -> Element {
@@ -434,7 +446,16 @@ pub fn Menu(
         }
         // The press outside the list shuts it: here over what the list is
         // in, and anywhere else in the window by its root ([`WindowPresses`]).
-        div { "data-menu-shade": "", style: "position:absolute; inset:0; z-index:58;", onmousedown: move |_| on_close.call(()) }
+        div {
+            "data-menu-shade": "",
+            style: "position:absolute; inset:0; z-index:58;",
+            onmousedown: move |event| {
+                if let Some(told) = on_press {
+                    told.call(event);
+                }
+                on_close.call(());
+            },
+        }
         div {
             "data-menu": "",
             tabindex: "0",
@@ -454,7 +475,12 @@ pub fn Menu(
                 }
             },
             onkeydown: keys,
-            onmousedown: move |event| event.stop_propagation(),
+            onmousedown: move |event| {
+                event.stop_propagation();
+                if let Some(told) = on_press {
+                    told.call(event);
+                }
+            },
             style: "position:absolute; left:{left}px; top:{top}px; z-index:59; width:{width}px; {LIST_STYLE} {long}",
             if searches {
                 div {
