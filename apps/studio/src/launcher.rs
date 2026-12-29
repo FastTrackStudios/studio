@@ -834,12 +834,12 @@ pub fn LauncherPanel() -> Element {
     let mut listed = use_signal(read.clone());
     let listing = read.clone();
     // The songs come and go with the drive they're on.
-    let away = crate::songs_drive::use_away(screen.platform.home.as_ref().map(|places| places.songs.clone()));
-    let mut was_away = use_signal(|| away.peek().clone());
+    let songs_away = crate::songs_drive::use_away(screen.platform.home.as_ref().map(|places| places.songs.clone()));
+    let mut was_away = use_signal(|| songs_away.peek().clone());
     {
         let listing = listing.clone();
         use_effect(move || {
-            let now = away();
+            let now = songs_away();
             if *was_away.peek() != now {
                 was_away.set(now);
                 listed.set(listing());
@@ -1267,7 +1267,7 @@ pub fn LauncherPanel() -> Element {
     rsx! {
         // The desktop's title bar has the set's switcher (setlist-bar); a phone's has none.
         launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone"), foot: !alone, touch: crate::touch_session::is_touched(width()).then_some(launcher_view::TouchTabs { records: true }) }
-        crate::songs_drive::Away { away }
+        crate::songs_drive::Away { away: songs_away }
     }
 }
 

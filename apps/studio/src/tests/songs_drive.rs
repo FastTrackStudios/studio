@@ -7,7 +7,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use dioxus::prelude::ReadableExt as _;
+use dioxus::prelude::{ReadableExt as _, WritableExt as _};
 use headless_window::Headless;
 
 use super::common::{Room, engine};
