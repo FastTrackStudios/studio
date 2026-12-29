@@ -1696,8 +1696,8 @@
           <Rectangle name="peak" id="a88142bc-846b-5708-ae0f-82a4e89be380" x=17 w=6 h=1.5 fill="#a9d4ff" />
         </Frame>
       </Frame>
-      <Frame name="peak" id="a61d5b04-01f3-588e-880b-c1eb18b9b7ea" x=1090.16 y=52 w=40 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"delay/wet"}}},"format":{"decimals":1,"minus":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":3000.0,"lowest":false},"kind":"Readout","slots":[{"node":"c8189c22-1c73-5741-94cb-4d12d636cc50","role":"Value"}],"tint_shades":false,"to_edges":false}}>
-        <Text name="value" id="c8189c22-1c73-5741-94cb-4d12d636cc50" x=-2 y=0.23500000000000032 w=42 h=15 fill="#a9d4ff" font="Instrument Sans" size=11 weight=450 letter-spacing=0.6599999999999999 text-align="center" />
+      <Frame name="peak" id="a61d5b04-01f3-588e-880b-c1eb18b9b7ea" x=1090.16 y=52 w=40 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"delay/wet"}}},"format":{"decimals":1,"marks":[{"at":-120.0,"label":"−∞"}],"minus":true,"sign":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":3000.0,"lowest":false},"kind":"Readout","slots":[{"node":"c8189c22-1c73-5741-94cb-4d12d636cc50","role":"Value"}],"tint_shades":false,"to_edges":false}}>
+        <Text name="value" id="c8189c22-1c73-5741-94cb-4d12d636cc50" x=-2 y=0.23500000000000032 w=42 h=15 fill="#a9d4ff" font="Instrument Sans" size=11 weight=450 letter-spacing=0.6599999999999999 text-align="center" motion={[{"input":"or(param(delay/wet/over),0)","target":{"fill":{"colors":["#a9d4ff","#ffbc71"]}}}]} />
       </Frame>
       <Text name="meter" id="bc7005c8-e451-5739-bd2c-216bc8d8d10c" x=1088.16 y=750.62 w=42 h=17 fill="#8f8f8f" font="Instrument Sans" size=12 weight=450 text-align="center">Delay</Text>
       <Frame name="level" id="254cf2cb-f436-5540-9af0-855b48b35259" x=1130.44 y=70 w=40 h=668 clip=true>
@@ -1730,8 +1730,8 @@
           <Rectangle name="peak" id="cb4d87ba-3a15-5fd4-aff5-82e5693ddb68" x=17 w=6 h=1.5 fill="#ffffff" />
         </Frame>
       </Frame>
-      <Frame name="peak" id="8869d0c4-b372-5a44-a4cc-b561c448e2f2" x=1134.44 y=52 w=40 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"delay/out"}}},"format":{"decimals":1,"minus":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":3000.0,"lowest":false},"kind":"Readout","slots":[{"node":"1d0fff61-08a9-51c0-b13d-cea62dc0f17a","role":"Value"}],"tint_shades":false,"to_edges":false}}>
-        <Text name="value" id="1d0fff61-08a9-51c0-b13d-cea62dc0f17a" x=-2 y=0.23500000000000032 w=42 h=15 fill="#e4e4e4" font="Instrument Sans" size=11 weight=450 letter-spacing=0.6599999999999999 text-align="center" />
+      <Frame name="peak" id="8869d0c4-b372-5a44-a4cc-b561c448e2f2" x=1134.44 y=52 w=40 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"delay/out"}}},"format":{"decimals":1,"marks":[{"at":-120.0,"label":"−∞"}],"minus":true,"sign":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":3000.0,"lowest":false},"kind":"Readout","slots":[{"node":"1d0fff61-08a9-51c0-b13d-cea62dc0f17a","role":"Value"}],"tint_shades":false,"to_edges":false}}>
+        <Text name="value" id="1d0fff61-08a9-51c0-b13d-cea62dc0f17a" x=-2 y=0.23500000000000032 w=42 h=15 fill="#e4e4e4" font="Instrument Sans" size=11 weight=450 letter-spacing=0.6599999999999999 text-align="center" motion={[{"input":"or(param(delay/out/over),0)","target":{"fill":{"colors":["#e4e4e4","#ffbc71"]}}}]} />
       </Frame>
       <Text name="meter" id="4e94be63-c581-5161-8673-c76aeab6c2c3" x=1132.44 y=750.62 w=42 h=17 fill="#8f8f8f" font="Instrument Sans" size=12 weight=450 text-align="center">Out</Text>
       <Vector name="light" id="8cf83d72-7fd0-5411-a600-3d4f32ac24f4" w=1180 h=78.1 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#4aa8ff00","position":0.0},{"color":"#4aa8ff01","position":0.28},{"color":"#4aa8ff03","position":0.5},{"color":"#4aa8ff01","position":0.72},{"color":"#4aa8ff00","position":1.0}],"transform":{"a":1.0,"b":5.551115123125783e-17,"c":-5.551115123125783e-17,"d":1.0,"tx":-2.7755575615628914e-17,"ty":0.0}}}}]} geometry="M 0 0 L 1180 0 L 1180 65.10 A 13388.5 13388.5 0 0 1 0 65.10 Z" />

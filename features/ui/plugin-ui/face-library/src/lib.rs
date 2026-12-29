@@ -28,7 +28,7 @@ mod reads;
 
 pub use reads::{Reads, Wanted};
 
-use effect_face::{Face, Manifest, PackageKind, Place, Refusal, Schema, host, manifest};
+use effect_face::{Face, Manifest, PackageKind, Place, Refusal, Schema, host, manifest, named};
 use frame::document::proto::Scene;
 use frame::surface::proto::{ActionInfo, Catalog, ControlKind, EntryId, FeedInfo, FeedKind, ParamInfo, ParamKind, Range, Source, Unit};
 use frame::surface::runtime::Surface;
@@ -286,6 +286,27 @@ impl Library {
 #[must_use]
 pub fn local_folder(environment: Option<PathBuf>, data: Option<PathBuf>) -> Option<PathBuf> {
     environment.or_else(|| data.map(|d| d.join("studio").join("Faces")))
+}
+
+/// The files with `ending` this person has put in `folder` of Studio's data
+/// folder: each one's name without it, and its text, by name.
+#[must_use]
+pub fn own_files(folder: &str, ending: &str) -> Vec<(String, String)> {
+    let Some(folder) = dirs::data_dir().map(|data| data.join("studio").join(folder)) else {
+        return Vec::new();
+    };
+    // None there, or none at all: nobody's own.
+    let Ok(files) = std::fs::read_dir(folder) else { return Vec::new() };
+    let mut own: Vec<(String, String)> = files
+        .filter_map(|file| {
+            let path = file.ok()?.path();
+            let is_one = path.extension().is_some_and(|its| its.eq_ignore_ascii_case(ending));
+            let name = path.file_stem()?.to_str()?.to_owned();
+            is_one.then(|| std::fs::read_to_string(&path).ok().map(|text| (name, text)))?
+        })
+        .collect();
+    own.sort();
+    own
 }
 
 /// The environment variable naming the person's faces folder.
@@ -728,6 +749,14 @@ pub fn catalog(face: &Face) -> Catalog {
         .meters()
         .map(|(address, feed)| FeedInfo::new(address, feed, feed_kind(feed)))
         .collect();
+    // A level shown over 0 dB, which the panel tells its number.
+    for (address, _) in face.meters() {
+        params.push(ParamInfo::new(
+            host::over(address),
+            "Over 0 dB",
+            Range::linear(0.0, 1.0, Unit::None),
+        ));
+    }
     // Each view: a param in its own units that the panel fills.
     for view in face.views() {
         let mut info = ParamInfo::new(
@@ -773,6 +802,9 @@ pub fn catalog(face: &Face) -> Catalog {
         }
         params.push(info);
     }
+    if face.manifest().effect == "eq" {
+        params.extend(names());
+    }
     Catalog {
         id: face.id().to_string(),
         version: face.manifest().schema,
@@ -781,6 +813,46 @@ pub fn catalog(face: &Face) -> Catalog {
         actions,
         ..Catalog::default()
     }
+}
+
+/// An equaliser's names ([`named`]): its instrument's regions, its bands'.
+fn names() -> Vec<ParamInfo> {
+    const BANDS: usize = 24;
+    let is = || Range::linear(0.0, 1.0, Unit::None);
+    let stepped = |last: usize| Range {
+        steps: Some(last as u32 + 1),
+        ..Range::linear(0.0, last as f64, Unit::None)
+    };
+    let text = |address: String, name: &str| ParamInfo {
+        kind: ParamKind::Text,
+        ..ParamInfo::new(address, name, is())
+    };
+    let mut out = vec![
+        text(named::INSTRUMENT.into(), "Instrument"),
+        ParamInfo::new(named::CHOSEN, "Instrument", stepped(named::PROFILES)),
+        ParamInfo::new(named::PROFILE_COUNT, "Instruments", stepped(named::PROFILES)),
+        ParamInfo::new(named::SHOWN, "Regions", is()),
+    ];
+    out.extend((1..=named::PROFILES).map(|n| text(named::profile(&n.to_string()), "Instrument")));
+    out.extend((1..=BANDS).map(|n| text(named::band(&n.to_string()), "Band's name")));
+    for n in 1..=named::REGIONS {
+        out.extend(named::Of::ALL.map(|of| {
+            let address = named::region(&n.to_string(), of);
+            let hz = || Range::log(10.0, 24_000.0, Unit::Hz);
+            match of {
+                named::Of::Name => text(address, "Region"),
+                named::Of::There | named::Of::Used => ParamInfo::new(address, "Region", is()),
+                named::Of::Low | named::Of::High | named::Of::Middle => ParamInfo::new(address, "Region", hz()),
+                named::Of::Usual => ParamInfo::new(address, "Region", stepped(named::USUAL_CUT as usize)),
+                named::Of::Amount => {
+                    let mut info = ParamInfo::new(address, "Region", Range::linear(-30.0, 30.0, Unit::Db)).with_default_real(0.0);
+                    info.bipolar = true;
+                    info
+                }
+            }
+        }));
+    }
+    out
 }
 
 /// The Frame feed a schema's feed name is drawn as.

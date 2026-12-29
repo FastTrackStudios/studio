@@ -241,6 +241,7 @@ pub mod rr;
 mod script_legato;
 pub mod tm2;
 pub mod trace;
+mod turns;
 pub mod voice;
 
 use std::cell::{Cell, RefCell};
@@ -1105,6 +1106,15 @@ pub struct SampleEngine {
     /// our RR ordering with a deterministic CSS render (CC59 cycle). `None` =
     /// normal CC59 / cycle / random behaviour.
     forced_rr: Option<u32>,
+    /// The turn of the note being played now (`turns.rs`).
+    turn: Option<::midi::Turn>,
+    /// The next note-on's.
+    next_turn: Option<::midi::Turn>,
+    /// Each key's last strike's, for its key-up.
+    key_turns: Vec<Option<::midi::Turn>>,
+    /// How hard a short is played for its note, in percent: 100, unless it
+    /// is an overlay.
+    overlay_scale: u8,
     /// Document-scheduler arrival alignment for the CURRENT dispatch: wall
     /// frames from now to the note's grid tick (the schedule's pre-roll
     /// lead). While `Some`, every attack voice spawned is held back by
@@ -1447,6 +1457,10 @@ impl SampleEngine {
             zone_rr_random_state: TUNE_RNG_SEED,
             zone_rr_last_slots: HashMap::with_capacity(RR_SLOTS_KEPT),
             forced_rr: None,
+            turn: None,
+            next_turn: None,
+            key_turns: vec![None; 128],
+            overlay_scale: 100,
             spawn_align_lead: None,
             spawn_extra_hold: 0,
             spawn_script_offset: false,
@@ -3523,7 +3537,7 @@ fn select_zone_rr_slot(
     rr_counter: usize,
     last_slot: Option<u32>,
     random_state: &mut u64,
-    forced: Option<u32>,
+    forced: Option<impl Fn(usize) -> usize>,
     rr_slots: &mut Vec<u32>,
 ) -> u32 {
     debug_assert!(!indices.is_empty());
@@ -3535,11 +3549,10 @@ fn select_zone_rr_slot(
     if rr_slots.len() == 1 {
         return rr_slots[0];
     }
-    // Test/render override: pin to a specific slot. Index into the available
-    // slots modulo their count so a 0..N sweep is always valid (the harness
-    // sweeps positions, not raw rr_index values, which may be sparse).
-    if let Some(f) = forced {
-        return rr_slots[(f as usize) % rr_slots.len()];
+    // Which of so many, said by the note's turn or a render's pin: of the
+    // slots there are, not a raw rr_index value, which may be sparse.
+    if let Some(forced) = forced {
+        return rr_slots[forced(rr_slots.len())];
     }
 
     // Matched without lowercasing into a new string: this runs per note.

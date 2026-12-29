@@ -330,6 +330,8 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .num("track.pan", track.pan.clamp(-1.0, 1.0))
         .num("track.fx", f64::from(track.fx_count))
         .num("track.lanes", f64::from(track.lane_count))
+        .flag("track.hits", track.finds_hits)
+        .flag("track.takes", track.has_takes)
         .num("track.sends", f64::from(track.send_count))
         .num("track.receives", f64::from(track.receive_count))
         .num("row.indent", f64::from(indent))
@@ -532,7 +534,8 @@ pub fn TrackRow(
     /// A click on the panel: select the track (true: add to the selection).
     #[props(default)]
     onselect: Option<EventHandler<bool>>,
-    /// A folder's editing tools: find its hits; comp its takes as proposed.
+    /// A drum folder's hits found; the takes of a row with more than one
+    /// comped as proposed.
     #[props(default)]
     onhits: Option<EventHandler<()>>,
     #[props(default)] onbestcomp: Option<EventHandler<()>>,
