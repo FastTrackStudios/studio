@@ -6,12 +6,17 @@ name "Pitch"
 version 1.0.0
 author FastTrackStudios
 license CC-BY-4.0
-description "Every part of the pitch shifter: its seven engines (four that shift by any interval, three octave-only subs with no latency), the coarse shift in semitones and the fine in cents, the mix and the output."
+description "Every part of the pitch shifter: the interval it shifts by over the sound before and after it, what kind of sound it is made for, the mix and the output."
 kind pro
 effect pitch
 schema 1
 document face.frame
-size (1200 500)
+size (1040 660)
+
+sizes (
+    {place tablet, document tablet.frame, size (1180 820)}
+    {place strip, document strip.frame, size (94 96)}
+)
 
 controls {
     "pitch/on" {
@@ -19,13 +24,6 @@ controls {
         range (0 1)
         default 1
         bypass true
-    }
-    "pitch/algo" {
-        label "Engine"
-        range (0 6)
-        default 3
-        labels ("PSOLA" "WSOLA" "Granular" "Spectral" "Poly Octave" "Octave Divider" "Sub (PLL)")
-        writes ({param algo})
     }
     "pitch/semitones" {
         label "Semitones"
@@ -40,6 +38,13 @@ controls {
         default 0
         unit "ct"
         writes ({param cents})
+    }
+    "pitch/algo" {
+        label "Engine"
+        range (0 6)
+        default 3
+        labels ("PSOLA" "WSOLA" "Granular" "Spectral" "Poly Octave" "Octave Divider" "Sub (PLL)")
+        writes ({param algo})
     }
     "pitch/mix" {
         label "Mix"
@@ -58,6 +63,7 @@ controls {
 }
 
 meters {
-    "pitch/in" input
+    "pitch/before" spectrum_input
+    "pitch/after" spectrum
     "pitch/out" output
 }

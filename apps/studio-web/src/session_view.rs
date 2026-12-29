@@ -209,9 +209,11 @@ mod views {
         }
     }
 
-    /// The view a Session tab shows.
+    /// The view a Session tab shows: Session's the whole song at a glance (the
+    /// arrangement over the mixer), as an installed Session has it.
     pub fn view_of(tab: Tab) -> View {
         match tab {
+            Tab::Session => View::Session,
             Tab::Mixer => View::Mixer,
             _ => View::Arrangement,
         }
@@ -283,11 +285,7 @@ mod views {
             Some(there) => there.song.clone(),
             None => own,
         });
-        // The whole song at a glance, as an installed Session has it.
-        let view = match (&there, tab) {
-            (Some(_), Tab::Session) => View::Session,
-            _ => view_of(tab),
-        };
+        let view = view_of(tab);
         rsx! {
             for view in [view] {
                 ViewsOf { key: "{view:?}", view, shown: shown.clone(), played: played.clone(), there: there.clone() }
@@ -301,7 +299,7 @@ mod views {
             let host = Host {
                 windowed: true,
                 presents: true,
-                ..Host::new(shown.0.clone(), view, crate::show::now_ms, next_frame)
+                ..Host::new(shown.0.clone(), view, crate::show::now_ms, next_frame).with_window_bar()
             };
             match &there {
                 Some(there) => host.with_peaks(there.shapes.clone()),
@@ -414,24 +412,18 @@ mod views {
             let mut tab = page.in_runtime(|| Signal::new_in_scope(Tab::Editor, ScopeId::ROOT));
             let mut window = headless_window::Headless::new(page.with_root_context(tab), (1440, 900), 0.0);
             let mut now = 0.0;
-            // A track template let go over the arrangement (one that's there
-            // already is refused: each its own).
-            let mut add = |window: &mut headless_window::Headless, name: &str| {
+            let mut add = |window: &mut headless_window::Headless| {
                 now += 1000.0;
                 window.settle(now);
-                let template = window.middle(&format!("[data-template={name}]")).expect("a template");
-                window.down(template, now + 1.0);
-                window.up((900.0, 600.0), now + 40.0);
+                let plus = window.middle("[data-toolbar-widget=NewTrackBelow]").expect("under the last track");
+                window.down(plus, now + 1.0);
+                window.up(plus, now + 40.0);
                 window.settle(now + 50.0);
-                now + 50.0
             };
-            let left = add(&mut window, "Bass");
-            window.in_runtime(|| tab.set(Tab::Mixer));
-            window.settle(left + 100.0);
-            window.in_runtime(|| tab.set(Tab::Editor));
-            add(&mut window, "Keys");
-            let kept = tracks.borrow();
-            assert_eq!((kept[0].0, kept[1].0), (0, kept[0].1), "the second beside the first");
+            add(&mut window);
+            window.in_runtime(|| tab.set(Tab::Session));
+            add(&mut window);
+            assert_eq!(*tracks.borrow(), [(0, 1), (1, 2)], "the second beside the first");
         }
 
         #[test]

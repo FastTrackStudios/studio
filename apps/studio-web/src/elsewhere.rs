@@ -13,14 +13,22 @@ use dioxus::prelude::*;
 use drive_access::SignIn;
 use elsewhere_view::{Do, Known, SET, Shapes, Song};
 use launcher_model::RunningOrder;
+use launcher_model::navigation::Tab;
 use show_position::{ShowAction, ShowError, ShowPlayer, ShowPosition, SongOf};
 use view_shell::Source as _;
 
 use crate::library::SongRead;
+use crate::opening::Opening;
 
 /// Whether `set` is the one on another computer.
 pub fn is(set: &str) -> bool {
     set == SET
+}
+
+/// The page of another computer's song that `opening` asks for: where a page
+/// that's loaded again in the middle of one was.
+pub fn page_asked(opening: &Opening) -> Option<Tab> {
+    opening.tab.filter(|_| opening.setlist.as_deref().is_some_and(is))
 }
 
 /// FastTrackStudio's account server, and the one domain it sends a login for
@@ -54,53 +62,15 @@ pub async fn came_back(account: Option<&(SignIn, String)>) -> bool {
 /// What the page knows of the computers, and what it asks of them.
 pub type LineTo = (ReadSignal<Known>, EventHandler<Do>);
 
-/// How high [`Over`] is.
-pub const OVER_PX: u32 = 56;
-
-/// Over a wide page's views of the song, for the page has no window's title
-/// strip: the transport, `progress` (the song's bar) and the line. The space
-/// bar plays and stops.
+/// The song's computer and the line to it, for the strip's end
+/// ([`crate::strip::Strip`]).
 #[component]
-pub fn Over(
-    project: ReadSignal<project::ProjectState>,
-    playhead: ReadSignal<f32>,
-    playing: bool,
-    progress: Element,
-    line: LineTo,
-    on_play: Callback<()>,
-    on_seek: EventHandler<f64>,
-) -> Element {
-    crate::browser::use_space(on_play);
-    let song = use_memo(move || progress_view_model::song(&project.read()));
-    let at = move || f64::from(*playhead.peek());
-    let presses = app_frame::transport::Presses {
-        back: EventHandler::new(move |()| on_seek.call(progress_view_model::back(&song.peek(), at()))),
-        play: EventHandler::new(move |()| on_play.call(())),
-        stop: EventHandler::new(move |()| {
-            if playing {
-                on_play.call(());
-            }
-        }),
-        record: None,
-        forward: EventHandler::new(move |()| {
-            if let Some(next) = progress_view_model::forward(&song.peek(), at()) {
-                on_seek.call(next);
-            }
-        }),
-    };
-    let shown = app_frame::transport::Shown {
-        playing,
-        ..Default::default()
-    };
+pub fn Line(line: LineTo) -> Element {
     let (known, on) = line;
-    let known = known.read();
+    let there = known.read().there.clone();
     rsx! {
-        div { "data-over": "", style: "position:absolute; inset:0 0 auto 0; height:{OVER_PX}px; box-sizing:border-box; display:flex; align-items:center; gap:16px; padding:0 16px; background:#0b0c0f; border-bottom:1px solid #1c1c21;",
-            app_frame::transport::TransportPill { shown, presses }
-            div { style: "flex:1; min-width:0;", {progress} }
-            if let Some(there) = known.there.clone() {
-                div { style: "flex:none; width:330px;", elsewhere_view::SongLine { there, on } }
-            }
+        if let Some(there) = there {
+            div { style: "width:330px;", elsewhere_view::SongLine { there, on } }
         }
     }
 }
@@ -183,8 +153,6 @@ pub struct Away {
     pub read: Signal<Option<Rc<SongRead>>>,
     /// Counts the songs that came: the page goes to each.
     pub came: Signal<u32>,
-    /// The browser gives no sound until someone presses.
-    pub silent: Signal<bool>,
     #[cfg(target_arch = "wasm32")]
     sits: Rc<sitting::Sitting>,
 }
@@ -195,24 +163,14 @@ pub fn use_away(account: Option<(SignIn, String)>) -> Away {
     #[cfg(not(target_arch = "wasm32"))]
     let _ = account;
     let (known, there, read) = (use_signal(Known::default), use_signal(|| None), use_signal(|| None));
-    let (came, silent) = (use_signal(|| 0), use_signal(|| false));
+    let came = use_signal(|| 0);
     use_hook(|| Away {
         known,
         there,
         read,
         came,
-        silent,
         #[cfg(target_arch = "wasm32")]
-        sits: sitting::Sitting::here(
-            sitting::Signals {
-                known,
-                there,
-                read,
-                came,
-                silent,
-            },
-            account,
-        ),
+        sits: sitting::Sitting::here(sitting::Signals { known, there, read, came }, account),
     })
 }
 
@@ -359,34 +317,23 @@ impl ShowPlayer for Either {
     }
 }
 
-/// How the line is, over the song's pages while it's not as it should be. A
-/// thumb's pages (`touched`) say that themselves, and have their transport
-/// where this stands: there it's under the song's name, and only about the
-/// sound.
+/// How the line is, over a page of the song while it's not as it should be.
+/// Not where the page says that itself (`said`): a thumb's by the song's
+/// name, a wide one's in its strip.
 #[component]
-pub fn Notice(known: Signal<Known>, silent: Signal<bool>, touched: ReadSignal<bool>) -> Element {
+pub fn Notice(known: Signal<Known>, said: ReadSignal<bool>) -> Element {
     let words = use_memo(move || {
         let known = known.read();
-        let there = known.there.as_ref().filter(|there| there.inside)?;
+        let there = known.there.as_ref().filter(|there| there.inside && !said())?;
         let up = there.line == elsewhere_view::Line::Up && there.rates_differ.is_none() && there.opening.is_none();
-        match (up, silent()) {
-            (false, _) => (!touched()).then(|| elsewhere_view::line(there)),
-            (true, true) => Some("Tap to hear it".to_owned()),
-            (true, false) => None,
-        }
+        (!up || there.asks_for_a_tap()).then(|| elsewhere_view::line(there))
     });
-    // Both ends each time: a window made narrow keeps what it isn't told to let go.
-    let at = if touched() {
-        "top:calc(68px + env(safe-area-inset-top, 0px)); bottom:auto;"
-    } else {
-        "top:auto; bottom:calc(152px + env(safe-area-inset-bottom, 0px));"
-    };
     rsx! {
         if let Some(words) = words() {
             div {
                 "data-away-notice": "",
                 role: "status",
-                style: "position:absolute; left:50%; transform:translateX(-50%); {at} z-index:30; padding:9px 16px; border-radius:999px; background:#34343c; color:#fff; font:600 13px system-ui, sans-serif; white-space:nowrap; pointer-events:none; box-shadow:0 6px 24px rgba(0,0,0,.45);",
+                style: "position:absolute; left:50%; transform:translateX(-50%); bottom:calc(152px + env(safe-area-inset-bottom, 0px)); z-index:30; padding:9px 16px; border-radius:999px; background:#34343c; color:#fff; font:600 13px system-ui, sans-serif; white-space:nowrap; pointer-events:none; box-shadow:0 6px 24px rgba(0,0,0,.45);",
                 "{words}"
             }
         }
@@ -401,6 +348,15 @@ mod together;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_loaded_again_is_back_on_its_page_of_the_song() {
+        let asked = |path: &str| page_asked(&crate::opening::parse(path, "").expect(path));
+        assert_eq!(asked(&format!("/setlists/{SET}/mixer")), Some(Tab::Mixer));
+        assert_eq!(asked(&format!("/setlists/{SET}")), None);
+        assert_eq!(asked("/setlists/sunday/mixer"), None, "this library's own set");
+        assert_eq!(asked("/home"), None);
+    }
 
     #[test]
     fn a_song_closed_there_stays_here_as_it_was() {

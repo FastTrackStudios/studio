@@ -16,6 +16,8 @@
 //! is heard at once.
 
 use audio::Audio;
+pub use dsp_core::audio::sides::Reader;
+use dsp_core::audio::sides::{self, Tap};
 use dsp_core::playable;
 use parameters::{Automated, Normalized, Parameter, ParameterId};
 use pitch_dsp::unison::{UnisonConfig, UnisonEngine};
@@ -166,6 +168,10 @@ pub struct Unison {
     right: Vec<f64>,
     /// What its envelopes hold.
     automated: Automated,
+    /// What its panel draws, while one is open.
+    #[control]
+    shown: Reader,
+    tap: Tap,
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
@@ -187,6 +193,7 @@ impl Unison {
     pub fn with_values(values: Values, rate: SampleRate, max_frames: u32) -> (UnisonController, UnisonProcessor) {
         let latencies = latencies(rate, max_frames);
         let frames = max_frames as usize;
+        let (tap, shown) = sides::sides(f64::from(rate.hz()));
         Unison::pair(
             (values, unison::parameters()),
             latencies,
@@ -200,11 +207,19 @@ impl Unison {
             vec![0.0; frames],
             vec![0.0; frames],
             Automated::new(unison::parameters()),
+            shown,
+            tap,
         )
     }
 }
 
 impl UnisonController {
+    /// What its panel reads while it is open.
+    #[must_use]
+    pub fn reader(&self) -> Reader {
+        self.shown.lock().clone()
+    }
+
     /// Set parameter `id` to `value` (normalized), heard from the next block.
     ///
     /// # Errors
@@ -355,6 +370,10 @@ impl Processor for UnisonProcessor {
                     *into = (*from * self.level[channel].next(self.gain)) as f32;
                 }
             }
+        }
+        if self.tap.is_watched() {
+            self.tap.before(input.channel(0)[..frames].iter().copied());
+            self.tap.after(out.channel(0)[..frames].iter().copied(), frames);
         }
     }
 }
