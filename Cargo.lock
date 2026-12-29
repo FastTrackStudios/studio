@@ -15311,6 +15311,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "mix-review"
+version = "26.12.3"
+dependencies = [
+ "comment",
+ "item",
+ "jiff 0.2.46",
+ "marker",
+ "mixer",
+ "project",
+ "serde",
+ "serde_json",
+ "song-place",
+ "tempo-map",
+ "track",
+]
+
+[[package]]
 name = "mix-snapshot"
 version = "26.12.3"
 dependencies = [
@@ -23858,6 +23875,7 @@ name = "step-words"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "comment",
  "comping",
  "effect-chains",
  "history",
@@ -24125,6 +24143,7 @@ dependencies = [
  "chart-apply",
  "chart-editing",
  "clean-up-view",
+ "comment",
  "comping",
  "components",
  "crash-report",
@@ -24539,6 +24558,7 @@ dependencies = [
  "chart-reader",
  "clap-host",
  "click-instrument",
+ "comment",
  "comp",
  "comp-engine",
  "comping",
@@ -24635,6 +24655,7 @@ dependencies = [
  "midi-selection",
  "midi-sync",
  "midir",
+ "mix-review",
  "mix-snapshot",
  "mixer",
  "modulation",
@@ -24727,6 +24748,7 @@ dependencies = [
  "song",
  "song-chart",
  "song-key",
+ "song-place",
  "song-template",
  "sound-card",
  "sound-layers",
