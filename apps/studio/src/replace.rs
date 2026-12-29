@@ -638,6 +638,7 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
             width: 700,
             over: 9999,
             onclose: move |()| open.set(None),
+            crate::dialogs::Escape { close: move |()| open.set(None) }
             if !review() {
                 Choices {
                     names: scopes.iter().map(|(name, _)| (*name).to_owned()).collect::<Vec<_>>(),

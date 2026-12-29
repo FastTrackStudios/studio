@@ -14,8 +14,10 @@ pub(crate) fn Window() -> Element {
 #[component]
 fn Choose() -> Element {
     let screen: Screen = use_context();
+    let mut open = screen.align;
     let mode = use_signal(|| !samples::groups(&screen.project.peek(), &screen.timeline.peek().presence.tracks).is_empty());
     rsx! {
+        crate::dialogs::Escape { close: move |()| open.set(false) }
         if mode() {
             samples::Panel { mode }
         } else {
