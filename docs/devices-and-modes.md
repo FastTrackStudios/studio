@@ -771,10 +771,9 @@ there is a set of one, on the Session tabs, with the line under its name.
   windowed sinc of 128 frames, flat to 20 kHz. So does a computer whose sound
   card is set to another rate. The browser needs none of it.
 
-Designed, not built: a link that only listens;
-recording from the other computer, which is the same as a second person
-recording in a shared song (the sound's clock, the rights and a reserved
-`fts/session/media/1` leave room for it).
+Designed, not built: recording from the other computer, which is the same as a
+second person recording in a shared song (the sound's clock, the rights and a
+reserved `fts/session/media/1` leave room for it).
 
 ## 12. Your own devices, by your account (built, Session)
 
