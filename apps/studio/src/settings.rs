@@ -209,8 +209,26 @@ pub fn SettingsWindow() -> Element {
         looks: source.looks.clone(),
     };
     let on_audio = move |change: AudioChange| source.change(change);
+    #[cfg(feature = "window")]
+    let windows: Option<app_shell::ui::Windows> = try_use_context();
+    // Escape closes the window; a field and an open list take theirs first.
+    let onkeydown = move |event: KeyboardEvent| {
+        if event.key() == Key::Named(NamedKey::Escape) {
+            event.prevent_default();
+            #[cfg(feature = "window")]
+            if let Some(windows) = &windows {
+                windows.0.close(&app_shell::WindowId::new(WINDOW));
+            }
+        }
+    };
     rsx! {
-        div { style: "position:absolute; inset:0; display:flex; flex-direction:column; background:{GROUND}; font-family:{FONT}; overflow:hidden;",
+        div {
+            style: "position:absolute; inset:0; display:flex; flex-direction:column; background:{GROUND}; font-family:{FONT}; overflow:hidden; outline:none;",
+            tabindex: "0",
+            onmounted: move |event: MountedEvent| async move {
+                let _ = event.set_focus(true).await;
+            },
+            onkeydown,
             TitleStrip {}
             div { style: "flex:1 1 0; min-height:0; display:flex;",
                 Settings { read, on_audio, section, view }
