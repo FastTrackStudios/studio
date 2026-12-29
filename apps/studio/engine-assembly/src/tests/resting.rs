@@ -60,8 +60,9 @@ fn loudest(samples: &[f32]) -> f32 {
 }
 
 /// The same `song` woken by `wake` after half a second (it hasn't rested)
-/// and after six (it has): the same sound from the first block on, and
-/// nothing at the device before it.
+/// and after eight (it has: the model settling is sound, and three seconds of
+/// quiet follow any): the same sound from the first block on, and nothing at
+/// the device before it.
 fn wakes_as_if_it_never_rested(song: impl Fn(&Path) -> (Engine, Box<dyn FnMut(&Engine)>)) {
     let heard = |wait: usize| {
         let folder = tempfile::tempdir().unwrap();
@@ -74,7 +75,7 @@ fn wakes_as_if_it_never_rested(song: impl Fn(&Path) -> (Engine, Box<dyn FnMut(&E
         assert_eq!(asleep, 0, "it slept on");
         (samples, rested)
     };
-    let ((awake, none), (woken, rested)) = (heard(1), heard(6 * SECOND));
+    let ((awake, none), (woken, rested)) = (heard(1), heard(8 * SECOND));
     assert_eq!(none, 0, "half a second is too short to rest");
     assert!(rested > 4 * SECOND as u64, "it rested through {rested} blocks");
     assert!(loudest(&awake) > 1e-3, "something is heard");
