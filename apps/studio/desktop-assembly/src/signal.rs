@@ -65,24 +65,37 @@ pub fn numbered(preset: &Chain) -> Option<usize> {
 }
 
 /// What a chain's blocks load (a cabinet's impulse response, a capture):
-/// the files their assets name, read from disk when the chain is built.
+/// the files their assets name, a path or a place in the Signal home (as a
+/// window's list of files gives it), read from disk when the chain is built.
 struct Files;
 
 impl signal_dsp::SignalHost for Files {
     fn load_file(&self, asset: &signal::AssetRef) -> Result<Vec<u8>, signal_dsp::host::HostError> {
-        std::fs::read(&asset.path).map_err(|_| signal_dsp::host::HostError::NotFound(asset.path.clone()))
+        let missing = signal_dsp::host::HostError::NotFound;
+        let path = studio_utils::home::locate(&asset.path).map_err(|why| missing(why.to_string()))?;
+        std::fs::read(path).map_err(|_| missing(asset.path.clone()))
     }
 }
 
-/// The levels into and out of each of `graph`'s blocks, as feeds of the
+/// The levels into and out of each of `graph`'s blocks, what a cabinet does
+/// to every frequency and what else a block shows of itself, as feeds of the
 /// whole chain.
 fn block_levels(graph: &signal_dsp::Graph) -> EffectFeeds {
-    let levels = graph.levels();
+    let (levels, responses, shown) = (graph.levels(), graph.responses(), graph.feeds());
     let feed = |id: &str, name: &str, db: [f32; 2]| (effect_making::block_feed(id, name), db.map(f64::from).to_vec());
     Arc::new(move || {
         let blocks = levels.iter().map(|(id, reader)| (id, reader.read()));
         blocks
             .flat_map(|(id, [into, out])| [feed(id, "input", into), feed(id, "output", out)])
+            .chain(
+                responses
+                    .iter()
+                    .map(|(id, response)| (effect_making::block_feed(id, "spectrum_response"), response.levels().to_vec())),
+            )
+            .chain(shown.iter().flat_map(|(id, feeds)| {
+                let feeds = feeds().into_iter();
+                feeds.map(move |(name, values)| (effect_making::block_feed(id, &name), values))
+            }))
             .collect()
     })
 }

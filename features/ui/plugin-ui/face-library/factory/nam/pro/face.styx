@@ -6,12 +6,17 @@ name "Capture"
 version 1.0.0
 author FastTrackStudios
 license CC-BY-4.0
-description "Every part of the capture player: the input into the capture and the output after it. The capture is a file the block holds, not a parameter."
+description "Every part of the capture player: the capture, the sound before and after it, how hard it is driven and how loud it comes out."
 kind pro
 effect nam
 schema 1
 document face.frame
-size (960 360)
+size (1040 660)
+
+sizes (
+    {place tablet, document tablet.frame, size (1180 820)}
+    {place strip, document strip.frame, size (94 96)}
+)
 
 controls {
     "nam/on" {
@@ -41,6 +46,7 @@ files {
 }
 
 meters {
-    "nam/in" input
+    "nam/before" spectrum_input
+    "nam/after" spectrum
     "nam/out" output
 }

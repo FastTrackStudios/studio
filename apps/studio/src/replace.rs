@@ -50,6 +50,12 @@ impl Choice {
         }
     }
 }
+/// Whether `insert` is one to replace with ours: a plug-in. One of ours that
+/// doesn't run lacks a file, and its window is where that is chosen.
+pub(crate) fn offers(song: &ProjectState, insert: BlockId) -> bool {
+    let block = song.effects.block(insert.0);
+    block.is_some_and(|(_, _, block)| matches!(block.kind, signal::BlockKind::Plugin(_)))
+}
 pub(crate) struct Plan {
     pub actions: Vec<actions::Action>,
     pub lines: Vec<String>,
@@ -819,6 +825,23 @@ mod tests {
         block.params.extend([("type1".into(), 0.), ("mix".into(), 0.)]);
         assert!(comparison("mic-modeling", &block, false).contains("Close in tests"));
         assert!(comparison("mic-modeling", &block, true).contains("Differs"));
+    }
+
+    /// A press on an insert that doesn't run: a plug-in is to be replaced,
+    /// one of ours opens its window, where the file it lacks is chosen.
+    #[test]
+    fn only_a_plug_in_is_offered_ours_in_its_place() {
+        let mut song = fixture();
+        for (id, kind) in [("7", "nam"), ("8", "cab"), ("9", "amp-sim")] {
+            let add = ChainAction::AddBlock {
+                layer: signal::MAIN.into(),
+                block: Block::signal(id, kind),
+                at: None,
+            };
+            song = song.apply_all(&[change(Owner::Track(TrackId(1)), add)]).unwrap();
+        }
+        let offered: Vec<u64> = (1..=10).filter(|id| offers(&song, BlockId(*id))).collect();
+        assert_eq!(offered, [1, 2, 3, 4]);
     }
 
     #[test]

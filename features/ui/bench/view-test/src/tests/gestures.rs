@@ -363,7 +363,13 @@ fn ctrl_drag_makes_a_razor_area_and_dragging_it_moves_whats_inside() {
 
 #[test]
 fn the_wheel_scrolls_the_tracks_on_screen() {
-    let mut view = opened();
+    let mut all = opened();
+    let at = all.at(2.0, song::BASS);
+    all.wheel(at, 3.0);
+    all.tick(16.0);
+    assert_eq!(all.timeline().view.top, 0.0, "every track is on screen: nowhere to go");
+    // A window they don't all fit in.
+    let mut view = Mounted::sized(View::Arrangement, view_fixtures::song(), (1280, 720));
     let at = view.at(2.0, song::BASS);
     let lane = format!("lane:{}", song::BASS.0);
     let (_, before, _, _) = view.anchor(&lane).expect("the bass lane");
@@ -430,17 +436,16 @@ fn a_track_dragged_in_the_panel_lands_between_the_rows_at_the_left_s_level() {
 fn a_track_let_go_at_the_right_goes_inside_the_row_above() {
     let mut view = opened();
     let (x, y, w, h) = tcp_row(&view, "Vocal");
-    let (gx, gy, gw, _) = tcp_row(&view, "Click");
-    // Click grabbed away from its controls, let go at the right under Vocal.
-    view.drag((gx + gw * 0.55, gy + 4.0), (x + w - 4.0, y + h + 2.0));
+    // Click grabbed over its controls (its middle has knobs), let go at the
+    // right under Vocal.
+    let clear = |(x, y, w, _): (f32, f32, f32, f32)| (x + w * 0.55, y + 4.0);
+    view.drag(clear(tcp_row(&view, "Click")), (x + w - 4.0, y + h + 2.0));
     let order = tree(&view);
     let click = order.iter().find(|(n, _)| n == "Click").expect("Click");
     assert_eq!(click.1, "Vocal", "Click inside Vocal: {order:?}");
     // And back to the top level, dragged to the left under the last row.
-    let (x, y, _, h) = tcp_row(&view, "Click");
     let (lx, ly, _, lh) = tcp_row(&view, &order.last().expect("a last").0);
-    view.drag((x + 200.0, y + h / 2.0), (lx + 2.0, ly + lh - 2.0));
-    let _ = (lx, ly);
+    view.drag(clear(tcp_row(&view, "Click")), (lx + 2.0, ly + lh - 2.0));
     assert!(
         tree(&view).iter().any(|(n, folder)| n == "Click" && folder.is_empty()),
         "Click at the top again: {:?}",

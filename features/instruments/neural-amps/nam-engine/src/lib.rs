@@ -23,6 +23,8 @@ use std::path::Path;
 use amp_sim_dsp::NamProcessor;
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
+pub use dsp_core::audio::sides::Reader;
+use dsp_core::audio::sides::{self, Tap};
 use dsp_core::playable;
 use nam::{PARAMETER_COUNT, number};
 use parameters::{Automated, Normalized, Parameter, ParameterId};
@@ -116,6 +118,10 @@ pub struct NeuralAmp {
     heard: [Vec<f32>; 2],
     /// What its envelopes hold.
     automated: Automated,
+    /// What its panel draws, while one is open.
+    #[control]
+    shown: Reader,
+    tap: Tap,
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
@@ -130,6 +136,7 @@ impl NeuralAmp {
     )]
     pub fn new(rate: SampleRate, max_frames: u32) -> (NeuralAmpController, NeuralAmpProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
+        let (tap, shown) = sides::sides(f64::from(rate.hz()));
         NeuralAmp::pair(
             (Values::default(), nam::parameters()),
             (rate, max_frames),
@@ -139,11 +146,19 @@ impl NeuralAmp {
             vec![0.0; max_frames as usize],
             core::array::from_fn(|_| vec![0.0; max_frames as usize]),
             Automated::new(nam::parameters()),
+            shown,
+            tap,
         )
     }
 }
 
 impl NeuralAmpController {
+    /// What its panel reads while it is open.
+    #[must_use]
+    pub fn reader(&self) -> Reader {
+        self.shown.lock().clone()
+    }
+
     /// Play `capture` from the next block on, prepared here for the
     /// engine's rate and longest block, with the parameters as set. The one
     /// it replaces comes back here and is freed by a later call (or
@@ -329,6 +344,10 @@ impl Processor for NeuralAmpProcessor {
                 left.copy_from_slice(in_left);
                 right.copy_from_slice(in_right);
             }
+        }
+        if self.tap.is_watched() {
+            self.tap.before(in_left.iter().copied());
+            self.tap.after(left.iter().copied(), frames);
         }
     }
 }

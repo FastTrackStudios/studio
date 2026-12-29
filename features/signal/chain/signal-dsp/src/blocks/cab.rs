@@ -25,6 +25,8 @@ pub struct Cab {
     hist: Vec<f32>,
     write: usize,
     level: f32,
+    /// What it plays at.
+    rate: f64,
 }
 
 impl Cab {
@@ -48,17 +50,17 @@ impl Cab {
         // No more than is kept (a room's file can be long).
         ir.truncate(kept(recorded_at));
         let ir = dsp_core::resample::resample_response(ir, recorded_at, sample_rate);
-        Ok(Self::kept(ir, kept(sample_rate)))
+        Ok(Self::kept(ir, kept(sample_rate), sample_rate))
     }
 
-    /// From an IR in memory.
+    /// From an IR in memory, measured at 48 kHz.
     #[must_use]
     pub fn from_ir(ir: Vec<f32>) -> Self {
-        Self::kept(ir, MAX_TAPS)
+        Self::kept(ir, MAX_TAPS, 48_000.0)
     }
 
     /// From no more than `most` taps of `ir`.
-    fn kept(mut ir: Vec<f32>, most: usize) -> Self {
+    fn kept(mut ir: Vec<f32>, most: usize, rate: f64) -> Self {
         if ir.is_empty() {
             ir.push(1.0);
         }
@@ -73,6 +75,7 @@ impl Cab {
             ir,
             write: 0,
             level: 1.0,
+            rate,
         }
     }
 
@@ -141,6 +144,10 @@ pub fn trim_tail(ir: &[f32]) -> usize {
 impl BlockProcessor for Cab {
     fn params(&self) -> &'static [ParamSpec] {
         PARAMS
+    }
+
+    fn impulse(&self) -> Option<(Vec<f32>, f64)> {
+        Some((self.ir.iter().rev().copied().collect(), self.rate))
     }
 
     fn set_param(&mut self, index: usize, value: f32) {
