@@ -326,6 +326,84 @@ fn a_heads_meter_is_two_bars_from_its_strips_levels() {
     assert_eq!(commands(&mut painter), silent, "nothing at silence");
 }
 
+/// A phone's page: three named tracks, two sections over the bar numbers.
+fn narrow() -> Lanes {
+    let mut lanes = Lanes::empty(Pages::fts());
+    lanes.narrow = true;
+    (lanes.ruler, lanes.top) = (50.0, 50.0);
+    lanes.bands = vec![crate::Band {
+        top: 0.0,
+        height: 28.0,
+        values: Values::new(),
+        key: 1,
+    }];
+    for (n, name) in ["Verse", "Chorus"].into_iter().enumerate() {
+        lanes.marks.push(crate::BandMark {
+            band: 0,
+            start: n as f64 * 8.0,
+            nudge: 0.0,
+            end: Some(n as f64 * 8.0 + 8.0),
+            width: 0.0,
+            page: "band.region",
+            values: Values::new().text("marker.label", name),
+            key: n as u64,
+            yields: false,
+        });
+    }
+    for (n, name) in ["Kick", "Bass", "Voice"].into_iter().enumerate() {
+        let head = crate::Head {
+            strip: None,
+            page: "tcp.row",
+            values: Values::new().text("row.name", name),
+            key: n as u64,
+            meter: None,
+            at_height: None,
+        };
+        lanes.rows.push(Row {
+            top: n as f64 * 71.0,
+            height: 71.0,
+            page: "lane.track",
+            values: Values::new(),
+            key: 1,
+            fill: None,
+            head: Some(head),
+            layers: Vec::new(),
+            follow: None,
+            scales: true,
+        });
+    }
+    lanes
+}
+
+#[test]
+fn a_narrow_page_names_its_lanes_and_lights_the_section_playing() {
+    let lanes = narrow();
+    let camera = Camera {
+        scroll: 0.0,
+        zoom: 20.0,
+        top: 0.0,
+        width: 402.0,
+        height: 600.0,
+        rows: 1.0,
+    };
+    let mut painter = Painter::new();
+    let mut moving = |lanes: &Lanes, camera: &Camera, play| {
+        let mut scene = anyrender::Scene::new();
+        let placed = painter.paint_moving(lanes, camera, play, 1.0, &mut scene).placed;
+        (placed, scene.commands.len())
+    };
+    let (names, still) = moving(&lanes, &camera, None);
+    assert_eq!(names, 3, "each track's name on its lane");
+    let (lit, playing) = moving(&lanes, &camera, Some((3.0, 0.0)));
+    assert_eq!(lit, 4, "and the section the playhead is in");
+    assert!(playing > still, "what's to come veiled, and the knob");
+    assert_eq!(moving(&lanes, &camera, Some((17.0, 0.0))).0, 3, "past the last section none is lit");
+    let thin = Camera { rows: 0.2, ..camera };
+    assert_eq!(moving(&lanes, &thin, None).0, 0, "no name on a row too low for one");
+    let wide = Lanes { narrow: false, ..lanes.clone() };
+    assert_eq!(moving(&wide, &camera, Some((3.0, 0.0))).0, 0, "a window's lanes have the panel for that");
+}
+
 /// A cut take all selected: with the whole song in view its slices are too
 /// narrow to tell apart, and one box stands for them; near, each has its own.
 #[test]

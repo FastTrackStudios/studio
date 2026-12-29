@@ -211,3 +211,21 @@ fn a_flung_view_goes_on_until_a_finger_stops_it() {
     assert_eq!(view.timeline().view.scroll, caught, "a finger stops it");
     assert_eq!(edits(&mut view), [], "and that was no tap");
 }
+
+#[test]
+fn the_playhead_is_followed_until_a_finger_leaves_it_and_again_once_it_is_back() {
+    let mut view = opened();
+    view.run(Edit::Timeline(TimelineAction::SetFollow { on: true })).expect("followed from the start");
+    view.applied();
+    let on_it = view.at(6.0, song::BASS);
+    view.finger_down(1, on_it);
+    slid(&mut view, 1, on_it, (-200.0, 0.0));
+    assert_eq!(edits(&mut view), [], "nothing is told while it moves");
+    view.finger_up(1);
+    assert_eq!(edits(&mut view), [Edit::Timeline(TimelineAction::SetFollow { on: false })], "the song's start is out of sight");
+    let back = view.at(6.0, song::BASS);
+    view.finger_down(1, back);
+    slid(&mut view, 1, back, (300.0, 0.0));
+    view.finger_up(1);
+    assert_eq!(edits(&mut view), [Edit::Timeline(TimelineAction::SetFollow { on: true })], "and back in sight");
+}

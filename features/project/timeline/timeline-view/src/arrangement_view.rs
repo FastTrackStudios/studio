@@ -2761,11 +2761,7 @@ pub fn ArrangementView(
             run(Some(gesture::select_item(None, false)));
         }
     });
-    let finger_follows = use_callback(move |on: bool| {
-        if follow != on {
-            run(Some(Edit::Timeline(timeline::TimelineAction::SetFollow { on })));
-        }
-    });
+    let finger_follows = use_callback(move |on: bool| run(Some(Edit::Timeline(timeline::TimelineAction::SetFollow { on }))));
     hand.does(crate::fingers::Does {
         pointing: pointing.clone(),
         drop_it: {
@@ -2813,7 +2809,8 @@ pub fn ArrangementView(
         },
         playing,
         playhead: play_position,
-        follows: finger_follows,
+        following: follow,
+        follow: finger_follows,
     });
     // An agent's pointer: placed in the window as the mouse would be (its
     // timeline terms through the geometry drawn now), then given to the

@@ -48,9 +48,9 @@ pub(crate) struct Does {
     pub snapped: Rc<dyn Fn(f64) -> f64>,
     pub playing: Option<ReadSignal<bool>>,
     pub playhead: ReadSignal<f32>,
-    /// Whether the playhead is followed from now on: it's in sight where a
-    /// finger left the view, or it isn't.
-    pub follows: Callback<bool>,
+    /// Whether the view follows the playhead, and what sets it.
+    pub following: bool,
+    pub follow: Callback<bool>,
 }
 
 /// The fingers on one arrangement, kept from render to render.
@@ -74,6 +74,8 @@ struct Kept {
     waits: Cell<u32>,
     /// A finger has moved the view, and it hasn't come to rest yet.
     left: Cell<bool>,
+    /// It was a finger that took the view away from the playhead.
+    lost: Cell<bool>,
 }
 
 /// The fingers down now, in the window.
@@ -101,13 +103,20 @@ impl Hand {
         self.0.flying.replace(false)
     }
 
-    /// The view is where the fingers left it: with the playhead in sight
-    /// it's followed (again), else it isn't.
+    /// The view is where the fingers left it: a playhead out of sight isn't
+    /// followed any more, and one brought back into sight is again.
     fn settles(&self) {
-        if self.0.left.replace(false)
-            && let Some(does) = self.doing()
-        {
-            does.follows.call(shows_playhead(&does, seen(&does)));
+        let Some(does) = self.doing().filter(|_| self.0.left.replace(false)) else {
+            return;
+        };
+        let shown = shows_playhead(&does, seen(&does));
+        if does.following {
+            self.0.lost.set(!shown);
+        }
+        if does.following && !shown {
+            does.follow.call(false);
+        } else if !does.following && shown && self.0.lost.replace(false) {
+            does.follow.call(true);
         }
     }
 
