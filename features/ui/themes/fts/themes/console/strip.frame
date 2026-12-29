@@ -28,7 +28,7 @@
       <Instance name="@arm" of="arm" w=20 h=20 bind:x="(((w >= 172 ? 86 : w) - 20) / 2)" bind:y="h - 54" bind:visible="!ui.mixing && w >= 22" arg:armed="track.armed" />
       <Instance name="@monitor" of="monitor" w=21 h=20 bind:x="(((w >= 172 ? 86 : w) - 20) / 2) + 20" bind:y="h - 54" bind:visible="!ui.mixing && (w >= 172 ? 86 : w) >= 66 && track.armed" arg:mode="track.monitor" />
       <Frame name="@automation" x=2 y=52 w=28 h=42 bind:visible="h < 480 && w >= 78" fill="#17171b">
-        <Text name="Small mode" w=28 h=16 y=15 size=9 text-align="center" bind:text="track.automation" bind:fill="track.automation == \"Read\" || track.automation == \"Trim\" || track.automation == \"Off\" ? #d4d4d8 : #ff9696"></Text>
+        <Text name="Small mode" w=28 h=16 y=15 size=9 text-align="center" bind:text="track.automation" bind:fill="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : #d4d4d8)))))"></Text>
       </Frame>
       <Frame name="@trim" x=56 y=52 w=28 h=42 bind:visible="h < 480 && w >= 84 && track.trim_label != \"\"" fill="#17171b">
         <Text name="Trim" w=28 h=13 y=8 size=9 text-align="center" fill="#a1a1aa">dB</Text>
@@ -55,7 +55,7 @@
         </Frame>
         <Frame name="@automation" y=88 w=36 h=20 bind:x="6" bind:w="(w - 15) / 2" fill="#0a0a0c">
           <Vector name="Mark" y=5 w=12 h=10 geometry="M 0 9 L 3 3 L 6 6 L 9 1 L 12 4" stroke-weight=1.2 stroke="#a1a1aa" bind:x="pw / 2 - 6" bind:visible="track.automation == \"\"" />
-          <Text name="Mode" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" bind:text="track.automation" bind:fill="track.automation == \"Read\" || track.automation == \"Trim\" || track.automation == \"Off\" ? #fafafa : #f58585"></Text>
+          <Text name="Mode" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" bind:text="track.automation" bind:fill="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : #d4d4d8)))))"></Text>
         </Frame>
         <Frame name="@solo-safe" y=88 w=36 h=20 bind:x="9 + (w - 15) / 2" bind:w="(w - 15) / 2" bind:fill="track.solo_safe ? #3f3f46 : #0a0a0c">
           <Vector name="Mark" y=5 w=12 h=10 geometry="M 6 0 L 11 2 L 10 7 L 6 10 L 2 7 L 1 2 Z" stroke-weight=1.2 bind:stroke="track.solo_safe ? #fafafa : #a1a1aa" bind:x="pw / 2 - 6" />

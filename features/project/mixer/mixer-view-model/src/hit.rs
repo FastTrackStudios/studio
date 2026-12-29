@@ -159,6 +159,8 @@ pub enum Menu {
     Icon,
     Fx,
     Sends,
+    /// Where it goes and what it sends, in one.
+    Routing,
     /// Every list the strip has, one inside each row: a right press on it.
     Strip,
 }
@@ -178,6 +180,7 @@ impl Menu {
             Menu::Fx => "fx",
             Menu::Strip => "strip",
             Menu::Sends => "sends",
+            Menu::Routing => "routing",
         }
     }
 }
@@ -232,7 +235,10 @@ pub fn press(control: Control, strip: &Strip) -> Press {
         Control::Arm => edit(gesture::toggle_arm(strip)),
         Control::Monitor => edit(gesture::step_monitoring(strip)),
         Control::Phase => Press::Edit(gesture::toggle_phase(strip)),
-        Control::Routing => edit(gesture::toggle_parent_send(strip)),
+        // A track's way out is changed in the list, never by the press: one
+        // slip of the hand would take it out of its bus.
+        Control::Routing if strip.is_track() => Press::Open(Menu::Routing),
+        Control::Routing => Press::Nothing,
         Control::Fx => Press::Open(Menu::Fx),
         Control::Sends => Press::Open(Menu::Sends),
         Control::Input if strip.is_track() => Press::Open(Menu::Input),

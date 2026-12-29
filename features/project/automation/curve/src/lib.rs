@@ -21,7 +21,7 @@ mod thin;
 
 pub use self::cursor::{Cursor, fill};
 pub use self::scaling::{Scaling, fader_gain, gain_fader};
-pub use self::thin::thin;
+pub use self::thin::{thin, thin_by};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
