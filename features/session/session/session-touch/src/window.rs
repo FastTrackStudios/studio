@@ -371,7 +371,7 @@ fn an_eqs_bands_are_dots_on_its_curve() {
     tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
     tap(&mut window, "[data-touch-effect=EQ]", 300.0);
     tap(&mut window, "[data-touch=new-band]", 500.0);
-    let dot = window.middle("[data-touch-dot='3']").expect("a new band's dot");
+    let dot = window.middle("[data-touch-dot=3]").expect("a new band's dot");
     window.down(dot, 700.0);
     for n in 1..9_u8 {
         window.move_to((dot.0 - 6.0 * f32::from(n), dot.1 - 5.0 * f32::from(n)), true, 700.0);
@@ -401,26 +401,33 @@ fn only_a_press_on_the_arrangement_goes_to_a_place() {
     };
     NOW.with_borrow_mut(|now| now.1.clear());
     let mut window = opened(Page::Arrange, false);
+    window.by_finger(true);
     let (x, y) = window.middle("[data-touch-lane=Kick]").map(|(_, y)| (200.0, y)).expect("a lane");
+    let later = |ms: f64| {
+        CLOCK.set(CLOCK.get() + ms);
+        CLOCK.get()
+    };
     // The lanes moved along with a finger, and up.
     for (across, up) in [(-14.0, 0.0), (0.0, -14.0)] {
-        CLOCK.set(CLOCK.get() + 1_000.0);
-        window.down((x, y), CLOCK.get());
+        window.down((x, y), later(1_000.0));
         for n in 1..10_u8 {
-            window.move_to((x + across * f32::from(n), y + up * f32::from(n)), true, 10.0);
+            window.move_to((x + across * f32::from(n), y + up * f32::from(n)), true, later(8.0));
         }
-        window.up((x + across * 9.0, y + up * 9.0), CLOCK.get());
+        window.up((x + across * 9.0, y + up * 9.0), later(8.0));
         window.settle(CLOCK.get());
         assert_eq!(sought(), [0.0; 0]);
         // A press straight after only stops them.
-        window.down((x, y), CLOCK.get());
-        window.up((x, y), CLOCK.get() + 10.0);
+        window.down((x, y), later(8.0));
+        window.up((x, y), later(8.0));
         window.settle(CLOCK.get());
         assert_eq!(sought(), [0.0; 0]);
+        // Until they stand still.
+        for _ in 0..100 {
+            window.settle(later(16.0));
+        }
     }
-    CLOCK.set(CLOCK.get() + 1_000.0);
-    window.down((x, y), CLOCK.get());
-    window.up((x, y), CLOCK.get() + 10.0);
+    window.down((x, y), later(1_000.0));
+    window.up((x, y), later(8.0));
     window.settle(CLOCK.get());
     assert_eq!(sought().len(), 1, "a press goes there");
 }
