@@ -194,7 +194,8 @@ mod tests {
     /// The files `text` (a rig's or a preset's JSON) names in the captures
     /// folder, as `<amp or pedal>/<file>`.
     fn named(text: &str) -> std::collections::BTreeSet<String> {
-        let after = text.split(&format!("{}/", crate::import_old::CAPTURES_TOKEN)).skip(1);
+        let token = format!("{}/", crate::import_old::CAPTURES_TOKEN);
+        let after = text.split(token.as_str()).skip(1);
         after.filter_map(|rest| rest.split(['"', '\\']).next()).map(str::to_owned).collect()
     }
 
