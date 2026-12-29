@@ -7263,7 +7263,7 @@ dependencies = [
 [[package]]
 name = "dioxus-native-dom"
 version = "0.8.0-alpha.3"
-source = "git+https://www.github.com/FastTrackStudios/vendor?rev=8ab5beeb993a7c58106a95fe9e80ec7ddacc49fe#8ab5beeb993a7c58106a95fe9e80ec7ddacc49fe"
+source = "git+https://www.github.com/FastTrackStudios/vendor?rev=bea2293dbede6f00ffbf6dc1dbe6f27d94489894#bea2293dbede6f00ffbf6dc1dbe6f27d94489894"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -24972,6 +24972,7 @@ dependencies = [
  "text-files",
  "time 26.12.3",
  "timeline",
+ "timeline-view",
  "timeline-view-model",
  "track",
  "transport",
@@ -26378,6 +26379,7 @@ dependencies = [
  "curve",
  "dioxus",
  "dioxus-ssr",
+ "fts-theme",
  "futures-timer",
  "headless-window",
  "input-select",

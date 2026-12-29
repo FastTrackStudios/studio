@@ -128,6 +128,21 @@ pub fn of(chain: &Chain, owner: Owner) -> Vec<(Effect, Run<'_>)> {
     }
 }
 
+/// The owner's chain as a person counts it, first place first: each block's
+/// effect node, none for one that is unloaded (or has no number), whose
+/// place stays its own. A chain that isn't plain is one place.
+pub fn places(chain: &Chain, owner: Owner) -> Vec<Option<Effect>> {
+    match plain(chain) {
+        Some(layer) => layer
+            .blocks
+            .iter()
+            .map(|block| block_number(block).filter(|_| !block.unloaded).map(Effect::Block))
+            .collect(),
+        None if chain.lanes.is_empty() => Vec::new(),
+        None => vec![Some(Effect::Chain(owner))],
+    }
+}
+
 /// What effect node `effect` runs now in `chains`, if it's still one.
 pub fn find(chains: &effect_chains::EffectChains, effect: Effect) -> Option<Run<'_>> {
     match effect {

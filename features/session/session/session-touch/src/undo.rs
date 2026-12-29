@@ -231,6 +231,16 @@ impl History {
         }
     }
 
+    /// A compound edit such as moving several items. The host derives the
+    /// inverse from the two project states so overlaps and fades return too.
+    pub fn together(&mut self, back: Vec<ProjectAction>, again: Vec<ProjectAction>) {
+        if back.is_empty() || again.is_empty() {
+            return;
+        }
+        self.undone.clear();
+        self.done.push(Step { back, again });
+    }
+
     /// What undoes the last step (`back`), or makes the last undone again;
     /// nothing when there's none.
     pub fn step(&mut self, back: bool) -> Vec<ProjectAction> {

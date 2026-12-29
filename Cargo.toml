@@ -937,9 +937,12 @@ anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "77dc
 [patch."https://github.com/FastTrackStudios/vendor"]
 # Branch `feat/live-input`: `handle_ui_event_in_runtime`, the mouse's events
 # given to the live window's document from inside its runtime (`session point`).
-dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "8ab5beeb993a7c58106a95fe9e80ec7ddacc49fe" }
+# On it `fix/change-events`: a field left with other words in it, and Enter in
+# one, tell the page (`onchange`), and `fix/buttons-click-as-in-a-browser`: a
+# press that slips is still one, and a control switched off gets none.
+dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "bea2293dbede6f00ffbf6dc1dbe6f27d94489894" }
 
 [patch."https://github.com/DioxusLabs/dioxus"]
 dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
-dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "8ab5beeb993a7c58106a95fe9e80ec7ddacc49fe" }
+dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "bea2293dbede6f00ffbf6dc1dbe6f27d94489894" }
 dioxus-vdom = { git = "https://github.com/FastTrackStudios/vendor", rev = "ab4fbe366ecc0a7c78df847f8b320e0216a77616" }
