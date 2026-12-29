@@ -467,6 +467,39 @@ fn ignition_changes_another_set_over_the_show_and_opens_a_song_of_it() {
     }
 }
 
+/// The page of a set that isn't in the shelf it's given.
+#[component]
+fn Looking() -> Element {
+    let given = use_context::<Shelf>();
+    let shelf = use_signal(|| given);
+    let act = use_callback(|_: Change| {});
+    use_context_provider(|| Editing { shelf: shelf.into(), act });
+    let (home, order) = (use_signal(Launcher::default), use_signal(|| None));
+    rsx! {
+        crate::pages::set_over::SetOver { id: SetlistId("not-there".into()), home, order, phone: false, on_press: |_| {}, on_close: |()| {} }
+    }
+}
+
+/// A set looked at before the setlists are read is on its way; one that
+/// isn't among them doesn't read.
+#[test]
+fn a_set_looked_at_is_being_read_until_the_setlists_are() {
+    let says = |shelf: Shelf| {
+        let mut window = Headless::new(VirtualDom::new(Looking).with_root_context(shelf), LAPTOP, 0.0);
+        window.settle(400.0);
+        window
+            .tree()
+            .elements
+            .iter()
+            .map(|element| element.text.clone())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let (before, after) = (says(Shelf::default()), says(shelf(&store())));
+    assert!(before.contains("Reading the setlist"), "{before}");
+    assert!(after.contains("This setlist doesn't read"), "{after}");
+}
+
 #[test]
 fn a_time_reads_as_its_written_and_what_isnt_one_goes_back() {
     let mut person = Person::on(PHONE, Some(evening()));
