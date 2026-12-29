@@ -601,6 +601,7 @@ fn a_song_not_followed_to_is_forgotten_with_its_session() {
     host.heartbeat(2_000.0);
     run(&[&host, &guest]);
     assert!(guest.stays_behind());
+    guest.connect(ConnectionAction::Disconnect).expect("leaves");
     guest
         .connect(ConnectionAction::Connect {
             invite: Invite::loopback(4100),

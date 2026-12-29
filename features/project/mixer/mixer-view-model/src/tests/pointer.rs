@@ -275,6 +275,8 @@ fn a_press_on_the_sends_or_the_groups_opens_the_strips_list() {
     );
     for (control, menu) in [
         ("output", Menu::Output),
+        // The routing bars took the track out of its bus at once.
+        ("routing", Menu::Routing),
         ("pan-mode", Menu::PanMode),
         ("automation", Menu::Automation),
         ("fx", Menu::Fx),
