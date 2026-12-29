@@ -15333,6 +15333,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "mix-wave"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "dioxus",
+ "headless-window",
+ "item",
+ "media",
+ "mixer",
+ "progress-view-model",
+ "project",
+ "timeline-lanes",
+ "timeline-view-model",
+ "track",
+]
+
+[[package]]
 name = "mixer"
 version = "26.12.3"
 dependencies = [
