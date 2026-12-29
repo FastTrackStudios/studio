@@ -113,6 +113,36 @@ pub fn heard_of(store: &studio_web_assembly::Store, song: &SongOf, hears: Hears)
     Some((heard, folder))
 }
 
+/// The built-in that plays a kit of layered sounds, which the browser's
+/// engine doesn't have.
+const KIT: &str = "layers";
+
+/// What the page says of `project`'s kits: they are silent here. `None`: it
+/// has none that is on.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code, reason = "only a browser's engine lacks them"))]
+fn silent_kits(project: &ProjectState) -> Option<String> {
+    let has_one = |track: &track::Track| {
+        let chain = project.effects.chain(effect_chains::Owner::Track(track.id));
+        let mut blocks = chain.into_iter().flat_map(|chain| &chain.lanes).flat_map(|lane| &lane.blocks);
+        blocks.any(|block| block.kind.processor().id == KIT && !block.bypass && !block.unloaded)
+    };
+    let names: Vec<&str> = project
+        .tracks
+        .all()
+        .iter()
+        .filter(|track| has_one(track))
+        .map(|track| track.name.as_str())
+        .collect();
+    match names[..] {
+        [] => None,
+        [name] => Some(format!("{name} is silent here: a drum kit plays only in the desktop app for now.")),
+        _ => Some(format!(
+            "{} are silent here: a drum kit plays only in the desktop app for now.",
+            names.join(", ")
+        )),
+    }
+}
+
 /// How the engine reaches its media.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Media {
@@ -159,6 +189,8 @@ struct Engine {
     inputs: Vec<ProjectAction>,
     /// Let go: nothing more is done.
     closed: bool,
+    /// What of the song loaded it can't play, in words.
+    silent: Option<String>,
     /// Why it didn't open.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code, reason = "only a browser opens it"))]
     failed: Option<String>,
@@ -346,6 +378,13 @@ impl EnginePlayer {
             return web::levels(js);
         }
         Vec::new()
+    }
+
+    /// What of the song it has loaded it can't play, for the page to say.
+    #[must_use]
+    pub fn silent(&self) -> Option<String> {
+        let engine = self.engine.borrow();
+        engine.silent.clone().filter(|_| engine.loaded.is_some())
     }
 
     /// The session of `song`, as JSON for the engine, each item's media
@@ -985,6 +1024,7 @@ mod web {
             return false;
         };
         let heard_as = player.said_of(song);
+        let silent = heard_of(&player.library.store, song, player.hears).and_then(|(project, _)| silent_kits(&project));
         let took = load(js, project).await;
         let went_on = player.engine.borrow().goes_on(Some(song));
         // Where it's played from: before it's no longer waited for.
@@ -1013,6 +1053,7 @@ mod web {
         let inputs = {
             let mut engine = player.engine.borrow_mut();
             (engine.loaded, engine.said) = (Some(song.clone()), heard_as);
+            engine.silent = silent;
             // Where the set has it says all that was asked meanwhile.
             engine.queued.clear();
             engine.inputs.clone()
@@ -1128,6 +1169,30 @@ mod tests {
             Rc::new(|_| {}),
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn a_kit_the_browser_cant_play_is_said_with_its_tracks_name() {
+        use effect_chains::{EffectChains, OwnedChain, Owner, new_chain};
+        use track::{Track, TrackId};
+        let with = |kit: signal::Block| {
+            let owner = Owner::Track(TrackId(2));
+            let mut chain = new_chain(owner);
+            chain.lanes[0].blocks.push(kit);
+            ProjectState {
+                tracks: track::Tracks::from_tracks([Track::new(TrackId(1), "Bass"), Track::new(TrackId(2), "Drums")]),
+                effects: EffectChains::from_parts([OwnedChain { owner, chain }], |_| true),
+                ..ProjectState::default()
+            }
+        };
+        let kit = signal::Block::signal("1", KIT);
+        assert!(silent_kits(&with(kit.clone())).is_some_and(|words| words.starts_with("Drums is silent here")));
+        assert_eq!(
+            silent_kits(&with(signal::Block { bypass: true, ..kit })),
+            None,
+            "switched off, it's silent anyway"
+        );
+        assert_eq!(silent_kits(&with(signal::Block::signal("1", "sampler"))), None);
     }
 
     #[test]
