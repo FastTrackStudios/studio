@@ -230,6 +230,31 @@ pub fn chosen(track: TrackId, picked: &[TrackId]) -> Vec<TrackId> {
 /// pairs, nowhere. A track that would feed back is dim.
 #[must_use]
 pub fn menu(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<Row> {
+    let Ways { mut rows, elsewhere } = ways(project, track, picked, MOST - 4);
+    rows.extend(elsewhere);
+    rows
+}
+
+/// The same as the top of a strip's whole routing: what's seldom picked is
+/// a list of its own, so the sends still fit under it in a low mixer.
+#[must_use]
+pub fn routing(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<Row> {
+    let Ways { mut rows, elsewhere } = ways(project, track, picked, MOST / 2);
+    rows.push(Row::Sub("Somewhere else".into(), elsewhere));
+    rows
+}
+
+/// Where a track could go.
+struct Ways {
+    /// Its folder or the master, the buses, a new bus.
+    rows: Vec<Row>,
+    /// A new return beside it, any track, the sound card, nowhere.
+    elsewhere: Vec<Row>,
+}
+
+/// The [`Ways`] of `track` and those `picked` with it, no more than `most`
+/// rows of buses.
+fn ways(project: &ProjectState, track: TrackId, picked: &[TrackId], most: usize) -> Ways {
     let tracks = chosen(track, picked);
     let now = output(project, track);
     let choice = |label: String, checked: bool, to: To| Row::Pick {
@@ -263,7 +288,7 @@ pub fn menu(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<R
         .collect();
     if !buses.is_empty() {
         rows.push(Row::Heading("Buses".into()));
-        rows.extend(folded(buses, MOST - 4));
+        rows.extend(folded(buses, most));
     }
     rows.push(Row::Separator);
     rows.push(Row::Pick {
@@ -281,9 +306,9 @@ pub fn menu(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<R
         checked: false,
         edit: parallel(project, &tracks, Some(processor)),
     }));
-    rows.push(Row::Sub("Effect return".into(), returns));
+    let mut elsewhere = vec![Row::Sub("Effect return".into(), returns)];
     let any = sends::target_rows(project, track, |to| Edit::Together(put(project, &tracks, To::Bus(to))));
-    rows.push(Row::Sub(
+    elsewhere.push(Row::Sub(
         "Another track".into(),
         if any.is_empty() {
             vec![Row::Dim("No other track".into())]
@@ -295,9 +320,9 @@ pub fn menu(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<R
         let here = matches!(now, Output::Card { outputs, .. } if outputs == pair);
         choice(format!("Outputs {}", sends::channels(pair)), here, To::Card(pair))
     });
-    rows.push(Row::Sub("Sound card".into(), card.to_vec()));
-    rows.push(choice("Nowhere".into(), now == Output::Nowhere, To::Nowhere));
-    rows
+    elsewhere.push(Row::Sub("Sound card".into(), card.to_vec()));
+    elsewhere.push(choice("Nowhere".into(), now == Output::Nowhere, To::Nowhere));
+    Ways { rows, elsewhere }
 }
 
 /// What typing finds for strip `track` and the tracks `picked` with it to go

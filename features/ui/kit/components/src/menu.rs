@@ -191,7 +191,7 @@ pub fn list_height(rows: &[MenuRow]) -> f64 {
 }
 
 /// How tall the line that says what's typed is, over a list, px.
-const FIND: f64 = 28.0;
+pub const FIND: f64 = 28.0;
 
 /// A list's padding and border, one side, px.
 const LIST_EDGE: f64 = 6.0;

@@ -145,7 +145,10 @@ fn a_track_is_found_in_the_routing_list_by_typing() {
     assert!(window.find("[data-menu-item=Snare]").is_some(), "found inside its folder");
     assert!(window.find("[data-menu-item=Verb]").is_none(), "and nothing else");
     typed(&mut window, &["Escape"], 500.0);
-    assert!(window.find("[data-menu-submenu=Sound\u{a0}card]").is_some(), "the whole list again");
+    assert!(
+        window.find("[data-menu-submenu=Somewhere\u{a0}else]").is_some(),
+        "the whole list again"
+    );
     typed(&mut window, &["v", "e", "r"], 600.0);
     picture(&mut window, "routing-found.png");
     assert!(cody.borrow().project().routing.sends().is_empty(), "nothing is picked yet");

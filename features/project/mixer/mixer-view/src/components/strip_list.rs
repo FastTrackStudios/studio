@@ -147,6 +147,23 @@ mod tests {
             tallest(&groups),
             tallest(&list)
         );
+        // The whole routing has a line to type in over it, and its sends under it.
+        // Eleven tracks are buses.
+        for n in 2..=12 {
+            let ways = mixer_view_model::output::finds(&project, id(n + 11), &[]);
+            let to = ways.iter().find_map(|row| match row {
+                Row::Pick {
+                    label,
+                    edit: mixer_view_model::Edit::Together(actions),
+                    ..
+                } if *label == format!("T{n}") => Some(actions),
+                _ => None,
+            });
+            project = project.apply_all(to.expect("offered")).expect("goes there");
+        }
+        let mut routing = menu_rows(&mixer_view_model::output::routing(&project, id(5), &[]));
+        routing.push(::components::MenuRow::submenu("Sends and receives", list));
+        assert!(tallest(&routing) + ::components::FIND <= 330.0, "{}", tallest(&routing));
         let last = ::components::flatten(&groups).last().map(|(row, _)| (*row).clone());
         assert_eq!(last, Some(::components::MenuRow::item("Grouping on", true)));
     }

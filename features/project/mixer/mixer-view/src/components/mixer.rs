@@ -1110,11 +1110,10 @@ fn rows_of(
         }
         (hit::Menu::Group, StripId::Track(track)) => edits(groups::menu(project, track, picked)),
         (hit::Menu::Output, StripId::Track(track)) => edits(output::menu(project, track, picked)),
-        (hit::Menu::Routing, StripId::Track(_)) => {
-            let list = |which| rows_of(which, project, strip, picked, sends_to, host);
-            let mut rows = list(hit::Menu::Output);
-            rows.push(Row::Separator);
-            rows.push(Row::Sub("Sends and receives".into(), list(hit::Menu::Sends)));
+        (hit::Menu::Routing, StripId::Track(track)) => {
+            let mut rows: Vec<_> = edits(output::routing(project, track, picked));
+            let sends = rows_of(hit::Menu::Sends, project, strip, picked, sends_to, host);
+            rows.push(Row::Sub("Sends and receives".into(), sends));
             rows
         }
         (hit::Menu::Automation, _) => {
