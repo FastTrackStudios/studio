@@ -8,7 +8,7 @@
 
 use super::studio_parts;
 use std::{
-    collections::BTreeSet,
+    collections::BTreeMap,
     sync::{
         Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -98,12 +98,13 @@ impl PluginCatalog for Scan {
 /// The fake host, its plug-ins not found until `scan` is done, as the VST3
 /// host finds them: a VST2, which it doesn't play, is no plug-in at all;
 /// once found, the fake's gain is also a VST3, whose state is framed as a
-/// VST3's: any other is refused.
+/// VST3's: any other is refused. Or it's an Audio Unit, with a class info
+/// of a JUCE one's.
 struct Scanning {
     host: Arc<FakeHost>,
     scan: Arc<Scan>,
-    /// The instances made as the VST3.
-    as_vst3: Mutex<BTreeSet<InstanceId>>,
+    /// The instances made as the VST3 or the Audio Unit.
+    made_as: Mutex<BTreeMap<InstanceId, Format>>,
 }
 
 impl Scanning {
@@ -115,9 +116,35 @@ impl Scanning {
         }
     }
 
-    fn is_vst3(&self, instance: InstanceId) -> bool {
-        self.as_vst3.lock().unwrap().contains(&instance)
+    fn made_as(&self, instance: InstanceId) -> Option<Format> {
+        self.made_as.lock().unwrap().get(&instance).copied()
     }
+}
+
+/// `state` as a JUCE Audio Unit saves it: a binary property list, one
+/// dictionary of one entry.
+fn class_info(state: &[u8]) -> State {
+    let mut list = b"bplist00\xd1\x01\x02\x5f\x10\x0fjucePluginState\x4f\x12".to_vec();
+    list.extend_from_slice(&u32::try_from(state.len()).unwrap().to_be_bytes());
+    list.extend_from_slice(state);
+    let offsets = list.len() as u64;
+    list.extend_from_slice(&[8, 11, 29, 0, 0, 0, 0, 0, 0, 1, 1]);
+    for word in [3, 0, offsets] {
+        list.extend_from_slice(&u64::to_be_bytes(word));
+    }
+    State(list)
+}
+
+/// The state in a class info an Audio Unit is given: the one it saved, or
+/// one made of a VST2's chunk.
+fn juce_state(info: &State) -> Option<State> {
+    use base64::Engine as _;
+    if let Some(chunk) = plugin_host::stand_in_chunk(&info.0, &PluginId::new(Format::Au, "aufx.Gain.Exam")) {
+        return Some(chunk);
+    }
+    let text = std::str::from_utf8(&info.0).ok()?;
+    let data = text.split_once("<key>jucePluginState</key><data>")?.1.split_once("</data>")?.0;
+    base64::engine::general_purpose::STANDARD.decode(data).ok().map(State)
 }
 
 /// The gain's VST3 and Audio Unit are the fake's gain.
@@ -170,10 +197,10 @@ impl PluginHost for Scanning {
             slow.started.send(()).unwrap();
             slow.go.lock().unwrap().recv_timeout(Duration::from_secs(20)).unwrap();
         }
-        let vst3 = id.format == Format::Vst3;
+        let format = id.format;
         let instance = self.host.instantiate(self.found(id)?)?;
-        if vst3 {
-            self.as_vst3.lock().unwrap().insert(instance);
+        if matches!(format, Format::Vst3 | Format::Au) {
+            self.made_as.lock().unwrap().insert(instance, format);
         }
         Ok(instance)
     }
@@ -186,8 +213,8 @@ impl PluginHost for Scanning {
     }
     fn instance(&self, instance: InstanceId) -> Result<Instance, PluginError> {
         let mut now = self.host.instance(instance)?;
-        if self.is_vst3(instance) {
-            now.plugin.format = Format::Vst3;
+        if let Some(format) = self.made_as(instance) {
+            now.plugin.format = format;
         }
         Ok(now)
     }
@@ -214,10 +241,10 @@ impl PluginHost for Scanning {
     }
     fn save_state(&self, instance: InstanceId) -> Result<State, PluginError> {
         let state = self.host.save_state(instance)?;
-        Ok(if self.is_vst3(instance) {
-            State::vst3(&state.0, &[])
-        } else {
-            state
+        Ok(match self.made_as(instance) {
+            Some(Format::Vst3) => State::vst3(&state.0, &[]),
+            Some(_) => class_info(&state.0),
+            None => state,
         })
     }
     fn set_main_channels(&self, instance: InstanceId, channels: u16) -> Result<plugin_host::Ports, PluginError> {
@@ -227,13 +254,13 @@ impl PluginHost for Scanning {
         self.host.set_offline(instance, offline)
     }
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
-        if !self.is_vst3(instance) {
-            return self.host.load_state(instance, state);
-        }
-        let (component, _) = state.vst3_parts().ok_or(PluginError::BadState {
-            why: "not a VST3's".into(),
-        })?;
-        self.host.load_state(instance, State(component.to_vec()))
+        let refused = |why: &str| PluginError::BadState { why: why.into() };
+        let own = match self.made_as(instance) {
+            Some(Format::Vst3) => State(state.vst3_parts().ok_or_else(|| refused("not a VST3's"))?.0.to_vec()),
+            Some(_) => juce_state(&state).ok_or_else(|| refused("not an Audio Unit's"))?,
+            None => state,
+        };
+        self.host.load_state(instance, own)
     }
     fn open_editor(&self, instance: InstanceId) -> Result<EditorToken, PluginError> {
         self.host.open_editor(instance)
@@ -274,7 +301,7 @@ fn engine_with(scan: &Arc<Scan>, block: Block) -> Engine {
         host: Arc::new(Scanning {
             host,
             scan: Arc::clone(scan),
-            as_vst3: Mutex::default(),
+            made_as: Mutex::default(),
         }) as plugin_host::PluginHostRef,
         sound: Box::new(move |instance, rate, _| sound.processor(instance, rate)),
         reloading: None,
@@ -476,6 +503,63 @@ fn a_vst2_played_by_its_vst3_keeps_what_was_done_in_its_window() {
         .unwrap();
     assert_eq!(block(&engine).state, Some(chunk));
     assert_eq!(held(&engine).3, quieter, "undone, it's the VST2's again");
+}
+
+/// A VST2 played by its Audio Unit keeps its own chunk in the song: as it
+/// was while nothing is done in the window, as the VST2 would have saved it
+/// once something is. So the song opens the same where the VST2 is there.
+#[test]
+fn a_vst2_played_by_its_audio_unit_stays_a_vst2_in_the_song() {
+    use base64::Engine as _;
+    let scan = Arc::new(Scan {
+        audio_unit: true,
+        ..Scan::default()
+    });
+    scan.finish();
+    let base64 = |state: State| base64::engine::general_purpose::STANDARD.encode(state.0);
+    let vst2 = FakeHost::new();
+    let made = vst2.instantiate(plugin_host_fake::gain()).unwrap();
+    let gain = vst2.parameters(made).unwrap().remove(0);
+    vst2.set_value(made, gain.id.clone(), gain.normalize(-6.0)).unwrap();
+    let chunk = base64(vst2.save_state(made).unwrap());
+
+    let vst2_gain = PluginId::new(Format::Vst, "Gain.vst");
+    let mut held = Block::new("10".to_string(), signal::BlockKind::from_processor(&vst2_gain, String::new()));
+    held.name = "VST: Gain (Example)".into();
+    held.state = Some(chunk.clone());
+    let engine = engine_with(&scan, held);
+    let block = || engine.project.state().effects.block(10).unwrap().2.clone();
+    let host = engine.plugin_host().unwrap();
+    let instance = (0..16).map(InstanceId).find(|instance| host.instance(*instance).is_ok()).unwrap();
+    assert_eq!(host.instance(instance).unwrap().plugin.format, Format::Au);
+    assert_eq!(
+        host.value(instance, gain.id.clone()).unwrap(),
+        gain.normalize(-6.0),
+        "its setting came over"
+    );
+
+    let window = |open: bool| {
+        let query = if open {
+            PluginQuery::OpenEditor { slot: 10 }
+        } else {
+            PluginQuery::CloseEditor { slot: 10 }
+        };
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: actions::Action::PluginQuery(query),
+            })
+            .unwrap();
+    };
+    window(true);
+    window(false);
+    assert_eq!(block().state.as_ref(), Some(&chunk), "looked at, not changed");
+    window(true);
+    host.set_value(instance, gain.id.clone(), gain.normalize(3.0)).unwrap();
+    window(false);
+    vst2.set_value(made, gain.id.clone(), gain.normalize(3.0)).unwrap();
+    assert_eq!(block().state, Some(base64(vst2.save_state(made).unwrap())), "the VST2's own chunk");
+    assert_eq!(block().kind.processor(), vst2_gain);
 }
 
 /// An album's song has three plug-ins this machine hasn't: every edit used

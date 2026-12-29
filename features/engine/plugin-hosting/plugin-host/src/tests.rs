@@ -547,6 +547,36 @@ fn what_the_audio_unit_saved_itself_is_its_state_as_it_is() {
     assert_eq!(stand_in_state(&fabfilter_chunk(), &vst3), vst3_state(&fabfilter_chunk(), &vst3.id));
 }
 
+/// What an Audio Unit saved holds the VST2's chunk, short or long; anything
+/// that isn't such a list, or is cut off, holds none.
+#[test]
+fn an_audio_units_state_has_the_vst2s_chunk_in_it() {
+    let parallax = PluginId::new(Format::Au, "aumf.NPAX.NDSP");
+    // Written by a property list library: seven entries, the chunk 14 bytes.
+    let saved: &[u8] = b"bplist00\xd7\x01\x02\x03\x04\x05\x06\x07\x08\t\n\x0b\x0c\r\x0eTdata_\x10\x0fjucePluginState\\manufacturerTnameWsubtypeTtypeWversionC\x00\x00\x00NVC2!\x05\x00\x00\x00<a/>x\x00\x12NDSPXUntitled\x12NPAX\x12aumf\x10\x00\x08\x17\x1c.;@HMUYhmv{\x80\x00\x00\x00\x00\x00\x00\x01\x01\x00\x00\x00\x00\x00\x00\x00\x0f\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x82";
+    let chunk = b"VC2!\x05\x00\x00\x00<a/>x\x00";
+    assert_eq!(stand_in_chunk(saved, &parallax), Some(State(chunk.to_vec())));
+    assert_eq!(stand_in_chunk(saved, &PluginId::new(Format::Vst3, "00")), None);
+
+    // 300 bytes of data, one entry: a count past 14 is written after it.
+    let mut long = b"bplist00\xd1\x01\x02_\x10\x0fjucePluginState\x4f\x11\x01\x2c".to_vec();
+    let data: Vec<u8> = (0..300u32).map(|at| at as u8).collect();
+    long.extend_from_slice(&data);
+    let offsets = long.len() as u64;
+    long.extend_from_slice(&[0, 8, 0, 11, 0, 29]);
+    long.extend_from_slice(&[0, 0, 0, 0, 0, 0, 2, 1]);
+    for word in [3, 0, offsets] {
+        long.extend_from_slice(&u64::to_be_bytes(word));
+    }
+    assert_eq!(stand_in_chunk(&long, &parallax), Some(State(data)));
+
+    for cut in 0..saved.len() {
+        assert_eq!(stand_in_chunk(&saved[..cut], &parallax), None, "cut at {cut}");
+        assert_eq!(stand_in_chunk(&saved[cut + 1..], &parallax), None, "from {}", cut + 1);
+    }
+    assert_eq!(stand_in_chunk(b"VC2!", &parallax), None);
+}
+
 /// Edited in its VST3's window, the VST2's block keeps what the VST3 saved:
 /// opened again, that isn't taken for a VST2's chunk and wrapped once more.
 #[test]

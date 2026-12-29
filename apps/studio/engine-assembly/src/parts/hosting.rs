@@ -946,7 +946,7 @@ impl super::writing::Writing {
         if blocks.is_empty() {
             return Vec::new();
         }
-        let read: Vec<(u64, InstanceId, String)> = {
+        let read: Vec<(u64, InstanceId, plugin_host::PluginId, plugin_host::State)> = {
             let mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
             let Some(hosting) = mix.hosting.as_deref() else {
                 return Vec::new();
@@ -960,18 +960,15 @@ impl super::writing::Writing {
             instances
                 .into_iter()
                 .filter_map(|(block, instance)| {
-                    Some((
-                        block,
-                        instance,
-                        base64::engine::general_purpose::STANDARD.encode(host.save_state(instance).ok()?.0),
-                    ))
+                    let playing = host.instance(instance).ok()?.plugin;
+                    Some((block, instance, playing, host.save_state(instance).ok()?))
                 })
                 .collect()
         };
         let state = project.state();
         let mut held = Vec::new();
         let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
-        for (block, instance, text) in read {
+        for (block, instance, playing, saved) in read {
             let Some(node) = mix
                 .effects
                 .get_mut(&Effect::Block(block))
@@ -983,11 +980,14 @@ impl super::writing::Writing {
                 continue;
             };
             let was = &current.state;
+            let base64 = |state: &plugin_host::State| base64::engine::general_purpose::STANDARD.encode(&state.0);
+            let holding = base64(&saved);
+            let text = base64(&effects::kept_for(&current.kind.processor(), &playing, saved));
             if was.as_deref() == Some(text.as_str())
                 || node
                     .opened
                     .as_ref()
-                    .is_some_and(|(written, holds)| written == was && *holds == text)
+                    .is_some_and(|(written, holds)| written == was && *holds == holding)
             {
                 // Turned back since: what was left of it is no more.
                 self.take_window_edits(Some(&[block]));

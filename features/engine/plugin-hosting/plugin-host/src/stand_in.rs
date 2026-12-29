@@ -9,6 +9,7 @@
 //!   an Audio Unit, no VST3): its class info with the chunk under
 //!   `jucePluginState`, where JUCE's Audio Units keep the very bytes their
 //!   VST2s do, and under `vstdata`, Apple's own name for a VST2's chunk.
+//!   What's done in its window is turned back ([`stand_in_chunk`]).
 //! - **FabFilter's** (`FFBS`): a VST2's chunk is its values (`FFBS`, a
 //!   version, a count, that many floats) and then its preset (`FC3p`,
 //!   `FQ4p`…: its name, author, notes). The VST3 keeps the values as its
@@ -69,6 +70,17 @@ pub fn stand_in_state(chunk: &[u8], playing: &PluginId) -> State {
         Format::Au => au_state(chunk, &playing.id),
         Format::Clap | Format::Vst | Format::Lv2 | Format::Js | Format::BuiltIn => State(chunk.to_vec()),
     }
+}
+
+/// The VST2's chunk in `saved`, what an Audio Unit standing in for it
+/// (`playing`) saved: what a song keeps, so its slot stays the VST2's, for
+/// a machine that has that. None when there's none in it, or for another
+/// format.
+#[must_use]
+pub fn stand_in_chunk(saved: &[u8], playing: &PluginId) -> Option<State> {
+    (playing.format == Format::Au)
+        .then(|| JUCE_STATE.iter().find_map(|key| binary_data(saved, key)))?
+        .map(|chunk| State(chunk.to_vec()))
 }
 
 /// A VST2's name, from its file: `FabFilter Pro-C 3.vst` is
@@ -134,11 +146,48 @@ fn au_state(chunk: &[u8], id: &str) -> State {
         info.push_str(&format!("<key>{key}</key><integer>{code}</integer>"));
     }
     let data = base64(chunk);
-    for key in ["jucePluginState", "vstdata"] {
+    for key in JUCE_STATE {
         info.push_str(&format!("<key>{key}</key><data>{data}</data>"));
     }
     info.push_str("</dict></plist>");
     State(info.into_bytes())
+}
+
+/// Where an Audio Unit's class info has its VST2's chunk: JUCE's own name
+/// for it, then Apple's.
+const JUCE_STATE: [&str; 2] = ["jucePluginState", "vstdata"];
+
+/// The data under `key` in `list`, a binary property list whose top is a
+/// dictionary (as `CFPropertyList` writes a class info).
+fn binary_data<'a>(list: &'a [u8], key: &str) -> Option<&'a [u8]> {
+    let number = |at: usize, size: usize| {
+        let bytes = list.get(at..at.checked_add(size)?)?;
+        bytes
+            .iter()
+            .try_fold(0usize, |number, byte| Some(number.checked_mul(256)? + usize::from(*byte)))
+    };
+    // The last 32 bytes: how wide its offsets and its references are, how
+    // many objects, which one is the top, and where the offsets begin.
+    let trailer = list.starts_with(b"bplist00").then(|| list.len().checked_sub(32))??;
+    let (offset, reference) = (number(trailer + 6, 1)?, number(trailer + 7, 1)?);
+    let (top, offsets) = (number(trailer + 16, 8)?, number(trailer + 24, 8)?);
+    // An object's kind, how many it holds, and where they begin.
+    let object = |index: usize| {
+        let at = number(offsets.checked_add(index.checked_mul(offset)?)?, offset)?;
+        let marker = number(at, 1)?;
+        match marker & 15 {
+            15 => {
+                let size = 1 << (number(at + 1, 1)? & 3);
+                Some((marker >> 4, number(at + 2, size)?, at + 2 + size))
+            }
+            count => Some((marker >> 4, count, at + 1)),
+        }
+    };
+    let held = |(_, count, at): (usize, usize, usize)| list.get(at..at.checked_add(count)?);
+    let (0xD, count, at) = object(top)? else { return None };
+    let referred = |index: usize| object(number(at.checked_add(index.checked_mul(reference)?)?, reference)?);
+    let index = (0..count).find(|index| referred(*index).filter(|name| name.0 == 5).and_then(held) == Some(key.as_bytes()))?;
+    referred(count.checked_add(index)?).filter(|data| data.0 == 4).and_then(held)
 }
 
 /// `bytes` as a property list's `<data>` holds them.

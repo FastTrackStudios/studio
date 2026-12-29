@@ -427,6 +427,15 @@ pub(crate) fn state_for(wanted: &PluginId, playing: &PluginId, bytes: Vec<u8>) -
     }
 }
 
+/// [`state_for`] the other way: `saved`, what `playing` holds now, as the
+/// song keeps it for a block of plug-in `wanted`.
+pub(crate) fn kept_for(wanted: &PluginId, playing: &PluginId, saved: plugin_host::State) -> plugin_host::State {
+    (wanted.format == Format::Vst)
+        .then(|| plugin_host::stand_in_chunk(&saved.0, playing))
+        .flatten()
+        .unwrap_or(saved)
+}
+
 /// Hosted plug-in `id`, made with `state` (its own bytes, base64, as
 /// `signal::Block::state` keeps them) loaded before it starts. A state
 /// that isn't base64 (REAPER's text of a plug-in no host here reads) or
