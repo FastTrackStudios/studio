@@ -97,16 +97,29 @@ impl Engine {
         self.session.folder().is_none_or(|open| key(&open) != key(folder))
     }
 
-    /// The document that comes next is another song's, opened in place of
-    /// this one: it starts at its own start, not where this one was left.
+    /// The document that comes next is `another` song's, in place of this
+    /// one: it starts at its own start, not where this one was left, and
+    /// doesn't go round this one's loop. Until it's there both are still
+    /// this one's: it's left with them, and keeps them if none comes.
     /// `opened`: from its own file, not into the song open. `then` is done
     /// with it.
     pub(crate) fn comes_in_place(&self, another: bool, opened: bool, then: Option<OnceInPlace>) {
-        let transport = self.transport.clone();
+        let (transport, mix) = (self.transport.clone(), self.mix.clone());
         let song_transport = opened.then(|| self.song_transport.clone());
         self.in_place.wait(Box::new(move || {
-            if another && let Err(why) = transport.execute(TransportAction::SeekNow { seconds: 0.0 }) {
-                tracing::warn!(%why, "the song opened where the last one was left, not at its start");
+            if another {
+                if transport.sent().looping {
+                    match transport.execute(TransportAction::SetLooping { on: false }) {
+                        // The mix follows the song next: not up to that loop.
+                        Ok(()) => {
+                            mix.lock().unwrap_or_else(PoisonError::into_inner).set_looping(None);
+                        }
+                        Err(why) => tracing::warn!(%why, "the song opened goes round the last one's loop"),
+                    }
+                }
+                if let Err(why) = transport.execute(TransportAction::SeekNow { seconds: 0.0 }) {
+                    tracing::warn!(%why, "the song opened where the last one was left, not at its start");
+                }
             }
             if let Some(song) = song_transport {
                 song.opened();
