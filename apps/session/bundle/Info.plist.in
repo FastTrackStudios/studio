@@ -23,6 +23,6 @@
     <key>NSHumanReadableCopyright</key><string>© FastTrackStudios</string>
     <key>NSMicrophoneUsageDescription</key><string>Session records your songs: it listens to your audio interface's inputs.</string>
     <key>NSBluetoothAlwaysUsageDescription</key><string>Session listens to Bluetooth MIDI footswitches and controllers.</string>
-    <key>NSLocalNetworkUsageDescription</key><string>Session keeps the apps on your network (Ignition, Signal) on its song and place.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Session opens songs on your other computers, and keeps Ignition and Signal on its song and place.</string>
 </dict>
 </plist>

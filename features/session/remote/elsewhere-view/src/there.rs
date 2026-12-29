@@ -26,6 +26,8 @@ pub struct There {
     pub breaks: u64,
     /// Nothing can be heard: its frames a second, and this computer's.
     pub rates_differ: Option<(u32, u32)>,
+    /// It's converted, from its frames a second to this device's.
+    pub converted: Option<(u32, u32)>,
 }
 
 impl There {
@@ -54,6 +56,7 @@ impl There {
             round_trip_ms: None,
             breaks: 0,
             rates_differ: None,
+            converted: None,
         }
     }
 }
@@ -75,7 +78,10 @@ pub fn line(there: &There) -> String {
         Line::Connecting => "Connecting…".into(),
         Line::Dropped => "Connection lost · Joining again…".into(),
         Line::NotLetIn => "Not paired there".into(),
-        Line::Up if !there.inside => "Connected".into(),
+        Line::Up if !there.inside => match &there.opening {
+            Some(name) => format!("Opening {name}…"),
+            None => "Connected".into(),
+        },
         Line::Up => {
             if let Some((theirs, ours)) = there.rates_differ {
                 return format!("No sound: {theirs} Hz there, {ours} Hz here");
@@ -90,7 +96,10 @@ pub fn line(there: &There) -> String {
             }
             let way = there.direct.map(|direct| if direct { "Direct" } else { "Relay" }.to_owned());
             let delay = there.delay_ms.map(|ms| format!("{ms} ms"));
-            let said: Vec<String> = delay.into_iter().chain(way).collect();
+            let converted = there
+                .converted
+                .map(|(theirs, ours)| format!("{} → {} kHz", f64::from(theirs) / 1e3, f64::from(ours) / 1e3));
+            let said: Vec<String> = delay.into_iter().chain(way).chain(converted).collect();
             if said.is_empty() { "Connected".into() } else { said.join(" · ") }
         }
     }
@@ -117,6 +126,7 @@ pub(crate) mod tests {
             round_trip_ms: Some(12),
             breaks: 0,
             rates_differ: None,
+            converted: None,
         }
     }
 
@@ -130,8 +140,20 @@ pub(crate) mod tests {
         assert_eq!(line(&relay), "62 ms · Relay");
         let between = There { direct: None, ..there() };
         assert_eq!(line(&between), "62 ms");
+        let converted = There {
+            converted: Some((44_100, 48_000)),
+            ..there()
+        };
+        assert_eq!(line(&converted), "62 ms · Direct · 44.1 → 48 kHz");
         let none = There { open: None, ..there() };
         assert_eq!(line(&none), "No song open there");
+        let looked_at = There { inside: false, ..there() };
+        assert_eq!(line(&looked_at), "Connected");
+        let opening = There {
+            opening: Some("Another".into()),
+            ..looked_at
+        };
+        assert_eq!(line(&opening), "Opening Another…");
         let silent = There { sounds: false, ..there() };
         assert_eq!(line(&silent), "Waiting for sound…");
         let dropped = There {

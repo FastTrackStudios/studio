@@ -670,6 +670,26 @@ transport over them on a wide screen.
 | Taking turns with the page | `apps/studio-web/src/elsewhere.rs`, `elsewhere/sitting.rs` |
 | Decoding and playing | `web/engine/far-sound-module`, `web/engine/js/far-sound*.js` |
 
+### On the iPhone
+
+The Session app does it as the desktop's window does (it is the same program:
+`apps/studio/src/machines.rs`), on the pages a phone has: Home lists
+**Computers** as the web app's does (`elsewhere-view`'s own list), and a song
+there is a set of one, on the Session tabs, with the line under its name.
+
+- **At home the line is straight** (iOS asks once whether Session may use the
+  local network; refused, it goes through the relay), so the delay is shorter
+  than the browser's.
+- **The screen locked**: it plays on, for the app plays sound in the background
+  as it does for its own songs. Through a call, or another app's sound, the
+  song plays on at home, where others may hear it, and is heard again where it
+  is by then (`devices/sound_taken.rs`). A song of the phone's own waits for
+  Play after five seconds.
+- **The phone plays one rate** (48 kHz). A song at another is converted to it,
+  and the line says so ("44.1 → 48 kHz"): `sound-stream`'s `convert.rs`, a
+  windowed sinc of 128 frames, flat to 20 kHz. So does a computer whose sound
+  card is set to another rate. The browser needs none of it.
+
 Designed, not built: a link that only listens;
 recording from the other computer, which is the same as a second person
 recording in a shared song (the sound's clock, the rights and a reserved

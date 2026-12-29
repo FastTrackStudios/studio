@@ -12,7 +12,7 @@ use iroh::{Endpoint, EndpointAddr, EndpointId};
 use iroh_carrier::{Traffic, Tunnels};
 use media::{MediaId, MediaPeaks};
 use sound_link::listening::{self, Listening};
-use sound_stream::{Buffer, Counts, Feed, Hearing, Moment, Packet, Speaker, speaker};
+use sound_stream::{Buffer, Counts, Feed, Hearing, Moment, Packet, Speaker, speaker_at};
 use tokio::{runtime::Runtime, task::JoinHandle};
 
 use super::Remote;
@@ -48,7 +48,8 @@ pub struct Told {
     pub sound: listening::Told,
 }
 
-/// This device's loudspeakers: sound at any other rate isn't played.
+/// This device's loudspeakers: sound at any other rate is converted to theirs,
+/// and the window says so.
 struct Room {
     arrives: Arc<dyn Arrives>,
     rate: u32,
@@ -63,11 +64,9 @@ impl listening::Room for Room {
     type Player = Player;
 
     fn player(&self, rate: u32, buffer: Buffer) -> Option<Player> {
-        (rate == self.rate).then(|| {
-            let (feed, speaker, hearing) = speaker(rate, buffer);
-            self.arrives.sounds(speaker, hearing.clone());
-            Player { feed, hearing }
-        })
+        let (feed, speaker, hearing) = speaker_at(rate, self.rate, buffer);
+        self.arrives.sounds(speaker, hearing.clone());
+        Some(Player { feed, hearing })
     }
 }
 

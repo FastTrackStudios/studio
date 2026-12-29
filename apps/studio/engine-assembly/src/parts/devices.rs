@@ -209,9 +209,13 @@ impl Engine {
 
     /// What played stopped: silent too long to go on by itself. Applied on
     /// the first block of a device that comes back. A stop ends a recording
-    /// with it, as any does.
+    /// with it, as any does. A song on another machine plays on there: it's
+    /// heard where it is once there's a card again.
     pub fn stop_silenced(&self) {
         use transport::Transport as _;
+        if self.is_elsewhere() {
+            return;
+        }
         match self.stop_if_recording() {
             Some(Err(why)) => tracing::warn!(%why, "the recording the sound card went from under didn't end"),
             Some(Ok(_)) => {}

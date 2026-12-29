@@ -76,9 +76,11 @@ unsafe fn default_env(name: &str, value: &str) {
 
 /// Everything a phone does before Studio starts, first thing in `main`
 /// (before any thread). Gives back the launch's arguments Studio's own
-/// parser takes: none, a phone's (`--setlist <name>`, `--tab`, `--song`,
-/// `--realtime`, `--place`) are taken here ([`starting_at`]).
+/// parser takes: `--null` (no sound out of the Mac a simulator runs on), as
+/// a phone's (`--setlist <name>`, `--tab`, `--song`, `--realtime`,
+/// `--place`) are taken here ([`starting_at`]).
 pub fn prepare(args: Vec<String>) -> Vec<String> {
+    let (silent, args): (Vec<String>, Vec<String>) = args.into_iter().partition(|arg| arg == "--null");
     // SAFETY: first thing in `main`, before any thread is started.
     unsafe {
         // Frames at the screen's rate (CADisplayLink paces Blitz to it;
@@ -110,7 +112,7 @@ pub fn prepare(args: Vec<String>) -> Vec<String> {
         opening::Opening::default()
     });
     let _ = OPENING.set(opening);
-    Vec::new()
+    silent
 }
 
 /// After telemetry is up: earlier crashes sent, the library given its

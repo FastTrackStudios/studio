@@ -4121,8 +4121,9 @@ impl Screen {
             (Some(hub), Some(places)) => crate::machines::step(&mut hub.borrow_mut(), places, now, opened.as_ref()),
             _ => Ok(false),
         };
-        // A song opened from elsewhere is shown, not left behind Home.
-        if stepped == Ok(true) && self.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
+        // A song opened from elsewhere is shown, not left behind Home. (A
+        // phone has no other window: its Home goes to the song's pages.)
+        if stepped == Ok(true) && !cfg!(feature = "phone") && self.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
             crate::launcher::recall(self, crate::launcher::PROJECT);
         }
         if let Err(why) = opened.unwrap_or(Ok(())).and(stepped.map(drop)) {
