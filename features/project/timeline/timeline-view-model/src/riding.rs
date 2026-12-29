@@ -89,7 +89,7 @@ impl Ridden {
     #[must_use]
     pub fn shown(&self, project: &ProjectState) -> Automation {
         let mut automation = project.automation.clone();
-        let mut run = |automation: &mut Automation, action| {
+        let run = |automation: &mut Automation, action| {
             if let Ok(with) = automation.apply(&action) {
                 *automation = with;
             }
