@@ -69,6 +69,7 @@ pub(crate) fn use_dialogs() {
 
 #[component]
 pub(crate) fn Escape(close: EventHandler<()>) -> Element {
+    components::use_on_top(close);
     let dialogs = try_use_context::<Dialogs>();
     let id = Rc::new(());
     let instance = id.clone();

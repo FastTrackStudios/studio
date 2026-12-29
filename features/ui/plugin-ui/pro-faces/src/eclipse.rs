@@ -27,14 +27,35 @@
 //!    [`carry_font`] on each document and [`for_fingers`] on the tablet's;
 //!    `eclipse_strip::small` is its picture in the mixer.
 //! 3. Order: the well, the graph, the header, the bottom bar, then
-//!    `LOOK.window` (track, preset, undo, A/B), and menus and floating
-//!    panels last (`Above`).
+//!    `LOOK.window` (track, preset, undo, A/B) with `LOOK.rest` in it, or
+//!    `eclipse_menu::window_bar` in a drawer of its own: a look hides the
+//!    window's bar, and these are the way back to it. Menus and floating
+//!    panels come last (`Above`).
 //! 4. A part whose colour follows a value (a band's, or how hard an effect
 //!    works) gives back what is `tinted`: hand that to [`takes_colour`], or
 //!    to a control with `tint` and `tint_shades` of its own.
 //!
 //! `eclipse_eq` (a graph with bands) and `eclipse_comp` (a history and a row
 //! of knobs) are the two to copy from.
+//!
+//! # What goes wrong without an error
+//!
+//! - What a curve carries as its marker can't be pressed. A ring that is
+//!   dragged along a line gets a value of its own and moves by that.
+//! - A handle travels over the whole of its parent: make the parent exactly
+//!   the plot.
+//! - A curve that reads a feed is drawn again whenever the feed comes, 60
+//!   times a second. One that stands still while sound plays reads parameters
+//!   only.
+//! - A moving curve costs by its points. The straight edge that closes a
+//!   filled one needs two, not one for each point of the line above it.
+//! - A place worked out while the package is written (the crest of a synced
+//!   wave) is old once its processor changes: write the packages again, and
+//!   have a test that compares the two.
+//!
+//! These do say so: a menu larger than its panel stops the generator, and a
+//! mapped control that is shown nowhere is refused when the package loads (a
+//! curve that reads the parameter shows it).
 //!
 //! The light is never blurred while it plays. A blurred line is a stack of
 //! the line's own shape, each a little wider and fainter ([`falloff`]); a

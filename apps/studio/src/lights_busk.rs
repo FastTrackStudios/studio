@@ -116,11 +116,11 @@ pub const DEFAULT_LOOK: &str = "walk-in";
 /// What a show brings that a session with none of it lacks, as the steps
 /// that give it (owner, 2026-12-15: Ignition opens lit and its presses
 /// play): the default venue paired (Room 138,
-/// [`crate::stage_pane::REALTIME_VENUE`]), a colour scheme in use, and the
-/// desk made from the rig. Only what's missing: a session that has each
-/// keeps its own.
+/// [`crate::stage_pane::REALTIME_VENUE`]), a colour scheme in use, the
+/// desk made from the rig, and the lights' own item, `span` seconds long.
+/// Only what's missing: a session that has each keeps its own.
 #[must_use]
-pub fn default_steps(project: &project::ProjectState) -> Vec<actions::Action> {
+pub fn default_steps(project: &project::ProjectState, span: f64) -> Vec<actions::Action> {
     let mut steps = Vec::new();
     // No fixtures to play: none paired (a session can name a venue whose
     // rig it never took in; `venue_of` reads the name).
@@ -142,21 +142,99 @@ pub fn default_steps(project: &project::ProjectState) -> Vec<actions::Action> {
     // item's player (the engine's graph has the lighting outlet only for a
     // track that holds one), so a session with none lights nothing, the
     // desk's presses included. One empty item, on a track of its own.
-    if !project.items.all().iter().any(|item| item.kind == lighting_item::KIND) {
+    if !has_lights(project) {
         let track = track::TrackId(project.tracks.all().iter().map(|t| t.id.0).max().map_or(1, |most| most + 1));
         let item = item::ItemId(project.items.all().iter().map(|i| i.id.0).max().map_or(1, |most| most + 1));
         steps.push(actions::Action::Track(track::TrackAction::AddTrack {
             track: track::Track::new(track, "Lights"),
         }));
         steps.push(actions::Action::Item(item::ItemAction::AddItem {
-            item: item::Item::new(item, track, lighting_item::KIND, 0.0, LIGHTS_SPAN),
+            item: item::Item::new(item, track, lighting_item::KIND, 0.0, span),
         }));
     }
     steps
 }
 
-/// How long the lights' item runs from the start: a day, past any Realtime.
-const LIGHTS_SPAN: f64 = 24.0 * 60.0 * 60.0;
+/// How long Realtime's lights' item runs from the start: a day, past any
+/// Realtime.
+const REALTIME_SPAN: f64 = 24.0 * 60.0 * 60.0;
+
+/// How long it runs in a song with nothing in it yet: five minutes.
+const EMPTY_SONG_SPAN: f64 = 5.0 * 60.0;
+
+/// Whether `project` has something that plays its lights: a lighting item.
+#[must_use]
+pub fn has_lights(project: &project::ProjectState) -> bool {
+    project.items.all().iter().any(|item| item.kind == lighting_item::KIND)
+}
+
+/// A song's first lights ([`default_steps`], as long as the song), as the
+/// steps of the document they come to: run together they're one edit of
+/// whoever asked, and one undo takes them back.
+///
+/// # Errors
+/// The venue can't be read (in words), or a step isn't allowed.
+pub fn first_lights(project: &project::ProjectState) -> Result<Vec<actions::Action>, String> {
+    use actions::Action;
+    use project::ProjectAction;
+    let end = project.end();
+    let span = if end > 0.0 { end } else { EMPTY_SONG_SPAN };
+    let mut song = project.clone();
+    let mut all = Vec::new();
+    // In order: the desk is made from the venue the step before paired.
+    for step in default_steps(project, span) {
+        let parts = match &step {
+            Action::PatchImport(patch::PatchImport::ImportVenue { venue, profile }) => {
+                studio_engine::venue_steps(&song, venue, profile.as_deref())
+                    .map_err(|why| why.to_string())?
+                    .0
+            }
+            Action::DeskConvert(playback::DeskConvert::DeskFromRig) => {
+                studio_engine::desk_steps(&song, false).map_err(|why| why.to_string())?.0
+            }
+            other => other.project().into_iter().collect(),
+        };
+        song = song.apply_all(&parts).map_err(|why| why.to_string())?;
+        all.extend(parts);
+    }
+    all.into_iter()
+        .map(|part| match part {
+            ProjectAction::Show(step) => Ok(step.into()),
+            ProjectAction::Palette(step) => Ok(step.into()),
+            ProjectAction::Desk(step) => Ok(step.into()),
+            ProjectAction::Patch(step) => Ok(step.into()),
+            ProjectAction::Fixture(step) => Ok(step.into()),
+            ProjectAction::Safety(step) => Ok(step.into()),
+            ProjectAction::Track(step) => Ok(step.into()),
+            ProjectAction::Item(step) => Ok(step.into()),
+            other => Err(format!("{other:?} is no step of a show")),
+        })
+        .collect()
+}
+
+/// A song with no lights in it says so on the stage, and adds them when
+/// asked ([`first_lights`]): nothing is written in it before that.
+#[component]
+pub fn AddLights() -> Element {
+    let screen: Screen = use_context();
+    let add = move |_| {
+        // Let go of before it's written.
+        let steps = first_lights(&screen.project.peek());
+        match steps {
+            Ok(steps) => screen.run_actions(steps),
+            Err(why) => {
+                let mut refused = screen.refused;
+                refused.set(Some(why));
+            }
+        }
+    };
+    rsx! {
+        div { class: "gn-no-lights", "data-song-lights": "none",
+            b { "This song has no lights yet" }
+            button { class: "gn-key", "data-song-lights-add": "", title: "Pair a venue, make its desk and add a Lights track to the song. Undo takes them back.", onclick: add, "Add lights" }
+        }
+    }
+}
 
 /// Another default venue (`launcher_model::live_fx::VENUES`): the desk and
 /// its looks taken away, the venue paired and a desk made from its rig, then
@@ -212,6 +290,14 @@ fn switch_venue(screen: &Screen, busk: Signal<Busk>, venue: &str) {
     });
 }
 
+/// Whether the engine has somebody's song open
+/// ([`has_a_song`](studio_engine::Engine::has_a_song)), not Realtime's own
+/// show.
+#[must_use]
+pub fn has_a_song(screen: &Screen) -> bool {
+    screen.platform.hub.as_ref().is_some_and(|hub| hub.borrow().engine().has_a_song())
+}
+
 /// Realtime made ready to play: [`default_steps`] run, then, once the desk
 /// has its columns, the default look up (when nothing is up yet).
 pub fn realtime_defaults(screen: &Screen, busk: Signal<Busk>) {
@@ -221,9 +307,13 @@ pub fn realtime_defaults(screen: &Screen, busk: Signal<Busk>) {
         // part answers a moment after the window opens ("this engine
         // doesn't run patch_import.import_venue" before then).
         // Taken out first: a step writes the project this would hold borrowed.
-        let steps = default_steps(&screen.project.peek());
+        let steps = default_steps(&screen.project.peek(), REALTIME_SPAN);
         for step in steps {
             for _ in 0..100 {
+                // A song opened meanwhile isn't written to, nor played.
+                if has_a_song(&screen) {
+                    return;
+                }
                 match run_here_or_engine(&screen, step.clone()) {
                     Ok(_) => break,
                     Err(why) => {
@@ -239,6 +329,9 @@ pub fn realtime_defaults(screen: &Screen, busk: Signal<Busk>) {
                 break;
             }
             futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
+        }
+        if has_a_song(&screen) {
+            return;
         }
         // The look the busk names (it remembers the last), else the default,
         // played on this desk: let go of first, so playing it lands.
