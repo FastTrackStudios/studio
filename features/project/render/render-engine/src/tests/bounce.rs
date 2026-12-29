@@ -34,6 +34,7 @@ fn song(title: &str) -> SongToBounce {
                 span: None,
                 buses: vec![TrackId(1), TrackId(2), TrackId(3)],
                 missing: vec![],
+                shared: vec![],
             })
         }),
     }
