@@ -324,11 +324,14 @@ async fn browsing_neither_opens_a_song_nor_releases_another_desks_fader() {
             home.answer(line).await
         }
     });
-    let rows = crate::desk::library(client, at(&server), "Phone".into()).await.unwrap();
+    // The endpoint belongs to the app and outlives the library request.
+    let rows = crate::desk::library(client.clone(), at(&server), "Phone".into()).await.unwrap();
     assert_eq!(rows.into_iter().map(|row| row.project).collect::<Vec<_>>(), house.projects());
     assert!(tokio::time::timeout(Duration::from_secs(20), answering).await.unwrap().unwrap());
     assert!(house.open_now().project.is_none());
     assert!(house.hands.lock().unwrap().is_empty());
+    client.close().await;
+    server.close().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

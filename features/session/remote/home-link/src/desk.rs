@@ -171,8 +171,12 @@ impl Drop for Desk {
     fn drop(&mut self) {
         let mut now = self.0.now();
         now.left = true;
-        now.line = None;
+        let line = now.line.take();
         drop(now);
+        // Cancellation can win the select in keep before it closes the connection.
+        if let Some((connection, _)) = line {
+            connection.close(DONE.into(), b"left");
+        }
         self.0.left.notify_one();
     }
 }
