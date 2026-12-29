@@ -7,6 +7,8 @@ use time::{Block, SampleRate};
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 256;
+/// Blocks enough for a look at the readings to have run out.
+const PAST_A_LOOK: u64 = (dsp_core::audio::watched::look_frames(48_000.0) / FRAMES + 1) as u64;
 
 fn with(set: &[(&str, f64)]) -> Values {
     let mut values = Values::default();
@@ -94,11 +96,12 @@ fn a_reader_sees_the_bands_and_what_moves_them_and_nothing_allocates() {
     let feeds = seen.feeds();
     assert_eq!(feeds.len(), 2 + 6 + 4 * 6 + 3 * 8 + 50 + 12 + 7 * 3);
 
-    // Unread for a second it stops; read again, it goes on.
-    tone(&mut saturation, &mut rig, 60, 200, 0.05);
-    tone(&mut saturation, &mut rig, 260, 60, 0.5);
+    // Unread for longer than a look lasts it stops; read again, it goes on.
+    tone(&mut saturation, &mut rig, 60, PAST_A_LOOK, 0.05);
+    let after = 60 + PAST_A_LOOK;
+    tone(&mut saturation, &mut rig, after, 60, 0.5);
     assert!(reader.read().band_input[2] < -20.0, "nothing measured since");
-    tone(&mut saturation, &mut rig, 320, 60, 0.5);
+    tone(&mut saturation, &mut rig, after + 60, 60, 0.5);
     assert!((reader.read().band_input[2] + 6.0).abs() < 2.0);
 }
 
@@ -139,13 +142,14 @@ fn a_panel_opened_again_sees_nothing_from_the_last_time_and_nothing_allocates() 
     tone(&mut saturation, &mut rig, 0, 60, 0.5);
     assert!(!silent(&reader.read().bands[2]));
     // Closed for longer than a look lasts.
-    tone(&mut saturation, &mut rig, 60, 200, 0.5);
+    tone(&mut saturation, &mut rig, 60, PAST_A_LOOK, 0.5);
+    let after = 60 + PAST_A_LOOK;
     assert_eq!(reader.read(), first, "the first look finds nothing");
     // One block on, what's drawn is of that block alone.
-    tone(&mut saturation, &mut rig, 260, 1, 0.0);
+    tone(&mut saturation, &mut rig, after, 1, 0.0);
     let seen = reader.read();
     assert!(silent(&seen.input), "the tone from before it closed");
-    tone(&mut saturation, &mut rig, 261, 60, 0.5);
+    tone(&mut saturation, &mut rig, after + 1, 60, 0.5);
     assert!((hz(&reader.read().bands[2]) / 1_000.0 - 1.0).abs() < 0.06);
 }
 
