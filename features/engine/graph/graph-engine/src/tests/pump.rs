@@ -94,3 +94,30 @@ fn a_gap_in_a_declared_tail_does_not_end_it() {
     player.process(&block.next()).unwrap();
     assert_eq!(player.quiet_tail(FRAMES), None);
 }
+
+#[test]
+fn a_sound_that_stands_still_is_quiet_and_one_that_moves_is_not() {
+    struct Bias(f32);
+    impl Processor for Bias {
+        fn name(&self) -> &'static str {
+            "bias"
+        }
+        fn ports(&self) -> &[Port] {
+            const PORTS: &[Port] = &[Port::output::<Audio>("out")];
+            PORTS
+        }
+        fn process(&mut self, _: &Block, _: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+            let sound = outputs.get_mut::<Audio>(0).unwrap().channel_mut(1);
+            for (frame, sample) in sound.iter_mut().enumerate() {
+                *sample = 0.01 + self.0 * frame as f32;
+            }
+        }
+    }
+    for (moves, quiet) in [(0., Some(0)), (1e-9, None), (f32::NAN, None)] {
+        let (mut graph, mut player) = graph_with_workers(FORMAT, 8, 0);
+        graph.add(Bias(moves)).unwrap();
+        graph.commit().unwrap();
+        player.process(&Block::new(0, FRAMES, RATE)).unwrap();
+        assert_eq!(player.quiet_tail(FRAMES), quiet);
+    }
+}

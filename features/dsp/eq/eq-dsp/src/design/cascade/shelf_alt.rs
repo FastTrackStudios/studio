@@ -102,8 +102,10 @@ pub fn compute_cascade_shelf_alt(_freq_hz: f64, _q: f64, gain_db: f64, _sample_r
 /// sec0/sec1 < 1e-9, sec2 < 5e-6 on the (a1, a2, b1/b0, b2/b0) fit;
 /// b0 fit < 1e-3 in ln(b0) on |g| ≤ 12 (≈ 0.01 dB).  At extreme fc / |g|
 /// ≥ 18 Pro-Q applies a soft clamp not captured by this smooth model.
-#[must_use]
-pub fn compute_cascade_flat_tilt(freq_hz: f64, _q: f64, gain_db: f64, _sample_rate: f64, _order: usize) -> InlineVec<Coeffs> {
+///
+/// All of it at 48 kHz: [`compute_cascade_flat_tilt`] carries it to other
+/// rates.
+fn flat_tilt_48k(freq_hz: f64, gain_db: f64) -> InlineVec<Coeffs> {
     const fn poly6(g: f64, c: [f64; 7]) -> f64 {
         let [c0, c1, c2, c3, c4, c5, c6] = c;
         let mut s = c6;
@@ -387,4 +389,95 @@ pub fn compute_cascade_flat_tilt(freq_hz: f64, _q: f64, gain_db: f64, _sample_ra
         [1.0, a1_s1, a2_s1, b0_s1, b1b0_s1 * b0_s1, b2b0_s1 * b0_s1],
         [1.0, a1_s2, a2_s2, b0_s2, b1b0_s2 * b0_s2, b2b0_s2 * b0_s2],
     ]
+}
+
+/// The Flat Tilt at `sample_rate`: the 48 kHz design's poles and zeros, each
+/// at the frequency it has there.
+///
+/// The design knows no rate, so played at four times 48 kHz (natural phase)
+/// it sat two octaves too high: a tilt that should lift 8 kHz by 6 dB lifted
+/// it by 2, and took 2 dB more off everything below.
+#[must_use]
+pub fn compute_cascade_flat_tilt(freq_hz: f64, _q: f64, gain_db: f64, sample_rate: f64, _order: usize) -> InlineVec<Coeffs> {
+    let mut sections = flat_tilt_48k(freq_hz, gain_db);
+    if gain_db.abs() < 0.001 || sample_rate.to_bits() == FLAT_TILT_RATE.to_bits() {
+        return sections;
+    }
+    let dc = |sections: &[Coeffs]| -> f64 {
+        sections
+            .iter()
+            .map(|[a0, a1, a2, b0, b1, b2]| (b0 + b1 + b2) / (a0 + a1 + a2))
+            .product()
+    };
+    let level = dc(&sections);
+    // Both ladders climb by the same ratio, section by section, so the
+    // highest rung is one above the rung below it. At 48 kHz it lies past
+    // half the sample rate, folded to the other side of the circle, and has
+    // no frequency of its own to carry over.
+    let last = sections.len().saturating_sub(1);
+    for (index, [_, a1, a2, b0, b1, b2]) in sections.iter_mut().enumerate() {
+        for (first, second, lead) in [(&mut *a1, &mut *a2, 1.0), (&mut *b1, &mut *b2, *b0)] {
+            let [upper, lower] = moved(*first / lead, *second / lead, sample_rate, index == last);
+            *first = -(upper + lower);
+            *second = upper * lower;
+        }
+        *b0 = 1.0;
+    }
+    let scale = level / dc(&sections);
+    if let Some([_, _, _, b0, b1, b2]) = sections.first_mut() {
+        [*b0, *b1, *b2] = [*b0 * scale, *b1 * scale, *b2 * scale];
+    }
+    sections
+}
+
+/// The rate the Flat Tilt's numbers belong to.
+pub const FLAT_TILT_RATE: f64 = 48_000.0;
+
+/// How far apart the rungs of the Flat Tilt's ladder are.
+const RUNG: f64 = 5.656_854_249_492_381;
+
+/// The roots of `z^2 + linear z + constant` at 48 kHz, at another rate. On
+/// the last section the second root is the ladder's top rung.
+fn moved(linear: f64, constant: f64, sample_rate: f64, last: bool) -> [f64; 2] {
+    let spread = linear.mul_add(linear, -4.0 * constant).max(0.0).sqrt();
+    let (upper, lower) = (0.5 * (spread - linear), 0.5 * (-spread - linear));
+    let ratio = FLAT_TILT_RATE / sample_rate;
+    let upper = upper.max(f64::MIN_POSITIVE).powf(ratio);
+    let lower = if !last {
+        lower.max(f64::MIN_POSITIVE).powf(ratio)
+    } else if ratio > 0.75 {
+        // 44.1 kHz: half the rate is as near as it is at 48.
+        lower
+    } else {
+        upper.powf(RUNG)
+    };
+    [upper, lower]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::response::compute_magnitude_response;
+
+    /// A tilt is the same tilt at every rate, so natural phase (four times
+    /// the rate) sounds like the others.
+    #[test]
+    fn a_flat_tilt_is_the_same_curve_at_every_rate() {
+        let hz = [20.0, 60.0, 250.0, 1000.0, 1200.0, 2000.0, 4000.0, 8000.0, 16_000.0];
+        for freq in [200.0, 1200.0, 6000.0] {
+            for gain in [-12.0, -3.0, 0.5, 6.0, 12.0] {
+                let want = compute_magnitude_response(&compute_cascade_flat_tilt(freq, 1.0, gain, 48_000.0, 2), &hz, 48_000.0);
+                for rate in [44_100.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0, 384_000.0] {
+                    let sections = compute_cascade_flat_tilt(freq, 1.0, gain, rate, 2);
+                    let got = compute_magnitude_response(&sections, &hz, rate);
+                    for ((hz, want), got) in hz.iter().zip(&want).zip(&got) {
+                        assert!(
+                            (want - got).abs() < 0.3,
+                            "{gain} dB at {freq} Hz, rate {rate}: {got:.2} dB at {hz} Hz, {want:.2} at 48 kHz"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

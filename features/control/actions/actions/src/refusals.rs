@@ -271,7 +271,7 @@ reasons! {
         NotFound: NoSuchEnvelope NoSuchPoint NoSuchPointId NotAutomated;
         Conflict: EnvelopeExists TargetTaken PointIdTaken HasPoints;
         Refused: NotATime ValueOutOfRange TensionOutOfRange OutOfOrder BackwardsRange NotAutomatable Unreadable PointIdsDontMatch
-            NoTrackMode EmptySelection BadRatio CannotConvert;
+            NoTrackMode EmptySelection BadRatio BadReach NotContinuous CannotConvert;
     }
     comping::CompingError {
         NotFound: NoSuchLane NoSuchComp NoSuchArea;
@@ -660,7 +660,7 @@ reasons! {
         Refused: NotCancellable;
     }
     signal_live::LiveError {
-        NotFound: NoSuchSong NoSuchSection NoSuchPatch NoSuchMacro;
+        NotFound: NoSuchSong NoSuchSection NoSuchPatch NoSuchMacro NoSuchPort;
         Conflict: NoSetOpen NoRig AlreadyLoaded;
         Refused: NoSections BadCues BadProfile MacroValue;
         Busy(1000): Loading WindowBusy;

@@ -49,6 +49,7 @@ mod showcase;
 #[cfg(feature = "showcase")]
 mod signal;
 mod socket_session;
+mod songs_drive;
 mod stage_keys;
 mod staging;
 mod strip_lists;

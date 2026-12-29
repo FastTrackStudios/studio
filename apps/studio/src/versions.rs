@@ -6,6 +6,7 @@ pub(crate) use effect::EffectMatch;
 use mix_snapshot::{Category as Kind, SnapshotAction as Edit, SnapshotId};
 use mixer::view::VersionOperation as Op;
 use std::{collections::BTreeSet, sync::Arc};
+use window_parts::{Button, Choices, Corner, Field, Tone};
 
 #[derive(Clone, Default)]
 pub(crate) enum Preview {
@@ -152,8 +153,6 @@ fn Panel() -> Element {
         only: Some(only.clone()),
         parent: None,
     };
-    let btn = "padding:6px 9px;border:none;border-radius:4px;color:#efeff3;background:#34343a;font:inherit;white-space:nowrap;";
-    let blue = format!("{btn}background:#176cbc;");
     let groups: &[(&str, &[Kind])] = &[
         ("Levels", &[Volume]),
         ("Pan", &[Pan, Width]),
@@ -165,49 +164,103 @@ fn Panel() -> Element {
         ("Automation", &[Automation]),
     ];
     let status = screen.matched.read();
+    let lit = groups
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, parts))| only.contains(&parts[0]))
+        .map(|(n, _)| n)
+        .collect::<Vec<_>>();
+    let nameless = name().trim().is_empty();
+    let keep = use_callback(move |action: Edit| {
+        edit.call(action);
+        name.set(String::new());
+    });
+    let entered = store.clone();
     rsx! {
-        div{"data-mix-versions":"open",tabindex:0,style:"position:absolute;z-index:605;right:20px;bottom:65px;max-height:78%;width:670px;max-width:92%;overflow:auto;padding:16px;border:1px solid #46464b;border-radius:6px;background:#202024;color:#eee;font:13px sans-serif;box-shadow:0 8px 30px #0009;display:flex;flex-direction:column;gap:12px;",
-            onkeydown:move|e|{e.stop_propagation();if e.key().to_string()=="Escape"{command.call((Op::Close,None))}},
-            div{style:"display:flex;align-items:center;gap:6px;",
-                strong{style:"flex:1;","Mix snapshots"}
-                button{style:if selected(){btn}else{&blue},onclick:move |_|selected.set(false),"Whole mix"}
-                button{"data-selected-mix":"yes",style:if selected(){&blue}else{btn},onclick:move |_|selected.set(true),"Selected ({tracks.len()})"}
-                button{style:btn,onclick:move |_|command.call((Op::Close,None)),"×"}
-            }
-            div{style:"display:flex;flex-wrap:wrap;gap:4px;",
-                for &(label,parts) in groups{
-                    button{"data-mix-kind":label,style:if kinds.read().contains(&parts[0]){&blue}else{btn},onclick:move |_|{
-                        let on=kinds.peek().contains(&parts[0]);
-                        for part in parts{if on{kinds.write().remove(part);}else{kinds.write().insert(*part);}}
-                    },"{label}"}
+        Corner {
+            title: "Mix snapshots",
+            width: 640,
+            over: 605,
+            onclose: move |()| command.call((Op::Close, None)),
+            "data-mix-versions": "open",
+            beside: rsx! {
+                Choices {
+                    mark: "mix-scope",
+                    names: vec!["Whole mix".to_owned(), format!("Selected ({})", tracks.len())],
+                    lit: vec![usize::from(selected())],
+                    onpick: move |n| selected.set(n == 1),
+                }
+            },
+            div { style: "flex:none; display:flex;",
+                Choices {
+                    mark: "mix-part",
+                    names: groups.iter().map(|(label, _)| (*label).to_owned()).collect::<Vec<_>>(),
+                    lit,
+                    onpick: move |n: usize| {
+                        let parts = groups[n].1;
+                        let on = kinds.peek().contains(&parts[0]);
+                        for part in parts {
+                            if on { kinds.write().remove(part); } else { kinds.write().insert(*part); }
+                        }
+                    },
                 }
             }
-            div{style:"display:flex;gap:8px;",
-                input{"data-version-name":"yes",style:"{btn}flex:1;background:#151518;",placeholder:"Snapshot name",value:"{name}",oninput:move|e|name.set(e.value())}
-                button{"data-keep-version":"yes",style:blue.as_str(),disabled:invalid||name().trim().is_empty(),onclick:move |_|{edit.call(store.clone());name.set(String::new())},if duplicate{"Replace"}else{"Store"}}
-            }
-            for (id,title) in versions.into_iter().rev(){
-                {
-                    let recall=Edit::RecallSnapshot{id,scope:scope.clone(),only:Some(only.clone())};
-                    rsx!{div{style:"display:flex;gap:6px;align-items:center;border-top:1px solid #38383c;padding-top:8px;",
-                        span{style:"flex:1;overflow-wrap:anywhere;","{title}"}
-                        button{"data-version-recall":"{id.0}",style:btn,disabled:invalid,onclick:move |_|edit.call(recall.clone()),"Recall"}
-                        button{style:btn,onclick:move |_|command.call((Op::Prepare,Some(id.0))),"Match A/B"}
-                    }}
+            div { style: "flex:none; display:flex; gap:8px;",
+                Field {
+                    style: "flex:1 1 0;",
+                    "data-version-name": "yes",
+                    placeholder: "Snapshot name",
+                    value: name(),
+                    oninput: move |text| name.set(text),
+                    onenter: move |()| if !invalid && !nameless { keep.call(entered.clone()) },
+                }
+                Button { tone: Tone::Main, disabled: invalid || nameless, "data-keep-version": "yes",
+                    onpress: move |()| keep.call(store.clone()),
+                    if duplicate { "Replace" } else { "Store" }
                 }
             }
-            match &*status{
-                Preview::Idle=>rsx!{},
-                Preview::Failed(why)=>rsx!{span{"{why}"}},
-                Preview::Working(_)=>rsx!{span{"Measuring from cursor…"}},
-                Preview::Ready(pair, side)=>rsx!{
-                    div{style:"display:flex;gap:8px;align-items:center;",
-                        span{style:"flex:1;",{format!("{} · Matched to {:.1} LUFS",pair.name,pair.levels[0].min(pair.levels[1]))}}
-                        button{style:if *side==Some(Op::A){&blue}else{btn},onclick:move |_|command.call((Op::A,None)),"A · Current"}
-                        button{style:if *side==Some(Op::B){&blue}else{btn},onclick:move |_|command.call((Op::B,None)),"B · Snapshot"}
-                        button{style:btn,onclick:move |_|command.call((Op::Stop,None)),"Stop"}
+            if !versions.is_empty() {
+                div { class: "fts-w-list",
+                    for (id, title) in versions.into_iter().rev() {
+                        {
+                            let recall = Edit::RecallSnapshot { id, scope: scope.clone(), only: Some(only.clone()) };
+                            rsx! {
+                                div { key: "{id.0}", class: "fts-w-row",
+                                    span { class: "fts-w-row-name", "{title}" }
+                                    Button { bar: true, "data-version-compare": "{id.0}",
+                                        title: "Hear it against the mix as it is now, both at the same loudness",
+                                        onpress: move |()| command.call((Op::Prepare, Some(id.0))),
+                                        "Compare A/B"
+                                    }
+                                    Button { bar: true, "data-version-recall": "{id.0}", disabled: invalid,
+                                        onpress: move |()| edit.call(recall.clone()),
+                                        "Recall"
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
+            }
+            match &*status {
+                Preview::Idle => rsx! {},
+                Preview::Failed(why) => rsx! { div { class: "fts-w-row fts-w-warn", "{why}" } },
+                Preview::Working(_) => rsx! { div { class: "fts-w-row fts-w-note", "Measuring from the cursor…" } },
+                Preview::Ready(pair, side) => rsx! {
+                    div { class: "fts-w-row", style: "padding-top:8px;",
+                        span { class: "fts-w-row-name",
+                            "{pair.name} "
+                            span { class: "fts-w-note", {format!("both at {:.1} LUFS", pair.levels[0].min(pair.levels[1]))} }
+                        }
+                        Choices {
+                            mark: "mix-side",
+                            names: vec!["A  Now".to_owned(), "B  Snapshot".to_owned()],
+                            lit: side.iter().filter_map(|side| match side { Op::A => Some(0), Op::B => Some(1), _ => None }).collect::<Vec<_>>(),
+                            onpick: move |n| command.call((if n == 0 { Op::A } else { Op::B }, None)),
+                        }
+                        Button { bar: true, onpress: move |()| command.call((Op::Stop, None)), "Stop" }
+                    }
+                },
             }
         }
     }

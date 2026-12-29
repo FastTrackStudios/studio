@@ -9,6 +9,7 @@
 //! pass shown on this machine. And what draws lighting items' pictures in the arrangement
 //! ([`item_pictures`]).
 
+pub mod drums;
 pub mod effects;
 pub mod import;
 pub mod remote;
@@ -212,11 +213,32 @@ pub fn folder_host(folder: &Path) -> Option<FolderHost> {
     socket_carrier::lock::hosted(folder).map(FolderHost::from)
 }
 
+/// Who had `folder` open and is closing it, if someone is: not to be joined
+/// any more, and the folder isn't free yet.
+pub fn folder_closing(folder: &Path) -> Option<FolderHost> {
+    socket_carrier::lock::closing(folder).map(FolderHost::from)
+}
+
+/// Wait until whoever is closing `folder` has let go of it and its process
+/// is gone, for at most `within`: `waiting` hears who, once, if it takes
+/// longer than a moment. False when it's still closing after that.
+pub fn until_folder_closed(folder: &Path, within: Duration, waiting: impl FnOnce(&FolderHost)) -> bool {
+    socket_carrier::lock::until_closed(folder, within, |holder| waiting(&holder.clone().into()))
+}
+
 /// This process's hold on a session folder: dropping it lets the folder go.
 pub struct FolderLock {
-    _lock: socket_carrier::lock::HostLock,
+    lock: socket_carrier::lock::HostLock,
     /// Taken over from a host whose process had stopped.
     pub took_over: Option<FolderHost>,
+}
+
+impl FolderLock {
+    /// This process begins to close: nobody joins it any more, and who
+    /// starts on the folder waits until it's let go of.
+    pub fn closing(&self) {
+        self.lock.closing();
+    }
 }
 
 /// What starting to host a session folder came to.
@@ -236,7 +258,7 @@ pub fn claim_folder(folder: &Path, socket: &Path) -> io::Result<FolderClaim> {
     Ok(match socket_carrier::lock::claim(folder, socket)? {
         socket_carrier::lock::Claim::Host(lock) => {
             let took_over = lock.took_over.clone().map(FolderHost::from);
-            FolderClaim::Host(FolderLock { _lock: lock, took_over })
+            FolderClaim::Host(FolderLock { lock, took_over })
         }
         socket_carrier::lock::Claim::Join(holder) => FolderClaim::Join(holder.into()),
     })

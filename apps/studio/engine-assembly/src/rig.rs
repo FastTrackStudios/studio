@@ -237,6 +237,7 @@ pub fn make_block(built_ins: BuiltInsRef) -> MakeBlock {
                 collect: Box::new(|| {}),
                 chords: None,
                 state: None,
+                strike: None,
                 instance: None,
             });
         }
@@ -300,6 +301,7 @@ impl RigPatches {
             collect: Box::new(|| {}),
             chords: None,
             state: None,
+            strike: None,
             instance: None,
         })
     }
@@ -434,6 +436,7 @@ pub(crate) fn make(block: &signal::Block, built_ins: &BuiltInsRef, making: Makin
             collect: Box::new(move || freshen(&stale)),
             chords: None,
             state: None,
+            strike: None,
             instance: None,
         },
     ))
@@ -494,6 +497,14 @@ impl LiveRig for EngineRig {
     }
     fn bypassed(&self, patch: &str, block: &str) -> Option<bool> {
         self.control()?.bypassed(patch, block)
+    }
+    fn set_notes(&self, patch: &str, layer: &str, notes: &signal::Notes) -> Result<(), RigError> {
+        self.control()
+            .ok_or_else(|| RigError::NotStarted {
+                why: "the track holds no patches".into(),
+            })?
+            .set_notes(patch, layer, notes)
+            .map_err(RigError::from)
     }
     fn take_peak(&self) -> f32 {
         self.control().map_or(0.0, |control| control.take_peak())

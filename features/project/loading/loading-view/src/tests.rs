@@ -178,3 +178,11 @@ fn a_song_another_computer_opens_says_who_does_and_no_number() {
         "{drawn}"
     );
 }
+
+#[test]
+fn a_song_another_session_is_closing_says_that_and_no_number() {
+    let progress = Progress::began("River", Opening::Waiting, 0.0);
+    let card = Card::of(&progress, PROBLEMS_SHOWN);
+    assert_eq!((card.name.as_str(), card.stage), ("River", "Waiting for the other Session to close"));
+    assert!(card.percent.is_none() && card.rows.is_empty(), "how long isn't known");
+}

@@ -81,6 +81,21 @@ pub fn point_at(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64,
         .map(|(index, _)| index)
 }
 
+/// Whether point `index` of envelope `id` has another so close before or
+/// after it, at `pixels_per_second`, that a hand on the curve means the
+/// curve and not this one of its points (a ride is full of them).
+pub fn is_crowded(project: &ProjectState, id: EnvelopeId, index: usize, pixels_per_second: f64) -> bool {
+    let Some(envelope) = project.automation.get(id) else {
+        return false;
+    };
+    let across = |index: usize| Some(seconds_of(project, envelope, envelope.points.get(index)?.at) * pixels_per_second);
+    let beside = [index.checked_sub(1), Some(index + 1)];
+    across(index).is_some_and(|own| {
+        let mut others = beside.into_iter().flatten().filter_map(across);
+        others.any(|other| (other - own).abs() < 4.0 * POINT_PX)
+    })
+}
+
 /// Whether the pointer is on envelope `id`'s curve: within [`POINT_PX`] of
 /// it up or down, the lane `height` pixels tall. Never where an automation
 /// item plays: the line there is the item's.

@@ -56,6 +56,7 @@ mod song_transport;
 mod taps;
 
 pub use elsewhere::Away;
+pub use load_feed::LOADING_AUDIO;
 pub use parts::chart_piano::ChartPiano;
 pub(crate) use parts::devices::Device;
 pub use parts::devices::{at_startup, on_saved_output};
@@ -63,8 +64,10 @@ pub use parts::gain_staging::gain_staged;
 pub use parts::health::ProcessorMeter;
 pub(crate) use parts::hosting::Hosted;
 pub use parts::hosting::{EffectReport, Settling};
+pub use parts::import_export::song_name;
+pub use parts::in_place::OnceInPlace;
 pub(crate) use parts::leaving::Windows;
-pub use parts::leaving::{ANOTHER_SONG_IN_IT, CAME_LATE, NOT_IN_THE_SONG, NOT_OF_THE_SONG, Unkept, UntitledHome};
+pub use parts::leaving::{ANOTHER_SONG_IN_IT, CAME_LATE, NOT_IN_THE_SONG, NOT_OF_THE_SONG, NOT_THERE_IN_TIME, Unkept, UntitledHome};
 pub use parts::lighting::LightingHold;
 pub use parts::media::{kinds, kinds_with};
 pub use parts::media_finding::relinked;
@@ -128,8 +131,8 @@ use project_graph::{Makes, Plays, Role};
 use project_import::NotCarried;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-pub use session_history::Pending;
 use session_history::{Opened, SessionError, SessionHistory};
+pub use session_history::{Pending, song_file};
 use set_performance::Performer;
 use setlist::{SetPerformer as _, SetPerformerRef, SetlistStore as _, SetlistStoreRef};
 use setlist_files::{FolderStore, Folders};
@@ -373,6 +376,8 @@ pub struct Engine {
     /// Renders and listens, offline, through a copy of the song
     /// (`render-engine` over [`mixdown::EngineMixdown`]).
     pub listening: render::ListeningRef,
+    /// What gets a sleeping mix going again.
+    pub(crate) wake: Arc<idle::Wake>,
     /// The live taps (`listen.open_live_tap`), for reading a tap's samples.
     pub live_taps: Arc<dyn render::LiveTapping>,
     /// The finished sound as it leaves, with its place in the song, for
@@ -416,7 +421,7 @@ pub struct Engine {
     /// The song open, while it plays media from the folder it was brought from.
     brought: Mutex<Option<parts::session::Brought>>,
     /// What a song keeps as it's left, and where one with no folder goes.
-    leaving: parts::leaving::Leaving,
+    leaving: Arc<parts::leaving::Leaving>,
     pub config: Config,
     /// How many workers the graph runs on beside the real-time thread.
     workers: usize,
@@ -485,6 +490,11 @@ pub struct Engine {
     /// The session's opens the on-open steps have run for
     /// ([`Engine::song_opened_if_new`]).
     songs_seen: Mutex<u64>,
+    /// The open the mix followed from its song's own folder as it came in
+    /// place ([`Engine::open`]): the on-open steps needn't have it follow again.
+    followed_open: std::sync::atomic::AtomicU64,
+    /// Who waits for the song being opened to be in place.
+    in_place: parts::in_place::InPlace,
     /// Each person's timeline presence (edit cursor, time selection, loop
     /// range, selection, razor areas) asked of the engine by a front end
     /// with no window of its own (an agent, the command line), by author:
@@ -841,7 +851,7 @@ fn start_shared(
         }
         if pumped != graph_engine::Pumped::Clock {
             player.mix_device_outputs(out, block.frames);
-            idle.heard(&player, block);
+            idle.heard(&player, block, out);
         }
         ears.process(block, out);
         album_monitor.process(out, block.frames as usize);
@@ -937,8 +947,8 @@ fn start_shared(
     let store = Arc::new(Traced(store));
     let streamed = store.clone();
     // Each file loaded is reported to the load going on, by name.
-    let feed = load_feed::Feed::default();
     let jobs: jobs::JobsRef = Arc::new(Traced(job_board::EngineJobs::new()));
+    let feed = load_feed::Feed::telling(jobs.clone());
     let media: MediaStoreRef = Arc::new(load_feed::Reporting {
         inner: editing_engine::with_glue_files(
             store,
@@ -978,6 +988,7 @@ fn start_shared(
     let mix = Arc::new(Mutex::new(Mix {
         transport_clock: transport.clone(),
         opening_at: None,
+        opening: 0,
         remaining: Default::default(),
         preparing: None,
         discovered: false,
@@ -1083,6 +1094,13 @@ fn start_shared(
         let feed = feed.clone();
         session.on_change(move |project| feed.plan(project));
     }
+    // Then whoever waits for the song: its windows, before the mix makes
+    // anything from it.
+    let in_place = parts::in_place::InPlace::default();
+    {
+        let in_place = in_place.clone();
+        session.on_change(move |_| in_place.is_now());
+    }
     // A panic goes out at once: before the mix makes the show again. A
     // fixture under test obeys it and strobes off too (held above the show,
     // it skips the show's clamp).
@@ -1151,16 +1169,18 @@ fn start_shared(
     let recording_step: Arc<Mutex<()>> = Arc::default();
     let writing: Arc<parts::writing::Writing> = Arc::new(parts::writing::Writing::of(elsewhere.clone()));
     let told = parts::leaving::Told::default();
+    let leaving = Arc::new(parts::leaving::Leaving::telling(told.clone()));
     let session_host = {
         let late = parts::leaving::CameLate {
             session: session.clone(),
-            told: told.clone(),
+            told,
             said_of: Mutex::default(),
         };
         let (tagged, taking, following) = (session.clone(), session.clone(), session.clone());
         let (step, recorder) = (recording_step.clone(), recorder.clone());
         let (writing, mix, transport) = (writing.clone(), Arc::clone(&mix), transport.clone());
         let project: ProjectRef = Arc::new(session.clone());
+        let letting_go = Arc::clone(&leaving);
         session_host::Host::new(Arc::new(Traced(session.clone())), session_history::fresh_peer(), None, 0.0)
             .with_document(move || tagged.which().1)
             .with_documents(
@@ -1171,7 +1191,7 @@ fn start_shared(
                     }
                     taken
                 },
-                move |document| {
+                move |document, is_lost| {
                     let _step = match step.try_lock() {
                         Ok(step) => step,
                         Err(TryLockError::Poisoned(step)) => step.into_inner(),
@@ -1180,9 +1200,13 @@ fn start_shared(
                     if recorder.state().recording() {
                         return false;
                     }
+                    let goes = following.which().1 != Some(document);
                     // What's in the hand here is this song's.
-                    if following.which().1 != Some(document) {
+                    if goes {
                         writing.end_rides(&project, &mix, parts::transport::playhead_of(&transport));
+                    }
+                    if goes && is_lost && !letting_go.lets_go(&following) {
+                        return false;
                     }
                     following.follow(document)
                 },
@@ -1215,7 +1239,7 @@ fn start_shared(
     let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
     let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
     let live_taps = Arc::new(taps::EngineTaps {
-        wake,
+        wake: wake.clone(),
         mix: Arc::clone(&mix),
         project: Arc::new(Traced(session.clone())),
         rate: config.rate.hz(),
@@ -1299,6 +1323,7 @@ fn start_shared(
                 .with_jobs(jobs.clone())
                 .with_live_taps(live_taps.clone()),
         )),
+        wake,
         live_taps,
         outgoing,
         history,
@@ -1320,7 +1345,7 @@ fn start_shared(
         imported_from: Mutex::default(),
         not_imported: Mutex::default(),
         brought: Mutex::default(),
-        leaving: parts::leaving::Leaving::telling(told),
+        leaving,
         media,
         loading: feed,
         streamed,
@@ -1390,6 +1415,8 @@ fn start_shared(
         played_when_looked: std::sync::atomic::AtomicBool::new(false),
         venue_steps: Mutex::default(),
         songs_seen: warmed(opens_at_start),
+        followed_open: std::sync::atomic::AtomicU64::new(opens_at_start),
+        in_place,
         midi_clock: midi_ports::Clock::monotonic(),
         parts: std::sync::RwLock::new(BTreeMap::new()),
         importing: std::sync::RwLock::new(None),

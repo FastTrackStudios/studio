@@ -626,6 +626,20 @@ chip at the right of the status bar.
 - **When the line drops** home goes on and keeps the song. The window says
   "Connection lost" and joins again by itself. A move of the transport made
   meanwhile is refused, never kept for later; an edit goes there once it's back.
+  That's said of the line alone: when nothing at all has come over it for five
+  seconds (`home_link::desk`). Sound that doesn't come over a line that's up
+  "is late", and every control works on: a busy home makes none for seconds.
+- **Home started again** opened its song anew: every device goes on in that at
+  once. What was done on one while home was away, or just before, may not be in
+  it (`session_host::Host::is_lost`): it's kept beside, in "Not taken in", and
+  its person is told where. A page in a browser says to make the last changes
+  again. A page from before 26.12.4 stays on the old song by itself: home finds
+  it (`Door::finds_one_behind`) and leads it to the song, with a word on what
+  became of its changes (`Open::for_one_behind`). With no song open yet, home's
+  door names no session to anyone: the song stays on the device as it was, says
+  that it was closed there, and goes on once it's open again.
+- **One side newer than the other.** A word that isn't known is passed over; the
+  page says it's out of date and to load it again, an app says to update it.
 - **A song takes nothing but changes to itself.** Home looks at what a copy says
   it holds and at what it sends before any of it goes on (`session_link::door`),
   and its history looks again (`SessionHistory`), whatever song it's said to be
@@ -713,7 +727,7 @@ recording from the other computer, which is the same as a second person
 recording in a shared song (the sound's clock, the rights and a reserved
 `fts/session/media/1` leave room for it).
 
-## 12. Your own devices, by your account (built for computers)
+## 12. Your own devices, by your account (built, Session)
 
 Sign in to Session on two computers with the same FastTrackStudio account and
 each lists the other by name, says whether it's open now, and opens its
@@ -723,7 +737,16 @@ without an account.
 The account server is `https://auth.fasttrackstudio.app`. It's asked nothing
 until somebody signs in. `STUDIO_ACCOUNT_SERVER` names another one (an `https`
 address, or one on this computer for a trial); empty, it takes the sign-in away.
-A phone and the browser have no sign-in yet and use the code.
+The iPhone app signs in on the system's sheet over the app, from the list of
+computers on its Home; its own songs aren't opened from elsewhere.
+
+A browser signs in from the same list, on `session.fasttrackstudio.app`: the
+account server sends a login for Session back to no other page. A deploy
+elsewhere names its server as `account` in `config.json` (empty: none); with
+neither, a code is the way to a computer. The account server's page takes the
+place of Session's and comes back to it. This sign-in is not the one Drive's
+setlists are read with: that one stays as it is, and its token puts no device on
+an account.
 
 - **Signing in** is in Settings, Devices & Sharing, on the system's browser, and
   always asks for a fresh login. Beside the button is the switch that lets the
@@ -744,6 +767,10 @@ A phone and the browser have no sign-in yet and use the code.
   when the device was last seen. No project's name, no sound, no song. Whether a
   device is open now is asked of the device itself.
 - **A new device shows a notice** on the others, with Remove.
+- **A browser that's signed out forgets its key**, and with it every computer it
+  knew, those paired by a code too. The key is kept until the server has been
+  told, and the computers are gone from the list at once. The same happens in a
+  browser that was removed.
 
 How soon a device that was removed, or signed out, is let in no more:
 
@@ -760,5 +787,6 @@ account takes its code away too, since it may be the one that was lost.
 
 Crates: `account-devices` (what's asked and answered, no network),
 `home-machine`'s `Machines` (who may come in), `home-link`'s `hello` (whether a
-device is there), and `studio-assembly`'s `remote/account.rs` (when, and the
-server).
+device is there), and when it's asked and of whom: `studio-assembly`'s
+`remote/account.rs`, and `studio-web-assembly`'s `elsewhere/account.rs` for a
+page.

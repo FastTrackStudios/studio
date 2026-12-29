@@ -1,21 +1,23 @@
 //! The pages drawn as the phone app draws them (Blitz), over a made-up
 //! band's song, and touched. `SESSION_TOUCH_SHOTS=<folder>` keeps the pictures.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use dioxus::prelude::*;
 use headless_window::Headless;
 use media::{Decoded, MediaId, MediaPeaks};
 use mixer::{Levels, StripId};
-use project::ProjectState;
+use project::{ProjectAction, ProjectState};
 use timeline_view_model::Edit;
 use track::TrackId;
+use transport::TransportAction;
 
 use crate::{Closed, Far, Page, SetSong, Touch, TouchSession};
 
 const PHONE: (u32, u32) = (402, 874);
 const TABLET: (u32, u32) = (820, 1180);
+const SIDEWAYS: (u32, u32) = (874, 402);
 
 /// The launcher's tokens for Session, so the pictures are in its colours.
 const TOKENS: &str = ":root { --desk:#05080f; --surface:#0e141d; --surface-2:#171f28; --rule:#272e38; --rule-soft:#1c232c; --pill:#131a23; --ink:#edf0f4; --ink-2:#b9bec4; --ink-3:#9a9fa6; --accent:#2e9bff; --accent-hover:#55b2ff; --accent-press:#0385e7; --accent-soft:rgba(46,155,255,.14); --accent-ink:#06101c; --focus:#55b2ff; --ok:#4ad496; --warn:#f4c352; --err-strong:#f75c61; --font:system-ui, sans-serif; }";
@@ -23,13 +25,29 @@ const TOKENS: &str = ":root { --desk:#05080f; --surface:#0e141d; --surface-2:#17
 thread_local! {
     // layout:allow(static) what a test's window made of the presses, read after
     static NOW: RefCell<(ProjectState, Vec<Edit>)> = RefCell::default();
-    // layout:allow(static) and how often the closed song was asked for
-    static AGAIN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    // layout:allow(static) the page's clock, ms
+    static CLOCK: Cell<f64> = const { Cell::new(0.0) };
+    // layout:allow(static) how often the closed song was asked for
+    static AGAIN: Cell<u32> = const { Cell::new(0) };
+}
+
+/// The band's song, a compressor and an EQ on the bass.
+fn with_effects() -> ProjectState {
+    let project = view_fixtures::named("band").expect("the band").project;
+    let bass = project.tracks.all().iter().find(|track| track.name == "Bass").expect("a bass").id;
+    ["fts:comp", "fts:eq"].iter().fold(project, |project, effect| {
+        let owner = effect_chains::Owner::Track(bass);
+        let added = mixer_view_model::inserts::add(&project, owner, effect);
+        match added {
+            Some((_, mixer_view_model::Edit::Project(add))) => project.apply(&add).expect("applies"),
+            _ => panic!("{effect} is offered"),
+        }
+    })
 }
 
 #[component]
 fn Held(page: Page, wide: bool, #[props(default)] far: Option<Far>) -> Element {
-    let mut project = use_signal(|| view_fixtures::named("band").expect("the band").project);
+    let mut project = use_signal(with_effects);
     let playhead = use_signal(|| 5.0_f64);
     let playing = use_signal(|| true);
     let off = use_signal(|| false);
@@ -92,7 +110,19 @@ fn Held(page: Page, wide: bool, #[props(default)] far: Option<Far>) -> Element {
             of: shaped,
             version: known.into(),
         }),
-        now_ms: || 0.0,
+        effects: crate::Effects {
+            parameters: |processor| match processor {
+                "fts:comp" => comp::parameters(),
+                "fts:eq" => eq::parameters(),
+                _ => Vec::new(),
+            },
+            response: |value, hz| {
+                // A bell an octave wide, so the picture has a curve.
+                let (at, gain) = (value("freq_3", 1_000.0), value("gain_3", 0.0));
+                hz.iter().map(|hz| gain * (-(hz / at).log2().powi(2)).exp()).collect()
+            },
+        },
+        now_ms: || CLOCK.get(),
     });
     let width = f64::from(if wide { TABLET.0 } else { PHONE.0 });
     rsx! {
@@ -232,9 +262,9 @@ fn while_the_line_is_down_every_page_says_so_and_nothing_pressed_is_made() {
         assert!(wide > 350.0, "{page:?}: across the phone");
     }
     let mute = "[data-touch=mute]";
-    let pressed = |cut: bool| {
+    let pressed = |far: Far| {
         NOW.with_borrow_mut(|now| now.1.clear());
-        let mut window = opened_far(Page::Mixer, false, Some(far(cut)));
+        let mut window = opened_far(Page::Mixer, false, Some(far));
         // The button's own colour, beside its letter.
         let looks = |window: &mut Headless| {
             let (x, y) = window.middle(mute).expect("a mute");
@@ -249,8 +279,16 @@ fn while_the_line_is_down_every_page_says_so_and_nothing_pressed_is_made() {
         window.settle(100.0);
         (NOW.with_borrow(|now| now.1.len()), looks(&mut window) != before)
     };
-    assert_eq!(pressed(false), (1, true));
-    assert_eq!(pressed(true), (0, false), "not made, and not shown as if it were");
+    assert_eq!(pressed(far(false)), (1, true));
+    assert_eq!(pressed(far(true)), (0, false), "not made, and not shown as if it were");
+    let late = Far {
+        says: "Sound is late".into(),
+        heard: false,
+        ..far(false)
+    };
+    assert_eq!(pressed(late.clone()), (1, true), "the line is up");
+    let window = opened_far(Page::Mixer, false, Some(late));
+    assert!(window.find("[data-touch-cut]").is_none() && window.find("[data-touch-line]").is_some());
 }
 
 #[test]
@@ -290,6 +328,118 @@ fn a_thumbs_way_over_the_mixer_moves_no_fader() {
     assert_eq!(NOW.with_borrow(|now| now.1.len()), 0);
 }
 
+/// What was asked of a block, as text.
+fn asked_of_effects() -> Vec<String> {
+    NOW.with_borrow(|now| {
+        let of = |edit: &Edit| match edit {
+            Edit::Project(ProjectAction::Effects(asked)) => Some(format!("{:?}", asked.action)),
+            _ => None,
+        };
+        now.1.iter().filter_map(of).collect()
+    })
+}
+
+#[test]
+fn an_effect_opens_from_its_strip_and_fills_the_page() {
+    NOW.with_borrow_mut(|now| now.1.clear());
+    let mut window = opened(Page::Mixer, false);
+    tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
+    assert!(window.find("[data-touch-slide=pan]").is_some(), "the strip's pan");
+    keep(&mut window, "native-strip-402.png");
+    tap(&mut window, "[data-touch-effect=Compressor]", 300.0);
+    let (x, _, wide, high) = window.find("[data-touch-slide=threshold]").expect("its threshold");
+    assert!(x < 20.0 && wide > 370.0 && high >= 56.0, "as wide as the phone: {wide} x {high}");
+    assert!(window.find("[data-touch=play]").is_some(), "and it still plays");
+    keep(&mut window, "native-comp-402.png");
+    // Along it: only that control, and by as much as the finger goes.
+    let (x, y) = window.middle("[data-touch-slide=threshold]").expect("its threshold");
+    window.down((x, y), 500.0);
+    for n in 1..9_u8 {
+        window.move_to((x - 10.0 * f32::from(n), y), true, 500.0);
+    }
+    window.up((x - 80.0, y), 510.0);
+    let asked = asked_of_effects();
+    assert!(
+        !asked.is_empty() && asked.iter().all(|asked| asked.contains("threshold")),
+        "{asked:?}"
+    );
+    // Off, and on again.
+    tap(&mut window, "[data-touch-switch=On]", 700.0);
+    assert!(asked_of_effects().last().is_some_and(|asked| asked.contains("bypass: true")));
+    tap(&mut window, "[data-touch=back-out]", 900.0);
+    assert!(window.find("[data-touch-effect=EQ]").is_some(), "back at the strip");
+    tap(&mut window, "[data-touch=back-out]", 1_100.0);
+    assert!(window.find("[data-touch-master]").is_some(), "back at the mixer");
+}
+
+#[test]
+fn an_eqs_bands_are_dots_on_its_curve() {
+    NOW.with_borrow_mut(|now| now.1.clear());
+    let mut window = opened(Page::Mixer, false);
+    tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
+    tap(&mut window, "[data-touch-effect=EQ]", 300.0);
+    tap(&mut window, "[data-touch=new-band]", 500.0);
+    let dot = window.middle("[data-touch-dot=3]").expect("a new band's dot");
+    window.down(dot, 700.0);
+    for n in 1..9_u8 {
+        window.move_to((dot.0 - 6.0 * f32::from(n), dot.1 - 5.0 * f32::from(n)), true, 700.0);
+    }
+    window.up((dot.0 - 48.0, dot.1 - 40.0), 710.0);
+    window.settle(720.0);
+    window.settle(760.0);
+    keep(&mut window, "native-eq-402.png");
+    let gain = NOW.with_borrow(|now| {
+        let bass = now.0.tracks.all().iter().find(|track| track.name == "Bass").expect("a bass").id;
+        let chain = now.0.effects.chain(effect_chains::Owner::Track(bass)).expect("a chain").clone();
+        chain.lanes[0].blocks[1].params.clone()
+    });
+    assert!(gain["gain_3"] > 3.0 && gain["freq_3"] < 600.0, "up and to the left: {gain:?}");
+}
+
+#[test]
+fn only_a_press_on_the_arrangement_goes_to_a_place() {
+    let sought = || {
+        NOW.with_borrow(|now| {
+            let seek = |edit: &Edit| match edit {
+                Edit::Transport(TransportAction::Seek { seconds }) => Some(*seconds),
+                _ => None,
+            };
+            now.1.iter().filter_map(seek).collect::<Vec<_>>()
+        })
+    };
+    NOW.with_borrow_mut(|now| now.1.clear());
+    let mut window = opened(Page::Arrange, false);
+    window.by_finger(true);
+    let (x, y) = window.middle("[data-touch-lane=Kick]").map(|(_, y)| (200.0, y)).expect("a lane");
+    let later = |ms: f64| {
+        CLOCK.set(CLOCK.get() + ms);
+        CLOCK.get()
+    };
+    // The lanes moved along with a finger, and up.
+    for (across, up) in [(-14.0, 0.0), (0.0, -14.0)] {
+        window.down((x, y), later(1_000.0));
+        for n in 1..10_u8 {
+            window.move_to((x + across * f32::from(n), y + up * f32::from(n)), true, later(8.0));
+        }
+        window.up((x + across * 9.0, y + up * 9.0), later(8.0));
+        window.settle(CLOCK.get());
+        assert_eq!(sought(), [0.0; 0]);
+        // A press straight after only stops them.
+        window.down((x, y), later(8.0));
+        window.up((x, y), later(8.0));
+        window.settle(CLOCK.get());
+        assert_eq!(sought(), [0.0; 0]);
+        // Until they stand still.
+        for _ in 0..100 {
+            window.settle(later(16.0));
+        }
+    }
+    window.down((x, y), later(1_000.0));
+    window.up((x, y), later(8.0));
+    window.settle(CLOCK.get());
+    assert_eq!(sought().len(), 1, "a press goes there");
+}
+
 #[test]
 fn every_page_plays_undoes_and_leaves_a_marker_under_the_thumb() {
     for page in [Page::Play, Page::Mixer, Page::Arrange] {
@@ -310,4 +460,24 @@ fn every_page_plays_undoes_and_leaves_a_marker_under_the_thumb() {
     tap(&mut window, "[data-touch=places]", 100.0);
     assert!(window.find("[data-touch-place=Chorus]").is_some(), "the song's places");
     keep(&mut window, "native-places-402.png");
+}
+
+#[test]
+fn a_phone_on_its_side_keeps_its_transport_in_sight() {
+    for page in [Page::Play, Page::Mixer, Page::Arrange] {
+        let props = HeldProps {
+            page,
+            wide: true,
+            far: None,
+        };
+        let mut window = Headless::new(VirtualDom::new_with_props(Held, props), SIDEWAYS, 0.0);
+        window.settle(0.0);
+        window.settle(50.0);
+        keep(&mut window, &format!("native-{page:?}-sideways.png").to_lowercase());
+        let (x, y, wide, high) = window.find("[data-touch=play]").expect("play");
+        assert!(
+            y + high <= 402.0 - 76.0 && x + wide <= 874.0 && high >= 48.0,
+            "{page:?}: {x} {y} {wide} {high}"
+        );
+    }
 }

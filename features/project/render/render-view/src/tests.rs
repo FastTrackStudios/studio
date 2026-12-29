@@ -277,6 +277,33 @@ fn drawn(page: Page, report: Option<RenderReport>, selected: usize) -> String {
     dioxus_ssr::render(&dom)
 }
 
+/// A folder a render can't go in, a selection that isn't there: the reason
+/// stands right before the button that was pressed, not only elsewhere.
+#[test]
+fn a_refused_render_says_why_beside_its_button() {
+    #[allow(non_snake_case)]
+    #[component]
+    fn Host(refused: Option<String>) -> Element {
+        rsx! { RenderWindow { page: Page::Setup, report: None, selected: 0, tracks: Vec::new(), refused, close_when_done: false, back_when_done: false, on: move |_: Ask| {} } }
+    }
+    let page = |refused: Option<render::RenderError>| {
+        let mut dom = VirtualDom::new_with_props(
+            Host,
+            HostProps {
+                refused: refused.map(|why| why.to_string()),
+            },
+        );
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    };
+    let html = page(Some(render::RenderError::FolderOutside));
+    let (_, after) = html.split_once("data-render-refused").expect("the reason");
+    let (said, _) = after.split_once("data-render-button=\"render\"").expect("the button after it");
+    assert!(said.contains("Renders go in a folder beside the song"), "{said}");
+    assert!(!said.contains("data-choice"), "in the buttons' row: {said}");
+    assert!(!page(None).contains("data-render-refused"), "nothing refused, nothing said");
+}
+
 #[test]
 fn a_finished_render_shows_its_numbers_its_meter_and_what_to_do_next() {
     let html = drawn(
@@ -442,6 +469,33 @@ fn a_solo_is_said_before_the_master_is_rendered() {
     assert!(!setup_with(Vec::new()).contains("data-render-soloed"));
     assert!(setup_with(names(&["Kick", "Snare"])).contains("Solo: Kick, Snare<"));
     assert!(setup_with(names(&["Kick", "Snare", "Bass", "Vox"])).contains("Solo: Kick, Snare and 2 more"));
+}
+
+/// The mix with its buses is always the whole song: said where the bounds
+/// were, never dropped without a word.
+#[test]
+fn a_bounce_says_it_is_the_whole_song_where_the_bounds_are_chosen() {
+    fn setup_of(heard: Heard) -> String {
+        #[allow(non_snake_case)]
+        fn Host(defaults: Setup) -> Element {
+            rsx! { RenderWindow { defaults, page: Page::Setup, report: None, selected: 0, tracks: Vec::new(), close_when_done: false, back_when_done: true, on: move |_: Ask| {} } }
+        }
+        let over = Over::TimeSelection;
+        let mut dom = VirtualDom::new_with_props(
+            Host,
+            Setup {
+                heard,
+                over,
+                ..Setup::default()
+            },
+        );
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+    let master = setup_of(Heard::Master);
+    assert!(master.contains("data-choice=\"Time selection\"") && !master.contains("Entire song, always"));
+    let bounce = setup_of(Heard::MixAndBuses);
+    assert!(!bounce.contains("data-choice=\"Time selection\"") && bounce.contains("Entire song, always"));
 }
 
 #[test]

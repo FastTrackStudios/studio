@@ -76,7 +76,7 @@ type Take = Arc<dyn Fn(u64, Vec<Update>) -> Result<bool, SyncError> + Send + Syn
 
 /// Makes our copy an empty one of another document, which the others fill;
 /// `false` when what's open here has to stay.
-type Follow = Arc<dyn Fn(u64) -> bool + Send + Sync>;
+type Follow = Arc<dyn Fn(u64, bool) -> bool + Send + Sync>;
 
 /// One device's part in a session: a handle, cloned to share it (the
 /// engine's dispatch and the frame loop drive the same host).
@@ -133,6 +133,9 @@ struct Inner {
     /// this copy. Keep receiving edits, but publish only its final side.
     reversals: usize,
     deferred: Option<Version>,
+    /// Another song is opening whose copies are handed to those here
+    /// ([`Host::hand_over`]): nothing is announced meanwhile.
+    handing_over: bool,
     network: Option<Arc<dyn Network>>,
     /// While sharing: what keeps the place others join.
     sharing: Option<Box<dyn std::any::Any + Send + Sync>>,
@@ -168,6 +171,12 @@ struct Inner {
     /// Who shares the session we joined, while they're there: who says which
     /// song it's of.
     sharer: Option<PeerId>,
+    /// They were there, and went.
+    is_gone: bool,
+    /// Joined, whether something done here isn't known to be there, and
+    /// whether they've been gone since it was: it may never get there.
+    unheard: bool,
+    lost: bool,
 }
 
 impl Host {
@@ -189,6 +198,7 @@ impl Host {
             announced,
             reversals: 0,
             deferred: None,
+            handing_over: false,
             network: None,
             standings: Arc::new(|_| Standing::Member),
             own: Arc::new(|_, _| false),
@@ -208,6 +218,9 @@ impl Host {
             let_go: Arc::default(),
             not_of: None,
             sharer: None,
+            is_gone: false,
+            unheard: false,
+            lost: false,
         };
         inner.join_me(now_ms);
         Host {
@@ -241,12 +254,13 @@ impl Host {
     /// goes in the song it was made in. `take` says `false` when that
     /// document isn't here. `follow` makes ours an empty copy of another:
     /// asked when a session we joined opens another song, `false` when what
-    /// we have has to stay.
+    /// we have has to stay. It's told whether something done here may never
+    /// have got there ([`Host::is_lost`]): that goes with our copy.
     #[must_use]
     pub fn with_documents(
         self,
         take: impl Fn(u64, Vec<Update>) -> Result<bool, SyncError> + Send + Sync + 'static,
-        follow: impl Fn(u64) -> bool + Send + Sync + 'static,
+        follow: impl Fn(u64, bool) -> bool + Send + Sync + 'static,
     ) -> Host {
         self.inner().documents = Some((Arc::new(take), Arc::new(follow)));
         self
@@ -268,10 +282,25 @@ impl Host {
         self.let_go.load(Ordering::Acquire)
     }
 
+    /// Whether something done here may never have got to who shares the
+    /// session we joined: they went before they were known to have it, or
+    /// it's held here while locked.
+    pub fn is_lost(&self) -> bool {
+        let inner = self.inner();
+        inner.lost || inner.unheard && inner.hold.locked
+    }
+
+    /// Whether who shares the session we joined went to another song, and
+    /// what we have stays instead: it's only here.
+    pub fn stays_behind(&self) -> bool {
+        self.inner().refused.is_some()
+    }
+
     /// Our copy is an empty one now: they're asked for the song.
     pub fn starts_afresh(&self) {
         let mut inner = self.inner();
         inner.is_let_go();
+        (inner.unheard, inner.lost) = (false, false);
         inner.began = Default::default();
         if inner.document_now() != inner.shown {
             // It never had their song's name: they say it again, and ours
@@ -346,6 +375,19 @@ impl Host {
         self.inner().announce();
     }
 
+    /// Another song is about to open here, and those in the session are
+    /// handed their copies of it as they are, not sent it: nothing is
+    /// announced till what's given back says which version they have, or is
+    /// dropped (they weren't handed any: all of it is announced).
+    #[must_use]
+    pub fn hand_over(&self) -> HandOver {
+        let mut inner = self.inner();
+        inner.announce();
+        inner.handing_over = true;
+        drop(inner);
+        HandOver(self.clone())
+    }
+
     /// One more local undo or redo is shown ahead of this copy.
     pub fn begin_reversal(&self) {
         self.inner().reversals += 1;
@@ -418,6 +460,22 @@ impl Host {
     }
 }
 
+/// A song's copies on their way to those here ([`Host::hand_over`]).
+pub struct HandOver(Host);
+
+impl HandOver {
+    /// They have the song as of `version`: only what's made since is sent.
+    pub fn they_have(self, version: Version) {
+        self.0.inner().announced = version;
+    }
+}
+
+impl Drop for HandOver {
+    fn drop(&mut self) {
+        self.0.inner().handing_over = false;
+    }
+}
+
 impl Inner {
     fn join_me(&mut self, now_ms: f64) {
         let Some(me) = self.me.clone() else { return };
@@ -429,6 +487,7 @@ impl Inner {
 
     fn set_link(&mut self, carrier: CarrierRef) {
         self.drop_link();
+        (self.is_gone, self.unheard, self.lost, self.refused) = (false, false, false, None);
         let mut link = Link::new(self.shared.clone(), carrier);
         link.document = self.document_now();
         self.link = Some(link);
@@ -455,8 +514,19 @@ impl Inner {
             self.is_let_go();
         }
         if let Some(link) = &mut self.link {
+            if link.document.is_some() && link.document != document {
+                // What isn't known to be there was of the last one.
+                (self.unheard, self.lost) = (false, false);
+            }
             link.document = document;
         }
+    }
+
+    /// Who shares the session is gone: what they aren't known to have may
+    /// never get there.
+    fn sharer_goes(&mut self) {
+        self.is_gone |= self.sharer.take().is_some();
+        self.lost |= self.unheard;
     }
 
     /// What was refused isn't what we have any more.
@@ -469,7 +539,7 @@ impl Inner {
         self.transfers.clear();
         self.copies.clear();
         self.said_authors = None;
-        self.sharer = None;
+        self.sharer_goes();
         self.is_let_go();
         if let Some(link) = self.link.take() {
             self.sent_before += link.sent;
@@ -584,7 +654,7 @@ impl Inner {
         }
         let ours = self.document_now();
         if ours == Some(theirs) {
-            self.shown = Some(theirs);
+            (self.shown, self.refused) = (Some(theirs), None);
             return;
         }
         // Said to a copy they refused, which we've left for a song since.
@@ -592,7 +662,7 @@ impl Inner {
             return;
         }
         self.announce();
-        if !follow(theirs) {
+        if !follow(theirs, self.lost) {
             // They say it again: followed once ours can go.
             if self.refused.replace(theirs) != Some(theirs) {
                 tracing::warn!(
@@ -602,8 +672,9 @@ impl Inner {
             }
             return;
         }
-        self.shown = Some(theirs);
+        (self.shown, self.refused) = (Some(theirs), None);
         self.announced = self.shared.version();
+        (self.is_gone, self.unheard, self.lost) = (false, false, false);
         // Answered with the whole song.
         self.say_version();
     }
@@ -642,6 +713,8 @@ impl Inner {
 
     /// An update made here, of `document`: sent, or held while locked.
     fn made(&mut self, document: Option<u64>, update: Update) {
+        self.unheard |= self.sharing.is_none();
+        self.lost |= self.unheard && self.is_gone;
         match self.hold.made(update) {
             Some(update) => self.send_of(document, To::Everyone, &Frame::Update(update)),
             None => self.held_of.1.push(document),
@@ -683,6 +756,9 @@ impl Inner {
     }
 
     fn announce(&mut self) {
+        if self.handing_over {
+            return;
+        }
         if self.reversals != 0 {
             self.deferred.get_or_insert_with(|| self.announced.clone());
             return;
@@ -785,7 +861,9 @@ impl Inner {
                     self.copies.remove(&peer);
                     // Said again to whoever comes back.
                     self.said_authors = None;
-                    self.sharer = self.sharer.filter(|sharer| *sharer != peer);
+                    if self.sharer == Some(peer) {
+                        self.sharer_goes();
+                    }
                     if let Some(link) = &mut self.link {
                         link.left(peer);
                     }
@@ -857,6 +935,7 @@ impl Inner {
                             }
                             answers.push((from, Frame::Update(missing)));
                         }
+                        Ok(None) if self.sharer == Some(from) => (self.unheard, self.lost) = (false, false),
                         Ok(None) => {}
                         Err(why) => tracing::debug!(error = %why, "a version that isn't one, dropped"),
                     }
@@ -871,6 +950,8 @@ impl Inner {
                 }
                 Frame::Document(document) => {
                     self.sharer = Some(from);
+                    // With another song than ours, ours stays without them.
+                    self.is_gone &= ours.is_some_and(|ours| ours != document);
                     shown = Some(document);
                 }
                 Frame::Refused(document) => {

@@ -8,7 +8,7 @@
 //!
 //! Every edit is an [`Action`], decided by one pure [`Instrument::apply`];
 //! [`History`] makes them undoable, one step a gesture. [`Saved`] is the
-//! form it's kept in.
+//! form it's kept in. A [`Sound`] is one there is to choose from.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -19,6 +19,7 @@ mod error;
 mod history;
 mod instrument;
 mod saved;
+mod shelf;
 #[cfg(test)]
 mod tests;
 
@@ -30,3 +31,4 @@ pub use instrument::{
     Source,
 };
 pub use saved::{FORMAT, Saved};
+pub use shelf::{Articulation, Sound};

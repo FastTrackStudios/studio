@@ -101,6 +101,27 @@ pub struct Store {
 /// How long opening waits for another's write to end.
 const OPEN_WAITS: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// How often a file another program has is looked at again.
+const OPEN_LOOKS: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// The file at `path`, once no other program has it: one that's closing has
+/// it for a moment longer than the song itself.
+async fn the_file(path: &Path) -> StoreResult<turso::Database> {
+    let end = std::time::Instant::now() + OPEN_WAITS;
+    loop {
+        match turso::Builder::new_local(&path.to_string_lossy()).build().await {
+            Err(why) if is_anothers(&why) && std::time::Instant::now() < end => std::thread::sleep(OPEN_LOOKS),
+            opened => return Ok(opened?),
+        }
+    }
+}
+
+/// Whether another program has the file to itself. The library has no error
+/// of its own for it, only these words.
+fn is_anothers(why: &turso::Error) -> bool {
+    why.to_string().contains("locked by another process")
+}
+
 /// Run `future` to completion here.
 fn run<T>(future: impl std::future::Future<Output = T>) -> T {
     pollster::block_on(future)
@@ -128,7 +149,7 @@ impl Store {
     /// Open the history file at `path`, made if it isn't there.
     pub fn open(path: &Path) -> StoreResult<Store> {
         run(async {
-            let db = turso::Builder::new_local(&path.to_string_lossy()).build().await?;
+            let db = the_file(path).await?;
             let mut conn = db.connect()?;
             // A first save needs just one durable commit for all the tables and their version.
             // Another copy of the song may be keeping a step just now: that's
@@ -191,30 +212,52 @@ impl Store {
 
     /// Carry the waiting rows and their latest snapshot in one commit.
     /// A snapshot covers exactly the prefix present when it was taken.
-    pub fn append_batch(&self, mut updates: Vec<Vec<u8>>, snapshot: Option<(usize, Vec<u8>)>) -> StoreResult<()> {
+    pub fn append_batch(&self, updates: Vec<Vec<u8>>, snapshot: Option<(usize, Vec<u8>)>) -> StoreResult<()> {
         run(async {
-            let sql = "INSERT INTO updates (at, data) VALUES (?1, ?2)";
-            if updates.len() == 1 && snapshot.is_none() {
-                self.conn.execute(sql, (now(), updates.pop().expect("one update"))).await?;
-                return Ok(());
+            self.undo_what_is_open().await?;
+            let written = self.write_batch(updates, snapshot).await;
+            if written.is_err()
+                && let Err(why) = self.undo_what_is_open().await
+            {
+                tracing::error!(%why, "a batch that failed half way isn't undone yet");
             }
-            let mut conn = self.conn.clone();
-            let tx = conn.transaction().await?;
-            let mut prefix = None;
-            for (index, data) in updates.into_iter().enumerate() {
-                tx.execute(sql, (now(), data)).await?;
-                if snapshot.as_ref().is_some_and(|(count, _)| index + 1 == *count) {
-                    prefix = Some(tx.last_insert_rowid());
-                }
-            }
-            if let (Some(upto), Some((_, data))) = (prefix, snapshot) {
-                tx.execute("INSERT INTO snapshots (upto, at, data) VALUES (?1, ?2, ?3)", (upto, now(), data))
-                    .await?;
-                tx.execute("DELETE FROM snapshots WHERE upto < ?1", (upto,)).await?;
-            }
-            tx.commit().await?;
-            Ok(())
+            written
         })
+    }
+
+    async fn write_batch(&self, mut updates: Vec<Vec<u8>>, snapshot: Option<(usize, Vec<u8>)>) -> StoreResult<()> {
+        let sql = "INSERT INTO updates (at, data) VALUES (?1, ?2)";
+        if updates.len() == 1 && snapshot.is_none() {
+            self.conn.execute(sql, (now(), updates.pop().expect("one update"))).await?;
+            return Ok(());
+        }
+        let mut conn = self.conn.clone();
+        let tx = conn.transaction().await?;
+        let mut prefix = None;
+        for (index, data) in updates.into_iter().enumerate() {
+            tx.execute(sql, (now(), data)).await?;
+            if snapshot.as_ref().is_some_and(|(count, _)| index + 1 == *count) {
+                prefix = Some(tx.last_insert_rowid());
+            }
+        }
+        if let (Some(upto), Some((_, data))) = (prefix, snapshot) {
+            tx.execute("INSERT INTO snapshots (upto, at, data) VALUES (?1, ?2, ?3)", (upto, now(), data))
+                .await?;
+            tx.execute("DELETE FROM snapshots WHERE upto < ?1", (upto,)).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Undo a batch that failed half way. The library leaves its transaction
+    /// open, and does this only for the clone of the connection it was begun
+    /// on: whatever is written next would go in it, be taken for written, and
+    /// go with it as the file closes.
+    async fn undo_what_is_open(&self) -> StoreResult<()> {
+        if !self.conn.is_autocommit()? {
+            self.conn.execute("ROLLBACK", ()).await?;
+        }
+        Ok(())
     }
 
     async fn last_update_async(&self) -> StoreResult<i64> {
@@ -243,8 +286,9 @@ impl Store {
         })
     }
 
-    /// Cache a complete log only if it is still exactly the unpruned
-    /// prefix we read. One atomic insert, never replacing a newer snapshot
+    /// Keep `snapshot` of the log's first `count` updates, only if those are
+    /// still all there, unpruned, as we read them. What was appended since
+    /// is read after it. One atomic insert, never replacing a newer snapshot
     /// or deleting anything, even when another writer wins the race.
     pub fn cache_initial(&self, count: i64, snapshot: Vec<u8>) -> StoreResult<bool> {
         run(async {
@@ -253,8 +297,7 @@ impl Store {
                 .execute(
                     "INSERT INTO snapshots (upto, at, data) SELECT ?1, ?2, ?3 \
                  WHERE NOT EXISTS (SELECT 1 FROM snapshots) \
-                 AND (SELECT MAX(seq) FROM updates) = ?1 \
-                 AND (SELECT COUNT(*) FROM updates) = ?1",
+                 AND (SELECT COUNT(*) FROM updates WHERE seq BETWEEN 1 AND ?1) = ?1",
                     (count, now(), snapshot),
                 )
                 .await?;
@@ -420,6 +463,52 @@ impl Store {
                     hash: row.get(1)?,
                     file: row.get(2)?,
                 }),
+                None => None,
+            })
+        })
+    }
+
+    /// The hash of the first text noted: the one the history began with, for
+    /// a song that was there before it.
+    pub(crate) fn first_save(&self) -> StoreResult<Option<String>> {
+        run(async {
+            let mut rows = self.conn.query("SELECT hash FROM saves ORDER BY seq LIMIT 1", ()).await?;
+            Ok(match rows.next().await? {
+                Some(row) => Some(row.get(0)?),
+                None => None,
+            })
+        })
+    }
+
+    /// Whether the song was ever saved as a text of this hash.
+    pub(crate) fn has_save(&self, hash: &str) -> StoreResult<bool> {
+        run(async {
+            let mut rows = self
+                .conn
+                .query("SELECT 1 FROM saves WHERE hash = ?1 LIMIT 1", (hash.to_owned(),))
+                .await?;
+            Ok(rows.next().await?.is_some())
+        })
+    }
+
+    /// When the last save was noted (seconds).
+    pub(crate) fn last_save_at(&self) -> StoreResult<Option<i64>> {
+        self.time("SELECT MAX(at) FROM saves")
+    }
+
+    /// When the history began (seconds).
+    pub(crate) fn begun_at(&self) -> StoreResult<Option<i64>> {
+        self.time("SELECT MIN(at) FROM (SELECT at FROM updates UNION ALL SELECT at FROM snapshots UNION ALL SELECT at FROM saves)")
+    }
+
+    fn time(&self, sql: &'static str) -> StoreResult<Option<i64>> {
+        run(async {
+            let mut rows = self.conn.query(sql, ()).await?;
+            Ok(match rows.next().await? {
+                Some(row) => match row.get_value(0)? {
+                    turso::Value::Integer(at) => Some(at),
+                    _ => None,
+                },
                 None => None,
             })
         })
@@ -766,6 +855,51 @@ mod tests {
         let opened = Store::open(&path).unwrap();
         other.join().unwrap();
         assert_eq!(opened.meta("a").unwrap().as_deref(), Some("b"));
+    }
+
+    /// The updates another reader of the file at `path` finds: those that are
+    /// in it, not only asked for.
+    fn in_the_file(path: &Path) -> Vec<Vec<u8>> {
+        Store::open(path).unwrap().load().unwrap().updates
+    }
+
+    fn batch(updates: &[&str]) -> Vec<Vec<u8>> {
+        updates.iter().map(|update| update.as_bytes().to_vec()).collect()
+    }
+
+    /// The disk full in the middle of a batch, say.
+    #[test]
+    fn a_batch_that_fails_half_way_is_undone_and_what_comes_after_it_is_in_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history");
+        let store = Store::open(&path).unwrap();
+        store.append(b"one").unwrap();
+        run(store.conn.execute("DROP TABLE snapshots", ())).unwrap();
+        assert!(
+            store
+                .append_batch(batch(&["two", "three"]), Some((2, b"all three".to_vec())))
+                .is_err()
+        );
+        store.append_batch(batch(&["two and three"]), None).unwrap();
+        store.append_batch(batch(&["four", "five"]), None).unwrap();
+        drop(store);
+        assert_eq!(in_the_file(&path), batch(&["one", "two and three", "four", "five"]));
+    }
+
+    #[test]
+    fn a_batch_refused_while_another_writes_is_in_the_file_once_its_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history");
+        let store = Store::open(&path).unwrap();
+        let mut other = Store::open(&path).unwrap();
+        run(async {
+            let write = other.conn.transaction_with_behavior(TransactionBehavior::Immediate).await.unwrap();
+            write.execute("INSERT INTO meta VALUES ('a', 'b')", ()).await.unwrap();
+            assert!(store.append_batch(batch(&["one", "two"]), None).is_err());
+            write.commit().await.unwrap();
+        });
+        store.append_batch(batch(&["one and two"]), None).unwrap();
+        assert_eq!(in_the_file(&path), batch(&["one and two"]));
     }
 
     #[test]

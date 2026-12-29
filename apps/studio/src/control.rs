@@ -305,7 +305,7 @@ impl Slot {
                 Ask::Stepped(song, before, _at_work) => {
                     // The control socket's edit, as one it runs here is.
                     screen.from(crate::studio::Source::Socket, || {
-                        platform.studio.borrow_mut().stepped_apart(song, before)
+                        platform.studio.borrow_mut().stepped_apart(song, before, crate::steps::Way::New)
                     });
                     screen.redraw_after_edit(job.edit);
                     Answer::Stepped
@@ -1077,7 +1077,7 @@ impl agent_socket::Host for Host {
             return Err("Window unavailable".into());
         };
         let choice: crate::replace::Choice = serde_json::from_value(args.clone()).map_err(|e| format!("Invalid selection {e}"))?;
-        if !choice.restore {
+        if choice.needs_missing() {
             // Only the socket worker can wait for the current graph.
             self.engine
                 .wait_for_plugins(std::time::Duration::from_secs(10))

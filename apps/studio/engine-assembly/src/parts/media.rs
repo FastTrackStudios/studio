@@ -18,24 +18,20 @@ impl Engine {
     /// The local window is starting. Offline graphs and setlists always
     /// receive the complete song.
     pub fn open_at_playhead(&self) {
-        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        if matches!(mix.rendering, effect_making::Rendering::Live) {
-            self.peak_builder.paused.store(true, std::sync::atomic::Ordering::Release);
-            mix.opening_at = Some(self.playhead());
-            mix.preparing = Some(super::prepare::Loader::new(self));
-        }
+        self.opens_at(self.playhead());
     }
 
     /// The window has its initial state. Feed the remaining clips on a
     /// control thread. A render or early transport request can get here first.
     pub fn load_remaining(self: &Arc<Self>) {
         if self.peak_builder.paused.load(std::sync::atomic::Ordering::Acquire) {
+            let opening = self.mix.lock().unwrap_or_else(PoisonError::into_inner).opening;
             let engine = Arc::downgrade(self);
             if std::thread::Builder::new()
                 .name("remaining media".into())
                 .spawn(move || {
                     if let Some(engine) = engine.upgrade() {
-                        engine.finish_opening();
+                        engine.give_remaining(opening);
                     }
                 })
                 .is_err()
@@ -46,11 +42,30 @@ impl Engine {
     }
 
     pub(crate) fn finish_opening(&self) {
-        while self.mix.lock().unwrap_or_else(PoisonError::into_inner).next_audio() {
+        let opening = self.mix.lock().unwrap_or_else(PoisonError::into_inner).opening;
+        self.give_remaining(opening);
+    }
+
+    /// The players given what's left of the song opened as the `opening`th,
+    /// a track at a time. Another opened since has its own to wait for.
+    pub(crate) fn give_remaining(&self, opening: u64) {
+        let was_paused = loop {
+            {
+                let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+                if mix.opening != opening {
+                    return;
+                }
+                if !mix.next_audio() {
+                    // Under the lock: another song's opening pauses them again.
+                    break self.peak_builder.paused.swap(false, std::sync::atomic::Ordering::AcqRel);
+                }
+            }
             std::thread::yield_now();
-        }
-        if self.peak_builder.paused.swap(false, std::sync::atomic::Ordering::AcqRel) {
+        };
+        if was_paused {
             self.peak_builder.want(&self.project.state());
+            // Asked for by now: a load held for it is over with the last file.
+            self.loading.media_arrived();
         }
     }
 
@@ -218,8 +233,13 @@ impl Engine {
     pub(crate) fn follow_media_as_it_loads(&self) {
         // Weakly: the store holds the wake below, which holds the feed.
         let (pending_of, counted) = (Arc::downgrade(&self.media), self.media_followed.clone());
+        let peaks = Arc::downgrade(&self.peak_builder);
         self.loading.wait_on_media(Arc::new(move || {
             let Some(media) = pending_of.upgrade() else { return 0 };
+            // What an opening song's players haven't been given isn't asked
+            // for yet: still to come all the same.
+            let is_held = |peaks: Arc<crate::peaks::Builder>| peaks.paused.load(std::sync::atomic::Ordering::Acquire);
+            let held = usize::from(peaks.upgrade().is_some_and(is_held));
             // A load that ended and wasn't followed yet is still on its way:
             // following it is what counts it in the load. Asked in this
             // order: a load that isn't pending any more has been counted as ended.
@@ -227,7 +247,7 @@ impl Engine {
             let ended = media
                 .loads_ended()
                 .saturating_sub(counted.load(std::sync::atomic::Ordering::Acquire));
-            pending + usize::try_from(ended).unwrap_or(usize::MAX)
+            held + pending + usize::try_from(ended).unwrap_or(usize::MAX - held - pending)
         }));
         // Weakly, the mix and the project: the store holds this wake, and
         // the project's followers hold the mix, whose players hold the store.

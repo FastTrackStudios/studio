@@ -160,6 +160,28 @@ fn weighted_bell([a0, a1, a2, b0, b1, b2]: Coeffs, weight: f64) -> [Coeffs; 2] {
 
 /// Shared by the prepared response and the live filter bank.
 pub(crate) fn sloped_filter(kind: FilterType, hz: f64, q: f64, gain: f64, rate: f64, order: usize, fraction: f64) -> InlineVec<Coeffs> {
+    if matches!(kind, FilterType::Highpass | FilterType::Lowpass) && order > 0 && fraction > 1e-6 {
+        let poles = dsp_core::num::count_to_f64(order) + fraction;
+        return fractional::cut(hz, q, poles, rate, kind == FilterType::Highpass);
+    }
+    stepped_filter(kind, hz, q, gain, rate, order, fraction)
+}
+
+/// [`sloped_filter`] as it was until a cut between two whole slopes had a
+/// design of its own ([`fractional::cut`]) and the Flat Tilt followed the
+/// rate: what a band saved with the engine before keeps. The two differ in
+/// nothing else.
+pub(crate) fn old_sloped_filter(kind: FilterType, hz: f64, q: f64, gain: f64, rate: f64, order: usize, fraction: f64) -> InlineVec<Coeffs> {
+    let rate = if kind == FilterType::FlatTilt {
+        cascade::FLAT_TILT_RATE
+    } else {
+        rate
+    };
+    stepped_filter(kind, hz, q, gain, rate, order, fraction)
+}
+
+/// The whole order below a slope, and what lies beyond it added on top.
+fn stepped_filter(kind: FilterType, hz: f64, q: f64, gain: f64, rate: f64, order: usize, fraction: f64) -> InlineVec<Coeffs> {
     if kind == FilterType::Peak && order == 2 && (0.0..1.0).contains(&fraction) && fraction > 1e-6 {
         let mut result = InlineVec::new();
         // Between the first two bell designs the measured response follows
@@ -332,6 +354,31 @@ pub fn compute_auto_gain(band_sections: &[InlineVec<Coeffs>], sample_rate: f64) 
 mod tests {
     use super::*;
     use crate::design::biquad::PASSTHROUGH;
+
+    /// What a band saved with the engine before plays: the whole order with
+    /// the ladder on top, and the Flat Tilt's 48 kHz numbers at any rate.
+    /// Everything else is one design.
+    #[test]
+    fn the_old_curves_are_the_ones_before() {
+        use FilterType::{FlatTilt, HighShelf, Highpass, Lowpass, Peak};
+        for (kind, hz) in [(Lowpass, 15_000.0), (Highpass, 100.0)] {
+            let mut before = design_filter(kind, hz, 1.0, 0.0, 48_000.0, 4);
+            before.extend(fractional::sections(hz, 0.5, 48_000.0, kind == Highpass));
+            let old = old_sloped_filter(kind, hz, 1.0, 0.0, 48_000.0, 4, 0.5);
+            assert_eq!(old[..], before[..]);
+            assert_ne!(old[..], sloped_filter(kind, hz, 1.0, 0.0, 48_000.0, 4, 0.5)[..]);
+        }
+        let tilt = |rate| cascade::compute_cascade_flat_tilt(1200.0, 1.0, 6.0, rate, 2);
+        assert_eq!(
+            old_sloped_filter(FlatTilt, 1200.0, 1.0, 6.0, 96_000.0, 2, 0.0)[..],
+            tilt(48_000.0)[..]
+        );
+        assert_ne!(tilt(96_000.0)[..], tilt(48_000.0)[..]);
+        for (kind, fraction) in [(Peak, 0.4), (HighShelf, 0.4), (Lowpass, 0.0), (Highpass, 0.0)] {
+            let [old, new] = [old_sloped_filter, sloped_filter].map(|design| design(kind, 900.0, 1.3, 5.0, 48_000.0, 3, fraction));
+            assert_eq!(old[..], new[..], "{kind:?}");
+        }
+    }
 
     #[test]
     fn lowpass_design_basic() {

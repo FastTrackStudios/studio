@@ -85,6 +85,7 @@ mod insert_media;
 /// The Inspector: the selected track's rig or effects, in groups; a press focuses the browser.
 pub mod inspector;
 pub mod keys;
+mod kit;
 pub mod late_parts;
 /// The program: arguments, the engine, the windows ([`launch::main`]).
 pub mod launch;
@@ -109,6 +110,7 @@ mod mix_overview;
 mod mix_transfer;
 mod monitor;
 pub mod opening;
+mod page_turn;
 #[cfg(feature = "phone")]
 pub mod phone;
 pub mod presses;
@@ -129,14 +131,17 @@ pub mod show_follow;
 pub mod showcase;
 pub mod signal_live;
 pub mod song_views;
+mod songs_drive;
 pub mod stage;
 pub mod stage_pane;
 mod status;
 pub mod status_icons;
+pub mod steps;
 pub mod studio;
 pub mod surface_pane;
 pub mod sync_check;
 pub mod tab_strip;
+mod tips;
 pub mod title_bar;
 pub mod toolbars;
 mod touch_session;

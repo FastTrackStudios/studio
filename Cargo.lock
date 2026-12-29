@@ -232,6 +232,7 @@ dependencies = [
  "key-bindings",
  "keyboard-focus",
  "serde_json",
+ "window-parts",
 ]
 
 [[package]]
@@ -8378,6 +8379,7 @@ dependencies = [
  "delay",
  "dioxus",
  "dioxus-native-dom",
+ "dynamics-dsp",
  "effect-face",
  "effect-schemas",
  "face-library",
@@ -8396,6 +8398,7 @@ dependencies = [
  "serde_json",
  "studio-utils",
  "tracing",
+ "transient-dsp",
  "uuid",
  "web-time",
 ]
@@ -9668,7 +9671,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=689bd5e443822ebdf87060de3a22d6abdfbb9822#689bd5e443822ebdf87060de3a22d6abdfbb9822"
+source = "git+https://github.com/FastTrackStudios/frame?rev=d31e15a7fc084b595177d6d0899e2ccd228c8c35#d31e15a7fc084b595177d6d0899e2ccd228c8c35"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -13260,6 +13263,7 @@ dependencies = [
  "song",
  "song-base",
  "studio-config",
+ "tempfile",
  "tracing",
  "web-time",
 ]
@@ -13918,6 +13922,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "dynamics-dsp",
  "limiter",
  "parameters",
@@ -21611,6 +21616,7 @@ dependencies = [
  "sha2 0.10.9",
  "show",
  "signal",
+ "song",
  "song-chart",
  "sync",
  "sync-conformance",
@@ -21712,17 +21718,22 @@ name = "session-touch"
 version = "26.12.3"
 dependencies = [
  "audio-item",
+ "comp",
  "comping",
  "dioxus",
+ "effect-chains",
+ "eq",
  "headless-window",
  "item",
  "marker",
  "media",
  "mixer",
  "mixer-view-model",
+ "parameters",
  "progress-view-model",
  "project",
  "routing",
+ "signal",
  "song-key",
  "tempo-map",
  "time 26.12.3",
@@ -22373,6 +22384,7 @@ dependencies = [
  "launcher-model",
  "limiter-engine",
  "media",
+ "midi",
  "midi-device",
  "midi-ports",
  "modulation-engine",
@@ -22410,6 +22422,8 @@ dependencies = [
  "song-base-project",
  "song-key",
  "sound-card",
+ "synth-dsp",
+ "synth-engine",
  "tempfile",
  "tempo-map",
  "time 26.12.3",
@@ -22486,6 +22500,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "held-notes",
  "midi",
  "note-range",
  "parameters",
@@ -22733,6 +22748,7 @@ dependencies = [
  "signal-performance",
  "signal-performance-conformance",
  "signal-performance-fake",
+ "synth",
  "transient",
  "unison",
 ]
@@ -22797,6 +22813,7 @@ dependencies = [
  "saturation-view",
  "signal",
  "signal-view-model",
+ "sound-layers-view",
  "synth",
  "timeline",
  "timeline-view-model",
@@ -22837,6 +22854,7 @@ dependencies = [
  "eq-engine",
  "gate-engine",
  "limiter-engine",
+ "midi",
  "modulation-engine",
  "nam-engine",
  "parameters",
@@ -22853,6 +22871,8 @@ dependencies = [
  "signal-engine",
  "signal-performance",
  "signal-rig-link",
+ "synth-dsp",
+ "synth-engine",
  "time 26.12.3",
  "transient-engine",
  "unison-engine",
@@ -23434,9 +23454,25 @@ dependencies = [
  "sampler-dsp",
  "serde_json",
  "sound-layers",
+ "studio-utils",
  "tempfile",
  "thiserror 2.0.21",
  "time 26.12.3",
+]
+
+[[package]]
+name = "sound-layers-view"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "face",
+ "face-form",
+ "headless-window",
+ "keyboard-focus",
+ "note-range",
+ "parameters",
+ "serde_json",
+ "sound-layers",
 ]
 
 [[package]]
@@ -23739,6 +23775,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
+name = "step-words"
+version = "26.12.3"
+dependencies = [
+ "automation",
+ "comping",
+ "effect-chains",
+ "history",
+ "item",
+ "mixer",
+ "mixer-view-model",
+ "project",
+ "routing",
+ "signal",
+ "timeline-view-model",
+ "track",
+]
+
+[[package]]
 name = "str_indices"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -23984,6 +24038,7 @@ dependencies = [
  "blitz-dom",
  "blitz-shell",
  "blitz-traits",
+ "block2 0.6.2",
  "browser",
  "carrier",
  "carrier-fake",
@@ -24004,6 +24059,7 @@ dependencies = [
  "dioxus-native-dom",
  "dioxus-ssr",
  "dirs",
+ "dispatch2",
  "dmx-out",
  "dock",
  "dock-model",
@@ -24019,6 +24075,7 @@ dependencies = [
  "effect-panel",
  "effect-schemas",
  "elsewhere-view",
+ "eq-view",
  "face",
  "face-form",
  "face-library",
@@ -24049,6 +24106,7 @@ dependencies = [
  "item-editing",
  "jiff 0.2.46",
  "jobs",
+ "jobs-fake",
  "key-bindings",
  "key-sequence",
  "keyboard-focus",
@@ -24152,11 +24210,14 @@ dependencies = [
  "song-base",
  "song-notes-lens",
  "song-template",
+ "sound-layers",
+ "sound-layers-view",
  "sound-stream",
  "stage-feed-inprocess",
  "stage-link",
  "stage-picture",
  "stage-view",
+ "step-words",
  "studio-assembly",
  "studio-config",
  "studio-engine",
@@ -24200,6 +24261,7 @@ dependencies = [
  "wgpu 30.0.2",
  "wgpu_context",
  "which-key",
+ "window-parts",
  "workspace",
 ]
 
@@ -24303,6 +24365,7 @@ dependencies = [
  "signal-performance-store",
  "socket-carrier",
  "song-template",
+ "sound-layers",
  "sound-layers-engine",
  "sound-link",
  "sound-stream",
@@ -24377,6 +24440,7 @@ dependencies = [
  "automation-writing",
  "base64 0.22.1",
  "bass-channel",
+ "bass-channel-dsp",
  "bass-channel-engine",
  "bass-enhancer",
  "bass-enhancer-engine",
@@ -24451,6 +24515,7 @@ dependencies = [
  "jobs",
  "jsfx-host",
  "key-bindings",
+ "launcher-home",
  "launcher-model",
  "libc",
  "light-effect-library",
@@ -24719,6 +24784,7 @@ dependencies = [
  "drive-access",
  "effect-chains",
  "elsewhere-view",
+ "eq-view",
  "futures-channel",
  "futures-timer",
  "futures-util",
@@ -24756,6 +24822,7 @@ dependencies = [
  "signal",
  "signal-live-view",
  "signal-performance",
+ "signal-view",
  "song",
  "song-arrangement",
  "song-key",
@@ -24781,6 +24848,7 @@ dependencies = [
 name = "studio-web-assembly"
 version = "26.12.3"
 dependencies = [
+ "account-devices",
  "architect",
  "carrier",
  "drive-access",
@@ -27026,6 +27094,7 @@ dependencies = [
  "architect",
  "audio",
  "dsp-core",
+ "dynamics-dsp",
  "parameters",
  "processor",
  "processor-conformance",
@@ -29927,6 +29996,15 @@ name = "winapi-x86_64-pc-windows-gnu"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
+
+[[package]]
+name = "window-parts"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "dioxus-ssr",
+ "keyboard-focus",
+]
 
 [[package]]
 name = "windows"

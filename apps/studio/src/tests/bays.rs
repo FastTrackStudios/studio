@@ -375,7 +375,8 @@ fn undo_waits_for_an_edit_run_by_name_and_then_takes_it_back() {
     until(&mut window, "the edit", |window| working(window) == 0);
     assert_eq!(position(&studio), 1.5);
     undo(&mut window).expect("undone now");
-    assert_eq!(position(&studio), 1.0, "the edit taken back, not the take");
+    // The edit taken back, on the window's worker, not the take.
+    until(&mut window, "the undo", |_| position(&studio) == 1.0);
 }
 
 #[test]
@@ -542,7 +543,7 @@ fn a_socket_undo_of_a_thousand_items_leaves_the_window_then_publishes_one_step()
     assert_eq!(studio.borrow().state().items.all().len(), 1001);
     let ran = apart.run(undo);
     ran.answer.unwrap();
-    studio.borrow_mut().stepped_apart(ran.song, ran.stepped_from.unwrap());
+    studio.borrow_mut().stepped_apart(ran.song, ran.stepped_from.unwrap(), ran.way);
     assert_eq!(studio.borrow().state(), original);
 }
 
@@ -563,7 +564,8 @@ fn an_in_place_save_does_not_refuse_undo_while_the_drive_is_busy() {
     window
         .does(|screen| screen.run_request(project::HistoryAction::Undo.into()))
         .expect("undo while saving");
-    assert_eq!(studio.borrow().state(), before);
+    // Taken back on the window's worker, while the drive is still busy.
+    until(&mut window, "the undo", |_| studio.borrow().state() == before);
     assert!(matches!(done.try_recv(), Err(mpsc::TryRecvError::Empty)));
     hold.go_on();
     done.recv_timeout(LONG).unwrap().unwrap();

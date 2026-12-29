@@ -157,7 +157,7 @@ fn listed(input: &PluginInput) -> (Vec<ActionRow>, Vec<MousePlace>) {
 /// through [`plugin_input::SharedInput::run`]).
 fn key_action(input: &PluginInput, asked: Ask) -> Option<KeyAction> {
     Some(match asked {
-        Ask::Run { .. } => return None,
+        Ask::Run { .. } | Ask::RunCall { .. } => return None,
         Ask::Bind { binding } => {
             let context = input.context_of(&binding.run.name);
             KeyAction::Bind {

@@ -38,6 +38,9 @@ pub struct Ready {
     pub link_for: Option<Option<people::PersonKey>>,
     /// Nobody is signed in: the issuer to sign in with, and the way back.
     pub sign_in: Option<(SignIn, String)>,
+    /// The account this browser is put on, for the person's other computers,
+    /// and the way back.
+    pub account: Option<(SignIn, String)>,
 }
 
 impl PartialEq for Ready {
@@ -65,6 +68,14 @@ fn reads_song(tab: Tab) -> bool {
         tab,
         Tab::Chart | Tab::Lyrics | Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx
     )
+}
+
+/// Whether the song is read again from tab `was` to `next`: the Session
+/// set's pages edit it, one copy between them, and every other page, and
+/// they when they're come back to, have what its file says.
+fn is_read_again(was: Option<Tab>, next: Option<Tab>) -> bool {
+    let edits = |tab: Option<Tab>| tab.and_then(Tab::set) == Some(launcher_model::navigation::TabSet::Session);
+    was != next && !(edits(was) && edits(next))
 }
 
 /// Why the page didn't open.
@@ -106,6 +117,13 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         false => browser::config().await,
     };
     let link = opening.share.clone().map(|(org, token)| ShareLink { org: OrgId(org), token });
+    #[cfg(feature = "session-pages")]
+    let on_account = config.as_ref().and_then(|config| {
+        let server = crate::elsewhere::account(config.account.as_deref(), &browser::origin())?;
+        Some((server, config.callback.clone()))
+    });
+    #[cfg(not(feature = "session-pages"))]
+    let on_account = None;
     // `/demo`: the live sandbox the deploy names, joined with no sign-in (src/demo.rs).
     let sandbox = match (opening.demo, &config) {
         (true, Some(config)) => match &config.demo {
@@ -119,6 +137,10 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         Some(config) => {
             // The issuer coming back: the code traded, the page goes back where it began.
             if studio_web_assembly::sign_in::is_callback(&config.callback) {
+                #[cfg(feature = "session-pages")]
+                if crate::elsewhere::came_back(on_account.as_ref()).await {
+                    return Err("Signed in: going back…".into());
+                }
                 studio_web_assembly::sign_in::finish(&config.callback, &browser::home()).await?;
                 return Err("Signed in: going back…".into());
             }
@@ -243,9 +265,14 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
     // A link writes nothing yet (Drive's "not built yet" 2); the made-up library writes to memory.
     let writes = shared.is_none() && sign_in.is_none();
     // A split app lands on a set (docs/apps.md; Ignition on its live page): the one asked
-    // for, else the next one Home lists.
+    // for, else the next one Home lists. A song on another computer: Home, where the
+    // computers are, until that computer has said it (`elsewhere`).
+    #[cfg(feature = "session-pages")]
+    let away = opening.setlist.as_deref().is_some_and(crate::elsewhere::is);
+    #[cfg(not(feature = "session-pages"))]
+    let away = false;
     let setlist = match (setlist, product.app.view(), opening.place) {
-        (None, Some(_), None) if !opening.realtime => first_setlist(&library, browser::today_days()),
+        (None, Some(_), None) if !opening.realtime && !away => first_setlist(&library, browser::today_days()),
         (setlist, ..) => setlist,
     };
     // As this app has it: another app's place (`/signal` on Session) opens Home, and
@@ -273,6 +300,7 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         shared,
         link_for,
         sign_in,
+        account: on_account,
     })
 }
 
@@ -323,6 +351,7 @@ pub fn Studio(ready: Ready) -> Element {
         sandbox,
         shared,
         sign_in,
+        account,
         ..
     } = ready;
     use_hook(|| {
@@ -340,7 +369,7 @@ pub fn Studio(ready: Ready) -> Element {
     };
     // A song on another of this person's computers plays there.
     #[cfg(feature = "session-pages")]
-    let away = crate::elsewhere::use_away();
+    let away = crate::elsewhere::use_away(account);
     #[cfg(feature = "session-pages")]
     let either = use_hook(|| Rc::new(crate::elsewhere::Either::new(player, away.clone())));
     #[cfg(feature = "session-pages")]
@@ -493,7 +522,8 @@ pub fn Studio(ready: Ready) -> Element {
                 Some(_) => {}
                 None => order.set(None),
             }
-            if next.tab().is_some_and(reads_song) && (chart.peek().is_none() || was.song != next.song || was.top() != next.top()) {
+            let anew = was.song != next.song || was.top() != next.top() || is_read_again(was.tab(), next.tab());
+            if next.tab().is_some_and(reads_song) && (chart.peek().is_none() || anew) {
                 read_shown.clone()(&next);
             }
             if next.top().is_none() {
@@ -514,6 +544,11 @@ pub fn Studio(ready: Ready) -> Element {
             }
             either.go_there();
             order.set(None);
+            // Opened again while its pages are looked at: on the same page.
+            let here = at.peek().clone();
+            if library::setlist_of(&here.stack).is_some_and(|id| crate::elsewhere::is(&id.0)) {
+                return gone_there.clone()(here);
+            }
             let set = launcher_model::navigation::Opened::Setlist(setlist::SetlistId(elsewhere_view::SET.into()));
             let next = Where::at(launcher_model::navigation::Place::Home).within(crate::product::get().app);
             gone_there.clone()(next.push(set).show_tab(Tab::Session));
@@ -1087,7 +1122,7 @@ pub fn Studio(ready: Ready) -> Element {
         _ => rsx! {},
     };
     let launcher = move |foot: bool| {
-        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress: Some(progress.clone()), foot, touch: session_touched(width()).then_some(launcher_view::TouchTabs { records: false }) } }
+        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress: Some(progress.clone()), foot, touch: session_touched(width()).then_some(launcher_view::TouchTabs { records: false }), without: if session_touched(width()) { Vec::new() } else { vec![Tab::SessionFx] } } }
     };
     // Ignition is its own window, its pages with their own foot; the other
     // apps are Home's.
@@ -1103,6 +1138,9 @@ pub fn Studio(ready: Ready) -> Element {
     // thin line, clear of the page's first row.
     let note_at = if crate::product::get().app == launcher_model::navigation::App::Ignition && width() <= launcher_view::PHONE_WIDTH {
         "top:53px; padding:0 8px; font:10px/15px system-ui, sans-serif;"
+    } else if crate::product::get().app == launcher_model::navigation::App::Session && !session_touched(width()) {
+        // Under the places: its views go up to the top, and have the mode switch at the bottom right.
+        "right:auto; left:12px; bottom:12px; max-width:204px; padding:4px 10px; font:11px system-ui, sans-serif;"
     } else {
         "top:8px; padding:4px 10px; font:11px system-ui, sans-serif;"
     };

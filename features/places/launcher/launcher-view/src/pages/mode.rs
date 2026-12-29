@@ -10,6 +10,8 @@ use launcher_model::device_mode::{DeviceMode, Mode};
 
 const STYLE: &str = "
 .ln-mode { position:absolute; top:10px; right:12px; z-index:5; display:flex; flex-direction:column; align-items:flex-end; gap:6px; font:12px system-ui, sans-serif; }
+/* Where there is room beside the tabs: over nothing. */
+@media (min-width:1200px) { .ln-mode { top:auto; bottom:23px; flex-direction:column-reverse; } }
 .ln-mode-row { display:flex; gap:2px; padding:3px; border-radius:999px; background:var(--pill, #16181d); border:1px solid var(--rule, #2a2d34); }
 .ln-mode-row button { text-align:center; border:0; border-radius:999px; padding:5px 11px; background:transparent; color:var(--ink-3, #9aa0aa); font:600 12px system-ui, sans-serif; cursor:pointer; }
 .ln-mode-row button:hover { color:var(--ink, #dfe2e8); }

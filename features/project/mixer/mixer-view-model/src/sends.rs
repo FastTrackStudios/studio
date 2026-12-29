@@ -9,6 +9,8 @@
 //!   own channels, or nothing), so a row says the channels and no more.
 //! - [`targets`]: where a new send may go, each with why it's refused: the
 //!   routing's own rule asked beforehand, so a loop is dim, not an error.
+//! - [`finds`]: every track a send could go to, to be found by typing its
+//!   name.
 //! - The gestures are one action each, as the contract has them
 //!   (`routing.*`): the same an agent sends.
 
@@ -138,6 +140,13 @@ pub(crate) fn fresh(project: &ProjectState) -> SendId {
         .max()
         .map_or(Some(1), |most| most.checked_add(1));
     SendId(past.or_else(|| (1..=u64::MAX).find(|id| !taken(*id))).unwrap_or_default())
+}
+
+/// Ids no send has, as many as are asked for.
+pub(crate) fn free_ids(project: &ProjectState) -> impl Iterator<Item = SendId> + '_ {
+    let first = fresh(project);
+    let ids = (first.0..=u64::MAX).chain(1..first.0).map(SendId);
+    ids.filter(|id| project.routing.send(*id).is_none())
 }
 
 /// A new send from `from` to `to`, post-fader, at unity.
@@ -330,6 +339,108 @@ pub fn channels(of: Channels) -> String {
     }
 }
 
+/// Whether something already goes from `from` to `to`'s first pair, as a send
+/// or as its folder: a second would double it.
+fn goes_there(project: &ProjectState, from: TrackId, to: TrackId) -> bool {
+    let parent = || project.tracks.get(from).and_then(|track| track.parent);
+    project.routing.parent_send(from) && parent() == Some(to) || whole_send(project, from, to).is_some()
+}
+
+/// The send of `from`'s sound to `to`'s first pair.
+fn whole_send(project: &ProjectState, from: TrackId, to: TrackId) -> Option<&Send> {
+    let whole = |send: &&Send| matches!(send.to, Destination::Track { track, channels } if track == to && channels.start == 0);
+    project.routing.sends_from(from).filter(whole).find(|send| send.audio.is_some())
+}
+
+/// Every track something from `from` could go to, as typing finds them: what
+/// other tracks go to first (buses, returns), then folders, then the rest,
+/// those that would feed back last. Of two with one name, each says its
+/// folder, and the one over it where that's the same too.
+pub(crate) fn findable(project: &ProjectState, from: TrackId) -> Vec<Target> {
+    let mut targets = targets(project, from);
+    let folders: std::collections::BTreeSet<TrackId> = project.tracks.all().iter().filter_map(|track| track.parent).collect();
+    targets.sort_by_key(|target| {
+        let kind = match target.track {
+            bus if project.routing.receives(bus).next().is_some() => 0,
+            folder if folders.contains(&folder) => 1,
+            _ => 2,
+        };
+        (target.refused.is_some(), kind)
+    });
+    say_folders(project, &mut targets);
+    targets
+}
+
+/// Has every one of `targets` that shares its name say the folder it's in,
+/// and those still alike the folder over that, till no two are or there's no
+/// folder left: `Room  in Verb, Snare`.
+fn say_folders(project: &ProjectState, targets: &mut [Target]) {
+    let over = |track: TrackId| project.tracks.get(track).and_then(|track| track.parent);
+    let mut folders: Vec<Option<TrackId>> = targets.iter().map(|target| over(target.track)).collect();
+    for join in std::iter::once("  in ").chain(std::iter::repeat(", ")) {
+        let mut named = std::collections::BTreeMap::<String, u32>::new();
+        for target in &*targets {
+            *named.entry(target.name.clone()).or_default() += 1;
+        }
+        let mut said = false;
+        for (target, folder) in targets.iter_mut().zip(&mut folders) {
+            let alike = named[&target.name] > 1;
+            if let Some(track) = folder.filter(|_| alike).and_then(|folder| project.tracks.get(folder)) {
+                target.name.push_str(join);
+                target.name.push_str(&track.name);
+                *folder = track.parent;
+                said = true;
+            }
+        }
+        if !said {
+            return;
+        }
+    }
+}
+
+/// The row of a track that's refused.
+pub(crate) fn refused(target: &Target, why: RoutingError) -> Row {
+    match why {
+        RoutingError::Feedback { .. } => Row::Dim(format!("{}  would feed back", target.name)),
+        why => Row::Dim(format!("{}  {why}", target.name)),
+    }
+}
+
+/// What typing finds to send strip `track` to, and the tracks `picked` with
+/// it: every other track ([`findable`]), ticked when it goes there already.
+/// One picked is sent there after the fader at unity, as one step; what goes
+/// there already stays as it is, heard again if it was muted.
+#[must_use]
+pub fn finds(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<Row> {
+    let tracks = crate::output::chosen(track, picked);
+    let ids: Vec<SendId> = free_ids(project).take(tracks.len()).collect();
+    let sent = |to: TrackId| {
+        let actions = tracks.iter().zip(&ids).filter(|(from, _)| **from != to).filter_map(|(&from, &id)| {
+            if let Some(muted) = whole_send(project, from, to).filter(|send| send.muted) {
+                return Some(
+                    RoutingAction::SetSendMute {
+                        id: muted.id,
+                        muted: false,
+                    }
+                    .into(),
+                );
+            }
+            let send = || Send::to_track(id, from, to).beside();
+            (!goes_there(project, from, to)).then(|| RoutingAction::AddSend { send: send() }.into())
+        });
+        Edit::Together(actions.collect())
+    };
+    let rows = findable(project, track).into_iter().map(|target| match target.refused {
+        Some(why) if !goes_there(project, track, target.track) => refused(&target, why),
+        _ => Row::Pick {
+            checked: goes_there(project, track, target.track),
+            edit: sent(target.track),
+            label: target.name,
+        },
+    });
+    std::iter::once(Row::Heading("Send to".into())).chain(rows).collect()
+}
+
 /// Every track a send could go to, as [`track_rows`] lists them.
 pub(crate) fn target_rows(project: &ProjectState, from: TrackId, edit: impl Fn(TrackId) -> Edit) -> Vec<Row> {
     track_rows(project, &targets(project, from), &|to| (false, edit(to)))
@@ -343,17 +454,17 @@ pub(crate) fn track_rows(project: &ProjectState, targets: &[Target], pick: &impl
         let mut rows = Vec::new();
         for track in project.tracks.all().iter().filter(|track| track.parent == folder) {
             // The track the list is of is no target, but may be a folder of them.
-            let own = targets.iter().find(|target| target.track == track.id).map(|target| {
-                let label = target.name.clone();
-                match target.refused {
-                    Some(RoutingError::Feedback { .. }) => Row::Dim(format!("{label}  would feed back")),
-                    Some(why) => Row::Dim(format!("{label}  {why}")),
+            let own = targets
+                .iter()
+                .find(|target| target.track == track.id)
+                .map(|target| match target.refused {
+                    Some(why) => refused(target, why),
                     None => {
                         let (checked, edit) = pick(track.id);
+                        let label = target.name.clone();
                         Row::Pick { label, checked, edit }
                     }
-                }
-            });
+                });
             let inside = level(project, targets, Some(track.id), pick);
             if inside.is_empty() {
                 rows.extend(own);

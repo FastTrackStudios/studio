@@ -120,6 +120,23 @@ impl Recents {
         Recents { recent }
     }
 
+    /// Each by what `title` calls the folder there; those called the same
+    /// (each song's `Album`) with the folder they're in.
+    #[must_use]
+    pub fn titled(&self, title: impl Fn(&str) -> String) -> Recents {
+        let titles: Vec<String> = self.recent.iter().map(|each| title(&each.path)).collect();
+        let is_shared = |title: &String| titles.iter().filter(|other| *other == title).count() > 1;
+        let recent = self.recent.iter().zip(&titles).map(|(each, title)| {
+            let mut names = each.path.trim_end_matches('/').rsplit('/').map(str::trim);
+            let title = match (names.next(), names.next()) {
+                (Some(folder), Some(above)) if is_shared(title) && !above.is_empty() => format!("{above} · {folder}"),
+                _ => title.clone(),
+            };
+            Recent { title, ..each.clone() }
+        });
+        Recents { recent: recent.collect() }
+    }
+
     /// The file's text.
     pub fn text(&self) -> String {
         serde_json::to_string_pretty(self).expect("plain strings and numbers always serialise")

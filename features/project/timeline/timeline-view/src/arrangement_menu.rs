@@ -12,6 +12,12 @@ pub struct Menu {
     pub rename: bool,
 }
 
+/// A choice in the menu, as a row of the kit's own menu.
+const BUTTON: &str = "flex-shrink:0;border:0;border-radius:5px;text-align:left;padding:4px 10px;font:inherit;cursor:default;";
+/// Lit under the pointer, as the kit's menu is.
+const LIT: &str = ".fts-track-menu-item { background: transparent; color: inherit; }
+.fts-track-menu-item:hover { background: #2f6fea; color: #ffffff; }";
+
 pub fn show(
     mut open: Signal<Option<Menu>>,
     curve: Signal<CurveMenu>,
@@ -34,21 +40,17 @@ pub fn show(
         184.
     };
     let left = (origin.0 + menu.at.x as f32).clamp(0., (size.0 - width - 10.).max(0.));
-    let top = (origin.1 + menu.at.y as f32).clamp(
-        0.,
-        (size.1
-            - if manager || matches!(target, Target::Point(..)) {
-                height + 10.
-            } else {
-                174.
-            })
-        .max(0.),
-    );
+    let needs = if manager || matches!(target, Target::Point(..)) {
+        height + 10.
+    } else {
+        174.
+    };
+    let (edge, away, height) = opens(origin.1 + menu.at.y as f32, size.1, needs, height);
     let mut finish = move |edit| {
         open.set(None);
         run(Some(edit))
     };
-    let button = "flex-shrink:0;background:transparent;border:0;color:inherit;text-align:left;padding:6px 10px;cursor:pointer;";
+    let button = BUTTON;
     let contents = match target {
         Target::Curve(envelope, seconds) => {
             let (buttons, sections) = curve.read().buttons(song, presence, envelope, seconds);
@@ -131,20 +133,20 @@ pub fn show(
             } else {
                 rsx! {
                     span {style:"padding:4px 10px;color:#adc8d6;","{position}"}
-                    button {style:button,onclick:move |_|open.set(Some(Menu{rename:true,..menu})),"Value…  {value:.2} {unit}"}
+                    button {class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{rename:true,..menu})),"Value…  {value:.2} {unit}"}
                     for (label,shape,tension) in [("Linear",Shape::Linear,None),("Hold",Shape::Square,None),("S curve",Shape::SlowStartEnd,None),("Fast start",Shape::FastStart,None),("Fast end",Shape::FastEnd,None),("Bézier −50%",Shape::Bezier,Some(-0.5)),("Bézier +50%",Shape::Bezier,Some(0.5))] {
-                        button {style:button,onclick:{let set=set.clone();move |_|finish(Edit::Project(A::SetShapes{set:set.clone(),shape,tension}.into()))},"{label}"}
+                        button {class:"fts-track-menu-item",style:button,onclick:{let set=set.clone();move |_|finish(Edit::Project(A::SetShapes{set:set.clone(),shape,tension}.into()))},"{label}"}
                     }
                     for (label,factor) in [("Scale × 0.8",0.8),("Scale × 1.25",1.25)] {
-                        button {style:button,onclick:{let set=set.clone();move |_|finish(Edit::Project(A::ScalePoints{set:set.clone(),factor,pivot:automation::Pivot::Centre}.into()))},"{label}"}
+                        button {class:"fts-track-menu-item",style:button,onclick:{let set=set.clone();move |_|finish(Edit::Project(A::ScalePoints{set:set.clone(),factor,pivot:automation::Pivot::Centre}.into()))},"{label}"}
                     }
                     if set.ids.len()>1 {
                         for (label,direction) in [("Tilt end up",1.),("Tilt end down",-1.)] {
-                            button {style:button,onclick:{let set=set.clone();move |_|finish(Edit::Project(A::TiltPoints{set:set.clone(),left_by:0.,right_by:direction*if gain{0.5}else{0.01}}.into()))},"{label}"}
+                            button {class:"fts-track-menu-item",style:button,onclick:{let set=set.clone();move |_|finish(Edit::Project(A::TiltPoints{set:set.clone(),left_by:0.,right_by:direction*if gain{0.5}else{0.01}}.into()))},"{label}"}
                         }
-                        button {style:button,onclick:move |_|finish(timeline_view_model::automation_items::action(timeline::ItemCurve::Capture{envelope:id,points:true})),"Make automation item"}
+                        button {class:"fts-track-menu-item",style:button,onclick:move |_|finish(timeline_view_model::automation_items::action(timeline::ItemCurve::Capture{envelope:id,points:true})),"Make automation item"}
                     }
-                    button {style:button,onclick:move |_|finish(Edit::Together(set.ids.iter().map(|&point|A::DeletePoint{id,point}.into()).collect())),"Delete points"}
+                    button {class:"fts-track-menu-item",style:button,onclick:move |_|finish(Edit::Together(set.ids.iter().map(|&point|A::DeletePoint{id,point}.into()).collect())),"Delete points"}
                 }
             }
         }
@@ -155,7 +157,7 @@ pub fn show(
                 for row in rows {
                     match row {
                         Row::Pick{label,checked,edit}=>rsx!{
-                            button {style:button,onclick:move |_|{
+                            button {class:"fts-track-menu-item",style:button,onclick:move |_|{
                                 if passes::reveal(&edit)==Some(true){run(Some(Edit::Timeline(timeline::TimelineAction::ShowAllAutomation{on:true})));}
                                 finish(edit.clone().into())
                             },if checked {"✓ "}"{label}"}
@@ -164,7 +166,7 @@ pub fn show(
                         _=>rsx!{},
                     }
                 }
-                button {style:button,onclick:move |_|open.set(Some(Menu{target:Target::Automation(track.into()),..menu})),"Track mode…"}
+                button {class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::Automation(track.into()),..menu})),"Track mode…"}
             }
         }
         Target::Automation(strip) => {
@@ -245,19 +247,19 @@ pub fn show(
                 }
                 div {style:"display:flex;",
                     for (label,action) in controls {
-                        button {style:button,onclick:move |_|apply(action.clone()),"+ {label}"}
+                        button {class:"fts-track-menu-item",style:button,onclick:move |_|apply(action.clone()),"+ {label}"}
                     }
                     if effects.is_some(){
-                        button {style:button,onclick:move |_|open.set(Some(Menu{rename:!menu.rename,..menu})),"+ FX parameter…"}
+                        button {class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{rename:!menu.rename,..menu})),"+ FX parameter…"}
                     }
                     if strip!=mixer::StripId::MASTER {
-                        button {style:button,onclick:move |_|open.set(Some(Menu{target:Target::Automation(mixer::StripId::MASTER),..menu})),"MASTER"}
+                        button {class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::Automation(mixer::StripId::MASTER),..menu})),"MASTER"}
                     }
                 }
                 if let Some(held)=preview{
                     for row in held.previews.call(strip){
                         if let mixer_view_model::list::Row::Pick{label,edit,..}=row{
-                            button{style:button,onclick:move |_|{held.punch.call(edit.clone());open.set(None);},"{label}"}
+                            button{class:"fts-track-menu-item",style:button,onclick:move |_|{held.punch.call(edit.clone());open.set(None);},"{label}"}
                         }
                     }
                 }
@@ -273,11 +275,11 @@ pub fn show(
                             ("Arm",armed,A::SetEnvelopeArmed{id,armed:!armed}),
                             ("Bypass",bypassed,A::SetEnvelopeBypassed{id,bypassed:!bypassed}),
                             ("×",false,A::RemoveEnvelope{id})] {
-                            button {style:format!("{button}padding:6px;color:{}",if on {"#78d6ef"} else {"#adb1b6"}),title:if text=="×" {"Remove envelope"} else {text},onclick:move |_|apply(action.clone()),"{text}"}
+                            button {style:format!("{button}background:transparent;padding:6px;color:{}",if on {"#78d6ef"} else {"#adb1b6"}),title:if text=="×" {"Remove envelope"} else {text},onclick:move |_|apply(action.clone()),"{text}"}
                         }
                     }
                 }
-                button {style:button,
+                button {class:"fts-track-menu-item",style:button,
                     oncontextmenu:move |e|{
                         e.prevent_default();
                         if let Some(last)=last {
@@ -289,7 +291,7 @@ pub fn show(
                 if menu.rename {
                     for row in picks {
                         if let mixer_view_model::list::Row::Pick{label,checked,edit}=row {
-                            button {style:button,onclick:move |_|{
+                            button {class:"fts-track-menu-item",style:button,onclick:move |_|{
                                 if mixer_view_model::passes::reveal(&edit)==Some(true){run(Some(Edit::Timeline(timeline::TimelineAction::ShowAllAutomation{on:true})));}
                                 finish(edit.clone().into())
                             },if checked {"✓ "}"{label}"}
@@ -308,18 +310,18 @@ pub fn show(
             let song = song.clone();
             rsx! {
                 if let Some(strip)=parent && let Some(action)=mixer_view_model::gesture::toggle_parent_send(&strip) {
-                    button { style:button, onclick:move |_|finish(action.clone().into()), if strip.parent_send {"✓ "} "Parent send" }
+                    button { class:"fts-track-menu-item",style:button, onclick:move |_|finish(action.clone().into()), if strip.parent_send {"✓ "} "Parent send" }
                 }
                 for row in existing {
                     div { style:"display:flex;align-items:center;padding-left:10px;gap:4px;",
                         span {style:"flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;","{row.name}"}
-                        button {style:button,onclick:move |_|finish(sends::toggle_mute(&row).into()),if row.muted {"Unmute"}else{"Mute"}}
+                        button {class:"fts-track-menu-item",style:button,onclick:move |_|finish(sends::toggle_mute(&row).into()),if row.muted {"Unmute"}else{"Mute"}}
                     }
                 }
                 div {style:"padding:7px 9px;color:#adc8d6;","Add send"}
                 for target in destinations.into_iter().filter(|t|t.refused.is_none()){
                     {let edit=sends::add(&song,id,target.track);rsx!{
-                        button{style:button,onclick:move |_|finish(edit.clone().into()),"{target.name}"}
+                        button{class:"fts-track-menu-item",style:button,onclick:move |_|finish(edit.clone().into()),"{target.name}"}
                     }}
                 }
             }
@@ -335,17 +337,17 @@ pub fn show(
             let song = song.clone();
             let choose = move |command| finish(Edit::Together(track_edits::plan(&song, &selected, command)));
             rsx! {
-                button {style:button,onclick:move |_|open.set(Some(Menu{target:Target::Automation(id.into()),..menu})),"Automation…"}
-                button { style: button,
+                button {class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::Automation(id.into()),..menu})),"Automation…"}
+                button { class:"fts-track-menu-item",style: button,
                     onclick: move |_| finish(mixer_view_model::gesture::toggle_volume_lock(id.into(), locked).into()),
                     if locked { "✓ " } "Lock volume"
                 }
                 if let Some(path)=path && printable{
-                    button{style:button,onclick:move |_|{open.set(None);path.0.call(id)},if back{"Back to print…"}else{"Mix live from here…"}}
+                    button{class:"fts-track-menu-item",style:button,onclick:move |_|{open.set(None);path.0.call(id)},if back{"Back to print…"}else{"Mix live from here…"}}
                 }
                 for (label,command) in [("Duplicate tracks",Command::DuplicateTracks),("Wrap in folder",Command::WrapTracks),("Dissolve folder",Command::DissolveFolders)] {
                     if folder || command!=Command::DissolveFolders {
-                        button {"data-track-command":command.name(),style:button,onclick:{let mut choose=choose.clone();move |_|choose(command)},"{label}"}
+                        button {"data-track-command":command.name(),class:"fts-track-menu-item",style:button,onclick:{let mut choose=choose.clone();move |_|choose(command)},"{label}"}
                     }
                 }
             }
@@ -374,14 +376,14 @@ pub fn show(
                 }}}
             } else {
                 rsx! {
-                    button {style:button,onclick:move |_|open.set(Some(Menu{rename:true,..menu})),"Rename…"}
+                    button {class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{rename:true,..menu})),"Rename…"}
                     div {style:"display:flex;gap:5px;padding:5px 9px;",
                         for rgb in [0xd66666,0xe1a753,0x76bf85,0x559bea,0x9875dc,0xcd77aa] {
                             button {"data-mark-colour":format!("{rgb:06x}"),style:format!("width:21px;height:21px;border:0;background:#{rgb:06x};"), title:format!("Colour #{rgb:06x}"),onclick:move |_|change(colour(Some(rgb)))}
                         }
                     }
-                    button {style:button,onclick:move |_|change(colour(None)),"Default colour"}
-                    button {"data-mark-delete":"yes",style:button,onclick:move |_|change(if region{M::RemoveRegion{id}}else{M::RemoveMarker{id}}),"Delete"}
+                    button {class:"fts-track-menu-item",style:button,onclick:move |_|change(colour(None)),"Default colour"}
+                    button {"data-mark-delete":"yes",class:"fts-track-menu-item",style:button,onclick:move |_|change(if region{M::RemoveRegion{id}}else{M::RemoveMarker{id}}),"Delete"}
                 }
             }
         }
@@ -390,11 +392,26 @@ pub fn show(
         div {style:"position:absolute;left:0;top:0;width:100%;height:100%;z-index:200;",
             onmousedown:move |_|open.set(None),
             onkeydown:move |e|{if !matches!(target,Target::Curve(..)){e.stop_propagation();if e.key().to_string()=="Escape"{open.set(None)}}},
-            div {style:"position:absolute;left:{left}px;top:{top}px;width:{width}px;max-height:{height}px;overflow-y:auto;display:flex;flex-direction:column;padding:3px;background:#25282d;color:#ebedf0;border:1px solid #474c54;font-size:13px;",
+            div {style:"position:absolute;left:{left}px;{edge}:{away}px;width:{width}px;max-height:{height}px;overflow-y:auto;display:flex;flex-direction:column;padding:5px;background:#1d1e22;color:#e5e7eb;border:1px solid #34363c;border-radius:9px;box-shadow:0 10px 28px rgba(0,0,0,0.45);font-size:13px;",
                 onmousedown:move |e|e.stop_propagation(),
+                style { {LIT} }
                 {contents}
             }
         }
+    }
+}
+
+/// Where a menu asked for at `y` of a box `box_height` tall opens: down from
+/// there, or up where it `needs` more than is left below and there's more
+/// above. Its edge there (its distance from the box's own), and the most it
+/// may be tall. Either way it touches the click, however few rows it has.
+fn opens(y: f32, box_height: f32, needs: f32, most: f32) -> (&'static str, f32, f32) {
+    let above = y.clamp(0., box_height.max(0.));
+    let below = (box_height - above).max(0.);
+    if below >= needs || below >= above {
+        ("top", above, most.min((below - 10.).max(0.)))
+    } else {
+        ("bottom", below, most.min((above - 10.).max(0.)))
     }
 }
 
@@ -417,13 +434,13 @@ fn ParameterChoices(
     let first = rows.peek().map(|(_, action)| action.clone());
     rsx! {
         input {autofocus:true,placeholder:"Find effect or parameter…",value:query.clone(),
-            style:"flex:none;margin:3px 6px;padding:5px 7px;background:#15171c;color:#ebedf0;border:1px solid #58606c;border-radius:3px;",
+            style:"flex:none;margin:3px 6px;padding:5px 8px;background:#111214;color:#e5e7eb;border:1px solid #34363c;border-radius:6px;",
             oninput:move |e|search.set(e.value()),
             onkeydown:move |e|{if e.key().to_string()=="Enter" && let Some(action)=first.clone(){onpick.call(action);}}
         }
         if rows.peek().is_none(){span{style:"padding:6px 10px;",if query.is_empty(){"No more parameters available"}else{"No matching parameter"}}}
         for (label,action) in rows{
-            button {style:"flex:none;background:transparent;border:0;color:inherit;text-align:left;padding:6px 10px;cursor:pointer;",onclick:move |_|onpick.call(action.clone()),"{label}"}
+            button {class:"fts-track-menu-item",style:BUTTON,onclick:move |_|onpick.call(action.clone()),"{label}"}
         }
     }
 }
@@ -527,20 +544,15 @@ impl CurveMenu {
                 buttons.push((label.into(), Choice::Commit(action(ItemCurve::Capture { envelope, points }))));
             }
         }
-        if let Some(env) = song.automation.get(envelope)
-            && let Some(range) = presence.time_selection
-            && automation::edits::is_gain(&env.target)
-            && !env.points.is_empty()
-            && items::at(song, envelope, seconds).is_none()
-        {
-            sections.push((buttons.len(), "Trim selected time"));
-            for by in [-1., 1., -0.5, 0.5] {
-                let span = automation::Span {
-                    from: range.start,
-                    to: range.end,
-                };
-                if let Some(action) = automation::edits::trim_seconds(env, &song.tempo, span, by) {
-                    buttons.push((format!("{by:+} dB"), Choice::Commit(Edit::Project(action.into()))));
+        if items::at(song, envelope, seconds).is_none() {
+            use timeline_view_model::stretch;
+            for (name, edits) in [
+                ("Selected time", stretch::choices(song, presence, envelope)),
+                ("Copy selected time to", stretch::copies(song, presence, envelope)),
+            ] {
+                if !edits.is_empty() {
+                    sections.push((buttons.len(), name));
+                    buttons.extend(edits.into_iter().map(|(label, edit)| (label, Choice::Commit(edit))));
                 }
             }
         }
@@ -662,6 +674,18 @@ impl CurveMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The list of modes low in the window opens up from the click, its foot
+    /// at it: not where a list of its greatest height would start.
+    #[test]
+    fn a_menu_touches_the_click_wherever_it_is() {
+        assert_eq!(opens(100., 1000., 390., 380.), ("top", 100., 380.));
+        assert_eq!(opens(900., 1000., 390., 380.), ("bottom", 100., 380.));
+        assert_eq!(opens(300., 500., 390., 380.), ("bottom", 200., 290.), "as tall as there's room for");
+        assert_eq!(opens(200., 500., 390., 380.), ("top", 200., 290.));
+        assert_eq!(opens(-40., 500., 390., 380.), ("top", 0., 380.), "a row scrolled away");
+    }
+
     #[test]
     fn headings_skip_empty_cells() {
         let sections = vec![(0, "Shape"), (5, "Points per bar"), (12, "Pool")];

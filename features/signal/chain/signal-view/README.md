@@ -59,5 +59,6 @@ view says so instead of drawing meters.
 | `fts:nam` | own | · | own | own | own | own | · | own | · | · | · | own |
 | `fts:synth` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fts:sampler` | · | · | · | · | · | · | · | · | · | · | · | · |
+| `fts:layers` | own | · | own | own | own | · | · | own | · | · | · | own |
 | `clap:com.example.room` | · | · | · | · | · | · | · | · | · | · | · | · |
 <!-- end of faces table -->

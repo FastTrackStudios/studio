@@ -32,7 +32,7 @@ type Scaled = (Scale, Vec<&'static str>, Option<(f32, bool)>);
 /// take a larger one.
 fn scales() -> Vec<Scaled> {
     let mut all: Vec<Scaled> = Vec::new();
-    for profile in PROFILES {
+    for profile in circuits() {
         let turned = |knob: f32| picture(profile, |c| c.knobs[0] = knob).scale;
         let steps: Vec<f32> = (0..=100).map(|i| i as f32 / 100.0).collect();
         let changes = steps.windows(2).find(|w| turned(w[0]) != turned(w[1])).map(|w| w[1]);
@@ -212,7 +212,7 @@ fn time(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, window: NodeId, w: f64)
     let synced = shown_while(b, g, moving, "bars", Condition::on(SYNC));
     let notes = sheet.address(id::RATE_NOTE);
     let bars_of = |note: u32| synced_picture(&PROFILES[0], note).window.bars.expect("a note times it");
-    for bars in [1, 2, 4] {
+    for bars in [1, 2, 3, 4] {
         let with: Vec<f64> = (0..modulation::NOTE_VALUES)
             .filter(|n| bars_of(*n) == bars)
             .map(f64::from)
@@ -385,7 +385,7 @@ fn grip(
 fn crest(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, plot: NodeId, size: (f64, f64)) {
     let rate = sheet.address(id::RATE);
     let kinds: [(&str, Condition); 2] = [
-        ("Depth and rate", one_of(&["chorus", "flanger", "vibrato", "tremolo"])),
+        ("Depth and rate", one_of(&["chorus", "flanger", "phaser", "vibrato", "tremolo"])),
         ("Pattern and rate", picked(&["wah_pattern"])),
     ];
     for (name, when) in kinds {
@@ -450,7 +450,7 @@ fn crest(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, plot: NodeId, size: (f
 /// it there.
 fn synced_crests(when: &Condition) -> Vec<(Vec<f64>, Vec<&'static str>)> {
     let mut all: Vec<(Vec<f64>, Vec<&'static str>)> = Vec::new();
-    for (_, profile) in PROFILES.iter().enumerate().filter(|(at, _)| when.test(*at as f64)) {
+    for (_, profile) in circuits().enumerate().filter(|(at, _)| when.test(*at as f64)) {
         let crests: Vec<f64> = (0..modulation::NOTE_VALUES)
             .map(|note| synced_picture(profile, note).window.crest)
             .collect();

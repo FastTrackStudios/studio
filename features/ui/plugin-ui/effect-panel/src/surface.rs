@@ -16,10 +16,11 @@ use frame::surface::proto::{Axis, ButtonMode, ControlKind, EntryId, FeedFrame, P
 use frame::surface::runtime::{EngineCall, Key, KeyCode, Surface};
 use kurbo::Affine;
 
-use crate::modulation::{Ring, Set};
+use crate::modulation::{self, Ring, Set};
 use crate::rest::{self, Watch};
 use crate::sync;
 use crate::tail::{self, Tail};
+use crate::turning::Pages;
 use crate::view::{Change, changes};
 
 /// Later than any edit is held back.
@@ -67,6 +68,7 @@ pub struct PanelSurface {
     /// The tail of a reverb whose face draws it, and the places it was last
     /// shown at.
     tail: Option<(Tail, Vec<(String, f64)>)>,
+    pages: Pages,
     /// Each feed's last frame, and how many times over it came the same.
     fed: BTreeMap<String, (Vec<f64>, u32)>,
     watch: Watch,
@@ -85,6 +87,9 @@ impl PanelSurface {
         let view = DocumentView::new(Surface::from_scene(package.scene.clone()), package.catalog.clone(), EmbedHost::Mcp);
         let mut embed = Embed::new(view, EmbedHost::Mcp);
         embed.register_curve("comp.bands", crate::bands::curves);
+        for (name, curve) in crate::levels::CURVES {
+            embed.register_curve(*name, *curve);
+        }
         embed.register_curve("sat.bend", crate::bend::bend);
         embed.register_curve("sat.heard", crate::bend::heard);
         embed.register_curve("sat.emphasis", crate::bend::emphasis);
@@ -110,6 +115,7 @@ impl PanelSurface {
             .map(|c| (c.address.clone(), c.default))
             .collect();
         let watch = Watch::on(&package.scene);
+        let pages = Pages::of(embed.runtime().surface().controls.values());
         let longest_trace = (embed.runtime().surface().controls.values())
             .filter_map(|c| match c.kind {
                 ControlKind::Plot { x: Axis::Time { len }, .. } => Some(len),
@@ -130,6 +136,7 @@ impl PanelSurface {
             falling_until: 0.0,
             longest_trace,
             tail,
+            pages,
             fed: BTreeMap::new(),
             watch,
             pressed: false,
@@ -203,8 +210,8 @@ impl PanelSurface {
         self.local.get(tail::SHOWN).copied().unwrap_or(f64::NAN)
     }
 
-    /// Puts a modulation's rings on their lines: their controls and heights.
-    /// None on another effect.
+    /// Puts a modulation's rings on their lines, and its circuit's number where
+    /// it is: their controls and values. None on another effect.
     fn stand_rings(&mut self) -> Vec<(String, f64)> {
         let set = Set {
             schema: self.package.face.schema(),
@@ -215,8 +222,12 @@ impl PanelSurface {
         for (address, height) in &mut self.local {
             if let Some(ring) = Ring::at(address) {
                 *height = ring.height(set);
-                stand.push((address.clone(), *height));
+            } else if address == modulation::CIRCUIT {
+                *height = set.circuit() as f64;
+            } else {
+                continue;
             }
+            stand.push((address.clone(), *height));
         }
         stand
     }
@@ -371,6 +382,29 @@ impl PanelSurface {
             Pointer::Up { button: Button::Left, .. } | Pointer::Leave => self.pressed = false,
             Pointer::Down { .. } | Pointer::DoubleClick { .. } | Pointer::Up { .. } | Pointer::Move { .. } | Pointer::Wheel { .. } => {}
         }
+        // The pointer going over it can light a menu's row or move what
+        // follows it, which frame doesn't report as a change.
+        self.stale = true;
+        // First, so that what is touched and pressed is the page's own.
+        if let Pointer::Down {
+            x,
+            y,
+            button: Button::Left,
+            ..
+        }
+        | Pointer::DoubleClick {
+            x,
+            y,
+            button: Button::Left,
+        } = event
+            && self.embed.runtime().open_menus().is_empty()
+            && let Some(turn) = self.pages.turned_to(self.embed.runtime(), (x, y))
+        {
+            self.turn(&turn.address, turn.page);
+            if turn.only {
+                return Vec::new();
+            }
+        }
         if let Pointer::Down {
             x,
             y,
@@ -384,11 +418,18 @@ impl PanelSurface {
             // one before: then neither is known to have them.
             self.touched = (!mods.alt).then_some(node);
         }
-        // The pointer going over it can light a menu's row or move what
-        // follows it, which frame doesn't report as a change.
-        self.stale = true;
         let done = self.embed.pointer(event, t);
         self.done(done)
+    }
+
+    /// Turn to `page` of the face's own `address`.
+    fn turn(&mut self, address: &str, page: f64) {
+        let Some(local) = self.local.get_mut(address) else { return };
+        let from = std::mem::replace(local, page);
+        let addr = ParamAddr::new(address);
+        let value = self.package.catalog.param(&addr).map(|p| p.range.to_normalized(page));
+        self.embed.apply_values(value.map(|value| ParamValue { addr, value }));
+        self.pages.turned(self.embed.runtime_mut(), address, (from, page));
     }
 
     /// The modifier keys held now: a drag turns fine half-way.
@@ -631,8 +672,13 @@ impl PanelSurface {
                 rings.push((ring, (value != info.default).then_some(real)));
                 continue;
             }
+            if addr.0 == modulation::CIRCUIT {
+                out.extend(changes(modulation::picking(real)));
+                continue;
+            }
             if let Some(local) = self.local.get_mut(&addr.0) {
-                *local = real;
+                let from = std::mem::replace(local, real);
+                self.pages.turned(self.embed.runtime_mut(), &addr.0, (from, real));
                 if addr.0 == tail::SHOWN {
                     self.show_tail();
                 }
@@ -864,14 +910,16 @@ impl PanelSurface {
     }
 
     /// Where control `address` is drawn: its centre, designed coordinates.
+    /// A button that asks something of the window ([`Ask::address`]) too.
     #[must_use]
     pub fn centre_of(&self, address: &str) -> Option<(f64, f64)> {
         let runtime = self.embed.runtime();
-        let (node, _) = runtime.surface().controls.iter().find(|(_, c)| {
-            c.binding
-                .as_ref()
-                .is_some_and(|b| matches!(&b.source, Source::Param { addr } if addr.0 == address))
-        })?;
+        let is_it = |source: &Source| match source {
+            Source::Param { addr } => addr.0 == address,
+            Source::Action { id } => id.0 == address,
+            _ => false,
+        };
+        let (node, _) = (runtime.surface().controls.iter()).find(|(_, c)| c.binding.as_ref().is_some_and(|b| is_it(&b.source)))?;
         let b = runtime.hit_box(*node)?;
         Some((b.x + b.width / 2.0, b.y + b.height / 2.0))
     }

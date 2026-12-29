@@ -7,7 +7,8 @@
 //!   .session-history   the source of truth: the project's Loro document as an
 //!                      append-only list of updates, snapshots, and save points
 //!                      (Turso, embedded, one local file; nothing leaves it)
-//!   Song.session       the project as text (`session-text`), written on save
+//!   Song.session       the project as text (`session-text`), written on save,
+//!                      in the file the song was opened from (`own_file`)
 //!   media/ …           the media, beside them, as the media store finds it
 //! ```
 //!
@@ -33,7 +34,9 @@
 mod batch;
 mod came_back;
 mod disk;
+mod first_snapshot;
 mod kept;
+mod own_file;
 mod pending;
 mod read_cache;
 pub use pending::Pending;
@@ -58,6 +61,7 @@ use session_text::TextError;
 use track::{TrackAction, TrackError, Tracks};
 
 use disk::{OnDisk, Stamps, stamp, write_over};
+pub use own_file::{refuse_in_another_songs_folder, song_file};
 pub use store::{Checkpoint, SNAPSHOT_EVERY, SavePoint, StoreError, hash_of};
 use store::{Store, Written};
 use sync::{SyncError, Update, Version};
@@ -275,7 +279,7 @@ impl Gone {
         let Some(folder) = here.folder.as_ref().filter(|_| !is_new && !here.doc.includes(&self.version)) else {
             return;
         };
-        let file = folder.path.join(format!("{}.{EXTENSION}", folder.name));
+        let file = folder.text_file();
         match disk::write_beside(&file, "replaced", &session_text::to_text(&self.state)) {
             Ok(kept) => {
                 tracing::warn!(file = %kept.display(), "another song is in this folder now: the one that was open is kept beside it")
@@ -322,7 +326,12 @@ struct Inner {
 
 struct Folder {
     path: PathBuf,
+    /// The song's name: its text file's, without the ending.
     name: String,
+    /// The text file the song is in ([`own_file`]).
+    text: std::ffi::OsString,
+    /// Others an earlier version left, put aside at the next save.
+    before: own_file::Before,
     /// The history file as the disk numbers it: another at the same path
     /// since is another song ([`Folder::is_replaced`]).
     file: Option<FileId>,
@@ -351,6 +360,9 @@ struct Folder {
     /// Updates appended since the last snapshot: one is taken every
     /// [`SNAPSHOT_EVERY`].
     since_snapshot: i64,
+    /// The snapshot a large history without one gets as it's first opened,
+    /// taken once the song is open ([`first_snapshot`]).
+    first_snapshot: first_snapshot::FirstSnapshot,
     /// The light show the song plays, kept in its own file
     /// (`Ignition/<name>.ignition`, `session_text::light_show`); none
     /// when the song's text holds its lighting itself.
@@ -537,52 +549,7 @@ pub(crate) fn fresh_document() -> u64 {
     hasher.finish()
 }
 
-/// The song's text in a folder that has none by its own name: the only one
-/// there is. A folder renamed or sent without its hidden history is still
-/// its song.
-fn lone_text(folder: &Path) -> Option<PathBuf> {
-    let mut texts = fs::read_dir(folder)
-        .ok()?
-        .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|path| path.extension().is_some_and(|extension| extension == EXTENSION) && path.is_file());
-    texts.next().filter(|_| texts.next().is_none())
-}
-
-/// Refuse `path` when it's a `.session` that isn't its folder's song. What
-/// opens is the folder, so another text in it (a copy saved beside the
-/// song) would open the song instead, and say it had opened the copy. A
-/// folder, any other file, and a text that is its folder's song pass.
-///
-/// # Errors
-///
-/// [`SessionError::InAnotherSongsFolder`].
-pub fn refuse_in_another_songs_folder(path: &Path) -> Result<(), SessionError> {
-    let is_text = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case(EXTENSION));
-    if !is_text || path.is_dir() {
-        return Ok(());
-    }
-    let whole = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let Some(folder) = whole.parent() else { return Ok(()) };
-    let on_disk = fs::canonicalize(&whole).ok();
-    let is = |text: &Path| *text == whole || (on_disk.is_some() && fs::canonicalize(text).ok() == on_disk);
-    // By the name it's reached by and, through a link, by its own.
-    let named = [
-        folder.to_path_buf(),
-        fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf()),
-    ]
-    .map(|folder| folder.join(format!("{}.{EXTENSION}", name_of(&folder))));
-    if named.iter().any(|own| is(own)) {
-        return Ok(());
-    }
-    // None by its name: the one text there is its song. One of several isn't.
-    let another = named.iter().any(|own| own.exists()) || lone_text(folder).map_or_else(|| path.is_file(), |lone| !is(&lone));
-    if another {
-        return Err(SessionError::InAnotherSongsFolder { path: shown(path) });
-    }
-    Ok(())
-}
-
-/// A folder's name: what its text file is called.
+/// A folder's name: what a new song's text file is called in it.
 fn name_of(folder: &Path) -> String {
     folder
         .file_name()
@@ -726,9 +693,12 @@ impl SessionHistory {
     /// held here that's `gone` from there.
     fn read_ready(&self, folder: &Path, gone: Option<Gone>) -> Result<Prepared, SessionError> {
         let before = self.inner().kept.files.clone();
-        let (inner, _) = Self::read(folder, &before)?;
+        let (mut inner, _) = Self::read(folder, None, &before)?;
         gone.into_iter().for_each(|gone| gone.keep_beside(&inner));
         let state = inner.doc.state();
+        if let Some(folder) = &mut inner.folder {
+            folder.take_first_snapshot();
+        }
         Ok(Prepared::new(inner, state))
     }
 
@@ -862,21 +832,25 @@ impl SessionHistory {
     }
 
     /// Opened the way [`open`](Self::open) opens it, not yet in place.
-    fn read_once(folder: &Path, before: &project_file::ProjectFile) -> Result<(Inner, Opened), SessionError> {
+    fn read_once(folder: &Path, asked: Option<&Path>, before: &project_file::ProjectFile) -> Result<(Inner, Opened), SessionError> {
         if !folder.join(HISTORY).exists() && old_studio(folder) {
             return Err(SessionError::OldStudio { path: shown(folder) });
         }
-        fs::create_dir_all(folder).map_err(file_error(folder))?;
+        // Not what it's in: without that its drive is gone, and the song isn't a new one.
+        if !folder.is_dir() {
+            fs::create_dir(folder).map_err(file_error(folder))?;
+        }
         let history = folder.join(HISTORY);
         let had_history = history.exists();
         let store = Store::open(&history).map_err(history_error(&history))?;
         // A peer of its own for each opening: what the history already
         // holds is then another peer's, never a step this copy's undo takes back.
         let mut recovered = false;
+        let mut first_snapshot = None;
         let mut doc = if had_history {
             let stored = store.load().map_err(history_error(&history))?;
             // A large imported song can stay below the periodic snapshot
-            // interval for years. Warm it once, keeping every update.
+            // interval for years. Give it one, once, keeping every update.
             let cache = stored.snapshot.is_none()
                 && stored.updates.iter().map(Vec::len).sum::<usize>() >= 1 << 20
                 && store.saved_by().is_ok_and(|by| !by.is_some_and(|v| newer(&v, VERSION)));
@@ -887,12 +861,7 @@ impl SessionHistory {
                     if warm {
                         read_cache::warm(folder, &doc, &all);
                     }
-                    if cache
-                        && let Some(snapshot) = doc.replay_snapshot()
-                        && let Err(error) = store.cache_initial(all.len() as i64, snapshot)
-                    {
-                        tracing::warn!(%error, "could not cache the initial song snapshot");
-                    }
+                    first_snapshot = cache.then_some(all);
                     doc
                 }
                 Err(why) => {
@@ -914,7 +883,13 @@ impl SessionHistory {
             .and_then(|last| Ok(last - store.last_snapshot()?))
             .map_err(history_error(&history))?;
         let mut folder = Folder::new(folder, store, doc.version(), since_snapshot);
+        if let Some(updates) = first_snapshot {
+            // On its way: an edit doesn't take one of its own in its place.
+            folder.since_snapshot = 0;
+            folder.first_snapshot = first_snapshot::FirstSnapshot::Due(updates);
+        }
         let has_updates = doc.version().len() > 1;
+        folder.settle_file(asked, had_history)?;
         folder.recall(&doc).map_err(history_error(&history))?;
         let opened = folder.read_song(&mut doc, had_history, has_updates)?;
         if recovered {
@@ -1256,13 +1231,14 @@ impl SessionHistory {
     /// it and no folder is let go of for it when it `goes`, and stays
     /// otherwise ([`follow`](Self::follow)). A copy of theirs still empty
     /// keeps its name: it's no blank one, whoever comes and goes meanwhile.
+    /// Said again as they come, it's as it was, whatever they've sent by then.
     pub fn joins(&self, goes: bool) {
         let inner = self.inner();
         let mut which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
         which.shared = false;
         if inner.folder.is_none() && !(which.theirs && inner.is_blank()) {
-            which.joining = inner.is_blank();
-            which.theirs = goes && !which.joining;
+            which.joining = inner.is_blank() || (which.joining && !goes);
+            which.theirs = (which.theirs || goes) && !which.joining;
         }
     }
 
@@ -1408,7 +1384,7 @@ impl SessionHistory {
     /// for telemetry read from anywhere, a transport move made mid-change).
     pub fn document_now(&self) -> Option<(u64, String)> {
         let inner = self.shared.inner.try_lock().ok()?;
-        inner.folder.as_ref().map(|folder| (inner.id, folder.name.clone()))
+        inner.folder.as_ref().map(|folder| (inner.id, name_of(&folder.path)))
     }
 
     /// The text file the open folder saves to.
@@ -1548,11 +1524,8 @@ impl SessionHistory {
     /// Refused if the folder holds a session already.
     #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
     pub fn create(&self, folder: &Path) -> Result<Opened, SessionError> {
-        let text = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
-        for path in [folder.join(HISTORY), text].into_iter().chain(lone_text(folder)) {
-            if path.exists() {
-                return Err(SessionError::AlreadyASession { path: shown(folder) });
-            }
+        if folder.join(HISTORY).exists() || song_file(folder).exists() {
+            return Err(SessionError::AlreadyASession { path: shown(folder) });
         }
         fs::create_dir_all(folder).map_err(file_error(folder))?;
         // One held here from a folder of this name is of one renamed or
@@ -1577,8 +1550,11 @@ impl SessionHistory {
     /// ([`prepare`](Self::prepare)) is swapped in, and the one it replaces
     /// kept ready in its place (as it is, edits and all), so going back is
     /// a swap too.
-    pub fn open(&self, folder: &Path) -> Result<Opened, SessionError> {
-        self.open_with(folder, false)
+    ///
+    /// `path` is the folder, or the song's text in it: that one is then the
+    /// song's file, or it's refused ([`refuse_in_another_songs_folder`]).
+    pub fn open(&self, path: &Path) -> Result<Opened, SessionError> {
+        self.open_with(path, false)
     }
 
     /// [`open`](Self::open) for a set going on to its next song: one made
@@ -1588,8 +1564,10 @@ impl SessionHistory {
         self.open_with(folder, true)
     }
 
-    #[tracing::instrument(name = "open", skip(self), fields(folder = %folder.display()))]
-    fn open_with(&self, folder: &Path, as_ready: bool) -> Result<Opened, SessionError> {
+    #[tracing::instrument(name = "open", skip(self), fields(folder = %path.display()))]
+    fn open_with(&self, path: &Path, as_ready: bool) -> Result<Opened, SessionError> {
+        refuse_in_another_songs_folder(path)?;
+        let (folder, asked) = own_file::of_path(path);
         let key = Self::key(folder);
         let gone = self.let_go(&key, Folder::is_replaced);
         // Ready: what somebody else wrote in its text since comes in first,
@@ -1640,7 +1618,7 @@ impl SessionHistory {
         // Made ready while this waited for the reading: swapped in after all.
         if self.prepared().contains_key(&key) {
             drop(reading);
-            return self.open_with(folder, as_ready);
+            return self.open_with(path, as_ready);
         }
         // The song open, when it's this folder's: as it was before it's
         // written, so all of this is in the file read below.
@@ -1660,7 +1638,7 @@ impl SessionHistory {
         {
             open.check()?;
         }
-        let (inner, opened) = Self::read(folder, &before)?;
+        let (inner, opened) = Self::read(folder, asked, &before)?;
         gone.into_iter().for_each(|gone| gone.keep_beside(&inner));
         let (outgoing, reopened) = {
             let mut current = self.inner();
@@ -1698,6 +1676,10 @@ impl SessionHistory {
         drop(reading);
         self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.changed();
+        // Only opening asks for it, so it waits till the song is there.
+        if let Some(folder) = &mut self.inner().folder {
+            folder.take_first_snapshot();
+        }
         Ok(opened)
     }
 
@@ -1832,7 +1814,10 @@ impl SessionHistory {
         let Ok(mut inner) = self.shared.inner.try_lock() else {
             return std::task::Poll::Pending;
         };
-        let why = inner.folder.as_ref().and_then(|folder| folder.store.failed());
+        let why = inner.folder.as_ref().and_then(|folder| {
+            folder.store.queue_aside();
+            folder.store.failed()
+        });
         if why.is_some() {
             inner.keep();
             if let Some(folder) = &inner.folder {
@@ -1877,7 +1862,8 @@ impl SessionHistory {
         }
     }
 
-    /// Write the project as text to `<folder>/<name>.session`, and note in
+    /// Write the project as text to the song's file ([`song_file`]: the one
+    /// it was opened from, else `<folder>/<name>.session`), and note in
     /// the history which update it was written at. Gives the file.
     ///
     /// No snapshot: a save adds nothing to the document, and the history
@@ -1895,7 +1881,8 @@ impl SessionHistory {
         let _saving = self.shared.saving.lock().unwrap_or_else(PoisonError::into_inner);
         let mut inner = self.inner();
         let id = inner.id;
-        let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
+        inner.folder.as_mut().ok_or(SessionError::NoFolder)?.keep_older()?;
+        let folder = inner.folder.as_ref().expect("open folder");
         let file = folder.text_file();
         if folder.show.is_none() {
             let version = inner.doc.version();
@@ -1923,6 +1910,7 @@ impl SessionHistory {
                 folder.seen.song = stamp;
                 folder.now_clean(version.clone());
                 folder.saved_text = Some((version, folder.seen));
+                folder.put_beside_away();
                 self.shared.saves.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 return Ok(file);
             }
@@ -2023,6 +2011,7 @@ impl Inner {
             } = self
         {
             folder.still_clean_at(doc.version());
+            folder.put_beside_away();
         }
         saved
     }
@@ -2124,7 +2113,7 @@ const SAVE_TRIES: usize = 3;
 
 impl Folder {
     fn text_file(&self) -> PathBuf {
-        self.path.join(format!("{}.{EXTENSION}", self.name))
+        self.path.join(&self.text)
     }
 
     /// A folder's history, `store`, holding the document at `kept`,
@@ -2134,6 +2123,8 @@ impl Folder {
         Folder {
             path: path.to_path_buf(),
             name: name_of(path),
+            text: format!("{}.{EXTENSION}", name_of(path)).into(),
+            before: own_file::Before::default(),
             file: file_id(&path.join(HISTORY)),
             recovery: None,
             away: Default::default(),
@@ -2145,6 +2136,7 @@ impl Folder {
             append_failed: std::sync::Arc::default(),
             once_written: std::sync::Arc::default(),
             since_snapshot,
+            first_snapshot: Default::default(),
             show: None,
             seen: Stamps::default(),
             saved_text: None,
@@ -2284,7 +2276,7 @@ impl Folder {
         let history = self.path.join(HISTORY);
         let opened = self.file;
         let seen = self.seen.song;
-        let name = format!("{}.{EXTENSION}", self.name);
+        let name = self.file_name();
         self.waiting = batch::Waiting::default();
         self.store.at_boundary(move |store| {
             let store = store.map_err(history_error(&history))?;
@@ -2424,7 +2416,7 @@ impl Folder {
         let store = self.store.store();
         let upto = store.last_update().map_err(history_error(&history))?;
         store
-            .save_point(upto, &hash_of(text), &format!("{}.{EXTENSION}", self.name))
+            .save_point(upto, &hash_of(text), &self.file_name())
             .map_err(history_error(&history))
     }
 }

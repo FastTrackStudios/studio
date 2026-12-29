@@ -890,6 +890,7 @@ pub fn MixerPanel(
                     super::strip_list::AskList {
                         named: which.name(),
                         rows: rows_of(which, &project, strip, &selected, sends_to, inserts_host),
+                        finds: finds_of(which, &project, strip, &selected),
                         left,
                         top,
                         room: (view_w.get(), f64::from(strip_h)),
@@ -1050,6 +1051,27 @@ fn owner_of(id: StripId) -> effect_chains::Owner {
     }
 }
 
+/// What typing finds in list `which` of `strip`: where it could be sent, and
+/// where it could go.
+fn finds_of(which: hit::Menu, project: &ProjectState, strip: StripId, picked: &[track::TrackId]) -> Vec<Row<Ask>> {
+    use mixer_view_model::{output, sends};
+    let StripId::Track(track) = strip else { return Vec::new() };
+    let (to_send, to_go) = match which {
+        hit::Menu::Routing => (true, true),
+        hit::Menu::Sends => (true, false),
+        hit::Menu::Output => (false, true),
+        _ => return Vec::new(),
+    };
+    let mut rows = Vec::new();
+    if to_send {
+        rows.extend(sends::finds(project, track, picked));
+    }
+    if to_go {
+        rows.extend(output::finds(project, track, picked));
+    }
+    rows.into_iter().map(|row| row.map(&Ask::Edit)).collect()
+}
+
 /// The list button `which` of `strip` opens.
 fn rows_of(
     which: hit::Menu,
@@ -1088,11 +1110,10 @@ fn rows_of(
         }
         (hit::Menu::Group, StripId::Track(track)) => edits(groups::menu(project, track, picked)),
         (hit::Menu::Output, StripId::Track(track)) => edits(output::menu(project, track, picked)),
-        (hit::Menu::Routing, StripId::Track(_)) => {
-            let list = |which| rows_of(which, project, strip, picked, sends_to, host);
-            let mut rows = list(hit::Menu::Output);
-            rows.push(Row::Separator);
-            rows.push(Row::Sub("Sends and receives".into(), list(hit::Menu::Sends)));
+        (hit::Menu::Routing, StripId::Track(track)) => {
+            let mut rows: Vec<_> = edits(output::routing(project, track, picked));
+            let sends = rows_of(hit::Menu::Sends, project, strip, picked, sends_to, host);
+            rows.push(Row::Sub("Sends and receives".into(), sends));
             rows
         }
         (hit::Menu::Automation, _) => {
@@ -1467,8 +1488,9 @@ pub fn ChannelStripPreview(
     }
 }
 
-/// A folder step's height over a nested strip.
-const STEP_H: f32 = 22.0;
+/// A folder step's height over a nested strip: a line of its colour, the
+/// rest of the height the fader's.
+const STEP_H: f32 = 8.0;
 
 /// Pending once, then ready: lets the host lay out (and poll again) before
 /// what follows runs.

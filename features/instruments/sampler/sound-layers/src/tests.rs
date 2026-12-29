@@ -4,6 +4,7 @@ mod actions;
 mod history;
 mod refusals;
 mod saved;
+mod shelf;
 
 use alloc::{string::String, vec, vec::Vec};
 

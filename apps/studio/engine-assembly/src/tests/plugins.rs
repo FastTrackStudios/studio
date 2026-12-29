@@ -246,6 +246,9 @@ fn the_plugin_hosts_actions_are_served_by_name() {
     .unwrap();
     assert_eq!(parameters.as_array().map(Vec::len), Some(1), "{parameters}");
     assert_eq!(parameters[0]["value"], "-6.00 dB", "the plug-in's own text");
+    let shown = engine.shown_values(&[10, 11]);
+    assert_eq!(shown.keys().collect::<Vec<_>>(), [&10], "11 isn't there");
+    assert_eq!((shown[&10].len(), shown[&10][0].as_str()), (2, "-6.00 dB"));
 
     // Stopped, it's silent; started again, it sounds.
     run(&engine, "plugin_host.stop_processing", json!({"instance": instance})).unwrap();
@@ -385,6 +388,11 @@ fn a_built_in_effect_lists_its_parameters_by_its_contracts_names() {
     let mix = reverb::position(reverb::id::MIX).unwrap() as u32;
     let mut reverb = effect_block(10, "fts:reverb", "");
     reverb.params.insert(mix.to_string(), 1.0);
+    // Kept both ways: its name's is the one that plays.
+    let decay = reverb::position(reverb::id::DECAY).unwrap();
+    reverb
+        .params
+        .extend([(decay.to_string(), 0.9), (reverb::id::DECAY.to_owned(), 0.25)]);
     add(&engine, 1, reverb);
     let listed = run(&engine, "plugin_query.list_effect_parameters", json!({"slot": 10}))
         .unwrap()
@@ -395,6 +403,7 @@ fn a_built_in_effect_lists_its_parameters_by_its_contracts_names() {
     assert_eq!(mix_listed["name"], json!("Mix"));
     assert_eq!(mix_listed["id"], json!(reverb::id::MIX));
     assert_eq!(mix_listed["normalized"], json!(1.0));
+    assert_eq!(listed[decay]["normalized"], json!(0.25));
     // One the slot doesn't hold reads the contract's default.
     let size = reverb::position(reverb::id::SIZE).unwrap();
     let default = reverb::parameters()[size].default;

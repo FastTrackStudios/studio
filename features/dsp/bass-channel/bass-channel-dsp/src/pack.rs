@@ -82,6 +82,11 @@ pub fn load(key: &str) -> Result<Cabinet, String> {
     let path = library().ok_or("No local library")?.join(key).join("grid.cab");
     checked(&read(&path)?)
 }
+/// The pack `state` names when it can't be used on this computer: the
+/// cabinet is bypassed then, and whoever hears it should know.
+pub fn missing(state: Option<&str>) -> Option<&str> {
+    name(state).filter(|key| load(key).is_err())
+}
 fn encode(folder: &Path) -> Result<Vec<u8>, String> {
     if folder.join("grid.cab").exists() {
         return read(&folder.join("grid.cab"));

@@ -298,8 +298,8 @@ impl Harness {
         self.hub.borrow_mut().add_window(
             studio.clone(),
             match self.options.mode {
-                Mode::Exact => studio_assembly::copy,
-                Mode::Live => studio_assembly::copy_reading_apart,
+                Mode::Exact => crate::hub::Reads::InPlace,
+                Mode::Live => crate::hub::Reads::Apart,
             },
         );
         let platform = Platform {

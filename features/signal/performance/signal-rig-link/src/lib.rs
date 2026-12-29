@@ -28,7 +28,7 @@ pub use carried::{Asked, Dialled, FromRig, RIG, RigDial, RigServer, patches_in};
 pub use merge::{merged, merged_profile};
 
 use serde::{Deserialize, Serialize};
-use signal::{Block, Chain, Patches};
+use signal::{Block, Chain, ChainAction, Notes, Patches};
 use signal_performance::{DeviceHealth, LiveRig, Profile, RigError, TUNER_WINDOW};
 
 /// One control call to a rig, as a message: `{"play": "clean/clean"}`.
@@ -54,6 +54,8 @@ pub enum Command {
     },
     /// Bypass a block, or put it back.
     Bypass { patch: String, block: String, bypass: bool },
+    /// The notes a layer plays, by its name.
+    Notes { patch: String, layer: String, notes: Box<Notes> },
     /// A tempo tapped, for the delays that keep to it.
     Tempo(f64),
     /// Mute the instrument into the chain (the tuner's), tails ringing on.
@@ -122,6 +124,7 @@ pub fn builtin_parameters(block: &Block) -> Option<Vec<parameters::Parameter>> {
         "drum-trigger" => drum_trigger::parameters(),
         "nam" => nam::parameters(),
         "amp-sim" => amp_sim::parameters(),
+        "synth" => synth::parameters(),
         _ => return None,
     })
 }
@@ -312,6 +315,38 @@ impl LiveRig for LinkedRig {
         lock(&self.mirror).bypassed.get(&(patch.to_owned(), block.to_owned())).copied()
     }
 
+    fn set_notes(&self, patch: &str, layer: &str, notes: &Notes) -> Result<(), RigError> {
+        let mut mirror = lock(&self.mirror);
+        let have = mirror.patches.iter_mut().find(|(id, _)| id == patch);
+        let (_, chain) = have.ok_or_else(|| RigError::NoPatch { id: patch.into() })?;
+        let action = ChainAction::SetLayerNotes {
+            layer: layer.into(),
+            notes: notes.clone(),
+        };
+        *chain = chain.apply(&action).map_err(|why| RigError::Refused {
+            why: format!("{patch}: {why}"),
+        })?;
+        // A split still dragged: only where it is now.
+        let last = mirror.outgoing.last_mut().and_then(|each| match each {
+            Command::Notes {
+                patch: of,
+                layer: at,
+                notes,
+            } if of == patch && at == layer => Some(notes),
+            _ => None,
+        });
+        if let Some(last) = last {
+            (**last).clone_from(notes);
+            return Ok(());
+        }
+        mirror.outgoing.push(Command::Notes {
+            patch: patch.into(),
+            layer: layer.into(),
+            notes: Box::new(notes.clone()),
+        });
+        Ok(())
+    }
+
     fn take_peak(&self) -> f32 {
         let mut mirror = lock(&self.mirror);
         mirror.outgoing.push(Command::State);
@@ -442,6 +477,34 @@ mod tests {
             ..RigState::default()
         });
         assert_eq!(rig.playing(), "b/b", "a patch it doesn't know is ignored");
+    }
+
+    #[test]
+    fn a_split_dragged_sends_only_where_it_is_now() {
+        let chain = Chain::serial("a", vec![Block::signal("eq", "eq")]);
+        let layer = chain.lanes[0].name.clone();
+        let rig = rig(&Patches {
+            patches: vec![("a/a".into(), chain)],
+            playing: "a/a".into(),
+        });
+        let up = |transpose| Notes {
+            transpose,
+            ..Notes::default()
+        };
+        let sent = |transpose| Command::Notes {
+            patch: "a/a".into(),
+            layer: layer.clone(),
+            notes: Box::new(up(transpose)),
+        };
+        for semitones in [1, 2, 3] {
+            assert_eq!(rig.set_notes("a/a", &layer, &up(semitones)), Ok(()));
+        }
+        assert!(rig.bypass("a/a", "eq", true));
+        assert_eq!(rig.set_notes("a/a", &layer, &up(4)), Ok(()));
+        let out = rig.take_outgoing();
+        assert_eq!((out.len(), &out[0], &out[2]), (3, &sent(3), &sent(4)));
+        let text = serde_json::to_string(&out[0]).unwrap();
+        assert_eq!(serde_json::from_str::<Command>(&text).unwrap(), out[0]);
     }
 
     #[test]

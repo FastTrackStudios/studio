@@ -75,6 +75,11 @@ pub fn window_created(ui_view: NonNull<c_void>) {
     attach(mtm);
 }
 
+/// winit's window, on the main thread, once it's there.
+pub(super) fn window() -> Option<Retained<UIWindow>> {
+    WINDOW.with(|kept| kept.borrow().clone())
+}
+
 /// Give winit's window the app's window scene, filling it, when both exist
 /// and it has none yet.
 fn attach(mtm: MainThreadMarker) {

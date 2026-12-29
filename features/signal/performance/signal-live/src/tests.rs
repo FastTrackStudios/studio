@@ -60,9 +60,14 @@ fn check(action: LiveAction, rig: &Rig, at: Option<At>) -> Result<Checked, LiveE
             rig,
             patches: &patches,
             macros: &MACROS,
+            ports: &ports(),
         },
         &cues_of,
     )
+}
+
+fn ports() -> Vec<String> {
+    ["Stage 88 MIDI 1", "X-Touch INT"].map(String::from).to_vec()
 }
 
 fn unloaded() -> Rig {
@@ -101,6 +106,7 @@ fn reads_need_nothing_and_cues_default_to_the_song_the_set_is_on() {
             rig: &unloaded(),
             patches: &[],
             macros: &MACROS,
+            ports: &ports(),
         },
         &cues_of,
     );
@@ -154,6 +160,7 @@ fn a_step_needs_a_set_and_says_which_way() {
             rig: &unloaded(),
             patches: &[],
             macros: &MACROS,
+            ports: &ports(),
         },
         &cues_of,
     );
@@ -239,6 +246,25 @@ fn load_and_unload_each_refuse_what_is_already_so() {
 }
 
 #[test]
+fn the_rig_is_played_from_an_input_that_is_there() {
+    let play_from = |port: &str, rig: &Rig| {
+        let port = port.to_string();
+        check(LiveAction::PlayFrom { port, on: true }, rig, None)
+    };
+    let (port, on) = ("X-Touch INT".to_string(), true);
+    assert_eq!(play_from("x-touch int", &playing()), Ok(Checked::PlayFrom { port, on }));
+    assert_eq!(
+        play_from("Organ", &playing()),
+        Err(LiveError::NoSuchPort {
+            port: "Organ".to_string(),
+            ports: ports()
+        })
+    );
+    assert_eq!(play_from("X-Touch INT", &unloaded()), Err(LiveError::NoRig));
+    assert_eq!(play_from("X-Touch INT", &Rig::Asked), Err(LiveError::Loading));
+}
+
+#[test]
 fn a_songs_cues_are_trimmed_and_checked_against_the_profile() {
     let set = |cues: Vec<Cue>| {
         check(
@@ -310,6 +336,7 @@ fn actions_and_refusals_read_back_as_written() {
         r#"{"action": "play_patch", "patch": "Lead"}"#,
         r#"{"action": "load_rig"}"#,
         r#"{"action": "unload_rig"}"#,
+        r#"{"action": "play_from", "port": "X-Touch INT", "on": true}"#,
         r#"{"action": "edit_cues", "song": "Fire", "edit": {"edit": "set_patch", "section": 2, "patch": "Lead"}}"#,
         r#"{"action": "edit_cues", "song": 1, "edit": {"edit": "add", "section": "Bridge", "patch": "Lead"}}"#,
         r#"{"action": "edit_cues", "song": 1, "edit": {"edit": "move", "section": 4, "to": 1}}"#,
@@ -534,6 +561,7 @@ fn a_macro_is_turned_by_its_name_from_0_to_1() {
         rig: &unloaded(),
         patches: &[],
         macros: &macros,
+        ports: &[],
     };
     let none = |_: &str| Vec::new();
     assert_eq!(LiveAction::GetMacros.check(window, &none), Ok(Checked::Macros));

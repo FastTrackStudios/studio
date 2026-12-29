@@ -118,6 +118,68 @@ fn album_window_reads_the_saved_order_and_entry_controls() {
     }
 }
 
+/// The page isn't a dead end with no setlist: an album is made there, of
+/// the library's songs, in the order they're pressed.
+#[test]
+fn an_album_is_made_on_the_page_of_the_librarys_songs() {
+    use super::common::{Room, engine};
+    use super::toolbars::drawn::click;
+    use dioxus::prelude::*;
+    let root = tempfile::tempdir().unwrap();
+    for song in ["First cut", "Second cut"] {
+        let folder = root.path().join("Songs").join(song);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(format!("{song}.session")), "").unwrap();
+    }
+    let config = root.path().join("studio.styx");
+    std::fs::write(&config, "version 1\nsongs \"Songs\"\nsetlists \"Setlists\"\n").unwrap();
+    let env = |name: &str| (name == studio_config::ENV_CONFIG).then(|| config.display().to_string());
+    let engine = engine();
+    crate::library::open(&engine, &env, &studio_config::Platform::default(), &crate::library::read_file).unwrap();
+    let mut room = Room::new(engine, 0);
+    let studio = room.join(1, "Someone");
+    room.pump();
+    let platform = super::common::platform(studio, Some(room.hub.clone()), "Session");
+    let slot = platform.screen.clone();
+    let size = (1600, 1000);
+    let dom = VirtualDom::new(crate::screen::App)
+        .with_root_context(platform)
+        .with_root_context(crate::screen::WindowSize(size.0, size.1));
+    let mut window = headless_window::Headless::new(dom, size, 0.0);
+    window.settle(16.0);
+    let screen = slot.borrow().clone().expect("the window made its screen");
+    window.in_runtime(|| {
+        let mut sheet = screen.render_sheet;
+        sheet.set(RenderSheet::default().opened().after(&Ask::Album, None));
+    });
+    window.settle(50.0);
+    let _ = window.pixels();
+    click(&mut window, "[data-album-start]", 100.0);
+    assert!(window.find("[data-album-songs]").is_some(), "its songs are chosen next");
+    click(&mut window, "[data-album-name]", 200.0);
+    window.key("Q", 250.0);
+    window.settle(260.0);
+    for (at_ms, song) in [
+        (300.0, "second-cut"),
+        (500.0, "first-cut"),
+        (700.0, "second-cut"),
+        (900.0, "second-cut"),
+    ] {
+        click(&mut window, &format!("[data-song={song}]"), at_ms);
+    }
+    click(&mut window, "[data-songs-done]", 1100.0);
+    assert!(window.find("[data-album-songs]").is_none());
+    let made = window.in_runtime(|| screen.run_request(actions::Action::Read(actions::read::ReadAction::GetSetlists)));
+    let sets: setlist::Setlists = serde_json::from_value(made.expect("read").expect("an answer")).expect("the setlists");
+    let album = sets.setlists().next().expect("the album");
+    let songs: Vec<&str> = album.songs().filter_map(|entry| entry.song()).map(|id| id.0.as_str()).collect();
+    // Typed where the press put the caret, and never confirmed with Return.
+    assert!(album.name.contains('Q'), "named {:?}, as typed", album.name);
+    assert_eq!(album.name.replace('Q', ""), "New album");
+    assert_eq!(songs, ["first-cut", "second-cut"], "as pressed: one song taken out, and put last");
+    assert_eq!(album.details.kind, setlist::Kind::Studio);
+}
+
 #[test]
 fn browsing_for_masters_starts_at_home_or_the_folder_already_chosen() {
     use crate::delivery::browse_from;
@@ -128,4 +190,51 @@ fn browsing_for_masters_starts_at_home_or_the_folder_already_chosen() {
     std::fs::create_dir(&out).unwrap();
     assert_eq!(browse_from(&out, home.clone()), out);
     assert_eq!(browse_from(&out.join("Masters"), home), out);
+}
+
+/// Render pressed where it can't be made: the reason stands in the button's
+/// row, left of it, and goes when the window is shut.
+#[test]
+fn a_refused_render_says_why_beside_the_button_pressed() {
+    use super::common::{Room, engine};
+    use super::toolbars::drawn::{click, drawn};
+    use dioxus::prelude::*;
+    use project::{Project as _, ProjectState};
+
+    let engine = engine();
+    let song = ProjectState::from_parts([track::Track::new(track::TrackId(1), "Kick")], []);
+    engine.project.execute_all(song.building_actions()).expect("the song builds");
+    let mut room = Room::new(engine, 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let (mut window, screen) = drawn((1600, 1000), cody, "Session");
+    let mut sheet = screen.render_sheet;
+    window.in_runtime(|| sheet.set(RenderSheet::default().opened()));
+    window.settle(100.0);
+    assert!(window.find("[data-render-refused]").is_none(), "nothing pressed yet");
+    click(&mut window, "[data-render-button=render]", 300.0);
+    for frame in 0..4 {
+        window.settle(400.0 + f64::from(frame) * 16.0);
+        let _ = window.pixels();
+    }
+    let line = window.in_runtime(|| screen.refused.peek().clone());
+    assert!(line.is_some(), "refused: this window's engine makes no renders");
+    let said = window.find("[data-render-refused]").expect("the reason");
+    let button = window.find("[data-render-button=render]").expect("still the setup");
+    assert!(said.0 + said.2 <= button.0, "left of the button: {said:?} {button:?}");
+    assert!(
+        said.1 < button.1 + button.3 && button.1 < said.1 + said.3,
+        "in its row: {said:?} {button:?}"
+    );
+    window.in_runtime(|| {
+        let shut = sheet.peek().after(&Ask::Close, None);
+        sheet.set(shut);
+    });
+    window.settle(500.0);
+    window.in_runtime(|| {
+        let again = sheet.peek().opened();
+        sheet.set(again);
+    });
+    window.settle(600.0);
+    assert!(window.find("[data-render-refused]").is_none(), "opened again, it starts afresh");
 }

@@ -9,6 +9,11 @@
 //! a submenu's rows straight after it ([`flatten`]), so a pick from inside
 //! one is an index like any other.
 //!
+//! A menu given what typing finds (`finds`) has a line at its top that says
+//! what's typed: any letter starts it, the list becomes the rows that say
+//! it with the first lit, Enter picks that one, and Escape brings the menu
+//! back before it shuts it.
+//!
 //! The list is drawn where its caller says (`left`, `top`), over a layer
 //! that takes the press outside it, so a menu asked for by a right press or
 //! from inside a clipped group drops where it was asked for and is never
@@ -18,6 +23,8 @@
 use std::rc::Rc;
 
 use dioxus::prelude::*;
+
+use crate::menu_find::{MOST, found, keeps, typed};
 
 /// The platform's own menus, where the app has them (a Mac's): a [`Menu`]
 /// pops one up instead of drawing its own. Given its rows, where in the
@@ -183,6 +190,16 @@ pub fn list_height(rows: &[MenuRow]) -> f64 {
     rows.iter().map(row_height).sum::<f64>() + 2.0 * LIST_EDGE
 }
 
+/// How tall a menu of `rows` gets, whatever of `finds` is typed for, px.
+#[must_use]
+pub fn tallest(rows: &[MenuRow], finds: &[MenuRow]) -> f64 {
+    // Nothing typed is said by every row: the most there can be of each.
+    list_height(rows).max(list_height(&found(finds, "", MOST).rows))
+}
+
+/// How tall the line that says what's typed is, over a list, px.
+pub const FIND: f64 = 28.0;
+
 /// A list's padding and border, one side, px.
 const LIST_EDGE: f64 = 6.0;
 
@@ -230,6 +247,10 @@ pub struct WindowKeys(pub Callback<()>);
 /// layer it's drawn in). `on_pick` is told a picked row's index (in
 /// [`flatten`]'s count), then `on_close`; a press outside or Escape tells
 /// `on_close` alone.
+///
+/// `finds` are more choices, items under headings, seen only as typing finds
+/// them: a pick of one is numbered on from the last of `rows`. A menu that
+/// has them is always drawn, as the platform's own has nowhere to type.
 #[component]
 pub fn Menu(
     rows: Vec<MenuRow>,
@@ -240,10 +261,15 @@ pub fn Menu(
     /// what's past it: every list is kept whole inside.
     #[props(default)]
     room: Option<(f64, f64)>,
+    #[props(default)] finds: Vec<MenuRow>,
+    /// What the line to type in says while nothing is.
+    #[props(default = "Type to find".to_owned())]
+    find_hint: String,
     on_pick: EventHandler<usize>,
     on_close: EventHandler<()>,
 ) -> Element {
-    let native = try_use_context::<NativeMenus>();
+    let searches = !finds.is_empty();
+    let native = try_use_context::<NativeMenus>().filter(|_| !searches);
     // A press anywhere in the window since it opened, but on it: shut.
     let presses = try_use_context::<WindowPresses>();
     let opened = use_hook(|| presses.map(|presses| *presses.0.peek()));
@@ -263,6 +289,9 @@ pub fn Menu(
     let mut drawn = use_signal(|| native.is_none());
     let mut lit = use_signal(|| None::<usize>);
     let mut open = use_signal(Vec::<usize>::new);
+    let asked = use_signal(String::new);
+    // The list on screen, till it has taken the focus back.
+    let mut list = use_signal(|| None::<Rc<MountedData>>);
     if !drawn() {
         let native = native.clone();
         let asked = rows.clone();
@@ -297,11 +326,24 @@ pub fn Menu(
             }
         };
     }
+    // Where it goes is by the longest it gets, whatever is typed: the line
+    // stays under the eyes as the list below it changes, and none of what's
+    // found is past the room's foot.
+    let field = if searches { FIND } else { 0.0 };
+    let (left, top) = within((left, top), (width, field + tallest(&rows, &finds)), room);
+    let all = flatten(&rows).len();
+    let searching = !asked().trim().is_empty();
+    let (rows, at) = if searching {
+        let found = found(&finds, &asked(), MOST);
+        (found.rows, Some(found.at))
+    } else {
+        (rows, None)
+    };
     let pick = {
         let rows = rows.clone();
         move |n: usize| {
             if flatten(&rows).get(n).is_some_and(|(row, _)| row.pickable()) {
-                on_pick.call(n);
+                on_pick.call(at.as_ref().map_or(n, |at| all + at[n]));
                 on_close.call(());
             }
         }
@@ -311,6 +353,16 @@ pub fn Menu(
         let pick = pick.clone();
         move |event: KeyboardEvent| {
             let now = *lit.peek();
+            let held = event.modifiers();
+            let shortcut = held.ctrl() || held.meta() || held.alt();
+            let menu = (lit, open, asked);
+            let find = |now: String| {
+                let (mut lit, mut open, mut asked) = menu;
+                let first = found(&finds, &now, MOST).rows;
+                lit.set(next_row(&first, None, true).filter(|_| !now.trim().is_empty()));
+                open.set(Vec::new());
+                asked.set(now);
+            };
             let is_submenu = |n: usize| matches!(flatten(&rows).get(n), Some((MenuRow::Submenu { .. }, _)));
             let mut enter = |n: usize| {
                 let mut path = path_to(&rows, n);
@@ -337,15 +389,23 @@ pub fn Menu(
                     Some(n) => pick(n),
                     None => {}
                 },
+                "Escape" if !asked.peek().is_empty() => find(String::new()),
                 "Escape" => on_close.call(()),
-                _ => return,
+                key => {
+                    let now = asked.peek().clone();
+                    if !searches || !keeps(&now, key, shortcut) {
+                        return;
+                    }
+                    if let Some(spelt) = typed(&now, key, shortcut) {
+                        find(spelt);
+                    }
+                }
             }
             event.prevent_default();
             event.stop_propagation();
         }
     };
     let pick = EventHandler::new(pick);
-    let (left, top) = within((left, top), (width, list_height(&rows)), room);
     rsx! {
         document::Style {
             r#"
@@ -361,14 +421,51 @@ pub fn Menu(
         div {
             "data-menu": "",
             tabindex: "0",
-            onmounted: move |event| async move {
+            onmounted: move |event| {
+                list.set(Some(event.data()));
                 // Focused as it opens: the keys are the menu's.
-                let _ = event.data().set_focus(true).await;
+                async move {
+                    let _ = event.data().set_focus(true).await;
+                }
+            },
+            // Opened by a press, it's there before the button is let go, and
+            // a surface that draws itself (the mixer) takes the focus at
+            // that release: taken back, once.
+            onblur: move |_| async move {
+                if let Some(list) = list.take() {
+                    let _ = list.set_focus(true).await;
+                }
             },
             onkeydown: keys,
             onmousedown: move |event| event.stop_propagation(),
             style: "position:absolute; left:{left}px; top:{top}px; z-index:59; width:{width}px; {LIST_STYLE}",
-            MenuList { rows, first: 0, chain: Vec::new(), width, at: (left, top), room, lit, open, pick }
+            if searches {
+                div {
+                    "data-menu-find": "{asked}",
+                    style: "box-sizing:border-box; height:{FIND}px; display:flex; align-items:center; gap:4px; padding:0 10px 4px 6px; border-bottom:1px solid #34363c;",
+                    svg {
+                        width: "16",
+                        height: "12",
+                        view_box: "0 0 16 12",
+                        fill: "none",
+                        stroke: "#8b9099",
+                        stroke_width: "1.4",
+                        style: "flex:none;",
+                        circle { cx: "7", cy: "5", r: "3.6" }
+                        line { x1: "9.8", y1: "7.8", x2: "12.6", y2: "10.6" }
+                    }
+                    if asked().is_empty() {
+                        span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; color:#6b7079;", "{find_hint}" }
+                    } else {
+                        span { style: "flex:none; max-width:{width - 44.0}px; white-space:pre; overflow:hidden; color:#e5e7eb;", "{asked}" }
+                        span { style: "flex:none; width:1px; height:15px; background:#2f6fea;" }
+                    }
+                }
+            }
+            if searching && rows.is_empty() {
+                div { "data-menu-nothing": "", style: "height:24px; line-height:24px; padding:0 10px 0 26px; color:#5d6169;", "Nothing called that" }
+            }
+            MenuList { rows, first: 0, chain: Vec::new(), width, at: (left, top + field), room, lit, open, pick }
         }
     }
 }
@@ -538,6 +635,23 @@ mod tests {
         assert_eq!(flyout((590.0, 50.0), 30.0, size, None), (186.0, -6.0));
         // Neither side has room: over its own list, whole all the same.
         assert_eq!(flyout((100.0, 50.0), 6.0, size, Some((350.0, 600.0))), (44.0, -6.0));
+    }
+
+    /// Low in the window the found rows ran off its foot: the menu was put
+    /// where its own few rows fit.
+    #[test]
+    fn a_menu_has_room_for_what_typing_finds() {
+        let few = [MenuRow::item("Master", true)];
+        let many = |heading: &str| {
+            let named = (1..=30).map(|n| MenuRow::item(&format!("Verb {n}"), false));
+            std::iter::once(MenuRow::Heading(heading.into())).chain(named).collect::<Vec<_>>()
+        };
+        let finds = [many("Send to"), many("Goes to")].concat();
+        let shown = list_height(&found(&finds, "verb", MOST).rows);
+        assert_eq!(tallest(&few, &finds), shown);
+        assert!(FIND + shown <= 300.0, "whole in a mixer 300 tall: {shown}");
+        assert_eq!(tallest(&few, &[]), list_height(&few), "nothing to find");
+        assert_eq!(tallest(&finds, &finds), list_height(&finds), "its own rows are more");
     }
 
     #[test]

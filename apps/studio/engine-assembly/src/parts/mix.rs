@@ -32,7 +32,7 @@ pub(crate) struct PluginSays {
 /// by every new follow, so an edit can never be overwritten by an old job.
 #[derive(Default)]
 pub(crate) struct Remaining {
-    pending: BTreeMap<TrackId, Vec<item::Item>>,
+    pub(crate) pending: BTreeMap<TrackId, Vec<item::Item>>,
     complete: std::collections::BTreeSet<TrackId>,
     song: Option<(tempo_map::TempoMap, timebase::Timebases, item::ItemEnvelopes)>,
 }
@@ -120,8 +120,11 @@ pub(crate) struct Mix {
     pub(crate) elsewhere: bool,
     pub(crate) transport_clock: transport_engine::TransportController,
     pub(crate) previous: Option<Box<document::Last>>,
-    /// Only during the interactive launch, before the first window.
+    /// While a song opens for a window: where its audio is given from
+    /// first, till its players have the rest.
     pub(crate) opening_at: Option<f64>,
+    /// How many songs opened so: what's left of one isn't the next one's.
+    pub(crate) opening: u64,
     pub(crate) remaining: Remaining,
     pub(crate) preparing: Option<super::prepare::Loader>,
     pub(crate) discovered: bool,
@@ -367,6 +370,8 @@ pub(crate) struct EffectNode {
     pub(crate) collect: effects::Collect,
     /// What takes its block's new state while it plays.
     pub(crate) take_state: Option<effect_making::TakeState>,
+    /// What strikes its keys by hand.
+    pub(crate) strike: Option<effect_making::Strike>,
     /// It has just taken one: its latency may be another.
     restated: bool,
     /// What takes the song's chords, and whether it has them.
@@ -2969,6 +2974,7 @@ impl Mix {
                                 blocks,
                                 collect: made.collect,
                                 take_state: made.state,
+                                strike: made.strike,
                                 restated: false,
                                 chords: made.chords,
                                 chords_given: false,
@@ -3047,6 +3053,7 @@ impl Mix {
                                 blocks: Vec::new(),
                                 collect: Box::new(|| {}),
                                 take_state: None,
+                                strike: None,
                                 restated: false,
                                 chords: None,
                                 chords_given: false,

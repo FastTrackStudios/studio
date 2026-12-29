@@ -129,3 +129,43 @@ fn meters_show_the_stereo_signal_not_just_the_detection_band() {
     }
     assert!(seen.spectrum_db.iter().any(|db| *db > -20.));
 }
+
+/// Looking changes no sample, and reads how loud what it listens for is.
+#[test]
+fn a_panel_reads_what_it_catches_and_changes_nothing() {
+    let rate = SampleRate::constant(48_000);
+    let play = |look: bool| {
+        let (controller, mut deesser) = Deesser::new(rate);
+        let format = Format {
+            max_frames: 256,
+            channels: 2,
+            events: 8,
+        };
+        let (mut rig, block, reader) = (Rig::new(&deesser, &format), Block::new(0, 256, rate), controller.reader());
+        let mut out = Vec::new();
+        for n in 0..200 {
+            rig.clear_inputs(256);
+            for (i, x) in rig.input::<Audio>(0).unwrap().channel_mut(0).iter_mut().enumerate() {
+                // An s, noise over 5 kHz, that comes and goes.
+                let t = (n * 256 + i) as f32;
+                let loud = if (n / 20) % 2 == 0 { 0.5 } else { 0.0 };
+                *x = loud * ((t * 0.9).sin() + (t * t * 0.37).sin()) * 0.5;
+            }
+            if look {
+                drop(reader.feeds());
+            }
+            architect::rt::assert_no_alloc(|| rig.run(&mut deesser, &block));
+            out.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
+        }
+        (out, reader.feeds())
+    };
+    let ((alone, _), (watched, feeds)) = (play(false), play(true));
+    assert_eq!(alone, watched);
+    let feed = |name: &str| &feeds.iter().find(|(n, _)| n == name).expect("a feed").1;
+    let (heard, left, gain) = (feed("input_trace"), feed("output_trace"), feed("gain_reduction_trace"));
+    assert!(heard.iter().any(|db| *db > -20.0), "the s was heard");
+    assert!(gain.iter().any(|db| *db < -1.0), "and turned down");
+    for ((heard, left), gain) in heard.iter().zip(left).zip(gain) {
+        assert!(left <= heard && *gain <= 0.0);
+    }
+}

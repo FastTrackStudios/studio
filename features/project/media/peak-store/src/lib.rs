@@ -113,6 +113,11 @@ impl Found {
             return sessionpeaks::write(&self.path, peaks).ok();
         }
         let at = self.carried.clone()?;
+        // Never the session's folder: on a drive that has gone, one made again
+        // is on this computer's own disk, and passes for the song.
+        if !self.folder.is_dir() {
+            return None;
+        }
         std::fs::create_dir_all(at.parent()?).ok()?;
         peaks.write(&at).ok()?;
         Some(at)

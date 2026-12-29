@@ -3,11 +3,13 @@
 //! one step however many edits it made.
 
 use comping::{Choice, CompingAction};
+use effect_chains::EffectsAction;
 use marker::MarkerAction;
 use mixer::{MixerAction, StripId};
 use project::lanes::LaneAction;
 use project::{ProjectAction, ProjectState};
 use routing::RoutingAction;
+use signal::ChainAction;
 
 /// What takes `action`, about to be made on `project`, back; none for one
 /// these pages don't make.
@@ -31,9 +33,46 @@ pub fn inverse(project: &ProjectState, action: &ProjectAction) -> Option<Project
                 id,
                 armed: project.mixer.strip(id).armed,
             },
+            MixerAction::SetPan { id, .. } => MixerAction::SetPan { id, pan: strip(id).pan },
             _ => return None,
         }
         .into(),
+        ProjectAction::Effects(EffectsAction { owner, action }) => {
+            let held = |layer: &str, block: &str| {
+                let lanes = &project.effects.chain(*owner)?.lanes;
+                lanes.iter().find(|each| each.name == layer)?.block(block)
+            };
+            let action = match action {
+                ChainAction::SetBlockParameter {
+                    layer, block, parameter, ..
+                } => match held(layer, block)?.params.get(parameter) {
+                    Some(value) => ChainAction::SetBlockParameter {
+                        layer: layer.clone(),
+                        block: block.clone(),
+                        parameter: parameter.clone(),
+                        value: *value,
+                    },
+                    None => ChainAction::ResetBlockParameter {
+                        layer: layer.clone(),
+                        block: block.clone(),
+                        parameter: parameter.clone(),
+                    },
+                },
+                ChainAction::ResetBlockParameter { layer, block, parameter } => ChainAction::SetBlockParameter {
+                    layer: layer.clone(),
+                    block: block.clone(),
+                    parameter: parameter.clone(),
+                    value: *held(layer, block)?.params.get(parameter)?,
+                },
+                ChainAction::BypassBlock { layer, block, .. } => ChainAction::BypassBlock {
+                    layer: layer.clone(),
+                    block: block.clone(),
+                    bypass: held(layer, block)?.bypass,
+                },
+                _ => return None,
+            };
+            ProjectAction::Effects(EffectsAction { owner: *owner, action })
+        }
         ProjectAction::Routing(action) => match action {
             RoutingAction::AddSend { send } => RoutingAction::RemoveSend { id: send.id },
             RoutingAction::SetSendLevel { id, .. } => RoutingAction::SetSendLevel {
@@ -105,8 +144,8 @@ impl History {
             && let Some(step) = self.done.last_mut()
         {
             // The same thing moved further: only where it ends matters.
-            if step.again.last().is_some_and(|last| same_thing(last, action)) {
-                step.again.pop();
+            if let Some(n) = step.again.iter().position(|made| same_thing(made, action)) {
+                step.again.remove(n);
             } else {
                 step.back.insert(0, back);
             }
@@ -137,7 +176,7 @@ impl History {
     }
 }
 
-/// Two levels of one strip or send.
+/// Two values of one level, pan or control.
 fn same_thing(a: &ProjectAction, b: &ProjectAction) -> bool {
     match (a, b) {
         (ProjectAction::Mixer(MixerAction::SetVolume { id: a, .. }), ProjectAction::Mixer(MixerAction::SetVolume { id: b, .. })) => a == b,
@@ -145,6 +184,14 @@ fn same_thing(a: &ProjectAction, b: &ProjectAction) -> bool {
             ProjectAction::Routing(RoutingAction::SetSendLevel { id: a, .. }),
             ProjectAction::Routing(RoutingAction::SetSendLevel { id: b, .. }),
         ) => a == b,
+        (ProjectAction::Mixer(MixerAction::SetPan { id: a, .. }), ProjectAction::Mixer(MixerAction::SetPan { id: b, .. })) => a == b,
+        (ProjectAction::Effects(a), ProjectAction::Effects(b)) => {
+            let of = |action: &EffectsAction| match &action.action {
+                ChainAction::SetBlockParameter { block, parameter, .. } => Some((action.owner, block.clone(), parameter.clone())),
+                _ => None,
+            };
+            of(a).is_some() && of(a) == of(b)
+        }
         _ => false,
     }
 }

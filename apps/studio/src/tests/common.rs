@@ -270,10 +270,11 @@ impl Window {
         window
     }
 
-    /// Run `f` as the window would, then draw what it changed.
+    /// Run `f` as the window would, then draw what it changed: in its root,
+    /// as a key, a press and a menu's are, for what goes on after it.
     pub fn does<T>(&mut self, f: impl FnOnce(&Screen) -> T) -> T {
         let screen = self.screen.clone();
-        let out = self.dom.in_runtime(|| f(&screen));
+        let out = self.dom.in_scope(dioxus::prelude::ScopeId::ROOT, || f(&screen));
         self.dom.render_immediate(&mut dioxus::dioxus_vdom::NoOpMutations);
         out
     }

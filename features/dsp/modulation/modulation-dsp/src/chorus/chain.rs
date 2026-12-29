@@ -111,6 +111,31 @@ enum Switch {
 /// How far a synced rate leans to meet the beat ([`ChorusChain::set_transport`]).
 const LEAN: f64 = 1.0 / 6.0;
 
+/// The rate a movement `phase` into its cycle goes on at: `rate_hz`, or a
+/// cycle every `quarters` quarter notes.
+///
+/// Synced, a cycle lasts its note value, and while the transport plays it
+/// is drawn towards starting on the beat: the rate leans, by a sixth at
+/// most, until the two meet. A jump of the playhead would otherwise step
+/// the delay (or the filters), which is a click. With no tempo it runs free.
+pub(crate) fn leaning(rate_hz: f64, quarters: Option<f64>, at: TransportInfo, phase: f64) -> f64 {
+    let Some(quarters) = quarters else {
+        return rate_hz;
+    };
+    if at.tempo_bpm <= 0.0 || quarters <= 0.0 {
+        return rate_hz;
+    }
+    let rate = at.tempo_bpm / 60.0 / quarters;
+    if !at.playing {
+        return rate;
+    }
+    let ahead = (at.position_qn / quarters - phase).rem_euclid(1.0);
+    let off = if ahead > 0.5 { ahead - 1.0 } else { ahead };
+    // Slower than the rate's own glide can follow, or it would swing.
+    let pull = (4.0 / rate).min(0.8);
+    rate * (1.0 + (off * pull).clamp(-LEAN, LEAN))
+}
+
 /// Complete stereo chorus/flanger/vibrato processor.
 pub struct ChorusChain {
     /// By `EngineType::index`: built when first picked ([`Self::set_engine`])
@@ -277,28 +302,9 @@ impl ChorusChain {
         self.transport = transport;
     }
 
-    /// The rate this block runs at.
-    ///
-    /// Synced, a cycle lasts its note value, and while the transport plays it
-    /// is drawn towards starting on the beat: the rate leans, by a sixth at
-    /// most, until the two meet. A jump of the playhead would otherwise step
-    /// the delay, which is a click. With no tempo it runs free.
+    /// The rate this block runs at ([`leaning`]).
     fn rate_now(&self) -> f64 {
-        let (Some(quarters), at) = (self.cycle_quarters, self.transport) else {
-            return self.rate_hz;
-        };
-        if at.tempo_bpm <= 0.0 || quarters <= 0.0 {
-            return self.rate_hz;
-        }
-        let rate = at.tempo_bpm / 60.0 / quarters;
-        if !at.playing {
-            return rate;
-        }
-        let ahead = (at.position_qn / quarters - self.moment().phase).rem_euclid(1.0);
-        let off = if ahead > 0.5 { ahead - 1.0 } else { ahead };
-        // Slower than the rate's own glide can follow, or it would swing.
-        let pull = (4.0 / rate).min(0.8);
-        rate * (1.0 + (off * pull).clamp(-LEAN, LEAN))
+        leaning(self.rate_hz, self.cycle_quarters, self.transport, self.moment().phase)
     }
 
     fn set_times(&mut self, sr: f64) {

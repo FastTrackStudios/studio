@@ -197,12 +197,7 @@ fn parallel(project: &ProjectState, tracks: &[TrackId], effect: Option<&str>) ->
         }
         actions.push(ProjectAction::Effects(insert));
     }
-    let first = sends::fresh(project);
-    let free = (first.0..=u64::MAX)
-        .chain(1..first.0)
-        .map(SendId)
-        .filter(|id| project.routing.send(*id).is_none());
-    actions.extend(tracks.iter().zip(free).map(|(&from, send)| {
+    actions.extend(tracks.iter().zip(sends::free_ids(project)).map(|(&from, send)| {
         ProjectAction::Routing(RoutingAction::AddSend {
             send: Send::to_track(send, from, id).beside(),
         })
@@ -235,6 +230,31 @@ pub fn chosen(track: TrackId, picked: &[TrackId]) -> Vec<TrackId> {
 /// pairs, nowhere. A track that would feed back is dim.
 #[must_use]
 pub fn menu(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<Row> {
+    let Ways { mut rows, elsewhere } = ways(project, track, picked, MOST - 4);
+    rows.extend(elsewhere);
+    rows
+}
+
+/// The same as the top of a strip's whole routing: what's seldom picked is
+/// a list of its own, so the sends still fit under it in a low mixer.
+#[must_use]
+pub fn routing(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<Row> {
+    let Ways { mut rows, elsewhere } = ways(project, track, picked, MOST / 2);
+    rows.push(Row::Sub("Somewhere else".into(), elsewhere));
+    rows
+}
+
+/// Where a track could go.
+struct Ways {
+    /// Its folder or the master, the buses, a new bus.
+    rows: Vec<Row>,
+    /// A new return beside it, any track, the sound card, nowhere.
+    elsewhere: Vec<Row>,
+}
+
+/// The [`Ways`] of `track` and those `picked` with it, no more than `most`
+/// rows of buses.
+fn ways(project: &ProjectState, track: TrackId, picked: &[TrackId], most: usize) -> Ways {
     let tracks = chosen(track, picked);
     let now = output(project, track);
     let choice = |label: String, checked: bool, to: To| Row::Pick {
@@ -268,7 +288,7 @@ pub fn menu(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<R
         .collect();
     if !buses.is_empty() {
         rows.push(Row::Heading("Buses".into()));
-        rows.extend(folded(buses, MOST - 4));
+        rows.extend(folded(buses, most));
     }
     rows.push(Row::Separator);
     rows.push(Row::Pick {
@@ -286,9 +306,9 @@ pub fn menu(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<R
         checked: false,
         edit: parallel(project, &tracks, Some(processor)),
     }));
-    rows.push(Row::Sub("Effect return".into(), returns));
+    let mut elsewhere = vec![Row::Sub("Effect return".into(), returns)];
     let any = sends::target_rows(project, track, |to| Edit::Together(put(project, &tracks, To::Bus(to))));
-    rows.push(Row::Sub(
+    elsewhere.push(Row::Sub(
         "Another track".into(),
         if any.is_empty() {
             vec![Row::Dim("No other track".into())]
@@ -300,8 +320,39 @@ pub fn menu(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<R
         let here = matches!(now, Output::Card { outputs, .. } if outputs == pair);
         choice(format!("Outputs {}", sends::channels(pair)), here, To::Card(pair))
     });
-    rows.push(Row::Sub("Sound card".into(), card.to_vec()));
-    rows.push(choice("Nowhere".into(), now == Output::Nowhere, To::Nowhere));
+    elsewhere.push(Row::Sub("Sound card".into(), card.to_vec()));
+    elsewhere.push(choice("Nowhere".into(), now == Output::Nowhere, To::Nowhere));
+    Ways { rows, elsewhere }
+}
+
+/// What typing finds for strip `track` and the tracks `picked` with it to go
+/// to: its folder or the master, then every other track
+/// ([`sends::findable`]), ticked where it goes now.
+#[must_use]
+pub fn finds(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<Row> {
+    let tracks = chosen(track, picked);
+    let now = output(project, track);
+    let choice = |label: String, checked: bool, to: To| Row::Pick {
+        label,
+        checked,
+        edit: Edit::Together(put(project, &tracks, to)),
+    };
+    let parent = project.tracks.get(track).and_then(|track| track.parent);
+    let parent_name = parent.and_then(|id| project.tracks.get(id)).map(|parent| parent.name.clone());
+    let mut rows = vec![
+        Row::Heading("Goes to".into()),
+        choice(parent_name.unwrap_or_else(|| "Master".into()), now == Output::Parent, To::Parent),
+    ];
+    let others = sends::findable(project, track)
+        .into_iter()
+        .filter(|target| Some(target.track) != parent);
+    rows.extend(others.map(|target| {
+        let on = matches!(now, Output::Bus { track, .. } if track == target.track);
+        match target.refused {
+            Some(why) if !on => sends::refused(&target, why),
+            _ => choice(target.name, on, To::Bus(target.track)),
+        }
+    }));
     rows
 }
 
@@ -547,6 +598,114 @@ mod tests {
         song = song.apply(&pre.into()).expect("taps");
         let bussed = done(&song, &new_bus(&song, &[id(3)]));
         assert_eq!((label(&bussed, id(3)), bussed.routing.sends().len()), ("Bus".into(), 2));
+    }
+
+    /// Typed for, what other tracks go to comes before what nothing does, and
+    /// where the track goes now is ticked; one with a name another has says
+    /// its folder.
+    #[test]
+    fn what_typing_finds_has_the_buses_first_and_where_it_goes_ticked() {
+        let named = |rows: &[Row]| rows.iter().map(|row| row.label().to_owned()).collect::<Vec<_>>();
+        let song = done(&song(), &picked(&menu(&song(), id(3), &[]), "Crush"));
+        let rows = finds(&song, id(2), &[]);
+        assert_eq!(named(&rows), ["Goes to", "Drums", "Crush", "Kick"], "its folder, the bus, the rest");
+        assert!(matches!(&rows[1], Row::Pick { checked: true, .. }), "{rows:?}");
+        let there = done(&song, &picked(&rows, "Crush"));
+        assert_eq!(label(&there, id(2)), "Crush");
+        assert!(matches!(&finds(&there, id(2), &[])[2], Row::Pick { checked: true, .. }));
+        // The bus itself: what goes to it can't be where it goes.
+        assert_eq!(
+            named(&finds(&there, id(4), &[]))[2..],
+            ["Drums", "Snare  would feed back", "Kick  would feed back"]
+        );
+        let twins = there
+            .apply(
+                &TrackAction::RenameTrack {
+                    id: id(3),
+                    name: "Snare".into(),
+                }
+                .into(),
+            )
+            .expect("renamed");
+        assert_eq!(
+            named(&finds(&twins, id(1), &[])),
+            ["Goes to", "Master", "Crush", "Snare  in Drums", "Snare"]
+        );
+    }
+
+    /// A kick and a snare each with a verb of its own that has a room in it:
+    /// "Room in Verb" twice is no answer, so the folder over it is said too.
+    #[test]
+    fn rooms_in_verbs_of_one_name_say_whose_verb() {
+        let within = |n, name: &str, over| Track {
+            parent: Some(id(over)),
+            ..Track::new(id(n), name)
+        };
+        let song = ProjectState::from_parts(
+            [
+                Track::new(id(1), "Kick"),
+                within(2, "Verb", 1),
+                within(3, "Room", 2),
+                Track::new(id(4), "Snare"),
+                within(5, "Verb", 4),
+                within(6, "Room", 5),
+                within(7, "Plate", 5),
+                Track::new(id(8), "Vocal"),
+            ],
+            [],
+        );
+        let rows = finds(&song, id(8), &[]);
+        let said: Vec<&str> = rows
+            .iter()
+            .map(Row::label)
+            .filter(|label| label.contains("Verb") || *label == "Plate")
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "Verb  in Kick",
+                "Verb  in Snare",
+                "Room  in Verb, Kick",
+                "Room  in Verb, Snare",
+                "Plate"
+            ]
+        );
+    }
+
+    /// Sent to by typing: every track picked, once each, whatever goes there
+    /// already as it is.
+    #[test]
+    fn a_track_found_is_sent_to_once() {
+        let song = song();
+        let sent = done(&song, &picked(&sends::finds(&song, id(3), &[id(2), id(3)]), "Crush"));
+        let from: Vec<_> = sent
+            .routing
+            .receives(id(4))
+            .map(|send| (send.from, send.gain, send.output))
+            .collect();
+        assert_eq!(from, [(id(2), 1.0, Some(false)), (id(3), 1.0, Some(false))]);
+        assert_eq!(
+            (label(&sent, id(2)), label(&sent, id(3))),
+            ("Drums".into(), "Master".into()),
+            "beside where it goes"
+        );
+        let rows = sends::finds(&sent, id(3), &[]);
+        assert!(
+            matches!(&rows[1], Row::Pick { label, checked: true, .. } if label == "Crush"),
+            "{rows:?}"
+        );
+        assert_eq!(done(&sent, &picked(&rows, "Crush")), sent, "there already: as it was");
+        // Its own folder hears it already.
+        assert_eq!(done(&song, &picked(&sends::finds(&song, id(2), &[]), "Drums")), song);
+        let send = sent.routing.receives(id(4)).next().expect("one").id;
+        let muted = sent
+            .apply(&RoutingAction::SetSendMute { id: send, muted: true }.into())
+            .expect("mutes");
+        assert_eq!(
+            done(&muted, &picked(&sends::finds(&muted, id(2), &[]), "Crush")),
+            sent,
+            "heard again"
+        );
     }
 
     #[test]

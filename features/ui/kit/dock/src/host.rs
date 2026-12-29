@@ -213,6 +213,11 @@ pub fn use_panel() -> InstanceId {
 #[derive(Clone, Copy)]
 struct ThisPanel(InstanceId);
 
+/// In context of a panel in a floating window: closes that window. A panel
+/// docked in the layout has none.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Floating(pub Callback<()>);
+
 impl Dock {
     /// Send every intent to `router` from now on ([`Dock::ask`]): the app
     /// carries each out its own way and hands it back to [`Dock::apply`].
@@ -981,6 +986,12 @@ fn FloatView(float: dock_model::dockspace::Float) -> Element {
     let first = float.root.stacks().first().and_then(|s| s.active_tab());
     let space = dock.space();
     let title = first.and_then(|p| space.panel(p)).map(|p| dock.title(p)).unwrap_or_default();
+    let close = use_callback(move |()| {
+        if let Some(panel) = first {
+            dock.ask(DockIntent::Close { panel });
+        }
+    });
+    use_context_provider(|| Floating(close));
     rsx! {
         div {
             style: "position:absolute; left:{b.x}px; top:{b.y}px; width:{b.w}px; height:{b.h}px; \

@@ -4,7 +4,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
-use parameters::{Address, Holder, Normalized, ParameterId};
+use parameters::{Address, Holder, Normalized, Parameter, ParameterId, Unit};
 use plugin_host::{Format, PluginId};
 
 use crate::offline::{Analysis, Range, State};
@@ -1147,6 +1147,24 @@ fn parameter_keys_are_names_or_decimal_numbers() {
     assert_eq!(parameter_id("0"), ParameterId::Number(0));
     assert_eq!(parameter_id("007"), ParameterId::name("007"));
     assert_eq!(parameter_id("threshold"), ParameterId::name("threshold"));
+}
+
+/// An older song has a built-in's value under its place in the list, as a
+/// position; a name's is plain, and wins as it does when it plays.
+#[test]
+fn a_block_holds_a_value_by_name_or_by_place() {
+    let named = |id: &str| Parameter::new(ParameterId::name(id), id, Unit::Hertz, 20.0, 220.0, 100.0);
+    let list = [named("low"), named("high")];
+    let mut block = Block::signal("1", "eq");
+    assert_eq!(block.held(&list, 1), None, "never set");
+    block.params.insert("1".into(), 0.25);
+    assert_eq!((block.held(&list, 0), block.held(&list, 1)), (None, Some(70.0)));
+    block.params.insert("high".into(), 71.0);
+    assert_eq!(block.held(&list, 1), Some(71.0));
+    assert_eq!(block.held(&list, 2), None, "there's no such parameter");
+    // A plug-in's own numbers aren't places, nor its values positions.
+    let hosted = [1407, 1].map(|id| Parameter::new(ParameterId::Number(id), "Size", Unit::Hertz, 20.0, 220.0, 100.0));
+    assert_eq!((block.held(&hosted, 0), block.held(&hosted, 1)), (None, Some(0.25)));
 }
 
 #[test]

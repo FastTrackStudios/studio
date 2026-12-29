@@ -20,14 +20,16 @@
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
 
+use parameters::{Normalized, Parameter, ParameterId};
 use plugin_host::{Format, PluginId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::address::parameter_key;
 use crate::chain::Phase;
 use crate::delay_times::Since;
 use crate::offline::Analysis;
@@ -56,6 +58,9 @@ impl AssetRef {
     }
 }
 
+/// Signal's own instruments, by name.
+pub const INSTRUMENTS: &[&str] = &["synth", "sampler", "guide"];
+
 /// What a block is.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -76,6 +81,13 @@ impl BlockKind {
             Self::Signal(name) => PluginId::new(Format::BuiltIn, name.clone()),
             Self::Plugin(plugin) => PluginId::new(plugin.format.host_format(), plugin.id.clone()),
         }
+    }
+
+    /// Whether it's one of Signal's own instruments: played by notes, in a
+    /// layer beside its effects.
+    #[must_use]
+    pub fn is_instrument(&self) -> bool {
+        matches!(self, Self::Signal(name) if INSTRUMENTS.contains(&name.as_str()))
     }
 
     /// The block kind for `processor`; `name` is what a person calls a
@@ -246,8 +258,8 @@ pub struct Block {
     /// its default. A **named** parameter (Signal's own, a built-in
     /// processor's) holds its plain value, in its own units; a **numbered**
     /// one (a hosted plug-in's, by its index or id) holds its normalized
-    /// position, 0 to 1, as `plugin-host` sets it. Written as f32 before;
-    /// the text reads the same.
+    /// position, 0 to 1.
+    // Written as f32 before; the text reads the same.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, f64>,
     /// The layer this block listens to: a Gate's key (the piece's `Trig`),
@@ -257,9 +269,9 @@ pub struct Block {
     /// The file it needs (a NAM capture, a cab IR).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset: Option<AssetRef>,
-    /// State that isn't parameters, base64: a third-party plugin's own
-    /// blob. Signal's blocks keep all theirs in `params` (one schema for
-    /// the compiled-in block and its CLAP), so theirs is `None`.
+    /// State that isn't parameters, base64: a plug-in's own. `None` for
+    /// Signal's blocks, which keep all theirs in `params`.
+    // One schema for the compiled-in block and its CLAP.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
     /// Switched off by the player.
@@ -351,6 +363,26 @@ impl Block {
             analysis: None,
             pins: None,
             replaces: None,
+        }
+    }
+
+    /// Parameter `at` of `parameters`, its processor's list, as this block
+    /// holds it, in the parameter's own units; `None` when it's never been
+    /// set (its default). It is under its key; or, in a song from before
+    /// effects kept names (the FTS suite's, from REAPER), under its place in
+    /// the list, as a position from 0 to 1. With both, the key's is the one
+    /// that plays, so it's the one held.
+    ///
+    /// A hosted plug-in's keys are its own numbers, never places.
+    #[must_use]
+    pub fn held(&self, parameters: &[Parameter], at: usize) -> Option<f64> {
+        let parameter = parameters.get(at)?;
+        match &parameter.id {
+            ParameterId::Name(name) => self.params.get(name).copied().or_else(|| {
+                let position = self.params.get(&at.to_string())?;
+                Some(parameter.plain(Normalized::new(*position)))
+            }),
+            ParameterId::Number(_) => self.params.get(&parameter_key(&parameter.id)).copied(),
         }
     }
 

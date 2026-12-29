@@ -10,14 +10,26 @@ use iroh::{
     Endpoint, EndpointAddr,
     endpoint::{Connection, ConnectionError},
 };
-use n0_future::{task, time};
+use n0_future::{
+    task,
+    time::{self, MissedTickBehavior},
+};
 use tokio::sync::{Notify, mpsc};
 
 use crate::{DESK, DONE, NOT_LET_IN, frame};
 
-/// How long between one try and the next: at first, and at most.
+/// How long between one try and the next: at first, at most, and when home
+/// said no.
 const AT_FIRST: Duration = Duration::from_millis(250);
-const AT_MOST: Duration = Duration::from_secs(5);
+const AT_MOST: Duration = Duration::from_secs(1);
+const REFUSED: Duration = Duration::from_secs(5);
+
+/// The line is dead when nothing at all has come over it at this many looks
+/// in a row, half a second apart: the endpoint has home say something every
+/// second (`sound_link::device`). Looks, not time: a page that stood still
+/// itself has yet to read what came.
+const LOOKS: u32 = 10;
+const LOOK: Duration = Duration::from_millis(500);
 
 /// What the line brings, to whoever listens for it.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,6 +38,9 @@ pub enum Heard {
     /// counts.
     Up,
     News(News),
+    /// Home said something this one doesn't know: it's from before an update
+    /// there.
+    Unknown,
     Down,
 }
 
@@ -156,8 +171,9 @@ async fn keep(endpoint: Endpoint, home: EndpointAddr, hear: Hear, state: Arc<Sta
         if up {
             wait = AT_FIRST;
         }
+        let refused = state.now().way == Way::NotLetIn;
         tokio::select! {
-            () = time::sleep(wait) => wait = (wait * 2).min(AT_MOST),
+            () = time::sleep(if refused { REFUSED } else { wait }) => wait = (wait * 2).min(AT_MOST),
             () = state.left.notified() => return,
         }
     }
@@ -183,13 +199,11 @@ async fn hold(connection: &Connection, hear: &Hear, state: &State) -> bool {
         now.way = Way::Up;
     }
     hear(Heard::Up);
-    let news = |bytes: &[u8]| hear_told::<News>(bytes).map(|news| hear(Heard::News(news))).is_ok();
+    let news = |bytes: &[u8]| hear(hear_told::<News>(bytes).map_or(Heard::Unknown, Heard::News));
     let hearing = async {
         let mut next = Some(first);
         while let Some(bytes) = next {
-            if !news(&bytes) {
-                break;
-            }
+            news(&bytes);
             next = frame::read(&mut receiving, MOST_TOLD).await;
         }
     };
@@ -203,6 +217,20 @@ async fn hold(connection: &Connection, hear: &Hear, state: &State) -> bool {
     tokio::select! {
         () = hearing => {}
         () = saying => {}
+        () = silence(connection, LOOK) => tracing::info!("nothing comes from that computer: it's called again"),
     }
     true
+}
+
+/// Until nothing has come for [`LOOKS`], one `every` so often.
+pub(crate) async fn silence(connection: &Connection, every: Duration) {
+    let mut look = time::interval(every);
+    look.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let (mut came, mut nothing) = (0, 0);
+    while nothing < LOOKS {
+        look.tick().await;
+        let now = connection.stats().udp_rx.datagrams;
+        nothing = if now == came { nothing + 1 } else { 0 };
+        came = now;
+    }
 }

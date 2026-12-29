@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use signal_live::{At, Checked, LiveAction, LiveError, PatchName, Rig, Window};
 use signal_pages::{RigNow, SignalHost};
-use signal_performance::{LiveRig, PatchId, PerformAction, Profile, ProfileDocument as _, StackId, patch_id};
+use signal_performance::{KeyboardsHeard, LiveRig, PatchId, PerformAction, Profile, ProfileDocument as _, RigError, StackId, patch_id};
 
 use signal_cues::CueEdit;
 
@@ -39,6 +39,11 @@ fn named(profile: &Profile) -> Vec<Named> {
             })
         })
         .collect()
+}
+
+/// The MIDI inputs of the rig that plays, none when it has none here.
+fn keyboards(state: &State) -> KeyboardsHeard {
+    Desktop::live_rig(state).and_then(|rig| rig.keyboards()).unwrap_or_default()
 }
 
 fn cues_of(sheet: &signal_cues::CueSheet, title: &str) -> Vec<signal_live::Cue> {
@@ -437,6 +442,7 @@ impl Desktop {
         let macros: Vec<String> = profile.playing_patch().chain.macros.iter().map(|knob| knob.name.clone()).collect();
         let checked = {
             let state = self.state.borrow();
+            let ports: Vec<String> = keyboards(&state).ports.into_iter().map(|(name, _)| name).collect();
             let songs: Vec<String> = state.songs.iter().map(|(_, title)| title.clone()).collect();
             let window = Window {
                 songs: &songs,
@@ -447,6 +453,7 @@ impl Desktop {
                 rig: &rig,
                 patches: &names,
                 macros: &macros,
+                ports: &ports,
             };
             action.check(window, &|title| cues_of(&state.sheet, title))?
         };
@@ -495,6 +502,21 @@ impl Desktop {
                 }
             }
             Checked::Unload => SignalHost::load(self, false),
+            Checked::PlayFrom { port, on } => {
+                let rig = Self::live_rig(&self.state.borrow()).ok_or(LiveError::NoRig)?;
+                rig.play_from(&port, on).map_err(|why| match why {
+                    RigError::NotSaved { why } => LiveError::NotSaved { why },
+                    other => LiveError::NotSaved { why: other.to_string() },
+                })?;
+                let mut state = self.state_answer();
+                // The ports are opened and closed in their own time.
+                for each in state["keyboards"].as_array_mut().into_iter().flatten() {
+                    if each["port"] == port.as_str() {
+                        each["on"] = on.into();
+                    }
+                }
+                return Ok(state);
+            }
             Checked::Auto { on, now } => {
                 if now {
                     SignalHost::set_auto_patches(self, true, true);
@@ -968,6 +990,7 @@ impl Desktop {
             "rig": rig,
             "profile": profile.name,
             "playing": Self::playing_answer(&state, &patches),
+            "keyboards": keyboards(&state).ports.iter().map(|(port, on)| json!({ "port": port, "on": on })).collect::<Vec<_>>(),
             "auto_patches": auto_words(&state.auto),
             "tempo": tempo_words(state.tempo.as_ref()),
         })
