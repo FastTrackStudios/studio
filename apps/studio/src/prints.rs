@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 use mixer::view::PrintOperation as Op;
 use project::prints;
 use track::TrackId;
+use window_parts::{Button, Corner, Tone};
 
 struct Review {
     back: bool,
@@ -136,39 +137,41 @@ pub fn Window() -> Element {
     let stale = items.stale();
     let Some(id) = open() else {
         return rsx! {if let Some(&track)=stale.first(){
-            button{"data-stale-print":"yes",style:"position:absolute;bottom:32px;right:18px;z-index:31;background:#794517;color:white;border:0;border-radius:4px;padding:6px 10px;",onclick:move |_|open.set(Some(track)),"Out of date · {stale.len()} prints"}
+            button{"data-stale-print":"yes",style:"position:absolute;bottom:32px;right:18px;z-index:31;background:#794517;color:white;border:0;border-radius:5px;height:22px;padding:0 8px;font:inherit;font-size:12px;",onclick:move |_|open.set(Some(track)),"Out of date · {stale.len()} prints"}
         }};
     };
-    let plan = match review(&screen, id) {
-        Ok(p) => p,
-        Err(why) => return rsx! {button{onclick:move |_|open.set(None),"{why} ×"}},
-    };
     let title = screen.project.read().tracks.get(id).map(|t| t.name.clone()).unwrap_or_default();
-    let btn = "padding:7px 10px;color:white;background:#37373e;border:0;border-radius:4px;";
+    let onclose = move |()| open.set(None);
+    let plan = match review(&screen, id) {
+        Ok(plan) => plan,
+        Err(why) => return rsx! { Corner { title, over: 700, onclose, div { class: "fts-w-note", "{why}" } } },
+    };
     let apply = move |operation| screen.run_action(mixer::MixerViewAction::PrintPath { track: id, operation }.into());
     let alternative = apply.clone();
     let back = plan.back;
+    let printed = !plan.names.is_empty();
     rsx! {
-        div{"data-print-path":"{id.0}",style:"position:absolute;z-index:700;right:24px;bottom:65px;width:500px;max-height:70%;overflow:auto;padding:16px;background:#202024;color:#eee;border:1px solid #47474e;border-radius:6px;box-shadow:0 7px 25px #0008;font:13px sans-serif;display:flex;flex-direction:column;gap:10px;",
-            tabindex:0,autofocus:true,onkeydown:move|e|if e.key().to_string()=="Escape"{e.stop_propagation();open.set(None)},
-            strong{"{title} · Printed returns"}
-            if plan.names.is_empty(){"No prints on this path"}
-            for name in plan.names{div{style:"border-top:1px solid #39393f;padding-top:6px;","{name}"}}
-            div{style:"min-height:0;max-height:300px;overflow:scroll;line-height:21px;",
-            for why in plan.missing{div{style:"color:#ffbc72;","{why}"}}
-            if !plan.replacement.actions.is_empty(){
-                strong{"Available replacements · compare by ear"}
-                for text in plan.replacement.lines{
-                    div{title:text.clone(),style:"color:#b8bbc3;overflow-wrap:anywhere;",{replacement_summary(&text)}}
+        Corner { title: "{title} · Printed returns", width: 500, over: 700, onclose, "data-print-path": "{id.0}",
+            if !printed { div { class: "fts-w-note", "No prints on this path" } }
+            div { class: "fts-w-list",
+                for name in plan.names { div { class: "fts-w-row", "{name}" } }
+                for why in plan.missing { div { class: "fts-w-warn", style: "line-height:21px;", "{why}" } }
+                if !plan.replacement.actions.is_empty() {
+                    div { style: "padding-top:10px; font-weight:600; line-height:21px;", "Available replacements · compare by ear" }
+                    for text in plan.replacement.lines {
+                        div { title: text.clone(), class: "fts-w-note", style: "overflow-wrap:anywhere; line-height:21px;", {replacement_summary(&text)} }
+                    }
                 }
             }
-            }
-            div{style:"display:flex;gap:8px;justify-content:flex-end;",
-                button{style:btn,onclick:move |_|open.set(None),"Cancel"}
-                if !plan.replacement.actions.is_empty(){
-                    button{style:btn,onclick:move |_|alternative(Op::Replace),"Live with replacements"}
+            div { class: "fts-w-foot",
+                Button { onpress: onclose, "Cancel" }
+                if !plan.replacement.actions.is_empty() {
+                    Button { onpress: move |()| alternative(Op::Replace), "Live with replacements" }
                 }
-                button{"data-print-switch":"yes",style:"{btn}background:#176cbc;",disabled:plan.edits.is_empty(),onclick:move |_|apply(if back{Op::Restore}else{Op::Live}),if back{"Back to print"}else{"Mix live from here"}}
+                Button { tone: Tone::Main, "data-print-switch": "yes", disabled: plan.edits.is_empty(),
+                    onpress: move |()| apply(if back { Op::Restore } else { Op::Live }),
+                    if back { "Back to print" } else { "Mix live from here" }
+                }
             }
         }
     }

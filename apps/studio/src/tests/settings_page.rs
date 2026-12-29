@@ -177,7 +177,7 @@ fn settings_pages_share_the_first_group_and_control_column() {
         let mut column = None;
         for (page, field) in [
             (Section::Audio, None),
-            (Section::Editing, Some("snap")),
+            (Section::Editing, Some("ripple")),
             (Section::Export, Some("aiff")),
             (Section::Recording, Some("pcm24")),
             (Section::General, Some("minutes")),

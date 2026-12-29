@@ -554,6 +554,8 @@ pub struct Screen {
     /// isn't undone, saved or exported.
     working: Rc<Cell<usize>>,
     work_started: Rc<Cell<Option<f64>>>,
+    /// When this window began, on its own clock ([`Screen::now`]).
+    pub(crate) began: f64,
     show_work: Signal<Option<&'static str>>,
     /// Held once more by each edit an agent has worked out on this window's
     /// copy, until it's done ([`Screen::agent_at_work`]).
@@ -867,6 +869,7 @@ impl Screen {
             engine_busy: Signal::new(0),
             working: Rc::default(),
             work_started: Rc::default(),
+            began: now,
             show_work: Signal::new(None),
             agents_at_work: Rc::default(),
             asked_on: Rc::new(Cell::new(song)),
@@ -2617,7 +2620,7 @@ impl Screen {
     pub fn run_named(&self, name: &str) {
         self.run_binding(action_call::Call::new(name), name);
     }
-    fn run_binding(&self, run: action_call::Call, description: &str) {
+    pub(crate) fn run_binding(&self, run: action_call::Call, description: &str) {
         // Quantise names no group: it's the selected track's (its folder's).
         if run.name == "edit.quantize_events" && !run.args.contains_key("group") {
             let project = self.platform.studio.borrow().project();
@@ -5210,6 +5213,7 @@ pub fn App() -> Element {
     rsx! {
         // The mixer's controls are written in Tailwind classes: its compiled sheet.
         style { {mixer_view::TAILWIND_CSS} }
+        window_parts::Parts {}
         // The meters' one feed, for the whole window: a leaf, so a meter
         // moving renders only what shows that meter.
         mixer_store::MeterFeed { levels: screen.levels }
@@ -5895,7 +5899,7 @@ fn catalog() -> Catalog {
             "MEDIA",
             floating(120.0, 90.0, 1040.0, 560.0),
             Chrome::Bare,
-            |_| rsx! { crate::bays::MediaBayHere {} },
+            |_| rsx! { crate::dialogs::Floats { crate::bays::MediaBayHere {} } },
         ),
         kind(
             key_bindings::command::FX_BAY,
@@ -5903,7 +5907,7 @@ fn catalog() -> Catalog {
             "FX",
             floating(160.0, 110.0, 900.0, 540.0),
             Chrome::Bare,
-            |_| rsx! { crate::bays::FxBayHere {} },
+            |_| rsx! { crate::dialogs::Floats { crate::bays::FxBayHere {} } },
         ),
         // One effect's own window, opened from its row over a strip: which one is its panel's state.
         kind(
@@ -5920,7 +5924,7 @@ fn catalog() -> Catalog {
             "TRKS",
             floating(140.0, 100.0, 1080.0, 600.0),
             Chrome::Bare,
-            |_| rsx! { crate::bays::TrackManagerHere {} },
+            |_| rsx! { crate::dialogs::Floats { crate::bays::TrackManagerHere {} } },
         ),
         kind(
             key_bindings::command::CLEAN_UP,
@@ -5928,7 +5932,7 @@ fn catalog() -> Catalog {
             "TIDY",
             floating(180.0, 100.0, 620.0, 560.0),
             Chrome::Bare,
-            |_| rsx! { crate::bays::CleanUpHere {} },
+            |_| rsx! { crate::dialogs::Floats { crate::bays::CleanUpHere {} } },
         ),
         kind(
             key_bindings::command::ROUTING_MATRIX,
@@ -5936,7 +5940,7 @@ fn catalog() -> Catalog {
             "ROUTE",
             floating(180.0, 120.0, 960.0, 560.0),
             Chrome::Bare,
-            |_| rsx! { crate::bays::RoutingMatrixHere {} },
+            |_| rsx! { crate::dialogs::Floats { crate::bays::RoutingMatrixHere {} } },
         ),
         kind(
             key_bindings::command::ACTION_LIST,
@@ -7914,7 +7918,7 @@ fn EffectTools(id: u64) -> Element {
             }
         }
         if let Some((title,rows))=visible(){
-            div{style:"position:relative;",
+            div{style:"position:relative; display:flex;",
                 button{style:"{style} max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;",onclick:move |_|{filter.set(String::new());open.toggle();},"{title}"}
                 if open(){
                     div{style:"position:fixed; inset:0; z-index:90;",onmousedown:move |_|open.set(false)}
