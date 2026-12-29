@@ -30,15 +30,18 @@ const LOOK_AGAIN: Duration = Duration::from_secs(5);
 /// How often it checks whether a look has finished.
 const POLL: Duration = Duration::from_millis(200);
 
+type RenameResult = (String, String, Result<(), disk::DiskError>);
+type DeleteResult = (String, Result<(), disk::DiskError>);
+
 /// What the media bay asked of the disk and hasn't heard back from.
 #[derive(Default)]
 struct Asked {
     /// A look, and the files it was asked about.
     scan: Option<(Receiver<Scan>, Vec<String>)>,
     /// Renames (from, to), and what each came to.
-    renames: Vec<Receiver<(String, String, Result<(), disk::DiskError>)>>,
+    renames: Vec<Receiver<RenameResult>>,
     /// Files put aside, and what each came to.
-    deletes: Vec<Receiver<Vec<(String, Result<(), disk::DiskError>)>>>,
+    deletes: Vec<Receiver<Vec<DeleteResult>>>,
 }
 
 /// The engine's media store and the session's folder, when this window has

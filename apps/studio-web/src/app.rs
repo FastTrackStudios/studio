@@ -1235,6 +1235,8 @@ const GIVE_UP_SECS: u32 = 150;
 #[component]
 pub fn App() -> Element {
     use_hook(browser::keep_page);
+    #[cfg(any(feature = "session-pages", feature = "signal-pages"))]
+    effect_panel::window::use_less_motion(browser::less_motion);
     let opening = use_hook(Opening::from_page);
     #[cfg(feature = "signal-pages")]
     if crate::product::get().app == launcher_model::navigation::App::Signal && opening.wants_rig_first() {

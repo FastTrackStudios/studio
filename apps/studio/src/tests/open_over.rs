@@ -311,6 +311,35 @@ fn a_floating_window_keeps_the_editing_keys_until_the_arrangement_is_pressed() {
     }
 }
 
+/// Two windows of one app: a name being typed in one leaves the other's keys
+/// alone, and has its own window's for itself.
+#[test]
+fn a_name_typed_in_one_window_leaves_another_windows_keys_alone() {
+    let (_first, sam, mut typed_in, its) = picked("Mix");
+    typed_in.in_runtime(|| its.run_command(key_bindings::Command::MixVersions));
+    settle(&mut typed_in, 300.0);
+    click(&mut typed_in, "[data-version-name]", 400.0);
+    settle(&mut typed_in, 420.0);
+    let (_second, cody, mut other, _screen) = picked("Edit");
+
+    let as_they_were = clips(&cody).0;
+    other.key("Backspace", 500.0);
+    settle(&mut other, 520.0);
+    assert!(
+        clips(&cody).0.iter().all(|item| item.id != CLIP),
+        "deleted, with a name typed elsewhere"
+    );
+    other.press("ctrl+z", 600.0);
+    settle(&mut other, 620.0);
+    assert_eq!(clips(&cody).0, as_they_were, "and undone");
+
+    let its_clips = clips(&sam).0;
+    typed_in.key("Backspace", 700.0);
+    typed_in.press("ctrl+z", 800.0);
+    settle(&mut typed_in, 820.0);
+    assert_eq!(clips(&sam).0, its_clips, "the name's own keys edit no clip");
+}
+
 /// The next menu too: what's drawn over the whole window, and is shut from
 /// there, says it's open where the window's keys are asked for.
 #[test]

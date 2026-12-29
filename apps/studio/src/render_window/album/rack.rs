@@ -6,6 +6,7 @@ use project::{ProjectAction, ProjectState};
 use signal_view_model::SignalEdit;
 
 #[derive(Clone, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "The rack keeps only one clipboard value per window.")]
 pub(super) enum CopyFx {
     All(signal::Chain),
     One(signal::Block),

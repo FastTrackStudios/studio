@@ -406,6 +406,11 @@ pub fn routed(
         sandbox: None,
         purpose: plugin_host::Purpose::Mix,
     });
+    // Off this thread: a temporary folder can hold any number of files.
+    // Without the thread they stay for the next start.
+    let _ = std::thread::Builder::new()
+        .name("sandbox leftovers".into())
+        .spawn(|| plugin_sandbox::remove_leftovers(&regions_folder()));
     let sandbox = plugin_sandbox::SandboxHost::new(plugin_sandbox::Setup {
         launch: Arc::new(plugin_sandbox::launch::Program {
             program,

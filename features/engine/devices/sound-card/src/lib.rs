@@ -581,25 +581,24 @@ impl SoundCard {
                         let mut ring = Some(into_ring);
                         let mut input = None;
                         let mut waits = INPUT_WAITS.iter();
-                        while config.inputs > 0 {
-                            let Some(into_ring) = ring.take().or_else(|| ring_from.try_recv().ok()) else {
-                                break;
-                            };
-                            let lent = Lent {
-                                ring: Some(into_ring),
-                                back: ring_back.clone(),
-                            };
-                            let error = on_error(input_lost.clone(), input_xruns.clone());
-                            let again = waits.len() + 1 < INPUT_WAITS.len();
-                            input = open_input(config, buffer, (&choice, again), lent, measured.clone(), error).ok();
-                            if let Some((_, name, channels)) = &input {
-                                *input_opened.lock().unwrap_or_else(PoisonError::into_inner) = Some((name.clone(), *channels));
-                                break;
-                            }
-                            let Some(wait) = waits.next() else { break };
-                            // Closed meanwhile: no input to wait for.
-                            if closed.recv_timeout(std::time::Duration::from_secs(*wait)) != Err(mpsc::RecvTimeoutError::Timeout) {
-                                return;
+                        if config.inputs > 0 {
+                            while let Some(into_ring) = ring.take().or_else(|| ring_from.try_recv().ok()) {
+                                let lent = Lent {
+                                    ring: Some(into_ring),
+                                    back: ring_back.clone(),
+                                };
+                                let error = on_error(input_lost.clone(), input_xruns.clone());
+                                let again = waits.len() + 1 < INPUT_WAITS.len();
+                                input = open_input(config, buffer, (&choice, again), lent, measured.clone(), error).ok();
+                                if let Some((_, name, channels)) = &input {
+                                    *input_opened.lock().unwrap_or_else(PoisonError::into_inner) = Some((name.clone(), *channels));
+                                    break;
+                                }
+                                let Some(wait) = waits.next() else { break };
+                                // Closed meanwhile: no input to wait for.
+                                if closed.recv_timeout(std::time::Duration::from_secs(*wait)) != Err(mpsc::RecvTimeoutError::Timeout) {
+                                    return;
+                                }
                             }
                         }
                         no_input.store(config.inputs > 0 && input.is_none(), Relaxed);

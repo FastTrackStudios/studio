@@ -211,7 +211,13 @@ fn compare_with_export(name: &str, engine: crate::Engine) {
     let mut reference = old_support::both(&std::fs::read(song.join(&files[0].path)).unwrap());
     let latency = u64::from(engine.latency().unwrap());
     // Play alone ramps the master in. Check those frames too.
-    for (frame, pair) in reference.chunks_exact_mut(2).take(transport::DECLICK_FRAMES as usize).enumerate() {
+    for (frame, pair) in reference
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .take(transport::DECLICK_FRAMES as usize)
+        .enumerate()
+    {
         for sample in pair {
             *sample *= frame as f32 / transport::DECLICK_FRAMES as f32;
         }

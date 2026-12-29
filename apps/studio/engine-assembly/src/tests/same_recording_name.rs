@@ -99,7 +99,8 @@ fn a_song_opened_plays_its_own_recording_of_the_same_name() {
         .unwrap();
         engine.run(actions::Request::from_value(body).unwrap()).unwrap();
     };
-    let ways: [(&str, &dyn Fn(&Engine, &Path)); 2] = [("by hand", &by_hand), ("by the action", &by_action)];
+    type Open = fn(&Engine, &Path);
+    let ways: [(&str, Open); 2] = [("by hand", by_hand), ("by the action", by_action)];
     for (how, open) in ways {
         let engine = engine();
         open(&engine, &loud);

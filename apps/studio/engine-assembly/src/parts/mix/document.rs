@@ -202,174 +202,6 @@ fn level(previous: &mut ProjectState, now: &ProjectState) -> Option<(StripId, Mi
     previous.same_as(now).then_some((id, action))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use track::{Track, TrackId};
-
-    fn level(previous: &mut ProjectState, now: &ProjectState) -> Option<StripId> {
-        super::level(previous, now).map(|(id, _)| id)
-    }
-
-    #[test]
-    fn a_stale_print_does_not_replace_its_player_but_a_mute_needs_full_follow() {
-        let mut print = item::Item::new(item::ItemId(2), TrackId(2), audio_item::KIND, 0., 5.);
-        print.data.insert("freeze_post_fx".into(), item::KindValue::Flag(true));
-        print.data.insert("supplied_print".into(), item::KindValue::Flag(true));
-        let before = ProjectState::from_parts(
-            [Track::new(TrackId(1), "Kit"), Track::new(TrackId(2), "Print")],
-            [
-                item::Item::new(item::ItemId(1), TrackId(1), audio_item::KIND, 0., 1.),
-                print.clone(),
-            ],
-        );
-        let mut after = before.clone();
-        after.items.update_one(item::ItemId(1), |item| {
-            Some(item::Item {
-                position: 1.,
-                ..item.clone()
-            })
-        });
-        print.data.insert("print_stale".into(), item::KindValue::Flag(true));
-        after.items.restore(print.id, Some(print.clone()));
-        let mut pair = project::StepView {
-            before: before.into(),
-            after: after.into(),
-            writing: true,
-            undone: false,
-        };
-        assert_eq!(audio_tracks(&pair), Some([TrackId(1)].into_iter().collect()));
-        print.muted = true;
-        std::sync::Arc::make_mut(&mut pair.after).items.restore(print.id, Some(print));
-        assert_eq!(audio_tracks(&pair), None);
-    }
-
-    #[test]
-    fn replacing_the_selected_piece_of_the_same_print_keeps_its_player() {
-        let track = TrackId(1);
-        let slice = |id, source: &str| {
-            let mut item = item::Item::new(item::ItemId(id), track, audio_item::KIND, id as f64, 1.);
-            for flag in ["freeze_post_fx", "supplied_print"] {
-                item.data.insert(flag.into(), item::KindValue::Flag(true));
-            }
-            item.data.insert(audio_item::SOURCE.into(), item::KindValue::Text(source.into()));
-            item
-        };
-        let print = |ids: core::ops::RangeInclusive<u64>, source| {
-            ProjectState::from_parts([Track::new(track, "Kit")], ids.map(|n| slice(n, source)))
-        };
-        let mut pair = project::StepView {
-            before: print(1..=3, "kit.wav").into(),
-            after: print(2..=3, "kit.wav").into(),
-            writing: true,
-            undone: false,
-        };
-        assert_eq!(audio_tracks(&pair), Some([track].into_iter().collect()));
-        pair.after = print(4..=10, "kit.wav").into();
-        assert_eq!(audio_tracks(&pair), Some([track].into_iter().collect()));
-        pair.after = print(4..=10, "other.wav").into();
-        assert_eq!(audio_tracks(&pair), None);
-    }
-
-    #[test]
-    fn carried_item_envelopes_can_follow_a_slice_but_track_envelopes_cannot() {
-        use automation::{AutomationAction, Envelope, EnvelopeId, Target};
-        let track = TrackId(1);
-        let id = item::ItemId(1);
-        let before = ProjectState::from_parts([Track::new(track, "Kit")], [item::Item::new(id, track, audio_item::KIND, 0., 1.)]);
-        let moved = before
-            .apply(&item::ItemAction::MoveItem { id, track, position: 1. }.into())
-            .unwrap();
-        assert!(may_swap_players(&before, &moved));
-        let pair = |target: Target| project::StepView {
-            before: before.clone().into(),
-            after: moved
-                .apply(
-                    &AutomationAction::AddEnvelope {
-                        envelope: Envelope::new(EnvelopeId(1), target),
-                    }
-                    .into(),
-                )
-                .unwrap()
-                .into(),
-            undone: false,
-            writing: true,
-        };
-        assert_eq!(audio_tracks(&pair(Target::ItemVolume(id))), Some([track].into_iter().collect()));
-        assert_eq!(audio_tracks(&pair(Target::Volume(track))), None);
-    }
-
-    #[test]
-    fn movement_visits_only_the_destination_player_and_its_items() {
-        let one = TrackId(1);
-        let two = TrackId(2);
-        let song = ProjectState::from_parts(
-            [Track::new(one, "Kit"), Track::new(two, "Guide")],
-            (1..=25736).map(|n| item::Item::new(item::ItemId(n), if n == 1 { one } else { two }, audio_item::KIND, n as f64, 1.0)),
-        );
-        let mut previous = Last {
-            preview: None,
-            original: song.clone(),
-            frozen: None,
-            files: Default::default(),
-            by_track: ByTrack::new(&song),
-        };
-        let mut moved = song.clone();
-        moved.items.update_one(item::ItemId(1), |item| {
-            Some(item::Item {
-                position: 7.,
-                ..item.clone()
-            })
-        });
-        let (track, kind) = previous.moved(&moved).unwrap();
-        assert_eq!((track, kind), (one, audio_item::KIND));
-        assert_eq!(previous.by_track.on(&moved, track).map(|i| i.position).collect::<Vec<_>>(), [7.]);
-        assert_eq!(previous.moved(&song), Some((one, audio_item::KIND)));
-        moved.items.update_one(item::ItemId(1), |item| {
-            Some(item::Item {
-                track: two,
-                ..item.clone()
-            })
-        });
-        assert_eq!(previous.moved(&moved), None);
-    }
-
-    #[test]
-    fn only_a_single_fader_skips_the_players() {
-        let track = TrackId(1);
-        let song = ProjectState::from_parts([Track::new(track, "Kit")], []);
-        for id in [StripId::MASTER, track.into()] {
-            let moved = song.apply(&MixerAction::SetVolume { id, gain: 0.5 }.into()).unwrap();
-            assert!(!may_swap_players(&song, &moved));
-            assert!(!may_swap_players(&moved, &song));
-            use project::HistoryAction::{Redo, Undo};
-            let mut view = project::StepView {
-                before: song.clone().into(),
-                after: moved.clone().into(),
-                writing: true,
-                undone: false,
-            };
-            assert!(!crate::Engine::single_fader_step(&view, Undo));
-            view.writing = false;
-            assert!(crate::Engine::single_fader_step(&view, Undo));
-            assert!(!crate::Engine::single_fader_step(&view, Redo));
-            view.undone = true;
-            assert!(crate::Engine::single_fader_step(&view, Redo));
-            assert!(!crate::Engine::single_fader_step(&view, Undo));
-            let mut read = song.clone();
-            assert_eq!(level(&mut read, &moved), Some(id));
-            assert_eq!(level(&mut read, &song), Some(id));
-            let muted = moved.apply(&MixerAction::SetMute { id, muted: true }.into()).unwrap();
-            assert_eq!(level(&mut song.clone(), &muted), None);
-            let both = moved.apply(&MixerAction::SetPan { id, pan: 0.25 }.into()).unwrap();
-            view.after = both.clone().into();
-            assert!(!crate::Engine::single_fader_step(&view, Redo));
-            assert_eq!(level(&mut song.clone(), &both), None);
-            assert_eq!(level(&mut moved.clone(), &both), Some(id));
-        }
-    }
-}
-
 type Inputs = Vec<(TrackId, std::sync::Arc<item::PlayerPart>)>;
 
 fn player_inputs(
@@ -801,5 +633,173 @@ impl Mix {
         self.follow_sides(&target);
         tracing::debug!(target: "studio::edits", phase = "players updated", undo, "edit");
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use track::{Track, TrackId};
+
+    fn level(previous: &mut ProjectState, now: &ProjectState) -> Option<StripId> {
+        super::level(previous, now).map(|(id, _)| id)
+    }
+
+    #[test]
+    fn a_stale_print_does_not_replace_its_player_but_a_mute_needs_full_follow() {
+        let mut print = item::Item::new(item::ItemId(2), TrackId(2), audio_item::KIND, 0., 5.);
+        print.data.insert("freeze_post_fx".into(), item::KindValue::Flag(true));
+        print.data.insert("supplied_print".into(), item::KindValue::Flag(true));
+        let before = ProjectState::from_parts(
+            [Track::new(TrackId(1), "Kit"), Track::new(TrackId(2), "Print")],
+            [
+                item::Item::new(item::ItemId(1), TrackId(1), audio_item::KIND, 0., 1.),
+                print.clone(),
+            ],
+        );
+        let mut after = before.clone();
+        after.items.update_one(item::ItemId(1), |item| {
+            Some(item::Item {
+                position: 1.,
+                ..item.clone()
+            })
+        });
+        print.data.insert("print_stale".into(), item::KindValue::Flag(true));
+        after.items.restore(print.id, Some(print.clone()));
+        let mut pair = project::StepView {
+            before: before.into(),
+            after: after.into(),
+            writing: true,
+            undone: false,
+        };
+        assert_eq!(audio_tracks(&pair), Some([TrackId(1)].into_iter().collect()));
+        print.muted = true;
+        std::sync::Arc::make_mut(&mut pair.after).items.restore(print.id, Some(print));
+        assert_eq!(audio_tracks(&pair), None);
+    }
+
+    #[test]
+    fn replacing_the_selected_piece_of_the_same_print_keeps_its_player() {
+        let track = TrackId(1);
+        let slice = |id, source: &str| {
+            let mut item = item::Item::new(item::ItemId(id), track, audio_item::KIND, id as f64, 1.);
+            for flag in ["freeze_post_fx", "supplied_print"] {
+                item.data.insert(flag.into(), item::KindValue::Flag(true));
+            }
+            item.data.insert(audio_item::SOURCE.into(), item::KindValue::Text(source.into()));
+            item
+        };
+        let print = |ids: core::ops::RangeInclusive<u64>, source| {
+            ProjectState::from_parts([Track::new(track, "Kit")], ids.map(|n| slice(n, source)))
+        };
+        let mut pair = project::StepView {
+            before: print(1..=3, "kit.wav").into(),
+            after: print(2..=3, "kit.wav").into(),
+            writing: true,
+            undone: false,
+        };
+        assert_eq!(audio_tracks(&pair), Some([track].into_iter().collect()));
+        pair.after = print(4..=10, "kit.wav").into();
+        assert_eq!(audio_tracks(&pair), Some([track].into_iter().collect()));
+        pair.after = print(4..=10, "other.wav").into();
+        assert_eq!(audio_tracks(&pair), None);
+    }
+
+    #[test]
+    fn carried_item_envelopes_can_follow_a_slice_but_track_envelopes_cannot() {
+        use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+        let track = TrackId(1);
+        let id = item::ItemId(1);
+        let before = ProjectState::from_parts([Track::new(track, "Kit")], [item::Item::new(id, track, audio_item::KIND, 0., 1.)]);
+        let moved = before
+            .apply(&item::ItemAction::MoveItem { id, track, position: 1. }.into())
+            .unwrap();
+        assert!(may_swap_players(&before, &moved));
+        let pair = |target: Target| project::StepView {
+            before: before.clone().into(),
+            after: moved
+                .apply(
+                    &AutomationAction::AddEnvelope {
+                        envelope: Envelope::new(EnvelopeId(1), target),
+                    }
+                    .into(),
+                )
+                .unwrap()
+                .into(),
+            undone: false,
+            writing: true,
+        };
+        assert_eq!(audio_tracks(&pair(Target::ItemVolume(id))), Some([track].into_iter().collect()));
+        assert_eq!(audio_tracks(&pair(Target::Volume(track))), None);
+    }
+
+    #[test]
+    fn movement_visits_only_the_destination_player_and_its_items() {
+        let one = TrackId(1);
+        let two = TrackId(2);
+        let song = ProjectState::from_parts(
+            [Track::new(one, "Kit"), Track::new(two, "Guide")],
+            (1..=25736).map(|n| item::Item::new(item::ItemId(n), if n == 1 { one } else { two }, audio_item::KIND, n as f64, 1.0)),
+        );
+        let mut previous = Last {
+            preview: None,
+            original: song.clone(),
+            frozen: None,
+            files: Default::default(),
+            by_track: ByTrack::new(&song),
+        };
+        let mut moved = song.clone();
+        moved.items.update_one(item::ItemId(1), |item| {
+            Some(item::Item {
+                position: 7.,
+                ..item.clone()
+            })
+        });
+        let (track, kind) = previous.moved(&moved).unwrap();
+        assert_eq!((track, kind), (one, audio_item::KIND));
+        assert_eq!(previous.by_track.on(&moved, track).map(|i| i.position).collect::<Vec<_>>(), [7.]);
+        assert_eq!(previous.moved(&song), Some((one, audio_item::KIND)));
+        moved.items.update_one(item::ItemId(1), |item| {
+            Some(item::Item {
+                track: two,
+                ..item.clone()
+            })
+        });
+        assert_eq!(previous.moved(&moved), None);
+    }
+
+    #[test]
+    fn only_a_single_fader_skips_the_players() {
+        let track = TrackId(1);
+        let song = ProjectState::from_parts([Track::new(track, "Kit")], []);
+        for id in [StripId::MASTER, track.into()] {
+            let moved = song.apply(&MixerAction::SetVolume { id, gain: 0.5 }.into()).unwrap();
+            assert!(!may_swap_players(&song, &moved));
+            assert!(!may_swap_players(&moved, &song));
+            use project::HistoryAction::{Redo, Undo};
+            let mut view = project::StepView {
+                before: song.clone().into(),
+                after: moved.clone().into(),
+                writing: true,
+                undone: false,
+            };
+            assert!(!crate::Engine::single_fader_step(&view, Undo));
+            view.writing = false;
+            assert!(crate::Engine::single_fader_step(&view, Undo));
+            assert!(!crate::Engine::single_fader_step(&view, Redo));
+            view.undone = true;
+            assert!(crate::Engine::single_fader_step(&view, Redo));
+            assert!(!crate::Engine::single_fader_step(&view, Undo));
+            let mut read = song.clone();
+            assert_eq!(level(&mut read, &moved), Some(id));
+            assert_eq!(level(&mut read, &song), Some(id));
+            let muted = moved.apply(&MixerAction::SetMute { id, muted: true }.into()).unwrap();
+            assert_eq!(level(&mut song.clone(), &muted), None);
+            let both = moved.apply(&MixerAction::SetPan { id, pan: 0.25 }.into()).unwrap();
+            view.after = both.clone().into();
+            assert!(!crate::Engine::single_fader_step(&view, Redo));
+            assert_eq!(level(&mut song.clone(), &both), None);
+            assert_eq!(level(&mut moved.clone(), &both), Some(id));
+        }
     }
 }
