@@ -9,6 +9,9 @@ use time::{Block, SampleRate};
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 256;
+/// Blocks enough for a look at the readings to have run out, and one more
+/// with nobody looking.
+const PAST_A_LOOK: u64 = (dsp_core::audio::watched::look_frames(48_000.0) / FRAMES + 2) as u64;
 const FORMAT: Format = Format {
     max_frames: FRAMES,
     channels: 2,
@@ -278,12 +281,12 @@ fn a_reader_sees_the_key_the_loudness_and_the_bands_allocating_nothing() {
     assert_eq!(seen.band_reduction, [0.0; 6]);
     assert!(seen.threshold < -30.0, "a key this quiet pulls it down: {}", seen.threshold);
     let feeds = seen.feeds();
-    assert_eq!(feeds.len(), 19);
+    assert_eq!(feeds.len(), 20);
 
-    // Unread for a second it stops. A panel opened again isn't told what
+    // Unread for longer than a look lasts it stops. A panel opened again isn't told what
     // was so the last time: nothing, then what plays now.
     let meters = playing.controller.meters();
-    playing.tone(300, 1_000.0, [0.5; 2]);
+    playing.tone(PAST_A_LOOK, 1_000.0, [0.5; 2]);
     playing.tone(100, 1_000.0, [0.05; 2]);
     near(meters.readings().input_peak_db[0], -26.0, 0.1);
     for _ in 0..2 {
@@ -296,7 +299,7 @@ fn a_reader_sees_the_key_the_loudness_and_the_bands_allocating_nothing() {
         );
         assert!(again.input_mean.iter().all(|x| *x == -96.0));
         assert_eq!(again.threshold, -30.0, "as set");
-        assert_eq!(again.feeds().len(), 19);
+        assert_eq!(again.feeds().len(), 20);
     }
     playing.tone(8, 1_000.0, [0.05; 2]);
     let soon = reader.read();
@@ -318,6 +321,23 @@ fn a_reader_sees_the_key_the_loudness_and_the_bands_allocating_nothing() {
     assert!(seen.band_reduction[1] > 10.0, "{:?}", seen.band_reduction);
     assert_eq!(seen.band_reduction[3..], [0.0; 3], "unused");
     assert_eq!(banded.comp.latency(), 0);
+}
+
+/// How far it turns down now is among what it shows, for whoever reads that
+/// alone: a window or a page whose song plays on another computer.
+#[test]
+fn how_far_it_turns_down_is_among_its_feeds() {
+    let mut playing = Playing::new(&HARD);
+    let reader = playing.controller.reader();
+    let now = || {
+        let feeds = reader.read().feeds();
+        feeds.into_iter().find(|(name, _)| name == "gain_reduction").expect("how far").1
+    };
+    assert_eq!(now(), [0.0], "nothing played yet");
+    playing.tone(120, 1_000.0, [0.5; 2]);
+    let turned_down = now();
+    assert!(turned_down[0] < -3.0, "{turned_down:?}");
+    assert_eq!(turned_down, [-f64::from(playing.controller.meters().readings().gr_db)]);
 }
 
 /// One sample that is no number, or endless, is gone from the loudness

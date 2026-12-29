@@ -44,6 +44,9 @@ pub struct Places {
     pub home: launcher_home::Places,
     /// The folder Home opened, locked.
     pub locks: FolderLocks,
+    /// The song file Studio was started on that's in another song's folder,
+    /// for the first window to ask about (`own_song`).
+    pub asks: std::cell::RefCell<Option<PathBuf>>,
 }
 
 impl Places {
@@ -52,6 +55,7 @@ impl Places {
         Places {
             home: launcher_home::Places::of(config, data_dir, env),
             locks: FolderLocks::default(),
+            asks: std::cell::RefCell::default(),
         }
     }
 }
@@ -60,6 +64,16 @@ impl std::ops::Deref for Places {
     type Target = launcher_home::Places;
     fn deref(&self) -> &launcher_home::Places {
         &self.home
+    }
+}
+
+impl Places {
+    /// The song in `folder` is open: its folder is the one held, and it's
+    /// noted in the recent projects, which nothing waits for.
+    fn is_open(&self, folder: PathBuf) {
+        self.locks.is_open(&folder);
+        let (home, at) = (self.home.clone(), unix_ms());
+        self.locks.locks().noting.run(move || home.note(&folder, at));
     }
 }
 
@@ -77,7 +91,39 @@ struct Locks {
     /// The relay this Studio shares its session on: what a lock names.
     /// None: nothing shared, nothing locked (a test's hub).
     socket: Option<PathBuf>,
-    held: Option<(PathBuf, studio_assembly::FolderLock)>,
+    held: Option<Held>,
+    /// The folder of a song that's opening, while the one held is still the
+    /// open song's.
+    coming: Option<Held>,
+    letting_go: Behind,
+    noting: Behind,
+}
+
+type Held = (PathBuf, studio_assembly::FolderLock);
+
+/// What's left to do on the disk that no opening waits for (on a busy drive
+/// any of it takes seconds): one after another, on threads of their own.
+#[derive(Default)]
+struct Behind(Option<std::thread::JoinHandle<()>>);
+
+impl Behind {
+    fn run(&mut self, work: impl FnOnce() + Send + 'static) {
+        let before = std::mem::take(self);
+        let work = move || {
+            before.wait();
+            work();
+        };
+        match std::thread::Builder::new().name("behind".into()).spawn(work) {
+            Ok(thread) => self.0 = Some(thread),
+            Err(why) => tracing::warn!(%why, "no thread for what's left to do on the disk"),
+        }
+    }
+
+    fn wait(self) {
+        if let Some(thread) = self.0 {
+            let _ = thread.join();
+        }
+    }
 }
 
 impl std::fmt::Debug for FolderLocks {
@@ -115,7 +161,18 @@ impl FolderLocks {
 
     /// Nothing is held any more: Studio is closing.
     pub(crate) fn let_go(&self) {
-        self.locks().held = None;
+        let mut locks = self.locks();
+        (locks.held, locks.coming) = (None, None);
+        drop(locks);
+        self.settle();
+    }
+
+    /// Wait for what's still to be done on the disk.
+    pub fn settle(&self) {
+        let mut locks = self.locks();
+        let left = [std::mem::take(&mut locks.letting_go), std::mem::take(&mut locks.noting)];
+        drop(locks);
+        left.into_iter().for_each(Behind::wait);
     }
 
     /// The folder Home holds the lock on, if one.
@@ -130,6 +187,47 @@ impl FolderLocks {
     /// Another Studio on this machine has it open (the words, its process),
     /// or the lock can't be written.
     pub fn take(&self, folder: &Path) -> Result<(), String> {
+        self.claim(folder)?;
+        self.is_open(folder);
+        Ok(())
+    }
+
+    /// `open` the song in `folder`, locked first. Until
+    /// [`is_open`](Self::is_open) the song open before has its folder's lock
+    /// too, and keeps it if this one doesn't open.
+    ///
+    /// # Errors
+    ///
+    /// As [`take`](Self::take)'s, and `open`'s.
+    pub(crate) fn opening<T>(&self, folder: &Path, open: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        self.claim(folder)?;
+        let opened = open();
+        if opened.is_err() {
+            let coming = self.locks().coming.take();
+            drop(coming);
+        }
+        opened
+    }
+
+    /// The song in `folder` is the one open: the one before lets go of its.
+    pub(crate) fn is_open(&self, folder: &Path) {
+        let mut locks = self.locks();
+        if let Some(coming) = locks.coming.take_if(|(coming, _)| coming == folder)
+            && let Some(before) = locks.held.replace(coming)
+        {
+            locks.letting_go.run(move || drop(before));
+        }
+    }
+
+    /// The song open has no folder: the one before lets go of its.
+    fn has_no_folder(&self) {
+        let mut locks = self.locks();
+        if let Some(before) = locks.held.take() {
+            locks.letting_go.run(move || drop(before));
+        }
+    }
+
+    fn claim(&self, folder: &Path) -> Result<(), String> {
         let mut locks = self.locks();
         let Some(socket) = locks.socket.clone() else {
             return Ok(());
@@ -137,23 +235,42 @@ impl FolderLocks {
         if locks.held.as_ref().is_some_and(|(held, _)| held == folder) {
             return Ok(());
         }
+        // It may be this folder that's being let go of.
+        let left = (locks.coming.take(), std::mem::take(&mut locks.letting_go));
+        // The window asks which folder is held meanwhile.
+        drop(locks);
+        drop(left.0);
+        left.1.wait();
         launcher_home::drive::make(folder)?;
         match studio_assembly::claim_folder(folder, &socket).map_err(|why| format!("{}: {why}", folder.display()))? {
             studio_assembly::FolderClaim::Host(lock) => {
                 if let Some(dead) = &lock.took_over {
                     tracing::info!(folder = %folder.display(), pid = dead.pid, "took the folder over from a Studio that had stopped");
                 }
-                // The folder held before goes with its lock, here.
-                locks.held = Some((folder.to_path_buf(), lock));
+                self.locks().coming = Some((folder.to_path_buf(), lock));
                 Ok(())
             }
-            studio_assembly::FolderClaim::Join(holder) => Err(format!(
-                "{} is open in another Studio (process {}): open it there, or start Studio on it to join",
-                folder.display(),
-                holder.pid
-            )),
+            studio_assembly::FolderClaim::Join(host) => Err(is_elsewhere(folder, &host)),
         }
     }
+
+    /// Refused when another Studio on this machine has `folder` open: known
+    /// before anything here is left for it.
+    fn not_elsewhere(&self, folder: &Path) -> Result<(), String> {
+        let Some(ours) = self.locks().socket.clone() else { return Ok(()) };
+        match studio_assembly::folder_host(folder) {
+            Some(host) if host.socket != ours => Err(is_elsewhere(folder, &host)),
+            _ => Ok(()),
+        }
+    }
+}
+
+fn is_elsewhere(folder: &Path, host: &studio_assembly::FolderHost) -> String {
+    format!(
+        "{} is open in another Studio (process {}): open it there, or start Studio on it to join",
+        folder.display(),
+        host.pid
+    )
 }
 
 /// Ignition's tabs for a song of a set: the page, with where the playback
@@ -330,11 +447,14 @@ fn new_project_in(hub: &mut Hub, places: &Places, folder: PathBuf, now_ms: f64) 
     let span = tracing::info_span!("home.new_project", folder = tracing::field::Empty, ms = tracing::field::Empty).entered();
     let started = std::time::Instant::now();
     crate::machines::back_first(hub, places, now_ms)?;
-    tracing::info_span!("home.lock").in_scope(|| places.locks.take(&folder))?;
     leave_setlist(hub, now_ms);
-    tracing::info_span!("home.new_session").in_scope(|| hub.engine().new_session(&folder).map_err(|why| why.to_string()))?;
+    tracing::info_span!("home.new_session").in_scope(|| {
+        places
+            .locks
+            .opening(&folder, || hub.engine().new_session(&folder).map_err(|why| why.to_string()))
+    })?;
     tracing::info_span!("home.follow").in_scope(|| hub.follow(now_ms));
-    tracing::info_span!("home.note_recent").in_scope(|| places.note(&folder, unix_ms()));
+    places.is_open(folder.clone());
     span.record("folder", tracing::field::display(folder.display()));
     span.record("ms", started.elapsed().as_secs_f64() * 1e3);
     Ok(folder)
@@ -411,11 +531,12 @@ pub fn open_project(hub: &mut Hub, places: &std::rc::Rc<Places>, path: &Path, no
     let folder = path.parent().filter(|_| is_file("session")).unwrap_or(path).to_path_buf();
     crate::machines::back_first(hub, places, now_ms)?;
     if !import {
-        places.locks.take(&folder)?;
+        places.locks.not_elsewhere(&folder)?;
     }
     leave_setlist(hub, now_ms);
     let name = studio_engine::song_name(path);
-    let noted = (places.clone(), folder);
+    let locked = (!import).then(|| (places.locks.clone(), folder.clone()));
+    let places = places.clone();
     hub.open_song(
         &name,
         if import {
@@ -424,15 +545,43 @@ pub fn open_project(hub: &mut Hub, places: &std::rc::Rc<Places>, path: &Path, no
             loading::Opening::Session
         },
         path.to_path_buf(),
+        locked,
         Box::new(move |hub, now_ms| {
             hub.follow(now_ms);
             if import {
-                // An import has no session folder until its first save. Release
-                // the previous song only once the import has succeeded.
-                noted.0.locks.let_go();
+                // An import has no session folder until its first save.
+                places.locks.has_no_folder();
             } else {
-                noted.0.note(&noted.1, unix_ms());
+                places.is_open(folder);
             }
+            Ok(())
+        }),
+    )
+}
+
+/// Open the song file `text`, in another song's folder, as a song of its
+/// own: a copy in a new folder beside that one, its media where it is.
+///
+/// # Errors
+///
+/// As [`open_project`]'s.
+fn open_as_its_own_song(hub: &mut Hub, places: &std::rc::Rc<Places>, text: &Path, now_ms: f64) -> Result<(), String> {
+    let _span = tracing::info_span!("home.open_as_its_own_song", file = %text.display()).entered();
+    crate::machines::back_first(hub, places, now_ms)?;
+    let folder = studio_engine::folder_for(text);
+    leave_setlist(hub, now_ms);
+    let (picked, to, locks, places) = (text.to_path_buf(), folder.clone(), places.locks.clone(), places.clone());
+    hub.open_apart(
+        &studio_engine::song_name(text),
+        loading::Opening::Session,
+        move |engine| {
+            locks.opening(&to, || {
+                engine.open_as_its_own_song(&picked, &to).map(drop).map_err(|why| why.to_string())
+            })
+        },
+        Box::new(move |hub, now_ms| {
+            hub.follow(now_ms);
+            places.is_open(folder);
             Ok(())
         }),
     )
@@ -487,6 +636,26 @@ pub fn press_open(screen: &Screen, path: &str) {
     act(screen, Does::Open(path.to_owned()));
 }
 
+/// The song file at `path`, in another song's folder, opened as its own.
+pub(crate) fn press_open_as_its_own_song(screen: &Screen, path: &Path) {
+    let (Some(places), Some(hub)) = (screen.platform.home.clone(), screen.platform.hub.clone()) else {
+        return;
+    };
+    let opened = open_as_its_own_song(&mut hub.borrow_mut(), &places, path, (screen.platform.now_ms)());
+    shown_or_refused(screen, opened, PROJECT);
+}
+
+/// What a press did shown on its screenset, or why it couldn't.
+fn shown_or_refused(screen: &Screen, done: Result<(), String>, on: &'static str) {
+    match done {
+        Ok(()) => recall(screen, on),
+        Err(why) => {
+            let mut refused = screen.refused;
+            refused.set(Some(why));
+        }
+    }
+}
+
 /// The sessions a window's Open list offers: the recent ones still here,
 /// the latest first, each its title and folder. None without Home.
 pub fn recent_sessions(screen: &Screen) -> Vec<(String, String)> {
@@ -530,6 +699,14 @@ fn act(screen: &Screen, does: Does) {
     let (Some(places), Some(hub)) = (screen.platform.home.clone(), screen.platform.hub.clone()) else {
         return;
     };
+    // Another song's folder around it: which is wanted, before anything is left.
+    if let Does::Open(path) = &does
+        && let Some(asked) = crate::own_song::asked(Path::new(path))
+    {
+        let mut asking = screen.status.own_song;
+        asking.set(Some(asked));
+        return;
+    }
     // No room for it in the songs' folder (its drive away): asked where.
     if matches!(does, Does::NewProject) && crate::songs_drive::asks(screen, &places) {
         return;
@@ -563,13 +740,7 @@ fn act(screen: &Screen, does: Does) {
             return;
         }
     };
-    match done {
-        Ok(()) => recall(screen, on),
-        Err(why) => {
-            let mut refused = screen.refused;
-            refused.set(Some(why));
-        }
-    }
+    shown_or_refused(screen, done, on);
     span.record("ms", started.elapsed().as_secs_f64() * 1e3);
 }
 
@@ -1266,7 +1437,7 @@ pub fn LauncherPanel() -> Element {
         // What the stage is, in words: the paired venue's name.
         let venue = id.is_some().then(|| realtime_venue_name(&project));
         let no_set = song.is_none().then(|| rsx! { launcher_view::NoSetPanel {} });
-        let unlit = song.is_some() && !crate::lights_busk::has_lights(&project);
+        let lacks = song.as_ref().and_then(|_| crate::lights_busk::Lacks::of(&project));
         rsx! {
             if here && makes_its_own_show(at.read().app, shown.as_ref(), song.is_some()) {
                 RealtimeDefaults {}
@@ -1279,13 +1450,13 @@ pub fn LauncherPanel() -> Element {
                         div { "data-home-stage": "realtime", style: "position:absolute; inset:0;",
                             crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
                         }
-                    } else if let Some(id) = id.filter(|_| !unlit) {
+                    } else if let Some(id) = id.filter(|_| lacks.is_none()) {
                         StageMissing { id, name: realtime_venue_name(&project) }
-                    } else if !unlit {
-                        div { class: "gn-no-stage", "data-home-stage": "none", "No venue" }
+                    } else if lacks.is_none() {
+                        div { class: "gn-no-stage", "data-home-stage": "none", "{NO_VENUE_OF_ITS_RIG}" }
                     }
-                    if unlit {
-                        crate::lights_busk::AddLights {}
+                    if let Some(lacks) = lacks {
+                        crate::lights_busk::AddLights { lacks }
                     }
                 },
                 venue,
@@ -1324,6 +1495,48 @@ fn RealtimeDefaults() -> Element {
     let busk = use_context::<launcher_view::BuskShared>().0;
     use_hook(move || crate::lights_busk::realtime_defaults(&screen, busk));
     rsx! {}
+}
+
+/// What the stage says of a song that brings a rig of its own and no venue
+/// it hangs in: its lights play, and there's nowhere to draw them.
+const NO_VENUE_OF_ITS_RIG: &str = "This song's lights run on a rig of its own, with no venue to show it in.";
+
+/// The stage of a set's song whose file names no venue. Open here (`live`),
+/// it's as it is now: the venue it was given since, or the way to give it
+/// one; only looked at, how to come to that.
+#[component]
+fn SongStage(loading: bool, live: bool) -> Element {
+    let screen = try_use_context::<Screen>().filter(|_| live && !loading);
+    let Some(screen) = screen else {
+        let says = if loading {
+            "Loading…"
+        } else {
+            "This song has no venue. Stop what plays and open it here to give it one."
+        };
+        return rsx! {
+            div { class: "gn-no-stage", "data-home-stage": "none", "{says}" }
+        };
+    };
+    let project = screen.project.read();
+    let id = show_import::pairing::venue_of(&project);
+    if let Some((venue, universes)) = id.as_deref().and_then(crate::stage_pane::venue_named) {
+        return rsx! {
+            div { "data-home-stage": "", style: "position:absolute; inset:0;",
+                crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
+            }
+        };
+    }
+    match (crate::lights_busk::Lacks::of(&project), id) {
+        (Some(lacks), _) => rsx! {
+            crate::lights_busk::AddLights { lacks }
+        },
+        (None, Some(id)) => rsx! {
+            StageMissing { id, name: realtime_venue_name(&project) }
+        },
+        (None, None) => rsx! {
+            div { class: "gn-no-stage", "data-home-stage": "none", "{NO_VENUE_OF_ITS_RIG}" }
+        },
+    }
 }
 
 /// Realtime's stage when its venue can't be read: why, where the stage
@@ -1572,7 +1785,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, window: f64, live: bool
                     tab,
                     shows: read.shows.clone(),
                     feed: rsx! {
-                        div { class: "gn-no-stage", "data-home-stage": "none", if read.loading { "Loading…" } else { "No venue" } }
+                        SongStage { loading: read.loading, live }
                     },
                     wide,
                 }

@@ -151,9 +151,14 @@ impl App {
             self.does(action);
         }
         self.window.does(|screen| screen.toggle_panel("mixer")).expect("the mixer opens");
+        self.high(512.0);
+    }
+
+    /// The mixer made this high by hand.
+    fn high(&mut self, px: f32) {
         self.window.does(|screen| {
             let dock = screen.shown_dock().expect("a dock");
-            dock.edit(|space| space.set_edge_size(Side::Bottom, 512.0));
+            dock.edit(|space| space.set_edge_size(Side::Bottom, px));
         });
         self.frames(2);
     }
@@ -316,6 +321,39 @@ fn the_metronome_is_as_it_was_left_in_each_song() {
         !App::start(elsewhere.path(), Some(&shore)).clicks(),
         "never opened there: it plays as it is"
     );
+}
+
+/// A window opens small and is made big a moment later: what fitted the
+/// small one isn't what was left. A panel moved by hand stays as moved.
+#[test]
+fn a_window_made_bigger_has_its_panels_as_they_were_left() {
+    let computer = tempfile::tempdir().expect("a folder");
+    let mut app = App::start(computer.path(), None);
+    let song = app.new_song();
+    app.work();
+    app.quit();
+
+    let small = |app: &mut App| {
+        app.window.does(|screen| screen.measured((900.0, 500.0)));
+        app.frames(2);
+    };
+    let big = |app: &mut App| {
+        app.window.does(|screen| screen.measured((1600.0, 980.0)));
+        app.frames(2);
+    };
+    let mut app = App::start(computer.path(), Some(&song));
+    small(&mut app);
+    assert_eq!(app.mixer(), Some(340.0), "the arrangement keeps its room");
+    app.quit();
+    let mut app = App::start(computer.path(), Some(&song));
+    app.is_as_left();
+    small(&mut app);
+    big(&mut app);
+    app.is_as_left();
+    small(&mut app);
+    app.high(200.0);
+    big(&mut app);
+    assert_eq!(app.mixer(), Some(200.0), "as somebody made it");
 }
 
 #[test]

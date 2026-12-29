@@ -23,9 +23,9 @@ default = ["chart-pages", "session-pages", "signal-pages", "lights-pages"]
 # Chart and Lyrics: the engraver and the lyrics view.
 chart-pages = ["dep:notation-view", "dep:lyrics-view"]
 # Session, Mixer, Editor, FX: the desktop's arrangement and mixer.
-session-pages = ["dep:app-frame", "dep:elsewhere-view", "dep:media", "dep:progress-view-model", "dep:view-shell", "dep:session-touch", "dep:signal-view", "dep:eq-view", "dep:timeline", "dep:timeline-view-model", "dep:transport"]
+session-pages = ["dep:app-frame", "dep:elsewhere-view", "dep:media", "dep:progress-view-model", "dep:effect-panel", "dep:view-shell", "dep:session-touch", "dep:signal-view", "dep:eq-view", "dep:timeline", "dep:timeline-view-model", "dep:transport"]
 # Signal, Switches, Macros, Browser: Signal's pages over the rig's link.
-signal-pages = ["dep:signal-live-view", "dep:signal-performance"]
+signal-pages = ["dep:effect-panel", "dep:signal-live-view", "dep:signal-performance"]
 # Ignition, Looks, FX, Rig, Realtime: the Lights pages and the stage's frame.
 lights-pages = ["dep:ignition-pages"]
 # FastTrackStudio's own pages (apps/fasttrackstudio): Home, a set's songs, lineup and Send, People.
@@ -94,6 +94,8 @@ song-arrangement.workspace = true
 ignition-arrangement.workspace = true
 # Signal's tab: its pages over a rig in this page's AudioWorklet.
 signal-live-view = { workspace = true, optional = true }
+# Their effects' panels are told when less motion is wanted.
+effect-panel = { workspace = true, features = ["window"], optional = true }
 signal-performance = { workspace = true, optional = true }
 # The Session set's views: the desktop's arrangement and mixer over the song's session.
 view-shell = { workspace = true, optional = true }
@@ -155,4 +157,6 @@ sound-stream.workspace = true
 signal.workspace = true
 # The rig's page and the setlists over it, pressed with no screen.
 headless-window.workspace = true
+# An effect put on a track, to press in the mixer.
+mixer-view-model.workspace = true
 pollster.workspace = true

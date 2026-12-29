@@ -153,10 +153,21 @@ pub fn use_page_width(keeps_clear: bool) -> Signal<f64> {
 
 /// A finger is what points at this page (a phone, a tablet).
 pub fn touched() -> bool {
+    matches("(pointer: coarse)")
+}
+
+/// The person asked their system, or this browser, for less motion.
+pub fn less_motion() -> bool {
+    matches("(prefers-reduced-motion: reduce)")
+}
+
+/// Whether the media query `asked` holds for this page now.
+#[cfg_attr(not(target_arch = "wasm32"), expect(unused_variables, reason = "there's no browser to ask"))]
+fn matches(asked: &str) -> bool {
     #[cfg(target_arch = "wasm32")]
     {
         web_sys::window()
-            .and_then(|window| window.match_media("(pointer: coarse)").ok().flatten())
+            .and_then(|window| window.match_media(asked).ok().flatten())
             .is_some_and(|query| query.matches())
     }
     #[cfg(not(target_arch = "wasm32"))]

@@ -22,6 +22,8 @@ use std::time::Duration;
 use actions::Action;
 use dioxus::prelude::*;
 use media_bay::{Scan, disk};
+use mixer_view_model::hit::Drag;
+use mixer_view_model::rides::Rides;
 
 use crate::screen::Screen;
 
@@ -30,15 +32,18 @@ const LOOK_AGAIN: Duration = Duration::from_secs(5);
 /// How often it checks whether a look has finished.
 const POLL: Duration = Duration::from_millis(200);
 
+type RenameResult = (String, String, Result<(), disk::DiskError>);
+type DeleteResult = (String, Result<(), disk::DiskError>);
+
 /// What the media bay asked of the disk and hasn't heard back from.
 #[derive(Default)]
 struct Asked {
     /// A look, and the files it was asked about.
     scan: Option<(Receiver<Scan>, Vec<String>)>,
     /// Renames (from, to), and what each came to.
-    renames: Vec<Receiver<(String, String, Result<(), disk::DiskError>)>>,
+    renames: Vec<Receiver<RenameResult>>,
     /// Files put aside, and what each came to.
-    deletes: Vec<Receiver<Vec<(String, Result<(), disk::DiskError>)>>>,
+    deletes: Vec<Receiver<Vec<DeleteResult>>>,
 }
 
 /// The engine's media store and the session's folder, when this window has
@@ -259,9 +264,33 @@ pub(crate) fn FxBayHere() -> Element {
 #[component]
 pub(crate) fn RoutingMatrixHere() -> Element {
     let screen: Screen = use_context();
-    let project = screen.project.read().clone();
+    // The sends as they're heard, a tenth of a second at a time: its cells
+    // are drawn with the rest of the matrix.
+    let (song, playhead) = (screen.project, screen.playhead);
+    let rides = use_memo(move || Rides::of(&song.read()));
+    let tenth = use_memo(move || (f64::from(playhead()) * 10.0).floor() / 10.0);
+    // Theirs alone: a fader's ride is no reason to draw it again.
+    let riding = use_memo(move || {
+        let mut now = rides.read().at(tenth());
+        now.retain(|ride| matches!(ride.on.1, Drag::Send(_)));
+        now
+    });
+    let project = mixer_view_model::rides::sends_heard(&song.read(), &riding.read());
     let running = screen.clone();
-    let execute = move |actions: Vec<Action>| running.run_actions(actions);
+    let execute = move |actions: Vec<Action>| {
+        let own = |action: Action| match action {
+            Action::Routing(set) => match mixer_view_model::rides::typed(&riding.peek(), set.clone().into()) {
+                mixer_view_model::Edit::Project(project::ProjectAction::Routing(set)) => Action::Routing(set),
+                _ => Action::Routing(set),
+            },
+            other => other,
+        };
+        let actions: Vec<Action> = actions.into_iter().map(own).collect();
+        let ridden = matches!(&actions[..], [one] if one.project().is_some_and(|one| running.rides_a_send(&one)));
+        if !ridden {
+            running.run_actions(actions);
+        }
+    };
     rsx! {
         routing_matrix::RoutingMatrix { project, execute }
     }

@@ -127,6 +127,9 @@ pub(crate) struct Tail {
     past: VecDeque<Moment>,
     /// How many moments there have been.
     heard: u64,
+    /// Whether the sound that was runs off into the distance. Without, only
+    /// the one there is now is shown.
+    pub runs_off: bool,
 }
 
 impl Tail {
@@ -140,6 +143,7 @@ impl Tail {
             told: 0,
             past: VecDeque::new(),
             heard: 0,
+            runs_off: true,
         }
     }
 
@@ -303,7 +307,8 @@ impl Tail {
             .flat_map(|k| {
                 let age = if k == 0 { 0.0 } else { ridge_s(k, shown) };
                 let at = t - age * 1000.0;
-                let moment = self.past.iter().find(|m| m.at <= at).filter(|m| at - m.at < 400.0 + 200.0 * age);
+                let shows = k == 0 || self.runs_off;
+                let moment = (self.past.iter().find(|m| m.at <= at)).filter(|m| shows && at - m.at < 400.0 + 200.0 * age);
                 let ring = &ring;
                 (0..POINTS).map(move |p| {
                     let level = moment.map_or(f64::NEG_INFINITY, |m| m.levels[p]) - 60.0 * age / ring[p];
@@ -531,6 +536,24 @@ mod tests {
         for k in &far {
             assert!(row(*k)[110] < row(*k)[10], "the highs die first");
         }
+    }
+
+    #[test]
+    fn a_sound_that_does_not_run_off_is_shown_while_it_is_there() {
+        let mut tail = Tail::new();
+        tail.hear("tail_curve", &[4.0; 128], 0.0, 1.0);
+        let mut hear = |frame: u32, level: f64, runs_off: bool| {
+            tail.runs_off = runs_off;
+            tail.hear("spectrum_wet", &[level; 128], f64::from(frame) * 16.0, 1.0).unwrap()
+        };
+        let mut past = Vec::new();
+        for frame in 0..60 {
+            past = hear(frame, -30.0, false);
+        }
+        assert!(past[..POINTS].iter().all(|h| *h > 0.2), "what there is now");
+        assert!(past[POINTS..].iter().all(|h| *h == 0.0), "nothing of what was");
+        // Wanted again, it is all there.
+        assert!(hear(60, -30.0, true)[POINTS..].iter().any(|h| *h > 0.2));
     }
 
     #[test]

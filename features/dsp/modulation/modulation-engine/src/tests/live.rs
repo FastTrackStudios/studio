@@ -12,6 +12,9 @@ use transport::{Timeline, TimelineEvent};
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 480;
+/// Blocks enough for a look at the readings to have run out, and one more
+/// with nobody looking.
+const PAST_A_LOOK: u32 = dsp_core::audio::watched::look_frames(48_000.0) / FRAMES + 2;
 const FORMAT: Format = Format {
     max_frames: FRAMES,
     channels: 2,
@@ -98,8 +101,8 @@ fn nothing_is_noted_while_nobody_looks() {
     assert!(!played.modulation.live.is_watched());
     let mut played = played.looked();
     assert!(played.reader.read().loud[0] > 0.0);
-    // Nobody looks for a second.
-    for _ in 0..110 {
+    // Nobody looks for longer than a look lasts.
+    for _ in 0..PAST_A_LOOK {
         played.play(0.5, true);
     }
     assert!(!played.modulation.live.is_watched());

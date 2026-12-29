@@ -1734,7 +1734,6 @@ pub fn ArrangementView(
                                 _ => std::sync::Arc::new(crate::tcp::row_targets(
                                     &look,
                                     &tracks[*i],
-                                    *i as u32,
                                     row_h,
                                     depths[*i],
                                     tracks[*i].selected,
@@ -1748,7 +1747,7 @@ pub fn ArrangementView(
                             tracks[*i].id,
                             *top,
                             *height,
-                            std::sync::Arc::new(crate::tcp::row_targets(&look, &tracks[*i], *i as u32, row_h, 0, false, false)),
+                            std::sync::Arc::new(crate::tcp::row_targets(&look, &tracks[*i], row_h, 0, false, false)),
                         )),
                     },
                     ArrangeRowKind::EnvelopeLane { .. } => None,
@@ -3340,18 +3339,24 @@ pub fn ArrangementView(
                     {name_field}
                     HitGuide { x:hit_guide, left:row_w }
                     LaneTip { tip:lane_tip, drafting }
+                    // Over the layers after it (the lanes' cursor covers them
+                    // all), and its presses its own: they went to the hits
+                    // under it, and no button here could be pressed.
                     if let Some(mut settings)=hit_quantize && settings.read().open && !selection.read().ids.is_empty() {
-                        div { style:"position:absolute; top:32px; left:{row_w}px; display:flex; gap:6px; padding:6px; background:#191d25; color:white;",
+                        div { "data-quantise-bar": "",
+                            style:"position:absolute; z-index:5; top:32px; left:{row_w}px; display:flex; gap:6px; padding:6px; background:#191d25; color:white; cursor:default;",
+                            onmousedown:move |evt:MouseEvent| evt.stop_propagation(),
+                            ondoubleclick:move |evt:MouseEvent| evt.stop_propagation(),
                             "Quantize"
                             for grid in [4u32,8,12,16,24,32] {
-                                button { style: if settings.read().grid==grid {"background:#2563eb;color:white"} else {""},
+                                button { "data-quantise-grid":"{grid}", style: if settings.read().grid==grid {"background:#2563eb;color:white"} else {""},
                                     onclick:move |_| settings.write().grid=grid, "1/{grid}" }
                             }
                             for percent in [50,75,90,100] {
-                                button { style: if (settings.read().strength*100.).round() as i32==percent {"background:#2563eb;color:white"} else {""},
+                                button { "data-quantise-strength":"{percent}", style: if (settings.read().strength*100.).round() as i32==percent {"background:#2563eb;color:white"} else {""},
                                     onclick:move |_| settings.write().strength=f64::from(percent)/100., "{percent}%" }
                             }
-                            button { onclick:move |_| settings.write().open=false, "×" }
+                            button { "data-quantise-close":"", onclick:move |_| settings.write().open=false, "×" }
                         }
                     }
                     // The cursor the tool under the pointer shows, over the lanes.

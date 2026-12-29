@@ -556,48 +556,112 @@ impl State {
     }
 }
 
-// The offline engines dominate working memory. Recheck headroom before
-// starting each additional song. The ordered stereo copy is built only
-// after the last engine has been dropped.
-fn parallelism() -> usize {
+/// The most songs of an album that render at the same time.
+const SONGS_AT_ONCE: usize = 3;
+/// What one song's render needs beside the open song, MiB: its offline
+/// engine, its decoders and its finished stereo samples (1.8 GB measured for
+/// a song of four minutes with a full mix).
+const SONG_MIB: usize = 2048;
+
+/// The computer's memory, MiB.
+#[derive(Clone, Copy)]
+struct Memory {
+    /// All of it.
+    total: usize,
+    /// What programs can still have without the system swapping.
+    available: usize,
+}
+
+impl Memory {
+    /// From what Linux tells in `/proc/meminfo`.
+    fn of(meminfo: &str) -> Option<Memory> {
+        let mib = |name: &str| {
+            let line = meminfo.lines().find_map(|line| line.strip_prefix(name))?;
+            Some(line.split_whitespace().next()?.parse::<usize>().ok()? / 1024)
+        };
+        Some(Memory {
+            total: mib("MemTotal:")?,
+            available: mib("MemAvailable:")?,
+        })
+    }
+
+    /// What stays free for everything else: an eighth of the memory, from
+    /// 2 GB on a small computer to 8 GB on a large one.
+    fn reserve(self) -> usize {
+        (self.total / 8).clamp(2048, 8192)
+    }
+}
+
+/// How many songs render at the same time: what the cores carry (fewer when
+/// the computer is busy already), as long as the memory left over holds them.
+/// It isn't asked how much Session holds itself: with a big song open that is
+/// gigabytes, and the album rendered one song at a time beside 100 GB free.
+fn songs_at_once(cpus: usize, load: f32, memory: Option<Memory>) -> usize {
+    let cores = if load > cpus as f32 * 0.75 { cpus / 16 } else { cpus / 6 };
+    let room = memory.map_or(SONGS_AT_ONCE, |memory| memory.available.saturating_sub(memory.reserve()) / SONG_MIB);
+    cores.min(room).clamp(1, SONGS_AT_ONCE)
+}
+
+/// Whether one more song may render beside how many do. How busy the computer
+/// is with other things is read now, before any does; the memory left, each
+/// time it's asked. A song that's rendering has taken its part of that and
+/// counts again, so where memory is short fewer render, never too many.
+fn places() -> impl Fn(usize) -> bool {
     let cpus = std::thread::available_parallelism().map_or(1, usize::from);
     let load = std::fs::read_to_string("/proc/loadavg")
         .ok()
         .and_then(|s| s.split_whitespace().next()?.parse::<f32>().ok())
         .unwrap_or(0.);
-    let rss = std::fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|s| {
-            s.lines()
-                .find(|l| l.starts_with("VmRSS:"))?
-                .split_whitespace()
-                .nth(1)?
-                .parse::<usize>()
-                .ok()
-        })
-        .unwrap_or(0)
-        / 1024;
-    let available = std::fs::read_to_string("/proc/meminfo")
-        .ok()
-        .and_then(|s| {
-            s.lines()
-                .find(|l| l.starts_with("MemAvailable:"))?
-                .split_whitespace()
-                .nth(1)?
-                .parse::<usize>()
-                .ok()
-        })
-        .unwrap_or(6 * 1024 * 1024)
-        / 1024;
-    let lanes = if load > cpus as f32 * 0.75 { cpus / 16 } else { cpus / 6 };
-    // Allow room for the offline graph, decoder and completed stereo
-    // samples for each worker, in addition to the resident cache.
-    const WORKER_MIB: usize = 1430;
-    lanes
-        .min(3)
-        .min(available / WORKER_MIB)
-        .min(5650usize.saturating_sub(rss) / WORKER_MIB)
-        .max(1)
+    move |rendering| {
+        let memory = std::fs::read_to_string("/proc/meminfo").ok().and_then(|text| Memory::of(&text));
+        rendering < songs_at_once(cpus, load, memory)
+    }
+}
+
+/// Each of `songs` through `render`, on a thread of its own, as long as `room`
+/// lets one more begin beside those rendering (one always may). A song that's
+/// done leaves its place to the next at once, however long another takes.
+/// After a refusal none begins, and it's the answer once the others are done.
+fn in_free_places<S: Send>(
+    songs: impl IntoIterator<Item = S>,
+    room: impl Fn(usize) -> bool,
+    render: impl Fn(S) -> Result<(), String> + Sync,
+) -> Result<(), String> {
+    let mut songs = songs.into_iter().peekable();
+    let (tell, done) = std::sync::mpsc::channel();
+    let render = &render;
+    std::thread::scope(|scope| {
+        let (mut rendering, mut result) = (0, Ok(()));
+        loop {
+            while result.is_ok()
+                && (rendering == 0 || (songs.peek().is_some() && room(rendering)))
+                && let Some(song) = songs.next()
+            {
+                rendering += 1;
+                let tell = tell.clone();
+                scope.spawn(move || {
+                    let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| render(song)));
+                    // Heard till the last has told.
+                    let _ = tell.send(ended.unwrap_or_else(|_| Err("album worker stopped".into())));
+                });
+            }
+            if rendering == 0 {
+                return result;
+            }
+            let ended = done.recv().expect("one that renders tells when it's done");
+            rendering -= 1;
+            result = result.and(ended);
+            // Full offline engines leave large free pages in glibc's
+            // thread arenas. Return them before the next song is sized up
+            // or the contiguous delivery buffer is allocated.
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
+            // SAFETY: malloc_trim is thread-safe and takes only a
+            // padding size. No pointers or ownership cross the FFI.
+            unsafe {
+                libc::malloc_trim(0);
+            }
+        }
+    })
 }
 
 impl Album {
@@ -839,33 +903,7 @@ impl Album {
                     held.cache.push(song);
                     Ok(())
                 };
-                // Check memory between batches, when it excludes the previous
-                // engines. Otherwise one busy worker counts against the next
-                // budget twice and the rest of the set renders in series.
-                let mut jobs = sources.into_iter();
-                while jobs.len() != 0 {
-                    let count = parallelism().min(jobs.len());
-                    std::thread::scope(|scope| {
-                        let handles = jobs
-                            .by_ref()
-                            .take(count)
-                            .map(|song| scope.spawn(move || worker(song)))
-                            .collect::<Vec<_>>();
-                        for handle in handles {
-                            handle.join().map_err(|_| "album worker stopped")??;
-                        }
-                        Ok::<_, String>(())
-                    })?;
-                    // Full offline engines leave large free pages in glibc's
-                    // thread arenas. Return them before sizing the next batch
-                    // or allocating the contiguous delivery buffer.
-                    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-                    // SAFETY: malloc_trim is thread-safe and takes only a
-                    // padding size. No pointers or ownership cross the FFI.
-                    unsafe {
-                        libc::malloc_trim(0);
-                    }
-                }
+                in_free_places(sources, places(), worker)?;
                 let finished = state.lock().unwrap().cache.clone();
                 let mut prepared = Prepared::default();
                 let total = finished.iter().map(|c| c.samples.len()).sum::<usize>()
@@ -1146,6 +1184,74 @@ mod tests {
         third.append(track, RATE, &mut cache).unwrap();
         assert!(!third.tracks[0].stats.reused);
         assert!((third.tracks[0].stats.loudness.integrated_lufs - first.tracks[0].stats.loudness.integrated_lufs + 6.).abs() < 0.1);
+    }
+
+    #[test]
+    fn as_many_songs_render_at_once_as_the_computer_has_cores_and_memory_for() {
+        let gb = |total: usize, available: usize| {
+            Some(Memory {
+                total: total * 1024,
+                available: available * 1024,
+            })
+        };
+        // A big computer with a big song open: nothing says "one at a time".
+        assert_eq!(songs_at_once(32, 2., gb(186, 138)), 3);
+        assert_eq!(songs_at_once(32, 80., gb(186, 138)), 2, "busy already");
+        // Not much left: what fits beside the reserve, and one always.
+        assert_eq!(songs_at_once(32, 2., gb(186, 12)), 2);
+        assert_eq!(songs_at_once(32, 2., gb(186, 3)), 1);
+        // A laptop: its cores decide first, then its memory.
+        assert_eq!(songs_at_once(8, 1., gb(16, 12)), 1);
+        assert_eq!(songs_at_once(12, 1., gb(16, 10)), 2);
+        assert_eq!(songs_at_once(12, 1., gb(8, 4)), 1);
+        // Where the memory can't be read (a Mac), the cores alone.
+        assert_eq!(songs_at_once(12, 0., None), 2);
+
+        let read = Memory::of("MemTotal:       195948544 kB\nMemFree: 1 kB\nMemAvailable:   144703488 kB\n").expect("both lines");
+        assert_eq!((read.total, read.available), (191356, 141312));
+        assert!(Memory::of("MemTotal: 1 kB").is_none());
+    }
+
+    /// Songs rendered in batches: a place stood free until the longest song of
+    /// its batch was done, 40 s of a two minute preparation.
+    #[test]
+    fn a_song_that_is_done_leaves_its_place_to_the_next_at_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let (third_begins, third) = std::sync::mpsc::channel();
+        let third = Mutex::new(third);
+        let (rendering, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let render = |song: u32| {
+            most.fetch_max(rendering.fetch_add(1, SeqCst) + 1, SeqCst);
+            match song {
+                // The long one: it goes on until the third has begun.
+                1 => third
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(std::time::Duration::from_secs(20))
+                    .map_err(|_| "the third waits for the first".to_string())?,
+                3 => third_begins.send(()).unwrap(),
+                _ => {}
+            }
+            rendering.fetch_sub(1, SeqCst);
+            Ok(())
+        };
+        assert_eq!(in_free_places(1..=5, |rendering| rendering < 2, render), Ok(()));
+        assert_eq!(most.load(SeqCst), 2, "never more than there's room for");
+
+        // Without room for a second they go one by one, and after a refusal
+        // none begins.
+        let begun = Mutex::new(Vec::new());
+        let refused = in_free_places(
+            1..=4,
+            |_| false,
+            |song| {
+                begun.lock().unwrap().push(song);
+                if song == 2 { Err("no".into()) } else { Ok(()) }
+            },
+        );
+        assert_eq!((refused, begun.into_inner().unwrap()), (Err("no".into()), vec![1, 2]));
+        let panics = in_free_places([()], |_| true, |()| panic!("a song that can't be read"));
+        assert_eq!(panics, Err("album worker stopped".into()));
     }
 
     #[test]

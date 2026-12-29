@@ -12,6 +12,8 @@
 //! ([`SessionLeader`], the engine's `Leader`), and Ignition goes where it's
 //! then told. Unjoined, a press is done at home.
 
+pub mod beside;
+
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,7 +39,7 @@ const TICK: Duration = Duration::from_millis(10);
 pub const PORT: u16 = 47_711;
 /// A follower's own peer on the coordinator's relay: its process's, so
 /// two followers never share one.
-fn follower_peer() -> PeerId {
+pub(crate) fn follower_peer() -> PeerId {
     PeerId(1_000 + u64::from(std::process::id()))
 }
 
@@ -116,6 +118,37 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
         section: follower::section_at(spans, seconds).map(str::to_owned),
         looping,
         nth: follower::nth_at(spans, seconds),
+    }
+}
+
+/// The side that's followed: it says where its engine is to whoever joined
+/// its carrier, and does what they ask.
+struct Publisher {
+    link: ShowHost,
+    sections: Sections,
+}
+
+impl Publisher {
+    fn on(carrier: carrier::CarrierRef) -> Publisher {
+        Publisher {
+            link: ShowHost::new(carrier),
+            sections: Sections::default(),
+        }
+    }
+
+    /// What was asked done and where `engine` is said, at `now`. Whether
+    /// anyone follows.
+    fn step(&mut self, engine: &Engine, now: f64) -> bool {
+        for ask in self.link.poll(now) {
+            if !engine.is_led() {
+                do_asked(engine, ask);
+            }
+        }
+        let followed = self.link.followers() > 0;
+        if followed {
+            self.link.publish(cue_of(engine, now, &mut self.sections), now);
+        }
+        followed
     }
 }
 
@@ -203,13 +236,12 @@ pub fn host(engine: Arc<Engine>, file: PathBuf, port: u16, setting: Option<Strin
             let state = || control.status.lock().unwrap_or_else(PoisonError::into_inner);
             let mut active = None;
             let mut acknowledge: Option<mpsc::Sender<Result<(), String>>> = None;
-            let mut sections = Sections::default();
             loop {
                 if enabled && active.is_none() {
                     match studio_assembly::lights_link(&control.file, port, show_link::HOST) {
                         Ok(link) => {
-                            let host = ShowHost::new(link.carrier.clone());
-                            active = Some((link, host));
+                            let publisher = Publisher::on(link.carrier.clone());
+                            active = Some((link, publisher));
                             let mut current = state();
                             current.listening = true;
                             current.problem = None;
@@ -220,16 +252,8 @@ pub fn host(engine: Arc<Engine>, file: PathBuf, port: u16, setting: Option<Strin
                 if let Some(done) = acknowledge.take() {
                     drop(done.send(Ok(())));
                 }
-                if let Some((link, host)) = &mut active {
-                    let now = clock();
-                    for ask in host.poll(now) {
-                        if !engine.is_led() {
-                            do_asked(&engine, ask);
-                        }
-                    }
-                    if host.followers() > 0 {
-                        host.publish(cue_of(&engine, now, &mut sections), now);
-                    }
+                if let Some((link, publisher)) = &mut active {
+                    publisher.step(&engine, clock());
                     state().peers = link
                         .relay
                         .peers()
@@ -286,12 +310,7 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
     let dial = studio_assembly::dial_lights(&address, follower_peer().0, pass)
         .map_err(|why| format!("following the session at {address}: {why}"))?;
     eprintln!("ignition: following the session at {address}");
-    let (asks, asked) = mpsc::channel();
-    let leader = Arc::new(SessionLeader {
-        asks: Mutex::new(asks),
-        joined: AtomicBool::new(false),
-        by_hand: AtomicBool::new(false),
-    });
+    let (leader, asked) = SessionLeader::new();
     engine.set_leader(Some(leader.clone()));
     std::thread::Builder::new()
         .name("show follow".into())
@@ -326,14 +345,11 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
                 let status = link.sync(now, None);
                 let followed = link.followed(now);
                 let led = match &followed {
-                    Some(followed) if !leader.by_hand() || matches!(status, SyncStatus::Up { .. }) => {
-                        STEERING.with(|on| on.set(true));
-                        let led = set.led(open_set(&engine).as_deref(), followed, now, |setlist, from| {
+                    Some(followed) if !leader.by_hand() || matches!(status, SyncStatus::Up { .. }) => steering(|| {
+                        set.led(open_set(&engine).as_deref(), followed, now, |setlist, from| {
                             open_as_led(&engine, setlist, from)
-                        });
-                        STEERING.with(|on| on.set(false));
-                        led
-                    }
+                        })
+                    }),
                     _ => true,
                 };
                 leader.stands(matches!(status, SyncStatus::Up { .. }) && led);
@@ -361,10 +377,10 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
                     was = status.kind();
                 }
                 if let Some(followed) = followed.filter(|_| led && !leader.by_hand()) {
-                    STEERING.with(|on| on.set(true));
-                    steer(&engine, &mut chaser, &followed, matches!(status, SyncStatus::Up { .. }), now);
-                    go_round(&engine, &mut round, &followed);
-                    STEERING.with(|on| on.set(false));
+                    steering(|| {
+                        steer(&engine, &mut chaser, &followed, matches!(status, SyncStatus::Up { .. }), now);
+                        go_round(&engine, &mut round, &followed);
+                    });
                 }
                 std::thread::sleep(TICK);
             }
@@ -548,6 +564,14 @@ thread_local! {
     static STEERING: Cell<bool> = const { Cell::new(false) };
 }
 
+/// `moves` made by the follower itself: no presses to send.
+fn steering<T>(moves: impl FnOnce() -> T) -> T {
+    STEERING.with(|on| on.set(true));
+    let done = moves();
+    STEERING.with(|on| on.set(false));
+    done
+}
+
 /// Where Ignition's presses go while it follows Session: asked there over
 /// the show link (by the follow thread, which owns the link). Not its own
 /// steering, and not while unjoined: those are done at home.
@@ -561,6 +585,17 @@ struct SessionLeader {
 }
 
 impl SessionLeader {
+    /// Not joined yet, and where the presses it takes arrive.
+    fn new() -> (Arc<SessionLeader>, mpsc::Receiver<Ask>) {
+        let (asks, asked) = mpsc::channel();
+        let leader = SessionLeader {
+            asks: Mutex::new(asks),
+            joined: AtomicBool::new(false),
+            by_hand: AtomicBool::new(false),
+        };
+        (Arc::new(leader), asked)
+    }
+
     /// Whether Session is `joined` now.
     fn stands(&self, joined: bool) {
         self.joined.store(joined, Ordering::Relaxed);
@@ -794,19 +829,12 @@ mod tests {
     /// last heard steers no more until Session is back.
     #[test]
     fn a_press_with_session_gone_runs_this_device_by_hand_until_it_is_back() {
-        let (asks, asked) = mpsc::channel();
-        let leader = SessionLeader {
-            asks: Mutex::new(asks),
-            joined: AtomicBool::new(false),
-            by_hand: AtomicBool::new(false),
-        };
+        let (leader, asked) = SessionLeader::new();
         leader.stands(true);
         assert!(leader.send(Some(Ask::Stop)).is_some(), "joined: asked of Session");
         leader.stands(false);
         assert!(!leader.by_hand(), "it carries on by itself while nothing is pressed");
-        STEERING.with(|on| on.set(true));
-        assert!(leader.send(Some(Ask::Play)).is_none());
-        STEERING.with(|on| on.set(false));
+        assert!(steering(|| leader.send(Some(Ask::Play))).is_none());
         assert!(!leader.by_hand(), "its own steering is no press");
         assert!(leader.send(Some(Ask::Stop)).is_none(), "done here");
         assert!(leader.by_hand());

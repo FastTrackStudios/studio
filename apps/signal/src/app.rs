@@ -501,6 +501,19 @@ fn window(host: HostRef, size: (u32, u32)) {
     );
 }
 
+/// The system's file dialog over the window: `asked` has the file once it's
+/// picked.
+#[cfg(not(target_os = "ios"))]
+fn ask_file(asked: signal_live_view::FileAsked) {
+    let dialog = rfd::AsyncFileDialog::new().add_filter(asked.kind, &[asked.kind]).pick_file();
+    spawn(async move {
+        if let Some(file) = dialog.await {
+            let fits = asked.plays(&file.read().await);
+            (asked.chosen)(fits.map(|()| file.path().to_path_buf()));
+        }
+    });
+}
+
 /// The window: Signal at the window's width (its surface over its scale).
 #[component]
 fn Window(host: HostRef, width: f64) -> Element {
@@ -540,8 +553,14 @@ fn Window(host: HostRef, width: f64) -> Element {
             }
         });
     }
+    // A file of the player's own for a block whose file is missing (a phone
+    // has no dialog here).
+    #[cfg(not(target_os = "ios"))]
+    use_context_provider(|| signal_live_view::AskFile(Callback::new(ask_file)));
     // An effect panel's key held as the window loses the keyboard is let go.
     let mut focus = effect_panel::window::use_window_focus();
+    // The panels and the opening screen move less when the system says so.
+    effect_panel::window::use_less_motion(use_hook(studio_assembly::less_motion));
     dioxus_native::use_window_event(move |event, _| match event {
         dioxus_native::winit::event::WindowEvent::Focused(has) => focus.set(effect_panel::window::WindowFocus(*has)),
         dioxus_native::winit::event::WindowEvent::SurfaceResized(size) => surface.set(f64::from(size.width)),

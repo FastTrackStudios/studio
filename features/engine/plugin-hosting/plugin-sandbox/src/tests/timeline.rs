@@ -143,13 +143,18 @@ fn every_run_crosses_and_a_missed_block_is_a_jump_to_where_the_song_is() {
     while heard.lock().unwrap().len() < 4 {
         std::hint::spin_loop();
     }
-    // Caught up by block 4, which the child hears at the song's place.
-    for n in 4..200 {
+    // Once caught up, the child hears a block at the song's place. Those
+    // before it are dry and don't wait: they're given time, not a number of
+    // tries.
+    let started = std::time::Instant::now();
+    let caught_up = || heard.lock().unwrap().iter().any(|(start, ..)| *start >= 4 * u64::from(FRAMES));
+    let mut n = 4;
+    while !caught_up() && started.elapsed() < Duration::from_secs(5) {
         run(&mut rig, n, &[]);
-        if heard.lock().unwrap().iter().any(|(start, ..)| *start >= 4 * u64::from(FRAMES)) {
-            break;
-        }
+        n += 1;
+        std::thread::yield_now();
     }
+    assert!(caught_up(), "the child never caught up");
     stop.store(true, Ordering::Release);
     child.join().unwrap();
     let heard = heard.lock().unwrap().clone();

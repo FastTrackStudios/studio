@@ -27,6 +27,7 @@ mod library;
 mod lights;
 #[cfg(feature = "showcase")]
 mod lights_link;
+mod long;
 mod midi_editor;
 mod midi_point;
 mod missing_media;
@@ -36,6 +37,7 @@ mod old_live_doc;
 mod old_session_sync;
 mod open_over;
 mod overlap;
+mod own_song;
 #[cfg(feature = "showcase")]
 mod phone;
 mod progress;

@@ -381,6 +381,28 @@ fn notes_typed_are_kept_when_the_sheet_is_put_away_and_a_segue_at_once() {
     assert_eq!(person.entry(2).notes, "Low and slow");
 }
 
+/// A field of the "number" kind has room for no line of text in the app's
+/// window: what was typed was kept, but never seen.
+#[test]
+fn a_songs_tempo_is_seen_as_its_typed_and_kept() {
+    let mut person = Person::on(PHONE, Some(evening()));
+    person.press("[data-set-edit=\"2\"]");
+    person.press("[data-set-editor] [data-set-field=Tempo]");
+    let mut shows = |digit: &str| {
+        person.window.key("End", person.at);
+        for _ in 0..6 {
+            person.window.key("Backspace", person.at);
+        }
+        person.typed(digit);
+        person.window.pixels()
+    };
+    assert!(shows("8") != shows("1"), "the digit typed is drawn");
+    shows("96");
+    person.window.key("Enter", person.at);
+    person.settle();
+    assert_eq!(person.played(2).tempo, Some(96.0));
+}
+
 #[test]
 fn an_entry_moves_and_is_taken_out_from_its_sheet() {
     let mut person = Person::on(PHONE, Some(evening()));
@@ -465,6 +487,39 @@ fn ignition_changes_another_set_over_the_show_and_opens_a_song_of_it() {
         assert!(!person.has("[data-home-set-over]"));
         assert!(person.has("[data-home-set-open=Morning]"), "{size:?}: its set, on the song");
     }
+}
+
+/// The page of a set that isn't in the shelf it's given.
+#[component]
+fn Looking() -> Element {
+    let given = use_context::<Shelf>();
+    let shelf = use_signal(|| given);
+    let act = use_callback(|_: Change| {});
+    use_context_provider(|| Editing { shelf: shelf.into(), act });
+    let (home, order) = (use_signal(Launcher::default), use_signal(|| None));
+    rsx! {
+        crate::pages::set_over::SetOver { id: SetlistId("not-there".into()), home, order, phone: false, on_press: |_| {}, on_close: |()| {} }
+    }
+}
+
+/// A set looked at before the setlists are read is on its way; one that
+/// isn't among them doesn't read.
+#[test]
+fn a_set_looked_at_is_being_read_until_the_setlists_are() {
+    let says = |shelf: Shelf| {
+        let mut window = Headless::new(VirtualDom::new(Looking).with_root_context(shelf), LAPTOP, 0.0);
+        window.settle(400.0);
+        window
+            .tree()
+            .elements
+            .iter()
+            .map(|element| element.text.clone())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let (before, after) = (says(Shelf::default()), says(shelf(&store())));
+    assert!(before.contains("Reading the setlist"), "{before}");
+    assert!(after.contains("This setlist doesn't read"), "{after}");
 }
 
 #[test]

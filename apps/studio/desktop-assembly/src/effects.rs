@@ -406,6 +406,11 @@ pub fn routed(
         sandbox: None,
         purpose: plugin_host::Purpose::Mix,
     });
+    // Off this thread: a temporary folder can hold any number of files.
+    // Without the thread they stay for the next start.
+    let _ = std::thread::Builder::new()
+        .name("sandbox leftovers".into())
+        .spawn(|| plugin_sandbox::remove_leftovers(&regions_folder()));
     let sandbox = plugin_sandbox::SandboxHost::new(plugin_sandbox::Setup {
         launch: Arc::new(plugin_sandbox::launch::Program {
             program,
@@ -922,7 +927,11 @@ fn built_in(
                 .map_err(|why| failed(why.to_string()))?;
             made!(pair, collect)
         }
-        "drum-trigger" => made!(drum_trigger_engine::Trigger::new(making.rate, making.max_frames), latency_collect),
+        "drum-trigger" => {
+            let (controller, processor) = drum_trigger_engine::Trigger::new(making.rate, making.max_frames);
+            let feeds = read_by_panel(controller.reader(), drum_trigger_engine::Reader::feeds);
+            made!((controller, processor), latency_collect, fed_by feeds)
+        }
         "nam" => {
             let (controller, processor) = nam_engine::NeuralAmp::new(making.rate, making.max_frames);
             // None chosen yet: its sound goes through it.

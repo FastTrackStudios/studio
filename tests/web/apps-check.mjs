@@ -52,7 +52,7 @@ const APPS = [
     overview: ["Overview", "Teams", "Chart", "Lyrics"],
     view: ["Session", "Mixer", "Editor"],
     // On a phone and a tablet the same set is a thumb's pages (session-touch).
-    touch: ["Play", "Mixer", "Arrange", "Takes"],
+    touch: ["Play", "Mixer", "Arrange"],
     // Session's is the arrangement over the mixer, the Editor's the arrangement alone.
     shows: (tab) => `[...document.querySelectorAll("[data-session-view=${{ Session: "Session", Mixer: "Mixer" }[tab] ?? "Arrangement"}] canvas")].some((c) => c.width > 0)`,
   },
@@ -276,6 +276,36 @@ async function run() {
     await js(`history.back()`);
     const further = await here(first);
     check(`${tag}: Back after a reload goes on to ${first}`, !!further, further ?? (await js(`location.href`)));
+  };
+
+  // The desktop's mixer in a browser: the song's name over it, the master's
+  // strip, and an effect put on a track, which opens beside the mixer.
+  const effectWalk = async (app, tag) => {
+    check(`${tag}: the song's name stands over its pages`, !!(await js(`document.querySelector("[data-strip-title]")?.innerText`)));
+    check(`${tag}: the mixer has the master's strip`, await js(`!!document.querySelector("[data-master] canvas")`));
+    // The last strip there's room for: what opens takes its place.
+    const strip = await js(`(() => {
+      const room = document.querySelector("[data-master]").getBoundingClientRect().left + 1;
+      const add = [...document.querySelectorAll("[data-fx-add^=Track]")].filter((e) => e.getBoundingClientRect().right <= room).at(-1);
+      add.click();
+      return add.dataset.fxAdd;
+    })()`);
+    const row = await until(`(() => { const e = [...document.querySelectorAll("*")].find((e) => !e.children.length && e.textContent.trim() === "Compressor"); const r = e?.getBoundingClientRect(); return r?.width && [r.x + r.width / 2, r.y + r.height / 2]; })()`, 5000);
+    if (row) for (const type of ["mousePressed", "mouseReleased"]) await page("Input.dispatchMouseEvent", { type, x: row[0], y: row[1], button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
+    const shown = `document.querySelector("[data-effect-window]")`;
+    check(`${tag}: an effect put on a track opens`, (await until(`${shown}?.innerText.includes("Threshold")`, 8000)) === true, row ? "" : "no list of effects");
+    const edges = await js(`[document.querySelector("[data-session-view]")?.getBoundingClientRect().right, ${shown}?.getBoundingClientRect().left]`);
+    check(`${tag}: beside the mixer, not over it`, edges[0] <= edges[1], edges.join(" "));
+    const [left, right, room] = (await until(`(() => {
+      const at = document.querySelector(${JSON.stringify(`[data-fx-add="${strip}"]`)})?.getBoundingClientRect();
+      const room = document.querySelector("[data-master]").getBoundingClientRect().left + 1;
+      return at && at.left >= 0 && at.right <= room && [at.left, at.right, room];
+    })()`, 3000)) || [];
+    check(`${tag}: its strip still in view`, right <= room, `${strip} ${left} ${right} of ${room}`);
+    await wait(400);
+    await shot(`${app.name}-desktop-effect`);
+    await press("[data-effect-window] [data-touch=shut]");
+    check(`${tag}: and is put away`, (await until(`!${shown}`, 3000)) === true);
   };
 
   // Run before the page's own code: `ear()` is the peak of what reaches the
@@ -663,15 +693,12 @@ async function run() {
     await wait(300);
     await shot(`${app.name}-${label}-arrange`);
 
-    await go("Takes", "[data-session-touch=Record] [data-touch-arm]");
-    await tap("[data-touch-arm=Vox] [data-touch=arm]");
-    check(`${tag}: a track arms`, (await until(`document.querySelector("[data-touch-arm=Vox] [data-touch=arm]").getAttribute("aria-pressed") === "true"`, 3000)) === true);
+    // Undo from another page than the one the steps were made on: the mute, then the whole drag.
     await tap("[data-touch=undo]");
-    check(`${tag}: Undo takes it back`, (await until(`document.querySelector("[data-touch-arm=Vox] [data-touch=arm]").getAttribute("aria-pressed") === "false"`, 3000)) === true);
-    await shot(`${app.name}-${label}-takes`);
-    await tap("[data-touch=undo]"); // the mute
-    await tap("[data-touch=undo]"); // the whole drag
     await go("Mixer", "[data-session-touch=Mixer] [data-touch-strip]");
+    check(`${tag}: Undo takes the mute back`, (await until(`${strip}?.querySelector("[data-touch=mute]").getAttribute("aria-pressed") === "false"`, 3000)) === true);
+    await tap("[data-touch=undo]");
+    await until(`${strip}?.querySelector("[data-touch-fader]").dataset.touchFader === ${JSON.stringify(was)}`, 3000);
     check(`${tag}: a drag is one step of undo`, (await level()) === was, `${await level()} dB`);
     // The set, from the song's name.
     await tap("[data-touch=songs]");
@@ -737,6 +764,7 @@ async function run() {
               await wait(400);
             }
             await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
+            if (app.name === "session" && tab === "Mixer") await effectWalk(app, tag);
           }
         }
 

@@ -8,6 +8,7 @@ use transport::{TransportAction, TransportState};
 use crate::{
     code::{Code, CodeError},
     desk::{self, Answer, Ask, News, Peaks, Say},
+    effects::{Looks, Packed, Reading},
     heard::Far,
     machines::{GOOD_FOR, Listed, Machines, Rights, shown},
 };
@@ -212,6 +213,106 @@ fn a_meter_moves_with_the_sound() {
     let second = far.meters(Some(2_000));
     assert_eq!(second.tracks.iter().collect::<Vec<_>>(), [(&TrackId(1), &level(0.5))]);
     assert_eq!(far.meters(None).master, Levels::default(), "nothing is heard, so nothing is shown");
+}
+
+#[test]
+fn what_an_effect_shows_comes_near_enough_to_draw_and_small() {
+    let line = |points: usize| -> Vec<f64> { (0..points).map(|n| -90.0 + 80.0 * (n as f64 * 0.07).sin()).collect() };
+    let mut spectrum = line(480);
+    (spectrum[3], spectrum[4]) = (f64::NEG_INFINITY, f64::INFINITY);
+    let feeds = vec![
+        ("input".to_owned(), vec![-6.3, f64::NEG_INFINITY]),
+        ("spectrum".to_owned(), spectrum),
+        ("beats".to_owned(), (0..480).map(|n| f64::from(n % 3)).collect()),
+        ("nothing".to_owned(), vec![]),
+        // Times, levels and numbers side by side; -1 is a row that isn't there.
+        (
+            "repeats".to_owned(),
+            [[0.0, 0.0, 7.0, 0.0], [1_003.0, -37.4, 1.0, 2.0], [-1.0, -120.0, 0.0, 0.0]].concat(),
+        ),
+    ];
+    let bytes = desk::told(&Answer::Effects(Reading {
+        clock: 9,
+        effects: vec![(7, Some(Packed::of(&feeds))), (8, None)],
+    }));
+    assert!(bytes.len() < 2_100, "{} bytes", bytes.len());
+    let Answer::Effects(reading) = desk::hear_told(&bytes).unwrap() else {
+        panic!("what effects show")
+    };
+    let [(7, Some(shown)), (8, None)] = &reading.effects[..] else {
+        panic!("both, in turn: {reading:?}")
+    };
+    let shown = shown.clone().unpacked();
+    let near = |name: &str, within: f64| {
+        let of = |feeds: &[(String, Vec<f64>)]| feeds.iter().find(|(there, _)| there == name).unwrap().1.clone();
+        let (sent, came) = (of(&feeds), of(&shown));
+        assert_eq!(sent.len(), came.len(), "{name}");
+        for (sent, came) in sent.into_iter().zip(came) {
+            let same = sent == came || (sent - came).abs() <= within * sent.abs();
+            assert!(same, "{name}: {sent} came as {came}");
+        }
+    };
+    near("input", 1e-6);
+    near("spectrum", 1.0 / 256.0);
+    near("beats", 0.0);
+    near("nothing", 0.0);
+    near("repeats", 1.0 / 256.0);
+}
+
+fn reading(clock: u64, effects: &[(u64, Option<f64>)]) -> Option<Reading> {
+    let packed = |level: f64| Packed::of(&[("input".to_owned(), vec![level])]);
+    Some(Reading {
+        clock,
+        effects: effects.iter().map(|(slot, level)| (*slot, level.map(packed))).collect(),
+    })
+}
+
+#[test]
+fn effects_are_asked_about_only_while_theyre_looked_at_and_one_question_at_a_time() {
+    let mut looks = Looks::default();
+    assert_eq!(looks.look(7, 0), Some(vec![7]));
+    assert_eq!((looks.look(9, 10), looks.look(7, 9_000)), (None, None), "it hasn't answered");
+    looks.hear(reading(0, &[(7, None)]));
+    assert_eq!(looks.look(9, 9_001), Some(vec![7, 9]), "both in one question");
+    looks.hear(reading(0, &[]));
+    assert_eq!(looks.look(9, 9_500), None, "not so soon");
+    assert_eq!(looks.look(9, 30_000), Some(vec![9]), "the other's window is closed");
+    // An answer to it all that comes late does nothing to the one that's gone.
+    looks.hear(reading(0, &[(7, Some(-3.0)), (9, None)]));
+    assert_eq!(looks.shown(7, None), None);
+    assert_eq!(looks.look(9, 5), Some(vec![9]), "the device was opened again and counts afresh");
+}
+
+#[test]
+fn a_home_that_doesnt_say_is_left_alone() {
+    let mut looks = Looks::default();
+    looks.look(7, 0).unwrap();
+    looks.hear(None);
+    assert_eq!((looks.look(7, 2_400), looks.look(7, 48_000)), (None, None));
+    looks.starts_again();
+    assert_eq!(
+        looks.look(7, 48_001),
+        Some(vec![7]),
+        "another line, and perhaps it's up to date now"
+    );
+    looks.hear(None);
+    assert_eq!(looks.look(7, 300_000), Some(vec![7]), "or one answer was lost");
+}
+
+#[test]
+fn what_an_effect_shows_moves_with_the_sound() {
+    let mut looks = Looks::default();
+    let level = |feeds: Option<Vec<(String, Vec<f64>)>>| feeds.map(|feeds| feeds[0].1[0]);
+    for (n, (clock, shows)) in [(1_000, Some(-10.0)), (3_400, Some(-20.0)), (5_800, None)].into_iter().enumerate() {
+        looks.look(7, n as u64 * 2_400).unwrap();
+        looks.hear(reading(clock, &[(7, shows)]));
+    }
+    assert_eq!(level(looks.shown(7, Some(999))), None);
+    assert_eq!(level(looks.shown(7, Some(3_399))), Some(-10.0));
+    assert_eq!(level(looks.shown(7, Some(3_400))), Some(-20.0));
+    assert_eq!(level(looks.shown(7, Some(3_401))), Some(-20.0), "until the next is heard");
+    assert_eq!(level(looks.shown(7, None)), None, "it's silent there: how it ended");
+    assert_eq!(looks.shown(8, None), None);
 }
 
 /// A page from before it could follow a song opened anew hears of another

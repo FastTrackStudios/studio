@@ -339,3 +339,30 @@ fn a_renders_folder_is_chosen_in_the_folder_chooser() {
         "another folder in the form"
     );
 }
+
+/// The seconds a render starts and ends at are seen as they're typed: a
+/// field of the "number" kind has room for no line of text in this window.
+#[test]
+fn the_seconds_to_render_are_seen_as_they_are_typed() {
+    use super::common::{Room, engine};
+    use super::toolbars::drawn::{click, drawn};
+    use dioxus::prelude::*;
+
+    let mut room = Room::new(engine(), 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let (mut window, screen) = drawn((1600, 1000), cody, "Session");
+    let mut sheet = screen.render_sheet;
+    window.in_runtime(|| sheet.set(RenderSheet::default().opened()));
+    window.settle(100.0);
+    click(&mut window, "[data-choice=Start\u{a0}/\u{a0}end]", 200.0);
+    for (field, at) in [("[data-render-start]", 300.0), ("[data-render-end]", 900.0)] {
+        let (_, _, _, high) = window.find(field).expect("its field");
+        assert!(high > 20.0, "{field} has room for a line of text: {high}");
+        click(&mut window, field, at);
+        let empty = window.pixels();
+        window.key("4", at + 200.0);
+        window.settle(at + 300.0);
+        assert_ne!(window.pixels(), empty, "{field} shows what is typed");
+    }
+}

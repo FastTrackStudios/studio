@@ -162,6 +162,31 @@ pub fn TouchSession(
     }
 }
 
+/// Effect `effect` of `strip` by itself, `width` logical px wide, for a host
+/// whose mixer is another page: its name leads to all of the strip. Over
+/// [`Touch`], and gone (`on_close`) when it's closed or its strip is taken away.
+#[component]
+pub fn EffectWindow(strip: StripId, effect: effect_chains::BlockId, width: f64, on_close: Callback<()>) -> Element {
+    let within = use_signal(|| Some(Inside::Effect(strip, effect)));
+    use_context_provider(|| Within(within));
+    use_effect(move || {
+        if within().is_none() {
+            on_close.call(());
+        }
+    });
+    rsx! {
+        style { {STYLE} }
+        div { class: "st alone", "data-effect-window": "",
+            match within() {
+                Some(Inside::Effect(strip, id)) => rsx! { effect::EffectPage { key: "{id.0}", strip, id, width } },
+                Some(Inside::Strip(id)) => rsx! { strip::StripPage { key: "{id:?}", id, width } },
+                None => rsx! {},
+            }
+            button { class: "shut", "data-touch": "shut", aria_label: "Close", onclick: move |_| on_close.call(()), Icon { name: I::Close, size: 22 } }
+        }
+    }
+}
+
 /// The song: which of the set, its key, tempo and meter where it is now.
 /// Its name lists the set.
 #[component]
@@ -193,10 +218,13 @@ fn Head() -> Element {
 
 /// What plays now, over the foot of every page without a transport of its
 /// own: undo, the section (press it for the song's places), a marker, and
-/// play, all under the thumb.
+/// play, all under the thumb. An [`EffectWindow`]'s host has its own.
 #[component]
 fn NowBar() -> Element {
     let touch = use_context::<Touch>();
+    if try_use_context::<play::Place>().is_none() {
+        return rsx! {};
+    }
     let playing = (touch.playing)();
     rsx! {
         div { class: "st-nowbar",

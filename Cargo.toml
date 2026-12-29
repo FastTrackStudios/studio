@@ -145,6 +145,7 @@ comping = { path = "features/project/comping/comping" }
 comping-dsp = { path = "features/project/comping/comping-dsp" }
 components = { path = "features/ui/kit/components" }
 browser = { path = "features/ui/kit/browser" }
+connected-drives = { path = "features/places/drives/connected-drives" }
 control-surface = { path = "features/control/control-surfaces/control-surface" }
 cradle-mix = { path = "features/instruments/drums/cradle-mix" }
 curve = { path = "features/project/automation/curve" }
@@ -260,6 +261,7 @@ audio-session-fake = { path = "features/platform/audio-session/audio-session-fak
 audio-session-ios = { path = "features/platform/audio-session/audio-session-ios" }
 audio-session-none = { path = "features/platform/audio-session/audio-session-none" }
 crash-report = { path = "features/platform/crash-report/crash-report" }
+system-motion = { path = "features/platform/motion/system-motion" }
 library-bundle = { path = "features/setlists/library/library-bundle" }
 lighting-item-preview = { path = "features/items/lighting-cues/lighting-item-preview" }
 lighting-lane = { path = "features/items/lighting-cues/lighting-lane" }

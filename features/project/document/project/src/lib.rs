@@ -54,6 +54,7 @@ mod building;
 mod edits;
 mod in_beats;
 pub mod lanes;
+mod new_tracks;
 mod on_beats;
 mod outline;
 mod parts;
@@ -406,13 +407,15 @@ impl ProjectState {
 
 impl ProjectState {
     /// Where the song ends, in seconds: `render::song_end`, the latest of
-    /// where its last item ends (muted ones too), its last marker and its
-    /// last region's end, or an `=END` marker; 0 with none of them. A
+    /// where its last item heard ends ([`items_end`](Self::items_end): muted
+    /// ones too, not a take left on a lane that doesn't play), its last
+    /// marker and its last region's end, or an `=END` marker; 0 with none of
+    /// them. A
     /// whole-song render runs from 0 to here. (The old engine counted
     /// items only, `engine-listen/src/mix_measure.rs:954` at `6985ad98f`,
     /// so a song of markers alone rendered nothing.)
     pub fn end(&self) -> f64 {
-        render::song_end(self.items.all().iter().map(Item::end).fold(0.0, f64::max), &self.marks)
+        render::song_end(self.items_end(), &self.marks)
     }
 
     /// How many frames a whole-song render is at `rate`: [`end`](Self::end)
