@@ -313,7 +313,9 @@ impl Apart {
                 actions: vec![step],
                 answer: Value::Null,
             }),
-            None => self.prepared(&song, edit).map_or_else(|| self.engine.work_out(song, edit, &stop), Ok),
+            None => self
+                .prepared(&song, edit)
+                .map_or_else(|| self.engine.work_out(song, edit, &stop), Ok),
         };
         let worked = studio_engine::worked_out(
             last,

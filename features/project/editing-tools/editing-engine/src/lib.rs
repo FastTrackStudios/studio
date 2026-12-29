@@ -1245,7 +1245,6 @@ impl Editor for EditingEngine {
     }
 }
 
-/// A request's name as it is sent (`quantize_events`).
 /// What `request` is shown as while it's worked out: what it does, and of
 /// which tracks (`Hits, Drums`).
 fn label(song: &Song, request: &EditRequest) -> String {

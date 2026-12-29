@@ -204,7 +204,11 @@ impl Engine {
             // A computed edit: worked out against the project and its media,
             // applied as one step, answered with what it came to.
             Action::Edit(_) | Action::Arrange(_) => {
-                let worked = worked_out(action, || self.project.state(), |song| self.work_out(song, action, &Stop::default()))?;
+                let worked = worked_out(
+                    action,
+                    || self.project.state(),
+                    |song| self.work_out(song, action, &Stop::default()),
+                )?;
                 if !worked.actions.is_empty() {
                     unless_compared(&self.project.state(), &worked.actions)?;
                     self.project.execute_all(worked.actions).map_err(Refusal::from)?;
@@ -444,7 +448,9 @@ impl Engine {
         };
         served_here(action)?;
         let song = song_of(project.clone());
-        let outcome = Traced(self.edits(stop)).edit(song.clone(), edit.clone()).map_err(actions::Refusal::Edit)?;
+        let outcome = Traced(self.edits(stop))
+            .edit(song.clone(), edit.clone())
+            .map_err(actions::Refusal::Edit)?;
         let mut actions = outcome_actions(&outcome);
         if matches!(edit, editing::EditRequest::Level { .. }) {
             actions.extend(editing_engine::levels::level_actions(&project, &song, &outcome.levels).map_err(actions::Refusal::Edit)?);
@@ -471,7 +477,12 @@ impl Engine {
     pub fn read_edit(&self, project: ProjectState, action: &actions::Action) -> Result<serde_json::Value, actions::Refusal> {
         use editing::Editor as _;
         let query = match action {
-            actions::Action::ArrangeRead(query) => return self.arranger(&Stop::default()).arrange_read(&project, query).map_err(actions::Refusal::Arrange),
+            actions::Action::ArrangeRead(query) => {
+                return self
+                    .arranger(&Stop::default())
+                    .arrange_read(&project, query)
+                    .map_err(actions::Refusal::Arrange);
+            }
             actions::Action::EditRead(query) => query,
             other => {
                 return Err(actions::ActionError::NotServed {
