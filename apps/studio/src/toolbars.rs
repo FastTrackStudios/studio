@@ -383,6 +383,7 @@ fn ModePicker(screen: crate::screen::ScreenHandle) -> Element {
                 }
             }
             if open() {
+                components::OnTop { on_close: move |()| open.set(false) }
                 div {
                     "data-mode-list": "",
                     style: "position:absolute; top:100%; left:0; z-index:41; min-width:132px; display:flex; flex-direction:column; padding:4px; \

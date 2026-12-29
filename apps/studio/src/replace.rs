@@ -562,6 +562,7 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
     rsx! {
         div {style:"position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center;color:#eee;font-size:13px;",
             onkeydown:move|e|{e.stop_propagation();if e.key().to_string()=="Escape"{open.set(None);}},
+            components::OnTop {on_close:move |()|open.set(None)}
             div {style:"background:#181a20;border:1px solid #414651;border-radius:8px;padding:20px;width:660px;max-width:90vw;max-height:84vh;display:flex;flex-direction:column;gap:12px;",
                 strong{style:"font-size:17px;","Replace with ours · Preview"}
                 if !review(){

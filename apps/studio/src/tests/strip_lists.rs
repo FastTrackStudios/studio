@@ -43,7 +43,7 @@ fn mixing() -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
 }
 
 /// Cody's window, `size` big, with the mixer shown over `song`, every folder open.
-fn mixing_over(song: ProjectState, size: (u32, u32)) -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
+pub(super) fn mixing_over(song: ProjectState, size: (u32, u32)) -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
     let engine = engine();
     engine.project.execute_all(song.building_actions()).expect("the song builds");
     let mut room = Room::new(engine, 0);
@@ -61,7 +61,7 @@ fn mixing_over(song: ProjectState, size: (u32, u32)) -> (Room, Rc<RefCell<Studio
     (room, cody, window, screen)
 }
 
-fn settle(window: &mut Headless, at_ms: f64) {
+pub(super) fn settle(window: &mut Headless, at_ms: f64) {
     for frame in 0..4 {
         window.settle(at_ms + f64::from(frame) * 16.0);
         let _ = window.pixels();
@@ -85,7 +85,7 @@ fn press(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
 
 /// [`press`], as a mouse does it: the button is let go a moment later, with
 /// the list already open.
-fn press_by_mouse(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
+pub(super) fn press_by_mouse(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
     let input = PointerInput::Place {
         at: Target::parse(target).expect("a target"),
     };

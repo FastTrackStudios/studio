@@ -992,8 +992,13 @@ fn FloatView(float: dock_model::dockspace::Float) -> Element {
         }
     });
     use_context_provider(|| Floating(close));
+    // In front till something beside it is pressed: until then a key that
+    // edits isn't meant for what's under it.
+    let over = try_use_context::<keyboard_focus::Over>();
+    let front = use_hook(move || over.map(|over| std::rc::Rc::new(over.window())));
     rsx! {
         div {
+            onmousedown: move |_| if let Some(front) = &front { front.press() },
             style: "position:absolute; left:{b.x}px; top:{b.y}px; width:{b.w}px; height:{b.h}px; \
                     display:flex; flex-direction:column; background:{tokens::SHEET}; \
                     border:1px solid {tokens::RULE}; border-radius:8px; overflow:hidden; \
@@ -1144,6 +1149,15 @@ fn PhoneBody(space: Dockspace, portrait: bool) -> Element {
     }
 }
 
+/// Drawn in what opens over the window: its keys that edit are for that
+/// alone, and Escape shuts it.
+#[component]
+fn OnTop(on_close: EventHandler<()>) -> Element {
+    let over = try_use_context::<keyboard_focus::Over>();
+    use_hook(move || over.map(|over| std::rc::Rc::new(over.menu(move || on_close.call(())))));
+    rsx! {}
+}
+
 /// A phone's docked panel, opened over the centre.
 #[component]
 fn SheetLayer() -> Element {
@@ -1162,6 +1176,7 @@ fn SheetLayer() -> Element {
         "left:0; top:0; bottom:0; width:72%; border-radius:0 14px 14px 0;"
     };
     rsx! {
+        OnTop { on_close: move |()| dock.sheet.set(None) }
         div {
             style: "position:absolute; inset:0; background:{tokens::SCRIM}; z-index:30;",
             onclick: move |_| dock.sheet.set(None),
@@ -1383,6 +1398,7 @@ fn MenuLayer() -> Element {
         Menu::Add => add_items(dock),
     };
     rsx! {
+        OnTop { on_close: move |()| dock.menu.set(None) }
         div {
             style: "position:absolute; inset:0; z-index:50; background:{tokens::SCRIM}; \
                     display:flex; align-items:center; justify-content:center;",

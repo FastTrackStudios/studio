@@ -174,6 +174,7 @@ pub(crate) fn ConfirmClose() -> Element {
                     _=>{}
                 }
             },
+            components::OnTop {on_close:move |()|prompt.set(None)}
             div {style:"display:flex;flex-direction:column;gap:14px;width:560px;max-width:94%;overflow-wrap:anywhere;padding:24px;background:#202024;color:#eee;border-radius:10px;font-size:15px;",
                 strong { "Recent changes haven’t been saved to the original song" }
                 div {style:"color:#c4c4cb;overflow-wrap:anywhere;", "{where_to}" }

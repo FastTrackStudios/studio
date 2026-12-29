@@ -60,8 +60,8 @@ pub fn found(offered: &[MenuRow], typed: &str, most: usize) -> Found {
     out
 }
 
-/// Whether a menu that finds keeps `key` from the window under it, which would
-/// take it for a shortcut: Backspace on an empty field deletes the clips
+/// Whether a menu keeps `key` from the window under it, which would
+/// take it for a shortcut: Backspace on an empty field, or with none, deletes the clips
 /// picked in the arrangement, Ctrl+A picks them all. Every key but the space
 /// bar before anything is typed, which plays the song still.
 #[must_use]
