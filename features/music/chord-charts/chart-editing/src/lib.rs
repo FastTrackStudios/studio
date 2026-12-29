@@ -268,7 +268,8 @@ fn in_place(project: &ProjectState, actions: Vec<ProjectAction>, relays: Relays)
     for action in actions {
         match action {
             ProjectAction::SongChart(_) | ProjectAction::Tempo(_) => {}
-            ProjectAction::Marker(_) if !relays.sections => {}
+            // Its sections' own levels go only with them.
+            ProjectAction::Marker(_) | ProjectAction::Automation(_) if !relays.sections => {}
             ProjectAction::SongKey(_) if !relays.key => {}
             ProjectAction::Item(ItemAction::RemoveItem { id }) if is_old(id) => {}
             ProjectAction::Item(ItemAction::AddItem { item })

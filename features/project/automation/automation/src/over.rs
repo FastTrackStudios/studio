@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::edits::Span;
 use crate::stretch::is_continuous;
-use crate::{Author, AutomationError, Envelope, PointId};
+use crate::{Author, AutomationError, Envelope, EnvelopeId, EnvelopeTime, PointId};
 
 /// How long before a part's first beat its value is reached: a hit played a
 /// little early has it already.
@@ -64,11 +64,19 @@ pub struct Part {
 }
 
 /// A part that has a value of its own.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Held {
     pub from: f64,
     pub to: f64,
     pub value: f64,
+}
+
+/// A ride written part by part, and where its parts are now, in seconds:
+/// all of them, so one left out is gone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Carried {
+    pub id: EnvelopeId,
+    pub held: Vec<Held>,
 }
 
 /// A ride as the parts it was written from: in time order, apart or
@@ -136,6 +144,29 @@ impl Parts {
             .map(|held| held.value)
     }
 
+    /// These parts at `held` instead, a later one over an earlier.
+    #[must_use]
+    pub fn at(&self, held: &[Held]) -> Parts {
+        let mut parts = Parts {
+            held: Vec::new(),
+            ..self.clone()
+        };
+        for held in held.iter().filter(|held| held.to - held.from.max(0.0) > NEAR) {
+            let from = held.from.max(0.0);
+            parts.held = without(&parts.held, Span { from, to: held.to });
+            parts.held.push(Held { from, ..*held });
+        }
+        parts.settle();
+        parts
+    }
+
+    /// Whether these are parts of `was` somewhere else: no value that wasn't
+    /// there.
+    #[must_use]
+    pub fn only_moved(&self, was: &Parts) -> bool {
+        self.rest == was.rest && self.held.iter().all(|held| was.held.iter().any(|old| old.value == held.value))
+    }
+
     /// `part` set, whatever was there.
     fn set(&mut self, part: Part) -> Result<(), AutomationError> {
         let span = Span {
@@ -175,7 +206,7 @@ impl Parts {
     }
 
     /// `span` of the song gone; closed up, what follows comes back by it.
-    pub(crate) fn cut(&mut self, span: Span, close: bool) {
+    pub fn cut(&mut self, span: Span, close: bool) {
         let back = if close { span.to - span.from } else { 0.0 };
         self.held = without(&self.held, span);
         for held in self.held.iter_mut().filter(|held| held.from >= span.to - NEAR) {
@@ -186,13 +217,13 @@ impl Parts {
     }
 
     /// `by` seconds put in at `from`: what follows moves, and a part it is
-    /// put into the middle of grows by it. Below 0, as many taken out there.
-    pub(crate) fn shift(&mut self, from: f64, by: f64) {
+    /// put into, or at the end of, grows by it as its section does. Below 0, as many taken out there.
+    pub fn shift(&mut self, from: f64, by: f64) {
         if by < 0.0 {
             return self.cut(Span { from, to: from - by }, true);
         }
         for held in &mut self.held {
-            if held.to > from + NEAR {
+            if held.to >= from - NEAR {
                 held.to += by;
             }
             if held.from >= from - NEAR {
@@ -333,13 +364,21 @@ impl Envelope {
     /// `change` made to the parts of a ride written from parts; whether it
     /// was one (counted in seconds), so there is nothing left to do.
     pub(crate) fn change_parts(&mut self, change: impl FnOnce(&mut Parts)) -> bool {
-        if self.time != crate::EnvelopeTime::Seconds {
+        if self.time != EnvelopeTime::Seconds {
             return false;
         }
         let Some(mut parts) = self.parts() else { return false };
         change(&mut parts);
         self.write_parts(parts);
         true
+    }
+
+    /// This ride, counted in seconds, written from `parts`. What it is
+    /// otherwise (its lane, whether it is bypassed) stays.
+    #[must_use]
+    pub fn with_parts(mut self, parts: Parts) -> Envelope {
+        self.write_parts(parts);
+        self
     }
 }
 
@@ -360,31 +399,8 @@ impl Over {
         }
         envelope.write_parts(parts);
         // One switched off plays nothing, and this is to be heard.
-        envelope.bypassed = false;
+        envelope.bypassed &= self.parts.iter().all(|part| part.value.is_none());
         envelope.check()
-    }
-
-    /// The parts of `was` that are somewhere else in `now`, as one change.
-    /// `None` when nothing moved.
-    #[must_use]
-    pub fn moved(address: Address, was: &Parts, now: &[Held]) -> Option<Over> {
-        let gone = was.held.iter().filter(|held| !now.contains(held));
-        let come = now.iter().filter(|held| !was.held.contains(held));
-        let part = |held: &Held, value| Part {
-            from: held.from,
-            to: held.to,
-            value,
-        };
-        let parts: Vec<Part> = gone
-            .map(|held| part(held, None))
-            .chain(come.map(|held| part(held, Some(held.value))))
-            .collect();
-        (!parts.is_empty()).then_some(Over {
-            address,
-            rest: was.rest,
-            step: was.step,
-            parts,
-        })
     }
 
     /// The one part `span` of `address` at `value`.

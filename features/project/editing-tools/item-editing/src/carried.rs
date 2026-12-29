@@ -5,8 +5,8 @@
 use alloc::vec::Vec;
 
 use automation::{
-    Automation, AutomationAction, AutomationItem, AutomationItemAction, AutomationItemId, AutomationItems, EnvelopeId, EnvelopeTime,
-    ModeOwner, Span,
+    Automation, AutomationAction, AutomationItem, AutomationItemAction, AutomationItemId, AutomationItems, Carried, EnvelopeId,
+    EnvelopeTime, ModeOwner, Span,
 };
 use item::{Item, ItemAction, Items};
 use marker::MarkerAction;
@@ -35,13 +35,16 @@ fn counted(project: &ProjectState, time: EnvelopeTime, at: f64) -> f64 {
 }
 
 /// The envelopes that go with `tracks`: theirs, their effects' and sends', and with the whole song the
-/// master's too.
+/// master's too. A section's own levels go with the song only, as its sections do.
 fn envelopes<'a>(project: &'a ProjectState, tracks: &'a [TrackId], every: bool) -> impl Iterator<Item = &'a automation::Envelope> + 'a {
     project
         .automation
         .envelopes()
         .iter()
-        .filter(|_| !project.automation.leave_points)
+        .filter(move |envelope| match project.sections_ride(envelope) {
+            Some(_) => every,
+            None => !project.automation.leave_points,
+        })
         .filter(
             move |envelope| match (&envelope.target.holder, project.mode_owner(&envelope.target)) {
                 // Its times count from its item, which carries it.
@@ -51,6 +54,12 @@ fn envelopes<'a>(project: &'a ProjectState, tracks: &'a [TrackId], every: bool) 
                 _ => every,
             },
         )
+}
+
+/// The parts of a ride over sections, at `held` now.
+fn carried(id: EnvelopeId, held: Vec<automation::Held>) -> ProjectAction {
+    let rides = alloc::vec![Carried { id, held }];
+    AutomationAction::CarryOver { rides }.into()
 }
 
 /// Whether effect `block` is in an item's own chain.
@@ -65,6 +74,13 @@ pub fn closed(project: &ProjectState, tracks: &[TrackId], taken: &[(f64, f64)], 
     let mut out: Vec<ProjectAction> = Vec::new();
     let mut placed = Placed::of(project);
     for envelope in envelopes(project, tracks, carry_song && whole(project, tracks)) {
+        if let Some(mut parts) = project.sections_ride(envelope) {
+            for (from, to) in taken.iter().rev() {
+                parts.cut(Span { from: *from, to: *to }, true);
+            }
+            out.push(carried(envelope.id, parts.held));
+            continue;
+        }
         // The last first: each leaves the ones before it where they were.
         for (start, end) in taken.iter().rev() {
             let span = Span {
@@ -96,6 +112,11 @@ pub fn opened(project: &ProjectState, tracks: &[TrackId], at: f64, seconds: f64,
     let mut placed = Placed::of(project);
     for envelope in envelopes(project, tracks, carry_song && whole(project, tracks)) {
         let id = envelope.id;
+        if let Some(mut parts) = project.sections_ride(envelope) {
+            parts.shift(at, seconds);
+            out.push(carried(id, parts.held));
+            continue;
+        }
         let from = counted(project, envelope.time, at);
         // As many beats as the room has.
         let by = match envelope.time {

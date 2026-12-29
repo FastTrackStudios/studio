@@ -32,7 +32,7 @@ mod edges;
 mod kits;
 mod layout;
 
-use automation::{AutomationAction, Envelope, EnvelopeTime, Held, Over, PointId};
+use automation::{AutomationAction, Carried, Envelope, EnvelopeTime, Held, PointId};
 use item::{Item, ItemAction, ItemId};
 use item_editing::Landed;
 use marker::{MarkId, MarkerAction, Region};
@@ -375,9 +375,7 @@ fn laid_out(project: &ProjectState, layout: &Layout, added: Option<Region>) -> P
         actions.push(ProjectAction::Marker(MarkerAction::AddRegion { region }));
         id
     });
-    if !project.automation.leave_points {
-        actions.extend(automation(project, layout, &tempo));
-    }
+    actions.extend(automation(project, layout, &tempo));
     Planned {
         actions,
         needs_a_look: items.needs_a_look,
@@ -528,10 +526,15 @@ fn automation(project: &ProjectState, layout: &Layout, tempo: &TempoMap) -> Vec<
     let mut actions = Vec::new();
     for envelope in project.automation.envelopes().iter().filter(|envelope| !follows_its_item(envelope)) {
         // One written section by section goes as its sections do.
-        if let Some(parts) = project.parts_of(envelope) {
+        if let Some(parts) = project.sections_ride(envelope) {
             let held: Vec<Held> = parts.held.iter().flat_map(|held| laid_part(*held, layout)).collect();
-            let rides = Over::moved(envelope.target.clone(), &parts, &held);
-            actions.extend(rides.map(|over| AutomationAction::SetOver { rides: vec![over] }));
+            if held != parts.held {
+                let rides = vec![Carried { id: envelope.id, held }];
+                actions.push(AutomationAction::CarryOver { rides });
+            }
+            continue;
+        }
+        if project.automation.leave_points {
             continue;
         }
         let id = envelope.id;

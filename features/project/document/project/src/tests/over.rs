@@ -225,3 +225,69 @@ fn an_effects_own_value_over_a_section_is_refused_where_the_effect_is_gone() {
         Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { .. }))
     ));
 }
+
+#[test]
+fn a_locked_or_bypassed_ride_moves_without_changing_its_switches() {
+    let project = set(&charted(), 1.5, &[span(8.0, 16.0)]);
+    let id = project.automation.envelopes()[0].id;
+    let locked = MixerAction::SetVolumeLocked { id: GUITAR, locked: true };
+    let bypass = AutomationAction::SetEnvelopeBypassed { id, bypassed: true };
+    let off = AutomationAction::SetTrackMode {
+        owner: ModeOwner::Track(TrackId(1)),
+        mode: Mode::Off,
+    };
+    for action in [ProjectAction::from(locked), bypass.into(), off.into()] {
+        let before = project.apply(&action).unwrap();
+        let after = dragged(&before, CHORUS, 9.0, 17.0);
+        let ride = after.automation.get(id).unwrap();
+        let parts = after.parts_of(ride).unwrap();
+        assert_eq!(parts.held.len(), 1);
+        assert_eq!(parts.over(span(9.0, 17.0)), Some(1.5));
+        assert!((parts.held[0].from - 9.0).abs() < 1e-6);
+        assert!((parts.held[0].to - 17.0).abs() < 1e-6);
+        assert_eq!(after.mixer, before.mixer);
+        assert_eq!(ride.bypassed, before.automation.get(id).unwrap().bypassed);
+        assert_eq!(after.mode_for(&ride.target), before.mode_for(&ride.target));
+    }
+}
+
+#[test]
+fn removing_a_section_drops_only_its_own_level() {
+    let project = set(&charted(), 1.5, &[span(8.0, 16.0)]);
+    let both = set(&project, 0.5, &[span(16.0, 24.0)]);
+    let remove = |song: &ProjectState| {
+        let change = MarkerAction::RemoveRegion { id: CHORUS };
+        let rides = song.rides_carried(core::slice::from_ref(&change)).unwrap();
+        song.apply_all(&[change.into(), rides.into()]).unwrap()
+    };
+    assert_eq!(levels(&remove(&both)), [(16.0, 24.0, 0.5)]);
+    assert!(remove(&project).automation.envelopes().is_empty());
+}
+
+#[test]
+fn a_tempo_change_keeps_the_ride_at_the_sections_edges() {
+    let project = set(&charted(), 1.5, &[span(8.0, 16.0)]);
+    let beats = AutomationAction::SetEnvelopeTime {
+        id: project.automation.envelopes()[0].id,
+        time: EnvelopeTime::Beats,
+        tempo: project.tempo.clone(),
+    };
+    for song in [project.apply(&beats.into()).unwrap(), project] {
+        for timebase in [Timebase::Beats, Timebase::Time] {
+            let slower = song
+                .apply_all(&[
+                    TimebaseAction::SetProjectTimebase { timebase }.into(),
+                    TempoAction::SetSongTempo { bpm: 60.0 }.into(),
+                ])
+                .unwrap();
+            let chorus = slower.marks.region(CHORUS).unwrap();
+            let expected = if timebase == Timebase::Time { (8.0, 16.0) } else { (16.0, 32.0) };
+            assert_eq!((chorus.start, chorus.end), expected);
+            assert_eq!(levels(&slower), [(chorus.start, chorus.end, 1.5)]);
+            assert_eq!(
+                levels(&dragged(&slower, CHORUS, chorus.start, chorus.end + 1.0)),
+                [(chorus.start, chorus.end + 1.0, 1.5)]
+            );
+        }
+    }
+}

@@ -68,7 +68,7 @@ pub use self::items::{
     MOST_RATE, Pool, PoolId, curve_between, flatten, flatten_in_seconds, item_action_schema,
 };
 pub use self::modes::{ModeOwner, OwnedMode, TrackModes};
-pub use self::over::{Held, LEAD, Over, Part, Parts};
+pub use self::over::{Carried, Held, LEAD, Over, Part, Parts};
 pub use self::timebase::EnvelopeTime;
 use curve::{Point, Shape, value_at};
 
@@ -917,14 +917,22 @@ impl Automation {
             }
         };
         over.set_on(&mut ride)?;
+        self.put(ride);
+        Ok(())
+    }
+
+    /// `ride` in place of the one with its id, or beside the others; one
+    /// with no points goes, unless its lane is open.
+    pub fn put(&mut self, ride: Envelope) {
         let kept = !ride.points.is_empty() || ride.visible || ride.armed;
-        match (place, kept) {
+        match (self.envelopes.iter().position(|envelope| envelope.id == ride.id), kept) {
             (Some(place), true) => self.envelopes[place] = ride,
-            (Some(_), false) => self.envelopes.retain(|envelope| envelope.id != ride.id),
+            (Some(place), false) => {
+                self.envelopes.remove(place);
+            }
             (None, true) => self.envelopes.push(ride),
             (None, false) => {}
         }
-        Ok(())
     }
 
     /// The automation after `action`, or why it's refused.
@@ -1072,6 +1080,16 @@ impl Automation {
                 let cut = edits::plan_cut(there, *span, *close)?;
                 if !there.change_parts(|parts| parts.cut(*span, *close)) {
                     *there = cut;
+                }
+            }
+            AutomationAction::CarryOver { rides } => {
+                for Carried { id, held } in rides {
+                    let there = next.envelope_mut(*id)?.clone();
+                    let parts = Some(&there)
+                        .filter(|ride| ride.time == EnvelopeTime::Seconds)
+                        .and_then(Envelope::parts);
+                    let parts = parts.ok_or(AutomationError::RiddenByHand { id: *id })?;
+                    next.put(there.with_parts(parts.at(held)));
                 }
             }
             AutomationAction::SetOver { rides } => {
@@ -1397,6 +1415,10 @@ pub enum AutomationAction {
     /// ride is made where there is none, and refused where somebody has
     /// automated the parameter by hand.
     SetOver { rides: Vec<Over> },
+    /// Values set over parts of the song (`set_over`) somewhere else in it,
+    /// as when their sections are moved: every part of each ride, where it
+    /// is now. No value changes, so a locked fader's go along too.
+    CarryOver { rides: Vec<Carried> },
     /// Delete the points `author` wrote (the leveler's, a plug-in's).
     ClearAuthored { id: EnvelopeId, author: Author },
     /// Delete the points from `from` to `to` (all of them when not given).
