@@ -106,7 +106,6 @@ pub enum Ask {
 }
 
 /// Packed, an answer is known by its place here: a new one goes last.
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Answer {
     Projects(Vec<Offered>),
