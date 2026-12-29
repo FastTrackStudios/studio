@@ -147,6 +147,22 @@ fn block(rig: &mut Rig, processor: &mut SandboxedProcessor, n: u64, level: f32) 
     rig.output::<Audio>(0).unwrap().channel(0)[0]
 }
 
+/// Blocks of `level` from `n` on until one comes back other than dry: what
+/// came, and the block after it. A dry block doesn't wait, so thousands can
+/// pass before the child's thread gets a processor: they're given time, not
+/// a number of tries.
+fn until_served(rig: &mut Rig, processor: &mut SandboxedProcessor, mut n: u64, level: f32) -> (f32, u64) {
+    let started = std::time::Instant::now();
+    loop {
+        let out = block(rig, processor, n, level);
+        n += 1;
+        if out != level || started.elapsed() > Duration::from_secs(5) {
+            return (out, n);
+        }
+        std::thread::yield_now();
+    }
+}
+
 /// A deadline no healthy test machine misses.
 const GENEROUS: Duration = Duration::from_secs(2);
 
@@ -166,37 +182,23 @@ fn a_late_child_leaves_blocks_dry_and_gets_no_new_one_until_it_catches_up() {
     let mut rig = Rig::new(&pair.processor, &format());
     // A thread can take longer than the deadline to start: blocks until
     // the child is serving.
-    let mut n = 0;
-    while block(&mut rig, &mut pair.processor, n, 0.8) != 0.4 {
-        n += 1;
-        assert!(n < 10_000, "the child never served");
-    }
+    let (out, n) = until_served(&mut rig, &mut pair.processor, 0, 0.8);
+    assert_eq!(out, 0.4, "the child never served");
     let ran = pair.ran.load(Ordering::Acquire);
     let late = pair.watch.late();
     // The child holds its next block past the deadline: dry.
     pair.hold.store(true, Ordering::Release);
-    assert_eq!(block(&mut rig, &mut pair.processor, n + 1, 0.8), 0.8, "late: dry");
+    assert_eq!(block(&mut rig, &mut pair.processor, n, 0.8), 0.8, "late: dry");
     // Still busy with it: dry again, and nothing new handed over.
+    assert_eq!(block(&mut rig, &mut pair.processor, n + 1, 0.6), 0.6);
     assert_eq!(block(&mut rig, &mut pair.processor, n + 2, 0.6), 0.6);
-    assert_eq!(block(&mut rig, &mut pair.processor, n + 3, 0.6), 0.6);
     assert_eq!(pair.ran.load(Ordering::Acquire), ran, "the held block hasn't finished");
     // It catches up: the next blocks are its own again.
     pair.hold.store(false, Ordering::Release);
     while pair.ran.load(Ordering::Acquire) < ran + 1 {
         std::hint::spin_loop();
     }
-    // A dry block doesn't wait, so a count of them can pass before the
-    // child has even marked itself free: given time, not a number of tries.
-    let mut n = n + 4;
-    let started = std::time::Instant::now();
-    let out = loop {
-        let out = block(&mut rig, &mut pair.processor, n, 0.6);
-        n += 1;
-        if out != 0.6 || started.elapsed() > Duration::from_secs(5) {
-            break out;
-        }
-        std::thread::yield_now();
-    };
+    let (out, _) = until_served(&mut rig, &mut pair.processor, n + 3, 0.6);
     assert_eq!(out, 0.3, "processed again once caught up");
     assert!(pair.watch.late() >= late + 3, "every dry block counted: {}", pair.watch.late());
 }
