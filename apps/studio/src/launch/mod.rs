@@ -1923,9 +1923,13 @@ fn makes_a_song(path: &Path) -> Result<(), String> {
 fn not_opened_text(path: &Path, why: &str) -> String {
     let name = path.file_stem().unwrap_or(path.as_os_str()).to_string_lossy();
     if why.contains("locked by another process") {
-        return format!("\u{201c}{name}\u{201d} is still open in another Session, or that one is still closing. Open it again in a moment.");
+        return format!(
+            "\u{201c}{name}\u{201d} is still open in another Session, or that one is still closing. Open it again in a moment."
+        );
     }
-    let why = why.strip_prefix(&*path.to_string_lossy()).map_or(why, |rest| rest.trim_start_matches([',', ':', ' ']));
+    let why = why
+        .strip_prefix(&*path.to_string_lossy())
+        .map_or(why, |rest| rest.trim_start_matches([',', ':', ' ']));
     format!("\u{201c}{name}\u{201d} couldn't be opened: {why}")
 }
 
