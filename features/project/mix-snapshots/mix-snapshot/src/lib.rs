@@ -19,6 +19,10 @@
 //!   [`Recall::missing`], not made again. An effect's number is used again
 //!   once it's free: another effect that has it now, or one on another
 //!   chain, is left alone, and the one kept is missing.
+//! - [`go_back`]: a snapshot put back onto a song that went on since:
+//!   [`recall`], but the tracks, sends and effects made after it was taken
+//!   ([`Newer`]) are left as they are. `recall` is for hearing the mix as it
+//!   was (a compare, a variant), where newer sends and effects are off.
 //! - [`differences`]: what differs between two snapshots, or a snapshot and
 //!   the mix (`MIX_DIFF`), as typed values.
 //! - [`MixSnapshots`] and [`SnapshotAction`]: the song's snapshots in their
@@ -46,7 +50,7 @@ use alloc::{
 use effect_chains::{BlockId, Owner as Chain, ParamValue};
 use effect_chains::{EffectChains, EffectsAction};
 use mixer::{DualPan, Mixer, MixerAction, PanMode, StripId};
-use routing::{Destination, Routing, RoutingAction, Send, SendId};
+use routing::{Destination, Routing, RoutingAction, Send, SendId, Tap};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use signal::{Block, ChainAction, Since};
@@ -193,7 +197,12 @@ impl FxMix {
     /// Whether `block`, on `chain`, is the effect this was kept from: its
     /// number alone may be another's by now.
     fn is_of(&self, chain: Chain, block: &Block) -> bool {
-        self.chain == chain && self.processor.as_ref().is_none_or(|was| *was == block.kind.processor().to_string())
+        self.chain == chain && self.is_the_effect(block)
+    }
+
+    /// Whether `block`, which has its number, is that effect, wherever it is.
+    fn is_the_effect(&self, block: &Block) -> bool {
+        self.processor.as_ref().is_none_or(|was| *was == block.kind.processor().to_string())
     }
 }
 
@@ -414,6 +423,113 @@ pub struct Recall {
     pub missing: Vec<Missing>,
     /// The effects on now that were added since: bypassed by `changes`.
     pub switched_off: Vec<BlockId>,
+    /// What was made since and `changes` leaves alone ([`go_back`]).
+    pub newer: Newer,
+    /// The kept sends that are there under another number, theirs being
+    /// another send's now, or the send made again.
+    pub renumbered: BTreeMap<SendId, SendId>,
+}
+
+/// What a mix has that a snapshot of it hadn't: made after it was taken.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Newer {
+    pub tracks: Vec<TrackId>,
+    /// Sends from tracks the snapshot has.
+    pub sends: Vec<SendId>,
+    /// Effects on chains the snapshot has.
+    pub effects: Vec<BlockId>,
+}
+
+impl Newer {
+    pub fn is_empty(&self) -> bool {
+        self.tracks.is_empty() && self.sends.is_empty() && self.effects.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.tracks.len() + self.sends.len() + self.effects.len()
+    }
+}
+
+/// What `mix` has that `snapshot` hadn't, where a recall of `roots`' tracks
+/// (none: all it has) and the categories `only` (none: all) would touch it.
+/// A send made again on the same way is the one it was. Where a track's sound
+/// goes is a setting it always had: a send that is its way out is newer only
+/// where it goes to a track made since.
+pub fn newer(snapshot: &Snapshot, roots: Option<&BTreeSet<TrackId>>, only: Option<&BTreeSet<Category>>, mix: Mix) -> Newer {
+    let within = roots.map(|roots| subtree(mix.tracks, roots));
+    let within = |track: TrackId| within.as_ref().is_none_or(|within| within.contains(&track));
+    let only = only.filter(|only| !only.is_empty());
+    // An envelope is of the send or the effect it's on.
+    let touched = |category| {
+        let asked = |category| only.is_none_or(|only| only.contains(&category));
+        snapshot.only.contains(&category)
+            && (asked(category) || asked(Category::Automation) && snapshot.only.contains(&Category::Automation))
+    };
+    let mut out = Newer::default();
+    // One about some tracks doesn't know which others there were.
+    if snapshot.scope.is_none() {
+        let all = mix.tracks.all().iter().map(|track| track.id);
+        out.tracks = all.filter(|id| within(*id) && !snapshot.strips.contains_key(id)).collect();
+    }
+    if touched(Category::Sends) {
+        let elsewhere = elsewhere(snapshot, mix, |_| true);
+        let again = |send: &Send| elsewhere.values().any(|now| *now == send.id);
+        let kept = |send: &Send| again(send) || snapshot.sends.iter().any(|want| want.id == send.id && same_way(want, send));
+        let sends = mix.routing.sends().iter();
+        out.sends = sends
+            .filter(|send| snapshot.strips.contains_key(&send.from) && within(send.from) && !kept(send))
+            .filter(|send| {
+                let to_newer = send
+                    .to_track_id()
+                    .is_some_and(|to| snapshot.scope.is_none() && !snapshot.strips.contains_key(&to));
+                to_newer || !is_way_out(send, !mix.routing.parent_send(send.from))
+            })
+            .map(|send| send.id)
+            .collect();
+    }
+    if touched(Category::FxEnabled) {
+        let there = |chain: Chain| match chain {
+            Chain::Track(track) | Chain::Input(track) => snapshot.strips.contains_key(&track) && within(track),
+            _ => roots.is_none() && covers(snapshot.scope.as_ref(), mix.tracks, chain),
+        };
+        for owned in mix.effects.chains().iter().filter(|owned| there(owned.owner)) {
+            let blocks = owned.chain.lanes.iter().flat_map(|layer| &layer.blocks);
+            out.effects.extend(blocks.filter_map(|block| {
+                let id = block.id.parse().ok().map(BlockId)?;
+                snapshot.fx.get(&id).is_none_or(|was| !was.is_the_effect(block)).then_some(id)
+            }));
+        }
+    }
+    out
+}
+
+/// Whether two sends go from the same track to the same place.
+fn same_way(a: &Send, b: &Send) -> bool {
+    a.from == b.from && a.to == b.to
+}
+
+/// Whether `send` is its track's way out, in place of its folder or the
+/// master (`off` when it plays into neither): said to be, or as it could be.
+fn is_way_out(send: &Send, off: bool) -> bool {
+    let could_be = || off && send.audio.is_some() && !send.muted && send.tap == Tap::PostFader;
+    send.output.unwrap_or_else(could_be)
+}
+
+/// The sends of `snapshot` that are in `mix` under another number, by their
+/// own, of those `given_up` says to look for: theirs is no longer their own.
+fn elsewhere(snapshot: &Snapshot, mix: Mix, given_up: impl Fn(&Send) -> bool) -> BTreeMap<SendId, SendId> {
+    let kept: BTreeSet<SendId> = snapshot.sends.iter().map(|send| send.id).collect();
+    let mut found: BTreeMap<SendId, SendId> = BTreeMap::new();
+    for want in &snapshot.sends {
+        if mix.routing.send(want.id).is_some_and(|is| same_way(is, want)) || !given_up(want) {
+            continue;
+        }
+        let free = |is: &&Send| same_way(is, want) && !kept.contains(&is.id) && found.values().all(|taken| *taken != is.id);
+        if let Some(is) = mix.routing.sends().iter().find(free) {
+            found.insert(want.id, is.id);
+        }
+    }
+    found
 }
 
 /// The actions that put `snapshot` back onto `mix`: only its scope, only
@@ -421,7 +537,25 @@ pub struct Recall {
 /// thing that differs. Running them makes a [`capture`] of the same scope
 /// and categories equal the snapshot, except for what's [`Missing`], and for
 /// an effect added since, which it wasn't heard with: bypassed.
+///
+/// The mix as it was, to be heard so: a send added since is taken off, too.
+/// To go on working from a snapshot, [`go_back`].
 pub fn recall(snapshot: &Snapshot, only: Option<&BTreeSet<Category>>, mix: Mix) -> Recall {
+    put_back(snapshot, only, None, mix)
+}
+
+/// [`recall`] of `roots`' tracks (none: all it has) that leaves what was
+/// made since as it is: those tracks, sends and effects are nothing of the
+/// snapshot's, and nobody asked for them to go. [`Recall::newer`] says what.
+pub fn go_back(snapshot: &Snapshot, roots: Option<&BTreeSet<TrackId>>, only: Option<&BTreeSet<Category>>, mix: Mix) -> Recall {
+    let newer = newer(snapshot, roots, only, mix);
+    let mut out = put_back(&snapshot.restricted(mix.tracks, roots), only, Some(&newer), mix);
+    out.newer = newer;
+    out
+}
+
+/// Put `snapshot` back; with `newer`, all of that is left as it is.
+fn put_back(snapshot: &Snapshot, only: Option<&BTreeSet<Category>>, newer: Option<&Newer>, mix: Mix) -> Recall {
     let only: BTreeSet<Category> = match only.filter(|only| !only.is_empty()) {
         Some(only) => snapshot.only.intersection(only).copied().collect(),
         None => snapshot.only.clone(),
@@ -440,7 +574,7 @@ pub fn recall(snapshot: &Snapshot, only: Option<&BTreeSet<Category>>, mix: Mix) 
             .extend(strip_changes((*track).into(), &StripMix::of(&mix.mixer.strip(*track)), want, &only));
     }
     if only.contains(&Category::Sends) {
-        sends(snapshot, mix, &mut out);
+        sends(snapshot, mix, newer, &mut out);
     }
     if !only.is_disjoint(&Category::fx()) {
         for (id, want) in &snapshot.fx {
@@ -520,20 +654,26 @@ pub fn recall(snapshot: &Snapshot, only: Option<&BTreeSet<Category>>, mix: Mix) 
         }
     }
     if only.contains(&Category::FxEnabled) {
-        on_and_off(snapshot, mix, &mut out);
+        on_and_off(snapshot, mix, newer, &mut out);
     }
     out
 }
 
 /// What a snapshot kept no settings for: each effect added since bypassed,
-/// and each chain bypassed whole or not, as it was then.
-fn on_and_off(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
+/// and each chain bypassed whole or not, as it was then. With `newer`, those
+/// effects, and a chain that has only such, are left.
+fn on_and_off(snapshot: &Snapshot, mix: Mix, newer: Option<&Newer>, out: &mut Recall) {
     let covered = |chain: Chain| match chain {
         // One made since is nothing of the snapshot's.
         Chain::Track(track) | Chain::Input(track) => snapshot.strips.contains_key(&track),
         _ => covers(snapshot.scope.as_ref(), mix.tracks, chain),
     };
     for owned in mix.effects.chains().iter().filter(|owned| covered(owned.owner)) {
+        let mut blocks = owned.chain.lanes.iter().flat_map(|layer| &layer.blocks);
+        let since = |block: &Block| newer.is_some_and(|newer| newer.effects.iter().any(|id| id.0.to_string() == block.id));
+        if blocks.clone().next().is_some() && blocks.all(since) {
+            continue;
+        }
         let on = |action: ChainAction| {
             Change::Effects(EffectsAction {
                 owner: owned.owner,
@@ -543,7 +683,7 @@ fn on_and_off(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
         for layer in &owned.chain.lanes {
             for block in layer.blocks.iter().filter(|block| !block.bypass) {
                 let id = block.id.parse().ok().map(BlockId);
-                if let Some(id) = id.filter(|id| !snapshot.fx.contains_key(id)) {
+                if let Some(id) = id.filter(|id| newer.is_none() && !snapshot.fx.contains_key(id)) {
                     out.switched_off.push(id);
                     out.changes.push(on(ChainAction::BypassBlock {
                         layer: layer.name.clone(),
@@ -593,7 +733,6 @@ fn unheard(heard: &Snapshot, before: &Snapshot, mix: Mix) -> Recall {
             want.keep_changed(left, now);
         }
     }
-    let same_way = |a: &Send, b: &Send| a.from == b.from && a.to == b.to;
     let send = |of: &Snapshot, id: SendId| of.sends.iter().find(|send| send.id == id).cloned();
     let ids: BTreeSet<SendId> = before.sends.iter().chain(&now.sends).map(|send| send.id).collect();
     let sends = ids
@@ -743,27 +882,25 @@ fn strip_changes(id: StripId, is: &StripMix, want: &StripMix, only: &BTreeSet<Ca
 }
 
 /// The sends from the tracks a snapshot covers, put back: taken off where
-/// it has none, set where both have one, added where it's missing.
-fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
+/// it has none, set where both have one, added where it's missing. Those of
+/// `newer` stay.
+fn sends(snapshot: &Snapshot, mix: Mix, newer: Option<&Newer>, out: &mut Recall) {
     let covered =
         |track: &TrackId| snapshot.strips.contains_key(track) || snapshot.scope.as_ref().is_some_and(|scope| scope.contains(track));
-    let wanted: BTreeMap<SendId, &Send> = snapshot.sends.iter().map(|send| (send.id, send)).collect();
-    // One whose number another track's send has by now: put back before under
-    // a new number, it's there already.
-    let mut renumbered: BTreeMap<SendId, SendId> = BTreeMap::new();
-    for want in &snapshot.sends {
-        if mix.routing.send(want.id).is_none_or(|is| covered(&is.from)) {
-            continue;
+    let wanted: BTreeSet<SendId> = snapshot.sends.iter().map(|send| send.id).collect();
+    let stays = |send: &Send| newer.is_some_and(|newer| newer.sends.contains(&send.id));
+    // One whose number another's send has by now: put back before under a
+    // new number, it's there already. Where newer ones stay, so is one that
+    // was taken off and made again.
+    let mut renumbered = elsewhere(snapshot, mix, |want| match mix.routing.send(want.id) {
+        Some(is) => stays(is) || !covered(&is.from),
+        None => newer.is_some(),
+    });
+    let kept = |id: SendId| wanted.contains(&id) || renumbered.values().any(|now| *now == id);
+    for send in mix.routing.sends().iter() {
+        if covered(&send.from) && !kept(send.id) && !stays(send) {
+            out.changes.push(Change::Routing(RoutingAction::RemoveSend { id: send.id }));
         }
-        let alike = |is: &&Send| (is.from, is.to) == (want.from, want.to) && !wanted.contains_key(&is.id);
-        let free = |is: &&Send| renumbered.values().all(|taken| *taken != is.id);
-        if let Some(is) = mix.routing.sends().iter().find(|is| alike(is) && free(is)) {
-            renumbered.insert(want.id, is.id);
-        }
-    }
-    let kept = |id: SendId| wanted.contains_key(&id) || renumbered.values().any(|now| *now == id);
-    for send in mix.routing.sends().iter().filter(|send| covered(&send.from) && !kept(send.id)) {
-        out.changes.push(Change::Routing(RoutingAction::RemoveSend { id: send.id }));
     }
     let mut adds = Vec::new();
     // Out of its folder and the master; into them again last, once every
@@ -772,8 +909,14 @@ fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
         let there = snapshot.strips.keys().filter(|track| mix.tracks.get(**track).is_some());
         there.map(move |track| (*track, !off.contains(track)))
     });
+    // One whose sound goes to a newer track goes on there, and nowhere else:
+    // it would be heard twice.
+    let moved_on = |track: TrackId| {
+        let mut sends = mix.routing.sends().iter().filter(|send| send.from == track && stays(send));
+        sends.any(|send| is_way_out(send, !mix.routing.parent_send(track)))
+    };
     let (on, off): (Vec<_>, Vec<_>) = into
-        .filter(|(track, on)| mix.routing.parent_send(*track) != *on)
+        .filter(|(track, on)| mix.routing.parent_send(*track) != *on && !(*on && moved_on(*track)))
         .partition(|(_, on)| *on);
     let parent = |(track, on): (TrackId, bool)| Change::Routing(RoutingAction::SetParentSend { track, on });
     out.changes.extend(off.into_iter().map(parent));
@@ -794,21 +937,28 @@ fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
             continue;
         }
         let id = renumbered.get(&want.id).copied().unwrap_or(want.id);
-        let Some(is) = mix.routing.send(id) else {
-            adds.push(Change::Routing(RoutingAction::AddSend { send: want.clone() }));
+        let is = mix.routing.send(id);
+        let off = snapshot.parents_off.as_ref().is_some_and(|off| off.contains(&want.from));
+        if is.is_none_or(|is| !same_way(is, want)) && is_way_out(want, off) && moved_on(want.from) {
+            continue;
+        }
+        let Some(is) = is else {
+            adds.push((want.id, want.clone()));
             continue;
         };
-        if is.from != want.from || is.to != want.to {
+        if !same_way(is, want) {
             // Another send now: take it off and add the kept one. A track
-            // this doesn't cover keeps its own, the kept one numbered anew.
+            // this doesn't cover keeps its own, the kept one numbered anew,
+            // and so does any where newer ones stay.
             let mut send = want.clone();
-            if covered(&is.from) {
+            if covered(&is.from) && !stays(is) {
                 out.changes.push(Change::Routing(RoutingAction::RemoveSend { id: want.id }));
             } else {
                 send.id = SendId(free);
                 free += 1;
+                renumbered.insert(want.id, send.id);
             }
-            adds.push(Change::Routing(RoutingAction::AddSend { send }));
+            adds.push((want.id, send));
             continue;
         }
         let mut set = |differs: bool, action: RoutingAction| {
@@ -841,7 +991,22 @@ fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
         );
         set(is.midi != want.midi, RoutingAction::SetSendMidi { id, midi: want.midi });
     }
-    out.changes.extend(adds);
+    out.renumbered = renumbered;
+    if !adds.is_empty() {
+        // One that would close a loop through what was made or moved since
+        // can't be: it's missing, and the rest is put back.
+        let (_, mut routing, _) = after(mix, &out.changes);
+        for (kept, send) in adds {
+            let add = RoutingAction::AddSend { send };
+            match routing.apply(mix.tracks, &add) {
+                Ok(with) => {
+                    routing = with;
+                    out.changes.push(Change::Routing(add));
+                }
+                Err(_) => out.missing.push(Missing::Send(kept)),
+            }
+        }
+    }
     // One moved since into a folder it's sent to would feed itself: left out.
     for on in on {
         let set = parent(on);
@@ -1103,8 +1268,7 @@ impl MixSnapshots {
                 next.head = Some(*id);
             }
             SnapshotAction::RecallSnapshot { id, only, scope } => {
-                let kept = get(*id)?.restricted(mix.tracks, scope.as_ref());
-                recalled = recall(&kept, only.as_ref(), mix);
+                recalled = go_back(get(*id)?, scope.as_ref(), only.as_ref(), mix);
                 next.head = Some(*id);
                 next.comparing = None;
             }
@@ -1228,6 +1392,7 @@ pub enum SnapshotAction {
         parent: Option<SnapshotId>,
     },
     /// Put a snapshot back: its scope, its categories narrowed by `only`.
+    /// Tracks, sends and effects made since it was taken stay as they are.
     RecallSnapshot {
         id: SnapshotId,
         #[serde(default, skip_serializing_if = "Option::is_none")]

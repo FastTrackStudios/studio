@@ -23845,6 +23845,7 @@ dependencies = [
  "effect-chains",
  "history",
  "item",
+ "mix-snapshot",
  "mixer",
  "mixer-view-model",
  "project",
