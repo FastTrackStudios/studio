@@ -336,7 +336,11 @@ impl EditingEngine {
     ) -> Result<EditOutcome, RequestError> {
         let song = comps::as_cut(song, group);
         work.total += group.tracks.len() as u64;
-        let next = || work.step();
+        // One on two drums is heard twice.
+        let next = || {
+            work.total = work.total.max(work.done + 2);
+            work.step()
+        };
         let (found, unheard) = detect::detect(&self.media, &song, song.group(group.id)?, span, classes, patch, next)?;
         let count = if let EditingAction::ReplaceFound { events, .. } = &found {
             events.len()
