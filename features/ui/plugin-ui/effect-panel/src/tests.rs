@@ -778,9 +778,8 @@ fn the_pitch_rulers_drag_is_the_shift() {
     let package = view::shown(&library, "pitch", None).expect("a Pro");
     let mut pro = PanelSurface::new(Arc::clone(package));
     pro.show(&Held::new());
-    // The ruler's middle (no shift): the Shift section's (12, 148), the
-    // ruler's (20, 30) in it, 824 wide, its lane 6 down and 62 tall.
-    let at = (12.0 + 20.0 + 412.0, 148.0 + 30.0 + 37.0);
+    // The ruler's middle (no shift), over the picture.
+    let at = (461.0, 110.0);
     assert_eq!(pro.control_at(at.0, at.1).as_deref(), Some("pitch/semitones"));
     let changes = pro.drag(at, (at.0 + 200.0, at.1), 0.0);
     let raised = parameter(&changes, "semitones").expect("the shift");
@@ -840,14 +839,11 @@ fn an_amp_face_selects_nothing_and_its_gain_is_the_input() {
     assert!((gain.writes[0].1.to_engine(1.0) - 24.0).abs() < 1e-9);
 }
 
-/// Where the "Choose…" chip of picker `key` sits: the control under the
-/// pointer is the picker's readout, its chip a little in from the right.
-fn chip_of(panel: &PanelSurface, key: &str) -> (f64, f64) {
-    let (x, y) = panel
+/// The middle of picker `key`.
+fn picker_of(panel: &PanelSurface, key: &str) -> (f64, f64) {
+    panel
         .centre_of(&format!("{key}/name"))
-        .unwrap_or_else(|| panic!("the {key} picker"));
-    // The well is 364 wide; its chip ends 10 in from its right edge.
-    (x + 364.0 / 2.0 - 10.0 - 47.0, y)
+        .unwrap_or_else(|| panic!("the {key} picker"))
 }
 
 #[test]
@@ -862,8 +858,8 @@ fn the_amps_pickers_choose_its_capture_and_cabinet() {
     pro.show(&Held::new());
     pro.show_files(&files);
     // Pressing Choose asks for the picker; it changes nothing on the block.
-    let chip = chip_of(&pro, "amp/choose_amp");
-    let changes = pro.click(chip, 0.0);
+    let picker = picker_of(&pro, "amp/choose_amp");
+    let changes = pro.click(picker, 0.0);
     assert_eq!(changes, vec![Change::Pick("amp/choose_amp".into())]);
     // A file chosen: the amp's state with its capture, the cabinet kept.
     let Some(Change::State(Some(state))) =
