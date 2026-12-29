@@ -757,6 +757,14 @@ impl Patch {
         }
     }
 
+    /// Its blocks that take their state and aren't run: it was left and is
+    /// silent, or they are switched off.
+    fn resting(&mut self) -> impl Iterator<Item = &mut Stage> {
+        let at_rest = !self.running;
+        let stages = self.lanes.iter_mut().flat_map(|lane| &mut lane.stages);
+        stages.filter(move |stage| stage.takes_state && (at_rest || !stage.running))
+    }
+
     /// `through`'s instrument (for `block`) through it, faded in or out as
     /// it is playing (`on`) or left, added into its output from frame
     /// `told.at`. Real-time safe.
@@ -1777,17 +1785,12 @@ impl PatchesProcessor {
     /// replaced goes back to be freed then. So of those that rest, in a patch
     /// left or switched off, one is run each block, in turn. Real-time safe.
     fn give_a_turn(&mut self, block: &Block) {
-        let resting = |patch: &'_ mut Box<Patch>| {
-            let at_rest = !patch.running;
-            let stages = patch.lanes.iter_mut().flat_map(|lane| &mut lane.stages);
-            stages.filter(move |stage| stage.takes_state && (at_rest || !stage.running))
-        };
-        let count = self.patches.iter_mut().flat_map(resting).count();
+        let count = self.patches.iter_mut().flat_map(|patch| patch.resting()).count();
         if count == 0 {
             return;
         }
         self.turns = self.turns.wrapping_add(1);
-        if let Some(stage) = self.patches.iter_mut().flat_map(resting).nth(self.turns % count) {
+        if let Some(stage) = self.patches.iter_mut().flat_map(|patch| patch.resting()).nth(self.turns % count) {
             stage.take_a_turn(block);
         }
     }
