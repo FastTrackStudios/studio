@@ -783,6 +783,8 @@ impl Inner {
                 Event::Left { peer } => {
                     self.transfers.remove(&peer);
                     self.copies.remove(&peer);
+                    // Said again to whoever comes back.
+                    self.said_authors = None;
                     self.sharer = self.sharer.filter(|sharer| *sharer != peer);
                     if let Some(link) = &mut self.link {
                         link.left(peer);
