@@ -84,6 +84,11 @@ fn asked(session: &SessionHistory) -> Option<String> {
         };
         said = trouble;
         session.flush();
+        // trouble() asks the writers of songs left behind too. Wait for
+        // their replies before advancing to the next simulated tick.
+        for prepared in session.prepared().values() {
+            prepared.doc.flush();
+        }
     }
     said
 }
