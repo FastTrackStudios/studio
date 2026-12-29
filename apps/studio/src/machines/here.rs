@@ -459,6 +459,6 @@ mod tests {
         assert!(!gone.exists());
         let copy = copied(&river, &songs).unwrap();
         assert_eq!(copy, songs.join("River copy"), "a first song makes the folder");
-        assert!(copy.join("River.session").is_file());
+        assert!(copy.join("River copy.session").is_file(), "and its file is called as it is");
     }
 }
