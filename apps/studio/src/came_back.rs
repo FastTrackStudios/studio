@@ -202,6 +202,10 @@ pub(crate) fn Ask() -> Element {
             div { style:"display:flex;flex-direction:column;gap:10px;width:520px;max-width:94%;padding:24px;background:#202024;color:#eee;border-radius:10px;font-size:15px;",
                 strong { style:"font-size:17px;", "Which version of {name}?" }
                 div { style:"color:#c4c4cb;margin-bottom:6px;", "Its file was changed outside Session while it had changes you hadn’t saved." }
+                // First: it has everything from either, and most want just that.
+                button { "data-testid":"choose-both", style:"{CHOICE}border-color:#2563c4;background:#2563c4;", onclick:move |_| keep(&both),
+                    span { "Both together" } span { style:"color:#dbe6fb;font-size:13px;", "nothing is lost" }
+                }
                 button { "data-testid":"choose-file", style:CHOICE, onclick:move |_| go(&to_file, file.clone(), CHOSEN),
                     span { "The song file" } span { style:"color:#c4c4cb;font-size:13px;", "written {outside}" }
                 }
@@ -209,9 +213,6 @@ pub(crate) fn Ask() -> Element {
                     button { "data-testid":"choose-mine", style:CHOICE, onclick:move |_| go(&to_mine, mine.clone(), CHOSEN),
                         span { "My unsaved changes" } span { style:"color:#c4c4cb;font-size:13px;", "last one {unsaved}" }
                     }
-                }
-                button { "data-testid":"choose-both", style:CHOICE, onclick:move |_| keep(&both),
-                    span { "Both together" } span { style:"color:#c4c4cb;font-size:13px;", "what is open now" }
                 }
                 div { style:"color:#a1a1aa;font-size:13px;", "The others stay in the song’s history." }
             }
