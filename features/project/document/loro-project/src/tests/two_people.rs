@@ -1125,6 +1125,93 @@ mod comments {
         assert_eq!(said(&meet(&mut pair)), ["Up a little", "Up a lot"]);
     }
 
+    fn redo(copy: &mut LoroProject) {
+        run(copy, &[ProjectAction::History(HistoryAction::Redo)]);
+    }
+
+    /// Only an agent's words are out of a person's undo: what the person did
+    /// to its comment goes back, and where it is follows the song.
+    #[test]
+    fn a_persons_undo_takes_back_what_they_did_to_an_agents_comment() {
+        let mut pair = copies::<2>(&[
+            track(1, "Drums"),
+            track(2, "Bass"),
+            timebase::TimebaseAction::SetProjectTimebase {
+                timebase: timebase::Timebase::Beats,
+            }
+            .into(),
+        ]);
+        let theirs = Comment::new(claude(), 1, at(4.0), "Is this the take?").about(Some(TrackId(2)));
+        say(&mut pair[0], &theirs);
+        let now = |copy: &LoroProject| copy.state().comments.get(&theirs.id).cloned().expect("still there");
+
+        let tick = CommentAction::SetCommentDone {
+            id: theirs.id.clone(),
+            done: true,
+            by: ana(),
+        };
+        run(&mut pair[0], &[tick.into()]);
+        undo(&mut pair[0]);
+        assert!(!now(&pair[0]).done, "her tick is hers to take back");
+
+        run(&mut pair[0], &[TrackAction::RemoveTrack { id: TrackId(2) }.into()]);
+        assert_eq!(now(&pair[0]).track, None);
+        undo(&mut pair[0]);
+        assert_eq!(now(&pair[0]).track, Some(TrackId(2)));
+
+        run(&mut pair[0], &[TempoAction::SetSongTempo { bpm: 60.0 }.into()]);
+        assert_eq!((now(&pair[0]).at.seconds, now(&pair[0]).at.beat), (8.0, Some(8.0)));
+        undo(&mut pair[0]);
+        assert_eq!((now(&pair[0]).at.seconds, now(&pair[0]).at.beat), (4.0, Some(8.0)));
+        assert_eq!(said(&meet(&mut pair)), ["Is this the take?"]);
+    }
+
+    #[test]
+    fn an_agents_answer_answers_again_once_the_comment_is_done_again() {
+        let mut pair = copies::<2>(&[track(1, "Drums")]);
+        let hers = Comment::new(ana(), 1, at(4.0), "Drums are quiet");
+        say(&mut pair[0], &hers);
+        say(&mut pair[0], &hers.reply(claude(), 2, "Up a little"));
+        undo(&mut pair[0]);
+        assert_eq!(said(&meet(&mut pair)), ["Up a little"]);
+        redo(&mut pair[0]);
+        let state = meet(&mut pair);
+        assert_eq!(said(&state), ["Drums are quiet", "Up a little"]);
+        assert_eq!(state.comments.threads().count(), 1, "one comment and its answer");
+    }
+
+    /// An agent's script is a group: with nothing but words in it there's no
+    /// step, so her undo is still the one before it.
+    #[test]
+    fn an_agents_words_in_a_group_are_no_step() {
+        let mut pair = copies::<2>(&[track(1, "Drums")]);
+        let volume = |gain| {
+            let id = TrackId(1).into();
+            MixerAction::SetVolume { id, gain }.into()
+        };
+        run(&mut pair[0], &[volume(0.5)]);
+        let steps = pair[0].undo_count();
+        pair[0].begin_group();
+        say(&mut pair[0], &Comment::new(claude(), 1, at(1.0), "One"));
+        say(&mut pair[0], &Comment::new(claude(), 2, at(2.0), "Two"));
+        pair[0].end_group();
+        assert_eq!(pair[0].undo_count(), steps);
+        // With a change after its words, the change alone is the step.
+        pair[0].begin_group();
+        say(&mut pair[0], &Comment::new(claude(), 3, at(3.0), "Three"));
+        run(&mut pair[0], &[volume(0.6)]);
+        run(&mut pair[0], &[volume(0.7)]);
+        say(&mut pair[0], &Comment::new(claude(), 4, at(4.0), "Four"));
+        pair[0].end_group();
+        assert_eq!(pair[0].undo_count(), steps + 1);
+        let gain = |copy: &LoroProject| copy.state().mixer.strip(TrackId(1)).gain;
+        undo(&mut pair[0]);
+        assert_eq!(gain(&pair[0]), 0.5);
+        undo(&mut pair[0]);
+        assert_eq!(gain(&pair[0]), 1.0);
+        assert_eq!(said(&meet(&mut pair)), ["One", "Two", "Three", "Four"]);
+    }
+
     #[test]
     fn a_tempo_changed_by_one_while_another_comments_leaves_the_comment_on_its_beat() {
         let mut pair = copies::<2>(&[

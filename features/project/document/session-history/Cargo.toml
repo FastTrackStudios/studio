@@ -48,6 +48,9 @@ track-conformance.workspace = true
 mixer.workspace = true
 item.workspace = true
 comping.workspace = true
+# What was said about a song stays when it goes back (tests/kept.rs).
+comment.workspace = true
+timebase.workspace = true
 tempfile = "3"
 # The two stores' promises (tests/kept.rs).
 history-conformance.workspace = true

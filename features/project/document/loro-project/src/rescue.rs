@@ -59,6 +59,9 @@ use routing::{Destination, Send, SendId};
 
 use super::*;
 
+/// A comment's words, by their field.
+const WORDS: &str = "text";
+
 /// The maps whose records are made by number (or belong to something that
 /// is), by name.
 const WATCHED: [&str; 20] = [
@@ -397,16 +400,24 @@ impl LoroProject {
         Ok(done)
     }
 
-    /// What agents had `said` before a step was undone or redone is as it
-    /// was: an agent works in this copy, so what it wrote in a batch with
+    /// What agents had `said` before a step was undone or redone is still
+    /// there: an agent works in this copy, so what it wrote in a batch with
     /// other edits is part of a step, and it's still not this person's to
-    /// take back.
+    /// take back. Its words only: where it is and which track it's about
+    /// follow the song, and anyone may tick it.
     fn keep_said(&mut self, said: &BTreeMap<String, Fields>) {
         let now = agents_comments(&self.doc);
         let lost: BTreeMap<String, Fields> = said
             .iter()
-            .filter(|(id, fields)| now.get(*id) != Some(*fields))
-            .map(|(id, fields)| (id.clone(), fields.clone()))
+            .filter_map(|(id, was)| {
+                let Some(here) = now.get(id) else {
+                    return Some((id.clone(), was.clone()));
+                };
+                let words = was.get(WORDS).filter(|words| here.get(WORDS) != Some(*words))?;
+                let mut fields = here.clone();
+                fields.insert(WORDS.into(), words.clone());
+                Some((id.clone(), fields))
+            })
             .collect();
         if lost.is_empty() {
             return;

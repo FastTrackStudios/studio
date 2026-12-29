@@ -246,6 +246,9 @@ pub struct LoroProject {
     undo: UndoManager,
     /// Whether steps are being gathered into one ([`begin_group`](Self::begin_group)).
     grouping: bool,
+    /// Something in the group made a step: what's no step on its own joins
+    /// it from then on.
+    group_steps: bool,
     /// The last project read from the document, and the document's state
     /// then: read again only when the document has changed since. A
     /// window and the engine each read the project every frame, and
@@ -504,6 +507,7 @@ impl LoroProject {
             doc,
             undo,
             grouping: false,
+            group_steps: false,
             seen: std::sync::Mutex::new(None),
             laid: std::sync::Mutex::new(None),
             items: std::sync::Mutex::new(None),
@@ -808,10 +812,15 @@ impl LoroProject {
                 }
                 write_changed(&self.doc, &before, &after, &changed).expect("an edit to our own document");
                 drop(changed);
-                // Inside a group it joins the group's step: left out, it
-                // would cut the group in two.
-                let unstepped = !self.grouping && (mending || actions.iter().all(|action| action.undo() == Undo::Unstepped));
-                if unstepped {
+                let steps = !mending && actions.iter().any(|action| action.undo() != Undo::Unstepped);
+                if self.grouping && steps && !self.group_steps {
+                    // A group begun already: this joins it.
+                    let _ = self.undo.group_start();
+                    self.group_steps = true;
+                }
+                // Inside a group's step it joins it: left out, it would cut
+                // the group in two.
+                if !steps && !self.group_steps {
                     self.doc.set_next_commit_origin(UNSTEPPED);
                 }
                 self.doc.commit();
@@ -1108,17 +1117,20 @@ impl LoroProject {
     }
 
     /// From now until [`end_group`](Self::end_group), this copy's steps undo
-    /// and redo as one (a named step).
+    /// and redo as one (a named step). One with nothing of a step in it is
+    /// none.
     pub fn begin_group(&mut self) {
         // Already gathering: the steps keep joining the one group.
-        let _ = self.undo.group_start();
         self.grouping = true;
     }
 
     /// The steps since [`begin_group`](Self::begin_group) are one undo now.
     pub fn end_group(&mut self) {
-        self.undo.group_end();
+        if self.group_steps {
+            self.undo.group_end();
+        }
         self.grouping = false;
+        self.group_steps = false;
     }
 }
 
@@ -1955,9 +1967,12 @@ fn comment_records<'a>(comments: impl IntoIterator<Item = &'a comment::Comment>)
     named(comments.into_iter().map(|comment| (comment.id.0.as_str(), comment)))
 }
 
-/// What agents said, as it's stored.
+/// What agents said, as it's stored: a reply still says whose comment it
+/// answers while that one is taken back, so it answers it again once it's
+/// done again.
 fn agents_comments(doc: &LoroDoc) -> BTreeMap<String, Fields> {
-    comment_records(read_comments(doc).all().iter().filter(|comment| comment.by.agent))
+    let comments: Vec<comment::Comment> = read_records(doc, COMMENTS).into_iter().map(|(_, comment)| comment).collect();
+    comment_records(comments.iter().filter(|comment: &&comment::Comment| comment.by.agent))
 }
 
 fn read_mix_variants(doc: &LoroDoc) -> mix_variants::MixVariants {

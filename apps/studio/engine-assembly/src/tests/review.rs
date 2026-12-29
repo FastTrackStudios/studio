@@ -70,6 +70,18 @@ fn an_agent_reads_answers_and_waits_for_comments_with_no_window_open() {
     assert_eq!(heard["comments"][0]["id"], json!(second.id));
     assert_eq!(ask(&engine, wait(&heard["next"])).unwrap()["timed_out"], true);
 
+    // Ticked off and opened again by itself is no news to it either.
+    for done in [true, false] {
+        let mark = json!({"action": "review.mark_done", "id": first.id, "done": done, "name": "Mixer"});
+        assert_eq!(ask(&engine, mark).unwrap()["comment"]["done"], done);
+        let next = &ask(&engine, json!({"action": "review_read.list_comments"})).unwrap()["next"];
+        if done {
+            let open = json!({"action": "review.mark_done", "id": first.id, "done": false, "name": "Mixer"});
+            ask(&engine, open).unwrap();
+        }
+        assert_eq!(ask(&engine, wait(next)).unwrap()["timed_out"], true);
+    }
+
     // One of its own, on a whole section.
     let whole = json!({"section": "chorus"});
     let comment =

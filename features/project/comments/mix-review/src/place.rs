@@ -170,7 +170,7 @@ fn in_music(song: &ProjectState, music: &InMusic) -> Result<f64, CommentError> {
                 return Ok(region.start);
             }
             let (first, _) = song_place::bar_and_beat(&song.tempo, region.start);
-            Ok(song_place::seconds_of_bar(&song.tempo, first + bar - 1, beat))
+            Ok(song_place::seconds_of_bar(&song.tempo, first.saturating_add(bar - 1), beat))
         }
         None if music.bar.is_none() => Err(no_such(
             "say a place as {\"bar\": 33}, {\"section\": \"Chorus\", \"nth\": 2}, \"1:12.4\" or seconds",

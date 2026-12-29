@@ -705,7 +705,13 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
     // Every call to the device chosen (studio.use_device), else this machine's app.
     let surface = crate::agent_devices::targeted(local, &relays, &format!("{me} mcp"))?;
     let name = crate::signed::Name::of_the_environment();
-    let surface: Arc<dyn Surface> = Arc::new(crate::signed::Signed::new(surface, name.clone()));
+    // Over HTTP one request is answered at a time, whoever asks.
+    let longest = if flag(args, "--http").is_some() {
+        crate::signed::ONE_REQUEST
+    } else {
+        crate::signed::AN_HOUR
+    };
+    let surface: Arc<dyn Surface> = Arc::new(crate::signed::Signed::new(surface, name.clone(), longest));
     let runtime: Arc<dyn architect_mcp::Scripts> = Arc::new(crate::scripting::scripts(surface.clone()));
     let server = studio_mcp::server_as(profile, surface, Some(runtime));
     let served = match flag(args, "--http") {
@@ -1054,7 +1060,11 @@ pub fn act(args: &[String]) -> i32 {
     if let Some(window) = flag(args, "--window").and_then(|window| window.parse().ok()) {
         client.use_window(Some(window));
     }
-    let surface = crate::signed::Signed::new(surface(client.clone()), crate::signed::Name::of_the_environment());
+    let surface = crate::signed::Signed::new(
+        surface(client.clone()),
+        crate::signed::Name::of_the_environment(),
+        crate::signed::AN_HOUR,
+    );
     // `song=<title | entry | folder>` names the song to run on, unless the
     // action has a `song` of its own; `--song` always does.
     let own_song = surface.op(name).is_ok_and(|op| op.input["properties"].get("song").is_some());

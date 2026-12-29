@@ -168,7 +168,7 @@ fn a_comment_is_read_with_its_section_and_what_played_there() {
     let muted = with(
         &song,
         mixer::MixerAction::SetMute {
-            id: TrackId(1),
+            id: TrackId(1).into(),
             muted: true,
         },
     );

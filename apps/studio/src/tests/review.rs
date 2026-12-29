@@ -51,7 +51,10 @@ fn the_agent_hears_of_a_comment_left_on_another_device_and_answers_it() {
                 window.does(|screen| slot.serve(screen, &screen.platform));
                 std::thread::park_timeout(Duration::from_millis(1));
             }
-            asked.join().expect("answered").expect("done").expect("says something")
+            let answer = asked.join().expect("answered").expect("done").expect("says something");
+            // What it said reaches the others.
+            room.pump();
+            answer
         })
     };
     let list = || Action::ReviewRead(ReviewQuery::ListComments { done: false, brief: false });

@@ -1276,7 +1276,7 @@ impl Studio {
                 request.action,
                 Action::ProjectHistory(history::HistoryAction::BeginHistoryStep { .. })
             );
-            opens || request.action.is_document_edit()
+            opens || request.action.is_document_edit() || matches!(request.action, Action::Review(_))
         });
         let done = self.execute_here(edit, request, now_ms);
         span.record("outcome", if done.is_ok() { "done" } else { "refused" });

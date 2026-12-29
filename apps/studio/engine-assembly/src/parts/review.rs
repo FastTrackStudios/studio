@@ -54,6 +54,21 @@ impl Looks {
         name
     }
 
+    /// An agent opened comment `id` again itself: that's no news to it.
+    fn opened(&mut self, document: u64, id: &comment::CommentId) {
+        for (_, _, comments) in self.kept.iter_mut().filter(|(_, of, _)| *of == document) {
+            let open = comment::CommentAction::SetCommentDone {
+                id: id.clone(),
+                done: false,
+                by: Writer::agent(""),
+            };
+            // A look from before it was said: it was open then.
+            if let Ok(opened) = comments.apply(&open) {
+                *comments = opened;
+            }
+        }
+    }
+
     fn kept(&self, name: &str, document: u64) -> Option<Comments> {
         let found = self.kept.iter().find(|(look, of, _)| look == name && *of == document);
         found.map(|(_, _, comments)| comments.clone())
@@ -104,6 +119,10 @@ impl Engine {
     pub fn review_on(&self, ask: &ReviewAction, copy: &dyn project::Project) -> Result<comment::CommentId, actions::Refusal> {
         let (id, actions) = said(ask, &self.with_sections(copy.state()))?;
         copy.execute_all(actions)?;
+        if let ReviewAction::MarkDone { done: false, .. } = ask {
+            let mut looks = self.looks.lock().unwrap_or_else(PoisonError::into_inner);
+            looks.opened(self.session.document(), &id);
+        }
         Ok(id)
     }
 

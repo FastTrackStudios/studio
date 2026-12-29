@@ -1,6 +1,7 @@
 //! What an agent says about the mix, signed: `review.*` without a `name`
-//! takes the agent's own, and a wait for the next comment lasts as long as
-//! it's asked to, however short one request may be.
+//! takes the agent's own, the document's own `comments.*` are always by it
+//! (never by a person it names), and a wait for the next comment lasts as
+//! long as it's asked to, however short one request may be.
 //!
 //! Outermost, around whatever device's surface is reached: one request to
 //! another device through a relay lasts half a minute at most, so a longer
@@ -10,13 +11,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use architect_surface::{Fault, Op, Subscription, Surface};
-use comment::ask::LONGEST_WAIT;
+use comment::{Writer, ask::LONGEST_WAIT};
 use serde_json::{Value, json};
 
 /// The wait, by its full name.
 const WAIT: &str = "review_read.wait_for_comments";
-/// The longest wait, seconds.
-const AT_MOST: u64 = 3600;
+/// The longest wait, seconds, where nobody else waits for the same server.
+pub const AN_HOUR: u64 = 3600;
+/// The longest where others do: one request.
+pub const ONE_REQUEST: u64 = LONGEST_WAIT as u64;
 
 /// What an agent is called: what `FTS_AGENT_NAME` says, else what its
 /// client says it is.
@@ -60,12 +63,26 @@ fn spoken(client: &str) -> String {
 pub struct Signed {
     inner: Arc<dyn Surface>,
     name: Name,
+    /// The longest wait, seconds.
+    at_most: u64,
 }
 
 impl Signed {
     #[must_use]
-    pub fn new(inner: Arc<dyn Surface>, name: Name) -> Signed {
-        Signed { inner, name }
+    pub fn new(inner: Arc<dyn Surface>, name: Name, at_most: u64) -> Signed {
+        Signed { inner, name, at_most }
+    }
+
+    /// `args` of a `comments.*` with the agent as whoever does it.
+    fn by_the_agent(&self, args: &mut Value) {
+        let by = json!(Writer::agent(&self.name.get().unwrap_or_default()));
+        let whose = match args.get_mut("comment") {
+            Some(comment) => comment,
+            None => args,
+        };
+        if let Some(whose) = whose.as_object_mut() {
+            whose.insert("by".to_owned(), by);
+        }
     }
 
     /// Asked again and again until something is said, or the time it was
@@ -74,7 +91,7 @@ impl Signed {
         let Some(within) = args["within"].as_u64() else {
             return self.inner.call(WAIT, args);
         };
-        let until = Instant::now() + Duration::from_secs(within.min(AT_MOST));
+        let until = Instant::now() + Duration::from_secs(within.min(self.at_most));
         loop {
             let left = until.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as u64;
             args["within"] = json!(left.min(u64::from(LONGEST_WAIT)));
@@ -97,6 +114,10 @@ impl Surface for Signed {
         let Ok(full) = self.inner.op(op).map(|op| op.name.clone()) else {
             return self.inner.call(op, args);
         };
+        if full.starts_with("comments.") {
+            self.by_the_agent(&mut args);
+            return self.inner.call(&full, args);
+        }
         if full != WAIT && !full.starts_with("review.") {
             return self.inner.call(op, args);
         }
@@ -157,7 +178,13 @@ mod tests {
     fn asked(quiet: usize) -> Arc<Asked> {
         let op = |name: &str| Op::new(name, Effect::Changes, "", json!({}));
         Arc::new(Asked {
-            ops: vec![op("review.reply"), op(WAIT), op("mixer.set_mute")],
+            ops: vec![
+                op("review.reply"),
+                op(WAIT),
+                op("mixer.set_mute"),
+                op("comments.add_comment"),
+                op("comments.remove_comment"),
+            ],
             heard: Mutex::default(),
             quiet,
         })
@@ -167,7 +194,7 @@ mod tests {
     fn what_an_agent_says_is_signed_with_its_own_name() {
         let inner = asked(0);
         let name = Name::default();
-        let signed = Signed::new(inner.clone(), name.clone());
+        let signed = Signed::new(inner.clone(), name.clone(), AN_HOUR);
         name.or_client("claude-code");
         name.or_client("someone-else");
         for (op, args) in [
@@ -187,7 +214,7 @@ mod tests {
     #[test]
     fn a_long_wait_is_asked_again_from_where_it_got_to() {
         let inner = asked(2);
-        let signed = Signed::new(inner.clone(), Name::default());
+        let signed = Signed::new(inner.clone(), Name::default(), AN_HOUR);
         let answer = signed.call(WAIT, json!({ "within": 600, "next": "0" })).expect("answers");
         assert_eq!(answer["timed_out"], false);
         let heard = inner.heard.lock().expect("alone");
@@ -196,5 +223,21 @@ mod tests {
             .map(|(_, args)| (args["next"].as_str(), args["within"].as_u64()))
             .collect();
         assert_eq!(asked, [(Some("0"), Some(25)), (Some("1"), Some(25)), (Some("2"), Some(25))]);
+    }
+
+    #[test]
+    fn the_documents_own_actions_are_by_the_agent_whoever_it_names() {
+        let inner = asked(0);
+        let name = Name::default();
+        name.or_client("Mixer");
+        let signed = Signed::new(inner.clone(), name, AN_HOUR);
+        let ada = json!(Writer::person(2, "Ada"));
+        let remove = json!({ "id": "c1", "by": ada });
+        signed.call("comments.remove_comment", remove).expect("answers");
+        let add = json!({ "comment": { "id": "c2", "by": ada } });
+        signed.call("comments.add_comment", add).expect("answers");
+        let heard = inner.heard.lock().expect("alone");
+        let mixer = json!(Writer::agent("Mixer"));
+        assert_eq!((&heard[0].1["by"], &heard[1].1["comment"]["by"]), (&mixer, &mixer));
     }
 }
