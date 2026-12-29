@@ -10,7 +10,7 @@
         <Vector name="Caret" y=6 w=7 h=4 geometry="M 0 0 L 7 0 L 3.5 4 Z" fill="#71717a" bind:x="pw - 9" />
       </Frame>
       <Rectangle name="Number band" w=86 h=12 bind:w="w" bind:y="h - 12" bind:fill="track.band" />
-      <Text name="Number" x=-1 w=86 h=13 size=9 text-align="center" bind:fill="luminance(track.band) > 0.179 ? #000000 : #ffffff" bind:w="w" bind:y="h - 10.96" bind:text="fmt(track.number)">1</Text>
+      <Text name="Number" x=-1 w=86 h=13 size=9 text-align="center" bind:fill="luminance(track.band) > 0.179 ? #000000 : #ffffff" bind:w="w" bind:y="h - 10.96" bind:text="fmt(track.number)" bind:visible="track.number > 0">1</Text>
       <Vector name="Fold open" w=14 h=12 geometry="M 4 4.2 L 7 7.8 L 10 4.2 Z" bind:fill="luminance(track.band) > 0.179 ? #000000 : #ffffff" bind:y="h - 12" bind:visible="track.folder && !track.collapsed" />
       <Vector name="Fold shut" w=14 h=12 geometry="M 5.2 3 L 8.8 6 L 5.2 9 Z" bind:fill="luminance(track.band) > 0.179 ? #000000 : #ffffff" bind:y="h - 12" bind:visible="track.folder && track.collapsed" />
       <Frame name="@input" x=6 w=75 h=16 bind:x="6" bind:y="h - 73" bind:w="(w >= 172 ? 86 : w) - 12" bind:visible="!ui.mixing && w >= 78 && h >= 340" />
@@ -58,11 +58,14 @@
         <Frame name="@width" y=22 w=36 h=20 bind:x="9 + (w - 15) / 2" bind:w="(w - 15) / 2" fill="#0a0a0c">
           <Rectangle name="Width" x=2 y=8 w=32 h=4 fill="#71717a" bind:x="pw / 2 - (pw / 2 - 2) * clamp(abs(track.width), 0, 1)" bind:w="max((pw - 4) * clamp(abs(track.width), 0, 1), 1)" />
         </Frame>
-        <Frame name="@output" y=44 w=36 h=20 bind:x="6" bind:w="w - 12" fill="#0a0a0c">
-          <Text name="Value" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" fill="#a1a1aa" bind:text="track.output"></Text>
-        </Frame>
-        <Frame name="@sends" y=66 w=36 h=20 bind:x="6" bind:w="track.send_name != \"\" && w >= 78 ? w - 45 : w - 12" fill="#0a0a0c">
-          <Vector name="Mark" y=5 w=12 h=10 geometry="M 0 5 L 9 5 M 6 2 L 9 5 L 6 8" stroke-weight=1.2 stroke="#a1a1aa" bind:x="pw / 2 - 6" bind:visible="track.send_name == \"\" || w < 78" />
+        <!-- Its own name, as at the foot, so far below: what stands here is
+             read as the strip's name. Where it goes comes last, with an arrow. -->
+        <Text name="Channel name" x=1 y=47 w=84 h=16 text-align="center" bind:w="w - 2" bind:size="track.label_size" bind:text="track.label" fill="#e4e4e7"></Text>
+        <!-- With no send (and no group, below) there is nothing to read: the
+             cell is drawn, and says what it adds, under the pointer. -->
+        <Frame name="@sends" y=66 w=36 h=20 bind:x="6" bind:w="track.send_name != \"\" && w >= 78 ? w - 45 : w - 12" bind:fill="track.send_name != \"\" ? #0a0a0c : ui.hover == \"sends\" ? #27272a : #00000000">
+          <Text name="Add" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" fill="#a1a1aa" bind:visible="track.send_name == \"\" && ui.hover == \"sends\"">+ Send</Text>
+          <Vector name="Mark" y=5 w=12 h=10 geometry="M 0 5 L 9 5 M 6 2 L 9 5 L 6 8" stroke-weight=1.2 stroke="#a1a1aa" bind:x="pw / 2 - 6" bind:visible="track.send_name != \"\" && w < 78" />
           <Text name="Value" x=4 w=36 h=20 y=4 size=9 bind:w="pw - 4" bind:text="track.send_name" bind:visible="track.send_name != \"\" && w >= 78" fill="#a1a1aa"></Text>
         </Frame>
         <!-- The level of that send: turned, reset and typed here, so a new
@@ -77,14 +80,14 @@
         <Frame name="@solo-safe" y=88 w=36 h=20 bind:x="9 + (w - 15) / 2" bind:w="(w - 15) / 2" bind:fill="track.solo_safe ? #3f3f46 : #0a0a0c">
           <Vector name="Mark" y=5 w=12 h=10 geometry="M 6 0 L 11 2 L 10 7 L 6 10 L 2 7 L 1 2 Z" stroke-weight=1.2 bind:stroke="track.solo_safe ? #fafafa : #a1a1aa" bind:x="pw / 2 - 6" />
         </Frame>
-        <Frame name="@group" y=110 w=36 h=20 bind:x="6" bind:w="(w - 15) / 2" fill="#0a0a0c">
-          <Text name="Value" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" fill="#a1a1aa" bind:text="track.group"></Text>
+        <Frame name="@group" y=110 w=36 h=20 bind:x="6" bind:w="(w - 15) / 2" bind:fill="track.group != \"\" ? #0a0a0c : ui.hover == \"group\" ? #27272a : #00000000">
+          <Text name="Value" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" fill="#a1a1aa" bind:text="track.group != \"\" ? track.group : ui.hover == \"group\" ? \"+ Group\" : \"\""></Text>
         </Frame>
         <Frame name="@notes" y=110 w=36 h=20 bind:x="9 + (w - 15) / 2" bind:w="(w - 15) / 2" bind:fill="track.has_notes ? #3f3f46 : #0a0a0c">
           <Vector name="Mark" y=5 w=12 h=10 geometry="M 1 1 L 11 1 M 1 4 L 11 4 M 1 7 L 8 7" stroke-weight=1.2 bind:stroke="track.has_notes ? #fafafa : #a1a1aa" bind:x="pw / 2 - 6" />
         </Frame>
-        <Frame name="@readout" y=132 w=36 h=20 bind:x="6" bind:w="w - 12" fill="#0a0a0c">
-          <Text name="Value" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" fill="#a1a1aa" bind:text="track.volume_label" bind:visible="ui.pressed == \"fader\" || ui.hover == \"readout\""></Text>
+        <Frame name="@output" y=132 w=36 h=20 bind:x="6" bind:w="w - 12" fill="#0a0a0c">
+          <Text name="Value" x=3 w=30 h=20 y=4 size=9 text-align="center" truncate="middle" bind:w="pw - 6" fill="#a1a1aa" bind:text="\"→ \" + track.output"></Text>
         </Frame>
       </Frame>
       <Frame name="@icon" w=14 h=12 bind:x="w - 14" bind:y="h - 12" />

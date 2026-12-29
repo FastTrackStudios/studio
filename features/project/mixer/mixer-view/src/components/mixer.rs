@@ -189,7 +189,9 @@ pub fn MixerPanel(
     // project's row, a held fader's draft over it, its folder step
     // over it when it's in a folder or is one.
     let look = ::theme::current::use_look();
-    let width = super::strip::strip_width(&look);
+    // The hit areas reach as far as the strips are seen: laid out again as
+    // that changes, or a panel made wider had strips that took no press.
+    let mut measured_w = use_signal(|| 0.0f64);
     let hover = use_hook(mixer_canvas::Hover::new);
     let mut hovered = use_signal(|| 0u64);
     // What the control under the pointer is ([`tip`]): nothing once it's
@@ -208,13 +210,14 @@ pub fn MixerPanel(
             (live, stepped, collapsed)
         })
         .collect();
+    let width = super::strip::width_in(super::strip::strip_width(&look), shown.len(), measured_w());
     let canvas_strips = {
         let strips: Vec<mixer_canvas::Strip> = shown
             .iter()
             .enumerate()
             .map(|(i, (track, stepped, _))| {
                 let top = if *stepped { STEP_H } else { 0.0 };
-                let values = super::strip::strip_values(&look, track, (strip_h - top).max(1.0), Levels::default(), None)
+                let values = super::strip::strip_values(&look, track, (width, (strip_h - top).max(1.0)), Levels::default(), None)
                     .text("ui.pressed", super::strip::pressed(&track.guid, drafts));
                 let step = stepped.then(|| {
                     let own = track.color.map(|c| ::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
@@ -254,10 +257,6 @@ pub fn MixerPanel(
     // drawn again as it moves.
     let mut scrolled = use_signal(|| 0.0f64);
     let view_w = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0.0f64)));
-    // The hit areas reach as far as the strips are seen: laid out again as
-    // that changes, or a panel made wider had strips that took no press.
-    let mut measured_w = use_signal(|| 0.0f64);
-    let _ = measured_w();
     let reveal = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None)));
     // A keyboard insertion comes through the window command, outside
     // the strip menu. Selection can arrive one publication after the row.
@@ -1564,7 +1563,7 @@ fn scrolling_places_the_controls_of_newly_visible_strips() {
             .iter()
             .map(|track| mixer_canvas::Strip {
                 guid: track.guid.clone(),
-                values: super::strip::strip_values(&look, track, 371., Levels::default(), None),
+                values: super::strip::strip_values(&look, track, (86., 371.), Levels::default(), None),
                 key: 0,
                 step: None,
             })
