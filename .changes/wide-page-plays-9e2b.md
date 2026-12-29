@@ -9,3 +9,5 @@
 ---
 
 Session in a browser window has Play, the sections and the song's bar over every page of a song, and "Session" shows the arrangement over the mixer. The arrangement zooms with two small sliders instead of a row of buttons, and a new track is a press under the last one.
+
+A page loaded at another address no longer goes back to the song of another computer it had open before.

@@ -146,8 +146,10 @@ impl Sitting {
             looked_ms: Cell::new(0.0),
         });
         sitting.tell();
-        // Loaded again in the middle of it (a phone does, for its memory).
-        if let Some(key) = storage().and_then(|storage| storage.get_item(SAT_AT).ok()?) {
+        // Loaded again in the middle of it (a phone does, for its memory). At
+        // another address something else was asked for.
+        let at_it = crate::opening::Opening::from_page().setlist.as_deref().is_some_and(super::is);
+        if let Some(key) = storage().filter(|_| at_it).and_then(|storage| storage.get_item(SAT_AT).ok()?) {
             let again = Rc::clone(&sitting);
             spawn_forever(async move {
                 if again.look(&key).await.is_ok() {
