@@ -2800,6 +2800,14 @@ impl Screen {
         if let Some(key) = midi_editor_view::model::gesture::key_of(command) {
             return self.run_midi_key(key);
         }
+        if command == key_bindings::Command::InsertTrack {
+            let edit = {
+                let studio = self.platform.studio.borrow();
+                let timeline = studio.timeline();
+                timeline_view_model::gesture::add_track_under(&studio.project(), &timeline.view.folded, &timeline.presence.tracks)
+            };
+            return self.run(edit);
+        }
         if let Some(zoom) = command.zoom() {
             return self.frame(zoom);
         }
@@ -2865,12 +2873,6 @@ impl Screen {
             self.ask_engine(asks);
         }
         // Nothing to do it to (no track past the last, nothing selected): nothing.
-        if matches!(command, key_bindings::Command::InsertTrack)
-            && let [Action::Track(track::TrackAction::AddTrack { track })] = actions.as_slice()
-        {
-            self.run(Edit::Project(track::TrackAction::AddTrack { track: track.clone() }.into()));
-            return;
-        }
         if !actions.is_empty() {
             self.run_actions(actions);
         }
@@ -3201,28 +3203,33 @@ impl Screen {
         true
     }
 
+    /// A new track's input monitoring, if the settings turn it on
+    /// ("Monitor new tracks").
+    fn monitored_as_set(&self, id: track::TrackId) -> Option<project::ProjectAction> {
+        let hub = self.platform.hub.as_ref()?;
+        let monitoring = match hub.borrow().engine().device_settings().recording.monitor {
+            0 => return None,
+            1 => mixer::Monitoring::Auto,
+            _ => mixer::Monitoring::On,
+        };
+        Some(mixer::MixerAction::SetMonitoring { id, monitoring }.into())
+    }
+
     /// A panel's edit, as the named action it is.
     pub fn run(&self, edit: Edit) {
-        if let Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack { track })) = &edit {
+        let made = timeline_view_model::gesture::made_track(&edit);
+        if let Some(id) = made {
             let mut requested = self.new_track;
-            requested.set(Some(track.id));
+            requested.set(Some(id));
         }
-        if let Edit::Project(action @ project::ProjectAction::Track(track::TrackAction::AddTrack { track })) = &edit
-            && let Some(hub) = &self.platform.hub
-        {
-            let mode = hub.borrow().engine().device_settings().recording.monitor;
-            if mode != 0 {
-                let monitoring = if mode == 1 {
-                    mixer::Monitoring::Auto
-                } else {
-                    mixer::Monitoring::On
-                };
-                return self.run(Edit::Together(vec![
-                    action.clone(),
-                    project::ProjectAction::Mixer(mixer::MixerAction::SetMonitoring { id: track.id, monitoring }),
-                ]));
+        let edit = match (edit, made.and_then(|id| self.monitored_as_set(id))) {
+            (Edit::Project(action), Some(monitored)) => Edit::Together(vec![action, monitored]),
+            (Edit::Together(mut actions), Some(monitored)) => {
+                actions.push(monitored);
+                Edit::Together(actions)
             }
-        }
+            (edit, _) => edit,
+        };
         let action = match edit {
             Edit::Project(action) if self.rides_a_send(&action) => return,
             Edit::Project(action) => match named(action) {
@@ -7558,7 +7565,7 @@ enum ToolbarPress {
     NewSession,
     /// The recent sessions listed, to open one.
     OpenSession,
-    /// A new track at the end (the track panel's double-click on empty space).
+    /// A new track under the selected one (`command.insert_track`).
     AddTrack,
     /// A transport button: the transport's row of them is hidden (`TRANSPORT_BUTTONS`).
     Transport(Press),
@@ -7705,10 +7712,7 @@ fn WindowButtons(screen: ScreenHandle) -> Element {
                         crate::launcher::press_new(&pressing);
                     }
                     ToolbarPress::OpenSession => listing.toggle(),
-                    ToolbarPress::AddTrack => {
-                        let edit = timeline_view_model::gesture::add_track(&pressing.project.peek());
-                        pressing.run(edit);
-                    }
+                    ToolbarPress::AddTrack => pressing.run_named("command.insert_track"),
                     ToolbarPress::Transport(pressed) => pressing.press(pressed),
                 },
                         svg { key: "{ink}", width: "17", height: "17", view_box: "0 0 16 16", {command_icon(press, shown.playing, ink)

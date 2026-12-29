@@ -1595,7 +1595,13 @@ pub fn ArrangementView(
             .iter()
             .find(|(kind, _, _)| matches!(kind,ArrangeRowKind::Track(i) if tracks[*i].id==mixer::StripId::Track(id)))
     {
-        let reveal = f64::from((top + height - lanes_h).max(0.0));
+        // Scrolled to only if some of it is out of sight.
+        let (first, last) = (f64::from(*top), f64::from(top + height));
+        let reveal = if last > down + f64::from(lanes_h) {
+            Some((last - f64::from(lanes_h)).max(0.0))
+        } else {
+            (first < down).then_some(first)
+        };
         spawn(async move {
             if pending.peek().as_ref() != Some(&id) {
                 return;
@@ -1605,7 +1611,9 @@ pub fn ArrangementView(
                 tracks: vec![id],
                 how: timeline::Pick::Only,
             })));
-            move_view.call(timeline::TimelineAction::ScrollTracks { top: reveal });
+            if let Some(top) = reveal {
+                move_view.call(timeline::TimelineAction::ScrollTracks { top });
+            }
             renaming.set(Some(gesture::Renaming {
                 track: id,
                 typed: String::new(),

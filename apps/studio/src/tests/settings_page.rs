@@ -161,6 +161,18 @@ fn settings_reach_the_arrangement_new_tracks_and_render_setup() {
     let state = user.borrow().project();
     assert_eq!(state.mixer.strip(TrackId(1)).monitoring, mixer::Monitoring::Off);
     assert_eq!(state.mixer.strip(TrackId(2)).monitoring, mixer::Monitoring::Auto);
+    // One put in under the selected track, too.
+    window.does(|screen| {
+        screen.run(timeline_view_model::Edit::Timeline(timeline::TimelineAction::SelectTracks {
+            tracks: vec![TrackId(1)],
+            how: timeline::Pick::Only,
+        }));
+        screen.run_named("command.insert_track");
+    });
+    let state = user.borrow().project();
+    let order: Vec<_> = state.tracks.all().iter().map(|track| track.id.0).collect();
+    assert_eq!(order, [1, 3, 2], "right under the selected one");
+    assert_eq!(state.mixer.strip(TrackId(3)).monitoring, mixer::Monitoring::Auto);
     let setup = crate::render_window::defaults(&window.screen);
     assert_eq!((&*setup.folder, &*setup.pattern), ("Exports", "Mix"));
     let request = setup.request(&[]);

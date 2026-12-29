@@ -156,15 +156,71 @@ pub fn pointer_at(x: f64, y: f64, pixels_per_second: f64, rows: &[(Option<TrackI
 /// track has), with the next id after the highest in the project (REAPER's
 /// `MM_CTX_TCP_DBLCLK` on empty space: insert a track).
 pub fn add_track(project: &project::ProjectState) -> Edit {
+    let track = next_track(project);
+    Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack { track }))
+}
+
+/// A new track right under the lowest of the `selected` ones, in the same
+/// folder (REAPER's "Insert new track"); inside it, first, if it's a folder.
+/// A folder that's `folded` stays shut: the new track goes after all that's
+/// in it, in sight. At the end with nothing selected.
+#[must_use]
+pub fn add_track_under(project: &project::ProjectState, folded: &[TrackId], selected: &[TrackId]) -> Edit {
+    let tracks = &project.tracks;
+    let Some(at) = selected.iter().filter_map(|id| tracks.index_of(*id)).max() else {
+        return add_track(project);
+    };
+    let under = &tracks.all()[at];
+    let holds = |folder: TrackId| tracks.all().iter().any(|track| track.parent == Some(folder));
+    let shut = tracks
+        .all()
+        .iter()
+        .find(|folder| folded.contains(&folder.id) && holds(folder.id) && tracks.is_within(under.id, folder.id));
+    let (to, parent) = if let Some(folder) = shut {
+        let last = tracks.all().iter().rposition(|track| tracks.is_within(track.id, folder.id));
+        (last.unwrap_or(at) + 1, folder.parent)
+    } else if holds(under.id) {
+        (at + 1, Some(under.id))
+    } else {
+        (at + 1, under.parent)
+    };
+    let mut track = next_track(project);
+    track.parent = parent;
+    let id = track.id;
+    let add = project::ProjectAction::Track(track::TrackAction::AddTrack { track });
+    if to == tracks.all().len() {
+        return Edit::Project(add);
+    }
+    let place = track::TrackAction::MoveTrack { id, to: to as u32, parent };
+    Edit::Together(vec![add, place.into()])
+}
+
+/// The next track of a song: the next id, and the first number no track is
+/// named by.
+fn next_track(project: &project::ProjectState) -> track::Track {
     let tracks = project.tracks.all();
     let id = tracks.iter().map(|track| track.id.0).max().unwrap_or(0) + 1;
     let name = (tracks.len() + 1..)
         .map(|number| format!("Track {number}"))
         .find(|name| tracks.iter().all(|track| track.name != *name))
         .expect("some number is free");
-    Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack {
-        track: track::Track::new(TrackId(id), name),
-    }))
+    track::Track::new(TrackId(id), name)
+}
+
+/// The track an edit makes, if one new track (put in its place) is all it
+/// does.
+#[must_use]
+pub fn made_track(edit: &Edit) -> Option<TrackId> {
+    use project::ProjectAction::Track;
+    use track::TrackAction::{AddTrack, MoveTrack};
+    match edit {
+        Edit::Project(Track(AddTrack { track })) => Some(track.id),
+        Edit::Together(actions) => match actions.as_slice() {
+            [Track(AddTrack { track }), Track(MoveTrack { id, .. })] if track.id == *id => Some(*id),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// A track's name being typed in the track panel (view state, this
