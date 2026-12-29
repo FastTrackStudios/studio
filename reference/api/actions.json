@@ -1,5 +1,5 @@
 {
-"version": "1.23",
+"version": "1.25",
 "contracts": {
 "account": {
  "actions": {
@@ -242,6 +242,7 @@
   "shift_span": {"effect":"changes","input":{"properties":{"by":{"format":"double","type":"number"},"from":{"format":"double","type":"number"},"id":{"$ref":"#/$defs/EnvelopeId"}},"required":["id","from","by"],"type":"object"},"needs":"edit","since":"1.0"},
   "show_envelope": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/EnvelopeId"},"visible":{"type":"boolean"}},"required":["id","visible"],"type":"object"},"needs":"edit","since":"1.0"},
   "show_envelopes": {"effect":"changes","input":{"properties":{"filter":{"$ref":"#/$defs/Filter"},"visible":{"type":"boolean"}},"required":["filter","visible"],"type":"object"},"needs":"edit","since":"1.0"},
+  "smooth_span": {"effect":"destroys","input":{"properties":{"id":{"$ref":"#/$defs/EnvelopeId"},"reach":{"format":"double","type":"number"},"span":{"$ref":"#/$defs/Span"}},"required":["id","span","reach"],"type":"object"},"needs":"edit","since":"1.24"},
   "stretch_points": {"effect":"changes","input":{"properties":{"set":{"$ref":"#/$defs/PointSet"},"span":{"$ref":"#/$defs/Span"},"to":{"$ref":"#/$defs/Span"}},"required":["set","span","to"],"type":"object"},"needs":"edit","since":"1.0"},
   "thin_points": {"effect":"destroys","input":{"properties":{"id":{"$ref":"#/$defs/EnvelopeId"},"ids":{"default":null,"items":{"$ref":"#/$defs/PointId"},"type":["array","null"]},"span":{"anyOf":[{"$ref":"#/$defs/Span"},{"type":"null"}],"default":null},"tolerance":{"format":"double","type":"number"}},"required":["id","tolerance"],"type":"object"},"needs":"edit","since":"1.0"},
   "tilt_points": {"effect":"changes","input":{"properties":{"left_by":{"format":"double","type":"number"},"right_by":{"format":"double","type":"number"},"set":{"$ref":"#/$defs/PointSet"}},"required":["set","left_by","right_by"],"type":"object"},"needs":"edit","since":"1.0"},
@@ -576,6 +577,7 @@
   "toggle_automation_follows_items": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.22"},
   "toggle_browser": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_clean_up": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "toggle_envelope_manager": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.25"},
   "toggle_follow": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_fx_bay": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_inspector": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -1466,7 +1468,7 @@
   "RenderPoints": {"properties":{"exact":{"default":false,"type":"boolean"},"folder":{"default":null,"type":["string","null"]},"master":{"default":null,"type":["string","null"]},"points":{"items":{"$ref":"#/$defs/Point"},"type":"array"},"span":{"$ref":"#/$defs/Span"}},"required":["points","span"],"type":"object"},
   "RenderRequest": {"properties":{"dither":{"default":false,"type":"boolean"},"format":{"$ref":"#/$defs/Format","default":{"channels":"stereo","file_type":"wav","sample":"float32","sample_rate":48000}},"naming":{"$ref":"#/$defs/Naming","default":{"folder":"Renders","pattern":"$project"}},"normalize":{"$ref":"#/$defs/Normalize","default":{"normalize":"off"}},"range":{"$ref":"#/$defs/Range","default":{"range":"whole_song"}},"source":{"$ref":"#/$defs/Source","default":{"source":"master"}},"tail_ms":{"default":0,"format":"uint32","minimum":0,"type":"integer"},"tail_until_db":{"default":null,"format":"double","type":["number","null"]}},"type":"object"},
   "Sample": {"enum":["int16","int24","int32","float32"],"type":"string"},
-  "Source": {"oneOf":[{"properties":{"source":{"const":"master","type":"string"}},"required":["source"],"type":"object"},{"properties":{"source":{"const":"solo","type":"string"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array","uniqueItems":true}},"required":["source","tracks"],"type":"object"},{"properties":{"source":{"const":"stems","type":"string"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array","uniqueItems":true}},"required":["source","tracks"],"type":"object"}]},
+  "Source": {"oneOf":[{"properties":{"source":{"const":"master","type":"string"}},"required":["source"],"type":"object"},{"properties":{"source":{"const":"solo","type":"string"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array","uniqueItems":true}},"required":["source","tracks"],"type":"object"},{"properties":{"source":{"const":"stems","type":"string"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array","uniqueItems":true}},"required":["source","tracks"],"type":"object"},{"properties":{"source":{"const":"alone","type":"string"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array","uniqueItems":true}},"required":["source","tracks"],"type":"object"}]},
   "Span": {"properties":{"from":{"format":"double","type":"number"},"to":{"format":"double","type":"number"}},"required":["from","to"],"type":"object"},
   "Tap": {"oneOf":[{"const":"input","type":"string"},{"const":"pre_fx","type":"string"},{"additionalProperties":false,"properties":{"fx_in":{"properties":{"place":{"format":"uint32","minimum":0,"type":"integer"}},"required":["place"],"type":"object"}},"required":["fx_in"],"type":"object"},{"additionalProperties":false,"properties":{"fx_out":{"properties":{"place":{"format":"uint32","minimum":0,"type":"integer"}},"required":["place"],"type":"object"}},"required":["fx_out"],"type":"object"},{"const":"post_fx","type":"string"},{"const":"post_fader","type":"string"},{"additionalProperties":false,"properties":{"block_pre":{"properties":{"block":{"type":"string"}},"required":["block"],"type":"object"}},"required":["block_pre"],"type":"object"},{"additionalProperties":false,"properties":{"block_post":{"properties":{"block":{"type":"string"}},"required":["block"],"type":"object"}},"required":["block_post"],"type":"object"}]},
   "TrackId": {"format":"uint64","minimum":0,"type":"integer"},
