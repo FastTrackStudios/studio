@@ -125,6 +125,22 @@ fn stems_are_a_file_per_track_each_soloed() {
 }
 
 #[test]
+fn tracks_alone_are_a_file_per_track_as_it_leaves_its_own_fader() {
+    let request: RenderRequest = serde_json::from_str(r#"{"source":{"source":"alone","tracks":[3,1]}}"#).expect("reads");
+    let request = RenderRequest {
+        naming: Naming {
+            folder: "Alone".into(),
+            pattern: "$track".into(),
+        },
+        ..request
+    };
+    let files = plan(&request, song(&tracks(), &Marks::default(), 16.0)).expect("planned");
+    assert_eq!(paths(&files), ["Alone/Drums.wav", "Alone/Keys.wav"]);
+    let point = Point::post_fader(t(3));
+    assert_eq!(files[1].hears, Hears::Point { point });
+}
+
+#[test]
 fn a_solo_is_one_file_of_those_tracks() {
     let request = RenderRequest {
         source: Source::Solo {
