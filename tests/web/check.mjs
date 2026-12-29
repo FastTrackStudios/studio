@@ -363,7 +363,7 @@ async function run() {
       await wait(1500);
       await shot(`${label}-ignition`);
 
-      for (const [tab, view] of [["session", "Arrangement"], ["mixer", "Mixer"]]) {
+      for (const [tab, view] of [["session", "Session"], ["mixer", "Mixer"]]) {
         await open(`?fixture&setlist=Sunday%20Morning&tab=${tab}&song=2`, width, height);
         const painted = await until(`(() => { const canvases = [...document.querySelectorAll("[data-session-view=${view}] canvas")]; return canvases.length && canvases.some((c) => c.width > 0 && c.height > 0) && canvases.length; })()`, 20000);
         check(`${label}: ${tab}: the desktop's ${view.toLowerCase()} paints`, !!painted, `${painted ?? 0} canvas(es)`);
