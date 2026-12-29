@@ -227,7 +227,7 @@ pub fn chosen(track: TrackId, picked: &[TrackId]) -> Vec<TrackId> {
 /// The list strip `track`'s output button opens, for it and the tracks
 /// `picked` with it: its folder or the master, the song's buses (tracks
 /// something is sent to), any other track, a new bus, the sound card's
-/// pairs, nowhere. A track that would feed back is dim.
+/// pairs, nowhere. A track that would feed back is dim, after the others.
 #[must_use]
 pub fn menu(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<Row> {
     let Ways { mut rows, elsewhere } = ways(project, track, picked, MOST - 4);
@@ -280,15 +280,24 @@ fn ways(project: &ProjectState, track: TrackId, picked: &[TrackId], most: usize)
     let buses = sends::targets(project, track)
         .into_iter()
         .filter(|target| is_bus(target.track) && !tracks.contains(&target.track));
+    let (buses, refused): (Vec<_>, Vec<_>) = buses.partition(|target| target.refused.is_none() || on(target.track));
     let buses: Vec<Row> = buses
-        .map(|target| match target.refused {
-            Some(_) if !on(target.track) => Row::Dim(format!("{}  would feed back", target.name)),
-            _ => choice(target.name.clone(), on(target.track), To::Bus(target.track)),
-        })
+        .into_iter()
+        .map(|target| choice(target.name.clone(), on(target.track), To::Bus(target.track)))
         .collect();
-    if !buses.is_empty() {
+    if buses.len() + refused.len() > 0 {
         rows.push(Row::Heading("Buses".into()));
+    }
+    let refused = refused.into_iter();
+    if buses.len() + refused.len() <= most {
+        rows.extend(buses);
+        rows.extend(refused.map(|target| Row::Dim(format!("{}  would feed back", target.name))));
+    } else {
         rows.extend(folded(buses, most));
+        let refused: Vec<Row> = refused.map(|target| Row::Dim(target.name)).collect();
+        if !refused.is_empty() {
+            rows.push(Row::Sub(format!("Would feed back: {}", refused.len()), folded(refused, MOST)));
+        }
     }
     rows.push(Row::Separator);
     rows.push(Row::Pick {
@@ -721,6 +730,28 @@ mod tests {
             })
         }
         assert!(dims(&rows), "{rows:?}");
+    }
+
+    /// More buses than the list shows: lists of them, each named by its first
+    /// and last bus alone, and those that would feed back in one at the end.
+    #[test]
+    fn many_buses_are_named_by_name_and_the_refused_ones_come_last() {
+        let tracks = (1..=12).map(|n| track::Track::new(id(n), format!("Bus {n}")));
+        let mut song = ProjectState::from_parts(tracks, []);
+        // Each goes to the next, so what's before one can't be where it goes.
+        for n in 1..12 {
+            song = done(&song, &Edit::Together(put(&song, &[id(n)], To::Bus(id(n + 1)))));
+        }
+        let rows = routing(&song, id(4), &[]);
+        let at = rows.iter().position(|row| row.label() == "Buses").expect("some");
+        let labels: Vec<&str> = rows[at + 1..]
+            .iter()
+            .take_while(|row| !row.label().is_empty())
+            .map(Row::label)
+            .collect();
+        assert_eq!(labels, ["Bus 5 … Bus 9", "Bus 10 … Bus 12", "Would feed back: 2"]);
+        let few = routing(&song, id(9), &[]);
+        assert!(few.iter().any(|row| row.label() == "Would feed back: 7"), "{few:?}");
     }
 }
 
