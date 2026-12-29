@@ -813,6 +813,8 @@ fn an_export_names_each_effect_it_is_heard_without() {
         muted: true,
     });
     let state = song.engine().project.state();
+    // Apply the pending graph edits before reading the live mix.
+    drop(song.render(128));
     let off = song.engine().effects_off().expect("settled");
     let without = |place: &str, slot: u64| {
         let name = state.effects.block(slot).expect("there").2.shown_name();
