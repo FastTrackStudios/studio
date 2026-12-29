@@ -15,6 +15,7 @@ use crate::screen::Screen;
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Shown {
     pub said: Signal<Option<CameBack>>,
+    pub unreadable: Signal<Option<Unreadable>>,
     asking: Signal<bool>,
     /// Asked to go back, and not there yet: what it says once it is.
     going: Signal<Option<&'static str>>,
@@ -163,19 +164,66 @@ fn open_as_a_copy(screen: &Screen, outside: String) {
         engine.choose_outside(studio_engine::Outside::Mine)?;
         Ok(copy)
     };
-    apart(screen, copied, |screen, copy| {
-        // As Home opens one, its folder kept for this Session.
-        if screen.platform.home.is_some() {
-            return crate::launcher::press_open(screen, &copy.display().to_string());
+    apart(screen, copied, open_copy);
+}
+
+fn open_copy(screen: &Screen, copy: std::path::PathBuf) {
+    // As Home opens one, its folder kept for this Session.
+    if screen.platform.home.is_some() {
+        return crate::launcher::press_open(screen, &copy.display().to_string());
+    }
+    screen.run_action(
+        project_file::ProjectFileAction::OpenSession {
+            name: None,
+            path: Some(copy.display().to_string()),
         }
-        screen.run_action(
-            project_file::ProjectFileAction::OpenSession {
-                name: None,
-                path: Some(copy.display().to_string()),
+        .into(),
+    );
+}
+
+#[derive(Clone)]
+pub(crate) struct Unreadable {
+    pub folder: std::path::PathBuf,
+    pub reason: &'static str,
+    pub history: Option<std::sync::Arc<project::ProjectState>>,
+}
+
+#[component]
+pub(crate) fn RefusedSong() -> Element {
+    let screen: Screen = use_context();
+    let mut shown = screen.status.came_back.unreadable;
+    let Some(Unreadable { folder, reason, history }) = shown() else {
+        return rsx! {};
+    };
+    let name = folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let copy = format!("{name} recovered");
+    rsx! {
+        div { role:"dialog", "aria-modal":"true", tabindex:"0", "data-testid":"unreadable-song",
+            style:"position:absolute;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.6);",
+            onmounted:move |event| async move { let _ = event.set_focus(true).await; },
+            onkeydown:move |event: KeyboardEvent| {
+                event.stop_propagation();
+                if event.key() == Key::Named(NamedKey::Escape) { shown.set(None); }
+            },
+            crate::dialogs::Escape { close:move |()| shown.set(None) }
+            div { style:"display:flex;flex-direction:column;gap:12px;width:480px;max-width:90%;padding:24px;background:#202024;color:#eee;border-radius:10px;font-size:15px;",
+                strong { "{name}" }
+                div { "{reason} The original file is unchanged." }
+                if let Some(state) = history {
+                    button { style:CHOICE, "data-testid":"unreadable-copy",
+                        onclick:move |_| {
+                            let (folder, copy, state) = (folder.clone(), copy.clone(), state.clone());
+                            shown.set(None);
+                            apart(&screen, move |_| crate::closing::save_beside(&folder, &copy, &state).map_err(|why| why.to_string()), open_copy);
+                        },
+                        span { "Open the last state this version knows" }
+                        span { style:"color:#c4c4cb;font-size:13px;", "As a separate copy" }
+                    }
+                }
+                button { style:CHOICE, onclick:move |_| shown.set(None), "Close" }
             }
-            .into(),
-        );
-    });
+        }
+    }
 }
 
 /// What it came back with is wanted as it is.

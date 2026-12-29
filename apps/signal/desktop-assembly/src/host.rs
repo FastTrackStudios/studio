@@ -1085,6 +1085,12 @@ fn keep_edits(copy: &WorkingCopy, edits: Vec<signal_rig_link::Command>) {
             }
         }
     }
+    // The patch playing may be gone: one deleted here, the other there.
+    live::settle(&mut profile);
+    if let Err(why) = profile.validate() {
+        tracing::warn!(%why, "signal: a controller's edit makes no whole rig");
+        return;
+    }
     if let Err(why) = signal_performance::ProfileDocument::edit(copy, &profile) {
         tracing::warn!(%why, "signal: a controller's edit wasn't kept");
     }

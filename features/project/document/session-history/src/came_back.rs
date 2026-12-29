@@ -29,6 +29,11 @@ const STILL: std::time::Duration = std::time::Duration::from_millis(200);
 pub(crate) struct Back {
     /// The document's version that says what the text files do.
     clean: Option<Vec<u8>>,
+    /// The song as it is at that version, once it's been changed from there:
+    /// undoing makes new versions, and one that says the same is saved too.
+    as_saved: Option<ProjectState>,
+    /// The version last found to say something else.
+    differs_at: Option<Vec<u8>>,
     /// Noted in the history file that there's no clean version.
     noted_none: bool,
     /// Opened with steps past its last save, the last made then: whether
@@ -55,6 +60,15 @@ pub(crate) struct Found {
     text: String,
     /// And as the disk has them, before a save writes them again.
     stamps: Stamps,
+}
+
+impl Back {
+    /// The files say what the document does at `version`, or at none.
+    fn clean_is(&mut self, version: Option<Vec<u8>>) {
+        self.clean = version;
+        self.as_saved = None;
+        self.differs_at = None;
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -96,7 +110,7 @@ impl Folder {
 
     /// The song isn't what its file says, whatever the last save was.
     pub(crate) fn is_not_the_file(&mut self) {
-        self.back.clean = None;
+        self.back.clean_is(None);
     }
 
     /// `doc` was changed by the app itself, clean before.
@@ -106,7 +120,7 @@ impl Folder {
         }
         let version = doc.version();
         let at = hex(&version);
-        self.back.clean = Some(version);
+        self.back.clean_is(Some(version));
         self.store
             .write_until_done("what the song's file says", move |store| store.set_meta(CLEAN, &at));
     }
@@ -165,9 +179,23 @@ impl Folder {
         self.still_clean_at(version);
     }
 
+    /// The files are about to be written: until that's done they may say
+    /// neither what they did nor what the song does.
+    pub(crate) fn being_written(&mut self) {
+        self.back.as_saved = None;
+    }
+
+    /// The files were written from `version`, the song as `state`, while
+    /// more was done to it perhaps; no state when they said so already.
+    pub(crate) fn now_saved(&mut self, version: Vec<u8>, state: Option<ProjectState>) {
+        let as_saved = state.or_else(|| self.back.as_saved.take());
+        self.now_clean(version);
+        self.back.as_saved = as_saved;
+    }
+
     /// As [`now_clean`](Self::now_clean), with what's said still to say.
     pub(crate) fn still_clean_at(&mut self, version: Vec<u8>) {
-        self.back.clean = Some(version);
+        self.back.clean_is(Some(version));
         if std::mem::take(&mut self.back.noted_none) {
             self.store
                 .write_until_done("what the song's file says", |store| store.set_meta(CLEAN, ""));
@@ -200,6 +228,39 @@ impl Inner {
 
     pub(crate) fn is_clean(&self) -> bool {
         self.folder.as_ref().is_some_and(|folder| folder.is_clean(&self.doc))
+    }
+
+    /// The document is about to change: what a saved song says now is kept,
+    /// to know it by when all that comes is undone.
+    pub(crate) fn about_to_change(&mut self) {
+        let Inner { doc, folder, .. } = self;
+        if let Some(folder) = folder.as_mut().filter(|folder| folder.is_clean(doc)) {
+            folder.back.as_saved = Some(doc.state());
+        }
+    }
+
+    /// Whether the song's files say what it does, changes made and undone
+    /// again included. None with no song file. Each version is compared
+    /// once, and one that differs mostly does so near the beginning.
+    pub(crate) fn is_saved(&mut self) -> Option<bool> {
+        let Inner { doc, folder, .. } = self;
+        let folder = folder.as_mut()?;
+        if folder.is_clean(doc) {
+            return Some(true);
+        }
+        let Some(as_saved) = &folder.back.as_saved else {
+            return Some(false);
+        };
+        if folder.back.differs_at.as_ref().is_some_and(|version| doc.is_at(version)) {
+            return Some(false);
+        }
+        let is_back = *as_saved == doc.state();
+        if is_back {
+            folder.still_clean(doc);
+        } else {
+            folder.back.differs_at = Some(doc.version());
+        }
+        Some(is_back)
     }
 
     /// After what the app does by itself: a song that `was` clean before
@@ -241,7 +302,7 @@ impl Inner {
         if said.is_a_question() {
             // The save point noted for the files is of what they say, which
             // isn't what the song does.
-            folder.back.clean = None;
+            folder.back.clean_is(None);
             folder.back.noted_none = true;
             let asked = serde_json::to_string(&said).expect("a question serializes");
             folder.store.write_until_done("what the song came back with", move |store| {
@@ -387,18 +448,15 @@ impl SessionHistory {
     /// one moment. None while the session is being changed: ask again, it
     /// says nothing of the song. Never waits.
     pub fn stands(&self) -> Option<(Option<bool>, Option<CameBack>)> {
-        let inner = self.shared.inner.try_lock().ok()?;
-        let folder = inner.folder.as_ref();
-        Some((folder.map(|folder| folder.is_clean(&inner.doc)), inner.came_back().cloned()))
+        let mut inner = self.shared.inner.try_lock().ok()?;
+        Some((inner.is_saved(), inner.came_back().cloned()))
     }
 
-    /// Whether the song's file says what the song does, by what was done
-    /// since. None with no song file, and while the session is being
-    /// changed (ask again): this never waits.
+    /// Whether the song's file says what the song does: nothing was done
+    /// since, or all of it was undone. None with no song file, and while the
+    /// session is being changed (ask again): this never waits.
     pub fn is_saved(&self) -> Option<bool> {
-        let inner = self.shared.inner.try_lock().ok()?;
-        let folder = inner.folder.as_ref()?;
-        Some(folder.is_clean(&inner.doc))
+        self.shared.inner.try_lock().ok()?.is_saved()
     }
 
     /// What the song came back with that its file doesn't say, once
@@ -619,7 +677,7 @@ impl SessionHistory {
                 ..CameBack::default()
             });
         } else if doc.is_at(&version) {
-            folder.back.clean = Some(version);
+            folder.back.clean_is(Some(version));
         }
     }
 
