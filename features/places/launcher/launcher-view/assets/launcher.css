@@ -261,6 +261,11 @@
 .content[data-form="phone"] .joined .tool { width: 44px; height: 44px; border-radius: 22px; }
 .content[data-form="phone"] .ln-setacts { flex-wrap: nowrap; margin-top: 12px; }
 .content[data-form="phone"] .ln-setacts .playset { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 8px; justify-content: center; border-radius: 22px; font-size: 15px; }
+/* When a set is, on a phone: both times whole, on two lines where one is too short. */
+.content[data-form="phone"] .when2 { gap: 8px; }
+.content[data-form="phone"] .loc { height: auto; min-height: 40px; padding: 4px 10px; }
+.content[data-form="phone"] .loc svg { display: none; }
+.content[data-form="phone"] .loc small { white-space: normal; }
 /* A tablet under a finger: the same, at a desktop's width. */
 .ln[data-home-finger="on"] .joined .tool { width: 44px; height: 44px; border-radius: 22px; }
 .ln[data-home-finger="on"] .content[data-form="desktop"] .ln-setacts { margin-top: 12px; }

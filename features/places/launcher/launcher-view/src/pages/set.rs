@@ -180,10 +180,10 @@ pub fn SetView(
                                         b { "{info.place}" }
                                         small {
                                             if let Some(call) = &info.call {
-                                                span { class: "call", "Call {call}" }
+                                                span { class: "call", "Call\u{a0}{call}" }
                                             }
                                             if let Some(starts) = &info.starts {
-                                                " · Starts {starts}"
+                                                " · Starts\u{a0}{starts}"
                                             }
                                         }
                                     }

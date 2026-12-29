@@ -3,6 +3,11 @@
 //! modules (Drive, Amp, Time…), each with its slots and the block the
 //! playing patch has in each; any other track its effects chain, grouped by
 //! its modules (a mix's Rescue, Tone, Polish), the blocks in no group after.
+//! Under them, where the track goes: its output, and its sends with their
+//! levels.
+//!
+//! Pressing an effect opens its window, as its row over the mixer's strip
+//! does; a plug-in's, which has presets to show, on a double click.
 //!
 //! Pressing a module or a slot focuses the browser on it (Logic's Browser
 //! Focus): a blue triangle at the list's left edge beside it, the row
@@ -37,6 +42,63 @@ pub struct Row {
     pub group: bool,
     /// Switched off.
     pub off: bool,
+    /// The effect it is, whose window it opens.
+    pub opens: Option<effect_chains::BlockId>,
+}
+
+impl Row {
+    /// What's in the group above it, `detail` beside it.
+    fn member(label: String, detail: String, off: bool) -> Row {
+        Row {
+            focus: None,
+            label,
+            detail,
+            colour: None,
+            group: false,
+            off,
+            opens: None,
+        }
+    }
+
+    /// A group's heading.
+    fn heading(label: impl Into<String>) -> Row {
+        Row {
+            group: true,
+            ..Row::member(label.into(), String::new(), false)
+        }
+    }
+}
+
+/// Where `track` goes, as rows: its output, then each of its sends with its
+/// level.
+#[must_use]
+pub fn goes_rows(project: &project::ProjectState, track: track::TrackId) -> Vec<Row> {
+    use mixer_view_model::{db_label, output, sends};
+    let way_out = match output::output(project, track) {
+        output::Output::Bus { send, .. } | output::Output::Card { send, .. } => Some(send),
+        output::Output::Parent | output::Output::Nowhere => None,
+    };
+    let mut rows = vec![
+        Row::heading("Output"),
+        Row::member(output::label(project, track), String::new(), false),
+    ];
+    let sends: Vec<Row> = sends::out_of(project, track)
+        .into_iter()
+        .filter(|send| Some(send.id) != way_out)
+        .map(|send| {
+            let level = if send.audio {
+                format!("{} dB", db_label(send.gain))
+            } else {
+                "MIDI".to_owned()
+            };
+            Row::member(send.name, level, send.muted)
+        })
+        .collect();
+    if !sends.is_empty() {
+        rows.push(Row::heading("Sends"));
+        rows.extend(sends);
+    }
+    rows
 }
 
 /// `profile`'s modules and slots as rows, each slot saying the block the
@@ -76,6 +138,7 @@ pub fn rig_rows(profile: &signal_performance::Profile) -> Vec<Row> {
             colour: Some(module.colour.clone()),
             group: true,
             off: false,
+            opens: None,
         });
         for slot in &module.slots {
             let block = playing.iter().find(|block| slot.blocks.contains(&block.id));
@@ -89,6 +152,7 @@ pub fn rig_rows(profile: &signal_performance::Profile) -> Vec<Row> {
                 colour: Some(module.colour.clone()),
                 group: false,
                 off: block.is_none_or(|block| block.bypass),
+                opens: None,
             });
         }
     }
@@ -103,12 +167,8 @@ pub fn chain_rows(chain: &signal::Chain) -> Vec<Row> {
     for layer in &chain.lanes {
         for module in &layer.modules {
             rows.push(Row {
-                focus: None,
-                label: module.name.clone(),
-                detail: String::new(),
-                colour: None,
-                group: true,
                 off: module.bypass,
+                ..Row::heading(module.name.clone())
             });
             rows.extend(
                 layer
@@ -121,14 +181,7 @@ pub fn chain_rows(chain: &signal::Chain) -> Vec<Row> {
         let loose: Vec<&signal::Block> = layer.blocks.iter().filter(|block| block.module.is_none()).collect();
         if !loose.is_empty() {
             if !layer.modules.is_empty() {
-                rows.push(Row {
-                    focus: None,
-                    label: "Ungrouped".to_owned(),
-                    detail: String::new(),
-                    colour: None,
-                    group: true,
-                    off: false,
-                });
+                rows.push(Row::heading("Ungrouped"));
             }
             rows.extend(loose.into_iter().map(block_row));
         }
@@ -136,36 +189,27 @@ pub fn chain_rows(chain: &signal::Chain) -> Vec<Row> {
     rows
 }
 
-/// One block of a chain: a plug-in by its name, focusing the browser on its
-/// presets; one of Signal's own by its kind.
+/// One block of a chain by its name, as its row over the mixer's strip has
+/// it: a plug-in with its format, focusing the browser on its presets.
 fn block_row(block: &signal::Block) -> Row {
-    let (label, detail, focus) = match &block.kind {
+    let label = mixer_view_model::inserts::block_name(block);
+    let (detail, focus) = match &block.kind {
         signal::BlockKind::Plugin(plugin) => {
             let place = browser::Place::at(PLUGINS).inside(&format!("{PLUGIN}{}", block.kind.processor()));
-            let label = if block.name.is_empty() {
-                plugin.name.clone()
-            } else {
-                block.name.clone()
-            };
             (
-                label.clone(),
                 format!("{:?}", plugin.format).to_uppercase(),
-                Some(browser::Focus { place, label }),
+                Some(browser::Focus {
+                    place,
+                    label: label.clone(),
+                }),
             )
         }
-        signal::BlockKind::Signal(kind) => (
-            if block.name.is_empty() { kind.clone() } else { block.name.clone() },
-            kind.clone(),
-            None,
-        ),
+        signal::BlockKind::Signal(_) => (String::new(), None),
     };
     Row {
         focus,
-        label,
-        detail,
-        colour: None,
-        group: false,
-        off: block.bypass,
+        opens: block.id.parse().ok().map(effect_chains::BlockId),
+        ..Row::member(label, detail, block.bypass)
     }
 }
 
@@ -187,10 +231,15 @@ pub fn InspectorPanel() -> Element {
             .unwrap_or_default(),
         (None, None) => Vec::new(),
     };
+    let goes = track
+        .filter(|_| name.is_some())
+        .map(|id| goes_rows(&project, id))
+        .unwrap_or_default();
     drop(project);
     let focused = focus();
+    let accent = theme::current::use_look().chrome.accent.css();
     rsx! {
-        document::Style { ".fts-inspect-row:hover {{ background: #22242a; }}" }
+        document::Style { ".fts-inspect-row[data-pressed-for]:hover {{ background: #22242a; }}" }
         div { "data-inspector": "", style: "width:100%; height:100%; display:flex; flex-direction:column; background:{GROUND}; color:{TEXT}; font-size:12px; min-width:0; min-height:0;",
             div { style: "flex:none; height:30px; display:flex; align-items:center; gap:6px; padding:0 10px; border-bottom:1px solid {RULE};",
                 span { style: "font-weight:600;", "Track:" }
@@ -203,13 +252,29 @@ pub fn InspectorPanel() -> Element {
                 if rows.is_empty() {
                     div { style: "padding:8px 2px; color:{FAINT};", if track.is_some() { "No effects on this track" } else { "Select a track" } }
                 }
-                for (n, row) in rows.into_iter().enumerate() {
+                for (n, row) in rows.into_iter().chain(goes).enumerate() {
                     {
                         let on = row.focus.is_some() && row.focus == focused;
                         let pick = row.focus.clone();
                         let edge = row.colour.clone().unwrap_or_else(|| RULE.to_owned());
-                        let (weight, ink, inset, size) = if row.group { (600, TEXT, 0, 12) } else { (400, if row.off { FAINT } else { TEXT }, 14, 12) };
+                        let (weight, ink, inset, size) = match (row.group, row.off) {
+                            // A heading with a colour is a rig's module, pressed as one.
+                            (true, _) if row.colour.is_some() => (600, TEXT, 0, 12),
+                            (true, _) => (600, DIM, 0, 11),
+                            (false, true) => (400, FAINT, 6, 12),
+                            (false, false) => (400, TEXT, 6, 12),
+                        };
+                        let opens = row.opens;
+                        let pressed_for = match (&row.focus, opens) {
+                            (Some(_), Some(_)) => Some("Its presets, in the browser. Double-click opens its window"),
+                            (Some(_), None) => Some("Its presets, in the browser"),
+                            (None, Some(_)) => Some("Opens its window"),
+                            (None, None) => None,
+                        };
+                        let cursor = if pressed_for.is_some() { "pointer" } else { "default" };
+                        let (press, twice) = (screen.clone(), screen.clone());
                         let outline = if on { FOCUS } else { "transparent" };
+                        let (light, lit) = if row.off { (FAINT, "transparent") } else { (accent.as_str(), accent.as_str()) };
                         let (left, above) = (inset + 6, if row.group { 6 } else { 1 });
                         rsx! {
                             div {
@@ -217,11 +282,18 @@ pub fn InspectorPanel() -> Element {
                                 class: "fts-inspect-row",
                                 "data-inspector-row": "{row.label}",
                                 "data-focused": "{on}",
+                                "data-pressed-for": pressed_for,
+                                title: pressed_for,
                                 style: "position:relative; min-height:24px; display:flex; align-items:center; gap:7px; padding:0 8px 0 {left}px; margin-top:{above}px; \
-                                        border-radius:5px; border:1px solid {outline}; cursor:pointer;",
-                                onclick: move |_| {
-                                    if let Some(place) = pick.clone() {
-                                        focus.set(Some(place));
+                                        border-radius:5px; border:1px solid {outline}; cursor:{cursor};",
+                                onclick: move |_| match (pick.clone(), opens) {
+                                    (Some(place), _) => focus.set(Some(place)),
+                                    (None, Some(block)) => press.open_listed_effect(block),
+                                    (None, None) => {}
+                                },
+                                ondoubleclick: move |_| {
+                                    if let Some(block) = opens {
+                                        twice.open_listed_effect(block);
                                     }
                                 },
                                 // The browser's focus: the triangle at the list's edge.
@@ -230,7 +302,13 @@ pub fn InspectorPanel() -> Element {
                                         path { d: "M0 0 7 5 0 10z", fill: FOCUS }
                                     }
                                 }
-                                div { style: "flex:none; width:3px; height:14px; border-radius:2px; background:{edge};" }
+                                // An effect's light, as its row over the strip has it; a rig's
+                                // module and slots its colour.
+                                if opens.is_some() {
+                                    div { style: "flex:none; width:7px; height:7px; border-radius:50%; box-sizing:border-box; border:1px solid {light}; background:{lit};" }
+                                } else if row.colour.is_some() {
+                                    div { style: "flex:none; width:3px; height:14px; border-radius:2px; background:{edge};" }
+                                }
                                 span { style: "flex:0 1 auto; min-width:0; font-weight:{weight}; font-size:{size}px; color:{ink}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{row.label}" }
                                 if !row.detail.is_empty() {
                                     span { style: "flex:1 1 auto; min-width:0; text-align:right; color:{DIM}; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{row.detail}" }
@@ -260,6 +338,34 @@ mod tests {
             browser::Place::at(PLUGINS).inside("plugin:clap:com.fabfilter.pro-q.4"),
             "its presets under Plug-ins"
         );
+    }
+
+    /// One of ours is named as the mixer names it, and opens its window: it
+    /// has no presets of its own in the browser.
+    #[test]
+    fn one_of_our_effects_opens_its_window() {
+        let id = plugin_host::PluginId::parse("fts:bass-enhancer").unwrap();
+        let mut block = signal::Block::new("7", signal::BlockKind::from_processor(&id, ""));
+        block.bypass = true;
+        let rows = chain_rows(&signal::Chain::serial("", vec![block]));
+        let [row] = &rows[..] else { panic!("{rows:?}") };
+        assert_eq!((row.label.as_str(), row.detail.as_str(), row.off), ("Bass Enhancer", "", true));
+        assert_eq!((row.focus.clone(), row.opens), (None, Some(effect_chains::BlockId(7))));
+    }
+
+    #[test]
+    fn a_track_says_where_it_goes_and_what_it_sends() {
+        use track::{Track, TrackId};
+        let tracks = [(1, "Kick"), (2, "Verb")].map(|(id, name)| Track::new(TrackId(id), name));
+        let song = project::ProjectState::from_parts(tracks, []);
+        let labels = |rows: &[Row]| rows.iter().map(|row| format!("{} {}", row.label, row.detail)).collect::<Vec<_>>();
+        let alone = labels(&goes_rows(&song, TrackId(1)));
+        assert_eq!(alone.len(), 2, "its output: {alone:?}");
+        let mixer_view_model::Edit::Project(add) = mixer_view_model::sends::add(&song, TrackId(1), TrackId(2)) else {
+            panic!("one action")
+        };
+        let sent = labels(&goes_rows(&song.apply(&add).expect("sent"), TrackId(1)));
+        assert_eq!(sent[2..], ["Sends ", "Verb 0.0 dB"]);
     }
 
     #[test]

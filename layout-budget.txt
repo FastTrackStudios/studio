@@ -523,7 +523,7 @@
    0 studio-ios-assembly
    6 studio-mcp
    1 studio-sandbox-assembly
-  46 studio-utils
+  52 studio-utils
    4 studio-web
    6 studio-web-assembly
    0 studio-web-engine

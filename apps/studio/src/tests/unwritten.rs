@@ -42,3 +42,15 @@ fn a_window_draws_both_lines_and_the_unwritten_one_goes_by_itself() {
     }
     panic!("the unwritten line never went: {:?}", drawn(&window));
 }
+
+/// The red button asks twice: as the window closes, and once more for its
+/// own quit, the page gone by then. That one is a yes, not a panic.
+#[test]
+fn a_window_asked_to_close_after_it_is_gone_says_yes() {
+    let mut room = Room::new(engine(), 0);
+    let studio = room.join(1, "Someone");
+    room.pump();
+    let Window { dom, screen } = Window::open_on(studio, Some(room.hub.clone()), "Session");
+    drop(dom);
+    assert!(crate::closing::request(&screen));
+}

@@ -23,7 +23,9 @@ use serde::{Deserialize, Serialize};
 /// (`{"amp": "…/clean.nam", "cab": "…/2x12.wav"}`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rig {
-    /// The amp: a `.nam` capture's path.
+    /// The amp: a `.nam` capture's path; empty while none is chosen (its
+    /// cabinet may have been first).
+    #[serde(default)]
     pub amp: String,
     /// The cabinet: an impulse response's path (`.wav`), or none (the amp
     /// straight, as a capture of an amp and its cabinet together wants).
@@ -111,6 +113,8 @@ mod tests {
         let text = serde_json::to_string(&rig).expect("a rig writes");
         assert_eq!(text, r#"{"amp":"clean.nam","cab":"2x12.wav"}"#);
         assert_eq!(serde_json::from_str::<Rig>(&text).expect("and reads back"), rig);
+        let first: Rig = serde_json::from_str(r#"{"cab":"2x12.wav"}"#).expect("a cabinet chosen before its amp");
+        assert_eq!((first.amp.as_str(), first.cab.as_deref()), ("", Some("2x12.wav")));
         let bare: Rig = serde_json::from_str(r#"{"amp":"lead.nam"}"#).expect("a rig without a cabinet");
         assert_eq!(bare.cab, None);
     }
