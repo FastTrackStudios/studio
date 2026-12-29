@@ -4,7 +4,8 @@
 //!
 //! Each has an endpoint of its own, apart from the one a person's other
 //! machines know (`remote`): none of those is told of, nor this machine's own
-//! key. Nothing listens until a person makes a link here; one that's still
+//! key. It's found through our relay alone: whoever calls is told no address of
+//! this machine's. Nothing listens until a person makes a link here; one that's still
 //! good is answered again once the app has a mix to give ([`Shares::offer`]).
 
 use std::{
@@ -60,7 +61,9 @@ struct Answered {
 pub struct Shared {
     pub number: u32,
     pub label: String,
-    /// To be sent to someone: whoever has it can listen.
+    /// To be sent to someone: whoever has it can listen. Not told to an agent
+    /// that asks how the settings are, whose words are kept.
+    #[serde(skip_serializing)]
     pub address: String,
     pub asks_password: bool,
     /// Seconds it's still good for.
@@ -75,9 +78,10 @@ impl Shares {
     pub fn new(folder: PathBuf) -> Shares {
         Shares::reached(
             folder,
-            Reach::Anywhere {
+            // A direct line would tell strangers where this machine is, those
+            // too who don't know the password.
+            Reach::Relayed {
                 relays: vec![OUR_RELAY.into()],
-                public: false,
             },
         )
     }
@@ -132,7 +136,7 @@ impl Shares {
         let again: Vec<Given> = {
             let mut now = self.now();
             now.offer = Some((mix, rate));
-            std::mem::take(&mut now.answered).into_values().for_each(|one| one.guests.end());
+            std::mem::take(&mut now.answered).into_values().for_each(|one| one.guests.move_on());
             let at = seconds();
             now.links.iter().filter(|given| given.until > at).cloned().collect()
         };
@@ -176,10 +180,12 @@ impl Shares {
     /// It has ended already, or that couldn't be kept: it's cut off all the
     /// same, until the app is started again.
     pub fn end(&self, number: u32) -> Result<(), String> {
+        // Forgotten first: it isn't answered anew meanwhile.
+        let forgotten = self.change(|links| links.end(number));
         if let Some(answered) = self.now().answered.remove(&number) {
             answered.guests.end();
         }
-        self.change(|links| links.end(number))
+        forgotten
     }
 
     /// Change what's given out, on the disk first.
@@ -195,6 +201,10 @@ impl Shares {
     /// Let in whoever comes by `given`, until its time is up.
     fn answer(&self, given: Given) -> Result<(), String> {
         let mut now = self.now();
+        if now.links.get(given.number).is_none() {
+            // Ended meanwhile.
+            return Ok(());
+        }
         let (mix, rate) = now.offer.clone().ok_or("this app has no sound to share")?;
         let runtime = match &now.runtime {
             Some(runtime) => Arc::clone(runtime),
@@ -223,16 +233,28 @@ impl Shares {
         drop(now);
         let shares = self.clone();
         runtime.spawn(async move {
-            match device::open_to_guests(key, &shares.0.reach).await {
-                Ok(endpoint) => {
-                    let answering = tokio::spawn(guests.clone().answer(endpoint));
-                    shares.goes_out(number, &guests, lasts, answering).await;
+            let mut failed = false;
+            let endpoint = loop {
+                match device::open_to_guests(key.clone(), &shares.0.reach).await {
+                    Ok(endpoint) => {
+                        if std::mem::take(&mut failed) {
+                            shares.now().problem = None;
+                        }
+                        break endpoint;
+                    }
+                    Err(why) => {
+                        tracing::warn!(%why, "nobody can come in by a listen link: tried again");
+                        failed = true;
+                        shares.now().problem = Some(format!("a listen link can't be reached yet: {why}"));
+                    }
                 }
-                Err(why) => {
-                    tracing::warn!(%why, "nobody can come in by a listen link");
-                    shares.now().problem = Some(format!("a listen link can't be reached: {why}"));
+                let again = Duration::from_secs(LOOKS);
+                if tokio::time::timeout(again, guests.ended()).await.is_ok() {
+                    return;
                 }
-            }
+            };
+            let answering = tokio::spawn(guests.clone().answer(endpoint));
+            shares.goes_out(number, &guests, lasts, answering).await;
         });
         tracing::info!(number, "a link lets whoever has it hear this machine");
         Ok(())

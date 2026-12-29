@@ -703,12 +703,15 @@ second and a half behind, so a bad line isn't heard.
 - **Each link has an endpoint of its own**, apart from the one the person's own
   computers know, and it answers `fts/session/listen/1` alone: the song, the desk
   and the pairing aren't behind it. With no link made there is no such endpoint.
+  It's reached through our relay alone, so nobody who calls it is told an address
+  of this computer's, whether or not they know the password.
 - **What's in it**: that endpoint's key, a secret of 128 bits, and whether a
   password is asked for. It stands after the `#`, which no browser sends to a
   server. It names no song, person or computer.
 - **Getting in** takes a proof made of the secret, the password and the caller's
   own key (`listen_link::Key::proof`): neither is ever said, and one overheard is
-  no use to anyone else. A wrong one costs a second, whoever tries.
+  no use to anyone else. A wrong one costs a second, whoever tries, and a password
+  has at least six letters.
 - **What they're sent** is the sound. Where the song is and how long this computer
   has been on are taken out of it (`sound_link::guests`).
 - **It ends** after a day unless an hour or a week was chosen, or at once with

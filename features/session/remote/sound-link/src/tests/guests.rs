@@ -5,7 +5,7 @@ use std::{
         Arc,
         atomic::{AtomicU32, Ordering},
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use iroh::{Endpoint, EndpointAddr, SecretKey, TransportAddr};
@@ -34,6 +34,12 @@ struct Rig {
 
 /// A link to a mix of `packets`, for `most` at a time, `password` asked for.
 async fn rig(packets: u64, most: usize, password: Option<&str>) -> Rig {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).expect("after 1970");
+    rig_from(now.as_secs(), packets, most, password).await
+}
+
+/// The same, given out at `now` seconds since 1970.
+async fn rig_from(now: u64, packets: u64, most: usize, password: Option<&str>) -> Rig {
     let key = SecretKey::generate();
     let fresh = Fresh {
         endpoint: key.to_bytes(),
@@ -45,7 +51,7 @@ async fn rig(packets: u64, most: usize, password: Option<&str>) -> Rig {
         password: password.map(str::to_owned),
         lasts: None,
     };
-    let link = Links::default().give(&wanted, fresh, 0).expect("a link").clone();
+    let link = Links::default().give(&wanted, fresh, now).expect("a link").clone();
     let from = Reach::From("127.0.0.1:0".parse().expect("an address"));
     let endpoint = open_to_guests(key, &from).await.expect("an endpoint");
     let readers = Arc::new(AtomicU32::new(0));
@@ -100,8 +106,8 @@ async fn hears(ear: &mut Ear, frames: usize) -> Packet {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn whoever_has_the_link_hears_the_mix_and_not_where_the_song_is() {
-    let rig = rig(100, 2, Some("tea")).await;
-    let (mut ear, _mouth) = rig.listen(&away().await, "tea ").await.expect("let in");
+    let rig = rig(100, 2, Some("green tea")).await;
+    let (mut ear, _mouth) = rig.listen(&away().await, "green tea ").await.expect("let in");
     let heard = hears(&mut ear, 100 * 240).await;
     let sent: Vec<f32> = (0..100).flat_map(|n| packet(n, 240).samples).collect();
     assert!(
@@ -117,15 +123,15 @@ async fn whoever_has_the_link_hears_the_mix_and_not_where_the_song_is() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nobody_comes_in_without_the_link_and_its_password() {
-    let rig = rig(100, 2, Some("tea")).await;
+    let rig = rig(100, 2, Some("green tea")).await;
     let (one, two) = (away().await, away().await);
     let started = Instant::now();
-    let (first, second) = tokio::join!(rig.listen(&one, "Tea"), rig.listen(&two, ""));
+    let (first, second) = tokio::join!(rig.listen(&one, "Green tea"), rig.listen(&two, ""));
     assert_eq!(first.map(|_| ()), Err(LinkError::NotLetIn));
     assert_eq!(second.map(|_| ()), Err(LinkError::NotLetIn));
     assert!(started.elapsed() >= Duration::from_secs(2), "one try a second, whoever tries");
     // Somebody else's proof, overheard; nothing; one too long.
-    let overheard = rig.link.invitation().key("tea").proof(one.id().as_bytes(), &rig.link.home);
+    let overheard = rig.link.invitation().key("green tea").proof(one.id().as_bytes(), &rig.link.home);
     for shown in [&overheard[..], &[], &[0; 33]] {
         let connection = two.connect(rig.address(), LISTEN).await.expect("there's a door");
         let mut showing = connection.open_uni().await.expect("a stream");
@@ -175,11 +181,12 @@ async fn a_link_answers_nothing_but_the_sound() {
     }
     // No stream but the two, and what's thrown at it goes nowhere.
     let (_heard, mouth) = rig.listen(&away, "").await.expect("let in");
-    let more = async { mouth.line().open_bi().await.is_ok() || mouth.line().open_uni().await.is_ok() };
-    assert!(
-        tokio::time::timeout(Duration::from_millis(300), more).await.is_err(),
-        "no other stream"
+    let soon = Duration::from_millis(300);
+    let (two_way, one_way) = tokio::join!(
+        tokio::time::timeout(soon, mouth.line().open_bi()),
+        tokio::time::timeout(soon, mouth.line().open_uni()),
     );
+    assert!(two_way.is_err() && one_way.is_err(), "no other stream");
     for _ in 0..1_000 {
         let _: Result<(), _> = mouth.line().send_datagram(vec![0; 1_000].into());
     }
@@ -199,6 +206,31 @@ async fn a_link_that_ends_is_over_at_once_for_everyone() {
         .expect("at once")
         .expect("no panic");
     assert_eq!((rig.readers.load(Ordering::Relaxed), rig.guests.listeners().len()), (0, 0));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_link_answered_anew_isnt_said_to_be_over() {
+    let rig = rig(10, 2, None).await;
+    let away = away().await;
+    let (mut ear, _mouth) = rig.listen(&away, "").await.expect("let in");
+    hears(&mut ear, 10 * 240).await;
+    rig.guests.move_on();
+    let why = ear.next().await.map(|_| ()).expect_err("cut off");
+    assert!(matches!(why, LinkError::Dropped { .. }), "{why:?}: it's called again");
+    // Ended meanwhile, it stays so.
+    rig.guests.end();
+    rig.guests.move_on();
+    tokio::time::timeout(Duration::from_secs(5), rig.guests.ended())
+        .await
+        .expect("at once");
+}
+
+/// A computer that slept past a link's time looks at the clock before it lets
+/// anybody in by it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nobody_comes_in_by_a_link_whose_time_is_up() {
+    let rig = rig_from(0, 10, 2, None).await;
+    assert_eq!(rig.listen(&away().await, "").await.map(|_| ()), Err(LinkError::Over));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

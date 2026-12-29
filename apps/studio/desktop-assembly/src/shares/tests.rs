@@ -48,6 +48,34 @@ fn a_link_is_kept_until_it_is_ended_and_nobody_else_reads_it() {
     assert_eq!(here(folder.path()).all().0, [], "for good");
 }
 
+/// Whoever calls a link isn't told where this machine is, before they've
+/// shown anything too.
+#[test]
+fn a_link_is_reached_through_the_relay_alone() {
+    let folder = tempfile::tempdir().unwrap();
+    let relays = vec![OUR_RELAY.into()];
+    assert_eq!(Shares::new(folder.path().into()).0.reach, Reach::Relayed { relays });
+}
+
+/// The device goes on at another rate: the link stays, and is answered with
+/// the new sound. An agent that looks at the settings isn't given it.
+#[test]
+fn a_link_goes_on_with_another_mix() {
+    let folder = tempfile::tempdir().unwrap();
+    let shares = here(folder.path());
+    let (_tap, first) = live_tap::outgoing(4_800);
+    shares.offer(first.clone(), 48_000);
+    let address = shares.give(&wanted()).unwrap();
+    let (_tap, next) = live_tap::outgoing(4_410);
+    shares.offer(next.clone(), 44_100);
+    assert_eq!((first.readers(), next.readers()), (0, 1));
+    let (all, problem) = shares.all();
+    assert_eq!((all[0].address.as_str(), problem), (address.as_str(), None));
+    let told = serde_json::to_string(&all).unwrap();
+    let (_, secret) = address.split_once('#').unwrap();
+    assert!(told.contains("For the singer") && !told.contains(secret), "{told}");
+}
+
 #[test]
 fn links_that_cannot_be_read_let_nobody_in() {
     let folder = tempfile::tempdir().unwrap();

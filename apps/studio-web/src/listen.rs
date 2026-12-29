@@ -76,6 +76,7 @@ mod page {
 
     use dioxus::prelude::*;
     use studio_web_assembly::elsewhere::{Guest, Refused, after};
+    use wasm_bindgen::{JsCast as _, closure::Closure};
 
     use super::{Going, read};
 
@@ -109,6 +110,20 @@ mod page {
             web_sys::window()
                 .and_then(|window| window.location().hash().ok())
                 .unwrap_or_default()
+        });
+        // Another link pasted over this one changes only what's after the `#`,
+        // which by itself loads nothing.
+        use_hook(|| {
+            let reload = Closure::<dyn Fn()>::new(|| {
+                if let Some(window) = web_sys::window() {
+                    let _: Result<(), _> = window.location().reload();
+                }
+            });
+            if let Some(window) = web_sys::window() {
+                window.set_onhashchange(Some(reload.as_ref().unchecked_ref()));
+            }
+            // For as long as the page is there.
+            reload.forget();
         });
         let invitation = use_hook(|| read(&link));
         let guest = use_signal(|| None::<Rc<Guest>>);

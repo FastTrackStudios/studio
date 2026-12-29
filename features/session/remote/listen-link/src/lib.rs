@@ -24,6 +24,9 @@ use serde::{Deserialize, Serialize};
 pub const LASTS: Duration = Duration::from_secs(24 * 60 * 60);
 /// The longest one may.
 pub const LASTS_AT_MOST: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// The shortest password: one try a second finds any of three digits within
+/// the hour.
+pub const SHORTEST_PASSWORD: usize = 6;
 /// How many may listen by one link at a time.
 pub const MOST_LISTENERS: usize = 10;
 /// How many links a machine has given out at a time.
@@ -207,6 +210,8 @@ pub enum LinkRefused {
     TooMany,
     #[error("a link lasts from a minute to thirty days")]
     Lasts,
+    #[error("a password has at least {SHORTEST_PASSWORD} letters or digits")]
+    ShortPassword,
     #[error("that link has ended already")]
     Unknown,
 }
@@ -245,6 +250,9 @@ impl Links {
         }
         // Nothing typed is no password, not an empty one.
         let password = wanted.password.as_deref().map(str::trim).filter(|typed| !typed.is_empty());
+        if password.is_some_and(|typed| typed.chars().count() < SHORTEST_PASSWORD) {
+            return Err(LinkRefused::ShortPassword);
+        }
         let secret = Secret(fresh.secret);
         self.last += 1;
         self.given.push(Given {

@@ -8,6 +8,7 @@
 //! - What they're sent says nothing but the sound: where the song is, and how
 //!   long this machine has been on, are taken out of it.
 //! - When the link ends ([`Guests::end`]) they're told so and gone at once.
+//!   Answered anew ([`Guests::move_on`]) they're gone too, and call again.
 
 use std::{sync::Arc, time::Duration};
 
@@ -15,7 +16,8 @@ use iroh::{Endpoint, endpoint::Connection};
 use listen_link::Given;
 use n0_future::{task::JoinSet, time};
 use sound_stream::{Packet, Place};
-use tokio::sync::{Mutex, Semaphore, watch};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, watch};
+use web_time::{SystemTime, UNIX_EPOCH};
 
 use crate::{
     LinkError,
@@ -44,11 +46,20 @@ pub struct Guests(Arc<Inner>);
 struct Inner {
     home: Home,
     link: Given,
-    door: Semaphore,
+    door: Arc<Semaphore>,
     /// Held while a proof is looked at.
     looking: Mutex<()>,
     places: Semaphore,
-    over: watch::Sender<bool>,
+    over: watch::Sender<Option<Ended>>,
+}
+
+/// Why nobody is answered any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ended {
+    /// The link is good no more.
+    Over,
+    /// Somebody else answers it from now on.
+    Anew,
 }
 
 impl Guests {
@@ -64,10 +75,10 @@ impl Guests {
             // Whoever comes this far has shown they have the link.
             home: Home::new(sound, Arc::new(|_| true)),
             link,
-            door: Semaphore::new(AT_THE_DOOR),
+            door: Arc::new(Semaphore::new(AT_THE_DOOR)),
             looking: Mutex::new(()),
             places: Semaphore::new(most),
-            over: watch::Sender::new(false),
+            over: watch::Sender::new(None),
         }))
     }
 
@@ -80,7 +91,22 @@ impl Guests {
     /// The link is good no more: whoever listens is told, and nobody else is
     /// answered.
     pub fn end(&self) {
-        self.0.over.send_replace(true);
+        self.0.over.send_replace(Some(Ended::Over));
+    }
+
+    /// The link is answered anew elsewhere, with another mix: whoever listens
+    /// is cut off without a word, so they call again.
+    pub fn move_on(&self) {
+        self.0
+            .over
+            .send_if_modified(|over| over.is_none() && over.replace(Ended::Anew).is_none());
+    }
+
+    /// Once nobody is answered any more.
+    pub async fn ended(&self) {
+        let mut over = self.0.over.subscribe();
+        // It can't close while this holds it.
+        let _: Result<_, _> = over.wait_for(Option::is_some).await;
     }
 
     /// Answer whoever calls `endpoint`, the link's own, until it has ended.
@@ -90,19 +116,18 @@ impl Guests {
         loop {
             let incoming = tokio::select! {
                 biased;
-                _ = over.wait_for(|over| *over) => break,
+                _ = over.wait_for(Option::is_some) => break,
                 Some(_) = calls.join_next(), if !calls.is_empty() => continue,
                 incoming = endpoint.accept() => incoming,
             };
             let Some(incoming) = incoming else { break };
             // Counted before anything of theirs is read.
-            if self.0.door.available_permits() == 0 {
+            let Ok(at_the_door) = Arc::clone(&self.0.door).try_acquire_owned() else {
                 incoming.refuse();
                 continue;
-            }
+            };
             let guests = self.clone();
             calls.spawn(async move {
-                let Ok(at_the_door) = guests.0.door.acquire().await else { return };
                 if let Ok(Ok(connection)) = time::timeout(PATIENCE, incoming).await {
                     guests.hear(connection, at_the_door).await;
                 }
@@ -113,9 +138,11 @@ impl Guests {
         endpoint.close().await;
     }
 
-    async fn hear(&self, connection: Connection, at_the_door: tokio::sync::SemaphorePermit<'_>) {
+    async fn hear(&self, connection: Connection, at_the_door: OwnedSemaphorePermit) {
         let mut over = self.0.over.subscribe();
         let heard = async {
+            // The one their proof comes on, and no other after it.
+            connection.set_max_concurrent_uni_streams(0_u8.into());
             let shown = shown(&connection).await?;
             self.look(&connection, &shown).await?;
             let _place = self.0.places.try_acquire().map_err(|_| LinkError::Full)?;
@@ -124,7 +151,10 @@ impl Guests {
         };
         let ended = tokio::select! {
             biased;
-            _ = over.wait_for(|over| *over) => Err(LinkError::Over),
+            Ok(why) = over.wait_for(Option::is_some) => match *why {
+                Some(Ended::Anew) => Err(LinkError::Dropped { why: "the link is answered anew".into() }),
+                _ => Err(LinkError::Over),
+            },
             ended = heard => ended,
         };
         let code = match &ended {
@@ -146,6 +176,11 @@ impl Guests {
         let looking = self.0.looking.lock().await;
         let caller = connection.remote_id();
         let link = &self.0.link;
+        // This computer may have slept past its time.
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        if link.lasts(now.as_secs()).is_zero() {
+            return Err(LinkError::Over);
+        }
         if link.key.is_proved_by(proof, caller.as_bytes(), &link.home) {
             return Ok(());
         }

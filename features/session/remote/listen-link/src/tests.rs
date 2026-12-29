@@ -21,7 +21,7 @@ fn wanted(password: Option<&str>) -> Wanted {
 #[test]
 fn a_link_is_read_as_it_was_written_and_only_whole() {
     let mut links = Links::default();
-    for password in [None, Some("tea")] {
+    for password in [None, Some("green tea")] {
         let given = links.give(&wanted(password), fresh(1), NOW).unwrap();
         let invitation = given.invitation();
         let address = invitation.address("https://example.org/listen");
@@ -44,17 +44,17 @@ fn a_link_is_read_as_it_was_written_and_only_whole() {
 #[test]
 fn a_proof_is_good_for_one_caller_at_one_endpoint_with_the_password() {
     let mut links = Links::default();
-    let given = links.give(&wanted(Some("tea ")), fresh(1), NOW).unwrap().clone();
+    let given = links.give(&wanted(Some("green tea ")), fresh(1), NOW).unwrap().clone();
     let (me, other) = ([7; 32], [8; 32]);
-    let proof = given.invitation().key("tea").proof(&me, &given.home);
+    let proof = given.invitation().key("green tea").proof(&me, &given.home);
     assert!(given.key.is_proved_by(&proof, &me, &given.home));
     assert!(!given.key.is_proved_by(&proof, &other, &given.home), "overheard, it's no use");
     assert!(!given.key.is_proved_by(&proof, &me, &other), "nor at another");
-    for wrong in ["", "Tea", "coffee"] {
+    for wrong in ["", "Green tea", "coffee"] {
         let proof = given.invitation().key(wrong).proof(&me, &given.home);
         assert!(!given.key.is_proved_by(&proof, &me, &given.home), "{wrong:?}");
     }
-    let next = links.give(&wanted(Some("tea")), fresh(2), NOW).unwrap();
+    let next = links.give(&wanted(Some("green tea")), fresh(2), NOW).unwrap();
     assert!(!next.key.is_proved_by(&proof, &me, &given.home), "nor for another link");
 }
 
@@ -106,15 +106,28 @@ fn a_password_of_nothing_is_none() {
 }
 
 #[test]
+fn a_password_found_by_trying_is_refused() {
+    let mut links = Links::default();
+    for typed in ["1234", " tea "] {
+        assert_eq!(
+            links.give(&wanted(Some(typed)), fresh(1), NOW),
+            Err(LinkRefused::ShortPassword),
+            "{typed}"
+        );
+    }
+    assert_eq!(links.iter().count(), 0);
+}
+
+#[test]
 fn what_is_printed_says_no_secret_and_what_is_kept_comes_back() {
     let mut links = Links::default();
-    let given = links.give(&wanted(Some("tea")), fresh(1), NOW).unwrap().clone();
+    let given = links.give(&wanted(Some("green tea")), fresh(1), NOW).unwrap().clone();
     let printed = format!("{links:?} {given:?} {:?} {:?}", given.invitation(), given.key);
     assert!(
         !printed.contains("singer") && !printed.contains("51") && !printed.contains("[1,"),
         "{printed}"
     );
     let kept = serde_json::to_string(&links).unwrap();
-    assert!(!kept.contains("tea"), "the password itself isn't kept");
+    assert!(!kept.contains("green tea"), "the password itself isn't kept");
     assert_eq!(serde_json::from_str::<Links>(&kept).unwrap(), links);
 }

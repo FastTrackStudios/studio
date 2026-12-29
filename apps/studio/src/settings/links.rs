@@ -1,6 +1,7 @@
 //! The links that let someone hear this computer, and nothing else: given
 //! out, copied, and ended.
 
+use listen_link::SHORTEST_PASSWORD;
 use studio_assembly::shares::Shared;
 
 use super::*;
@@ -71,7 +72,7 @@ pub(super) fn Links() -> Element {
                     oninput:move|e|name.set(e.value()),onkeydown:move|e|e.stop_propagation()}
             }
             Field {label:"Password",
-                input {"data-testid":"link-password",style:"{INPUT}max-width:240px;",placeholder:"None",value:"{password}",
+                input {"data-testid":"link-password",style:"{INPUT}max-width:240px;",placeholder:"None, or at least {SHORTEST_PASSWORD} letters",value:"{password}",
                     oninput:move|e|password.set(e.value()),onkeydown:move|e|e.stop_propagation()}
             }
             Field {label:"Ends after",
