@@ -40,6 +40,9 @@ pub const INSPECTOR_FROM: f64 = 1100.0;
 #[component]
 pub fn SetView(
     order: Option<RunningOrder>,
+    /// With no `order`: it's still being read, not one that doesn't read.
+    #[props(default)]
+    reading: bool,
     today: Option<Date>,
     phone: bool,
     /// Whether it has Listen and the set's other pages (More): Keyflow has
@@ -61,7 +64,13 @@ pub fn SetView(
             Page {
                 Bar { back: EventHandler::new(back), title: "Setlists".to_string() }
                 div { class: "body",
-                    p { class: "empty", "This setlist doesn't read: its file may have been moved or broken." }
+                    p { class: "empty",
+                        if reading {
+                            "Reading the setlist…"
+                        } else {
+                            "This setlist doesn't read: its file may have been moved or broken."
+                        }
+                    }
                 }
             }
         };

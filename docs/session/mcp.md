@@ -123,6 +123,9 @@ Stop with `{"command":{"op":"stop"}}`.
    span through the mix: per track and the master, loudness (integrated,
    short term, true peak), crest, spectrum. `listen_listen` measures a point of
    a chain.
+   A track added with a name its folder already has is numbered
+   (`Drum samples 2`), and the answer says so (`{id, name}`; a batch's
+   doesn't). Look for the first before adding one.
 5. **Save.** `project_file_save_session` writes the song; `history_undo` takes a
    step back; `mix_snapshot_recall_snapshot` puts a mix back.
 
@@ -424,7 +427,7 @@ so and pass.
 
 ### Master history
 
-Open **History…** beside the master or press Ctrl+Alt+H. The window measures
+Open **Loudness…** beside the master or press Ctrl+Alt+H. The window measures
 a stereo render of the open mix. Each point covers 100 ms. The white trace
 is integrated LUFS so far, blue is short-term LUFS and orange is the true
 peak within that interval. Point or click to find the highest peak in a
