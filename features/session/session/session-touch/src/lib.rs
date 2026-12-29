@@ -136,6 +136,7 @@ pub fn TouchSession(
         shows: use_signal(|| None),
         scrub: use_signal(|| None),
         fx: use_signal(FxPlace::default),
+        compared: use_signal(|| false),
         on_page,
         on_kept,
     };
@@ -148,6 +149,10 @@ pub fn TouchSession(
     let down = far::use_gate();
     let heard = heard::here(&use_context::<Touch>());
     let by_reference = heard.is_some_and(|heard| (heard.by_reference)());
+    let mut compared = frame.compared;
+    if by_reference && !*compared.peek() {
+        compared.set(true);
+    }
     let place = play::use_place();
     use_context_provider(|| place);
     let mut asked = use_signal(|| page);
@@ -202,7 +207,7 @@ pub fn TouchSession(
             }
             if let Some(heard) = compares { div { class: "st-compare", heard::Switch { heard } } }
             div { class: "st-bars", class: if kept.transport { "beside" },
-                if kept.progress && on != Page::Review { bars::Progress { width } }
+                if kept.progress { bars::Progress { width } }
                 if kept.transport { bars::Transport {} }
                 bars::Foot {}
             }

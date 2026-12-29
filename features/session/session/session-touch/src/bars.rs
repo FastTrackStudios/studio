@@ -37,7 +37,10 @@ pub fn landing(song: &Song, tempo: &TempoMap, through: f64) -> Option<f64> {
         };
         tempo.seconds_at_bar(start).0
     };
-    let (before, after) = (line(bar), line(bar + 1));
+    let (mut before, after) = (line(bar), line(bar + 1));
+    if before >= song.end {
+        before = line(bar - 1);
+    }
     let nearest = if after < song.end && after - at < at - before {
         after
     } else {
@@ -364,7 +367,7 @@ pub(crate) fn Menu(slots: Slots, also: Vec<String>, on_also: Callback<usize>) ->
     };
     let others = [Page::Songs, Page::Chart, Page::Lyrics].into_iter();
     let others: Vec<Page> = others.filter(|page| slots.have(*page, records) && !foot.contains(page)).collect();
-    let heard = heard::here(&touch);
+    let heard = heard::here(&touch).filter(|_| (frame.compared)());
     rsx! {
         Under { name: "Mode",
             for mode in slots.modes(records) {

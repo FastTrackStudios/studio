@@ -244,6 +244,9 @@ pub struct Frame {
     pub(crate) shows: Signal<Option<Showing>>,
     /// Where a finger along the song is, in seconds.
     pub(crate) scrub: Signal<Option<f64>>,
+    /// The reference was heard here: from then on it and the tracks are
+    /// compared by going back and forth.
+    pub(crate) compared: Signal<bool>,
     pub(crate) on_page: Callback<Page>,
     pub(crate) on_kept: Callback<Kept>,
     /// Where the FX page is: its own to read and write.

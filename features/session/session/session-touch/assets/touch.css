@@ -337,7 +337,7 @@
    sections beside the section now. */
 @media (max-height: 520px) {
   .st .st-topbar, .st.wide .st-topbar { height: 44px; }
-  .st .st-topbar button { height: 44px; }
+  .st .st-topbar .leave, .st .st-topbar .title, .st .st-topbar .chip, .st .st-topbar .sign { height: 44px; }
   .st .st-topbar .chip span, .st.wide .st-topbar .chip span { height: 32px; }
   .st .st-bars.beside { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: center; }
   .st .st-progress { height: 32px; padding: 2px 10px; }
