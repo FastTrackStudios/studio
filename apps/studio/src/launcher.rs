@@ -63,8 +63,8 @@ impl std::ops::Deref for Places {
     }
 }
 
-/// The lock on the session folder Home opened last (`.lock`, as a
-/// start-up open takes it): naming this Studio's relay, so another Studio
+/// The lock on the session folder that's open (`.lock`): the one Studio
+/// started on, then the one Home opened last, naming this Studio's relay, so another Studio
 /// started on the folder joins this one instead of opening it twice.
 ///
 /// A handle: the engine holds one too, for the folder it gives a song that
@@ -98,6 +98,16 @@ impl FolderLocks {
     /// Locks from now on name `socket`, the relay the session is shared on.
     pub fn share_on(&self, socket: PathBuf) {
         self.locks().socket = Some(socket);
+    }
+
+    /// The song Studio started on, with the `lock` its launch took.
+    pub(crate) fn start_with(&self, folder: &Path, lock: studio_assembly::FolderLock) {
+        self.locks().held = Some((folder.to_path_buf(), lock));
+    }
+
+    /// Nothing is held any more: Studio is closing.
+    pub(crate) fn let_go(&self) {
+        self.locks().held = None;
     }
 
     /// The folder Home holds the lock on, if one.
@@ -389,7 +399,7 @@ pub fn open_project(hub: &mut Hub, places: &std::rc::Rc<Places>, path: &Path, no
             if import {
                 // An import has no session folder until its first save. Release
                 // the previous song only once the import has succeeded.
-                noted.0.locks.locks().held = None;
+                noted.0.locks.let_go();
             } else {
                 noted.0.note(&noted.1, unix_ms());
             }

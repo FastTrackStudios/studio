@@ -344,17 +344,8 @@ pub fn plan_thin(envelope: &Envelope, ids: Option<&[PointId]>, span: Option<Span
         }
         (None, None) => (0..envelope.points.len()).collect(),
     };
-    let in_space: Vec<Point> = chosen
-        .iter()
-        .map(|n| {
-            let point = envelope.points[*n];
-            Point {
-                value: to_space(&envelope.target, point.value),
-                ..point
-            }
-        })
-        .collect();
-    let keep = curve::thin(&in_space, tolerance);
+    let points: Vec<Point> = chosen.iter().map(|n| envelope.points[*n]).collect();
+    let keep = thinned(envelope, &points, tolerance);
     let mut next = envelope.clone();
     for (n, kept) in chosen.iter().zip(keep).rev() {
         if !kept {
@@ -362,6 +353,19 @@ pub fn plan_thin(envelope: &Envelope, ids: Option<&[PointId]>, span: Option<Span
         }
     }
     Ok(next)
+}
+
+/// Which of `points` `envelope` needs for its curve, as it's played, to stay
+/// within `tolerance` of each of them, in the space it's edited in: a gain
+/// is judged in dB, though it runs straight in amplitude (or along the
+/// fader) from one point to the next, which bows up between two far apart.
+#[must_use]
+pub fn thinned(envelope: &Envelope, points: &[Point], tolerance: f64) -> Vec<bool> {
+    let space = |value: f64| to_space(&envelope.target, value);
+    curve::thin_by(points, tolerance, |from, to, point| {
+        let played = crate::value_between(envelope.scaling, from, to, point.at).unwrap_or(to.value);
+        (space(point.value) - space(played)).abs()
+    })
 }
 
 /// Two times this close are one, rounded: 0.4 less 0.3 isn't 0.1.

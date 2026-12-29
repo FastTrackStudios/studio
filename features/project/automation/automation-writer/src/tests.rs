@@ -95,6 +95,30 @@ fn touch_writes_only_while_held_and_glides_back_in_return() {
     }
 }
 
+/// A slow ride is even in dB in the hand, and the curve between two points
+/// is even in amplitude: it's written with the points it takes for the two
+/// to be the same, not as one line that bows up over a decibel.
+#[test]
+fn a_long_slow_ride_is_heard_as_it_was_played() {
+    let writer = writer(Mode::Touch, Writing::default());
+    writer.transport(Transport::Play, 0.0);
+    let touch = writer.begin(volume(), 1.0).unwrap();
+    let ridden = |n: u32| (1.0 + f64::from(n) * 0.01, 10f64.powf(-12.0 * f64::from(n) / 600.0 / 20.0));
+    for (at, value) in (0..=600).map(ridden) {
+        writer.value(touch, value, at).unwrap();
+    }
+    writer.end(touch, 7.0).unwrap();
+    let written = actions(&writer);
+    let [AutomationAction::WritePoints { points, .. }] = written.as_slice() else {
+        panic!("{written:?}")
+    };
+    assert!(points.len() < 20, "a slow ride takes few points: {}", points.len());
+    for (at, value) in (0..=600).map(ridden) {
+        let off_db = 20.0 * (curve::value_at(points, at + 1e-12).unwrap() / value).log10();
+        assert!(off_db.abs() <= 0.1 + 1e-9, "at {at}: {off_db} dB off");
+    }
+}
+
 #[test]
 fn latch_holds_the_last_value_until_stop() {
     let writer = writer(Mode::Latch, Writing::default());
