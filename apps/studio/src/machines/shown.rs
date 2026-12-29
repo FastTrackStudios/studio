@@ -33,7 +33,10 @@ pub(crate) fn use_shown() -> Signal<Option<Shown>> {
 fn label(shown: &Shown) -> String {
     match shown.there.as_ref().filter(|there| there.inside) {
         Some(there) => format!("Engine: {}   ·   {}", there.name, line(there)),
-        None => "Engine: This computer".into(),
+        None => match shown.links.iter().map(|link| link.listening).sum::<usize>() {
+            0 => "Engine: This computer".into(),
+            heard => format!("Engine: This computer   ·   {heard} listening"),
+        },
     }
 }
 
@@ -260,6 +263,36 @@ fn Computer(name: String, on: bool, says: String, onpress: EventHandler<()>) -> 
     }
 }
 
+/// A song on that computer, in its list.
+#[derive(Debug, Clone, PartialEq)]
+struct Row {
+    name: String,
+    /// Its number, for one it offers.
+    project: Option<u64>,
+    is_open: bool,
+}
+
+/// Its songs, each once: the open one is among those it offers, or on top.
+fn rows(there: &There) -> Vec<Row> {
+    let offered = there.projects.iter().map(|project| Row {
+        name: project.name.clone(),
+        project: Some(project.id),
+        is_open: there.open_id == Some(project.id),
+    });
+    let mut rows: Vec<Row> = offered.collect();
+    if let Some(name) = there.open.clone().filter(|_| !rows.iter().any(|row| row.is_open)) {
+        rows.insert(
+            0,
+            Row {
+                name,
+                project: None,
+                is_open: true,
+            },
+        );
+    }
+    rows
+}
+
 const SMALL: &str = "flex:none; padding:3px 9px; border-radius:5px; font-size:12px; color:inherit; cursor:pointer;";
 
 /// What's on that computer, and how it's heard from there.
@@ -274,7 +307,6 @@ fn Songs(there: There, open: Signal<bool>) -> Element {
     );
     let dim = chrome.text_dim.css();
     let row = "display:flex; align-items:center; gap:8px; padding:4px 14px 4px 36px;";
-    let elsewhere = there.open.clone().filter(|_| !there.inside);
     rsx! {
         if there.inside {
             div { style: "{row}",
@@ -290,33 +322,73 @@ fn Songs(there: There, open: Signal<bool>) -> Element {
                 }
             }
         }
-        if let Some(name) = elsewhere {
-            div { style: "{row}",
-                span { style: "flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{name}" }
-                button {
-                    "data-testid": "engine-join", style: "{button}",
-                    onclick: move |_| { act(Do::Join); open.set(false); },
-                    "Open there now · Join"
-                }
-            }
-        }
         if let Some(name) = &there.opening {
             div { style: "{row} color:{dim};", "Opening {name}…" }
         }
-        for project in there.projects {
-            div { key: "{project.id}", "data-testid": "engine-project", style: "{row}",
-                span { style: "flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", title: "{project.name}", "{project.name}" }
-                if there.inside && there.open_id == Some(project.id) {
-                    span { style: "color:{dim}; font-size:12px;", "Open now" }
+        for Row { name, project, is_open } in rows(&there) {
+            div { key: "{project:?}", "data-testid": "engine-project", style: "{row}",
+                // Its state under it: beside three things, a name has no room.
+                div { style: "flex:1; min-width:0;",
+                    div { style: "overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", title: "{name}", "{name}" }
+                    if is_open {
+                        div { style: "color:{dim}; font-size:12px;", if there.inside { "Open now" } else { "Open there now" } }
+                    }
                 }
-                for (copy, words) in [(false, "Open"), (true, "Open a copy")].into_iter().filter(|(copy, _)| *copy || !there.inside || there.open_id != Some(project.id)) {
+                if is_open && !there.inside {
                     button {
-                        style: "{button}",
-                        onclick: move |_| { act(Do::Open { project: project.id, copy }); open.set(false); },
-                        "{words}"
+                        "data-testid": "engine-join", style: "{button}",
+                        onclick: move |_| { act(Do::Join); open.set(false); },
+                        "Join"
+                    }
+                }
+                if let Some(project) = project {
+                    for (copy, words) in [(false, "Open"), (true, "Open a copy")].into_iter().filter(|(copy, _)| *copy || !is_open) {
+                        button {
+                            style: "{button}",
+                            onclick: move |_| { act(Do::Open { project, copy }); open.set(false); },
+                            "{words}"
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use home_machine::desk::Offered;
+
+    use super::*;
+
+    fn there(open: Option<(u64, &str)>) -> There {
+        let offered = |(id, name): (u64, &str)| Offered {
+            id,
+            name: name.into(),
+            at_ms: 0,
+        };
+        There {
+            open: open.map(|(_, name)| name.into()),
+            open_id: open.map(|(id, _)| id),
+            projects: [(1, "A song"), (2, "Another")].map(offered).into(),
+            ..There::called("k".into(), "Studio".into())
+        }
+    }
+
+    /// The names in the list, the open one's marked.
+    fn listed(there: &There) -> Vec<String> {
+        let mark = |row: Row| format!("{}{}", row.name, if row.is_open { " *" } else { "" });
+        rows(there).into_iter().map(mark).collect()
+    }
+
+    #[test]
+    fn the_song_open_there_is_listed_once() {
+        assert_eq!(listed(&there(None)), ["A song", "Another"]);
+        assert_eq!(listed(&there(Some((2, "Another")))), ["A song", "Another *"]);
+        assert_eq!(
+            listed(&there(Some((3, "Untitled")))),
+            ["Untitled *", "A song", "Another"],
+            "one it doesn't offer"
+        );
     }
 }

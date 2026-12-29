@@ -79,7 +79,9 @@ pub use parts::playing::NotPlayed;
 pub use parts::project::{WorkedOut, edit_report, unless_compared, with_following_edits, worked_out};
 pub(crate) use parts::recording::RECORD_HEADROOM;
 pub use parts::render::RenderError;
-pub use parts::session::{Me, Open, OpenError, SessionHost, SessionOpened, refuse_in_another_songs_folder, song_it_is_beside, window_host};
+pub use parts::session::{
+    Me, Open, OpenError, SessionHost, SessionOpened, SongHeard, refuse_in_another_songs_folder, song_it_is_beside, window_host,
+};
 pub use parts::setlists::{HeardNow, Readiness, RolledOn};
 pub(crate) use parts::setlists::{Rolled, Setlists};
 pub use parts::songs::FoundSong;
@@ -383,6 +385,10 @@ pub struct Engine {
     /// The finished sound as it leaves, with its place in the song, for
     /// whoever hears it on another machine.
     pub outgoing: live_tap::Outgoing,
+    /// The same without what's played beside the song: another computer's,
+    /// an album, a file listened to in the browser. Which song it is:
+    /// [`Engine::song_heard`].
+    pub song_outgoing: live_tap::Outgoing,
     /// The history's steps and marks, kept in the session beside the
     /// document (`session-history`).
     pub history: history::HistoryStoreRef,
@@ -791,6 +797,7 @@ fn start_shared(
     let (album, mut album_monitor) = render_engine::album::album(config.rate.hz());
     let (audition, mut browser_monitor) = render_engine::audition::pair(config.rate.hz());
     let (mut outgoing_tap, outgoing) = live_tap::outgoing(config.rate.hz() as usize * OUTGOING_SECONDS);
+    let (mut song_tap, song_outgoing) = live_tap::outgoing(config.rate.hz() as usize * OUTGOING_SECONDS);
     let transport_node = nodes[&Role::Transport];
     let (mouth, mut ears) = elsewhere::ears(config.block_frames);
     let wake = Arc::new(idle::Wake::default());
@@ -853,6 +860,7 @@ fn start_shared(
             player.mix_device_outputs(out, block.frames);
             idle.heard(&player, block, out);
         }
+        song_tap.push(block, out, [], player.latency());
         ears.process(block, out);
         album_monitor.process(out, block.frames as usize);
         browser_monitor.process(out, block.frames as usize);
@@ -1326,6 +1334,7 @@ fn start_shared(
         wake,
         live_taps,
         outgoing,
+        song_outgoing,
         history,
         files,
         album: album.with_jobs(jobs.clone()),

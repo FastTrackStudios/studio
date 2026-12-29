@@ -344,6 +344,7 @@ launcher-model.workspace = true
 launcher-home.workspace = true
 # The person's other computers: what one says to another, and the sound from there.
 home-machine.workspace = true
+listen-link.workspace = true
 # The account they're signed in with: where it is.
 drive-access.workspace = true
 elsewhere-view.workspace = true
@@ -414,6 +415,8 @@ fontique = { workspace = true, optional = true }
 # The platform's menu bar: a phone has none, and `muda` doesn't build there.
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 app-shell-native = { workspace = true, optional = true, features = ["menu"] }
+# A listen link's address, copied to be sent to someone.
+arboard.workspace = true
 
 # iOS: the UIScene lifecycle iOS 27 requires (`phone::ios_scene`, the
 # phone's bootstrap), and the account's sign-in sheet (`phone::ios_sign_in`).

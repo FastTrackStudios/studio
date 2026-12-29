@@ -1,0 +1,19 @@
+[package]
+name = "listen-link"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A link that lets whoever has it hear a machine's finished mix and nothing else: what's in it, the proof of knowing it, its password, its end, and which ones a machine has given out"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+base64.workspace = true
+blake3.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

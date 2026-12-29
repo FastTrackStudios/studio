@@ -43,6 +43,8 @@ struct Now {
     going: Option<Wanted>,
     /// What's being opened or copied, by name.
     opening: Option<String>,
+    /// The open song's folder, and what the song is called.
+    named: Option<(PathBuf, String)>,
     /// The open song's size, and when it was counted.
     holds: Option<(Instant, (u32, u32))>,
     told: Option<(Instant, u64)>,
@@ -113,10 +115,10 @@ impl Here {
 
     fn open_folder(&self, folder: PathBuf, copy: bool) -> Result<(), String> {
         let folder = if copy {
-            let name = folder.file_name().map(|name| format!("{} copy", name.to_string_lossy()));
+            let name = format!("{} copy", studio_engine::song_name(&folder));
             std::fs::create_dir_all(&self.places.songs).map_err(|why| why.to_string())?;
-            let to = launcher_home::new_project_folder(&self.places.songs, name.as_deref());
-            copy_folder(&folder, &to).map_err(|why| format!("the song couldn't be copied: {why}"))?;
+            let to = launcher_home::new_project_folder(&self.places.songs, Some(&name));
+            copy_song(&folder, &to).map_err(|why| format!("the song couldn't be copied: {why}"))?;
             to
         } else if self.engine.session_folder().as_deref() == Some(&folder) {
             return Ok(());
@@ -130,9 +132,16 @@ impl Here {
             .unwrap_or_else(|_| Err("no window opened it there".into()))
     }
 
+    /// The song open here: its folder, and what it's called. One played from
+    /// another computer isn't this one's to give.
+    pub(super) fn song(&self) -> Option<(PathBuf, String)> {
+        let folder = self.engine.session_folder().filter(|_| !self.engine.is_elsewhere())?;
+        let name = self.name_of(&folder);
+        Some((folder, name))
+    }
+
     fn what_is_open(&self) -> Open {
-        // A song played from another computer isn't this one's to give.
-        let folder = self.engine.session_folder().filter(|_| !self.engine.is_elsewhere());
+        let project = self.song().map(|(folder, name)| (project_id(&folder.display().to_string()), name));
         let mut now = self.now();
         let holds = match now.holds {
             Some((at, holds)) if at.elapsed() < COUNTS => holds,
@@ -143,10 +152,22 @@ impl Here {
             }
         };
         Open {
-            holds: if folder.is_some() { holds } else { (0, 0) },
-            project: folder.map(|folder| (project_id(&folder.display().to_string()), name_of(&folder))),
+            holds: if project.is_some() { holds } else { (0, 0) },
+            project,
             opening: now.opening.clone(),
         }
+    }
+
+    /// What the open song, in `folder`, is called, as here and in the list.
+    /// Looked up once: another name is another song to whoever follows.
+    fn name_of(&self, folder: &Path) -> String {
+        if let Some((_, name)) = self.now().named.as_ref().filter(|(there, _)| there == folder) {
+            return name.clone();
+        }
+        // Without the lock, which every frame of the window takes: a disk may be busy.
+        let name = studio_engine::song_name(folder);
+        self.now().named = Some((folder.to_path_buf(), name.clone()));
+        name
     }
 
     fn put(&self, action: TransportAction) {
@@ -317,10 +338,18 @@ impl House for Here {
     }
 }
 
-fn name_of(folder: &Path) -> String {
-    folder
-        .file_name()
-        .map_or_else(|| "a song".into(), |name| name.to_string_lossy().into_owned())
+/// A copy of the song in `from`, called as its new folder `to` is.
+fn copy_song(from: &Path, to: &Path) -> std::io::Result<()> {
+    copy_folder(from, to)?;
+    let files = std::fs::read_dir(to)?.filter_map(|entry| Some(entry.ok()?.path()));
+    let texts: Vec<PathBuf> = files
+        .filter(|file| file.extension().is_some_and(|ending| ending == "session") && file.is_file())
+        .collect();
+    // Which of several is the song's, its history knows by its name.
+    if let ([text], Some(name)) = (&texts[..], to.file_name()) {
+        std::fs::rename(text, to.join(format!("{}.session", name.to_string_lossy())))?;
+    }
+    Ok(())
 }
 
 /// A song's folder and all that's in it, in a new folder; without the lock of
@@ -345,6 +374,50 @@ fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_song_in_a_folder_called_mix_is_offered_and_open_by_its_own_name() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("A song").join("Mix");
+        let made = crate::tests::common::engine();
+        made.new_session(&folder).expect("a song");
+        let track = track::Track::new(TrackId(1), "Bass");
+        for action in [
+            track::TrackAction::AddTrack { track }.into(),
+            ProjectFileAction::SaveSession { to: None }.into(),
+        ] {
+            let by = Author::LOCAL;
+            made.run(actions::Request { by, action }).expect("it's done");
+        }
+        made.finish();
+        std::fs::rename(folder.join("Mix.session"), folder.join("A song.session")).unwrap();
+        let places = launcher_home::Places {
+            songs: root.path().join("Songs"),
+            setlists: root.path().join("Setlists"),
+            recent_file: Some(root.path().join("recent.json")),
+            presets: root.path().join("Presets"),
+            person: None,
+        };
+        places.note(&folder, 1);
+        let engine = crate::tests::common::engine();
+        engine.open(&folder).expect("it opens");
+        let here = Here::new(engine, places);
+        let offered = here.projects();
+        let [song] = &offered[..] else {
+            panic!("it's offered once: {offered:?}")
+        };
+        assert_eq!(song.name, "A song");
+        assert_eq!(here.open_now().project, Some((song.id, "A song".into())));
+
+        let copy = root.path().join("Songs").join("A song copy");
+        std::fs::create_dir(root.path().join("Songs")).unwrap();
+        copy_song(&folder, &copy).unwrap();
+        here.engine.open(&copy).expect("the copy opens");
+        assert_eq!(here.open_now().project.expect("it's open").1, "A song copy");
+        assert_eq!(here.engine.came_back(), None, "nothing in it is news");
+        let song = project::Project::state(&*here.engine.project);
+        assert_eq!(song.tracks.all().len(), 1, "with all that's in the song");
+    }
 
     #[test]
     fn a_copy_has_everything_but_the_lock() {

@@ -7,6 +7,7 @@
 //! browser alone; nobody can call it.
 
 mod account;
+mod by_link;
 
 use std::{
     cell::{Cell, RefCell},
@@ -38,6 +39,8 @@ use sound_stream::{Buffer, Counts, Moment, Packet, bare};
 use wasm_bindgen::{JsCast as _, JsValue, closure::Closure};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
+pub use by_link::Guest;
+
 /// What the desk there says.
 pub type Heard = home_link::desk::Heard;
 /// How the line to it is.
@@ -46,6 +49,8 @@ pub type Way = home_link::desk::Way;
 pub type Listens = sound_link::listening::Listens;
 /// How the sound comes, in numbers.
 pub type Told = sound_link::listening::Told;
+/// Why whoever is called won't have this browser.
+pub type Refused = sound_link::listening::Refused;
 
 /// Where this browser keeps its key and whom it knows.
 const KEPT: &str = "fts-other-computers";
@@ -408,8 +413,7 @@ impl Visit {
     /// Whether the browser gives the page its sound; none before it's asked for.
     #[must_use]
     pub fn sounds(&self) -> Option<bool> {
-        let speaker = self.sound.now.borrow().clone()?;
-        Some(get(&speaker, "runs").is_truthy())
+        self.sound.runs()
     }
 
     /// The screen stays on, or may go off again.
@@ -468,6 +472,11 @@ impl Loudspeaker {
         {
             tracing::warn!(why, method, "the loudspeaker");
         }
+    }
+
+    fn runs(&self) -> Option<bool> {
+        let speaker = self.now.borrow().clone()?;
+        Some(get(&speaker, "runs").is_truthy())
     }
 
     fn clock(&self) -> u64 {

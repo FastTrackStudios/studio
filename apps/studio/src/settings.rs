@@ -17,6 +17,7 @@ use std::{
     rc::Rc,
 };
 
+mod links;
 mod looks;
 mod machine;
 mod pages;
@@ -432,7 +433,7 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                             Section::Plugins=>rsx!{machine::Plugins{folders:prefs().plugin_folders}},
                             Section::Appearance=>rsx!{AppearancePage{view:view.clone(),display:prefs().display} looks::Looks{installed:view.looks.clone(),chosen:prefs().effect_looks}},
                             Section::General=>rsx!{pages::Recovery{p:prefs().recovery} machine::General{home:prefs().open_home,stay:prefs().transport.stop==transport::StopBehaviour::Stay}},
-                            Section::Devices=>rsx!{machine::Sharing{} machine::Computers{}},
+                            Section::Devices=>rsx!{machine::Sharing{} machine::Computers{} links::Links{}},
                             Section::Keyboard=>rsx!{
                                 Group {title:"Bindings",
                                     Field {label:"Key set",if prefs().key_bindings.reaper.is_some() {"REAPER"} else {"Session"} }
@@ -1351,6 +1352,7 @@ fn default_pick(mark: &str) -> u32 {
         "sample" | "snap" | "auto_crossfade" | "warn_minutes" => 1,
         "copies" | "crossfade_ms" => 10,
         "undo" => 100,
+        "link-hours" => 24,
         "pre-bars" | "post-bars" => 2,
         "meter-hz" => mixer_view_model::meters::DEFAULT_HZ,
         "guard-depth" => render_ahead::RenderAhead::default().depth_ms,

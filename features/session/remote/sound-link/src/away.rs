@@ -3,16 +3,18 @@
 use std::{collections::VecDeque, time::Duration};
 
 use iroh::{
-    Endpoint, EndpointAddr,
+    Endpoint, EndpointAddr, EndpointId, TransportAddr,
     endpoint::{Connection, ConnectionError, RecvStream, SendStream},
 };
+use listen_link::Invitation;
 use sound_stream::{
     Depth, Packet, Sorter,
     message::{From, Home, Listener},
 };
 
 use crate::{
-    Line, LinkError, SOUND,
+    LISTEN, Line, LinkError, SOUND,
+    guests::{FULL, OVER},
     home::NOT_LET_IN,
     line,
     wire::{self, Messages},
@@ -20,7 +22,7 @@ use crate::{
 
 /// What can be said to home while [`Ear::next`] waits for sound.
 pub struct Mouth {
-    connection: Connection,
+    pub(crate) connection: Connection,
     pub(crate) sending: SendStream,
     bytes: Vec<u8>,
 }
@@ -48,21 +50,74 @@ pub enum Heard {
     },
 }
 
+/// Whom to call for the sound, and as what.
+#[derive(Debug, Clone)]
+pub struct Called {
+    address: EndpointAddr,
+    /// That this caller has the link whose endpoint it is.
+    proof: Option<[u8; 32]>,
+}
+
+impl<T: Into<EndpointAddr>> std::convert::From<T> for Called {
+    /// A machine that knows this device.
+    fn from(address: T) -> Called {
+        Called {
+            address: address.into(),
+            proof: None,
+        }
+    }
+}
+
+impl Called {
+    /// Who answers to the link `invitation`, found `at` its machine's relay,
+    /// by its `password` as typed (none: "").
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::Unreachable`] when it names no endpoint.
+    pub fn by_link(endpoint: &Endpoint, invitation: &Invitation, password: &str, at: TransportAddr) -> Result<Called, LinkError> {
+        let home = EndpointId::from_bytes(&invitation.home).map_err(|why| LinkError::Unreachable { why: why.to_string() })?;
+        Ok(Called {
+            address: EndpointAddr::from_parts(home, [at]),
+            proof: Some(invitation.key(password).proof(endpoint.id().as_bytes(), &invitation.home)),
+        })
+    }
+
+    /// Someone who may be told to go away for good: a link ends.
+    pub(crate) fn is_a_link(&self) -> bool {
+        self.proof.is_some()
+    }
+}
+
 /// Listen to the machine at `home`, sent as exactly as `depth`, from where
 /// `from` says once it knows how long the line's round trip is.
 ///
 /// # Errors
 ///
 /// [`LinkError::Unreachable`] when it doesn't answer, [`LinkError::NotLetIn`]
-/// when it won't have this device.
+/// when it won't have this device, and [`LinkError::Over`] or
+/// [`LinkError::Full`] by a link.
 pub async fn listen(
     endpoint: &Endpoint,
-    home: impl Into<EndpointAddr>,
+    home: impl Into<Called>,
     depth: Depth,
     from: impl FnOnce(Duration) -> From,
 ) -> Result<(Ear, Mouth), LinkError> {
     let unreachable = |why: String| LinkError::Unreachable { why };
-    let connection = endpoint.connect(home, SOUND).await.map_err(|why| unreachable(why.to_string()))?;
+    let Called { address, proof } = home.into();
+    let protocol = if proof.is_some() { LISTEN } else { SOUND };
+    let connection = endpoint
+        .connect(address, protocol)
+        .await
+        .map_err(|why| unreachable(why.to_string()))?;
+    if let Some(proof) = proof {
+        let shown = async {
+            let mut showing = connection.open_uni().await.map_err(wire::dropped)?;
+            showing.write_all(&proof).await.map_err(wire::dropped)?;
+            showing.finish().map_err(wire::dropped)
+        };
+        shown.await.map_err(|why| ended(&connection, why))?;
+    }
     let (sending, receiving) = connection.open_bi().await.map_err(|why| ended(&connection, wire::dropped(why)))?;
     let mut mouth = Mouth {
         connection: connection.clone(),
@@ -185,6 +240,8 @@ impl Mouth {
 fn ended(connection: &Connection, why: LinkError) -> LinkError {
     match connection.close_reason() {
         Some(ConnectionError::ApplicationClosed(close)) if close.error_code == NOT_LET_IN.into() => LinkError::NotLetIn,
+        Some(ConnectionError::ApplicationClosed(close)) if close.error_code == OVER.into() => LinkError::Over,
+        Some(ConnectionError::ApplicationClosed(close)) if close.error_code == FULL.into() => LinkError::Full,
         _ => why,
     }
 }

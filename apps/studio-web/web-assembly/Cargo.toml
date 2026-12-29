@@ -39,6 +39,7 @@ iroh.workspace = true
 # iroh's keys are made of the browser's own randomness.
 getrandom = { workspace = true, features = ["wasm_js"] }
 iroh-carrier.workspace = true
+listen-link.workspace = true
 sound-link.workspace = true
 sound-stream.workspace = true
 media.workspace = true

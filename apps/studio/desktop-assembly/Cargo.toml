@@ -131,6 +131,7 @@ sound-stream.workspace = true
 iroh-carrier.workspace = true
 home-link.workspace = true
 home-machine.workspace = true
+listen-link.workspace = true
 # And the account those machines are signed in with.
 account-devices.workspace = true
 drive-access.workspace = true

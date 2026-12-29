@@ -699,6 +699,53 @@ transport over them on a wide screen.
 | Taking turns with the page | `apps/studio-web/src/elsewhere.rs`, `elsewhere/sitting.rs` |
 | Decoding and playing | `web/engine/far-sound-module`, `web/engine/js/far-sound*.js` |
 
+### A link to listen, and only to listen
+
+Settings, Devices & Sharing, **Listen links**: a link is made, copied and sent.
+Whoever opens it presses once and hears the song's finished mix, about a second
+and a half behind, so a bad line isn't heard.
+
+- **It's for the song that was open as it was made.** While another song is open
+  the listener is sent zeros and the page says "Waiting for the song"; it's heard
+  again a second after the song is back. What's played beside the song (an album,
+  a file in the browser, another computer's song, a reference in the mix's place)
+  isn't heard either. The other choice, **Everything this computer plays**, is for
+  whatever leaves this computer. The dialog says which it is, and until when.
+- **How that's sure**: the sound is read first, and then the engine is asked
+  whether the same song is still open (`Engine::song_turn`), a count that moves
+  before anything of another song is made. A setlist's next song is open while
+  the last one still plays, so it's heard only from the frame it lands on
+  (`Engine::song_heard`; `apps/studio/desktop-assembly/src/shares/front.rs`).
+
+- **Each link has an endpoint of its own**, apart from the one the person's own
+  computers know, and it answers `fts/session/listen/1` alone: the song, the desk
+  and the pairing aren't behind it. With no link made there is no such endpoint.
+  It's reached through our relay alone, so nobody who calls it is told an address
+  of this computer's, whether or not they know the password.
+- **What's in it**: that endpoint's key, a secret of 128 bits, and whether a
+  password is asked for. It stands after the `#`, which no browser sends to a
+  server. It names no song, person or computer.
+- **Getting in** takes a proof made of the secret, the password and the caller's
+  own key (`listen_link::Key::proof`): neither is ever said, and one overheard is
+  no use to anyone else. A wrong one costs a second, whoever tries, and a password
+  has at least six letters.
+- **What they're sent** is the sample rate, the sound, a clock that starts at a
+  random number, and whether the link's song is there. No title, no name, no
+  path, no position, no address (`sound_link::guests`).
+- **It ends** after a day unless an hour or a week was chosen, or at once with
+  **End**: whoever listens is cut off and told. Ten may listen by one, and there
+  may be twenty links. How many listen is on each link's line and in the Engine
+  chip.
+- The links are kept in `<data>/studio/listen-links.json`, for its user alone, and
+  answered again when Session starts. Quit Session and nobody hears anything.
+
+| Part | Where |
+|---|---|
+| What a link is, its proof, its end | `features/session/remote/listen-link` |
+| Who is let in, and what they're sent | `features/session/remote/sound-link/src/guests.rs` |
+| The links of this computer, which song they're for | `apps/studio/desktop-assembly/src/shares.rs`, `apps/studio/src/settings/links.rs` |
+| The page (`session.fasttrackstudio.app/listen`) | `apps/studio-web/src/listen.rs`, `apps/studio-web/web-assembly/src/elsewhere/by_link.rs` |
+
 ### On the iPhone
 
 The Session app does it as the desktop's window does (it is the same program:
@@ -724,10 +771,9 @@ there is a set of one, on the Session tabs, with the line under its name.
   windowed sinc of 128 frames, flat to 20 kHz. So does a computer whose sound
   card is set to another rate. The browser needs none of it.
 
-Designed, not built: a link that only listens;
-recording from the other computer, which is the same as a second person
-recording in a shared song (the sound's clock, the rights and a reserved
-`fts/session/media/1` leave room for it).
+Designed, not built: recording from the other computer, which is the same as a
+second person recording in a shared song (the sound's clock, the rights and a
+reserved `fts/session/media/1` leave room for it).
 
 ## 12. Your own devices, by your account (built, Session)
 

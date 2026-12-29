@@ -9,6 +9,8 @@
 //!   gone costs the others and the engine nothing.
 //! - [`away`]: the listener's end; [`listening`]: for as long as it's wanted,
 //!   whatever the line does.
+//! - [`guests`]: those who come by a link: an endpoint of the link's own that
+//!   answers them alone, and only once they've proved they have it.
 //!
 //! What a connection may do is settled by the name it asks for
 //! ([`SOUND`]): one that came for sound has no way to say anything else.
@@ -19,6 +21,7 @@
 
 pub mod away;
 pub mod device;
+pub mod guests;
 pub mod home;
 pub mod listening;
 mod steady;
@@ -26,6 +29,9 @@ mod wire;
 
 /// The protocol a listener's connection asks for.
 pub const SOUND: &[u8] = b"fts/session/sound/1";
+/// The one asked for by whoever comes by a link, at that link's endpoint. The
+/// same sound, once they've proved they have it ([`guests`]).
+pub const LISTEN: &[u8] = b"fts/session/listen/1";
 
 /// Why there's no sound between here and there.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -38,6 +44,10 @@ pub enum LinkError {
     Unreachable { why: String },
     #[error("that machine didn't let this device in")]
     NotLetIn,
+    #[error("this link has ended")]
+    Over,
+    #[error("as many people are listening as can")]
+    Full,
     #[error("the line dropped: {why}")]
     Dropped { why: String },
     #[error(transparent)]

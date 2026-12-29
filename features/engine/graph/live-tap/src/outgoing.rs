@@ -219,6 +219,12 @@ impl Outgoing {
         }
     }
 
+    /// The device's frame after the last one that left, while someone reads.
+    #[must_use]
+    pub fn end(&self) -> u64 {
+        self.0.end.load(Ordering::Acquire)
+    }
+
     /// How many readers there are.
     #[must_use]
     pub fn readers(&self) -> u32 {

@@ -42,6 +42,8 @@ mod hub_send;
 mod library;
 #[cfg(feature = "lights-pages")]
 mod lights;
+#[cfg(feature = "session-pages")]
+mod listen;
 mod opening;
 mod players;
 mod product;
@@ -82,6 +84,10 @@ pub fn launch(product: Product) {
         // hundreds of thousands (half of the time it took).
         if cfg!(not(debug_assertions)) {
             let _ = dioxus::logger::init(dioxus::logger::tracing::Level::WARN);
+        }
+        #[cfg(feature = "session-pages")]
+        if listen::is_asked(&browser::address().0) {
+            return dioxus::launch(listen::Page);
         }
         dioxus::launch(app::App);
     }

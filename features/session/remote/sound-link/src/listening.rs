@@ -7,14 +7,14 @@ use std::{
     time::Duration,
 };
 
-use iroh::{Endpoint, EndpointAddr};
+use iroh::Endpoint;
 use n0_future::time;
 use sound_stream::{Buffer, Counts, Depth, Moment, Packet, message::From};
 use web_time::Instant;
 
 use crate::{
-    Line, Route,
-    away::{self, Ear, Mouth, listen},
+    Line, LinkError, Route,
+    away::{self, Called, Ear, Mouth, listen},
 };
 
 /// How long the sound waits here before it's heard.
@@ -67,6 +67,22 @@ pub struct Told {
     pub rate: u32,
     /// They can't be played here.
     pub cannot: bool,
+    /// Home's song stands still in what's heard now. By a link: what the
+    /// link lets hear isn't open there, and this is silence.
+    pub is_still: bool,
+    /// Why whoever answers won't have this listener, till it does.
+    pub refused: Option<Refused>,
+}
+
+/// The answer was no.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// Not a device it knows; by a link: the wrong password.
+    NotLetIn,
+    /// The link has ended.
+    Over,
+    /// As many listen by this link as can.
+    Full,
 }
 
 /// What's chosen and told while it goes on.
@@ -85,6 +101,11 @@ impl Listening {
         }
     }
 
+    /// Nobody listens any more: nothing of how it went is told.
+    pub fn forget(&self) {
+        self.tell(|told| *told = Told::default());
+    }
+
     /// From now on.
     pub fn choose(&self, listens: Listens) {
         *self.listens.lock().unwrap_or_else(PoisonError::into_inner) = listens;
@@ -97,6 +118,18 @@ impl Listening {
 
     fn listens(&self) -> Listens {
         *self.listens.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Told, if `why` is a refusal. Whether it's for good, by a link.
+    fn refused(&self, why: &LinkError) -> bool {
+        let refused = match why {
+            LinkError::NotLetIn => Some(Refused::NotLetIn),
+            LinkError::Over => Some(Refused::Over),
+            LinkError::Full => Some(Refused::Full),
+            _ => None,
+        };
+        self.tell(|told| told.refused = refused);
+        matches!(refused, Some(Refused::NotLetIn | Refused::Over))
     }
 
     fn tell(&self, tell: impl FnOnce(&mut Told)) {
@@ -125,8 +158,10 @@ const TELLS: Duration = Duration::from_millis(500);
 const QUIET: Duration = Duration::from_millis(1_500);
 
 /// Listen to the machine at `home` in `room`, for as long as this is kept
-/// going.
-pub async fn keep<R: Room>(endpoint: Endpoint, home: EndpointAddr, room: R, listening: Arc<Listening>) {
+/// going. By a link that has ended or a wrong password it ends by itself, for
+/// asking again changes nothing: [`Told::refused`] says why.
+pub async fn keep<R: Room>(endpoint: Endpoint, home: impl Into<Called>, room: R, listening: Arc<Listening>) {
+    let home = home.into();
     let mut playing: Option<Playing<R::Player>> = None;
     let mut wait = AT_FIRST;
     loop {
@@ -146,11 +181,14 @@ pub async fn keep<R: Room>(endpoint: Endpoint, home: EndpointAddr, room: R, list
                     Some(Playing { player, rate, next: 0 })
                 });
                 let cannot = playing.is_none();
-                listening.tell(|told| (told.rate, told.cannot, told.sounds) = (rate, cannot, !cannot));
+                listening.tell(|told| (told.rate, told.cannot, told.sounds, told.refused) = (rate, cannot, !cannot, None));
                 match &mut playing {
                     Some(playing) => {
-                        hear(ear, mouth, playing, &listening).await;
+                        let why = hear(ear, mouth, playing, &listening).await;
                         listening.tell(|told| (told.sounds, told.direct, told.round_trip, told.delay) = (false, None, None, None));
+                        if home.is_a_link() && why.is_some_and(|why| listening.refused(&why)) {
+                            return;
+                        }
                         wait = AT_FIRST;
                     }
                     None => {
@@ -159,15 +197,20 @@ pub async fn keep<R: Room>(endpoint: Endpoint, home: EndpointAddr, room: R, list
                     }
                 }
             }
-            Err(why) => tracing::debug!(%why, "no sound from that machine yet"),
+            Err(why) => {
+                tracing::debug!(%why, "no sound from that machine yet");
+                if listening.refused(&why) && home.is_a_link() {
+                    return;
+                }
+            }
         }
         time::sleep(wait).await;
         wait = (wait * 2).min(AT_MOST);
     }
 }
 
-/// One line, until it ends.
-async fn hear<P: Player>(mut ear: Ear, mut mouth: Mouth, playing: &mut Playing<P>, listening: &Listening) {
+/// One line, until it ends: why, if home didn't simply finish.
+async fn hear<P: Player>(mut ear: Ear, mut mouth: Mouth, playing: &mut Playing<P>, listening: &Listening) -> Option<LinkError> {
     let rate = f64::from(ear.rate());
     let mut tells = time::interval(TELLS);
     let mut asked = (0_u32, Instant::now());
@@ -188,10 +231,10 @@ async fn hear<P: Player>(mut ear: Ear, mut mouth: Mouth, playing: &mut Playing<P
                     listening.tell(|told| told.delay = behind.map(|frames| Duration::from_secs_f64(frames as f64 / rate)));
                 }
                 Ok(Some(_)) => {}
-                Ok(None) => return,
+                Ok(None) => return None,
                 Err(why) => {
                     tracing::info!(%why, "the sound from that machine stopped: it's asked for again");
-                    return;
+                    return Some(why);
                 }
             },
             _ = tells.tick() => {
@@ -202,6 +245,7 @@ async fn hear<P: Player>(mut ear: Ear, mut mouth: Mouth, playing: &mut Playing<P
                     told.direct = line.map(|Line { route, .. }| route == Route::Direct);
                     told.round_trip = line.map(|line| line.round_trip);
                     told.counts = counts;
+                    told.is_still = moment.is_some_and(|moment| moment.rate == 0.);
                 });
                 // The buffer is as long as was chosen, if that has changed.
                 let chosen = listening.listens();
@@ -210,13 +254,13 @@ async fn hear<P: Player>(mut ear: Ear, mut mouth: Mouth, playing: &mut Playing<P
                     playing.player.set_buffer(chosen.buffer(ear.rate(), round_trip));
                 }
                 asked = (asked.0.wrapping_add(1), Instant::now());
-                if mouth.ask(asked.0).await.is_err() {
-                    return;
+                if let Err(why) = mouth.ask(asked.0).await {
+                    return Some(why);
                 }
                 if let Some(moment) = moment
-                    && mouth.heard(moment.clock).await.is_err()
+                    && let Err(why) = mouth.heard(moment.clock).await
                 {
-                    return;
+                    return Some(why);
                 }
             }
         }

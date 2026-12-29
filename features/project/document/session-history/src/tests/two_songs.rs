@@ -688,3 +688,36 @@ fn a_set_followed_there_and_back_keeps_its_songs_apart() {
     assert_eq!(read(1), ["B", "step 1", "late 1", "step 3", "late 3"]);
     assert_eq!(read(2), ["C", "step 2", "late 2", "step 5"]);
 }
+
+/// The count moves before a follower hears of another song, and that everyone
+/// follows it is said only after the last of them has: opened from its folder
+/// or made ready before.
+#[test]
+fn another_song_counts_as_followed_once_every_follower_has_been_told() {
+    let root = tempfile::tempdir().unwrap();
+    let (a, b) = (root.path().join("A"), root.path().join("B"));
+    drop(song(&b, "B1"));
+    let session = song(&a, "A1");
+    assert_eq!(session.followed(), Some(session.which().0), "nobody is left to tell");
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    {
+        let (asked, seen) = (session.clone(), std::sync::Arc::clone(&seen));
+        session.on_change(move |project| {
+            let first = project.tracks.all().first().map(|track| track.name.clone());
+            seen.lock().unwrap().push((first, asked.which().0, asked.followed()));
+        });
+    }
+    let told = || std::mem::take(&mut *seen.lock().unwrap());
+    add_track(&session, 2, "A2");
+    let (first, _) = session.which();
+    assert_eq!(told(), [(Some("A1".into()), first, Some(first))], "an edit is no other song");
+    for (folder, track, is_ready) in [(&b, "B1", false), (&a, "A1", true)] {
+        if is_ready {
+            session.prepare(folder).unwrap();
+        }
+        let before = session.which().0;
+        session.open(folder).unwrap();
+        assert_eq!(told(), [(Some(track.into()), before + 1, None)]);
+        assert_eq!(session.followed(), Some(before + 1));
+    }
+}

@@ -99,6 +99,8 @@ effect-panel = { workspace = true, features = ["window"], optional = true }
 signal-performance = { workspace = true, optional = true }
 # The Session set's views: the desktop's arrangement and mixer over the song's session.
 view-shell = { workspace = true, optional = true }
+# The page of whoever has a listen link.
+listen-link.workspace = true
 # A song on another of the person's computers, as the same pages show it.
 elsewhere-view = { workspace = true, optional = true }
 # What its recordings look like.
