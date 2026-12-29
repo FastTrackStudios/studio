@@ -522,6 +522,8 @@ pub struct Screen {
     /// Panels hidden by their key (X: the mixer), each with the layout it
     /// was hidden from: what the next press puts back.
     hidden: Rc<RefCell<Vec<Hidden>>>,
+    /// The browser and the inspector in a small window.
+    beside: Rc<Beside>,
     /// The engine's peak store's version as last seen: what the
     /// arrangement's waveforms watch (with an engine in this process).
     pub peaks: Signal<u64>,
@@ -866,6 +868,7 @@ impl Screen {
             dock: Rc::new(Cell::new(None)),
             docked: Signal::new(0),
             hidden: Rc::default(),
+            beside: Rc::default(),
             peaks: Signal::new(0),
             peak_zoom: Signal::new(0),
             peaks_told: Rc::new(Cell::new(f64::NEG_INFINITY)),
@@ -1969,7 +1972,8 @@ impl Screen {
                     )
                 })
         {
-            dock.edit(|space| show_or_hide_beside(space, kind));
+            self.beside.last(kind);
+            dock.edit(|space| show_or_hide_beside(space, kind, self.beside.small.get()));
             self.redraw();
             return Ok(());
         }
@@ -2013,6 +2017,28 @@ impl Screen {
         drop(hidden);
         self.redraw();
         Ok(())
+    }
+
+    /// The window is a laptop's now, or isn't any more: the browser and the
+    /// inspector took two fifths of one, so it shows one of them, the one
+    /// opened last. The other comes back with the room.
+    pub(crate) fn window_is(&self, small: bool) {
+        if self.beside.small.replace(small) == small {
+            return;
+        }
+        let Some(dock) = self.dock.get() else { return };
+        let showing = beside(&dock.space());
+        let made_room = self.beside.made_room.replace(small && showing == [true; 2]);
+        let changes = match (small, showing) {
+            (true, [true, true]) => LEFT_GROUP.into_iter().find(|kind| *kind != self.beside.last.get()),
+            (false, [true, false]) if made_room => Some(LEFT_GROUP[1]),
+            (false, [false, true]) if made_room => Some(LEFT_GROUP[0]),
+            _ => None,
+        };
+        if let Some(kind) = changes {
+            dock.edit(|space| show_or_hide_beside(space, kind, false));
+            self.redraw();
+        }
     }
 
     /// Close the whole panel when an edit takes its insert away. Redo
@@ -5335,6 +5361,9 @@ pub fn App() -> Element {
     let given: WindowSize = try_use_context().unwrap_or_default();
     let room = use_memo(move || viewport.map_or((f64::from(given.0), f64::from(given.1)), |size| (size.0)()));
     use_context_provider(|| components::WindowRoom(room.into()));
+    let small = use_small_window();
+    let sized = screen.clone();
+    use_effect(move || sized.window_is(small()));
     let over = use_context_provider(|| screen.over.clone());
     // The window's body, focused again when a menu that had the keys goes.
     let mut body = use_signal(|| None::<std::rc::Rc<MountedData>>);
@@ -7273,6 +7302,43 @@ fn open_or_shut_in_its_group(space: &mut Dockspace, kind: &str) {
 /// The left group, outermost first: the browser, the inspector.
 const LEFT_GROUP: [&str; 2] = ["browser", "inspector"];
 
+/// The left group in a small window: one of its panels at a time.
+#[derive(Debug)]
+struct Beside {
+    small: std::cell::Cell<bool>,
+    /// The panel shown or hidden last.
+    last: std::cell::Cell<&'static str>,
+    /// Both were showing as the window got small, and one made room.
+    made_room: std::cell::Cell<bool>,
+}
+
+impl Default for Beside {
+    fn default() -> Beside {
+        Beside {
+            small: false.into(),
+            last: LEFT_GROUP[0].into(),
+            made_room: false.into(),
+        }
+    }
+}
+
+impl Beside {
+    fn last(&self, kind: &str) {
+        self.last.set(LEFT_GROUP[usize::from(kind == LEFT_GROUP[1])]);
+    }
+}
+
+/// Which of the left group show.
+fn beside(space: &Dockspace) -> [bool; 2] {
+    use dock_model::dockspace::{AreaRef, Shown};
+    let open = space.edges.get(Side::Left).shown == Shown::Open;
+    LEFT_GROUP.map(|kind| {
+        open && space
+            .of_kind(kind)
+            .any(|panel| matches!(space.locate(panel.id), Some((AreaRef::Edge(Side::Left), _))))
+    })
+}
+
 /// The right side's panels: the song's chart over its lyrics in one
 /// column, and its review notes at the far right.
 const RIGHT_GROUP: [&str; 3] = ["chart", dock::builtin::kind::LYRICS, NOTES];
@@ -7353,7 +7419,8 @@ fn open_at(space: &mut Dockspace, kind: &str, place: Place) -> Option<dock_model
 /// hidden, each on its own (Logic's B and I): shown, beside the other if
 /// that's showing (the browser outermost); hidden, the other keeps the
 /// group, or the group shuts. The group is as wide as what it shows.
-fn show_or_hide_beside(space: &mut Dockspace, kind: &str) {
+/// `alone`, it takes the other's place.
+fn show_or_hide_beside(space: &mut Dockspace, kind: &str, alone: bool) {
     use dock_model::dockspace::{AreaRef, Shown};
     let open = space.edges.get_mut(Side::Left).shown == Shown::Open;
     let here = |space: &Dockspace, kind: &str| {
@@ -7385,6 +7452,9 @@ fn show_or_hide_beside(space: &mut Dockspace, kind: &str) {
             if let Some((_, stack)) = space.locate(id) {
                 let side = if kind == LEFT_GROUP[0] { Side::Left } else { Side::Right };
                 let _ = space.open(kind, Place::Stack(stack, Zone::Split(side, Share::Second(INSPECTOR_W))));
+                if alone {
+                    let _ = space.close(id);
+                }
             }
         }
         (true, None, None) => {

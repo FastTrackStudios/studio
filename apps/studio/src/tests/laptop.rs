@@ -90,3 +90,46 @@ fn a_laptops_loudness_is_folded_until_its_edge_is_pressed_and_a_desks_can_be() {
         assert_eq!(shown(&window), !folded, "{size:?}, pressed again");
     }
 }
+
+/// The browser and the inspector together were two fifths of a laptop's
+/// window. A desk's keeps both, and has both again after it was small.
+#[test]
+fn a_laptop_shows_one_of_the_browser_and_the_inspector_and_a_desk_both() {
+    use dock_model::dockspace::{AreaRef, Shown, Side};
+    let showing = |window: &mut Headless, screen: &Screen| {
+        window.in_runtime(|| {
+            let space = screen.dock().expect("its panels").space();
+            let open = space.edges.get(Side::Left).shown == Shown::Open;
+            ["browser", "inspector"].map(|kind| {
+                open && space
+                    .of_kind(kind)
+                    .any(|panel| matches!(space.locate(panel.id), Some((AreaRef::Edge(Side::Left), _))))
+            })
+        })
+    };
+    let press = |window: &mut Headless, screen: &Screen, kind: &str, at_ms: f64| {
+        window.in_runtime(|| screen.toggle_panel(kind)).expect("a panel");
+        rested(window, at_ms);
+    };
+    let (_room, mut window, screen) = opened(LAPTOP);
+    press(&mut window, &screen, "browser", 100.0);
+    assert_eq!(showing(&mut window, &screen), [true, false]);
+    press(&mut window, &screen, "inspector", 200.0);
+    assert_eq!(showing(&mut window, &screen), [false, true], "in its place");
+    picture(&mut window, "inspector.png");
+    press(&mut window, &screen, "browser", 300.0);
+    assert_eq!(showing(&mut window, &screen), [true, false]);
+    press(&mut window, &screen, "browser", 400.0);
+    assert_eq!(showing(&mut window, &screen), [false, false], "a second press shuts it");
+
+    let (_desk, mut window, screen) = opened(DESK);
+    press(&mut window, &screen, "inspector", 100.0);
+    press(&mut window, &screen, "browser", 200.0);
+    assert_eq!(showing(&mut window, &screen), [true, true]);
+    window.in_runtime(|| screen.window_is(true));
+    assert_eq!(showing(&mut window, &screen), [true, false], "small: the one opened last");
+    press(&mut window, &screen, "inspector", 300.0);
+    assert_eq!(showing(&mut window, &screen), [false, true]);
+    window.in_runtime(|| screen.window_is(false));
+    assert_eq!(showing(&mut window, &screen), [true, true], "both, as they were");
+}
