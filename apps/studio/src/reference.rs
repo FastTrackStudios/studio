@@ -8,6 +8,7 @@ use mixer_view_model::loudness::History;
 use reference_compare::ReferenceAction;
 
 use crate::screen::Screen;
+use window_parts::{Button, Choices, Dialog, Item, Tone, look};
 
 /// How often a measurement still going is looked at.
 const LOOK: std::time::Duration = std::time::Duration::from_millis(100);
@@ -241,57 +242,119 @@ pub(crate) fn WavePicker(
             .collect::<Vec<_>>()
     });
     let up = at().parent().map(std::path::Path::to_path_buf);
-    let button = "padding:8px 12px;background:#252933;color:#eee;text-align:left;border-radius:4px;";
-    rsx! {
-        div{style:"position:fixed;inset:0;z-index:12000;background:#0009;display:grid;place-items:center;color:#eee;font-size:14px;",
-            tabindex:"0",onmounted:move|e:MountedEvent|async move{let _=e.set_focus(true).await;},
-            onkeydown:move|e|{e.stop_propagation();if e.key()==Key::Named(NamedKey::Escape){open.set(false);}},
-            div{style:"display:flex;flex-direction:column;gap:8px;width:560px;max-width:92vw;padding:16px;background:#181a20;border-radius:8px;",
-                strong{"{title}" if !media {" · stereo WAV"}}
-                div{style:"display:flex;gap:8px;align-items:center;overflow-wrap:anywhere;",
-                    if let Some(parent)=up {button{style:"{button} flex:none;",onclick:move |_|{error.set(String::new());at.set(parent.clone());},"Up"}}
-                    "{at().display()}"
+    let here = said(&at());
+    let title = if media { title } else { format!("{title} · stereo WAV") };
+    let insert = use_callback(move |()| {
+        if !selected.peek().is_empty() {
+            open.set(false);
+            crate::insert_media::at_cursor(&screen, selected(), separate(), recorded());
+        }
+    });
+    let mut press = move |path: std::path::PathBuf, folder: bool| {
+        error.set(String::new());
+        if folder {
+            at.set(path);
+            return;
+        }
+        let Some(file) = path.to_str() else {
+            error.set("Unsupported file name".into());
+            return;
+        };
+        if media {
+            let mut files = selected.write();
+            if let Some(i) = files.iter().position(|p| *p == path) {
+                files.remove(i);
+            } else {
+                files.push(path.clone());
+            }
+            return;
+        }
+        match stereo_length(file) {
+            Ok(_) => {
+                open.set(false);
+                if let Some(picked) = picked {
+                    picked.call(file.to_owned());
                 }
-                div{style:"height:45vh;overflow:auto;display:flex;flex-direction:column;gap:2px;",
-                    key:"{at().display()}",
-                    if listed.read().is_empty(){"No matching files"}
-                    for entry in listed.read().iter(){
-                        {
-                            let path=at().join(&entry.name);
-                            let folder=entry.kind!=browser::Kind::Audio;
-                            let mark=if selected.read().contains(&path){"✓ "}else{""};
-                            rsx!{button{key:"{entry.name}",style:button,onclick:move |_|{
-                                error.set(String::new());
-                                if folder {at.set(path.clone());return;}
-                                let Some(file)=path.to_str() else {error.set("Unsupported file name".into());return;};
-                                if media {
-                                    let mut files=selected.write();
-                                    if let Some(i)=files.iter().position(|p|p==&path){files.remove(i);}else{files.push(path.clone());}
-                                    return;
+            }
+            Err(why) => error.set(why),
+        }
+    };
+    let chosen = selected.read().len();
+    rsx! {
+        crate::dialogs::Escape { close: move |_| open.set(false) }
+        Dialog { title, width: 580, over: 12000, onclose: move |()| open.set(false),
+            onkey: move |e: KeyboardEvent| if e.key().to_string() == "Enter" { insert.call(()) },
+            div { style: "flex:none; display:flex; gap:8px; align-items:center;",
+                Button { bar: true, disabled: up.is_none(), title: "The folder this one is in",
+                    onpress: move |()| if let Some(parent) = up.clone() { error.set(String::new()); at.set(parent); },
+                    "Up"
+                }
+                div { class: "fts-w-note", title: "{at().display()}", style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{here}" }
+            }
+            div { key: "{at().display()}", class: "fts-w-list well", style: "height:46vh;",
+                if listed.read().is_empty() { div { class: "fts-w-note", style: "padding:8px;", "No sound files here" } }
+                for entry in listed.read().iter() {
+                    {
+                        let path = at().join(&entry.name);
+                        let folder = entry.kind != browser::Kind::Audio;
+                        rsx! {
+                            Item { key: "{entry.name}", lit: selected.read().contains(&path), "data-pick": "{entry.name}",
+                                onpress: move |()| press(path.clone(), folder),
+                                span { style: "flex:none; width:14px; height:14px; display:flex; color:{look::SECOND};",
+                                    if folder {
+                                        svg { width: "14", height: "14", view_box: "0 0 14 14", style: "width:14px;height:14px;",
+                                            path { d: "M1.5 3.5a1 1 0 0 1 1-1h2.6l1.4 1.5h5a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z", fill: "currentColor" }
+                                        }
+                                    }
                                 }
-                                match stereo_length(file){
-                                    Ok(_)=>{open.set(false);if let Some(picked)=picked{picked.call(file.to_owned());}}
-                                    Err(why)=>error.set(why)
-                                }
-                            },if folder{"▸ "}"{mark}{entry.name}"}}
+                                span { class: "fts-w-item-name", "{entry.name}" }
+                                if !folder { span { class: "fts-w-note", style: "flex:none; font-size:12px;", "{entry.detail}" } }
+                            }
                         }
                     }
                 }
-                if media {
-                    div{style:"display:flex;gap:6px;",
-                        button{style:button,onclick:move |_|separate.toggle(),if separate(){"One track each"}else{"In sequence"}}
-                        button{style:button,onclick:move |_|recorded.toggle(),if recorded(){"At recorded time"}else{"At edit cursor"}}
-                        button{style:"{button} background:#255bbb;",disabled:selected.read().is_empty(),onclick:move |_|{
-                            open.set(false);
-                            crate::insert_media::at_cursor(&screen,selected(),separate(),recorded());
-                        },"Insert ({selected.read().len()})"}
+            }
+            if !error.read().is_empty() { div { class: "fts-w-warn", "{error}" } }
+            if media {
+                div { class: "fts-w-foot",
+                    Choices { mark: "insert-order", names: vec!["In sequence".to_owned(), "One track each".to_owned()], lit: vec![usize::from(separate())], onpick: move |n| separate.set(n == 1) }
+                    Choices { mark: "insert-at", names: vec!["At cursor".to_owned(), "At recorded time".to_owned()], lit: vec![usize::from(recorded())], onpick: move |n| recorded.set(n == 1) }
+                    div { style: "flex:1 1 0;" }
+                    Button { tone: Tone::Main, disabled: chosen == 0, "data-insert-picked": "",
+                        onpress: move |()| insert.call(()),
+                        if chosen > 1 { "Insert {chosen}" } else { "Insert" }
                     }
                 }
-                span{style:"color:#ffbf88;","{error}"}
-                button{style:button,onclick:move |_|open.set(false),"Cancel"}
             }
         }
     }
+}
+
+/// A folder as a person says it: from their home (`~`), and only its end
+/// when it's deep.
+fn said(folder: &std::path::Path) -> String {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let inside = home.as_deref().and_then(|home| folder.strip_prefix(home).ok());
+    let parts: Vec<_> = inside
+        .unwrap_or(folder)
+        .components()
+        .filter(|part| !matches!(part, std::path::Component::RootDir))
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    let start = if inside.is_some() { "~ › " } else { "" };
+    match parts.len() {
+        0 if inside.is_some() => "~".to_owned(),
+        0 => "/".to_owned(),
+        n if n > 4 => format!("… › {}", parts[n - 4..].join(" › ")),
+        _ => format!("{start}{}", parts.join(" › ")),
+    }
+}
+
+#[test]
+fn a_folder_is_said_by_its_last_names() {
+    assert_eq!(said(std::path::Path::new("/")), "/");
+    assert_eq!(said(std::path::Path::new("/mnt/songs")), "mnt › songs");
+    assert_eq!(said(std::path::Path::new("/a/b/c/d/e/f")), "… › c › d › e › f");
 }
 
 #[test]

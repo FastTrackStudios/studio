@@ -56,6 +56,28 @@ pub(crate) fn Escape(close: EventHandler<()>) -> Element {
     rsx! {}
 }
 
+/// A panel that Escape closes while it floats and the keyboard is in it:
+/// with the keyboard anywhere else, Escape is the window's own.
+#[component]
+pub(crate) fn Floats(children: Element) -> Element {
+    crate::screen::use_dialog_keys();
+    let floating = try_use_context::<dock::host::Floating>();
+    rsx! {
+        div {
+            style: "flex:1 1 0; width:100%; height:100%; min-width:0; min-height:0; display:flex; flex-direction:column; outline:none;",
+            tabindex: "0",
+            onkeydown: move |event| {
+                if let Some(dock::host::Floating(close)) = floating && event.key().to_string() == "Escape" {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    close.call(());
+                }
+            },
+            {children}
+        }
+    }
+}
+
 // A new dialog can reuse the old scope number before keyup.
 fn same_dialog(pressed: Option<Rc<()>>, current: &Rc<()>) -> bool {
     pressed.is_some_and(|old| Rc::ptr_eq(&old, current))

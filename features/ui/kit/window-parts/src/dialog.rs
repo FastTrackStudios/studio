@@ -1,0 +1,94 @@
+//! What the parts sit in: a dialog over the window, a panel in its corner,
+//! and the head both have.
+
+use dioxus::prelude::*;
+
+use crate::Close;
+
+/// A window's title, what `children` put beside it, and its ×.
+#[component]
+pub fn Head(#[props(into)] title: String, onclose: EventHandler<()>, children: Element) -> Element {
+    rsx! {
+        div { class: "fts-w-head",
+            div { class: "fts-w-title", "{title}" }
+            {children}
+            Close { onpress: move |()| onclose.call(()) }
+        }
+    }
+}
+
+/// Closed by Escape, which then does nothing else in the window.
+fn closes(event: &KeyboardEvent, onclose: EventHandler<()>) {
+    if event.key().to_string() == "Escape" {
+        event.prevent_default();
+        event.stop_propagation();
+        onclose.call(());
+    }
+}
+
+/// A dialog in the middle, the window shaded and out of reach behind it.
+/// `beside` goes in the head, by the ×.
+#[component]
+pub fn Dialog(
+    #[props(into)] title: String,
+    #[props(default = 480)] width: u32,
+    #[props(default = 900)] over: u32,
+    onclose: EventHandler<()>,
+    beside: Option<Element>,
+    /// A key the dialog answers itself, before Escape.
+    onkey: Option<EventHandler<KeyboardEvent>>,
+    #[props(extends = GlobalAttributes, extends = div)] attributes: Vec<Attribute>,
+    children: Element,
+) -> Element {
+    rsx! {
+        div {
+            class: "fts-w-shade",
+            style: "z-index:{over};",
+            tabindex: "0",
+            onmounted: move |event| async move {
+                let _ = event.data().set_focus(true).await;
+            },
+            onkeydown: move |event| {
+                event.stop_propagation();
+                if let Some(onkey) = onkey {
+                    onkey.call(event.clone());
+                }
+                closes(&event, onclose);
+            },
+            div { class: "fts-w-box", role: "dialog", aria_label: "{title}", style: "width:{width}px; max-height:88%;", ..attributes,
+                Head { title, onclose, {beside} }
+                {children}
+            }
+        }
+    }
+}
+
+/// A panel in the window's lower right corner, the window still in use
+/// beside it.
+#[component]
+pub fn Corner(
+    #[props(into)] title: String,
+    #[props(default = 440)] width: u32,
+    #[props(default = 600)] over: u32,
+    onclose: EventHandler<()>,
+    beside: Option<Element>,
+    #[props(extends = GlobalAttributes, extends = div)] attributes: Vec<Attribute>,
+    children: Element,
+) -> Element {
+    rsx! {
+        div {
+            class: "fts-w-box fts-w-corner",
+            role: "dialog",
+            aria_label: "{title}",
+            style: "z-index:{over}; width:{width}px; max-height:78%;",
+            tabindex: "0",
+            onmounted: move |event| async move {
+                let _ = event.data().set_focus(true).await;
+            },
+            onkeydown: move |event| closes(&event, onclose),
+            ..attributes,
+            Head { title, onclose, {beside} }
+            {children}
+        }
+    }
+}

@@ -132,34 +132,35 @@ fn Panel() -> Element {
         screen.run(timeline::TimelineAction::SetEditCursor { at }.into());
         screen.run_action(transport::TransportAction::Seek { seconds: at }.into());
     });
-    rsx! {
-        div{style:"position:absolute;inset:0;z-index:900;background:#080a0eb5;display:grid;place-items:center;color:#ebeff4;font-size:13px;",
-            tabindex:0,autofocus:true,onkeydown:move|e|{
-                e.stop_propagation();
-                if e.key().to_string()=="Escape"{open.set(false);return}
-                if let Some(Ok(data))=ready.read().as_ref(){
-                    let i=index();
-                    match e.key().to_string().as_str(){
-                        "ArrowLeft"=>index.set(i.saturating_sub(1)),
-                        "ArrowRight"=>index.set((i+1).min(data.len()-1)),
-                        "Enter"=>go.call(data[i].seconds),
-                        _=>{}
-                    }
-                }
-            },
-        crate::dialogs::Escape {close:move |_|open.set(false)}
-            div{style:"background:#1b1e24;padding:18px;border-radius:7px;display:flex;flex-direction:column;gap:12px;max-width:100%;",
-                div{style:"display:flex;align-items:center;justify-content:space-between;",
-                    strong{"Master loudness"}
-                    button{style:"background:#323842;color:white;padding:5px 12px;border:none;",onclick:move |_|open.set(false),"Close"}
-                }
-                match ready(){
-                    None=>rsx!{"Measuring mix…"},
-                    Some(Err(why))=>rsx!{"{why}"},
-                    Some(Ok(data))=>rsx!{Plot{data,index,go}}
-                }
+    crate::screen::use_dialog_keys();
+    let onkey = move |e: KeyboardEvent| {
+        if let Some(Ok(data)) = ready.read().as_ref() {
+            let i = index();
+            match e.key().to_string().as_str() {
+                "ArrowLeft" => index.set(i.saturating_sub(1)),
+                "ArrowRight" => index.set((i + 1).min(data.len() - 1)),
+                "Enter" => go.call(data[i].seconds),
+                _ => {}
             }
         }
+    };
+    rsx! {
+        crate::dialogs::Escape { close: move |_| open.set(false) }
+        window_parts::Dialog { title: "Master loudness", width: 834, onclose: move |()| open.set(false), onkey,
+            match ready() {
+                None => rsx! { Said { "Measuring the mix…" } },
+                Some(Err(why)) => rsx! { Said { "{why}" } },
+                Some(Ok(data)) => rsx! { Plot { data, index, go } },
+            }
+        }
+    }
+}
+
+/// Words where the plot will be, at its size: the window doesn't jump.
+#[component]
+fn Said(children: Element) -> Element {
+    rsx! {
+        div { class: "fts-w-note", style: "height:270px; display:flex; align-items:center; justify-content:center;", {children} }
     }
 }
 
@@ -185,7 +186,7 @@ fn Plot(data: Arc<Vec<Point>>, mut index: Signal<usize>, go: Callback<f64>) -> E
             span{style:"color:#ffb569;","True peak  {text(row.true_peak)} dBTP"}
         }
         div{style:"overflow:auto;",
-            div{style:"width:800px;height:240px;cursor:crosshair;background:#101217;",
+            div{style:"width:800px;height:240px;cursor:crosshair;background:#111214;",
                 "data-master-history":"plot",
                 onmousemove:move|e|index.set(peak(&hover,e.element_coordinates().x as usize)),
                 onclick:move|e|{let i=peak(&click,e.element_coordinates().x as usize);index.set(i);go.call(click[i].seconds);},
