@@ -181,7 +181,13 @@ impl Speaker {
                 (0, 1.0)
             }
         };
-        let at_homes = |frame: u64| if ratio == 1.0 { frame } else { (frame as f64 * ratio).round() as u64 };
+        let at_homes = |frame: u64| {
+            if ratio == 1.0 {
+                frame
+            } else {
+                (frame as f64 * ratio).round() as u64
+            }
+        };
         if let Some(clock) = played.clock {
             let clock = clock.saturating_sub(behind as u64);
             let place = played

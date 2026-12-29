@@ -180,9 +180,7 @@ impl<T: transport::Transport> transport::Transport for Transport<T> {
     }
 
     fn now(&self) -> u64 {
-        let there = self
-            .elsewhere
-            .with(|now| now.far.clock(self.here.now(), self.here.state().rate));
+        let there = self.elsewhere.with(|now| now.far.clock(self.here.now(), self.here.state().rate));
         there.unwrap_or_else(|| self.here.now())
     }
 

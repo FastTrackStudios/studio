@@ -2110,7 +2110,10 @@ mod tests {
         }
         let mut headless = parsed(&[]).unwrap();
         headless.headless = true;
-        assert!(!headless.opens_into_the_daw(Product::Session), "headless (an agent's) opens nothing it wasn't handed");
+        assert!(
+            !headless.opens_into_the_daw(Product::Session),
+            "headless (an agent's) opens nothing it wasn't handed"
+        );
         let latest = PathBuf::from("/songs/Demo");
         assert_eq!(
             super::session_to_open(Some(latest.clone()), || unreachable!("the latest is there")),

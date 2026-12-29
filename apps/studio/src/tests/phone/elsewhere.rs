@@ -57,14 +57,24 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
         presets: root.path().join("Presets"),
         person: None,
     };
-    crate::machines::start(&engine, &network, &carrier::Invite("127.0.0.1:1".into()), places, root.path().join("studio"));
+    crate::machines::start(
+        &engine,
+        &network,
+        &carrier::Invite("127.0.0.1:1".into()),
+        places,
+        root.path().join("studio"),
+    );
     let mut there = There { run, shots };
 
     there.run.step = "Home";
     there.run.go("place=home");
-    there.run.until("the computers", Duration::from_secs(10), |run| run.has("[data-pair]"));
+    there
+        .run
+        .until("the computers", Duration::from_secs(10), |run| run.has("[data-pair]"));
     there.run.tap("[data-pair]");
-    there.run.until("the code's field", Duration::from_secs(5), |run| run.has("[data-pair-code]"));
+    there
+        .run
+        .until("the code's field", Duration::from_secs(5), |run| run.has("[data-pair-code]"));
     there.run.tap("[data-pair-code]");
     for letter in code.trim().chars() {
         let none = blitz_traits::events::Modifiers::empty();
@@ -75,7 +85,9 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
 
     there.run.step = "pairing";
     there.run.tap("[data-pair-go]");
-    there.run.until("the computer", Duration::from_secs(30), |run| run.has("[data-computer]"));
+    there
+        .run
+        .until("the computer", Duration::from_secs(30), |run| run.has("[data-computer]"));
     there.run.step = "looking at what it has";
     there.run.tap("[data-computer]");
     let row = format!("[data-there-song={song}]");
@@ -116,7 +128,9 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
     there.run.step = "its mixer";
     let set = format!("setlist={}", elsewhere_view::SET);
     there.run.go(&format!("{set},set=session,tab=mixer,song=0"));
-    there.run.until("the strips", Duration::from_secs(10), |run| run.has("[data-touch-strip]"));
+    there
+        .run
+        .until("the strips", Duration::from_secs(10), |run| run.has("[data-touch-strip]"));
     // In the engine's copy: the window's edit went by its session, home's.
     let mutes = |run: &Run| {
         let song = project::Project::state(&*run.harness.engine.project);

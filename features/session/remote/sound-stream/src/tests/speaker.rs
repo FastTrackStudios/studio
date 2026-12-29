@@ -106,7 +106,11 @@ fn a_device_at_another_rate_hears_the_same_and_knows_where_the_song_is() {
             let (mut feed, mut speaker, hearing) = speaker_at(there, here, whole());
             for (n, samples) in tone(hz, there).chunks(480).enumerate() {
                 let clock = n as u64 * 240;
-                let places = (n == 0).then_some(Place { clock, position: 1_000.0, rate: 1.0 });
+                let places = (n == 0).then_some(Place {
+                    clock,
+                    position: 1_000.0,
+                    rate: 1.0,
+                });
                 feed.give(Packet {
                     clock,
                     places: places.into_iter().collect(),
@@ -133,11 +137,18 @@ fn a_device_at_another_rate_hears_the_same_and_knows_where_the_song_is() {
                     let told = f64::from(heard[n * 2]);
                     assert_eq!(heard[n * 2 + 1], -heard[n * 2]);
                     // Its clock is told in whole frames.
-                    if hz < 10_000.0 { (least - told).max(told - most).max(0.0) } else { 0.0 }
+                    if hz < 10_000.0 {
+                        (least - told).max(told - most).max(0.0)
+                    } else {
+                        0.0
+                    }
                 })
                 .fold(0.0, f64::max);
             assert!(worst < 0.01, "{there} to {here}, {hz} Hz: {worst}");
-            let loud = heard[here as usize * 2..here as usize * 6].iter().map(|x| f64::from(x * x)).sum::<f64>();
+            let loud = heard[here as usize * 2..here as usize * 6]
+                .iter()
+                .map(|x| f64::from(x * x))
+                .sum::<f64>();
             let level = (loud / f64::from(here * 4)).sqrt() / (0.5 / 2.0_f64.sqrt());
             assert!((level - 1.0).abs() < 2e-3, "{there} to {here}, {hz} Hz: {level}");
         }
@@ -148,7 +159,11 @@ fn a_device_at_another_rate_hears_the_same_and_knows_where_the_song_is() {
 fn what_the_other_rate_cannot_hold_is_left_out() {
     let (mut feed, mut speaker, _) = speaker_at(48_000, 44_100, whole());
     for (n, samples) in tone(22_900.0, 48_000).chunks(480).enumerate() {
-        feed.give(Packet { clock: n as u64 * 240, places: vec![], samples: samples.to_vec() });
+        feed.give(Packet {
+            clock: n as u64 * 240,
+            places: vec![],
+            samples: samples.to_vec(),
+        });
     }
     let mut heard = vec![0.0; 44_100 * 4];
     speaker.fill(0, &mut heard);
