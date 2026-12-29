@@ -1226,14 +1226,16 @@ fn is_other_finger(id: BlitzPointerId) -> bool {
     matches!(id, BlitzPointerId::Finger(n) if n > 0)
 }
 
-/// How many notches up a wheel turned. Shift turns a wheel sideways on some
-/// systems; the turn is the same one.
+/// How many notches up a wheel turned. This is the window's own turn, above
+/// nought going up; only what a web handler hears (`onwheel`) is turned
+/// round. Shift turns a wheel sideways on some systems; the turn is the
+/// same one.
 fn notches(delta: &BlitzWheelDelta, mods: Modifiers) -> f64 {
     let (dx, dy) = match delta {
         BlitzWheelDelta::Lines(dx, dy) => (*dx, *dy),
         BlitzWheelDelta::Pixels(dx, dy) => (dx / 40.0, dy / 40.0),
     };
-    if mods.fine && dy == 0.0 { -dx } else { -dy }
+    if mods.fine && dy == 0.0 { dx } else { dy }
 }
 
 impl Widget for Painted {
@@ -1429,5 +1431,27 @@ pub fn ViewLabel(effect: String, held: Held, face: Option<String>) -> Element {
                 span { title: "{label.pro_settings} Pro settings kept", style: "width:6px; height:6px; border-radius:3px; background:#f7b955;" }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NONE: Modifiers = Modifiers {
+        fine: false,
+        alt: false,
+        option: false,
+    };
+    const SHIFT: Modifiers = Modifiers { fine: true, ..NONE };
+
+    /// The window's own turn, as a mouse sends it: up is above nought.
+    #[test]
+    fn a_wheel_turned_up_is_notches_up() {
+        assert_eq!(notches(&BlitzWheelDelta::Lines(0.0, 1.0), NONE), 1.0);
+        assert_eq!(notches(&BlitzWheelDelta::Lines(0.0, -3.0), NONE), -3.0);
+        assert_eq!(notches(&BlitzWheelDelta::Pixels(0.0, 80.0), NONE), 2.0);
+        assert_eq!(notches(&BlitzWheelDelta::Lines(0.0, 1.0), SHIFT), 1.0);
+        assert_eq!(notches(&BlitzWheelDelta::Lines(1.0, 0.0), SHIFT), 1.0, "turned sideways by Shift");
     }
 }

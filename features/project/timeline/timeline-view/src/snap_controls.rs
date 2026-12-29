@@ -97,6 +97,7 @@ pub fn SnapControls(
                 if relative { "Rel" } else { "Abs" }
             }
             if open() {
+                components::OnTop { on_close: move |()| open.set(false) }
                 div {
                     "data-grid-menu": "",
                     style: "position:absolute; top:26px; left:128px; z-index:40; min-width:120px; padding:4px; border-radius:7px; background:#1f2126; \

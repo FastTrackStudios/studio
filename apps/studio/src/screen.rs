@@ -442,7 +442,7 @@ pub struct Screen {
     /// The keymap in use (the factory's, your Keymaps folder's files, your
     /// changes on this device over them), and the sequence being typed
     /// (`z` …).
-    keys: Rc<RefCell<key_bindings::KeyBindings>>,
+    pub(crate) keys: Rc<RefCell<key_bindings::KeyBindings>>,
     /// What the keymap was made from: your changes, and when your files last
     /// changed. Made again when either moves (`follow_keymap`).
     keys_from: Rc<RefCell<KeysFrom>>,
@@ -621,6 +621,9 @@ pub struct Screen {
     /// The setlist is drawn in the window's own title bar (the shell's,
     /// `native.rs`), not as a row of the window's.
     pub in_title_bar: Rc<Cell<bool>>,
+    /// What's open over the window: its editing keys are that's, not the
+    /// arrangement's ([`Screen::key`]).
+    pub(crate) over: components::Over,
 }
 
 /// What the stage picture was drawn from: the engine's lights, the venue
@@ -897,6 +900,7 @@ impl Screen {
             sets_seen: Rc::new(Cell::new(None)),
             navigator: Signal::new(false),
             in_title_bar: Rc::new(Cell::new(false)),
+            over: components::Over::default(),
             platform,
         }
     }
@@ -1404,6 +1408,19 @@ impl Screen {
         let mut refused = self.refused;
         refused.set(Some(why.into()));
         false
+    }
+
+    /// Wait off the event loop until no edit is being worked out for this
+    /// window: false when another song was opened meanwhile.
+    pub(crate) async fn edits_done(&self) -> bool {
+        let song = self.studio().borrow().song();
+        while self.still_working().0 != 0 {
+            futures_timer::Delay::new(std::time::Duration::from_millis(16)).await;
+            if self.studio().borrow().song() != song {
+                return false;
+            }
+        }
+        true
     }
 
     fn progress(&self, now: f64) {
@@ -2442,7 +2459,21 @@ impl Screen {
         if keyboard_focus::typing() || used {
             return false;
         }
-        if matches!(context, key_bindings::Context::Global | key_bindings::Context::Main)
+        // What's open over the window has the keys, though the focus is still
+        // where it was opened from: Escape shuts it, and of the bindings
+        // only those run that aren't about what's under it.
+        let covers = self.over.covers();
+        let escape = chord.key == "escape"
+            && chord.modifiers == key_bindings::Modifiers::default()
+            && !repeat
+            && self.sequence.borrow().pending().0.is_empty();
+        if escape && covers == Some(components::Covers::Menu) && self.over.close_menu() {
+            return true;
+        }
+        let runs =
+            |binding: &key_bindings::Binding| covers.is_none_or(|covers| crate::keys::passes(covers, &binding.context, &binding.run.name));
+        if covers.is_none()
+            && matches!(context, key_bindings::Context::Global | key_bindings::Context::Main)
             && self.sequence.borrow().pending().0.is_empty()
             && self.hit_key(&chord, repeat)
         {
@@ -2454,12 +2485,7 @@ impl Screen {
         }
         // Escape puts what lies over the panels away first, then the
         // effect's window on top, once no sequence is waiting for it.
-        if chord.key == "escape"
-            && chord.modifiers == key_bindings::Modifiers::default()
-            && !repeat
-            && self.sequence.borrow().pending().0.is_empty()
-            && (self.close_top_list() || self.close_top_effect())
-        {
+        if escape && (self.close_top_list() || self.close_top_effect()) {
             return true;
         }
         // A held binding (`z`, the zoom tool): run as its key goes down, its
@@ -2468,7 +2494,7 @@ impl Screen {
         let held = if repeat {
             None
         } else {
-            self.keys.borrow().held(&context, &chord).cloned()
+            self.keys.borrow().held(&context, &chord).filter(|binding| runs(binding)).cloned()
         };
         if let Some(binding) = &held {
             self.held_keys.borrow_mut().retain(|(key, _)| *key != chord.key);
@@ -2481,6 +2507,8 @@ impl Screen {
         let took = {
             let keys = self.keys.borrow();
             match self.sequence.borrow_mut().press(chord, repeat, &keys, &context) {
+                // Left to what's open (a button there that has the focus).
+                key_sequence::Pressed::Run(binding) if !runs(binding) => Took::Not,
                 key_sequence::Pressed::Run(binding) => Took::Run(binding.clone()),
                 key_sequence::Pressed::Ignored if repeat => Took::Repeated,
                 key_sequence::Pressed::Pending | key_sequence::Pressed::Cancelled | key_sequence::Pressed::Ignored => Took::Held,
@@ -5258,6 +5286,7 @@ pub fn App() -> Element {
     // Every press in the window, for an open menu to shut on.
     let mut presses = use_signal(|| 0_u64);
     use_context_provider(|| components::WindowPresses(presses));
+    let over = use_context_provider(|| screen.over.clone());
     // The window's body, focused again when a menu that had the keys goes.
     let mut body = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let mut panels = use_signal(|| None::<std::rc::Rc<MountedData>>);
@@ -5298,7 +5327,10 @@ pub fn App() -> Element {
                     let _ = evt.set_focus(true).await;
                 }
             },
-            onmousedown: move |_| presses += 1,
+            onmousedown: move |_| {
+                presses += 1;
+                over.pressed();
+            },
             // Keys: the profile's (space plays, Ctrl+Z undoes, + zooms…),
             // taken here; the window's own catch (`Hosted`) is for keys
             // pressed on its bars, outside this body.
@@ -5409,6 +5441,7 @@ fn StatusPanelHere() -> Element {
     let mut drawer = screen.settings_drawer;
     rsx! {
         if let Some(section) = drawer() {
+            components::OnTop { on_close: move |()| drawer.set(None) }
             div { style: "position:absolute; inset:0; z-index:50; background:rgba(0,0,0,0.4);", onclick: move |_| drawer.set(None) }
             div {
                 "data-settings-drawer": "",
@@ -8052,6 +8085,7 @@ fn EffectTools(id: u64) -> Element {
             div{style:"position:relative; display:flex;",
                 button{style:"{style} max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;",onclick:move |_|{filter.set(String::new());open.toggle();},"{title}"}
                 if open(){
+                    components::OnTop{on_close:move |()|open.set(false)}
                     div{style:"position:fixed; inset:0; z-index:90;",onmousedown:move |_|open.set(false)}
                     div{style:"position:absolute; z-index:91; top:30px; right:0; width:245px; padding:5px; background:#202024; box-shadow:0 6px 20px #0009;",
                         input{style:"{style} width:100%; box-sizing:border-box;", placeholder:"Find source track", value:"{filter}",
@@ -8398,12 +8432,14 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     // Whether the transport plays: the arrangement's play cursor glides only then.
     let transport = screen.transport;
     let playing = use_memo(move || transport.read().playing);
-    let keyed = screen.clone();
+    let (keyed, over) = (screen.clone(), screen.over.clone());
     rsx! {
     div {
         style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
         // A key on its way to the window: the arrangement's bindings first.
         onkeydown: move |_| keyed.key_in(key_bindings::Context::Main),
+        // Pressed, it has the editing keys back from a window left open.
+        onmousedown: move |_| over.press_under(),
         crate::insert_media::Picker {}
         crate::align::Window {}
         // The left rail (the track templates in Organize and Record):
@@ -9032,6 +9068,7 @@ fn ParameterEnvelopeMenu() -> Element {
     use mixer_view_model::list::Row;
     rsx! {
         div {style:"position:fixed;inset:0;z-index:1000;",onmousedown:move |_|menu.set(None),
+            components::OnTop {on_close:move |()|menu.set(None)}
             div {style:"position:fixed;left:clamp(0px,{x}px,100vw - 206px);top:clamp(0px,{y}px,100vh - 190px);width:200px;display:flex;flex-direction:column;padding:5px;background:#25282d;color:#ebedf0;border:1px solid #474c54;font-size:13px;",onmousedown:move |e|e.stop_propagation(),
                 span {style:"padding:5px;color:#9ab5c9;","{request.key}"}
                 for row in rows {

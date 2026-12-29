@@ -814,3 +814,41 @@ fn preview_holds_without_writing_then_one_punch_takes_one_undo() {
         assert_eq!(engine.project.state().automation, before);
     }
 }
+
+/// Ignition makes its Realtime show only where there's nobody's song.
+#[test]
+fn a_song_opened_imported_or_joined_is_somebodys_and_the_one_started_with_isnt() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = bare();
+    assert!(!engine.has_a_song(), "as it starts");
+    add(&engine, 1, "Lights");
+    assert!(!engine.has_a_song(), "its own show, made in it");
+
+    let imported = bare();
+    imported.open(&project_file(root.path(), "Demo")).unwrap();
+    assert!(imported.has_a_song(), "with no folder of its own");
+
+    let folder = root.path().join("Song");
+    engine.new_session(&folder).unwrap();
+    assert!(engine.has_a_song());
+    let again = bare();
+    again.open(&folder).unwrap();
+    assert!(again.has_a_song());
+
+    // Ignition started on a song Session has open joins Session's.
+    use carrier::ConnectionAction;
+    let network = Arc::new(carrier_fake::FakeNetwork::new());
+    let joins = bare();
+    for engine in [&again, &joins] {
+        engine.set_session_network(network.clone());
+    }
+    again.connect(&ConnectionAction::Share).unwrap();
+    joins
+        .connect(&ConnectionAction::Connect {
+            invite: carrier::Invite::loopback(4100),
+        })
+        .unwrap();
+    assert!(joins.has_a_song(), "before any of it has arrived");
+    joins.connect(&ConnectionAction::Disconnect).unwrap();
+    assert!(joins.has_a_song(), "a copy of theirs");
+}

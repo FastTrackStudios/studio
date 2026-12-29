@@ -131,7 +131,8 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     band.handles(b, root);
     controls(b, &mut deck, root);
     LOOK.header(b, root, g.on, "Bass enhancer", POWER);
-    LOOK.window(b, root, g.on, "Bass enhancer");
+    let heading = LOOK.window(b, root, g.on, "Bass enhancer");
+    LOOK.rest(b, heading, g.on);
     let bar = LOOK.footer(b, root, g.on);
     let mut x = 14.0;
     for (id, name) in [

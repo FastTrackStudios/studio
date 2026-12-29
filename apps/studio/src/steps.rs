@@ -204,15 +204,25 @@ impl Shown {
 
 /// Take the song to where it was after line `to`.
 fn go_to(screen: &Screen, lines: &[Line], to: Option<usize>) {
-    let steps = steps_to(lines, to);
+    go(screen, steps_to(lines, to));
+}
+
+/// `steps` back (below 0) or forward through the undo, one after the other:
+/// one asked for while the last is still being worked out is refused.
+pub(crate) fn go(screen: &Screen, steps: i64) {
     let way = if steps < 0 {
         project::HistoryAction::Undo
     } else {
         project::HistoryAction::Redo
     };
-    for _ in 0..steps.unsigned_abs() {
-        screen.run_action(way.into());
-    }
+    let screen = screen.clone();
+    spawn(async move {
+        for _ in 0..steps.unsigned_abs() {
+            if !screen.edits_done().await || screen.answered(|screen| screen.run_action(way.into())).is_err() {
+                return;
+            }
+        }
+    });
 }
 
 /// The last step, on the bottom line: an agent's in the accent's colour
@@ -266,45 +276,47 @@ pub(crate) fn List() -> Element {
     let (lines, all, first) = (shown.lines.clone(), shown.lines.clone(), shown.lines.clone());
     let at = lines.iter().rposition(|line| !line.undone);
     rsx! {
-        div {
-            "data-testid": "steps",
-            style: "position:absolute; bottom:22px; right:0; width:min(560px,100%); max-height:65%; display:flex; flex-direction:column; \
-                    z-index:66; background:{chrome.surface_raised.css()}; color:{chrome.text.css()}; \
-                    border:1px solid {chrome.border.css()}; font-size:13px;",
-            div { style: "display:flex; align-items:center; gap:12px; flex:none; padding:4px 12px;",
-                span { "Steps" }
-                span { style: "flex:1; font-size:12px; color:{chrome.text_dim.css()};", "Press one to go back to it" }
-                button {
-                    title: "Close", style: "color:inherit; padding:4px 8px;",
-                    onclick: move |_| open.set(false),
-                    "\u{d7}"
-                }
-            }
-            div { style: "flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column;",
-                for (index, line) in lines.into_iter().enumerate().rev() {
+        components::InFront {
+            div {
+                "data-testid": "steps",
+                style: "position:absolute; bottom:22px; right:0; width:min(560px,100%); max-height:65%; display:flex; flex-direction:column; \
+                        z-index:66; background:{chrome.surface_raised.css()}; color:{chrome.text.css()}; \
+                        border:1px solid {chrome.border.css()}; font-size:13px;",
+                div { style: "display:flex; align-items:center; gap:12px; flex:none; padding:4px 12px;",
+                    span { "Steps" }
+                    span { style: "flex:1; font-size:12px; color:{chrome.text_dim.css()};", "Press one to go back to it" }
                     button {
-                        key: "{index}",
-                        "data-testid": "step-{index}",
-                        title: if line.undone { "Taken back. Press to bring it again" } else { "Press for the song as it was after this step" },
-                        style: "flex:none; display:flex; align-items:baseline; gap:10px; padding:6px 12px 6px 9px; text-align:left; cursor:pointer; \
-                                color:inherit; {row(at == Some(index), &chrome)}; opacity:{fade(line.undone)};",
-                        onclick: {
-                            let (screen, all) = (screen.clone(), all.clone());
-                            move |_: MouseEvent| go_to(&screen, &all, Some(index))
-                        },
-                        span {
-                            style: "flex:0 0 44px; font-size:12px; color:{who(line.by, &chrome)};",
-                            {line.by.name()}
-                        }
-                        span { style: "flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", title: "{line.words}", "{line.words}" }
-                        span { style: "flex:none; font-size:12px; color:{chrome.text_dim.css()};", {ago(shown.now - line.at)} }
+                        title: "Close", style: "color:inherit; padding:4px 8px;",
+                        onclick: move |_| open.set(false),
+                        "\u{d7}"
                     }
                 }
-                button {
-                    "data-testid": "step-start",
-                    style: "flex:none; padding:6px 12px 6px 9px; text-align:left; cursor:pointer; color:{chrome.text_dim.css()}; {row(at.is_none(), &chrome)};",
-                    onclick: move |_| go_to(&start, &first, None),
-                    "As it was when these began"
+                div { style: "flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column;",
+                    for (index, line) in lines.into_iter().enumerate().rev() {
+                        button {
+                            key: "{index}",
+                            "data-testid": "step-{index}",
+                            title: if line.undone { "Taken back. Press to bring it again" } else { "Press for the song as it was after this step" },
+                            style: "flex:none; display:flex; align-items:baseline; gap:10px; padding:6px 12px 6px 9px; text-align:left; cursor:pointer; \
+                                    color:inherit; {row(at == Some(index), &chrome)}; opacity:{fade(line.undone)};",
+                            onclick: {
+                                let (screen, all) = (screen.clone(), all.clone());
+                                move |_: MouseEvent| go_to(&screen, &all, Some(index))
+                            },
+                            span {
+                                style: "flex:0 0 44px; font-size:12px; color:{who(line.by, &chrome)};",
+                                {line.by.name()}
+                            }
+                            span { style: "flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", title: "{line.words}", "{line.words}" }
+                            span { style: "flex:none; font-size:12px; color:{chrome.text_dim.css()};", {ago(shown.now - line.at)} }
+                        }
+                    }
+                    button {
+                        "data-testid": "step-start",
+                        style: "flex:none; padding:6px 12px 6px 9px; text-align:left; cursor:pointer; color:{chrome.text_dim.css()}; {row(at.is_none(), &chrome)};",
+                        onclick: move |_| go_to(&start, &first, None),
+                        "As it was when these began"
+                    }
                 }
             }
         }
