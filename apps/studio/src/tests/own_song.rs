@@ -284,3 +284,95 @@ fn a_song_an_agent_opens_is_read_beside_the_window_and_its_folder_is_held() {
     answer.unwrap();
     assert_eq!(home.locks.held(), None);
 }
+
+/// A previous version could leave a second mix beside the folder's own file.
+/// Killing Session during a tool open must neither overwrite it nor leave a
+/// folder permanently locked. The child stops pumping before the open reply.
+#[test]
+fn killed_during_a_tool_open_with_an_older_versions_mix_beside_the_song() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+    const CHILD: &str = "STUDIO_TEST_TOOL_SWITCH";
+    if let Some(path) = std::env::var_os(CHILD) {
+        use crate::control::{Host, Inbox, Slot};
+        let root = Path::new(&path);
+        let engine = engine();
+        let first = root.join("First");
+        engine.open(&first).unwrap();
+        let home = Rc::new(super::launcher::places(root));
+        home.locks.share_on(root.join("relay.sock"));
+        home.locks.take(&first).unwrap();
+        let mut opened = Opened::on(&engine, home);
+        opened.until("the first song", |opened| opened.tracks() == ["Drums"]);
+        let inbox = Inbox::default();
+        let slot = Slot {
+            inbox: inbox.clone(),
+            window: 0,
+        };
+        let host = Host {
+            inbox,
+            windows: 1,
+            engine,
+            shots: None,
+        };
+        let action = project_file::ProjectFileAction::OpenSession {
+            name: None,
+            path: Some(root.join("Next").display().to_string()),
+        };
+        let request = actions::Request {
+            by: author(1),
+            action: action.into(),
+        };
+        let answer = std::thread::spawn(move || agent_socket::Host::run(&host, None, request));
+        let screen = opened.screen.clone();
+        while !opened.room.hub.borrow().opening_in_window() {
+            assert!(!answer.is_finished(), "the open ended before the window could respond");
+            opened.window.in_runtime(|| slot.serve(&screen, &screen.platform));
+        }
+        println!("switch pending");
+        std::io::stdout().flush().unwrap();
+        std::io::stdin().read_line(&mut String::new()).unwrap();
+        panic!("the parent should kill this child");
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let (first, next) = {
+        let app = engine();
+        (
+            song_at(&app, &root.path().join("First"), "Drums"),
+            song_at(&app, &root.path().join("Next"), "Bass"),
+        )
+    };
+    let mix = next.with_file_name("Earlier mix.session");
+    std::fs::copy(&first, &mix).unwrap();
+    let files = [&first, &next, &mix];
+    let before = files.map(|file| std::fs::read(file).unwrap());
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::own_song::killed_during_a_tool_open_with_an_older_versions_mix_beside_the_song",
+            "--nocapture",
+        ])
+        .env(CHILD, root.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ready = BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .any(|line| line.unwrap().contains("switch pending"));
+    if ready {
+        child.kill().unwrap();
+    }
+    let status = child.wait().unwrap();
+    assert!(ready && !status.success(), "{status}");
+    assert_eq!(files.map(|file| std::fs::read(file).unwrap()), before);
+    let home = super::launcher::places(root.path());
+    home.locks.share_on(root.path().join("new.sock"));
+    let app = engine();
+    for (file, name) in [(first, "Drums"), (next, "Bass")] {
+        home.locks.take(file.parent().unwrap()).unwrap();
+        app.open(&file).unwrap();
+        assert_eq!(app.project.state().tracks.all()[0].name, name);
+    }
+}
