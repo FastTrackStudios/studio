@@ -119,17 +119,17 @@ impl AutomationWriter {
     /// each pass is added, so it can be asked every frame of a long one.
     /// Answers whether anything of it changed.
     pub fn under_way(&self, seen: &mut Vec<UnderWay>) -> bool {
+        if !self.is_news(seen) {
+            return false;
+        }
         let inner = self.lock();
-        let before = seen.len();
         seen.retain(|one| inner.open.contains_key(&one.address));
-        let mut changed = seen.len() != before;
         for (address, open) in &inner.open {
             let held = inner.held(address, open);
             let pass = open.pass.as_ref().map(|_| open.number);
             let values = open.pass.as_deref().unwrap_or_default();
             match seen.iter_mut().find(|one| one.address == *address) {
                 Some(one) if one.pass == pass && one.values.len() <= values.len() => {
-                    changed |= one.held != held || one.values.len() < values.len();
                     one.held = held;
                     let known = one.values.len();
                     one.values.extend_from_slice(&values[known..]);
@@ -145,11 +145,22 @@ impl AutomationWriter {
                         Some(one) => *one = now,
                         None => seen.push(now),
                     }
-                    changed = true;
                 }
             }
         }
-        changed
+        true
+    }
+
+    /// Whether what's ridden now isn't what `seen` has of it.
+    pub fn is_news(&self, seen: &[UnderWay]) -> bool {
+        let inner = self.lock();
+        seen.len() != inner.open.len()
+            || inner.open.iter().any(|(address, open)| {
+                let pass = open.pass.as_ref().map(|values| (open.number, values.len()));
+                seen.iter().find(|one| one.address == *address).is_none_or(|one| {
+                    one.pass.map(|number| (number, one.values.len())) != pass || one.held != inner.held(address, open)
+                })
+            })
     }
 
     /// Whether anything is touched or being written.

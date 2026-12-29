@@ -3504,13 +3504,18 @@ impl Screen {
     fn follow_rides(&self) {
         let Some(hub) = &self.platform.hub else { return };
         let mut riding = self.riding;
-        let mut under_way = riding.peek().under_way.clone();
-        let Some(made) = hub.borrow().engine().riding(&mut under_way) else {
+        // Asked every frame: nothing is copied, or told, till a hand moves.
+        if !hub.borrow().engine().rides_on(&riding.peek().under_way) {
             return;
-        };
-        let now = timeline_view_model::riding::Riding { under_way, made };
-        let began = riding.peek().lanes().is_empty() && !now.lanes().is_empty();
-        riding.set(now);
+        }
+        let was = riding.peek().is_written();
+        {
+            let mut now = riding.write();
+            if let Some(made) = hub.borrow().engine().riding(&mut now.under_way) {
+                now.made = made;
+            }
+        }
+        let began = !was && riding.peek().is_written();
         if began && !self.timeline.peek().view.automation {
             self.run(timeline::TimelineAction::ShowAllAutomation { on: true }.into());
         }
