@@ -2697,14 +2697,14 @@ actions! {
         CompareMixes "compare_mixes" Reads,
     }
     // The comments on the mix as an agent leaves and reads them.
-    Review("review", comment::ask::ReviewAction, comment::ask::ReviewAction) {
+    Review("review", comment::ReviewAction, comment::ReviewAction) {
         Comment "comment" Changes,
         Reply "reply" Changes,
         MarkDone "mark_done" Changes,
         Rewrite "rewrite" Changes,
         TakeAway "take_away" Destroys,
     }
-    ReviewRead("review_read", comment::ask::ReviewQuery, comment::ask::ReviewQuery) {
+    ReviewRead("review_read", comment::ReviewQuery, comment::ReviewQuery) {
         ListComments "list_comments" Reads,
         WaitForComments "wait_for_comments" Reads,
     }

@@ -43,6 +43,7 @@ use alloc::{
     vec::Vec,
 };
 
+pub use ask::{ReviewAction, ReviewQuery};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tempo_map::TempoMap;
