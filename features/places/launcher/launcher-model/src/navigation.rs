@@ -539,6 +539,14 @@ impl App {
         }
     }
 
+    /// [`more`](Self::more) for a finger. The session's pages are the set's
+    /// own there; the others here are a desktop window's layouts, which
+    /// would cover the pages with no way back.
+    pub fn more_by_thumb(self) -> impl Iterator<Item = More> {
+        let by_window = |more: &More| matches!(more, More::Session | More::Mixer | More::LightingVisualizer);
+        self.more().iter().copied().filter(move |more| !by_window(more))
+    }
+
     /// The places it has, in the order the sidebar and the phone's pill show
     /// them: the one place an app's navigation is chosen. Home and Setlists
     /// are every app's; then its own: Session's Sessions, Ignition's Shows,
@@ -815,8 +823,8 @@ impl Where {
             .into_iter()
             .filter(|set| !matches!(set, TabSet::Session | TabSet::Overview));
         let sets = sets.map(|set| (set.name(), crate::Press::Tab(set.main())));
-        let more = self.app.more().iter().filter(|more| !matches!(more, More::Session | More::Mixer));
-        sets.chain(more.map(|more| (more.name(), crate::Press::More(*more)))).collect()
+        let more = self.app.more_by_thumb();
+        sets.chain(more.map(|more| (more.name(), crate::Press::More(more)))).collect()
     }
 
     /// The pill's sets: the top's that this app has.

@@ -41,6 +41,7 @@ mod pending;
 mod read_cache;
 pub use pending::Pending;
 mod recovery;
+pub use recovery::ReadFailure;
 mod sorting;
 pub use sorting::{Much, SortError, SortedOut, sort_out};
 mod store;
@@ -461,23 +462,6 @@ fn old_studio(folder: &Path) -> bool {
     manifest && folder.join("objects").is_dir()
 }
 
-impl SessionError {
-    /// Whether it's a file that is there and isn't a session's text.
-    fn is_unreadable(&self) -> bool {
-        match self {
-            SessionError::Text { .. } | SessionError::Refused { .. } => true,
-            SessionError::File { why, .. } => why.kind() == std::io::ErrorKind::InvalidData,
-            SessionError::History { .. }
-            | SessionError::NotAHistory { .. }
-            | SessionError::AlreadyASession { .. }
-            | SessionError::NoFolder
-            | SessionError::OldStudio { .. }
-            | SessionError::InAnotherSongsFolder { .. }
-            | SessionError::ShowName { .. } => false,
-        }
-    }
-}
-
 fn shown(path: &Path) -> String {
     path.display().to_string()
 }
@@ -844,6 +828,13 @@ impl SessionHistory {
         }
         let history = folder.join(HISTORY);
         let had_history = history.exists();
+        // A refused first open must leave no database claiming this song.
+        if !had_history {
+            let file = asked.map_or_else(|| song_file(folder), Path::to_path_buf);
+            if let (_, Some(disk)) = OnDisk::read(folder, &file)? {
+                disk.check_text(folder, &file)?;
+            }
+        }
         let store = Store::open(&history).map_err(history_error(&history))?;
         // A peer of its own for each opening: what the history already
         // holds is then another peer's, never a step this copy's undo takes back.
@@ -890,10 +881,9 @@ impl SessionHistory {
             folder.since_snapshot = 0;
             folder.first_snapshot = first_snapshot::FirstSnapshot::Due(updates);
         }
-        let has_updates = doc.version().len() > 1;
         folder.settle_file(asked, had_history)?;
         folder.recall(&doc).map_err(history_error(&history))?;
-        let opened = folder.read_song(&mut doc, had_history, has_updates)?;
+        let opened = folder.read_song(&mut doc, had_history)?;
         if recovered {
             folder.recovered(format!(
                 "Recovered {} from readable history edits. Damaged data was kept.",
@@ -1424,7 +1414,7 @@ impl SessionHistory {
                 folder
                     .as_mut()
                     .ok_or(SessionError::NoFolder)?
-                    .take_in_changed(doc, Unreadable::Aside)?;
+                    .take_in_changed(doc, Drive::Required)?;
             }
             let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
             let show_file = session_text::light_show::file(&folder.path, name);
@@ -1550,18 +1540,17 @@ impl SessionHistory {
     /// `path` is the folder, or the song's text in it: that one is then the
     /// song's file, or it's refused ([`refuse_in_another_songs_folder`]).
     pub fn open(&self, path: &Path) -> Result<Opened, SessionError> {
-        self.open_with(path, false)
+        self.open_with(path)
     }
 
-    /// [`open`](Self::open) for a set going on to its next song: one made
-    /// ready is played as it is though its text doesn't read now (its drive
-    /// away, half a sync), which is left alone and said when it's saved.
+    /// A set may play a prepared song with its drive away. A changed
+    /// file on a connected drive must still read before it plays.
     pub fn open_in_a_set(&self, folder: &Path) -> Result<Opened, SessionError> {
-        self.open_with(folder, true)
+        self.open(folder)
     }
 
     #[tracing::instrument(name = "open", skip(self), fields(folder = %path.display()))]
-    fn open_with(&self, path: &Path, as_ready: bool) -> Result<Opened, SessionError> {
+    fn open_with(&self, path: &Path) -> Result<Opened, SessionError> {
         refuse_in_another_songs_folder(path)?;
         let (folder, asked) = own_file::of_path(path);
         let key = Self::key(folder);
@@ -1569,15 +1558,7 @@ impl SessionHistory {
         // Ready: what somebody else wrote in its text since comes in first,
         // or it stays ready as it is.
         let beside = self.prepared().get(&key).map(|ready| ready.doc.clone());
-        let taken = beside
-            .map_or(Ok(None), |song| song.take_in_outside())
-            .or_else(|why| match as_ready {
-                true => {
-                    tracing::warn!(%why, "its text doesn't read: played as it was made ready");
-                    Ok(None)
-                }
-                false => Err(why),
-            })?;
+        let taken = beside.map_or(Ok(None), |song| song.take_in_outside())?;
         let switching = self.shared.switching.lock().unwrap_or_else(PoisonError::into_inner);
         let ready = self.prepared().remove(&key);
         if let Some(ready) = ready {
@@ -1614,7 +1595,7 @@ impl SessionHistory {
         // Made ready while this waited for the reading: swapped in after all.
         if self.prepared().contains_key(&key) {
             drop(reading);
-            return self.open_with(path, as_ready);
+            return self.open_with(path);
         }
         // The song open, when it's this folder's: as it was before it's
         // written, so all of this is in the file read below.
@@ -1871,7 +1852,7 @@ impl SessionHistory {
     ///
     /// A text somebody else wrote since it was read here is taken in first
     /// ([`disk::take_in`]), as opening would, never written over; one that
-    /// doesn't read is kept beside the song.
+    /// doesn't read stays in place and the save is refused.
     #[tracing::instrument(skip(self))]
     pub fn save(&self) -> Result<PathBuf, SessionError> {
         let _saving = self.shared.saving.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1936,7 +1917,7 @@ impl SessionHistory {
         let Inner { doc, folder, .. } = &mut *inner;
         let taken = folder
             .as_mut()
-            .map_or(Ok(None), |folder| folder.take_in_changed(doc, Unreadable::Refused));
+            .map_or(Ok(None), |folder| folder.take_in_changed(doc, Drive::Optional));
         inner.keep_found();
         taken
     }
@@ -2019,7 +2000,7 @@ impl Inner {
         folder.check()?;
         let file = folder.text_file();
         for _ in 0..SAVE_TRIES {
-            folder.take_in_changed(doc, Unreadable::Aside)?;
+            folder.take_in_changed(doc, Drive::Required)?;
             let version = doc.version();
             if folder.show.is_none()
                 && folder
@@ -2094,13 +2075,11 @@ fn sift(begun: Option<&(Begun, usize)>, updates: &mut Vec<Update>) -> Result<(),
     refused.map_or(Ok(()), |index| Err(SyncError::NotAnUpdate { index }))
 }
 
-/// What to do with a text somebody else wrote that doesn't read.
+/// A prepared song can still play from memory when its drive is away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Unreadable {
-    /// Moved beside the song, about to be saved over it.
-    Aside,
-    /// An error, the file left where it is.
-    Refused,
+enum Drive {
+    Optional,
+    Required,
 }
 
 /// How many times a save starts again when somebody else writes the text
@@ -2167,11 +2146,11 @@ impl Folder {
 
     /// The text files taken in when somebody else wrote them since they
     /// were last read or written here: how many actions it took.
-    fn take_in_changed(&mut self, doc: &mut LoroProject, unreadable: Unreadable) -> Result<Option<usize>, SessionError> {
+    fn take_in_changed(&mut self, doc: &mut LoroProject, drive: Drive) -> Result<Option<usize>, SessionError> {
         let path = self.path.join(HISTORY);
         if let Err(why) = Self::check_drive(&path, self.file) {
             // A prepared song with pending edits stays available in memory.
-            if unreadable == Unreadable::Refused {
+            if drive == Drive::Optional {
                 return Ok(None);
             }
             return Err(history_error(&path)(why));
@@ -2202,11 +2181,6 @@ impl Folder {
                     self.seen.show = Stamps::of(self).show;
                 }
                 Ok(taken)
-            }
-            Err(why) if unreadable == Unreadable::Aside && why.is_unreadable() => {
-                disk::keep_aside([Some(self.text_file()), self.show_file()].into_iter().flatten())?;
-                self.seen = Stamps::of(self);
-                Ok(None)
             }
             Err(why) => Err(why),
         }

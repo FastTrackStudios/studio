@@ -84,7 +84,9 @@ pub struct TextError {
 pub enum Problem {
     #[error("it isn't Styx: {why}")]
     Syntax { why: String },
-    #[error("it's version {found} of the format; this build reads version {VERSION}")]
+    #[error("This song was made with a newer Session. This version doesn't understand {what}.")]
+    Newer { what: String },
+    #[error("This song was made with a newer Session. It's version {found} of the format; this build reads version {VERSION}")]
     Version { found: String },
     #[error("there's no field or section called `{name}` here")]
     UnknownField { name: String },
