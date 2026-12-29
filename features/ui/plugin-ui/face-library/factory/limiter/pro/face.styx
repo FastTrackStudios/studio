@@ -6,12 +6,17 @@ name "Limiter"
 version 1.0.0
 author FastTrackStudios
 license CC-BY-4.0
-description "Every part of the limiter: input against the ceiling, release, the ceiling stage's character, true peak."
+description "Every part of the limiter: how hard the sound is driven into the ceiling and what the ceiling took from it as it was just played, how a peak comes out, and how high a converter draws it."
 kind pro
 effect limiter
 schema 1
 document face.frame
-size (960 360)
+size (1040 660)
+
+sizes (
+    {place tablet, document tablet.frame, size (1180 820)}
+    {place strip, document strip.frame, size (94 96)}
+)
 
 controls {
     "limiter/on" {
@@ -19,6 +24,13 @@ controls {
         range (0 1)
         default 1
         bypass true
+    }
+    "limiter/pane" {
+        label "Curve"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        local true
     }
     "limiter/in_gain" {
         label "Input"
@@ -60,6 +72,12 @@ controls {
 }
 
 meters {
+    "limiter/in_trace" input_trace
+    "limiter/out_trace" output_trace
+    "limiter/gr_trace" gain_reduction_trace
+    "limiter/gr" gain_reduction
+    "limiter/held" sidechain
     "limiter/in" input
     "limiter/out" output
+    "limiter/peak" output_true_peak
 }

@@ -31,12 +31,18 @@ impl Window {
     pub(super) fn of(picture: &Picture, rate: f64) -> Self {
         let crest = crest(picture);
         if let Some(quarters) = picture.settings.clock.quarters() {
-            let bars = if quarters >= 2.6 {
+            // As many bars as the movement comes round in: a dotted note's
+            // does in three. In fewer the lines would differ each time, and
+            // the light run beside them.
+            let whole = |bars: u32| (f64::from(bars) * BAR / quarters + 1.0e-6).fract() < 1.0e-5;
+            let bars = if quarters >= 2.6 && whole(4) {
                 4
-            } else if quarters > 0.9 {
+            } else if quarters > 0.9 && whole(2) {
                 2
-            } else {
+            } else if whole(1) {
                 1
+            } else {
+                3
             };
             let cycles = f64::from(bars) * BAR / quarters;
             // Feel moves the whole pattern along the bars.
@@ -113,7 +119,7 @@ fn crest(picture: &Picture) -> f64 {
         let value = match picture.settings.circuit {
             // Its teeth crowd where the delay is longest: the lowest tooth
             // is the one that moves farthest, so the shortest delay.
-            Circuit::Delay { .. } => picture.value(0, phase, 0.0),
+            Circuit::Delay { .. } | Circuit::Phaser => picture.value(0, phase, 0.0),
             // Before the accent, which differs from beat to beat.
             Circuit::Tremolo { .. } => Some(picture.gains(phase)[0]),
             Circuit::Wah { .. } => Some(picture.wah_position(phase)),
@@ -170,6 +176,7 @@ impl Scale {
                 source: WahSource::Envelope | WahSource::Pattern | WahSource::Both,
                 ..
             } => Self::Hertz(100.0, 8_000.0),
+            Circuit::Phaser => Self::Hertz(60.0, 16_000.0),
         }
     }
 

@@ -262,9 +262,9 @@ fn while_the_line_is_down_every_page_says_so_and_nothing_pressed_is_made() {
         assert!(wide > 350.0, "{page:?}: across the phone");
     }
     let mute = "[data-touch=mute]";
-    let pressed = |cut: bool| {
+    let pressed = |far: Far| {
         NOW.with_borrow_mut(|now| now.1.clear());
-        let mut window = opened_far(Page::Mixer, false, Some(far(cut)));
+        let mut window = opened_far(Page::Mixer, false, Some(far));
         // The button's own colour, beside its letter.
         let looks = |window: &mut Headless| {
             let (x, y) = window.middle(mute).expect("a mute");
@@ -279,8 +279,16 @@ fn while_the_line_is_down_every_page_says_so_and_nothing_pressed_is_made() {
         window.settle(100.0);
         (NOW.with_borrow(|now| now.1.len()), looks(&mut window) != before)
     };
-    assert_eq!(pressed(false), (1, true));
-    assert_eq!(pressed(true), (0, false), "not made, and not shown as if it were");
+    assert_eq!(pressed(far(false)), (1, true));
+    assert_eq!(pressed(far(true)), (0, false), "not made, and not shown as if it were");
+    let late = Far {
+        says: "Sound is late".into(),
+        heard: false,
+        ..far(false)
+    };
+    assert_eq!(pressed(late.clone()), (1, true), "the line is up");
+    let window = opened_far(Page::Mixer, false, Some(late));
+    assert!(window.find("[data-touch-cut]").is_none() && window.find("[data-touch-line]").is_some());
 }
 
 #[test]

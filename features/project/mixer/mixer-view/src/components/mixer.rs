@@ -1488,8 +1488,9 @@ pub fn ChannelStripPreview(
     }
 }
 
-/// A folder step's height over a nested strip.
-const STEP_H: f32 = 22.0;
+/// A folder step's height over a nested strip: a line of its colour, the
+/// rest of the height the fader's.
+const STEP_H: f32 = 8.0;
 
 /// Pending once, then ready: lets the host lay out (and poll again) before
 /// what follows runs.

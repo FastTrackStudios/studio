@@ -6,6 +6,33 @@ use std::{cell::RefCell, rc::Rc};
 #[derive(Clone, Default)]
 struct Dialogs(Rc<RefCell<Vec<(Rc<()>, EventHandler<()>)>>>);
 
+/// The window's body, which takes a key pressed while nothing has the focus.
+#[derive(Clone, Default)]
+pub(crate) struct KeysHome(Rc<RefCell<Option<Rc<MountedData>>>>);
+
+impl KeysHome {
+    pub(crate) fn is(&self, body: Rc<MountedData>) {
+        *self.0.borrow_mut() = Some(body);
+    }
+
+    /// A dialog or a button that had the focus and is gone leaves it with no
+    /// one, and every key (play, undo) would go nowhere until the next click.
+    #[cfg(feature = "window")]
+    fn take_lost(&self) {
+        let body = self.0.borrow().clone();
+        let Some(body) = body.as_ref().and_then(|body| body.downcast::<dioxus_native::NodeHandle>()) else {
+            return;
+        };
+        // The document names its root when nothing has the focus.
+        let lost = body
+            .try_doc()
+            .is_some_and(|doc| doc.get_focussed_node_id() == doc.try_root_element().map(|root| root.id));
+        if lost {
+            body.doc_mut().set_focus_to(body.node_id());
+        }
+    }
+}
+
 #[cfg(feature = "window")]
 pub(crate) fn use_dialogs() {
     use dioxus_native::winit::{
@@ -13,9 +40,14 @@ pub(crate) fn use_dialogs() {
         keyboard::{Key, NamedKey},
     };
     let dialogs = use_context_provider(Dialogs::default);
+    let home = use_context_provider(KeysHome::default);
     let mut pressed = None;
     dioxus_native::use_window_event(move |event, _| {
         let WindowEvent::KeyboardInput { event, .. } = event else { return };
+        // Heard here before the document gives the key to anyone.
+        if event.state == ElementState::Pressed {
+            home.take_lost();
+        }
         if event.logical_key != Key::Named(NamedKey::Escape) || event.repeat {
             return;
         }
@@ -68,4 +100,51 @@ fn escape_release_only_closes_the_dialog_that_had_the_press() {
     assert!(same_dialog(Some(child.clone()), &child));
     assert!(!same_dialog(Some(child), &parent));
     assert!(!same_dialog(None, &parent));
+}
+
+#[cfg(all(test, feature = "window"))]
+#[test]
+fn a_key_reaches_the_window_after_what_had_the_focus_is_gone() {
+    #[derive(Clone, Default)]
+    struct Heard(Rc<RefCell<Vec<String>>>);
+    #[component]
+    fn Body() -> Element {
+        let mut open = use_signal(|| true);
+        let (home, heard): (KeysHome, Heard) = (use_context(), use_context());
+        rsx! {
+            div {
+                tabindex: "0",
+                onmounted: move |event| home.is(event.data()),
+                onkeydown: move |event: KeyboardEvent| heard.0.borrow_mut().push(event.key().to_string()),
+                if open() {
+                    div {
+                        tabindex: "0",
+                        onmounted: move |event| async move {
+                            let _ = event.set_focus(true).await;
+                        },
+                        onkeydown: move |event: KeyboardEvent| {
+                            event.stop_propagation();
+                            open.set(false);
+                        },
+                        "A dialog"
+                    }
+                }
+            }
+        }
+    }
+    let (home, heard) = (KeysHome::default(), Heard::default());
+    let dom = VirtualDom::new(Body)
+        .with_root_context(home.clone())
+        .with_root_context(heard.clone());
+    let mut window = headless_window::Headless::new(dom, (400, 300), 0.0);
+    window.settle(16.0);
+    // The dialog has the focus and keeps it: its key closes it.
+    home.take_lost();
+    window.key("a", 32.0);
+    assert!(heard.0.borrow().is_empty(), "the dialog's key is its own");
+    window.settle(48.0);
+    // It's gone, and the next key is the window's.
+    home.take_lost();
+    window.key("b", 64.0);
+    assert_eq!(*heard.0.borrow(), ["b"]);
 }

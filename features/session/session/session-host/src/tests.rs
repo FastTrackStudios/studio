@@ -690,6 +690,40 @@ fn sharing_an_open_song_answers_joiners_without_broadcasting_the_initial_read() 
     assert_eq!(copy.state(), original.state());
 }
 
+/// A song opened here whose copies the windows are handed: sent to them as
+/// well, a big one took a second to write out and another to read back.
+#[test]
+fn a_song_whose_copies_are_handed_over_is_not_sent_but_what_comes_after_is() {
+    let network = FakeNetwork::new();
+    let joined = [on(&network, 1), on(&network, 2)];
+    let [(ours, source), (window, receiver)] = joined.each_ref().map(|device| (&device.document, &device.host));
+    run(&[source, receiver]);
+
+    let handing = source.hand_over();
+    ours.edit(10);
+    let before = source.sent();
+    source.announce();
+    assert_eq!(source.sent(), before, "on their way to it otherwise");
+    window
+        .receive(vec![ours.updates_since(Version::NOTHING).unwrap().unwrap()])
+        .unwrap();
+    handing.they_have(ours.version());
+    source.announce();
+    assert_eq!(source.sent(), before, "they have it");
+    ours.edit(11);
+    source.announce();
+    receiver.receive(10.);
+    assert_eq!(window.state(), ours.state());
+
+    // None were handed any: everyone is sent it after all.
+    let handing = source.hand_over();
+    ours.edit(12);
+    drop(handing);
+    source.announce();
+    receiver.receive(20.);
+    assert_eq!(window.state(), ours.state());
+}
+
 #[test]
 fn a_join_during_reversals_gets_one_update_after_the_last_answer() {
     let network = FakeNetwork::new();

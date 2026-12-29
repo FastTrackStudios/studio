@@ -27,6 +27,9 @@
 use audio::Audio;
 use dynamics_dsp::gate::classic::{Gate as ClassicGate, GateConfig};
 use dynamics_dsp::gate::{DrumGate, Settings};
+use dynamics_dsp::history::Point;
+pub use dynamics_dsp::panel::Reader;
+use dynamics_dsp::panel::{self, Tap};
 use gate::{Mode, PARAMETER_COUNT, Style, id};
 use parameters::{Automated, Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
@@ -182,6 +185,10 @@ pub struct Gate {
     landing: u8,
     /// What its envelopes hold.
     automated: Automated,
+    /// What its panel draws, while one is open.
+    #[control]
+    shown: Reader,
+    tap: Tap,
 }
 
 /// The gate's latency with `values` at `rate`, frames: none on Classic, the
@@ -218,6 +225,7 @@ impl Gate {
         let hz = f64::from(rate.hz());
         let gate = DrumGate::new(hz, 2, settings(&values));
         let classic = ClassicGate::new(hz, config(&values));
+        let (tap, shown) = panel::tap(hz);
         Gate::pair(
             (values, gate::parameters()),
             hz,
@@ -229,6 +237,8 @@ impl Gate {
             Box::new(classic),
             0,
             Automated::new(gate::parameters()),
+            shown,
+            tap,
         )
     }
 }
@@ -295,6 +305,12 @@ impl GateController {
         self.held.lock().0
     }
 
+    /// What its panel reads while it is open.
+    #[must_use]
+    pub fn reader(&self) -> Reader {
+        self.shown.lock().clone()
+    }
+
     /// The latency the values as last set ask for: none on Classic, their
     /// mode's look-ahead on Drum.
     #[must_use]
@@ -335,6 +351,14 @@ impl GateProcessor {
             self.classic.set_config(config(&next));
         }
         self.playing = (next_style, next);
+    }
+
+    /// The gain it plays now.
+    fn gain(&self) -> f64 {
+        match self.playing.0 {
+            Style::Classic => self.classic.gain(),
+            Style::Drum => self.gate.gain(),
+        }
     }
 }
 
@@ -449,6 +473,14 @@ impl Processor for GateProcessor {
                     }
                 }
             }
+        }
+        if self.tap.is_watched() {
+            let point = Point {
+                input_db: panel::peak_db((0..input.channels()).map(|c| &input.channel(c)[..frames])),
+                output_db: panel::peak_db((0..out.channels()).map(|c| &out.channel(c)[..frames])),
+                reduction_db: panel::reduction_db(self.gain()),
+            };
+            self.tap.play(frames, point);
         }
     }
 }

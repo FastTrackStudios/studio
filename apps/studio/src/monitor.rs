@@ -32,10 +32,10 @@ pub(crate) fn Button(screen: ScreenHandle) -> Element {
     } else if m.mode != Mode::Stereo || m.level_db != 0 || open() {
         "#175e9e"
     } else {
-        "#30343a"
+        "#26282d"
     };
     rsx! {
-        button{"data-monitor":"open",title:"Monitor outputs 1–2",style:"background:{bg};color:#fff;border:0;border-radius:4px;padding:4px 7px;font:600 11px sans-serif;white-space:nowrap;",
+        button{"data-monitor":"open",title:"Monitor outputs 1–2",style:"box-sizing:border-box;height:22px;padding:0 8px;background:{bg};color:#e8e9ec;border:1px solid #2a2c31;border-radius:5px;font-family:inherit;font-size:12px;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer;",
             onclick:move |_|open.toggle(),"{mode} {m.level_db}{dim}{cut}{solo}"
         }
     }

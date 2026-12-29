@@ -475,10 +475,25 @@ impl Face {
     /// is kept.
     #[must_use]
     pub fn enter(&self, held: &Held) -> Vec<Edit> {
-        match &self.selects {
-            Some((param, value)) if (self.schema.value(held, param) - value).abs() >= 0.5 => vec![(param.clone(), *value)],
-            _ => Vec::new(),
+        let Some((param, value)) = &self.selects else {
+            return Vec::new();
+        };
+        let mut edits = Vec::new();
+        if (self.schema.value(held, param) - value).abs() >= 0.5 {
+            edits.push((param.clone(), *value));
         }
+        if let Some(added) = self.under_an_added(held) {
+            edits.push((added.to_owned(), 0.0));
+        }
+        edits
+    }
+
+    /// The parameter that has another algorithm play than this face's,
+    /// whatever its own says.
+    fn under_an_added(&self, held: &Held) -> Option<&str> {
+        let own = self.selects.as_ref().map(|(param, _)| param.as_str())?;
+        let added = self.schema.added_param().filter(|added| *added != own)?;
+        self.schema.added_algorithm(held).map(|_| added)
     }
 
     /// Whether this face shows the algorithm `held` runs (a Pro shows any).
@@ -486,7 +501,7 @@ impl Face {
     pub fn shows(&self, held: &Held) -> bool {
         self.selects
             .as_ref()
-            .is_none_or(|(param, value)| (self.schema.value(held, param) - value).abs() < 0.5)
+            .is_none_or(|(param, value)| (self.schema.value(held, param) - value).abs() < 0.5 && self.under_an_added(held).is_none())
     }
 
     /// The parameters this face has no control for and doesn't ignore: none,

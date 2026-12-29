@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::modulation::{Ring, Set};
-use ::modulation::profiles::{Chain, Circuit, PROFILES, Profile, profile_index};
+use ::modulation::profiles::{Chain, Circuit, Profile, circuit_index, circuits, picking, profile_by_id, profile_index};
 use frame::document::proto::NodeId;
 use frame::surface::proto::ControlKind;
 use modulation_dsp::picture::{LINES, Picture};
@@ -13,8 +13,10 @@ use modulation_dsp::wah::filter::WahFilter;
 /// `profile` as picking it leaves it, with `set` on it.
 fn held(profile: &Profile, set: &[(&str, f64)]) -> Held {
     let voicing = profile.voicing;
+    let (of_the_list, added) = picking(circuit_index(profile.id).expect("a circuit"));
     let mut held: Held = [
-        ("profile", profile_index(profile.id).expect("a circuit") as f64),
+        ("profile", of_the_list.unwrap_or_default()),
+        ("circuit_added", added),
         ("rate", f64::from(rate_knob_from(voicing.rate_hz))),
         ("depth", f64::from(voicing.depth)),
         ("mix", f64::from(voicing.mix)),
@@ -99,7 +101,7 @@ fn playing_on(package: &Arc<face_library::Package>, profile: &Profile, set: &[(&
 }
 
 fn circuit(id: &str) -> &'static Profile {
-    &PROFILES[profile_index(id).expect("a circuit")]
+    profile_by_id(id).expect("a circuit")
 }
 
 /// What `changes` leave of `held`.
@@ -183,7 +185,7 @@ fn shot_at(pro: &mut PanelSurface, name: &str, t: f64) {
 #[test]
 fn the_window_in_each_of_its_states() {
     let library = library();
-    for profile in PROFILES {
+    for profile in circuits() {
         let mut pro = playing(&library, profile, &[], 0.6);
         shot(&mut pro, &format!("mod-{}.png", profile.id));
     }
@@ -238,7 +240,7 @@ fn the_other_places_draw_too() {
     let package = library.pro("modulation").expect("a Pro");
     assert_eq!(package.sizes.len(), 2);
     for (place, drawn) in &package.sizes {
-        for id in ["juno", "flanger_bbd", "trem_harmonic", "wah_auto"] {
+        for id in ["juno", "flanger_bbd", "phaser", "trem_harmonic", "wah_auto"] {
             let mut pro = playing_on(drawn, circuit(id), &[], 0.6);
             shot(&mut pro, &format!("{place:?}-{id}.png").to_lowercase());
         }
@@ -261,7 +263,7 @@ fn ring(profile: &Profile) -> &'static str {
 fn a_ring_stays_under_the_hand() {
     let library = library();
     let mut taken = 0;
-    for profile in PROFILES {
+    for profile in circuits() {
         for (sync, slow) in [(0.0, 0.0), (0.0, 0.4), (1.0, 0.0)] {
             let set = [("rate_sync", sync), ("rate_div", 10.0), ("depth", 0.45), ("knobc", 0.45)];
             let held = held(profile, &set);
@@ -308,7 +310,7 @@ fn a_ring_stays_under_the_hand() {
             taken += 1;
         }
     }
-    assert!(taken >= 57, "{taken}");
+    assert!(taken >= 63, "{taken}");
 }
 
 /// A rhythmic wah's line is flat where its filter is at its top: a hand that
@@ -362,7 +364,7 @@ fn a_wahs_ring_is_its_place() {
 fn the_rings_are_on_their_lines() {
     let library = library();
     let schema = library.pro("modulation").expect("a Pro").face.schema();
-    for profile in PROFILES {
+    for profile in circuits() {
         for (travel, slow) in [(0.0, 0.0), (0.3, 0.4), (1.0, 0.7)] {
             let held = held(profile, &[("depth", travel), ("knobc", travel), ("knoba", travel)]);
             let picture = Picture::of(profile, &controls(&held), effect_face::DEFAULT_TEMPO);
@@ -420,7 +422,7 @@ fn a_ring_is_drawn_on_its_line() {
         .1;
     for (package, profile) in [package, tablet]
         .into_iter()
-        .flat_map(|package| PROFILES.iter().map(move |p| (package, p)))
+        .flat_map(|package| circuits().map(move |p| (package, p)))
     {
         for sync in [0.0, 1.0] {
             let set = [("rate_sync", sync), ("rate_div", 7.0)];
@@ -487,6 +489,55 @@ fn a_circuit_picked_opens_at_rest() {
     assert_eq!(now["profile"], profile_index("trem_opto").unwrap() as f64);
 }
 
+/// A circuit that songs have no number for is picked like any other, keeps
+/// the list's where it was, and is let go of again.
+#[test]
+fn an_added_circuit_is_picked_and_left() {
+    let library = library();
+    let juno = held(circuit("ce2"), &[]);
+    let mut pro = playing(&library, circuit("ce2"), &[], 0.0);
+    let tab = named(&pro, "Phaser").expect("the family's tab");
+    let phaser = after(juno.clone(), &pro.click(tab, 0.0));
+    assert_eq!((phaser["circuit_added"], phaser["profile"]), (1.0, juno["profile"]));
+    assert!((phaser["mix"] - 1.0).abs() < 1.0e-6, "it opens as it was designed");
+    pro.show(&phaser);
+    assert!(
+        named(&pro, "Phaser").is_none_or(|at| pro.click(at, 1000.0).is_empty()),
+        "it is picked"
+    );
+    assert!(named(&pro, "Centre").is_some() && named(&pro, "Tone").is_none());
+    let tab = named(&pro, "Flanger").expect("the next one's");
+    let flanger = after(phaser, &pro.click(tab, 2000.0));
+    assert_eq!(
+        (flanger["circuit_added"], flanger["profile"]),
+        (0.0, profile_index("flanger").unwrap() as f64)
+    );
+}
+
+/// The older faces write the list's parameter alone: one chosen while an
+/// added circuit plays has its own play, and until then doesn't say it fits.
+#[test]
+fn a_face_chosen_over_an_added_circuit_plays_its_own() {
+    const CHORUS: &str = "fts.modulation.chorus";
+    let library = library();
+    let phaser = held(circuit("phaser"), &[]);
+    let looks = Looks::default();
+    let label = view::label(&library, &looks, "modulation", None, &phaser).expect("its Pro");
+    assert_eq!(label.algorithm.as_deref(), Some("Phaser"));
+    let fits = |held: &Held| {
+        let choices = view::choices(&library, &looks, "modulation", held);
+        choices
+            .iter()
+            .find(|c| c.id.as_deref() == Some(CHORUS))
+            .expect("the chorus face")
+            .fits
+    };
+    assert!(!fits(&phaser));
+    let chorus = after(phaser.clone(), &view::switch(&library, "modulation", Some(CHORUS), &phaser));
+    assert_eq!((chorus["circuit_added"], chorus["profile"]), (0.0, 0.0));
+    assert!(fits(&chorus));
+}
+
 /// A number of voices pressed, a drive or a shape picked, is what the engine
 /// then has.
 #[test]
@@ -494,12 +545,13 @@ fn what_is_picked_is_what_the_engine_has() {
     use modulation_dsp::profiles::Settings;
     let library = library();
     let settings = |profile: &Profile, held: &Held| Settings::of(profile, &controls(held));
-    for (id, count) in [("juno", 4), ("bbd", 1), ("wah_pedal", 3)] {
+    for (id, count) in [("juno", 4), ("bbd", 1), ("wah_pedal", 3), ("phaser", 4), ("phaser_deep", 1)] {
         let profile = circuit(id);
         let mut pro = playing(&library, profile, &[], 0.0);
         let at = named(&pro, &count.to_string()).expect("a button for each");
         let now = settings(profile, &after(held(profile, &[]), &pro.click(at, 0.0)));
-        assert_eq!(if id == "wah_pedal" { now.stages } else { now.voices }, count, "{id}");
+        let voices = matches!(profile.voicing.circuit, Circuit::Delay { .. });
+        assert_eq!(if voices { now.voices } else { now.stages }, count, "{id}");
     }
     for (n, name) in ["Clean", "Fat", "Squash", "Dirt", "Crunch", "Shred", "Pump"].iter().enumerate() {
         let profile = circuit("trem_opto");
@@ -534,6 +586,9 @@ fn a_value_is_typed_as_the_knob_shows_it() {
     let resonance = typed("wah_auto", "modulation/knobb", "9");
     let q = set("wah_auto", &resonance).resonance;
     assert!((q - 9.0).abs() < 0.1, "{q}");
+    let centre = typed("phaser", "modulation/knobb", "1.2k");
+    let hz = set("phaser", &centre).centre_hz;
+    assert!((hz - 1200.0).abs() < 25.0, "{hz}");
     let feedback = typed("flanger", "modulation/knoba", "80 %");
     let amount = set("flanger", &feedback).feedback;
     assert!((amount - 0.8).abs() < 0.01, "{amount}");
@@ -552,7 +607,7 @@ fn the_knobs_say_the_engines_numbers() {
     let library = library();
     let face = &library.pro("modulation").expect("a Pro").face;
     let mut said = 0;
-    for profile in PROFILES {
+    for profile in circuits() {
         let pro = playing(&library, profile, &[], 0.0);
         for (slot, knob) in ["knoba", "knobb", "knobc", "knobd"].iter().enumerate() {
             let address = format!("modulation/{knob}");
@@ -574,6 +629,7 @@ fn the_knobs_say_the_engines_numbers() {
                     Character::Groove => (50.0 + has.groove * 100.0 / 6.0, 0.6),
                     Character::Resonance => (has.resonance, 0.06),
                     Character::Crossover => (has.crossover_hz.expect("it splits"), has.crossover_hz.unwrap_or(0.0) * 0.01),
+                    Character::Centre => (has.centre_hz, has.centre_hz * 0.01),
                     Character::Position => (WahFilter::frequency(has.position), WahFilter::frequency(has.position) * 0.01),
                     // Not on a knob: a list, or a number of them.
                     Character::None | Character::Voices | Character::Stages | Character::Analog | Character::Shape => {

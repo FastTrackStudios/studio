@@ -21,7 +21,8 @@
 //! 5. Unless the project is **a separated record** (a mix and its stems):
 //!    the kit's **Process** folder (`add_drum_process`), **gain staging**
 //!    (each recorded drum and bass DI's items set to the reference kit's
-//!    level, by listening) and the **kit's level** (the Drums folder to
+//!    level, by listening, unless an effect it has is set for the level it
+//!    comes at) and the **kit's level** (the Drums folder to
 //!    -23 LUFS short-term at its loudest, by listening); then the **golden
 //!    kit** (each piece's Sum, Sample, one-note track and verb bank), the
 //!    **vocal returns**, the **gates** keyed by the triggers, and **the
@@ -747,8 +748,35 @@ fn role(path: &[String], work: &Work) -> Option<&'static str> {
     })
 }
 
+/// The switched-on effect `id` plays through that answers to how loud it's
+/// fed, if any: its own, or for a bass one on a folder it's in (a kit's
+/// folders have the template's gates, set for the staged level). It was set
+/// for the level it gets now, so more gain before it is another sound: an
+/// amp driven 10 dB harder. Only an EQ with no moving band surely doesn't
+/// care; an effect that isn't known counts as one that does.
+fn level_sensitive(work: &Work, id: TrackId, folders: bool) -> Option<String> {
+    let parent = |id: &TrackId| work.track(*id).parent.filter(|_| folders);
+    let still = |block: &signal::Block| {
+        matches!(&block.kind, signal::BlockKind::Signal(name) if name == "eq")
+            && !block.params.iter().any(|(key, value)| key.starts_with("dynrange") && *value != 0.0)
+    };
+    std::iter::successors(Some(id), parent)
+        .filter_map(|id| work.state.effects.chain(Owner::Track(id)))
+        .flat_map(|chain| chain.lanes.iter().flat_map(|layer| &layer.blocks))
+        .find(|block| !block.bypass && !block.unloaded && !still(block))
+        .map(|block| {
+            if block.name.is_empty() {
+                block.kind.to_string()
+            } else {
+                block.name.clone()
+            }
+        })
+}
+
 /// 4b. Each recorded drum and bass DI at the reference kit's level, as its
 /// items' gain; its fader to 0 dB; a last word L or R panned; toms spread.
+/// One that plays through an effect set for its level ([`level_sensitive`])
+/// keeps its gain and its fader.
 fn gain_stage(work: &mut Work) -> Result<(), PrepareError> {
     let staging = work.golden.mix.gain_staging.clone();
     let mut toms = Vec::new();
@@ -771,20 +799,25 @@ fn gain_stage(work: &mut Work) -> Result<(), PrepareError> {
             work.notes.push(format!("{}: silent, not staged", path.join("/")));
             continue;
         };
-        let gain_db = (target - level).clamp(-staging.most_db, staging.most_db);
-        let gain = db_to_gain(gain_db);
-        work.notes
-            .push(format!("{}: {role} heard at {level:.2} dB, items {gain_db:+.2} dB", path.join("/")));
-        for item in work.state.items.on(track.id).cloned().collect::<Vec<_>>() {
-            if (audio_gain(&item) - gain).abs() > 0.0 {
-                let action = AudioItemAction::SetItemGain { id: item.id, gain }.to_item_action(&work.state.items);
-                match action {
-                    Ok(action) => work.run(ProjectAction::Item(action))?,
-                    Err(why) => work.notes.push(format!("{}: its item's gain can't be set: {why}", path.join("/"))),
+        if let Some(effect) = level_sensitive(work, track.id, role == "bass-di") {
+            work.notes
+                .push(format!("{}: {role} left at {level:.2} dB, {effect} is set for it", path.join("/")));
+        } else {
+            let gain_db = (target - level).clamp(-staging.most_db, staging.most_db);
+            let gain = db_to_gain(gain_db);
+            work.notes
+                .push(format!("{}: {role} heard at {level:.2} dB, items {gain_db:+.2} dB", path.join("/")));
+            for item in work.state.items.on(track.id).cloned().collect::<Vec<_>>() {
+                if (audio_gain(&item) - gain).abs() > 0.0 {
+                    let action = AudioItemAction::SetItemGain { id: item.id, gain }.to_item_action(&work.state.items);
+                    match action {
+                        Ok(action) => work.run(ProjectAction::Item(action))?,
+                        Err(why) => work.notes.push(format!("{}: its item's gain can't be set: {why}", path.join("/"))),
+                    }
                 }
             }
+            work.set_gain(track.id, 1.0)?;
         }
-        work.set_gain(track.id, 1.0)?;
         let side = track.name.split_whitespace().last().map(str::to_lowercase);
         match side.as_deref() {
             Some("l" | "left") => work.set_pan(track.id, -1.0)?,

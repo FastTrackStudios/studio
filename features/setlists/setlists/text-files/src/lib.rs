@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock};
+use std::time::SystemTime;
 
 /// The reads and writes the store makes. Paths are whole (the folders'
 /// paths joined), as the disk has them.
@@ -17,6 +18,21 @@ pub trait Files: Send + Sync {
     ///
     /// `folder` isn't there or can't be read.
     fn entries(&self, folder: &Path) -> Result<Vec<PathBuf>>;
+    /// [`entries`](Self::entries), each with whether it's a folder where
+    /// listing them says so: asking for each is slow in a folder of thousands.
+    ///
+    /// # Errors
+    ///
+    /// `folder` isn't there or can't be read.
+    fn listed(&self, folder: &Path) -> Result<Vec<(PathBuf, Option<bool>)>> {
+        Ok(self.entries(folder)?.into_iter().map(|path| (path, None)).collect())
+    }
+    /// When an entry of `folder` was last added, removed or renamed: the
+    /// same time, the same entries. None where that isn't known, or it's so
+    /// lately that the next change could carry the same time.
+    fn changed(&self, _folder: &Path) -> Option<SystemTime> {
+        None
+    }
     fn is_file(&self, path: &Path) -> bool;
     fn is_dir(&self, path: &Path) -> bool;
     fn exists(&self, path: &Path) -> bool {

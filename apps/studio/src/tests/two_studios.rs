@@ -167,7 +167,7 @@ impl Running {
         };
         let person = Rc::new(RefCell::new(Studio::new(who, parts, 0.0)));
         let mut hub = Hub::alone(engine.clone());
-        hub.add_window(person.clone(), studio_assembly::copy);
+        hub.add_window(person.clone(), crate::hub::Reads::InPlace);
         hub.rejoin_with(Box::new(move |peer| Ok((join(peer), invite.clone()))));
         Running {
             engine,

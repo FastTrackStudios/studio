@@ -8,6 +8,7 @@ use elsewhere_view::{Known, Line, There, line};
 use launcher_model::RunningOrder;
 use setlist::SetlistId;
 
+use super::account::Ask;
 use super::{Do, Shown, machines};
 use crate::screen::Screen;
 
@@ -42,10 +43,13 @@ pub(crate) fn use_known() -> Memo<Known> {
     let shown = use_shown();
     use_memo(move || {
         let Some(shown) = &*shown.read() else { return Known::default() };
+        let account = shown.home.account.as_ref();
+        let by_code_only = || account.and_then(super::account::by_code_only);
         Known {
+            account: account.and_then(super::account::listed),
             computers: shown.home.known.clone(),
             pairing: shown.pairing.clone(),
-            problem: shown.problem.clone().or_else(|| shown.home.problem.clone()),
+            problem: shown.problem.clone().or_else(|| shown.home.problem.clone()).or_else(by_code_only),
             there: shown.there.clone(),
         }
     })
@@ -63,7 +67,12 @@ pub(crate) fn as_a_set(known: &Known) -> Option<RunningOrder> {
 /// What's pressed there, done.
 pub(crate) fn pressed(asked: elsewhere_view::Do) {
     use elsewhere_view::Do as Asked;
+    // A phone's songs are its own: the account's others don't open them.
+    let account = |ask| Do::Account { ask };
     act(match asked {
+        Asked::SignIn => account(Ask::SignIn { offer: false }),
+        Asked::Confirm => account(Ask::Confirm),
+        Asked::SignOut => account(Ask::SignOut),
         Asked::Pair { code } => Do::Pair { code },
         Asked::Forget { key } => Do::Forget { key },
         Asked::Look { key } => Do::Look { key },

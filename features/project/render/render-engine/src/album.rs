@@ -746,7 +746,7 @@ impl Album {
             report: AlbumReport {
                 setlist,
                 preparing: true,
-                progress: Vec::new(),
+                progress: sources.iter().map(|s| (s.entry, 0)).collect(),
                 ..Default::default()
             },
             prepared: None,
@@ -754,14 +754,6 @@ impl Album {
         let state = self.state.clone();
         let rate = self.rate;
         let worker = std::thread::Builder::new().name("album".into()).spawn(move || {
-            let location = remember.as_ref().and_then(|lookup| lookup());
-            {
-                let mut held = state.lock().unwrap_or_else(PoisonError::into_inner);
-                if held.revision != revision {
-                    return;
-                }
-                held.report.progress = sources.iter().map(|s| (s.entry, 0)).collect();
-            }
             let render = || -> Result<_, String> {
                 let order = sources.iter().map(|s| (s.entry, (s.gap_ms, s.crossfade_ms))).collect::<Vec<_>>();
                 let worker = |source: Source| -> Result<(), String> {
@@ -837,43 +829,48 @@ impl Album {
                 let loudness = prepared.finish(|| false)?;
                 Ok((prepared, loudness))
             };
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(render))
-                .unwrap_or_else(|_| Err("album render stopped unexpectedly".into()));
-            let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
-            if state.revision != revision {
-                return;
-            }
-            state.report.progress.clear();
-            state.report.preparing = false;
-            match result {
-                Ok((prepared, loudness)) => {
-                    state.report.album = Some(loudness);
-                    state.report.duration = prepared.album_end as f64 / f64::from(rate);
-                    state.report.measured = prepared.tracks.iter().map(|t| t.stats.clone()).collect();
-                    state.prepared = Some(Arc::new(prepared));
-                    state.check();
-                    if !state.report.stale
-                        && let (Some(location), Some(lookup)) = (location, remember)
-                    {
-                        let report = state.report.clone();
-                        drop(state);
-                        if lookup().as_ref() == Some(&location) {
-                            measurements::save(&location, &report);
-                        }
-                    }
+            // Where its readings are kept is told by every recording's
+            // contents, minutes of reading: beside the render, not before it.
+            std::thread::scope(|scope| {
+                let looking = scope.spawn(move || (remember.as_ref().and_then(|lookup| lookup()), remember));
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(render))
+                    .unwrap_or_else(|_| Err("album render stopped unexpectedly".into()));
+                let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+                if state.revision != revision {
+                    return;
                 }
-                Err(why) => {
-                    for old in cache {
-                        if !state.cache.iter().any(|c| c.stats.entry == old.stats.entry) {
-                            if let Some(id) = old.stats.entry {
-                                state.report.outdated.push(id);
+                state.report.progress.clear();
+                state.report.preparing = false;
+                match result {
+                    Ok((prepared, loudness)) => {
+                        state.report.album = Some(loudness);
+                        state.report.duration = prepared.album_end as f64 / f64::from(rate);
+                        state.report.measured = prepared.tracks.iter().map(|t| t.stats.clone()).collect();
+                        state.prepared = Some(Arc::new(prepared));
+                        state.check();
+                        if !state.report.stale {
+                            let report = state.report.clone();
+                            drop(state);
+                            if let Ok((Some(location), Some(lookup))) = looking.join()
+                                && lookup().as_ref() == Some(&location)
+                            {
+                                measurements::save(&location, &report);
                             }
-                            state.cache.push(old);
                         }
                     }
-                    state.report.error = Some(why);
+                    Err(why) => {
+                        for old in &cache {
+                            if !state.cache.iter().any(|c| c.stats.entry == old.stats.entry) {
+                                if let Some(id) = old.stats.entry {
+                                    state.report.outdated.push(id);
+                                }
+                                state.cache.push(old.clone());
+                            }
+                        }
+                        state.report.error = Some(why);
+                    }
                 }
-            }
+            });
         });
         if let Err(e) = worker {
             held.report.preparing = false;
@@ -966,6 +963,33 @@ mod tests {
         album.stop().unwrap();
         architect::rt::assert_no_alloc(|| monitor.process(&mut out, 6000));
         assert!(monitor.current.is_none());
+    }
+
+    #[test]
+    fn an_album_is_prepared_and_said_while_its_recordings_are_still_compared() {
+        let (album, _monitor) = album(RATE);
+        let (go, held) = std::sync::mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let looks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let looked = looks.clone();
+        let remember: measurements::Lookup = Box::new(move || {
+            // The test's end lets go of it.
+            let _ = held.lock().unwrap().recv();
+            looked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            None
+        });
+        album
+            .prepare_remembering("set".into(), vec![source(1, 0.6), source(2, 0.3)], None, Some(remember))
+            .unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while album.read().preparing {
+            assert!(std::time::Instant::now() < until, "it waits for the recordings to be compared");
+            std::thread::park_timeout(std::time::Duration::from_millis(1));
+        }
+        let report = album.read();
+        assert_eq!((report.error, report.measured.len()), (None, 2));
+        assert_eq!(looks.load(std::sync::atomic::Ordering::SeqCst), 0, "not compared yet");
+        drop(go);
     }
 
     #[test]

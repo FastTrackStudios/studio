@@ -108,6 +108,8 @@ pub const HEARD: [(Heard, &str); 4] = [
     (Heard::Alone, "Tracks alone (before their folder)"),
 ];
 pub const TAIL: [(bool, &str); 2] = [(true, "Until it has rung out"), (false, "None")];
+/// What the form says in place of the bounds for a bounce ([`Setup::bounce`]).
+pub const ALWAYS_WHOLE: &str = "Entire song, always (for a part of it, choose the master or the stems)";
 pub const OVER: [(Over, &str); 4] = [
     (Over::WholeSong, "Entire song"),
     (Over::TimeSelection, "Time selection"),

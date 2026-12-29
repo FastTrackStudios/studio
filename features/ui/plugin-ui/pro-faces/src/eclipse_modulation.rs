@@ -1,6 +1,6 @@
 //! The modulation effect in Eclipse: the whole window is what the circuit
 //! moves, over time, on its own true scale (a chorus's delay in ms, a
-//! flanger's comb and a wah's filter in Hz, a vibrato's pitch in cents, a
+//! flanger's comb, a phaser's notches and a wah's filter in Hz, a vibrato's pitch in cents, a
 //! tremolo's level in dB), with a light that runs along it where the sound is
 //! now ([`motion`]). At the left, on the same scale, who stands where between
 //! the sides, or what the filter does to each frequency ([`pane`]). The
@@ -25,7 +25,7 @@ use frame::surface::proto::{
     Axis, Binding, Command, Condition, Control, ControlKind, CurveInput, EntryId, InputSource, ParamAddr, PlotRange, PlotStyle, SlotRole,
 };
 use frame::surface::widgets::Builder;
-use modulation::profiles::{CATEGORIES, Category, Character, PROFILES, Profile, profile_index};
+use modulation::profiles::{ADDED_CATEGORIES, CATEGORIES, Category, Character, PROFILES, Profile, circuit, circuit_index, circuits};
 use parameters::{Parameter, ParameterId, Unit};
 
 use modulation::id;
@@ -39,7 +39,9 @@ pub(crate) const LOOK: Theme = Theme::CYAN;
 
 const NS: &str = "modulation";
 const POWER: &str = "modulation/on";
-const PROFILE: &str = "modulation/profile";
+/// The circuit picked, by its number among all of them: the panel's own, for
+/// the two parameters that say it (`effect_panel::modulation::CIRCUIT`).
+const CIRCUIT: &str = "modulation/circuit";
 const SYNC: &str = "modulation/rate_sync";
 /// Whether every circuit is listed.
 const DRAWER: &str = "modulation/drawer";
@@ -129,7 +131,7 @@ pub fn modulation() -> Pro {
     Pro {
         effect: "modulation",
         name: "Modulation",
-        description: "Every part of the modulation effect: its 22 circuits (chorus, flanger, vibrato, tremolo, wah) as they move, the rate in Hz or a note, depth, mix, output, and each circuit's own knobs by what they do.",
+        description: "Every part of the modulation effect: its 24 circuits (chorus, flanger, phaser, vibrato, tremolo, wah) as they move, the rate in Hz or a note, depth, mix, output, and each circuit's own knobs by what they do.",
         schema: effect_schemas::MODULATION_VERSION,
         scene,
         size: (Screen::DESK.w, Screen::DESK.h),
@@ -156,6 +158,16 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     }
     sheet.local("drawer", "Circuits", &["Closed", "Open"]);
     sheet.local_as("pane", Parameter::toggle(ParameterId::name("pane"), "Stereo", true));
+    let last = (circuits().count() - 1) as f64;
+    let picked = Parameter::new(
+        ParameterId::name("circuit"),
+        "Circuit",
+        Unit::Number { decimals: 0 },
+        0.0,
+        last,
+        0.0,
+    );
+    sheet.local_as("circuit", picked.with_steps(last as u32 + 1));
     // How high up the plot the two rings are: the panel's to see to.
     for (at, name) in [(CREST_AT, "The crest's height"), (REST_AT, "The resting height")] {
         let id = at.strip_prefix(NS).and_then(|id| id.strip_prefix('/')).expect("it's the effect's");
@@ -213,7 +225,8 @@ impl Reads {
             CurveInput::param(name, address)
         };
         let mut inputs = vec![
-            CurveInput::param("profile", PROFILE),
+            CurveInput::param("profile", sheet.address(id::PROFILE)),
+            CurveInput::param("added", sheet.address(id::ADDED)),
             CurveInput::param("rate", sheet.address(id::RATE)),
             CurveInput::param("sync", SYNC),
             CurveInput::param("note", sheet.address(id::RATE_NOTE)),
@@ -385,12 +398,17 @@ fn bead(b: &mut Builder<'_>, parent: NodeId, colour: &str, radius: f64, place: i
 }
 
 fn family(name: &str) -> &'static Category {
-    CATEGORIES.iter().find(|c| c.id == name).expect("one of the five")
+    families().find(|c| c.id == name).expect("one of the six")
 }
 
-/// A circuit's place in the contract's list.
+/// Every family, those added since last.
+fn families() -> impl Iterator<Item = &'static Category> {
+    CATEGORIES.iter().chain(ADDED_CATEGORIES)
+}
+
+/// A circuit's number.
 fn place(profile: &str) -> f64 {
-    profile_index(profile).expect("one of the circuits") as f64
+    circuit_index(profile).expect("one of the circuits") as f64
 }
 
 fn places(profiles: &[&str]) -> Vec<f64> {
@@ -399,7 +417,7 @@ fn places(profiles: &[&str]) -> Vec<f64> {
 
 /// One of these circuits is picked.
 fn picked(profiles: &[&str]) -> Condition {
-    Condition::any_of(PROFILE, &places(profiles))
+    Condition::any_of(CIRCUIT, &places(profiles))
 }
 
 /// One of the circuits of these families is.

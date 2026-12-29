@@ -64,6 +64,16 @@ pub(crate) fn draw_with_hub(
     screenset: &str,
     hub: Option<Rc<RefCell<crate::hub::Hub>>>,
 ) -> (headless_window::Headless, Screen) {
+    draw_with_home(studio, screenset, hub, None)
+}
+
+/// As [`draw_with_hub`], with Home's folders: a window that opens songs.
+pub(crate) fn draw_with_home(
+    studio: Rc<RefCell<Studio>>,
+    screenset: &str,
+    hub: Option<Rc<RefCell<crate::hub::Hub>>>,
+    home: Option<Rc<crate::launcher::Places>>,
+) -> (headless_window::Headless, Screen) {
     let size = (1600, 900);
     let slot = Rc::new(RefCell::new(None));
     let platform = Platform {
@@ -79,7 +89,7 @@ pub(crate) fn draw_with_hub(
         themes: None,
         keymaps: None,
         control: None,
-        home: None,
+        home,
     };
     let vdom = VirtualDom::new_with_props(
         Shelled,
@@ -743,7 +753,7 @@ fn track_and_ruler_menus_accept_pointer_edits_and_undo() {
         let at = w.middle(selector).unwrap_or_else(|| panic!("missing {selector}"));
         click_pixel(w, at, time);
     };
-    gesture(&mut window, &screen, vec![right("tcp:1"), release()]);
+    gesture(&mut window, &screen, vec![right("tcp:1@name"), release()]);
     click(&mut window, "[data-track-command=command.duplicate_tracks]", 240.);
     assert_eq!(studio.borrow().project().tracks.all().len(), 3);
     super::common::run(&studio, project::HistoryAction::Undo).unwrap();
@@ -763,7 +773,7 @@ fn track_and_ruler_menus_accept_pointer_edits_and_undo() {
     assert_eq!(region().unwrap().color, Some(0xd66666));
     gesture(&mut window, &screen, vec![press("region:1", 2), release()]);
     click(&mut window, "[data-mark-name=yes]", 820.);
-    window.press("Ctrl+a", 870.);
+    window.press(if cfg!(target_os = "macos") { "Cmd+a" } else { "Ctrl+a" }, 870.);
     for key in ["h", "o", "o", "k", "Enter"] {
         window.key(key, 900.)
     }

@@ -6,6 +6,8 @@ use parameters::{Automated, Normalized, Parameter};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 
+use crate::live::{self, Reader, Watch};
+
 const DEFAULTS: [f64; 6] = [0.0, -1.0, 100.0, 0.0, 1.0, 0.0];
 
 #[architect::processor(name = "master-limiter")]
@@ -19,18 +21,25 @@ pub struct MasterLimiter {
     automated: Automated,
     left: Vec<f64>,
     right: Vec<f64>,
+    /// What its panel draws, while one is open.
+    #[control]
+    shown: Reader,
+    watch: Watch,
 }
 
 impl MasterLimiter {
     #[must_use]
     #[allow(clippy::new_ret_no_self)]
     pub fn new(rate: SampleRate, max_frames: u32) -> (MasterLimiterController, MasterLimiterProcessor) {
+        let (watch, shown) = live::watch(f64::from(rate.hz()));
         Self::pair(
             limiter::master_parameters(),
             Box::new(Master::new(f64::from(rate.hz()))),
             Automated::new(limiter::master_parameters()),
             vec![0.0; max_frames as usize],
             vec![0.0; max_frames as usize],
+            shown,
+            watch,
         )
     }
 }
@@ -45,6 +54,12 @@ impl MasterLimiterController {
             }
         }
         self.set_values(next);
+    }
+
+    /// What its panel reads while it is open.
+    #[must_use]
+    pub fn reader(&self) -> Reader {
+        self.shown.lock().clone()
     }
 }
 
@@ -88,7 +103,11 @@ impl Processor for MasterLimiterProcessor {
                 *to = f64::from(*from);
             }
         }
+        let driven = self.watch.before([&*left, &*right], values[0]);
         self.engine.process(left, right, values);
+        if let Some(driven) = driven {
+            self.watch.after(driven, [&*left, &*right], self.engine.reduction_db());
+        }
         for (channel, buf) in [left, right].into_iter().enumerate().take(out.channels()) {
             for (to, from) in out.channel_mut(channel).iter_mut().zip(buf) {
                 *to = *from as f32;
