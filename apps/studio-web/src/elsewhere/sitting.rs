@@ -99,8 +99,8 @@ struct Taken {
 /// Which song there.
 #[derive(Clone)]
 enum Which {
-    /// The one that's open.
-    Open,
+    /// Join the song being shown. A list row also names the song it expects.
+    Open(Option<u64>),
     /// One it offers, or a copy of it.
     Offered(u64, bool),
     New(String, Option<f64>),
@@ -178,8 +178,8 @@ impl Sitting {
         if let Some(key) = storage().filter(|_| at_it).and_then(|storage| storage.get_item(SAT_AT).ok()?) {
             let again = Rc::clone(&sitting);
             spawn_forever(async move {
-                if again.look(&key).await.is_ok() {
-                    let done = again.enter(Which::Open).await;
+                if again.look(&key, None).await.is_ok() {
+                    let done = again.enter(Which::Open(None)).await;
                     if done.is_err() {
                         // Not at every load: its songs are listed.
                         remember(None);
@@ -261,13 +261,13 @@ impl Sitting {
                     return self.say(Ok(()));
                 }
                 spawn_forever(async move {
-                    let looked = sitting.look(&key).await;
+                    let looked = sitting.look(&key, None).await;
                     sitting.say(looked);
                 });
             }
             Do::Open { project, copy } => self.go(Which::Offered(project, copy)),
             Do::New { name, bpm } => self.go(Which::New(name, bpm)),
-            Do::Join => self.go(Which::Open),
+            Do::Join => self.go(Which::Open(None)),
             Do::Back => {
                 self.leave_if(|_| true);
                 self.say(Ok(()));
@@ -294,7 +294,7 @@ impl Sitting {
     }
 
     /// Call the computer `key`, and ask what it has once it answers.
-    async fn look(&self, key: &str) -> Result<(), String> {
+    async fn look(&self, key: &str, pressed: Option<Visit>) -> Result<(), String> {
         let at = match self.at().filter(|at| at.key == key) {
             Some(at) => at,
             None => {
@@ -302,7 +302,10 @@ impl Sitting {
                 let name = machine.ok_or("this browser isn't paired with that computer")?.name;
                 self.now.borrow_mut().calls = Some((key.into(), name.clone()));
                 self.tell();
-                let visit = self.here.visit(key).await;
+                let visit = match pressed {
+                    Some(visit) => Ok(visit),
+                    None => self.here.visit(key).await,
+                };
                 self.now.borrow_mut().calls = None;
                 let visit = Rc::new(visit?);
                 self.leave_if(|_| true);
@@ -318,7 +321,11 @@ impl Sitting {
                 at
             }
         };
+        let until = crate::show::now_ms() + 15_000.0;
         while self.at().is_some_and(|now| Rc::ptr_eq(&now, &at)) {
+            if crate::show::now_ms() > until {
+                return Err(format!("{} is offline", at.name));
+            }
             match at.visit.way() {
                 Desk::Trying => after(Duration::from_millis(50)).await,
                 Desk::NotLetIn => return Err(format!("{} doesn't let this browser in: pair them again there", at.name)),
@@ -357,7 +364,7 @@ impl Sitting {
                     .map(|project| project.name.clone())
             };
             match &which {
-                Which::Open => now.open.project.clone().map(|(_, name)| name),
+                Which::Open(_) => now.open.project.clone().map(|(_, name)| name),
                 Which::Offered(id, _) => named(*id),
                 Which::New(name, _) => Some(if name.is_empty() { "a new song".to_owned() } else { name.clone() }),
             }
@@ -378,13 +385,13 @@ impl Sitting {
     async fn entered(&self, at: &Rc<Computer>, which: Which) -> Result<(), String> {
         // One opened where none was is where it was left there.
         let before = at.now.borrow().open.project.clone();
-        let asked = !matches!(which, Which::Open);
+        let asked = !matches!(which, Which::Open(_));
         let is_new = matches!(which, Which::New(..));
         let open = match which {
             Which::Offered(project, copy) => opened_there(at, project, copy).await?,
             Which::New(name, bpm) => at.visit.new_song(name, bpm).await?,
             // What it has open is among the first things it says.
-            Which::Open => {
+            Which::Open(expected) => {
                 let until = crate::show::now_ms() + 5_000.0;
                 // Not waited for once it has said that none is.
                 let may_come = || {
@@ -395,7 +402,7 @@ impl Sitting {
                 while may_come() && crate::show::now_ms() < until {
                     after(Duration::from_millis(50)).await;
                 }
-                at.now.borrow().open.clone()
+                at.now.borrow().open.clone().for_join(expected)?
             }
         };
         if open.project.is_none() {
@@ -821,5 +828,102 @@ impl Computer {
             rates_differ: sound.cannot.then_some((sound.rate, 0)),
             converted: None,
         }
+    }
+}
+
+impl Sitting {
+    pub fn use_library(self: &Rc<Self>) {
+        use elsewhere_view::Library;
+        const SAVED: &str = "fts-other-sessions";
+        let store = || web_sys::window()?.local_storage().ok()?;
+        let mut cache = use_signal(|| {
+            store()
+                .and_then(|s| s.get_item(SAVED).ok()?)
+                .and_then(|s| serde_json::from_str::<Library>(&s).ok())
+                .unwrap_or_default()
+        });
+        let known = self.signals.known;
+        let mut pending = use_signal(|| None::<(String, u64)>);
+        let list = use_memo(move || cache.read().list(&known.read(), pending.read().as_ref()));
+        let browse = self.here.clone();
+        use_future(move || {
+            let browse = browse.clone();
+            async move {
+                loop {
+                    let mut next = cache.peek().clone();
+                    next.retain(&known.peek());
+                    if *cache.peek() != next {
+                        cache.set(next.clone());
+                    }
+                    for machine in browse.known() {
+                        match browse.library(&machine.key).await {
+                            Err(studio_web_assembly::elsewhere::AskError::Refused(_)) => next.refused(&machine.key),
+                            result => next.heard(&machine.key, result.ok()),
+                        }
+                        next.retain(&known.peek());
+                        if *cache.peek() != next {
+                            cache.set(next.clone());
+                        }
+                    }
+                    if let (Some(store), Ok(text)) = (store(), serde_json::to_string(&next)) {
+                        _ = store.set_item(SAVED, &text);
+                    }
+                    after(Duration::from_secs(30)).await;
+                }
+            }
+        });
+        let sitting = self.clone();
+        let connect = use_callback(move |(key, project, which): (String, u64, Which)| {
+            if pending.peek().is_some() {
+                return;
+            }
+            pending.set(Some((key.clone(), project)));
+            let sitting = sitting.clone();
+            let pressed = if let Some(at) = sitting.at().filter(|at| at.key == key) {
+                at.visit.pressed(at.rate.get().map_or(LIKELY, |rate| rate.hz()));
+                None
+            } else {
+                sitting.here.pressed(&key, LIKELY)
+            };
+            spawn(async move {
+                let result = match sitting.look(&key, pressed).await {
+                    Ok(()) if sitting.at().is_some_and(|at| at.key == key) => sitting.enter(which).await,
+                    Ok(()) => Ok(()),
+                    Err(why) => Err(why),
+                };
+                pending.set(None);
+                sitting.say(result);
+            });
+        });
+        let settings = self.clone();
+        let back = self.clone();
+        let there = self.signals.there;
+        use_context_provider(|| launcher_view::OtherSessions {
+            create_here: false,
+            set: elsewhere_view::SET,
+            settings: Callback::new(move |()| {
+                let settings = settings.clone();
+                rsx! { elsewhere_view::Computers { known, apart: crate::browser::on_home_screen(), on: move |asked| settings.act(asked) } }
+            }),
+            list,
+            open: Callback::new(move |device: launcher_model::OnDevice| {
+                let which = if device.open {
+                    Which::Open(Some(device.project))
+                } else {
+                    Which::Offered(device.project, false)
+                };
+                connect.call((device.key, device.project, which));
+            }),
+            copy: Callback::new(move |device: launcher_model::OnDevice| {
+                connect.call((device.key, device.project, Which::Offered(device.project, true)))
+            }),
+            new: Callback::new(move |(key, name, bpm)| connect.call((key, 0, Which::New(name, Some(bpm))))),
+            leave: Callback::new(move |()| back.act(Do::Back)),
+            pause: Callback::new(move |()| {
+                if let Some(at) = there.peek().as_ref() {
+                    _ = at.song.borrow_mut().execute(TransportAction::Stop.into(), crate::show::now_ms());
+                }
+            }),
+        });
     }
 }

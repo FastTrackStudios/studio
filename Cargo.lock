@@ -8481,6 +8481,8 @@ dependencies = [
  "carrier",
  "dioxus",
  "home-machine",
+ "launcher-model",
+ "launcher-view",
  "media",
  "mixer",
  "project",
