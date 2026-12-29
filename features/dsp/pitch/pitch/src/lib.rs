@@ -105,6 +105,22 @@ pub fn parameters() -> Vec<Parameter> {
     ]
 }
 
+/// The interval `engine` plays when it is asked for `semitones`: most play
+/// it as it is, some the octave it is nearest to, two of them only down.
+#[must_use]
+pub fn plays(engine: Algorithm, semitones: f64) -> f64 {
+    match engine {
+        Algorithm::PolyOctave if semitones <= -18.0 => -24.0,
+        Algorithm::PolyOctave if semitones < 0.0 => -12.0,
+        Algorithm::PolyOctave if semitones < 18.0 => 12.0,
+        Algorithm::PolyOctave => 24.0,
+        Algorithm::FreqDivider | Algorithm::Pll if semitones < -18.0 => -24.0,
+        Algorithm::FreqDivider | Algorithm::Pll if semitones < -6.0 => -12.0,
+        Algorithm::FreqDivider | Algorithm::Pll => 0.0,
+        _ => semitones.clamp(-MAX_SEMITONES, MAX_SEMITONES),
+    }
+}
+
 /// Which pitch shifting algorithm to use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Algorithm {

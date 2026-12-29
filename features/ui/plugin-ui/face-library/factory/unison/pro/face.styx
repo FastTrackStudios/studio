@@ -6,12 +6,17 @@ name "Unison"
 version 1.0.0
 author FastTrackStudios
 license CC-BY-4.0
-description "Every part of the unison: two to eight voices detuned across ±Detune cents, spread across the stereo field and each a little later than the last, the engine they shift with, the dry, the voices' mix and the output."
+description "Every part of the unison: how many voices, how far each is from the middle and out of tune, how much later they come, and the sound before and after them."
 kind pro
 effect unison
 schema 1
 document face.frame
-size (1200 540)
+size (1040 660)
+
+sizes (
+    {place tablet, document tablet.frame, size (1180 820)}
+    {place strip, document strip.frame, size (94 96)}
+)
 
 controls {
     "unison/on" {
@@ -20,25 +25,17 @@ controls {
         default 1
         bypass true
     }
-    "unison/algo" {
-        label "Engine"
-        range (0 2)
-        default 0
-        labels ("PSOLA" "WSOLA" "Granular")
-        writes ({param algo})
+    "unison/detune" {
+        label "Detune"
+        range (0 50)
+        default 12
+        writes ({param detune})
     }
     "unison/voices" {
         label "Voices"
         range (2 8)
         default 2
         writes ({param voices})
-    }
-    "unison/detune" {
-        label "Detune"
-        range (0 50)
-        default 12
-        unit "ct"
-        writes ({param detune})
     }
     "unison/spread" {
         label "Spread"
@@ -53,6 +50,13 @@ controls {
         default 18
         unit "ms"
         writes ({param delay})
+    }
+    "unison/algo" {
+        label "Engine"
+        range (0 2)
+        default 0
+        labels ("PSOLA" "WSOLA" "Granular")
+        writes ({param algo})
     }
     "unison/dry" {
         label "Dry"
@@ -78,6 +82,7 @@ controls {
 }
 
 meters {
-    "unison/in" input
+    "unison/before" spectrum_input
+    "unison/after" spectrum
     "unison/out" output
 }

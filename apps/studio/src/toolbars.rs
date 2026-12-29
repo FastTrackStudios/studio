@@ -538,20 +538,11 @@ fn WidgetHere(widget: Widget, screen: crate::screen::ScreenHandle) -> Element {
         Widget::NewTrackBelow => {
             let adding = screen.0;
             return rsx! {
-                document::Style { ".fts-new-track:hover {{ border-color: #6b7079; border-style: solid; background: #24262b; }}" }
-                div {
-                    "data-toolbar-widget": "{widget:?}",
-                    title: "New track",
-                    class: "fts-new-track",
-                    style: "flex:none; width:26px; height:26px; display:flex; align-items:center; justify-content:center; border-radius:7px; \
-                            border:1px dashed #3a3c42; background:transparent; cursor:pointer;",
-                    onclick: move |_| {
+                timeline_view::NewTrackBelow {
+                    on_press: move |()| {
                         let edit = timeline_view_model::gesture::add_track(&adding.project.peek());
                         adding.run(edit);
                     },
-                    svg { width: "14", height: "14", view_box: "0 0 16 16", style: "width:14px; height:14px;",
-                        path { d: "M8 3v10M3 8h10", fill: "none", stroke: "#9ca0a8", stroke_width: "1.8", stroke_linecap: "round" }
-                    }
                 }
             };
         }

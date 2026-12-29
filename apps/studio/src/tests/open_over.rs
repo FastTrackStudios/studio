@@ -4,7 +4,7 @@
 //! is open, and after it the same key deletes the clip.
 
 use super::common::Room;
-use super::strip_lists::{mixing_over, press_by_mouse, settle};
+use super::strip_lists::{press_by_mouse, settle, shown_over};
 use super::toolbars::drawn::click;
 
 use std::{cell::RefCell, rc::Rc};
@@ -34,8 +34,8 @@ const EDITS: [&str; 9] = [
     "ctrl+Backspace",
 ];
 
-/// Two tracks with a clip each, the first copied and picked, the pointer's
-/// last press on it.
+/// The arrangement over the mixer, two tracks with a clip each, the first
+/// copied and picked, the pointer's last press on it.
 fn picked() -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
     let song = ProjectState::from_parts(
         [Track::new(TrackId(1), "Kick"), Track::new(TrackId(2), "Verb")],
@@ -44,7 +44,7 @@ fn picked() -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
             item::Item::new(ItemId(11), TrackId(2), "audio", 1.0, 2.0),
         ],
     );
-    let (room, cody, mut window, screen) = mixing_over(song, (1600, 1100));
+    let (room, cody, mut window, screen) = shown_over(song, (1600, 1100), "Edit");
     press_by_mouse(&mut window, &screen, "item:10", 100.0);
     assert_eq!(clips(&cody).1, [CLIP], "picked");
     window.press("ctrl+c", 250.0);
