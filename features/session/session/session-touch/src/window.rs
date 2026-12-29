@@ -131,8 +131,10 @@ fn Held(
     let songs = use_signal(|| {
         ["Steady Ground", "Paper Boats", "Harbor Lights"]
             .map(|title| SetSong {
+                entry: (title.into(), 1),
                 title: title.into(),
                 key: "C".into(),
+                hue: 219,
             })
             .to_vec()
     });
@@ -276,6 +278,8 @@ fn drawn(props: HeldProps) -> Headless {
     let size = props.size;
     let mut window = Headless::new(VirtualDom::new_with_props(Held, props), size, 0.0);
     window.settle(0.0);
+    window.settle(40.0);
+    // Its letters have come.
     window.settle(50.0);
     window
 }
@@ -349,6 +353,7 @@ fn far(cut: bool) -> Far {
         heard: !cut,
         asks: false,
         closed: None,
+        ..Far::default()
     }
 }
 
@@ -435,19 +440,20 @@ fn while_the_line_is_down_every_page_says_so_and_nothing_pressed_is_made() {
     let pressed = |far: Far| {
         NOW.with_borrow_mut(|now| now.1.clear());
         let mut window = opened_far(Page::Tracks, false, Some(far));
-        // The button's own colour, beside its letter.
-        let looks = |window: &mut Headless| {
+        // The banner and the glow behind a translucent button can move.
+        // Only a lit mute turns the background red.
+        let muted = |window: &mut Headless| {
             let (x, y) = window.middle(mute).expect("a mute");
             let picture = window.pixels();
             let at = 4 * (y as usize * picture.width as usize + x as usize - 16);
-            picture.rgba[at..at + 3].to_vec()
+            picture.rgba[at].saturating_sub(picture.rgba[at + 1]) > 50
         };
-        let before = looks(&mut window);
+        let before = muted(&mut window);
         let at = window.middle(mute).expect("a mute");
         window.down(at, 60.0);
         window.up(at, 70.0);
         window.settle(100.0);
-        (NOW.with_borrow(|now| now.1.len()), looks(&mut window) != before)
+        (NOW.with_borrow(|now| now.1.len()), muted(&mut window) != before)
     };
     assert_eq!(pressed(far(false)), (1, true));
     assert_eq!(pressed(far(true)), (0, false), "not made, and not shown as if it were");
@@ -459,6 +465,17 @@ fn while_the_line_is_down_every_page_says_so_and_nothing_pressed_is_made() {
     assert_eq!(pressed(late.clone()), (1, true), "the line is up");
     let window = opened_far(Page::Tracks, false, Some(late));
     assert!(window.find("[data-touch-cut]").is_none() && window.find("[data-touch-line]").is_some());
+}
+
+#[test]
+fn a_slow_link_is_shown_while_the_song_can_still_be_heard() {
+    let slow = Far {
+        delay_ms: Some(1500),
+        ..far(false)
+    };
+    let window = opened_far(Page::Play, false, Some(slow));
+    assert!(window.find("[data-touch-line=weak]").is_some());
+    assert!(window.find("[data-touch-cut]").is_none());
 }
 
 #[test]
@@ -835,7 +852,7 @@ fn an_upright_fader_goes_with_the_finger_and_twice_pressed_to_nought() {
         window.move_to((x, y + by), true, 10.0);
     }
     window.up((x, y + 90.0), 20.0);
-    let way = f64::from(high) - 26.0;
+    let way = f64::from(high) - 24.0;
     let went = mixer_view_model::fader::position(first.gain) - mixer_view_model::fader::position(gain());
     assert!((went * way - 78.0).abs() < 3.0, "as far as the finger: {} px", went * way);
     for at in [1_000.0, 1_150.0] {
@@ -894,16 +911,32 @@ fn a_group_stays_open_while_an_effect_in_it_is_looked_at() {
 }
 
 #[test]
+fn two_quick_jumps_use_the_position_shown_before_the_sound_returns() {
+    let mut window = opened_far(Page::Play, false, Some(far(false)));
+    NOW.with_borrow_mut(|now| now.1.clear());
+    tap(&mut window, "[data-touch=forward]", 0.0);
+    tap(&mut window, "[data-touch=forward]", 100.0);
+    let jumps = sought();
+    assert_eq!(jumps.len(), 2);
+    assert!(jumps[1] > jumps[0], "{jumps:?}");
+}
+
+#[test]
 fn a_song_elsewhere_stands_where_the_finger_let_go_until_its_heard_there() {
     let mut window = opened_far(Page::Play, false, Some(far(false)));
-    let line = |window: &Headless| window.find("[data-touch-through]").expect("the line").0;
+    let line = |window: &Headless| {
+        let (x, _, played, _) = window.find("[data-touch-played]").expect("the line");
+        x + played
+    };
     let (left, y, wide, high) = window.find("[data-touch-progress]").expect("the song");
     let (y, was) = (y + high / 2.0, line(&window));
     window.down((left + 0.3 * wide, y), 0.0);
     for n in 1..=5_u8 {
         window.move_to((left + (0.3 + 0.08 * f32::from(n)) * wide, y), true, 10.0);
     }
-    window.up((left + 0.7 * wide, y), 20.0);
+    // In a section, not at its start.
+    window.move_to((left + 0.75 * wide, y), true, 15.0);
+    window.up((left + 0.75 * wide, y), 20.0);
     window.settle(40.0);
     let stands = line(&window);
     assert!(stands > was + 0.3 * wide, "{was} {stands}");
@@ -1023,7 +1056,7 @@ fn a_second_finger_leaves_the_song_where_it_is() {
 fn the_strips_scroll_sideways_and_the_master_stays() {
     let mut window = opened(Page::Mix, false);
     let master = window.find("[data-touch-master]").expect("the master");
-    assert!((master.0 + master.2 - PHONE.0 as f32).abs() < 1.0, "at the right: {master:?}");
+    assert!((master.0 + master.2 + 8.0 - PHONE.0 as f32).abs() < 1.0, "at the right: {master:?}");
     // A group's tracks come out beside it.
     let columns = |window: &Headless, name: &str| window.find(&format!("[data-touch-strip={name}]")).map(|at| at.0);
     assert!(columns(&window, "Kick").is_none());
@@ -1044,7 +1077,8 @@ fn the_strips_scroll_sideways_and_the_master_stays() {
     }
     window.up((x - 110.0, y - 22.0), 600.0);
     window.settle(620.0);
-    assert!(columns(&window, "Kick").expect("still there") < kick - 40.0, "it scrolled");
+    let stood = kick + 2.0 * (kick - group);
+    assert!(columns(&window, "Overheads").expect("still there") < stood - 40.0, "it scrolled");
     assert_eq!(NOW.with_borrow(|now| now.1.len()), 0, "and no fader moved");
     assert_eq!(window.find("[data-touch-master]"), Some(master));
 }

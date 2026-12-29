@@ -62,6 +62,8 @@ pub fn set_songs(order: &RunningOrder) -> Vec<SetSong> {
         .iter()
         .map(|row| SetSong {
             title: row.title.clone(),
+            hue: launcher_view::cover_hue(&row.title),
+            entry: (order.id.0.clone(), row.entry.0),
             key: key(&row.what),
         })
         .collect()
@@ -407,6 +409,8 @@ pub fn TouchedSession(
         let known = known.read();
         let there = known.there.as_ref()?;
         Some(session_touch::Far {
+            project: there.open_id.map(|id| (there.key.clone(), id)),
+            delay_ms: there.delay_ms,
             name: there.name.clone(),
             says: there.mark(),
             cut: there.is_cut_off(),

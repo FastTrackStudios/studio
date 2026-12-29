@@ -10,6 +10,9 @@ use crate::Touch;
 /// The other computer, and the line to it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Far {
+    /// The machine and its open project. Remote sets all have just one row.
+    pub project: Option<(String, u64)>,
+    pub delay_ms: Option<u64>,
     pub name: String,
     /// The line in a word or two, beside the song's name.
     pub says: String,

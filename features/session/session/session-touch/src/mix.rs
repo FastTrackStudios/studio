@@ -220,6 +220,53 @@ pub fn meter(levels: &Levels) -> f64 {
     }
 }
 
+/// What was under the thumb before opening FX. Each scroll area has its
+/// own offset so the master and the adjacent pane stay put.
+#[derive(Clone, Copy)]
+pub(crate) struct Scroll {
+    pub strips: Signal<f64>,
+    top: Signal<f64>,
+    inside: Signal<f64>,
+}
+
+pub(crate) fn use_scroll() -> Scroll {
+    Scroll {
+        strips: use_signal(|| 0.0),
+        top: use_signal(|| 0.0),
+        inside: use_signal(|| 0.0),
+    }
+}
+
+impl Scroll {
+    pub fn clear(mut self) {
+        self.strips.set(0.0);
+        self.top.set(0.0);
+        self.inside.set(0.0);
+    }
+}
+
+#[component]
+pub(crate) fn Scrolled(mut offset: Signal<f64>, #[props(default)] across: bool, children: Element) -> Element {
+    rsx! {
+        div {
+            class: if across { "strips" } else { "st-scroll" },
+            onscroll: move |event| offset.set(if across { event.scroll_left() } else { event.scroll_top() }),
+            onmounted: move |event| {
+                let at = *offset.peek();
+                async move {
+                    if at > 0.0 {
+                        use dioxus::html::geometry::PixelsVector2D;
+                        let to = if across { PixelsVector2D::new(at, 0.0) } else { PixelsVector2D::new(0.0, at) };
+                        // Hosts without programmatic scroll open at the beginning.
+                        let _ = event.scroll(to, ScrollBehavior::Instant).await;
+                    }
+                }
+            },
+            {children}
+        }
+    }
+}
+
 /// A finger on a fader.
 #[derive(Debug, Clone, PartialEq)]
 struct Held {
@@ -271,6 +318,7 @@ pub(crate) fn use_opened() -> Opened {
 pub fn MixerPage(width: f64, wide: bool) -> Element {
     let touch = use_context::<Touch>();
     let Opened { mut group, .. } = use_context();
+    let scroll = use_context::<Scroll>();
     let hand = Hand {
         held: use_signal(|| None),
         tapped: use_signal(|| None),
@@ -389,25 +437,29 @@ pub fn MixerPage(width: f64, wide: bool) -> Element {
             onpointerleave: move |event| if leaves(&event) { let_go(&event, false) },
             if wide && here().0.is_some() {
                 div { class: "st-two even",
-                    div { class: "st-pane", div { class: "st-scroll",
-                        Rows { rows: top(), open: here().0, width: fader(pane(1.0 / 2.25)), on_into: move |id| group.set(Some(id)) }
+                    div { class: "st-pane", Scrolled { offset: scroll.top,
+                        Rows { rows: top(), open: here().0, width: fader(pane(0.5)), on_into: move |id| group.set(Some(id)) }
                     } }
                     div { class: "st-pane",
                         // A folder in the folder: back out of it.
                         if above().is_some() && let Some(name) = name() { Up { name, on_up: move |()| group.set(above()) } }
-                        div { class: "st-scroll",
-                            Rows { rows: inside(), open: None, width: fader(pane(1.25 / 2.25)), on_into: move |id| group.set(Some(id)) }
+                        for folder in [here().0] {
+                            Scrolled { key: "{folder:?}", offset: scroll.inside,
+                                Rows { rows: inside(), open: None, width: fader(pane(0.5)), on_into: move |id| group.set(Some(id)) }
+                            }
                         }
                     }
                 }
             } else {
                 if let Some(name) = name() { Up { name, on_up: move |()| group.set(above()) } }
-                div { class: "st-scroll",
-                    Rows { rows: if here().0.is_some() { inside() } else { top() }, open: None, width: fader(whole), on_into: move |id| group.set(Some(id)) }
+                for folder in [here().0] {
+                    Scrolled { key: "{folder:?}", offset: if folder.is_some() { scroll.inside } else { scroll.top },
+                        Rows { rows: if folder.is_some() { inside() } else { top() }, open: None, width: fader(whole), on_into: move |id| group.set(Some(id)) }
+                    }
                 }
             }
             if let Some(row) = foot() {
-                div { class: "st-master", "data-touch-master": "", FaderRow { row, width: fader(whole), own: true } }
+                div { class: "st-master", "data-touch-master": "", FaderRow { row, width: fader(whole) + keys + 6.0, own: true } }
             }
         }
     }
@@ -469,6 +521,9 @@ fn FaderRow(
     let frame = use_context::<Frame>();
     let mut shows = frame.shows;
     let into = if own { None } else { bus() };
+    // Width changes with rotation, opening a folder and the master's
+    // shorter row of keys. Freeze the rendered width for this gesture.
+    let mut measured = use_signal(|| None);
     let at = fader::position(row.gain);
     let id = row.id;
     let level = use_memo(use_reactive!(|id| {
@@ -501,6 +556,11 @@ fn FaderRow(
                 role: "slider",
                 aria_label: "{row.name}",
                 aria_valuetext: "{db_label(row.gain)} dB",
+                onresize: move |event| {
+                    if let Ok(size) = event.get_content_box_size() && size.width > 0.0 {
+                        measured.set(Some(size.width));
+                    }
+                },
                 onpointerdown: {
                     let row = row.clone();
                     move |event: PointerEvent| {
@@ -508,7 +568,7 @@ fn FaderRow(
                             return;
                         }
                         let from = event.client_coordinates();
-                        held.set(Some(Held { pointer: event.pointer_id(), row: row.clone(), from: at, x: from.x, y: from.y, width, moving: false }));
+                        held.set(Some(Held { pointer: event.pointer_id(), row: row.clone(), from: at, x: from.x, y: from.y, width: measured.peek().unwrap_or(width), moving: false }));
                     }
                 },
                 div { class: "st-level", style: "transform:scaleX({at})" }

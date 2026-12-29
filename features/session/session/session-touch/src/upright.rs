@@ -23,7 +23,7 @@ use crate::sheet::Showing;
 use crate::strip::effect_count;
 
 /// The cap's height: a fader's way is this much shorter than its slot.
-const CAP: f64 = 26.0;
+const CAP: f64 = 24.0;
 
 /// A strip's place among the others.
 #[derive(Debug, Clone, PartialEq)]
@@ -90,6 +90,7 @@ impl Hand {
 pub fn MixPage() -> Element {
     let touch = use_context::<Touch>();
     let Into(bus) = use_context();
+    let scroll = use_context::<crate::mix::Scroll>();
     let Opened { strips: mut open, .. } = use_context();
     let hand = Hand {
         held: use_signal(|| None),
@@ -114,7 +115,7 @@ pub fn MixPage() -> Element {
                 .map(row_of),
             None => Some(Row {
                 name: "Master".to_owned(),
-                colour: "#2e9bff".to_owned(),
+                colour: "#fff".to_owned(),
                 ..row_of(&master(&project))
             }),
         }
@@ -176,7 +177,7 @@ pub fn MixPage() -> Element {
             onpointerup: move |event| let_go(&event, true),
             onpointercancel: move |event| let_go(&event, false),
             onpointerleave: move |event| if leaves(&event) { let_go(&event, false) },
-            div { class: "strips",
+            crate::mix::Scrolled { offset: scroll.strips, across: true,
                 for Column { row, depth } in shown() {
                     Upright {
                         key: "{row.id:?}",
@@ -209,6 +210,19 @@ fn sent(project: &ProjectState, row: &Row, bus: Option<TrackId>) -> Row {
         send: made.or(row.send),
         ..row.clone()
     }
+}
+
+/// Keep the distinguishing end of a track name even on renderers that
+/// clip text without drawing the CSS ellipsis.
+pub(crate) fn label(name: &str, room: usize) -> String {
+    let count = name.chars().count();
+    if count <= room {
+        return name.to_owned();
+    }
+    let tail = room / 2;
+    let front = name.chars().take(room - tail - 1).collect::<String>();
+    let end = name.chars().skip(count - tail).collect::<String>();
+    format!("{front}…{end}")
 }
 
 /// One strip. `own`: its own level though a bus is mixed (the bus's, last).
@@ -248,16 +262,13 @@ fn Upright(
         div { class: "strip", class: if depth > 0 { "in" }, class: if open { "open" }, class: if muted || !row.heard { "off" }, style: "--c:{row.colour}", "data-touch-strip": "{row.name}",
             if let Some((on_open, track)) = group {
                 button { class: "name", "data-touch-into": "", aria_expanded: "{open}", aria_label: "The tracks in {row.name}", onclick: move |_| on_open.call(track),
-                    span { "{row.name}" }
+                    span { {label(&row.name, 7)} }
                     Icon { name: if open { I::Out } else { I::Into }, size: 14 }
                 }
             } else {
-                div { class: "name", span { "{row.name}" } }
+                div { class: "name", title: "{row.name}", span { {label(&row.name, 8)} } }
             }
-            button { class: "st-key fx", "data-touch": "effects", aria_label: "{row.name}: effects", onclick: move |_| frame.open_fx(id),
-                "FX"
-                if effects() > 0 { i { class: "num", "{effects}" } }
-            }
+            span { class: "db num", "{db_label(row.gain)}" }
             div { class: "slot", "data-touch-fader": "{db_label(row.gain)}", "data-pointer-capture": "", role: "slider", aria_label: "{row.name}", aria_orientation: "vertical", aria_valuetext: "{db_label(row.gain)} dB",
                 onmounted: move |event| if own { slot.set(Some(event.data())) },
                 onpointerdown: {
@@ -275,18 +286,18 @@ fn Upright(
                     b { style: "bottom:{at * 100.0}%" }
                 }
             }
-            span { class: "db num", "{db_label(row.gain)}" }
             div { class: "st-keys",
+                button { class: "st-key fx", class: if effects() == 0 { "none" }, "data-touch": "effects", aria_label: "{row.name}: effects", onclick: move |_| frame.open_fx(id), "FX" }
                 button { class: "st-key m", "data-touch": "mute", aria_label: "Mute {row.name}", aria_pressed: "{muted}",
                     onclick: { let row = row.clone(); move |_| asked(asks_mute(&row, into.is_some())) },
-                    "M"
+                    i { "M" }
                 }
                 if chooses() {
                     button { class: "st-key", "data-touch": "buses", aria_label: "What the levels go into", onclick: move |_| shows.set(Some(Showing::Buses)), Icon { name: I::Buses, size: 20 } }
                 } else if track_of(id).is_some() {
                     button { class: "st-key s", "data-touch": "solo", aria_label: "Solo {row.name}", aria_pressed: "{soloed}",
                         onclick: { let row = row.clone(); move |_| asked(asks_solo(&row)) },
-                        "S"
+                        i { "S" }
                     }
                 }
             }

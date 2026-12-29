@@ -11,11 +11,15 @@ kind = "ui"
 
 [dependencies]
 dioxus.workspace = true
+# The pages' letters, in their style sheet.
+base64.workspace = true
 # What the pages draw, and the edits they ask for.
 project.workspace = true
 timeline-view-model.workspace = true
 mixer-view-model.workspace = true
 progress-view-model.workspace = true
+# The mix's wave, gliding by.
+mix-wave.workspace = true
 mixer.workspace = true
 routing.workspace = true
 track.workspace = true

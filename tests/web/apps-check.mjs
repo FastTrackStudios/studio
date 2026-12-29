@@ -653,15 +653,19 @@ async function run() {
       const small = await js(`[...document.querySelectorAll(".st button")].filter((b) => !b.closest(".st-arr, .st-extra")).map((b) => [b.getBoundingClientRect(), b]).filter(([r]) => r.width && (r.width < 44 || r.height < 43)).map(([r, b]) => (b.dataset.touch ?? b.className) + " " + Math.round(r.width) + "x" + Math.round(r.height))`);
       check(`${tag}: ${tab}'s buttons are a thumb's`, small.length === 0, small.slice(0, 5).join(", "));
     };
-    const bar = () => js(`document.querySelector("[data-touch-bar]")?.textContent`);
+    const at = `document.querySelector("[data-touch=position]")?.textContent`;
     const tap = (what) => js(`document.querySelector(${JSON.stringify(what)})?.click()`);
     await go("Play", "[data-session-touch=Play] [data-touch-section]");
     const names = await js(`[...document.querySelectorAll("[data-touch-section]")].map((b) => b.dataset.touchSection)`);
     const last = await js(`(() => { const all = [...document.querySelectorAll("[data-touch-section]")]; const b = all[Math.min(2, all.length - 1)]; b.click(); return b.dataset.touchSection; })()`);
     check(`${tag}: a section pressed is the one now`, (await until(`document.querySelector("[data-touch-now]")?.dataset.touchNow === ${JSON.stringify(last)}`, 5000)) === true, names.join(" · "));
-    const stopped = await bar();
+    // Once it's there, not on its way.
+    await wait(300);
+    const stopped = await js(at);
     await tap("[data-touch=play]");
-    check(`${tag}: Play plays`, (await until(`document.querySelector("[data-touch-bar]")?.textContent !== ${JSON.stringify(stopped)}`, 8000)) === true, `${stopped} -> ${await bar()}`);
+    check(`${tag}: Play plays`, (await until(`${at} !== ${JSON.stringify(stopped)}`, 8000)) === true, `${stopped} -> ${await js(at)}`);
+    const wave = await js(`[document.querySelector("[data-mix-wave]")?.getBoundingClientRect().height, document.querySelectorAll("[data-mix-wave-travels]").length]`);
+    check(`${tag}: and the mix's wave goes by under its sections' names`, wave[0] > 100 && wave[1] > 0, wave.join(" "));
     await tap("[data-touch=loop]");
     check(`${tag}: the section loops`, (await until(`document.querySelector("[data-touch=loop]")?.getAttribute("aria-pressed") === "true"`, 3000)) === true);
     await tap("[data-touch=loop]");
@@ -672,7 +676,7 @@ async function run() {
     await along("mousePressed", 0.2);
     for (const through of [0.3, 0.45, 0.6]) await along("mouseMoved", through);
     await wait(100);
-    const shown = await js(`document.querySelector("[data-touch=position]")?.textContent`);
+    const shown = await js(at);
     check(`${tag}: a finger along the song shows the bar it is on`, /^[0-9]+\.1\.00$/.test(shown), shown);
     await along("mouseReleased", 0.6);
     const through = () => js(`Number(document.querySelector("[data-touch-through]")?.dataset.touchThrough)`);
@@ -752,7 +756,7 @@ async function run() {
     await wait(200);
     await shot(`${app.name}-${label}-mode`);
     const leads = await js(`[...document.querySelectorAll("[data-touch-menu]")].map((b) => b.dataset.touchMenu)`);
-    check(`${tag}: under the mode button is what the foot hasn't`, same(leads, ["Songs", "Chart", "Lyrics", "Redo", "Notes"]), leads.join(" · "));
+    check(`${tag}: under the mode button is what the foot hasn't`, same(leads, ["Songs", "Chart", "Lyrics", "Notes"]), leads.join(" · "));
     await tap("[data-touch-mode=Live]");
     const live = await until(`(() => { const t = [...document.querySelectorAll("[data-touch-tab]")].map((b) => b.dataset.touchTab); return t.includes("Chart") && t; })()`, 3000);
     check(`${tag}: Live has the pages for a stage`, same(live, ["Play", "Songs", "Chart", "Lyrics", "Mix", "FX"]), (live || []).join(" · "));

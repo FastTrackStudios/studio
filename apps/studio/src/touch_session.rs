@@ -90,6 +90,8 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
                 .iter()
                 .map(|row| SetSong {
                     title: row.title.clone(),
+                    hue: launcher_view::cover_hue(&row.title),
+                    entry: (order.id.0.clone(), row.entry.0),
                     key: key(&row.what),
                 })
                 .collect()

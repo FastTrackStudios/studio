@@ -21,7 +21,7 @@ use track::TrackId;
 
 use crate::icon::{I, Icon};
 use crate::mix::colour_of;
-use crate::{Touch, places, play};
+use crate::{Shapes, Touch, places, play};
 
 /// A lane's height, px.
 const LANE: f64 = 62.0;
@@ -130,14 +130,6 @@ impl Wave {
             level: Level::of(item, Some(audio.gain)),
         })
     }
-}
-
-/// What the recordings look like: the host's, asked for as they're drawn.
-#[derive(Clone, Copy, PartialEq)]
-pub struct Shapes {
-    pub of: Callback<MediaId, Option<Arc<MediaPeaks>>>,
-    /// Counts up as more are known.
-    pub version: ReadSignal<u64>,
 }
 
 /// The loudest of `block`'s recordings (0 to 1) in each of `points` steps of
