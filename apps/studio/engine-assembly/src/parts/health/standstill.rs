@@ -55,7 +55,7 @@ fn machine_load() -> Option<f64> {
     {
         let mut load = 0.0;
         // SAFETY: the caller supplies one writable double for one reading.
-        return (unsafe { libc::getloadavg(&raw mut load, 1) } == 1).then_some(load);
+        (unsafe { libc::getloadavg(&raw mut load, 1) } == 1).then_some(load)
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     None

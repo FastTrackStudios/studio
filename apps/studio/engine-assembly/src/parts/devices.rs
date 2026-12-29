@@ -474,6 +474,7 @@ pub fn on_saved_output(config: crate::Config, path: &std::path::Path) -> Option<
     })
 }
 
+#[expect(clippy::large_enum_variant, reason = "One device per engine. Keep the sound card inline.")]
 pub(crate) enum Device {
     SoundCard(SoundCard),
     Offline(OfflineDevice),

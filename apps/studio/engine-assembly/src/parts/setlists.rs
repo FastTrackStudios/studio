@@ -635,6 +635,10 @@ fn prepare(
 }
 
 /// `folders` made ready on a thread, while `opening` is the setlist open.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "The worker takes only the services it needs to prepare this opening."
+)]
 fn make_ready(
     session: &SessionHistory,
     media: &Arc<Traced<media_store::FileStore>>,

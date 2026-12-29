@@ -230,7 +230,7 @@ impl Engine {
             // A computed edit: worked out against the project and its media,
             // applied as one step, answered with what it came to.
             Action::Edit(_) | Action::Arrange(_) => {
-                let worked = worked_out(&action, || self.project.state(), |song| self.work_out(song, &action))?;
+                let worked = worked_out(action, || self.project.state(), |song| self.work_out(song, action))?;
                 if !worked.actions.is_empty() {
                     unless_compared(&self.project.state(), &worked.actions)?;
                     self.project.execute_all(worked.actions).map_err(Refusal::from)?;
@@ -238,7 +238,7 @@ impl Engine {
                 }
                 Ok(Some(worked.answer))
             }
-            Action::EditRead(_) | Action::ArrangeRead(_) => self.read_edit(self.project.state(), &action).map(Some),
+            Action::EditRead(_) | Action::ArrangeRead(_) => self.read_edit(self.project.state(), action).map(Some),
             // What happened since a revision: this engine's change log.
             Action::Watch(changes::WatchQuery::ChangesSince { since }) => Ok(answer(serde_json::to_value(self.changes().since(*since)))),
             // What some actions would do, tried on a copy (`parts::preview`).

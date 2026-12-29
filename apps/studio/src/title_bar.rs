@@ -312,7 +312,7 @@ fn Transport(screen: ScreenHandle) -> Element {
     };
     let run = |action: transport::TransportAction| {
         let running = screen.clone();
-        EventHandler::new(move |()| running.run_action(action.clone().into()))
+        EventHandler::new(move |()| running.run_action(action.into()))
     };
     rsx! {
         app_frame::transport::TransportPill {
@@ -784,7 +784,7 @@ pub fn TitleMenuHere() -> Element {
             .collect()
         }
         Menu::CountIn | Menu::Click => {
-            let pre_roll = screen.project.read().recording.pre_roll.clone();
+            let pre_roll = screen.project.read().recording.pre_roll;
             let mut rows = Vec::new();
             if open == Menu::Click {
                 let metronome = screen.transport.peek().metronome;
