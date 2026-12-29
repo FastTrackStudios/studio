@@ -130,6 +130,8 @@ pub struct RanApart {
     pub song: u64,
     /// Whether it was an undo, a redo or a step of its own.
     pub way: crate::steps::Way,
+    /// What the step is known by, a computed edit's (`Hits, Drums`).
+    pub called: Option<String>,
     pub(crate) long: Option<Arc<Long>>,
 }
 
@@ -141,17 +143,36 @@ impl Apart {
     /// this copy, a read of it, anything else on the engine's.
     pub fn run(&self, action: Action) -> RanApart {
         let way = crate::steps::Way::of(&action);
+        let called = self.called(std::slice::from_ref(&action));
         RanApart {
             way,
+            called,
             ..self.ran(self.run_steps(action))
         }
+    }
+
+    /// What `edits`, one step, are known by: the computed edit they end in.
+    fn called(&self, edits: &[Action]) -> Option<String> {
+        let request = edits.iter().rev().find_map(|edit| match edit {
+            Action::Edit(request) => Some(request),
+            _ => None,
+        })?;
+        // The group may be made by the first of them.
+        let state = self.project.state();
+        let made = edits.iter().find_map(|edit| match edit {
+            Action::Editing(editing::EditingAction::AddEditGroup { group }) if group.id == request.group() => Some(group),
+            _ => None,
+        });
+        let group = made.or_else(|| state.editing.group(request.group()));
+        Some(request.called_on(group.map_or("", |group| &group.name)))
     }
 
     /// Run `edits` (computed edits and project actions), each on what the
     /// one before makes, as one step: all of them, or none when one is
     /// refused. The answer is the last one's.
     pub fn run_together(&self, edits: &[Action]) -> RanApart {
-        self.ran(self.still_open().and_then(|()| {
+        let called = self.called(edits);
+        let ran = self.ran(self.still_open().and_then(|()| {
             // A resolved batch (such as a copied track and its clips) needs
             // no intermediate song per action. Apply the same checks and
             // linked edits as Studio::execute_all, then publish one step.
@@ -167,7 +188,8 @@ impl Apart {
                 return Ok((Some(Value::Null), Some(before)));
             }
             self.work_out(edits)
-        }))
+        }));
+        RanApart { called, ..ran }
     }
 
     pub(crate) fn hear(&self, state: Arc<ProjectState>) {
@@ -215,6 +237,7 @@ impl Apart {
             stepped_from,
             song: self.song,
             way: crate::steps::Way::New,
+            called: None,
             long: self.long.clone(),
         }
     }
@@ -433,6 +456,8 @@ pub struct Studio {
     steps: crate::steps::Steps,
     /// Which way the action running now goes through the undo.
     way: crate::steps::Way,
+    /// What the step made next is known by.
+    called: Option<String>,
     /// The time last heard, seconds: when a step was made.
     clock: i64,
     /// Where steps are told to the engine's history, off this thread.
@@ -867,6 +892,7 @@ impl Studio {
             grouped_edits: GroupedEdits::default(),
             steps: Default::default(),
             way: Default::default(),
+            called: None,
             clock: (now_ms / 1_000.0) as i64,
             telling: None,
             named: history::History::default(),
@@ -1147,11 +1173,19 @@ impl Studio {
 
     /// A step made apart ([`Apart::run`]) on `song` since `before`: sent to
     /// everyone, as one made here is. Of a song no longer open, nothing is.
-    pub fn stepped_apart(&mut self, song: u64, before: sync::Version, way: crate::steps::Way) {
+    /// `called`: what it's known by, when not by what it changed.
+    pub fn stepped_apart(&mut self, song: u64, before: sync::Version, way: crate::steps::Way, called: Option<String>) {
         if song == self.song() {
             self.way = way;
+            self.known_by(called);
             self.stepped(before);
+            self.known_by(None);
         }
+    }
+
+    /// What the next step made is known by; none: by what it changes.
+    pub(crate) fn known_by(&mut self, called: Option<String>) {
+        self.called = called;
     }
 
     /// Run what only the engine serves (`edit.*`, `comp_analysis.*`, or a
@@ -1282,7 +1316,7 @@ impl Studio {
             let ran = apart.run(action);
             if let Some(before) = ran.stepped_from {
                 self.named = self.named.joined(now);
-                self.stepped_apart(ran.song, before, ran.way);
+                self.stepped_apart(ran.song, before, ran.way, ran.called);
             }
             return ran.answer;
         }
@@ -1732,6 +1766,9 @@ impl Studio {
     fn made(&mut self, by: crate::steps::By) {
         let way = std::mem::take(&mut self.way);
         self.steps.made(by, way, self.clock);
+        if let Some(called) = self.called.take() {
+            self.steps.last_is_called(called);
+        }
     }
 
     /// The steps made since the song was last read, described by what they

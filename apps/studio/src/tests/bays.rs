@@ -571,7 +571,9 @@ fn a_socket_undo_of_a_thousand_items_leaves_the_window_then_publishes_one_step()
     assert_eq!(studio.borrow().state().items.all().len(), 1001);
     let ran = apart.run(undo);
     ran.answer.unwrap();
-    studio.borrow_mut().stepped_apart(ran.song, ran.stepped_from.unwrap(), ran.way);
+    studio
+        .borrow_mut()
+        .stepped_apart(ran.song, ran.stepped_from.unwrap(), ran.way, None);
     assert_eq!(studio.borrow().state(), original);
 }
 

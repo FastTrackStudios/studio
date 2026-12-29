@@ -196,7 +196,13 @@ impl Screen {
         if (asked == 0 || !choices.is_empty())
             && let Some(edit) = editing_ui::apply_best_comp(&project, folder, &choices)
         {
-            self.run(edit);
+            let folder = project.tracks.get(folder).map_or("", |folder| &folder.name);
+            let called = if folder.is_empty() {
+                "Best comp".into()
+            } else {
+                format!("Best comp, {folder}")
+            };
+            self.run_called(called, edit);
         }
         if kept == 0 {
             return;

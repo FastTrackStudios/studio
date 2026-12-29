@@ -2379,6 +2379,14 @@ impl Screen {
         self.redraw();
     }
 
+    /// `edit` as one step known by `called`.
+    fn run_called(&self, called: String, edit: Edit) {
+        let studio = || self.platform.studio.borrow_mut();
+        studio().known_by(Some(called));
+        self.run(edit);
+        studio().known_by(None);
+    }
+
     // Keep single gestures on their immediate path. A whole list can
     // keep the document writer busy for several frames.
     fn bulk_edit(&self, action: &Action) -> bool {
@@ -3785,7 +3793,10 @@ impl Screen {
             return;
         }
         if let Some(before) = ran.stepped_from {
-            self.platform.studio.borrow_mut().stepped_apart(ran.song, before, ran.way);
+            self.platform
+                .studio
+                .borrow_mut()
+                .stepped_apart(ran.song, before, ran.way, ran.called);
         }
         if matches!(asked, AskedFor::Reverse(_)) {
             self.platform.studio.borrow().host().finish_reversal();

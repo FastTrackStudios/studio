@@ -711,6 +711,16 @@ impl EditRequest {
         }
     }
 
+    /// [`called`](Self::called), and what it's done to (`Hits, Drums`).
+    #[must_use]
+    pub fn called_on(&self, name: &str) -> String {
+        if name.is_empty() {
+            self.called().into()
+        } else {
+            alloc::format!("{}, {name}", self.called())
+        }
+    }
+
     /// The group it edits.
     #[must_use]
     pub fn group(&self) -> EditGroupId {

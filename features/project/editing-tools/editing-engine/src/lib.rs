@@ -1252,10 +1252,7 @@ fn label(song: &Song, request: &EditRequest) -> String {
         EditRequest::SetUpKit { folder, .. } => folder.and_then(|folder| song.tracks.get(folder)).map(|track| &track.name),
         _ => song.group(request.group()).ok().map(|group| &group.name),
     };
-    match folder.filter(|name| !name.is_empty()) {
-        Some(name) => format!("{}, {name}", request.called()),
-        None => request.called().to_owned(),
-    }
+    request.called_on(folder.map_or("", String::as_str))
 }
 
 #[cfg(test)]

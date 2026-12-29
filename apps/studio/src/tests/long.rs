@@ -349,6 +349,8 @@ fn a_song_is_edited_undone_saved_and_shut_while_its_best_comp_is_worked_out() {
     song.until("the comp", |song| comps(&song.song()).0 == 2);
     assert_eq!(comps(&song.song()).1, [(0.0, 8.0)]);
     assert_eq!((song.working(), song.refused()), (0, None));
+    let last = song.studio.borrow().steps().last().map(|step| step.words.clone());
+    assert_eq!(last.as_deref(), Some("Best comp, Bass"));
     song.does(HistoryAction::Undo).unwrap();
     song.until("without it", |song| comps(&song.song()) == (1, vec![]));
     assert_eq!(gain(&song.song()), 0.5);

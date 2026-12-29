@@ -815,6 +815,25 @@ mod tests {
         }
     }
 
+    /// "Hits" is a kit's folder's, and "Best comp" a row's with takes to
+    /// choose from: a folder of neither has the line to itself.
+    #[test]
+    fn a_folders_tools_are_there_where_theyre_of_use() {
+        let pages = Pages::fts();
+        let shown = |hits, takes, armed| {
+            let fields = Values::new()
+                .flag("track.folder", !armed)
+                .flag("track.hits", hits)
+                .flag("track.takes", takes);
+            let places = pages.places("tcp.row", (343., 70.), &fields.flag("track.armed", armed).num("row.lead", 80.));
+            ["hits", "best-comp"].map(|tool| places.target(tool).map(|place| place.x0))
+        };
+        assert_eq!(shown(false, false, false), [None, None]);
+        assert_eq!(shown(true, true, false), [Some(78.), Some(116.)]);
+        assert_eq!(shown(false, true, false), [None, Some(78.)], "in the first one's place");
+        assert_eq!(shown(false, true, true), [None, None], "an armed track's input is there");
+    }
+
     #[test]
     fn track_switches_share_a_line_beside_the_name_or_under_it_and_leave_the_last_line() {
         let pages = Pages::fts();
