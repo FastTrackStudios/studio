@@ -7,12 +7,12 @@ use sound_layers::{Instrument, LayerChange};
 use super::support::*;
 use crate::{Follower, Loader, Setup, SoundLayers, Trouble, Why, written};
 
-fn text(instrument: &Instrument) -> String {
+pub fn text(instrument: &Instrument) -> String {
     written(instrument).expect("an instrument that can be saved")
 }
 
 /// What its loads say, one message a load.
-fn told() -> (crate::Tell, mpsc::Receiver<Vec<Trouble>>) {
+pub fn told() -> (crate::Tell, mpsc::Receiver<Vec<Trouble>>) {
     let (send, hear) = mpsc::channel();
     // A test that has heard enough is no fault.
     (Box::new(move |troubles: &[Trouble]| drop(send.send(troubles.to_vec()))), hear)
@@ -20,14 +20,14 @@ fn told() -> (crate::Tell, mpsc::Receiver<Vec<Trouble>>) {
 
 /// A gate in front of finding packs: a load stands there until it's opened.
 #[derive(Default)]
-struct Gate {
+pub struct Gate {
     open: Mutex<bool>,
     opened: Condvar,
     asked: Mutex<Vec<String>>,
 }
 
 impl Gate {
-    fn open(&self) {
+    pub fn open(&self) {
         *self.open.lock().unwrap() = true;
         self.opened.notify_all();
     }
@@ -36,7 +36,7 @@ impl Gate {
         self.asked.lock().unwrap().clone()
     }
 
-    fn setup(self: &Arc<Gate>, packs: &Packs, reached: mpsc::Sender<()>) -> Setup {
+    pub fn setup(self: &Arc<Gate>, packs: &Packs, reached: mpsc::Sender<()>) -> Setup {
         let gate = Arc::clone(self);
         let found = setup(packs.path(""), FRAMES);
         Setup {

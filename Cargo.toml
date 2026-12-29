@@ -305,6 +305,7 @@ song-structure = { path = "features/project/structure/song-structure" }
 song-template = { path = "features/project/track-templates/song-template" }
 sound-layers = { path = "features/instruments/sampler/sound-layers" }
 sound-layers-engine = { path = "features/instruments/sampler/sound-layers-engine" }
+sound-layers-view = { path = "features/instruments/sampler/sound-layers-view" }
 stage-feed-inprocess = { path = "features/lighting/stage/stage-feed-inprocess" }
 launcher-view = { path = "features/places/launcher/launcher-view" }
 interchange = { path = "features/project/import/interchange" }

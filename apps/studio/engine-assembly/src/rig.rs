@@ -237,6 +237,7 @@ pub fn make_block(built_ins: BuiltInsRef) -> MakeBlock {
                 collect: Box::new(|| {}),
                 chords: None,
                 state: None,
+                strike: None,
                 instance: None,
             });
         }
@@ -300,6 +301,7 @@ impl RigPatches {
             collect: Box::new(|| {}),
             chords: None,
             state: None,
+            strike: None,
             instance: None,
         })
     }
@@ -434,6 +436,7 @@ pub(crate) fn make(block: &signal::Block, built_ins: &BuiltInsRef, making: Makin
             collect: Box::new(move || freshen(&stale)),
             chords: None,
             state: None,
+            strike: None,
             instance: None,
         },
     ))

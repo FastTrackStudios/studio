@@ -59,7 +59,7 @@ pub enum Ask {
 
 /// The effects a strip offers to add, as `(id, name)`: what a mix is made
 /// with first, then what plays a sound.
-pub const OFFERED: [(&str, &str); 20] = [
+pub const OFFERED: [(&str, &str); 21] = [
     ("fts:eq", "EQ"),
     ("fts:comp", "Compressor"),
     ("fts:saturation", "Saturation"),
@@ -80,6 +80,7 @@ pub const OFFERED: [(&str, &str); 20] = [
     ("fts:amp-sim", "Amp"),
     ("fts:cab", "Cabinet"),
     ("fts:drum-trigger", "Drum trigger"),
+    ("fts:layers", "Drum kit"),
 ];
 
 /// What an effect is called: ours by its name, another's by its own.
