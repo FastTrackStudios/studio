@@ -117,16 +117,20 @@ impl Shown<'_> {
     }
 
     /// What the pages call control `address`, and which band's it is: the
-    /// bands and the number.
+    /// bands and the number. One control may be on several pages, by another
+    /// name: the one that is there now goes first.
     #[must_use]
     pub fn called<'p>(&self, phone: &'p Phone, address: &str) -> (String, Option<(&'p Bands, u32)>) {
-        for page in &phone.pages {
-            for cell in &page.cells {
-                if let Some(numbers) = phone.numbers(page).find(|numbers| of_two(&cell.at, *numbers) == address) {
-                    let bands = phone.bands_of(page).filter(|_| cell.at != address);
-                    return (self.name(cell, numbers), bands.map(|bands| (bands, numbers[0])));
-                }
-            }
+        let everywhere = || phone.pages.iter().flat_map(|page| page.cells.iter().map(move |cell| (page, cell)));
+        let its = |page: &Page, cell: &Cell| phone.numbers(page).find(|numbers| of_two(&cell.at, *numbers) == address);
+        let there = everywhere().find_map(|(page, cell)| {
+            let numbers = its(page, cell)?;
+            (self.holds(&page.when, numbers) && self.holds(&cell.when, numbers)).then_some((page, cell, numbers))
+        });
+        let any = || everywhere().find_map(|(page, cell)| Some((page, cell, its(page, cell)?)));
+        if let Some((page, cell, numbers)) = there.or_else(any) {
+            let bands = phone.bands_of(page).filter(|_| cell.at != address);
+            return (self.name(cell, numbers), bands.map(|bands| (bands, numbers[0])));
         }
         let control = self.face.control(address);
         (control.map(|control| control.label.clone()).unwrap_or_default(), None)

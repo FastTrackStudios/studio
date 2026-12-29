@@ -91,7 +91,7 @@ impl Fingers {
                 self.on = match spread {
                     Some((address, from)) => {
                         // One gesture with what the first finger did.
-                        heard.held = (!was_playing).then_some(true);
+                        heard.held = (heard.held != Some(false)).then_some(true);
                         On::Spreading {
                             address,
                             from,
@@ -199,7 +199,8 @@ impl Fingers {
         self.down.clear();
         match std::mem::take(&mut self.on) {
             On::Playing { .. } => hand.cancel(panel, t),
-            On::Spreading { .. } => Heard {
+            On::Spreading { address, from, .. } => Heard {
+                changes: panel.set(&address, from),
                 held: Some(false),
                 ..Heard::default()
             },

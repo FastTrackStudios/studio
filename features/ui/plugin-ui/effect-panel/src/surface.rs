@@ -480,7 +480,9 @@ impl PanelSurface {
     pub fn pick(&mut self, n: u32) {
         let runtime = self.embed.runtime_mut();
         let of_it = |node: &NodeId| runtime.item_of(*node).is_some_and(|(_, of)| of == n);
-        let nodes: Vec<NodeId> = runtime.surface().controls.keys().copied().filter(of_it).collect();
+        // Another page's have the same numbers.
+        let there = |node: &NodeId| of_it(node) && runtime.is_shown(*node);
+        let nodes: Vec<NodeId> = runtime.surface().controls.keys().copied().filter(there).collect();
         runtime.select(&nodes);
         self.stale = true;
     }
