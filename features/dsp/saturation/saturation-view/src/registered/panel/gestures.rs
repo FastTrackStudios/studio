@@ -173,6 +173,34 @@ const FACTORY: [(&str, f64, &[(usize, f64, f64)]); 8] = [
     ("Lo-fi bridge", 0.65, &[(6, 0.33, 320.), (24, 0.58, 4800.), (25, 0.44, 0.)]),
 ];
 
+/// A preset of the list of them.
+#[derive(Debug, PartialEq)]
+enum Offered {
+    Factory(usize),
+    Saved(usize),
+}
+
+/// The list of presets: the factory's, then this project's own.
+fn offered(saved: &[String]) -> Vec<components::MenuRow> {
+    let under = |heading: &str, names: &mut dyn Iterator<Item = &str>| {
+        let rows = names.map(|name| components::MenuRow::item(name, false));
+        std::iter::once(components::MenuRow::Heading(heading.into()))
+            .chain(rows)
+            .collect::<Vec<_>>()
+    };
+    let mut rows = under("Factory", &mut FACTORY.iter().map(|(name, _, _)| *name));
+    if !saved.is_empty() {
+        rows.extend(under("This project", &mut saved.iter().map(String::as_str)));
+    }
+    rows
+}
+
+/// The preset of that list's `row`, its headings counted.
+fn offered_at(row: usize) -> Offered {
+    row.checked_sub(FACTORY.len() + 2)
+        .map_or_else(|| Offered::Factory(row.saturating_sub(1).min(FACTORY.len() - 1)), Offered::Saved)
+}
+
 fn factory(face: &FaceProps, index: usize) -> Snapshot {
     let (_, mix, bands) = FACTORY[index];
     let mut values = vec![(0, 1.), (1, (bands.len() - 1) as f64), (8, mix)];
@@ -227,18 +255,12 @@ pub(super) fn Presets(face: FaceProps) -> Element {
     });
     rsx! {
         div {class:"sat-presets",
-            select{"aria-label":"Load preset",value:"",onchange:move|e|{
-                let key=e.value();
-                if let Some(i)=key.strip_prefix("factory:").and_then(|s|s.parse::<usize>().ok()).filter(|i|*i<FACTORY.len()){
-                    commit(&face,recall(&face,&factory(&face,i)),None);
-                }else if let Some(k)=key.strip_prefix("saved:") && let Some(set)=bank.saved.get(k){
-                    name.set(k.to_owned());commit(&face,recall(&face,set),None);
+            components::Dropdown{class:"sat-choice",aria_label:"Load preset",shown:"Load preset…",rows:offered(&saved),onpick:move|row|match offered_at(row){
+                Offered::Factory(i)=>commit(&face,recall(&face,&factory(&face,i)),None),
+                Offered::Saved(n)=>if let Some(k)=saved.get(n) && let Some(set)=bank.saved.get(k){
+                    name.set(k.clone());commit(&face,recall(&face,set),None);
                 }
-            },
-                option{value:"","Load preset…"}
-                optgroup{label:"Factory",for (i,(label,_,_)) in FACTORY.iter().enumerate(){option{value:"factory:{i}","{label}"}}}
-                optgroup{label:"This project",for k in saved{option{value:"saved:{k}","{k}"}}}
-            }
+            }}
             import::Import{face:choices,apply}
             input{r#type:"text",placeholder:"Preset name",value:name(),oninput:move|e|name.set(e.value())}
             button{disabled:!linked||name().trim().is_empty(),onclick:move |_|{
@@ -322,6 +344,17 @@ mod tests {
         assert_eq!(snapshot(&face), original);
         rsx! {span{"ok"}}
     }
+    #[test]
+    fn each_row_of_the_presets_is_the_one_it_says() {
+        let rows = offered(&["Mine".into(), "Yours".into()]);
+        let row = |name: &str| rows.iter().position(|row| *row == components::MenuRow::item(name, false)).unwrap();
+        assert_eq!(offered_at(row(FACTORY[0].0)), Offered::Factory(0));
+        assert_eq!(offered_at(row(FACTORY[7].0)), Offered::Factory(7));
+        assert_eq!(offered_at(row("Mine")), Offered::Saved(0));
+        assert_eq!(offered_at(row("Yours")), Offered::Saved(1));
+        assert_eq!(offered(&[]).len(), FACTORY.len() + 1, "no heading over nothing");
+    }
+
     #[test]
     fn grouped_gesture_routes_and_saved_snapshots_round_trip() {
         let mut dom = VirtualDom::new(check);
