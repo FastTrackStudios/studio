@@ -733,6 +733,12 @@ async function run() {
     // Undo from another page than the one the steps were made on: the mute, then the whole drag.
     await tap("[data-touch=undo]");
     await go("TCP", "[data-session-touch=Tracks] [data-touch-strip]");
+    // TCP keeps the open group when returning from FX. On a phone the
+    // parent strip is one level up. A tablet shows both panes together.
+    if (label === "phone") {
+      check(`${tag}: TCP kept the open group`, await js(`!!document.querySelector(".st-rows [data-touch-strip=Bells]")`));
+      await tap("[data-touch=up]");
+    }
     check(`${tag}: Undo takes the mute back`, (await until(`${strip}?.querySelector("[data-touch=mute]").getAttribute("aria-pressed") === "false"`, 3000)) === true);
     await tap("[data-touch=undo]");
     await until(`${strip}?.querySelector("[data-touch-fader]").dataset.touchFader === ${JSON.stringify(was)}`, 3000);
@@ -752,7 +758,7 @@ async function run() {
     await wait(200);
     await shot(`${app.name}-${label}-mode`);
     const leads = await js(`[...document.querySelectorAll("[data-touch-menu]")].map((b) => b.dataset.touchMenu)`);
-    check(`${tag}: under the mode button is what the foot hasn't`, same(leads, ["Songs", "Chart", "Lyrics", "Redo", "Lighting visualizer", "Notes"]), leads.join(" · "));
+    check(`${tag}: under the mode button is what the foot hasn't`, same(leads, ["Songs", "Chart", "Lyrics", "Redo", "Notes"]), leads.join(" · "));
     await tap("[data-touch-mode=Live]");
     const live = await until(`(() => { const t = [...document.querySelectorAll("[data-touch-tab]")].map((b) => b.dataset.touchTab); return t.includes("Chart") && t; })()`, 3000);
     check(`${tag}: Live has the pages for a stage`, same(live, ["Play", "Songs", "Chart", "Lyrics", "Mix", "FX"]), (live || []).join(" · "));
@@ -814,7 +820,7 @@ async function run() {
         check(`${tag}: Open goes into ${views.join(" · ")}`, same(viewTabs, app.more ? [...views, "More"] : views), viewTabs ? viewTabs.join(" · ") : (await pill()).join(" · "));
         if (thumb) {
           const top = await js(`(() => { const r = document.querySelector("[data-touch=leave]").getBoundingClientRect(); return [r.x, r.y, !!document.querySelector("[data-home-foot]")]; })()`);
-          check(`${tag}: Back is at the very top left, and the foot is the pages' alone`, top[0] < 8 && top[1] < 8 && !top[2], top.join(" "));
+          check(`${tag}: Back is at the very top left, and the foot is the pages' alone`, top[0] >= 0 && top[0] <= 8 && top[1] >= 0 && top[1] <= 8 && !top[2], top.join(" "));
         } else {
           check(`${tag}: Back is beside the pill`, (await js(`!!document.querySelector("[data-home-press=back]")`)) === true);
         }
@@ -858,6 +864,7 @@ async function run() {
 
         if (app.name === "session") {
           // The More sheet's Mixer opens the mixer and plays nothing; no entry of it is dead.
+          // A thumb has the session's pages in their own foot.
           const more = async (entry) => {
             await press(leave);
             await until(`!!document.querySelector("[data-home-press=open-view]")`, 10000);
@@ -867,13 +874,15 @@ async function run() {
             await js(`document.querySelector(${JSON.stringify(`[data-home-more="${entry}"]`)})?.click()`);
             return there;
           };
-          const entries = await more("Mixer");
-          check(`${tag}: More has this app's pages only`, same(entries, ["Session", "Mixer", "Lighting visualizer", "Notes"]), (entries || []).join(" · "));
-          const mixer = await until(thumb ? `!!document.querySelector("[data-session-touch=Mix] [data-touch-strip]")` : app.shows("Mixer"), 20000);
-          check(`${tag}: More's Mixer opens the mixer`, mixer === true && !(await js(`!!document.querySelector("[data-home-more-sheet]")`)));
+          const entries = await more(thumb ? "Notes" : "Mixer");
+          check(`${tag}: More has this app's pages only`, same(entries, thumb ? ["Notes"] : ["Session", "Mixer", "Lighting visualizer", "Notes"]), (entries || []).join(" · "));
+          const [opens, on] = thumb ? ["Notes", `!!document.querySelector(".ln-notes")`] : ["Mixer", app.shows("Mixer")];
+          const opened = await until(on, 20000);
+          check(`${tag}: More's ${opens} opens`, opened === true && !(await js(`!!document.querySelector("[data-home-more-sheet]")`)));
         }
 
-        await press(leave);
+        // The notes are a page of the Launcher's, over the set.
+        await press(app.name === "session" && thumb ? "[data-home-press=back]" : leave);
         const back = await until(`(() => { const t = [...document.querySelectorAll("[data-home-pill] [data-home-tab]")].map((b) => b.dataset.homeTab); return t.includes("Overview") && !!document.querySelector("[data-home-press=open-view]"); })()`, 10000);
         check(`${tag}: Back returns to the Overview`, back === true);
         // The top-level navigation: the sidebar (desktop) or the pill (phone) lists

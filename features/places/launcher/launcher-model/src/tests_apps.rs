@@ -265,15 +265,17 @@ fn a_thumbs_session_leads_to_the_rest_of_its_app() {
     let beside = |app| on_set(app).open_view().beside_session();
     assert_eq!(
         beside(App::Session),
-        [
-            ("Lighting visualizer", Press::More(More::LightingVisualizer)),
-            ("Notes", Press::More(More::Notes)),
-        ],
+        [("Notes", Press::More(More::Notes))],
         "its own pages are in its foot"
     );
     let all = beside(App::Studio);
     assert!(all.contains(&("Signal", Press::Tab(TabSet::Signal.main()))), "{all:?}");
     assert!(all.contains(&("Ignition", Press::Tab(TabSet::Ignition.main()))), "{all:?}");
-    let own = [Press::More(More::Session), Press::More(More::Mixer), Press::Tab(Tab::Overview)];
+    let own = [
+        Press::More(More::Session),
+        Press::More(More::Mixer),
+        Press::More(More::LightingVisualizer),
+        Press::Tab(Tab::Overview),
+    ];
     assert!(!all.iter().any(|(_, to)| own.contains(to)), "{all:?}");
 }

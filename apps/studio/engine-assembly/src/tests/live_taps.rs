@@ -461,3 +461,64 @@ fn opening_an_effect_face_keeps_its_track_live_until_the_last_tap_closes() {
     assert!(!engine.live_tracks().contains(&id));
     compare();
 }
+
+#[test]
+fn phase_gain_matches_with_guard_freeze_and_export() {
+    fn capture(guard: bool, grouped: bool) -> (Vec<f32>, Vec<f32>, Vec<u8>) {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = sine_with_guard(dir.path(), guard.then(crate::BufferGuard::default));
+        engine.use_media_of(dir.path());
+        let mut block = signal::Block::signal("4", "gain").param("gain", -6.);
+        if grouped {
+            block.phase = Some(signal::Phase::Tone);
+        }
+        let owner = effect_chains::Owner::Track(TrackId(1));
+        let change = |action| {
+            engine
+                .execute(EngineAction::Project(ProjectAction::Effects(effect_chains::EffectsAction {
+                    owner,
+                    action,
+                })))
+                .unwrap()
+        };
+        change(signal::ChainAction::AddBlock {
+            layer: signal::MAIN.into(),
+            block,
+            at: None,
+        });
+        if grouped {
+            change(signal::ChainAction::SetPhaseMakeup {
+                layer: signal::MAIN.into(),
+                phase: signal::Phase::Tone,
+                gain_db: 0.,
+            });
+        }
+        if guard {
+            run(&engine, "render_ahead.set_render_ahead", json!({"on":true})).unwrap();
+        }
+        let mut live = Vec::new();
+        engine.render_into(u64::from(BLOCK) * 32, &mut live).unwrap();
+        if guard {
+            assert!(engine.audio_health().unwrap().ahead_restarts > 0);
+        }
+        let (export, _) = engine.render_song_wav().unwrap();
+        let ItemAction::AddItem { item } = engine.freeze_in(TrackId(1), 0., dir.path()).unwrap() else {
+            panic!()
+        };
+        let file = AudioItem::from_data(&item.data).unwrap().source;
+        let frozen = hound::WavReader::open(dir.path().join(file.0))
+            .unwrap()
+            .into_samples::<f32>()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>();
+        assert!(live.iter().any(|sample| sample.abs() > 0.01) && frozen.iter().any(|sample| sample.abs() > 0.01));
+        (live, frozen, export)
+    }
+    let reference = capture(false, false);
+    for guard in [false, true] {
+        let grouped = capture(guard, true);
+        assert!(reference.0 == grouped.0, "live, guard {guard}");
+        assert!(reference.1 == grouped.1, "freeze, guard {guard}");
+        assert!(reference.2 == grouped.2, "export, guard {guard}");
+    }
+}

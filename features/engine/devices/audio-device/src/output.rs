@@ -63,23 +63,32 @@ fn on() -> bool {
 
 /// The device named when the system's default output is chosen: whatever
 /// the computer plays on (a Mac's Sound settings), followed as it changes
-/// from one start to the next. `default` says the same.
-pub const SYSTEM_DEFAULT: &str = "system default";
+/// from one start to the next. Any case, and `default` says the same.
+pub const SYSTEM_DEFAULT: &str = "System default";
+
+/// Whether `name` stands for the system's default device, said outright:
+/// [`SYSTEM_DEFAULT`], `default`, or what PipeWire's stand-ins for it are
+/// called, which the lists of devices once had and settings may keep.
+#[must_use]
+pub fn is_the_systems(name: &str) -> bool {
+    let name = name.trim();
+    [SYSTEM_DEFAULT, "default", "default_output", "default_sink", "default_input"]
+        .iter()
+        .any(|stands| name.eq_ignore_ascii_case(stands))
+}
 
 impl OutputChoice {
     /// Whether this choice is the system's default output, said outright
-    /// ([`SYSTEM_DEFAULT`] or `default`, any case). (An empty choice is
-    /// none made: what's open stays, a rig's interface included.)
+    /// ([`is_the_systems`]). (An empty choice is none made: what's open
+    /// stays, a rig's interface included.)
     pub fn is_system_default(&self) -> bool {
-        let want = self.output_device.trim();
-        want.eq_ignore_ascii_case(SYSTEM_DEFAULT) || want.eq_ignore_ascii_case("default")
+        is_the_systems(&self.output_device)
     }
 
     /// Whether this choice's input is the system's default input, said
-    /// outright ([`SYSTEM_DEFAULT`] or `default`, any case).
+    /// outright ([`is_the_systems`]).
     pub fn input_is_system_default(&self) -> bool {
-        let want = self.input_device.trim();
-        want.eq_ignore_ascii_case(SYSTEM_DEFAULT) || want.eq_ignore_ascii_case("default")
+        is_the_systems(&self.input_device)
     }
 
     /// Whether `name` is the device this choice names: any device when it
@@ -313,6 +322,8 @@ mod tests {
         );
         assert!(!OutputChoice::default().is_system_default(), "none chosen keeps what's open");
         assert!(!named.is_system_default());
+        assert!(is_the_systems("default_output"), "kept from a list that had it");
+        assert!(!is_the_systems("Default Audio 4") && !is_the_systems(""));
     }
 
     #[test]

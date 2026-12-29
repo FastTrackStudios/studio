@@ -32,6 +32,7 @@ use timeline::Timeline;
 use transport::{Transport, TransportRef};
 
 use crate::screen::long::Long;
+use studio_engine::Stop;
 
 /// How far our playhead is from where the others work it out to be before
 /// it's sent again, in seconds.
@@ -129,6 +130,8 @@ pub struct RanApart {
     pub song: u64,
     /// Whether it was an undo, a redo or a step of its own.
     pub way: crate::steps::Way,
+    /// What the step is known by, a computed edit's (`Hits, Drums`).
+    pub called: Option<String>,
     pub(crate) long: Option<Arc<Long>>,
 }
 
@@ -140,17 +143,36 @@ impl Apart {
     /// this copy, a read of it, anything else on the engine's.
     pub fn run(&self, action: Action) -> RanApart {
         let way = crate::steps::Way::of(&action);
+        let called = self.called(std::slice::from_ref(&action));
         RanApart {
             way,
+            called,
             ..self.ran(self.run_steps(action))
         }
+    }
+
+    /// What `edits`, one step, are known by: the computed edit they end in.
+    fn called(&self, edits: &[Action]) -> Option<String> {
+        let request = edits.iter().rev().find_map(|edit| match edit {
+            Action::Edit(request) => Some(request),
+            _ => None,
+        })?;
+        // The group may be made by the first of them.
+        let state = self.project.state();
+        let made = edits.iter().find_map(|edit| match edit {
+            Action::Editing(editing::EditingAction::AddEditGroup { group }) if group.id == request.group() => Some(group),
+            _ => None,
+        });
+        let group = made.or_else(|| state.editing.group(request.group()));
+        Some(request.called_on(group.map_or("", |group| &group.name)))
     }
 
     /// Run `edits` (computed edits and project actions), each on what the
     /// one before makes, as one step: all of them, or none when one is
     /// refused. The answer is the last one's.
     pub fn run_together(&self, edits: &[Action]) -> RanApart {
-        self.ran(self.still_open().and_then(|()| {
+        let called = self.called(edits);
+        let ran = self.ran(self.still_open().and_then(|()| {
             // A resolved batch (such as a copied track and its clips) needs
             // no intermediate song per action. Apply the same checks and
             // linked edits as Studio::execute_all, then publish one step.
@@ -166,7 +188,8 @@ impl Apart {
                 return Ok((Some(Value::Null), Some(before)));
             }
             self.work_out(edits)
-        }))
+        }));
+        RanApart { called, ..ran }
     }
 
     pub(crate) fn hear(&self, state: Arc<ProjectState>) {
@@ -214,6 +237,7 @@ impl Apart {
             stepped_from,
             song: self.song,
             way: crate::steps::Way::New,
+            called: None,
             long: self.long.clone(),
         }
     }
@@ -221,6 +245,16 @@ impl Apart {
     /// The same copy, for what takes `long`.
     pub(crate) fn taking(&self, long: Option<Arc<Long>>) -> Apart {
         Apart { long, ..self.clone() }
+    }
+
+    /// What tells the engine it's no longer wanted.
+    fn stop(&self) -> Stop {
+        let (long, open, song) = (self.long.clone(), self.open.clone(), self.song);
+        let stop = Stop::when(move || long.as_ref().is_some_and(|long| long.stopped()) || open.load(Ordering::Acquire) != song);
+        match self.long.clone() {
+            Some(long) => stop.telling(move |job| long.begins(job)),
+            None => stop,
+        }
     }
 
     pub(crate) fn stopped(&self) -> bool {
@@ -273,6 +307,10 @@ impl Apart {
                 let project = self.project.state();
                 Ok((Some(serde_json::to_value(project).expect("our own values serialize")), None))
             }
+            Action::CompAnalysis(analysis) => Ok((
+                Some(self.engine.analyse_comps(self.project.state(), &analysis, &self.stop())?),
+                None,
+            )),
             Action::EditRead(_) | Action::ArrangeRead(_) => Ok((Some(self.engine.read_edit(self.project.state(), &action)?), None)),
             action => match action.project() {
                 Some(step) => {
@@ -296,12 +334,15 @@ impl Apart {
         let Some((last, before)) = edits.split_last() else {
             return Ok((None, None));
         };
+        let stop = self.stop();
         let one = |song: ProjectState, edit: &Action| match edit.project() {
             Some(step) => Ok(studio_engine::WorkedOut {
                 actions: vec![step],
                 answer: Value::Null,
             }),
-            None => self.prepared(&song, edit).map_or_else(|| self.engine.work_out(song, edit), Ok),
+            None => self
+                .prepared(&song, edit)
+                .map_or_else(|| self.engine.work_out(song, edit, &stop), Ok),
         };
         let worked = studio_engine::worked_out(
             last,
@@ -421,6 +462,8 @@ pub struct Studio {
     steps: crate::steps::Steps,
     /// Which way the action running now goes through the undo.
     way: crate::steps::Way,
+    /// What the step made next is known by.
+    called: Option<String>,
     /// The time last heard, seconds: when a step was made.
     clock: i64,
     /// Where steps are told to the engine's history, off this thread.
@@ -484,7 +527,12 @@ pub trait Recording {
     fn serve(&self, request: Request) -> Result<Option<Value>, Refusal>;
     /// What a computed edit comes to for `project`, for the window to make
     /// on its own copy (its undo's then).
-    fn work_out(&self, project: ProjectState, edit: &Action) -> Result<studio_engine::WorkedOut, Refusal>;
+    /// Until `stop`.
+    fn work_out(&self, project: ProjectState, edit: &Action, stop: &Stop) -> Result<studio_engine::WorkedOut, Refusal>;
+    /// What `project`'s takes are found to be, listened to until `stop`.
+    fn analyse_comps(&self, _project: ProjectState, _analysis: &actions::CompAnalysisRequest, _stop: &Stop) -> Result<Value, Refusal> {
+        Err(refused("Nothing listens to takes here"))
+    }
     /// Keep a restore on the same copy as ordinary edits.
     fn restore_window(
         &self,
@@ -570,7 +618,12 @@ impl Recording for studio_engine::Engine {
         self.run(request)
     }
 
-    fn work_out(&self, project: ProjectState, edit: &Action) -> Result<studio_engine::WorkedOut, Refusal> {
+    fn analyse_comps(&self, project: ProjectState, analysis: &actions::CompAnalysisRequest, stop: &Stop) -> Result<Value, Refusal> {
+        self.listens_here(&Action::CompAnalysis(analysis.clone()))?;
+        studio_engine::Engine::analyse_comps(self, project, analysis, stop)
+    }
+
+    fn work_out(&self, project: ProjectState, edit: &Action, stop: &Stop) -> Result<studio_engine::WorkedOut, Refusal> {
         // Find notes on the same copy as the subsequent note gestures.
         // Apart checks the source items and open song again before commit.
         if let Action::Tuner(request @ vocal_tuning::TuningRequest::AnalyseTakes { items, again: false }) = edit {
@@ -606,7 +659,7 @@ impl Recording for studio_engine::Engine {
                 answer: serde_json::json!({"analysed":analysed,"silent":silent,"unreadable":unreadable}),
             });
         }
-        studio_engine::Engine::work_out(self, project, edit)
+        studio_engine::Engine::work_out(self, project, edit, stop)
     }
 
     fn restore_window(
@@ -847,6 +900,7 @@ impl Studio {
             grouped_edits: GroupedEdits::default(),
             steps: Default::default(),
             way: Default::default(),
+            called: None,
             clock: (now_ms / 1_000.0) as i64,
             telling: None,
             named: history::History::default(),
@@ -1127,11 +1181,19 @@ impl Studio {
 
     /// A step made apart ([`Apart::run`]) on `song` since `before`: sent to
     /// everyone, as one made here is. Of a song no longer open, nothing is.
-    pub fn stepped_apart(&mut self, song: u64, before: sync::Version, way: crate::steps::Way) {
+    /// `called`: what it's known by, when not by what it changed.
+    pub fn stepped_apart(&mut self, song: u64, before: sync::Version, way: crate::steps::Way, called: Option<String>) {
         if song == self.song() {
             self.way = way;
+            self.known_by(called);
             self.stepped(before);
+            self.known_by(None);
         }
+    }
+
+    /// What the next step made is known by; none: by what it changes.
+    pub(crate) fn known_by(&mut self, called: Option<String>) {
+        self.called = called;
     }
 
     /// Run what only the engine serves (`edit.*`, `comp_analysis.*`, or a
@@ -1269,7 +1331,7 @@ impl Studio {
             let ran = apart.run(action);
             if let Some(before) = ran.stepped_from {
                 self.named = self.named.joined(now);
-                self.stepped_apart(ran.song, before, ran.way);
+                self.stepped_apart(ran.song, before, ran.way, ran.called);
             }
             return ran.answer;
         }
@@ -1334,7 +1396,7 @@ impl Studio {
             // step of this copy, so this person's undo takes it back.
             Action::Presets(ref preset) if preset.loads() && self.recorder.is_some() => {
                 let engine = self.recorder.as_ref().expect("looked at just now");
-                let loaded = engine.work_out(self.project.state(), &action)?;
+                let loaded = engine.work_out(self.project.state(), &action, &Stop::default())?;
                 if !loaded.actions.is_empty() {
                     let actions = mixer_view_model::loaded(&self.project.state(), loaded.actions);
                     self.project.execute_all(actions)?;
@@ -1740,6 +1802,9 @@ impl Studio {
             None => {
                 if self.dragging.is_none() && self.shared.version() != before {
                     self.made(crate::steps::By::of(self.source.get()));
+                    if let Some(called) = self.called.take() {
+                        self.steps.last_is_called(called);
+                    }
                 }
                 self.host.announce_since(before);
             }

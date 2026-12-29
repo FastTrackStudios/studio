@@ -16,7 +16,7 @@ use crate::Touch;
 use crate::frame::{Frame, FxDepth};
 use crate::icon::{I, Icon};
 use crate::live::{self, Reduction, Spectrum, turns_down};
-use crate::mix::TWICE_MS;
+use crate::mix::{TWICE_MS, use_hold};
 use crate::slide::{Slide, Slides};
 use crate::strip::{AllEffects, Fx, Switch, whole};
 
@@ -606,12 +606,14 @@ fn Curve(effect: Shown, id: BlockId, band: Option<usize>, width: f64, on_band: E
     let line = graph.path(&levels);
     let middle = TALL / 2.0;
     let run = move |action: ProjectAction| touch.run.call(action.into());
-    let mut let_go = move || {
-        let was = grab.write().take();
-        if was.is_some_and(|was| was.moving) {
-            touch.held.call(false);
+    let hold = use_hold();
+    let mut let_go = move |event: &PointerEvent| {
+        // Another finger's: this one is still on it.
+        if grab.peek().is_none_or(|now| now.pointer != event.pointer_id()) {
+            return None;
         }
-        was
+        hold.ends();
+        grab.write().take()
     };
     let at_dot = bands.clone();
     let moved = effect.clone();
@@ -645,7 +647,7 @@ fn Curve(effect: Shown, id: BlockId, band: Option<usize>, width: f64, on_band: E
                     now.moving = true;
                     grab.set(Some(now));
                     tapped.set(None);
-                    touch.held.call(true);
+                    hold.begins();
                 }
                 let n = now.band.n;
                 run(moved.set(&format!("freq_{n}"), graph.hz(now.dot.0 + x)));
@@ -653,8 +655,8 @@ fn Curve(effect: Shown, id: BlockId, band: Option<usize>, width: f64, on_band: E
                     run(moved.set(&format!("gain_{n}"), graph.db(now.dot.1 + y)));
                 }
             },
-            onpointerup: move |_| {
-                let Some(was) = let_go().filter(|was| !was.moving) else { return };
+            onpointerup: move |event| {
+                let Some(was) = let_go(&event).filter(|was| !was.moving) else { return };
                 let (at, n) = ((touch.now_ms)(), was.band.n);
                 let twice = tapped.peek().is_some_and(|(then, on)| on == n && at - then < TWICE_MS);
                 tapped.set((!twice).then_some((at, n)));
@@ -662,7 +664,7 @@ fn Curve(effect: Shown, id: BlockId, band: Option<usize>, width: f64, on_band: E
                     run(action);
                 }
             },
-            onpointercancel: move |_| { let_go(); },
+            onpointercancel: move |event| { let_go(&event); },
             Spectrum { id, width, tall: TALL }
             svg { width: "{width}", height: "{TALL}", view_box: "0 0 {width} {TALL}",
                 for hz in [100.0, 1_000.0, 10_000.0] {

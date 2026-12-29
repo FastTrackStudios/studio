@@ -6,15 +6,12 @@
 use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
+use window_parts::{Button, Dialog, Field, Item, Tone, look};
 
 use crate::screen::Screen;
 
-const INK: &str = "#e4e4e7";
-const FAINT: &str = "#a1a1aa";
-const GROUND: &str = "#18181b";
-const PANEL: &str = "#111113";
-const RIM: &str = "#2e2e33";
-const ACCENT: &str = "#3b82f6";
+/// It's used on a stage computer by touch too: a finger's height.
+const TALL: &str = "height:36px;";
 
 /// What the folder is for.
 #[derive(Debug, Clone, PartialEq)]
@@ -179,145 +176,116 @@ pub fn FolderPickHere() -> Element {
         .as_ref()
         .map(|home| home.songs.clone())
         .filter(|at| at.is_dir());
-    let entering = confirm.clone();
+    let (entering, naming) = (confirm.clone(), confirm.clone());
     let up = pick.at.parent().map(Path::to_path_buf);
     let at = pick.at.display().to_string();
     let entered = pick.at.clone();
-    let button_ground = if ready { ACCENT } else { RIM };
     rsx! {
-        div {
+        Dialog {
+            title,
+            width: 560,
+            // Over the dialog that asks for a folder (the masters', the missing files').
+            over: 910,
+            onclose: move |()| close(),
+            onoutside: move |()| close(),
+            // Typed here, a key is the field's, never the window's (space
+            // would play); Enter takes the folder.
+            onkey: move |event: KeyboardEvent| if event.key() == Key::Named(NamedKey::Enter) { entering() },
             "data-testid": "folder-pick",
-            style: "position:absolute; inset:0; z-index:60; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.55);",
-            onclick: move |_| close(),
-            components::OnTop { on_close: move |()| close() }
-            div {
-                style: "width:560px; max-width:94%; height:520px; max-height:90%; display:flex; flex-direction:column; border:1px solid {RIM}; \
-                        border-radius:12px; background:{GROUND}; color:{INK}; overflow:hidden;",
-                tabindex: "0",
-                onmounted: move |event: MountedEvent| async move {
-                    if !opening {
-                        // A host that can't focus leaves its keys to the first click.
-                        let _ = event.set_focus(true).await;
+            // Its Escape, not that of a window it was opened from.
+            crate::dialogs::Escape { close: move |()| close() }
+            if let For::NewSong { why, .. } = &pick.what {
+                div { class: "fts-w-note", "data-testid": "folder-why", style: "flex:none; overflow-wrap:anywhere;", "{why}" }
+            }
+            div { style: "flex:none; display:flex; align-items:center; gap:8px;",
+                if let Some(up) = up {
+                    Button { "data-testid": "folder-up", title: "The folder above", aria_label: "The folder above", style: "{TALL} width:36px; padding:0;", onpress: move |()| go(up.clone()),
+                        svg { width: "16", height: "16", view_box: "0 0 16 16", style: "width:16px; height:16px; pointer-events:none;",
+                            path { d: "M8 13V3M3.5 7.5L8 3l4.5 4.5", fill: "none", stroke: "currentColor", stroke_width: "1.6", stroke_linecap: "round", stroke_linejoin: "round" }
+                        }
                     }
-                },
-                onclick: move |event| event.stop_propagation(),
-                // Typed here, a key is the field's, never the window's
-                // (space would play); Escape closes, Enter takes the folder.
-                onkeydown: move |event: KeyboardEvent| {
-                    event.stop_propagation();
-                    match event.key() {
-                        Key::Named(NamedKey::Escape) => close(),
-                        Key::Named(NamedKey::Enter) => entering(),
-                        _ => {}
-                    }
-                },
-                div { style: "flex:0 0 auto; padding:14px 16px 8px; font-size:15px; font-weight:600;", "{title}" }
-                if let For::NewSong { why, .. } = &pick.what {
-                    div { "data-testid": "folder-why", style: "flex:0 0 auto; padding:0 16px 10px; font-size:13px; color:{FAINT}; overflow-wrap:anywhere;", "{why}" }
                 }
-                div { style: "flex:0 0 auto; display:flex; align-items:center; gap:8px; padding:0 16px 10px;",
-                    if let Some(up) = up {
-                        div {
-                            "data-testid": "folder-up",
-                            title: "The folder above",
-                            style: "flex:0 0 auto; width:36px; height:36px; display:flex; align-items:center; justify-content:center; border-radius:8px; background:{RIM}; cursor:pointer;",
-                            onclick: move |_| go(up.clone()),
-                            svg { width: "16", height: "16", view_box: "0 0 16 16", style: "width:16px; height:16px;",
-                                path { d: "M8 13V3M3.5 7.5L8 3l4.5 4.5", fill: "none", stroke: INK, stroke_width: "1.6", stroke_linecap: "round", stroke_linejoin: "round" }
+                if opening && let Some(songs) = songs {
+                    Button { style: TALL, onpress: move |()| go(songs.clone()), "Songs" }
+                }
+                PathField {
+                    at,
+                    opening,
+                    unknown,
+                    ongo: move |typed: PathBuf| go(typed),
+                    onopen: move |typed: PathBuf| {
+                        close();
+                        opened.folder_picked(&For::OpenProject, &typed);
+                    },
+                }
+            }
+            div { class: "fts-w-list well", style: "flex:none; height:320px;",
+                for file in projects() {
+                    {
+                        let label = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                        let screen = chosen.clone();
+                        rsx! {
+                            Item {
+                                key: "{label}",
+                                "data-project": "{label}",
+                                style: TALL,
+                                onpress: move |()| {
+                                    close();
+                                    screen.folder_picked(&For::OpenProject, &file);
+                                },
+                                svg { width: "16", height: "16", view_box: "0 0 16 16", style: "width:16px; height:16px; flex:none; pointer-events:none;",
+                                    path { d: "M2 8h1.5M5 5.5v5M8 3v10M11 5.5v5M12.5 8H14", fill: "none", stroke: look::LIT, stroke_width: "1.5", stroke_linecap: "round" }
+                                }
+                                span { class: "fts-w-item-name", "{label}" }
                             }
                         }
                     }
-                    if opening && let Some(songs) = songs {
-                        button { style:"background:{RIM};color:{INK};padding:8px;cursor:pointer;", onclick:move |_|go(songs.clone()),"Songs" }
+                }
+                for name in listed() {
+                    {
+                        let into = entered.join(&name);
+                        rsx! {
+                            Item { key: "{name}", "data-folder": "{name}", style: TALL, onpress: move |()| go(into.clone()),
+                                svg { width: "16", height: "16", view_box: "0 0 16 16", style: "width:16px; height:16px; flex:none; pointer-events:none;",
+                                    path { d: "M1.8 4.2c0-.6.4-1 1-1h3.4l1.5 1.6h5.5c.6 0 1 .4 1 1v6c0 .6-.4 1-1 1H2.8c-.6 0-1-.4-1-1z", fill: "none", stroke: look::SECOND, stroke_width: "1.3", stroke_linejoin: "round" }
+                                }
+                                span { class: "fts-w-item-name", "{name}" }
+                            }
+                        }
                     }
-                    PathField {
-                        at,
-                        opening,
-                        unknown,
-                        ongo: move |typed: PathBuf| go(typed),
-                        onopen: move |typed: PathBuf| {
-                            close();
-                            opened.folder_picked(&For::OpenProject, &typed);
+                }
+            }
+            div { class: "fts-w-foot",
+                if let Some(name) = pick.what.name() {
+                    Field {
+                        value: name.to_owned(),
+                        "data-testid": "folder-name",
+                        title: "The song's name",
+                        style: "{TALL} flex:1 1 0;",
+                        oninput: move |typed| {
+                            let mut picking = picking;
+                            if let Some(pick) = picking.write().as_mut() {
+                                pick.what.call_it(typed);
+                            }
                         },
+                        onenter: move |()| naming(),
                     }
                 }
-                div { style: "flex:1 1 0; min-height:0; overflow-y:auto; border-top:1px solid {RIM}; border-bottom:1px solid {RIM}; background:{PANEL};",
-                    for file in projects() {
-                        {
-                            let label=file.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                            let screen=chosen.clone();
-                            rsx! {
-                                button {
-                                    key: "{label}",
-                                    style:"display:block;width:100%;text-align:left;min-height:36px;padding:0 16px;background:{PANEL};color:#93c5fd;cursor:pointer;",
-                                    onclick:move |_| {
-                                        close();
-                                        screen.folder_picked(&For::OpenProject,&file);
-                                    },
-                                    "{label}"
-                                }
-                            }
-                        }
-                    }
-                    for name in listed() {
-                        {
-                            let into = entered.join(&name);
-                            rsx! {
-                                div {
-                                    key: "{name}",
-                                    "data-folder": "{name}",
-                                    style: "min-height:36px; display:flex; align-items:center; gap:10px; padding:0 16px; font-size:13px; cursor:pointer;",
-                                    onclick: move |_| go(into.clone()),
-                                    svg { width: "16", height: "16", view_box: "0 0 16 16", style: "width:16px; height:16px; flex:0 0 auto;",
-                                        path { d: "M1.8 4.2c0-.6.4-1 1-1h3.4l1.5 1.6h5.5c.6 0 1 .4 1 1v6c0 .6-.4 1-1 1H2.8c-.6 0-1-.4-1-1z", fill: "none", stroke: FAINT, stroke_width: "1.3", stroke_linejoin: "round" }
-                                    }
-                                    span { style: "overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{name}" }
-                                }
-                            }
-                        }
-                    }
+                if taken {
+                    span { class: "fts-w-warn", style: "flex:none;", "Already there" }
                 }
-                div { style: "flex:0 0 auto; display:flex; align-items:center; gap:8px; padding:12px 16px;",
-                    if let Some(name) = pick.what.name() {
-                        input {
-                            "data-testid": "folder-name",
-                            r#type: "text",
-                            value: "{name}",
-                            title: "The song's name",
-                            style: "flex:1 1 0; min-width:0; height:36px; padding:0 10px; border:1px solid {RIM}; border-radius:8px; background:{PANEL}; color:{INK}; font-size:13px;",
-                            oninput: move |event| {
-                                let mut picking = picking;
-                                if let Some(pick) = picking.write().as_mut() {
-                                    pick.what.call_it(event.value());
-                                }
-                            },
-                        }
-                    }
-                    if taken {
-                        span { style: "flex:0 0 auto; font-size:12px; color:#f59e0b;", "Already there" }
-                    }
-                    if pick.what.name().is_none() {
-                        div {
-                            "data-testid": "folder-unknown",
-                            style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:#f59e0b;",
-                            if let Some(path) = unknown() {
-                                "Not found: {path}"
-                            }
-                        }
-                    }
+                if pick.what.name().is_none() {
                     div {
-                        "data-testid": "folder-cancel",
-                        style: "flex:0 0 auto; height:36px; padding:0 16px; display:flex; align-items:center; border-radius:8px; background:{RIM}; font-size:13px; cursor:pointer;",
-                        onclick: move |_| close(),
-                        "Cancel"
-                    }
-                    div {
-                        "data-testid": "folder-take",
-                        style: "flex:0 0 auto; height:36px; padding:0 16px; display:flex; align-items:center; border-radius:8px; background:{button_ground}; color:#ffffff; font-size:13px; font-weight:600; cursor:pointer;",
-                        onclick: move |_| confirm(),
-                        "{button}"
+                        class: "fts-w-warn",
+                        "data-testid": "folder-unknown",
+                        style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;",
+                        if let Some(path) = unknown() {
+                            "Not found: {path}"
+                        }
                     }
                 }
+                Button { "data-testid": "folder-cancel", style: TALL, onpress: move |()| close(), "Cancel" }
+                Button { "data-testid": "folder-take", style: TALL, tone: Tone::Main, disabled: !ready, onpress: move |()| confirm(), "{button}" }
             }
         }
     }
@@ -374,7 +342,8 @@ fn PathField(
             r#type: "text",
             value: "{shown}",
             title: "The folder: type or paste a path",
-            style: "flex:1 1 0; min-width:0; height:36px; padding:0 10px; border:1px solid {RIM}; border-radius:8px; background:{PANEL}; color:{INK}; font-size:12px;",
+            class: "fts-w-field",
+            style: "{TALL} flex:1 1 0;",
             onmounted: move |event: MountedEvent| async move {
                 if opening {
                     // A host that can't focus leaves its keys to the first click.

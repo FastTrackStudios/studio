@@ -493,6 +493,8 @@ fn an_effect_with_a_used_number_again_is_not_given_the_old_ones_settings() {
         let changed = song.clone();
         assert_eq!(song.recall(&kept, None).missing, [Missing::Effect(BlockId(1))], "on track {track}");
         assert_eq!(song, changed, "the one on track {track} is left as it is");
+        let back = song.go_back(&kept, None);
+        assert_eq!(back.newer.effects, [BlockId(1)], "its rides belong to its current chain");
     }
 }
 
@@ -1274,4 +1276,102 @@ fn a_kept_send_that_would_now_close_a_loop_is_missing_and_the_rest_is_put_back()
         ([SendId(8)].to_vec(), [Missing::Send(SendId(1))].to_vec())
     );
     assert_eq!(song.mixer.strip(t(2)).gain, 0.5);
+}
+
+#[test]
+fn recall_while_comparing_starts_from_ones_own_mix() {
+    for only in [None, Some([Category::Volume].into())] {
+        let mut song = Song::new();
+        let saved = take(&MixSnapshots::default(), &song, 1, "First");
+        song.run(&[
+            sending(9, 3, 5),
+            Change::Mixer(M::SetVolume {
+                id: t(2).into(),
+                gain: 0.8,
+            }),
+        ]);
+        let (hearing, listen) = saved.apply(&CompareSnapshot { id: s(1) }, song.mix()).unwrap();
+        song.run(&listen.changes);
+        assert!(song.routing.send(SendId(9)).is_none());
+        let (back, restore) = hearing
+            .apply(
+                &RecallSnapshot {
+                    id: s(1),
+                    only,
+                    scope: None,
+                },
+                song.mix(),
+            )
+            .unwrap();
+        song.run(&restore.changes);
+        assert!(back.comparing.is_none());
+        assert_eq!(song.mixer.strip(t(2)).gain, 0.5);
+        assert_eq!(song.sent(), [(1, 4, 5), (2, 2, 5), (9, 3, 5)]);
+    }
+}
+
+#[test]
+fn a_deleted_bus_does_not_silence_the_track_that_went_to_it() {
+    let mut song = Song::new();
+    let mut bus = Send::to_track(SendId(8), t(3), t(5));
+    bus.output = Some(true);
+    song.run(&[
+        Change::Routing(RoutingAction::AddSend { send: bus }),
+        Change::Routing(RoutingAction::SetParentSend { track: t(3), on: false }),
+    ]);
+    let kept = song.snapshot(None, None);
+    song.routing = Routing::default();
+    song.tracks = song.tracks.apply(&track::TrackAction::RemoveTrack { id: t(5) }).unwrap();
+    let back = song.go_back(&kept, None);
+    assert!(back.missing.contains(&Missing::Send(SendId(8))));
+    assert!(song.routing.parent_send(t(3)));
+}
+
+#[test]
+fn a_send_remade_with_another_kept_sends_number_is_heard_once() {
+    let mut song = Song::new();
+    song.run(&[sending(10, 3, 4), sending(11, 3, 5)]);
+    let kept = song.snapshot(None, None);
+    song.run(&[unsent(10), unsent(11), sending(10, 3, 5)]);
+    let back = song.go_back(&kept, None);
+    assert!(back.newer.sends.is_empty());
+    assert_eq!(back.renumbered.get(&SendId(11)), Some(&SendId(10)));
+    assert_eq!(song.sent().len(), 4);
+    assert_eq!(song.sent().iter().filter(|(_, from, to)| (*from, *to) == (3, 5)).count(), 1);
+    assert_eq!(song.go_back(&kept, None).changes, []);
+}
+
+#[test]
+fn an_old_snapshot_without_parent_settings_still_leaves_a_way_out() {
+    let mut song = Song::new();
+    let mut kept = song.snapshot(None, None);
+    kept.parents_off = None;
+    let mut output = Send::to_track(SendId(8), t(3), t(5));
+    output.output = Some(true);
+    song.run(&[
+        Change::Routing(RoutingAction::AddSend { send: output }),
+        Change::Routing(RoutingAction::SetParentSend { track: t(3), on: false }),
+    ]);
+    song.go_back(&kept, None);
+    assert!(song.routing.parent_send(t(3)));
+    assert!(song.routing.send(SendId(8)).is_none());
+}
+
+#[test]
+fn a_deleted_return_whose_number_is_now_an_output_does_not_double_the_track() {
+    let mut song = Song::new();
+    song.run(&[sending(10, 3, 5)]);
+    let kept = song.snapshot(None, None);
+    song.routing = Routing::default();
+    song.tracks = song.tracks.apply(&track::TrackAction::RemoveTrack { id: t(5) }).unwrap();
+    let mut output = Send::to_track(SendId(10), t(3), t(4));
+    output.output = Some(true);
+    song.run(&[
+        Change::Routing(RoutingAction::AddSend { send: output }),
+        Change::Routing(RoutingAction::SetParentSend { track: t(3), on: false }),
+    ]);
+    let back = song.go_back(&kept, None);
+    assert!(back.missing.contains(&Missing::Send(SendId(10))));
+    assert!(song.routing.parent_send(t(3)));
+    assert!(song.routing.send(SendId(10)).is_none());
 }

@@ -17,6 +17,7 @@
 //! walks it: the pill's way, the same `Where`. One test a process: the
 //! variable is the process's.
 
+mod arrange;
 mod effects;
 mod elsewhere;
 
@@ -275,6 +276,57 @@ fn over_the_foot(run: &mut Run) {
     }
 }
 
+/// Settings, from under the mode button: over the whole phone, and shut again.
+fn settings_and_back(run: &mut Run) {
+    // Live's menu fits this phone in the combined app; Mix's is scrolled.
+    run.tap("[data-touch=mode]");
+    run.run_for(Duration::from_millis(200));
+    run.tap("[data-touch-mode=Live]");
+    run.run_for(Duration::from_millis(200));
+    run.tap("[data-touch=mode]");
+    run.until("the menu", Duration::from_secs(5), |run| run.has("[data-touch-menu=Settings]"));
+    run.tap("[data-touch-menu=Settings]");
+    run.until("Settings", Duration::from_secs(5), |run| run.has("[data-settings-drawer]"));
+    run.run_for(Duration::from_millis(300));
+    run.shot("settings");
+    run.tap("[data-settings-shut]");
+    run.run_for(Duration::from_millis(200));
+    assert!(!run.has("[data-settings-drawer]"), "Settings is shut");
+    assert!(run.has("[data-session-touch]"), "and the song is there again");
+}
+
+/// A computer the song is on, which is asked and never heard.
+#[derive(Default)]
+struct Unheard(Mutex<Vec<transport::TransportAction>>);
+
+impl studio_engine::Away for Unheard {
+    fn say(&self, say: home_machine::desk::Say) -> bool {
+        if let home_machine::desk::Say::Move { action, .. } = say {
+            self.0.lock().unwrap_or_else(PoisonError::into_inner).push(action);
+        }
+        true
+    }
+    fn look_at(&self, _: &media::MediaId) {}
+    fn look_into(&self, _: Vec<u64>) {}
+}
+
+/// The song plays on another computer and no sound of it comes: a press
+/// starts it there, and the next one stops it.
+fn paused_unheard(run: &mut Run) {
+    use transport::TransportAction::{Play, Stop};
+    let there = std::sync::Arc::new(Unheard::default());
+    run.harness.engine.go_elsewhere(there.clone());
+    run.run_for(Duration::from_millis(300));
+    there.0.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    for _ in 0..2 {
+        run.tap("[data-touch=play]");
+        run.run_for(Duration::from_millis(300));
+    }
+    let asked = there.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    assert_eq!(asked, [Play, Stop]);
+    run.harness.engine.come_home();
+}
+
 /// Another of the set's songs picked from the frame's own list, which the
 /// next presses in the foot stay on.
 fn another_song(run: &mut Run) {
@@ -363,14 +415,25 @@ fn drive(root: &Path, folders: &library_bundle::Folders, setlist: &str) {
     }
     run.step = "every page of the frame's foot";
     over_the_foot(&mut run);
+    // A window's Settings is a window of its own.
+    if cfg!(feature = "phone") {
+        run.step = "Settings, opened and shut";
+        settings_and_back(&mut run);
+    }
     run.step = "an effect at work";
     effects::is_seen_at_work(&mut run, setlist);
     run.shot("an-effect");
+    run.step = "the arrangement by finger";
+    arrange::is_used_by_finger(&mut run, setlist);
+    run.step = "back from FX to the same track";
+    arrange::tracks_back_from_fx(&mut run);
     run.step = "the next song on the Session tab";
     run.go(&format!("setlist={setlist},set=session,tab=session,song=1"));
     run.run_for(Duration::from_millis(1500));
     run.step = "a song picked from the frame's list";
     another_song(&mut run);
+    run.step = "a song elsewhere, paused unheard";
+    paused_unheard(&mut run);
 
     run.step = "Play the set from the Overview";
     run.go(&at("overview", 0));

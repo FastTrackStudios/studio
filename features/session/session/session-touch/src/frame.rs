@@ -8,6 +8,7 @@ use mixer::StripId;
 use mixer_view_model::strips;
 use project::ProjectState;
 
+use crate::Touch;
 use crate::icon::I;
 use crate::sheet::Showing;
 
@@ -94,7 +95,7 @@ impl Mode {
 /// padding, no scrolling and no handlers round it.
 #[derive(Clone, PartialEq, Default)]
 pub struct Slots {
-    /// Without one, today's own page is there.
+    /// The host supplies the two views of its timeline.
     pub tracks: Option<Element>,
     pub arrange: Option<Element>,
     pub fx: Option<Element>,
@@ -168,6 +169,15 @@ impl Kept {
             transport: says("transport"),
             progress: says("progress"),
         })
+    }
+
+    /// The mode the song is open in: another than the one kept where that
+    /// can't be.
+    pub(crate) fn mode(self, records: bool) -> Mode {
+        match self.mode {
+            Mode::Record if !records => Mode::Mix,
+            mode => mode,
+        }
     }
 
     pub fn written(self) -> String {
@@ -273,6 +283,8 @@ pub struct Frame {
     pub(crate) behind: Signal<Vec<Page>>,
     pub(crate) foot: Signal<Vec<Page>>,
     pub(crate) kept: Signal<Kept>,
+    /// Whether a take can be made: not of a song on another computer.
+    pub(crate) records: Memo<bool>,
     pub(crate) shows: Signal<Option<Showing>>,
     /// Where a finger along the song is, in seconds.
     pub(crate) scrub: Signal<Option<f64>>,
@@ -289,6 +301,16 @@ pub struct Frame {
 impl Frame {
     pub fn page(self) -> Page {
         (self.page)()
+    }
+
+    /// The active mode, including whether the connected host can record.
+    pub fn mode(self) -> Mode {
+        (self.kept)().mode((self.records)())
+    }
+
+    /// Whether the transport shows: always where a take is made or runs.
+    pub(crate) fn has_transport(self, touch: Touch) -> bool {
+        (self.kept)().transport || (touch.recording)() || self.page() == Page::Takes
     }
 
     /// To `page`, as a press on it in the foot; FX pressed again shows all of
