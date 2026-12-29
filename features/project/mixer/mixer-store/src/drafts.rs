@@ -46,6 +46,8 @@ pub enum Held {
     Width,
     /// The input trim, dB.
     Trim,
+    /// A send's level.
+    Send(routing::SendId),
 }
 
 impl Held {
@@ -58,6 +60,7 @@ impl Held {
             Drag::Pan => Held::Pan,
             Drag::Width => Held::Width,
             Drag::Trim => Held::Trim,
+            Drag::Send(id) => Held::Send(id),
         }
     }
 }
@@ -85,6 +88,11 @@ impl Drafts {
     /// ignored?
     pub fn holds(&self, guid: &str, what: Held) -> bool {
         self.held.read().contains_key(&(guid.to_string(), what))
+    }
+
+    /// Is this value in the hand now: not let go and waiting for its rows.
+    pub fn in_hand(&self, guid: &str, what: Held) -> bool {
+        self.held.read().get(&(guid.to_string(), what)).is_some_and(|draft| !draft.released)
     }
 
     /// The value to render for this track's volume, if held.
@@ -170,7 +178,9 @@ mod tests {
             drafts.set_volume("t", 0.4);
             drafts.set_volume("t", 0.7);
             assert_eq!(drafts.volume("t"), Some(0.7), "drawn from the draft");
+            assert!(drafts.in_hand("t", Held::Volume));
             assert_eq!(drafts.release("t", Held::Volume), Some(0.7), "the value let go at");
+            assert!(!drafts.in_hand("t", Held::Volume), "let go");
             assert_eq!(drafts.volume("t"), Some(0.7), "still drawn until the rows move on");
             drafts.landed();
             assert_eq!(drafts.count(), 0, "the project's value is drawn again");
