@@ -872,13 +872,14 @@ async function run() {
         }
 
         const chosen = (tab) => thumb ? `document.querySelector("[data-touch-foot] [aria-current=page]")?.dataset.touchTab === ${JSON.stringify(tab)}` : `document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(tab)}`;
-        // The thumb's walk went to and fro: its last pages again, in order.
-        if (thumb) for (const tab of views.slice(-3)) {
+        // Only these three consecutive phone tabs have distinct browser routes.
+        const routes = thumb ? ["Arrange", "Mix", "FX"] : views;
+        if (thumb) for (const tab of routes) {
           await press(`[data-touch-tab=${tab}]`);
           await until(chosen(tab), 10000);
           await wait(300);
         }
-        await historyWalk(app, tag, chosen, views);
+        await historyWalk(app, tag, chosen, routes);
 
         if (app.name === "session") {
           // The More sheet's Mixer opens the mixer and plays nothing; no entry of it is dead.
