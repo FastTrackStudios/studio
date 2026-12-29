@@ -1031,3 +1031,74 @@ fn a_floating_compressor_takes_a_typed_value_from_its_readout() {
     let attack = song.project().effects.block(2).unwrap().2.params.get("attack").copied();
     assert_eq!(attack, Some(34.));
 }
+
+/// An effect's window clips what it holds, and its list of sources lies over
+/// it: the wheel brings the later ones, each is picked with the mouse, and a
+/// press beside the list closes it.
+#[test]
+fn an_effects_key_is_picked_from_its_list_with_the_mouse() {
+    use effect_chains::{EffectsAction, Owner};
+    use signal::{Block, BlockKind, Chain, ChainAction};
+
+    let tracks = (1..=40).map(|n| Track::new(TrackId(n), format!("Input-{n}")));
+    let song = ProjectState::from_parts(tracks, []);
+    let (_room, person, mut window, screen) = shown_over(song, (1600, 1000), "Edit");
+    let comp = Block::new("50", BlockKind::Signal("comp".into()));
+    super::common::run(
+        &person,
+        actions::Action::Effects(EffectsAction {
+            owner: Owner::Track(TrackId(1)),
+            action: ChainAction::ReplaceChain {
+                chain: Chain::serial("Input-1", vec![comp]),
+            },
+        }),
+    )
+    .expect("the compressor");
+    window.in_runtime(|| screen.tick());
+    window.settle(100.0);
+    window.in_runtime(|| screen.open_editor(timeline_view_model::tools::Opens::Effects(TrackId(1))));
+    window.settle(150.0);
+    let _ = window.pixels();
+    let key = || mixer_view_model::key_title(&person.borrow().project(), 50);
+    assert_eq!(key().as_deref(), Some("Key from"), "nothing keys it yet");
+
+    click(&mut window, "[data-key-from]", 200.0);
+    let button = window.find("[data-key-from]").expect("the button");
+    let list = window.find("[data-key-list]").expect("the list is open");
+    assert!(
+        (list.0 - button.0).abs() < 2.0 && (list.1 - button.1 - 30.0).abs() < 2.0,
+        "under its button: {list:?}, {button:?}"
+    );
+    let row = |window: &Headless, name: &str| {
+        window
+            .middle(&format!("[data-key-row=\"{name}\"]"))
+            .unwrap_or_else(|| panic!("{name} is listed"))
+    };
+    let first = row(&window, "Input-5");
+    window.wheel(first, 3.0, 300.0);
+    window.settle(320.0);
+    let _ = window.pixels();
+    let turned = row(&window, "Input-5");
+    assert!(turned.1 < first.1 - 20.0, "the wheel moves the list: {first:?}, {turned:?}");
+
+    // A row that is in sight now.
+    let seen = (2..=40)
+        .map(|n| format!("Input-{n}"))
+        .find(|name| row(&window, name).1 > list.1 + 90.0)
+        .expect("a row in sight");
+    click(&mut window, &format!("[data-key-row=\"{seen}\"]"), 400.0);
+    window.in_runtime(|| screen.tick());
+    window.settle(500.0);
+    assert_eq!(key(), Some(format!("Key from: {seen}")));
+    assert!(window.find("[data-key-list]").is_none(), "picked: the list is gone");
+
+    // Open again, a press beside it closes it and changes nothing.
+    click(&mut window, "[data-key-from]", 600.0);
+    let list = window.find("[data-key-list]").expect("open again");
+    let beside = (list.0 + list.2 + 60.0, list.1 + 60.0);
+    window.down(beside, 700.0);
+    window.up(beside, 710.0);
+    window.settle(720.0);
+    assert!(window.find("[data-key-list]").is_none(), "a press beside it closes it");
+    assert_eq!(key(), Some(format!("Key from: {seen}")));
+}
