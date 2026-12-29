@@ -22786,6 +22786,7 @@ dependencies = [
  "saturation-view",
  "signal",
  "signal-view-model",
+ "sound-layers-view",
  "synth",
  "timeline",
  "timeline-view-model",
@@ -23423,9 +23424,25 @@ dependencies = [
  "sampler-dsp",
  "serde_json",
  "sound-layers",
+ "studio-utils",
  "tempfile",
  "thiserror 2.0.21",
  "time 26.12.3",
+]
+
+[[package]]
+name = "sound-layers-view"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "face",
+ "face-form",
+ "headless-window",
+ "keyboard-focus",
+ "note-range",
+ "parameters",
+ "serde_json",
+ "sound-layers",
 ]
 
 [[package]]
@@ -24140,6 +24157,8 @@ dependencies = [
  "song-base",
  "song-notes-lens",
  "song-template",
+ "sound-layers",
+ "sound-layers-view",
  "sound-stream",
  "stage-feed-inprocess",
  "stage-link",
@@ -24291,6 +24310,7 @@ dependencies = [
  "signal-performance-store",
  "socket-carrier",
  "song-template",
+ "sound-layers",
  "sound-layers-engine",
  "sound-link",
  "sound-stream",

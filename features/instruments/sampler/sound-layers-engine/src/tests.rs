@@ -5,6 +5,7 @@
 // allocation test counts through it.
 architect::rt::count_allocations!();
 
+mod by_hand;
 mod conformance;
 mod cost;
 mod edits;
