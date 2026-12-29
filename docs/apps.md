@@ -684,6 +684,24 @@ the master fixed at the right. **FX** is a page with a track
 (`Frame::open_fx`): reached from a track's FX button, Back goes from the effect
 out to the page it was pressed on.
 
+**Arrange** in the phone app is the desktop's own `ArrangementView`, narrow
+(`narrow`, `apps/studio/src/touch_arrange.rs`): the same items, waveforms,
+fades, commands and undo, drawn by the look's own pages with a few lighter
+ones over them (`features/ui/themes/fts/themes/phone/arrange.frame`). Its
+fingers are the component's, in any window (`timeline_view_model::fingers`):
+
+| Fingers | What they do |
+|---|---|
+| one, moved | the lanes scroll both ways and fly on when let go |
+| two | zoom: sideways the time, up and down the tracks' height |
+| a tap | the playhead, on the grid |
+| two taps | the item fills the page, and back; beside items, the whole song |
+| a long press | an item is selected and its menu opens; a section's or a marker's; on empty lanes, a marker there |
+| one on what's selected, still for a moment, then moved | the item, its edge or its fade goes along |
+
+A finger that moves at once scrolls, whatever is under it. The playhead is
+followed until a finger leaves it out of sight, and again once it's back.
+
 The hosts are `apps/studio-web/src/session_touched.rs` on the web (up to 900 px
 wide, or 1400 where a finger points) and `apps/studio/src/touch_session.rs` in
 the phone app. The desktop's pages are as they were. On a wider page in a
