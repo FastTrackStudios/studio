@@ -18,6 +18,8 @@ use crate::store::{Store, StoreResult};
 type Write = Box<dyn FnOnce(&Store) -> StoreResult<()> + Send>;
 /// One that may be done again: refused, it's tried until it's done.
 type Again = Box<dyn FnMut(&Store) -> StoreResult<()> + Send>;
+/// Something to do with the file that no edit waits on.
+type Aside = Box<dyn FnOnce(&Store) + Send>;
 
 enum Job {
     /// A write, and what to call it if it fails.
@@ -30,6 +32,7 @@ enum Job {
     Flush(Sender<()>),
     /// Something else to do once they are.
     After(Box<dyn FnOnce() + Send>),
+    Aside(Aside),
 }
 
 /// The history file, and the thread that writes it.
@@ -40,6 +43,8 @@ pub struct Writer {
     thread: Option<std::thread::JoinHandle<()>>,
     /// Why the last failed write failed, until a later one succeeds.
     failed: Arc<Mutex<Option<String>>>,
+    /// Made elsewhere for the file, and not queued yet ([`Writer::aside`]).
+    aside: Made,
 }
 
 impl Writer {
@@ -60,6 +65,7 @@ impl Writer {
             jobs: Some(jobs),
             thread: Some(thread),
             failed,
+            aside: Made::default(),
         }
     }
 
@@ -71,6 +77,7 @@ impl Writer {
             // The thread only ends when this writer drops: sending can't fail.
             let _ = jobs.send(Job::Write(Box::new(write), what));
         }
+        self.queue_aside();
     }
 
     /// Queue `write` as [`write`](Self::write) does. Refused (a full disk),
@@ -88,6 +95,23 @@ impl Writer {
         if let Some(jobs) = &self.jobs {
             // The thread only ends when this writer drops: sending can't fail.
             let _ = jobs.send(Job::Retry);
+        }
+    }
+
+    /// Where something that takes a while to make elsewhere is put for the
+    /// file: closing doesn't wait for it, nor do it.
+    pub fn aside(&self) -> Made {
+        self.aside.clone()
+    }
+
+    /// Queue what was put [`aside`](Self::aside), if it's made by now. Here,
+    /// not where it's made: whoever has this has the session held, so
+    /// nobody is reading the file as it's written.
+    pub fn queue_aside(&self) {
+        let made = self.aside.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let (Some(jobs), Some(made)) = (&self.jobs, made) {
+            // The thread only ends when this writer drops: sending can't fail.
+            let _ = jobs.send(Job::Aside(made));
         }
     }
 
@@ -139,6 +163,17 @@ impl Writer {
     }
 }
 
+/// What was made for the file elsewhere ([`Writer::aside`]).
+#[derive(Clone, Default)]
+pub struct Made(Arc<Mutex<Option<Aside>>>);
+
+impl Made {
+    /// `work` with the file, once somebody comes by to queue it.
+    pub fn put(&self, work: impl FnOnce(&Store) + Send + 'static) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(work));
+    }
+}
+
 impl Drop for Writer {
     /// Every queued write done before the file closes.
     fn drop(&mut self) {
@@ -176,6 +211,10 @@ fn write_all(store: &Store, queue: &Receiver<Job>, failed: &Mutex<Option<String>
             Job::Retry => "what was refused before",
             Job::After(then) => {
                 then();
+                continue;
+            }
+            Job::Aside(work) => {
+                work(store);
                 continue;
             }
             // The flusher may have stopped waiting: nobody to tell is fine.

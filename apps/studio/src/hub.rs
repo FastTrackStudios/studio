@@ -15,8 +15,12 @@ use setlist::{EntryId, PerformAction, SetlistId};
 
 use carrier::{CarrierRef, Connection, Invite};
 use session_link::link::Arrived;
+use studio_assembly::ProjectCopy;
 use studio_engine::SessionHost as Host;
-use studio_engine::{Engine, Output};
+use studio_engine::{Engine, OnceInPlace, Output};
+use sync::SharedDocument as _;
+
+use crate::opening::Coming;
 
 /// The most an offline engine renders at once to catch up: a second.
 const MOST_SECONDS: f64 = 1.0;
@@ -78,8 +82,60 @@ pub struct Hub {
 /// `peer`, and the invite it joined by.
 pub type Rejoin = Box<dyn Fn(u64) -> Result<(CarrierRef, Invite), String>>;
 
-/// A window following the engine's session, and how its copy is made.
-type FollowingWindow = (Rc<RefCell<crate::studio::Studio>>, fn(u64) -> studio_assembly::ProjectCopy);
+/// A window following the engine's session, and how its copies read what
+/// arrives.
+type FollowingWindow = (Rc<RefCell<crate::studio::Studio>>, Reads);
+
+/// How a window's copy of the project reads what arrives from elsewhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reads {
+    /// As it's taken in: what a step drew is what it made (headless, a test).
+    InPlace,
+    /// On a thread of its own, so the window's frames never wait for a read.
+    Apart,
+}
+
+impl Reads {
+    /// A new, empty copy, `peer`'s, for the session to fill.
+    fn empty(self, peer: u64) -> ProjectCopy {
+        match self {
+            Reads::InPlace => studio_assembly::copy(peer),
+            Reads::Apart => studio_assembly::copy_reading_apart(peer),
+        }
+    }
+
+    /// `peer`'s copy with the song `engine` has open in it already; none
+    /// when it can't be copied as it is.
+    fn of_the_song(self, engine: &Engine, peer: u64) -> Option<ProjectCopy> {
+        Some(studio_assembly::local_copy(engine.for_window(peer)?, peer, self == Reads::Apart))
+    }
+}
+
+/// The copies of a song just opened, made for the windows off their thread.
+pub(crate) struct Copies {
+    /// The document they're of ([`Engine::session_document`]).
+    document: (u64, Option<u64>),
+    /// Each window's, by its peer.
+    of: BTreeMap<u64, ProjectCopy>,
+}
+
+impl Copies {
+    /// Each of `windows` its copy of the song `engine` has open now; none
+    /// when it can't be copied as it is.
+    fn made(engine: &Engine, windows: &[(u64, Reads)]) -> Option<Copies> {
+        let _span = tracing::info_span!("windows.copies", windows = windows.len()).entered();
+        let document = engine.session_document();
+        let made = windows.iter().map(|(peer, reads)| Some((*peer, reads.of_the_song(engine, *peer)?)));
+        let of = made.collect::<Option<BTreeMap<_, _>>>()?;
+        // Another took its place as they were made: they're of neither.
+        (engine.session_document() == document).then_some(Copies { document, of })
+    }
+
+    /// The version all of them have.
+    fn version(&self) -> Option<sync::Version> {
+        self.of.values().next().map(|copy| copy.shared.version())
+    }
+}
 
 /// The session the engine has open: which document it is, and its song in
 /// the setlist.
@@ -111,9 +167,14 @@ struct Following {
     /// Since when windows about to be filled again have had something the
     /// engine hasn't.
     undone_ms: Option<f64>,
+    /// The next song's copies, made already.
+    copies: Option<Copies>,
     /// Windows' copies kept beside, each by its author, as they were: not
     /// kept twice while a window can't come back.
     kept: Vec<(u64, sync::Version)>,
+    /// Whether the song they have is of somebody else's session, though the
+    /// engine has left it since.
+    has_joined: bool,
 }
 
 impl Hub {
@@ -180,13 +241,89 @@ impl Hub {
         // whole session, most of a second), before the windows follow: the
         // host is locked meanwhile, and following asks it which song this is.
         let host = self.host.clone();
-        let work = move |engine: &Engine| {
+        let work = move |engine: &Arc<Engine>| {
             let opened = work(engine);
             host.announce();
             opened
         };
-        self.opening = Some(crate::opening::InWindow::start(&self.engine, name, opening, work, then)?);
+        self.opening = Some(crate::opening::InWindow::start(&self.engine, name, opening, work, None, then)?);
         Ok(())
+    }
+
+    /// Open the song at `path` in place of the one open, as a load of
+    /// `name`, without holding the windows: read on a thread of its own, and
+    /// as soon as it's the session's document every window is given its copy
+    /// and `then` done, on the window's thread ([`Hub::step_opening`]). Its
+    /// effects and its audio at the playhead are made meanwhile, and the
+    /// rest of its audio after ([`Engine::open_song_in_window`]).
+    ///
+    /// # Errors
+    ///
+    /// Something is opening already, or there's no thread to open on.
+    pub fn open_song(
+        &mut self,
+        name: &str,
+        opening: loading::Opening,
+        path: std::path::PathBuf,
+        then: crate::opening::Then,
+    ) -> Result<(), String> {
+        if let Some(going) = &self.opening {
+            return Err(format!("{} is still opening", going.name()));
+        }
+        let (handing, coming) = self.handing(true);
+        let host = self.host.clone();
+        let work = move |engine: &Arc<Engine>| {
+            let opened = engine.open_song_in_window(&path, handing(engine));
+            host.announce();
+            opened.map(drop).map_err(|why| why.to_string())
+        };
+        self.opening = Some(crate::opening::InWindow::start(
+            &self.engine,
+            name,
+            opening,
+            work,
+            Some(coming),
+            then,
+        )?);
+        Ok(())
+    }
+
+    /// For the thread that opens a song: what it does as the song is in
+    /// place, which hands every window here its copy (made on a thread of
+    /// its own: the engine goes on with the song meanwhile), and where they
+    /// arrive.
+    fn handing(&self, then_with_them: bool) -> (impl FnOnce(&Arc<Engine>) -> OnceInPlace + Send + 'static, Coming) {
+        let host = self.host.clone();
+        let windows = self.following.windows.iter();
+        let windows: Vec<(u64, Reads)> = windows
+            .map(|(studio, reads)| (studio.borrow().who().author.peer(), *reads))
+            .collect();
+        let (made, copies) = std::sync::mpsc::channel();
+        let handing = move |engine: &Arc<Engine>| -> OnceInPlace {
+            // With someone else here the song is sent to everyone, as ever.
+            let alone = host.others().is_some_and(|others| others as usize <= windows.len());
+            let handing = host.hand_over();
+            let engine = engine.clone();
+            Box::new(move || {
+                let copying = std::thread::Builder::new().name("window copies".into()).spawn(move || {
+                    let Some(copies) = Copies::made(&engine, &windows) else { return };
+                    if alone && let Some(version) = copies.version() {
+                        handing.they_have(version);
+                    }
+                    // Nobody waits for them once the app is closing.
+                    let _ = made.send(copies);
+                });
+                if let Err(why) = copying {
+                    tracing::warn!(%why, "no thread for the windows' copies: the song is sent to them");
+                }
+            })
+        };
+        (handing, Coming { copies, then_with_them })
+    }
+
+    /// The windows take these copies when they follow next.
+    pub(crate) fn hand_windows(&mut self, copies: Copies) {
+        self.following.copies = Some(copies);
     }
 
     /// The open going on, one step on (called first in each frame): `Some`
@@ -206,8 +343,21 @@ impl Hub {
         self.opening.is_some()
     }
 
-    /// Whether the engine's own part of an open is still going on.
+    /// Whether the windows still wait for what's opening: the load is laid
+    /// over them till they have the song.
+    pub fn windows_wait(&self) -> bool {
+        self.opening.as_ref().is_some_and(crate::opening::InWindow::windows_wait)
+    }
+
+    /// Whether the engine hasn't the song it's opening in place yet: the
+    /// windows can't follow it there.
     pub(crate) fn engine_is_opening(&self) -> bool {
+        self.opening.as_ref().is_some_and(crate::opening::InWindow::song_is_coming)
+    }
+
+    /// Whether the engine's thread is still at an open, the windows with
+    /// their copies of it or not.
+    fn engine_is_working(&self) -> bool {
         self.opening.as_ref().is_some_and(crate::opening::InWindow::engine_working)
     }
 
@@ -284,13 +434,13 @@ impl Hub {
         self.follow(now_ms);
     }
 
-    /// `studio` follows the engine to every song it opens, its copy made
-    /// by `copy` (reading apart or in place, as the window's first was).
-    pub fn add_window(&mut self, studio: Rc<RefCell<crate::studio::Studio>>, copy: fn(u64) -> studio_assembly::ProjectCopy) {
+    /// `studio` follows the engine to every song it opens, its copy of each
+    /// reading as `reads` says (as the window's first did).
+    pub fn add_window(&mut self, studio: Rc<RefCell<crate::studio::Studio>>, reads: Reads) {
         // Of the engine's song (none known while nothing is in it: said once
         // something is, `follow`).
         studio.borrow().set_document(self.engine.session_document().1);
-        self.following.windows.push((studio, copy));
+        self.following.windows.push((studio, reads));
     }
 
     /// Whether the windows have followed the engine to another session
@@ -426,12 +576,18 @@ impl Hub {
             crate::sets::Before::Perform(action) => vec![action],
             crate::sets::Before::CloseThenOpen(open) => vec![PerformAction::CloseSetlist, open],
         };
+        let (handing, coming) = self.handing(false);
         let work = {
-            let (steps, asked) = (steps.clone(), action.clone());
-            move |engine: &Engine| {
-                steps
-                    .iter()
-                    .try_for_each(|step| crate::sets::perform(step, &asked, |step| engine.perform(step)).map_err(|why| why.to_string()))
+            let (steps, asked, host) = (steps.clone(), action.clone(), self.host.clone());
+            move |engine: &Arc<Engine>| {
+                let opened = engine.with_windows(handing(engine), || {
+                    steps
+                        .iter()
+                        .try_for_each(|step| crate::sets::perform(step, &asked, |step| engine.perform(step)).map_err(|why| why.to_string()))
+                });
+                // Another part of the song open, say: nothing was handed over.
+                host.announce();
+                opened
             }
         };
         let then: crate::opening::Then = Box::new(move |hub: &mut Hub, now_ms: f64| {
@@ -454,14 +610,17 @@ impl Hub {
             after(hub, now_ms)
         });
         // The song's name is the engine's to say once it reaches its folder.
-        self.open_apart("the next song", loading::Opening::SetlistSong, work, then)
-            .map_err(failed)
+        let (name, opening) = ("the next song", loading::Opening::SetlistSong);
+        let opening = crate::opening::InWindow::start(&self.engine, name, opening, work, Some(coming), then);
+        self.opening = Some(opening.map_err(failed)?);
+        Ok(())
     }
 
     /// When the engine has opened another session (a song switched to,
     /// by the bar, a key, MCP or a hand-over; another folder opened), every
-    /// window drops its copy of the old one and takes an empty copy and a
-    /// carrier of its own into the session, which the engine fills: two
+    /// window drops its copy of the old one and takes a carrier of its own
+    /// into the session and the copy made for it ([`Hub::open_song`]), or
+    /// an empty one, which the engine fills: two
     /// songs' documents are never merged. Called first in each frame,
     /// before any window takes in what arrived. Whether they followed.
     #[tracing::instrument(skip_all, name = "hub.follow")]
@@ -479,6 +638,8 @@ impl Hub {
             song,
         };
         let was = self.following.session.replace(now.clone());
+        let had_joined = self.following.has_joined;
+        self.following.has_joined |= self.engine.has_joined();
         if was.as_ref() == Some(&now) {
             return false;
         }
@@ -494,7 +655,8 @@ impl Hub {
             self.name_document(now.document.1);
         }
         // Switched to by someone else (MCP, a hand-over): the sets follow too.
-        if let Some(performance) = &performance
+        // (By this window, they do once the engine is done.)
+        if let Some(performance) = performance.as_ref().filter(|_| !self.engine_is_working())
             && (self.sets.shown.as_ref() != Some(&performance.setlist)
                 || self.sets.shown().and_then(|open| open.current) != Some(performance.current))
         {
@@ -517,19 +679,28 @@ impl Hub {
             self.following.session = Some(was);
             return false;
         }
+        // Another one, or theirs opened anew: what was done in a window
+        // while the line was down goes with its copy too.
+        if !is_the_same && had_joined && !self.keeps_what_is_lost(now_ms) {
+            self.following.session = Some(was);
+            return false;
+        }
         self.following.undone_ms = None;
         let Some(rejoin) = &self.following.rejoin else { return false };
         self.following.rejoins += 1;
         let fresh_carrier = |peer: u64| peer ^ (self.following.rejoins << 48);
         let mut followed = true;
         let document = now.document.1;
-        for (studio, copy) in &self.following.windows {
+        // Made for this song: what's left of another's is for nobody.
+        let mut copies = self.following.copies.take().filter(|copies| copies.document == now.document);
+        for (studio, reads) in &self.following.windows {
             let Ok(mut studio) = studio.try_borrow_mut() else {
                 followed = false;
                 continue;
             };
             let peer = studio.who().author.peer();
-            let fresh = copy(peer);
+            let made = copies.as_mut().and_then(|copies| copies.of.remove(&peer));
+            let fresh = made.unwrap_or_else(|| reads.empty(peer));
             tracing::debug!(carrier = fresh_carrier(peer), "a window rejoins the session");
             match rejoin(fresh_carrier(peer)) {
                 Ok((carrier, invite)) => {
@@ -555,9 +726,11 @@ impl Hub {
         if followed {
             // Their new copies count on from the same place.
             self.following.kept.clear();
+            self.following.has_joined = self.engine.has_joined();
         } else {
-            // Tried again next frame.
+            // Tried again next frame, with the copies not taken yet.
             self.following.session = Some(was);
+            self.following.copies = copies;
         }
         // Whatever the engine had announced was for the old copies.
         self.announce();
@@ -630,6 +803,40 @@ impl Hub {
                 self.following.refused_ms = Some(now_ms);
                 self.engine
                     .tell(format!("{}. It couldn't be kept beside it: {why}.", studio_engine::NOT_IN_THE_SONG));
+                false
+            }
+        }
+    }
+
+    /// Whether what was done in a window and may never have got to the
+    /// computer whose session this was is kept, if there is any.
+    fn keeps_what_is_lost(&mut self, now_ms: f64) -> bool {
+        let windows = self.following.windows.iter();
+        let lost: Vec<_> = windows
+            .filter_map(|(studio, _)| studio.try_borrow().ok().filter(|studio| studio.is_lost())?.held())
+            .collect();
+        if lost.is_empty() {
+            return true;
+        }
+        let again = self
+            .following
+            .refused_ms
+            .is_some_and(|at| (0.0..REFUSED_AGAIN_MS).contains(&(now_ms - at)));
+        if again {
+            return false;
+        }
+        match self.engine.keep_lost(lost) {
+            Ok(()) => {
+                self.following.refused_ms = None;
+                true
+            }
+            Err(why) => {
+                tracing::error!(%why, "what was done in a window last couldn't be kept");
+                self.following.refused_ms = Some(now_ms);
+                self.engine.tell(format!(
+                    "{}. It couldn't be kept here either: {why}. Save it somewhere.",
+                    studio_engine::NOT_THERE_IN_TIME
+                ));
                 false
             }
         }
@@ -862,7 +1069,7 @@ impl Hub {
         let Some(last) = self.kept.replace(now_ms) else { return };
         // The engine opening a set holds its set playback: a render would
         // wait for it here, in the window's frame.
-        if self.opening.as_ref().is_some_and(crate::opening::InWindow::engine_working) {
+        if self.engine_is_working() {
             return;
         }
         let seconds = ((now_ms - last) / 1_000.0 * self.speed).clamp(0.0, MOST_SECONDS * self.speed.max(1.0));

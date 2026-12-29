@@ -360,6 +360,21 @@ impl Engine {
         self.record_change(by, names, label)
     }
 
+    /// A step a window made on its own copy: in the history and the change
+    /// log as the engine's own are, once this copy has it (`version`). Waits
+    /// for that, so not for a window's thread.
+    pub fn tell_step(&self, by: session::Author, version: &sync::Version, step: history::NewStep) {
+        use history::HistoryStore as _;
+        const WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+        if let Err(why) = self.wait_for_history(version, WITHIN) {
+            // It's listed all the same; going back to it may come out a step later.
+            tracing::debug!(%why, "a window's step listed before the engine has it");
+        }
+        let label = Some(step.label.clone());
+        self.history.record(step);
+        self.record_change(by, Vec::new(), label);
+    }
+
     /// A document step in the engine's change log only: one the history
     /// has kept itself (a restore).
     pub(crate) fn record_change(&self, by: session::Author, names: Vec<String>, label: Option<String>) -> u64 {

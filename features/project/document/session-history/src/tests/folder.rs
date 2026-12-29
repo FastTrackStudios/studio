@@ -677,7 +677,7 @@ fn an_unreadable_snapshot_does_not_hide_the_newer_manual_save() {
 }
 
 #[test]
-fn an_initial_snapshot_cannot_cover_a_newer_edit_or_replace_an_existing_snapshot() {
+fn an_initial_snapshot_leaves_a_newer_edit_after_it_and_replaces_no_other() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(HISTORY);
     let store = crate::store::Store::open(&path).unwrap();
@@ -689,8 +689,15 @@ fn an_initial_snapshot_cannot_cover_a_newer_edit_or_replace_an_existing_snapshot
     let stale = source.replay_snapshot().unwrap();
     source.execute_all(&[volume(1, 0.5)]).unwrap();
     store.append(&source.missing_from(&first)).unwrap();
-    assert!(!store.cache_initial(1, stale.clone()).unwrap());
-    assert!(store.cache_initial(2, source.replay_snapshot().unwrap()).unwrap());
+    assert!(!store.cache_initial(3, stale.clone()).unwrap(), "more than there is");
+    // Made of the first while the second was on its way.
+    assert!(store.cache_initial(1, stale.clone()).unwrap());
+    assert!(!store.cache_initial(2, source.replay_snapshot().unwrap()).unwrap());
+    let saved = store.load().unwrap();
+    assert_eq!(saved.updates.len(), 1, "the edit since is read after it");
+    let restored = loro_project::LoroProject::restore(2, &saved.all()).unwrap();
+    assert_eq!(restored.state(), source.state());
+    store.snapshot(2, &source.replay_snapshot().unwrap()).unwrap();
     assert!(!store.cache_initial(2, stale).unwrap());
     let second = source.version();
     source.execute_all(&[volume(2, 0.25)]).unwrap();
@@ -702,6 +709,46 @@ fn an_initial_snapshot_cannot_cover_a_newer_edit_or_replace_an_existing_snapshot
     assert_eq!(restored.state(), source.state());
     assert_eq!(restored.state_at(&first), source.state_at(&first));
     assert_eq!(store.update_count().unwrap(), 3);
+}
+
+/// A large song's first opening writes it a snapshot, which on a busy disk
+/// took seconds: the song is there before that, and an edit made meanwhile
+/// is kept.
+#[test]
+fn a_large_songs_first_snapshot_is_taken_once_the_song_is_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let made = made(&folder);
+    let mut long = Item::new(ItemId(11), TrackId(1), "audio", 4.0, 2.0);
+    // Not a run of one letter, which the document would pack small.
+    long.notes = (0..300_000_u64)
+        .map(|n| format!("{:x} ", n.wrapping_mul(0x9E37_79B9_7F4A_7C15)))
+        .collect();
+    made.execute_all(&[item::ItemAction::AddItem { item: long }.into()]).unwrap();
+    drop(made);
+
+    let session = SessionHistory::new(1);
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    session.on_change({
+        let (shared, told) = (std::sync::Arc::downgrade(&session.shared), told.clone());
+        move |_| {
+            let shared = shared.upgrade().unwrap();
+            told.lock().unwrap().push(SessionHistory { shared }.snapshot_in_file());
+        }
+    });
+    session.open(&folder).unwrap();
+    assert_eq!(told.lock().unwrap()[0], 0, "told of the song before its snapshot is written");
+    session.execute_all(&[volume(1, 0.5)]).unwrap();
+    let expected = session.state();
+    let taken = session.first_snapshot_taken();
+    assert!(taken > 0, "and it's written behind");
+    assert!(taken < session.update_count().unwrap() as i64, "the edit since isn't in it");
+    drop(session);
+
+    let again = SessionHistory::new(1);
+    again.open(&folder).unwrap();
+    assert_eq!(again.state(), expected);
+    assert_eq!(again.first_snapshot_taken(), taken, "one is enough");
 }
 
 #[test]

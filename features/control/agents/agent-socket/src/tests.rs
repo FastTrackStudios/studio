@@ -8,7 +8,7 @@ use action_surface::Runner;
 use actions::{Action, Refusal, Request};
 use serde_json::{Value, json};
 
-use crate::{Card, Client, Host, Look, PointStep, Pointing, Which, find, running, serve};
+use crate::{ANSWER_WITHIN, Card, Client, Host, Look, PointStep, Pointing, Which, find, running, serve, waits_for};
 
 /// Keeps what it was asked and answers like a window would.
 #[derive(Default)]
@@ -389,4 +389,18 @@ fn a_step_left_open_is_closed_when_its_client_leaves() {
         "project_history.end_history_step".to_owned(),
     );
     assert_eq!(ran(), [begin.clone(), end.clone(), begin.clone(), begin, end.clone(), end]);
+}
+
+/// A whole song exported on a busy computer took more than two minutes: the
+/// agent that asked was told Studio didn't answer, and the export was let go.
+#[test]
+fn an_export_is_waited_for_as_long_as_an_album_and_a_fader_is_not() {
+    let run = |action: &str| waits_for(&json!({ "run": { "action": action }, "id": 1 }));
+    for long in ["listen.render_mix", "mix_read.compare_mixes"] {
+        assert_eq!(run(long), waits_for(&json!({ "deliver_album": {} })), "{long}");
+        assert!(run(long) > Some(ANSWER_WITHIN));
+    }
+    assert_eq!(run("mixer.set_volume"), Some(ANSWER_WITHIN));
+    assert_eq!(waits_for(&json!({ "windows": {} })), Some(ANSWER_WITHIN));
+    assert_eq!(run("project_file.save_session"), None, "a save, as long as it takes");
 }

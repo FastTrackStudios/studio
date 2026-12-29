@@ -5,7 +5,8 @@ use dynamics_dsp::history::{FINE_POINTS, FINE_SECONDS, Point};
 use time::Samples;
 use transport::{Meter, Run};
 
-use crate::trace::{Trace, beat_in, pace};
+use crate::beats::beat_in;
+use dynamics_dsp::trace::{Trace, pace};
 
 const RATE: f64 = 48_000.0;
 

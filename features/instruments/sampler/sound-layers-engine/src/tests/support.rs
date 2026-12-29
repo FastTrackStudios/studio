@@ -22,6 +22,7 @@ pub const RIM: u8 = 40;
 ///   `Under`), one recording a key and mic, half a second.
 /// - `other`: as `thud`, another sound.
 /// - `halves`: as `thud`, its head called `Half` and its rim `Edge`.
+/// - `both`: two sounds of the head, `Open` and `Shut`, and no rim.
 /// - `tone`: one recording under all the keys, held while the key is, no
 ///   mics named.
 pub struct Packs {
@@ -34,9 +35,10 @@ impl Packs {
         let dir = tempfile::tempdir().expect("temp dir");
         let root = dir.path().to_path_buf();
         for (name, hz) in [("thud", 90.0), ("crack", 410.0), ("other", 700.0)] {
-            drum(&root, name, hz, ["Hit", "Hit"]);
+            drum(&root, name, hz, [(HEAD, "Hit"), (RIM, "Hit")]);
         }
-        drum(&root, "halves", 90.0, ["Half", "Edge"]);
+        drum(&root, "halves", 90.0, [(HEAD, "Half"), (RIM, "Edge")]);
+        drum(&root, "both", 90.0, [(HEAD, "Open"), (HEAD, "Shut")]);
         tone(&root);
         Packs { _dir: dir, root }
     }
@@ -59,12 +61,12 @@ pub fn setup(root: PathBuf, max_frames: u32) -> Setup {
     }
 }
 
-fn drum(root: &Path, name: &str, hz: f64, called: [&str; 2]) {
+fn drum(root: &Path, name: &str, hz: f64, sounds: [(u8, &str); 2]) {
     let mut files = Vec::new();
     let mut zones = String::new();
-    for (key, up, called) in [(HEAD, 1.0, called[0]), (RIM, 1.5, called[1])] {
+    for ((key, called), up) in sounds.into_iter().zip([1.0, 1.5]) {
         for (mic, down) in [("Top", 0.4), ("Under", 0.15)] {
-            let file = format!("{name}-{key}-{mic}.wav");
+            let file = format!("{name}-{key}-{called}-{mic}.wav");
             wave(&root.join(&file), RATE as usize / 2, |t| {
                 down * (t * hz * up * std::f64::consts::TAU).cos() * (-t * 9.0).exp()
             });

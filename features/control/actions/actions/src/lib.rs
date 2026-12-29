@@ -1436,6 +1436,7 @@ actions! {
         SetShapes "set_shapes" Changes,
         RampBetween "ramp_between" Destroys,
         ThinPoints "thin_points" Destroys,
+        SmoothSpan "smooth_span" Destroys,
         ShiftSpan "shift_span" Changes,
         CutSpan "cut_span" Destroys,
         CopySpan "copy_span" Changes,

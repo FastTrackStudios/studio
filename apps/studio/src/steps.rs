@@ -1,0 +1,412 @@
+//! Who did what to the song: every step made in this window, yours and
+//! your agents', in a person's words, newest last. The bottom line says the
+//! last one, and an agent's with an Undo beside it; pressing it lists them,
+//! and pressing one goes back (or forward) to the song as it was after it.
+//!
+//! An agent edits as you do, on this window's copy, so its steps are in
+//! your undo: one line here is one Undo. [`Steps`] keeps the lines in step
+//! with it. The words are the song's own ([`step_words`]): what a step came
+//! to, whatever made it.
+
+use dioxus::prelude::*;
+use project::ProjectState;
+
+use crate::screen::Screen;
+use crate::studio::Source;
+
+/// How many steps are listed: as many as an undo goes back.
+const KEPT: usize = 100;
+/// How long an agent's step is offered an Undo on the bottom line, seconds.
+const FRESH: i64 = 60;
+
+/// Who made a step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    You,
+    Agent,
+}
+
+impl By {
+    pub(crate) fn of(source: Source) -> By {
+        match source {
+            Source::Socket | Source::AgentPointer => By::Agent,
+            Source::Window | Source::Key | Source::Menu | Source::YourTool => By::You,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            By::You => "You",
+            By::Agent => "Agent",
+        }
+    }
+}
+
+/// Which way an edit went through the undo.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Way {
+    /// A step of its own.
+    #[default]
+    New,
+    Undo,
+    Redo,
+}
+
+impl Way {
+    pub(crate) fn of(action: &actions::Action) -> Way {
+        match action.project() {
+            Some(project::ProjectAction::History(project::HistoryAction::Undo)) => Way::Undo,
+            Some(project::ProjectAction::History(project::HistoryAction::Redo)) => Way::Redo,
+            _ => Way::New,
+        }
+    }
+}
+
+/// One step, as it's listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Line {
+    pub by: By,
+    pub words: String,
+    /// When, seconds.
+    pub at: i64,
+    /// Taken back: a Redo brings it again.
+    pub undone: bool,
+}
+
+/// A step made and not described yet.
+#[derive(Debug, Clone, Copy)]
+struct Made {
+    by: By,
+    way: Way,
+    at: i64,
+}
+
+/// The steps made in this window, as its undo has them.
+#[derive(Default)]
+pub struct Steps {
+    lines: Vec<Line>,
+    /// The song the last line left, or as it was opened.
+    seen: Option<ProjectState>,
+    /// Made since `seen`. Mostly one; more when the song is read behind.
+    made: Vec<Made>,
+}
+
+/// A step to put in the song's history, for whoever asks the engine for it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Told {
+    pub by: By,
+    pub words: String,
+    pub kind: history::ChangeKind,
+    pub track: Option<u64>,
+}
+
+impl Steps {
+    pub(crate) fn lines(&self) -> &[Line] {
+        &self.lines
+    }
+
+    /// A step was made: described when the song after it is read
+    /// ([`Steps::read`]).
+    pub(crate) fn made(&mut self, by: By, way: Way, at: i64) {
+        self.made.push(Made { by, way, at });
+    }
+
+    /// The song as it is now: what was made since the last time is
+    /// described by what it changed. What came from elsewhere (another
+    /// computer) is not a step of this window's. Answers what's to be told
+    /// to the song's history.
+    pub(crate) fn read(&mut self, now: &ProjectState) -> Vec<Told> {
+        let mut told = Vec::new();
+        let made = std::mem::take(&mut self.made);
+        if !made.is_empty() {
+            let said = self.seen.as_ref().and_then(|seen| step_words::said(seen, now));
+            let kind = said.as_ref().map_or_else(Default::default, |said| said.kind);
+            let track = said.as_ref().and_then(|said| said.track).map(|track| track.0);
+            let words = said.map_or_else(|| "A setting changed".to_owned(), |said| said.words);
+            for Made { by, way, at } in made {
+                let (words, kind) = match way {
+                    Way::New => {
+                        self.push(Line {
+                            by,
+                            words: words.clone(),
+                            at,
+                            undone: false,
+                        });
+                        (words.clone(), kind)
+                    }
+                    Way::Undo => (format!("Undo: {}", self.back()), history::ChangeKind::Undo),
+                    Way::Redo => (format!("Redo: {}", self.forward()), history::ChangeKind::Undo),
+                };
+                told.push(Told { by, words, kind, track });
+            }
+        }
+        self.seen = Some(now.clone());
+        told
+    }
+
+    /// A step of its own ends what was taken back, as it does in the undo.
+    fn push(&mut self, line: Line) {
+        self.lines.retain(|line| !line.undone);
+        self.lines.push(line);
+        let over = self.lines.len().saturating_sub(KEPT);
+        self.lines.drain(..over);
+    }
+
+    /// The last step still there is taken back: its words.
+    fn back(&mut self) -> String {
+        let last = self.lines.iter_mut().rev().find(|line| !line.undone);
+        last.map_or_else(String::new, |line| {
+            line.undone = true;
+            line.words.clone()
+        })
+    }
+
+    fn forward(&mut self) -> String {
+        let next = self.lines.iter_mut().find(|line| line.undone);
+        next.map_or_else(String::new, |line| {
+            line.undone = false;
+            line.words.clone()
+        })
+    }
+}
+
+/// How many times to go back (below 0) or forward, to have the song as it
+/// was after line `to`; none of them: as it was before the first.
+fn steps_to(lines: &[Line], to: Option<usize>) -> i64 {
+    let there = lines.iter().filter(|line| !line.undone).count() as i64;
+    to.map_or(0, |to| to as i64 + 1) - there
+}
+
+/// How long ago, as it's read.
+fn ago(seconds: i64) -> String {
+    match seconds {
+        ..10 => "now".to_owned(),
+        10..60 => "less than a minute ago".to_owned(),
+        60..3600 => format!("{} min ago", seconds / 60),
+        _ => format!("{} h {} min ago", seconds / 3600, seconds / 60 % 60),
+    }
+}
+
+/// The steps as the window shows them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Shown {
+    pub lines: Vec<Line>,
+    /// Now, to the ten seconds a line's age is read by.
+    pub now: i64,
+}
+
+impl Shown {
+    /// The step the song is at.
+    fn last(&self) -> Option<&Line> {
+        self.lines.iter().rev().find(|line| !line.undone)
+    }
+}
+
+/// Take the song to where it was after line `to`.
+fn go_to(screen: &Screen, lines: &[Line], to: Option<usize>) {
+    let steps = steps_to(lines, to);
+    let way = if steps < 0 {
+        project::HistoryAction::Undo
+    } else {
+        project::HistoryAction::Redo
+    };
+    for _ in 0..steps.unsigned_abs() {
+        screen.run_action(way.into());
+    }
+}
+
+/// The last step, on the bottom line: an agent's in the accent's colour
+/// with its Undo while it's fresh. A press lists them all.
+#[component]
+pub(crate) fn LastStep() -> Element {
+    let screen: Screen = use_context();
+    let shown = (screen.status.steps)();
+    let mut open = screen.status.steps_open;
+    let look = theme::current::use_look();
+    let Some(last) = shown.last().cloned() else {
+        return rsx! {};
+    };
+    let agents = last.by == By::Agent && shown.now - last.at < FRESH;
+    let tone = if agents { look.chrome.accent } else { look.chrome.text_dim };
+    let undo = screen.clone();
+    rsx! {
+        button {
+            "data-testid": "last-step",
+            title: "What was done to the song, and by whom",
+            aria_expanded: open(),
+            style: "flex:0 1 auto; max-width:44%; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; \
+                    padding:0 10px; font-size:12px; color:{tone.css()}; background:transparent; cursor:pointer;",
+            onclick: move |_| open.toggle(),
+            if last.by == By::Agent { "Agent \u{b7} {last.words}" } else { "{last.words}" }
+        }
+        if agents {
+            button {
+                "data-testid": "undo-agents-step",
+                title: "Take the agent's last step back",
+                style: "flex:none; padding:0 10px; font-size:12px; color:{look.chrome.text.css()}; background:transparent; cursor:pointer;",
+                onclick: move |_| undo.run_action(project::HistoryAction::Undo.into()),
+                "Undo"
+            }
+        }
+    }
+}
+
+/// The steps, newest first, over the window's bottom right.
+#[component]
+pub(crate) fn List() -> Element {
+    let screen: Screen = use_context();
+    let mut open = screen.status.steps_open;
+    let look = theme::current::use_look();
+    let chrome = look.chrome;
+    if !open() {
+        return rsx! {};
+    }
+    let shown = (screen.status.steps)();
+    let start = screen.clone();
+    let (lines, all, first) = (shown.lines.clone(), shown.lines.clone(), shown.lines.clone());
+    let at = lines.iter().rposition(|line| !line.undone);
+    rsx! {
+        div {
+            "data-testid": "steps",
+            style: "position:absolute; bottom:22px; right:0; width:min(560px,100%); max-height:65%; display:flex; flex-direction:column; \
+                    z-index:66; background:{chrome.surface_raised.css()}; color:{chrome.text.css()}; \
+                    border:1px solid {chrome.border.css()}; font-size:13px;",
+            div { style: "display:flex; align-items:center; gap:12px; flex:none; padding:4px 12px;",
+                span { "Steps" }
+                span { style: "flex:1; font-size:12px; color:{chrome.text_dim.css()};", "Press one to go back to it" }
+                button {
+                    title: "Close", style: "color:inherit; padding:4px 8px;",
+                    onclick: move |_| open.set(false),
+                    "\u{d7}"
+                }
+            }
+            div { style: "flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column;",
+                for (index, line) in lines.into_iter().enumerate().rev() {
+                    button {
+                        key: "{index}",
+                        "data-testid": "step-{index}",
+                        title: if line.undone { "Taken back. Press to bring it again" } else { "Press for the song as it was after this step" },
+                        style: "flex:none; display:flex; align-items:baseline; gap:10px; padding:6px 12px 6px 9px; text-align:left; cursor:pointer; \
+                                color:inherit; {row(at == Some(index), &chrome)}; opacity:{fade(line.undone)};",
+                        onclick: {
+                            let (screen, all) = (screen.clone(), all.clone());
+                            move |_: MouseEvent| go_to(&screen, &all, Some(index))
+                        },
+                        span {
+                            style: "flex:0 0 44px; font-size:12px; color:{who(line.by, &chrome)};",
+                            {line.by.name()}
+                        }
+                        span { style: "flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", title: "{line.words}", "{line.words}" }
+                        span { style: "flex:none; font-size:12px; color:{chrome.text_dim.css()};", {ago(shown.now - line.at)} }
+                    }
+                }
+                button {
+                    "data-testid": "step-start",
+                    style: "flex:none; padding:6px 12px 6px 9px; text-align:left; cursor:pointer; color:{chrome.text_dim.css()}; {row(at.is_none(), &chrome)};",
+                    onclick: move |_| go_to(&start, &first, None),
+                    "As it was when these began"
+                }
+            }
+        }
+    }
+}
+
+/// What was taken back is faint.
+fn fade(undone: bool) -> &'static str {
+    if undone { "0.45" } else { "1" }
+}
+
+/// The row the song is at has a bar in the accent on a deeper ground, one
+/// the words are made to be read on.
+fn row(here: bool, chrome: &theme::look::Chrome) -> String {
+    if !here {
+        return "background:transparent; border-left:3px solid transparent".to_owned();
+    }
+    format!(
+        "background:{}; border-left:3px solid {}",
+        chrome.surface_sunken.css(),
+        chrome.accent.css()
+    )
+}
+
+fn who(by: By, chrome: &theme::look::Chrome) -> String {
+    match by {
+        By::You => chrome.text_dim.css(),
+        By::Agent => chrome.accent.css(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use track::{Track, TrackId};
+
+    fn song(gain: f64) -> ProjectState {
+        let song = ProjectState::from_parts([Track::new(TrackId(1), "Snare")], []);
+        let id = mixer::StripId::Track(TrackId(1));
+        song.apply(&mixer::MixerAction::SetVolume { id, gain }.into()).expect("a level")
+    }
+
+    fn read(steps: &Steps) -> Vec<(By, &str, bool)> {
+        steps
+            .lines()
+            .iter()
+            .map(|line| (line.by, line.words.as_str(), line.undone))
+            .collect()
+    }
+
+    #[test]
+    fn each_step_is_listed_with_who_made_it_and_undo_takes_back_the_last() {
+        let mut steps = Steps::default();
+        assert!(steps.read(&song(1.0)).is_empty(), "the song opened is no step");
+        steps.made(By::You, Way::New, 1);
+        steps.read(&song(0.5));
+        steps.made(By::Agent, Way::New, 2);
+        let told = steps.read(&song(0.25));
+        assert_eq!((told[0].by, told[0].track), (By::Agent, Some(1)));
+        let (mine, theirs) = ("Snare: volume 0.0 \u{2192} -6.0 dB", "Snare: volume -6.0 \u{2192} -12.0 dB");
+        assert_eq!(read(&steps), [(By::You, mine, false), (By::Agent, theirs, false)]);
+        steps.made(By::You, Way::Undo, 3);
+        let told = steps.read(&song(0.5));
+        assert_eq!(told[0].words, format!("Undo: {theirs}"));
+        assert_eq!(read(&steps), [(By::You, mine, false), (By::Agent, theirs, true)]);
+        steps.made(By::You, Way::Redo, 4);
+        steps.read(&song(0.25));
+        assert_eq!(read(&steps)[1], (By::Agent, theirs, false));
+        // A step made after an undo ends what was taken back.
+        steps.made(By::You, Way::Undo, 5);
+        steps.read(&song(0.5));
+        steps.made(By::You, Way::New, 6);
+        steps.read(&song(1.0));
+        assert_eq!(
+            read(&steps),
+            [(By::You, mine, false), (By::You, "Snare: volume -6.0 \u{2192} 0.0 dB", false)]
+        );
+    }
+
+    #[test]
+    fn what_another_computer_changed_is_not_a_step_of_this_windows() {
+        let mut steps = Steps::default();
+        steps.read(&song(1.0));
+        steps.read(&song(0.5));
+        assert!(steps.lines().is_empty());
+        steps.made(By::You, Way::New, 1);
+        steps.read(&song(0.25));
+        assert_eq!(read(&steps), [(By::You, "Snare: volume -6.0 \u{2192} -12.0 dB", false)]);
+    }
+
+    #[test]
+    fn a_line_pressed_is_so_many_undos_or_redos() {
+        let line = |undone| Line {
+            by: By::You,
+            words: String::new(),
+            at: 0,
+            undone,
+        };
+        let lines = [line(false), line(false), line(false), line(true)];
+        assert_eq!(steps_to(&lines, Some(2)), 0, "it is there");
+        assert_eq!(steps_to(&lines, Some(0)), -2);
+        assert_eq!(steps_to(&lines, Some(3)), 1);
+        assert_eq!(steps_to(&lines, None), -3);
+    }
+}

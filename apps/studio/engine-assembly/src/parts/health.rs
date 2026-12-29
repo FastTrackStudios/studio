@@ -372,7 +372,7 @@ impl Engine {
         if let Some(active) = &self.guard {
             let fallbacks = active.shared.fallbacks.swap(0, std::sync::atomic::Ordering::Relaxed);
             if fallbacks != 0 {
-                tracing::warn!(fallbacks, "Buffer Guard delivered no audio for 50 ms, switching to live playback");
+                tracing::warn!(fallbacks, "Buffer Guard ran dry, switching to live playback");
             }
             let guard = self.with_guard(Default::default());
             tracing::info!(

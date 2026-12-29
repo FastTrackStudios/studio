@@ -23,9 +23,9 @@ use transient_dsp::TransientDesigner;
 
 architect::rt::count_allocations!();
 
-const RATE: SampleRate = SampleRate::constant(48_000);
-const FRAMES: u32 = 256;
-const FORMAT: Format = Format {
+pub(super) const RATE: SampleRate = SampleRate::constant(48_000);
+pub(super) const FRAMES: u32 = 256;
+pub(super) const FORMAT: Format = Format {
     max_frames: FRAMES,
     channels: 2,
     events: 8,
@@ -33,7 +33,7 @@ const FORMAT: Format = Format {
 
 /// A drum hit every 6,000 frames: an instant rise and a 60 ms decay of a
 /// 180 Hz tone, a little different per side.
-fn input(n: usize, channel: usize) -> f32 {
+pub(super) fn input(n: usize, channel: usize) -> f32 {
     let t = (n % 6_000) as f32;
     let level = if channel == 0 { 0.5 } else { 0.4 };
     level * (-t / 2_880.0).exp() * (t * 180.0 * core::f32::consts::TAU / 48_000.0).sin()

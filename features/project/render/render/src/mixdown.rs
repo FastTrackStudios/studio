@@ -52,6 +52,11 @@ pub trait Mixing {
     fn unavailable(&self) -> Vec<(Option<u64>, String)> {
         Vec::new()
     }
+    /// What this copy plays without though it plays on (an amp whose
+    /// speaker isn't on this computer): said beside the losses.
+    fn warnings(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// The next `frames` frames, interleaved stereo, appended to `out`.
     ///
     /// # Errors

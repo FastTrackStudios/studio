@@ -158,6 +158,15 @@ fn spread_taper(x: f64) -> f64 {
 const SPECTRAL_TILT_DB_PER_OCT: f64 = 3.0;
 const SPECTRAL_TILT_PIVOT_HZ: f64 = 1400.0;
 
+/// What Tilt adds to a bin's trigger, in dB.
+fn trigger_tilt_db(on: bool, hz: f64) -> f64 {
+    if on && hz > 1.0 {
+        SPECTRAL_TILT_DB_PER_OCT * (hz / SPECTRAL_TILT_PIVOT_HZ).log2()
+    } else {
+        0.0
+    }
+}
+
 /// Spectral-neighborhood smoothing width in octaves (each side) for the
 /// relative reference — roughly a third-octave view of "expected" level.
 const SMOOTH_OCTAVES: f64 = 0.33;
@@ -170,63 +179,86 @@ pub enum SpectralShape {
     HighShelf,
 }
 
-// A window can start in silence or catch only the edge of an attack.
-// Bootstrap on a large upward step before applying the slow average.
-// Otherwise even a shallow Auto band can pin to its full range for
-// seconds while the reference catches up with the first audible bin.
-fn update_level(db: f64, level: &mut f64, learned: &mut f64, fast: f64, slow: f64) {
-    if *level <= -119. {
+/// Follow a level in dB, starting at its first value rather than at silence.
+fn follow_level(db: f64, level: &mut f64, coeff: f64) {
+    if *level <= -119.0 {
         *level = db;
     } else {
-        *level += (db - *level) * fast;
-    }
-    if *learned <= -119. {
-        *learned = *level;
-    } else {
-        *learned += (*level - *learned) * slow;
-        if *level - *learned > 4. && db > *level {
-            *learned += (db - *learned) * fast;
-        }
+        *level += (db - *level) * coeff;
     }
 }
 
-/// How far under the region's learned level its Auto threshold sits, as a
-/// deduction from the band's range, in dB.
+/// An Auto threshold: one for the whole region, taken from how loud the
+/// programme is around the band, not one per bin.
 ///
-/// A spectral band on Auto settles a **fixed** number of decibels short of its
-/// target, not a fraction of it. Measured on flat noise at Density 0, reading
-/// the depth at the band's own frequency:
+/// A threshold per bin asks each bin how loud *it* usually is, so a quiet
+/// bin's own peaks pull it down as far as the loudest one's: on cymbals the
+/// whole top came down where only its loudest part should have. With one
+/// threshold for the region, a bin is turned down by how far it stands out
+/// of the programme, and what is quiet is left alone.
 ///
-/// ```text
-///   range   -6.0   -12.0   -24.0
-///   depth   -3.18   -8.85  -20.96
-///   short    2.82    3.15    3.04
-/// ```
-///
-/// Three decibels short, three times over. The constant is not 3 because the
-/// threshold is compared against a level estimate that still sits above the
-/// bin's long-term average — see [`SPECTRAL_LEVEL_MS`] — and the spreading
-/// pass then takes the loudest of a neighbourhood. Fitted against the table
-/// above, the difference is worth about five decibels: 7.7 puts all three
-/// within 0.15 dB.
-///
-/// (A -36 dB range comes up 9 dB short rather than 3. Nothing in the factory
-/// library asks for one, and that looks like a floor rather than a threshold,
-/// so it is not modelled.)
-pub const SPECTRAL_HEADROOM_DB: f64 = 7.7;
+/// The values were fitted against how such a band behaves on drums, voice,
+/// guitar and noise, at ranges from 3 to 24 dB.
+mod auto {
+    /// The level a bin is judged by, smoothed over this long, in ms. Long
+    /// enough to steady one frame's value, short enough to follow a hit.
+    pub(super) const LEVEL_MS: f64 = 6.6;
+    /// The threshold sits `range * RANGE_SCALE - HEADROOM_DB` under the
+    /// programme, so a band stops a little short of its full range.
+    pub(super) const RANGE_SCALE: f64 = 1.152;
+    pub(super) const HEADROOM_DB: f64 = 5.92;
+    /// Programme quieter than this doesn't lower the threshold further, so
+    /// a tail or the noise between songs is left alone.
+    pub(super) const FLOOR_DB: f64 = -57.8;
+    /// How fast the programme's level follows a louder sound, in ms, and
+    /// how fast it falls when the sound goes, in dB a second.
+    pub(super) const RISE_MS: f64 = 4.65;
+    pub(super) const FALL_DB_PER_S: f64 = 0.65;
+    /// Half the width of the soft knee around the threshold, in dB.
+    pub(super) const KNEE_DB: f64 = 13.7;
+    /// How sharply the region's level follows its loudest bin: the power
+    /// the bins' powers are raised to before they are added.
+    pub(super) const LOUDEST: f64 = 8.15;
+    /// How narrow a bell listens, against its Q, and how far outside its
+    /// frequency a shelf still does.
+    pub(super) const LISTEN_BELL: f64 = 1.75;
+    pub(super) const LISTEN_SHELF: f64 = 1.24;
+    /// The reduction's shape: a bell's Q against its drawn one; a shelf's
+    /// slope per unit of Q, and how far out its half-way point sits:
+    /// `1 + SHELF_CORNER / (q + SHELF_CORNER_Q)` times its frequency.
+    pub(super) const BELL_Q: f64 = 1.1;
+    pub(super) const SHELF_SLOPE: f64 = 5.82;
+    pub(super) const SHELF_CORNER: f64 = 0.184;
+    pub(super) const SHELF_CORNER_Q: f64 = 0.177;
+    /// The band's attack and release times against a set threshold's.
+    pub(super) const ATTACK_SCALE: f64 = 1.73;
+    pub(super) const RELEASE_SCALE: f64 = 1.75;
 
-/// Extra headroom for a shelf, in dB.
-///
-/// A shelf's curve is flat over a wide stretch, so the spreading pass — which
-/// takes the loudest target in a neighbourhood a fixed fraction of an octave
-/// wide — has far more bins to choose from than it does under a bell's peak,
-/// and more of them the higher the shelf sits. Measured, our shelf came out
-/// about a decibel and a half deeper than our own bell at the same range.
-/// Smoothing the analysis in time (see [`SPECTRAL_LEVEL_MS`]) halved that; the
-/// rest is bought here.
-pub const SPECTRAL_SHELF_HEADROOM_DB: f64 = 1.4;
+    /// The programme's level, one frame on.
+    pub(super) fn programme(before: f64, now: f64, rise: f64, fall_db: f64) -> f64 {
+        let now = now.max(FLOOR_DB);
+        if now > before {
+            before + (now - before) * rise
+        } else {
+            (before - fall_db).max(now)
+        }
+    }
 
-/// How long a spectral band's Auto threshold takes to learn, in seconds.
+    /// How far a bin `over` the threshold is turned down, with its knee.
+    pub(super) fn reduction(over: f64, range_db: f64) -> f64 {
+        let bent = if over <= -KNEE_DB {
+            0.0
+        } else if over >= KNEE_DB {
+            over
+        } else {
+            (over + KNEE_DB) * (over + KNEE_DB) / (4.0 * KNEE_DB)
+        };
+        bent.min(range_db)
+    }
+}
+
+/// How long the reduction the display calls settled is averaged over, in
+/// seconds.
 pub const SPECTRAL_SETTLE_S: f64 = 3.0;
 
 /// Time constant of the per-bin level the threshold is compared against, in
@@ -359,7 +391,7 @@ fn region_envelope(r: &SpectralRegion, hz: f64) -> f64 {
         SpectralShape::Bell => {
             let depth = r.max_depth_db.abs().max(0.1);
             let a = 10.0f64.powf(-depth / 40.0);
-            let qs = (r.q * SPECTRAL_Q_SCALE).max(0.02);
+            let qs = (r.q * if r.auto { auto::BELL_Q } else { SPECTRAL_Q_SCALE }).max(0.02);
             let u = 1.0 / ratio - ratio;
             // |H|² of an analog peaking filter: (u² + (A/Q)²) / (u² + 1/(AQ)²).
             // `u` is squared — it is negative above the band's frequency, and
@@ -387,8 +419,13 @@ fn region_envelope(r: &SpectralRegion, hz: f64) -> f64 {
         // the transition falls at `6.4 * q` poles' worth of slope.
         SpectralShape::HighShelf | SpectralShape::LowShelf => {
             let q = r.q.max(0.02);
-            let slope = (SPECTRAL_SHELF_SLOPE * q).clamp(0.5, 40.0);
-            let corner = 1.0 + SPECTRAL_SHELF_CORNER / (q + 0.25);
+            let (slope, corner) = if r.auto {
+                (auto::SHELF_SLOPE, auto::SHELF_CORNER / (q + auto::SHELF_CORNER_Q))
+            } else {
+                (SPECTRAL_SHELF_SLOPE, SPECTRAL_SHELF_CORNER / (q + 0.25))
+            };
+            let slope = (slope * q).clamp(0.5, 40.0);
+            let corner = 1.0 + corner;
             let x = if matches!(r.shape, SpectralShape::HighShelf) {
                 corner / ratio
             } else {
@@ -397,6 +434,21 @@ fn region_envelope(r: &SpectralRegion, hz: f64) -> f64 {
             1.0 / (1.0 + x.powf(slope))
         }
     }
+}
+
+/// How loudly an Auto band hears the bin at `hz`, in dB: 0 at the band's
+/// own frequency (from it outwards for a shelf), less the further away.
+fn listening_db(r: &SpectralRegion, hz: f64) -> f64 {
+    if hz <= 0.0 || r.freq_hz <= 0.0 {
+        return -120.0;
+    }
+    let ratio = hz / r.freq_hz;
+    let away = match r.shape {
+        SpectralShape::Bell => auto::LISTEN_BELL * r.q.max(0.02) * (1.0 / ratio - ratio),
+        SpectralShape::HighShelf => auto::LISTEN_SHELF / ratio,
+        SpectralShape::LowShelf => auto::LISTEN_SHELF * ratio,
+    };
+    -10.0 * away.mul_add(away, 1.0).log10()
 }
 
 const NUM_PLACEMENTS: usize = 5;
@@ -421,13 +473,13 @@ struct Bin {
     level_db: [f64; NUM_PLACEMENTS],
     /// Neighbourhood average of `mag_db`, for relative (prominence) mode.
     ref_db: [f64; NUM_PLACEMENTS],
-    /// Long-term level, which an Auto threshold learns from.
-    learned_db: [f64; NUM_PLACEMENTS],
-    /// External sidechain key instantaneous/smoothed/ref/learned levels per placement.
+    /// `mag_db` smoothed over [`auto::LEVEL_MS`]: what an Auto band reads.
+    quick_db: [f64; NUM_PLACEMENTS],
+    /// The same levels of the external sidechain key.
     key_mag_db: [f64; NUM_PLACEMENTS],
     key_level_db: [f64; NUM_PLACEMENTS],
     key_ref_db: [f64; NUM_PLACEMENTS],
-    key_learned_db: [f64; NUM_PLACEMENTS],
+    key_quick_db: [f64; NUM_PLACEMENTS],
     /// Global-mode trigger target before spread, dB.
     target_db: f64,
     /// Global-mode spread reach, octaves.
@@ -447,11 +499,11 @@ impl Bin {
         mag_db: [-120.0; NUM_PLACEMENTS],
         level_db: [-120.0; NUM_PLACEMENTS],
         ref_db: [-120.0; NUM_PLACEMENTS],
-        learned_db: [-120.0; NUM_PLACEMENTS],
+        quick_db: [-120.0; NUM_PLACEMENTS],
         key_mag_db: [-120.0; NUM_PLACEMENTS],
         key_level_db: [-120.0; NUM_PLACEMENTS],
         key_ref_db: [-120.0; NUM_PLACEMENTS],
-        key_learned_db: [-120.0; NUM_PLACEMENTS],
+        key_quick_db: [-120.0; NUM_PLACEMENTS],
         target_db: 0.0,
         spread_oct: 0.0,
         gr_db: 0.0,
@@ -495,6 +547,10 @@ pub struct SpectralEngine {
     /// regions change; a peaking magnitude per bin per frame would be far too
     /// much arithmetic for the audio thread.
     region_env: Vec<Vec<f64>>,
+    /// How loudly each Auto band hears each bin, dB ([`listening_db`]).
+    region_listen_db: Vec<Vec<f64>>,
+    /// How loud the programme is around each Auto band, dB.
+    region_programme_db: Vec<f64>,
     /// Per-region smoothed per-bin excursion magnitude (non-negative dB).
     region_gr_db: Vec<Vec<f64>>,
     /// Per-region `(attack_coeff, release_coeff)` at hop rate.
@@ -503,7 +559,10 @@ pub struct SpectralEngine {
     region_target: Vec<f64>,
     /// Net signed gain (dB) accumulated per placement for the current frame.
     placement_gain_db: [Vec<f64>; NUM_PLACEMENTS],
-    learned_coeff: f64,
+    settled_coeff: f64,
+    quick_coeff: f64,
+    programme_rise: f64,
+    programme_fall_db: f64,
     /// Each region's curve-weighted mean reduction, in dB (positive = cut,
     /// negative = boost) — used by Auto Gain.
     region_reduction_db: Vec<f64>,
@@ -571,11 +630,16 @@ impl SpectralEngine {
             region_bands: Vec::with_capacity(capacity),
             switch: None,
             region_env: (0..capacity).map(|_| vec![0.0; bins]).collect(),
+            region_listen_db: (0..capacity).map(|_| vec![0.0; bins]).collect(),
+            region_programme_db: vec![auto::FLOOR_DB; capacity],
             region_gr_db: (0..capacity).map(|_| vec![0.0; bins]).collect(),
             region_coeffs: vec![(1.0, 1.0); capacity],
             region_target: vec![0.0; bins],
             placement_gain_db: core::array::from_fn(|_| vec![0.0; bins]),
-            learned_coeff: 1.0,
+            settled_coeff: 1.0,
+            quick_coeff: 1.0,
+            programme_rise: 1.0,
+            programme_fall_db: 0.0,
             region_reduction_db: vec![0.0; capacity],
             fft_scratch: fft.make_scratch_vec(),
             ifft_scratch: ifft.make_scratch_vec(),
@@ -614,6 +678,17 @@ impl SpectralEngine {
     fn hop_coeff(&self, ms: f64) -> f64 {
         let hop_s = num::count_to_f64(self.hop) / self.sample_rate.max(1.0);
         if ms <= 0.0 { 1.0 } else { 1.0 - (-hop_s / (ms * 0.001)).exp() }
+    }
+
+    /// A band's attack and release for one frame. An Auto band's own times
+    /// are a little longer than the same settings under a set threshold.
+    fn ballistics(&self, r: &SpectralRegion) -> (f64, f64) {
+        let (attack, release) = if r.auto {
+            (auto::ATTACK_SCALE, auto::RELEASE_SCALE)
+        } else {
+            (1.0, 1.0)
+        };
+        (self.hop_coeff(r.attack_ms * attack), self.hop_coeff(r.release_ms * release))
     }
 
     /// Latency in samples (one analysis block minus the sample that
@@ -684,16 +759,33 @@ impl SpectralEngine {
                     *value = region_envelope(r, num::count_to_f64(i) * bin_hz);
                 }
             }
-            let coeffs = (self.hop_coeff(r.attack_ms), self.hop_coeff(r.release_ms));
+            if let Some(listen) = self.region_listen_db.get_mut(band) {
+                for (i, value) in listen.iter_mut().enumerate().take(bins) {
+                    let hz = num::count_to_f64(i) * bin_hz;
+                    let heard = !r.side_filtered || (r.side_lo_hz..=r.side_hi_hz).contains(&hz);
+                    *value = if heard {
+                        listening_db(r, hz) + trigger_tilt_db(r.tilt, hz)
+                    } else {
+                        -120.0
+                    };
+                }
+            }
+            let coeffs = self.ballistics(r);
             if let Some(c) = self.region_coeffs.get_mut(band) {
                 *c = coeffs;
             }
         }
         // A band that isn't here holds nothing, so it comes back clean.
-        for (band, (gr, mean)) in self.region_gr_db.iter_mut().zip(&mut self.region_reduction_db).enumerate() {
+        let held = self
+            .region_gr_db
+            .iter_mut()
+            .zip(&mut self.region_reduction_db)
+            .zip(&mut self.region_programme_db);
+        for (band, ((gr, mean), programme)) in held.enumerate() {
             if !self.region_bands.contains(&band) {
                 gr.fill(0.0);
                 *mean = 0.0;
+                *programme = auto::FLOOR_DB;
             }
         }
     }
@@ -703,6 +795,41 @@ impl SpectralEngine {
         self.regions.clear();
         self.region_bands.clear();
         self.reset();
+    }
+
+    /// What an Auto band asks of each bin this frame, before the spread: the
+    /// programme's level around the band sets one threshold for all of them.
+    fn auto_target(&mut self, band: usize, r: &SpectralRegion, placement: usize, key: bool) {
+        let heard = |bin: &Bin, listen: f64| {
+            listen
+                + if key {
+                    bin.key_quick_db[placement]
+                } else {
+                    bin.quick_db[placement]
+                }
+        };
+        let listen = &self.region_listen_db[band];
+        // The constant term holds no pitch, so the band doesn't listen to it.
+        let levels = || self.bins.iter().zip(listen).skip(2).map(|(bin, &listen)| heard(bin, listen));
+        let loudest = levels().fold(-300.0, f64::max);
+        // Bins further down than this don't move the sum.
+        let near = loudest - 30.0 / auto::LOUDEST;
+        let sum: f64 = levels()
+            .filter(|level| *level > near)
+            .map(|level| 10.0f64.powf(auto::LOUDEST * (level - loudest) / 10.0))
+            .sum();
+        let region = loudest + 10.0 / auto::LOUDEST * sum.max(1.0).log10();
+        let programme = &mut self.region_programme_db[band];
+        *programme = auto::programme(*programme, region, self.programme_rise, self.programme_fall_db);
+        let threshold = *programme - (r.max_depth_db * auto::RANGE_SCALE - auto::HEADROOM_DB);
+        let env = &self.region_env[band];
+        for (((target, bin), &listen), &e) in self.region_target.iter_mut().zip(&self.bins).zip(listen).zip(env) {
+            *target = if e * r.max_depth_db <= 1.0e-4 {
+                0.0
+            } else {
+                auto::reduction(heard(bin, listen) - threshold, r.max_depth_db)
+            };
+        }
     }
 
     /// Widen each bin's reduction into its neighbourhood (global mode).
@@ -858,14 +985,16 @@ impl SpectralEngine {
             bin.log2_hz = (num::count_to_f64(i) * bin_hz).max(1.0).log2();
         }
         self.level_coeff = self.hop_coeff(SPECTRAL_LEVEL_MS);
-        self.learned_coeff = self.hop_coeff(SPECTRAL_SETTLE_S * 1000.0);
+        self.quick_coeff = self.hop_coeff(auto::LEVEL_MS);
+        self.programme_rise = self.hop_coeff(auto::RISE_MS);
+        self.programme_fall_db = auto::FALL_DB_PER_S * num::count_to_f64(self.hop) / sample_rate.max(1.0);
+        self.settled_coeff = self.hop_coeff(SPECTRAL_SETTLE_S * 1000.0);
         self.attack_coeff = self.hop_coeff(self.params.attack_ms);
         self.release_coeff = self.hop_coeff(self.params.release_ms);
         for (&band, r) in self.region_bands.iter().zip(&self.regions) {
-            let atk = self.hop_coeff(r.attack_ms);
-            let rel = self.hop_coeff(r.release_ms);
+            let coeffs = self.ballistics(r);
             if let Some(c) = self.region_coeffs.get_mut(band) {
-                *c = (atk, rel);
+                *c = coeffs;
             }
         }
     }
@@ -1010,10 +1139,11 @@ impl SpectralEngine {
         let bin_hz = self.sample_rate / num::count_to_f64(self.block);
         let scale = num::count_to_f64(self.block) * 0.25;
         let level_coeff = self.level_coeff;
-        let learned_coeff = self.learned_coeff;
+        let quick_coeff = self.quick_coeff;
+        let settled_coeff = self.settled_coeff;
 
         if !self.params.freeze {
-            // Update main placement levels and long-term learned averages.
+            // Update the main placements' levels.
             {
                 let [spec_l, spec_r] = &self.spec;
                 for ((bin, sl), sr) in self.bins.iter_mut().zip(spec_l.iter()).zip(spec_r.iter()) {
@@ -1042,7 +1172,8 @@ impl SpectralEngine {
                         }
                         let db = 20.0 * magnitude.max(1.0e-10).log10();
                         bin.mag_db[p] = db;
-                        update_level(db, &mut bin.level_db[p], &mut bin.learned_db[p], level_coeff, learned_coeff);
+                        follow_level(db, &mut bin.level_db[p], level_coeff);
+                        follow_level(db, &mut bin.quick_db[p], quick_coeff);
                     }
                 }
             }
@@ -1075,7 +1206,8 @@ impl SpectralEngine {
                         }
                         let db = 20.0 * magnitude.max(1.0e-10).log10();
                         bin.key_mag_db[p] = db;
-                        update_level(db, &mut bin.key_level_db[p], &mut bin.key_learned_db[p], level_coeff, learned_coeff);
+                        follow_level(db, &mut bin.key_level_db[p], level_coeff);
+                        follow_level(db, &mut bin.key_quick_db[p], quick_coeff);
                     }
                 }
             }
@@ -1098,11 +1230,7 @@ impl SpectralEngine {
                     let f = num::count_to_f64(i) * bin_hz;
                     let in_range = f >= params.lo_hz && f <= params.hi_hz;
                     let gated = bin.level_db[0] < params.gate_db;
-                    let tilt_db = if params.tilt && f > 1.0 {
-                        SPECTRAL_TILT_DB_PER_OCT * (f / SPECTRAL_TILT_PIVOT_HZ).log2()
-                    } else {
-                        0.0
-                    };
+                    let tilt_db = trigger_tilt_db(params.tilt, f);
                     let over = if params.relative {
                         bin.mag_db[0] - bin.ref_db[0] - params.threshold_db + tilt_db
                     } else {
@@ -1121,7 +1249,7 @@ impl SpectralEngine {
                     let c = if bin.target_db > bin.gr_db { attack } else { release };
                     bin.gr_db += (bin.target_db - bin.gr_db) * c;
                     bin.gain = 10.0f64.powf(-bin.gr_db / 20.0);
-                    bin.settled_gr_db += (bin.gr_db - bin.settled_gr_db) * learned_coeff;
+                    bin.settled_gr_db += (bin.gr_db - bin.settled_gr_db) * settled_coeff;
                 }
             } else {
                 // Per-band spectral mode: evaluate each active region on its own
@@ -1138,11 +1266,6 @@ impl SpectralEngine {
                     let (band, r) = (self.region_bands[ri], self.regions[ri]);
                     let p = placement_index(r.placement);
                     let use_key = r.external_key && key_active;
-                    let extra_headroom = if matches!(r.shape, SpectralShape::Bell) {
-                        0.0
-                    } else {
-                        SPECTRAL_SHELF_HEADROOM_DB
-                    };
                     let spread_oct = (1.0 - r.density.clamp(0.0, 1.0)).mul_add(SPREAD_RANGE_OCT, SPREAD_FLOOR_OCT);
                     let (atk_c, rel_c) = self
                         .region_coeffs
@@ -1151,7 +1274,9 @@ impl SpectralEngine {
                         .unwrap_or((self.attack_coeff, self.release_coeff));
 
                     // Step 1: per-bin raw trigger target for this region.
-                    {
+                    if r.auto {
+                        self.auto_target(band, &r, p, use_key);
+                    } else {
                         let env = &self.region_env[band];
                         for (i, ((target, bin), &e)) in self.region_target.iter_mut().zip(&self.bins).zip(env.iter()).enumerate().take(bins)
                         {
@@ -1162,29 +1287,20 @@ impl SpectralEngine {
                                 *target = 0.0;
                                 continue;
                             }
-                            let (mag, level, ref_db, learned) = if use_key {
-                                (bin.key_mag_db[p], bin.key_level_db[p], bin.key_ref_db[p], bin.key_learned_db[p])
+                            let (mag, level, ref_db) = if use_key {
+                                (bin.key_mag_db[p], bin.key_level_db[p], bin.key_ref_db[p])
                             } else {
-                                (bin.mag_db[p], bin.level_db[p], bin.ref_db[p], bin.learned_db[p])
+                                (bin.mag_db[p], bin.level_db[p], bin.ref_db[p])
                             };
                             if level < gate_db {
                                 *target = 0.0;
                                 continue;
                             }
-                            let thr = if r.auto {
-                                learned - (r.max_depth_db - SPECTRAL_HEADROOM_DB - extra_headroom)
+                            let tilt_db = trigger_tilt_db(r.tilt, f);
+                            let over = if r.relative {
+                                mag - ref_db - r.threshold_db + tilt_db
                             } else {
-                                r.threshold_db
-                            };
-                            let tilt_db = if r.tilt && f > 1.0 {
-                                SPECTRAL_TILT_DB_PER_OCT * (f / SPECTRAL_TILT_PIVOT_HZ).log2()
-                            } else {
-                                0.0
-                            };
-                            let over = if r.relative && !r.auto {
-                                mag - ref_db - thr + tilt_db
-                            } else {
-                                level - thr + tilt_db
+                                level - r.threshold_db + tilt_db
                             };
                             *target = if over > 0.0 { over.min(r.max_depth_db) } else { 0.0 };
                         }
@@ -1233,7 +1349,7 @@ impl SpectralEngine {
                                 + self.placement_gain_db[4][i]);
                     bin.gr_db = -net_gain_db;
                     bin.gain = 10.0f64.powf(net_gain_db.clamp(-36.0, 36.0) / 20.0);
-                    bin.settled_gr_db += (bin.gr_db - bin.settled_gr_db) * learned_coeff;
+                    bin.settled_gr_db += (bin.gr_db - bin.settled_gr_db) * settled_coeff;
                 }
             }
         }
@@ -1335,6 +1451,7 @@ impl SpectralEngine {
         for gr in &mut self.region_gr_db {
             gr.fill(0.0);
         }
+        self.region_programme_db.fill(auto::FLOOR_DB);
         for pg in &mut self.placement_gain_db {
             pg.fill(0.0);
         }
@@ -1351,21 +1468,6 @@ mod tests {
     use super::*;
 
     const SR: f64 = 48000.0;
-
-    #[test]
-    fn auto_reference_recovers_from_a_quiet_first_window() {
-        let (mut level, mut learned) = (-120., -120.);
-        update_level(-110., &mut level, &mut learned, 0.1, 0.003);
-        for _ in 0..50 {
-            update_level(-35., &mut level, &mut learned, 0.1, 0.003);
-        }
-        assert!(level > -36.);
-        assert!(level - learned < SPECTRAL_HEADROOM_DB - 3.6);
-        // Small excursions still use the long-term reference.
-        let before = learned;
-        update_level(-38., &mut level, &mut learned, 0.1, 0.003);
-        assert!((learned - before).abs() < 0.02);
-    }
 
     #[test]
     fn overlapping_keyed_regions_cut_left_and_expand_right_independently() {
@@ -1465,6 +1567,57 @@ mod tests {
             assert!((above - below).abs() < 1e-9, "x{ratio}: {above} vs {below}");
         }
         assert!(region_envelope(&r, 16_000.0) < 0.1);
+    }
+
+    /// Two tones under one Auto shelf, the second 40 dB softer: how much each
+    /// comes down, in dB.
+    fn shelf_takes(loud: f64, soft: f64) -> [f64; 2] {
+        let mut engine = SpectralEngine::new(SR, 1024);
+        engine.set_regions(&[SpectralRegion {
+            freq_hz: 2000.0,
+            q: 0.4,
+            shape: SpectralShape::HighShelf,
+            max_depth_db: 12.0,
+            tilt: false,
+            ..SpectralRegion::default()
+        }]);
+        let tone = |hz: f64, i: usize| (core::f64::consts::TAU * hz * num::count_to_f64(i) / SR).sin();
+        let input: Vec<f64> = (0..96_000).map(|i| loud * tone(4500.0, i) + soft * tone(12_000.0, i)).collect();
+        let output: Vec<f64> = input.iter().map(|&x| engine.tick(x, x).0).collect();
+        [4500.0, 12_000.0].map(|hz| 10.0 * (tone_energy(&input[48_000..], hz) / tone_energy(&output[48_000..], hz)).log10())
+    }
+
+    /// An Auto band turns down what stands out of the programme and leaves
+    /// what is quiet alone. With a threshold per bin, the soft tone came down
+    /// as far as the loud one.
+    #[test]
+    fn an_auto_band_leaves_the_quiet_part_of_its_range_alone() {
+        let [loud, soft] = shelf_takes(0.3, 0.003);
+        assert!(loud > 3.0, "the loud tone came down {loud:.2} dB");
+        assert!(soft < 0.3, "the soft tone came down {soft:.2} dB");
+    }
+
+    /// It follows the programme: played 20 dB softer, the same reduction. And
+    /// it stops at its floor: a tail isn't turned down.
+    #[test]
+    fn an_auto_band_follows_the_programme_down_to_its_floor() {
+        let ([here, _], [softer, _], [tail, _]) = (shelf_takes(0.3, 0.003), shelf_takes(0.03, 0.0003), shelf_takes(0.0001, 0.000_001));
+        assert!((here - softer).abs() < 0.1, "{here:.2} dB, and {softer:.2} played softer");
+        assert!(tail < 0.3, "a tail came down {tail:.2} dB");
+    }
+
+    /// Between hits the programme is still the hits': what rings on quietly
+    /// isn't taken for the programme and turned down.
+    #[test]
+    fn the_programme_outlasts_the_gap_between_two_hits() {
+        let fall = auto::FALL_DB_PER_S / 100.0;
+        let mut programme = auto::programme(auto::FLOOR_DB, -20.0, 1.0, fall);
+        assert_eq!(programme, -20.0);
+        for _ in 0..100 {
+            programme = auto::programme(programme, -50.0, 1.0, fall);
+        }
+        assert!((programme + 20.0 + auto::FALL_DB_PER_S).abs() < 1e-9);
+        assert_eq!(auto::programme(programme, -10.0, 1.0, fall), -10.0);
     }
 
     #[test]

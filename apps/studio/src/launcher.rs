@@ -392,24 +392,27 @@ pub fn keep_untitled(
 /// said in the window when it's known.
 pub fn open_project(hub: &mut Hub, places: &std::rc::Rc<Places>, path: &Path, now_ms: f64) -> Result<(), String> {
     let _span = tracing::info_span!("home.open_project", folder = %path.display()).entered();
-    let import = !path.is_dir() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("rpp"));
+    let is_file = |ending: &str| !path.is_dir() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ending));
+    let import = is_file("rpp");
+    // A text that isn't its folder's song is refused before the open one is left.
+    studio_engine::refuse_in_another_songs_folder(path).map_err(|why| why.to_string())?;
+    // Held and kept in the recent list by its folder, opened by the file picked.
+    let folder = path.parent().filter(|_| is_file("session")).unwrap_or(path).to_path_buf();
     crate::machines::back_first(hub, places, now_ms)?;
     if !import {
-        places.locks.take(path)?;
+        places.locks.take(&folder)?;
     }
     leave_setlist(hub, now_ms);
-    let name = path
-        .file_stem()
-        .map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
-    let (folder, noted) = (path.to_path_buf(), (places.clone(), path.to_path_buf()));
-    hub.open_apart(
+    let name = studio_engine::song_name(path);
+    let noted = (places.clone(), folder);
+    hub.open_song(
         &name,
         if import {
             loading::Opening::Import
         } else {
             loading::Opening::Session
         },
-        move |engine| engine.open_song_file(&folder).map(drop).map_err(|why| why.to_string()),
+        path.to_path_buf(),
         Box::new(move |hub, now_ms| {
             hub.follow(now_ms);
             if import {
@@ -786,11 +789,11 @@ fn toggle_guide(screen: &Screen) {
     }
 }
 
-/// The project open in the window, by its folder's name.
+/// The project open in the window, as its tab names it.
 fn project_name(screen: &Screen) -> Option<String> {
     let hub = screen.platform.hub.as_ref()?;
-    let folder = hub.borrow().session_folder()?;
-    folder.file_name().map(|name| name.to_string_lossy().into_owned())
+    hub.borrow().session_folder()?;
+    screen.song_name.read().clone()
 }
 
 /// Session opens directly into the song. Its + menu opens the setlist editor.
