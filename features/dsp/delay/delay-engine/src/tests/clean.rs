@@ -179,6 +179,8 @@ fn switches() -> Vec<Switch> {
     add(plain, id::PAN, 0.0, -1.0);
     add(plain, id::WIDTH, 1.0, 0.0);
     add(plain, id::WIDTH, 1.0, 2.0);
+    add(plain, id::RIGHT_LATE, 8.0, 0.0);
+    add(plain, id::RIGHT_LATE, 8.0, 25.0);
     add(plain, id::FREEZE, 0.0, 1.0);
     add(plain, id::DUCK_LOOP, 0.0, 1.0);
     add(plain, id::TIME_CHANGE, 0.0, 1.0);
@@ -671,7 +673,6 @@ fn a_smeared_loop_dies_away() {
 #[test]
 fn no_settings_run_off() {
     const RUNS: usize = 6;
-    let parameters = delay::parameters();
     let found = each_machine(|at, name| {
         let mut seed = 11_u64;
         let mut random = move || {
@@ -688,9 +689,12 @@ fn no_settings_run_off() {
         let mut loudest = 0.0_f64;
         for run in 0..RUNS {
             let mut player = Player::new(set(at, &[(id::DIFFUSION, random())]));
-            for _ in 0..8 {
+            for turn in 0..8 {
+                // The right side's lateness was added last: turned by itself,
+                // it leaves the row of numbers as it was.
+                player.turn(id::RIGHT_LATE, ((at * RUNS + run) * 8 + turn) as f64 * 7.0 % 26.0);
                 for _ in 0..12 {
-                    let index = 1 + (random() * (parameters.len() - 1) as f64) as usize;
+                    let index = 1 + (random() * (delay::place::RIGHT_LATE - 1) as f64) as usize;
                     let _ = player.controller.set_index(index as u32, Normalized::new(random()));
                 }
                 let _ = player
