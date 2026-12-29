@@ -339,17 +339,16 @@ fn a_shut_groups_waveform_is_the_loudest_of_its_recordings_each_where_it_plays()
 }
 
 #[test]
-fn a_line_once_down_stays_down_until_all_is_well() {
+fn only_a_line_thats_down_takes_no_press() {
     let far = |cut, heard| Far {
         cut,
         heard,
         ..Far::default()
     };
-    assert!(!is_down(false, Some(&far(false, false))), "being opened: not lost");
-    assert!(is_down(false, Some(&far(true, false))));
-    assert!(is_down(true, Some(&far(false, false))), "joined, and not heard yet");
-    assert!(!is_down(true, Some(&far(false, true))));
-    assert!(!is_down(true, None), "back at this device's own song");
+    assert!(is_down(Some(&far(true, false))));
+    assert!(!is_down(Some(&far(false, false))), "its sound is late, or it's just joined");
+    assert!(!is_down(Some(&far(false, true))));
+    assert!(!is_down(None), "this device's own song");
 }
 
 #[test]
