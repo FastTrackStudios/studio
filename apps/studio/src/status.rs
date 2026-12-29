@@ -7,6 +7,8 @@ use jobs::{Job, Jobs as _};
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Status {
     pub open: Signal<bool>,
+    /// Where across the window it was last asked for, px: it opens over there.
+    at: Signal<f64>,
     jobs: Signal<Vec<Job>>,
     pub(crate) standstill: Signal<Option<String>>,
     device: Signal<Device>,
@@ -123,7 +125,11 @@ impl Status {
             parts.push(Reading::new("Saving…", SAVED_ROOM));
         } else if let Some(saved) = engine.song_saved() {
             let kept = saved && screen.unwritten.peek().is_none() && self.save_error.peek().is_none();
-            parts.push(Reading::new(if kept { "Saved" } else { "Unsaved" }, SAVED_ROOM));
+            // "Unsaved changes from …" is in the bar already, with the way back.
+            let told = self.came_back.said.peek().as_ref().is_some_and(|back| back.unsaved.is_some());
+            if kept || !told {
+                parts.push(Reading::new(if kept { "Saved" } else { "Unsaved" }, SAVED_ROOM));
+            }
         }
         let now = Device {
             recording_seconds_left: engine.recording_seconds_left(),
@@ -400,7 +406,7 @@ fn Details() -> Element {
 #[component]
 fn Readings() -> Element {
     let screen: Screen = use_context();
-    let mut open = screen.status.open;
+    let (mut open, mut from) = (screen.status.open, screen.status.at);
     let device = screen.status.device.read();
     let dim = theme::current::use_look().chrome.text_dim.css();
     rsx! {
@@ -410,7 +416,10 @@ fn Readings() -> Element {
             title: "Status (F8)",
             style: "flex:none; align-items:center; gap:14px; padding:0 10px; white-space:nowrap; font-size:12px; \
                     font-variant-numeric:tabular-nums; color:{dim}; background:transparent; cursor:pointer;",
-            onclick: move |_| open.toggle(),
+            onclick: move |evt| {
+                from.set(evt.client_coordinates().x);
+                open.toggle();
+            },
             for (at, reading) in device.readings.iter().enumerate() {
                 span { key: "{at}", style: "min-width:{reading.room}px; text-align:left;", "{reading.text}" }
             }
@@ -421,7 +430,7 @@ fn Readings() -> Element {
 #[component]
 pub(crate) fn Bar() -> Element {
     let screen: Screen = use_context();
-    let mut open = screen.status.open;
+    let (mut open, mut from) = (screen.status.open, screen.status.at);
     let look = theme::current::use_look();
     let chrome = look.chrome;
     let watch = screen.clone();
@@ -489,7 +498,10 @@ pub(crate) fn Bar() -> Element {
                         aria_expanded: open(),
                         style: "flex:1; min-width:0; display:flex; align-items:center; gap:18px; padding:0 10px; white-space:nowrap; \
                                 font-size:12px; color:{chrome.text_dim.css()}; background:transparent; cursor:pointer;",
-                        onclick: move |_| open.toggle(),
+                        onclick: move |evt| {
+                            from.set(evt.client_coordinates().x);
+                            open.toggle();
+                        },
                         if let Some(warning) = stalled {
                             span { "data-testid":"sound-standstill", style:"color:{tone.css()};flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left;", "{warning}" }
                         } else if !stage { Activity { quiet: !urgent } }
@@ -512,7 +524,8 @@ pub(crate) fn Bar() -> Element {
         }
         div {
             "data-testid": "status-list",
-            style: "display:{visible}; position:absolute; bottom:22px; left:0; width:min(560px,100%); max-height:65%; \
+            style: "display:{visible}; position:absolute; bottom:22px; left:clamp(0px,{from() - LIST_W / 2.0}px,100vw - {LIST_W}px); \
+                    width:min({LIST_W}px,100%); max-height:65%; \
                     overflow-y:auto; flex-direction:column; z-index:66; background:{chrome.surface_raised.css()}; \
                     color:{chrome.text.css()}; border:1px solid {chrome.border.css()}; font-size:13px;",
             div { style:"display:flex; align-items:center; justify-content:space-between; flex:none; padding:4px 12px;",
@@ -582,6 +595,9 @@ pub(crate) fn Bar() -> Element {
         }
     }
 }
+
+/// The list's width, px, in a window that has it.
+const LIST_W: f64 = 560.0;
 
 // Narrow windows keep the readings inside the list.
 const CSS: &str = "

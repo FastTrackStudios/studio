@@ -75,6 +75,10 @@ const INFINITE: u32 = u32::MAX;
 
 /// One instance, as every thread sees it.
 pub(crate) struct Link {
+    /// The processor leaves its CLAP half here between calls. Only one
+    /// caller (a block or a stopped flush) can own it at a time.
+    pub parked: crossbeam_utils::atomic::AtomicCell<Option<Box<crate::audio::Active>>>,
+    pub immediate: AtomicBool,
     /// Activated (CLAP `activate` returned true) and not deactivated.
     pub active: AtomicBool,
     /// Asked to process (`StartProcessing`): the audio thread starts and
@@ -128,6 +132,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Link {
     pub fn new(parameters: Vec<(u32, Parameter)>) -> Link {
         Link {
+            parked: crossbeam_utils::atomic::AtomicCell::new(None),
+            immediate: AtomicBool::new(false),
             active: AtomicBool::new(false),
             run: AtomicBool::new(false),
             latency: AtomicU32::new(0),
@@ -190,6 +196,8 @@ impl Link {
         let Some(queue) = queue.as_ref() else { return false };
         if queue.send(value).is_err() {
             self.dropped.fetch_add(1, Ordering::Relaxed);
+        } else if value.at == 0 {
+            self.immediate.store(true, Ordering::Release);
         }
         true
     }

@@ -21,12 +21,14 @@ mod kept_view;
 mod keys;
 mod late_parts;
 mod launcher;
+mod laptop;
 mod layout;
 mod library;
 #[cfg(feature = "showcase")]
 mod lights;
 #[cfg(feature = "showcase")]
 mod lights_link;
+mod long;
 mod midi_editor;
 mod midi_point;
 mod missing_media;

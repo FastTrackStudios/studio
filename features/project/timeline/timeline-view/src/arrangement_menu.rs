@@ -18,13 +18,15 @@ const BUTTON: &str = "flex-shrink:0;border:0;border-radius:5px;text-align:left;p
 const LIT: &str = ".fts-track-menu-item { background: transparent; color: inherit; }
 .fts-track-menu-item:hover { background: #2f6fea; color: #ffffff; }";
 
+/// The menu `open`, at its point from `origin` in a layer of `size`: the
+/// `whole` window, or the arrangement's box where the window doesn't say how
+/// big it is.
 pub fn show(
     mut open: Signal<Option<Menu>>,
     curve: Signal<CurveMenu>,
     song: &ProjectState,
     presence: &timeline::Presence,
-    origin: (f32, f32),
-    size: (f32, f32),
+    (origin, size, whole): ((f32, f32), (f32, f32), bool),
     run: impl Fn(Option<Edit>) + Copy + 'static,
 ) -> Element {
     let Some(menu) = open() else { return rsx! {} };
@@ -68,11 +70,11 @@ pub fn show(
                             });
                             let mut state=curve;
                             let selected=curve.read().index==index;
-                            let style=format!("{button}padding:3px 7px;background:{};color:{};",if selected{"#334754"}else{"transparent"},if choice.1==Choice::Rate(curve.read().rate){"#70cef7"}else{"#d1d9df"});
+                            let style=format!("{button}padding:3px 7px;background:{};color:{};",if selected{"#31343a"}else{"transparent"},if choice.1==Choice::Rate(curve.read().rate){"#5b9bff"}else{"#e5e7eb"});
                             let reset=choice.1.clone();
                             rsx! {
                                 if let Some(heading)=heading {
-                                    div {style:"grid-column:1 / -1;padding:5px 7px 2px;color:#8daec1;font-size:12px;", "{heading}"}
+                                    div {style:"grid-column:1 / -1;padding:5px 7px 2px;color:#969eab;font-size:12px;", "{heading}"}
                                 }
                                 button {style,
                                     onclick:move |_|{
@@ -132,7 +134,7 @@ pub fn show(
                 }
             } else {
                 rsx! {
-                    span {style:"padding:4px 10px;color:#adc8d6;","{position}"}
+                    span {style:"padding:4px 10px;color:#969eab;","{position}"}
                     button {class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{rename:true,..menu})),"Value…  {value:.2} {unit}"}
                     for (label,shape,tension) in [("Linear",Shape::Linear,None),("Hold",Shape::Square,None),("S curve",Shape::SlowStartEnd,None),("Fast start",Shape::FastStart,None),("Fast end",Shape::FastEnd,None),("Bézier −50%",Shape::Bezier,Some(-0.5)),("Bézier +50%",Shape::Bezier,Some(0.5))] {
                         button {class:"fts-track-menu-item",style:button,onclick:{let set=set.clone();move |_|finish(Edit::Project(A::SetShapes{set:set.clone(),shape,tension}.into()))},"{label}"}
@@ -162,7 +164,7 @@ pub fn show(
                                 finish(edit.clone().into())
                             },if checked {"✓ "}"{label}"}
                         },
-                        Row::Heading(label)|Row::Dim(label)=>rsx!{span {style:"padding:5px 10px;color:#9ab5c9;","{label}"}},
+                        Row::Heading(label)|Row::Dim(label)=>rsx!{span {style:"padding:5px 10px;color:#969eab;","{label}"}},
                         _=>rsx!{},
                     }
                 }
@@ -231,7 +233,7 @@ pub fn show(
             .filter_map(|(label, target)| Some((label, envelope::reveal(song, target)?)))
             .collect::<Vec<_>>();
             rsx! {
-                div {style:"padding:7px 9px;color:#adc8d6;","Automation · {name}"}
+                div {style:"padding:7px 9px;color:#969eab;","Automation · {name}"}
                 div {style:"display:flex;padding:0 6px 6px;gap:2px;",
                     for (mode,edit) in choices {
                         button {
@@ -239,7 +241,7 @@ pub fn show(
                             "aria-pressed":"{mode==current}",
                             style:format!("border:0;border-radius:4px;padding:6px 7px;cursor:pointer;white-space:nowrap;color:{};background:{};",
                                 if mode==current {"#0d0f12"} else {modes::mode_colour(mode)},
-                                if mode==current {modes::mode_colour(mode)} else {"#26292e"}),
+                                if mode==current {modes::mode_colour(mode)} else {"#26282d"}),
                             onclick:move |_|finish(edit.clone()),
                             {modes::mode_label(mode).unwrap_or("Trim")}
                         }
@@ -267,7 +269,7 @@ pub fn show(
                     ParameterChoices { parameters, onpick:move |action|apply(action) }
                 }
                 for (label,id,visible,armed,bypassed,over) in rows {
-                    div {style:"display:flex;align-items:center;border-top:1px solid #42454a;",
+                    div {style:"display:flex;align-items:center;border-top:1px solid #2a2c31;",
                         span {style:"padding-left:8px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;",title:label.clone(),"{label}"}
                         for (text,on,action) in [
                             ("Over",over,A::SetEnvelopePlacement{id,placement:if over {automation::Placement::Lane}else{automation::Placement::OverMedia}}),
@@ -275,7 +277,7 @@ pub fn show(
                             ("Arm",armed,A::SetEnvelopeArmed{id,armed:!armed}),
                             ("Bypass",bypassed,A::SetEnvelopeBypassed{id,bypassed:!bypassed}),
                             ("×",false,A::RemoveEnvelope{id})] {
-                            button {style:format!("{button}background:transparent;padding:6px;color:{}",if on {"#78d6ef"} else {"#adb1b6"}),title:if text=="×" {"Remove envelope"} else {text},onclick:move |_|apply(action.clone()),"{text}"}
+                            button {style:format!("{button}background:transparent;padding:6px;color:{}",if on {"#5b9bff"} else {"#969eab"}),title:if text=="×" {"Remove envelope"} else {text},onclick:move |_|apply(action.clone()),"{text}"}
                         }
                     }
                 }
@@ -318,7 +320,7 @@ pub fn show(
                         button {class:"fts-track-menu-item",style:button,onclick:move |_|finish(sends::toggle_mute(&row).into()),if row.muted {"Unmute"}else{"Mute"}}
                     }
                 }
-                div {style:"padding:7px 9px;color:#adc8d6;","Add send"}
+                div {style:"padding:7px 9px;color:#969eab;","Add send"}
                 for target in destinations.into_iter().filter(|t|t.refused.is_none()){
                     {let edit=sends::add(&song,id,target.track);rsx!{
                         button{class:"fts-track-menu-item",style:button,onclick:move |_|finish(edit.clone().into()),"{target.name}"}
@@ -360,6 +362,11 @@ pub fn show(
                 song.marks.marker(id).map(|m| &m.name)
             };
             let Some(name) = name else { return rsx! {} };
+            let section = song.marks.region(id).filter(|_| region);
+            let section = section.map(|section| timeline::Range {
+                start: section.start,
+                end: section.end,
+            });
             let mut change = move |action: M| finish(Edit::Project(action.into()));
             let colour = move |color| {
                 if region {
@@ -376,6 +383,12 @@ pub fn show(
                 }}}
             } else {
                 rsx! {
+                    if let Some(range)=section {
+                        button {"data-section-loop":"yes",class:"fts-track-menu-item",style:button,onclick:move |_|{
+                            open.set(None);
+                            for edit in timeline_view_model::gesture::looped(range){run(Some(edit))}
+                        },"Loop"}
+                    }
                     button {class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{rename:true,..menu})),"Rename…"}
                     div {style:"display:flex;gap:5px;padding:5px 9px;",
                         for rgb in [0xd66666,0xe1a753,0x76bf85,0x559bea,0x9875dc,0xcd77aa] {
@@ -388,8 +401,9 @@ pub fn show(
             }
         }
     };
+    let layer = if whole { "position:fixed" } else { "position:absolute" };
     rsx! {
-        div {style:"position:absolute;left:0;top:0;width:100%;height:100%;z-index:200;",
+        div {style:"{layer};inset:0;z-index:200;",
             onmousedown:move |_|open.set(None),
             onkeydown:move |e|{if !matches!(target,Target::Curve(..)){e.stop_propagation();if e.key().to_string()=="Escape"{open.set(None)}}},
             components::OnTop {on_close:move |()|open.set(None)}

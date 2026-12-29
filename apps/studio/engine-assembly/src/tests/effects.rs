@@ -2510,3 +2510,26 @@ fn loudest(heard: &[f32]) -> f32 {
 fn apart(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b).fold(0f32, |most, (a, b)| most.max((a - b).abs()))
 }
+
+#[test]
+fn a_window_that_does_not_answer_is_named_and_can_be_saved_later() {
+    use std::time::Instant;
+    let (engine, host, instance, gain, _, _folder) = a_window_edit();
+    let (release, wait) = std::sync::mpsc::channel();
+    // Hold the worker past the deadline, then retry while it is
+    // outstanding. The real host must not get another request yet.
+    let late = engine.writing.ask_window(instance, move || {
+        wait.recv().unwrap();
+        Some(plugin_host::State(vec![42]))
+    });
+    assert!(late.until(Instant::now()).is_none());
+    engine.save().unwrap();
+    let warning = engine.take_told().unwrap();
+    assert!(warning.contains("com.example.gain") && warning.contains("last change"), "{warning}");
+    release.send(()).unwrap();
+    let deadline = Instant::now() + std::time::Duration::from_secs(5);
+    assert_eq!(late.until(deadline).unwrap().0, [42]);
+    assert!(engine.project.state().effects.block(10).unwrap().2.state.is_none());
+    let saved = engine.save().unwrap();
+    assert_eq!(reopened(&saved, gain.clone()), host.value(instance, gain).unwrap());
+}

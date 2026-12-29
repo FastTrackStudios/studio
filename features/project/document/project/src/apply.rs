@@ -536,10 +536,10 @@ impl ProjectState {
             ProjectAction::Snapshot(action) => {
                 let (snapshots, recall) = self.snapshots.apply(action, self.mix())?;
                 next.snapshots = snapshots;
-                for change in recall.changes {
-                    next = next.apply(&change.into())?;
+                for change in &recall.changes {
+                    next = next.apply(&change.clone().into())?;
                 }
-                next.snapshot_rides(self, action)?;
+                next.snapshot_rides(self, action, &recall)?;
             }
             // An old slot action (a saved history's): run as the chain
             // change it is, refused as the chains refuse it.

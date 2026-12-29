@@ -69,7 +69,13 @@ fn with_effects() -> ProjectState {
 }
 
 #[component]
-fn Held(page: Page, size: (u32, u32), #[props(default)] far: Option<Far>, #[props(default)] by_reference: bool) -> Element {
+fn Held(
+    page: Page,
+    size: (u32, u32),
+    #[props(default)] far: Option<Far>,
+    #[props(default)] by_reference: bool,
+    #[props(default)] alone: bool,
+) -> Element {
     let mut project = use_signal(with_effects);
     let playhead = use_signal(|| 5.0_f64);
     let playing = use_signal(|| true);
@@ -164,9 +170,21 @@ fn Held(page: Page, size: (u32, u32), #[props(default)] far: Option<Far>, #[prop
         now_ms: || CLOCK.get(),
     });
     let (width, wide) = (f64::from(size.0), size.0 > PHONE.0);
+    let shut = use_callback(|()| AGAIN.set(AGAIN.get() + 1));
+    let of_bass = use_hook(|| {
+        let project = project.peek();
+        let bass = project.tracks.all().iter().find(|track| track.name == "Bass").expect("a bass").id;
+        let chain = project.effects.chain(effect_chains::Owner::Track(bass)).expect("its effects");
+        let block = chain.lanes[0].blocks.first().expect("the compressor");
+        (StripId::Track(bass), effect_chains::BlockId(block.id.parse().expect("a number")))
+    });
     rsx! {
         style { {TOKENS} }
-        TouchSession { page, width, wide }
+        if alone {
+            crate::EffectWindow { strip: of_bass.0, effect: of_bass.1, width, on_close: shut }
+        } else {
+            TouchSession { page, width, wide }
+        }
     }
 }
 
@@ -198,6 +216,7 @@ fn opened_far(page: Page, wide: bool, far: Option<Far>) -> Headless {
                 size,
                 far,
                 by_reference: false,
+                alone: false,
             },
         ),
         size,
@@ -279,6 +298,7 @@ fn a_song_heard_by_its_reference_says_so_and_a_press_gives_its_tracks() {
             size,
             far: None,
             by_reference: true,
+            alone: false,
         };
         let mut window = Headless::new(VirtualDom::new_with_props(Held, props), size, 0.0);
         window.settle(10.0);
@@ -401,6 +421,38 @@ fn keep(window: &mut Headless, name: &str) {
     if let Some(folder) = std::env::var_os("SESSION_TOUCH_SHOTS") {
         headless_window::write_png(&std::path::Path::new(&folder).join(name), &window.pixels()).expect("kept");
     }
+}
+
+#[test]
+fn an_effect_by_itself_leads_to_its_strip_and_is_closed() {
+    let opened = || {
+        AGAIN.set(0);
+        let props = HeldProps {
+            page: Page::Mixer,
+            size: PHONE,
+            far: None,
+            by_reference: false,
+            alone: true,
+        };
+        let mut window = Headless::new(VirtualDom::new_with_props(Held, props), PHONE, 0.0);
+        window.settle(0.0);
+        window.settle(50.0);
+        window
+    };
+    let mut window = opened();
+    assert!(window.find("[data-touch-turned-by]").is_some(), "the compressor, at work");
+    assert!(window.find("[data-touch=play]").is_none(), "the page under it has the transport");
+    keep(&mut window, "alone-402.png");
+    let (_, _, wide, high) = window.find("[data-touch=shut]").expect("a way out");
+    assert!(wide >= 44.0 && high >= 44.0);
+    tap(&mut window, "[data-touch=back-out]", 0.0);
+    assert!(window.find("[data-touch-whole=Bass]").is_some(), "all of the bass");
+    assert_eq!(AGAIN.get(), 0);
+    tap(&mut window, "[data-touch=back-out]", 200.0);
+    assert_eq!(AGAIN.get(), 1, "and back from there closes it");
+    let mut window = opened();
+    tap(&mut window, "[data-touch=shut]", 0.0);
+    assert_eq!(AGAIN.get(), 1);
 }
 
 #[test]
@@ -569,6 +621,7 @@ fn a_phone_on_its_side_keeps_its_transport_in_sight() {
             size: SIDEWAYS,
             far: None,
             by_reference: false,
+            alone: false,
         };
         let mut window = Headless::new(VirtualDom::new_with_props(Held, props), SIDEWAYS, 0.0);
         window.settle(0.0);
@@ -593,6 +646,7 @@ fn a_phone_on_its_side_has_an_effects_picture_beside_its_controls() {
             size: SIDEWAYS,
             far: None,
             by_reference: false,
+            alone: false,
         };
         let mut window = Headless::new(VirtualDom::new_with_props(Held, props), SIDEWAYS, 0.0);
         window.settle(0.0);

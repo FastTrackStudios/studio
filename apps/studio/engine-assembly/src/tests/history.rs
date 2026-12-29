@@ -195,7 +195,7 @@ fn a_snapshot_put_back_says_what_the_song_no_longer_has() {
     assert_eq!(recall(), None, "all of it is there");
     run(&engine, "track.remove_track", json!({ "id": 2 }), 5).expect("removed");
     assert_eq!(recall(), Some(json!({ "missing": [{ "track": 2 }] })));
-    // An effect added since is switched off, and named.
+    // An effect added since is left as it is, and named.
     let gate = json!({ "id": "9", "name": "Hall gate", "kind": { "signal": "gate" } });
     run(
         &engine,
@@ -204,9 +204,18 @@ fn a_snapshot_put_back_says_what_the_song_no_longer_has() {
         5,
     )
     .expect("an effect");
-    let off = json!([{ "effect": 9, "owner": { "track": 1 }, "name": "Hall gate" }]);
-    assert_eq!(recall(), Some(json!({ "missing": [{ "track": 2 }], "switched_off": off })));
-    assert_eq!(recall(), Some(json!({ "missing": [{ "track": 2 }] })), "it's off already");
+    run(&engine, "track.add_track", json!({ "track": Track::new(TrackId(3), "Hall") }), 5).expect("a track");
+    let gates = json!([{ "effect": 9, "owner": { "track": 1 }, "name": "Hall gate" }]);
+    let newer = json!({ "tracks": [{ "track": 3, "name": "Hall" }], "sends": [], "effects": gates });
+    assert_eq!(recall(), Some(json!({ "missing": [{ "track": 2 }], "newer": newer })));
+    let on = || !engine.project.state().effects.block(9).expect("the gate").2.bypass;
+    assert!(on());
+    // Compared, the mix is heard as it was: without it.
+    let compare = || run(&engine, "mix_snapshot.compare_snapshot", json!({ "id": 1 }), 5).expect("compared");
+    assert_eq!(compare(), Some(json!({ "missing": [{ "track": 2 }], "switched_off": gates })));
+    assert!(!on());
+    compare();
+    assert!(on(), "and it's back");
 }
 
 #[test]
