@@ -36,7 +36,10 @@ pub(super) fn is_used_by_finger(run: &mut Run, setlist: &str) {
     let before = view(run);
     let lanes = (300.0, 400.0);
     run.harness.swipe("Phone", lanes, (-120.0, 0.0), 12).expect("a swipe");
-    run.until("the view told", Duration::from_secs(5), |run| !view(run).follow);
+    run.until("the view told", Duration::from_secs(5), |run| {
+        let current = view(run);
+        !current.follow && current.scroll > before.scroll
+    });
     let after = view(run);
     assert!(after.scroll > before.scroll, "scrolled: {} from {}", after.scroll, before.scroll);
 
@@ -73,23 +76,43 @@ pub(super) fn tracks_back_from_fx(run: &mut Run) {
                 .collect(),
         );
     });
+    run.tap("[data-touch=mode]");
+    run.until("the modes", Duration::from_secs(5), |run| run.has("[data-touch-mode=Mix]"));
+    run.tap("[data-touch-mode=Mix]");
+    run.until("the Mix tabs", Duration::from_secs(5), |run| run.has("[data-touch-tab=TCP]"));
     run.tap("[data-touch-tab=TCP]");
+    run.until("the Tracks page", Duration::from_secs(5), |run| {
+        run.has("[data-session-touch=Tracks]")
+    });
     run.until("the track panel", Duration::from_secs(5), |run| {
-        drawn(run, "tcp-row@fx").is_some() && run.has("[data-session-touch=Tracks]")
+        run.harness.people[0]
+            .screen
+            .geometry
+            .borrow()
+            .as_ref()
+            .is_some_and(|geometry| geometry.of_kind("tcp-row@fx").any(|anchor| anchor.rect.x < 0.0))
     });
     run.harness
         .swipe("Phone", (180.0, 580.0), (0.0, -220.0), 12)
         .expect("the tracks scrolled");
-    run.run_for(Duration::from_millis(900));
+    // A tap during a fling stops it. Wait until the rows have come to rest.
+    for _ in 0..35 {
+        let before = view(run).top;
+        run.run_for(Duration::from_millis(100));
+        if view(run).top == before {
+            break;
+        }
+    }
     let top = view(run).top;
     assert!(top > 0.0);
     let fx = |run: &Run| {
         let geometry = run.harness.people[0].screen.geometry.borrow();
         let geometry = geometry.as_ref()?;
-        let (left, above, _, _) = run.window().find("[data-lanes=origin]")?;
+        // On TCP the lanes have zero width. Rows extend left from the right edge.
+        let (left, above, width, _) = run.window().find("[data-pointer-capture=lanes]")?;
         geometry.of_kind("tcp-row@fx").find_map(|anchor| {
             let rect = anchor.rect;
-            let x = left + (rect.x + rect.w / 2.0) as f32;
+            let x = left + width + (rect.x + rect.w / 2.0) as f32;
             let y = above + (rect.y + rect.h / 2.0 - geometry.visible.y) as f32;
             (180.0..400.0).contains(&y).then_some((x, y))
         })
