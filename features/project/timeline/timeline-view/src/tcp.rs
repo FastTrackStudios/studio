@@ -957,9 +957,13 @@ mod tests {
                 assert!(a.x0 >= 0.0 && a.x1 <= width, "@{one} {a:?} is in the panel, {said}");
                 for (other, b) in &places.targets[n + 1..] {
                     let shared = a.intersect(*b);
-                    // (The knobs' and the switches' boxes meet by a pixel.)
+                    // (The knobs' and the switches' boxes meet by a pixel; a
+                    // tall folder's picture begins at the foot of the tools
+                    // over it, whose boxes reach 4 px lower to be pressed.)
+                    let picture = one == "folder-art" || other == "folder-art";
+                    let most = if picture { 4.0 } else { 1.0 };
                     assert!(
-                        shared.width() <= 1.0 || shared.height() <= 1.0,
+                        shared.width() <= 1.0 || shared.height() <= most,
                         "@{one} {a:?} over @{other} {b:?}, {said}"
                     );
                 }
