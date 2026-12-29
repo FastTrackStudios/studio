@@ -156,6 +156,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         record: Some(record),
         recording: recording.into(),
         far: far.into(),
+        again: use_callback(|()| crate::machines::open_again()),
         shapes: looks.then(|| session_touch::Shapes {
             of: shaped,
             version: version.into(),

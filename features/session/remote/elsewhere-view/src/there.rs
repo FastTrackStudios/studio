@@ -14,6 +14,10 @@ pub struct There {
     /// And its number among the `projects`.
     pub open_id: Option<u64>,
     pub opening: Option<String>,
+    /// The song this window is at, its number and its name, which that
+    /// computer has open no more: its Session was started again, or another
+    /// was opened there and closed.
+    pub closed: Option<(u64, String)>,
     pub projects: Vec<Offered>,
     /// Whether this window is at that song.
     pub inside: bool,
@@ -34,7 +38,7 @@ impl There {
     /// Whether all is well: its sound comes.
     #[must_use]
     pub fn is_heard(&self) -> bool {
-        self.line == Line::Up && self.sounds && self.opening.is_none()
+        self.line == Line::Up && self.sounds && self.opening.is_none() && self.closed.is_none()
     }
 
     /// Whether what's done here gets there no more: the line dropped, or its
@@ -42,13 +46,21 @@ impl There {
     #[must_use]
     pub fn is_cut_off(&self) -> bool {
         let went_quiet = !self.sounds && self.delay_ms.is_some() && self.rates_differ.is_none();
-        self.inside && (self.line != Line::Up || went_quiet)
+        self.inside && (self.line != Line::Up || self.closed.is_some() || went_quiet)
+    }
+
+    /// The song to ask that computer to open again: it closed it, and
+    /// listens.
+    #[must_use]
+    pub fn to_open_again(&self) -> Option<&(u64, String)> {
+        self.closed.as_ref().filter(|_| self.line == Line::Up)
     }
 
     /// The line in a word, where there's no room for [`line`].
     #[must_use]
     pub fn mark(&self) -> String {
         match self.delay_ms {
+            _ if self.to_open_again().is_some() => "Closed".into(),
             _ if self.is_cut_off() => "Lost".into(),
             Some(ms) if self.sounds => format!("{ms} ms"),
             _ => self.name.clone(),
@@ -65,6 +77,7 @@ impl There {
             open: None,
             open_id: None,
             opening: None,
+            closed: None,
             projects: Vec::new(),
             inside: false,
             closely: false,
@@ -96,6 +109,10 @@ pub fn line(there: &There) -> String {
         Line::Connecting => "Connecting…".into(),
         Line::Dropped => "Connection lost · Joining again…".into(),
         Line::NotLetIn => "Not paired there".into(),
+        Line::Up if there.closed.is_some() => match (&there.opening, &there.closed) {
+            (Some(name), _) => format!("Opening {name}…"),
+            (None, song) => format!("{} was closed there", song.as_ref().map_or("The song", |(_, name)| name)),
+        },
         Line::Up if there.is_cut_off() => "Connection lost · Joining again…".into(),
         Line::Up if !there.inside => match &there.opening {
             Some(name) => format!("Opening {name}…"),
@@ -136,6 +153,7 @@ pub(crate) mod tests {
             open: Some("A song".into()),
             open_id: None,
             opening: None,
+            closed: None,
             projects: Vec::new(),
             inside: true,
             closely: false,
@@ -184,6 +202,30 @@ pub(crate) mod tests {
         assert_eq!(line(&went), "Connection lost · Joining again…");
         assert_eq!((went.is_cut_off(), went.mark().as_str()), (true, "Lost"));
         assert_eq!((there().is_cut_off(), there().mark().as_str()), (false, "62 ms"));
+        let closed = There {
+            open: None,
+            closed: Some((3, "A song".into())),
+            ..there()
+        };
+        assert_eq!(
+            (line(&closed).as_str(), closed.mark().as_str()),
+            ("A song was closed there", "Closed")
+        );
+        assert!(closed.is_cut_off() && !closed.is_heard(), "nothing done here gets into it");
+        let again = There {
+            opening: Some("A song".into()),
+            ..closed.clone()
+        };
+        assert_eq!(line(&again), "Opening A song…");
+        let gone = There {
+            line: Line::Dropped,
+            ..closed
+        };
+        assert_eq!(
+            (line(&gone).as_str(), gone.mark().as_str()),
+            ("Connection lost · Joining again…", "Lost")
+        );
+        assert_eq!(gone.to_open_again(), None, "nobody to ask");
         let dropped = There {
             line: Line::Dropped,
             ..there()
