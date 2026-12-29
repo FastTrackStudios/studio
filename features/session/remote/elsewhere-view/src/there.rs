@@ -23,6 +23,8 @@ pub struct There {
     pub inside: bool,
     pub closely: bool,
     pub sounds: bool,
+    /// This browser lets no sound out before a press on the page.
+    pub waits_for_a_tap: bool,
     pub direct: Option<bool>,
     pub delay_ms: Option<u64>,
     pub round_trip_ms: Option<u64>,
@@ -38,7 +40,18 @@ impl There {
     /// Whether all is well: its sound comes.
     #[must_use]
     pub fn is_heard(&self) -> bool {
-        self.line == Line::Up && self.sounds && self.opening.is_none() && self.closed.is_none()
+        self.line == Line::Up && self.sounds && self.opening.is_none() && self.closed.is_none() && !self.waits_for_a_tap
+    }
+
+    /// Whether a press on the page is all that's missing to hear it.
+    #[must_use]
+    pub fn asks_for_a_tap(&self) -> bool {
+        self.waits_for_a_tap
+            && self.inside
+            && self.line == Line::Up
+            && self.opening.is_none()
+            && self.closed.is_none()
+            && self.rates_differ.is_none()
     }
 
     /// Whether what's done here gets there no more: the line dropped, or that
@@ -56,11 +69,11 @@ impl There {
     }
 
     /// Whether [`line`] is worth a row of the song's page. A gap in the sound
-    /// isn't: the mark says it, and a row that comes for a second moves what
+    /// isn't, nor a tap that's missing: the mark says it, and a row that comes for a second moves what
     /// a thumb was about to press.
     #[must_use]
     pub fn wants_a_row(&self) -> bool {
-        !self.is_heard() && !self.is_late()
+        !self.is_heard() && !self.is_late() && !self.asks_for_a_tap()
     }
 
     /// The song to ask that computer to open again: it closed it, and
@@ -76,6 +89,7 @@ impl There {
         match self.delay_ms {
             _ if self.to_open_again().is_some() => "Closed".into(),
             _ if self.is_cut_off() => "Lost".into(),
+            _ if self.asks_for_a_tap() => "Tap to hear".into(),
             _ if self.is_late() => "No sound".into(),
             Some(ms) if self.sounds => format!("{ms} ms"),
             _ => self.name.clone(),
@@ -97,6 +111,7 @@ impl There {
             inside: false,
             closely: false,
             sounds: false,
+            waits_for_a_tap: false,
             direct: None,
             delay_ms: None,
             round_trip_ms: None,
@@ -141,6 +156,9 @@ pub fn line(there: &There) -> String {
                 (None, None) => return "No song open there".into(),
                 (Some(_), None) => {}
             }
+            if there.asks_for_a_tap() {
+                return "Tap to hear it".into();
+            }
             if !there.sounds {
                 return "Waiting for sound…".into();
             }
@@ -172,6 +190,7 @@ pub(crate) mod tests {
             inside: true,
             closely: false,
             sounds: true,
+            waits_for_a_tap: false,
             direct: Some(true),
             delay_ms: Some(62),
             round_trip_ms: Some(12),
@@ -216,6 +235,17 @@ pub(crate) mod tests {
         assert_eq!((line(&late).as_str(), late.mark().as_str()), ("Waiting for sound…", "No sound"));
         assert!(!late.is_cut_off() && !late.is_heard(), "every press gets there");
         assert!(!late.wants_a_row() && silent.wants_a_row(), "the page stays where it is in a gap");
+        let hushed = There {
+            waits_for_a_tap: true,
+            ..there()
+        };
+        assert_eq!((line(&hushed).as_str(), hushed.mark().as_str()), ("Tap to hear it", "Tap to hear"));
+        assert!(!hushed.is_heard() && !hushed.is_cut_off() && !hushed.wants_a_row());
+        let hushed_and_gone = There {
+            line: Line::Dropped,
+            ..hushed
+        };
+        assert!(!hushed_and_gone.asks_for_a_tap() && hushed_and_gone.wants_a_row(), "a tap won't do");
         let late_and_gone = There {
             line: Line::Dropped,
             ..late

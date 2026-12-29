@@ -254,6 +254,7 @@ pub fn TouchedSession(
             says: there.mark(),
             cut: there.is_cut_off(),
             heard: there.is_heard(),
+            asks: there.asks_for_a_tap(),
             closed: there.to_open_again().map(|(_, song)| session_touch::Closed {
                 song: song.clone(),
                 opens: there.opening.is_some(),

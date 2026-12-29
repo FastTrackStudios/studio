@@ -19,6 +19,8 @@
 .st-head .far { flex: none; min-width: 72px; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-3); white-space: nowrap; }
 .st-head .far i { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
 .st-head .far.waits i { background: var(--warn); }
+.st-head .far.asks { color: var(--accent-hover); }
+.st-head .far.asks i { background: var(--accent); }
 .st-head .far.cut { color: var(--err-strong); }
 .st-head .far.cut i { background: var(--err-strong); }
 .st-cut { flex: none; display: flex; flex-direction: column; gap: 3px; margin: 0 12px 8px; padding: 12px 16px; border-radius: 14px; background: color-mix(in srgb, var(--err-strong) 72%, black); color: #fff; font-size: 14px; font-weight: 600; }

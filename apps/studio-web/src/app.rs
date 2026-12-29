@@ -1168,8 +1168,8 @@ pub fn Studio(ready: Ready) -> Element {
     };
     #[cfg(feature = "session-pages")]
     let away_notice = {
-        let touched = session_touched(width()) && matches!(tab, Some(Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx));
-        rsx! { crate::elsewhere::Notice { known: away.known, silent: away.silent, touched } }
+        let said = matches!(tab, Some(Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx));
+        rsx! { crate::elsewhere::Notice { known: away.known, said } }
     };
     #[cfg(not(feature = "session-pages"))]
     let away_notice = rsx! {};
