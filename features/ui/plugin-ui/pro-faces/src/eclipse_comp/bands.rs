@@ -41,6 +41,11 @@ pub(super) fn colour(b: &mut Builder<'_>, sheet: &Sheet, root: NodeId, but: &[No
     LOOK.follow(b, root, &count(sheet), &WHOLE, but);
 }
 
+/// Colours what is the picked band's.
+pub(super) fn colour_as_picked(b: &mut Builder<'_>, root: NodeId) {
+    LOOK.follow(b, root, BAND, &COLOURS, &[]);
+}
+
 /// Picks band `n`, from 0.
 fn picks(n: usize) -> Vec<Command> {
     vec![Command::Set {
@@ -534,7 +539,7 @@ pub(super) fn controls(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, parent: 
         let rows = says.iter().enumerate();
         let rows = rows.map(|(i, label)| Row::option(label, &address, i as f64)).collect();
         let list = LOOK.menu(b, above, name, 150.0, rows, Some(each));
-        LOOK.follow(b, list, BAND, &COLOURS, &[]);
+        colour_as_picked(b, list);
         lists.push(list);
         LOOK.choice(b, each, name, &address, at, face, &[], (list, says));
     }
@@ -562,6 +567,6 @@ pub(super) fn controls(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, parent: 
         LOOK.knob(b, each, &k);
     }
     reduction_meter(b, g, each, "band_{n}");
-    LOOK.follow(b, each, BAND, &COLOURS, &[]);
+    colour_as_picked(b, each);
     lists
 }

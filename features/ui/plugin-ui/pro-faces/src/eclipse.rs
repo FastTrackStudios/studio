@@ -124,6 +124,20 @@ pub struct Theme {
     pub pale: &'static str,
 }
 
+/// How far down the header reaches in the middle.
+fn header_edge(on: Screen) -> f64 {
+    on.head + 5.0
+}
+
+/// The header's outline: its lower edge hangs down in the middle, `down`
+/// further than the header's own.
+fn header_shape(on: Screen, down: f64) -> String {
+    let (w, bow) = (on.w, 13.0);
+    let radius = w * w / (8.0 * bow);
+    let side = header_edge(on) - bow + down;
+    format!("M 0 0 L {w} 0 L {w} {side:.2} A {radius:.1} {radius:.1} 0 0 1 0 {side:.2} Z")
+}
+
 impl Theme {
     const fn of(light: &'static str, pale: &'static str) -> Self {
         Self {
@@ -977,18 +991,14 @@ impl Theme {
     /// The header: its lower edge is a horizon with the light behind it. On it
     /// the block's power (`power_at`) and its name.
     pub fn header(&self, b: &mut Builder<'_>, parent: NodeId, on: Screen, title: &str, power_at: &str) -> NodeId {
-        let (w, h) = (on.w, on.head);
-        let bow = 13.0;
-        let edge = h + 5.0;
-        let shape = |down: f64| {
-            let radius = w * w / (8.0 * bow);
-            let side = edge - bow;
-            format!(
-                "M 0 0 L {w} 0 L {w} {:.2} A {radius:.1} {radius:.1} 0 0 1 0 {:.2} Z",
-                side + down,
-                side + down
-            )
-        };
+        self.horizon(b, parent, on);
+        self.header_bar(b, parent, on, title, power_at)
+    }
+
+    /// The light behind the header's lower edge, for a header whose light
+    /// isn't always the same: draw it under [`Self::header_bar`].
+    pub fn horizon(&self, b: &mut Builder<'_>, parent: NodeId, on: Screen) {
+        let (w, edge) = (on.w, header_edge(on));
         let along = |stops: [(f64, String); 5]| draw::linear(90.0, &stops.each_ref().map(|(u, c)| (*u, c.as_str())));
         let light = |alpha: f64| {
             let side = at(self.light, 0.4 * alpha);
@@ -1014,7 +1024,7 @@ impl Theme {
         };
         let mut lit = |far: f64, alpha: f64| {
             for paint in [light(alpha), hot(alpha)] {
-                b.add(parent, draw::path("light", 0.0, 0.0, w, edge + far, shape(far), paint));
+                b.add(parent, draw::path("light", 0.0, 0.0, w, edge + far, header_shape(on, far), paint));
             }
         };
         for (width, blur, strength, step) in [(10.0, 5.5, 0.55, 1.6), (3.0, 1.25, 0.7, 0.6)] {
@@ -1023,6 +1033,11 @@ impl Theme {
             }
         }
         lit(0.6, 0.95);
+    }
+
+    /// [`Self::header`] without its light.
+    pub fn header_bar(&self, b: &mut Builder<'_>, parent: NodeId, on: Screen, title: &str, power_at: &str) -> NodeId {
+        let (w, h, edge) = (on.w, on.head, header_edge(on));
         // Switched off, all but the header, the bottom bar and what floats is in the shade.
         let shade = b.add(
             parent,
@@ -1033,7 +1048,15 @@ impl Theme {
         b.controls.insert(shade, shown);
         let bar = b.add(
             parent,
-            draw::path("header", 0.0, 0.0, w, edge, shape(-0.5), draw::linear(180.0, &self.ground.header)),
+            draw::path(
+                "header",
+                0.0,
+                0.0,
+                w,
+                edge,
+                header_shape(on, -0.5),
+                draw::linear(180.0, &self.ground.header),
+            ),
         );
         text(
             b,

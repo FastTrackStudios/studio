@@ -212,7 +212,7 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     let own = shown_while(b, g, one, "model's controls", measured);
     model(b, g, sheet, own);
     reduction_meter(b, g, one, "gr");
-    let more = shown_while(b, g, root, "a band's controls", several);
+    let more = shown_while(b, g, root, "a band's controls", several.clone());
     let gain = (id::MAKEUP, "Gain", "dB");
     let gain = knob(
         b,
@@ -236,7 +236,12 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     );
     scales_and_meters(b, g, root);
 
-    LOOK.header(b, root, g.on, "Compressor", POWER);
+    let light = shown_while(b, g, root, "one band's light", several.clone().negated());
+    LOOK.horizon(b, light, g.on);
+    let light = shown_while(b, g, root, "a band's light", several);
+    LOOK.horizon(b, light, g.on);
+    bands::colour_as_picked(b, light);
+    LOOK.header_bar(b, root, g.on, "Compressor", POWER);
     LOOK.window(b, root, g.on, "Compressor");
     footer(b, g, sheet, root, above);
     side_chain(b, g, sheet, above);
