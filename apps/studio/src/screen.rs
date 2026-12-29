@@ -634,7 +634,7 @@ pub struct Screen {
     /// arrangement's ([`Screen::key`]).
     pub(crate) over: components::Over,
     /// The last press in the arrangement.
-    pub(crate) arrangement_pressed: Rc<Cell<Option<Press>>>,
+    pub(crate) arrangement_pressed: Rc<Cell<Option<ArrangementPress>>>,
 }
 
 /// What the stage picture was drawn from: the engine's lights, the venue
@@ -8623,9 +8623,9 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
         // Pressed, it has the editing keys back from a window left open.
         onmousedown: move |_| {
             over.press_under();
-            pressed.set(Some(Press { at: timeline_editing::input::Instant::now(), held: true }));
+            pressed.set(Some(ArrangementPress { at: timeline_editing::input::Instant::now(), held: true }));
         },
-        onmouseup: move |_| released.set(released.get().map(|press| Press { held: false, ..press })),
+        onmouseup: move |_| released.set(released.get().map(|press| ArrangementPress { held: false, ..press })),
         crate::insert_media::Picker {}
         crate::align::Window {}
         // The left rail (the track templates in Organize and Record):
@@ -8947,12 +8947,12 @@ const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// A press in the arrangement: when, and whether the button is still down.
 #[derive(Clone, Copy)]
-pub(crate) struct Press {
+pub(crate) struct ArrangementPress {
     at: timeline_editing::input::Instant,
     held: bool,
 }
 
-impl Press {
+impl ArrangementPress {
     /// How long to wait before asking again whether the hand is done with
     /// it: a double click may still come of it, or it's a drag going on.
     /// None once it's over.
@@ -9021,7 +9021,7 @@ pub(crate) fn EditorPanel() -> Element {
             let (small, pressed) = (!nothing() && !used.get(), pressed.clone());
             async move {
                 let mut late = false;
-                while let Some(left) = pressed.get().filter(|_| small).and_then(Press::unfinished) {
+                while let Some(left) = pressed.get().filter(|_| small).and_then(ArrangementPress::unfinished) {
                     futures_timer::Delay::new(left).await;
                     late = true;
                 }
@@ -9031,7 +9031,7 @@ pub(crate) fn EditorPanel() -> Element {
             }
         })
     };
-    if !nothing() && pressed.get().and_then(Press::unfinished).is_none() {
+    if !nothing() && pressed.get().and_then(ArrangementPress::unfinished).is_none() {
         used.set(true);
     }
     let small = dock::host::use_fit((!used.get()).then_some(NO_EDITOR));
