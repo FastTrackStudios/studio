@@ -66,11 +66,21 @@ impl ProjectState {
     /// The kept rides put back, but for what `recall` left as newer.
     fn restore_rides(&mut self, snapshot: &Snapshot, recall: &Recall) -> Result<(), ProjectError> {
         let Some(saved) = &snapshot.rides else { return Ok(()) };
+        // With no inventory of sends or effects, only replace rides we
+        // actually captured. A control added later must keep its own ride.
+        let unknown = |target: &Address| {
+            let absent = match target.holder {
+                Holder::Send(_) => !snapshot.only.contains(&Category::Sends),
+                Holder::Slot(_) => snapshot.only.is_disjoint(&Category::fx()),
+                _ => false,
+            };
+            absent && !saved.envelopes.iter().any(|e| e.target == *target)
+        };
         let keep = self
             .automation
             .envelopes()
             .iter()
-            .filter(|e| !self.covered_ride(snapshot, &e.target) || is_newer(recall, &e.target))
+            .filter(|e| !self.covered_ride(snapshot, &e.target) || is_newer(recall, &e.target) || unknown(&e.target))
             .cloned();
         let mut rides = Automation::from_parts(keep, self.automation.modes().clone());
         let mut items = self.automation_items.retain_envelopes(|id| rides.get(id).is_some());

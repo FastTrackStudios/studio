@@ -493,6 +493,8 @@ fn an_effect_with_a_used_number_again_is_not_given_the_old_ones_settings() {
         let changed = song.clone();
         assert_eq!(song.recall(&kept, None).missing, [Missing::Effect(BlockId(1))], "on track {track}");
         assert_eq!(song, changed, "the one on track {track} is left as it is");
+        let back = song.go_back(&kept, None);
+        assert_eq!(back.newer.effects, [BlockId(1)], "its rides belong to its current chain");
     }
 }
 
@@ -1337,4 +1339,39 @@ fn a_send_remade_with_another_kept_sends_number_is_heard_once() {
     assert_eq!(song.sent().len(), 4);
     assert_eq!(song.sent().iter().filter(|(_, from, to)| (*from, *to) == (3, 5)).count(), 1);
     assert_eq!(song.go_back(&kept, None).changes, []);
+}
+
+#[test]
+fn an_old_snapshot_without_parent_settings_still_leaves_a_way_out() {
+    let mut song = Song::new();
+    let mut kept = song.snapshot(None, None);
+    kept.parents_off = None;
+    let mut output = Send::to_track(SendId(8), t(3), t(5));
+    output.output = Some(true);
+    song.run(&[
+        Change::Routing(RoutingAction::AddSend { send: output }),
+        Change::Routing(RoutingAction::SetParentSend { track: t(3), on: false }),
+    ]);
+    song.go_back(&kept, None);
+    assert!(song.routing.parent_send(t(3)));
+    assert!(song.routing.send(SendId(8)).is_none());
+}
+
+#[test]
+fn a_deleted_return_whose_number_is_now_an_output_does_not_double_the_track() {
+    let mut song = Song::new();
+    song.run(&[sending(10, 3, 5)]);
+    let kept = song.snapshot(None, None);
+    song.routing = Routing::default();
+    song.tracks = song.tracks.apply(&track::TrackAction::RemoveTrack { id: t(5) }).unwrap();
+    let mut output = Send::to_track(SendId(10), t(3), t(4));
+    output.output = Some(true);
+    song.run(&[
+        Change::Routing(RoutingAction::AddSend { send: output }),
+        Change::Routing(RoutingAction::SetParentSend { track: t(3), on: false }),
+    ]);
+    let back = song.go_back(&kept, None);
+    assert!(back.missing.contains(&Missing::Send(SendId(10))));
+    assert!(song.routing.parent_send(t(3)));
+    assert!(song.routing.send(SendId(10)).is_none());
 }

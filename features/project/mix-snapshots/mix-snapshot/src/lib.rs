@@ -512,7 +512,7 @@ pub fn newer(snapshot: &Snapshot, roots: Option<&BTreeSet<TrackId>>, only: Optio
             let blocks = owned.chain.lanes.iter().flat_map(|layer| &layer.blocks);
             out.effects.extend(blocks.filter_map(|block| {
                 let id = block.id.parse().ok().map(BlockId)?;
-                snapshot.fx.get(&id).is_none_or(|was| !was.is_the_effect(block)).then_some(id)
+                snapshot.fx.get(&id).is_none_or(|was| !was.is_of(owned.owner, block)).then_some(id)
             }));
         }
     }
@@ -661,6 +661,12 @@ fn put_back(snapshot: &Snapshot, only: Option<&BTreeSet<Category>>, newer: Optio
     let routing = if only.contains(&Category::Sends) {
         sends(snapshot, mix, newer, past, &mut out)
     } else {
+        // An automation-only recall still needs the current number of a
+        // send that was removed and made again.
+        if only.contains(&Category::Automation) {
+            let wanted: Vec<_> = snapshot.sends.iter().collect();
+            out.renumbered = elsewhere(&wanted, mix, |_| true);
+        }
         mix.routing.clone()
     };
     if !only.is_disjoint(&Category::fx()) {
