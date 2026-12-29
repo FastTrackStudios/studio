@@ -13,14 +13,22 @@ use dioxus::prelude::*;
 use drive_access::SignIn;
 use elsewhere_view::{Do, Known, SET, Shapes, Song};
 use launcher_model::RunningOrder;
+use launcher_model::navigation::Tab;
 use show_position::{ShowAction, ShowError, ShowPlayer, ShowPosition, SongOf};
 use view_shell::Source as _;
 
 use crate::library::SongRead;
+use crate::opening::Opening;
 
 /// Whether `set` is the one on another computer.
 pub fn is(set: &str) -> bool {
     set == SET
+}
+
+/// The page of another computer's song that `opening` asks for: where a page
+/// that's loaded again in the middle of one was.
+pub fn page_asked(opening: &Opening) -> Option<Tab> {
+    opening.tab.filter(|_| opening.setlist.as_deref().is_some_and(is))
 }
 
 /// FastTrackStudio's account server, and the one domain it sends a login for
@@ -363,6 +371,15 @@ mod together;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_loaded_again_is_back_on_its_page_of_the_song() {
+        let asked = |path: &str| page_asked(&crate::opening::parse(path, "").expect(path));
+        assert_eq!(asked(&format!("/setlists/{SET}/mixer")), Some(Tab::Mixer));
+        assert_eq!(asked(&format!("/setlists/{SET}")), None);
+        assert_eq!(asked("/setlists/sunday/mixer"), None, "this library's own set");
+        assert_eq!(asked("/home"), None);
+    }
 
     #[test]
     fn a_song_closed_there_stays_here_as_it_was() {

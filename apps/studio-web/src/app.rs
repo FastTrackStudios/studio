@@ -538,6 +538,8 @@ pub fn Studio(ready: Ready) -> Element {
     #[cfg(feature = "session-pages")]
     {
         let (gone_there, came, either) = (go.clone(), away.came, either.clone());
+        // Once: the next song that comes was pressed.
+        let was_on = use_hook(|| Rc::new(std::cell::Cell::new(crate::elsewhere::page_asked(&Opening::from_page()))));
         use_effect(move || {
             if came() == 0 {
                 return;
@@ -551,7 +553,11 @@ pub fn Studio(ready: Ready) -> Element {
             }
             let set = launcher_model::navigation::Opened::Setlist(setlist::SetlistId(elsewhere_view::SET.into()));
             let next = Where::at(launcher_model::navigation::Place::Home).within(crate::product::get().app);
-            gone_there.clone()(next.push(set).show_tab(Tab::Session));
+            gone_there.clone()(
+                next.push(set)
+                    .show_tab(Tab::Session)
+                    .show_tab(was_on.take().unwrap_or(Tab::Session)),
+            );
         });
         let (go, read, read_shown) = (go.clone(), away.read, read_shown.clone());
         use_effect(move || {
