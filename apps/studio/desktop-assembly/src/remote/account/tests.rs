@@ -93,13 +93,7 @@ fn an_answer_from_before_the_person_signed_out_doesnt_sign_them_in_again() {
     assert!(kept(&folder).leaving, "the server is still to be told, after a restart too");
     // It has been.
     hears(&remote, &devices(&["laptop"]));
-    assert_eq!(
-        kept(&folder),
-        Machines {
-            on: true,
-            ..Machines::default()
-        }
-    );
+    assert_eq!(kept(&folder), Machines::default(), "nobody is left to be let in");
     assert_eq!(
         remote.status().account.unwrap().problem,
         None,

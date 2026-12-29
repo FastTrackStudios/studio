@@ -128,11 +128,27 @@ pub enum Refused {
     /// This device isn't on the account any more.
     #[error("this device was removed from your account")]
     NotOnAccount,
+    /// The account takes devices once its person has shown that its mail
+    /// address is theirs.
+    #[error("confirm your mail address on your account's profile page first, then sign in here again")]
+    Unconfirmed,
     /// The account server doesn't keep such a list yet.
     #[error("the account server can't connect devices yet")]
     NotThereYet,
     #[error("the account server refused: {why}")]
     Other { why: String },
+}
+
+impl Refused {
+    /// The same no, when it was [`Me::introduce`] that asked: that device
+    /// was on no account yet.
+    #[must_use]
+    pub fn at_introduction(self) -> Self {
+        match self {
+            Self::NotOnAccount => Self::Unconfirmed,
+            other => other,
+        }
+    }
 }
 
 /// What the server's answer (its status and JSON; none: nothing came) says.

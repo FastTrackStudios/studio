@@ -185,20 +185,21 @@ impl Machines {
                 came.push(machine.clone());
             }
         }
-        let address = self.account.take().and_then(|before| before.address);
+        let before = self.account.take();
         self.account = Some(Account {
             id: account.into(),
-            heard: now,
+            heard: before.as_ref().map_or(now, |before| before.heard.max(now)),
             lapsed: false,
-            address,
+            address: before.and_then(|before| before.address),
         });
         came
     }
 
     /// Signed out, or taken off the account: none of its machines is known
-    /// any more but by a code of its own.
+    /// any more but by a code of its own. With nobody left who may come in,
+    /// this machine isn't open to others either.
     pub fn leave_account(&mut self) {
-        self.account = None;
+        let was_on_it = self.account.take().is_some();
         self.known.retain_mut(|machine| match machine.by_account.take() {
             None => true,
             Some(ByAccount { paired: None, .. }) => false,
@@ -207,16 +208,20 @@ impl Machines {
                 true
             }
         });
+        if was_on_it {
+            self.on &= self.known.iter().any(|machine| machine.may != Rights::default());
+        }
     }
 
     /// It's `now` (ms since 1970). Whether that has changed who is let in: the
     /// account's machines are for [`GOOD_FOR`] after the server's last answer.
-    /// A clock set back to before that answer counts as too late.
+    /// A clock set back to before that answer counts as too late, and once it
+    /// is too late only the server's next answer changes that, not a clock.
     pub fn keep_time(&mut self, now: u64) -> bool {
         const CLOCKS: u64 = 60 * 60 * 1000;
         let Some(account) = &mut self.account else { return false };
         let good = u64::try_from(GOOD_FOR.as_millis()).unwrap_or(u64::MAX);
-        let lapsed = now > account.heard.saturating_add(good) || now.saturating_add(CLOCKS) < account.heard;
+        let lapsed = account.lapsed || now > account.heard.saturating_add(good) || now.saturating_add(CLOCKS) < account.heard;
         std::mem::replace(&mut account.lapsed, lapsed) != lapsed
     }
 

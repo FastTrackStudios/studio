@@ -31,8 +31,8 @@ pub(crate) enum Ask {
     Seen,
 }
 
-/// The client that comes back to a port of the computer's own.
-const CLIENT: &str = "drive";
+/// Session's own client: the account server takes its devices from no other.
+const CLIENT: &str = "session";
 
 /// The account server; none: nobody signs in.
 fn server() -> Option<SignIn> {

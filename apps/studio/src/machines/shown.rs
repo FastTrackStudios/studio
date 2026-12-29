@@ -30,7 +30,7 @@ pub(super) fn line(there: &There) -> String {
     match there.line {
         Line::Connecting => "Connecting…".into(),
         Line::Dropped => "Connection lost · Joining again…".into(),
-        Line::NotLetIn => "Not paired there".into(),
+        Line::NotLetIn => "Not let in there".into(),
         Line::Up if !there.inside => "Connected".into(),
         Line::Up => {
             if let Some((theirs, ours)) = there.rates_differ {

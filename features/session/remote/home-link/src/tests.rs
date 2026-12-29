@@ -345,7 +345,7 @@ async fn a_machine_says_it_is_there_to_those_it_knows_and_is_told_to_look_again(
     let stranger = endpoint(SecretKey::from_bytes(&[3; 32]), HELLO).await;
     let there = at(&home);
     let knows = known.id();
-    let (heard, looks) = mpsc::channel();
+    let (heard, mut looks) = tokio::sync::mpsc::unbounded_channel();
     let answering = tokio::spawn(async move {
         while let Some(calling) = home.accept().await {
             let connection = calling.await.unwrap();
@@ -354,10 +354,10 @@ async fn a_machine_says_it_is_there_to_those_it_knows_and_is_told_to_look_again(
         }
     });
     assert!(hello::call(&known, there.clone(), false).await);
-    assert!(!looks.recv().unwrap());
+    assert!(!looks.recv().await.unwrap());
     assert!(hello::call(&known, there.clone(), true).await);
-    assert!(looks.recv().unwrap(), "told to look again");
+    assert!(looks.recv().await.unwrap(), "told to look again");
     assert!(!hello::call(&stranger, there.clone(), true).await);
-    assert!(!looks.recv().unwrap(), "a stranger tells it nothing");
+    assert!(!looks.recv().await.unwrap(), "a stranger tells it nothing");
     answering.abort();
 }

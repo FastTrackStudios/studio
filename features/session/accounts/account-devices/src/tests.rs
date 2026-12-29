@@ -86,6 +86,7 @@ fn a_list_is_read_whole_or_not_at_all() {
 fn only_a_clear_no_takes_a_device_off() {
     let said = |status, code: &str| answered(Some((status, json!({"code": code, "message": "no"})))).unwrap_err();
     assert_eq!(said(403, "permission_denied"), Refused::NotOnAccount);
+    assert_eq!(said(403, "permission_denied").at_introduction(), Refused::Unconfirmed);
     assert_eq!(said(403, "verification_required"), Refused::LogInAgain);
     assert_eq!(answered(None).unwrap_err(), Refused::Unreachable);
     // A server that's down, a proxy's own page, one without the calls.

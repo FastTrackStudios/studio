@@ -297,6 +297,14 @@ fn signing_out_leaves_what_a_code_gave() {
     assert_eq!(machines.may("tower"), Rights::default(), "its code only let this one go there");
     assert_eq!(machines.homes().count(), 1);
     assert_eq!(machines.may("laptop"), Rights::OWN);
+    assert!(machines.on, "for the laptop, which a code let in");
+    machines.hear_account("me", "ann", &all, 20);
+    machines.forget("laptop");
+    machines.leave_account();
+    assert!(!machines.on, "nobody is left who may come in");
+    machines.on = true;
+    machines.leave_account();
+    assert!(machines.on, "turned on since, for a code");
 
     // Another account's are never mixed with this one's.
     let mut machines = Machines::default();
@@ -322,11 +330,17 @@ fn the_account_is_good_for_a_week_after_the_servers_last_word() {
     assert_eq!(machines.may("laptop"), Rights::default());
     assert_eq!(machines.may("paired"), Rights::OWN, "its code has no end");
     assert!(!machines.keep_time(heard + week + 2), "no news");
-    // Setting the clock back doesn't help.
-    assert!(!machines.keep_time(heard - week));
-    assert_eq!(machines.may("laptop"), Rights::default());
+    // Setting the clock back doesn't help, to before the server's last word
+    // or to a day it was still good on.
+    for back in [heard - week, heard + 1] {
+        assert!(!machines.keep_time(back));
+        assert_eq!(machines.may("laptop"), Rights::default());
+    }
     machines.hear_account("me", "ann", &[listed("laptop", "macos")], heard + 2 * week);
     assert_eq!(machines.may("laptop"), Rights::OWN);
+    // The latest it was heard is what counts, whatever order answers come in.
+    machines.hear_account("me", "ann", &[listed("laptop", "macos")], heard + week);
+    assert_eq!(machines.account.as_ref().map(|account| account.heard), Some(heard + 2 * week));
 }
 
 #[test]

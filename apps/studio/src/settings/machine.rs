@@ -243,27 +243,24 @@ pub(super) fn Sharing() -> Element {
     }
 }
 
+fn act(action: Do) {
+    if let Some(machines) = machines() {
+        machines.act(action);
+    }
+}
+
 /// The person's other computers: whether they may open this one's projects,
 /// and which they are.
 #[component]
 pub(super) fn Computers() -> Element {
     let shown = use_shown();
     let mut typed = use_signal(String::new);
-    let act = |action: Do| {
-        if let Some(machines) = machines() {
-            machines.act(action);
-        }
-    };
     let Some(s) = shown() else { return rsx! {} };
     let on_account = account::devices(&s);
     let signed = s.home.account.clone();
     let mut home = s.home;
     home.known.retain(|machine| machine.by_account.is_none());
-    let label = match (home.on, home.listening) {
-        (false, _) => "Off",
-        (true, true) => "On",
-        (true, false) => "Starting…",
-    };
+    let signed_in = signed.as_ref().is_some_and(|signed| signed.signed_in);
     let mut pair = move || {
         act(Do::Pair {
             code: typed.peek().clone(),
@@ -278,11 +275,12 @@ pub(super) fn Computers() -> Element {
     rsx! {
         if signed.is_some() { YourDevices {devices:on_account} }
         Group {title:others,
-            Field {label:"Open this computer's projects from them",
-                Toggle {mark:"offer",on:home.on,ontoggle:move|on|act(Do::Offer{on})}
-                span {style:"margin-left:10px;color:{DIM};","{label}"}
+            if signed_in {
+                Note {"A computer paired with a code comes in by the same switch as your devices."}
+            } else {
+                Offer {label:"Open this computer's projects from them",on:home.on,listening:home.listening}
+                Note {"Only computers paired here can reach it. They can open, play and change its projects, and hear them."}
             }
-            Note {"Only computers paired here can reach it. They can open, play and change its projects, and hear them."}
             if let Some(problem)=home.problem.or(s.problem) { Note {"{problem}"} }
             if home.on {
                 Field {label:"Silent here while heard there",
@@ -333,6 +331,22 @@ pub(super) fn Computers() -> Element {
     }
 }
 
+/// Whether others may open this computer's projects, and how that goes.
+#[component]
+fn Offer(label: String, on: bool, listening: bool) -> Element {
+    let how = match (on, listening) {
+        (false, _) => "Off",
+        (true, true) => "On",
+        (true, false) => "Starting…",
+    };
+    rsx! {
+        Field {label,
+            Toggle {mark:"offer",on,ontoggle:move|on|act(Do::Offer{on})}
+            span {style:"margin-left:10px;color:{DIM};","{how}"}
+        }
+    }
+}
+
 /// Signed in with the account, or how to; and the devices that are.
 #[component]
 fn YourDevices(devices: Vec<home_machine::machines::Machine>) -> Element {
@@ -351,6 +365,7 @@ fn YourDevices(devices: Vec<home_machine::machines::Machine>) -> Element {
                     Press {"data-testid":"account-out",style:BUTTON,onclick:move|()|account::ask(Ask::SignOut),"Sign out"}
                 }
                 if !words.is_empty() { Note {"{words}"} }
+                Offer {label:"Let your devices open this computer's projects",on:s.home.on,listening:s.home.listening}
                 for device in devices {
                     Field {key:"{device.key}",label:"{device.name}",
                         span {"data-testid":"account-device",style:"flex:1;color:{DIM};",

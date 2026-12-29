@@ -152,7 +152,7 @@ impl Remote {
         self.apply(|machines| machines.leaving = false);
         self.ask(Some(token), |me, sign, at| me.introduce(sign, at))
             .await
-            .map_err(|why| why.to_string())?;
+            .map_err(|why| why.at_introduction().to_string())?;
         self.apply(|machines| {
             if let Some(account) = &mut machines.account {
                 account.address = address;
