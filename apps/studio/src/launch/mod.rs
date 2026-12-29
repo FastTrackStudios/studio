@@ -1309,8 +1309,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             engine.load_remaining();
         }
         #[cfg(feature = "window")]
-        if native_song && let Some(first) = platforms.first() {
-            viewport::keep(&engine, first);
+        if product() == Product::Session
+            && !options.headless
+            && joining.is_none()
+            && let (Some(first), Some(views)) = (platforms.first(), crate::kept_view::folder())
+        {
+            crate::kept_view::keep(&engine, &first.studio, views, native_song);
         }
     }
     let ran = if options.drive {
@@ -2386,6 +2390,3 @@ mod tests {
 }
 
 mod recovery;
-
-#[cfg(feature = "window")]
-pub(crate) mod viewport;

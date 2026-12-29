@@ -16,6 +16,8 @@ mod gestures;
 mod harness;
 #[cfg(feature = "showcase")]
 mod ignition_alone;
+#[cfg(feature = "window")]
+mod kept_view;
 mod keys;
 mod late_parts;
 mod launcher;
