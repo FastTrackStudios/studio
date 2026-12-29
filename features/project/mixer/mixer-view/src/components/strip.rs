@@ -509,25 +509,83 @@ mod tests {
         assert!(readout(&track).contains("\"-6.0\""), "half the gain reads -6.0");
     }
 
-    /// A fader or a pan knob in the hand says its value beside it, on a low
-    /// strip as on a tall one; let go, the strip has no numbers over it.
-    #[test]
-    fn what_the_hand_holds_says_its_value_beside_it() {
+    /// `track`'s strip at `height`, its `pressed` control in the hand, as
+    /// its page draws it.
+    fn drawn(track: &Track, pressed: &str, height: f64) -> String {
         let look = ::theme::Look::fts();
+        let values = strip_values(&look, track, height as f32, Levels::default(), None).text("ui.pressed", pressed);
+        look.pages
+            .draw(STRIP, (86.0, height), &values, "k", look.chrome.text, &mut |_, _| {})
+            .expect("drawn")
+            .svg
+    }
+
+    /// The fader's level stands at its rail on a low strip and a tall one,
+    /// held or not, and says it again beside the cap in the hand. The pan's
+    /// value is there only while it's held.
+    #[test]
+    fn a_strip_says_its_faders_level_always_and_its_pan_while_held() {
         let mut track = Track::new(track::TrackId(1), 0, "Kick");
         (track.volume, track.pan) = (0.25, -0.3);
-        let drawn = |pressed: &str, height: f64| {
-            let values = strip_values(&look, &track, height as f32, Levels::default(), None).text("ui.pressed", pressed);
-            look.pages
-                .draw(STRIP, (86.0, height), &values, "k", look.chrome.text, &mut |_, _| {})
-                .expect("drawn")
-                .svg
+        for height in [340.0, 479.0, 480.0, 800.0] {
+            let levels = |pressed| drawn(&track, pressed, height).matches(">-12.0</text>").count();
+            assert_eq!((levels(""), levels("fader")), (1, 2), "the fader, {height} px");
+            let pan = |pressed| drawn(&track, pressed, height).contains("L30");
+            assert!(pan("pan") && !pan(""), "the pan, {height} px");
+        }
+    }
+
+    /// The level is typed over where it stands: beside the fader's rail,
+    /// not over it, inside its strip.
+    #[test]
+    fn the_level_at_the_fader_is_pressed_beside_its_rail() {
+        let look = ::theme::Look::fts();
+        let track = Track::new(track::TrackId(1), 0, "Kick");
+        for height in [340.0, 479.0, 480.0, 800.0] {
+            let values = strip_values(&look, &track, height as f32, Levels::default(), None);
+            let places = look.pages.places(STRIP, (86.0, height), &values);
+            let at = |name: &str| places.target(name).unwrap_or_else(|| panic!("@{name}, {height} px"));
+            let (readout, fader) = (at("readout"), at("fader"));
+            assert!(fader.x1 <= readout.x0 && readout.x1 <= 86.0, "{readout:?} {fader:?}");
+            assert_eq!(readout.y0, fader.y0, "at the top of its travel, {height} px");
+        }
+    }
+
+    /// The fader's own 0 is where a cap at 0 dB stands, and the meter's
+    /// scale has its 0 on the lowest strip that has a scale.
+    #[test]
+    fn a_strip_marks_0_for_its_fader_and_for_its_meter() {
+        let at_unity = 1.0 - mixer_view_model::fader::fader_position(1.0);
+        let page = include_str!("../../../../../ui/themes/fts/themes/console/strip.frame");
+        let mark = page.lines().find(|line| line.contains("name=\"Tick\"")).expect("the fader's 0");
+        let share = mark
+            .split("ph * ")
+            .nth(1)
+            .and_then(|rest| rest.split(' ').next())
+            .expect("its place");
+        assert!(
+            (share.parse::<f64>().expect("a number") - at_unity).abs() < 1e-6,
+            "{share} is {at_unity}"
+        );
+        let track = Track {
+            volume: 0.25,
+            ..Track::new(track::TrackId(1), 0, "Kick")
         };
-        for height in [340.0, 800.0] {
-            assert!(drawn("fader", height).contains("-12.0"), "the fader, {height} px");
-            assert!(drawn("pan", height).contains("L30"), "the pan, {height} px");
-            let still = drawn("", height);
-            assert!(!still.contains("-12.0") && !still.contains("L30"), "nothing held, {height} px");
+        for height in [340.0, 479.0, 480.0, 800.0] {
+            let zeros = drawn(&track, "", height).matches(">0</text>").count();
+            assert_eq!(zeros, 2, "the meter's and the fader's, {height} px");
+        }
+        assert_eq!(drawn(&track, "", 190.0 + 40.0).matches(">0</text>").count(), 1, "the meter's");
+    }
+
+    /// The automation's mode says what it is, beside the gain on a short
+    /// strip: a sign and "Auto", so "Trim" isn't read as a gain.
+    #[test]
+    fn a_short_strip_says_its_mode_is_the_automations() {
+        let track = Track::new(track::TrackId(1), 0, "Kick");
+        let svg = drawn(&track, "", 340.0);
+        for says in [">Auto</text>", ">Trim</text>", ">Gain</text>"] {
+            assert!(svg.contains(says), "{says}");
         }
     }
 
