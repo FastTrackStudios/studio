@@ -116,6 +116,12 @@ fn under_the_pointer(doc: &BaseDocument) -> Option<(Named, bool)> {
     Some((Named { node, says, at }, pressed))
 }
 
+/// The words of the tip a pointer resting where it is gets.
+#[cfg(test)]
+pub(crate) fn tip_in(doc: &BaseDocument) -> Option<String> {
+    under_the_pointer(doc).filter(|(_, pressed)| !pressed).map(|(named, _)| named.says)
+}
+
 /// What a node's `title` says, when it says something.
 fn title_of(node: &Node) -> Option<String> {
     let says = node.attr(LocalName::from("title"))?.trim();
