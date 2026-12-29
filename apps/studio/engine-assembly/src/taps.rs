@@ -40,6 +40,25 @@ pub(crate) fn place_of(point: &Point) -> Option<TapPlace> {
     })
 }
 
+/// Whether `point` is in the song: its track is, and an effect's place it
+/// names is one of the track's chain, counted as the chain is shown.
+pub(crate) fn check(state: &project::ProjectState, point: &Point) -> Result<(), String> {
+    let track = point.track;
+    if state.tracks.get(track).is_none() {
+        return Err(format!("there's no track {}", track.0));
+    }
+    let (Tap::FxIn { place } | Tap::FxOut { place }) = point.at else {
+        return Ok(());
+    };
+    let owner = effect_chains::Owner::Track(track);
+    let chain = state.effects.chain(owner);
+    match chain.map_or(0, |of| project_graph::effects::places(of, owner).len()) {
+        there if place as usize <= there => Ok(()),
+        0 => Err(format!("track {} has no effects, so no place {place}", track.0)),
+        there => Err(format!("track {} has no effect at place {place}: its last is at {there}", track.0)),
+    }
+}
+
 /// The engine's live taps, over its mix.
 pub struct EngineTaps {
     pub(crate) wake: Arc<crate::idle::Wake>,
@@ -62,15 +81,14 @@ impl EngineTaps {
     ///
     /// # Errors
     ///
-    /// A block inside Signal, which no tap reaches; a track there isn't.
+    /// A block inside Signal, which no tap reaches; a track or an effect's
+    /// place there isn't.
     pub(crate) fn open_aligned(&self, points: &[Point], keep: usize) -> Result<(), String> {
         let state = self.project.state();
         let mut places = Vec::with_capacity(points.len());
         for point in points {
             places.push(place_of(point).ok_or("a block inside Signal can't be tapped")?);
-            if state.tracks.get(point.track).is_none() {
-                return Err(format!("there's no track {}", point.track.0));
-            }
+            check(&state, point)?;
         }
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         for place in places {
@@ -98,9 +116,7 @@ impl LiveTapping for EngineTaps {
     fn open(&self, point: &Point, keep_s: f64) -> Result<(), String> {
         let place = place_of(point).ok_or("a block inside Signal can't be tapped live")?;
         let state = self.project.state();
-        if state.tracks.get(point.track).is_none() {
-            return Err(format!("there's no track {}", point.track.0));
-        }
+        check(&state, point)?;
         let keep = (keep_s.max(0.0) * f64::from(self.rate)).ceil() as usize;
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.taps.entry(place).or_insert(Tapped {

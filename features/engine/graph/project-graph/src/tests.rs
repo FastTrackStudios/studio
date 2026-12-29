@@ -281,6 +281,43 @@ fn a_pre_fx_envelope_puts_its_node_before_the_effects() {
 }
 
 #[test]
+fn a_tap_counts_places_as_the_chain_is_shown_with_unloaded_effects_in_it() {
+    let unloaded = |id| Block {
+        unloaded: true,
+        ..slot(id, "clap:comp")
+    };
+    let project = project(Parts {
+        tracks: vec![track(1, None)],
+        effects: vec![owned(
+            Chain::Track(TrackId(1)),
+            vec![unloaded(10), slot(11, "clap:eq"), unloaded(12), slot(13, "clap:gate"), unloaded(14)],
+        )],
+        ..Parts::default()
+    });
+    let heard = |at| {
+        let place = TapPlace {
+            strip: TapStrip::Track(TrackId(1)),
+            at,
+        };
+        let mut tapped = describe(&project, &makes());
+        place_taps(&mut tapped, &project, &makes(), [place]);
+        into(&tapped, Role::LiveTap(place))
+    };
+    let (eq, gate) = (Role::Effect(Effect::Block(11)), Role::Effect(Effect::Block(13)));
+    let (ins, outs): (Vec<_>, Vec<_>) = (1..=6).map(|at| (heard(TapAt::FxIn(at)), heard(TapAt::FxOut(at)))).unzip();
+    assert_eq!(
+        ins,
+        [vec![player(1)], vec![player(1)], vec![eq], vec![eq], vec![gate], vec![]],
+        "into each of the five, and no sixth"
+    );
+    assert_eq!(
+        outs,
+        [vec![player(1)], vec![eq], vec![eq], vec![gate], vec![gate], vec![]],
+        "out of each of the five, and no sixth"
+    );
+}
+
+#[test]
 fn an_offline_or_unmakeable_effect_is_passed_by_and_a_bypassed_one_stays() {
     let mut bypassed = slot(10, "clap:eq");
     bypassed.bypass = true;
