@@ -47,6 +47,30 @@ pub fn address() -> (String, String) {
     web_page::address()
 }
 
+/// What this browser keeps under `key`; none where it keeps nothing (a
+/// private window).
+#[cfg(feature = "session-pages")]
+pub fn stored(key: &str) -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    return web_sys::window()?.local_storage().ok()??.get_item(key).ok()?;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = key;
+        None
+    }
+}
+
+/// `value` kept under `key`, where this browser keeps anything.
+#[cfg(feature = "session-pages")]
+pub fn store(key: &str, value: &str) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(storage) = web_sys::window().and_then(|window| window.local_storage().ok().flatten()) {
+        let _ = storage.set_item(key, value);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (key, value);
+}
+
 /// The deploy's `config.json`, if it has one (none: the made-up library).
 pub async fn config() -> Option<web_page::Config> {
     web_page::config(app()).await

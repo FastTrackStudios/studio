@@ -305,6 +305,15 @@ impl Remote {
         Ok(())
     }
 
+    /// The machine whose key is `key` calls, and says it's called `name`:
+    /// kept when that's news.
+    fn called(&self, key: &str, name: &str) {
+        let is_news = self.now().machines.clone().calls_itself(key, name);
+        if is_news && let Err(why) = self.change(|machines| _ = machines.calls_itself(key, name)) {
+            tracing::warn!(%why, "a machine's new name");
+        }
+    }
+
     fn runtime(&self) -> Result<Arc<Runtime>, String> {
         if let Some(runtime) = self.0.runtime.get() {
             return Ok(Arc::clone(runtime));
@@ -371,6 +380,10 @@ impl Remote {
             move |who: EndpointId| remote.now().machines.may(&who.to_string())
         };
         let (listens, edits) = (may.clone(), may.clone());
+        let called = {
+            let remote = self.clone();
+            move |who: EndpointId, name: &str| remote.called(&who.to_string(), name)
+        };
         let sound = sound_home::Home::new(
             Arc::new(Tap {
                 mix: offer.sound.clone(),
@@ -385,7 +398,7 @@ impl Remote {
                 Arc::clone(&offer.inside),
                 iroh_carrier::Traffic::default(),
             ),
-            desk: home_link::home::Home::new(Arc::clone(&offer.house), Arc::new(may)),
+            desk: home_link::home::Home::new(Arc::clone(&offer.house), Arc::new(may), Arc::new(called)),
         };
         endpoint.set_alpns([SOUND, SESSION, DESK, HELLO].map(<[u8]>::to_vec).into());
         let task = runtime.spawn(answer_all(self.clone(), endpoint, answers));

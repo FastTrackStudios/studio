@@ -1010,6 +1010,13 @@ controls {
         unit "%"
         writes ({param diff_size, law @linear{slope 0.01, at 0}})
     }
+    "delay/right_late" {
+        label "Right Late"
+        range (0 25)
+        default 8
+        unit "ms"
+        writes ({param right_late})
+    }
 }
 
 views {
