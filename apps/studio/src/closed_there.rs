@@ -176,7 +176,7 @@ mod tests {
 
     #[test]
     fn the_song_is_the_one_the_other_app_went_to() {
-        let latest = |folder: &str, at| move || Some((PathBuf::from(folder), at));
+        let latest = |folder: &'static str, at| move || Some((PathBuf::from(folder), at));
         let mut song = Song::joined("/songs/One".into(), 1);
         song.look(1, 10_000, || panic!("it's known"));
         // It opens another: here before it's noted among the latest.
