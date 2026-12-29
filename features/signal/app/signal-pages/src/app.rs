@@ -105,6 +105,9 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     });
     let answers = use_context_provider(|| crate::window::Answers(Signal::new(Vec::new())));
     let mut above = use_context_provider(|| signal_live_view::StripAbove(Signal::new(0.0))).0;
+    // What the player has open on the rig's page, which is made again with
+    // each rig: a press on it isn't lost to the rig that's still coming.
+    use_context_provider(signal_live_view::PageOpen::new);
     let mut choosing = use_signal(|| false);
     let mut at = use_signal(|| {
         let at = opening(opens_on.clone());

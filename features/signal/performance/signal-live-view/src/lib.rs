@@ -44,6 +44,35 @@ pub use tablet::{FootBar, FootButton, WindowButtons, WindowDrag, drag_window, wi
 #[derive(Clone, Copy)]
 pub struct StripAbove(pub dioxus::prelude::Signal<f64>);
 
+/// What the player has open on the rig's page, kept while the page is made
+/// again on another rig: given as a context by who mounts it.
+#[derive(Clone, Copy)]
+pub struct PageOpen {
+    pub(crate) sidebar: dioxus::prelude::Signal<bool>,
+    pub(crate) macros: dioxus::prelude::Signal<bool>,
+    /// The sidebar's tab: Profile 1, Setlist 2.
+    pub(crate) side: dioxus::prelude::Signal<u32>,
+    /// Whether a set was open, which brings its tab up when one opens.
+    pub(crate) set_open: dioxus::prelude::Signal<bool>,
+    /// Whether they were fitted to the window yet.
+    pub(crate) fitted: dioxus::prelude::Signal<bool>,
+}
+
+impl PageOpen {
+    /// As a page first opens: the sidebar and the macros up.
+    #[must_use]
+    #[allow(clippy::new_without_default)] // Only where a component runs.
+    pub fn new() -> Self {
+        Self {
+            sidebar: dioxus::prelude::Signal::new(true),
+            macros: dioxus::prelude::Signal::new(true),
+            side: dioxus::prelude::Signal::new(1),
+            set_open: dioxus::prelude::Signal::new(false),
+            fitted: dioxus::prelude::Signal::new(false),
+        }
+    }
+}
+
 /// Panic for whatever else sounds beside the rig on screen (another tab's
 /// rig, kept playing). Given as a context by who plays them.
 #[derive(Clone, Copy)]

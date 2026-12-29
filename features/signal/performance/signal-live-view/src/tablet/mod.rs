@@ -61,6 +61,7 @@ pub use self::shell::use_block_faces;
 use self::shell::{Dock, Frame, Group, Main, Middle, Rule, Sidebar, ink};
 pub use self::shell::{FootBar, FootButton, WindowButtons, WindowDrag, drag_window, window_buttons};
 use self::tokens::*;
+use crate::PageOpen;
 use crate::adapter::{Live, Rig};
 
 /// Where the routing grid looks for its block faces' manifest
@@ -524,7 +525,8 @@ fn Root(live: LiveRef, around: Option<Around>) -> Element {
 #[component]
 fn TabletRemote(around: Option<Around>) -> Element {
     let rig = use_context::<Rig>();
-    let mut sidebar = use_signal(|| true);
+    let open = use_hook(|| try_consume_context::<PageOpen>().unwrap_or_else(PageOpen::new));
+    let mut sidebar = open.sidebar;
     let mut docked = use_signal(|| true);
     // The FX row: the picked block's controls, in the switches' place — a
     // block picked brings it up, nothing picked puts the switches back.
@@ -541,13 +543,13 @@ fn TabletRemote(around: Option<Around>) -> Element {
         docked.set(!picked);
     });
     // The macro bar along the top of the main area.
-    let mut macros = use_signal(|| true);
+    let mut macros = open.macros;
     // Build (the profile made on the screen) or Perform.
     let mut building = use_signal(|| false);
     // A phone's window, once measured: the sidebar and the macros start
     // put away where they'd leave the main area too little (each a tap
     // back), decided once.
-    let mut fitted = use_signal(|| false);
+    let mut fitted = open.fitted;
     use_effect(move || {
         let Some(size) = try_consume_context::<shell::WindowSize>() else {
             return;
@@ -634,8 +636,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
     // The sidebar's tab: the profile (the switches' own), or the set.
     // On the set when one is open: a show is played from it.
     let has_setlist = setlist.is_some();
-    let mut side_mode = use_signal(|| if has_strip { 2_u32 } else { 1 });
-    let mut set_open = use_signal(|| has_strip);
+    let (mut side_mode, mut set_open) = (open.side, open.set_open);
     if *set_open.peek() != has_strip {
         set_open.set(has_strip);
         if has_strip {

@@ -47,14 +47,11 @@ fn walk(size: (u32, u32), wide: bool) {
 
         run.step = "Load";
         run.tap("[data-signal-load-badge]");
-        // The rig's pages are made again on the rig, on the set's tab.
-        run.until("the pages made again", Duration::from_secs(10), |run| {
-            run.has("[data-signal-setlist=set]")
-        });
-        run.tap("[data-side-tab=Profile]");
+        // The rig's pages are made again on the rig, on the tab they were on.
         run.until("the rig playing", Duration::from_secs(10), |run| {
             run.has("[data-signal-rig-row=loaded]")
         });
+        assert!(!run.has("[data-signal-setlist=set]"), "still on the profile");
         assert_eq!(*rigs.borrow(), ["Worship Guitar"], "Load made the library's rig, once");
         assert!(run.has("[data-signal-page=signal]"), "the page made again on the rig");
 
@@ -72,7 +69,6 @@ fn walk(size: (u32, u32), wide: bool) {
             run.has("[data-signal-page=signal]")
         });
         run.step = "Unload";
-        run.tap("[data-side-tab=Profile]");
         run.until("the profile", Duration::from_secs(10), |run| run.has("[data-signal-unload]"));
         run.tap("[data-signal-unload]");
         run.until("no rig", Duration::from_secs(10), |run| run.has("[data-signal-load-badge]"));
