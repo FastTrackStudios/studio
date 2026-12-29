@@ -167,6 +167,38 @@ fn a_session_folder_with_no_song_file_is_a_song() {
 }
 
 #[test]
+fn songs_with_a_folder_for_each_of_their_sessions_are_all_in_the_library_by_name() {
+    let root = tempfile::tempdir().unwrap();
+    for song in ["shore", "the river "] {
+        let folder = root.path().join("Songs/The album").join(song);
+        fs::create_dir_all(folder.join("Mix")).unwrap();
+        fs::write(folder.join("Mix").join(format!("{song}.session")), "version 1\n").unwrap();
+        session_in(&folder.join("Album"));
+    }
+    // The owner's own name for a file is the song's, its folder still its id.
+    let jt = root.path().join("Songs/Drive To LA - JT");
+    fs::create_dir_all(&jt).unwrap();
+    fs::write(jt.join("Drive.session"), "version 1\n").unwrap();
+    let store = store(root.path());
+    let library = store.library();
+    let listed: Vec<(&str, &str, &str)> = library
+        .songs()
+        .map(|placed| (placed.song.id.0.as_str(), placed.song.title.as_str(), placed.folder.as_str()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("album", "shore · Album", "The album/shore/Album"),
+            ("drive-to-la-jt", "Drive", "Drive To LA - JT"),
+            ("shore", "Shore", "The album/shore/Mix"),
+            ("the-river", "The river", "The album/the river /Mix"),
+            ("the-river-album", "the river · Album", "The album/the river /Album"),
+        ]
+    );
+    assert!(store.problems().is_empty(), "{:?}", store.problems());
+}
+
+#[test]
 fn an_old_setlist_file_loads_its_songs_by_folder_and_title() {
     let root = tempfile::tempdir().unwrap();
     session_in(&root.path().join("Songs/know-me"));

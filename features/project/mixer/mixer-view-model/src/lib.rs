@@ -54,6 +54,7 @@ pub mod loudness;
 pub mod meters;
 pub mod mixes;
 pub mod modes;
+pub mod originals;
 pub mod output;
 pub mod pointer;
 pub mod rack;
@@ -512,8 +513,9 @@ pub struct FxRow {
 }
 
 /// The effects on `chain`: every block of its signal chain, layer by
-/// layer, in order.
+/// layer, in order, but those ours took the place of ([`originals`]).
 pub fn fx_rows(project: &ProjectState, chain: effect_chains::Owner) -> Vec<FxRow> {
+    let kept = originals::keeps(project, chain);
     let Some(chain) = project.effects.chain(chain) else {
         return Vec::new();
     };
@@ -521,6 +523,7 @@ pub fn fx_rows(project: &ProjectState, chain: effect_chains::Owner) -> Vec<FxRow
         .lanes
         .iter()
         .flat_map(|layer| &layer.blocks)
+        .filter(|block| !kept.contains(&block.id))
         .map(|block| {
             let plugin_name = block.kind.processor().to_string();
             FxRow {

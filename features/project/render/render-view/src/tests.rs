@@ -444,6 +444,33 @@ fn a_solo_is_said_before_the_master_is_rendered() {
     assert!(setup_with(names(&["Kick", "Snare", "Bass", "Vox"])).contains("Solo: Kick, Snare and 2 more"));
 }
 
+/// The mix with its buses is always the whole song: said where the bounds
+/// were, never dropped without a word.
+#[test]
+fn a_bounce_says_it_is_the_whole_song_where_the_bounds_are_chosen() {
+    fn setup_of(heard: Heard) -> String {
+        #[allow(non_snake_case)]
+        fn Host(defaults: Setup) -> Element {
+            rsx! { RenderWindow { defaults, page: Page::Setup, report: None, selected: 0, tracks: Vec::new(), close_when_done: false, back_when_done: true, on: move |_: Ask| {} } }
+        }
+        let over = Over::TimeSelection;
+        let mut dom = VirtualDom::new_with_props(
+            Host,
+            Setup {
+                heard,
+                over,
+                ..Setup::default()
+            },
+        );
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+    let master = setup_of(Heard::Master);
+    assert!(master.contains("data-choice=\"Time selection\"") && !master.contains("Entire song, always"));
+    let bounce = setup_of(Heard::MixAndBuses);
+    assert!(!bounce.contains("data-choice=\"Time selection\"") && bounce.contains("Entire song, always"));
+}
+
 #[test]
 fn exact_bounds_are_opt_in_and_require_both_times_in_order() {
     let mut setup = Setup {

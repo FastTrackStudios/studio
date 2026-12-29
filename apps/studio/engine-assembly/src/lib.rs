@@ -56,6 +56,7 @@ mod song_transport;
 mod taps;
 
 pub use elsewhere::Away;
+pub use load_feed::LOADING_AUDIO;
 pub use parts::chart_piano::ChartPiano;
 pub(crate) use parts::devices::Device;
 pub use parts::devices::{at_startup, on_saved_output};
@@ -63,6 +64,8 @@ pub use parts::gain_staging::gain_staged;
 pub use parts::health::ProcessorMeter;
 pub(crate) use parts::hosting::Hosted;
 pub use parts::hosting::{EffectReport, Settling};
+pub use parts::import_export::song_name;
+pub use parts::in_place::OnceInPlace;
 pub(crate) use parts::leaving::Windows;
 pub use parts::leaving::{ANOTHER_SONG_IN_IT, CAME_LATE, NOT_IN_THE_SONG, NOT_OF_THE_SONG, Unkept, UntitledHome};
 pub use parts::lighting::LightingHold;
@@ -485,6 +488,11 @@ pub struct Engine {
     /// The session's opens the on-open steps have run for
     /// ([`Engine::song_opened_if_new`]).
     songs_seen: Mutex<u64>,
+    /// The open the mix followed from its song's own folder as it came in
+    /// place ([`Engine::open`]): the on-open steps needn't have it follow again.
+    followed_open: std::sync::atomic::AtomicU64,
+    /// Who waits for the song being opened to be in place.
+    in_place: parts::in_place::InPlace,
     /// Each person's timeline presence (edit cursor, time selection, loop
     /// range, selection, razor areas) asked of the engine by a front end
     /// with no window of its own (an agent, the command line), by author:
@@ -937,8 +945,8 @@ fn start_shared(
     let store = Arc::new(Traced(store));
     let streamed = store.clone();
     // Each file loaded is reported to the load going on, by name.
-    let feed = load_feed::Feed::default();
     let jobs: jobs::JobsRef = Arc::new(Traced(job_board::EngineJobs::new()));
+    let feed = load_feed::Feed::telling(jobs.clone());
     let media: MediaStoreRef = Arc::new(load_feed::Reporting {
         inner: editing_engine::with_glue_files(
             store,
@@ -978,6 +986,7 @@ fn start_shared(
     let mix = Arc::new(Mutex::new(Mix {
         transport_clock: transport.clone(),
         opening_at: None,
+        opening: 0,
         remaining: Default::default(),
         preparing: None,
         discovered: false,
@@ -1082,6 +1091,13 @@ fn start_shared(
     {
         let feed = feed.clone();
         session.on_change(move |project| feed.plan(project));
+    }
+    // Then whoever waits for the song: its windows, before the mix makes
+    // anything from it.
+    let in_place = parts::in_place::InPlace::default();
+    {
+        let in_place = in_place.clone();
+        session.on_change(move |_| in_place.is_now());
     }
     // A panic goes out at once: before the mix makes the show again. A
     // fixture under test obeys it and strobes off too (held above the show,
@@ -1390,6 +1406,8 @@ fn start_shared(
         played_when_looked: std::sync::atomic::AtomicBool::new(false),
         venue_steps: Mutex::default(),
         songs_seen: warmed(opens_at_start),
+        followed_open: std::sync::atomic::AtomicU64::new(opens_at_start),
+        in_place,
         midi_clock: midi_ports::Clock::monotonic(),
         parts: std::sync::RwLock::new(BTreeMap::new()),
         importing: std::sync::RwLock::new(None),

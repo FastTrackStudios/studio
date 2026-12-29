@@ -70,10 +70,7 @@ pub fn wanted(
         return None;
     }
     match path {
-        Some(path) if something_to_read(path) => Some(
-            path.file_stem()
-                .map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned()),
-        ),
+        Some(path) if something_to_read(path) => Some(studio_engine::song_name(path)),
         Some(_) => None,
         None => setlists.last().cloned(),
     }
@@ -345,6 +342,14 @@ mod tests {
             wanted(Some(&root.path().join("New Song")), &[], false, false, &none),
             None,
             "a New project is instant"
+        );
+        let mix = there.join("Mix");
+        std::fs::create_dir(&mix).unwrap();
+        std::fs::write(mix.join("Song.session"), "").unwrap();
+        assert_eq!(
+            wanted(Some(&mix), &[], false, false, &none),
+            Some("Song".into()),
+            "a song's own folder for its mix"
         );
         assert_eq!(wanted(Some(&there), &[], true, false, &none), None, "headless");
         assert_eq!(wanted(Some(&there), &[], false, true, &none), None, "joining: the host loaded it");
