@@ -33,6 +33,14 @@ fn words(song: &ProjectState, actions: &[ProjectAction]) -> String {
     said(song, &song.apply_all(actions).expect("the step")).map_or_else(String::new, |said| said.words)
 }
 
+/// The same song read twice shares nothing and is still the same song.
+#[test]
+fn a_song_read_again_has_nothing_to_say() {
+    let (before, again) = (song(), song());
+    assert!(!again.same_as(&before));
+    assert_eq!(said(&before, &again), None);
+}
+
 fn volume(track: TrackId, gain: f64) -> ProjectAction {
     let id = StripId::Track(track);
     MixerAction::SetVolume { id, gain }.into()
