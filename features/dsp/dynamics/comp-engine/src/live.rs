@@ -7,15 +7,13 @@
 use super::{CompController, CompMeters, METER_HISTORY_LEN, Values};
 use dsp_core::audio::loudness::KWeightingFilter;
 use dsp_core::audio::spectrum::{self, Levels, Ring};
-use dsp_core::audio::watched::Watched;
+use dsp_core::audio::watched::{Watched, look_frames};
 use dynamics_dsp::history::NO_LEVEL_DB;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 /// Points across a spectrum, 20 Hz to 20 kHz evenly in octaves.
 pub const SPECTRUM_BINS: usize = 128;
-/// How long one look keeps the audio thread measuring.
-const LOOK_SECONDS: f64 = 0.7;
 const SILENT_DB: f32 = spectrum::SILENT_DB;
 
 /// Shared between the audio thread and a reader.
@@ -316,7 +314,7 @@ impl Readings {
 }
 
 /// Reads the compressor for a panel, off the audio thread. Each look keeps
-/// the audio thread measuring for the next half second or so.
+/// the audio thread measuring for the next few seconds.
 pub struct Reader {
     meters: Arc<CompMeters>,
     values: Box<dyn Fn() -> Values + Send + Sync>,
@@ -330,7 +328,7 @@ impl Reader {
     #[must_use]
     pub fn read(&self) -> Readings {
         let live = &self.meters.live;
-        live.watched.look((LOOK_SECONDS * self.rate) as u32);
+        live.watched.look(look_frames(self.rate));
         let mut trace = self.meters.trace.feeds();
         let now = super::larger(self.meters.snapshot().reduction_db);
         trace.push(("gain_reduction".into(), vec![-f64::from(now.max(0.0))]));

@@ -129,17 +129,21 @@ impl SignalHost for NoHost {
     }
 }
 
-/// Files from this computer's disk: one named by its path is read there, one
-/// named by its place in the Signal home (`rig-library/…`, as a window's
-/// list of files gives it) is looked for in this computer's.
-#[cfg(feature = "disk")]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct DiskHost;
+/// Files from this computer's disk, each where `.0` says the asset's path is
+/// here. (`studio_utils::home::locate` finds one named by its place in the
+/// Signal home, `rig-library/…`, as a window's list of files gives it.)
+#[cfg(feature = "std")]
+#[derive(Clone, Copy, Debug)]
+pub struct DiskHost<F>(pub F);
 
-#[cfg(feature = "disk")]
-impl SignalHost for DiskHost {
+#[cfg(feature = "std")]
+impl<F, E> SignalHost for DiskHost<F>
+where
+    F: Fn(&str) -> Result<std::path::PathBuf, E> + Send + Sync,
+    E: fmt::Display,
+{
     fn load_file(&self, asset: &AssetRef) -> Result<Vec<u8>, HostError> {
-        let path = studio_utils::home::locate(&asset.path).map_err(|why| HostError::NotFound(alloc::format!("{why}")))?;
+        let path = (self.0)(&asset.path).map_err(|why| HostError::NotFound(alloc::format!("{why}")))?;
         std::fs::read(path).map_err(|why| match why.kind() {
             std::io::ErrorKind::NotFound => HostError::NotFound(asset.path.clone()),
             _ => HostError::Failed(alloc::format!("{}: {why}", asset.path)),
