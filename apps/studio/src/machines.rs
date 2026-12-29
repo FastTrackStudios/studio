@@ -275,6 +275,8 @@ impl Machines {
         let machines = Arc::clone(self);
         let rate = rate_of(&self.engine);
         self.here.offered_at(rate);
+        // Nothing but changes to the song open here gets in with them.
+        let door = self.engine.door();
         self.remote.offer(remote::Offer {
             house: self.here.clone(),
             sound: self.engine.outgoing.clone(),
@@ -284,7 +286,7 @@ impl Machines {
                 let invite = invite.ok_or_else(|| carrier::CarrierError::Unreachable {
                     why: "no session is shared here".into(),
                 })?;
-                machines.local.connect(&invite, peer)
+                Ok(door.through(machines.local.connect(&invite, peer)?))
             }),
         });
     }

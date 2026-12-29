@@ -84,9 +84,9 @@ pub(crate) fn same_patches(old: Option<&str>, new: Option<&str>) -> bool {
     matches!((ids(old), ids(new)), (Some(old), Some(new)) if old == new)
 }
 
-/// Two chains the same but for their blocks' values, bypass and views and
-/// the macros' positions: a change that goes to the running patch as values
-/// (a view changes nothing in it).
+/// Two chains the same but for their blocks' values, bypass and views, the
+/// macros' positions and which notes each layer plays: a change that goes to
+/// the running patch as it is (a view changes nothing in it).
 fn same_but_values(a: &Chain, b: &Chain) -> bool {
     let bare = |chain: &Chain| {
         let mut chain = chain.clone().without_views();
@@ -94,6 +94,7 @@ fn same_but_values(a: &Chain, b: &Chain) -> bool {
             .macros
             .iter_mut()
             .for_each(|knob| knob.value = parameters::Normalized::new(0.0));
+        chain.lanes.iter_mut().for_each(|lane| lane.notes = signal::Notes::default());
         for block in chain.lanes.iter_mut().flat_map(|lane| lane.blocks.iter_mut()) {
             block.params.clear();
             block.bypass = false;
@@ -113,8 +114,8 @@ fn takes_a_value_off(was: &Chain, now: &Chain) -> bool {
 }
 
 /// A rig's state edited from `old` to `new`, followed by its running
-/// patches: each value or bypass that changed set on its block, a patch
-/// whose blocks changed built again and swapped in with the fade. False
+/// patches: each value or bypass that changed set on its block, the notes a
+/// layer plays set on the layer (a held key goes on), a patch whose blocks changed built again and swapped in with the fade. False
 /// when a swap waits for the audio side (follow again later). So is one
 /// with a value taken off a block (an undo): the block's default is its
 /// maker's to say.
@@ -137,6 +138,18 @@ pub(crate) fn follow_state(control: &dyn LivePatches, old: Option<&str>, new: Op
                 }
                 if before.bypass != after.bypass {
                     control.bypass(id, &after.id, after.bypass);
+                }
+            }
+            for (_, after) in was
+                .lanes
+                .iter()
+                .zip(&now.lanes)
+                .filter(|(before, after)| before.notes != after.notes)
+            {
+                match control.set_notes(id, &after.name, &after.notes) {
+                    Ok(()) => {}
+                    Err(PatchesError::Busy) => done = false,
+                    Err(why) => tracing::warn!(%id, layer = %after.name, %why, "a layer's notes weren't changed"),
                 }
             }
             continue;
@@ -321,6 +334,10 @@ impl LivePatches for RigPatches {
     }
     fn bypassed(&self, patch: &str, block: &str) -> Option<bool> {
         self.own.bypassed(patch, block)
+    }
+    fn set_notes(&self, patch: &str, layer: &str, notes: &signal::Notes) -> Result<(), PatchesError> {
+        let (own, live) = self.both(|rig| rig.set_notes(patch, layer, notes));
+        own.and(live.unwrap_or(Ok(())))
     }
     fn take_peak(&self) -> f32 {
         let (own, live) = self.both(|rig| rig.take_peak());

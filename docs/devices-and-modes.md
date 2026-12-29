@@ -626,6 +626,17 @@ chip at the right of the status bar.
 - **When the line drops** home goes on and keeps the song. The window says
   "Connection lost" and joins again by itself. A move of the transport made
   meanwhile is refused, never kept for later; an edit goes there once it's back.
+- **A song takes nothing but changes to itself.** Home looks at what a copy says
+  it holds and at what it sends before any of it goes on (`session_link::door`),
+  and its history looks again (`SessionHistory`), whatever song it's said to be
+  for and however old the device's Session is. A copy that holds another song is
+  told so: it's kept beside, in a project called "Not taken in", its person is
+  told where, and the song is fetched again. A page in a browser has nowhere to
+  keep one and says that its last changes are gone.
+- **A song that has another mixed into it already** says so when it's opened, and
+  nothing in it is changed. `cargo run -p session-history --example sort-out --
+  <song> <new folder> [older.session]` puts it together again in a new folder,
+  from its history and without the other song, and says how it compares.
 - **Not from the other computer yet**, and said so when it's asked for:
   recording, exporting, importing, measuring a whole song, finding missing files.
 - Home may be silent in its own room while it's heard elsewhere (Settings, on by

@@ -29,6 +29,13 @@ const APART_EVERY: std::time::Duration = std::time::Duration::from_millis(2);
 /// frames do it every 120, half a second at 240 Hz).
 const HEARTBEAT_EVERY_MS: f64 = 500.0;
 
+/// How long until what couldn't be kept here is tried again.
+const REFUSED_AGAIN_MS: f64 = 5_000.0;
+
+/// How long what was done in a window may take to the engine: it looks at a
+/// whole other song in well under this.
+const ON_ITS_WAY_MS: f64 = 1_500.0;
+
 /// The engine, on the carrier.
 pub struct Hub {
     /// Home turned listening by the references on: a set opened to be
@@ -99,6 +106,14 @@ struct Following {
     /// one's leaving, arriving after, would take the new one off the
     /// engine's list of peers, and it would never be answered).
     rejoins: u64,
+    /// When what the other computer refused was last tried to be kept.
+    refused_ms: Option<f64>,
+    /// Since when windows about to be filled again have had something the
+    /// engine hasn't.
+    undone_ms: Option<f64>,
+    /// Windows' copies kept beside, each by its author, as they were: not
+    /// kept twice while a window can't come back.
+    kept: Vec<(u64, sync::Version)>,
 }
 
 impl Hub {
@@ -456,6 +471,7 @@ impl Hub {
         if self.engine_is_opening() {
             return false;
         }
+        self.begin_again_if_refused(now_ms);
         let performance = self.engine.performer().and_then(|performer| performer.performance());
         let song = performance.as_ref().map(|p| (p.setlist.clone(), p.current));
         let now = Opened {
@@ -493,6 +509,15 @@ impl Hub {
         if !replaced {
             return false;
         }
+        // The same song, filled again for what the windows were sent: what
+        // was done in one and never got to the engine goes with its copy.
+        let is_the_same = now.document.1.is_some() && was.document.1 == now.document.1;
+        if is_the_same && !self.engine.is_a_copy() && !self.may_fill_again(now_ms) {
+            // Looked at again next frame.
+            self.following.session = Some(was);
+            return false;
+        }
+        self.following.undone_ms = None;
         let Some(rejoin) = &self.following.rejoin else { return false };
         self.following.rejoins += 1;
         let fresh_carrier = |peer: u64| peer ^ (self.following.rejoins << 48);
@@ -527,13 +552,93 @@ impl Hub {
                 }
             }
         }
-        if !followed {
+        if followed {
+            // Their new copies count on from the same place.
+            self.following.kept.clear();
+        } else {
             // Tried again next frame.
             self.following.session = Some(was);
         }
         // Whatever the engine had announced was for the old copies.
         self.announce();
         followed
+    }
+
+    /// The computer whose song this is refuses what's here: it's kept beside
+    /// and the song fetched again, which the windows follow. Tried again now
+    /// and then when it can't be kept: until then nothing is let go of.
+    fn begin_again_if_refused(&mut self, now_ms: f64) {
+        let which = self.engine.session_document().0;
+        if self.following.session.as_ref().is_some_and(|was| was.document.0 != which) {
+            // The windows are on their way to a new copy already.
+            return;
+        }
+        let mut windows = self.following.windows.iter();
+        let is_refused = windows.any(|(studio, _)| studio.try_borrow().is_ok_and(|studio| studio.is_refused()));
+        if !is_refused && !self.engine.is_refused_there() {
+            return;
+        }
+        if self
+            .following
+            .refused_ms
+            .is_some_and(|at| (0.0..REFUSED_AGAIN_MS).contains(&(now_ms - at)))
+        {
+            return;
+        }
+        self.following.refused_ms = Some(now_ms);
+        // All of them: one that wasn't told yet is filled again as well.
+        match self.engine.begin_again(|| self.held_in_windows()) {
+            Ok(()) => self.following.refused_ms = None,
+            Err(why) => {
+                tracing::error!(%why, "what the other computer refused couldn't be kept here");
+                self.engine.tell(format!(
+                    "{}, so it isn't taken there. It couldn't be kept here either: {why}. Save it somewhere before you leave the song.",
+                    studio_engine::NOT_OF_THE_SONG
+                ));
+            }
+        }
+    }
+
+    /// Whether the windows can take the song from the engine again: what was
+    /// done in each is in it, or kept beside. It may be on its way there yet,
+    /// behind what the engine is looking at: it's given a while.
+    fn may_fill_again(&mut self, now_ms: f64) -> bool {
+        let mut undone = Vec::new();
+        for (studio, _) in &self.following.windows {
+            let Ok(studio) = studio.try_borrow() else { return false };
+            let (author, version) = (studio.who().author.peer(), studio.version());
+            if !self.engine.has_all_by(author, &version) && !self.following.kept.contains(&(author, version.clone())) {
+                undone.push((author, version));
+            }
+        }
+        if undone.is_empty() {
+            return true;
+        }
+        let is_within = |since: f64, ms: f64| (0.0..ms).contains(&(now_ms - since));
+        let since = *self.following.undone_ms.get_or_insert(now_ms);
+        if is_within(since, ON_ITS_WAY_MS) || self.following.refused_ms.is_some_and(|at| is_within(at, REFUSED_AGAIN_MS)) {
+            return false;
+        }
+        match self.engine.keep_undone(self.held_in_windows()) {
+            Ok(()) => {
+                self.following.refused_ms = None;
+                self.following.kept = undone;
+                true
+            }
+            Err(why) => {
+                tracing::error!(%why, "what was done in a window couldn't be kept");
+                self.following.refused_ms = Some(now_ms);
+                self.engine
+                    .tell(format!("{}. It couldn't be kept beside it: {why}.", studio_engine::NOT_IN_THE_SONG));
+                false
+            }
+        }
+    }
+
+    /// What every window has, each with its author.
+    fn held_in_windows(&self) -> Vec<(u64, sync::Update)> {
+        let windows = self.following.windows.iter();
+        windows.filter_map(|(studio, _)| studio.try_borrow().ok()?.held()).collect()
     }
 
     /// Every window's copy is of `document`: what it sends from now on is

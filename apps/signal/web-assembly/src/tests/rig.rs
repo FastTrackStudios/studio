@@ -73,6 +73,21 @@ fn a_block_in_a_module_sounds_as_it_does_out_of_it() {
     }
 }
 
+/// A name the limiter doesn't have is left out, not the limiter with it
+/// (studio-engine's rule).
+#[test]
+fn a_block_with_a_name_it_doesnt_have_plays_with_its_other_values() {
+    let heard = |values: &[(&str, f64)]| {
+        let mut block = Block::signal("x", "limiter");
+        block.params.extend(values.iter().map(|(name, value)| ((*name).to_owned(), *value)));
+        let mut rig = WebRig::load(&one(block), Arc::new(Assets::default()), RATE, QUANTUM).expect("the rig");
+        play(&mut rig, &input(12_000))
+    };
+    let wanted = heard(&[("ceiling", -30.0)]);
+    assert!(peak(&wanted[0]) < 0.5 * peak(&heard(&[])[0]), "the ceiling is heard");
+    assert_eq!(heard(&[("ceiling", -30.0), ("input", 6.0)]), wanted);
+}
+
 #[test]
 fn a_block_a_browser_cannot_make_refuses_the_rig_naming_it() {
     let Err(why) = WebRig::load(

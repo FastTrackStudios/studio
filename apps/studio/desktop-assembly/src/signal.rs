@@ -185,6 +185,9 @@ impl LivePatches for Live {
     fn bypassed(&self, patch: &str, block: &str) -> Option<bool> {
         self.0.bypassed(patch, block)
     }
+    fn set_notes(&self, patch: &str, layer: &str, notes: &signal::Notes) -> Result<(), PatchesError> {
+        self.0.set_notes(patch, layer, notes)
+    }
     fn take_peak(&self) -> f32 {
         self.0.take_peak()
     }

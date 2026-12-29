@@ -21575,6 +21575,7 @@ dependencies = [
  "audio-item",
  "automation-conformance",
  "comping",
+ "effect-chains",
  "history",
  "history-conformance",
  "item",
@@ -21590,6 +21591,7 @@ dependencies = [
  "session-text",
  "sha2 0.10.9",
  "show",
+ "signal",
  "song-chart",
  "sync",
  "sync-conformance",
@@ -21622,6 +21624,7 @@ name = "session-link"
 version = "26.12.3"
 dependencies = [
  "carrier",
+ "carrier-conformance",
  "carrier-fake",
  "serde",
  "serde_json",
@@ -22201,6 +22204,7 @@ name = "signal"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "note-range",
  "parameters",
  "plugin-host",
  "proptest",
@@ -22444,6 +22448,7 @@ dependencies = [
  "libm",
  "nam",
  "neural-amp-modeler",
+ "note-range",
  "plugin-processors",
  "serde",
  "serde_json",
@@ -22460,6 +22465,7 @@ dependencies = [
  "architect",
  "audio",
  "midi",
+ "note-range",
  "parameters",
  "plugin-processors",
  "processor",
@@ -23378,6 +23384,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "sound-layers"
+version = "26.12.3"
+dependencies = [
+ "note-range",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sound-layers-engine"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio",
+ "deterministic",
+ "dsp-core",
+ "hound",
+ "midi",
+ "note-range",
+ "processor",
+ "processor-conformance",
+ "sample-stream",
+ "sampler-bank",
+ "sampler-dsp",
+ "serde_json",
+ "sound-layers",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time 26.12.3",
+]
+
+[[package]]
 name = "sound-link"
 version = "26.12.3"
 dependencies = [
@@ -24130,6 +24170,7 @@ dependencies = [
  "value-drag",
  "video-view",
  "view-fixtures",
+ "view-shell",
  "vocal-tuning",
  "vocal-tuning-dsp",
  "webbrowser",
@@ -24492,6 +24533,7 @@ dependencies = [
  "session",
  "session-history",
  "session-host",
+ "session-link",
  "session-text",
  "set-performance",
  "set-playback",

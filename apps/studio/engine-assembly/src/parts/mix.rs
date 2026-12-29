@@ -2815,7 +2815,15 @@ impl Mix {
                 };
                 let (stage, shown) = loaded_as(&block, &self.built_ins, hosting, run.owner, project);
                 match &made {
-                    Ok(_) => self.loading.item_once(stage, &shown, 0),
+                    Ok(_) => {
+                        let unread = super::outside::unread(&block, &self.built_ins, hosting.map(|hosting| &hosting.host));
+                        if !unread.is_empty() {
+                            let why = unread.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
+                            tracing::warn!(node = ?id, %why, "values of an effect left out");
+                            self.loading.problem_once(stage, &shown, loading::ProblemKind::Unreadable, why);
+                        }
+                        self.loading.item_once(stage, &shown, 0);
+                    }
                     // Waiting on the scan isn't a problem: it's loaded when found.
                     Err(why) if why.is_scanning() => {}
                     Err(why) => {
@@ -3337,23 +3345,22 @@ mod loop_tests {
             })
         };
         let mut audio = Vec::new();
-        let mut required = 0;
         let mut render = |frames| {
             audio.push(engine.render_wav(frames).unwrap());
-            required += frames;
-            // Stop the offline device between gestures. Otherwise a different
-            // number of blocks can already be processed with the old timeline,
-            // even between two identical full follows. One guard quantum
-            // is the whole reserve here. Wait until it is full.
             if let Some(guard) = &engine.guard {
-                let c = &guard.counters;
+                // The device is stopped between gestures. The last reported fill
+                // can predate its final block, and a rewind counts frames twice.
+                // Clear only the meter. One report may already be in flight, so
+                // require a second full report from the stationary playhead.
+                let fill = &guard.counters.fill_frames;
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-                while c.fill_frames.load(Ordering::Acquire) < 512 || c.frames.load(Ordering::Acquire) < required {
-                    assert!(std::time::Instant::now() < deadline, "Guard did not refill after {frames} frames");
-                    std::thread::yield_now();
+                for _ in 0..2 {
+                    fill.store(0, Ordering::Release);
+                    while fill.load(Ordering::Acquire) < 512 {
+                        assert!(std::time::Instant::now() < deadline, "Guard did not refill after {frames} frames");
+                        std::thread::yield_now();
+                    }
                 }
-                // A rewind after an edit may have rendered some frames twice.
-                required = c.frames.load(Ordering::Acquire);
             }
         };
         range(2048, 10240);

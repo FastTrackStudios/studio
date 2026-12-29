@@ -1,0 +1,16 @@
+//! The player on sound packs made here: what every setting does to the
+//! sound, to the frame.
+
+// The one global allocator of the test program (a program has one): the
+// allocation test counts through it.
+architect::rt::count_allocations!();
+
+mod conformance;
+mod cost;
+mod edits;
+mod file;
+mod keyboard;
+mod no_alloc;
+mod settings;
+mod strikes;
+mod support;
