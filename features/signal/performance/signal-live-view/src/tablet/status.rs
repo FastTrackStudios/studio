@@ -527,6 +527,7 @@ mod tests {
             block: "amp".into(),
             name: "Deluxe (Clean)".into(),
             file: "clean.nam".into(),
+            path: "/c/clean.nam".into(),
         };
         let said = engine_warnings(Some("no interface"), &[amp], &rough);
         assert_eq!(said.len(), 4, "{said:?}");

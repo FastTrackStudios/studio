@@ -943,6 +943,7 @@ dependencies = [
  "app-shell",
  "dioxus",
  "dioxus-ssr",
+ "headless-window",
  "value-drag",
  "web-time",
 ]
@@ -22326,6 +22327,7 @@ dependencies = [
  "project",
  "reference-playback",
  "reverb",
+ "rfd",
  "saturation",
  "serde",
  "serde_json",

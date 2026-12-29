@@ -11,6 +11,7 @@ use std::{
 use home_machine::{
     code::{Code, MOST_TRIES},
     desk::{Answer, Ask, Hand, House, News, Offered, Open, Say},
+    effects::{Packed, Reading},
     machines::Rights,
 };
 use iroh::{
@@ -136,6 +137,13 @@ impl House for Fake {
                 },
             ],
         })
+    }
+    fn effects(&self, slots: &[u64]) -> Reading {
+        let shows = |slot: &u64| (*slot, (*slot == 7).then(|| Packed::of(&[("input".into(), vec![-6.0])])));
+        Reading {
+            clock: 1_000,
+            effects: slots.iter().map(shows).collect(),
+        }
     }
 }
 
@@ -266,6 +274,11 @@ async fn a_desk_opens_a_song_and_plays_it() {
         panic!("peaks")
     };
     assert_eq!(peaks.unpacked().levels[0].count(), 30_000);
+
+    let Ok(Answer::Effects(shown)) = desk.ask(Ask::Effects { slots: vec![7, 8] }).await else {
+        panic!("what effects show")
+    };
+    assert_eq!((shown.effects.len(), &shown.effects[1]), (2, &(8, None)));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -285,6 +298,7 @@ async fn one_who_may_only_listen_changes_nothing() {
             media: MediaId("bass.wav".into()),
             fine: true,
         },
+        Ask::Effects { slots: vec![7] },
     ] {
         assert!(matches!(desk.ask(ask).await, Err(AskError::Refused(_))));
     }
