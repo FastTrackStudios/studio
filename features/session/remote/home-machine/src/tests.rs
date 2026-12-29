@@ -219,19 +219,23 @@ fn a_meter_moves_with_the_sound() {
 fn what_an_effect_shows_comes_near_enough_to_draw_and_small() {
     let line = |points: usize| -> Vec<f64> { (0..points).map(|n| -90.0 + 80.0 * (n as f64 * 0.07).sin()).collect() };
     let mut spectrum = line(480);
-    (spectrum[3], spectrum[4], spectrum[5]) = (f64::NEG_INFINITY, f64::NAN, f64::INFINITY);
+    (spectrum[3], spectrum[4]) = (f64::NEG_INFINITY, f64::INFINITY);
     let feeds = vec![
-        ("input".to_owned(), vec![-6.25, f64::NEG_INFINITY]),
-        ("tail".to_owned(), line(128)),
+        ("input".to_owned(), vec![-6.3, f64::NEG_INFINITY]),
         ("spectrum".to_owned(), spectrum),
-        ("flat".to_owned(), vec![-3.0; 40]),
+        ("beats".to_owned(), (0..480).map(|n| f64::from(n % 3)).collect()),
         ("nothing".to_owned(), vec![]),
+        // Times, levels and numbers side by side; -1 is a row that isn't there.
+        (
+            "repeats".to_owned(),
+            [[0.0, 0.0, 7.0, 0.0], [1_003.0, -37.4, 1.0, 2.0], [-1.0, -120.0, 0.0, 0.0]].concat(),
+        ),
     ];
     let bytes = desk::told(&Answer::Effects(Reading {
         clock: 9,
         effects: vec![(7, Some(Packed::of(&feeds))), (8, None)],
     }));
-    assert!(bytes.len() < 1_000, "{} bytes", bytes.len());
+    assert!(bytes.len() < 2_100, "{} bytes", bytes.len());
     let Answer::Effects(reading) = desk::hear_told(&bytes).unwrap() else {
         panic!("what effects show")
     };
@@ -244,15 +248,15 @@ fn what_an_effect_shows_comes_near_enough_to_draw_and_small() {
         let (sent, came) = (of(&feeds), of(&shown));
         assert_eq!(sent.len(), came.len(), "{name}");
         for (sent, came) in sent.into_iter().zip(came) {
-            let same = sent == came || (sent - came).abs() <= within || (sent.is_nan() && came == f64::NEG_INFINITY);
+            let same = sent == came || (sent - came).abs() <= within * sent.abs();
             assert!(same, "{name}: {sent} came as {came}");
         }
     };
-    near("input", 0.0);
-    near("tail", 0.002);
-    near("spectrum", 0.33);
-    near("flat", 0.0);
+    near("input", 1e-6);
+    near("spectrum", 1.0 / 256.0);
+    near("beats", 0.0);
     near("nothing", 0.0);
+    near("repeats", 1.0 / 256.0);
 }
 
 fn reading(clock: u64, effects: &[(u64, Option<f64>)]) -> Option<Reading> {

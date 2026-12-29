@@ -22,69 +22,32 @@ pub struct Packed(Vec<(String, Values)>);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Values {
-    /// A few figures, which may be written out.
+    /// A few, which may be written out as figures.
     Figures(Vec<f32>),
-    /// A line, each point a step between its lowest and its highest in two
-    /// bytes, or in one where it has many points.
-    Line { low: f32, high: f32, fine: bool, steps: Vec<u8> },
+    /// A line or a table: of each value the upper half of what a `f32` has,
+    /// which is the sign, the size and one part in 256. A quarter of a dB at
+    /// the most, and whole numbers up to 256 as they are.
+    Halves(Vec<u8>),
 }
 
-/// Up to so many values are figures, and a line of up to so many is fine.
+/// Up to so many values are figures.
 const FIGURES: usize = 8;
-const FINE: usize = 160;
-
-/// Of a line's steps the first is what has no end below, the last above.
-fn most(fine: bool) -> u16 {
-    if fine { u16::MAX } else { u16::from(u8::MAX) }
-}
 
 impl Values {
     fn of(values: &[f64]) -> Values {
         if values.len() <= FIGURES {
             return Values::Figures(values.iter().map(|value| *value as f32).collect());
         }
-        let finite = || values.iter().copied().filter(|value| value.is_finite());
-        let low = finite().reduce(f64::min).unwrap_or_default();
-        let high = finite().reduce(f64::max).unwrap_or_default();
-        let fine = values.len() <= FINE;
-        let most = most(fine);
-        let step = |value: f64| match value {
-            value if value.is_finite() => {
-                let part = if high > low { (value - low) / (high - low) } else { 0.0 };
-                1 + (part * f64::from(most - 2)).round() as u16
-            }
-            f64::INFINITY => most,
-            _ => 0,
-        };
-        let steps = values.iter().map(|value| step(*value).to_le_bytes());
-        Values::Line {
-            low: low as f32,
-            high: high as f32,
-            fine,
-            steps: steps.flat_map(|step| step.into_iter().take(if fine { 2 } else { 1 })).collect(),
-        }
+        let half = |value: &f64| (((*value as f32).to_bits().saturating_add(1 << 15)) >> 16) as u16;
+        Values::Halves(values.iter().flat_map(|value| half(value).to_le_bytes()).collect())
     }
 
     fn unpacked(self) -> Vec<f64> {
         match self {
             Values::Figures(values) => values.into_iter().map(f64::from).collect(),
-            Values::Line { low, high, fine, steps } => {
-                let (low, high, most) = (f64::from(low), f64::from(high), most(fine));
-                let value = |step: u16| match step {
-                    0 => f64::NEG_INFINITY,
-                    step if step == most => f64::INFINITY,
-                    step => low + (high - low) * f64::from(step - 1) / f64::from(most - 2),
-                };
-                if fine {
-                    steps
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .map(|step| value(u16::from_le_bytes(*step)))
-                        .collect()
-                } else {
-                    steps.into_iter().map(|step| value(step.into())).collect()
-                }
+            Values::Halves(halves) => {
+                let value = |half: &[u8; 2]| f64::from(f32::from_bits(u32::from(u16::from_le_bytes(*half)) << 16));
+                halves.as_chunks::<2>().0.iter().map(value).collect()
             }
         }
     }
