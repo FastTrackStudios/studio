@@ -17,7 +17,13 @@
 //! over by command before the values that pick it; the processor puts it in
 //! the chain, and never applies a profile whose engine hasn't arrived.
 //!
-//! **Tempo.** A synced tremolo or wah follows the transport: the processor
+//! **Live.** While a window reads it ([`Reader`]), the processor notes where
+//! its movement stands at the end of each block; one relaxed load a block
+//! while nobody does.
+//!
+//! **Tempo.** A synced tremolo or wah follows the transport (a synced chorus,
+//! flanger or vibrato turns at its note's rate, and leans towards the beat:
+//! `ChorusChain::set_transport`): the processor
 //! takes the transport's [`Timeline`] on its `timeline` input and plays
 //! each run of a block at the run's tempo and place, counted in quarter
 //! notes. The count goes on from where the last run ended at the tempo it
@@ -27,13 +33,16 @@
 //! transport reads as stopped, as the plug-in reads a host with none: a
 //! synced tremolo or wah stands still.
 
+mod live;
+
+pub use self::live::{Reader, Readings};
+
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
 use dsp_core::Glide;
 use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::modulation::tempo::TransportInfo;
 use dsp_core::playable;
-use dsp_core::time::MusicalTime;
 use modulation::profiles::{Chain, Circuit, PROFILES, Profile};
 use modulation::{EngineType, PARAMETER_COUNT, id};
 use modulation_dsp::chorus::chain::{ChorusChain, build_engine};
@@ -43,6 +52,7 @@ use modulation_dsp::trem::chain::TremChain;
 use modulation_dsp::wah::chain::WahChain;
 use parameters::{Automated, Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
+use std::sync::Arc;
 use time::{Block, SampleRate, Samples};
 use transport::{Follow, Run, Timeline};
 
@@ -92,7 +102,7 @@ impl Values {
             mix: v[MIX] as f32,
             knobs: [v[KNOB_A] as f32, v[KNOB_B] as f32, v[KNOB_C] as f32, v[KNOB_D] as f32],
             clock: if v[RATE_SYNC] >= 0.5 {
-                Clock::Synced(MusicalTime::from_param(v[RATE_NOTE].round() as i32))
+                Clock::to_note(v[RATE_NOTE])
             } else {
                 Clock::Free
             },
@@ -208,6 +218,7 @@ impl Chains {
     /// Run the current chain over `left` and `right`, the transport at
     /// `transport` on their first frame.
     pub fn play_at(&mut self, transport: TransportInfo, left: &mut [f64], right: &mut [f64]) {
+        self.chorus.set_transport(transport);
         self.trem.set_transport(transport);
         self.wah.set_transport(transport);
         match self.current {
@@ -250,6 +261,10 @@ pub struct Modulation {
     /// The rate new engines are prepared at.
     #[control]
     rate: f64,
+    /// Where the movement stands, for a window that looks.
+    #[control]
+    control_live: Arc<live::Live>,
+    live: Arc<live::Live>,
     /// Engines the chain already had, back to the control side to be freed.
     returns: GiveBack<Box<dyn StereoEngine>>,
     #[control]
@@ -335,9 +350,12 @@ impl Modulation {
         let installed = EngineType::ALL.map(|engine| chains.chorus.has_engine(engine));
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         let frames = max_frames as usize;
+        let live = Arc::new(live::Live::default());
         Modulation::pair(
             (values, modulation::parameters(), installed),
             f64::from(rate.hz()),
+            Arc::clone(&live),
+            live,
             returns,
             collector,
             Box::new(chains),
@@ -526,6 +544,12 @@ impl Processor for ModulationProcessor {
         }
         if at < frames {
             self.chains.play(&mut self.left[at..frames], &mut self.right[at..frames]);
+        }
+        if self.live.is_watched() {
+            self.live
+                .note(&self.chains, self.runs.last().map(|run| (self.beats.count, run)), frames as u32);
+        } else {
+            self.live.rest();
         }
         let gain = f64::from(self.pointed.output_gain());
         for ((channel, buffer), trim) in [(0, &self.left), (1, &self.right)].into_iter().zip(&mut self.trims) {

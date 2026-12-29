@@ -25,6 +25,9 @@ use crate::trem::tremolo::{AnalogProcessor, TremMode, Tremolo};
 // Accent helpers
 // ---------------------------------------------------------------------------
 
+/// How far Feel pushes or lays back the beat at its ends.
+pub(crate) const FEEL_SECONDS: f64 = 0.050;
+
 /// How long the accent takes from nothing to full.
 const ACCENT_SECONDS: f64 = 0.01;
 
@@ -36,7 +39,7 @@ const ACCENT_SECONDS: f64 = 0.01;
 ///
 /// `beat_in_bar` is the fractional beat position within a bar (0..4 for 4/4).
 #[inline]
-fn accent_scale(beat_in_bar: f64, accent: f64) -> f64 {
+pub(crate) fn accent_scale(beat_in_bar: f64, accent: f64) -> f64 {
     if accent.abs() < 1e-10 {
         return 1.0;
     }
@@ -182,8 +185,7 @@ impl TremChain {
         if self.feel.abs() < 1e-10 || self.transport.tempo_bpm <= 0.0 {
             return 0.0;
         }
-        // Max offset: 50ms worth of beats
-        let max_offset_s = 0.050;
+        let max_offset_s = FEEL_SECONDS;
         let beats_per_sec = self.transport.tempo_bpm / 60.0;
         let max_offset_beats = max_offset_s * beats_per_sec;
         self.feel * max_offset_beats
