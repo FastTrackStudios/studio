@@ -15,6 +15,8 @@ comment.workspace = true
 effect-chains.workspace = true
 history.workspace = true
 item.workspace = true
+# What a snapshot put back left as newer.
+mix-snapshot.workspace = true
 mixer.workspace = true
 # What the mixer calls an effect, and a gain as its fader reads it.
 mixer-view-model.workspace = true

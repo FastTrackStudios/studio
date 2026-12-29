@@ -49,6 +49,12 @@ pub enum MenuRow {
     /// A choice: `checked` draws its tick; one not `enabled` is shown, dim,
     /// and can't be picked.
     Item { label: String, checked: bool, enabled: bool },
+    /// A choice with a colour of its own (`#rrggbb`), a dot before its label.
+    Dotted {
+        label: String,
+        checked: bool,
+        colour: &'static str,
+    },
     /// A line between groups.
     Separator,
     /// Something to read, not pick: its label dim, its value beside it (an
@@ -77,7 +83,7 @@ impl MenuRow {
     }
 
     fn pickable(&self) -> bool {
-        matches!(self, MenuRow::Item { enabled: true, .. })
+        matches!(self, MenuRow::Item { enabled: true, .. } | MenuRow::Dotted { .. })
     }
 
     /// What the keys stop on: a choice, or a submenu with rows to open.
@@ -165,7 +171,7 @@ pub fn next_row(rows: &[MenuRow], from: Option<usize>, down: bool) -> Option<usi
 /// way to the choice made shows before it's opened.
 fn rows_checked(rows: &[MenuRow]) -> bool {
     rows.iter().any(|row| match row {
-        MenuRow::Item { checked, .. } => *checked,
+        MenuRow::Item { checked, .. } | MenuRow::Dotted { checked, .. } => *checked,
         MenuRow::Submenu { rows, .. } => rows_checked(rows),
         MenuRow::Heading(_) | MenuRow::Separator | MenuRow::Info { .. } => false,
     })
@@ -180,7 +186,7 @@ fn row_height(row: &MenuRow) -> f64 {
         MenuRow::Heading(_) => 24.0,
         MenuRow::Separator => 11.0,
         MenuRow::Info { .. } => 22.0,
-        MenuRow::Item { .. } | MenuRow::Submenu { .. } => 24.0,
+        MenuRow::Item { .. } | MenuRow::Dotted { .. } | MenuRow::Submenu { .. } => 24.0,
     }
 }
 
@@ -516,20 +522,10 @@ fn MenuList(
                         }
                     }
                 };
-                match row {
-                    MenuRow::Heading(label) => rsx! {
-                        div { key: "{n}", style: "padding:7px 10px 3px 26px; font-size:11px; font-weight:600; color:#6b7079;", "{label}" }
-                    },
-                    MenuRow::Separator => rsx! {
-                        div { key: "{n}", style: "height:1px; margin:5px 6px; background:#34363c;" }
-                    },
-                    MenuRow::Info { label, value } => rsx! {
-                        div { key: "{n}", "data-menu-info": "{label}", style: "height:22px; display:flex; align-items:center; gap:8px; padding:0 10px 0 26px; color:#e5e7eb;",
-                            span { style: "flex:none; width:64px; color:#8b9099;", "{label}" }
-                            span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums;", "{value}" }
-                        }
-                    },
-                    MenuRow::Item { label, checked, enabled } => rsx! {
+                let dot = if let MenuRow::Dotted { colour, .. } = &row { Some(*colour) } else { None };
+                let choice = {
+                    let mut hovered = hovered.clone();
+                    move |label: String, checked: bool, enabled: bool| rsx! {
                         div {
                             // Dim inline too: a host that loads no stylesheet still shows it can't be picked.
                             key: "{n}",
@@ -549,9 +545,28 @@ fn MenuList(
                                 pick.call(n);
                             },
                             span { class: "fts-menu-check", style: "flex:none; width:16px; text-align:center; font-size:11px; color:#e5e7eb;", if checked { "✓" } }
+                            if let Some(colour) = dot {
+                                span { style: "flex:none; width:7px; height:7px; margin-right:4px; border-radius:4px; background:{colour};" }
+                            }
                             span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{label}" }
                         }
+                    }
+                };
+                match row {
+                    MenuRow::Heading(label) => rsx! {
+                        div { key: "{n}", style: "padding:7px 10px 3px 26px; font-size:11px; font-weight:600; color:#6b7079;", "{label}" }
                     },
+                    MenuRow::Separator => rsx! {
+                        div { key: "{n}", style: "height:1px; margin:5px 6px; background:#34363c;" }
+                    },
+                    MenuRow::Info { label, value } => rsx! {
+                        div { key: "{n}", "data-menu-info": "{label}", style: "height:22px; display:flex; align-items:center; gap:8px; padding:0 10px 0 26px; color:#e5e7eb;",
+                            span { style: "flex:none; min-width:64px; white-space:nowrap; color:#8b9099;", "{label}" }
+                            span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums;", "{value}" }
+                        }
+                    },
+                    MenuRow::Dotted { label, checked, .. } => choice(label, checked, true),
+                    MenuRow::Item { label, checked, enabled } => choice(label, checked, enabled),
                     MenuRow::Submenu { label, rows } => {
                         let shown = open().contains(&n);
                         let mut clicked = hovered.clone();
@@ -696,7 +711,7 @@ mod tests {
             .iter()
             .map(|(row, parent)| match row {
                 MenuRow::Item { label, .. } | MenuRow::Submenu { label, .. } => format!("{label}<{parent:?}"),
-                MenuRow::Heading(_) | MenuRow::Separator | MenuRow::Info { .. } => String::new(),
+                MenuRow::Heading(_) | MenuRow::Separator | MenuRow::Info { .. } | MenuRow::Dotted { .. } => String::new(),
             })
             .collect();
         assert_eq!(

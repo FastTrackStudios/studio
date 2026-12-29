@@ -196,7 +196,7 @@ pub fn MixerPanel(
     let mut hovered = use_signal(|| 0u64);
     // What the control under the pointer is ([`tip`]): nothing once it's
     // pressed or the strips roll under it, until the pointer is on another.
-    let mut tip = use_signal(|| None::<super::told::Words>);
+    let mut tip = use_signal(|| None::<components::ToldWords>);
     let shown: Vec<(Track, bool, bool)> = track_list
         .iter()
         .enumerate()
@@ -907,7 +907,7 @@ pub fn MixerPanel(
                     },
                     style: "position:absolute; left:0; top:0; right:0; bottom:0;",
                 }
-                super::told::Told { words: tip }
+                components::Told { words: tip }
                 // Where the strips' box is, unmoved by the scroll: what the
                 // published geometry is placed against.
                 div { "data-strips": "origin", "data-geometry": "mixer", style: "position:absolute; left:0; top:0; right:0; bottom:0; pointer-events:none;" }
@@ -1363,7 +1363,13 @@ fn hash_of(text: &str) -> u64 {
 /// What a pointer resting on control `on` of `track` is told, and its box on
 /// the surface, the strips rolled by `scroll`. A name is said when `drawn`
 /// had to cut it.
-fn strip_tip(track: &Track, on: Control, drawn: &mixer_canvas::Strip, placed: &tool::Geometry, scroll: f64) -> Option<super::told::Words> {
+fn strip_tip(
+    track: &Track,
+    on: Control,
+    drawn: &mixer_canvas::Strip,
+    placed: &tool::Geometry,
+    scroll: f64,
+) -> Option<components::ToldWords> {
     let says = match on {
         Control::Name => (drawn.values.text_of("track.label")? != track.name).then(|| track.name.clone())?,
         on => mixer_view_model::tip::tip(on, track)?,
