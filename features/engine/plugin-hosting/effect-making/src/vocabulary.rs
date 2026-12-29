@@ -115,6 +115,16 @@ impl Vocabulary<'_> {
         Ok(())
     }
 
+    /// Each value `block` holds that nothing here takes: a song file written
+    /// by hand, or by a newer version. It is kept, and does nothing.
+    #[must_use]
+    pub fn unread(&self, block: &Block) -> Vec<SignalError> {
+        if self.built_ins.names().is_empty() || self.kind(block, "").is_err() {
+            return Vec::new();
+        }
+        block.params.keys().filter_map(|key| self.parameter(block, key, "").err()).collect()
+    }
+
     /// `new`, but for what `before` holds already. `inside`: where it is,
     /// before a block's id.
     fn chain(&self, new: &Chain, before: Option<&Chain>, inside: &str) -> Result<(), SignalError> {

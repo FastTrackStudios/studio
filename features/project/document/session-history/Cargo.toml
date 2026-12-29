@@ -54,3 +54,6 @@ project-file-conformance.workspace = true
 show.workspace = true
 # A chart's text, changed outside twice (tests/lost.rs).
 song-chart.workspace = true
+# An effect's settings, saved as the file had them (tests/folder.rs).
+effect-chains.workspace = true
+signal.workspace = true

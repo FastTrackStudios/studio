@@ -9,11 +9,16 @@
 
 use actions::{Action, Refusal, Request};
 use effect_chains::EffectChains;
-use effect_making::{Holds, Vocabulary};
+use effect_making::{BuiltInsRef, Holds, Vocabulary};
+use plugin_host::PluginHostRef;
 use project::Project as _;
 use signal::Block;
 
-use crate::{Engine, effects::BLOCKS, rig};
+use crate::{
+    Engine,
+    effects::{BLOCKS, moves_a_hit},
+    rig,
+};
 
 impl Engine {
     /// [`run`](Self::run), for a request from outside the app: refused
@@ -52,23 +57,34 @@ impl Engine {
     /// it adds are ones this engine has.
     pub(crate) fn check_effects(&self, chains: &EffectChains, action: &Action) -> Result<(), Refusal> {
         let Action::Effects(action) = action else { return Ok(()) };
-        let built_ins = self.built_ins();
-        // What the engine makes itself, beside the app's.
-        let own: Vec<&str> = BLOCKS.iter().copied().chain([project_graph::effects::SIGNAL, rig::NAME]).collect();
         let host = self.plugin_host();
-        let hosted = |name: &str| {
-            use plugin_host::{Format, PluginHost as _, PluginId};
-            host.as_ref()
-                .is_some_and(|host| host.find(PluginId::new(Format::BuiltIn, name.to_owned())).is_some())
-        };
-        let vocabulary = Vocabulary {
-            built_ins: built_ins.as_ref(),
-            own: &own,
-            hosted: &hosted,
-            holds: &holds,
-        };
-        vocabulary.check(chains, action).map_err(Refusal::Effects)
+        with_vocabulary(&self.built_ins(), host.as_ref(), |words| words.check(chains, action)).map_err(Refusal::Effects)
     }
+}
+
+/// Each value `block` holds that nothing here takes, by its name.
+pub(crate) fn unread(block: &Block, built_ins: &BuiltInsRef, host: Option<&PluginHostRef>) -> Vec<signal::SignalError> {
+    let hits = project_graph::hit_group(block).is_some();
+    let read_elsewhere = |why: &signal::SignalError| matches!(why, signal::SignalError::UnknownParameter { parameter, .. } if hits && moves_a_hit(parameter));
+    let mut unread = with_vocabulary(built_ins, host, |words| words.unread(block));
+    unread.retain(|why| !read_elsewhere(why));
+    unread
+}
+
+/// `ask` of the effects this engine has.
+fn with_vocabulary<T>(built_ins: &BuiltInsRef, host: Option<&PluginHostRef>, ask: impl FnOnce(&Vocabulary<'_>) -> T) -> T {
+    // What the engine makes itself, beside the app's.
+    let own: Vec<&str> = BLOCKS.iter().copied().chain([project_graph::effects::SIGNAL, rig::NAME]).collect();
+    let hosted = |name: &str| {
+        use plugin_host::{Format, PluginHost as _, PluginId};
+        host.is_some_and(|host| host.find(PluginId::new(Format::BuiltIn, name.to_owned())).is_some())
+    };
+    ask(&Vocabulary {
+        built_ins: built_ins.as_ref(),
+        own: &own,
+        hosted: &hosted,
+        holds: &holds,
+    })
 }
 
 /// What a Signal fx's state is: a rig's patches, or its one chain.
