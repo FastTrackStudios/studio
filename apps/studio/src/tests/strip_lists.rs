@@ -7,6 +7,8 @@ use super::toolbars::drawn::{click, drawn};
 
 use std::{cell::RefCell, rc::Rc};
 
+use effect_face::host::Ask;
+use effect_panel::PanelSurface;
 use headless_window::Headless;
 use project::{Project as _, ProjectState};
 use timeline_view::PointerInput;
@@ -226,21 +228,86 @@ fn an_effects_other_setting_isnt_the_next_ones() {
     let (_room, cody, mut window, _screen) = an_effects_window();
     let comp = || cody.borrow().project().effects.block(2).expect("the compressor").2.clone();
     let before = comp();
-    click(&mut window, "[data-effect-compare]", 1_300.0);
-    settle(&mut window, 1_350.0);
-    click(&mut window, "[data-effect-after]", 1_500.0);
-    settle(&mut window, 1_550.0);
+    ask(&mut window, Ask::CompareB, 1_300.0);
+    windows_own_bar(&mut window, 1_500.0);
+    assert!(window.find("[data-effect-compare=true]").is_some(), "the EQ's B is heard");
+    click(&mut window, "[data-effect-after]", 2_100.0);
+    settle(&mut window, 2_150.0);
     assert!(window.find("[data-effect-window=2]").is_some(), "the compressor's");
-    for at in [1_700.0, 1_900.0] {
-        click(&mut window, "[data-effect-compare]", at);
-        settle(&mut window, at + 50.0);
+    for (to, at) in [(Ask::CompareB, 2_300.0), (Ask::CompareA, 2_500.0)] {
+        ask(&mut window, to, at);
         assert_eq!(comp(), before, "its own settings");
     }
 }
 
-/// Where the control of `address` is on the effect's face drawn in `window`:
-/// the drawing is fitted in the middle of its box.
+/// The window's own bar, once out, is out for the next effect and for the
+/// next window too, till it's put away.
+#[test]
+fn an_effects_window_keeps_its_own_bar_out_till_it_is_put_away() {
+    let (_room, _cody, mut window, _screen) = an_effects_window();
+    let out = |window: &Headless| window.find("[data-effect-after]").is_some();
+    windows_own_bar(&mut window, 1_200.0);
+    click(&mut window, "[data-effect-after]", 1_800.0);
+    settle(&mut window, 1_850.0);
+    assert!(window.find("[data-effect-window=2]").is_some() && out(&window), "the next effect");
+    picture(&mut window, "an-effects-own-bar.png");
+    click(&mut window, "[data-effect-before]", 2_000.0);
+    settle(&mut window, 2_050.0);
+    assert!(window.find("[data-effect-window=1]").is_some() && out(&window), "and back");
+    click(&mut window, "[data-float-close]", 2_200.0);
+    settle(&mut window, 2_250.0);
+    click(&mut window, "[data-fx-slot-named=Compressor]", 2_400.0);
+    settle(&mut window, 2_450.0);
+    assert!(out(&window), "another window");
+    toggle_own_bar(&mut window, 2_600.0);
+    assert!(!out(&window), "put away");
+    click(&mut window, "[data-float-close]", 3_200.0);
+    settle(&mut window, 3_250.0);
+    click(&mut window, "[data-fx-slot-named=EQ]", 3_400.0);
+    settle(&mut window, 3_450.0);
+    assert!(
+        window.find("[data-effect-window=1]").is_some() && !out(&window),
+        "and away from then on"
+    );
+}
+
+/// The face's own head stands for the window's bars. They come back as they
+/// do for a hand: the sign at the head's right end opens the face's drawer,
+/// and "Views and routing" in it asks for them. The drawer is shut again.
+fn windows_own_bar(window: &mut Headless, at_ms: f64) {
+    assert!(window.find("[data-effect-after]").is_none(), "the face's head stands for it");
+    toggle_own_bar(window, at_ms);
+    assert!(window.find("[data-effect-after]").is_some(), "the window's own bar");
+}
+
+fn toggle_own_bar(window: &mut Headless, at_ms: f64) {
+    let sign = |panel: &PanelSurface| Some((panel.size().0 - 29.0, 24.0));
+    press_the_face(window, sign, at_ms);
+    ask(window, Ask::More, at_ms + 200.0);
+    press_the_face(window, sign, at_ms + 400.0);
+}
+
+/// Press what asks `what` of the window, on the face.
+fn ask(window: &mut Headless, what: Ask, at_ms: f64) {
+    press_the_face(window, |panel| panel.centre_of(what.address()), at_ms);
+}
+
+fn press_the_face(window: &mut Headless, place: impl FnOnce(&PanelSurface) -> Option<(f64, f64)>, at_ms: f64) {
+    let at = place_on_the_face(window, place);
+    window.down(at, at_ms);
+    settle(window, at_ms + 20.0);
+    window.up(at, at_ms + 80.0);
+    settle(window, at_ms + 100.0);
+}
+
+/// Where the control of `address` is on the effect's face drawn in `window`.
 fn on_the_face(window: &Headless, address: &str) -> (f32, f32) {
+    place_on_the_face(window, |panel| panel.centre_of(address))
+}
+
+/// Where a place of the effect's face is in `window`: the drawing is fitted
+/// in the middle of its box.
+fn place_on_the_face(window: &Headless, place: impl FnOnce(&PanelSurface) -> Option<(f64, f64)>) -> (f32, f32) {
     let tree = window.tree();
     let id = tree
         .elements
@@ -248,8 +315,8 @@ fn on_the_face(window: &Headless, address: &str) -> (f32, f32) {
         .find_map(|element| element.attr("data-package"))
         .expect("a face");
     let library = crate::faces::library_read();
-    let panel = effect_panel::PanelSurface::new(library.find(id).expect("its package").clone());
-    let (cx, cy) = panel.centre_of(address).expect("a control of it");
+    let panel = PanelSurface::new(library.find(id).expect("its package").clone());
+    let (cx, cy) = place(&panel).expect("it is on the face");
     let (w, h) = panel.size();
     let (left, top, width, height) = window.find("[data-package]").expect("in sight");
     let (width, height) = (f64::from(width), f64::from(height));
@@ -264,8 +331,9 @@ fn on_the_face(window: &Headless, address: &str) -> (f32, f32) {
 #[test]
 fn a_knob_dragged_on_an_effects_face_is_one_undo() {
     let (_room, cody, mut window, _screen) = an_effects_window();
-    click(&mut window, "[data-effect-after]", 1_300.0);
-    settle(&mut window, 1_350.0);
+    windows_own_bar(&mut window, 1_200.0);
+    click(&mut window, "[data-effect-after]", 1_800.0);
+    settle(&mut window, 1_850.0);
     let comp = || cody.borrow().project().effects.block(2).expect("the compressor").2.clone();
     let before = comp();
     let (x, y) = on_the_face(&window, "comp/attack");
@@ -673,27 +741,38 @@ fn snapshot_window_recalls_only_ticked_kinds_in_one_undo() {
     click(&mut window, "[data-version-recall=1]", 400.);
     assert_eq!(strip().pan, b.pan);
     assert_eq!(strip().gain, 1.);
-    window.in_runtime(|| screen.run_action(project::HistoryAction::Undo.into()));
-    assert_eq!(strip(), b);
+    window.press("ctrl+z", 500.);
+    settle(&mut window, 520.);
+    assert_eq!(strip(), b, "undo is the window's, with the panel clicked last");
+    // A name being typed is the field's: M is no marker, and nothing is undone.
+    click(&mut window, "[data-version-name]", 600.);
+    let song = studio.borrow().project();
+    window.key("m", 700.);
+    settle(&mut window, 720.);
+    assert_eq!(studio.borrow().project(), song);
+    window.key("Escape", 800.);
+    settle(&mut window, 820.);
+    assert!(window.find("[data-mix-versions]").is_none());
 }
 
 #[test]
 fn the_effect_window_offers_scale_presets_and_comparison_on_the_current_insert() {
     let (_room, _studio, mut window, _screen) = an_effects_window();
-    click(&mut window, "[data-panel-size]", 1300.);
-    settle(&mut window, 1350.);
-    assert!(window.find("[data-panel-size=true]").is_some());
-    click(&mut window, "[data-panel-size]", 1400.);
-    click(&mut window, "[data-effect-presets]", 1550.);
-    settle(&mut window, 1600.);
-    assert!(window.find("[data-preset-name]").is_some());
-    window.key("Escape", 1700.);
-    settle(&mut window, 1750.);
-    assert!(window.find("[data-preset-name]").is_none());
-    click(&mut window, "[data-effect-compare]", 1900.);
+    windows_own_bar(&mut window, 1300.);
+    click(&mut window, "[data-panel-size]", 1900.);
     settle(&mut window, 1950.);
-    click(&mut window, "[data-effect-after]", 2100.);
-    settle(&mut window, 2150.);
+    assert!(window.find("[data-panel-size=true]").is_some());
+    click(&mut window, "[data-panel-size]", 2000.);
+    click(&mut window, "[data-effect-presets]", 2150.);
+    settle(&mut window, 2200.);
+    assert!(window.find("[data-preset-name]").is_some());
+    window.key("Escape", 2300.);
+    settle(&mut window, 2350.);
+    assert!(window.find("[data-preset-name]").is_none());
+    click(&mut window, "[data-effect-compare]", 2500.);
+    settle(&mut window, 2550.);
+    click(&mut window, "[data-effect-after]", 2700.);
+    settle(&mut window, 2750.);
     assert!(window.find("[data-effect-window=2]").is_some());
     assert!(window.find("[data-effect-compare=false]").is_some());
     assert!(window.find("[data-panel-size=false]").is_some());
@@ -702,19 +781,20 @@ fn the_effect_window_offers_scale_presets_and_comparison_on_the_current_insert()
 #[test]
 fn a_floating_compressor_takes_a_typed_value_from_its_readout() {
     let (_room, studio, mut window, _screen) = an_effects_window();
-    click(&mut window, "[data-effect-after]", 1300.);
-    settle(&mut window, 1350.);
+    windows_own_bar(&mut window, 1200.);
+    click(&mut window, "[data-effect-after]", 1800.);
+    settle(&mut window, 1850.);
     let at = on_the_face(&window, "comp/attack");
-    window.down(at, 1800.);
-    settle(&mut window, 1820.);
-    window.up(at, 1900.);
-    settle(&mut window, 1920.);
-    click(&mut window, "[data-readout=comp/attack]", 2000.);
-    settle(&mut window, 2050.);
-    click(&mut window, "[data-value-entry]", 2150.);
+    window.down(at, 2800.);
+    settle(&mut window, 2820.);
+    window.up(at, 2900.);
+    settle(&mut window, 2920.);
+    click(&mut window, "[data-readout=comp/attack]", 3000.);
+    settle(&mut window, 3050.);
+    click(&mut window, "[data-value-entry]", 3150.);
     for (i, key) in ["3", "4", "Enter"].into_iter().enumerate() {
-        window.key(key, 2300. + 90. * i as f64);
-        settle(&mut window, 2320. + 90. * i as f64);
+        window.key(key, 3300. + 90. * i as f64);
+        settle(&mut window, 3320. + 90. * i as f64);
     }
     let song = studio.borrow();
     let attack = song.project().effects.block(2).unwrap().2.params.get("attack").copied();
