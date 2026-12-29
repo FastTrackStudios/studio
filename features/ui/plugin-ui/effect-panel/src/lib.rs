@@ -21,6 +21,7 @@ mod rest;
 pub mod surface;
 mod sync;
 pub mod tail;
+mod turning;
 pub mod view;
 #[cfg(feature = "window")]
 pub mod window;

@@ -19,6 +19,7 @@ use kurbo::Affine;
 use crate::rest::{self, Watch};
 use crate::sync;
 use crate::tail::{self, Tail};
+use crate::turning::Pages;
 use crate::view::{Change, changes};
 
 /// Later than any edit is held back.
@@ -64,6 +65,7 @@ pub struct PanelSurface {
     /// The tail of a reverb whose face draws it, and the places it was last
     /// shown at.
     tail: Option<(Tail, Vec<(String, f64)>)>,
+    pages: Pages,
     /// Each feed's last frame, and how many times over it came the same.
     fed: BTreeMap<String, (Vec<f64>, u32)>,
     watch: Watch,
@@ -99,6 +101,7 @@ impl PanelSurface {
             .map(|c| (c.address.clone(), c.default))
             .collect();
         let watch = Watch::on(&package.scene);
+        let pages = Pages::of(embed.runtime().surface().controls.values());
         let longest_trace = (embed.runtime().surface().controls.values())
             .filter_map(|c| match c.kind {
                 ControlKind::Plot { x: Axis::Time { len }, .. } => Some(len),
@@ -118,6 +121,7 @@ impl PanelSurface {
             falling_until: 0.0,
             longest_trace,
             tail,
+            pages,
             fed: BTreeMap::new(),
             watch,
             pressed: false,
@@ -327,8 +331,37 @@ impl PanelSurface {
         // The pointer going over it can light a menu's row or move what
         // follows it, which frame doesn't report as a change.
         self.stale = true;
+        if let Pointer::Down {
+            x,
+            y,
+            button: Button::Left,
+            ..
+        }
+        | Pointer::DoubleClick {
+            x,
+            y,
+            button: Button::Left,
+        } = event
+            && self.embed.runtime().open_menus().is_empty()
+            && let Some(turn) = self.pages.turned_to(self.embed.runtime(), (x, y))
+        {
+            self.turn(&turn.address, turn.page);
+            if turn.only {
+                return Vec::new();
+            }
+        }
         let done = self.embed.pointer(event, t);
         self.done(done)
+    }
+
+    /// Turn to `page` of the face's own `address`.
+    fn turn(&mut self, address: &str, page: f64) {
+        let Some(local) = self.local.get_mut(address) else { return };
+        let from = std::mem::replace(local, page);
+        let addr = ParamAddr::new(address);
+        let value = self.package.catalog.param(&addr).map(|p| p.range.to_normalized(page));
+        self.embed.apply_values(value.map(|value| ParamValue { addr, value }));
+        self.pages.turned(self.embed.runtime_mut(), address, (from, page));
     }
 
     /// The modifier keys held now: a drag turns fine half-way.
@@ -567,7 +600,8 @@ impl PanelSurface {
                 continue;
             }
             if let Some(local) = self.local.get_mut(&addr.0) {
-                *local = real;
+                let from = std::mem::replace(local, real);
+                self.pages.turned(self.embed.runtime_mut(), &addr.0, (from, real));
                 if addr.0 == tail::SHOWN {
                     self.show_tail();
                 }
