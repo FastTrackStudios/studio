@@ -307,7 +307,7 @@ impl studio_engine::Away for Unheard {
         true
     }
     fn look_at(&self, _: &media::MediaId) {}
-    fn look_into(&self, _: Vec<u64>) {}
+    fn look_into(&self, _: home_machine::effects::Question) {}
 }
 
 /// The song plays on another computer and no sound of it comes: a press
