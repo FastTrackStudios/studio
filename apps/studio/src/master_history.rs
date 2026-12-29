@@ -102,6 +102,29 @@ fn analyse(wav: &[u8], tempo: &tempo_map::TempoMap) -> Result<Vec<Point>, String
     Ok(data)
 }
 
+/// The whole mix: its integrated loudness, its loudest short term and its
+/// highest true peak.
+fn whole(data: &[Point]) -> [Option<f64>; 3] {
+    let most = |read: fn(&Point) -> Option<f64>| data.iter().filter_map(read).reduce(f64::max);
+    [data.last().and_then(|p| p.integrated), most(|p| p.short_term), most(|p| p.true_peak)]
+}
+
+/// The plot's lowest level.
+const FLOOR: f64 = -56.;
+
+/// The points to a second past the last one the plot can show: a render runs
+/// on in silence to the project's end, and the song is to fill the picture.
+fn sounding(mut data: Vec<Point>) -> Vec<Point> {
+    let loud = |p: &Point| [p.true_peak, p.short_term].into_iter().flatten().any(|db| db > FLOOR);
+    if let Some(last) = data.iter().rposition(loud) {
+        data.truncate(last + 11);
+    }
+    data
+}
+
+/// The curves' colours, and their numbers': integrated, short term, true peak.
+const COLOURS: [&str; 3] = ["#e8eaf0", "#6eb7ff", "#ffb569"];
+
 fn peak(data: &[Point], column: usize) -> usize {
     let start = column.min(799) * data.len() / 800;
     let end = ((column.min(799) + 1) * data.len() / 800).max(start + 1);
@@ -124,7 +147,7 @@ fn curve(data: &[Point], read: fn(&Point) -> Option<f64>) -> String {
             pen = 'M';
             continue;
         };
-        let y = (4. - db).clamp(0., 60.) * 4.;
+        let y = (4. - db).clamp(0., 4. - FLOOR) * 4.;
         let _ = write!(path, "{pen}{x},{y:.1}");
         pen = 'L';
     }
@@ -165,7 +188,7 @@ fn Panel() -> Element {
                 .ok_or_else(|| "No engine".to_string())
                 .and_then(|engine| measure(&engine, &tempo));
             // The window is shut: nobody waits for it.
-            let _ = tx.send(result.map(Arc::new));
+            let _ = tx.send(result.map(|data| Arc::new(sounding(data))));
         });
         // Dropped with the window, the measurement with it.
         spawn(async move {
@@ -245,17 +268,23 @@ fn Plot(data: Arc<Vec<Point>>, mut index: Signal<usize>, go: Callback<f64>) -> E
             curve(&data, |p| p.true_peak),
         ]
     });
+    let all = use_hook(|| whole(&data));
     let row = &data[index()];
     let x = index() * 800 / data.len();
     let text = |v: Option<f64>| v.map_or_else(|| "—".into(), |v| format!("{v:.1}").replace('-', "−"));
     let hover = data.clone();
     let click = data.clone();
     rsx! {
-        div{style:"display:flex;gap:22px;font-variant-numeric:tabular-nums;",
+        // The whole song first; what's under the pointer at the far end.
+        div{style:"display:flex;align-items:baseline;gap:18px;font-variant-numeric:tabular-nums;white-space:nowrap;",
+            for (n,(name,unit)) in [("Integrated","LUFS"),("Short term max","LUFS"),("True peak max","dBTP")].into_iter().enumerate() {
+                span{"data-master-history":"{name}",style:"color:{COLOURS[n]};","{name} " strong{"{text(all[n])}"} " {unit}"}
+            }
+            div{style:"flex:1;"}
             strong{"{row.position}"}
-            span{style:"color:#e8eaf0;","Integrated  {text(row.integrated)} LUFS"}
-            span{style:"color:#6eb7ff;","Short term  {text(row.short_term)} LUFS"}
-            span{style:"color:#ffb569;","True peak  {text(row.true_peak)} dBTP"}
+            for (n,value) in [row.integrated,row.short_term,row.true_peak].into_iter().enumerate() {
+                span{style:"color:{COLOURS[n]};min-width:40px;text-align:right;","{text(value)}"}
+            }
         }
         div{style:"overflow:auto;",
             div{style:"position:relative;width:800px;height:240px;cursor:crosshair;background:#111214;",
@@ -266,7 +295,7 @@ fn Plot(data: Arc<Vec<Point>>, mut index: Signal<usize>, go: Callback<f64>) -> E
                     for db in [0, -12,-24,-36,-48]{
                         line{x1:0,x2:800,y1:(4-db)*4,y2:(4-db)*4,stroke:"#343b43"}
                     }
-                    for (d,color) in paths.iter().zip(["#e8eaf0","#6eb7ff","#ffb569"]){
+                    for (d,color) in paths.iter().zip(COLOURS){
                         path{d:"{d}",stroke:color,stroke_width:"1.5",fill:"none"}
                     }
                     line{x1:x,x2:x,y1:0,y2:240,stroke:"white"}
@@ -317,6 +346,26 @@ mod tests {
         assert_eq!(peak(&points, 800), 39);
         let long = points.iter().cloned().cycle().take(3200).collect::<Vec<_>>();
         assert_eq!(peak(&long, 3), 12);
+    }
+
+    #[test]
+    fn the_whole_song_is_said_and_the_silence_after_it_is_left_out() {
+        let point = |n: u32, short, peak| Point {
+            seconds: f64::from(n) / 10.,
+            position: String::new(),
+            integrated: Some(-14.),
+            short_term: Some(short),
+            true_peak: Some(peak),
+        };
+        let mut mix: Vec<Point> = (0..100).map(|n| point(n, -16., -3.)).collect();
+        mix[40] = point(40, -11.5, -0.4);
+        assert_eq!(whole(&mix), [Some(-14.), Some(-11.5), Some(-0.4)]);
+        assert_eq!(sounding(mix.clone()).len(), 100, "sound to the end");
+        mix.extend((100..900).map(|n| point(n, -90., -80.)));
+        assert_eq!(sounding(mix.clone()).len(), 110, "and a second");
+        assert_eq!(whole(&sounding(mix)), [Some(-14.), Some(-11.5), Some(-0.4)]);
+        let silent: Vec<Point> = (0..20).map(|n| point(n, -90., -80.)).collect();
+        assert_eq!(sounding(silent).len(), 20, "nothing sounds: all of it");
     }
 
     #[test]
