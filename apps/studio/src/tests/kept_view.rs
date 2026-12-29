@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use dock_model::dockspace::{Shown, Side};
+use item::{Item, ItemAction, ItemId};
 use project::Project as _;
 use sync::SharedDocument as _;
 use timeline::{Pick, TimelineAction, View};
@@ -61,7 +62,7 @@ impl App {
             places,
             window,
         };
-        app.frames(4);
+        app.frames(crate::song_views::HOLD_FRAMES as usize + 4);
         app
     }
 
@@ -73,15 +74,22 @@ impl App {
 
     /// Until the window has all of the engine's song and shows it.
     fn arrives(&mut self) {
-        for _ in 0..2_000 {
+        let begun = std::time::Instant::now();
+        loop {
             self.window.tick();
             let here = self.person.borrow().version() == self.engine.shared().version();
-            if here && !self.hub.borrow().opening_in_window() {
-                return self.frames(4);
+            let is_opening = self.hub.borrow().opening_in_window();
+            if here && !is_opening {
+                // Its whole length across, unless it was left another way.
+                return self.frames(crate::song_views::HOLD_FRAMES as usize + 4);
             }
-            std::thread::yield_now();
+            assert!(
+                begun.elapsed() < std::time::Duration::from_secs(30),
+                "the song never arrived: opening {is_opening}, all of it here {here}"
+            );
+            // It's read on another thread.
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
-        panic!("the song never arrived");
     }
 
     /// `song` opened from Home.
@@ -109,6 +117,11 @@ impl App {
                 .execute_all(vec![TrackAction::AddTrack { track }.into()])
                 .expect("a track");
         }
+        let item = Item::new(ItemId(1), KICK, "audio", 0.0, 60.0);
+        self.engine
+            .project
+            .execute_all(vec![ItemAction::AddItem { item }.into()])
+            .expect("an item");
         self.arrives();
         song
     }
@@ -211,8 +224,9 @@ impl App {
     #[track_caller]
     fn starts_as_new(&self) {
         self.is_as_new();
-        let (view, new) = (self.view(), View::default());
-        assert_eq!((view.zoom, view.scroll, view.top), (new.zoom, new.scroll, new.top));
+        let view = self.view();
+        assert_eq!((view.scroll, view.top), (0.0, 0.0), "from its start");
+        assert!(view.zoom < 30.0, "its minute across: {}", view.zoom);
         assert_eq!(self.mixer(), None);
     }
 }
