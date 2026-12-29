@@ -196,6 +196,56 @@ fn a_song_a_window_changed_and_undid_is_saved_again() {
     assert_eq!((gains(&session), session.is_saved()), ((1., 1.), Some(true)));
 }
 
+/// The file gets the change, so the song without it isn't saved: not while
+/// the drive is at it, not after, and not opened again.
+#[test]
+fn a_change_undone_while_it_is_being_saved_isnt_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = saved(&folder);
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    session.inner().folder.as_ref().unwrap().store.after(move || {
+        let _ = wait.recv();
+    });
+    session.execute_all(&[gain(1, 0.5)]).unwrap();
+    std::thread::scope(|threads| {
+        let saving = threads.spawn(|| session.save());
+        // On its way once the change waits for the drive with it.
+        while session.inner().folder.as_ref().unwrap().waiting.age().is_some() {
+            std::thread::yield_now();
+        }
+        undo(&session);
+        assert_eq!(session.is_saved(), Some(false));
+        release.send(()).unwrap();
+        saving.join().unwrap().unwrap();
+    });
+    assert_eq!(session.is_saved(), Some(false));
+    drop(session);
+    let session = opened(&folder);
+    assert_eq!((gains(&session), session.is_saved()), ((1., 1.), Some(false)));
+    assert!(session.came_back().is_some());
+}
+
+/// A save that failed may have written some of it: what the files said
+/// before is no measure any more.
+#[cfg(unix)]
+#[test]
+fn after_a_save_that_failed_only_another_save_saves() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = saved(&folder);
+    session.execute_all(&[gain(1, 0.5)]).unwrap();
+    let allow = |mode| fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
+    allow(0o555);
+    assert!(session.save().is_err());
+    allow(0o755);
+    undo(&session);
+    assert_eq!(session.is_saved(), Some(false));
+    session.save().unwrap();
+    assert_eq!(session.is_saved(), Some(true));
+}
+
 #[test]
 fn what_opening_does_by_itself_isnt_said_to_be_a_change() {
     let dir = tempfile::tempdir().unwrap();

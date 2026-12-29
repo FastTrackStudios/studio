@@ -167,6 +167,12 @@ impl Folder {
         self.still_clean_at(version);
     }
 
+    /// The files are about to be written: until that's done they may say
+    /// neither what they did nor what the song does.
+    pub(crate) fn being_written(&mut self) {
+        self.back.as_saved = None;
+    }
+
     /// The files were written from `version`, the song as `state`, while
     /// more was done to it perhaps; no state when they said so already.
     pub(crate) fn now_saved(&mut self, version: Vec<u8>, state: Option<ProjectState>) {
