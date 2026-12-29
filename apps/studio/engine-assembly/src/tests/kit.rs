@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use effect_making::EffectStatus;
+use project::Project as _;
 use sound_layers::{Action, Instrument, LayerChange, LayerId, LayerSettings, Part, PartId, Saved, Source};
 use track::TrackId;
 

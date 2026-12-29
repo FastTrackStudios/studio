@@ -7,7 +7,7 @@ use sound_layers::Instrument;
 use crate::{SoundLayersController, Trouble};
 
 /// Told what couldn't be loaded, each time an instrument is in.
-pub type Tell = Box<dyn Fn(&[Trouble]) + Send>;
+pub type Tell = Box<dyn Fn(&[Trouble]) + Send + Sync>;
 
 /// Hands instruments to a player from a thread of its own, so that nobody
 /// waits for a pack to be decoded. The newest instrument wins: one that is
