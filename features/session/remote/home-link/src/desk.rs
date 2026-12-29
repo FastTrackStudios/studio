@@ -161,12 +161,15 @@ async fn keep(endpoint: Endpoint, home: EndpointAddr, hear: Hear, state: Arc<Sta
                 Some(ConnectionError::ApplicationClosed(close)) if close.error_code == NOT_LET_IN.into()
             );
             connection.close(DONE.into(), b"left");
+            {
+                let mut now = state.now();
+                now.line = None;
+                now.way = if refused { Way::NotLetIn } else { Way::Trying };
+            }
+            // After that: whoever hears it may ask at once.
             if up {
                 hear(Heard::Down);
             }
-            let mut now = state.now();
-            now.line = None;
-            now.way = if refused { Way::NotLetIn } else { Way::Trying };
             Some(up)
         };
         let up = tokio::select! {
