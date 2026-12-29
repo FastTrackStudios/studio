@@ -13260,6 +13260,7 @@ dependencies = [
  "song",
  "song-base",
  "studio-config",
+ "tempfile",
  "tracing",
  "web-time",
 ]
