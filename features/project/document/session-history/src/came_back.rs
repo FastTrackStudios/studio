@@ -40,6 +40,8 @@ pub(crate) struct Back {
     /// The files as something else left them while the song was open, looked
     /// at already.
     looked: Option<Stamps>,
+    /// Exact text of the version the person was shown.
+    offered: Option<crate::store::Written>,
 }
 
 /// What something else wrote in the song's files, taken in.
@@ -183,6 +185,7 @@ impl Folder {
 
     /// Nobody has to say any more which they want.
     fn answered(&mut self) {
+        self.back.offered = None;
         self.back.look = None;
         if self.back.said.take().is_some_and(|said| said.is_a_question()) {
             self.store.write_until_done("the song chosen", |store| store.set_meta(QUESTION, ""));
@@ -286,20 +289,22 @@ impl Inner {
 
     /// `file`, written by something else while the song is open, waits to be
     /// chosen or not.
-    fn wait_with(&mut self, file: FileNow, differences: Vec<String>) {
+    fn wait_with(&mut self, file: FileNow, written: Stamps, differences: Vec<String>) {
         let unsaved = !self.is_clean();
         let Some(folder) = &mut self.folder else { return };
-        folder.back.looked = Some(file.stamps);
+        folder.back.looked = Some(written);
         // Its own last save put back: nothing in it that isn't known here.
         if unsaved && crate::disk::writes(folder).is_ok_and(|saved| file.disk.is_last_of(&saved)) {
-            folder.seen = file.stamps;
+            folder.seen = written;
+            folder.answered();
             return;
         }
         let outside = file.stamps.song.map_or(When(kept::now()), |(_, at)| seconds(at));
         let unsaved = unsaved.then(|| folder.last_change());
         folder.back.said = None;
         folder.back.look = None;
-        let file_kept_as = self.keep_file_found(file.text, outside, file.stamps);
+        folder.back.offered = Some(file.disk.written(&file.text));
+        let file_kept_as = self.keep_file_found(file.text, outside, written);
         let Some(folder) = &mut self.folder else { return };
         folder.back.said = Some(CameBack {
             unsaved,
@@ -440,6 +445,7 @@ impl SessionHistory {
         if written == seen || Some(written) == looked || written.song.is_none() || seen.song.is_none() {
             return;
         }
+        drop(_saving);
         // Whoever writes it may be at it still.
         std::thread::sleep(STILL);
         if now() != written {
@@ -467,8 +473,17 @@ impl SessionHistory {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
+        let Ok(_saving) = self.shared.saving.try_lock() else { return };
+        if now() != written {
+            return;
+        }
         let mut inner = self.inner();
-        if inner.id != id || inner.folder.as_ref().is_none_or(|folder| folder.seen != seen) {
+        if inner.id != id
+            || inner
+                .folder
+                .as_ref()
+                .is_none_or(|folder| folder.seen != seen || folder.back.looked != looked)
+        {
             return;
         }
         let (file, actions) = match read {
@@ -490,34 +505,63 @@ impl SessionHistory {
             }
             return;
         }
-        inner.wait_with(file, differences);
+        inner.wait_with(file, written, differences);
     }
 
     /// The song stays as it is here, whatever its file was changed to: the
     /// next save writes it over. The file as it was found is a version of it.
-    pub fn keep_mine(&self) {
+    pub fn keep_mine(&self) -> Result<(), String> {
+        let _saving = self.shared.saving.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut inner = self.inner();
-        let Some(folder) = &mut inner.folder else { return };
-        if folder.back.said.as_ref().is_some_and(|said| said.waiting)
-            && let Some(looked) = folder.back.looked
+        let file = inner.file_now()?;
+        let folder = inner.folder.as_mut().ok_or("No song is open")?;
+        Folder::check_drive(&folder.path.join(crate::HISTORY), folder.file).map_err(|why| why.to_string())?;
+        if !folder
+            .back
+            .said
+            .as_ref()
+            .is_some_and(|said| said.waiting && said.file_kept_as.is_some())
         {
-            folder.seen = looked;
-            folder.saved_text = None;
-            folder.note_unlike_its_file();
+            return Err("The other version couldn't be kept. Check the song folder before saving.".into());
         }
+        let written = file.disk.written(&file.text);
+        if folder.back.offered.as_ref() != Some(&written) || folder.back.looked != Some(Stamps::of(folder)) {
+            return Err("The file changed again. Compare it again before choosing.".into());
+        }
+        // Record exactly the text we declined. Until the next save the
+        // document differs from that text, even after a restart.
+        folder.note_unlike_its_file();
+        folder
+            .check()
+            .and_then(|()| folder.note_written(&written))
+            .and_then(|()| folder.note_finished(&file.text))
+            .map_err(|why| why.to_string())?;
+        folder.seen = folder.back.looked.expect("the stamps matched");
+        folder.saved_text = None;
         folder.answered();
+        Ok(())
     }
 
-    /// What its file was changed to comes in beside what's here, as saving
-    /// would have it. Reads the song's whole text.
-    ///
-    /// # Errors
-    /// The file doesn't read.
-    pub fn take_both(&self) -> Result<(), crate::SessionError> {
-        self.take_in_outside()?;
-        if let Some(folder) = &mut self.inner().folder {
+    /// Combine the two only if the file is still the version offered.
+    pub fn take_both(&self) -> Result<(), String> {
+        let _saving = self.shared.saving.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut inner = self.inner();
+        let file = inner.file_now()?;
+        let Inner { doc, folder, .. } = &mut *inner;
+        let folder = folder.as_mut().ok_or("No song is open")?;
+        Folder::check_drive(&folder.path.join(crate::HISTORY), folder.file).map_err(|why| why.to_string())?;
+        if folder.back.offered.as_ref() != Some(&file.disk.written(&file.text)) {
+            return Err("The file changed again. Compare it again before choosing.".into());
+        }
+        let saved = crate::disk::writes(folder).map_err(|why| why.to_string())?;
+        crate::disk::take_in(doc, folder, &file.disk, &saved).map_err(|why| why.to_string())?;
+        folder.seen = file.stamps;
+        inner.keep_found();
+        if let Some(folder) = &mut inner.folder {
             folder.answered();
         }
+        drop(inner);
+        drop(_saving);
         self.changed();
         Ok(())
     }

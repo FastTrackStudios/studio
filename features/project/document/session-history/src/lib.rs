@@ -1779,7 +1779,9 @@ impl SessionHistory {
     /// ([`hold_unwritten`](Self::hold_unwritten)), let go by that one: what
     /// was done in it is in the file it's open from.
     fn let_go_by_old_name(&self) {
-        let Some(open) = self.inner().folder.as_ref().and_then(|folder| folder.file) else { return };
+        let Some(open) = self.inner().folder.as_ref().and_then(|folder| folder.file) else {
+            return;
+        };
         self.prepared().retain(|_, song| {
             let song = song.doc.inner();
             let is_it = |folder: &Folder| folder.file == Some(open) && folder.is_written(&song.doc);
@@ -1972,6 +1974,9 @@ impl SessionHistory {
     /// did. One that doesn't read is an error, and left as it is.
     fn take_in_outside(&self) -> Result<Option<usize>, SessionError> {
         let mut inner = self.inner();
+        if inner.came_back().is_some_and(|said| said.waiting) {
+            return Ok(None);
+        }
         let Inner { doc, folder, .. } = &mut *inner;
         let taken = folder
             .as_mut()

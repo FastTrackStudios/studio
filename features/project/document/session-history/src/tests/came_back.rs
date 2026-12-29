@@ -362,7 +362,7 @@ fn mine_kept_is_what_the_next_save_writes_and_the_other_stays_a_version() {
     let folder = dir.path().join("Song");
     let session = written_over(&folder);
     let kept = session.came_back().unwrap().file_kept_as.unwrap();
-    session.keep_mine();
+    session.keep_mine().unwrap();
     look(&session);
     assert_eq!((session.came_back(), says_unsaved(&session)), (None, Some(true)));
     session.save().unwrap();
@@ -474,7 +474,7 @@ fn keep_mine_on_an_older_builds_song_survives_reopening_before_save() {
     write_outside(&folder, "name Bass", "name Bass, gain -6.0dB");
     look(&session);
     let other = session.came_back().unwrap().file_kept_as.unwrap();
-    session.keep_mine();
+    session.keep_mine().unwrap();
     drop(session);
     let again = opened(&folder);
     assert_eq!(gains(&again), (0.5, 1.0));
@@ -502,15 +502,40 @@ fn a_kill_while_an_outside_file_waits_keeps_both_edits() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("Song");
     let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "tests::came_back::a_kill_while_an_outside_file_waits_keeps_both_edits", "--nocapture"])
+        .args([
+            "--exact",
+            "tests::came_back::a_kill_while_an_outside_file_waits_keeps_both_edits",
+            "--nocapture",
+        ])
         .env(CHILD, &folder)
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-    let ready = BufReader::new(child.stdout.take().unwrap()).lines().any(|line| line.unwrap().contains("waiting for the choice"));
-    if ready { child.kill().unwrap(); }
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ready = BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .any(|line| line.unwrap().contains("waiting for the choice"));
+    if ready {
+        child.kill().unwrap();
+    }
     let status = child.wait().unwrap();
     assert!(ready && !status.success(), "{status}");
     let again = opened(&folder);
     assert_eq!(gains(&again), (0.5, 0.5));
     assert!(again.came_back().unwrap().is_a_question());
     assert!(fs::read_to_string(folder.join("Song.session")).unwrap().contains("gain -6.0dB"));
+}
+
+#[test]
+fn a_second_outside_write_is_not_answered_by_the_first_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = written_over(&folder);
+    write_outside(&folder, "gain -6.0dB", "gain -12.0dB");
+    assert!(session.keep_mine().is_err());
+    assert!(session.take_both().is_err());
+    assert_eq!(gains(&session), (0.5, 1.0));
+    look(&session);
+    session.take_both().unwrap();
+    assert_eq!(gains(&session), (0.5, 0.25));
 }

@@ -448,8 +448,8 @@ impl Engine {
     /// In words: the file doesn't read, or the copy couldn't be written.
     pub fn choose_outside(&self, choice: Outside) -> Result<(), String> {
         match choice {
-            Outside::Mine => self.session.keep_mine(),
-            Outside::Both => self.session.take_both().map_err(|why| why.to_string())?,
+            Outside::Mine => self.session.keep_mine()?,
+            Outside::Both => self.session.take_both()?,
         }
         Ok(())
     }

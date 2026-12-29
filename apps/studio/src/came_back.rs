@@ -183,6 +183,9 @@ fn keep(screen: &Screen) {
     let mut shown = screen.status.came_back;
     shown.asking.set(false);
     shown.going.set(None);
+    if shown.said.peek().as_ref().is_some_and(|said| said.waiting) {
+        return apart(screen, |engine| engine.choose_outside(studio_engine::Outside::Mine), |_, ()| ());
+    }
     if let Some(hub) = &screen.platform.hub {
         hub.borrow().engine().keep_came_back();
     }
