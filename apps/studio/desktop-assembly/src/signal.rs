@@ -65,12 +65,15 @@ pub fn numbered(preset: &Chain) -> Option<usize> {
 }
 
 /// What a chain's blocks load (a cabinet's impulse response, a capture):
-/// the files their assets name, read from disk when the chain is built.
+/// the files their assets name, a path or a place in the Signal home (as a
+/// window's list of files gives it), read from disk when the chain is built.
 struct Files;
 
 impl signal_dsp::SignalHost for Files {
     fn load_file(&self, asset: &signal::AssetRef) -> Result<Vec<u8>, signal_dsp::host::HostError> {
-        std::fs::read(&asset.path).map_err(|_| signal_dsp::host::HostError::NotFound(asset.path.clone()))
+        let missing = signal_dsp::host::HostError::NotFound;
+        let path = studio_utils::home::locate(&asset.path).map_err(|why| missing(why.to_string()))?;
+        std::fs::read(path).map_err(|_| missing(asset.path.clone()))
     }
 }
 
