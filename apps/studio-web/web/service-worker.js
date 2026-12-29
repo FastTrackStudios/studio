@@ -31,18 +31,27 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || request.headers.has("range")) return;
-  if (hashed(url)) event.respondWith(kept(request));
+  if (hashed(url)) event.respondWith(kept(event, request));
   else if (isLanding(request, url) || isPart(url)) event.respondWith(newest(event, request, url.pathname));
   else if (isApp(request, url)) event.respondWith(newest(event, request, APP));
 });
 
-// By its hash: what's kept, else the network's, kept from then on.
-async function kept(request) {
+// What is being written down now.
+const writing = new Set();
+
+// By its hash: what's kept, else the network's, kept from then on. Given
+// before it's kept: a new version's program is read as it comes, and doesn't
+// wait for the disk.
+async function kept(event, request) {
   const cache = await caches.open(CACHE);
   const found = await cache.match(request.url);
   if (found) return found;
   const answer = await fetch(request);
-  if (answer.status === 200) await cache.put(request.url, answer.clone()).catch(() => {});
+  if (answer.status === 200) {
+    const written = cache.put(request.url, answer.clone()).catch(() => {}).then(() => writing.delete(written));
+    writing.add(written);
+    event.waitUntil(written);
+  }
   return answer;
 }
 
@@ -92,6 +101,8 @@ self.addEventListener("message", (event) => {
 });
 
 async function keepParts(parts) {
+  // One that's still being written isn't asked for again.
+  await Promise.all(writing);
   const cache = await caches.open(CACHE);
   const mine = parts.map((part) => new URL(part)).filter((url) => url.origin === self.location.origin);
   const own = (url) => url.pathname.startsWith("/assets/");

@@ -4,9 +4,10 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Who has the keyboard: the one switch every global hotkey checks, so typing in a field never also runs a shortcut"
+description = "Who has the keyboard: the one switch every key of a window checks, so typing in a field never also runs a shortcut"
 
 [package.metadata.style]
 kind = "library"
 
 [dependencies]
+dioxus.workspace = true

@@ -943,6 +943,7 @@ dependencies = [
  "app-shell",
  "dioxus",
  "dioxus-ssr",
+ "headless-window",
  "value-drag",
  "web-time",
 ]
@@ -12787,6 +12788,9 @@ dependencies = [
 [[package]]
 name = "keyboard-focus"
 version = "26.12.3"
+dependencies = [
+ "dioxus",
+]
 
 [[package]]
 name = "keyboard-types"
@@ -22323,6 +22327,7 @@ dependencies = [
  "project",
  "reference-playback",
  "reverb",
+ "rfd",
  "saturation",
  "serde",
  "serde_json",
