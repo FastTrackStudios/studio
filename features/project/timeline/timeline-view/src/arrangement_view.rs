@@ -3764,7 +3764,10 @@ const PUBLISH_REST_MS: u64 = 300;
 
 /// A panel row's hit areas, with what they were laid out from: its strip,
 /// index, height, depth, whether it's folded, and the look.
-type RowTargets = ((Track, u32, (u32, u32), u32, bool, usize), std::sync::Arc<Vec<(String, kurbo::Rect)>>);
+type RowTargets = (
+    (Track, u32, (u32, u32), u32, bool, usize),
+    std::sync::Arc<Vec<(String, kurbo::Rect)>>,
+);
 
 /// A number for `parts`.
 fn key_of_parts(parts: impl std::hash::Hash) -> u64 {
