@@ -442,7 +442,7 @@ pub struct Screen {
     /// The keymap in use (the factory's, your Keymaps folder's files, your
     /// changes on this device over them), and the sequence being typed
     /// (`z` …).
-    keys: Rc<RefCell<key_bindings::KeyBindings>>,
+    pub(crate) keys: Rc<RefCell<key_bindings::KeyBindings>>,
     /// What the keymap was made from: your changes, and when your files last
     /// changed. Made again when either moves (`follow_keymap`).
     keys_from: Rc<RefCell<KeysFrom>>,
@@ -485,6 +485,12 @@ pub struct Screen {
     /// last laid out (a float's bounds are measured from its left).
     panels_across: Rc<Cell<Option<(f32, f32)>>>,
     pinned_effects: Signal<Vec<u64>>,
+    /// The body's size, px: what a layout put back fits in (`looks`).
+    #[cfg(feature = "window")]
+    size: Rc<Cell<(f32, f32)>>,
+    /// The panels put back as they were left, while nobody moved them.
+    #[cfg(feature = "window")]
+    fitted: Rc<RefCell<Option<looks::Fitted>>>,
     removed_windows: Rc<RefCell<Vec<(u64, signal::BlockKind)>>>,
     /// The mixer shown: an agent's pointer on it, its scroll
     /// (`mixer_view.*`), where its strips are.
@@ -589,7 +595,7 @@ pub struct Screen {
     /// (None: no engine here, or no panel), read every [`LIVE_EVERY_FRAMES`].
     pub live: Signal<Option<signal_view::Live>>,
     /// Counts those reads: a panel with feeds of its own reads them again.
-    live_beat: Signal<u64>,
+    pub(crate) live_beat: Signal<u64>,
     taps: Rc<RefCell<crate::live::Taps>>,
     /// The signal presets the engine keeps, looked at every [`PRESETS_EVERY_FRAMES`].
     pub presets: Signal<signal::Presets>,
@@ -621,6 +627,9 @@ pub struct Screen {
     /// The setlist is drawn in the window's own title bar (the shell's,
     /// `native.rs`), not as a row of the window's.
     pub in_title_bar: Rc<Cell<bool>>,
+    /// What's open over the window: its editing keys are that's, not the
+    /// arrangement's ([`Screen::key`]).
+    pub(crate) over: components::Over,
 }
 
 /// What the stage picture was drawn from: the engine's lights, the venue
@@ -838,6 +847,10 @@ impl Screen {
             chart_keys: notation_view::WindowKeys::default(),
             stage_keyed: Rc::new(Cell::new(crate::stage_pane::KEY)),
             effect_places: Rc::default(),
+            #[cfg(feature = "window")]
+            size: Rc::default(),
+            #[cfg(feature = "window")]
+            fitted: Rc::default(),
             panels_across: Rc::default(),
             removed_windows: Rc::default(),
             pinned_effects: Signal::new(Vec::new()),
@@ -897,6 +910,7 @@ impl Screen {
             sets_seen: Rc::new(Cell::new(None)),
             navigator: Signal::new(false),
             in_title_bar: Rc::new(Cell::new(false)),
+            over: components::Over::default(),
             platform,
         }
     }
@@ -1920,6 +1934,8 @@ impl Screen {
     /// panels beside it take its room; shown again in the same screenset
     /// (and form class), the layout it was hidden from comes back, the
     /// panel where it was. Anywhere else it opens where its kind lives.
+    /// Where it's all the middle holds (the mixer in Mix), hiding it shows
+    /// the arrangement, the Session screenset's, and never an empty window.
     pub fn toggle_panel(&self, kind: &str) -> Result<(), String> {
         let Some(dock) = self.dock.get() else {
             return Err("the window's panels aren't built yet".to_owned());
@@ -1965,6 +1981,12 @@ impl Screen {
         if dock.shows(kind) {
             let layout = dock.space();
             dock.toggle_kind(kind);
+            if layout.center.is_some() && dock.space().center.is_none() {
+                dock.edit(|space| *space = layout);
+                drop(hidden);
+                crate::launcher::recall(self, crate::launcher::PROJECT);
+                return Ok(());
+            }
             hidden.retain(|each| each.kind != kind);
             hidden.push(Hidden {
                 kind: kind.to_owned(),
@@ -2455,7 +2477,21 @@ impl Screen {
         if keyboard_focus::typing() || used {
             return false;
         }
-        if matches!(context, key_bindings::Context::Global | key_bindings::Context::Main)
+        // What's open over the window has the keys, though the focus is still
+        // where it was opened from: Escape shuts it, and of the bindings
+        // only those run that aren't about what's under it.
+        let covers = self.over.covers();
+        let escape = chord.key == "escape"
+            && chord.modifiers == key_bindings::Modifiers::default()
+            && !repeat
+            && self.sequence.borrow().pending().0.is_empty();
+        if escape && covers == Some(components::Covers::Menu) && self.over.close_menu() {
+            return true;
+        }
+        let runs =
+            |binding: &key_bindings::Binding| covers.is_none_or(|covers| crate::keys::passes(covers, &binding.context, &binding.run.name));
+        if covers.is_none()
+            && matches!(context, key_bindings::Context::Global | key_bindings::Context::Main)
             && self.sequence.borrow().pending().0.is_empty()
             && self.hit_key(&chord, repeat)
         {
@@ -2467,12 +2503,7 @@ impl Screen {
         }
         // Escape puts what lies over the panels away first, then the
         // effect's window on top, once no sequence is waiting for it.
-        if chord.key == "escape"
-            && chord.modifiers == key_bindings::Modifiers::default()
-            && !repeat
-            && self.sequence.borrow().pending().0.is_empty()
-            && (self.close_top_list() || self.close_top_effect())
-        {
+        if escape && (self.close_top_list() || self.close_top_effect()) {
             return true;
         }
         // A held binding (`z`, the zoom tool): run as its key goes down, its
@@ -2481,7 +2512,7 @@ impl Screen {
         let held = if repeat {
             None
         } else {
-            self.keys.borrow().held(&context, &chord).cloned()
+            self.keys.borrow().held(&context, &chord).filter(|binding| runs(binding)).cloned()
         };
         if let Some(binding) = &held {
             self.held_keys.borrow_mut().retain(|(key, _)| *key != chord.key);
@@ -2494,6 +2525,8 @@ impl Screen {
         let took = {
             let keys = self.keys.borrow();
             match self.sequence.borrow_mut().press(chord, repeat, &keys, &context) {
+                // Left to what's open (a button there that has the focus).
+                key_sequence::Pressed::Run(binding) if !runs(binding) => Took::Not,
                 key_sequence::Pressed::Run(binding) => Took::Run(binding.clone()),
                 key_sequence::Pressed::Ignored if repeat => Took::Repeated,
                 key_sequence::Pressed::Pending | key_sequence::Pressed::Cancelled | key_sequence::Pressed::Ignored => Took::Held,
@@ -4290,6 +4323,11 @@ impl Screen {
             let _span = tracing::info_span!("ui.step_opening").entered();
             self.platform.hub.as_ref().and_then(|hub| hub.borrow_mut().step_opening(now))
         };
+        // The song file this was started on, another song's folder around it.
+        if let Some(file) = self.platform.home.as_ref().and_then(|places| places.asks.take()) {
+            let mut asked = self.status.own_song;
+            asked.set(crate::own_song::asked(&file));
+        }
         let stepped = match (&self.platform.hub, &self.platform.home) {
             (Some(hub), Some(places)) => crate::machines::step(&mut hub.borrow_mut(), places, now, opened.as_ref()),
             _ => Ok(false),
@@ -4311,6 +4349,8 @@ impl Screen {
         // First: the engine moved to another song (or session), every
         // window follows before any takes in what arrived.
         self.follow_sets(now);
+        #[cfg(feature = "window")]
+        crate::kept_view::follow(self, now);
         self.follow_song_view();
         self.turn_page();
         let song = self.platform.studio.borrow().songs();
@@ -5264,6 +5304,8 @@ pub fn App() -> Element {
         let screen = screen.clone();
         move || screen.attach(dock)
     });
+    #[cfg(feature = "window")]
+    looks::use_measured(&screen);
 
     // ⌘, and ⌘⇧,: Settings.
     let open_settings = use_open_settings_on(&screen);
@@ -5271,6 +5313,7 @@ pub fn App() -> Element {
     // Every press in the window, for an open menu to shut on.
     let mut presses = use_signal(|| 0_u64);
     use_context_provider(|| components::WindowPresses(presses));
+    let over = use_context_provider(|| screen.over.clone());
     // The window's body, focused again when a menu that had the keys goes.
     let mut body = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let mut panels = use_signal(|| None::<std::rc::Rc<MountedData>>);
@@ -5311,7 +5354,10 @@ pub fn App() -> Element {
                     let _ = evt.set_focus(true).await;
                 }
             },
-            onmousedown: move |_| presses += 1,
+            onmousedown: move |_| {
+                presses += 1;
+                over.pressed();
+            },
             // Keys: the profile's (space plays, Ctrl+Z undoes, + zooms…),
             // taken here; the window's own catch (`Hosted`) is for keys
             // pressed on its bars, outside this body.
@@ -5383,6 +5429,7 @@ pub fn App() -> Element {
             // A folder chosen (missing files, an imported song's first save).
             crate::folder_pick::FolderPickHere {}
             crate::came_back::Ask {}
+            crate::own_song::Ask {}
             {close_prompt}
             // The title bar's menus (the clock's units, the tempo's note,
             // the timebase, the count-in's bars).
@@ -5422,6 +5469,7 @@ fn StatusPanelHere() -> Element {
     let mut drawer = screen.settings_drawer;
     rsx! {
         if let Some(section) = drawer() {
+            components::OnTop { on_close: move |()| drawer.set(None) }
             div { style: "position:absolute; inset:0; z-index:50; background:rgba(0,0,0,0.4);", onclick: move |_| drawer.set(None) }
             div {
                 "data-settings-drawer": "",
@@ -6022,6 +6070,14 @@ fn catalog() -> Catalog {
             floating(140.0, 100.0, 1080.0, 600.0),
             Chrome::Bare,
             |_| rsx! { crate::dialogs::Floats { crate::bays::TrackManagerHere {} } },
+        ),
+        kind(
+            key_bindings::command::ENVELOPE_MANAGER,
+            "Envelope Manager",
+            "ENVS",
+            floating(200.0, 120.0, 720.0, 560.0),
+            Chrome::Bare,
+            |_| rsx! { crate::bays::EnvelopeManagerHere {} },
         ),
         kind(
             key_bindings::command::CLEAN_UP,
@@ -6863,6 +6919,8 @@ fn answered(answer: Result<Option<serde_json::Value>, actions::Refusal>) -> Opti
 
 pub(crate) mod item_views;
 mod lag;
+#[cfg(feature = "window")]
+mod looks;
 pub(crate) mod pending;
 
 /// A keyboard reversal of one validated pair. The writer and the next
@@ -8006,6 +8064,8 @@ fn EffectTools(id: u64) -> Element {
     let mut pins = screen.pinned_effects;
     let pinned = pins.read().contains(&id);
     let mut open = use_signal(|| false);
+    // Where the list of sources opens: under its button, in the window.
+    let mut under = use_signal(|| (0., 0.));
     let mut filter = use_signal(String::new);
     let project = screen.project;
     // The limiter precedes the fader. An imported post-gain can undo
@@ -8062,11 +8122,20 @@ fn EffectTools(id: u64) -> Element {
             }
         }
         if let Some((title,rows))=visible(){
-            div{style:"position:relative; display:flex;",
-                button{style:"{style} max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;",onclick:move |_|{filter.set(String::new());open.toggle();},"{title}"}
-                if open(){
-                    div{style:"position:fixed; inset:0; z-index:90;",onmousedown:move |_|open.set(false)}
-                    div{style:"position:absolute; z-index:91; top:30px; right:0; width:245px; padding:5px; background:#202024; box-shadow:0 6px 20px #0009;",
+            button{"data-key-from":"",style:"{style} max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;",onclick:move |e|{
+                    let (at,inside)=(e.client_coordinates(),e.element_coordinates());
+                    under.set((at.x-inside.x,at.y-inside.y+30.));
+                    filter.set(String::new());
+                    open.toggle();
+                },"{title}"}
+            if open(){
+                // The list is a child of the layer that catches a press
+                // beside it. Next to it, in a window that clips what it
+                // holds, the layer was above the list for the pointer: no
+                // row could be picked and the wheel did nothing.
+                div{style:"position:fixed; inset:0; z-index:90;",onmousedown:move |_|open.set(false),
+                    components::OnTop{on_close:move |()|open.set(false)}
+                    div{"data-key-list":"",style:"position:absolute; left:clamp(0px,{under().0}px,100vw - 255px); top:clamp(0px,{under().1}px,100vh - 284px); width:245px; padding:5px; background:#202024; box-shadow:0 6px 20px #0009;",onmousedown:move |e|e.stop_propagation(),
                         input{style:"{style} width:100%; box-sizing:border-box;", placeholder:"Find source track", value:"{filter}",
                             onmounted:move |e|async move{let _=e.set_focus(true).await;},
                             oninput:move |e|filter.set(e.value()),
@@ -8079,7 +8148,7 @@ fn EffectTools(id: u64) -> Element {
                         div{style:"max-height:240px;overflow:auto;",
                             for row in rows{
                                 match row{
-                                    Row::Pick{label,checked,edit}=>rsx!{button{style:"{style} display:block; width:100%; text-align:left;",onclick:move |_|pick.call(edit.clone()),if checked{"✓ "}"{label}"}},
+                                    Row::Pick{label,checked,edit}=>rsx!{button{"data-key-row":"{label}",style:"{style} display:block; width:100%; box-sizing:border-box; text-align:left;",onclick:move |_|pick.call(edit.clone()),if checked{"✓ "}"{label}"}},
                                     Row::Dim(why)=>rsx!{div{style:"font-size:12px; color:#999; padding:6px;","{why}"}},
                                     _=>rsx!{}
                                 }
@@ -8389,12 +8458,6 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
         use_context_provider(|| pictures);
     }
     let project = screen.project.read().clone();
-    #[cfg(feature = "window")]
-    {
-        let drawn = screen.timeline;
-        // Picking a track need not change any hit rectangles.
-        use_effect(move || crate::launch::viewport::drawn(&drawn.read()));
-    }
     let timeline = screen.timeline.read().clone();
     // The Session and the Collaborate windows leave out the key and chord
     // bands, for the lanes' room; the editing ones keep them.
@@ -8411,12 +8474,14 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     // Whether the transport plays: the arrangement's play cursor glides only then.
     let transport = screen.transport;
     let playing = use_memo(move || transport.read().playing);
-    let keyed = screen.clone();
+    let (keyed, over) = (screen.clone(), screen.over.clone());
     rsx! {
     div {
         style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
         // A key on its way to the window: the arrangement's bindings first.
         onkeydown: move |_| keyed.key_in(key_bindings::Context::Main),
+        // Pressed, it has the editing keys back from a window left open.
+        onmousedown: move |_| over.press_under(),
         crate::insert_media::Picker {}
         crate::align::Window {}
         // The left rail (the track templates in Organize and Record):
@@ -9045,6 +9110,7 @@ fn ParameterEnvelopeMenu() -> Element {
     use mixer_view_model::list::Row;
     rsx! {
         div {style:"position:fixed;inset:0;z-index:1000;",onmousedown:move |_|menu.set(None),
+            components::OnTop {on_close:move |()|menu.set(None)}
             div {style:"position:fixed;left:clamp(0px,{x}px,100vw - 206px);top:clamp(0px,{y}px,100vh - 190px);width:200px;display:flex;flex-direction:column;padding:5px;background:#25282d;color:#ebedf0;border:1px solid #474c54;font-size:13px;",onmousedown:move |e|e.stop_propagation(),
                 span {style:"padding:5px;color:#9ab5c9;","{request.key}"}
                 for row in rows {
@@ -9337,11 +9403,11 @@ pub(crate) fn use_body() -> (f32, f32) {
     match (viewport, given) {
         (Some(Viewport(size)), _) => {
             let (w, h) = size();
-            (w as f32, (h as f32 - SHELL_TOP_BAR - 22.).max(0.0))
+            (w as f32, (h as f32 - SHELL_TOP_BAR - STATUS_LINE).max(0.0))
         }
         (None, given) => {
             let WindowSize(w, h) = given.unwrap_or_default();
-            (w as f32, (h as f32 - 22.).max(0.))
+            (w as f32, (h as f32 - STATUS_LINE).max(0.))
         }
     }
 }
@@ -9349,6 +9415,9 @@ pub(crate) fn use_body() -> (f32, f32) {
 /// What's over a native window's body, px: the title strip of tabs (the
 /// shell's top bar, a Mac's own 28) and the control bar under it (Logic's).
 const SHELL_TOP_BAR: f32 = (crate::tab_strip::STRIP_H + crate::tab_strip::CONTROL_BAR_H) as f32;
+
+/// The line along the window's bottom, px.
+const STATUS_LINE: f32 = 22.0;
 
 /// The song's lyrics, as its chart has them (each bar's words, at each time
 /// the bar plays), lit at the playhead; under the chart in Chart and Lyrics.

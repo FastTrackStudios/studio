@@ -202,11 +202,6 @@ const BIG_ICON_TOP: f32 = 58.0;
 const BIG_ICON_LEAST: f32 = 56.0;
 const BIG_ICON_MOST: f32 = 160.0;
 
-pub(crate) fn name_start(height: f32, depth: u32, look: &Look, track: &Track) -> f32 {
-    let by = ByHeight::of_row(look, track, depth);
-    line_lead(by.icon(height), by.indent)
-}
-
 /// What's behind a row's words: the panel's ground, tinted by the track's
 /// own colour, if it has one.
 fn row_tint(look: &Look, own: Option<Color>) -> Color {
@@ -840,7 +835,7 @@ mod tests {
         folder.is_folder = true;
         for track in [&plain, &armed, &folder] {
             for height in [
-                12.0, 24.0, 40.0, 57.0, 58.0, 64.0, 70.0, 93.0, 94.0, 119.0, 120.0, 121.0, 160.0, 300.0,
+                12.0, 24.0, 38.0, 40.0, 57.0, 58.0, 64.0, 70.0, 93.0, 94.0, 119.0, 120.0, 121.0, 160.0, 300.0,
             ] {
                 for depth in 0..=20 {
                     each(
@@ -892,8 +887,11 @@ mod tests {
                     "{at_height} {width} {name:?}",
                     at_height = at.height
                 );
-                if at.height >= 40. {
-                    assert!(name.y1 <= places.target("volume").unwrap().y0);
+                // From 38 px a row has a line for its name alone, and every
+                // control still under it inside the row.
+                if at.height >= 38. {
+                    let volume = places.target("volume").unwrap();
+                    assert!(name.y1 <= volume.y0 && volume.y1 <= f64::from(at.height));
                 }
             }
         });

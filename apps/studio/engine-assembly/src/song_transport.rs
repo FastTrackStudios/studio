@@ -11,6 +11,11 @@
 //! A song with a click of its own (a Click track, or the click as MIDI)
 //! turns the metronome off, so two clicks never play at once; one without
 //! turns it back on only if it was the song's click that turned it off.
+//!
+//! A song opened from its file, or a set opened, starts with the metronome
+//! off: played, it's heard as it is. Whoever wants it turns it on, and a
+//! set keeps it from song to song. A new song has it as it was before one
+//! was opened.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -33,6 +38,12 @@ struct Asked {
     /// Another song is coming in: its tempo and meter are the transport's
     /// even when they're the last song's, one set by hand since going.
     another: bool,
+    /// The song is one of a set's; and this one opens the set.
+    in_a_set: bool,
+    opens_a_set: bool,
+    /// The metronome as it was before a song opened turned it off: a new
+    /// song's.
+    unopened: Option<bool>,
 }
 
 /// Follows the open song for the transport.
@@ -58,6 +69,51 @@ impl SongTransport {
     /// Another song is being opened (or won't be, after all).
     pub(crate) fn opens(&self, another: bool) {
         self.asked.lock().unwrap_or_else(PoisonError::into_inner).another = another;
+    }
+
+    /// A set's song is being opened.
+    pub(crate) fn opens_in_a_set(&self) {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.another = true;
+        asked.opens_a_set = !asked.in_a_set;
+    }
+
+    /// It won't be, after all.
+    pub(crate) fn stays(&self) {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        (asked.another, asked.opens_a_set) = (false, false);
+    }
+
+    /// Another song is open, on its own, from its file.
+    pub(crate) fn opened(&self) {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.in_a_set = false;
+        self.quiet(&mut asked);
+    }
+
+    /// A new song is open.
+    pub(crate) fn made(&self) {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.in_a_set = false;
+        if let Some(on) = asked.unopened.take() {
+            asked.silenced = false;
+            self.click(on);
+        }
+    }
+
+    fn quiet(&self, asked: &mut Asked) {
+        let was = self.transport.sent().metronome || asked.silenced;
+        asked.unopened.get_or_insert(was);
+        asked.silenced = false;
+        self.click(false);
+    }
+
+    fn click(&self, on: bool) {
+        if self.transport.sent().metronome != on
+            && let Err(why) = self.transport.execute(TransportAction::SetMetronome { on })
+        {
+            tracing::warn!(%why, on, "the metronome wasn't set for the song");
+        }
     }
 
     /// The next song comes in, `project`: its tempo, meter and click.
@@ -99,6 +155,10 @@ impl SongTransport {
                 tracing::warn!(%why, ?meter, "the song's meter isn't the transport's");
             }
         }
+        if std::mem::take(&mut asked.opens_a_set) {
+            asked.in_a_set = true;
+            self.quiet(&mut asked);
+        }
         let click = chart_playback::has_its_own_click(project);
         if asked.click != Some(click) {
             asked.click = Some(click);
@@ -109,9 +169,7 @@ impl SongTransport {
             };
             if let Some(on) = on {
                 asked.silenced = !on;
-                if let Err(why) = self.transport.execute(TransportAction::SetMetronome { on }) {
-                    tracing::warn!(%why, on, "the metronome wasn't set for the song's click");
-                }
+                self.click(on);
             }
         }
     }
@@ -136,6 +194,55 @@ fn opening_meter(project: &ProjectState) -> Meter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn song() -> (TransportController, SongTransport) {
+        let (transport, _processor) =
+            transport_engine::transport(transport::TransportState::new(time::SampleRate::constant(48_000), 120.0));
+        (transport.clone(), SongTransport::new(transport))
+    }
+
+    /// An old project clicked at whoever pressed Play.
+    #[test]
+    fn a_song_opened_starts_without_the_metronome_and_a_new_one_as_ever() {
+        let (transport, song) = song();
+        let on = || transport.sent().metronome;
+        let project = ProjectState::default();
+        song.made();
+        song.follow(&project);
+        assert!(on(), "a new song: on, as it starts");
+        song.opened();
+        song.follow(&project);
+        assert!(!on(), "opened: off");
+        transport.execute(TransportAction::SetMetronome { on: true }).unwrap();
+        song.follow(&project);
+        assert!(on(), "turned on, it stays through an edit");
+        song.opened();
+        assert!(!on(), "the next is off again");
+        song.made();
+        assert!(on(), "and a new one has it");
+        transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+        song.opened();
+        song.made();
+        assert!(!on(), "or not, as it was turned off");
+    }
+
+    #[test]
+    fn a_set_opened_starts_without_it_and_keeps_it_from_song_to_song() {
+        let (transport, song) = song();
+        let on = || transport.sent().metronome;
+        let project = ProjectState::default();
+        song.opens_in_a_set();
+        song.stays();
+        song.follow(&project);
+        assert!(on(), "a set that didn't open changes nothing");
+        song.opens_in_a_set();
+        song.follow(&project);
+        assert!(!on(), "the set opens: off");
+        transport.execute(TransportAction::SetMetronome { on: true }).unwrap();
+        song.opens_in_a_set();
+        song.follow(&project);
+        assert!(on(), "on for the set, its next song has it");
+    }
 
     /// Two songs at one tempo, the first sped up by hand: the second plays
     /// at its own.

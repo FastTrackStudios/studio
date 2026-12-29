@@ -1,5 +1,5 @@
 {
-"version": "1.24",
+"version": "1.25",
 "contracts": {
 "account": {
  "actions": {
@@ -577,6 +577,7 @@
   "toggle_automation_follows_items": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.22"},
   "toggle_browser": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_clean_up": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "toggle_envelope_manager": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.25"},
   "toggle_follow": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_fx_bay": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_inspector": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},

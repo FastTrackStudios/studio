@@ -61,7 +61,7 @@ use session_text::TextError;
 use track::{TrackAction, TrackError, Tracks};
 
 use disk::{OnDisk, Stamps, stamp, write_over};
-pub use own_file::{refuse_in_another_songs_folder, song_file};
+pub use own_file::{copy_into, folder_for, refuse_in_another_songs_folder, song_file};
 pub use store::{Checkpoint, SNAPSHOT_EVERY, SavePoint, StoreError, hash_of};
 use store::{Store, Written};
 use sync::{SyncError, Update, Version};
@@ -429,8 +429,10 @@ pub enum SessionError {
     Refused { path: String, why: ProjectError },
     #[error("{path} is a song old Studio saved: import it into a new session folder (it is left as it is)")]
     OldStudio { path: String },
-    #[error("{path} is in another song's folder, and a folder opens as its own song: move it into a folder of its own")]
-    InAnotherSongsFolder { path: String },
+    #[error(
+        "{path} is in the folder of the song {song:?}, and a folder opens as its one song: open it as its own song, a copy in a folder of its own"
+    )]
+    InAnotherSongsFolder { path: String, song: String },
     #[error("`{name}` can't be a light show's name: give it a name that's a file name")]
     ShowName { name: String },
 }
@@ -957,19 +959,13 @@ impl SessionHistory {
         self.inner().doc.limit_undo(steps);
     }
 
-    /// A disposable display alongside the local read. Only the open
-    /// document can authorize a picture, including edits from outside.
-    pub fn picture_cache(&self) -> Option<(PathBuf, String)> {
-        use sha2::{Digest, Sha256};
+    /// This computer's folder for what was worked out of songs' files, with
+    /// a song open: read again or measured again when it's gone.
+    pub fn reads_folder(&self) -> Option<PathBuf> {
         if self.opens() == 0 {
             return None;
         }
-        let current = self.inner();
-        let path = read_cache::location(&self.folder()?)?.with_extension("picture");
-        let mut stamp = Sha256::new();
-        stamp.update(current.doc.version());
-        stamp.update(current.doc.at());
-        Some((path, format!("view2-{:x}", stamp.finalize())))
+        read_cache::location(&self.folder()?)?.parent().map(Path::to_owned)
     }
 
     /// The folder open, if one is.

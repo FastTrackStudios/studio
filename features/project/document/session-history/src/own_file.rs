@@ -8,7 +8,6 @@
 //! (`came_back`). The next save is in its own file, and both texts from
 //! before are kept beside it as copies.
 
-use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -110,10 +109,8 @@ pub fn refuse_in_another_songs_folder(path: &Path) -> Result<(), SessionError> {
     let (folder, Some(asked)) = of_path(path) else { return Ok(()) };
     let history = folder.join(HISTORY);
     if !asked.is_file() {
-        return match song_file(folder).exists() {
-            true => Err(SessionError::InAnotherSongsFolder { path: shown(path) }),
-            false => Ok(()),
-        };
+        let song = song_file(folder);
+        return if song.exists() { Err(another(path, &song)) } else { Ok(()) };
     }
     if !history.is_file() || texts(folder).len() < 2 {
         return Ok(());
@@ -121,6 +118,47 @@ pub fn refuse_in_another_songs_folder(path: &Path) -> Result<(), SessionError> {
     // The history knows which. One that doesn't open says so as the song
     // is opened, which asks this again.
     Store::open(&history).map_or(Ok(()), |store| Settled::of(folder, &store, Some(asked), true).map(drop))
+}
+
+fn another(path: &Path, song: &Path) -> SessionError {
+    SessionError::InAnotherSongsFolder {
+        path: shown(path),
+        song: stem(song),
+    }
+}
+
+/// A new folder for `text` as a song of its own: beside the one it's in, by
+/// its name, numbered from the second (`Song/Mix/Loud.session` in
+/// `Song/Loud`).
+pub fn folder_for(text: &Path) -> PathBuf {
+    let (folder, _) = of_path(text);
+    let whole = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
+    let beside = whole.parent().unwrap_or(&whole);
+    let name = stem(text);
+    let free = (1..).map(|n| match n {
+        1 => beside.join(&name),
+        n => beside.join(format!("{name} {n}")),
+    });
+    { free }.find(|folder| !folder.exists()).expect("some number is free")
+}
+
+/// The song `text` says, its light show too, as `folder`'s: its media named
+/// where it is. The new text; `text` stays as it is.
+///
+/// # Errors
+///
+/// It doesn't read, `folder` has a song, or can't be written.
+pub fn copy_into(text: &Path, folder: &Path) -> Result<PathBuf, SessionError> {
+    if folder.join(HISTORY).exists() || song_file(folder).exists() {
+        return Err(SessionError::AlreadyASession { path: shown(folder) });
+    }
+    let whole = crate::read_text(text)?;
+    let state = session_text::from_text(&whole).map_err(|error| SessionError::Text { path: shown(text), error })?;
+    let state = crate::kept::named_whole(state, of_path(text).0);
+    fs::create_dir_all(folder).map_err(file_error(folder))?;
+    let file = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
+    disk::write_over(&file, &session_text::to_text(&state), None)?.ok_or_else(|| SessionError::AlreadyASession { path: shown(folder) })?;
+    Ok(file)
 }
 
 /// A folder's texts, told apart.
@@ -210,7 +248,7 @@ impl Settled {
             Some(asked) if is_same(asked, &settled.file) || settled.beside.as_ref().is_some_and(|beside| is_same(asked, beside)) => {
                 Ok(settled)
             }
-            Some(asked) if settled.file.exists() => Err(SessionError::InAnotherSongsFolder { path: shown(asked) }),
+            Some(asked) if settled.file.exists() => Err(another(asked, &settled.file)),
             // Several, none known: this one.
             Some(asked) => Ok(only(in_folder(folder, asked))),
         }

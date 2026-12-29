@@ -702,21 +702,20 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
             Some(SetlistId(id))
         }
     });
+    let mut error = use_signal(String::new);
     let open_mix = use_callback({
         let screen = screen.clone();
         move |(setlist, from): (SetlistId, EntryId)| {
-            if screen
-                .try_perform(setlist::PerformAction::OpenSetlist { setlist, from: Some(from) })
-                .is_ok()
-            {
-                on.call(Ask::Close);
-                screen.run_action(
-                    workspace::WorkspaceAction::RecallScreenset {
-                        screenset: workspace::ScreensetRef::Name("Mix".into()),
-                    }
-                    .into(),
-                );
+            // Apart from the window, which an album of ten songs held for
+            // half a minute on a busy computer: the load is laid over it
+            // meanwhile, and what's refused later is said there.
+            screen.perform(setlist::PerformAction::OpenSetlist { setlist, from: Some(from) });
+            if let Some(why) = screen.refused.peek().clone() {
+                error.set(why);
+                return;
             }
+            on.call(Ask::Close);
+            crate::launcher::recall(&screen, "Mix");
         }
     });
     let mut opened = use_signal(|| None::<u64>);
@@ -737,7 +736,6 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
     let mut compare = use_signal(|| false);
     let mut drag = use_signal(|| None::<(EntryId, usize, f64)>);
     let mut paused = use_signal(|| None::<(Option<u64>, f64, bool)>);
-    let mut error = use_signal(String::new);
     let mut revision = use_signal(|| 0u64);
     let mut stored = use_signal(|| None::<AlbumReport>);
     let mut generation = use_signal(|| 0u64);
@@ -1012,7 +1010,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
         .error
         .clone()
         .or_else(|| all.as_ref().err().cloned())
-        .unwrap_or_else(|| error());
+        .unwrap_or_else(|| error.read().clone());
     let rack_set = id.clone();
     let refresh = use_callback(move |path: Option<String>| {
         *generation.write() += 1;
@@ -1253,7 +1251,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                     }
                 }
                 if let (Some(set),Some(entry))=(current,focus) {
-                    {let set=set.id.clone();rsx!{button {disabled:busy,onclick:move |_|open_mix.call((set.clone(),entry)),"Open mix"}}}
+                    {let set=set.id.clone();rsx!{button {"data-open-mix":"",disabled:busy,onclick:move |_|open_mix.call((set.clone(),entry)),"Open mix"}}}
                 }
                 button {onclick:move |_|checking.toggle(),"Preflight · {issues.len()}"}
                 if checking(){
@@ -1269,7 +1267,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                 }
                 div {class:"deliver", crate::delivery::Masters {bounce,album_page:true,album:current.map(|set|set.name.clone()).unwrap_or_default(),planned_limit,album_ready:ready}}
             }
-            if picking(){WavPicker{start,pick:move|v|choose(v)}}
+            if picking(){WavPicker{start,pick:choose}}
             if let (Some(there),Some(set))=(choosing(),current){
                 Songs {set:set.clone(),there,run:move |actions|make.call(actions),on_close:move |()|choosing.set(None)}
             }

@@ -322,6 +322,67 @@ pub fn served(binding: &key_bindings::Binding) -> bool {
     Command::of_call(&binding.run).is_some() || actions::is_action(name) || tuning_editor::TuningKey::named(name).is_some()
 }
 
+/// What runs from a key while a menu or a dialog is open over the window:
+/// the song goes on playing and stopping.
+const PLAYS: [&str; 6] = [
+    "command.play_stop",
+    "command.play_pause",
+    "command.play",
+    "command.stop",
+    "command.toggle_recording",
+    "transport.",
+];
+
+/// What else runs while a floating window is in front of the arrangement:
+/// undo (of what was just done in it), the file, the window's own panels and
+/// what of the song it shows. Anything not named here waits for a press in
+/// the arrangement: a new command that cuts clips is safe before it's thought
+/// of.
+const BESIDE_A_WINDOW: [&str; 22] = [
+    "command.undo",
+    "command.redo",
+    "command.go_to_",
+    "command.move_cursor_",
+    "command.step_marker",
+    "command.zoom_",
+    "command.toggle_",
+    "command.open_",
+    "command.new_project",
+    "command.recall_screenset",
+    "command.compare_inserts",
+    "command.master_history",
+    "command.mix_versions",
+    "command.spill_mixer",
+    "command.print_path",
+    "arrangement.arm_tool",
+    "audio_output.",
+    "perform.",
+    "project_file.",
+    "project_history.",
+    "stage_camera.",
+    "workspace.",
+];
+
+/// Whether a key's action, `name`, bound in `context`, runs while something
+/// `covers` the window ([`components::Over`]).
+pub(crate) fn passes(covers: components::Covers, context: &key_bindings::Context, name: &str) -> bool {
+    let named = |names: &[&str]| {
+        names.iter().any(|one| {
+            if one.ends_with(['.', '_']) {
+                name.starts_with(one)
+            } else {
+                name == *one
+            }
+        })
+    };
+    let everywhere = matches!(context, key_bindings::Context::Global | key_bindings::Context::Main);
+    match covers {
+        components::Covers::Menu => named(&PLAYS),
+        // A panel's own keys (the MIDI editor's) come from inside it.
+        components::Covers::Window => !everywhere || named(&PLAYS) || named(&BESIDE_A_WINDOW),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use key_bindings::{Binding, Context, Keys, Lookup};
@@ -331,6 +392,35 @@ mod tests {
 
     fn keys(chord: Chord) -> String {
         Keys(vec![chord]).to_string()
+    }
+
+    #[test]
+    fn under_what_is_open_a_key_plays_the_song_and_edits_no_clip() {
+        use components::Covers::{Menu, Window};
+        let runs = |covers, name: &str| super::passes(covers, &key_bindings::Context::Global, name);
+        for name in [
+            "command.delete_selected_items",
+            "command.ripple_delete",
+            "command.select_all_items",
+            "command.clear_selection",
+            "command.cut_items",
+            "command.paste_items",
+            "command.duplicate_items",
+            "command.split_at_cursor",
+            "command.nudge_items",
+            "command.insert_track",
+            "edit.quantize_events",
+        ] {
+            assert!(!runs(Menu, name) && !runs(Window, name), "{name}");
+        }
+        for name in ["command.play_stop", "command.toggle_recording"] {
+            assert!(runs(Menu, name) && runs(Window, name), "{name}");
+        }
+        for name in ["command.undo", "command.zoom_in", "project_file.save_session"] {
+            assert!(!runs(Menu, name) && runs(Window, name), "{name}");
+        }
+        let midi = key_bindings::Context::Midi;
+        assert!(super::passes(Window, &midi, "midi_editor.delete"), "a panel's own, pressed in it");
     }
 
     #[test]

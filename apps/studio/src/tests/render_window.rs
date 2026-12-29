@@ -19,6 +19,20 @@ fn a_render_is_followed_and_its_checkboxes_say_what_happens_after() {
     let picked = following.after(&Ask::Select(2), None);
     assert_eq!(picked.selected, 2);
     assert_eq!(picked.finished(), picked, "neither box: as it is");
+    let desktop = render::RenderRequest {
+        naming: render::Naming {
+            folder: "~/Desktop".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let there = open.after(&Ask::Render(desktop.clone()), Some(5));
+    assert_eq!(
+        there.after(&Ask::Close, None).opened().folder.as_deref(),
+        Some("~/Desktop"),
+        "the next one's folder"
+    );
+    assert_eq!(open.after(&Ask::Render(desktop), None).folder, None, "not where none was made");
     let back = picked.after(&Ask::BackWhenDone(true), None);
     assert_eq!(back.finished().page, Page::Setup, "back to the setup");
     let close = back.after(&Ask::CloseWhenDone(true), None);
@@ -118,20 +132,16 @@ fn album_window_reads_the_saved_order_and_entry_controls() {
     }
 }
 
-/// The page isn't a dead end with no setlist: an album is made there, of
-/// the library's songs, in the order they're pressed.
-#[test]
-fn an_album_is_made_on_the_page_of_the_librarys_songs() {
+/// A window on the album page, over a library of two songs in `root`.
+fn on_the_album_page(root: &std::path::Path) -> (super::common::Room, headless_window::Headless, crate::screen::Screen) {
     use super::common::{Room, engine};
-    use super::toolbars::drawn::click;
     use dioxus::prelude::*;
-    let root = tempfile::tempdir().unwrap();
     for song in ["First cut", "Second cut"] {
-        let folder = root.path().join("Songs").join(song);
+        let folder = root.join("Songs").join(song);
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join(format!("{song}.session")), "").unwrap();
     }
-    let config = root.path().join("studio.styx");
+    let config = root.join("studio.styx");
     std::fs::write(&config, "version 1\nsongs \"Songs\"\nsetlists \"Setlists\"\n").unwrap();
     let env = |name: &str| (name == studio_config::ENV_CONFIG).then(|| config.display().to_string());
     let engine = engine();
@@ -154,6 +164,16 @@ fn an_album_is_made_on_the_page_of_the_librarys_songs() {
     });
     window.settle(50.0);
     let _ = window.pixels();
+    (room, window, screen)
+}
+
+/// The page isn't a dead end with no setlist: an album is made there, of
+/// the library's songs, in the order they're pressed.
+#[test]
+fn an_album_is_made_on_the_page_of_the_librarys_songs() {
+    use super::toolbars::drawn::click;
+    let root = tempfile::tempdir().unwrap();
+    let (_room, mut window, screen) = on_the_album_page(root.path());
     click(&mut window, "[data-album-start]", 100.0);
     assert!(window.find("[data-album-songs]").is_some(), "its songs are chosen next");
     click(&mut window, "[data-album-name]", 200.0);
@@ -213,6 +233,28 @@ fn an_album_is_made_on_the_page_of_the_librarys_songs() {
     assert_eq!(names, ["New album", "New album 2"]);
 }
 
+/// "Open mix" opens the album apart from the window, which stood still for
+/// all of its songs, and the page gives way to it at once.
+#[test]
+fn an_albums_mix_opens_apart_from_the_window() {
+    use super::toolbars::drawn::click;
+    use dioxus::prelude::*;
+    let root = tempfile::tempdir().unwrap();
+    let (room, mut window, screen) = on_the_album_page(root.path());
+    click(&mut window, "[data-album-start]", 100.0);
+    click(&mut window, "[data-song=first-cut]", 300.0);
+    click(&mut window, "[data-songs-done]", 500.0);
+    let at = window.middle("[data-open-mix]").expect("its first song is chosen");
+    window.down(at, 700.0);
+    window.up(at, 730.0);
+    assert!(
+        room.hub.borrow().opening_in_window(),
+        "opening on a thread of its own: {:?}",
+        window.in_runtime(|| screen.refused.peek().clone())
+    );
+    assert!(!window.in_runtime(|| screen.render_sheet.peek().open), "the page is closed");
+}
+
 #[test]
 fn browsing_for_masters_starts_at_home_or_the_folder_already_chosen() {
     use crate::delivery::browse_from;
@@ -270,4 +312,57 @@ fn a_refused_render_says_why_beside_the_button_pressed() {
     });
     window.settle(600.0);
     assert!(window.find("[data-render-refused]").is_none(), "opened again, it starts afresh");
+}
+
+/// The folder chosen in the app's own chooser is the form's.
+#[test]
+fn a_renders_folder_is_chosen_in_the_folder_chooser() {
+    use super::common::{Room, engine};
+    use super::toolbars::drawn::{click, drawn};
+    use dioxus::prelude::*;
+
+    let mut room = Room::new(engine(), 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let (mut window, screen) = drawn((1600, 1000), cody, "Session");
+    let mut sheet = screen.render_sheet;
+    window.in_runtime(|| sheet.set(RenderSheet::default().opened()));
+    window.settle(100.0);
+    assert!(window.find("[data-render-folder=Renders]").is_some());
+    click(&mut window, "[data-render-button=folder]", 200.0);
+    assert!(window.find("[data-testid=folder-take]").is_some(), "the chooser");
+    click(&mut window, "[data-testid=folder-take]", 300.0);
+    window.settle(400.0);
+    assert!(window.find("[data-testid=folder-take]").is_none(), "chosen");
+    assert!(
+        window.find("[data-render-folder]").is_some() && window.find("[data-render-folder=Renders]").is_none(),
+        "another folder in the form"
+    );
+}
+
+/// The seconds a render starts and ends at are seen as they're typed: a
+/// field of the "number" kind has room for no line of text in this window.
+#[test]
+fn the_seconds_to_render_are_seen_as_they_are_typed() {
+    use super::common::{Room, engine};
+    use super::toolbars::drawn::{click, drawn};
+    use dioxus::prelude::*;
+
+    let mut room = Room::new(engine(), 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let (mut window, screen) = drawn((1600, 1000), cody, "Session");
+    let mut sheet = screen.render_sheet;
+    window.in_runtime(|| sheet.set(RenderSheet::default().opened()));
+    window.settle(100.0);
+    click(&mut window, "[data-choice=Start\u{a0}/\u{a0}end]", 200.0);
+    for (field, at) in [("[data-render-start]", 300.0), ("[data-render-end]", 900.0)] {
+        let (_, _, _, high) = window.find(field).expect("its field");
+        assert!(high > 20.0, "{field} has room for a line of text: {high}");
+        click(&mut window, field, at);
+        let empty = window.pixels();
+        window.key("4", at + 200.0);
+        window.settle(at + 300.0);
+        assert_ne!(window.pixels(), empty, "{field} shows what is typed");
+    }
 }

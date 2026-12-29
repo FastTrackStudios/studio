@@ -86,17 +86,15 @@ fn build(inherited: &signal::Chain, settings: &Settings, rate: SampleRate, built
         return Err("Routed master".into());
     }
     let limit = |b: &signal::Block| b.kind.processor().id == "master-limiter";
-    if settings.drive.is_some() || settings.ceiling.is_some() {
-        if !layer.blocks.iter().any(limit) {
-            let id = layer
-                .blocks
-                .iter()
-                .filter_map(|b| b.id.parse::<u64>().ok())
-                .max()
-                .unwrap_or(0)
-                .saturating_add(1);
-            layer.blocks.push(signal::Block::signal(id.to_string(), "master-limiter"));
-        }
+    if (settings.drive.is_some() || settings.ceiling.is_some()) && !layer.blocks.iter().any(limit) {
+        let id = layer
+            .blocks
+            .iter()
+            .filter_map(|b| b.id.parse::<u64>().ok())
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1);
+        layer.blocks.push(signal::Block::signal(id.to_string(), "master-limiter"));
     }
     let mut limiter_stage = None;
     let mut stages = Vec::<Made>::new();
@@ -179,7 +177,7 @@ fn build(inherited: &signal::Chain, settings: &Settings, rate: SampleRate, built
             let block = time::Block::new(at as u64, frames as u32, rate);
             input[1].clear(frames as u32);
             for (side, channel) in input[0].get_mut::<Audio>().unwrap().channels_mut().enumerate() {
-                for (x, pair) in channel.iter_mut().zip(samples.chunks_exact(2)) {
+                for (x, pair) in channel.iter_mut().zip(samples.as_chunks::<2>().0) {
                     *x = pair[side];
                 }
             }
@@ -201,7 +199,7 @@ fn build(inherited: &signal::Chain, settings: &Settings, rate: SampleRate, built
                 std::mem::swap(&mut input[0], &mut output[0]);
             }
             let result = input[0].get::<Audio>().unwrap();
-            for (i, pair) in samples.chunks_exact_mut(2).enumerate() {
+            for (i, pair) in samples.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                 pair[0] = result.channel(0)[i];
                 pair[1] = result.channel(1)[i];
             }

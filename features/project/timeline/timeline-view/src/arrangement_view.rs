@@ -471,6 +471,7 @@ pub fn ArrangementView(
     let row_w = track_panel_width.map_or(full_w, |width| width.clamp(40.0, full_w));
     // A track's name being typed: this window's only, never sent.
     let menu = use_signal(|| None::<crate::arrangement_menu::Menu>);
+    let over = try_use_context::<components::Over>();
     let mut curve_menu = use_signal(crate::arrangement_menu::CurveMenu::default);
     let mark_draft = use_signal(|| None::<marker::MarkerAction>);
     let drafting = use_signal(|| None::<timeline_view_model::envelope::Draft>);
@@ -754,6 +755,14 @@ pub fn ArrangementView(
     });
     let writer = try_use_context::<timeline_view_model::tools::PanelWriter>();
     scene.borrow_mut().writer = writer.clone();
+    // The host keeps its driver and the driver this scene: a writer left in
+    // it would keep the window, its song and its engine once it's closed.
+    use_drop({
+        let scene = scene.clone();
+        move || {
+            let _writer = scene.borrow_mut().writer.take();
+        }
+    });
     let release_knob = use_callback(move |()| {
         if let Some(writer) = &writer {
             (writer.touch)(None);
@@ -2829,6 +2838,11 @@ pub fn ArrangementView(
                         if edit.is_some(){menu.set(None);run(edit);}
                         return;
                     }
+                    // A menu or a window opened from here leaves the focus
+                    // here: no key edits under it.
+                    if over.as_ref().is_some_and(|over| over.covers().is_some()) {
+                        return;
+                    }
                     if (keys.ctrl || keys.meta) && keys.alt && matches!(key.as_str(),"a"|"l"|"p") {
                         evt.prevent_default();
                         evt.stop_propagation();
@@ -3326,18 +3340,24 @@ pub fn ArrangementView(
                     {name_field}
                     HitGuide { x:hit_guide, left:row_w }
                     LaneTip { tip:lane_tip, drafting }
+                    // Over the layers after it (the lanes' cursor covers them
+                    // all), and its presses its own: they went to the hits
+                    // under it, and no button here could be pressed.
                     if let Some(mut settings)=hit_quantize && settings.read().open && !selection.read().ids.is_empty() {
-                        div { style:"position:absolute; top:32px; left:{row_w}px; display:flex; gap:6px; padding:6px; background:#191d25; color:white;",
+                        div { "data-quantise-bar": "",
+                            style:"position:absolute; z-index:5; top:32px; left:{row_w}px; display:flex; gap:6px; padding:6px; background:#191d25; color:white; cursor:default;",
+                            onmousedown:move |evt:MouseEvent| evt.stop_propagation(),
+                            ondoubleclick:move |evt:MouseEvent| evt.stop_propagation(),
                             "Quantize"
                             for grid in [4u32,8,12,16,24,32] {
-                                button { style: if settings.read().grid==grid {"background:#2563eb;color:white"} else {""},
+                                button { "data-quantise-grid":"{grid}", style: if settings.read().grid==grid {"background:#2563eb;color:white"} else {""},
                                     onclick:move |_| settings.write().grid=grid, "1/{grid}" }
                             }
                             for percent in [50,75,90,100] {
-                                button { style: if (settings.read().strength*100.).round() as i32==percent {"background:#2563eb;color:white"} else {""},
+                                button { "data-quantise-strength":"{percent}", style: if (settings.read().strength*100.).round() as i32==percent {"background:#2563eb;color:white"} else {""},
                                     onclick:move |_| settings.write().strength=f64::from(percent)/100., "{percent}%" }
                             }
-                            button { onclick:move |_| settings.write().open=false, "×" }
+                            button { "data-quantise-close":"", onclick:move |_| settings.write().open=false, "×" }
                         }
                     }
                     // The cursor the tool under the pointer shows, over the lanes.

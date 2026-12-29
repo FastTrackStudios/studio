@@ -69,6 +69,25 @@ pub fn slices_across(file: &FileReport) -> usize {
     ((file.length_s / slice).ceil() as usize).max(file.series.peaks.len()).max(1)
 }
 
+/// What counts as silence at a file's end: -80 dBFS, over a 16-bit file's
+/// dither and under what anyone hears of a tail.
+const SILENT: f32 = 1e-4;
+
+/// How long a file is silent at its end, seconds, when that is 5 s or more:
+/// something lies far to the right of the song, so it ends minutes late.
+/// None for a file that is silent all through, or not yet all there.
+#[must_use]
+pub fn silent_end(file: &FileReport) -> Option<f64> {
+    let peaks = &file.series.peaks;
+    if peaks.len() < slices_across(file) {
+        return None;
+    }
+    let sounds = |slice: &Vec<[f32; 2]>| slice.iter().flatten().any(|sample| sample.abs() > SILENT);
+    let last = peaks.iter().rposition(sounds)?;
+    let silent_s = file.length_s - (last + 1) as f64 * file.series.slice_s;
+    (silent_s >= 5.0).then_some(silent_s)
+}
+
 /// Where `lufs` sits on the loudness chart `h` tall: 0 at its top.
 #[must_use]
 pub fn loudness_y(lufs: f64, h: f64) -> f64 {

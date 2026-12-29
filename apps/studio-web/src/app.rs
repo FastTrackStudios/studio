@@ -1158,7 +1158,7 @@ pub fn Studio(ready: Ready) -> Element {
         _ => rsx! {},
     };
     let launcher = move |foot: bool| {
-        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress: Some(progress.clone()), foot, touch: session_touched(width()).then_some(launcher_view::TouchTabs { records: false }), without: if session_touched(width()) { Vec::new() } else { vec![Tab::SessionFx] } } }
+        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress: Some(progress.clone()), foot, touch: session_touched(width()).then_some(launcher_view::TouchTabs { records: false }), without: vec![Tab::SessionFx] } }
     };
     // Ignition is its own window, its pages with their own foot; the other
     // apps are Home's.
@@ -1235,6 +1235,8 @@ const GIVE_UP_SECS: u32 = 150;
 #[component]
 pub fn App() -> Element {
     use_hook(browser::keep_page);
+    #[cfg(any(feature = "session-pages", feature = "signal-pages"))]
+    effect_panel::window::use_less_motion(browser::less_motion);
     let opening = use_hook(Opening::from_page);
     #[cfg(feature = "signal-pages")]
     if crate::product::get().app == launcher_model::navigation::App::Signal && opening.wants_rig_first() {
