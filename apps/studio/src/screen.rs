@@ -1615,6 +1615,32 @@ impl Screen {
         Ok(())
     }
 
+    /// The song at `path` opened for an agent or a script, as a press on
+    /// Open does it: its folder held, read on a thread of its own while the
+    /// window goes on. Told once it's open, or why it isn't.
+    pub(crate) fn socket_open(&self, path: &str) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, project_file::ProjectFileError> {
+        let not_yet = |why: String| project_file::ProjectFileError::NotYet { why };
+        let action = Action::ProjectFile(project_file::ProjectFileAction::OpenSession {
+            name: None,
+            path: Some(path.to_owned()),
+        });
+        self.waits(&action).map_err(|why| not_yet(why.to_string()))?;
+        self.hear(|| serde_json::to_value(&action).unwrap_or_default());
+        let (Some(places), Some(hub)) = (&self.platform.home, &self.platform.hub) else {
+            return Err(not_yet("this window has no Home to open it from".into()));
+        };
+        let mut hub = hub.borrow_mut();
+        hub.engine().may_open(path)?;
+        crate::launcher::open_project(&mut hub, places, std::path::Path::new(path), self.now()).map_err(not_yet)?;
+        let opened = hub.when_opened();
+        drop(hub);
+        // Shown, not left behind Home. (A phone's Home goes to the song's pages.)
+        if !cfg!(feature = "phone") && self.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
+            crate::launcher::recall(self, crate::launcher::PROJECT);
+        }
+        Ok(opened)
+    }
+
     /// Run one named action as this window's person and say what it
     /// answered: what a press does ([`Screen::run_action`]), and what a
     /// request from outside the process runs (`crate::control`).
@@ -3849,6 +3875,13 @@ impl Screen {
             if left == 0 {
                 self.saving_since.set(None);
                 saving.set(false);
+            }
+            // Saved elsewhere, the song is in that folder from here on.
+            if matches!(asked, AskedFor::SaveAs(_))
+                && ran.answer.is_ok()
+                && let (Some(places), Some(hub)) = (&self.platform.home, &self.platform.hub)
+            {
+                places.holds_the_open_song(&hub.borrow());
             }
             let mut failure = self.status.save_error;
             failure.set(ran.answer.err().map(|why| why.to_string()));
