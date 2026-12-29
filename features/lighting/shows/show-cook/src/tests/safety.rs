@@ -47,10 +47,13 @@ fn patched(chan: ChanId, start_channel: u16, map: ChannelMap) -> (ChanId, Patche
 }
 
 /// A bare RGB bar (1, on channels 1 to 3: no dimmer), a par with a dimmer
-/// (2, on 4 to 7), and an effect flashing the par five times a second.
+/// (2, on 4 to 7), and an effect flashing the par red five times a second.
 fn stage() -> Arc<Stage> {
     use light_show::recipe::RecipeApply;
-    let level = |v: f32| light_show::Step::new(vec![RecipeApply::Raw(vec![(Attribute::Dimmer, v)])]);
+    let red = Attribute::ColorAdd {
+        channel: ColorChannel::Red,
+    };
+    let level = |v: f32| light_show::Step::new(vec![RecipeApply::Raw(vec![(Attribute::Dimmer, v), (red.clone(), 1.0)])]);
     let flash = light_show::Recipe {
         target: patch::Selection::Chans(vec![2]),
         steps: vec![level(1.0), level(0.0)],

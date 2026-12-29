@@ -5,12 +5,12 @@
 //!
 //! - [`StrobeRules`]: how many flashes a second a fixture may make
 //!   (`max_hz`), and a one-press "no strobes" for the room (`enabled:
-//!   false` closes every shutter strobe). **No ceiling by default** (the
-//!   owner, 2026-12-02, answering the plan's open question 3): the default
-//!   is the fastest DMX can carry, so nothing is limited, as on a console;
-//!   a venue that needs one (a school, a broadcast) lowers its ceiling and
-//!   no show can go above it. 3 Hz is the screen and broadcast guidance,
-//!   not a live-lighting norm.
+//!   false` closes every shutter strobe, and no light flashes faster than
+//!   once a second). **No ceiling by default** (the owner, 2026-12-02,
+//!   answering the plan's open question 3): the default is the fastest DMX
+//!   can carry, so nothing is limited, as on a console; a venue that needs
+//!   one (a school, a broadcast) lowers its ceiling and no show can go above
+//!   it. 3 Hz is the screen and broadcast guidance, not a live-lighting norm.
 //! - [`Protected`]: fixtures held between levels (house lights, work
 //!   lights), and whether they stay up through a panic.
 //! - [`MovementLimit`]: where moving heads may turn (pan and tilt), how
@@ -23,9 +23,9 @@
 //!   lowers it brings the show's ceiling down with it, so
 //!   `strobe.max_hz <= venue_ceiling_hz` always holds after [`SafetyRules::apply`].
 //!
-//! **Levels** are 0 to 1, as the evaluator's values are. **Flashes** are
-//! counted as `light_frames::flashing` counts them: an intensity rising from
-//! below a quarter to half or more.
+//! **Levels** are 0 to 1, as the evaluator's values are. A **flash** is a
+//! fixture's light, by its dimmer, its colour or its shutter, going down and
+//! up again by a tenth of full or more.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -64,7 +64,7 @@ pub struct StrobeRules {
     /// Flashes a second, per fixture.
     pub max_hz: f32,
     /// `false` is "no strobes" for the room: every shutter strobe channel
-    /// is held closed (intensity flashing stays under `max_hz` either way).
+    /// is held closed, and no light flashes faster than once a second.
     pub enabled: bool,
 }
 

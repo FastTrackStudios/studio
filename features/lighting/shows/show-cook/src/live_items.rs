@@ -20,6 +20,7 @@
 //! dark until a later take moves in black, and an effect riding on a
 //! palette rides on what the stack shows, as the cue list's did.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use dmx_encode::{CHANNELS, encode_in};
@@ -335,10 +336,10 @@ pub struct ItemLights {
     safety: Option<(light_safety::SafetyRules, light_safety_engine::SafetyState)>,
     /// What the safety stage did to the last frame.
     reading: light_safety_engine::SafetyReading,
-    /// The strobe ceiling again over the encoded dimmer bytes, per universe
-    /// slot: a fixture patched lamp by lamp has one dimmer byte for all its
-    /// records (the highest), which can flash though each record doesn't.
-    byte_safety: Vec<(usize, Vec<usize>, light_safety_engine::SafetyState)>,
+    /// The strobe ceiling again over the encoded bytes, per universe slot: a
+    /// fixture patched lamp by lamp has one dimmer byte for all its records
+    /// (the highest), which can flash though each record doesn't.
+    byte_safety: Vec<ByteSafety>,
     /// Where each head with movement limits is on the wire: what a
     /// crossfade leaves alone.
     limited: Vec<LimitedHead>,
@@ -792,36 +793,7 @@ impl ItemLights {
             .filter_map(|(universe, at)| Some((slot_of(universe)?, at)).filter(|_| at < CHANNELS))
             .collect();
         self.safety = Some((rules.clone(), state));
-        let mut dimmers: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
-        for (_, patched) in stage.table.iter() {
-            for (offset, attribute) in &patched.map.channels {
-                if *attribute != Attribute::Dimmer {
-                    continue;
-                }
-                for address in patched.addresses() {
-                    if let Some(slot) = self
-                        .frame
-                        .numbers
-                        .iter()
-                        .position(|n| *n == address.universe && address.universe != 0)
-                    {
-                        dimmers
-                            .entry(slot)
-                            .or_default()
-                            .push(usize::from(address.start_channel.saturating_sub(1).saturating_add(*offset)));
-                    }
-                }
-            }
-        }
-        self.byte_safety = dimmers
-            .into_iter()
-            .map(|(slot, mut at)| {
-                at.sort_unstable();
-                at.dedup();
-                let state = light_safety_engine::SafetyState::for_channels(at.len()).taking_back();
-                (slot, at, state)
-            })
-            .collect();
+        self.byte_safety = byte_safety(&stage.table, &self.frame.numbers);
         self
     }
 
@@ -1372,9 +1344,16 @@ impl ItemLights {
             }
         }
         if let Some((rules, _)) = self.safety.as_ref() {
-            for (slot, dimmers, state) in &mut self.byte_safety {
+            for ByteSafety {
+                slot,
+                dimmers,
+                lamps,
+                state,
+            } in &mut self.byte_safety
+            {
                 let seconds = shows.map_or(frame_seconds, |shows| state.showing(shows, rate, frame_seconds));
-                let held = light_safety_engine::clamp_dimmer_bytes(&mut frame.levels[*slot], dimmers, rules, state, seconds);
+                let lights = dimmers.iter().copied().zip(lamps.iter().map(Vec::as_slice));
+                let held = light_safety_engine::clamp_light_bytes(&mut frame.levels[*slot], lights, rules, state, seconds);
                 if let Some(shows) = shows {
                     state.showed(shows);
                 }
@@ -1383,6 +1362,54 @@ impl ItemLights {
         }
         &self.frame
     }
+}
+
+/// The strobe ceiling's memory over one universe's encoded bytes.
+#[derive(Clone)]
+struct ByteSafety {
+    /// Which of the frame's universes.
+    slot: usize,
+    /// Every dimmer's byte in it, sorted.
+    dimmers: Vec<usize>,
+    /// The bytes of the emitters under each, by lamp.
+    lamps: Vec<Vec<Vec<usize>>>,
+    /// Each dimmer's memory, by its place in `dimmers`.
+    state: light_safety_engine::SafetyState,
+}
+
+/// [`ByteSafety`] of every universe of `numbers` (0: none) with a dimmer of
+/// `table`'s in it.
+fn byte_safety(table: &dmx_encode::PatchTable, numbers: &[u16]) -> Vec<ByteSafety> {
+    let mut lights: BTreeMap<usize, BTreeMap<usize, Vec<Vec<usize>>>> = BTreeMap::new();
+    for (_, patched) in table.iter() {
+        let of = |wanted: fn(&Attribute) -> bool| {
+            let channels = patched.map.channels.iter();
+            channels.filter(move |(_, attribute)| wanted(attribute)).map(|(offset, _)| *offset)
+        };
+        for address in patched.addresses().filter(|address| address.universe != 0) {
+            let Some(slot) = numbers.iter().position(|n| *n == address.universe) else {
+                continue;
+            };
+            let byte = |offset| usize::from(address.start_channel.saturating_sub(1).saturating_add(offset));
+            let lamp: Vec<usize> = of(|attribute| matches!(attribute, Attribute::ColorAdd { .. })).map(byte).collect();
+            for dimmer in of(|attribute| *attribute == Attribute::Dimmer).map(byte) {
+                let lamps = lights.entry(slot).or_default().entry(dimmer).or_default();
+                if !lamp.is_empty() {
+                    lamps.push(lamp.clone());
+                }
+            }
+        }
+    }
+    let of_one = |(slot, lights): (usize, BTreeMap<usize, Vec<Vec<usize>>>)| {
+        let (dimmers, lamps): (Vec<_>, Vec<_>) = lights.into_iter().unzip();
+        ByteSafety {
+            slot,
+            state: light_safety_engine::SafetyState::for_channels(dimmers.len()).taking_back(),
+            dimmers,
+            lamps,
+        }
+    };
+    lights.into_iter().map(of_one).collect()
 }
 
 /// The heads `rules` keep out of a zone, and how fast each turns at most,
@@ -1515,14 +1542,15 @@ impl crate::tick::Evaluate for ItemLights {
         } else if self.state.silent {
             older.leave();
         }
-        for (slot, at, state) in &mut self.byte_safety {
-            let number = self.frame.numbers[*slot];
-            let Some((_, was, old)) = older.byte_safety.iter().find(|(slot, _, _)| older.frame.numbers[*slot] == number) else {
+        for new in &mut self.byte_safety {
+            let number = self.frame.numbers[new.slot];
+            let Some(old) = older.byte_safety.iter().find(|old| older.frame.numbers[old.slot] == number) else {
                 continue;
             };
-            state.carry_from(old, |i| {
-                let byte = at.get(usize::try_from(i).ok()?)?;
-                was.binary_search(byte).ok().and_then(|i| ChanId::try_from(i).ok())
+            let ByteSafety { dimmers, state, .. } = new;
+            state.carry_from(&old.state, |i| {
+                let byte = dimmers.get(usize::try_from(i).ok()?)?;
+                old.dimmers.binary_search(byte).ok().and_then(|i| ChanId::try_from(i).ok())
             });
         }
         self.state.overlay.goes_on_from(&older.state.overlay, older.state.clock());
@@ -1540,7 +1568,7 @@ impl crate::tick::Evaluate for ItemLights {
     /// A head turning at its movement limit's speed goes on turning while the
     /// transport stands still: its frames are the engine clock's.
     fn hand_on(&self) -> bool {
-        self.safety.as_ref().is_some_and(|(_, state)| state.moving())
+        self.safety.as_ref().is_some_and(|(_, state)| state.moving()) || self.byte_safety.iter().any(|bytes| bytes.state.moving())
     }
     fn safety(&self) -> light_safety_engine::SafetyReading {
         self.reading

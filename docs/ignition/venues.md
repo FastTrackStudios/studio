@@ -73,12 +73,19 @@ library's, followed by `resolve` and the reference, not yet by the engine:
 ## Strobe ceiling and safety
 
 A venue's `safety.json` sets `venue_ceiling_hz` and protected fixtures; the
-safety clamp applies it after everything else, on every frame. A look's
-Strobe step on a venue with a ceiling of 8 Hz plays at 8 Hz at most: its light,
-the dimmer and the colour together, so a colour that flickers to black counts
-too. A fixture's own shutter strobe is slowed to the ceiling where its profile
-gives the speed in hertz (a strobe range's `physical` span, or "1-20 Hz" in its
-meaning). Where it doesn't, the shutter is held open and the dimmer strobes the
+safety clamp applies it after everything else, on every frame. A venue that
+says no ceiling has none. A look's Strobe step on a venue with a ceiling of
+8 Hz plays at 8 Hz at most, and so does a Fill or any effect: what's counted is
+each fixture's light, the dimmer and the colour together, going down and up
+again by a tenth of full or more, so a colour that flickers to black counts
+too. "No strobes" (`light_safety.set_strobe` with `enabled: false`) opens the
+shutters that strobe and lets no light flash more than once a second; a
+ceiling below 1 is the same once a second. What a person does to all of the
+light at once after it (Black out, Stop groove's held light, the grand master,
+the on-stop rule's dark) isn't counted. A fixture's own
+shutter strobe is slowed to the ceiling where its profile gives the speed in
+hertz (a strobe range's `physical` span, or "1-20 Hz" in its meaning). Where it
+doesn't, the shutter is held open and the dimmer strobes the
 light at the ceiling; a fixture with nothing to dim is held open. A fixture's
 flashes by either count together, and the strip says "Strobe slowed to 3 Hz".
 (Wired.)
