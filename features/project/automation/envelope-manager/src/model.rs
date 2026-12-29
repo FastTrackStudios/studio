@@ -255,7 +255,7 @@ impl Found<'_> {
             }
         }
         for effect in mixer_view_model::fx_rows(self.project, owner) {
-            if let Some(parameters) = listed(effect.slot.0) {
+            if let Some(parameters) = listed(effect.slot) {
                 add(Holder::Slot(effect.slot.0), &effect.name, &parameters);
             }
         }

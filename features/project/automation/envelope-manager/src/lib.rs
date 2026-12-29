@@ -122,7 +122,7 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
                     // Typed here, never the window's keys.
                     onkeydown: move |event: KeyboardEvent| {
                         event.stop_propagation();
-                        if event.key() == Key::Escape {
+                        if event.key() == Key::Named(NamedKey::Escape) {
                             asked.write().words.clear();
                         }
                     },
