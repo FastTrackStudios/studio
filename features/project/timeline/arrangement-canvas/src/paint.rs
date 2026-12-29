@@ -425,8 +425,14 @@ fn paint_ride(
         camera.x_of(ride.points[start].0),
         y(ride.points.get(start).map_or(first, |point| point.1)),
     ));
+    let mut drawn = camera.x_of(ride.points[start].0);
     for (seconds, value) in &ride.points[start + 1..] {
-        line.line_to((camera.x_of(*seconds), y(*value)));
+        let x = camera.x_of(*seconds);
+        // A hand says more than the screen has pixels for.
+        if x - drawn >= 0.75 {
+            line.line_to((x, y(*value)));
+            drawn = x;
+        }
     }
     line.line_to((last, y(ride.held)));
     line.line_to((head, y(ride.held)));

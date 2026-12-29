@@ -2,6 +2,8 @@
 //! song. A control never automated has its lane from the first move, and the
 //! hand's own line is drawn over the curve it replaces.
 
+use std::rc::Rc;
+
 use automation::{Automation, AutomationAction, Envelope, EnvelopeId};
 use automation_writing::UnderWay;
 use project::ProjectState;
@@ -45,16 +47,36 @@ impl Riding {
         }
     }
 
-    /// The line of the ride on `address`, as its lane has it: (seconds, 0 to
-    /// 1 up the lane), and where it's held now.
+    /// Whether anything is being written.
     #[must_use]
-    pub fn line(&self, address: &parameters::Address) -> Option<(Vec<(f64, f64)>, f64)> {
-        let one = self.written().find(|one| one.address == *address)?;
-        let lane = |value: f64| crate::lane_value(address, value);
-        let points: Vec<_> = one.values.iter().map(|&(at, value)| (at, lane(value))).collect();
-        let held = one.held.map_or_else(|| points.last().map_or(0.0, |last| last.1), lane);
-        Some((points, held))
+    pub fn is_written(&self) -> bool {
+        self.written().next().is_some()
     }
+
+    /// The line of the ride on `address`, brought up to now, and where it's
+    /// held. Only what's new is worked out: a pass can be as long as the song.
+    pub fn line(&self, address: &parameters::Address, line: &mut Line) -> Option<f64> {
+        let one = self.written().find(|one| one.address == *address)?;
+        if line.pass != one.pass || line.points.len() > one.values.len() {
+            *line = Line {
+                pass: one.pass,
+                ..Line::default()
+            };
+        }
+        let lane = |value: f64| crate::lane_value(address, value);
+        let new = &one.values[line.points.len()..];
+        if !new.is_empty() {
+            Rc::make_mut(&mut line.points).extend(new.iter().map(|&(at, value)| (at, lane(value))));
+        }
+        Some(one.held.map_or_else(|| line.points.last().map_or(0.0, |last| last.1), lane))
+    }
+}
+
+/// A ride's line as its lane has it: (seconds, 0 to 1 up the lane).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Line {
+    pass: Option<u64>,
+    pub points: Rc<Vec<(f64, f64)>>,
 }
 
 impl Ridden {
@@ -156,8 +178,15 @@ mod tests {
         riding.under_way = vec![ridden(envelope.target.clone())];
         let lanes = riding.lanes();
         assert!(lanes.shown(&song).get(EnvelopeId(1)).is_some_and(|lane| lane.visible));
-        assert_eq!(riding.line(&envelope.target), Some((vec![(2.0, 0.8), (3.0, 0.4)], 0.4)));
-        riding.under_way[0].values.push((3.5, 0.6));
+        let mut line = Line::default();
+        assert_eq!(riding.line(&envelope.target, &mut line), Some(0.4));
+        assert_eq!(*line.points, [(2.0, 0.8), (3.0, 0.4)]);
+        riding.under_way[0].values.push((3.5, 1.0));
+        riding.line(&envelope.target, &mut line);
+        assert_eq!(*line.points, [(2.0, 0.8), (3.0, 0.4), (3.5, 0.8)], "what's new of it");
+        (riding.under_way[0].pass, riding.under_way[0].values) = (Some(2), vec![(9.0, 1.0)]);
+        riding.line(&envelope.target, &mut line);
+        assert_eq!(*line.points, [(9.0, 0.8)], "the next ride is another line");
         assert_eq!(riding.lanes(), lanes, "the same lanes as it goes on");
     }
 
