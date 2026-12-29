@@ -23,8 +23,12 @@ const PEN: f64 = 1.35;
 const BOX: f64 = 24.0;
 
 /// A small drawing.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum Icon {
+    /// A line an effect draws itself: its height over the icon, `u` from -1
+    /// to 1 across it, about 5 up and down.
+    #[expect(dead_code, reason = "for the effects that bring their own signs; the first one deletes this")]
+    Line(fn(f64) -> f64),
     /// A filter's response, by the EQ contract's shape.
     Shape(usize),
     /// Which part of the stereo image: both, left, right, middle, sides.
@@ -124,6 +128,7 @@ pub fn icon(b: &mut Builder<'_>, parent: NodeId, icon: Icon, (x, y): (f64, f64),
     let disc = |b: &mut Builder<'_>, d: String| b.add(holder, draw::path("body", 0.0, 0.0, BOX, BOX, d, draw::solid(colour)));
     let mut bodies = Vec::new();
     match icon {
+        Icon::Line(height) => line(b, drawn(height)),
         Icon::Shape(shape) => line(b, drawn(|u| response(shape, u))),
         Icon::Wave(wave) => line(b, drawn(|u| 6.0 * shaped(wave, (u + 1.0) * std::f64::consts::PI))),
         Icon::Left => line(b, format!("M {} {} L {} {c} L {} {}", c + 1.9, c - 4.4, c - 2.2, c + 1.9, c + 4.4)),
@@ -132,7 +137,7 @@ pub fn icon(b: &mut Builder<'_>, parent: NodeId, icon: Icon, (x, y): (f64, f64),
         Icon::More => line(b, format!("M 6 {} H 18 M 6 {c} H 14 M 6 {} H 18", c - 4.5, c + 4.5)),
         Icon::Undo | Icon::Redo => {
             // An arrow back over its own turn; redo is its mirror image.
-            let (way, sweep) = if icon == Icon::Undo { (1.0, 1) } else { (-1.0, 0) };
+            let (way, sweep) = if matches!(icon, Icon::Undo) { (1.0, 1) } else { (-1.0, 0) };
             let at = |x: f64, y: f64| format!("{:.2} {:.2}", c + way * x, c + y);
             line(
                 b,
@@ -644,7 +649,13 @@ pub enum Face {
 /// Something that acts when it is pressed, only its icon.
 pub fn act(b: &mut Builder<'_>, parent: NodeId, name: &str, sign: Icon, (x, y): (f64, f64), commands: Vec<Command>) -> NodeId {
     let root = b.add(parent, draw::frame(name, x - 15.0, y - 13.0, 30.0, 26.0));
-    icon(b, root, sign, (15.0, 13.0), if sign == Icon::DynamicOn { WHITE } else { DIM });
+    icon(
+        b,
+        root,
+        sign,
+        (15.0, 13.0),
+        if matches!(sign, Icon::DynamicOn) { WHITE } else { DIM },
+    );
     let control = Control::new(ControlKind::Button { mode: ButtonMode::Trigger }).interacting(Interact {
         press: commands,
         ..Interact::default()

@@ -14,7 +14,7 @@ use crate::Drawn;
 use crate::eclipse::{self, Ground, at, number, set};
 use crate::eclipse_comp::LOOK;
 
-const W: f64 = 94.0;
+pub(crate) const W: f64 = 94.0;
 const H: f64 = 96.0;
 /// What the picture shows of the music, Hz.
 const LOW: f64 = 20.0;
@@ -25,7 +25,7 @@ const HISTORY: f64 = 7.2;
 const SHOWN: f64 = 1.8;
 
 /// A picture for a strip, drawn by `inside` in a rounded window `tall` high.
-fn small(
+pub(crate) fn small(
     name: &str,
     id: &str,
     tall: f64,
