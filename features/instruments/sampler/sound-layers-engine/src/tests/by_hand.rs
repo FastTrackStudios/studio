@@ -2,7 +2,8 @@
 
 use std::sync::{Arc, mpsc};
 
-use sound_layers::{Articulation, Sound};
+use note_range::Span;
+use sound_layers::{Articulation, LayerChange, Sound};
 
 use super::follower::{Gate, text, told};
 use super::support::*;
@@ -11,15 +12,29 @@ use crate::{Follower, Why, articulations, shelf::sounds_in};
 #[test]
 fn a_key_struck_by_hand_sounds_as_the_same_note_would() {
     let packs = Packs::new();
-    let drum = drum_of(&["thud", "crack"]);
-    let mut player = packs.player();
-    player.play(&drum);
-    player.controller.strike(HEAD, 100);
-    let mut by_note = packs.player();
-    by_note.play(&drum);
-    let heard = player.main(LONG, &[]);
-    assert!(peak(&heard) > 0.1);
-    assert_eq!(heard, by_note.main(LONG, &[strike(0, HEAD, 100)]));
+    let from = |low, high| {
+        LayerChange::Strengths(Span {
+            low,
+            full_low: low,
+            full_high: high,
+            high,
+        })
+    };
+    // Soft it is one sound, hard another.
+    let drum = set(&drum_of(&["thud", "crack"]), FIRST, from(0, 60));
+    let drum = set(&drum, SECOND, from(61, 127));
+    let [soft, hard] = [40, 100].map(|velocity| {
+        let mut player = packs.player();
+        player.play(&drum);
+        player.controller.strike(HEAD, velocity);
+        let mut by_note = packs.player();
+        by_note.play(&drum);
+        let heard = player.main(LONG, &[]);
+        assert!(peak(&heard) > 0.1);
+        assert_eq!(heard, by_note.main(LONG, &[strike(0, HEAD, velocity)]));
+        heard
+    });
+    assert_ne!(soft, hard);
 }
 
 #[test]
@@ -102,6 +117,12 @@ fn a_pack_says_what_it_can_play() {
     assert_eq!(
         articulations(&path),
         Ok(vec![articulation("Half", HEAD), articulation("Edge", RIM)])
+    );
+    // Two on one key are two, whatever they share.
+    let path = packs.path("both.signalpack").display().to_string();
+    assert_eq!(
+        articulations(&path),
+        Ok(vec![articulation("Open", HEAD), articulation("Shut", HEAD)])
     );
     assert_eq!(articulations("/no/such"), Err(Why::NoSuchPack { pack: "/no/such".into() }));
 }

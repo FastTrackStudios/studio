@@ -212,7 +212,8 @@ fn a_press_on_a_drum_strikes_it_and_chooses_it() {
     // Higher up it's softer. Nothing of this is an edit.
     let now = screen.later();
     screen.window.down((low.0, top + height * 0.2), now);
-    assert!(screen.app.struck.borrow()[1].1 < 60);
+    let softer = screen.app.struck.borrow()[1].1;
+    assert!((40..60).contains(&softer), "{softer}");
     assert_eq!(screen.kept(), 0);
 }
 
