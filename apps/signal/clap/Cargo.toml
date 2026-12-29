@@ -25,7 +25,9 @@ sampler-dsp.workspace = true
 clap-extensions.workspace = true
 # The rig: Signal's chains (data) and their blocks (DSP).
 signal.workspace = true
-signal-dsp = { workspace = true, features = ["disk"] }
+signal-dsp.workspace = true
+# Where a block's files are.
+studio-utils.workspace = true
 serde_json.workspace = true
 # The editor: dioxus in nice-plug's window, on the family's frame.
 nice-plug-dioxus.workspace = true

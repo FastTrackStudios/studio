@@ -3,11 +3,14 @@
 //! Every button carries its words in `title`, and Blitz draws none of them.
 //! One [`Tips`] in a window's root reads the `title` under the pointer and
 //! draws it, and lights whatever button the pointer is over. No button needs
-//! more than its `title`.
+//! more than its `title`. One surface that takes the presses of many things
+//! drawn under it is marked `data-tips`: a child of it carries the `title` of
+//! the one the pointer is on, and in `data-tip-at` where in the surface that
+//! is. It says nothing of one that was pressed; only the surface knows which.
 
 use std::time::Duration;
 
-use blitz_dom::{BaseDocument, LocalName, NodeId};
+use blitz_dom::{BaseDocument, LocalName, Node, NodeId};
 use dioxus::prelude::*;
 use dioxus_native_dom::NodeHandle;
 
@@ -56,7 +59,8 @@ impl Rest {
             (None, None) => true,
             (Some(_), None) | (None, Some(_)) => false,
         };
-        let moved_on = self.shown && self.on.as_ref().map(|was| was.node) != now.as_ref().map(|is| is.node);
+        let what = |named: &Option<Named>| named.as_ref().map(|is| (is.node, is.says.clone()));
+        let moved_on = self.shown && what(&self.on) != what(&now);
         self.rested = match (same, moved_on) {
             (true, _) => self.rested.saturating_add(LOOK_MS),
             (false, true) => REST_MS,
@@ -85,22 +89,49 @@ fn place([x, y, w, h]: [f32; 4], (width, height): (f32, f32)) -> String {
     across + &down
 }
 
-/// The nearest node over or at the pointer with a `title`, and whether the
-/// last press was in it.
+/// The nearest node over or at the pointer with something to say, and
+/// whether the last press was in it.
 fn under_the_pointer(doc: &BaseDocument) -> Option<(Named, bool)> {
-    let title = LocalName::from("title");
     let chain = doc.node_chain(doc.hovered_node_id()?);
-    let (node, says) = chain.into_iter().find_map(|id| {
-        let says = doc.get_node(id)?.attr(title.clone())?.trim();
-        (!says.is_empty()).then(|| (id, says.to_owned()))
+    let (node, says, part) = chain.into_iter().find_map(|id| {
+        let node = doc.get_node(id)?;
+        if let Some(says) = title_of(node) {
+            return Some((id, says, None));
+        }
+        node.attr(LocalName::from("data-tips"))?;
+        node.children.iter().find_map(|child| {
+            let child = doc.get_node(*child)?;
+            let part = part_of(child.attr(LocalName::from("data-tip-at"))?)?;
+            Some((id, title_of(child)?, Some(part)))
+        })
     })?;
     let found = doc.get_node(node)?;
     let (at, size) = (found.absolute_position(0.0, 0.0), found.final_layout().size);
-    let pressed = doc
-        .get_mousedown_node_id()
-        .is_some_and(|press| doc.node_chain(press).contains(&node));
-    let at = [at.x, at.y, size.width, size.height];
+    let pressed = part.is_none()
+        && doc
+            .get_mousedown_node_id()
+            .is_some_and(|press| doc.node_chain(press).contains(&node));
+    let [x, y, width, height] = part.unwrap_or([0.0, 0.0, size.width, size.height]);
+    let at = [at.x + x, at.y + y, width, height];
     Some((Named { node, says, at }, pressed))
+}
+
+/// The words of the tip a pointer resting where it is gets.
+#[cfg(test)]
+pub(crate) fn tip_in(doc: &BaseDocument) -> Option<String> {
+    under_the_pointer(doc).filter(|(_, pressed)| !pressed).map(|(named, _)| named.says)
+}
+
+/// What a node's `title` says, when it says something.
+fn title_of(node: &Node) -> Option<String> {
+    let says = node.attr(LocalName::from("title"))?.trim();
+    (!says.is_empty()).then(|| says.to_owned())
+}
+
+/// A `data-tip-at`: `left top width height`, px from the element's corner.
+fn part_of(said: &str) -> Option<[f32; 4]> {
+    let mut numbers = said.split_whitespace().map(|number| number.parse().ok());
+    Some([numbers.next()??, numbers.next()??, numbers.next()??, numbers.next()??])
 }
 
 /// The window's tips. One in each window's root, over everything.
@@ -196,6 +227,29 @@ mod tests {
             ..is
         });
         assert_eq!(rest.look(scrolled, false), None);
+    }
+
+    #[test]
+    fn a_surface_says_where_in_itself_the_thing_is() {
+        assert_eq!(part_of("86 20 86 20"), Some([86.0, 20.0, 86.0, 20.0]));
+        assert_eq!(part_of("86 20"), None);
+        assert_eq!(part_of(""), None);
+        let mut rest = Rest::default();
+        let row = |says: &str, y: f32| {
+            Some(Named {
+                node: NodeId::from_u64(1),
+                says: says.into(),
+                at: [0.0, y, 86.0, 20.0],
+            })
+        };
+        for _ in 0..=REST_MS / LOOK_MS {
+            rest.look(row("EQ", 0.0), false);
+        }
+        assert_eq!(
+            rest.look(row("Comp", 20.0), false),
+            row("Comp", 20.0).as_ref(),
+            "the next row's at once"
+        );
     }
 
     #[component]

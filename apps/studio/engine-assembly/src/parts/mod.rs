@@ -7,6 +7,7 @@ pub(crate) mod by_hand;
 pub(crate) mod chart_piano;
 pub(crate) mod devices;
 pub(crate) mod footswitch;
+pub(crate) mod free_pages;
 pub(crate) mod gain_staging;
 pub(crate) mod health;
 pub(crate) mod hosting;

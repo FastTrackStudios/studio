@@ -199,6 +199,10 @@
 .st-master { flex: none; padding: 8px 12px 0; }
 .st-master .st-fader { background: var(--surface-2); }
 .st .st-up { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 12px; font-size: 19px; font-weight: 700; color: var(--accent-hover); }
+/* One effect beside another page: closed at its corner. */
+.st.alone { --st-foot: 0px; }
+.st.alone .st-in-head { margin-top: 8px; padding-right: 60px; }
+.st.alone .shut { position: absolute; top: 8px; right: 8px; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
 
 /* The arrangement: lanes to move through, the names pinned. */
 .st-arr { flex: 1 1 0; min-height: 0; position: relative; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; scrollbar-width: none; border-top: 1px solid var(--rule-soft); }

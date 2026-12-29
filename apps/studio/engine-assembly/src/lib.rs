@@ -259,6 +259,10 @@ pub struct Config {
     /// and what its tuned takes were heard to be. `false`: playing a song
     /// writes nothing near it.
     pub keep_beside_media: bool,
+    /// Another app on this computer has the song open and plays its sound:
+    /// this engine runs its lights in time with it, and neither loads nor
+    /// makes anything of its sound (no media, no effect, no plug-in).
+    pub heard_beside: bool,
 }
 
 impl Default for Config {
@@ -283,6 +287,7 @@ impl Default for Config {
             transport: None,
             prepare_set: true,
             keep_beside_media: true,
+            heard_beside: false,
         }
     }
 }
@@ -355,6 +360,8 @@ pub struct Engine {
     /// What opening a session is doing right now (`loading`'s progress):
     /// what the splash, a window's in-place view and an agent read.
     pub loading: load_feed::Feed,
+    /// Gives back the memory a song left behind.
+    free_pages: Arc<parts::free_pages::FreePages>,
     /// The same store, as itself: what its reader holds.
     streamed: Arc<Traced<media_store::FileStore>>,
     /// The app's video, once registered ([`Engine::register_video`]): the
@@ -1023,6 +1030,7 @@ fn start_shared(
         hearing_now: hearing_now.clone(),
         compared: reference_compare::Compared::default(),
         compared_now: compared_now.clone(),
+        heard_beside: config.heard_beside,
         heard: None,
         chart_piano: None,
         checked: std::collections::HashMap::new(),
@@ -1236,6 +1244,17 @@ fn start_shared(
         config,
         live: true,
     });
+    let free_pages = parts::free_pages::FreePages::new(
+        {
+            let (busy, transport) = (mixdown.device_busy.clone(), transport.clone());
+            // Asked to play is as good as playing.
+            move || !transport.sent().playing && !transport.state().playing && !busy()
+        },
+        {
+            let feed = feed.clone();
+            move || feed.loading()
+        },
+    );
     let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
     let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
     let live_taps = Arc::new(taps::EngineTaps {
@@ -1348,6 +1367,7 @@ fn start_shared(
         leaving,
         media,
         loading: feed,
+        free_pages,
         streamed,
         video: std::sync::RwLock::new(None),
         no_video: Arc::new(video::FramePool::new(1, 1, 1)),
