@@ -6,6 +6,7 @@ use super::common::Room;
 use super::strip_lists::shown_over;
 use super::toolbars::drawn::click;
 
+use dioxus::prelude::ReadableExt;
 use headless_window::Headless;
 use project::ProjectState;
 use timeline_view::PointerInput;
