@@ -47,8 +47,10 @@ fn options(root: &Path) -> Options {
     }
 }
 
-/// A song with a track and its item, saved in `folder`.
-fn song(folder: &Path) {
+/// A song with a track and its item, and what `more` adds to it, saved in
+/// `folder`.
+fn song(folder: &Path, more: impl FnOnce(&project::ProjectState) -> Vec<project::ProjectAction>) {
+    std::fs::create_dir_all(folder.parent().expect("the songs' folder")).expect("made");
     let engine = super::common::engine();
     engine.new_session(folder).expect("a song");
     let track = track::TrackId(1);
@@ -61,6 +63,10 @@ fn song(folder: &Path) {
         }),
     ];
     engine.project.execute_all(steps.to_vec()).expect("its parts");
+    let more = more(&engine.project.state());
+    if !more.is_empty() {
+        engine.project.execute_all(more).expect("the rest of it");
+    }
     engine.save().expect("saved");
     engine.finish();
 }
@@ -105,8 +111,7 @@ fn press(harness: &mut Harness, selector: &str) {
 fn a_song_opened_in_ignition_is_shown_neither_played_nor_changed() {
     let root = tempfile::tempdir().expect("a folder");
     let folder = root.path().join("Songs").join("Steady Ground");
-    std::fs::create_dir_all(folder.parent().expect("the songs' folder")).expect("made");
-    song(&folder);
+    song(&folder, |_| Vec::new());
     let mut harness = Harness::open(&folder, options(root.path())).expect("the song opens");
     let (before, files) = (harness.engine.project.state(), on_disk(&folder));
     assert_eq!(harness.engine.song_saved(), Some(true), "as its file says");
@@ -148,4 +153,109 @@ fn with_no_song_realtime_makes_its_own_show_and_runs_it() {
         "something that plays its lights"
     );
     assert!(has(&harness, "[data-home-noset]"), "and the way to a setlist");
+}
+
+/// The first lights of `song`, with a clip that holds every level of its
+/// desk up in its first colour, from the start to its end.
+fn lit(song: &project::ProjectState) -> Vec<project::ProjectAction> {
+    use lighting_item::{Clip, ClipContent, ClipId, Edit, LaneId, LightingItem};
+    use playback::Family;
+    let steps = crate::lights_busk::first_lights(song).expect("a song's first lights");
+    let mut steps: Vec<_> = steps.iter().filter_map(actions::Action::project).collect();
+    let with = song.apply_all(&steps).expect("they're allowed");
+    let lights = with
+        .items
+        .all()
+        .iter()
+        .find(|item| item.kind == lighting_item::KIND)
+        .expect("their item");
+    let mut item = LightingItem::default();
+    let columns = with
+        .show
+        .desk
+        .columns
+        .iter()
+        .filter(|c| matches!(c.family, Family::Intensity | Family::Colour));
+    for (n, column) in (1_u32..).zip(columns) {
+        let entry = match column.family {
+            Family::Intensity => "Full".to_owned(),
+            _ => column.entries.first().expect("a colour").name.clone(),
+        };
+        let lane = LaneId(n);
+        let edits = [
+            Edit::AddLane {
+                lane,
+                name: column.name.clone(),
+                index: 99,
+            },
+            Edit::SetLaneColumn {
+                lane,
+                column: Some(column.id),
+            },
+            Edit::AddClip {
+                clip: Clip::new(ClipId(n), lane, 0.0, 64.0, ClipContent::Press { entry }),
+            },
+        ];
+        item = edits.iter().fold(item, |item, edit| item.apply(edit).expect("the clip fits"));
+    }
+    let (id, track, length) = (lights.id, lights.track, lights.length);
+    steps.push(item::ItemAction::RemoveItem { id }.into());
+    steps.push(
+        item::ItemAction::AddItem {
+            item: item.item(id, track, 0.0, length),
+        }
+        .into(),
+    );
+    steps
+}
+
+/// How bright the brightest fixture is, as what goes out to the rig has it.
+fn brightest(harness: &Harness) -> f32 {
+    let Some(lights) = harness.engine.lights() else { return 0.0 };
+    let project = harness.engine.project.state();
+    let rig = show_import::pairing::rig(&project);
+    let picture = stage_picture::picture(&rig.patch, &rig.fixtures, |n| lights.universe(n));
+    picture.fixtures.iter().map(|fixture| fixture.intensity).fold(0.0, f32::max)
+}
+
+#[test]
+fn a_songs_own_lights_play_to_its_rig() {
+    let root = tempfile::tempdir().expect("a folder");
+    let folder = root.path().join("Songs").join("Lit Ground");
+    song(&folder, lit);
+    let mut harness = Harness::open(&folder, options(root.path())).expect("the song opens");
+    let before = harness.engine.project.state();
+    harness.join("Desk").expect("the window");
+    until(&mut harness, "its stage", |harness| has(harness, "[data-home-stage=realtime]"));
+    assert!(!has(&harness, "[data-song-lights]"), "it has lights: none are offered");
+    press(&mut harness, "[data-home-press=play-song]");
+    until(&mut harness, "its lights", |harness| brightest(harness) > 0.9);
+    assert_eq!(harness.engine.project.state(), before, "played as they are");
+}
+
+#[test]
+fn a_songs_first_lights_are_one_edit_that_undo_takes_back() {
+    let root = tempfile::tempdir().expect("a folder");
+    let folder = root.path().join("Songs").join("Dark Ground");
+    song(&folder, |_| Vec::new());
+    let mut harness = Harness::open(&folder, options(root.path())).expect("the song opens");
+    let before = harness.engine.project.state();
+    harness.join("Desk").expect("the window");
+    until(&mut harness, "the way to them", |harness| has(harness, "[data-song-lights-add]"));
+    press(&mut harness, "[data-song-lights-add]");
+    let lit = |harness: &Harness| crate::lights_busk::has_lights(&harness.engine.project.state());
+    until(&mut harness, "the song's lights", lit);
+
+    let song = harness.engine.project.state();
+    assert!(show_import::pairing::venue_of(&song).is_some() && !song.show.desk.columns.is_empty());
+    assert_eq!(song.tracks.len(), before.tracks.len() + 1, "one track more");
+    assert!((song.end() - before.end()).abs() < f64::EPSILON, "and no longer than it was");
+    assert!(!harness.engine.transport.state().playing, "still not played");
+    until(&mut harness, "its stage", |harness| has(harness, "[data-home-stage=realtime]"));
+
+    harness
+        .run("Desk", serde_json::json!({ "action": "history.undo" }))
+        .expect("undone");
+    until(&mut harness, "the song without them", |harness| !lit(harness));
+    assert_eq!(harness.engine.project.state(), before, "all of it, at once");
 }

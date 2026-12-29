@@ -1266,6 +1266,7 @@ pub fn LauncherPanel() -> Element {
         // What the stage is, in words: the paired venue's name.
         let venue = id.is_some().then(|| realtime_venue_name(&project));
         let no_set = song.is_none().then(|| rsx! { launcher_view::NoSetPanel {} });
+        let unlit = song.is_some() && !crate::lights_busk::has_lights(&project);
         rsx! {
             if here && makes_its_own_show(at.read().app, shown.as_ref(), song.is_some()) {
                 RealtimeDefaults {}
@@ -1278,8 +1279,11 @@ pub fn LauncherPanel() -> Element {
                         div { "data-home-stage": "realtime", style: "position:absolute; inset:0;",
                             crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
                         }
-                    } else {
+                    } else if !unlit {
                         div { class: "gn-no-stage", "data-home-stage": "none", "No venue" }
+                    }
+                    if unlit {
+                        crate::lights_busk::AddLights {}
                     }
                 },
                 venue,

@@ -68,7 +68,7 @@ pub use parts::import_export::song_name;
 pub use parts::in_place::OnceInPlace;
 pub(crate) use parts::leaving::Windows;
 pub use parts::leaving::{ANOTHER_SONG_IN_IT, CAME_LATE, NOT_IN_THE_SONG, NOT_OF_THE_SONG, NOT_THERE_IN_TIME, Unkept, UntitledHome};
-pub use parts::lighting::LightingHold;
+pub use parts::lighting::{LightingHold, desk_steps, venue_steps};
 pub use parts::media::{kinds, kinds_with};
 pub use parts::media_finding::relinked;
 pub(crate) use parts::midi::MidiHost;
