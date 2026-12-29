@@ -3,6 +3,7 @@
 //! put away, only what plays there, never a hidden take.
 
 use std::cell::RefCell;
+use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use comping::{Choice, Comping, LaneId};
@@ -12,6 +13,39 @@ use timeline::{Range, Timeline};
 use track::TrackId;
 
 use super::{lane_band, lane_stack};
+
+/// Where an item lies among those over each other on its row: what's drawn
+/// on top, and so what the pointer takes. The clips heard are over the muted
+/// ones (a print kept under its takes), then the later start is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Depth {
+    /// In its own take lane's band, over what's drawn the row's whole height.
+    pub in_band: bool,
+    pub muted: bool,
+    /// Seconds.
+    pub start: f64,
+}
+
+impl Depth {
+    /// `item`'s, on a row whose take lanes are put away.
+    #[must_use]
+    pub fn of(item: &Item) -> Depth {
+        Depth {
+            in_band: false,
+            muted: item.muted,
+            start: item.position,
+        }
+    }
+
+    /// `Greater`: over `other`.
+    #[must_use]
+    pub fn against(self, other: Depth) -> Ordering {
+        self.in_band
+            .cmp(&other.in_band)
+            .then(other.muted.cmp(&self.muted))
+            .then(self.start.total_cmp(&other.start))
+    }
+}
 
 /// The tracks' lanes, each read once.
 pub struct TakeLanes<'a> {

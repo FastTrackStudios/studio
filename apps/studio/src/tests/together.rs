@@ -506,6 +506,76 @@ fn a_fingers_drag_is_heard_as_it_goes_and_is_one_undo() {
     assert_eq!(gain_in(&cody.borrow().project()), 0.5);
 }
 
+/// Every step in a window is listed with who made it: yours, a finger's
+/// drag as one, an agent's batch as one, each undone in turn; and the
+/// engine's history lists them for whoever asks it.
+#[test]
+fn every_step_says_what_it_did_and_who_made_it() {
+    use history::HistoryStore as _;
+
+    use crate::steps::By;
+    use crate::studio::Source;
+    let mut room = room(0);
+    let ann = room.join(1, "Ann");
+    ann.borrow_mut().set_recorder(room.engine.clone());
+    room.pump();
+    let listed = || {
+        let studio = ann.borrow();
+        let lines = studio.steps().iter();
+        lines.map(|line| (line.by, line.words.clone(), line.undone)).collect::<Vec<_>>()
+    };
+    assert_eq!(listed(), [], "opening the song is no step");
+    let gain_to = |track: u64, gain: f64| {
+        let id = StripId::Track(TrackId(track));
+        run(&ann, MixerAction::SetVolume { id, gain }).expect("the fader moves");
+    };
+    ann.borrow_mut().drag(true);
+    gain_to(1, 0.7);
+    gain_to(1, 0.5);
+    ann.borrow_mut().drag(false);
+    let mine = (By::You, "Drums: volume 0.0 \u{2192} -6.0 dB".to_owned(), false);
+    assert_eq!(listed(), [mine.clone()], "a drag is one step");
+
+    ann.borrow().source.set(Source::Socket);
+    let step = |action| run(&ann, action).expect("a step");
+    step(history::HistoryAction::BeginHistoryStep {
+        name: "Balance".into(),
+        timeout_s: None,
+    });
+    gain_to(1, 1.0);
+    gain_to(2, 0.5);
+    step(history::HistoryAction::EndHistoryStep {
+        name: "Balance".into(),
+        unfinished: false,
+        discard_if_exclusive: false,
+    });
+    ann.borrow().source.set(Source::Window);
+    let words = "Drums: volume -6.0 \u{2192} 0.0 dB, Bass: volume 0.0 \u{2192} -6.0 dB";
+    assert_eq!(
+        listed(),
+        [mine.clone(), (By::Agent, words.to_owned(), false)],
+        "its batch is one step"
+    );
+    run(&ann, HistoryAction::Undo).expect("the agent's step");
+    assert_eq!(listed(), [mine, (By::Agent, words.to_owned(), true)]);
+
+    room.pump();
+    let asked = || {
+        let query = history::HistoryQuery::ListHistory { offset: 0, limit: None };
+        room.engine.history.answer(query)
+    };
+    let labels = |answer: history::HistoryAnswer| match answer {
+        history::HistoryAnswer::History(moments) => moments.moments.len(),
+        other => panic!("{other:?}"),
+    };
+    // Told on a thread of its own.
+    let told = (0..500).any(|_| {
+        std::thread::park_timeout(std::time::Duration::from_millis(10));
+        labels(asked()) >= 3
+    });
+    assert!(told, "the engine's history has all three: {:?}", asked());
+}
+
 /// An agent's step open in a window: another client's isn't begun over it,
 /// nor does ending that one end it, and left open it ends by itself, so a
 /// person's next undo takes back their own edit and no more.

@@ -3,9 +3,12 @@
 //! old Studio's files load, and a file that doesn't read is a problem
 //! beside everything that does.
 
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
-use crate::{FolderStore, Folders, OLD_KEPT};
+use crate::{FolderStore, Folders, OLD_KEPT, files::Disk};
 use people::{Person, Team, TeamId};
 use setlist::{Availability, NotHere, Piece, SetlistAction, SetlistId, SetlistStore};
 use song::{LibraryAction, Song, SongId};
@@ -164,6 +167,39 @@ fn a_session_folder_with_no_song_file_is_a_song() {
         id: SongId("drive-to-la-jt".into()),
     });
     assert!(matches!(refused, Err(setlist::SetlistError::Files { .. })), "{refused:?}");
+}
+
+#[test]
+fn songs_with_a_folder_for_each_of_their_sessions_are_all_in_the_library_by_name() {
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir_all(root.path().join("Setlists")).unwrap();
+    for song in ["shore", "the river "] {
+        let folder = root.path().join("Songs/The album").join(song);
+        fs::create_dir_all(folder.join("Mix")).unwrap();
+        fs::write(folder.join("Mix").join(format!("{song}.session")), "version 1\n").unwrap();
+        session_in(&folder.join("Album"));
+    }
+    // The owner's own name for a file is the song's, its folder still its id.
+    let jt = root.path().join("Songs/Drive To LA - JT");
+    fs::create_dir_all(&jt).unwrap();
+    fs::write(jt.join("Drive.session"), "version 1\n").unwrap();
+    let store = store(root.path());
+    let library = store.library();
+    let listed: Vec<(&str, &str, &str)> = library
+        .songs()
+        .map(|placed| (placed.song.id.0.as_str(), placed.song.title.as_str(), placed.folder.as_str()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("album", "shore · Album", "The album/shore/Album"),
+            ("drive-to-la-jt", "Drive", "Drive To LA - JT"),
+            ("shore", "Shore", "The album/shore/Mix"),
+            ("the-river", "The river", "The album/the river /Mix"),
+            ("the-river-album", "the river · Album", "The album/the river /Album"),
+        ]
+    );
+    assert!(store.problems().is_empty(), "{:?}", store.problems());
 }
 
 #[test]
@@ -527,4 +563,96 @@ fn a_revision_in_the_wrong_place_is_a_problem() {
     let problems = store.problems();
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert_eq!(store.setlists().revisions(&SetlistId("recital".into())).len(), 1);
+}
+
+/// The disk, counting the folders read.
+#[derive(Default)]
+struct Counting(std::sync::atomic::AtomicUsize);
+
+impl Counting {
+    fn read_since(&self) -> usize {
+        self.0.swap(0, std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+impl text_files::Files for Counting {
+    fn entries(&self, folder: &Path) -> std::io::Result<Vec<PathBuf>> {
+        Disk.entries(folder)
+    }
+    fn listed(&self, folder: &Path) -> std::io::Result<Vec<(PathBuf, Option<bool>)>> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Disk.listed(folder)
+    }
+    fn changed(&self, folder: &Path) -> Option<std::time::SystemTime> {
+        Disk.changed(folder)
+    }
+    fn is_file(&self, path: &Path) -> bool {
+        Disk.is_file(path)
+    }
+    fn is_dir(&self, path: &Path) -> bool {
+        Disk.is_dir(path)
+    }
+    fn read(&self, path: &Path) -> std::io::Result<String> {
+        Disk.read(path)
+    }
+    fn write(&self, path: &Path, text: &str) -> std::io::Result<()> {
+        Disk.write(path, text)
+    }
+    fn remove(&self, path: &Path) -> std::io::Result<()> {
+        Disk.remove(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        Disk.rename(from, to)
+    }
+    fn copy(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        Disk.copy(from, to)
+    }
+    fn remove_empty_folder(&self, folder: &Path) {
+        Disk.remove_empty_folder(folder);
+    }
+}
+
+/// One press in a setlist reads the songs three times, and a songs folder
+/// holds a hundred thousand files: the window stood still for seconds.
+#[test]
+fn a_folder_is_read_again_only_once_something_in_it_came_or_went() {
+    let root = tempfile::tempdir().unwrap();
+    let songs = root.path().join("Songs");
+    session_in(&songs.join("Shore"));
+    session_in(&songs.join("Band/River"));
+    fs::create_dir_all(songs.join("Band/Media")).unwrap();
+    fs::write(songs.join("Band/Media/take.wav"), "").unwrap();
+    // As they are an hour later.
+    let settle = |folder: &str| {
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        fs::File::open(songs.join(folder)).unwrap().set_modified(hour_ago).unwrap();
+    };
+    for folder in ["", "Shore", "Band", "Band/River", "Band/Media"] {
+        settle(folder);
+    }
+    let folders = Folders {
+        songs: songs.clone(),
+        setlists: root.path().join("Setlists"),
+    };
+    let store = FolderStore::over(folders, Counting::default());
+    let titles = || {
+        let library = store.library();
+        let mut titles: Vec<String> = library.songs().map(|placed| placed.song.title.clone()).collect();
+        titles.sort();
+        titles
+    };
+    assert_eq!(titles(), ["River", "Shore"]);
+    assert_eq!(store.files().read_since(), 5);
+    assert_eq!(titles(), ["River", "Shore"]);
+    assert_eq!(store.files().read_since(), 0, "nothing changed");
+
+    session_in(&songs.join("Band/Lake"));
+    assert_eq!(titles(), ["Lake", "River", "Shore"], "a song put there is found at once");
+    settle("Band");
+    settle("Band/Lake");
+    assert_eq!(titles(), ["Lake", "River", "Shore"]);
+    store.files().read_since();
+    fs::remove_dir_all(songs.join("Shore")).unwrap();
+    assert_eq!(titles(), ["Lake", "River"], "so is one taken away");
+    assert_eq!(store.files().read_since(), 1, "the folder that changed");
 }

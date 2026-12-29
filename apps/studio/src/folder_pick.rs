@@ -99,6 +99,8 @@ pub fn folders_in(dir: &Path) -> Vec<String> {
 pub fn FolderPickHere() -> Element {
     let screen: Screen = use_context();
     let picking = screen.picking;
+    // What was typed in the path and isn't on this computer.
+    let mut unknown = use_signal(|| None::<String>);
     // The disk read as the folder changes, not on every render.
     let listed = use_memo(move || picking().map(|pick| folders_in(&pick.at)).unwrap_or_default());
     let projects = use_memo(move || match picking() {
@@ -118,8 +120,9 @@ pub fn FolderPickHere() -> Element {
             back.call(());
         }
     };
-    let go = move |at: PathBuf| {
+    let mut go = move |at: PathBuf| {
         let mut picking = picking;
+        unknown.set(None);
         if let Some(pick) = picking.write().as_mut() {
             pick.at = at;
         }
@@ -146,6 +149,7 @@ pub fn FolderPickHere() -> Element {
     };
     let opening = matches!(pick.what, For::OpenProject);
     let chosen = screen.clone();
+    let opened = screen.clone();
     let songs = screen
         .platform
         .home
@@ -167,8 +171,10 @@ pub fn FolderPickHere() -> Element {
                         border-radius:12px; background:{GROUND}; color:{INK}; overflow:hidden;",
                 tabindex: "0",
                 onmounted: move |event: MountedEvent| async move {
-                    // A host that can't focus leaves its keys to the first click.
-                    let _ = event.set_focus(true).await;
+                    if !opening {
+                        // A host that can't focus leaves its keys to the first click.
+                        let _ = event.set_focus(true).await;
+                    }
                 },
                 onclick: move |event| event.stop_propagation(),
                 // Typed here, a key is the field's, never the window's
@@ -197,7 +203,16 @@ pub fn FolderPickHere() -> Element {
                     if opening && let Some(songs) = songs {
                         button { style:"background:{RIM};color:{INK};padding:8px;cursor:pointer;", onclick:move |_|go(songs.clone()),"Songs" }
                     }
-                    PathField { at, opening, ongo: move |typed: String| go(PathBuf::from(typed)) }
+                    PathField {
+                        at,
+                        opening,
+                        unknown,
+                        ongo: move |typed: PathBuf| go(typed),
+                        onopen: move |typed: PathBuf| {
+                            close();
+                            opened.folder_picked(&For::OpenProject, &typed);
+                        },
+                    }
                 }
                 div { style: "flex:1 1 0; min-height:0; overflow-y:auto; border-top:1px solid {RIM}; border-bottom:1px solid {RIM}; background:{PANEL};",
                     for file in projects() {
@@ -255,7 +270,13 @@ pub fn FolderPickHere() -> Element {
                         span { style: "flex:0 0 auto; font-size:12px; color:#f59e0b;", "Already there" }
                     }
                     if !matches!(pick.what, For::FirstSave { .. }) {
-                        div { style: "flex:1 1 0;" }
+                        div {
+                            "data-testid": "folder-unknown",
+                            style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:#f59e0b;",
+                            if let Some(path) = unknown() {
+                                "Not found: {path}"
+                            }
+                        }
                     }
                     div {
                         "data-testid": "folder-cancel",
@@ -275,19 +296,50 @@ pub fn FolderPickHere() -> Element {
     }
 }
 
-/// The folder it's in, typed or pasted: Enter goes there.
+/// What a path typed or pasted in the chooser asks for.
+#[derive(Debug, Clone, PartialEq)]
+enum Typed {
+    /// Look in this folder.
+    Go(PathBuf),
+    /// Open this project (only where one is chosen).
+    Open(PathBuf),
+    /// Nothing of that name here.
+    Unknown(String),
+}
+
+impl Typed {
+    fn of(words: &str, opening: bool) -> Option<Typed> {
+        let path = Path::new(words.trim());
+        Some(match () {
+            () if words.trim().is_empty() => return None,
+            () if path.is_dir() => Typed::Go(path.to_path_buf()),
+            () if opening && project_file(path) && path.is_file() => Typed::Open(path.to_path_buf()),
+            () => Typed::Unknown(path.display().to_string()),
+        })
+    }
+}
+
+/// The folder it's in, typed or pasted: Enter goes there, or opens the
+/// project it names. Where a project is chosen the keys start here.
 #[component]
-fn PathField(at: String, opening: bool, ongo: EventHandler<String>) -> Element {
+fn PathField(
+    at: String,
+    opening: bool,
+    mut unknown: Signal<Option<String>>,
+    ongo: EventHandler<PathBuf>,
+    onopen: EventHandler<PathBuf>,
+) -> Element {
     let mut typed = use_signal(|| None::<String>);
     let shown = typed().unwrap_or(at);
-    let mut take = move || {
-        if let Some(path) = typed.peek().clone().filter(|path| {
-            let p = Path::new(path.trim());
-            p.is_dir() || (opening && project_file(p) && p.is_file())
-        }) {
-            ongo.call(path.trim().to_owned());
-        }
+    let mut take = move |enter: bool| {
+        let asked = typed.peek().as_deref().and_then(|words| Typed::of(words, opening));
         typed.set(None);
+        match asked {
+            None => {}
+            Some(Typed::Open(path)) if enter => onopen.call(path),
+            Some(Typed::Go(path) | Typed::Open(path)) => ongo.call(path),
+            Some(Typed::Unknown(path)) => unknown.set(Some(path)),
+        }
     };
     rsx! {
         input {
@@ -296,14 +348,43 @@ fn PathField(at: String, opening: bool, ongo: EventHandler<String>) -> Element {
             value: "{shown}",
             title: "The folder: type or paste a path",
             style: "flex:1 1 0; min-width:0; height:36px; padding:0 10px; border:1px solid {RIM}; border-radius:8px; background:{PANEL}; color:{INK}; font-size:12px;",
-            oninput: move |event| typed.set(Some(event.value())),
-            onkeydown: move |event: KeyboardEvent| {
-                if event.key() == Key::Named(NamedKey::Enter) {
-                    event.stop_propagation();
-                    take();
+            onmounted: move |event: MountedEvent| async move {
+                if opening {
+                    // A host that can't focus leaves its keys to the first click.
+                    let _ = event.set_focus(true).await;
                 }
             },
-            onblur: move |_| take(),
+            oninput: move |event| typed.set(Some(event.value())),
+            onkeydown: move |event: KeyboardEvent| {
+                if event.key() == Key::Named(NamedKey::Enter) && typed.peek().is_some() {
+                    event.stop_propagation();
+                    take(true);
+                }
+            },
+            onblur: move |_| take(false),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_typed_path_goes_to_its_folder_opens_its_project_or_is_said_to_be_unknown() {
+        let root = tempfile::tempdir().unwrap();
+        let song = root.path().join("shore/Mix");
+        std::fs::create_dir_all(&song).unwrap();
+        let (file, notes) = (song.join("shore.session"), song.join("notes.txt"));
+        std::fs::write(&file, "").unwrap();
+        std::fs::write(&notes, "").unwrap();
+        let typed = |path: &Path, opening| Typed::of(&format!(" {} ", path.display()), opening);
+        assert_eq!(typed(&song, true), Some(Typed::Go(song.clone())));
+        assert_eq!(typed(&file, true), Some(Typed::Open(file.clone())));
+        let unknown = |path: &Path| Some(Typed::Unknown(path.display().to_string()));
+        assert_eq!(typed(&file, false), unknown(&file), "choosing a folder");
+        assert_eq!(typed(&notes, true), unknown(&notes));
+        assert_eq!(typed(&song.join("Shor.session"), true), unknown(&song.join("Shor.session")));
+        assert_eq!(Typed::of("  ", true), None);
     }
 }
