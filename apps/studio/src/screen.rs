@@ -8851,6 +8851,8 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
     use_context_provider(|| mixer_view::InsertsShown(inserts_shown));
     let length = use_memo(move || project_now.read().end());
     let width = mixer_view::components::strip::strip_width(&theme::current::use_look());
+    // "Show all" is left of the master and of its loudness.
+    let all_at = width + if folded { 24.0 } else { 142.0 };
     let measuring = !screen.staging.read().is_empty();
     let cancelling = screen.clone();
     // No levels of its own: the window feeds every meter (`App`'s `MeterFeed`).
@@ -8874,7 +8876,7 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
             button { style:"position:absolute; top:2px; right:8px; z-index:6; padding:4px 8px; border:0; background:#202024; color:#d4d4d8; font-size:12px;", title:"Undo cancels the measurement", onclick:move |_|cancelling.run_action(project::HistoryAction::Undo.into()),"Measuring gain…  Cancel" }
         }
         if let Some((id,vca))=(screen.mixer_scope)() && let Some(track)=project_now.read().tracks.get(id){
-            button{"data-show-all":"mixer",style:"position:absolute;top:3px;right:{width + if folded { 24.0 } else { 142.0 }}px;z-index:6;background:#176cbc;color:white;border-radius:4px;border:none;padding:5px 9px;",
+            button{"data-show-all":"mixer",style:"position:absolute;top:3px;right:{all_at}px;z-index:6;background:#176cbc;color:white;border-radius:4px;border:none;padding:5px 9px;",
                 onclick:move |_|all.run_action(mixer::MixerViewAction::ShowOnly{track:None,vca:false}.into()),
                 {format!("{} {}   ×   Show all",if vca{"VCA"}else{"Only"},track.name)}
             }
