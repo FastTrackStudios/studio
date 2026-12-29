@@ -423,7 +423,12 @@ impl RigFiles for Files {
     }
 
     fn has(&self, path: &str) -> bool {
-        Path::new(path).exists()
+        match studio_utils::home::locate(path) {
+            // A name of a host's own, not a place on this machine: not told.
+            Ok(found) => !found.is_absolute() || found.exists(),
+            // Known to be gone, not only a Drive that didn't answer.
+            Err(why) => why.silent,
+        }
     }
 
     fn captures_beside(&self, capture: &str) -> Vec<String> {

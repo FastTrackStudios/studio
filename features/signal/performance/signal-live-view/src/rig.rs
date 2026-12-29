@@ -29,7 +29,7 @@ pub fn block_name(block: &Block) -> String {
 }
 
 /// The files `block` plays from: a capture, an amp's capture and cabinet,
-/// an impulse response.
+/// a bass channel's microphones, an impulse response.
 #[must_use]
 pub fn files_of(block: &Block) -> Vec<String> {
     let state = block.state.as_deref().unwrap_or_default();
@@ -39,6 +39,11 @@ pub fn files_of(block: &Block) -> Vec<String> {
             let rig = serde_json::from_str::<serde_json::Value>(state).unwrap_or_default();
             let named = |key: &str| rig[key].as_str().map(str::to_owned);
             named("amp").into_iter().chain(named("cab")).collect()
+        }
+        BlockKind::Signal(kind) if kind == "bass-channel" => {
+            // Else a pack's name.
+            let microphones = serde_json::from_str::<[Option<String>; 2]>(state).unwrap_or_default();
+            microphones.into_iter().flatten().collect()
         }
         _ => Vec::new(),
     };
@@ -113,6 +118,11 @@ mod tests {
         let mut amp = Block::signal("amp", "amp-sim");
         amp.state = Some(r#"{"amp": "/c/amp.nam", "cab": "/c/cab.wav"}"#.into());
         assert_eq!(files_of(&amp), ["/c/amp.nam", "/c/cab.wav"]);
+        let mut bass = Block::signal("bass", "bass-channel");
+        bass.state = Some(r#"[null, "/c/room.wav"]"#.into());
+        assert_eq!(files_of(&bass), ["/c/room.wav"]);
+        bass.state = Some("a pack".into());
+        assert_eq!(files_of(&bass), [""; 0]);
         let mut verb = Block::signal("verb", "reverb");
         verb.state = Some("not a path".into());
         assert_eq!(files_of(&verb), [""; 0]);
