@@ -92,7 +92,7 @@ impl Folder {
             self.seen = stamps;
             let Some(disk) = disk else {
                 if recover && stamps.song.is_some() {
-                    return self.recover_text(&own);
+                    return self.recover_text(&own, None);
                 }
                 return Ok(if had_history { Opened::History } else { Opened::New });
             };
@@ -101,7 +101,7 @@ impl Folder {
             // it again copies the entire song out of the history a second time.
             let saved = disk::writes(self)?;
             if recover && disk.truncated(&saved) {
-                return self.recover_text(&own);
+                return self.recover_text(&own, None);
             }
             let taken = disk::take_in(doc, self, &disk, &saved)?;
             Ok(match (had_history, taken) {
@@ -114,7 +114,7 @@ impl Folder {
             Err(SessionError::Text { path, error })
                 if recover && path == shown(&own) && !matches!(error.problem, session_text::Problem::Version { .. }) =>
             {
-                self.recover_text(&own)
+                self.recover_text(&own, Some(&error))
             }
             // InvalidData also reports an unsafe show path. A malformed
             // encoding is recoverable, a path violation remains a refusal.
@@ -124,19 +124,24 @@ impl Folder {
                     && why.kind() == std::io::ErrorKind::InvalidData
                     && fs::read(&own).is_ok_and(|bytes| std::str::from_utf8(&bytes).is_err()) =>
             {
-                self.recover_text(&own)
+                self.recover_text(&own, None)
             }
             other => other,
         }
     }
 
-    fn recover_text(&mut self, file: &Path) -> Result<Opened, SessionError> {
+    /// Open the history in place of the song's text, which is kept beside
+    /// it. `refused`: what in the text didn't read, when it's that.
+    fn recover_text(&mut self, file: &Path, refused: Option<&session_text::TextError>) -> Result<Opened, SessionError> {
         disk::keep_aside([file.to_path_buf()])?;
         self.seen = Stamps::of(self);
-        self.recovered(format!(
-            "Recovered {} from history. The damaged song text was kept beside it.",
-            self.name
-        ));
+        let name = &self.name;
+        self.recovered(match refused {
+            Some(why) => format!(
+                "Recovered {name} from its history, because its file was refused at {why}. What you hear is not that file. It was kept beside the song, ending in .changed-outside."
+            ),
+            None => format!("Recovered {name} from history. The damaged song text was kept beside it."),
+        });
         Ok(Opened::History)
     }
 }

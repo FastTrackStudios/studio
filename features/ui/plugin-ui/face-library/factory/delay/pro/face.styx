@@ -6,12 +6,19 @@ name "Delay"
 version 1.0.0
 author FastTrackStudios
 license CC-BY-4.0
-description "Every part of the delay: its fourteen machines, both times free or synced to a note, the link, the feedback loop's tone, duck and six filters, ping-pong, cross feedback, freeze, diffusion and pitch, sixteen placed taps, and the machine's drive, wow, flutter and character."
+description "Every part of the delay: its repeats on the beat, as loud and as bright as they come back, both times free or a note, the filters in the loop, placed taps, and the machine's own."
 kind pro
 effect delay
 schema 1
 document face.frame
-size (1200 1056)
+size (1040 660)
+// The engine doesn't hear these yet, so no knob says it does.
+unheard (chara charb)
+
+sizes (
+    {place tablet, document tablet.frame, size (1180 820)}
+    {place strip, document strip.frame, size (94 96)}
+)
 
 controls {
     "delay/on" {
@@ -20,71 +27,6 @@ controls {
         default 1
         bypass true
     }
-    "delay/profile" {
-        label "Space"
-        range (0 13)
-        default 0
-        labels ("Digital" "Filtered" "Tape" "Oil Can" "Bucket Brigade" "Lo-Fi" "Pitch" "Shimmer" "Multi-Tap" "Rhythmic" "Drum" "Reverse" "Spectral" "Diffuse")
-        writes ({param profile})
-    }
-    "delay/time" {
-        label "Time L"
-        range (1 4000)
-        default 375
-        log true
-        unit "ms"
-        writes ({param time_l})
-    }
-    "delay/mix" {
-        label "Mix"
-        range (0 100)
-        default 35
-        unit "%"
-        writes ({param mix, law @linear{slope 0.01, at 0}})
-    }
-    "delay/unity_center" {
-        label "Unity at Center"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param unity_center})
-    }
-    "delay/time_r" {
-        label "Time R"
-        range (1 4000)
-        default 375
-        log true
-        unit "ms"
-        writes ({param time_r})
-    }
-    "delay/div_l" {
-        label "Time L Div"
-        range (0 20)
-        default 9
-        labels ("1/1" "1/1." "1/1T" "1/2" "1/2." "1/2T" "1/4" "1/4." "1/4T" "1/8" "1/8." "1/8T" "1/16" "1/16." "1/16T" "1/32" "1/32." "1/32T" "1/64" "1/64." "1/64T")
-        writes ({param div_l})
-    }
-    "delay/div_r" {
-        label "Time R Div"
-        range (0 20)
-        default 9
-        labels ("1/1" "1/1." "1/1T" "1/2" "1/2." "1/2T" "1/4" "1/4." "1/4T" "1/8" "1/8." "1/8T" "1/16" "1/16." "1/16T" "1/32" "1/32." "1/32T" "1/64" "1/64." "1/64T")
-        writes ({param div_r})
-    }
-    "delay/time_sync" {
-        label "Time Sync"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param time_sync})
-    }
-    "delay/link" {
-        label "Link"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param link})
-    }
     "delay/feedback" {
         label "Feedback"
         range (0 110)
@@ -92,182 +34,47 @@ controls {
         unit "%"
         writes ({param feedback, law @linear{slope 0.01, at 0}})
     }
-    "delay/tone" {
-        label "Tone"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param tone, law @linear{slope 0.01, at 0}})
-    }
-    "delay/duck" {
-        label "Duck"
-        range (0 100)
-        default 0
-        unit "%"
-        writes ({param duck, law @linear{slope 0.01, at 0}})
-    }
-    "delay/drive" {
-        label "Drive"
-        range (0 100)
-        default 0
-        unit "%"
-        writes ({param drive, law @linear{slope 0.01, at 0}})
-    }
-    "delay/wow" {
-        label "Wow"
-        range (0 100)
-        default 0
-        unit "%"
-        writes ({param wow, law @linear{slope 0.01, at 0}})
-    }
-    "delay/flutter" {
-        label "Flutter"
-        range (0 100)
-        default 0
-        unit "%"
-        writes ({param flutter, law @linear{slope 0.01, at 0}})
-    }
-    "delay/chara" {
-        label "Character A"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param chara, law @linear{slope 0.01, at 0}})
-    }
-    "delay/charb" {
-        label "Character B"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param charb, law @linear{slope 0.01, at 0}})
-    }
-    "delay/stereo" {
-        label "Stereo Mode"
-        range (0 2)
-        default 0
-        labels ("Stereo" "Ping-Pong Left" "Ping-Pong Right")
-        writes ({param stereo})
-    }
-    "delay/fb_inv_l" {
-        label "Invert L"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param fb_inv_l})
-    }
-    "delay/fb_inv_r" {
-        label "Invert R"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param fb_inv_r})
-    }
-    "delay/fb_boost" {
-        label "Feedback Boost"
-        range (0 90)
-        default 0
-        unit "%"
-        writes ({param fb_boost, law @linear{slope 0.01, at 0}})
-    }
-    "delay/fb_cross" {
-        label "Cross Feedback"
-        range (0 100)
-        default 0
-        unit "%"
-        writes ({param fb_cross, law @linear{slope 0.01, at 0}})
-    }
-    "delay/pan" {
-        label "Wet Pan"
-        range (-1 1)
-        default 0
-        writes ({param pan})
-    }
     "delay/width" {
         label "Width"
+        range (0 200)
+        default 100
+        unit "%"
+        writes ({param width, law @linear{slope 0.01, at 0}})
+    }
+    "delay/div_l" {
+        label "Time L Div"
+        range (0 20)
+        default 10
+        labels ("1/64T" "1/64" "1/32T" "1/64." "1/32" "1/16T" "1/32." "1/16" "1/8T" "1/16." "1/8" "1/4T" "1/8." "1/4" "1/2T" "1/4." "1/2" "1/1T" "1/2." "1/1" "1/1.")
+        writes ({param div_l, law @table{values (20 18 17 19 15 14 16 12 11 13 9 8 10 6 5 7 3 2 4 0 1)}})
+    }
+    "delay/div_r" {
+        label "Time R Div"
+        range (0 20)
+        default 10
+        labels ("1/64T" "1/64" "1/32T" "1/64." "1/32" "1/16T" "1/32." "1/16" "1/8T" "1/16." "1/8" "1/4T" "1/8." "1/4" "1/2T" "1/4." "1/2" "1/1T" "1/2." "1/1" "1/1.")
+        writes ({param div_r, law @table{values (20 18 17 19 15 14 16 12 11 13 9 8 10 6 5 7 3 2 4 0 1)}})
+    }
+    "delay/drawer" {
+        label "Drawer"
         range (0 2)
-        default 1
-        writes ({param width})
-    }
-    "delay/freeze" {
-        label "Freeze"
-        range (0 1)
         default 0
-        labels ("Off" "On")
-        writes ({param freeze})
-    }
-    "delay/fb_duck" {
-        label "Duck Loop"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param fb_duck})
-    }
-    "delay/time_change" {
-        label "Time Change"
-        range (0 1)
-        default 0
-        labels ("Bend" "Keep Pitch")
-        writes ({param time_change})
-    }
-    "delay/diffusion" {
-        label "Diffusion"
-        range (0 100)
-        default 0
-        unit "%"
-        writes ({param diffusion, law @linear{slope 0.01, at 0}})
-    }
-    "delay/diff_size" {
-        label "Diffusion Size"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param diff_size, law @linear{slope 0.01, at 0}})
-    }
-    "delay/pitch" {
-        label "Pitch"
-        range (-24 24)
-        default 0
-        unit "st"
-        writes ({param pitch})
-    }
-    "delay/diff_place" {
-        label "Diffusion Place"
-        range (0 1)
-        default 0
-        labels ("In the Loop" "After")
-        writes ({param diff_place})
-    }
-    "delay/pitch_place" {
-        label "Pitch Place"
-        range (0 1)
-        default 0
-        labels ("In the Loop" "After")
-        writes ({param pitch_place})
-    }
-    "delay/loop_page" {
-        label "Loop"
-        range (0 1)
-        default 0
-        labels ("Filters" "Taps")
+        labels ("Closed" "Taps" "More")
         local true
     }
-    "delay/fb_routing" {
-        label "Filter Routing"
-        range (0 2)
-        default 0
-        labels ("Serial" "Parallel" "Per Channel")
-        writes ({param fb_routing})
-    }
-    "delay/fb_automute" {
-        label "Filter Auto Mute"
+    "delay/pane" {
+        label "Filters"
         range (0 1)
-        default 0
+        default 1
         labels ("Off" "On")
-        writes ({param fb_automute})
+        local true
+    }
+    "delay/show" {
+        label "Show"
+        range (0 4)
+        default 2
+        labels ("1 beat" "2 beats" "1 bar" "2 bars" "4 bars")
+        local true
     }
     "delay/fb_on_1" {
         label "Filter 1 On"
@@ -305,18 +112,18 @@ controls {
         log true
         writes ({param fb_q_1})
     }
-    "delay/fb_pan_1" {
-        label "Filter 1 Pan"
-        range (-1 1)
-        default 0
-        writes ({param fb_pan_1})
-    }
     "delay/fb_slope_1" {
         label "Filter 1 Slope"
         range (0 5)
         default 1
         labels ("6 dB" "12 dB" "18 dB" "24 dB" "36 dB" "48 dB")
         writes ({param fb_slope_1})
+    }
+    "delay/fb_pan_1" {
+        label "Filter 1 Pan"
+        range (-1 1)
+        default 0
+        writes ({param fb_pan_1})
     }
     "delay/fb_on_2" {
         label "Filter 2 On"
@@ -354,18 +161,18 @@ controls {
         log true
         writes ({param fb_q_2})
     }
-    "delay/fb_pan_2" {
-        label "Filter 2 Pan"
-        range (-1 1)
-        default 0
-        writes ({param fb_pan_2})
-    }
     "delay/fb_slope_2" {
         label "Filter 2 Slope"
         range (0 5)
         default 1
         labels ("6 dB" "12 dB" "18 dB" "24 dB" "36 dB" "48 dB")
         writes ({param fb_slope_2})
+    }
+    "delay/fb_pan_2" {
+        label "Filter 2 Pan"
+        range (-1 1)
+        default 0
+        writes ({param fb_pan_2})
     }
     "delay/fb_on_3" {
         label "Filter 3 On"
@@ -403,18 +210,18 @@ controls {
         log true
         writes ({param fb_q_3})
     }
-    "delay/fb_pan_3" {
-        label "Filter 3 Pan"
-        range (-1 1)
-        default 0
-        writes ({param fb_pan_3})
-    }
     "delay/fb_slope_3" {
         label "Filter 3 Slope"
         range (0 5)
         default 1
         labels ("6 dB" "12 dB" "18 dB" "24 dB" "36 dB" "48 dB")
         writes ({param fb_slope_3})
+    }
+    "delay/fb_pan_3" {
+        label "Filter 3 Pan"
+        range (-1 1)
+        default 0
+        writes ({param fb_pan_3})
     }
     "delay/fb_on_4" {
         label "Filter 4 On"
@@ -452,18 +259,18 @@ controls {
         log true
         writes ({param fb_q_4})
     }
-    "delay/fb_pan_4" {
-        label "Filter 4 Pan"
-        range (-1 1)
-        default 0
-        writes ({param fb_pan_4})
-    }
     "delay/fb_slope_4" {
         label "Filter 4 Slope"
         range (0 5)
         default 1
         labels ("6 dB" "12 dB" "18 dB" "24 dB" "36 dB" "48 dB")
         writes ({param fb_slope_4})
+    }
+    "delay/fb_pan_4" {
+        label "Filter 4 Pan"
+        range (-1 1)
+        default 0
+        writes ({param fb_pan_4})
     }
     "delay/fb_on_5" {
         label "Filter 5 On"
@@ -501,18 +308,18 @@ controls {
         log true
         writes ({param fb_q_5})
     }
-    "delay/fb_pan_5" {
-        label "Filter 5 Pan"
-        range (-1 1)
-        default 0
-        writes ({param fb_pan_5})
-    }
     "delay/fb_slope_5" {
         label "Filter 5 Slope"
         range (0 5)
         default 1
         labels ("6 dB" "12 dB" "18 dB" "24 dB" "36 dB" "48 dB")
         writes ({param fb_slope_5})
+    }
+    "delay/fb_pan_5" {
+        label "Filter 5 Pan"
+        range (-1 1)
+        default 0
+        writes ({param fb_pan_5})
     }
     "delay/fb_on_6" {
         label "Filter 6 On"
@@ -550,12 +357,6 @@ controls {
         log true
         writes ({param fb_q_6})
     }
-    "delay/fb_pan_6" {
-        label "Filter 6 Pan"
-        range (-1 1)
-        default 0
-        writes ({param fb_pan_6})
-    }
     "delay/fb_slope_6" {
         label "Filter 6 Slope"
         range (0 5)
@@ -563,25 +364,153 @@ controls {
         labels ("6 dB" "12 dB" "18 dB" "24 dB" "36 dB" "48 dB")
         writes ({param fb_slope_6})
     }
-    "delay/taps" {
-        label "Taps"
+    "delay/fb_pan_6" {
+        label "Filter 6 Pan"
+        range (-1 1)
+        default 0
+        writes ({param fb_pan_6})
+    }
+    "delay/time_sync" {
+        label "Time Sync"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param time_sync})
+    }
+    "delay/link" {
+        label "Link"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param link})
+    }
+    "delay/time_l" {
+        label "Time L"
+        range (1 4000)
+        default 375
+        log true
+        unit "ms"
+        writes ({param time_l})
+    }
+    "delay/time_r" {
+        label "Time R"
+        range (1 4000)
+        default 375
+        log true
+        unit "ms"
+        writes ({param time_r})
+    }
+    "delay/profile" {
+        label "Space"
+        range (0 13)
+        default 0
+        labels ("Digital" "Filtered" "Tape" "Oil Can" "Bucket Brigade" "Lo-Fi" "Pitch" "Shimmer" "Multi-Tap" "Rhythmic" "Drum" "Reverse" "Spectral" "Diffuse")
+        writes ({param profile})
+    }
+    "delay/stereo" {
+        label "Stereo Mode"
+        range (0 2)
+        default 0
+        labels ("Stereo" "Ping-Pong Left" "Ping-Pong Right")
+        writes ({param stereo})
+    }
+    "delay/tone" {
+        label "Tone"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param tone, law @linear{slope 0.01, at 0}})
+    }
+    "delay/mix" {
+        label "Mix"
+        range (0 100)
+        default 35
+        unit "%"
+        writes ({param mix, law @linear{slope 0.01, at 0}})
+    }
+    "delay/wow" {
+        label "Wow"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param wow, law @linear{slope 0.01, at 0}})
+    }
+    "delay/flutter" {
+        label "Flutter"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param flutter, law @linear{slope 0.01, at 0}})
+    }
+    "delay/drive" {
+        label "Drive"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param drive, law @linear{slope 0.01, at 0}})
+    }
+    "delay/diffusion" {
+        label "Diffusion"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param diffusion, law @linear{slope 0.01, at 0}})
+    }
+    "delay/duck" {
+        label "Duck"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param duck, law @linear{slope 0.01, at 0}})
+    }
+    "delay/freeze" {
+        label "Freeze"
         range (0 1)
         default 0
         labels ("Off" "On")
-        writes ({param taps})
+        writes ({param freeze})
     }
-    "delay/main_level" {
-        label "Main Level"
+    "delay/time_change" {
+        label "Time Change"
+        range (0 1)
+        default 0
+        labels ("Bend" "Keep Pitch")
+        writes ({param time_change})
+    }
+    "delay/pitch" {
+        label "Pitch"
+        range (-24 24)
+        default 0
+        unit "st"
+        writes ({param pitch})
+    }
+    "delay/fb_cross" {
+        label "Cross Feedback"
         range (0 100)
-        default 100
+        default 0
         unit "%"
-        writes ({param main_level, law @linear{slope 0.01, at 0}})
+        writes ({param fb_cross, law @linear{slope 0.01, at 0}})
     }
-    "delay/main_pan" {
-        label "Main Pan"
+    "delay/pan" {
+        label "Wet Pan"
         range (-1 1)
         default 0
-        writes ({param main_pan})
+        writes ({param pan})
+    }
+    "delay/fb_routing" {
+        label "Filter Routing"
+        range (0 2)
+        default 0
+        labels ("Serial" "Parallel" "Per Channel")
+        writes ({param fb_routing})
+    }
+    "delay/fb_automute" {
+        label "Filter Auto Mute"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param fb_automute})
     }
     "delay/tap_on_1" {
         label "Tap 1 On"
@@ -1004,17 +933,98 @@ controls {
         default 0
         writes ({param tap_pan_15})
     }
+    "delay/taps" {
+        label "Taps"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param taps})
+    }
+    "delay/main_level" {
+        label "Main Level"
+        range (0 100)
+        default 100
+        unit "%"
+        writes ({param main_level, law @linear{slope 0.01, at 0}})
+    }
+    "delay/main_pan" {
+        label "Main Pan"
+        range (-1 1)
+        default 0
+        writes ({param main_pan})
+    }
+    "delay/diff_place" {
+        label "Diffusion Place"
+        range (0 1)
+        default 0
+        labels ("In the Loop" "After")
+        writes ({param diff_place})
+    }
+    "delay/pitch_place" {
+        label "Pitch Place"
+        range (0 1)
+        default 0
+        labels ("In the Loop" "After")
+        writes ({param pitch_place})
+    }
+    "delay/fb_duck" {
+        label "Duck Loop"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param fb_duck})
+    }
+    "delay/unity_center" {
+        label "Unity at Center"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param unity_center})
+    }
+    "delay/fb_inv_l" {
+        label "Invert L"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param fb_inv_l})
+    }
+    "delay/fb_inv_r" {
+        label "Invert R"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param fb_inv_r})
+    }
+    "delay/fb_boost" {
+        label "Feedback Boost"
+        range (0 90)
+        default 0
+        unit "%"
+        writes ({param fb_boost, law @linear{slope 0.01, at 0}})
+    }
+    "delay/diff_size" {
+        label "Diffusion Size"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param diff_size, law @linear{slope 0.01, at 0}})
+    }
 }
 
 views {
-    "delay/feedback_picture" { param feedback, law @same, range (0 1.1) }
-    "delay/mix_picture" { param mix, law @same, range (0 1) }
-    "delay/time_picture" { param time_l, law @same, range (0 10000), synced {when time_sync, note div_l} }
     "delay/bpm_picture" { param "@bpm", law @same, range (20 400) }
-    "delay/family_picture" { param profile, law @lookup{values (0 0 1 1 2 2 3 3 4 4 4 5 5 5)}, range (0 5) }
+    "delay/ms_left" { param time_l, law @same, range (0 24000), synced {when time_sync, note div_l} }
+    "delay/beats_left" { param time_l, law @same, range (0 32), synced {when time_sync, note div_l}, beats true }
+    "delay/ms_right" { param time_r, law @same, range (0 24000), synced {when time_sync, note div_r} }
+    "delay/beats_right" { param time_r, law @same, range (0 32), synced {when time_sync, note div_r}, beats true }
 }
 
 meters {
-    "delay/in" input
     "delay/out" output
+    "delay/wet" wet
+    "delay/spectrum" spectrum_wet
+    "delay/repeats" repeats
+    "delay/loop_left" loop_left
+    "delay/loop_right" loop_right
 }

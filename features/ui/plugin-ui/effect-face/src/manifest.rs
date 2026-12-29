@@ -85,6 +85,10 @@ pub struct Manifest {
     /// sessions). Only a face has them; a Pro shows every one.
     #[facet(default)]
     pub ignores: Vec<String>,
+    /// Parameters nothing in the engine hears yet: a knob for one would do
+    /// nothing, so a Pro leaves it out until the engine does.
+    #[facet(default)]
+    pub unheard: Vec<String>,
     /// Other effects the same drawing serves, each with the id a block of
     /// that effect saves and the schema version its mapping was written
     /// against: an amp face is the amp simulator's and the capture
@@ -198,6 +202,11 @@ pub struct ViewSpec {
     /// parameter's own units.
     #[facet(default)]
     pub synced: Option<SyncedSpec>,
+    /// A synced view in quarter notes at the host's tempo instead, before
+    /// its law, that a handle can drag: it sets the time or, while the
+    /// effect plays a note value, the note nearest to where it is.
+    #[facet(default)]
+    pub beats: bool,
 }
 
 /// When a view's time is a note value: while parameter `when` is at `is`

@@ -78,6 +78,31 @@ fn main() {
             }
         })
         .collect();
+    // A delay's repeats of a sound at -7 dB, as the held values ask for:
+    // `REPEATS="<ms left> <ms right> <feedback %>"`.
+    let repeats: Option<Vec<f64>> = std::env::var("REPEATS").ok().map(|text| {
+        let asked: Vec<f64> = text.split_whitespace().map(|n| n.parse().unwrap()).collect();
+        let fall = 20.0 * (asked[2] / 100.0).max(1e-6).log10();
+        (0..delay::live::REPEATS)
+            .flat_map(|i| {
+                let n = i as f64;
+                let level = (n - 1.0).max(0.0) * fall;
+                // The sound comes and goes: every other repeat is louder.
+                let lit = if i % 2 == 0 { -7.0 } else { -13.0 };
+                if level < -48.0 {
+                    return [-1.0, -1.0, delay::live::SILENT_DB, delay::live::SILENT_DB, lit, lit, 0.0, 0.0];
+                }
+                [n * asked[0], n * asked[1], level, level, lit, lit - 1.5, n, 0.0]
+            })
+            .collect()
+    });
+    // What a loop with its low and high cuts does to a repeat.
+    let looped: Vec<f64> = (0..480)
+        .map(|i| {
+            let hz = 20.0 * 1000f64.powf(f64::from(i) / 479.0);
+            -10.0 * (1.0 + (140.0 / hz).powi(4)).log10() - 10.0 * (1.0 + (hz / 5200.0).powi(4)).log10()
+        })
+        .collect();
     let mut t = 0.0;
     // Before the clicks, and again after them: what a click opens has heard
     // nothing yet.
@@ -92,6 +117,13 @@ fn main() {
             panel.feed("gain_reduction_trace", &of(|p| p.1), now);
             panel.feed("beat_trace", &beats, now);
             panel.feed("input", &[-10.0], now);
+            if let Some(repeats) = &repeats {
+                panel.feed("repeats", repeats, now);
+                panel.feed("loop_left", &looped, now);
+                panel.feed("loop_right", &looped, now);
+                panel.feed("wet", &[-15.0, -17.0], now);
+                panel.feed("spectrum_wet", &spectrum(-4.0), now);
+            }
             panel.feed("gain_reduction", &[-4.7], now);
             panel.feed("spectrum_sidechain", &spectrum(3.0), now);
             for n in 1..=6 {
