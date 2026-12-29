@@ -159,6 +159,8 @@ struct Inner {
     /// before the song had come: who shares it hears who they are, or what
     /// we pass on of theirs could be any song's.
     began: (Option<u64>, std::collections::BTreeSet<u64>),
+    /// Who they were as last said to everyone, and of which document.
+    said_authors: Option<(Option<u64>, Vec<u64>)>,
     /// Who shares the session we joined doesn't take our copy for their song:
     /// the one it was refused as.
     let_go: Arc<AtomicBool>,
@@ -202,6 +204,7 @@ impl Host {
             home: None,
             copies: std::collections::BTreeMap::new(),
             began: Default::default(),
+            said_authors: None,
             let_go: Arc::default(),
             not_of: None,
             sharer: None,
@@ -465,6 +468,7 @@ impl Inner {
     fn drop_link(&mut self) {
         self.transfers.clear();
         self.copies.clear();
+        self.said_authors = None;
         self.sharer = None;
         self.is_let_go();
         if let Some(link) = self.link.take() {
@@ -489,7 +493,7 @@ impl Inner {
             return;
         }
         if matches!(frame, Frame::Update(_) | Frame::Version(_)) {
-            self.say_authors(document, to);
+            self.say_authors(document, to, matches!(frame, Frame::Version(_)));
         }
         if let Some(link) = &mut self.link {
             link.document = document;
@@ -498,14 +502,22 @@ impl Inner {
     }
 
     /// Joined: whose first steps in `document` are ours to pass on, said
-    /// before anything of it is.
-    fn say_authors(&mut self, document: Option<u64>, to: To) {
+    /// before anything of it is: `again`, for it may have been lost, or when
+    /// it isn't what everyone was told.
+    fn say_authors(&mut self, document: Option<u64>, to: To, again: bool) {
         let Some((home, _)) = self.home.as_ref().filter(|_| self.sharing.is_none()) else {
             return;
         };
         let mut authors = vec![home.author()];
         if self.began.0 == document {
             authors.extend(&self.began.1);
+        }
+        let said = Some((document, authors.clone()));
+        if to == To::Everyone {
+            if !again && self.said_authors == said {
+                return;
+            }
+            self.said_authors = said;
         }
         if let Some(link) = &mut self.link {
             link.document = document;

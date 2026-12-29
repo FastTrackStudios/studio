@@ -68,6 +68,10 @@ pub const NOT_OF_THE_SONG: &str = "What was on this device didn't belong to the 
 /// The same of a window at home that was sent another song.
 pub const NOT_IN_THE_SONG: &str = "What was just done in this window isn't in the song: another song's changes had come into it";
 
+/// How it's said that something came for a song too late to be told from
+/// another song's.
+pub const CAME_LATE: &str = "Something done on another device came after its song was left, and isn't in it";
+
 /// How often what's done meanwhile is added to what's kept beside.
 const TRIES: u32 = 20;
 
@@ -100,8 +104,7 @@ pub(crate) struct Leaving {
     kept_in: Mutex<Option<PathBuf>>,
     /// In a session joined, whether its others are there.
     joined: Mutex<Option<Others>>,
-    /// Said to the window, in turn ([`Engine::take_told`]).
-    told: Mutex<std::collections::VecDeque<String>>,
+    told: Told,
 }
 
 /// What was kept once: the steps alone don't tell, for a window filled again
@@ -120,6 +123,50 @@ enum Others {
     There,
     /// They were, and now nobody is: what's done from here on is only here.
     Gone,
+}
+
+impl Leaving {
+    pub(crate) fn telling(told: Told) -> Leaving {
+        Leaving {
+            told,
+            ..Leaving::default()
+        }
+    }
+}
+
+/// Said to the window, in turn ([`Engine::take_told`]).
+#[derive(Clone, Default)]
+pub(crate) struct Told(Arc<Mutex<std::collections::VecDeque<String>>>);
+
+impl Told {
+    pub(crate) fn tell(&self, what: String) {
+        let mut told = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if told.contains(&what) {
+            return;
+        }
+        if told.len() == TOLD_AT_MOST {
+            told.pop_front();
+        }
+        told.push_back(what);
+    }
+}
+
+/// Something came for a song just left and wasn't taken into it: its person
+/// doesn't see it there, and is told.
+pub(crate) struct CameLate {
+    pub(crate) session: SessionHistory,
+    pub(crate) told: Told,
+    /// Each song's once: whoever sends it may do so again and again.
+    pub(crate) said_of: Mutex<Option<u64>>,
+}
+
+impl CameLate {
+    pub(crate) fn wasnt_taken(&self, document: u64) {
+        let Some(folder) = self.session.left_in(document) else { return };
+        if self.said_of.lock().unwrap_or_else(PoisonError::into_inner).replace(document) != Some(document) {
+            self.told.tell(format!("{CAME_LATE}: {}. Look it over.", folder.display()));
+        }
+    }
 }
 
 /// The most said and not yet shown: with nobody to show it, the oldest go.
@@ -686,14 +733,7 @@ impl Engine {
     /// Something that happened by itself, for the window to say. Said once
     /// however often it's told before it's shown.
     pub fn tell(&self, what: String) {
-        let mut told = self.leaving.told.lock().unwrap_or_else(PoisonError::into_inner);
-        if told.contains(&what) {
-            return;
-        }
-        if told.len() == TOLD_AT_MOST {
-            told.pop_front();
-        }
-        told.push_back(what);
+        self.leaving.told.tell(what);
     }
 
     /// What happened by itself (a recording stopped as its disk filled) and
@@ -701,6 +741,6 @@ impl Engine {
     pub fn take_told(&self) -> Option<String> {
         self.session
             .take_recovery()
-            .or_else(|| self.leaving.told.lock().unwrap_or_else(PoisonError::into_inner).pop_front())
+            .or_else(|| self.leaving.told.0.lock().unwrap_or_else(PoisonError::into_inner).pop_front())
     }
 }

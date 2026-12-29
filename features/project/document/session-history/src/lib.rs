@@ -144,12 +144,22 @@ struct Which {
     /// Whether the session is shared from here: what's open has its name,
     /// with nothing in it yet too.
     shared: bool,
-    /// The last ones let go, each with its folder: an edit still on its way
-    /// to one is put there ([`SessionHistory::receive_of`]).
-    left: std::collections::VecDeque<(u64, Option<PathBuf>)>,
+    /// Whether nothing was in it as it was opened here.
+    fresh: bool,
+    /// The last ones let go: an edit still on its way to one is put there
+    /// ([`SessionHistory::receive_of`]).
+    left: std::collections::VecDeque<Left>,
     /// Whose beginnings are a document's, the open one's or one's let go:
     /// they were looked at as they came ([`SessionHistory::lets_in`]).
     let_in: std::collections::VecDeque<(u64, std::collections::BTreeSet<u64>)>,
+}
+
+/// A document let go.
+struct Left {
+    id: u64,
+    folder: Option<PathBuf>,
+    /// [`Which::fresh`], as it was open.
+    fresh: bool,
 }
 
 /// How many documents let go are remembered ([`Which::left`]).
@@ -165,6 +175,7 @@ impl Which {
             theirs: false,
             joining: false,
             shared: false,
+            fresh: inner.fresh,
             left: std::collections::VecDeque::new(),
             let_in: std::collections::VecDeque::new(),
         }
@@ -177,8 +188,13 @@ impl Which {
             if self.left.len() == LEFT_KEPT {
                 self.left.pop_front();
             }
-            self.left.push_back((self.id, folder.cloned()));
+            self.left.push_back(Left {
+                id: self.id,
+                folder: folder.cloned(),
+                fresh: self.fresh,
+            });
             self.id = inner.id;
+            self.fresh = inner.fresh;
             self.replaced += 1;
             self.blank = !self.shared;
             (self.theirs, self.joining) = (false, false);
@@ -1032,8 +1048,8 @@ impl SessionHistory {
                 .left
                 .iter()
                 .rev()
-                .find(|(id, _)| *id == document)
-                .map(|(_, folder)| folder.clone())
+                .find(|left| left.id == document)
+                .map(|left| left.folder.clone())
         };
         match left {
             Some(Some(folder)) => self.receive_left(document, &folder, updates),
@@ -1150,16 +1166,29 @@ impl SessionHistory {
         };
         let is_left = || {
             let which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
-            which.left.iter().any(|(id, _)| *id == document)
+            which.left.iter().any(|left| left.id == document)
         };
         let begun = open.or_else(|| is_left().then(Begun::default))?;
         Some(begun.letting_in(&self.let_in(document)).begins(&update.0))
     }
 
-    /// Whether nothing was in `document`, the one open, as it was opened.
+    /// Whether nothing was in `document`, the one open or one let go, as it
+    /// was opened.
     pub fn is_new(&self, document: u64) -> bool {
-        let inner = self.inner();
-        inner.id == document && inner.fresh
+        let which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
+        if which.id == document {
+            which.fresh
+        } else {
+            which.left.iter().any(|left| left.id == document && left.fresh)
+        }
+    }
+
+    /// The folder of `document`, one let go: none when it's the one open, or
+    /// isn't known, or never had any.
+    pub fn left_in(&self, document: u64) -> Option<PathBuf> {
+        let which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
+        let left = which.left.iter().rev().find(|left| left.id == document);
+        left.filter(|_| which.id != document)?.folder.clone()
     }
 
     /// Who does what's done in what's open itself: another for each song.

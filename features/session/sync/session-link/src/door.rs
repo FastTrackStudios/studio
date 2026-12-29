@@ -43,8 +43,8 @@ pub trait Home: Send + Sync {
     /// keeps that one looks for itself.
     fn begins(&self, document: u64, update: &Update) -> Beginning;
 
-    /// Whether the song was begun since it was opened: a person may have
-    /// begun in it with a whole template, before they heard of it.
+    /// Whether the song, open or left, was begun since it was opened: a person
+    /// may have begun in it with a whole template, before they heard of it.
     fn is_new(&self, document: u64) -> bool;
 
     /// What these authors began goes in, whoever brings it.
@@ -182,14 +182,8 @@ impl Copy {
         // Another one's by name: it goes in that one, if it's kept. One just
         // left takes what was begun in it, and nothing else that begins.
         if let Some(left) = tag.filter(|tag| *tag != open) {
-            if let Frame::Update(update) = frame
-                && self.of == tag
-                && !self.is_refused()
-            {
-                let begins = home.begins(left, update);
-                if !begins.authors.is_empty() && self.may_begin(home.is_new(left), &begins) {
-                    home.lets_in(left, &begins.authors);
-                }
+            if self.of == tag && !self.is_refused() {
+                self.heard_of_left(home, left, frame);
             }
             return Heard::Passes;
         }
@@ -225,6 +219,20 @@ impl Copy {
                 Heard::Passes
             }
             _ => Heard::Stays(None),
+        }
+    }
+
+    /// The same of `left`, the song it was heard of last.
+    fn heard_of_left(&mut self, home: &dyn Home, left: u64, frame: &Frame) {
+        match frame {
+            Frame::Authors(authors) => self.authors.clone_from(authors),
+            Frame::Update(update) => {
+                let begins = home.begins(left, update);
+                if !begins.authors.is_empty() && self.may_begin(home.is_new(left), &begins) {
+                    home.lets_in(left, &begins.authors);
+                }
+            }
+            _ => {}
         }
     }
 

@@ -414,6 +414,66 @@ fn a_small_other_song_never_gets_into_one_just_made() {
     }
 }
 
+/// A person begins in a song just made with a whole template, and home has
+/// gone on to another by the time it comes: it's in the song it was made in,
+/// however much it is.
+#[test]
+fn a_template_on_its_way_as_the_song_is_left_is_in_it() {
+    for from_elsewhere in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let [a, _] = songs(root.path());
+        let network = FakeNetwork::new();
+        let engine = common::engine();
+        let made = root.path().join("made");
+        engine.new_session(&made).unwrap();
+        let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
+        let guest_home = root.path().join("guest");
+        let mut guest = Running::on(lines(&network, &home, from_elsewhere), kept_in(&guest_home), 2, connect());
+        settle(&mut [&mut home, &mut guest]);
+        home.engine.open(&a).unwrap();
+        // One step, of more than a small song has.
+        let template = (100..200).map(|id| {
+            let track = Track::new(TrackId(id), "track");
+            TrackAction::AddTrack { track }.into()
+        });
+        let mut person = guest.person.borrow_mut();
+        let by = person.who().author;
+        person.execute_all(by, template.collect(), 0.0).unwrap();
+        drop(person);
+        settle(&mut [&mut home, &mut guest]);
+        assert_eq!(home.tracks(), [["A1"], ["A1"]], "from elsewhere: {from_elsewhere}");
+        assert_eq!(home.engine.take_told(), None);
+        assert_eq!(on_disk(&home, &made).len(), 100);
+    }
+}
+
+/// A small other song that comes for a song just left isn't taken into it,
+/// and home's person is told, once.
+#[test]
+fn what_isnt_taken_into_a_song_just_left_is_said() {
+    let root = tempfile::tempdir().unwrap();
+    let [a, _] = songs(root.path());
+    let network = FakeNetwork::new();
+    let engine = common::engine();
+    let made = root.path().join("made");
+    engine.new_session(&made).unwrap();
+    let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
+    settle(&mut [&mut home]);
+    let left = home.engine.session_document().1;
+    home.engine.open(&a).unwrap();
+    let old = network.join(PeerId(77));
+    for name in ["small", "again"] {
+        let song = Frame::Update(small(600, name));
+        old.send(To::Everyone, encode_for(&song, left)).unwrap();
+        settle(&mut [&mut home]);
+    }
+    let said: Vec<_> = std::iter::from_fn(|| home.engine.take_told()).collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(crate::status::urgent_message(&said[0]), Some("Changes not taken"));
+    assert!(said[0].contains(&made.display().to_string()));
+    assert!(on_disk(&home, &made).is_empty());
+}
+
 /// What a device had before home's song came and wasn't done in it is
 /// another song's: home takes none of it, it's kept on the device and said,
 /// and the song comes.
