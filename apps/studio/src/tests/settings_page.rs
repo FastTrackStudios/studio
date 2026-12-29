@@ -9,7 +9,7 @@ use std::{
 
 use dioxus::prelude::*;
 
-use crate::settings::{Section, Settings, View};
+use crate::settings::{Section, Settings, View, output_open};
 use crate::status_icons::{AudioChange, Reading};
 
 /// What the page asked for, in order.
@@ -268,4 +268,29 @@ fn a_sample_rate_is_picked_from_its_list() {
     press(&mut window, "[data-settings-pick=rate-44100]", 200.);
     assert!(window.find("[data-settings-pick=rate-44100]").is_none(), "shut");
     assert_eq!(*asked.0.borrow(), [AudioChange::Rate(44_100)]);
+}
+
+#[test]
+fn the_output_reads_as_the_list_names_it() {
+    let shown = |chosen: &str, device: &str| {
+        let saved = audio_device::OutputChoice {
+            output_device: chosen.into(),
+            ..Default::default()
+        };
+        let reading = Reading {
+            device: device.into(),
+            outputs: vec!["System default".into(), "Speakers".into(), "Headphones".into()],
+            ..Reading::default()
+        };
+        output_open(&saved, &reading)
+    };
+    assert_eq!(shown("", "System default").as_deref(), Some("System default"), "none chosen");
+    assert_eq!(shown("system default", "Speakers").as_deref(), Some("System default"));
+    assert_eq!(shown("Headphones", "Headphones").as_deref(), Some("Headphones"));
+    assert_eq!(
+        shown("Headphones", "System default").as_deref(),
+        Some("System default"),
+        "it isn't there"
+    );
+    assert_eq!(shown("System default", "null"), None, "no sound card");
 }

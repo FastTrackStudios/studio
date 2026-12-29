@@ -41,7 +41,7 @@ use std::{
 };
 
 use audio::AudioBuffer;
-use audio_device::{AudioDevice, Callback, Config, DeviceError, Latency, Status};
+use audio_device::{AudioDevice, Callback, Config, DeviceError, Latency, SYSTEM_DEFAULT, Status, is_the_systems};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use time::Block;
 
@@ -52,8 +52,9 @@ use time::Block;
 pub struct Choice {
     /// Part of the device's name, any case; empty: the default output.
     pub output: String,
-    /// Part of the input device's name; empty: the output's device when
-    /// it has inputs, else the default input.
+    /// Part of the input device's name, or the system's default said
+    /// outright ([`audio_device::is_the_systems`]); empty: the
+    /// output's device when it has inputs, else the default input.
     pub input: String,
     /// The device's channel the engine's input 1 is (0-based).
     pub input_from: u16,
@@ -140,6 +141,9 @@ fn output_device(choice: &Choice) -> Option<cpal::Device> {
 /// default input. Asked for `again`, an output with no inputs of its own
 /// takes the default: a while after it opened, they'd be there.
 fn input_device(choice: &Choice, again: bool) -> Option<cpal::Device> {
+    if is_the_systems(&choice.input) {
+        return cpal::default_host().default_input_device();
+    }
     if !choice.input.trim().is_empty() {
         return named(&choice.input, true);
     }
@@ -658,7 +662,8 @@ pub fn output_rate(output: &str) -> Option<u32> {
         .map(|config| config.sample_rate())
 }
 
-/// The names of the devices with outputs, then of those with inputs.
+/// The names of the devices with outputs, then of those with inputs: all
+/// there are, to find one in ([`offered`] is what a person chooses from).
 pub fn device_names() -> (Vec<String>, Vec<String>) {
     let host = cpal::default_host();
     let names = |devices: Option<Vec<cpal::Device>>| {
@@ -672,6 +677,51 @@ pub fn device_names() -> (Vec<String>, Vec<String>) {
         names(host.output_devices().ok().map(Iterator::collect)),
         names(host.input_devices().ok().map(Iterator::collect)),
     )
+}
+
+/// The devices to choose between, by name: those to play on, then those to
+/// record from. Each list has the system's default first.
+pub fn offered() -> (Vec<String>, Vec<String>) {
+    let host = cpal::default_host();
+    let pipewire = host.id().name().eq_ignore_ascii_case("pipewire");
+    let named = |devices: Option<Vec<cpal::Device>>| -> Vec<(String, cpal::DeviceDirection)> {
+        let devices = devices.unwrap_or_default();
+        let about = devices.iter().filter_map(|device| device.description().ok());
+        about.map(|about| (about.to_string(), about.direction())).collect()
+    };
+    let outputs = named(host.output_devices().ok().map(Iterator::collect));
+    let inputs = named(host.input_devices().ok().map(Iterator::collect));
+    if pipewire {
+        // A device to play on is listed both ways (what it plays can be
+        // heard back): one that only plays is another program's sound.
+        (
+            to_choose(outputs, |way| way == cpal::DeviceDirection::Duplex),
+            to_choose(inputs, |way| way == cpal::DeviceDirection::Input),
+        )
+    } else {
+        (to_choose(outputs, |_| true), to_choose(inputs, |_| true))
+    }
+}
+
+/// An open device's name as a person reads it: PipeWire's stand-in for the
+/// default one ("default_input") is the system's default.
+fn readable(name: String) -> String {
+    if is_the_systems(&name) { SYSTEM_DEFAULT.to_owned() } else { name }
+}
+
+/// The names in `listed` a person can choose: the system's default first,
+/// then each device that goes `the_way` wanted, once. Without the default's
+/// stand-ins, and what has no name (on PipeWire a program playing or
+/// recording, never a device).
+fn to_choose(listed: Vec<(String, cpal::DeviceDirection)>, the_way: impl Fn(cpal::DeviceDirection) -> bool) -> Vec<String> {
+    let mut names = vec![SYSTEM_DEFAULT.to_owned()];
+    for (name, way) in listed {
+        let nameless = name.trim().is_empty() || name == "unknown";
+        if the_way(way) && !nameless && !is_the_systems(&name) && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
 }
 
 impl SoundCard {
@@ -688,7 +738,7 @@ impl AudioDevice for SoundCard {
         let device = output_device(&self.choice);
         device
             .and_then(|device| device.description().ok())
-            .map_or_else(|| "sound card".into(), |about| about.to_string())
+            .map_or_else(|| "sound card".into(), |about| readable(about.to_string()))
     }
 
     fn open(&mut self, config: Config, callback: Box<dyn Callback>) -> Result<(), DeviceError> {
@@ -750,7 +800,9 @@ fn open_input(
     error: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<(cpal::Stream, String, u16), DeviceError> {
     let device = input_device(choice, again).ok_or(DeviceError::NoInput)?;
-    let name = device.description().map_or_else(|_| "input".into(), |about| about.to_string());
+    let name = device
+        .description()
+        .map_or_else(|_| "input".into(), |about| readable(about.to_string()));
     let channels = device
         .default_input_config()
         .map_err(|why| DeviceError::Driver(why.to_string()))?
@@ -1112,6 +1164,41 @@ mod tests {
         assert_eq!(capturing(&[Duplex, Input], true), Some(1));
         assert_eq!(capturing(&[Duplex], false), Some(0), "one device both ways");
         assert_eq!(capturing(&[], false), None);
+    }
+
+    /// What PipeWire lists beside its devices: its stand-ins for the
+    /// default ones, and each program that plays or records.
+    #[test]
+    fn a_person_chooses_between_devices_with_the_systems_default_first() {
+        use cpal::DeviceDirection::{Duplex, Input, Output};
+        let listed = |devices: &[(&str, cpal::DeviceDirection)]| devices.iter().map(|(name, way)| ((*name).to_owned(), *way)).collect();
+        let outputs = listed(&[
+            ("default_sink", Duplex),
+            ("default_output", Output),
+            ("Speakers via PCI", Duplex),
+            ("Galaxy 32 via USB", Duplex),
+            ("unknown", Output),
+            ("A program's sound", Output),
+        ]);
+        assert_eq!(
+            to_choose(outputs, |way| way == Duplex),
+            [SYSTEM_DEFAULT, "Speakers via PCI", "Galaxy 32 via USB"]
+        );
+        let inputs = listed(&[
+            ("default_sink", Duplex),
+            ("default_input", Input),
+            ("Speakers via PCI", Duplex),
+            ("Galaxy 32 via USB", Duplex),
+            ("Galaxy 32 via USB", Input),
+            ("Microphone", Input),
+            ("Microphone", Input),
+            ("unknown", Input),
+        ]);
+        assert_eq!(
+            to_choose(inputs, |way| way == Input),
+            [SYSTEM_DEFAULT, "Galaxy 32 via USB", "Microphone"]
+        );
+        assert_eq!(to_choose(Vec::new(), |_| true), [SYSTEM_DEFAULT], "none plugged in");
     }
 
     #[test]

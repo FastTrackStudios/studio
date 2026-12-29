@@ -21,6 +21,7 @@ mod looks;
 mod machine;
 mod pages;
 use actions::Request;
+use audio_device::{SYSTEM_DEFAULT, is_the_systems};
 use dioxus::prelude::*;
 pub use looks::Installed;
 use machine::Apply;
@@ -667,12 +668,24 @@ enum Listing {
     Input,
 }
 
+/// The output that's open, as the list names it: the system's default when
+/// that was chosen, or when none was and that is what opened.
+pub(crate) fn output_open(saved: &audio_device::OutputChoice, reading: &Reading) -> Option<String> {
+    if reading.device.is_empty() || reading.device == "null" {
+        return None;
+    }
+    if saved.is_system_default() || is_the_systems(&reading.device) {
+        return Some(SYSTEM_DEFAULT.to_owned());
+    }
+    reading.outputs.iter().find(|name| reading.device.contains(name.as_str())).cloned()
+}
+
 /// Audio, as one form: each setting once, a label and its control, and what
 /// it costs (the latency) beside the buffer that sets it.
 #[component]
 fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: EventHandler<AudioChange>) -> Element {
     let mut popup = use_context::<Popups>().open;
-    let output = reading.outputs.iter().find(|name| reading.device.contains(name.as_str())).cloned();
+    let output = output_open(&saved, &reading);
     let input = reading.inputs.iter().find(|(_, open)| *open).map(|(name, _)| name.clone());
     let open_mark = popup().map(|open| open.mark);
     // A field's list, as the kit's menu under it: the one chosen ticked.
@@ -965,7 +978,7 @@ fn Select(value: String, open: bool, mark: &'static str, ontoggle: EventHandler<
             "data-settings-device": "{mark}",
             ondoubleclick:move |_|{
 
-                hardware.call(if mark=="input"{AudioChange::Input("system default".into())}else{AudioChange::Output("system default".into())});
+                hardware.call(if mark=="input"{AudioChange::Input(SYSTEM_DEFAULT.into())}else{AudioChange::Output(SYSTEM_DEFAULT.into())});
             },
             style: "color:{TEXT};font-size:13px;text-align:left;flex:1 1 0; min-width:0; max-width:380px; height:28px; display:flex; align-items:center; gap:8px; padding:0 10px; \
                     border-radius:7px; border:1px solid {border}; background:{GROUND}; cursor:pointer;",
@@ -1406,8 +1419,8 @@ fn reset(page: Section, apply: Callback<serde_json::Value>, audio: EventHandler<
                 AudioChange::SeekPrerollPlayback(seek.playback),
                 AudioChange::SeekPrerollLiveInput(seek.live_input),
                 AudioChange::SeekPrerollLength(seek.ms),
-                AudioChange::Output("system default".into()),
-                AudioChange::Input("system default".into()),
+                AudioChange::Output(SYSTEM_DEFAULT.into()),
+                AudioChange::Input(SYSTEM_DEFAULT.into()),
                 AudioChange::Rate(0),
                 AudioChange::Block(0),
             ] {
