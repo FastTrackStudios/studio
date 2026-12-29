@@ -95,6 +95,8 @@ const LIKELY: u32 = 48_000;
 const MOST_ASKED: usize = 4;
 /// A chart is read again once the song has rested this long.
 const RESTS_MS: f64 = 700.0;
+/// A computer that's being started is waited for this long.
+const STARTS_WITHIN_MS: f64 = 60_000.0;
 /// How often the list and the line are looked at.
 const LOOKS_MS: f64 = 250.0;
 /// The computer whose song was open when the page went away.
@@ -316,7 +318,7 @@ impl Sitting {
     async fn entered(&self, at: &Rc<Computer>, project: Option<(u64, bool)>) -> Result<(), String> {
         let before = at.now.borrow().open.project.clone();
         let open = match project {
-            Some((project, copy)) => at.visit.open(project, copy).await?,
+            Some((project, copy)) => opened_there(&at.visit, project, copy).await?,
             // What it has open is among the first things it says.
             None => {
                 let until = crate::show::now_ms() + 5_000.0;
@@ -615,6 +617,30 @@ fn ask_what_they_look_like(visit: &Rc<Visit>, song: &Taken) {
             }
             shapes.shows(media, peaks);
         });
+    }
+}
+
+/// Have `project` opened there. The line may go before it answers, for that
+/// computer is being started: it's asked again once the line is back. A copy
+/// isn't, for it may have been made.
+async fn opened_there(visit: &Visit, project: u64, copy: bool) -> Result<Open, String> {
+    let until = crate::show::now_ms() + STARTS_WITHIN_MS;
+    loop {
+        let why = match visit.open(project, copy).await {
+            Ok(open) => return Ok(open),
+            Err(why) => why,
+        };
+        // That the line went is known a moment later.
+        after(Duration::from_millis(300)).await;
+        if copy || visit.way() != Desk::Trying {
+            return Err(why);
+        }
+        while visit.way() == Desk::Trying {
+            if crate::show::now_ms() > until {
+                return Err(why);
+            }
+            after(Duration::from_millis(50)).await;
+        }
     }
 }
 
