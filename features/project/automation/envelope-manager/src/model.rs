@@ -10,7 +10,7 @@ use actions::Action;
 use automation::{AutomationAction, Envelope, EnvelopeId, Mode, ModeOwner};
 use effect_chains::{BlockId, Owner};
 use mixer::StripId;
-use parameters::{Address, Holder, Parameter, ParameterId, strip};
+use parameters::{Address, Holder, Parameter, strip};
 use project::ProjectState;
 use timeline::TimelineAction;
 use timeline_view_model::envelope::{lane_track, reveal};
@@ -337,10 +337,4 @@ pub fn gone_to(project: &ProjectState, control: &Control) -> Vec<Action> {
         );
     }
     actions
-}
-
-/// Whether `address` is of a plug-in's own numbering.
-#[must_use]
-pub fn is_numbered(address: &Address) -> bool {
-    matches!(address.parameter, ParameterId::Number(_))
 }

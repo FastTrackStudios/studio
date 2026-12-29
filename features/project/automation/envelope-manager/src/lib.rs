@@ -52,6 +52,8 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
     let all = use_memo(use_reactive!(|project| Rc::new(lines(&project, &asked.read(), &|block| {
         parameters.call(block)
     }))));
+    // What each line's gestures are worked out against: shared, not copied for each.
+    let project = Rc::new(project);
     let listed = all();
     let end = (listed.len() as f64 * LINE - room()).max(0.0);
     let top = at().clamp(0.0, end);
