@@ -102,6 +102,7 @@ pub fn slot_of(block: &Block) -> Result<Slot, MappingError> {
         (block.algorithm.is_some(), "an algorithm"),
         (block.key.is_some(), "a key"),
         (block.asset.is_some(), "an asset"),
+        (!block.texts.is_empty(), "words"),
         (block.requires.is_some(), "a platform requirement"),
         (block.fallback.is_some(), "a fallback"),
         (block.phase.is_some(), "a mix phase"),
