@@ -176,12 +176,6 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let now_ms = screen.platform.now_ms;
     let far = crate::machines::use_far();
     let elsewhere = use_memo(move || far.read().is_some());
-    // What the recordings look like, from this device's engine: it asks the
-    // other computer for a song that's there.
-    let store = use_hook(|| screen.peak_store().map(|(peaks, _)| peaks));
-    let looks = store.is_some();
-    let shaped = use_callback(move |id: media::MediaId| store.as_ref().and_then(|store| media::PeakStore::peaks(&**store, id)));
-    let version = screen.peaks;
     let again = use_callback(|()| crate::machines::open_again());
     // What an effect shows of itself, from this device's engine; what it said
     // last while the engine changes its mix.
@@ -226,10 +220,6 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
             hear,
         }),
         again,
-        shapes: looks.then(|| session_touch::Shapes {
-            of: shaped,
-            version: version.into(),
-        }),
         effects: session_touch::Effects {
             parameters: |processor| {
                 let name = processor.strip_prefix("fts:").unwrap_or_default();

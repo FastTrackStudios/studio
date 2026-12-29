@@ -193,14 +193,14 @@ impl Hand {
         let does = self.doing()?;
         let on = (does.lanes_at)(at.x, at.y)?;
         if on.x < 0.0 {
-            return aim::knob(&(does.geometry)()?, on);
+            return aim::knob((does.geometry)()?.as_ref(), on);
         }
         // Nothing selected, nothing to look for: the geometry isn't asked
         // (read at a new zoom, it's worked out again).
         if on.y < 0.0 || does.scene.borrow().timeline.presence.items.is_empty() {
             return None;
         }
-        aim::held(&(does.geometry)()?, on)
+        aim::held((does.geometry)()?.as_ref(), on)
     }
 
     /// The track's level a finger at `at` can slide, and where that is in
@@ -208,7 +208,7 @@ impl Hand {
     fn level(&self, at: Point) -> Option<(aim::Level, Point)> {
         let does = self.doing()?;
         let on = (does.lanes_at)(at.x, at.y).filter(|on| on.x < 0.0)?;
-        Some((aim::level(&(does.geometry)()?, on)?, on))
+        Some((aim::level((does.geometry)()?.as_ref(), on)?, on))
     }
 
     fn act(&self, said: Said) {

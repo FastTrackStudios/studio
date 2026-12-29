@@ -407,6 +407,9 @@ pub fn ArrangementView(
     /// the window has one.
     #[props(default)]
     on_open: Option<EventHandler<timeline_view_model::tools::Opens>>,
+    /// A phone opens the master's effects on the same page as a track's.
+    #[props(default)]
+    on_master_fx: Option<EventHandler<()>>,
     /// The narrow style, a phone's page: no ground of its own, the sections'
     /// names over the bar numbers, each track's name on its lane (with a
     /// `track_panel_width` of none at all), the lanes for fingers.
@@ -952,6 +955,12 @@ pub fn ArrangementView(
                     retyped.set(Some(typing));
                 }
                 timeline_view_model::tools::Act::Menu { target, at, rename } => {
+                    if rename && matches!(target, timeline_view_model::tools::Target::Automation(mixer::StripId::Master(_)))
+                        && let Some(open) = on_master_fx
+                    {
+                        open.call(());
+                        continue;
+                    }
                     let mut menu = menu;
                     let mut curve_menu = curve_menu;
                     curve_menu.set(Default::default());
@@ -992,7 +1001,7 @@ pub fn ArrangementView(
         strip.hidden_in_arrangement = !ridden.read().is_on(&project, strip.id);
     }
     let (mut tracks, mut depths) = mixer_view_model::visible(&strips, &view.folded);
-    let master_shown = timeline_view_model::envelope::master_shown(ridden_song.as_ref().unwrap_or(&project), &view);
+    let master_shown = only_tracks || timeline_view_model::envelope::master_shown(ridden_song.as_ref().unwrap_or(&project), &view);
     if master_shown {
         tracks.push(mixer_view_model::master(&project));
         depths.push(0);
@@ -2106,6 +2115,10 @@ pub fn ArrangementView(
         held.project = project.clone();
         held.timeline = timeline.clone();
         held.timeline.view = view.clone();
+        // Playback can turn the page before the first pointer event.
+        (held.across, held.down) = scrolled.get();
+        held.lanes_px = f64::from(arrange_w);
+        held.page_px = f64::from(h);
         held.pixels_per_second = f64::from(pixels_per_second);
         held.rows = view.rows as f32;
     }

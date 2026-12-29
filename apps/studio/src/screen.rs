@@ -8657,6 +8657,7 @@ pub fn ArrangementHere(
                 }
                 _ => opening.open_editor(what),
             },
+            on_master_fx: frame.map(|frame| EventHandler::new(move |()| frame.open_fx(mixer::StripId::MASTER))),
             add_effect: desk.then_some(add_effect),
             track_panel_width: tcp,
             narrow: phone && !only_tracks,

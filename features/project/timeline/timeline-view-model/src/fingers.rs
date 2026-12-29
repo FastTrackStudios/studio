@@ -336,8 +336,11 @@ impl Fingers {
         let was = std::mem::take(&mut self.doing);
         match was {
             Doing::Waiting { stops: true, .. } => Said::Nothing,
-            // Told late that it rested, a busy page's finger is no tap.
-            Doing::Waiting { since, .. } if now - since > REST_MS as f64 => Said::Nothing,
+            // A busy page can deliver the lift before the long-press timer.
+            Doing::Waiting { at, since, .. } if now - since >= REST_MS as f64 => {
+                self.tapped = None;
+                Said::Rested(at)
+            }
             Doing::Waiting { at, .. } => {
                 let first = self.tapped.take();
                 if first.is_some_and(|(was, when)| now - when <= TWICE_MS && far(was, at) <= TWICE_PX) {
@@ -582,6 +585,15 @@ mod tests {
         assert_eq!(tap(p(60.0, 55.0), 400.0), Said::Tapped(p(60.0, 55.0)), "a third begins again");
         assert_eq!(tap(p(200.0, 55.0), 600.0), Said::Tapped(p(200.0, 55.0)), "elsewhere");
         assert_eq!(tap(p(200.0, 55.0), 1200.0), Said::Tapped(p(200.0, 55.0)), "late");
+    }
+
+    #[test]
+    fn a_long_press_survives_a_late_timer_and_opens_only_once() {
+        let mut fingers = Fingers::default();
+        let at = p(20.0, 40.0);
+        let Said::Wait(turn) = fingers.down(&[at], 0.0, Holds::Rested, false) else { panic!("timer") };
+        assert_eq!(fingers.up(0, REST_MS as f64), Said::Rested(at));
+        assert_eq!(fingers.rested(turn), Said::Nothing);
     }
 
     #[test]

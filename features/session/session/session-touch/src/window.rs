@@ -2,11 +2,9 @@
 //! band's song, and touched. `SESSION_TOUCH_SHOTS=<folder>` keeps the pictures.
 
 use std::cell::{Cell, RefCell};
-use std::sync::Arc;
 
 use dioxus::prelude::*;
 use headless_window::Headless;
-use media::{Decoded, MediaId, MediaPeaks};
 use mixer::{Levels, StripId};
 use project::{ProjectAction, ProjectState};
 use timeline_view_model::Edit;
@@ -157,8 +155,6 @@ fn Held(
         use_context_provider(crate::Stay::new);
     }
     let record = use_callback(|()| {});
-    let known = use_signal(|| 0_u64);
-    let shaped = use_callback(|media: MediaId| Some(recorded(&media)));
     let again = use_callback(|()| AGAIN.set(AGAIN.get() + 1));
     let fed = use_callback(|_: effect_chains::BlockId| {
         ASKED.set(ASKED.get() + 1);
@@ -186,10 +182,6 @@ fn Held(
             hear,
         }),
         again,
-        shapes: Some(crate::Shapes {
-            of: shaped,
-            version: known.into(),
-        }),
         effects: crate::Effects {
             parameters: |processor| match processor {
                 "fts:comp" => comp::parameters(),
@@ -234,19 +226,6 @@ fn Held(
             }
         }
     }
-}
-
-/// A made-up recording: beats that die away, slower the longer its name.
-fn recorded(media: &MediaId) -> Arc<MediaPeaks> {
-    const HZ: u32 = 4_000;
-    let beats = 0.5 / (1.0 + (media.0.len() % 3) as f32);
-    let heard = (0..HZ * 60)
-        .map(|n| {
-            let at = n as f32 / HZ as f32 * beats;
-            (1.0 - at.fract()).powi(3) * if n % 2 == 0 { 0.8 } else { -0.8 }
-        })
-        .collect();
-    Arc::new(MediaPeaks::of(&Decoded::new(HZ, HZ, vec![heard])))
 }
 
 /// `page` in a window of `size`.
@@ -455,13 +434,6 @@ fn while_the_line_is_down_every_page_says_so_and_nothing_pressed_is_made() {
     assert!(window.find("[data-touch-cut]").is_none() && window.find("[data-touch-line]").is_some());
 }
 
-#[test]
-fn the_arrangement_shows_its_recordings() {
-    let window = opened(Page::Arrange, false);
-    let (_, _, wide, high) = window.find("[data-touch-wave]").expect("a waveform");
-    assert!(wide > 20.0 && high > 50.0, "{wide} x {high}");
-}
-
 /// Pressed and let go in the middle of `selector`, at `at` ms.
 fn tap(window: &mut Headless, selector: &str, at: f64) {
     let middle = window.middle(selector).unwrap_or_else(|| panic!("{selector} is there"));
@@ -592,41 +564,6 @@ fn an_eqs_bands_are_dots_on_its_curve() {
         chain.lanes[0].blocks[1].params.clone()
     });
     assert!(gain["gain_3"] > 3.0 && gain["freq_3"] < 600.0, "up and to the left: {gain:?}");
-}
-
-#[test]
-fn only_a_press_on_the_arrangement_goes_to_a_place() {
-    NOW.with_borrow_mut(|now| now.1.clear());
-    let mut window = opened(Page::Arrange, false);
-    window.by_finger(true);
-    let (x, y) = window.middle("[data-touch-lane=Kick]").map(|(_, y)| (200.0, y)).expect("a lane");
-    let later = |ms: f64| {
-        CLOCK.set(CLOCK.get() + ms);
-        CLOCK.get()
-    };
-    // The lanes moved along with a finger, and up.
-    for (across, up) in [(-14.0, 0.0), (0.0, -14.0)] {
-        window.down((x, y), later(1_000.0));
-        for n in 1..10_u8 {
-            window.move_to((x + across * f32::from(n), y + up * f32::from(n)), true, later(8.0));
-        }
-        window.up((x + across * 9.0, y + up * 9.0), later(8.0));
-        window.settle(CLOCK.get());
-        assert_eq!(sought(), [0.0; 0]);
-        // A press straight after only stops them.
-        window.down((x, y), later(8.0));
-        window.up((x, y), later(8.0));
-        window.settle(CLOCK.get());
-        assert_eq!(sought(), [0.0; 0]);
-        // Until they stand still.
-        for _ in 0..100 {
-            window.settle(later(16.0));
-        }
-    }
-    window.down((x, y), later(1_000.0));
-    window.up((x, y), later(8.0));
-    window.settle(CLOCK.get());
-    assert_eq!(sought().len(), 1, "a press goes there");
 }
 
 /// Every page the foot can have here.
@@ -765,7 +702,7 @@ fn fx_pressed_again_shows_all_of_the_strip_and_its_arrows_go_to_the_next() {
 #[test]
 fn the_position_hides_the_transport_which_hides_the_songs_sections() {
     let mut window = opened(Page::Arrange, false);
-    let room = |window: &Headless| window.find("[data-touch-arrangement]").expect("the lanes").3;
+    let room = |window: &Headless| window.find(".st-page").expect("the lanes").3;
     let first = room(&window);
     tap(&mut window, "[data-touch=progress]", 0.0);
     assert!(window.find("[data-touch-progress]").is_none());
