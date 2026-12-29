@@ -14,6 +14,9 @@ import { browser, check, results, serve } from "./hub-check.mjs";
 const worker = await readFile(fileURLToPath(new URL("../../apps/studio-web/web/service-worker.js", import.meta.url)));
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const state = { version: 1, asked: [] };
+// A part that comes in two halves, the second once it's let go.
+const half = {};
+half.free = new Promise((done) => (half.letGo = done));
 
 // As `browser::keep_page` registers it.
 const page = () => `<!doctype html><title>app ${state.version}</title><script src="/assets/app-${state.version}.js"></script><script>
@@ -33,6 +36,10 @@ const server = await serve(empty, (req, res, url, headers) => {
   if (url.pathname === "/config.json") return give("application/json", `{"drive":"/api"}`);
   if (url.pathname === "/signal/rig.wasm") return give("application/wasm", `rig ${state.version}`);
   if (url.pathname === "/stage/index.html") return give("text/html", `<title>stage ${state.version}</title><script src="/stage/assets/s-${state.version}.js"></script>`);
+  if (url.pathname === "/assets/slow.js") {
+    res.writeHead(200, { ...headers, "content-type": "text/javascript" }).write("first");
+    return half.free.then(() => res.end("second")), true;
+  }
   if (/^\/(stage\/)?assets\//.test(url.pathname)) return give("text/javascript", `window.drawn = ${state.version}`);
   if (url.pathname.startsWith("/api/")) return give("application/json", "[]");
   if (url.pathname === "/") return give("text/html", "<title>landing</title>");
@@ -66,6 +73,17 @@ try {
   check("and the last one's parts let go", await until(`(${kept("/assets/app-2.js")}) && !(${kept("/assets/app-1.js")})`));
   check("the stage's too", (await go("/stage/index.html", "stage 2")) && (await until(`(${kept("/stage/assets/s-2.js")}) && !(${kept("/stage/assets/s-1.js")})`)));
   await go("/home", "app 2");
+  // Read as it comes, before all of it is here, let alone kept.
+  const first = evaluate(`(async () => {
+    window.slow = (await fetch("/assets/slow.js")).body.getReader();
+    return new TextDecoder().decode((await window.slow.read()).value);
+  })()`);
+  check("a part is given as it comes", (await Promise.race([first, wait(10000)])) === "first");
+  const parts = `performance.getEntriesByType("resource").map((entry) => entry.name).concat(location.origin + "/assets/slow.js")`;
+  await evaluate(`navigator.serviceWorker.controller.postMessage({ parts: ${parts} })`);
+  half.letGo();
+  check("and kept once it's here", await until(kept("/assets/slow.js")));
+  check("asked for once", state.asked.filter((path) => path === "/assets/slow.js").length === 1);
   await evaluate(`fetch("/api/orgs").then((a) => a.text())`);
   check("Drive's answers are never kept by the worker", !(await evaluate(`(async () => !!(${kept("/api/orgs")}))()`)));
   await away();
