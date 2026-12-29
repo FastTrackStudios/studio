@@ -41,9 +41,10 @@ impl Slow {
         let jobs = &self.engine.jobs;
         let job = jobs.start(LISTENING.into(), 100, true);
         let _ = jobs.progress(job, 35, 100);
-        // The test may have stopped listening.
-        let _ = self.began.send(());
+        // Begun once the one before it has stopped: it would take the go
+        // meant for this one. The test may have stopped listening.
         let go = self.go.lock().expect("one at a time");
+        let _ = self.began.send(());
         let begun = Instant::now();
         let heard = loop {
             if stop.unwanted() || jobs.is_cancelled(job) {
@@ -209,6 +210,13 @@ impl Song {
         done.map(drop).map_err(|why| why.to_string())
     }
 
+    /// As [`does`](Self::does), once the step before it is made: seen in the
+    /// song, it may not be answered yet.
+    fn does_next(&mut self, action: impl Into<Action>) {
+        let action = action.into();
+        self.until("nothing holds it up", |song| song.does(action.clone()).is_ok());
+    }
+
     fn best_comp(&mut self) {
         self.window
             .does(|screen| screen.run(timeline_view_model::editing_ui::best_comp(BASS)));
@@ -258,8 +266,7 @@ impl Song {
 
     /// Saved from the window: the song's file says `what` of itself.
     fn save(&mut self) {
-        self.does(ProjectFileAction::SaveSession { to: None })
-            .expect("nothing holds a save up");
+        self.does_next(ProjectFileAction::SaveSession { to: None });
         self.until("saved", |song| {
             song.window
                 .does(|screen| !*screen.status.saving.peek() && screen.status.save_error.peek().is_none())
@@ -337,10 +344,10 @@ fn a_song_is_edited_undone_saved_and_shut_while_its_best_comp_is_worked_out() {
 
     // An edit made since is undone and done again, and the comp goes on.
     song.does(volume(0.5)).expect("a fader moves");
-    song.does(HistoryAction::Undo).expect("nothing holds an undo up");
+    song.does_next(HistoryAction::Undo);
     song.until("undone", |song| gain(&song.song()) == 1.0);
     assert_eq!(song.working(), 1);
-    song.does(HistoryAction::Redo).expect("nor a redo");
+    song.does_next(HistoryAction::Redo);
     song.until("done again", |song| gain(&song.song()) == 0.5);
     song.save();
     let saved = song.in_its_file();
@@ -353,10 +360,10 @@ fn a_song_is_edited_undone_saved_and_shut_while_its_best_comp_is_worked_out() {
     assert_eq!((song.working(), song.refused()), (0, None));
     let last = song.studio.borrow().steps().last().map(|step| step.words.clone());
     assert_eq!(last.as_deref(), Some("Best comp, Bass"));
-    song.does(HistoryAction::Undo).unwrap();
+    song.does_next(HistoryAction::Undo);
     song.until("without it", |song| comps(&song.song()) == (1, vec![]));
     assert_eq!(gain(&song.song()), 0.5);
-    song.does(HistoryAction::Redo).unwrap();
+    song.does_next(HistoryAction::Redo);
     song.until("with it", |song| comps(&song.song()).0 == 2);
 
     // Shut while another one is worked out: all but that is there.
