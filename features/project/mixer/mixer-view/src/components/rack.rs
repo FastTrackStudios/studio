@@ -180,7 +180,7 @@ fn spot_says(column: &Column, spot: Spot, width: f64, not_running: impl Fn(Block
     let row = |insert: BlockId| column.rows.iter().find(|row| row.slot == insert);
     match spot {
         Spot::Lamp(insert) | Spot::Name(insert) if let Some(why) = not_running(insert) => {
-            Some(format!("{} isn't running: {why}", row(insert)?.name))
+            Some(format!("{}: {why}", row(insert)?.name))
         }
         Spot::Lamp(insert) => {
             let row = row(insert)?;
@@ -579,7 +579,7 @@ mod tests {
         assert_eq!(says(Spot::Name(eq), None), None);
         assert_eq!(says(Spot::Name(pitch), None).as_deref(), Some("Pitch correction"));
         assert_eq!(says(Spot::Lamp(eq), None).as_deref(), Some("Turn EQ off"));
-        let missing = Some("EQ isn't running: not on this computer");
+        let missing = Some("EQ: not on this computer");
         assert_eq!(says(Spot::Lamp(eq), Some("not on this computer")).as_deref(), missing);
         assert_eq!(says(Spot::Name(eq), Some("not on this computer")).as_deref(), missing);
     }
