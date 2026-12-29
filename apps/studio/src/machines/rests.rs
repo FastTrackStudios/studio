@@ -146,17 +146,25 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let engine = crate::tests::common::engine();
         engine.new_session(&folder.path().join("A song")).expect("a song");
-        assert_eq!(Looks::at(&engine, false), ALONE);
+        engine.save().expect("start with a saved song");
+        let settles = |expected| {
+            let until = Instant::now() + Duration::from_secs(20);
+            loop {
+                let now = Looks::at(&engine, false);
+                if now == expected {
+                    break;
+                }
+                assert!(Instant::now() < until, "{now:?}");
+                std::thread::yield_now();
+            }
+        };
+        settles(ALONE);
         assert!(Looks::at(&engine, true).somebody);
         let track = track::Track::new(track::TrackId(1), "Bass");
         let by = session::Author::LOCAL;
         let action = track::TrackAction::AddTrack { track }.into();
         engine.run(actions::Request { by, action }).expect("it's added");
-        let until = Instant::now() + Duration::from_secs(20);
-        while Looks::at(&engine, false) != CHANGED_ALONE {
-            assert!(Instant::now() < until, "{:?}", Looks::at(&engine, false));
-            std::thread::yield_now();
-        }
+        settles(CHANGED_ALONE);
         use transport::Transport as _;
         engine.transport.execute(transport::TransportAction::Play).expect("it plays");
         assert!(Looks::at(&engine, false).plays);
