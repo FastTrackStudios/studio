@@ -132,6 +132,13 @@ pub enum Ask {
     Effects {
         slots: Vec<u64>,
     },
+    /// Make a new song there and open it: called `name`, or as home calls
+    /// one without a name when it's empty; at `bpm`, or as a new song is.
+    New {
+        name: String,
+        #[serde(default)]
+        bpm: Option<f64>,
+    },
 }
 
 /// Packed, an answer is known by its place here: a new one goes last.
@@ -174,6 +181,13 @@ pub trait House: Send + Sync + 'static {
     ///
     /// Why not, in words.
     fn open(&self, project: u64, copy: bool) -> Result<Open, String>;
+    /// Make a new song and answer once it's open. `name` is as it was typed:
+    /// it isn't one for a folder yet.
+    ///
+    /// # Errors
+    ///
+    /// Why not, in words.
+    fn new_song(&self, name: &str, bpm: Option<f64>) -> Result<Open, String>;
     fn open_now(&self) -> Open;
     /// # Errors
     ///

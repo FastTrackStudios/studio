@@ -443,7 +443,7 @@ pub fn new_project(hub: &mut Hub, places: &Places, now_ms: f64) -> Result<PathBu
 /// # Errors
 ///
 /// As [`new_project`]'s.
-fn new_project_in(hub: &mut Hub, places: &Places, folder: PathBuf, now_ms: f64) -> Result<PathBuf, String> {
+pub(crate) fn new_project_in(hub: &mut Hub, places: &Places, folder: PathBuf, now_ms: f64) -> Result<PathBuf, String> {
     let span = tracing::info_span!("home.new_project", folder = tracing::field::Empty, ms = tracing::field::Empty).entered();
     let started = std::time::Instant::now();
     crate::machines::back_first(hub, places, now_ms)?;

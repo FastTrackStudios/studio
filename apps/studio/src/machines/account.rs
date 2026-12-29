@@ -11,7 +11,10 @@ use dioxus::prelude::*;
 use drive_access::SignIn;
 use elsewhere_view::sentence;
 use home_machine::machines::Machine;
-use studio_assembly::remote::account::{Page, Signed};
+use studio_assembly::remote::{
+    Remote,
+    account::{Page, Signed},
+};
 
 use super::{Do, Machines, Shown, apart, machines};
 
@@ -23,6 +26,9 @@ pub(crate) enum Ask {
     /// devices may open this computer's projects.
     SignIn {
         offer: bool,
+        /// And while Session is closed: whether they were asked and said so.
+        #[serde(default)]
+        when_closed: bool,
     },
     SignOut,
     /// Open the page the account's mail address is confirmed on.
@@ -63,16 +69,23 @@ pub(super) fn start(machines: &Machines) {
     if !crate::phone::ios_sign_in::is_there() {
         return;
     }
-    if let Some(server) = server(std::env::var("STUDIO_ACCOUNT_SERVER").ok()) {
-        machines.say(machines.remote.on_account(server));
-    }
+    machines.say(known_to(&machines.remote));
+}
+
+/// The account's devices are known to `remote`, if somebody signed in here.
+pub(super) fn known_to(remote: &Remote) -> Result<(), String> {
+    server(std::env::var("STUDIO_ACCOUNT_SERVER").ok()).map_or(Ok(()), |server| remote.on_account(server))
 }
 
 pub(super) fn act(machines: &Arc<Machines>, ask: Ask) {
     let machines = Arc::clone(machines);
     apart(move || match ask {
         // What went wrong is said beside the button (`Signed::problem`).
-        Ask::SignIn { offer } => _ = machines.remote.sign_in(PAGE, offer),
+        Ask::SignIn { offer, when_closed } => {
+            if machines.remote.sign_in(PAGE, offer).is_ok() && offer && when_closed {
+                machines.say(super::when_closed(true));
+            }
+        }
         Ask::SignOut => machines.say(machines.remote.sign_out()),
         Ask::Confirm => {
             let page = machines.shown().home.account.and_then(|signed| signed.confirm_at);
@@ -148,8 +161,8 @@ pub(crate) fn kind(machine: &Machine) -> &str {
 /// be opened from here.
 pub(crate) fn there(shown: &Shown, machine: &Machine) -> &'static str {
     match shown.home.there.get(&machine.key).filter(|_| machine.offers) {
-        Some(true) => "Open now",
-        Some(false) => "Not open",
+        Some(true) => "There now",
+        Some(false) => "Not there",
         None => "",
     }
 }
@@ -278,10 +291,13 @@ mod tests {
     #[test]
     fn an_agent_asks_as_the_window_does() {
         let asked = |text| serde_json::from_str::<Do>(text).unwrap();
-        let sign_in = Ask::SignIn { offer: true };
+        let sign_in = |when_closed| Do::Account {
+            ask: Ask::SignIn { offer: true, when_closed },
+        };
+        assert_eq!(asked(r#"{"do":"account","ask":{"sign_in":{"offer":true}}}"#), sign_in(false));
         assert_eq!(
-            asked(r#"{"do":"account","ask":{"sign_in":{"offer":true}}}"#),
-            Do::Account { ask: sign_in }
+            asked(r#"{"do":"account","ask":{"sign_in":{"offer":true,"when_closed":true}}}"#),
+            sign_in(true)
         );
         assert_eq!(asked(r#"{"do":"account","ask":"sign_out"}"#), Do::Account { ask: Ask::SignOut });
     }

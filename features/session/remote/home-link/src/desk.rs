@@ -60,6 +60,9 @@ pub enum Way {
 pub enum AskError {
     #[error("that computer can't be reached just now")]
     NotThere,
+    /// It heard, and doesn't know what was asked.
+    #[error("Session on that computer is older than this one and doesn't do that: update it there")]
+    Older,
     #[error("{0}")]
     Refused(String),
 }
@@ -121,6 +124,7 @@ impl Desk {
     pub fn ask(&self, ask: Ask) -> impl Future<Output = Result<Answer, AskError>> + Send + use<> {
         let connection = self.connection();
         async move {
+            let line = connection.clone();
             let answer = async {
                 let (mut sending, mut receiving) = connection?.open_bi().await.ok()?;
                 frame::write(&mut sending, &said(&ask)).await.then_some(())?;
@@ -129,6 +133,7 @@ impl Desk {
             match answer.await {
                 Some(Answer::Refused(why)) => Err(AskError::Refused(why)),
                 Some(answer) => Ok(answer),
+                None if line.is_some_and(|line| line.close_reason().is_none()) => Err(AskError::Older),
                 None => Err(AskError::NotThere),
             }
         }

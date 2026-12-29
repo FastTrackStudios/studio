@@ -12,8 +12,14 @@
 //! what the windows do is done in their frames ([`step`]).
 
 pub(crate) mod account;
+mod at_login;
+pub(crate) mod doorkeeper;
 mod here;
+mod left;
+pub(crate) mod rests;
 mod shown;
+pub(crate) mod songs;
+mod turn;
 
 pub(crate) use shown::{Computers, Elsewhere, EngineChip, as_a_set, open_again, use_far, use_known, use_shown};
 
@@ -31,7 +37,7 @@ use carrier::{ConnectionAction, Invite, Network, PeerId};
 pub(crate) use elsewhere_view::Pairing;
 use elsewhere_view::{Line, There};
 use home_machine::{
-    desk::{News, Offered, Open, Say},
+    desk::{House, News, Offered, Open, Say},
     effects::Reading,
 };
 use media::{MediaId, MediaPeaks};
@@ -45,6 +51,10 @@ use studio_assembly::remote::{
 use studio_engine::Engine;
 use telemetry::metric;
 
+use self::{
+    left::Left,
+    turn::{Says, Turn},
+};
 use crate::{
     hub::{Hub, Rejoin},
     launcher::Places,
@@ -54,6 +64,8 @@ use crate::{
 /// This Session among the person's computers.
 pub(crate) struct Machines {
     remote: Remote,
+    /// What's kept of them, on this computer.
+    folder: PathBuf,
     engine: Arc<Engine>,
     /// This computer's own session, shared here.
     local: Arc<dyn Network>,
@@ -74,14 +86,25 @@ struct Now {
     looked: Option<Instant>,
     /// The song that was open here before.
     before: Option<PathBuf>,
+    /// The others are answered here, for as long as this Session runs.
+    turn: Option<Turn>,
+    /// It was started for somebody at another device.
+    for_others: bool,
 }
 
 /// What the windows are to do.
-#[derive(Clone, Copy)]
 enum Asked {
-    /// A song there, or a copy of it; none, the one that's open.
-    Go(Option<(u64, bool)>),
+    Go(Which),
     Back,
+}
+
+/// Which song there.
+enum Which {
+    /// The one that's open.
+    Open,
+    /// One it offers, or a copy of it.
+    Offered(u64, bool),
+    New(String, Option<f64>),
 }
 
 /// What a person asks for, whether in the window or through an agent.
@@ -94,6 +117,10 @@ pub(crate) enum Do {
     },
     /// This room is silent while its sound is heard elsewhere.
     QuietHere {
+        on: bool,
+    },
+    /// They may while Session is closed here too, or not.
+    WhenClosed {
         on: bool,
     },
     /// Show a code to type at another computer.
@@ -115,6 +142,13 @@ pub(crate) enum Do {
         #[serde(default)]
         copy: bool,
     },
+    /// Make a new one there, and open it.
+    New {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        bpm: Option<f64>,
+    },
     /// Go to the song it has open.
     Join,
     /// Back to this computer.
@@ -133,6 +167,9 @@ pub(crate) enum Do {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct Shown {
     pub home: remote::Status,
+    /// Whether this computer is reachable while Session is closed; none
+    /// where it can't be.
+    pub when_closed: Option<bool>,
     pub pairing: Option<Pairing>,
     pub problem: Option<String>,
     pub there: Option<There>,
@@ -267,27 +304,85 @@ pub(crate) fn song_there() -> Option<String> {
 }
 
 /// Session runs: other computers can be paired with and gone to, and come
-/// here if that was left on. `invite` is into its own session on `local`.
-pub(crate) fn start(engine: &Arc<Engine>, local: &Arc<dyn Network>, invite: &Invite, places: launcher_home::Places, folder: PathBuf) {
-    let remote = Remote::new(folder, crate::agent_devices::host_name());
+/// here if that was left on. `invite` is into its own session on `local`;
+/// `for_others`, it was started for one of them.
+pub(crate) fn start(
+    engine: &Arc<Engine>,
+    local: &Arc<dyn Network>,
+    invite: &Invite,
+    places: launcher_home::Places,
+    folder: PathBuf,
+    for_others: bool,
+) {
     let machines = Arc::new(Machines {
-        remote,
+        remote: Remote::new(folder.clone(), crate::agent_devices::host_name()),
+        folder,
         engine: Arc::clone(engine),
         local: Arc::clone(local),
         here: Arc::new(here::Here::new(Arc::clone(engine), places)),
         now: Mutex::new(Now {
             invite: Some(invite.clone()),
+            for_others,
             ..Now::default()
         }),
     });
     let offering = Arc::clone(&machines);
     if HERE.set(machines).is_ok() {
-        // Opening the line waits on the network.
-        apart(move || {
-            offering.offer();
-            account::start(&offering);
-        });
+        // Another may answer until now, and opening the line waits on the network.
+        apart(move || offering.begin());
     }
+}
+
+/// The song this Session was started for, for somebody at another device,
+/// didn't open: the doorkeeper tells them.
+pub(crate) fn didnt_open(why: &str) {
+    let Some(data) = crate::library::platform().data_dir else { return };
+    if let Err(why) = turn::say(&data.join("studio"), &Says::DidntOpen(why.to_owned())) {
+        tracing::warn!(%why, "whoever asked for the song isn't told why it didn't open");
+    }
+}
+
+/// Where the song this Session is opened for somebody on was left, as it
+/// was last open for one.
+pub(crate) fn left_at(song: &Path) -> Option<f64> {
+    Left::place_in(&crate::library::platform().data_dir?.join("studio"), song)
+}
+
+/// Whether somebody is here from another device.
+pub(crate) fn has_guests() -> bool {
+    machines().is_some_and(|machines| !machines.remote.status().here_now.is_empty())
+}
+
+/// This Session ends: whoever is at its song from another device goes on with
+/// it, if this computer is reachable while Session is closed.
+pub(crate) fn ends(engine: &Engine) {
+    let Some(machines) = machines() else { return };
+    let Some(song) = engine.session_folder().filter(|_| !machines.is_away()) else {
+        return;
+    };
+    let for_others = machines.now().for_others;
+    let goes_on = !for_others && has_guests() && at_login::here().is_some_and(|login| login.is_on());
+    if !for_others && !goes_on {
+        return;
+    }
+    let transport = transport::Transport::state(&*engine.transport);
+    let left = Left {
+        song,
+        seconds: transport.rate.seconds(transport.position_at(engine.transport.now())).0.max(0.0),
+        at_ms: launcher_home::unix_ms(),
+        goes_on,
+    };
+    if let Err(why) = left.keep(&machines.folder) {
+        tracing::warn!(%why, "where the song was left isn't kept for its person's other devices");
+    }
+}
+
+/// Other devices reach this computer while Session is closed on it, or don't.
+fn when_closed(on: bool) -> Result<(), String> {
+    let login = at_login::here().ok_or("this computer can't start Session by itself yet")?;
+    let me = std::env::current_exe().map_err(|why| why.to_string())?;
+    let bin = dirs::home_dir().map(|home| home.join(".local/bin"));
+    login.turn(on, &at_login::command(bin.as_deref(), &me))
 }
 
 fn apart(work: impl FnOnce() + Send + 'static) {
@@ -313,6 +408,45 @@ impl Machines {
     /// Whether the song in this window is another computer's.
     pub(crate) fn is_away(&self) -> bool {
         self.engine.is_elsewhere()
+    }
+
+    /// Answer the others from now on, once it's this Session's turn.
+    /// One the doorkeeper started for one of them tells it that the song is
+    /// open, and ends if it can't have its turn.
+    fn begin(self: &Arc<Self>) {
+        let for_others = self.now().for_others;
+        let says = Says::MyTurn(for_others.then(|| House::open_now(&*self.here)));
+        let (began, mut fails, mut has_account) = (Instant::now(), 0, false);
+        let turn = loop {
+            match Turn::ask_for(&self.folder, &says) {
+                Ok(Some(turn)) => break Some(turn),
+                Ok(None) => fails = 0,
+                Err(why) => {
+                    tracing::warn!(%why, "whose turn it is to answer the other devices isn't known");
+                    fails += 1;
+                    // A disk that knows no locks: as if it were alone.
+                    if fails == 3 {
+                        break None;
+                    }
+                }
+            }
+            if for_others && began.elapsed() > ITS_TURN {
+                crate::launch::stop("another Session answers the other devices");
+                return;
+            }
+            if !has_account && began.elapsed() > ACCOUNT_WAITS {
+                has_account = true;
+                account::start(self);
+            }
+            std::thread::sleep(ASKS_AGAIN);
+        };
+        // The one before may have come to know another.
+        self.remote.read_again();
+        self.now().turn = turn;
+        self.offer();
+        if !has_account {
+            account::start(self);
+        }
     }
 
     /// What this computer gives the others.
@@ -341,8 +475,9 @@ impl Machines {
     pub(crate) fn act(self: &Arc<Self>, action: Do) {
         let machines = Arc::clone(self);
         match action {
-            Do::Open { project, copy } => self.now().asked = Some(Asked::Go(Some((project, copy)))),
-            Do::Join => self.now().asked = Some(Asked::Go(None)),
+            Do::Open { project, copy } => self.now().asked = Some(Asked::Go(Which::Offered(project, copy))),
+            Do::New { name, bpm } => self.now().asked = Some(Asked::Go(Which::New(name, bpm))),
+            Do::Join => self.now().asked = Some(Asked::Go(Which::Open)),
             Do::Back => self.now().asked = Some(Asked::Back),
             Do::Listen { closely } => {
                 let listens = if closely { Listens::Closely } else { Listens::Mixing };
@@ -367,6 +502,7 @@ impl Machines {
             }
             Do::Offer { on } => apart(move || machines.say(machines.remote.turn_on(on))),
             Do::QuietHere { on } => self.say(self.remote.keep_quiet_here(on)),
+            Do::WhenClosed { on } => apart(move || machines.say(when_closed(on))),
             Do::ShowCode => apart(move || machines.say(machines.remote.new_code().map(drop))),
             Do::Account { ask } => account::act(self, ask),
             Do::Forget { key } => {
@@ -441,6 +577,7 @@ impl Machines {
         let now = self.now();
         Shown {
             home,
+            when_closed: at_login::here().map(|login| login.is_on()),
             pairing: now.pairing.clone(),
             problem: now.problem.clone(),
             there: now.visit.as_ref().map(|visit| visit.shown(now.listens)),
@@ -448,10 +585,11 @@ impl Machines {
     }
 
     /// Go to the song `there`, on the opening's own thread.
-    fn enter(&self, visit: &Visit, project: Option<(u64, bool)>) -> Result<(), String> {
-        let open = match project {
-            Some((project, copy)) => visit.journey.open(project, copy)?,
-            None => visit.arrives.open(),
+    fn enter(&self, visit: &Visit, which: Which) -> Result<(), String> {
+        let open = match which {
+            Which::Offered(project, copy) => visit.journey.open(project, copy)?,
+            Which::New(name, bpm) => visit.journey.new_song(name, bpm)?,
+            Which::Open => visit.arrives.open(),
         };
         if open.project.is_none() {
             return Err(format!("no song is open on {}", visit.name));
@@ -561,6 +699,13 @@ fn rejoining(network: Arc<dyn Network>, invite: Invite) -> Rejoin {
 }
 
 const LOOKS: Duration = Duration::from_millis(50);
+/// How often it asks for its turn to answer, while another Session does.
+const ASKS_AGAIN: Duration = Duration::from_secs(1);
+/// How long one that was started for somebody waits for it: nobody could
+/// come in to it.
+const ITS_TURN: Duration = Duration::from_secs(15);
+/// The account doesn't wait longer: its devices are known here all the same.
+const ACCOUNT_WAITS: Duration = Duration::from_secs(3);
 /// The longest a song is waited for as it comes from the other computer.
 const ALL_OF_IT: Duration = Duration::from_secs(120);
 /// And as the one open here doesn't make room for it.
@@ -675,23 +820,27 @@ pub(crate) fn step(hub: &mut Hub, places: &Rc<Places>, now_ms: f64, opened: Opti
     let asked = machines.now().asked.take().or(failed.then_some(Asked::Back));
     match asked {
         None => Ok(false),
-        Some(Asked::Go(project)) => go(machines, hub, project, now_ms).map(|()| true),
+        Some(Asked::Go(which)) => go(machines, hub, which, now_ms).map(|()| true),
         Some(Asked::Back) => back(machines, hub, places, now_ms).map(|()| true),
     }
 }
 
-fn go(machines: &Arc<Machines>, hub: &mut Hub, project: Option<(u64, bool)>, now_ms: f64) -> Result<(), String> {
+fn go(machines: &Arc<Machines>, hub: &mut Hub, which: Which, now_ms: f64) -> Result<(), String> {
     let visit = machines.visit().ok_or("choose a computer first")?;
     if machines.engine.recording() {
         return Err("stop recording first".into());
     }
-    let name = project.map_or_else(
-        || visit.arrives.open().project.map(|(_, name)| name),
-        |(id, _)| {
+    let name = match &which {
+        Which::Open => visit.arrives.open().project.map(|(_, name)| name),
+        Which::Offered(id, _) => {
             let projects = visit.projects.lock().unwrap_or_else(PoisonError::into_inner);
-            projects.iter().find(|project| project.id == id).map(|project| project.name.clone())
-        },
-    );
+            projects
+                .iter()
+                .find(|project| project.id == *id)
+                .map(|project| project.name.clone())
+        }
+        Which::New(name, _) => Some(if name.is_empty() { "a new song".into() } else { name.clone() }),
+    };
     let name = name.unwrap_or_else(|| visit.name.clone());
     crate::launcher::leave_setlist(hub, now_ms);
     let was_inside = visit.arrives.is_inside();
@@ -706,7 +855,7 @@ fn go(machines: &Arc<Machines>, hub: &mut Hub, project: Option<(u64, bool)>, now
                 stage: loading::Stage::Reading,
                 name: there.name.clone(),
             });
-            let entered = entering.enter(&there, project);
+            let entered = entering.enter(&there, which);
             entering.say(entered.clone());
             if entered.is_err() {
                 *there.coming() = None;

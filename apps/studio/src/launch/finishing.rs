@@ -52,6 +52,7 @@ pub fn finish() {
     let mut engine = ENGINE.lock().unwrap_or_else(PoisonError::into_inner);
     let Some((engine, locks)) = engine.take() else { return };
     locks.closing();
+    crate::machines::ends(&engine);
     let folder = engine.session_folder().unwrap_or_default();
     let choice = crate::screen::pending::shown();
     let pending = choice.is_some() || crate::screen::pending::writing() || engine.saving_for().is_some() || !engine.safe_to_close();

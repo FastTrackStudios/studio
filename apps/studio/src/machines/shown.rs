@@ -70,13 +70,17 @@ pub(crate) fn pressed(asked: elsewhere_view::Do) {
     // A phone's songs are its own: the account's others don't open them.
     let account = |ask| Do::Account { ask };
     act(match asked {
-        Asked::SignIn => account(Ask::SignIn { offer: false }),
+        Asked::SignIn => account(Ask::SignIn {
+            offer: false,
+            when_closed: false,
+        }),
         Asked::Confirm => account(Ask::Confirm),
         Asked::SignOut => account(Ask::SignOut),
         Asked::Pair { code } => Do::Pair { code },
         Asked::Forget { key } => Do::Forget { key },
         Asked::Look { key } => Do::Look { key },
         Asked::Open { project, copy } => Do::Open { project, copy },
+        Asked::New { name, bpm } => Do::New { name, bpm },
         Asked::Join => Do::Join,
         Asked::Back => Do::Back,
         Asked::Listen { closely } => Do::Listen { closely },
@@ -321,6 +325,8 @@ fn Songs(there: There, open: Signal<bool>) -> Element {
         }
         if let Some(name) = &there.opening {
             div { style: "{row} color:{dim};", "Opening {name}…" }
+        } else if there.line == Line::Up {
+            NewSong { button: button.clone(), row, open }
         }
         for Row { name, project, is_open } in rows(&there) {
             div { key: "{project:?}", "data-testid": "engine-project", style: "{row}",
@@ -348,6 +354,56 @@ fn Songs(there: There, open: Signal<bool>) -> Element {
                     }
                 }
             }
+        }
+    }
+}
+
+/// A new song on that computer: its name and its tempo, and it's opened.
+#[component]
+fn NewSong(button: String, row: &'static str, open: Signal<bool>) -> Element {
+    let chrome = theme::current::use_look().chrome;
+    let mut open = open;
+    let mut asks = use_signal(|| false);
+    let mut name = use_signal(String::new);
+    let mut bpm = use_signal(|| "120".to_owned());
+    if !asks() {
+        return rsx! {
+            div { style: "{row}",
+                button { "data-testid": "engine-new", style: "{button}", onclick: move |_| asks.set(true), "New song…" }
+            }
+        };
+    }
+    let field = format!(
+        "min-width:0; padding:4px 8px; border-radius:5px; font-size:13px; color:inherit; background:{}; border:1px solid {};",
+        chrome.surface.css(),
+        chrome.border.css()
+    );
+    let tempo = elsewhere_view::tempo(&bpm.read());
+    let mut make = move || {
+        if let Some(bpm) = elsewhere_view::tempo(&bpm.peek()) {
+            act(Do::New {
+                name: name.peek().trim().to_owned(),
+                bpm: Some(bpm),
+            });
+            asks.set(false);
+            open.set(false);
+        }
+    };
+    let mut pressed = move |event: Event<KeyboardData>| {
+        event.stop_propagation();
+        match event.key() {
+            Key::Enter => make(),
+            Key::Escape => asks.set(false),
+            _ => {}
+        }
+    };
+    rsx! {
+        div { style: "{row}",
+            input { "data-testid": "engine-new-name", style: "{field} flex:1;", placeholder: "Name of the new song", value: "{name}",
+                oninput: move |event| name.set(event.value()), onkeydown: move |event| pressed(event) }
+            input { "data-testid": "engine-new-tempo", style: "{field} width:52px; flex:none;", title: "Beats a minute, 20 to 400", value: "{bpm}",
+                oninput: move |event| bpm.set(event.value()), onkeydown: move |event| pressed(event) }
+            button { "data-testid": "engine-new-make", style: "{button}", disabled: tempo.is_none(), onclick: move |_| make(), "Make it" }
         }
     }
 }

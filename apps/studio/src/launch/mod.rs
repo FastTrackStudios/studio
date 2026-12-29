@@ -92,6 +92,10 @@ use std::{
 
 use crate::{
     hub::Hub,
+    machines::{
+        doorkeeper,
+        rests::{Looks, Rests},
+    },
     screen::Platform,
     studio::{Parts, Studio, Who},
 };
@@ -120,6 +124,11 @@ struct Options {
     drive: bool,
     /// Headless, kept running (ticking) until stopped: for agents.
     keep: bool,
+    /// Kept so for somebody at another device, by the doorkeeper: it ends
+    /// once nobody has been at the song for a while.
+    for_others: bool,
+    /// The tempo a new song begins at (`--tempo <bpm>`).
+    tempo: Option<f64>,
     /// The first window maximized as it opens (`--maximized`; the Venue screenset always is).
     maximized: bool,
     /// Where a song old Studio saved is imported to, if it's one.
@@ -205,6 +214,8 @@ impl Options {
             headless: !cfg!(feature = "window"),
             drive: false,
             keep: false,
+            for_others: false,
+            tempo: None,
             maximized: false,
             import_to: None,
             dmx_to: None,
@@ -257,6 +268,10 @@ impl Options {
                     );
                 }
                 "--keep" => options.keep = true,
+                doorkeeper::FOR_OTHERS => (options.for_others, options.headless, options.keep) = (true, true, true),
+                doorkeeper::TEMPO => {
+                    options.tempo = Some(args.next().and_then(|bpm| bpm.parse().ok()).ok_or("--tempo takes beats a minute")?);
+                }
                 "--maximized" => options.maximized = true,
                 "--reference" => options.reference = true,
                 "--follow-ableton" => {
@@ -549,6 +564,9 @@ pub fn main_as(product: Product) -> ExitCode {
     let ended = run(&args, &env);
     if let Err(why) = &ended {
         eprintln!("{}: {why}", product.name().to_lowercase());
+        if args.iter().any(|arg| arg == doorkeeper::FOR_OTHERS) {
+            crate::machines::didnt_open(why);
+        }
     }
     #[cfg(all(target_os = "linux", feature = "window"))]
     if finishing::had_windows() {
@@ -562,6 +580,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // An agent's commands, against the running Studio.
     match args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
         Some(("mcp", rest)) => return crate::agent::mcp(rest),
+        // This computer answers its person's other devices while Session is
+        // closed (docs/devices-and-modes.md).
+        Some(("home", rest)) if product() == Product::Session => return doorkeeper::run(rest, env),
         // The app on this machine as a device of a relay (docs/mcp/devices.md).
         Some(("link", rest)) => return crate::agent_devices::link(rest),
         Some(("do", rest)) => std::process::exit(crate::agent::act(rest)),
@@ -820,6 +841,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         }
         (None, None) => (None, None),
     };
+    if options.for_others && joining.is_some() {
+        return Err("another Session there has it open".into());
+    }
     // Compile the first window's shaders while the engine opens the song.
     // The renderer still checks the adapter against the actual surface.
     #[cfg(all(feature = "window", target_os = "linux"))]
@@ -1000,6 +1024,15 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                     }
                     (Err(why), _) if chosen_here => eprintln!("session: the session didn't open ({why}): started with none"),
                     (opened, _) => opened?,
+                }
+                if let Some(bpm) = options.tempo {
+                    crate::machines::songs::begin_at(&engine, bpm)?;
+                }
+                if options.for_others
+                    && let Some(seconds) = crate::machines::left_at(&path)
+                    && let Err(why) = transport::Transport::execute(&*engine.transport, transport::TransportAction::SeekNow { seconds })
+                {
+                    tracing::debug!(%why, "the song isn't where it was left");
                 }
             }
             if let Some(why) = &not_opened {
@@ -1266,7 +1299,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         && let Some(data) = crate::library::platform().data_dir.as_deref()
     {
         let places = launcher_home::Places::of(&config, Some(data), env);
-        crate::machines::start(&engine, &network_ref, &invite, places, data.join("studio"));
+        crate::machines::start(&engine, &network_ref, &invite, places, data.join("studio"), options.for_others);
     }
     // Opening a session: every window has the project before any is shown.
     if loading.is_some() {
@@ -1359,7 +1392,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         {
             crate::lights_link::configure(settings);
         }
-        headless(&platforms, &engine, options.keep)
+        headless(&platforms, &engine, options.keep, options.for_others)
     } else {
         // Each window's title: the stage desk's own (what the desktop places
         // by), else whose window it is.
@@ -1431,6 +1464,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     finishing::finish();
     // With no window (or none ever opened) nothing above had it.
     if options.headless || options.drive {
+        crate::machines::ends(&engine);
         engine.finish();
     }
     // The host closing closes the session: sharing stops (the relay closes
@@ -1578,7 +1612,7 @@ fn session_folder(path: &Path) -> Option<PathBuf> {
 const PROJECT_FILES: [&str; 8] = ["rpp", "session", "als", "json", "ptx", "logicx", "dawproject", "studio"];
 
 /// Whether `path` names a file Studio opens or imports, by its extension.
-fn is_project_file(path: &Path) -> bool {
+pub(crate) fn is_project_file(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| PROJECT_FILES.iter().any(|known| extension.eq_ignore_ascii_case(known)))
 }
@@ -2003,10 +2037,10 @@ fn headless_app() -> dioxus::prelude::VirtualDom {
 
 /// Draw each window off screen for two seconds of real frames, and print
 /// what it showed and how it performed.
-fn headless(platforms: &[Platform], engine: &Engine, keep: bool) -> Result<(), String> {
+fn headless(platforms: &[Platform], engine: &Engine, keep: bool, for_others: bool) -> Result<(), String> {
     use dioxus::prelude::*;
     if keep {
-        return headless_kept(platforms);
+        return headless_kept(platforms, for_others.then_some(engine));
     }
     for platform in platforms {
         let mut dom = headless_app().with_root_context(platform.clone());
@@ -2038,10 +2072,21 @@ fn headless(platforms: &[Platform], engine: &Engine, keep: bool) -> Result<(), S
 // layout:allow(static) set by a signal handler, which can reach nothing else
 static STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Whether this program was told to end.
+pub(crate) fn is_stopped() -> bool {
+    STOPPED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// End a kept headless Session, for the reason `why`.
+pub(crate) fn stop(why: &str) {
+    eprintln!("session: {why}: it ends");
+    STOPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// SIGTERM and SIGINT end a kept headless Studio's loop, so it returns and
 /// takes its sockets and lock away (a killed one leaves them for the next
 /// start to clear).
-fn stop_on_signal() {
+pub(crate) fn stop_on_signal() {
     extern "C" fn stop(_: libc::c_int) {
         STOPPED.store(true, std::sync::atomic::Ordering::Relaxed);
     }
@@ -2052,8 +2097,10 @@ fn stop_on_signal() {
 }
 
 /// Every window drawn off screen and ticked at 60 Hz until the process is
-/// stopped: a Studio for agents to act on (`--headless --keep`).
-fn headless_kept(platforms: &[Platform]) -> Result<(), String> {
+/// stopped: a Studio for agents to act on (`--headless --keep`). One that
+/// plays on `for_others`, at another device, ends once they've been gone for
+/// a while.
+fn headless_kept(platforms: &[Platform], for_others: Option<&Engine>) -> Result<(), String> {
     let mut windows = Vec::new();
     for platform in platforms {
         let mut dom = headless_app().with_root_context(platform.clone());
@@ -2066,7 +2113,10 @@ fn headless_kept(platforms: &[Platform]) -> Result<(), String> {
     let inbox = platforms.iter().find_map(|p| p.control.as_ref().map(|slot| &slot.inbox));
     let period = Duration::from_micros(16_667);
     let mut next = std::time::Instant::now() + period;
-    while !STOPPED.load(std::sync::atomic::Ordering::Relaxed) {
+    let (mut rests, mut looked) = (Rests::default(), std::time::Instant::now());
+    // For a try of it, that many times sooner.
+    let faster = std::env::var("STUDIO_RESTS_FASTER").ok().and_then(|times| times.parse().ok());
+    while !is_stopped() {
         let wait = next.saturating_duration_since(std::time::Instant::now());
         if let Some(inbox) = inbox {
             inbox.wait(wait);
@@ -2076,6 +2126,14 @@ fn headless_kept(platforms: &[Platform]) -> Result<(), String> {
         let tick = std::time::Instant::now() >= next;
         if tick {
             next = std::time::Instant::now() + period;
+        }
+        if let Some(engine) = for_others.filter(|_| looked.elapsed() >= Duration::from_secs(1)) {
+            looked = std::time::Instant::now();
+            let others = |platform: &Platform| !platform.studio.borrow().others().is_empty();
+            let somebody = crate::machines::has_guests() || platforms.iter().any(others);
+            if rests.is_over(Looks::at(engine, somebody), looked, faster.unwrap_or(1)) {
+                stop("nobody has been at the song for a while");
+            }
         }
         for (dom, screen) in &mut windows {
             if tick {

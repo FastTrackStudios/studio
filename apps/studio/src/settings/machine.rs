@@ -261,6 +261,7 @@ pub(super) fn Computers() -> Element {
     let mut home = s.home;
     home.known.retain(|machine| machine.by_account.is_none());
     let signed_in = signed.as_ref().is_some_and(|signed| signed.signed_in);
+    let when_closed = s.when_closed.filter(|_| home.on);
     let mut pair = move || {
         act(Do::Pair {
             code: typed.peek().clone(),
@@ -279,6 +280,7 @@ pub(super) fn Computers() -> Element {
                 Note {"A computer paired with a code comes in by the same switch as your devices."}
             } else {
                 Offer {label:"Open this computer's projects from them",on:home.on,listening:home.listening}
+                if let Some(on) = when_closed { WhenClosed {on} }
                 Note {"Only computers paired here can reach it. They can open, play and change its projects, and hear them."}
             }
             if let Some(problem)=home.problem.or(s.problem) { Note {"{problem}"} }
@@ -347,10 +349,31 @@ fn Offer(label: String, on: bool, listening: bool) -> Element {
     }
 }
 
+/// Whether they reach this computer while Session is closed on it, and what
+/// quitting it means then.
+#[component]
+fn WhenClosed(on: bool) -> Element {
+    rsx! {
+        Field {label:REACHABLE,
+            Toggle {mark:"when-closed",on,ontoggle:move|on|act(Do::WhenClosed{on})}
+            span {style:"margin-left:10px;color:{DIM};",if on {"On"} else {"Off"}}
+        }
+        Note {
+            if on {
+                "Quitting Session closes this window only: a small part of it, without a window or sound, waits for your devices while you're logged in. Turn this off to end that too."
+            } else {
+                "Once Session is quit, nobody reaches this computer until it's opened here again."
+            }
+        }
+    }
+}
+
+const REACHABLE: &str = "Reachable when Session is closed";
+
 /// Logged in, but the account takes no devices until its address is
 /// confirmed: what to do, and the buttons that do it.
 #[component]
-fn Unconfirmed(words: String, offer: bool) -> Element {
+fn Unconfirmed(words: String, offer: bool, when_closed: bool) -> Element {
     rsx! {
         div {"data-testid":"account-unconfirmed",
             style:"margin:4px 14px 12px;padding:12px 14px;border:1px solid {WARN};border-radius:8px;display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:19px;",
@@ -359,7 +382,7 @@ fn Unconfirmed(words: String, offer: bool) -> Element {
             div {"2. Come back here and connect this computer."}
             div {style:"display:flex;flex-wrap:wrap;",
                 Press {"data-testid":"account-confirm",style:"{BUTTON}background:{ACCENT};border-color:{ACCENT};color:white;",onclick:move|()|account::ask(Ask::Confirm),"Confirm my address…"}
-                Press {"data-testid":"account-confirmed",style:BUTTON,onclick:move|()|account::ask(Ask::SignIn{offer}),"I've confirmed it: connect"}
+                Press {"data-testid":"account-confirmed",style:BUTTON,onclick:move|()|account::ask(Ask::SignIn{offer,when_closed}),"I've confirmed it: connect"}
                 Press {"data-testid":"account-cancel",style:BUTTON,onclick:move|()|account::ask(Ask::SignOut),"Cancel"}
             }
         }
@@ -371,6 +394,8 @@ fn Unconfirmed(words: String, offer: bool) -> Element {
 fn YourDevices(devices: Vec<home_machine::machines::Machine>) -> Element {
     let shown = use_shown();
     let mut offer = use_signal(|| true);
+    // Asked here, and never on by itself.
+    let mut when_closed = use_signal(|| false);
     account::use_looking();
     let Some(s) = shown() else { return rsx! {} };
     let Some(signed) = s.home.account.clone() else { return rsx! {} };
@@ -385,6 +410,7 @@ fn YourDevices(devices: Vec<home_machine::machines::Machine>) -> Element {
                 }
                 if !words.is_empty() { Note {"{words}"} }
                 Offer {label:"Let your devices open this computer's projects",on:s.home.on,listening:s.home.listening}
+                if let Some(on) = s.when_closed.filter(|_| s.home.on) { WhenClosed {on} }
                 for device in devices {
                     Field {key:"{device.key}",label:"{device.name}",
                         span {"data-testid":"account-device",style:"flex:1;color:{DIM};",
@@ -394,14 +420,19 @@ fn YourDevices(devices: Vec<home_machine::machines::Machine>) -> Element {
                 }
                 Note {"Every device signed in with your account is here by itself. One you remove, or sign out, is let in no more."}
             } else if signed.confirm_at.is_some() {
-                Unconfirmed {words,offer:offer()}
+                Unconfirmed {words,offer:offer(),when_closed:when_closed()}
             } else {
                 Field {label:"Let your devices open this computer's projects",
                     Toggle {mark:"offer-signed-in",on:offer(),ontoggle:move|on|offer.set(on)}
                 }
+                if offer() && s.when_closed.is_some() {
+                    Field {label:REACHABLE,
+                        Toggle {mark:"when-closed-signed-in",on:when_closed(),ontoggle:move|on|when_closed.set(on)}
+                    }
+                }
                 Note {"Whoever is signed in with your account can then open, change and hear this computer's projects. Don't sign in on a computer you share."}
                 Field {label:"FastTrackStudio account",
-                    Press {"data-testid":"account-in",style:BUTTON,onclick:move|()|account::ask(Ask::SignIn{offer:offer()}),"Sign in…"}
+                    Press {"data-testid":"account-in",style:BUTTON,onclick:move|()|account::ask(Ask::SignIn{offer:offer(),when_closed:when_closed()}),"Sign in…"}
                 }
                 if !words.is_empty() { Note {"{words}"} }
             }

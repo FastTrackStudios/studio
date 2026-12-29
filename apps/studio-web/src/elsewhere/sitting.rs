@@ -96,6 +96,16 @@ struct Taken {
     awake: bool,
 }
 
+/// Which song there.
+#[derive(Clone)]
+enum Which {
+    /// The one that's open.
+    Open,
+    /// One it offers, or a copy of it.
+    Offered(u64, bool),
+    New(String, Option<f64>),
+}
+
 /// A sample rate until that computer says its own.
 const LIKELY: u32 = 48_000;
 /// Recordings asked about at once.
@@ -166,7 +176,7 @@ impl Sitting {
             let again = Rc::clone(&sitting);
             spawn_forever(async move {
                 if again.look(&key).await.is_ok() {
-                    let done = again.enter(None).await;
+                    let done = again.enter(Which::Open).await;
                     if done.is_err() {
                         // Not at every load: its songs are listed.
                         remember(None);
@@ -252,8 +262,9 @@ impl Sitting {
                     sitting.say(looked);
                 });
             }
-            Do::Open { project, copy } => self.go(Some((project, copy))),
-            Do::Join => self.go(None),
+            Do::Open { project, copy } => self.go(Which::Offered(project, copy)),
+            Do::New { name, bpm } => self.go(Which::New(name, bpm)),
+            Do::Join => self.go(Which::Open),
             Do::Back => {
                 self.leave_if(|_| true);
                 self.say(Ok(()));
@@ -319,20 +330,20 @@ impl Sitting {
     }
 
     /// In the press itself: the loudspeaker opens now or never.
-    fn go(self: &Rc<Self>, project: Option<(u64, bool)>) {
+    fn go(self: &Rc<Self>, which: Which) {
         if let Some(at) = self.at() {
             let rate = at.rate.get().map_or(LIKELY, |rate| rate.hz());
             at.visit.pressed(rate);
         }
         let sitting = Rc::clone(self);
         spawn_forever(async move {
-            let entered = sitting.enter(project).await;
+            let entered = sitting.enter(which).await;
             sitting.say(entered);
         });
     }
 
-    /// Go to a song there, or a copy of it; none, the one that's open.
-    async fn enter(&self, project: Option<(u64, bool)>) -> Result<(), String> {
+    /// Go to a song there.
+    async fn enter(&self, which: Which) -> Result<(), String> {
         let at = self.at().ok_or("choose a computer first")?;
         let named = {
             let now = at.now.borrow();
@@ -342,12 +353,16 @@ impl Sitting {
                     .find(|project| project.id == id)
                     .map(|project| project.name.clone())
             };
-            project.map_or_else(|| now.open.project.clone().map(|(_, name)| name), |(id, _)| named(id))
+            match &which {
+                Which::Open => now.open.project.clone().map(|(_, name)| name),
+                Which::Offered(id, _) => named(*id),
+                Which::New(name, _) => Some(if name.is_empty() { "a new song".to_owned() } else { name.clone() }),
+            }
         };
         // Come back to, before that computer has said which it is.
         at.now.borrow_mut().opening = Some(named.unwrap_or_else(|| "the song there".to_owned()));
         self.tell();
-        let entered = self.entered(&at, project).await;
+        let entered = self.entered(&at, which).await;
         at.now.borrow_mut().opening = None;
         if entered.is_err() && !at.now.borrow().song.as_ref().is_some_and(|song| song.whole) {
             at.now.borrow_mut().song = None;
@@ -355,12 +370,18 @@ impl Sitting {
         entered
     }
 
-    async fn entered(&self, at: &Rc<Computer>, project: Option<(u64, bool)>) -> Result<(), String> {
-        let before = at.now.borrow().open.project.clone();
-        let open = match project {
-            Some((project, copy)) => opened_there(&at.visit, project, copy).await?,
+    async fn entered(&self, at: &Rc<Computer>, which: Which) -> Result<(), String> {
+        let before = {
+            let now = at.now.borrow();
+            // Closed there while this page was at it: it goes on where it was.
+            now.open.project.clone().or_else(|| now.closed.clone())
+        };
+        let asked = !matches!(which, Which::Open);
+        let open = match which {
+            Which::Offered(project, copy) => opened_there(&at.visit, project, copy).await?,
+            Which::New(name, bpm) => at.visit.new_song(name, bpm).await?,
             // What it has open is among the first things it says.
-            None => {
+            Which::Open => {
                 let until = crate::show::now_ms() + 5_000.0;
                 // Not waited for once it has said that none is.
                 let may_come = || {
@@ -393,7 +414,7 @@ impl Sitting {
         // Only now: taking in a long song holds the page up for seconds, and
         // the sound would begin that far behind.
         after(Duration::from_millis(100)).await;
-        if project.is_some() && open.project != before {
+        if asked && open.project != before {
             self.rewind(at);
         }
         at.visit.hear();

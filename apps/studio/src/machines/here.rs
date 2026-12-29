@@ -15,7 +15,6 @@ use home_machine::{
     desk::{Hand, House, Offered, Open, project_id},
     effects::{Packed, Reading},
 };
-use launcher_home::files::Disk;
 use media::{MediaId, MediaPeaks};
 use mixer::Levels;
 use parameters::Address;
@@ -27,7 +26,10 @@ use telemetry::metric;
 use track::TrackId;
 use transport::{Transport as _, TransportAction, TransportError, TransportState};
 
-use super::{TELLS, size_of};
+use super::{
+    TELLS, size_of,
+    songs::{self, Song},
+};
 use crate::{hub::Hub, launcher::Places, studio::Recording as _};
 
 pub(super) struct Here {
@@ -58,7 +60,7 @@ struct Now {
 }
 
 struct Wanted {
-    folder: PathBuf,
+    song: Song,
     answer: mpsc::Sender<Result<(), String>>,
 }
 
@@ -93,46 +95,39 @@ impl Here {
         before != 0 && before != rate && self.rate.swap(rate, Ordering::AcqRel) != rate
     }
 
-    /// The projects here, the latest first, each with its folder.
-    fn folders(&self) -> Vec<(PathBuf, Offered)> {
-        let mut found: Vec<(PathBuf, Offered)> = Vec::new();
-        let recents = self.places.recents();
-        let recent = recents.list().iter().map(|one| (&one.path, &one.title, one.at));
-        let sessions = launcher_home::sessions(&Disk, &self.places.songs);
-        let songs = sessions.iter().map(|one| (&one.path, &one.title, one.saved));
-        for (path, title, at) in recent.chain(songs) {
-            let folder = PathBuf::from(path);
-            if found.iter().any(|(there, _)| *there == folder) {
-                continue;
-            }
-            let offered = Offered {
-                id: project_id(path),
-                name: title.clone(),
-                at_ms: u64::try_from(at).unwrap_or(0),
-            };
-            found.push((folder, offered));
-        }
-        found.sort_by_key(|(_, offered)| std::cmp::Reverse(offered.at_ms));
-        found
-    }
-
-    fn open_folder(&self, folder: PathBuf, copy: bool) -> Result<(), String> {
-        let folder = if copy {
-            let name = format!("{} copy", studio_engine::song_name(&folder));
-            std::fs::create_dir_all(&self.places.songs).map_err(|why| why.to_string())?;
-            let to = launcher_home::new_project_folder(&self.places.songs, Some(&name));
-            copy_song(&folder, &to).map_err(|why| format!("the song couldn't be copied: {why}"))?;
-            to
-        } else if self.engine.session_folder().as_deref() == Some(&folder) {
+    /// Have it open in the window.
+    fn open_in_window(&self, song: Song) -> Result<(), String> {
+        if self.engine.session_folder().as_deref() == Some(&song.folder) {
             return Ok(());
-        } else {
-            folder
-        };
+        }
         let (answer, answered) = mpsc::channel();
-        self.now().wanted = Some(Wanted { folder, answer });
+        self.now().wanted = Some(Wanted { song, answer });
         answered
             .recv_timeout(OPENS_WITHIN)
             .unwrap_or_else(|_| Err("no window opened it there".into()))
+    }
+
+    /// Open `song`, or a `copy` of it.
+    fn opened(&self, song: Song, copy: bool) -> Result<Open, String> {
+        if self.engine.is_elsewhere() {
+            return Err("that computer is itself at a song on another one".into());
+        }
+        if self.engine.recording() {
+            return Err("it's recording there just now".into());
+        }
+        {
+            let mut now = self.now();
+            if let Some(opening) = &now.opening {
+                return Err(format!("{opening} is still opening there"));
+            }
+            now.opening = Some(song.name());
+        }
+        let song = if copy { songs::copied(&self.places, &song) } else { Ok(song) };
+        let opened = song.and_then(|song| self.open_in_window(song));
+        let mut now = self.now();
+        (now.opening, now.holds) = (None, None);
+        drop(now);
+        opened.map(|()| self.what_is_open())
     }
 
     fn what_is_open(&self) -> Open {
@@ -181,7 +176,11 @@ impl Here {
             return false;
         }
         let going = self.now().going.take();
-        if let Some(Wanted { folder, answer }) = going {
+        if let Some(Wanted {
+            song: Song { folder, .. },
+            answer,
+        }) = going
+        {
             let done = match opened {
                 Some(Err(why)) => Err(why.clone()),
                 _ if self.engine.session_folder().as_deref() == Some(&folder) => {
@@ -202,7 +201,15 @@ impl Here {
         if self.engine.transport.state().playing {
             self.put(TransportAction::Stop);
         }
-        match crate::launcher::open_project(hub, places, &wanted.folder, now_ms) {
+        if let Some(new) = wanted.song.new {
+            // It's there at once: nothing of it is to be read.
+            let made = crate::launcher::new_project_in(hub, places, wanted.song.folder, now_ms);
+            let made = made.and_then(|_| new.bpm.map_or(Ok(()), |bpm| songs::begin_at(&self.engine, bpm)));
+            self.put(TransportAction::SeekNow { seconds: 0.0 });
+            let _: Result<(), _> = wanted.answer.send(made);
+            return false;
+        }
+        match crate::launcher::open_project(hub, places, &wanted.song.folder, now_ms) {
             Ok(()) => {
                 self.now().going = Some(wanted);
                 true
@@ -252,33 +259,15 @@ const LEADS: Duration = Duration::from_secs(8);
 
 impl House for Here {
     fn projects(&self) -> Vec<Offered> {
-        self.folders().into_iter().map(|(_, offered)| offered).collect()
+        songs::offered(&self.places).into_iter().map(|(_, offered)| offered).collect()
     }
 
     fn open(&self, project: u64, copy: bool) -> Result<Open, String> {
-        if self.engine.is_elsewhere() {
-            return Err("that computer is itself at a song on another one".into());
-        }
-        if self.engine.recording() {
-            return Err("it's recording there just now".into());
-        }
-        let (folder, offered) = self
-            .folders()
-            .into_iter()
-            .find(|(_, offered)| offered.id == project)
-            .ok_or("that song isn't there any more")?;
-        {
-            let mut now = self.now();
-            if let Some(opening) = &now.opening {
-                return Err(format!("{opening} is still opening there"));
-            }
-            now.opening = Some(offered.name);
-        }
-        let opened = self.open_folder(folder, copy);
-        let mut now = self.now();
-        (now.opening, now.holds) = (None, None);
-        drop(now);
-        opened.map(|()| self.what_is_open())
+        self.opened(songs::find(&self.places, project)?, copy)
+    }
+
+    fn new_song(&self, name: &str, bpm: Option<f64>) -> Result<Open, String> {
+        self.opened(songs::new_one(&self.places, name, bpm)?, false)
     }
 
     fn open_now(&self) -> Open {
@@ -343,39 +332,6 @@ impl House for Here {
     }
 }
 
-/// A copy of the song in `from`, called as its new folder `to` is.
-fn copy_song(from: &Path, to: &Path) -> std::io::Result<()> {
-    copy_folder(from, to)?;
-    let files = std::fs::read_dir(to)?.filter_map(|entry| Some(entry.ok()?.path()));
-    let texts: Vec<PathBuf> = files
-        .filter(|file| file.extension().is_some_and(|ending| ending == "session") && file.is_file())
-        .collect();
-    // Which of several is the song's, its history knows by its name.
-    if let ([text], Some(name)) = (&texts[..], to.file_name()) {
-        std::fs::rename(text, to.join(format!("{}.session", name.to_string_lossy())))?;
-    }
-    Ok(())
-}
-
-/// A song's folder and all that's in it, in a new folder; without the lock of
-/// whoever has it open. Files share their disk space where the disk can.
-fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::fs::create_dir(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        let (path, name) = (entry.path(), entry.file_name());
-        if name == ".lock" {
-            continue;
-        }
-        if path.is_dir() {
-            copy_folder(&path, &to.join(name))?;
-        } else {
-            std::fs::copy(&path, to.join(name))?;
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,13 +352,7 @@ mod tests {
         }
         made.finish();
         std::fs::rename(folder.join("Mix.session"), folder.join("A song.session")).unwrap();
-        let places = launcher_home::Places {
-            songs: root.path().join("Songs"),
-            setlists: root.path().join("Setlists"),
-            recent_file: Some(root.path().join("recent.json")),
-            presets: root.path().join("Presets"),
-            person: None,
-        };
+        let places = songs::tests::places_in(root.path());
         places.note(&folder, 1);
         let engine = crate::tests::common::engine();
         engine.open(&folder).expect("it opens");
@@ -416,26 +366,11 @@ mod tests {
 
         let copy = root.path().join("Songs").join("A song copy");
         std::fs::create_dir(root.path().join("Songs")).unwrap();
-        copy_song(&folder, &copy).unwrap();
+        songs::copy_song(&folder, &copy).unwrap();
         here.engine.open(&copy).expect("the copy opens");
         assert_eq!(here.open_now().project.expect("it's open").1, "A song copy");
         assert_eq!(here.engine.came_back(), None, "nothing in it is news");
         let song = project::Project::state(&*here.engine.project);
         assert_eq!(song.tracks.all().len(), 1, "with all that's in the song");
-    }
-
-    #[test]
-    fn a_copy_has_everything_but_the_lock() {
-        let root = std::env::temp_dir().join(format!("machines-copy-{}", std::process::id()));
-        let from = root.join("Song");
-        std::fs::create_dir_all(from.join("Media")).unwrap();
-        for file in ["Song.session", ".lock", "Media/bass.wav"] {
-            std::fs::write(from.join(file), file).unwrap();
-        }
-        copy_folder(&from, &root.join("Song copy")).unwrap();
-        let there = |file: &str| root.join("Song copy").join(file).exists();
-        assert!(there("Song.session") && there("Media/bass.wav") && !there(".lock"));
-        assert!(copy_folder(&from, &root.join("Song copy")).is_err(), "never over one that's there");
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

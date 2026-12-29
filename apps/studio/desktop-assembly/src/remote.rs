@@ -82,6 +82,7 @@ struct Now {
 struct Answering {
     task: JoinHandle<()>,
     sound: sound_home::Home,
+    desk: home_link::home::Home,
     /// Keeps the tap open, so whoever starts to listen has the last moments.
     _tap: live_tap::OutgoingReader,
 }
@@ -361,7 +362,7 @@ impl Remote {
         let (runtime, endpoint) = self.device()?;
         let mut now = self.now();
         let Some(offer) = now.offer.clone() else {
-            return Err("this app has no song to offer".into());
+            return Err("another Session on this computer answers the others: this one does once that ends".into());
         };
         if now.answering.is_some() {
             return Ok(());
@@ -378,6 +379,7 @@ impl Remote {
             }),
             Arc::new(move |who| listens(who).listen),
         );
+        let desk = home_link::home::Home::new(Arc::clone(&offer.house), Arc::new(may));
         let answers = Answers {
             sound: sound.clone(),
             gate: Gate::new(
@@ -385,13 +387,14 @@ impl Remote {
                 Arc::clone(&offer.inside),
                 iroh_carrier::Traffic::default(),
             ),
-            desk: home_link::home::Home::new(Arc::clone(&offer.house), Arc::new(may)),
+            desk: desk.clone(),
         };
         endpoint.set_alpns([SOUND, SESSION, DESK, HELLO].map(<[u8]>::to_vec).into());
         let task = runtime.spawn(answer_all(self.clone(), endpoint, answers));
         now.answering = Some(Answering {
             task,
             sound,
+            desk,
             _tap: offer.sound.read(),
         });
         tracing::info!("this machine's projects can be opened from its paired ones");
@@ -414,6 +417,40 @@ impl Remote {
             line.close(ENDED.into(), b"turned off");
         }
         tracing::info!("this machine's projects can't be opened from others any more");
+    }
+
+    /// Another program on this computer answers from now on: what was asked
+    /// here is answered, whoever is here is sent to call again, and the line
+    /// is gone when this returns, for the relay knows one end by this key.
+    pub fn leave(&self) {
+        let (desk, endpoint) = {
+            let now = self.now();
+            (now.answering.as_ref().map(|answering| answering.desk.clone()), now.endpoint.clone())
+        };
+        let Some(runtime) = self.0.runtime.get() else { return };
+        if let Some(desk) = desk {
+            let answered = async { tokio::time::timeout(LEAVES_WITHIN, desk.answered_all()).await };
+            if runtime.block_on(answered).is_err() {
+                tracing::warn!("another program answers from now on, and an answer hadn't got there yet");
+            }
+        }
+        self.stop();
+        self.now().endpoint = None;
+        if let Some(endpoint) = endpoint {
+            let closed = async { tokio::time::timeout(LEAVES_WITHIN, endpoint.close()).await };
+            if runtime.block_on(closed).is_err() {
+                tracing::warn!("the line of this computer was slow to close");
+            }
+        }
+    }
+
+    /// What's known, from the disk again: another program on this computer
+    /// answered until now, and may have come to know more.
+    pub fn read_again(&self) {
+        match read(&self.0.folder.join(MACHINES)) {
+            Ok(machines) => self.now().machines = machines,
+            Err(why) => self.now().problem = Some(format!("the list of paired computers can't be read: {why}")),
+        }
     }
 
     /// A new code, shown in [`Status::code`]: whoever types it at their
@@ -566,8 +603,17 @@ impl sound_home::Mix for Reading {
     }
 }
 
+/// The sound of a home that has no song open.
+#[must_use]
+pub fn silence() -> live_tap::Outgoing {
+    live_tap::outgoing(1).1
+}
+
 /// Closed because this machine has done with it.
 const ENDED: u32 = 2;
+
+/// How long what's under way is waited for as another program takes over.
+const LEAVES_WITHIN: Duration = Duration::from_secs(3);
 
 const MACHINES: &str = "machines.json";
 const KEY: &str = "device.key";

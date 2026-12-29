@@ -30,6 +30,12 @@
 .ew-go:disabled, .ew-copy:disabled { cursor: default; }
 .ew-turns { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid #34343c; border-top-color: var(--accent, #2dd4bf); animation: ew-turns .8s linear infinite; }
 @keyframes ew-turns { to { transform: rotate(360deg); } }
+.ew-plus { flex: none; width: 18px; color: var(--accent-hover, #55b2ff); font-size: 20px; line-height: 1; text-align: center; }
+.ew-new { padding: 8px 12px 12px; display: grid; grid-template-columns: 1fr 92px; gap: 10px; }
+.ew-new > .ew-buttons, .ew-new > .ew-says { grid-column: 1 / -1; margin: 0; }
+.ew-field { min-width: 0; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: #909099; }
+.ew-field input { width: 100%; height: 44px; padding: 0 12px; box-sizing: border-box; border-radius: 12px; border: 1px solid #2c2c33; background: #0c0c0e; color: var(--ink, #ececf0); font: 600 16px system-ui, sans-serif; }
+.ew-field input[aria-invalid="true"] { border-color: #ff9d8a; }
 .ew-paired { margin: 0; padding: 0 14px 14px 66px; }
 .ew-do { flex: none; min-height: 36px; padding: 0 14px; border-radius: 18px; border: 0; background: #24242a; color: inherit; font: 600 13px system-ui, sans-serif; cursor: pointer; }
 .ew-do.main { background: var(--accent, #2dd4bf); color: var(--accent-ink, #04211d); }
