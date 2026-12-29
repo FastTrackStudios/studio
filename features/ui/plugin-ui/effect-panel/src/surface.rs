@@ -17,6 +17,7 @@ use frame::surface::runtime::{EngineCall, Key, KeyCode, Surface};
 use kurbo::Affine;
 
 use crate::rest::{self, Watch};
+use crate::sync;
 use crate::view::{Change, changes};
 
 /// Later than any edit is held back.
@@ -513,7 +514,7 @@ impl PanelSurface {
                 continue;
             }
             if let Ok(edits) = self.package.face.edit(&addr.0, real) {
-                out.extend(changes(edits));
+                out.extend(self.kept(edits));
             }
         }
         out
@@ -572,7 +573,7 @@ impl PanelSurface {
             self.show(&held);
             return Ok(Vec::new());
         }
-        self.package.face.reset(address).map(changes)
+        self.package.face.reset(address).map(|edits| self.kept(edits))
     }
 
     /// `text` typed into control `address`: a note value on a time at the
@@ -581,7 +582,15 @@ impl PanelSurface {
     /// # Errors
     /// No such control, an unbound one, or text that isn't a value of it.
     pub fn typed(&self, address: &str, text: &str) -> Result<Vec<Change>, Refused> {
-        self.package.face.typed(address, text, effect_face::tempo(&self.held)).map(changes)
+        self.package
+            .face
+            .typed(address, text, effect_face::tempo(&self.held))
+            .map(|edits| self.kept(edits))
+    }
+
+    /// `edits` on the values last shown, a time kept where Sync would move it.
+    fn kept(&self, edits: Vec<effect_face::Edit>) -> Vec<Change> {
+        changes(sync::kept(&self.package.face, &self.held, edits))
     }
 
     /// Control `address`'s name and readout on the values last shown.
