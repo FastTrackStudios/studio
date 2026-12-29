@@ -1,0 +1,63 @@
+<Document id="1d95527f-a110-5e90-8495-599301ba4057">
+  <Page name="Surface" id="1a25e126-912c-544b-bdbd-a271cadcb189">
+    <Frame name="Unison on a phone" id="f8fe2961-3326-57cd-bbf9-00d580742ed6" w=402 h=240 clip=true>
+      <Frame name="field" id="6ab990ff-f27e-50f4-91bb-e11ae4bad9f5" w=402 h=240 clip=true>
+        <Ellipse name="light" id="463387d9-7662-56ed-91d2-711a2482aa16" x=52.19999999999999 y=-28.80000000000001 w=297.6 h=297.6 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#46e07c21","position":0.0},{"color":"#46e07c00","position":1.0}]}}}]} />
+        <Rectangle name="in tune" id="6998063c-71d3-5489-ae9d-d71003d4467a" y=119.5 w=402 h=1 fill="#c2c2c22e" />
+        <Rectangle name="middle" id="37f37e17-5806-524d-8193-26d853087deb" x=200.5 w=1 h=240 fill="#c2c2c21f" />
+        <Text name="side" id="9aedb459-995d-593a-ae30-1e3ca9c8b2c2" x=11 y=126.235 w=62 h=15 fill="#8f8f8f" font="Instrument Sans" size=11 weight=450>Left</Text>
+        <Text name="side" id="134c45cd-2ef2-5ae7-aed4-98d400c07cb9" x=328 y=126.235 w=62 h=15 fill="#8f8f8f" font="Instrument Sans" size=11 weight=450 text-align="right">Right</Text>
+        <Text name="cents" id="bb4da893-8a4d-58fd-b795-7459abbeed21" x=208 y=69.51086206896552 w=42 h=15 fill="#8f8f8f" font="Instrument Sans" size=11 weight=450>+25</Text>
+        <Text name="cents" id="0eab74aa-69b8-5670-8f92-efee5548fe5c" x=208 y=155.9591379310345 w=42 h=15 fill="#8f8f8f" font="Instrument Sans" size=11 weight=450>−25</Text>
+        <Text name="cents" id="9ce9eeb0-865f-58ee-80bf-d4f7dc56c745" x=208 y=17.786724137931046 w=42 h=15 fill="#8f8f8f" font="Instrument Sans" size=11 weight=450>+50</Text>
+        <Text name="cents" id="a2b3f308-28fd-5c83-b30f-15424222770c" x=208 y=207.68327586206897 w=42 h=15 fill="#8f8f8f" font="Instrument Sans" size=11 weight=450>−50</Text>
+        <Frame name="voices" id="eb09a04a-5b31-5513-8307-512e916b9117" w=402 h=240>
+          <Frame name="stems" id="5df4ca63-644f-5f4e-8937-d47e4b071030" w=402 h=240 control={{"kind":{"Curve":{"inputs":[{"name":"voices","source":{"Param":{"addr":"unison/voices"}}},{"name":"detune","source":{"Param":{"addr":"unison/detune"}}},{"name":"spread","source":{"Param":{"addr":"unison/spread"}}}],"provider":"unison.voices","series":"stems","style":"Line","x":{"Linear":{"max":116.0,"min":-116.0}},"y":{"curve":"Linear","max":58.0,"min":-58.0}}},"slots":[{"node":"a14f6f5c-5e4a-5d9d-8d19-5710817d4ae8","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="line" id="a14f6f5c-5e4a-5d9d-8d19-5710817d4ae8" w=402 h=240 stroke="#46e07c59" stroke-weight=1.5 stroke-cap="round" stroke-join="round" />
+          </Frame>
+          <Frame name="each" id="25794e9f-31d6-5bb4-a6c1-312fa788b458" w=402 h=240 control={{"kind":{"Curve":{"inputs":[{"name":"voices","source":{"Param":{"addr":"unison/voices"}}},{"name":"detune","source":{"Param":{"addr":"unison/detune"}}},{"name":"spread","source":{"Param":{"addr":"unison/spread"}}}],"provider":"unison.voices","series":"each","style":"Line","x":{"Linear":{"max":116.0,"min":-116.0}},"y":{"curve":"Linear","max":58.0,"min":-58.0}}},"slots":[{"node":"c2f1bdb7-3c4c-538a-8c4f-8dcb8f22447a","role":"Trace"},{"node":"58b0afc5-4686-50a5-a0b4-06a3eeb83738","role":"Trace"},{"node":"4e6105af-3874-59ec-b1b2-fab287a5e428","role":"Trace"},{"node":"3169d108-1be7-55e4-8899-0de9a9b4d129","role":"Trace"},{"node":"8c6227ab-5cf2-52f6-adc6-9d0da4a3be8e","role":"Trace"},{"node":"181ea572-1438-570c-a33f-6f4b214f6673","role":"Trace"},{"node":"263888d3-5a84-53ab-a6a3-a24464f4b473","role":"Trace"},{"node":"f69b8297-71f2-56c6-829e-8e5a0ea99f17","role":"Trace"},{"node":"4dc93c29-a801-5a0d-90ef-67e017b655fb","role":"Trace"},{"node":"4d0b403a-da2d-5d27-b2a0-9309d738da5c","role":"Trace"},{"node":"7e74509c-14f8-5067-b0ac-3a570c582bd8","role":"Trace"},{"node":"afa7c1b0-528a-5c16-a4a6-4f636652a165","role":"Trace"},{"node":"28a3d304-e924-55ae-9c60-60bd05d739d7","role":"Trace"},{"node":"cd35dfc9-c6cd-54f2-809f-a08a688511f6","role":"Trace"},{"node":"7ac8ab9c-7eb9-54bd-8556-be32711c2ffc","role":"Trace"},{"node":"a5f12226-c5fa-5b31-a1ce-233a0abffeeb","role":"Trace"},{"node":"187d21a3-332c-5551-8df0-d86050b2a51f","role":"Trace"},{"node":"f4796739-8a2d-5ba8-8126-15a7708c2401","role":"Trace"},{"node":"3df7f459-e19c-5d94-9826-67b15a11409f","role":"Trace"},{"node":"9dde2fe1-83e3-545e-bac8-858648500270","role":"Trace"},{"node":"d26f797b-41a4-57d0-beab-7055eca23e36","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="line" id="c2f1bdb7-3c4c-538a-8c4f-8dcb8f22447a" w=402 h=240 stroke="#46e07c04" stroke-weight=49.2 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="58b0afc5-4686-50a5-a0b4-06a3eeb83738" w=402 h=240 stroke="#46e07c02" stroke-weight=46.7 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="4e6105af-3874-59ec-b1b2-fab287a5e428" w=402 h=240 stroke="#46e07c03" stroke-weight=44.2 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="3169d108-1be7-55e4-8899-0de9a9b4d129" w=402 h=240 stroke="#46e07c04" stroke-weight=41.7 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="8c6227ab-5cf2-52f6-adc6-9d0da4a3be8e" w=402 h=240 stroke="#46e07c05" stroke-weight=39.2 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="181ea572-1438-570c-a33f-6f4b214f6673" w=402 h=240 stroke="#46e07c06" stroke-weight=36.7 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="263888d3-5a84-53ab-a6a3-a24464f4b473" w=402 h=240 stroke="#46e07c08" stroke-weight=34.2 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="f69b8297-71f2-56c6-829e-8e5a0ea99f17" w=402 h=240 stroke="#46e07c09" stroke-weight=31.700000000000003 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="4dc93c29-a801-5a0d-90ef-67e017b655fb" w=402 h=240 stroke="#46e07c0b" stroke-weight=29.200000000000003 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="4d0b403a-da2d-5d27-b2a0-9309d738da5c" w=402 h=240 stroke="#46e07c0d" stroke-weight=26.700000000000003 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="7e74509c-14f8-5067-b0ac-3a570c582bd8" w=402 h=240 stroke="#46e07c10" stroke-weight=24.200000000000003 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="afa7c1b0-528a-5c16-a4a6-4f636652a165" w=402 h=240 stroke="#46e07c12" stroke-weight=21.700000000000003 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="28a3d304-e924-55ae-9c60-60bd05d739d7" w=402 h=240 stroke="#46e07c14" stroke-weight=19.200000000000003 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="cd35dfc9-c6cd-54f2-809f-a08a688511f6" w=402 h=240 stroke="#46e07c15" stroke-weight=16.700000000000003 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="7ac8ab9c-7eb9-54bd-8556-be32711c2ffc" w=402 h=240 stroke="#46e07c16" stroke-weight=14.200000000000003 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="a5f12226-c5fa-5b31-a1ce-233a0abffeeb" w=402 h=240 stroke="#46e07c16" stroke-weight=11.700000000000003 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="187d21a3-332c-5551-8df0-d86050b2a51f" w=402 h=240 stroke="#46e07c14" stroke-weight=9.200000000000003 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="f4796739-8a2d-5ba8-8126-15a7708c2401" w=402 h=240 stroke="#46e07c11" stroke-weight=6.700000000000003 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="3df7f459-e19c-5d94-9826-67b15a11409f" w=402 h=240 stroke="#46e07c0c" stroke-weight=4.200000000000003 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="9dde2fe1-83e3-545e-bac8-858648500270" w=402 h=240 stroke="#46e07c05" stroke-weight=1.7000000000000028 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="d26f797b-41a4-57d0-beab-7055eca23e36" w=402 h=240 stroke="#ffffff" stroke-weight=8 stroke-cap="round" stroke-join="round" />
+          </Frame>
+        </Frame>
+        <Ellipse name="dry" id="292591c9-fb1b-50d9-9c97-489b7bdabba9" x=195 y=114 w=12 h=12 fill="#c8c8c8" />
+      </Frame>
+      <Frame name="field" id="6e04a98d-7c98-5efe-be68-58deff3cc518" w=402 h=240>
+        <Frame name="Detune and spread" id="3d54eedf-f30e-578e-b1b4-5affea4fd668" x=-2 y=-2 w=48 h=48 control={{"interact":{"drag":[{"chord":{"command":false,"option":false,"shift":false},"mode":"Free"}],"group":"Travel","removable":false,"selectable":false,"slop":0.0,"wheel":[{"chord":{"command":false,"option":false,"shift":false},"step":0.02,"target":"unison/detune"}]},"kind":{"Handle":{"wheel":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"unison/detune"}}},"x":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"unison/spread"}}},"x_map":{"after":[],"axis":{"Linear":{"max":116.0,"min":-116.0}},"shift":0.0},"y":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"unison/detune"}}},"y_map":{"after":[],"axis":{"Linear":{"max":58.0,"min":-58.0}},"shift":0.0}}},"slots":[],"tint_shades":false,"to_edges":false}}>
+          <Frame name="at rest" id="3c491436-c408-5ed1-9ae1-247f70e61b50" x=2 y=2 w=44 h=44>
+            <Ellipse name="halo" id="71ab9ed2-b804-5309-b5d5-46166bca1620" x=2.7250000000000014 y=2.7250000000000014 w=38.55 h=38.55 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#46e07c8c","position":0.0},{"color":"#46e07c8c","position":0.1},{"color":"#46e07c8c","position":0.2},{"color":"#46e07c8c","position":0.3},{"color":"#46e07c8c","position":0.4},{"color":"#46e07c88","position":0.5},{"color":"#46e07c77","position":0.6},{"color":"#46e07c50","position":0.7},{"color":"#46e07c23","position":0.8},{"color":"#46e07c09","position":0.9},{"color":"#46e07c00","position":1.0}]}}}]} />
+            <Ellipse name="ring" id="33ed2602-7c6b-5ab2-96ed-b2dbf22d747d" x=10.275 y=10.275 w=23.45 h=23.45 fill="#46e07c" />
+            <Ellipse name="disc" id="baee8cf0-0f79-5436-b4dc-1835d4034b6d" x=11.975 y=11.975 w=20.05 h=20.05 fill="#0a0a0a" />
+            <Vector name="limb" id="583d0537-7e77-5120-ba01-b9ee01255414" w=44 h=44 fill="#ffffffbf" geometry="M 13.709 13.709 A 11.725 11.725 0 0 1 28.892 12.514 L 27.893 13.890 A 10.025 10.025 0 0 0 14.911 14.911 Z" />
+          </Frame>
+          <Frame name="picked" id="da1c65a9-04ad-5574-88b9-d3ff3a7ac71f" visible=false x=2 y=2 w=44 h=44>
+            <Ellipse name="halo" id="b1563a86-d739-5d17-9cae-d32ccf8c4646" x=-6.174999999999997 y=-6.174999999999997 w=56.349999999999994 h=56.349999999999994 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#46e07cf2","position":0.0},{"color":"#46e07cf2","position":0.1},{"color":"#46e07cf2","position":0.2},{"color":"#46e07cf2","position":0.3},{"color":"#46e07cf0","position":0.4},{"color":"#46e07ce6","position":0.5},{"color":"#46e07cc0","position":0.6},{"color":"#46e07c7b","position":0.7},{"color":"#46e07c34","position":0.8},{"color":"#46e07c0d","position":0.9},{"color":"#46e07c00","position":1.0}]}}}]} />
+            <Ellipse name="ring" id="c2e80377-efce-5fa7-a9e1-a742d2115a58" x=7.125 y=7.125 w=29.75 h=29.75 fill="#46e07c" />
+            <Ellipse name="disc" id="87f0d64e-e076-5216-b9f4-606d74768349" x=9.325 y=9.325 w=25.35 h=25.35 fill="#0a0a0a" />
+            <Vector name="limb" id="bb373772-e2ed-59ca-85e9-a8d3b59c56e5" w=44 h=44 fill="#ffffff" geometry="M 11.482 11.482 A 14.875 14.875 0 0 1 30.743 9.966 L 29.450 11.746 A 12.675 12.675 0 0 0 13.037 13.037 Z" />
+            <Text name="number" id="581c64e6-607d-5e0b-af0f-40693fd33935" x=-2 y=11.775 w=46 h=21 fill="#ffffff" font="Instrument Sans" size=15 weight=600 text-align="center" />
+          </Frame>
+        </Frame>
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

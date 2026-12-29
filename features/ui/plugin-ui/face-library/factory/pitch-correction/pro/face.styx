@@ -16,7 +16,46 @@ size (1040 660)
 sizes (
     {place tablet, document tablet.frame, size (1180 820)}
     {place strip, document strip.frame, size (94 96)}
+    {place phone, document phone.frame, size (402 240)}
 )
+
+// The controls under its picture on a phone, in pages: four in a row.
+phone {
+    light "#46e07c"
+    pages (
+        {name "Main", cells (
+            {at "tune/speed", name "Speed"}
+            {at "tune/amount", name "Amount"}
+            {at "tune/humanise", name "Humanise"}
+            {at "tune/vibrato", name "Vibrato kept"}
+            {at "tune/key", name "Key"}
+            {at "tune/scale", name "Scale"}
+            {at "tune/mix", name "Mix"}
+            {at "tune/output", name "Output"}
+        )}
+        {name "Voice", cells (
+            {at "tune/voice", name "Voice"}
+            {at "tune/target", name "Notes from"}
+            {at "tune/latency", name "Mode"}
+            {at "tune/reference", name "Tuned to"}
+            {at "tune/formant", name "Formant"}
+        )}
+        {name "Notes", cells (
+            {at "tune/note-c", name "C"}
+            {at "tune/note-cs", name "C#"}
+            {at "tune/note-d", name "D"}
+            {at "tune/note-ds", name "Eb"}
+            {at "tune/note-e", name "E"}
+            {at "tune/note-f", name "F"}
+            {at "tune/note-fs", name "F#"}
+            {at "tune/note-g", name "G"}
+            {at "tune/note-gs", name "Ab"}
+            {at "tune/note-a", name "A"}
+            {at "tune/note-as", name "Bb"}
+            {at "tune/note-b", name "B"}
+        )}
+    )
+}
 
 controls {
     "tune/on" {
