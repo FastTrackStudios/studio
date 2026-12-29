@@ -2,7 +2,7 @@
 //! to the arrangement's own, bound in the mouse map, and what they ask for
 //! run by name (a preview's only when it's the view's).
 
-use tool::{Anchor, Button, Geometry, Held, Input, Out, Point, Rect, Tool};
+use tool::{Anchor, Button, Geometry, Held, Input, Out, Point, Rect};
 
 use crate::your_tools;
 

@@ -3,8 +3,10 @@
 use dioxus::{dioxus_vdom::use_hook_with_cleanup, prelude::*};
 use std::{cell::RefCell, rc::Rc};
 
+type Dialog = (Rc<()>, EventHandler<()>);
+
 #[derive(Clone, Default)]
-struct Dialogs(Rc<RefCell<Vec<(Rc<()>, EventHandler<()>)>>>);
+struct Dialogs(Rc<RefCell<Vec<Dialog>>>);
 
 /// The window's body, which takes a key pressed while nothing has the focus.
 #[derive(Clone, Default)]

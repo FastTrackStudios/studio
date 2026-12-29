@@ -12787,6 +12787,9 @@ dependencies = [
 [[package]]
 name = "keyboard-focus"
 version = "26.12.3"
+dependencies = [
+ "dioxus",
+]
 
 [[package]]
 name = "keyboard-types"
@@ -18676,6 +18679,7 @@ dependencies = [
  "processor",
  "processor-conformance",
  "realtime-thread",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "time 26.12.3",

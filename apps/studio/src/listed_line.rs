@@ -38,7 +38,10 @@ pub fn ListedLine(name: &'static str, says: Option<String>, rows: Vec<String>, o
                     "data-testid": "{name}-close",
                     title: "Close",
                     style: "flex:0 0 auto; width:28px; height:28px; display:flex; align-items:center; justify-content:center; font-size:16px; color:#a1a1aa; cursor:pointer;",
-                    onclick: move |_| { if let Some(mut open)=status{open.set(false);}else{asked.set(Some(false));} if let Some(home) = home { home.0.call(()); } },
+                    onclick: move |_| {
+                        if let Some(mut open) = status { open.set(false); } else { asked.set(Some(false)); }
+                        if let Some(home) = home { home.0.call(()); }
+                    },
                     "×"
                 }
             }
