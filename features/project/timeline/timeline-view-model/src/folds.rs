@@ -269,6 +269,7 @@ pub fn rows(project: &ProjectState, spans: &[Span], picked: &[ItemId]) -> Vec<It
                 offset: crate::Seconds(0.0),
                 rate: 1.0,
                 warp: None,
+                looped: false,
                 take_marks: Vec::new(),
                 fade_in: first.map_or(0.0, |item| item.fade_in.seconds),
                 fade_out: last.map_or(0.0, |item| item.fade_out.seconds),
