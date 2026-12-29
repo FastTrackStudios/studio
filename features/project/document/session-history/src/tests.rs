@@ -4,6 +4,7 @@ mod folder;
 mod kept;
 mod leaving;
 mod lost;
+mod own_file;
 mod prepared;
 mod published;
 mod survey;

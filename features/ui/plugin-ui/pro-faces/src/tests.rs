@@ -18,6 +18,20 @@ fn the_compressor_pros_manifest_checks() {
     assert!(face.control("comp/threshold").is_some());
 }
 
+/// Written twice, a face is the same to the byte: what a package's change
+/// shows is what changed in it.
+#[test]
+fn a_face_is_written_the_same_twice() {
+    let folder = std::env::temp_dir().join(format!("pro-faces-twice-{}", std::process::id()));
+    let [first, second] = ["first", "second"].map(|name| {
+        let at = folder.join(name);
+        super::write(&super::comp(), &at).expect("written");
+        ["face.frame", "tablet.frame", "strip.frame", "face.styx"].map(|file| std::fs::read(at.join(file)).expect("its file"))
+    });
+    std::fs::remove_dir_all(&folder).expect("cleared away");
+    assert!(first == second, "the compressor's");
+}
+
 #[test]
 fn every_pro_draws_every_parameter_and_checks() {
     for pro in all() {

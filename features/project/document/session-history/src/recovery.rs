@@ -7,7 +7,7 @@ impl SessionHistory {
         self.shared.inner.try_lock().ok()?.folder.as_mut()?.recovery.take()
     }
 
-    pub(super) fn read(folder: &Path, before: &project_file::ProjectFile) -> Result<(Inner, Opened), SessionError> {
+    pub(super) fn read(folder: &Path, asked: Option<&Path>, before: &project_file::ProjectFile) -> Result<(Inner, Opened), SessionError> {
         let history = folder.join(HISTORY);
         let incomplete = torn(&history)?;
         let result = if incomplete {
@@ -16,7 +16,7 @@ impl SessionHistory {
                 why: "incomplete history file".into(),
             })
         } else {
-            Self::read_once(folder, before)
+            Self::read_once(folder, asked, before)
         };
         let Err(why) = &result else { return result };
         // Never mistake a lock, an unsupported schema or a full drive for
@@ -39,10 +39,9 @@ impl SessionHistory {
         if !damaged {
             return result;
         }
-        let own = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
-        let Some(file) = own.is_file().then_some(own).or_else(|| lone_text(folder)) else {
-            return result;
-        };
+        let file = asked
+            .filter(|asked| asked.is_file())
+            .map_or_else(|| song_file(folder), Path::to_path_buf);
         let (_, Some(disk)) = OnDisk::read(folder, &file)? else {
             return result;
         };
@@ -55,7 +54,7 @@ impl SessionHistory {
             folder.join(format!("{HISTORY}-wal")),
             folder.join(format!("{HISTORY}-shm")),
         ])?;
-        let (mut inner, opened) = Self::read_once(folder, before)?;
+        let (mut inner, opened) = Self::read_once(folder, asked, before)?;
         if let Some(open) = inner.folder.as_mut() {
             open.recovered(format!(
                 "Recovered {} from the saved song. The damaged history was kept beside it.",
@@ -74,9 +73,7 @@ impl Folder {
 
     pub(super) fn read_song(&mut self, doc: &mut LoroProject, had_history: bool, has_updates: bool) -> Result<Opened, SessionError> {
         let own = self.text_file();
-        let elsewhere = if had_history || own.exists() { None } else { lone_text(&self.path) };
-        let file = elsewhere.as_ref().unwrap_or(&own);
-        let read = OnDisk::read(&self.path, file);
+        let read = OnDisk::read(&self.path, &own);
         let recover = has_updates
             && !self
                 .store
@@ -85,10 +82,7 @@ impl Folder {
                 .map_err(history_error(&self.path.join(HISTORY)))?
                 .is_some_and(|version| newer(&version, VERSION));
         let opened = (|| {
-            let (mut stamps, disk) = read?;
-            if elsewhere.is_some() {
-                stamps.song = None;
-            }
+            let (stamps, disk) = read?;
             self.seen = stamps;
             let Some(disk) = disk else {
                 if recover && stamps.song.is_some() {
@@ -97,6 +91,15 @@ impl Folder {
                 return Ok(if had_history { Opened::History } else { Opened::New });
             };
             self.show = disk.show_name().map(str::to_owned);
+            if let Some(beside) = self.saved_beside() {
+                // Taken in, what it says would undo all that was saved since.
+                self.show = OnDisk::read(&self.path, beside)?
+                    .1
+                    .and_then(|disk| disk.show_name().map(str::to_owned));
+                self.seen = Stamps::of(self);
+                self.is_not_the_file();
+                return Ok(Opened::History);
+            }
             // Check damage and import against the same saved text. Loading
             // it again copies the entire song out of the history a second time.
             let saved = disk::writes(self)?;

@@ -166,6 +166,31 @@ class Clippy(unittest.TestCase):
         self.assertEqual(state, "success")
         self.assertIn("1 elsewhere", description)
 
+    def test_failed_build_after_unrelated_findings_is_red(self):
+        elsewhere = finding("old.rs", level="error")
+        finished = {"reason": "build-finished", "success": False}
+        self.assertEqual(pv.judge_clippy([elsewhere, finished], 101, {"new.rs"})[0], "failure")
+
+    def test_cargo_stderr_cannot_hide_a_crate_that_did_not_compile(self):
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(pv.subprocess, "Popen") as launch:
+            checks = pv.Checks(Path(tmp), run([]), Path(tmp), ["new.rs"])
+            checks.scope = lambda _: ("workspace", [], "test")
+            child = launch.return_value.__enter__.return_value
+            child.stdout = [
+                json.dumps(dict(finding("old.rs", level="error"), reason="compiler-message")) + "\n",
+                "error: could not compile `bass-channel-dsp` (lib) due to 3 previous errors\n",
+            ]
+            child.wait.return_value = 101
+            result = step("clippy")
+            checks.clippy(result)
+            args = launch.call_args.args[0]
+            self.assertEqual(args[-4:], ["--", "--no-deps", "-D", "warnings"])
+            self.assertEqual(result.state, "failure")
+            self.assertIn("bass-channel-dsp", result.output)
+
     def test_strict_makes_every_finding_red(self):
         self.assertEqual(pv.judge_clippy([finding("old.rs")], 101, {"a.rs"}, strict=True)[0], "failure")
 
