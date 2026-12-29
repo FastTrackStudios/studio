@@ -54,27 +54,9 @@ pub fn numbered(key: &str) -> Option<u32> {
     key.parse::<u32>().ok().filter(|n| n.to_string() == key)
 }
 
-/// The block id that is a slot's number.
-fn block_number(block: &Block) -> Option<u64> {
-    block.id.parse::<u64>().ok().filter(|n| n.to_string() == block.id)
-}
-
 /// The layer of `chain` when it is plain: its blocks are nodes of their own.
 pub fn plain(chain: &Chain) -> Option<&Layer> {
-    let [layer] = chain.lanes.as_slice() else { return None };
-    let plain = chain.macros_are_in_the_values()
-        && layer.to.is_none()
-        && layer.sends.is_empty()
-        && layer.trigger.is_none()
-        && layer.midi_hits.is_empty()
-        && layer.notes.is_all()
-        && layer.modules.is_empty()
-        && layer.trims.is_empty()
-        && layer.bypass_phases.is_empty()
-        && layer.gain_db == 0.0
-        && !layer.mute
-        && layer.blocks.iter().all(|block| block_number(block).is_some());
-    plain.then_some(layer)
+    chain.plain()
 }
 
 /// `chain` as a `fts:signal` block: what runs it whole.
@@ -117,7 +99,7 @@ pub fn of(chain: &Chain, owner: Owner) -> Vec<(Effect, Run<'_>)> {
             .blocks
             .iter()
             .filter(|block| !block.unloaded)
-            .filter_map(|block| Some((Effect::Block(block_number(block)?), block_run(owner, chain, layer, block))))
+            .filter_map(|block| Some((Effect::Block(block.slot_number()?), block_run(owner, chain, layer, block))))
             .collect(),
         None if chain.lanes.is_empty() => Vec::new(),
         None => vec![(Effect::Chain(owner), chain_run(owner, chain))],
