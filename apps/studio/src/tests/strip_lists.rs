@@ -1013,7 +1013,7 @@ fn the_faders_are_the_sends_to_a_reverb() {
 
 /// The song with a send from the kick to the reverb, the kick on Latch: in
 /// a window over an engine that plays when it's asked to.
-fn a_send_on_latch() -> (Room, Rc<RefCell<Studio>>, Headless, Screen, routing::SendId) {
+fn a_send_on_latch() -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
     use automation::{AutomationAction, Mode, ModeOwner};
     let (mut room, cody, window, _screen) = mixing();
     drop(window);
@@ -1032,8 +1032,7 @@ fn a_send_on_latch() -> (Room, Rc<RefCell<Studio>>, Headless, Screen, routing::S
         screen.run_action(AutomationAction::SetTrackMode { owner, mode: Mode::Latch }.into());
     });
     room.pump();
-    let send = mixer_view_model::sends::out_of(&cody.borrow().project(), KICK)[0].id;
-    (room, cody, window, screen, send)
+    (room, cody, window, screen)
 }
 
 /// `action`, and half a second of the engine after it.
@@ -1045,9 +1044,10 @@ fn played(room: &mut Room, window: &mut Headless, screen: &Screen, action: trans
     settle(window, at_ms);
 }
 
-/// What the engine's song has on the lane of `send`'s level.
-fn on_its_lane(room: &Room, send: routing::SendId) -> Vec<f64> {
+/// What the engine's song has on the lane of the kick's send's level.
+fn on_its_lane(room: &Room) -> Vec<f64> {
     let song = room.engine.project.state();
+    let send = mixer_view_model::sends::out_of(&song, KICK)[0].id;
     let points = song
         .automation
         .on(&automation::Target::SendVolume(send).address())
@@ -1062,7 +1062,8 @@ fn on_its_lane(room: &Room, send: routing::SendId) -> Vec<f64> {
 fn a_send_level_picked_while_the_song_plays_is_written_on_its_envelope() {
     use dioxus::prelude::*;
     use transport::TransportAction;
-    let (mut room, cody, mut window, screen, send) = a_send_on_latch();
+    let (mut room, cody, mut window, screen) = a_send_on_latch();
+    let send = mixer_view_model::sends::out_of(&cody.borrow().project(), KICK)[0].id;
     let level = || cody.borrow().project().routing.send(send).map(|send| send.gain);
     let pick_level = |window: &mut Headless, item: &str, at_ms: f64| {
         press(window, &screen, "mixer.sends[track=Kick]", at_ms);
@@ -1076,7 +1077,7 @@ fn a_send_level_picked_while_the_song_plays_is_written_on_its_envelope() {
     pick_level(&mut window, "-10 dB", 400.0);
     assert_eq!(level(), Some(1.0), "the send itself isn't set");
     played(&mut room, &mut window, &screen, TransportAction::Stop, 700.0);
-    let values = on_its_lane(&room, send);
+    let values = on_its_lane(&room);
     let minus_ten = 10f64.powf(-0.5);
     assert!(
         values.iter().any(|value| (value - minus_ten).abs() < 1e-3),
@@ -1101,7 +1102,7 @@ fn a_send_level_picked_while_the_song_plays_is_written_on_its_envelope() {
     );
     assert_ne!(level(), Some(1.0), "and the send is set");
     room.pump();
-    assert_eq!(on_its_lane(&room, send), values, "and its lane stays as it is");
+    assert_eq!(on_its_lane(&room), values, "and its lane stays as it is");
 }
 
 /// The same from the routing matrix: its cell dragged down while the song
@@ -1109,7 +1110,8 @@ fn a_send_level_picked_while_the_song_plays_is_written_on_its_envelope() {
 #[test]
 fn a_send_level_dragged_in_the_matrix_while_the_song_plays_is_written_on_its_envelope() {
     use transport::TransportAction;
-    let (mut room, cody, mut window, screen, send) = a_send_on_latch();
+    let (mut room, cody, mut window, screen) = a_send_on_latch();
+    let send = mixer_view_model::sends::out_of(&cody.borrow().project(), KICK)[0].id;
     window.in_runtime(|| screen.run_named("command.toggle_routing_matrix"));
     settle(&mut window, 100.0);
     let level = || cody.borrow().project().routing.send(send).map(|send| send.gain);
@@ -1128,13 +1130,13 @@ fn a_send_level_dragged_in_the_matrix_while_the_song_plays_is_written_on_its_env
     drag(&mut window, 400.0);
     assert_eq!(level(), Some(1.0), "the send itself isn't set");
     played(&mut room, &mut window, &screen, TransportAction::Stop, 700.0);
-    let values = on_its_lane(&room, send);
+    let values = on_its_lane(&room);
     assert!(values.iter().any(|value| *value < 0.9), "down on its lane: {values:?}");
 
     drag(&mut window, 1000.0);
     assert!(level().is_some_and(|gain| gain < 1.0), "stopped, the send is set: {:?}", level());
     room.pump();
-    assert_eq!(on_its_lane(&room, send), values, "and its lane stays as it is");
+    assert_eq!(on_its_lane(&room), values, "and its lane stays as it is");
 }
 
 #[test]
