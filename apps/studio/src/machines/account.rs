@@ -9,6 +9,7 @@ use std::{sync::Arc, time::Duration};
 
 use dioxus::prelude::*;
 use drive_access::SignIn;
+use elsewhere_view::sentence;
 use home_machine::machines::Machine;
 use studio_assembly::remote::account::{Page, Signed};
 
@@ -177,12 +178,6 @@ pub(crate) fn words(signed: &Signed) -> String {
         (Some(why), false) => sentence(why),
         (None, _) => String::new(),
     }
-}
-
-fn sentence(words: &str) -> String {
-    let mut letters = words.chars();
-    let first = letters.next().map(|letter| letter.to_uppercase().to_string());
-    format!("{}{}.", first.unwrap_or_default(), letters.as_str())
 }
 
 /// Over the window's foot when a device has come on the account, until the

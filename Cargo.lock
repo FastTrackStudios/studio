@@ -24800,6 +24800,7 @@ dependencies = [
 name = "studio-web-assembly"
 version = "26.12.3"
 dependencies = [
+ "account-devices",
  "architect",
  "carrier",
  "drive-access",

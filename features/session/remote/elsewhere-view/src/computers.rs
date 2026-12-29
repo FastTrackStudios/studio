@@ -64,6 +64,14 @@ pub struct Account {
     pub says: String,
 }
 
+/// `words`, a reason as it's told between programs, as a sentence.
+#[must_use]
+pub fn sentence(words: &str) -> String {
+    let mut letters = words.chars();
+    let first = letters.next().map(|letter| letter.to_uppercase().to_string());
+    format!("{}{}.", first.unwrap_or_default(), letters.as_str())
+}
+
 /// What this device knows of the others.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Known {
