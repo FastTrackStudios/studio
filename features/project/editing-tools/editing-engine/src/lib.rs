@@ -475,6 +475,8 @@ impl EditingEngine {
         others.events.retain(|event| !ids.contains(&event.id));
         let to = detect::snapped(&self.media, &heard, &others, &was.class, to.from(was.at), snap)?;
         let mut moved = group.marker_moved(id, to)?;
+        // Measure against the new positions of the whole flam.
+        others.events.extend(moved.iter().cloned());
         for event in &mut moved {
             event.peak_db = detect::peak_at(&self.media, &heard, &others, &event.class, event.at);
         }
