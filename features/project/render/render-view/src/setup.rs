@@ -71,7 +71,7 @@ pub struct Setup {
     pub level: Level,
     /// The name, wildcards and all (`$project`, `$track`, `$region`).
     pub pattern: String,
-    /// The folder, beside the song.
+    /// The folder, counted from the song's or a whole path.
     pub folder: String,
 }
 
@@ -139,7 +139,8 @@ impl Setup {
     /// The bounce the form asks for, when it's one: a whole set, or the mix
     /// and its buses together. The bounds, channels, level and names are a
     /// render's: a bounce is each whole song, stereo, as it is, under its
-    /// own name.
+    /// own name. The folder is as the form says it: the host makes one
+    /// counted from the song's whole. None: a bounce's own, `Renders`.
     #[must_use]
     pub fn bounce(&self) -> Option<BounceRequest> {
         if self.songs == Songs::This && self.heard != Heard::MixAndBuses {
@@ -155,6 +156,7 @@ impl Setup {
             sample: self.sample,
             sample_rate: self.bounce_rate,
             tail_ms: if self.tail { asked.tail_ms } else { 0 },
+            folder: Some(self.folder.trim().to_owned()).filter(|folder| !matches!(folder.as_str(), "" | "Renders")),
             ..asked
         })
     }
