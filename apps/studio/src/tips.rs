@@ -4,12 +4,13 @@
 //! One [`Tips`] in a window's root reads the `title` under the pointer and
 //! draws it, and lights whatever button the pointer is over. No button needs
 //! more than its `title`. One surface that takes the presses of many things
-//! drawn under it sets its `title` as the pointer moves, and says in
-//! `data-tip-at` where in itself the one meant is.
+//! drawn under it is marked `data-tips`: a child of it carries the `title` of
+//! the one the pointer is on, and in `data-tip-at` where in the surface that
+//! is. It says nothing of one that was pressed; only the surface knows which.
 
 use std::time::Duration;
 
-use blitz_dom::{BaseDocument, LocalName, NodeId};
+use blitz_dom::{BaseDocument, LocalName, Node, NodeId};
 use dioxus::prelude::*;
 use dioxus_native_dom::NodeHandle;
 
@@ -88,26 +89,37 @@ fn place([x, y, w, h]: [f32; 4], (width, height): (f32, f32)) -> String {
     across + &down
 }
 
-/// The nearest node over or at the pointer with a `title`, and whether the
-/// last press was in it.
+/// The nearest node over or at the pointer with something to say, and
+/// whether the last press was in it.
 fn under_the_pointer(doc: &BaseDocument) -> Option<(Named, bool)> {
-    let title = LocalName::from("title");
     let chain = doc.node_chain(doc.hovered_node_id()?);
-    let (node, says) = chain.into_iter().find_map(|id| {
-        let says = doc.get_node(id)?.attr(title.clone())?.trim();
-        (!says.is_empty()).then(|| (id, says.to_owned()))
+    let (node, says, part) = chain.into_iter().find_map(|id| {
+        let node = doc.get_node(id)?;
+        if let Some(says) = title_of(node) {
+            return Some((id, says, None));
+        }
+        node.attr(LocalName::from("data-tips"))?;
+        node.children.iter().find_map(|child| {
+            let child = doc.get_node(*child)?;
+            let part = part_of(child.attr(LocalName::from("data-tip-at"))?)?;
+            Some((id, title_of(child)?, Some(part)))
+        })
     })?;
     let found = doc.get_node(node)?;
     let (at, size) = (found.absolute_position(0.0, 0.0), found.final_layout().size);
-    let pressed = doc
-        .get_mousedown_node_id()
-        .is_some_and(|press| doc.node_chain(press).contains(&node));
-    let part = found
-        .attr(LocalName::from("data-tip-at"))
-        .and_then(part_of)
-        .unwrap_or([0.0, 0.0, size.width, size.height]);
-    let at = [at.x + part[0], at.y + part[1], part[2], part[3]];
+    let pressed = part.is_none()
+        && doc
+            .get_mousedown_node_id()
+            .is_some_and(|press| doc.node_chain(press).contains(&node));
+    let [x, y, width, height] = part.unwrap_or([0.0, 0.0, size.width, size.height]);
+    let at = [at.x + x, at.y + y, width, height];
     Some((Named { node, says, at }, pressed))
+}
+
+/// What a node's `title` says, when it says something.
+fn title_of(node: &Node) -> Option<String> {
+    let says = node.attr(LocalName::from("title"))?.trim();
+    (!says.is_empty()).then(|| says.to_owned())
 }
 
 /// A `data-tip-at`: `left top width height`, px from the element's corner.

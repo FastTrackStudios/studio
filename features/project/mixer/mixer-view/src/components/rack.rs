@@ -179,9 +179,7 @@ fn row_name(name: &str, width: f64) -> (std::borrow::Cow<'_, str>, f64) {
 fn spot_says(column: &Column, spot: Spot, width: f64, not_running: impl Fn(BlockId) -> Option<String>) -> Option<String> {
     let row = |insert: BlockId| column.rows.iter().find(|row| row.slot == insert);
     match spot {
-        Spot::Lamp(insert) | Spot::Name(insert) if let Some(why) = not_running(insert) => {
-            Some(format!("{}: {why}", row(insert)?.name))
-        }
+        Spot::Lamp(insert) | Spot::Name(insert) if let Some(why) = not_running(insert) => Some(format!("{}: {why}", row(insert)?.name)),
         Spot::Lamp(insert) => {
             let row = row(insert)?;
             Some(format!("Turn {} {}", row.name, if row.enabled { "off" } else { "on" }))
@@ -253,10 +251,12 @@ pub(super) fn InsertRack(
     let (ink, faint, accent) = (look.chrome.text.css(), look.chrome.text_faint.css(), look.chrome.accent.css());
     let rule = "rgba(255,255,255,0.06)";
     let missing = host.map(|h| h.unavailable.read().clone()).unwrap_or_default();
-    // What the row under the pointer says ([`spot_says`]), and its box.
-    let mut tip = use_signal(|| None::<(String, [f64; 4])>);
+    // What the row under the pointer says ([`spot_says`]), and its box;
+    // nothing once it's pressed, until the pointer has left it.
+    let mut tip = use_signal(|| None::<super::told::Words>);
+    let mut pressed = use_signal(|| None::<Spot>);
     let rack_tip = rack.clone();
-    let say = move |x: f64, y: f64| {
+    let mut say = move |x: f64, y: f64| {
         let why = |insert: BlockId| {
             let host = host.filter(|host| host.unavailable.peek().contains(&insert.0))?;
             Some(
@@ -265,7 +265,12 @@ pub(super) fn InsertRack(
                     .unwrap_or_else(|| "it's missing".into()),
             )
         };
-        let now = rack_tip.at(x, y).zip(rack_tip.row_at(x, y)).and_then(|(spot, on)| {
+        let under = rack_tip.at(x, y);
+        if pressed.peek().is_some_and(|pressed| under != Some(pressed)) {
+            pressed.set(None);
+        }
+        let quiet = pressed.peek().is_some();
+        let now = under.filter(|_| !quiet).zip(rack_tip.row_at(x, y)).and_then(|(spot, on)| {
             let column = rack_tip.columns.get((on[0] / rack_tip.width).round() as usize)?;
             Some((spot_says(column, spot, rack_tip.width, why)?, on))
         });
@@ -273,7 +278,6 @@ pub(super) fn InsertRack(
             tip.set(now);
         }
     };
-    let (tip_says, tip_at) = tip().map_or_else(Default::default, |(says, [x, y, w, h])| (says, format!("{x} {y} {w} {h}")));
 
     // Where a dragged row would land: a line in the gap.
     let landing = held().filter(|held| held.dragging).and_then(|held| {
@@ -388,13 +392,14 @@ pub(super) fn InsertRack(
                     // The surface: every press on a row lands here.
                     div {
                         "data-insert-surface": "",
-                        title: "{tip_says}",
-                        "data-tip-at": "{tip_at}",
+                        "data-tips": "",
                         style: "position:absolute; inset:0; cursor:{cursor};",
                         onmousedown: move |evt: MouseEvent| {
                             evt.stop_propagation();
                             let on = evt.element_coordinates();
                             let Some(spot) = rack_down.at(on.x, on.y) else { return };
+                            pressed.set(Some(spot));
+                            tip.set(None);
                             if evt.trigger_button() == Some(dioxus::html::input_data::MouseButton::Secondary) {
                                 return;
                             }
@@ -438,6 +443,7 @@ pub(super) fn InsertRack(
                                 held.set(None);
                             }
                         },
+                        super::told::Told { words: tip }
                     }
                     // An insert's own controls, under its row: over the
                     // surface, since their presses are theirs.
