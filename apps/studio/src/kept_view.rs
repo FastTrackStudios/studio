@@ -1,8 +1,9 @@
 //! Each song's window as it was left on this computer, put back when the
 //! song is opened again: the zoom and the scroll both ways, the folders
 //! open, the lanes and takes shown, the selected track, the panels (the
-//! mixer and its height) and the effects' windows. What is kept and how
-//! it's read is [`song_view`]'s; this is when, and the file.
+//! mixer and its height), the effects' windows and whether the metronome
+//! clicks. What is kept and how it's read is [`song_view`]'s; this is when,
+//! and the file.
 //!
 //! The first window looks once a frame ([`follow`]), after it followed the
 //! engine to a song and before that song's view is fitted
@@ -97,6 +98,7 @@ struct Waiting {
 struct Noted {
     arrangement: Arrangement,
     layout: Option<(String, dock_model::dockspace::Dockspace, Vec<u64>)>,
+    click: Option<bool>,
 }
 
 /// The window whose songs' views are kept: the app's first.
@@ -190,6 +192,7 @@ impl Window {
             && is_held(engine, &waiting.view) == Some(true)
         {
             self.studio.borrow_mut().arrange_as(&waiting.view.arrangement);
+            waiting.click(engine);
             waiting.arranged = true;
             if let Some(seconds) = waiting.view.seconds
                 && !engine.transport.state().playing
@@ -238,14 +241,18 @@ impl Window {
             };
             shown.panels = shown.waiting.take().and_then(|waiting| waiting.view.panels).filter(|_| done);
         }
-        let Some(noted) = noted(screen, shown.noted.as_ref()) else { return };
+        let click = clicks(&engine, shown.place);
+        let Some(noted) = noted(screen, click, shown.noted.as_ref()) else {
+            return;
+        };
         let studio = self.studio.borrow();
         if let Some((name, layout, pinned)) = &noted.layout
             && let Some(made) = screen.made(name)
         {
             shown.panels = Panels::of(name, &made, layout, pinned);
         }
-        let view = SongView::new(studio.version().0, noted.arrangement.clone(), shown.panels.clone());
+        let mut view = SongView::new(studio.version().0, noted.arrangement.clone(), shown.panels.clone());
+        view.click = noted.click;
         shown.noted = Some(noted);
         self.files.notes.lock().unwrap_or_else(PoisonError::into_inner).now = Some(Note {
             place: shown.place,
@@ -256,9 +263,18 @@ impl Window {
     }
 }
 
+/// Whether the metronome clicks in the song at `place`; none once the
+/// engine is at another.
+fn clicks(engine: &Engine, place: u64) -> Option<bool> {
+    let on = engine.transport.sent().metronome;
+    // Asked last: it was still this song's.
+    (engine.session_document().0 == place).then_some(on)
+}
+
 /// How `screen` looks, if that's another way than `before`. A screen that
 /// isn't the song's (Home) says nothing of the panels: they stay as noted.
-fn noted(screen: &Screen, before: Option<&Noted>) -> Option<Noted> {
+fn noted(screen: &Screen, click: Option<bool>, before: Option<&Noted>) -> Option<Noted> {
+    let click = click.or_else(|| before.and_then(|before| before.click));
     let studio = screen.studio().borrow();
     let (timeline, met, by_hand) = (studio.timeline(), studio.folders_met(), screen.left_by_hand());
     let arranged = before.is_some_and(|before| before.arrangement.is_of(timeline, by_hand, met.len()));
@@ -268,12 +284,13 @@ fn noted(screen: &Screen, before: Option<&Noted>) -> Option<Noted> {
         before.is_none().then(|| (name.to_owned(), layout.clone(), pinned.to_vec()))
     });
     let layout = layout.flatten();
-    if arranged && layout.is_none() {
+    if arranged && layout.is_none() && before.is_some_and(|before| before.click == click) {
         return None;
     }
     Some(Noted {
         arrangement: Arrangement::of(timeline, by_hand, met.iter().copied()),
         layout: layout.or_else(|| before.and_then(|before| before.layout.clone())),
+        click,
     })
 }
 
@@ -301,9 +318,20 @@ impl Waiting {
                 return (now - since > ARRIVES_WITHIN_MS).then_some(false);
             }
             studio.borrow_mut().arrange_as(&self.view.arrangement);
+            self.click(engine);
             self.arranged = true;
         }
         screen.look_as(&self.view).then_some(true)
+    }
+
+    /// The metronome on or off, as it was in this song.
+    fn click(&self, engine: &Engine) {
+        if let Some(on) = self.view.click
+            && engine.transport.sent().metronome != on
+            && let Err(why) = engine.transport.execute(transport::TransportAction::SetMetronome { on })
+        {
+            tracing::debug!(%why, "the metronome isn't as it was in this song");
+        }
     }
 }
 

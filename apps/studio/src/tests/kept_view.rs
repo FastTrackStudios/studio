@@ -157,6 +157,17 @@ impl App {
         self.person.borrow().timeline().presence.tracks.clone()
     }
 
+    fn clicks(&self) -> bool {
+        use transport::Transport as _;
+        self.engine.transport.sent().metronome
+    }
+
+    fn set_click(&mut self, on: bool) {
+        self.window
+            .does(|screen| screen.run_action(transport::TransportAction::SetMetronome { on }.into()));
+        self.frames(2);
+    }
+
     /// The mixer's height, if it's open.
     fn mixer(&self) -> Option<f32> {
         let look = |screen: &Screen| {
@@ -260,6 +271,35 @@ fn a_song_gone_back_to_looks_as_it_was_left() {
         "what's still there is as it was"
     );
     assert_eq!(app.selected(), [KICK]);
+}
+
+/// The metronome is each song's: off in one opened here first, as it was
+/// left in one opened again.
+#[test]
+fn the_metronome_is_as_it_was_left_in_each_song() {
+    let computer = tempfile::tempdir().expect("a folder");
+    let mut app = App::start(computer.path(), None);
+    let river = app.new_song();
+    app.set_click(true);
+    let shore = app.new_song();
+    app.set_click(false);
+    app.open(&river);
+    assert!(app.clicks(), "on, as it was left");
+    app.open(&shore);
+    assert!(!app.clicks(), "off, as it was left");
+    app.open(&river);
+    app.quit();
+
+    assert!(App::start(computer.path(), Some(&river)).clicks(), "and in another run");
+    let mut app = App::start(computer.path(), Some(&shore));
+    assert!(!app.clicks());
+    app.set_click(true);
+    app.quit();
+    let elsewhere = tempfile::tempdir().expect("another computer");
+    assert!(
+        !App::start(elsewhere.path(), Some(&shore)).clicks(),
+        "never opened there: it plays as it is"
+    );
 }
 
 #[test]

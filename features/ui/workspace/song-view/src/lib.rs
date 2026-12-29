@@ -44,6 +44,9 @@ pub struct SongView {
     /// Where it was played to, seconds.
     #[serde(default)]
     pub seconds: Option<f64>,
+    /// Whether the metronome clicked.
+    #[serde(default)]
+    pub click: Option<bool>,
     pub arrangement: Arrangement,
     /// The panels; none when no window showed the song's.
     #[serde(default)]
@@ -57,6 +60,7 @@ impl SongView {
             format: FORMAT,
             held,
             seconds: None,
+            click: None,
             arrangement,
             panels,
         }
