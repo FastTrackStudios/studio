@@ -276,6 +276,7 @@ pub(crate) fn List() -> Element {
     let (lines, all, first) = (shown.lines.clone(), shown.lines.clone(), shown.lines.clone());
     let at = lines.iter().rposition(|line| !line.undone);
     rsx! {
+        crate::dialogs::Escape { close: move |()| open.set(false) }
         div {
             "data-testid": "steps",
             style: "position:absolute; bottom:22px; right:0; width:min(560px,100%); max-height:65%; display:flex; flex-direction:column; \
