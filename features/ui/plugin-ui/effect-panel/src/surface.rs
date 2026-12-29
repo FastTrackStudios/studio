@@ -80,6 +80,7 @@ impl PanelSurface {
         let (w, h) = package.face.size();
         embed.set_size(w, h);
         embed.register_curve(crate::repeats::NAME, crate::repeats::repeats);
+        embed.register_curve(crate::repeats::TAPS, crate::repeats::taps);
         let local = package
             .face
             .controls()

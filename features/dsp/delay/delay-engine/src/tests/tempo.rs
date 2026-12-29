@@ -191,7 +191,11 @@ fn the_feeds_have_every_repeat_at_the_songs_tempo() {
     run(4);
     let feed = |name: &str| {
         let feeds = controller.feeds();
-        feeds.into_iter().find(|(id, _)| id == name).unwrap_or_else(|| panic!("no {name}")).1
+        feeds
+            .into_iter()
+            .find(|(id, _)| id == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+            .1
     };
     let first = feed("repeats");
     assert_eq!(first.len(), REPEATS * ROW);

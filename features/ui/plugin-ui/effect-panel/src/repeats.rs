@@ -158,6 +158,21 @@ pub fn repeats(inputs: &CurveInputs) -> Vec<Series> {
     out
 }
 
+/// The placed taps' provider. Its inputs, for every tap `n` there may be:
+/// values `on_n`, `time_n` and `level_n`, as the plot's axes have them.
+pub const TAPS: &str = "delay.taps";
+
+/// See [`TAPS`]: a stem from the ground up to every tap that is on.
+#[must_use]
+pub fn taps(inputs: &CurveInputs) -> Vec<Series> {
+    let on = (1..=delay::PLACED_TAPS).filter(|n| inputs.or(&format!("on_{n}"), 0.0) >= 0.5);
+    let stems = on.flat_map(|n| {
+        let (time, level) = (inputs.or(&format!("time_{n}"), 0.0), inputs.or(&format!("level_{n}"), 0.0));
+        [(time, 0.0), (time, level), (time, f64::NAN)]
+    });
+    vec![Series::new("stems", stems.collect())]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,7 +205,11 @@ mod tests {
     }
 
     fn series(all: &[Series], name: &str) -> Vec<(f64, f64)> {
-        all.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no {name}")).points.clone()
+        all.iter()
+            .find(|s| s.name == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+            .points
+            .clone()
     }
 
     fn at(points: &[(f64, f64)], x: f64) -> f64 {
@@ -227,6 +246,19 @@ mod tests {
         let fall = series(&all, "left_fall");
         assert_eq!(fall.len(), 6);
         assert!(fall.windows(2).all(|w| w[1].0 > w[0].0 && w[1].1 < w[0].1));
+    }
+
+    #[test]
+    fn a_tap_that_is_on_has_a_stem_up_to_its_level() {
+        let inputs = CurveInputs::new(Axis::Linear { min: 0.0, max: 100.0 })
+            .with("on_1", 0.0)
+            .with("time_1", 10.0)
+            .with("on_3", 1.0)
+            .with("time_3", 75.0)
+            .with("level_3", 50.0);
+        let stems = series(&taps(&inputs), "stems");
+        assert_eq!(stems[..2], [(75.0, 0.0), (75.0, 50.0)]);
+        assert!(stems.len() == 3 && stems[2].1.is_nan());
     }
 
     #[test]

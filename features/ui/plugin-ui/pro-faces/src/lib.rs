@@ -95,6 +95,16 @@ pub struct Pro {
     pub power: Option<String>,
 }
 
+/// The parameters of `effect` nothing in its engine hears yet: a knob for
+/// one would do nothing, so its window leaves it out.
+#[must_use]
+pub fn unheard(effect: &str) -> &'static [&'static str] {
+    match effect {
+        "delay" => &[::delay::id::CHARACTER_A, ::delay::id::CHARACTER_B],
+        _ => &[],
+    }
+}
+
 /// A [`Pro`] drawn again for another place, the mapping being the same.
 pub struct Drawn {
     /// Where it is for, as the manifest says it (`tablet`, `strip`).
@@ -262,6 +272,10 @@ pub fn manifest(pro: &Pro) -> String {
     let _ = writeln!(out, "schema {}", pro.schema);
     let _ = writeln!(out, "document face.frame");
     let _ = writeln!(out, "size ({} {})", pro.size.0, pro.size.1);
+    if let left_out @ [_, ..] = unheard(pro.effect) {
+        let _ = writeln!(out, "// The engine doesn't hear these yet, so no knob says it does.");
+        let _ = writeln!(out, "unheard ({})", left_out.join(" "));
+    }
     if !pro.sizes.is_empty() {
         let _ = writeln!(out, "\nsizes (");
         for drawn in &pro.sizes {

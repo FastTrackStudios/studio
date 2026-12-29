@@ -195,14 +195,7 @@ impl Deck<'_> {
     }
 
     /// A knob with its value on its cap and its name under it.
-    pub fn knob(
-        &mut self,
-        b: &mut Builder<'_>,
-        parent: NodeId,
-        named: Named<'_>,
-        place: ((f64, f64), f64),
-        format: ValueFormat,
-    ) -> NodeId {
+    pub fn knob(&mut self, b: &mut Builder<'_>, parent: NodeId, named: Named<'_>, place: ((f64, f64), f64), format: ValueFormat) -> NodeId {
         self.turned(b, parent, Form::Cap, named, place, format)
     }
 
@@ -220,14 +213,7 @@ impl Deck<'_> {
 
     /// One of the row under the big ones, in column `column`, name and value
     /// beside it.
-    pub fn beside(
-        &mut self,
-        b: &mut Builder<'_>,
-        parent: NodeId,
-        (id, name): (&str, &str),
-        column: usize,
-        format: ValueFormat,
-    ) -> NodeId {
+    pub fn beside(&mut self, b: &mut Builder<'_>, parent: NodeId, (id, name): (&str, &str), column: usize, format: ValueFormat) -> NodeId {
         let g = self.room;
         let place = ((g.columns[column] - 32.0 * g.k, g.under), 15.0 * g.k);
         self.turned(b, parent, Form::Beside, (id, name, ""), place, format)

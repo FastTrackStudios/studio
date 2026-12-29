@@ -91,7 +91,9 @@ pub(crate) fn repeats_inputs(width: f64, show: CurveInput) -> Vec<CurveInput> {
     let spans: Vec<(String, f64)> = SPANS.iter().enumerate().map(|(i, s)| (format!("span_{i}"), *s)).collect();
     let mut inputs: Vec<CurveInput> = feeds.into();
     inputs.extend([show, CurveInput::param("bpm", TEMPO)]);
-    inputs.extend(constants(spans.iter().map(|(name, s)| (name.as_str(), *s)).chain([("width", width)])));
+    inputs.extend(constants(
+        spans.iter().map(|(name, s)| (name.as_str(), *s)).chain([("width", width)]),
+    ));
     inputs
 }
 
@@ -133,9 +135,6 @@ fn mapped(sheet: &mut Sheet) {
         sheet.synced_view(&format!("ms_{side}"), time, (0.0, 24_000.0), synced);
         sheet.beats_view(&format!("beats_{side}"), time, (0.0, 32.0), synced);
     }
-    // Nothing of the engine's hears these two yet: held, not drawn.
-    sheet.take(id::CHARACTER_A);
-    sheet.take(id::CHARACTER_B);
 }
 
 fn beats(note: usize) -> f64 {
@@ -143,10 +142,7 @@ fn beats(note: usize) -> f64 {
 }
 
 /// Either side's name in addresses, its time and its note.
-const SIDES: [(&str, &str, &str); 2] = [
-    ("left", id::TIME_LEFT, id::NOTE_LEFT),
-    ("right", id::TIME_RIGHT, id::NOTE_RIGHT),
-];
+const SIDES: [(&str, &str, &str); 2] = [("left", id::TIME_LEFT, id::NOTE_LEFT), ("right", id::TIME_RIGHT, id::NOTE_RIGHT)];
 
 fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     mapped(sheet);
@@ -263,7 +259,14 @@ impl Lane {
         }
         b.add(
             window,
-            draw::rect("ground", 0.0, mid - 0.5, g.right - self.from, 1.0, draw::solid(&at(LOOK.pale, 0.34))),
+            draw::rect(
+                "ground",
+                0.0,
+                mid - 0.5,
+                g.right - self.from,
+                1.0,
+                draw::solid(&at(LOOK.pale, 0.34)),
+            ),
         );
         for (name, y) in [("L", self.mid - 12.0), ("R", self.mid + 13.0)] {
             let small = set(12.0, 600.0, eclipse::DIM, TextAlign::Left);
@@ -313,15 +316,7 @@ impl Lane {
                 continue;
             };
             let colour = if bar { eclipse::TEXT } else { eclipse::DIM };
-            eclipse::text(
-                b,
-                here,
-                "beat",
-                &name,
-                (x, y),
-                60.0,
-                set(size, 450.0, colour, TextAlign::Center),
-            );
+            eclipse::text(b, here, "beat", &name, (x, y), 60.0, set(size, 450.0, colour, TextAlign::Center));
         }
         if span > 2.0 && span <= 8.0 {
             let quiet = set(size, 450.0, eclipse::FAINT, TextAlign::Left);
@@ -606,38 +601,34 @@ fn filter_pane(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) -> (NodeI
     let line = eclipse::trace(b, heard, size, None, Some((draw::solid(&at(LOOK.pale, 0.35)), 1.0)));
     let mut control = plot("spectrum", (-90.0, 0.0));
     control.to_edges = true;
-    b.controls.insert(
-        heard,
-        control.slot(SlotRole::Area, area.0).slot(SlotRole::Trace, line.0),
-    );
+    b.controls
+        .insert(heard, control.slot(SlotRole::Area, area.0).slot(SlotRole::Trace, line.0));
 
-    let size = (w, (LOUD + QUIET) * per);
-    let frame = |b: &mut Builder<'_>, name: &str| b.add(window, draw::frame(name, left, zero - LOUD * per, size.0, size.1));
+    // Down past the window's foot, so no line runs along a floor.
+    let low = (tall - zero) / per + 2.0;
+    let size = (w, (LOUD + low) * per);
+    let frame =
+        |b: &mut Builder<'_>, name: &str, size: (f64, f64)| b.add(window, draw::frame(name, left, zero - LOUD * per, size.0, size.1));
     for (trip, alpha) in [(4.0, 0.16), (3.0, 0.26), (2.0, 0.42)] {
-        let holder = frame(b, "after more trips");
+        let holder = frame(b, "after more trips", size);
         let line = eclipse::trace(b, holder, size, None, Some((draw::solid(&at(LOOK.light, alpha)), 1.2)));
-        b.controls.insert(
-            holder,
-            plot("loop_left", (-QUIET / trip, LOUD / trip)).slot(SlotRole::Trace, line.0),
-        );
+        b.controls
+            .insert(holder, plot("loop_left", (-low / trip, LOUD / trip)).slot(SlotRole::Trace, line.0));
     }
     // The right's own, where the filters are apart.
-    let holder = frame(b, "right");
+    let holder = frame(b, "right", size);
     let line = eclipse::trace(b, holder, size, None, Some((draw::solid(&at(LOOK.pale, 0.6)), 1.4)));
     dashed(b, line, [5.0, 4.0]);
     b.controls
-        .insert(holder, plot("loop_right", (-QUIET, LOUD)).slot(SlotRole::Trace, line.0));
-    let holder = frame(b, "one trip");
+        .insert(holder, plot("loop_right", (-low, LOUD)).slot(SlotRole::Trace, line.0));
+    let holder = frame(b, "one trip", size);
     let light = eclipse::lit_traces(b, holder, size, (4.5, 3.0, 0.85), 1.4, |alpha| draw::solid(&at(LOOK.light, alpha)));
     let core = eclipse::trace(b, holder, size, None, Some((draw::solid(eclipse::BRIGHT), 2.2)));
-    let control = slotted(
-        plot("loop_left", (-QUIET, LOUD)),
-        SlotRole::Trace,
-        light.into_iter().chain([core]),
-    );
+    let control = slotted(plot("loop_left", (-low, LOUD)), SlotRole::Trace, light.into_iter().chain([core]));
     b.controls.insert(holder, control);
 
-    let plot = frame(b, "handles");
+    let size = (w, (LOUD + QUIET) * per);
+    let plot = frame(b, "handles", size);
     let each = b.add(plot, draw::frame("filter {n}", 0.0, 0.0, size.0, size.1));
     b.controls.insert(
         each,
@@ -731,32 +722,20 @@ fn pane_switch(b: &mut Builder<'_>, g: Room, root: NodeId) {
 /// drawn (24 across).
 const MACHINES: [(&str, &str); 14] = [
     ("Digital", "M3 18 V6 M9 18 V9.4 M15 18 V12.2 M21 18 V14.6"),
-    (
-        "Filtered",
-        "M3 18 V7 M9 18 V11 M15 18 V14 M21 18 V16 M7 5 C15 5.4 18 7 21.4 11.6",
-    ),
+    ("Filtered", "M3 18 V7 M9 18 V11 M15 18 V14 M21 18 V16 M7 5 C15 5.4 18 7 21.4 11.6"),
     (
         "Tape",
         "M2.8 10.5 a4 4 0 1 0 8 0 a4 4 0 1 0 -8 0 M13.2 10.5 a4 4 0 1 0 8 0 a4 4 0 1 0 -8 0 M3 17.6 H21",
     ),
-    (
-        "Oil can",
-        "M5 8 a7 2.4 0 1 0 14 0 a7 2.4 0 1 0 -14 0 M5 8 V16 a7 2.4 0 0 0 14 0 V8",
-    ),
+    ("Oil can", "M5 8 a7 2.4 0 1 0 14 0 a7 2.4 0 1 0 -14 0 M5 8 V16 a7 2.4 0 0 0 14 0 V8"),
     (
         "Bucket brigade",
         "M2.2 9 L3.2 16 H6.8 L7.8 9 M9.2 9 L10.2 16 H13.8 L14.8 9 M16.2 9 L17.2 16 H20.8 L21.8 9",
     ),
     ("Lo-fi", "M3 15 H6 V10 H9.5 V6 H13.5 V12 H17 V17 H21"),
     ("Pitch", "M3 17 H7.6 M9.4 12 H14 M15.8 7 H20.4"),
-    (
-        "Shimmer",
-        "M4 17 h.01 M8 14.4 h.01 M12 11.8 h.01 M16 9.2 h.01 M20 6.6 h.01",
-    ),
-    (
-        "Multi-tap",
-        "M3 18 V12 M7.5 18 V6 M12 18 V13.8 M16.5 18 V8.4 M21 18 V11.4",
-    ),
+    ("Shimmer", "M4 17 h.01 M8 14.4 h.01 M12 11.8 h.01 M16 9.2 h.01 M20 6.6 h.01"),
+    ("Multi-tap", "M3 18 V12 M7.5 18 V6 M12 18 V13.8 M16.5 18 V8.4 M21 18 V11.4"),
     (
         "Rhythmic",
         "M4 13.6 a1.6 1.6 0 1 0 0 -3.2 a1.6 1.6 0 1 0 0 3.2 M10 12 h.01 M14 12 h.01 M20 13.6 a1.6 1.6 0 1 0 0 -3.2 a1.6 1.6 0 1 0 0 3.2",
@@ -887,7 +866,7 @@ fn length(b: &mut Builder<'_>, made: NodeId, g: Room, address: &str) {
     let small = set((r * 0.27).max(10.0), 450.0, eclipse::DIM, TextAlign::Center);
     let value = eclipse::text(b, holder, "value", "", (reach, 9.0), r * 2.0, small);
     let format = ValueFormat {
-        unit: Some(" ms".into()),
+        unit: Some("ms".into()),
         ..ValueFormat::decimals(0)
     };
     let shown = Control::new(ControlKind::Readout).bound(Binding::param(address)).formatted(format);
@@ -957,18 +936,18 @@ fn picked_filter(b: &mut Builder<'_>, deck: &mut Deck<'_>, (each, grip): (NodeId
     let g = deck.room;
     let k = g.on.pick(1.0, 1.3);
     let (w, h) = (704.0, 138.0);
-    let tall = g.bottom - g.deck;
-    let mut holder = draw::frame("filter", 0.0, g.deck, g.right + 4.0, tall);
+    // Dark from where the deck's largest knobs begin to glow.
+    let top = g.deck + 7.0;
+    let tall = g.bottom - top;
+    let mut holder = draw::frame("filter", 0.0, top, g.right + 4.0, tall);
     let floor = |alpha: f64| at(LOOK.ground.floor, alpha);
-    holder.fills = vec![draw::linear(180.0, &[(0.0, &floor(0.0)), (0.14, &floor(0.96)), (1.0, &floor(1.0))])];
+    holder.fills = vec![draw::linear(
+        180.0,
+        &[(0.0, &floor(0.0)), (0.04, &floor(0.98)), (0.1, &floor(1.0)), (1.0, &floor(1.0))],
+    )];
     let holder = b.add(deck.above.root, holder);
     menus::blocks(b, holder, (g.right + 4.0, tall));
-    let inside = eclipse::enlarged(
-        b,
-        holder,
-        (14.0, (tall - h * k) / 2.0 + g.on.pick(6.0, 8.0), w, h),
-        k,
-    );
+    let inside = eclipse::enlarged(b, holder, (14.0, (tall - h * k) / 2.0 + g.on.pick(6.0, 8.0), w, h), k);
     let shell = LOOK.panel(b, inside, "shell", (w, h), 1.0).root;
     LOOK.power(b, shell, &band(id::FILTER_ON), (20.0, 14.0, 28.0, 26.0));
     let act = |b: &mut Builder<'_>, name: &str, sign: Icon, x: f64, command: Command| {
@@ -992,16 +971,7 @@ fn picked_filter(b: &mut Builder<'_>, deck: &mut Deck<'_>, (each, grip): (NodeId
     });
     let list = LOOK.menu(b, deck.above, "shapes", 164.0, rows.collect(), Some(each));
     let place = (20.0, 49.0, 116.0, 32.0);
-    LOOK.choice(
-        b,
-        shell,
-        "Shape",
-        &shape,
-        place,
-        Face::Raised,
-        &icons,
-        (list, &SHAPES.map(|s| s.0)),
-    );
+    LOOK.choice(b, shell, "Shape", &shape, place, Face::Raised, &icons, (list, &SHAPES.map(|s| s.0)));
     let slope = band(id::FILTER_SLOPE);
     let says = filters::SLOPES.map(|s| format!("{s} dB/oct"));
     let says = says.each_ref().map(String::as_str);
@@ -1043,16 +1013,7 @@ fn picked_filter(b: &mut Builder<'_>, deck: &mut Deck<'_>, (each, grip): (NodeId
     eclipse::divider(b, shell, (546.0, 12.0, h - 24.0));
     let joined = ["In a row", "Side by side", "L and R"];
     let place = (562.0, 49.0, 124.0, 32.0);
-    deck.choice(
-        b,
-        shell,
-        (id::FILTER_ROUTING, "Joined"),
-        place,
-        Face::Raised,
-        &joined,
-        &[],
-        false,
-    );
+    deck.choice(b, shell, (id::FILTER_ROUTING, "Joined"), place, Face::Raised, &joined, &[], false);
     deck.word(b, shell, (id::FILTER_AUTO_MUTE, "Auto mute"), (584.0, 89.0, 80.0, 28.0));
     b.controls.insert(holder, follows(each, grip));
 }
@@ -1114,10 +1075,23 @@ fn taps(b: &mut Builder<'_>, deck: &mut Deck<'_>) {
             eclipse::text(b, lane, "part", name, (x, h - 13.0), 40.0, t);
         }
     }
-    b.add(
-        lane,
-        draw::rect("ground", 0.0, h - 28.0, w, 1.0, draw::solid(&at(LOOK.pale, 0.3))),
-    );
+    b.add(lane, draw::rect("ground", 0.0, h - 28.0, w, 1.0, draw::solid(&at(LOOK.pale, 0.3))));
+    let stems = b.add(plot, draw::frame("stems", 0.0, 0.0, size.0, size.1));
+    let paint = draw::linear(180.0, &[(0.0, &at(LOOK.light, 0.9)), (1.0, &at(LOOK.light, 0.3))]);
+    let line = eclipse::trace(b, stems, size, None, Some((paint, 2.0)));
+    let every = (1..=delay::PLACED_TAPS).flat_map(|n| {
+        [("on", id::TAP_ON), ("time", id::TAP_TIME), ("level", id::TAP_LEVEL)]
+            .map(|(name, id)| CurveInput::param(format!("{name}_{n}"), format!("{NS}/{}", delay::numbered(id, n))))
+    });
+    let shown = Control::new(ControlKind::Curve {
+        provider: "delay.taps".into(),
+        inputs: every.collect(),
+        series: None,
+        style: PlotStyle::Line,
+        x: Axis::Linear { min: 0.0, max: 100.0 },
+        y: PlotRange::linear(0.0, 100.0),
+    });
+    b.controls.insert(stems, shown.slot(SlotRole::Trace, line.0));
     let own = |id: &str| format!("{NS}/{id}_{{n}}");
     let each = b.add(plot, draw::frame("tap {n}", 0.0, 0.0, size.0, size.1));
     b.controls.insert(
@@ -1133,8 +1107,6 @@ fn taps(b: &mut Builder<'_>, deck: &mut Deck<'_>) {
         each,
         draw::frame("tap {n} handle", (size.0 - side) / 2.0, (size.1 - side) / 2.0, side, side),
     );
-    let stem = draw::linear(180.0, &[(0.0, &at(LOOK.light, 0.7)), (1.0, &at(LOOK.light, 0.15))]);
-    b.add(grip, draw::rect("stem", side / 2.0 - 1.0, side / 2.0, 2.0, h, stem));
     let drawn = LOOK.handle(b, grip, g.on, side, "{n}", LOOK.light);
     let whole = || Axis::Linear { min: 0.0, max: 100.0 };
     let control = Control::new(ControlKind::Handle {
@@ -1154,10 +1126,7 @@ fn taps(b: &mut Builder<'_>, deck: &mut Deck<'_>) {
         repeat: each.0,
         x: Some(ParamAddr::new(own(id::TAP_TIME))),
         y: Some(ParamAddr::new(own(id::TAP_LEVEL))),
-        set: vec![
-            Assign::new(own(id::TAP_PAN), 0.0),
-            Assign::new(format!("{NS}/{}", id::TAPS), 1.0),
-        ],
+        set: vec![Assign::new(own(id::TAP_PAN), 0.0), Assign::new(format!("{NS}/{}", id::TAPS), 1.0)],
         zones: Vec::new(),
     };
     b.controls.insert(
@@ -1173,13 +1142,7 @@ fn taps(b: &mut Builder<'_>, deck: &mut Deck<'_>) {
     let left = 612.0;
     caption(b, page, "The end of the trip", (left, 84.0));
     let percent = || number(0, false);
-    deck.small(
-        b,
-        page,
-        (id::MAIN_LEVEL, "Level"),
-        ((left + 148.0, 88.0), 18.0),
-        percent(),
-    );
+    deck.small(b, page, (id::MAIN_LEVEL, "Level"), ((left + 148.0, 88.0), 18.0), percent());
     deck.small(b, page, (id::MAIN_PAN, "Pan"), ((left + 208.0, 88.0), 18.0), balance());
     let quiet = set(12.5, 450.0, eclipse::DIM, TextAlign::Center);
     eclipse::text(b, page, "note", "Pick a tap to set it", (left + 118.0, 212.0), 240.0, quiet);
@@ -1228,10 +1191,7 @@ fn rest(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
     deck.more(b, root, (DRAWER, 2.0));
     let page = deck.drawer(b, "more", (DRAWER, 2.0), PAGE);
     let places = ["In the loop", "After"];
-    for (id, name, x) in [
-        (id::DIFFUSION_PLACE, "Smear", 28.0),
-        (id::PITCH_PLACE, "Pitch shift", 170.0),
-    ] {
+    for (id, name, x) in [(id::DIFFUSION_PLACE, "Smear", 28.0), (id::PITCH_PLACE, "Pitch shift", 170.0)] {
         caption(b, page, name, (x + 4.0, 26.0));
         deck.choice(b, page, (id, name), (x, 38.0, 128.0, 32.0), Face::Raised, &places, &[], false);
     }

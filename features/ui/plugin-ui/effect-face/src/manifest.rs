@@ -85,6 +85,10 @@ pub struct Manifest {
     /// sessions). Only a face has them; a Pro shows every one.
     #[facet(default)]
     pub ignores: Vec<String>,
+    /// Parameters nothing in the engine hears yet: a knob for one would do
+    /// nothing, so a Pro leaves it out until the engine does.
+    #[facet(default)]
+    pub unheard: Vec<String>,
     /// Other effects the same drawing serves, each with the id a block of
     /// that effect saves and the schema version its mapping was written
     /// against: an amp face is the amp simulator's and the capture
