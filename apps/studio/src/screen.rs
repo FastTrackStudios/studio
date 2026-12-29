@@ -633,8 +633,8 @@ pub struct Screen {
     /// What's open over the window: its editing keys are that's, not the
     /// arrangement's ([`Screen::key`]).
     pub(crate) over: components::Over,
-    /// When the arrangement was last pressed.
-    pub(crate) arrangement_pressed: Rc<Cell<Option<timeline_editing::input::Instant>>>,
+    /// The last press in the arrangement.
+    pub(crate) arrangement_pressed: Rc<Cell<Option<Press>>>,
 }
 
 /// What the stage picture was drawn from: the engine's lights, the venue
@@ -8587,7 +8587,8 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     // Whether the transport plays: the arrangement's play cursor glides only then.
     let transport = screen.transport;
     let playing = use_memo(move || transport.read().playing);
-    let (keyed, over, pressed) = (screen.clone(), screen.over.clone(), screen.arrangement_pressed.clone());
+    let (keyed, over) = (screen.clone(), screen.over.clone());
+    let (pressed, released) = (screen.arrangement_pressed.clone(), screen.arrangement_pressed.clone());
     // The list a mixer strip's "+" opens, for a track with no effect yet.
     let adding = screen.clone();
     let add_effect = use_callback(move |asked: timeline_view::AddEffect| {
@@ -8622,8 +8623,9 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
         // Pressed, it has the editing keys back from a window left open.
         onmousedown: move |_| {
             over.press_under();
-            pressed.set(Some(timeline_editing::input::Instant::now()));
+            pressed.set(Some(Press { at: timeline_editing::input::Instant::now(), held: true }));
         },
+        onmouseup: move |_| released.set(released.get().map(|press| Press { held: false, ..press })),
         crate::insert_media::Picker {}
         crate::align::Window {}
         // The left rail (the track templates in Organize and Record):
@@ -8943,6 +8945,28 @@ const NO_EDITOR: f32 = 44.0;
 /// Two clicks within this are a double click (Blitz's own measure).
 const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(500);
 
+/// A press in the arrangement: when, and whether the button is still down.
+#[derive(Clone, Copy)]
+pub(crate) struct Press {
+    at: timeline_editing::input::Instant,
+    held: bool,
+}
+
+impl Press {
+    /// How long to wait before asking again whether the hand is done with
+    /// it: a double click may still come of it, or it's a drag going on.
+    /// None once it's over.
+    fn unfinished(self) -> Option<std::time::Duration> {
+        let since = self.at.elapsed();
+        // A release that never came (the window left with the button down)
+        // is over too.
+        let held = self.held && since < 20 * DOUBLE_CLICK;
+        let left = DOUBLE_CLICK.saturating_sub(since);
+        let left = if held { left.max(DOUBLE_CLICK / 5) } else { left };
+        (!left.is_zero()).then_some(left)
+    }
+}
+
 /// What the editor says with nothing to edit.
 #[component]
 fn NoEditor() -> Element {
@@ -8985,21 +9009,29 @@ pub(crate) fn EditorPanel() -> Element {
     });
     // Not small again as the selection comes and goes: the arrangement above
     // it would jump at every click beside a clip.
-    let used = use_hook(|| Rc::new(Cell::new(false)));
+    let used = use_hook(|| Rc::new(Cell::new(!*nothing.peek())));
     // The click that selects a clip may be the first of a double click: grown
     // at once, the editor would lie over the clip and take the second.
     let mut waited = use_signal(|| 0_u32);
     let _ = waited();
-    let since = screen.arrangement_pressed.get().map(|at| at.elapsed());
-    let left = since.map(|since| DOUBLE_CLICK.saturating_sub(since));
-    let left = left.filter(|left| !left.is_zero() && !nothing() && !used.get());
-    let _ = use_resource(use_reactive!(|left| async move {
-        if let Some(left) = left {
-            futures_timer::Delay::new(left).await;
-            waited += 1;
-        }
-    }));
-    if !nothing() && left.is_none() {
+    let pressed = screen.arrangement_pressed.clone();
+    let _growing = {
+        let (used, pressed) = (used.clone(), pressed.clone());
+        use_resource(move || {
+            let (small, pressed) = (!nothing() && !used.get(), pressed.clone());
+            async move {
+                let mut late = false;
+                while let Some(left) = pressed.get().filter(|_| small).and_then(Press::unfinished) {
+                    futures_timer::Delay::new(left).await;
+                    late = true;
+                }
+                if late {
+                    waited += 1;
+                }
+            }
+        })
+    };
+    if !nothing() && pressed.get().and_then(Press::unfinished).is_none() {
         used.set(true);
     }
     let small = dock::host::use_fit((!used.get()).then_some(NO_EDITOR));

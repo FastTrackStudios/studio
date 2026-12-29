@@ -5,7 +5,7 @@
       <Rectangle name="Edge" w=1 h=400 bind:h="h" bind:fill="$text.bright" bind:visible="track.has_edge" />
       <Rectangle name="Selected" w=86 h=2 bind:fill="$accent" bind:w="w" bind:visible="track.selected && !ui.rack" />
       <Rectangle name="Band" y=33 w=86 h=87 bind:w="w" bind:y="0" bind:h="98" bind:fill="track.tint" />
-      <Frame name="Input" x=6 w=75 h=16 bind:x="6" bind:y="h - 73" bind:w="(w >= 172 ? 86 : w) - 12" bind:visible="track.number > 0 && !ui.mixing && w >= 78 && h >= 340" fill="#0a0a0c">
+      <Frame name="Input" x=6 w=75 h=16 bind:x="6" bind:y="h - 73" bind:w="(w >= 172 ? 86 : w) - 12" bind:visible="!ui.mixing && w >= 78 && h >= 340 && track.number > 0" fill="#0a0a0c">
         <Text name="Label" x=3 y=2.5 w=60 bind:w="pw - 14" truncate="middle" h=14 size=10 fill="#a1a1aa" bind:text="track.input">Input</Text>
         <Vector name="Caret" y=6 w=7 h=4 geometry="M 0 0 L 7 0 L 3.5 4 Z" fill="#71717a" bind:x="pw - 9" />
       </Frame>
@@ -15,7 +15,7 @@
       <Text name="Number" x=-1 w=86 h=13 size=9 text-align="center" bind:fill="luminance(track.band) > 0.179 ? #000000 : #ffffff" bind:w="w" bind:y="h - 10.96" bind:text="fmt(track.number)" bind:visible="track.number > 0">1</Text>
       <Vector name="Fold open" w=14 h=12 geometry="M 4 4.2 L 7 7.8 L 10 4.2 Z" bind:fill="luminance(track.band) > 0.179 ? #000000 : #ffffff" bind:y="h - 12" bind:visible="track.folder && !track.collapsed" />
       <Vector name="Fold shut" w=14 h=12 geometry="M 5.2 3 L 8.8 6 L 5.2 9 Z" bind:fill="luminance(track.band) > 0.179 ? #000000 : #ffffff" bind:y="h - 12" bind:visible="track.folder && track.collapsed" />
-      <Frame name="@input" x=6 w=75 h=16 bind:x="6" bind:y="h - 73" bind:w="(w >= 172 ? 86 : w) - 12" bind:visible="track.number > 0 && !ui.mixing && w >= 78 && h >= 340" />
+      <Frame name="@input" x=6 w=75 h=16 bind:x="6" bind:y="h - 73" bind:w="(w >= 172 ? 86 : w) - 12" bind:visible="!ui.mixing && w >= 78 && h >= 340 && track.number > 0" />
       <Frame name="@name" w=10 h=10 bind:x="0" bind:y="h - 38" bind:w="w" bind:h="26" />
       <Frame name="@folder" w=10 h=10 bind:x="0" bind:y="h - 12" bind:w="14" bind:h="12" />
       <!-- Fader, scale and hit area end 41 px above the foot in mixing mode.
@@ -26,7 +26,7 @@
       <Instance name="@pan" of="pan" w=24 h=25 bind:x="(((w >= 172 ? 86 : w) - 24) / 2)" bind:y="101 + (h >= 480 ? 156 : 0)" bind:visible="w >= 26" arg:value="track.pan" />
       <Instance name="@fx" of="fx" w=72 h=22 bind:x="(w - (w >= 46 ? max(w - 14, 36) : 26)) / 2" bind:y="4" bind:w="(w >= 46 ? max(w - 14, 36) : 26)" bind:visible="w >= 26 && w >= 46" arg:count="track.fx" />
       <Instance name="@fx" of="fx.compact" w=26 h=22 bind:x="(w - (w >= 46 ? max(w - 14, 36) : 26)) / 2" bind:y="4" bind:visible="w >= 26 && w < 46" arg:count="track.fx" />
-      <Instance name="@routing" of="routing" w=28 h=22 bind:x="max((((w >= 172 ? 86 : w) - 28) / 2), 1)" bind:y="28" bind:visible="track.number > 0 && w >= 30" arg:parent_send="track.parent_send" arg:sends="track.sends" arg:receives="track.receives" />
+      <Instance name="@routing" of="routing" w=28 h=22 bind:x="max((((w >= 172 ? 86 : w) - 28) / 2), 1)" bind:y="28" bind:visible="w >= 30 && track.number > 0" arg:parent_send="track.parent_send" arg:sends="track.sends" arg:receives="track.receives" />
       <!-- A strip too short for its sends section says its send either side of
            the routing: where it goes, and how loud. -->
       <Frame name="@sends" x=2 y=28 w=27 h=22 bind:visible="h < 480 && w >= 78 && track.send_name != \"\"">
@@ -35,7 +35,7 @@
       <Frame name="@send-level" y=28 w=27 h=22 radius=3 bind:x="(w >= 172 ? 86 : w) - 29" bind:visible="h < 480 && w >= 78 && track.send_name != \"\"" bind:fill="ui.hover == \"send-level\" ? #27272a : #00000000">
         <Text name="Small send level" y=5 w=26 h=13 size=9 text-align="right" bind:text="track.send_level" bind:fill="track.send_quiet ? #71717a : #e4e4e7"></Text>
       </Frame>
-      <Instance name="@arm" of="arm" w=20 h=20 bind:x="(((w >= 172 ? 86 : w) - 20) / 2)" bind:y="h - 54" bind:visible="track.number > 0 && !ui.mixing && w >= 22" arg:armed="track.armed" />
+      <Instance name="@arm" of="arm" w=20 h=20 bind:x="(((w >= 172 ? 86 : w) - 20) / 2)" bind:y="h - 54" bind:visible="!ui.mixing && w >= 22 && track.number > 0" arg:armed="track.armed" />
       <Instance name="@monitor" of="monitor" w=21 h=20 bind:x="(((w >= 172 ? 86 : w) - 20) / 2) + 20" bind:y="h - 54" bind:visible="!ui.mixing && (w >= 172 ? 86 : w) >= 66 && track.armed" arg:mode="track.monitor" />
       <Frame name="@automation" x=2 y=52 w=28 h=42 bind:visible="h < 480 && w >= 78" fill="#17171b">
         <!-- Its sign, what it is and the mode, in the gain's three rows: "Trim"
