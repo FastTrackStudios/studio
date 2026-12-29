@@ -58,6 +58,7 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
         &carrier::Invite("127.0.0.1:1".into()),
         places,
         root.path().join("studio"),
+        false,
     );
     let mut there = There { run };
 

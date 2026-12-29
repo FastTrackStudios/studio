@@ -159,6 +159,12 @@ impl Engine {
         by: session::Author,
         confirmed: bool,
     ) -> Result<f64, recording::RecordingError> {
+        if self.config.heard_beside {
+            // Its device is none: a take would be silence.
+            return Err(recording::RecordingError::NoRecorder {
+                why: "this window has only joined the song, and another Session has the inputs: record in that one".into(),
+            });
+        }
         if self.is_elsewhere() {
             return Err(recording::RecordingError::NoRecorder {
                 why: "the song is on another computer".into(),
