@@ -31,7 +31,10 @@ impl Played {
     fn of(name: &str, set: &[(&str, f64)]) -> Played {
         let mut values = Values::default();
         let at = |name: &str| modulation::position(name).expect("a modulation parameter");
-        values.0[at(id::PROFILE)] = modulation::profiles::profile_index(name).expect("a profile") as f64;
+        let circuit = modulation::profiles::circuit_index(name).expect("a circuit");
+        let (of_the_list, added) = modulation::profiles::picking(circuit);
+        values.0[at(id::PROFILE)] = of_the_list.unwrap_or_default();
+        values.0[at(id::ADDED)] = added;
         for (name, value) in set {
             values.0[at(name)] = *value;
         }
@@ -105,7 +108,7 @@ fn nothing_is_noted_while_nobody_looks() {
 
 #[test]
 fn a_look_costs_the_audio_thread_no_allocation() {
-    for name in ["tri", "trem_stereo", "wah_auto"] {
+    for name in ["tri", "trem_stereo", "wah_auto", "phaser"] {
         let mut played = Played::of(name, &[]).looked();
         let (modulation, rig, block) = (&mut played.modulation, &mut played.rig, played.block);
         architect::rt::assert_no_alloc(|| rig.run(modulation, &block));
@@ -208,6 +211,35 @@ fn a_wah_that_follows_the_playing_tells_what_it_did() {
     played.play(0.0, true);
     let now = played.reader.read();
     assert!(now.heard.is_empty() && now.light[1] + now.light[3] > 0.0);
+}
+
+/// The height told for a phaser's line is where the sound has its notch: a
+/// tone there is gone, and one beside it isn't.
+#[test]
+fn a_phasers_lines_stand_where_its_notches_are() {
+    let slow = [(id::RATE, 0.0), (id::MIX, 1.0), (id::DEPTH, 0.0)];
+    let mut played = Played::of("phaser", &slow).looked();
+    let now = played.reader.read();
+    let picture = modulation_dsp::picture::Picture::of(played.values.profile(), &played.values.controls(), 120.0);
+    for line in [0, 1] {
+        assert_eq!(now.loud[line], 1.0);
+        let hz = picture.scale.at(now.now[line]);
+        let mut loudest = |hz: f64| {
+            let mut most = 0.0f32;
+            for block in 0..60 {
+                let from = block * FRAMES as usize;
+                let tone = |n: usize| (((from + n) as f64 * hz / 48_000.0).fract() * std::f64::consts::TAU).sin() as f32 * 0.5;
+                played.play_sound(tone, true);
+                if block > 30 {
+                    let out = played.rig.output::<Audio>(0).unwrap();
+                    most = out.channel(0).iter().fold(most, |most, x| most.max(x.abs()));
+                }
+            }
+            most
+        };
+        assert!(loudest(hz) < 0.002, "a tone at {hz:.0} Hz, on line {line}");
+        assert!(loudest(hz * 1.5) > 0.1, "and one beside it");
+    }
 }
 
 /// By these names a window finds them (`effect-schemas`' `MOTION_FEEDS`).

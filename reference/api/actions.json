@@ -2108,7 +2108,7 @@
   "restore_history": {"effect":"changes","input":{"properties":{"to":{"$ref":"#/$defs/RestoreTo"}},"required":["to"],"type":"object"},"needs":"edit","since":"1.0"}
  },
  "definitions": {
-  "RestoreTo": {"oneOf":[{"additionalProperties":false,"properties":{"step":{"properties":{"revision":{"$ref":"#/$defs/Revision"}},"required":["revision"],"type":"object"}},"required":["step"],"type":"object"},{"additionalProperties":false,"properties":{"mark":{"properties":{"name":{"type":"string"}},"required":["name"],"type":"object"}},"required":["mark"],"type":"object"}]},
+  "RestoreTo": {"oneOf":[{"additionalProperties":false,"properties":{"step":{"properties":{"revision":{"$ref":"#/$defs/Revision"}},"required":["revision"],"type":"object"}},"required":["step"],"type":"object"},{"additionalProperties":false,"properties":{"mark":{"properties":{"name":{"type":"string"}},"required":["name"],"type":"object"}},"required":["mark"],"type":"object"},{"const":"saved_file","type":"string"},{"additionalProperties":false,"properties":{"version":{"properties":{"name":{"type":"string"}},"required":["name"],"type":"object"}},"required":["version"],"type":"object"}]},
   "Revision": {"format":"uint64","minimum":0,"type":"integer"}
  }
 },
@@ -2491,6 +2491,7 @@
   "module_preset_rename": {"effect":"changes","input":{"properties":{"module":{"type":"string"},"preset":{"type":"string"},"to":{"type":"string"}},"required":["module","preset","to"],"type":"object"},"since":"1.0"},
   "module_preset_save": {"effect":"changes","input":{"properties":{"blocks":{"items":{"type":"string"},"type":"array"},"from":{"$ref":"#/$defs/PatchFrom"},"module":{"type":"string"},"on":{"additionalProperties":{"type":"boolean"},"default":{},"type":"object"},"preset":{"type":"string"},"set":{"additionalProperties":{"additionalProperties":{"format":"double","type":"number"},"type":"object"},"default":{},"type":"object"}},"required":["module","preset","from","blocks"],"type":"object"},"since":"1.0"},
   "module_preset_set": {"effect":"changes","input":{"properties":{"block":{"type":"string"},"module":{"type":"string"},"on":{"default":null,"type":["boolean","null"]},"params":{"additionalProperties":{"format":"double","type":"number"},"default":{},"type":"object"},"preset":{"type":"string"}},"required":["module","preset","block"],"type":"object"},"since":"1.0"},
+  "play_from": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"},"port":{"type":"string"}},"required":["port","on"],"type":"object"},"since":"1.0"},
   "play_patch": {"effect":"changes","input":{"properties":{"patch":{"type":"string"}},"required":["patch"],"type":"object"},"since":"1.0"},
   "profile_check": {"effect":"reads","input":{"properties":{"profile":{"type":"string"}},"required":["profile"],"type":"object"},"since":"1.0"},
   "profile_edit": {"effect":"changes","input":{"properties":{"edit":{"$ref":"#/$defs/StackEdit"},"profile":{"type":"string"}},"required":["profile","edit"],"type":"object"},"since":"1.0"},

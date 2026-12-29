@@ -40,7 +40,7 @@ pub struct SocketNetwork {
 
 /// Whether process `pid` is running (or is someone else's: not ours to
 /// judge). Only a process that isn't there at all is gone.
-fn alive(pid: u32) -> bool {
+pub(crate) fn alive(pid: u32) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
     // SAFETY: signal 0 only asks whether the process exists; nothing is sent.
     let asked = unsafe { libc::kill(pid, 0) };

@@ -41,12 +41,18 @@ impl There {
         self.line == Line::Up && self.sounds && self.opening.is_none() && self.closed.is_none()
     }
 
-    /// Whether what's done here gets there no more: the line dropped, or its
-    /// sound just stopped coming (the first sign that it has).
+    /// Whether what's done here gets there no more: the line dropped, or that
+    /// computer closed the song. Its sound says nothing about that: a busy
+    /// one makes none for seconds and takes every press meanwhile.
     #[must_use]
     pub fn is_cut_off(&self) -> bool {
-        let went_quiet = !self.sounds && self.delay_ms.is_some() && self.rates_differ.is_none();
-        self.inside && (self.line != Line::Up || self.closed.is_some() || went_quiet)
+        self.inside && (self.line != Line::Up || self.closed.is_some())
+    }
+
+    /// Whether its sound came, and doesn't just now, over a line that's up.
+    #[must_use]
+    pub fn is_late(&self) -> bool {
+        self.line == Line::Up && self.inside && !self.sounds && self.delay_ms.is_some() && self.rates_differ.is_none()
     }
 
     /// The song to ask that computer to open again: it closed it, and
@@ -62,6 +68,7 @@ impl There {
         match self.delay_ms {
             _ if self.to_open_again().is_some() => "Closed".into(),
             _ if self.is_cut_off() => "Lost".into(),
+            _ if self.is_late() => "Sound is late".into(),
             Some(ms) if self.sounds => format!("{ms} ms"),
             _ => self.name.clone(),
         }
@@ -113,7 +120,6 @@ pub fn line(there: &There) -> String {
             (Some(name), _) => format!("Opening {name}…"),
             (None, song) => format!("{} was closed there", song.as_ref().map_or("The song", |(_, name)| name)),
         },
-        Line::Up if there.is_cut_off() => "Connection lost · Joining again…".into(),
         Line::Up if !there.inside => match &there.opening {
             Some(name) => format!("Opening {name}…"),
             None => "Connected".into(),
@@ -126,6 +132,9 @@ pub fn line(there: &There) -> String {
                 (_, Some(name)) => return format!("Opening {name}…"),
                 (None, None) => return "No song open there".into(),
                 (Some(_), None) => {}
+            }
+            if there.is_late() {
+                return "Sound is late".into();
             }
             if !there.sounds {
                 return "Waiting for sound…".into();
@@ -197,10 +206,15 @@ pub(crate) mod tests {
             ..there()
         };
         assert_eq!(line(&silent), "Waiting for sound…");
-        assert!(!silent.is_cut_off(), "it hasn't come yet");
-        let went = There { sounds: false, ..there() };
-        assert_eq!(line(&went), "Connection lost · Joining again…");
-        assert_eq!((went.is_cut_off(), went.mark().as_str()), (true, "Lost"));
+        assert!(!silent.is_cut_off() && !silent.is_late(), "it hasn't come yet");
+        let late = There { sounds: false, ..there() };
+        assert_eq!((line(&late).as_str(), late.mark().as_str()), ("Sound is late", "Sound is late"));
+        assert!(!late.is_cut_off() && !late.is_heard(), "every press gets there");
+        let late_and_gone = There {
+            line: Line::Dropped,
+            ..late
+        };
+        assert_eq!((late_and_gone.is_cut_off(), late_and_gone.mark().as_str()), (true, "Lost"));
         assert_eq!((there().is_cut_off(), there().mark().as_str()), (false, "62 ms"));
         let closed = There {
             open: None,

@@ -56,6 +56,9 @@ impl AssetRef {
     }
 }
 
+/// Signal's own instruments, by name.
+pub const INSTRUMENTS: &[&str] = &["synth", "sampler", "guide"];
+
 /// What a block is.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -76,6 +79,13 @@ impl BlockKind {
             Self::Signal(name) => PluginId::new(Format::BuiltIn, name.clone()),
             Self::Plugin(plugin) => PluginId::new(plugin.format.host_format(), plugin.id.clone()),
         }
+    }
+
+    /// Whether it's one of Signal's own instruments: played by notes, in a
+    /// layer beside its effects.
+    #[must_use]
+    pub fn is_instrument(&self) -> bool {
+        matches!(self, Self::Signal(name) if INSTRUMENTS.contains(&name.as_str()))
     }
 
     /// The block kind for `processor`; `name` is what a person calls a
@@ -246,8 +256,8 @@ pub struct Block {
     /// its default. A **named** parameter (Signal's own, a built-in
     /// processor's) holds its plain value, in its own units; a **numbered**
     /// one (a hosted plug-in's, by its index or id) holds its normalized
-    /// position, 0 to 1, as `plugin-host` sets it. Written as f32 before;
-    /// the text reads the same.
+    /// position, 0 to 1.
+    // Written as f32 before; the text reads the same.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, f64>,
     /// The layer this block listens to: a Gate's key (the piece's `Trig`),
@@ -257,9 +267,9 @@ pub struct Block {
     /// The file it needs (a NAM capture, a cab IR).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset: Option<AssetRef>,
-    /// State that isn't parameters, base64: a third-party plugin's own
-    /// blob. Signal's blocks keep all theirs in `params` (one schema for
-    /// the compiled-in block and its CLAP), so theirs is `None`.
+    /// State that isn't parameters, base64: a plug-in's own. `None` for
+    /// Signal's blocks, which keep all theirs in `params`.
+    // One schema for the compiled-in block and its CLAP.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
     /// Switched off by the player.

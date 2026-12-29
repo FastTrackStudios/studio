@@ -86,7 +86,6 @@ const MAX: u64 = 16 * 1024 * 1024;
 
 impl Glue {
     pub(super) fn save(&self, media: &MediaStoreRef, row: &[Item], curves: &ItemEnvelopes) -> Result<PathBuf, String> {
-        std::fs::create_dir_all(&self.folder).map_err(|e| e.to_string())?;
         let folder = self.folder.canonicalize().map_err(|e| e.to_string())?;
         let mut items = row.to_vec();
         let mut sources = BTreeMap::new();

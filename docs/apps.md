@@ -823,6 +823,10 @@ engine `/engine/`), so a site is the output folder served as it is:
    per origin: the tokens' `localStorage` key and `drive_token` cookie are
    the subdomain's own, so signing in to one app does not sign in to the
    others (the issuer's own session makes the next one a click).
+   Session's page has a second sign-in, for the person's own computers
+   ([`devices-and-modes.md`](devices-and-modes.md), section 12), with the
+   issuer's `session` client: only on `https://session.fasttrackstudio.app`,
+   or at the server a `config.json` names in `account` (`""`: nowhere).
 5. Ignition's `stage/` with the venue's data: from Drive (`?org=`) when
    the org's `Studio/Lighting/` has it, else the copy beside it.
 

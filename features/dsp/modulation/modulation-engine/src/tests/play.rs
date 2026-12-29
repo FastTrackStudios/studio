@@ -96,9 +96,17 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
                 modulation::profiles::Chain::Delay => dsp_core::audio::Processor::reset(&mut chains.chorus),
                 modulation::profiles::Chain::Tremolo => dsp_core::audio::Processor::reset(&mut chains.trem),
                 modulation::profiles::Chain::Wah => dsp_core::audio::Processor::reset(&mut chains.wah),
+                modulation::profiles::Chain::Phaser => dsp_core::audio::Processor::reset(&mut chains.phaser),
             }
         }
-        modulation_dsp::profiles::apply(profile, &values.controls(), &mut chains.chorus, &mut chains.trem, &mut chains.wah);
+        modulation_dsp::profiles::apply(
+            profile,
+            &values.controls(),
+            &mut chains.chorus,
+            &mut chains.trem,
+            &mut chains.wah,
+            &mut chains.phaser,
+        );
         let range = n * FRAMES as usize..(n + 1) * FRAMES as usize;
         let mut left: Vec<f64> = range.clone().map(|k| f64::from(input(k, 0))).collect();
         let mut right: Vec<f64> = range.map(|k| f64::from(input(k, 1))).collect();
@@ -144,9 +152,14 @@ fn it_plays_what_modulation_dsp_plays_called_directly_through_parameter_and_prof
         (65, id::PROFILE, profile("vibrato_ce1")),
         (70, id::RATE_SYNC, 1.0),
         (72, id::PROFILE, profile("trem_stereo")),
+        // The added circuits stand in front of the list's.
+        (75, id::ADDED, 1.0 / 15.0),
+        (85, id::ADDED, 2.0 / 15.0),
+        (90, id::KNOB_C, 0.9),
+        (95, id::ADDED, 0.0),
     ];
-    let engine = through_the_engine(80, &changes);
-    let direct = by_hand(80, &changes);
+    let engine = through_the_engine(100, &changes);
+    let direct = by_hand(100, &changes);
     assert!(engine[0].iter().any(|s| s.abs() > 1e-4), "it played");
     for channel in 0..2 {
         if let Some(k) = engine[channel]
@@ -289,17 +302,19 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_
 /// build an engine, the controller has built it instead).
 #[test]
 fn no_parameter_of_any_profile_allocates_on_the_audio_thread() {
-    let profiles = modulation::profiles::PROFILES;
+    let circuits: Vec<_> = modulation::profiles::circuits().collect();
     let mut allocated = Vec::new();
     #[expect(
         clippy::needless_range_loop,
         reason = "from is the profile's number, as well as what indexes the list"
     )]
-    for from in 0..profiles.len() {
+    for from in 0..circuits.len() {
         for index in 0..modulation::PARAMETER_COUNT as u32 {
             for value in [0.0, 0.37, 1.0] {
                 let mut values = Values::default();
-                values.0[0] = from as f64;
+                let (of_the_list, added) = modulation::profiles::picking(from);
+                values.0[0] = of_the_list.unwrap_or(0.0);
+                values.0[11] = added;
                 let (controller, mut modulation) = Modulation::with_values(values, RATE, FRAMES);
                 let mut rig = Rig::new(&modulation, &FORMAT);
                 let mut block = Block::new(0, FRAMES, RATE);
@@ -317,7 +332,7 @@ fn no_parameter_of_any_profile_allocates_on_the_audio_thread() {
                 if calls > 0 {
                     allocated.push(format!(
                         "{} {:?} = {value}: {calls}",
-                        profiles[from].id,
+                        circuits[from].id,
                         modulation::parameters()[index as usize].id
                     ));
                 }

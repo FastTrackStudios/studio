@@ -7,7 +7,8 @@
 //!   bytes the page fetched (from Drive) before it loaded the rig, by the
 //!   path the block names.
 //! - **plug-in hosting** (CLAP, VST3, AU): none in a browser.
-//! - **instruments** (synth, sampler, guide): a rig's blocks take sound.
+//! - **the sampler and the guide**: their recordings are folders on disk.
+//!   The synth is made here: a layer's block that plays its keys.
 //! - **mic-modeling**: its models are private files in a folder (`$FTS_MIC_MODELS`).
 //!
 //! What it can't make it says, and the rig refuses to load naming it, as
@@ -49,6 +50,10 @@ pub const ENGINES: &[&str] = &[
     "nam",
     "amp-sim",
 ];
+
+/// The instruments a browser makes: each plays its layer's keys, and its
+/// sound joins what comes to it.
+pub const INSTRUMENTS: &[&str] = &["synth"];
 
 /// The files a rig's blocks name, as the page fetched them: by the path a
 /// block names (a capture's `.nam` in its state, an asset's path).
@@ -366,6 +371,13 @@ fn built_in(name: &str, block: &Block, assets: &Assets, making: Making) -> Resul
             controller.play(models).map_err(|why| why.to_string())?;
             made!((controller, processor), collect)
         }
+        "synth" => {
+            let (controller, processor) = synth_engine::Synth::new(max_frames, rate.hz() as f32);
+            controller
+                .play(Box::new(synth_dsp::NativeOscillator::new(rate.hz())))
+                .map_err(|_| "its generator wasn't taken")?;
+            made!((controller, processor), collect)
+        }
         "signal" => {
             let text = block.state.as_deref().ok_or("its state holds no chain")?;
             let chain: signal::Chain = serde_json::from_str(text).map_err(|why| why.to_string())?;
@@ -373,7 +385,7 @@ fn built_in(name: &str, block: &Block, assets: &Assets, making: Making) -> Resul
         }
         block if BLOCKS.contains(&block) => signal_chain(&one_block(block), assets, making),
         "mic-modeling" => Err("mic-modeling's models are private files: not in a browser".into()),
-        "synth" | "sampler" | "guide" => Err(format!("{name} is an instrument: a rig's blocks take sound")),
+        "sampler" | "guide" => Err(format!("{name}'s recordings are a folder on disk: a rig can't hold it yet")),
         other => Err(format!("there's no built-in effect fts:{other}")),
     }
 }

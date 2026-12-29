@@ -354,13 +354,10 @@ fn whole_send(project: &ProjectState, from: TrackId, to: TrackId) -> Option<&Sen
 
 /// Every track something from `from` could go to, as typing finds them: what
 /// other tracks go to first (buses, returns), then folders, then the rest,
-/// those that would feed back last. Of two with one name, each says its folder.
+/// those that would feed back last. Of two with one name, each says its
+/// folder, and the one over it where that's the same too.
 pub(crate) fn findable(project: &ProjectState, from: TrackId) -> Vec<Target> {
     let mut targets = targets(project, from);
-    let mut named = std::collections::BTreeMap::<String, u32>::new();
-    for target in &targets {
-        *named.entry(target.name.clone()).or_default() += 1;
-    }
     let folders: std::collections::BTreeSet<TrackId> = project.tracks.all().iter().filter_map(|track| track.parent).collect();
     targets.sort_by_key(|target| {
         let kind = match target.track {
@@ -370,13 +367,35 @@ pub(crate) fn findable(project: &ProjectState, from: TrackId) -> Vec<Target> {
         };
         (target.refused.is_some(), kind)
     });
-    for target in targets.iter_mut().filter(|target| named[&target.name] > 1) {
-        let folder = project.tracks.get(target.track).and_then(|track| track.parent);
-        if let Some(folder) = folder.and_then(|folder| project.tracks.get(folder)) {
-            target.name.push_str(&format!("  in {}", folder.name));
+    say_folders(project, &mut targets);
+    targets
+}
+
+/// Has every one of `targets` that shares its name say the folder it's in,
+/// and those still alike the folder over that, till no two are or there's no
+/// folder left: `Room  in Verb, Snare`.
+fn say_folders(project: &ProjectState, targets: &mut [Target]) {
+    let over = |track: TrackId| project.tracks.get(track).and_then(|track| track.parent);
+    let mut folders: Vec<Option<TrackId>> = targets.iter().map(|target| over(target.track)).collect();
+    for join in std::iter::once("  in ").chain(std::iter::repeat(", ")) {
+        let mut named = std::collections::BTreeMap::<String, u32>::new();
+        for target in &*targets {
+            *named.entry(target.name.clone()).or_default() += 1;
+        }
+        let mut said = false;
+        for (target, folder) in targets.iter_mut().zip(&mut folders) {
+            let alike = named[&target.name] > 1;
+            if let Some(track) = folder.filter(|_| alike).and_then(|folder| project.tracks.get(folder)) {
+                target.name.push_str(join);
+                target.name.push_str(&track.name);
+                *folder = track.parent;
+                said = true;
+            }
+        }
+        if !said {
+            return;
         }
     }
-    targets
 }
 
 /// The row of a track that's refused.

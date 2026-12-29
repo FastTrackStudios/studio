@@ -105,6 +105,14 @@ impl FolderLocks {
         self.locks().held = Some((folder.to_path_buf(), lock));
     }
 
+    /// Studio begins to close: nobody joins it any more, and one started on
+    /// the song meanwhile waits for it to be let go of.
+    pub(crate) fn closing(&self) {
+        if let Some((_, lock)) = &self.locks().held {
+            lock.closing();
+        }
+    }
+
     /// Nothing is held any more: Studio is closing.
     pub(crate) fn let_go(&self) {
         self.locks().held = None;
@@ -129,7 +137,7 @@ impl FolderLocks {
         if locks.held.as_ref().is_some_and(|(held, _)| held == folder) {
             return Ok(());
         }
-        std::fs::create_dir_all(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
+        launcher_home::drive::make(folder)?;
         match studio_assembly::claim_folder(folder, &socket).map_err(|why| format!("{}: {why}", folder.display()))? {
             studio_assembly::FolderClaim::Host(lock) => {
                 if let Some(dead) = &lock.took_over {
@@ -298,10 +306,18 @@ pub fn IgnitionHere(
 ///
 /// The folder can't be made, or the engine refused it (the words).
 pub fn new_project(hub: &mut Hub, places: &Places, now_ms: f64) -> Result<PathBuf, String> {
+    launcher_home::drive::make(&places.songs)?;
+    new_project_in(hub, places, new_project_folder(&places.songs, None), now_ms)
+}
+
+/// [`new_project`] in the new `folder`, wherever that is.
+///
+/// # Errors
+///
+/// As [`new_project`]'s.
+fn new_project_in(hub: &mut Hub, places: &Places, folder: PathBuf, now_ms: f64) -> Result<PathBuf, String> {
     let span = tracing::info_span!("home.new_project", folder = tracing::field::Empty, ms = tracing::field::Empty).entered();
     let started = std::time::Instant::now();
-    std::fs::create_dir_all(&places.songs).map_err(|why| format!("{}: {why}", places.songs.display()))?;
-    let folder = new_project_folder(&places.songs, None);
     crate::machines::back_first(hub, places, now_ms)?;
     tracing::info_span!("home.lock").in_scope(|| places.locks.take(&folder))?;
     leave_setlist(hub, now_ms);
@@ -349,7 +365,7 @@ pub fn keep_untitled(
     document: u64,
     folder: PathBuf,
 ) -> Result<Keeping, String> {
-    std::fs::create_dir_all(&places.songs).map_err(|why| format!("{}: {why}", places.songs.display()))?;
+    launcher_home::drive::make(&places.songs)?;
     places.locks.take(&folder)?;
     let (told, done) = std::sync::mpsc::channel();
     let (engine, to) = (engine.clone(), folder.clone());
@@ -376,24 +392,27 @@ pub fn keep_untitled(
 /// said in the window when it's known.
 pub fn open_project(hub: &mut Hub, places: &std::rc::Rc<Places>, path: &Path, now_ms: f64) -> Result<(), String> {
     let _span = tracing::info_span!("home.open_project", folder = %path.display()).entered();
-    let import = !path.is_dir() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("rpp"));
+    let is_file = |ending: &str| !path.is_dir() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ending));
+    let import = is_file("rpp");
+    // A text that isn't its folder's song is refused before the open one is left.
+    studio_engine::refuse_in_another_songs_folder(path).map_err(|why| why.to_string())?;
+    // Held and kept in the recent list by its folder, opened by the file picked.
+    let folder = path.parent().filter(|_| is_file("session")).unwrap_or(path).to_path_buf();
     crate::machines::back_first(hub, places, now_ms)?;
     if !import {
-        places.locks.take(path)?;
+        places.locks.take(&folder)?;
     }
     leave_setlist(hub, now_ms);
-    let name = path
-        .file_stem()
-        .map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
-    let (folder, noted) = (path.to_path_buf(), (places.clone(), path.to_path_buf()));
-    hub.open_apart(
+    let name = studio_engine::song_name(path);
+    let noted = (places.clone(), folder);
+    hub.open_song(
         &name,
         if import {
             loading::Opening::Import
         } else {
             loading::Opening::Session
         },
-        move |engine| engine.open_song_file(&folder).map(drop).map_err(|why| why.to_string()),
+        path.to_path_buf(),
         Box::new(move |hub, now_ms| {
             hub.follow(now_ms);
             if import {
@@ -434,6 +453,22 @@ pub(crate) fn leave_setlist(hub: &mut Hub, now_ms: f64) {
 /// Ctrl+N, from anywhere in a window with Home: a new project, shown.
 pub fn press_new(screen: &Screen) {
     act(screen, Does::NewProject);
+}
+
+/// A new project in the new `folder`, where the songs' folder had no room.
+pub(crate) fn press_new_in(screen: &Screen, folder: &Path) {
+    let (Some(places), Some(hub)) = (screen.platform.home.clone(), screen.platform.hub.clone()) else {
+        return;
+    };
+    let now = (screen.platform.now_ms)();
+    let made = new_project_in(&mut hub.borrow_mut(), &places, folder.to_path_buf(), now);
+    match made {
+        Ok(_) => recall(screen, PROJECT),
+        Err(why) => {
+            let mut refused = screen.refused;
+            refused.set(Some(why));
+        }
+    }
 }
 
 /// The session folder `path` opened, from a window's Open list.
@@ -484,6 +519,10 @@ fn act(screen: &Screen, does: Does) {
     let (Some(places), Some(hub)) = (screen.platform.home.clone(), screen.platform.hub.clone()) else {
         return;
     };
+    // No room for it in the songs' folder (its drive away): asked where.
+    if matches!(does, Does::NewProject) && crate::songs_drive::asks(screen, &places) {
+        return;
+    }
     // The press, from Home's button or Ctrl+N to the project open and
     // shown on its screenset (what the next frame draws): its `ms`.
     let span = tracing::info_span!("home.press", does = ?does, ms = tracing::field::Empty).entered();
@@ -750,11 +789,11 @@ fn toggle_guide(screen: &Screen) {
     }
 }
 
-/// The project open in the window, by its folder's name.
+/// The project open in the window, as its tab names it.
 fn project_name(screen: &Screen) -> Option<String> {
     let hub = screen.platform.hub.as_ref()?;
-    let folder = hub.borrow().session_folder()?;
-    folder.file_name().map(|name| name.to_string_lossy().into_owned())
+    hub.borrow().session_folder()?;
+    screen.song_name.read().clone()
 }
 
 /// Session opens directly into the song. Its + menu opens the setlist editor.
@@ -805,6 +844,19 @@ pub fn LauncherPanel() -> Element {
     };
     let mut listed = use_signal(read.clone());
     let listing = read.clone();
+    // The songs come and go with the drive they're on.
+    let songs_away = crate::songs_drive::use_away(screen.platform.home.as_ref().map(|places| places.songs.clone()));
+    let mut was_away = use_signal(|| songs_away.peek().clone());
+    {
+        let listing = listing.clone();
+        use_effect(move || {
+            let now = songs_away();
+            if *was_away.peek() != now {
+                was_away.set(now);
+                listed.set(listing());
+            }
+        });
+    }
     // In this process's app (Ignition: the Overview and the lights' sets
     // alone), kept on every move (`go`).
     // As the app has it from the first frame: Ignition on its lighting view.
@@ -1226,6 +1278,7 @@ pub fn LauncherPanel() -> Element {
     rsx! {
         // The desktop's title bar has the set's switcher (setlist-bar); a phone's has none.
         launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone"), foot: !alone, touch: crate::touch_session::is_touched(width()).then_some(launcher_view::TouchTabs { records: true }) }
+        crate::songs_drive::Away { away: songs_away }
     }
 }
 

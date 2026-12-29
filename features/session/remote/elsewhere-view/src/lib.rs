@@ -18,7 +18,7 @@ mod shapes;
 mod song;
 mod there;
 
-pub use computers::{Computers, Do, Known, Pairing, SongLine};
+pub use computers::{Account, Computers, Do, Known, Pairing, SongLine, sentence};
 pub use shapes::Shapes;
 pub use song::{Song, Way};
 pub use there::{Line, There, line};

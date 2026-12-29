@@ -12,11 +12,17 @@ use crate::{BuiltInsRef, Hosting, Made, Making, Rendering, Unmade};
 /// no parameters; and in a chain a cabinet and the EQ's old names.
 struct Few;
 
+thread_local! {
+    /// How often [`Few`] was asked for a kind's parameters.
+    static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl BuiltIns for Few {
     fn names(&self) -> Vec<&'static str> {
         vec!["reverb", "eq", "comp", "delay"]
     }
     fn parameters(&self, name: &str) -> Option<Arc<Vec<Parameter>>> {
+        ASKED.set(ASKED.get() + 1);
         let named = |ids: Vec<String>| {
             Some(Arc::new(
                 ids.into_iter()
@@ -421,4 +427,26 @@ fn a_macros_target_is_asked_again_when_another_block_is_in_its_place() {
     // An old one's is kept with its block.
     let old = holding(moving("reverb", "decya"));
     assert_eq!(check(&old, replace(moving("reverb", "decya"))), Ok(()));
+}
+
+/// A song opened asks this of each of its effects, an EQ with a value for
+/// everything it has: worked out again for each value, that was seconds.
+#[test]
+fn what_an_effect_doesnt_read_is_worked_out_once_for_all_its_values() {
+    let vocabulary = Vocabulary {
+        built_ins: &Few,
+        own: &[],
+        hosted: &|_| false,
+        holds: &holds,
+    };
+    let mut eq = Block::signal("eq-1", "eq").param("band.1.gain", 1.0).param("frequency", 0.5);
+    for band in 1..=24 {
+        eq = eq.param(format!("freq_{band}"), 0.5).param(format!("gain_{band}"), 0.5);
+    }
+    ASKED.set(0);
+    let unread = vocabulary.unread(&eq);
+    assert_eq!(ASKED.get(), 1);
+    // One an older version wrote is read; one nobody has is said.
+    assert_eq!(unread.len(), 1);
+    assert!(unread[0].to_string().contains("frequency"), "{}", unread[0]);
 }

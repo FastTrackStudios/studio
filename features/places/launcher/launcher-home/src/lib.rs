@@ -17,6 +17,7 @@ use launcher_model::{Launcher, Recents, RowKind, RunningOrder, SessionCard, Sess
 use project::ProjectState;
 use setlist::{SetlistId, SetlistStore};
 
+pub mod drive;
 pub mod files;
 pub mod keeper;
 pub mod loader;
@@ -62,7 +63,17 @@ impl Places {
 
     /// The recent projects, those on the disk now.
     pub fn recents(&self) -> Recents {
-        self.noted().still_here(|path| Path::new(path).is_dir())
+        self.noted()
+            .still_here(|path| drive::is_here(Path::new(path)))
+            .titled(|path| session_title(&files::Disk, Path::new(path)))
+    }
+
+    /// Whether the project opened last is on a drive that isn't connected.
+    pub fn last_is_away(&self) -> bool {
+        self.noted()
+            .list()
+            .first()
+            .is_some_and(|recent| drive::is_away(Path::new(&recent.path)))
     }
 
     /// Every recent project, those on a disk that isn't there now too.
@@ -94,12 +105,10 @@ impl Places {
     /// recent list is never a reason an open fails.
     pub fn note(&self, folder: &Path, at: i64) {
         let Some(file) = &self.recent_file else { return };
-        let title = folder
-            .file_name()
-            .map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned());
+        let title = session_title(&files::Disk, folder);
         let mut noted = self.noted();
         // No room: one that isn't there goes before one that is.
-        let is_gone = |recent: &&launcher_model::Recent| !Path::new(&recent.path).is_dir();
+        let is_gone = |recent: &&launcher_model::Recent| !drive::is_here(Path::new(&recent.path));
         if noted.list().len() >= launcher_model::MAX_RECENT
             && let Some(gone) = noted.list().iter().rfind(is_gone).map(|recent| recent.path.clone())
         {
@@ -181,20 +190,36 @@ pub fn home<S: SetlistStore + ?Sized>(
 /// (`session_history::HISTORY`, as `setlist-files` names it too).
 const HISTORY: &str = ".session-history";
 
-/// A session folder's own file: `<folder>/<folder's name>.session`, else
-/// the folder's one `.session` (a `Title - Artist` folder holds
-/// `Title.session`); the first when there's no file yet.
-pub fn session_file(files: &dyn SongFiles, folder: &Path) -> Option<PathBuf> {
-    let name = folder.file_name()?.to_string_lossy();
-    let named = folder.join(format!("{name}.session"));
-    if files.is_file(&named) {
-        return Some(named);
-    }
-    let found = files
+/// `folder`'s `.session` files, without their ending.
+fn texts_in(files: &dyn SongFiles, folder: &Path) -> Vec<String> {
+    files
         .entries(folder)
-        .into_iter()
-        .find(|path| path.extension().is_some_and(|ext| ext == "session") && files.is_file(path));
-    Some(found.unwrap_or(named))
+        .iter()
+        .filter(|path| path.extension().is_some_and(|ext| ext == "session") && files.is_file(path))
+        .filter_map(|path| Some(path.file_stem()?.to_string_lossy().into_owned()))
+        .collect()
+}
+
+fn named(path: &Path) -> Option<String> {
+    Some(path.file_name()?.to_string_lossy().into_owned())
+}
+
+/// A session folder's own file ([`song::session_name`]); where it will be
+/// when there's none yet.
+pub fn session_file(files: &dyn SongFiles, folder: &Path) -> Option<PathBuf> {
+    let (name, above) = (named(folder)?, folder.parent().and_then(named));
+    let texts = texts_in(files, folder);
+    Some(folder.join(format!("{}.session", song::session_name(above.as_deref(), &name, &texts))))
+}
+
+/// What the song in `folder` is called: its file's name
+/// ([`song::session_title`]).
+pub fn session_title(files: &dyn SongFiles, folder: &Path) -> String {
+    let Some(name) = named(folder) else {
+        return folder.display().to_string();
+    };
+    let above = folder.parent().and_then(named);
+    song::session_title(above.as_deref(), &name, &texts_in(files, folder)).to_owned()
 }
 
 /// The session folders in `songs` (each a folder holding its own
@@ -205,8 +230,7 @@ pub fn sessions(files: &dyn SongFiles, songs: &Path) -> Vec<SessionCard> {
         let mine = [session_file(files, &folder)?, folder.join(HISTORY)];
         let here = mine.iter().find(|file| files.exists(file))?;
         let at = files.version(here).map_or(0, |(at, _)| at);
-        let title = folder.file_name()?.to_string_lossy().into_owned();
-        Some((folder.display().to_string(), title, at))
+        Some((folder.display().to_string(), session_title(files, &folder), at))
     });
     launcher_model::session_cards(found)
 }
@@ -249,9 +273,7 @@ pub fn read_whole(files: &dyn SongFiles, file: &Path) -> Result<String, String> 
 
 /// What a session's files say about it.
 pub fn session_facts(files: &dyn SongFiles, folder: &Path) -> SessionFacts {
-    let title = folder
-        .file_name()
-        .map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned());
+    let title = session_title(files, folder);
     let path = folder.display().to_string();
     match read_session(files, folder) {
         Ok(project) => {

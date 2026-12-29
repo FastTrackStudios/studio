@@ -1114,15 +1114,7 @@ fn tell_controllers(state: &mut State) {
 /// A song folder's session: `<folder>/<its name>.session`, else the first
 /// `.session` in it.
 fn session_file(folder: &Path) -> Option<PathBuf> {
-    let named = folder.join(format!("{}.session", folder.file_name()?.to_string_lossy()));
-    if named.is_file() {
-        return Some(named);
-    }
-    std::fs::read_dir(folder)
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
-        .find(|path| path.extension().is_some_and(|ext| ext == "session"))
+    launcher_home::session_file(&launcher_home::files::Disk, folder).filter(|file| file.is_file())
 }
 
 /// The last rig chosen, kept in Signal's home: what a plain start loads.
@@ -1153,7 +1145,7 @@ fn remember_rig(home: &Path, name: &str) {
 
 /// The cue sheet in Signal's home `home` (an empty one when there's none
 /// or it doesn't read: the pedal still steps song to song).
-fn read_sheet(home: &Path) -> CueSheet {
+pub(crate) fn read_sheet(home: &Path) -> CueSheet {
     sheet_to_edit(home).unwrap_or_else(|why| {
         tracing::warn!(%why, "signal: the cue sheet doesn't read");
         CueSheet::default()

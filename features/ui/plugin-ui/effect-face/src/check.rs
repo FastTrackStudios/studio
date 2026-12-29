@@ -335,7 +335,9 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
     let left_out = |id: &str| manifest.ignores.iter().chain(&manifest.unheard).any(|i| i == id);
     let extras = schema
         .ids()
-        .filter(|id| !written.contains(*id) && !left_out(id) && selects.as_ref().is_none_or(|(p, _)| p != id))
+        .filter(|id| !written.contains(*id) && !left_out(id))
+        // What picks the algorithm is no setting beside the face's.
+        .filter(|id| selects.as_ref().is_none_or(|(p, _)| p != id && schema.added_param() != Some(id)))
         .map(str::to_string)
         .collect();
     Ok(Face::new(

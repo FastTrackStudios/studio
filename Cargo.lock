@@ -8378,6 +8378,7 @@ dependencies = [
  "delay",
  "dioxus",
  "dioxus-native-dom",
+ "dynamics-dsp",
  "effect-face",
  "effect-schemas",
  "face-library",
@@ -8396,6 +8397,7 @@ dependencies = [
  "serde_json",
  "studio-utils",
  "tracing",
+ "transient-dsp",
  "uuid",
  "web-time",
 ]
@@ -13279,6 +13281,7 @@ dependencies = [
  "song",
  "song-base",
  "studio-config",
+ "tempfile",
  "tracing",
  "web-time",
 ]
@@ -13937,6 +13940,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "dynamics-dsp",
  "limiter",
  "parameters",
@@ -22387,6 +22391,7 @@ dependencies = [
  "launcher-model",
  "limiter-engine",
  "media",
+ "midi",
  "midi-device",
  "midi-ports",
  "modulation-engine",
@@ -22424,6 +22429,8 @@ dependencies = [
  "song-base-project",
  "song-key",
  "sound-card",
+ "synth-dsp",
+ "synth-engine",
  "tempfile",
  "tempo-map",
  "time 26.12.3",
@@ -22500,6 +22507,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "held-notes",
  "midi",
  "note-range",
  "parameters",
@@ -22747,6 +22755,7 @@ dependencies = [
  "signal-performance",
  "signal-performance-conformance",
  "signal-performance-fake",
+ "synth",
  "transient",
  "unison",
 ]
@@ -22852,6 +22861,7 @@ dependencies = [
  "eq-engine",
  "gate-engine",
  "limiter-engine",
+ "midi",
  "modulation-engine",
  "nam-engine",
  "parameters",
@@ -22868,6 +22878,8 @@ dependencies = [
  "signal-engine",
  "signal-performance",
  "signal-rig-link",
+ "synth-dsp",
+ "synth-engine",
  "time 26.12.3",
  "transient-engine",
  "unison-engine",
@@ -23770,6 +23782,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
+name = "step-words"
+version = "26.12.3"
+dependencies = [
+ "automation",
+ "comping",
+ "effect-chains",
+ "history",
+ "item",
+ "mixer",
+ "mixer-view-model",
+ "project",
+ "routing",
+ "signal",
+ "timeline-view-model",
+ "track",
+]
+
+[[package]]
 name = "str_indices"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -24015,6 +24045,7 @@ dependencies = [
  "blitz-dom",
  "blitz-shell",
  "blitz-traits",
+ "block2 0.6.2",
  "browser",
  "carrier",
  "carrier-fake",
@@ -24036,6 +24067,7 @@ dependencies = [
  "dioxus-native-dom",
  "dioxus-ssr",
  "dirs",
+ "dispatch2",
  "dmx-out",
  "dock",
  "dock-model",
@@ -24083,6 +24115,7 @@ dependencies = [
  "item-editing",
  "jiff 0.2.46",
  "jobs",
+ "jobs-fake",
  "key-bindings",
  "key-sequence",
  "keyboard-focus",
@@ -24192,6 +24225,7 @@ dependencies = [
  "stage-link",
  "stage-picture",
  "stage-view",
+ "step-words",
  "studio-assembly",
  "studio-config",
  "studio-engine",
@@ -24413,6 +24447,7 @@ dependencies = [
  "automation-writing",
  "base64 0.22.1",
  "bass-channel",
+ "bass-channel-dsp",
  "bass-channel-engine",
  "bass-enhancer",
  "bass-enhancer-engine",
@@ -24487,6 +24522,7 @@ dependencies = [
  "jobs",
  "jsfx-host",
  "key-bindings",
+ "launcher-home",
  "launcher-model",
  "libc",
  "light-effect-library",
@@ -24819,6 +24855,7 @@ dependencies = [
 name = "studio-web-assembly"
 version = "26.12.3"
 dependencies = [
+ "account-devices",
  "architect",
  "carrier",
  "drive-access",
@@ -27064,6 +27101,7 @@ dependencies = [
  "architect",
  "audio",
  "dsp-core",
+ "dynamics-dsp",
  "parameters",
  "processor",
  "processor-conformance",

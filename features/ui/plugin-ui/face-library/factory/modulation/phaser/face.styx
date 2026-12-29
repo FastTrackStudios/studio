@@ -6,7 +6,7 @@ name "Phaser"
 version 1.0.0
 author FastTrackStudios
 license CC-BY-4.0
-description "The phaser face. The engine has no phaser: it plays the flanger, the nearest (a swept comb with feedback rather than allpass notches). The nameplate's preset and menu buttons are the rig's and do nothing here."
+description "The phaser face as songs have it: on the flanger, the nearest there was when it was drawn (a swept comb with feedback rather than allpass notches). The phasers themselves are among the circuits of the Pro. The nameplate's preset and menu buttons are the rig's and do nothing here."
 kind face
 effect modulation
 algorithm flanger

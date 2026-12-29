@@ -40,6 +40,9 @@ pub fn MasterLoudness(
     #[props(default)] on_browse: Option<EventHandler<()>>,
     #[props(default)] on_history: Option<EventHandler<()>>,
     #[props(default)] on_overview: Option<EventHandler<()>>,
+    /// Opens the named mix snapshots.
+    #[props(default)]
+    on_snapshots: Option<EventHandler<()>>,
 ) -> Element {
     let look = ::theme::current::use_look();
     // To a tenth: what's shown, so a reading that reads the same draws nothing.
@@ -160,7 +163,7 @@ pub fn MasterLoudness(
                             "data-hear": "{name}",
                             "data-on": "{on == is}",
                             role: "button",
-                            style: if on == is { "flex:1; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600; cursor:pointer; background:{accent}; color:#fff;" } else { "flex:1; display:flex; align-items:center; justify-content:center; font-size:12px; cursor:pointer; color:{faint};" },
+                            style: if on == is { "flex:1; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600; cursor:pointer; background:#3b82f6; color:#fff;" } else { "flex:1; display:flex; align-items:center; justify-content:center; font-size:12px; cursor:pointer; color:{faint};" },
                             onclick: move |_| on_reference.call(is),
                             "{label}"
                         }
@@ -175,6 +178,9 @@ pub fn MasterLoudness(
             }
             if let Some(overview)=on_overview{
                 button{style:"flex:none;background:#282d36;color:{ink};font-size:12px;padding:5px;border-radius:4px;",ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|overview.call(()),"Mix overview"}
+            }
+            if let Some(snapshots)=on_snapshots{
+                button{"data-snapshots":"open",title:"Store the mix, or go back to a stored one",style:"flex:none;background:#282d36;color:{ink};font-size:12px;padding:5px;border-radius:4px;",ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|snapshots.call(()),"Snapshots…"}
             }
             if let Some(browse)=on_browse{
                 button{style:"flex:none;background:#282d36;color:{ink};font-size:12px;padding:5px;border-radius:4px;",ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|browse.call(()),"Reference…"}

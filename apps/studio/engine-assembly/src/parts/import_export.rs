@@ -14,6 +14,17 @@ use session::SessionHost as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
+/// What the song at `path` is called: its file's name, whatever its session
+/// folder is called ([`launcher_home::session_title`]).
+#[must_use]
+pub fn song_name(path: &Path) -> String {
+    if path.is_dir() {
+        return launcher_home::session_title(&launcher_home::files::Disk, path);
+    }
+    path.file_stem()
+        .map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())
+}
+
 impl Engine {
     /// [`run`](Self::run)'s import export actions (its arms, as they were).
     pub(crate) fn run_import_export(
@@ -102,11 +113,10 @@ impl Engine {
         })
     }
 
-    /// The song's title: its session folder's name (empty with none).
+    /// The song's title, by its session folder ([`crate::song_name`]; empty
+    /// with none).
     pub fn song_title(&self) -> String {
-        self.session_folder()
-            .and_then(|folder| folder.file_name().map(|name| name.to_string_lossy().into_owned()))
-            .unwrap_or_default()
+        self.session_folder().map_or_else(String::new, |folder| crate::song_name(&folder))
     }
 
     /// Import the song old Studio saved at `from` (its song folder, a file
