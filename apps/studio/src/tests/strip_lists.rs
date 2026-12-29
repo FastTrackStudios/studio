@@ -1013,7 +1013,7 @@ fn the_faders_are_the_sends_to_a_reverb() {
 
 /// With the kick on Latch and the song playing, a level picked in its sends
 /// list is written on the send's envelope, not set on the send; stopped, a
-/// pick is a plain change.
+/// pick is a plain change, of the level that's heard there.
 #[test]
 fn a_send_level_picked_while_the_song_plays_is_written_on_its_envelope() {
     use automation::{AutomationAction, Mode, ModeOwner, Target as Of};
@@ -1069,12 +1069,23 @@ fn a_send_level_picked_while_the_song_plays_is_written_on_its_envelope() {
         "-10 dB is on its lane: {values:?}"
     );
 
+    // As it's heard where the song stands: the send's own times its envelope.
+    let at = f64::from(window.in_runtime(|| *screen.playhead.peek()));
     pick_level(&mut window, "-3 dB", 1000.0);
+    let heard = {
+        use mixer_view_model::rides::{Rides, sends_heard};
+        let song = cody.borrow().project();
+        sends_heard(&song, &Rides::of(&song).at(at))
+            .routing
+            .send(send)
+            .map(|send| send.gain)
+    };
     assert!(
-        level().is_some_and(|gain| (gain - 10f64.powf(-0.15)).abs() < 1e-3),
-        "stopped: {:?}",
+        heard.is_some_and(|gain| (gain - 10f64.powf(-0.15)).abs() < 1e-3),
+        "stopped at {at}: {heard:?}, its own {:?}",
         level()
     );
+    assert_ne!(level(), Some(1.0), "and the send is set");
     room.pump();
     assert_eq!(written(&room), values, "and its lane stays as it is");
 }
