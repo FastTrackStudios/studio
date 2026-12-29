@@ -1041,9 +1041,11 @@ fn played(room: &mut Room, window: &mut Headless, screen: &Screen, action: trans
     half_a_second(room, window, screen, at_ms);
 }
 
-/// The song half a second on: it moves only while the engine renders.
+/// The song half a second on: it moves only while the engine renders, and
+/// what's ridden follows it as the app's control loop looks.
 fn half_a_second(room: &mut Room, window: &mut Headless, screen: &Screen, at_ms: f64) {
     room.engine.render_wav(24_000).expect("rendered");
+    room.engine.writing_tick();
     window.in_runtime(|| screen.tick());
     room.pump();
     settle(window, at_ms);
