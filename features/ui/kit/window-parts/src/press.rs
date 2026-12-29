@@ -173,13 +173,14 @@ pub fn Choices(
 pub fn Tick(
     on: bool,
     #[props(into)] label: String,
+    #[props(default)] disabled: bool,
     ontick: EventHandler<bool>,
     #[props(extends = GlobalAttributes, extends = button)] attributes: Vec<Attribute>,
 ) -> Element {
     rsx! {
         Press {
             class: if on { "fts-w-tick lit" } else { "fts-w-tick" },
-            disabled: false,
+            disabled,
             onpress: move |()| ontick.call(!on),
             role: "checkbox",
             aria_checked: "{on}",

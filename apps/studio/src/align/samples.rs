@@ -4,6 +4,8 @@ use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use window_parts::{Button, Dialog, Tick, Tone, look};
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub(super) struct Reading {
     track: TrackId,
@@ -237,45 +239,65 @@ pub(super) fn Panel(mut mode: Signal<bool>) -> Element {
             }
         });
     });
-    let btn = "padding:6px 10px;background:#35383e;color:white;border:0;border-radius:4px;";
-    let row = "display:grid;grid-template-columns:40px 170px 64px 145px 190px 100px;align-items:center;padding:9px 4px;border-top:1px solid #414449;";
+    let row =
+        "flex:none;display:grid;grid-template-columns:40px 170px 64px 145px 190px 1fr;align-items:center;min-height:36px;padding:0 4px;";
     let mut refused = screen.refused;
     rsx! {
-        div{style:"width:740px;padding:18px;background:#202226;color:#eee;font:13px sans-serif;border-radius:6px;",tabindex:0,autofocus:true,onkeydown:move|e|if e.key().to_string()=="Escape"{open.set(false)},
-            div{style:"display:flex;align-items:center;gap:12px;margin-bottom:14px;",
-                strong{style:"flex:1;","Samples against close mics"}
-                button{style:btn,onclick:move |_|mode.set(false),"Microphones…"}
-                button{style:btn,onclick:move |_|open.set(false),"×"}
-            }
-            match result(){
-                None=>rsx!{"Measuring returns…"},
-                Some(Err(why))=>rsx!{"{why}"},
-                Some(Ok(rows))=>rsx!{
-                    div{style:"{row}color:#a6afbf;",span{"Use"}span{"Sample"}span{"Hits"}span{"r before → after"}span{"Sum vs mics · dB"}span{"Proposal"}}
-                    for r in &rows{
-                        {
-                            let id=r.track;
-                            let checked=selected.read().contains(&id);
-                            rsx!{div{style:row,
-                                button{role:"checkbox",disabled:!r.flip,aria_checked:if checked{"true"}else{"false"},style:"width:18px;height:18px;border:1px solid #747984;color:white;padding:0;border-radius:3px;",background:if checked{"#176cbc"}else{"#151518"},onclick:move |_|{if checked{selected.write().remove(&id);}else{selected.write().insert(id);}},if checked{"✓"}}
-                                span{"{r.name}"}span{"{r.hits}"}
-                                if r.hits>0{
-                                    span{{format!("{:+.2} → {:+.2}",r.r,if r.flip{-r.r}else{r.r})}}
-                                    span{{format!("{:+.2} → {:+.2}",r.before_db,r.after_db)}}
-                                    span{if r.flip{"Flip Ø"}else{"Keep"}}
-                                }else{span{style:"grid-column:4/7;color:#ffb868;",if r.silent{"Silent return"}else{"No paired hits"}}}
-                            }}
+        Dialog { title: "Samples against close mics", width: 760, over: 800, onclose: move |()| open.set(false),
+            beside: rsx! { Button { onpress: move |()| mode.set(false), "Microphones…" } },
+            match result() {
+                None => rsx! { div { class: "fts-w-note", "Measuring returns…" } },
+                Some(Err(why)) => rsx! { div { class: "fts-w-warn", "{why}" } },
+                Some(Ok(rows)) => rsx! {
+                    div { class: "fts-w-note", style: row,
+                        for name in ["Use", "Sample", "Hits", "r before → after", "Sum vs mics · dB", "Proposal"] {
+                            span { "{name}" }
                         }
                     }
-                    div{style:"display:flex;align-items:center;gap:10px;margin-top:14px;",
-                        span{style:"flex:1;color:#b6bfca;","Whole return · median attack · 24 ms"}
-                        button{style:"{btn}background:#176cbc;",disabled:selected.read().is_empty(),onclick:move |_|{
-                            if *screen.project.peek()!=song{refused.set(Some("Song changed. Measure again.".into()))}
-                            else{screen.run_actions(edits(&song,&rows,&selected.peek()))}
-                            open.set(false)
-                        },"Apply selected"}
+                    div { class: "fts-w-list",
+                        for r in &rows {
+                            {
+                                let id = r.track;
+                                rsx! {
+                                    div { key: "{id.0}", style: "{row}border-top:1px solid {look::LINE};",
+                                        Tick {
+                                            on: selected.read().contains(&id),
+                                            label: "",
+                                            disabled: !r.flip,
+                                            aria_label: "Use {r.name}",
+                                            ontick: move |on| if on { selected.write().insert(id); } else { selected.write().remove(&id); },
+                                        }
+                                        span { "{r.name}" }
+                                        span { "{r.hits}" }
+                                        if r.hits > 0 {
+                                            span { {format!("{:+.2} → {:+.2}", r.r, if r.flip { -r.r } else { r.r })} }
+                                            span { {format!("{:+.2} → {:+.2}", r.before_db, r.after_db)} }
+                                            span { if r.flip { "Flip Ø" } else { "Keep" } }
+                                        } else {
+                                            span { class: "fts-w-warn", style: "grid-column:4/7;", if r.silent { "Silent return" } else { "No paired hits" } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                }
+                    div { class: "fts-w-foot",
+                        span { class: "fts-w-note", style: "flex:1 1 0;", "Whole return · median attack · 24 ms" }
+                        Button {
+                            tone: Tone::Main,
+                            disabled: selected.read().is_empty(),
+                            onpress: move |()| {
+                                if *screen.project.peek() != song {
+                                    refused.set(Some("Song changed. Measure again.".into()));
+                                } else {
+                                    screen.run_actions(edits(&song, &rows, &selected.peek()));
+                                }
+                                open.set(false);
+                            },
+                            "Apply selected"
+                        }
+                    }
+                },
             }
         }
     }

@@ -1,3 +1,5 @@
+use window_parts::{Button, Dialog, Tick, Tone, look};
+
 use super::*;
 
 #[component]
@@ -12,7 +14,6 @@ pub(crate) fn Window() -> Element {
 #[component]
 fn Choose() -> Element {
     let screen: Screen = use_context();
-    let mut open = screen.align;
     let mode = use_signal(|| {
         !samples::groups(
             &screen.project.peek(),
@@ -20,10 +21,13 @@ fn Choose() -> Element {
         )
         .is_empty()
     });
-    rsx! {div{style:"position:absolute;inset:0;z-index:800;background:#080a0ec9;display:flex;align-items:center;justify-content:center;",
-        crate::dialogs::Escape {close:move |_|open.set(false)}
-        if mode(){samples::Panel{mode}}else{Load{}}
-    }}
+    rsx! {
+        if mode() {
+            samples::Panel { mode }
+        } else {
+            Load {}
+        }
+    }
 }
 
 #[component]
@@ -32,7 +36,7 @@ fn Load() -> Element {
     let screen: Screen = use_context();
     let mut open = screen.align;
     let Some(hub) = screen.platform.hub.as_ref() else {
-        return rsx! {button{onclick:move |_|open.set(false),"No engine · Close"}};
+        return rsx! { Says { text: "No engine", onclose: move |()| open.set(false) } };
     };
     let engine = hub.borrow().engine().clone();
     let stop = engine.clone();
@@ -84,12 +88,17 @@ fn Load() -> Element {
         }},
         other => {
             let text = other.and_then(Result::err).unwrap_or_else(|| "Measuring microphones…".into());
-            rsx! {
-                div { class: "fts-w-box", style: "width:420px;",
-                    window_parts::Head { title: "Align microphones", onclose: move |()| open.set(false) }
-                    div { class: "fts-w-note", "{text}" }
-                }
-            }
+            rsx! { Says { text, onclose: move |()| open.set(false) } }
+        }
+    }
+}
+
+/// The dialog while there's no kit to show yet.
+#[component]
+fn Says(text: String, onclose: EventHandler<()>) -> Element {
+    rsx! {
+        Dialog { title: "Align microphones", width: 420, over: 800, onclose,
+            div { class: "fts-w-note", "{text}" }
         }
     }
 }
@@ -137,8 +146,7 @@ pub(super) fn Page(data: Kit, close: EventHandler<()>, apply: EventHandler<Kit>,
     } else {
         b
     };
-    let button = "background:#303741;color:#ecf2fa;border:0;border-radius:3px;padding:5px 8px;font:inherit;";
-    let row = "display:grid;grid-template-columns:40px 165px 157px 157px 110px 102px 1fr;align-items:center;min-height:30px;gap:4px;padding:0 8px;";
+    let row = "display:grid;grid-template-columns:40px 165px 157px 157px 110px 102px 1fr;align-items:center;min-height:32px;gap:4px;padding:0 8px;";
     let mut adjust = move |(i, by): (usize, i32)| {
         let mut k = kit.write();
         if k.reference == i || k.mics[i].follows.is_some() {
@@ -153,79 +161,140 @@ pub(super) fn Page(data: Kit, close: EventHandler<()>, apply: EventHandler<Kit>,
         }
         k.link();
     };
+    let keys = move |event: KeyboardEvent| {
+        let i = focus();
+        match event.key().to_string().as_str() {
+            "u" | "U" => {
+                let mut k = kit.write();
+                if i != k.reference && k.mics[i].follows.is_none() {
+                    k.mics[i].apply ^= true;
+                    k.link();
+                }
+            }
+            "ArrowUp" => {
+                first.set(false);
+                focus.set(i.saturating_sub(1));
+            }
+            "ArrowDown" => {
+                first.set(false);
+                focus.set((i + 1).min(kit.peek().mics.len() - 1));
+            }
+            "ArrowLeft" => adjust((i, -1)),
+            "ArrowRight" => adjust((i, 1)),
+            "f" | "F" => adjust((i, 0)),
+            "a" | "A" => listen.call(kit.peek().matched(None)[0].clone()),
+            "b" | "B" => listen.call(kit.peek().matched(None)[1].clone()),
+            _ => {}
+        }
+    };
+    const REFERENCE: &str = look::LIT;
+    const MICROPHONE: &str = look::WARN;
     rsx! {
-        div{style:"width:1040px;max-width:100%;max-height:96%;overflow:scroll;padding:18px;background:#191e25;color:#dbe2eb;font:13px sans-serif;display:flex;flex-direction:column;gap:8px;",
-            tabindex:0,autofocus:true,
-            onkeydown:move|e|{
-                e.stop_propagation();
-                let i=focus();
-                match e.key().to_string().as_str(){
-                    "u"|"U"=>{let mut k=kit.write();if i!=k.reference && k.mics[i].follows.is_none(){k.mics[i].apply^=true;k.link()}},
-                    "Escape"=>close.call(()),"ArrowUp"=>{first.set(false);focus.set(i.saturating_sub(1))},"ArrowDown"=>{first.set(false);focus.set((i+1).min(kit.peek().mics.len()-1))},
-                    "ArrowLeft"=>adjust((i,-1)),"ArrowRight"=>adjust((i,1)),"f"|"F"=>adjust((i,0)),
-                    "a"|"A"=>listen.call(kit.peek().matched(None)[0].clone()),"b"|"B"=>listen.call(kit.peek().matched(None)[1].clone()),
-                    _=>{}
+        Dialog { title: "Align microphones", width: 1040, over: 800, onclose: move |()| close.call(()), onkey: keys,
+            beside: rsx! {
+                span { style: "color:{REFERENCE};", "Reference · {a.name}" }
+                Button {
+                    disabled: selected == k.reference || !b.audio.iter().any(|x| x.abs() > 1e-7),
+                    onpress: move |()| {
+                        // The button is disabled on silent rows.
+                        kit.write().choose(focus()).expect("audible reference");
+                    },
+                    "Use focused mic"
                 }
             },
-            div{style:"display:flex;align-items:center;gap:10px;",
-                strong{style:"font-size:18px;","Align microphones"}
-                span{style:"margin-left:auto;color:#75b8ff;","Reference · {a.name}"}
-                button{style:button,disabled:selected==k.reference || !b.audio.iter().any(|x|x.abs()>1e-7),onclick:move |_|{
-                    // The reference button is disabled on silent rows.
-                    kit.write().choose(focus()).expect("audible reference");
-                },"Use focused mic"}
-                button{style:button,onclick:move |_|close.call(()),"Close"}
+            div { class: "fts-w-note", style: "flex:none; display:flex; gap:10px;",
+                span { style: "color:{REFERENCE};", "{a.name}" }
+                span { style: "color:{MICROPHONE};", "Microphone" }
+                span { if after() { "After" } else { "Before" } }
             }
-            div{style:"display:flex;gap:10px;color:#9caebe;",
-                span{style:"color:#75b8ff;","{a.name}"} span{style:"color:#ffb865;","Microphone"}
-                span{if after(){"After"}else{"Before"}}
-            }
-            div{style:"display:flex;gap:10px;",
-                for (n,(title,mic)) in [("Kick",kick),("Snare",b)].into_iter().enumerate(){
-                    div{style:"width:49%;background:#10151b;padding:6px;",
-                        {format!("{} hit   ·   {}   ·   30 ms    r {:+.3}",title,mic.name,correlation(a,mic,mic.value(after()),k.hits[n]))}
-                        svg{view_box:"0 0 1440 132",width:"100%",height:"100",preserve_aspect_ratio:"none",
-                            path{d:"M0 66H1440 M480 0V132",stroke:"#394553",stroke_width:"2"}
-                            polyline{fill:"none",stroke:"#75b8ff",stroke_width:"2",points:wave(a,a.old,k.hits[n])}
-                            polyline{fill:"none",stroke:"#ffb865",stroke_width:"2",points:wave(mic,mic.value(after()),k.hits[n])}
+            div { style: "flex:none; display:flex; gap:12px;",
+                for (n , (title , mic)) in [("Kick", kick), ("Snare", b)].into_iter().enumerate() {
+                    div { style: "flex:1 1 0; min-width:0; box-sizing:border-box; padding:6px 8px; border:1px solid {look::LINE}; border-radius:8px; background:{look::GROUND};",
+                        {format!("{} hit   ·   {}   ·   30 ms    r {:+.3}", title, mic.name, correlation(a, mic, mic.value(after()), k.hits[n]))}
+                        svg { view_box: "0 0 1440 132", width: "100%", height: "100", preserve_aspect_ratio: "none",
+                            path { d: "M0 66H1440 M480 0V132", stroke: look::HOVER, stroke_width: "2" }
+                            polyline { fill: "none", stroke: REFERENCE, stroke_width: "2", points: wave(a, a.old, k.hits[n]) }
+                            polyline { fill: "none", stroke: MICROPHONE, stroke_width: "2", points: wave(mic, mic.value(after()), k.hits[n]) }
                         }
                     }
                 }
             }
-            div{style:"display:flex;gap:12px;color:#b5cbe0;",
-                for p in k.readings(){
-                    span{style:"width:49%;",{format!("{} pair   r {:+.3} → {:+.3}    ·    20–120 Hz   {:.2} → {:.2} dBFS",p.drum,p.before.r,p.after.r,p.before.low_dbfs,p.after.low_dbfs)}}
+            div { class: "fts-w-note", style: "flex:none; display:flex; gap:12px;",
+                for p in k.readings() {
+                    span { style: "flex:1 1 0; min-width:0;",
+                        {format!("{} pair   r {:+.3} → {:+.3}    ·    20–120 Hz   {:.2} → {:.2} dBFS", p.drum, p.before.r, p.after.r, p.before.low_dbfs, p.after.low_dbfs)}
+                    }
                 }
             }
-            div{style:"{row}color:#97a8bd;",span{"Use"}span{"Microphone"}span{"Before · smp / ms"}span{"Proposed · smp / ms"}span{"r before → after"}span{"Sample / Ø"}span{"Status"}}
-            div{style:"overflow:scroll;min-height:120px;",
-                for (i,m) in k.mics.iter().enumerate(){
-                    div{style:"{row}border-top:1px solid #2b323a;",background:if selected==i{"#233f5e"}else{"#191e25"},
-                        button{role:"checkbox",aria_checked:if m.apply{"true"}else{"false"},aria_label:"Use {m.name}",
-                            style:"width:17px;height:17px;border-radius:3px;border:1px solid #66778b;padding:0;color:white;display:flex;align-items:center;justify-content:center;",
-                            background:if m.apply{"#176cbc"}else{"#10151b"},disabled:i==k.reference||m.follows.is_some(),
-                            onclick:move |_|{let mut k=kit.write();k.mics[i].apply^=true;k.link();},
-                            if m.apply{svg{width:"14",height:"14",view_box:"0 0 16 16",path{d:"M3 8L6 11L13 4",fill:"none",stroke:"white",stroke_width:"2"}}}
+            div { class: "fts-w-note", style: "flex:none; {row}",
+                for name in ["Use", "Microphone", "Before · smp / ms", "Proposed · smp / ms", "r before → after", "Sample / Ø", "Status"] {
+                    span { "{name}" }
+                }
+            }
+            div { class: "fts-w-list", style: "min-height:120px;",
+                for (i , m) in k.mics.iter().enumerate() {
+                    div {
+                        style: "flex:none; {row} border-top:1px solid {look::LINE};",
+                        background: if selected == i { "#22395f" } else { "transparent" },
+                        Tick {
+                            on: m.apply,
+                            label: "",
+                            disabled: i == k.reference || m.follows.is_some(),
+                            aria_label: "Use {m.name}",
+                            ontick: move |_| {
+                                let mut k = kit.write();
+                                k.mics[i].apply ^= true;
+                                k.link();
+                            },
                         }
-                        button{style:"{button}text-align:left;background:transparent;",onclick:move |_|{first.set(false);focus.set(i)},"{m.name}"}
-                        span{{delay(m.old)}}span{{delay(m.proposed)}}
-                        span{{format!("{:+.2} → {:+.2}",correlation(a,m,m.old,k.at(i)),correlation(a,m,m.value(true),k.at(i)))}}
-                        div{if i!=k.reference && m.follows.is_none(){
-                            for (text,by) in [("−",-1),("+",1),("Ø",0)]{
-                                button{style:button,onclick:move |_|{first.set(false);focus.set(i);adjust((i,by))},"{text}"}
+                        Button {
+                            bar: true,
+                            tone: Tone::Quiet,
+                            style: "min-width:0; justify-content:flex-start; overflow:hidden; text-overflow:ellipsis; color:{look::TEXT};",
+                            onpress: move |()| {
+                                first.set(false);
+                                focus.set(i);
+                            },
+                            "{m.name}"
+                        }
+                        span { {delay(m.old)} }
+                        span { {delay(m.proposed)} }
+                        span { {format!("{:+.2} → {:+.2}", correlation(a, m, m.old, k.at(i)), correlation(a, m, m.value(true), k.at(i)))} }
+                        div { style: "display:flex; gap:4px;",
+                            if i != k.reference && m.follows.is_none() {
+                                for (text , by , does) in [("−", -1, "One sample earlier"), ("+", 1, "One sample later"), ("Ø", 0, "Flip the polarity")] {
+                                    Button {
+                                        bar: true,
+                                        style: "width:26px; padding:0;",
+                                        title: does,
+                                        aria_label: does,
+                                        onpress: move |()| {
+                                            first.set(false);
+                                            focus.set(i);
+                                            adjust((i, by));
+                                        },
+                                        "{text}"
+                                    }
+                                }
                             }
-                        }}
-                        span{style:"color:#a8b8ca;","{m.reason}"}
+                        }
+                        span { class: "fts-w-note", "{m.reason}" }
                     }
                 }
             }
-            div{style:"display:flex;gap:8px;align-items:center;",
-                for (name,changed,pair) in [("Kit A",false,false),("Kit B",true,false),("Pair A",false,true),("Pair B",true,true)]{
-                    button{style:button,onclick:move |_|{after.set(changed);listen.call(kit.peek().matched(pair.then_some(focus()))[usize::from(changed)].clone());},"{name}"}
+            div { class: "fts-w-foot",
+                for (name , changed , pair) in [("Kit A", false, false), ("Kit B", true, false), ("Pair A", false, true), ("Pair B", true, true)] {
+                    Button {
+                        onpress: move |()| {
+                            after.set(changed);
+                            listen.call(kit.peek().matched(pair.then_some(focus()))[usize::from(changed)].clone());
+                        },
+                        "{name}"
+                    }
                 }
-                button{style:button,onclick:move |_|listen.call(Vec::new()),"Stop"}
-                span{style:"color:#9fafc0;","Level matched · 48 kHz"}
-                button{style:"{button}margin-left:auto;background:#196bc1;",onclick:move |_|apply.call(kit()),"Apply selected"}
+                Button { onpress: move |()| listen.call(Vec::new()), "Stop" }
+                span { class: "fts-w-note", style: "flex:1 1 0;", "Level matched · 48 kHz" }
+                Button { tone: Tone::Main, onpress: move |()| apply.call(kit()), "Apply selected" }
             }
         }
     }
