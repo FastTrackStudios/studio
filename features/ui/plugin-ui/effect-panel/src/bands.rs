@@ -188,7 +188,12 @@ mod tests {
 
     #[test]
     fn a_cabinets_response_moves_with_its_level() {
-        let hz = || CurveInputs::new(Axis::Log { f_min: 30.0, f_max: 16_000.0 });
+        let hz = || {
+            CurveInputs::new(Axis::Log {
+                f_min: 30.0,
+                f_max: 16_000.0,
+            })
+        };
         assert!(cab(&hz()).is_empty(), "nothing is loaded yet");
         let mut inputs = hz().with("level", 6.0);
         let falls: Vec<f64> = (0..128).map(|i| -0.25 * f64::from(i)).collect();
@@ -201,7 +206,10 @@ mod tests {
         assert_eq!(line.len(), hz().xs().len());
         assert!(line.windows(2).all(|p| p[1].1 <= p[0].1), "it falls all the way");
         // 632 Hz is the middle of the 128 points.
-        let middle = line.iter().min_by(|a, b| (a.0 - 632.0).abs().total_cmp(&(b.0 - 632.0).abs())).unwrap();
+        let middle = line
+            .iter()
+            .min_by(|a, b| (a.0 - 632.0).abs().total_cmp(&(b.0 - 632.0).abs()))
+            .unwrap();
         assert!((middle.1 - (6.0 - 0.25 * 63.5)).abs() < 0.2, "{middle:?}");
     }
 }

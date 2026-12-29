@@ -273,7 +273,9 @@ fn a_cabinet_in_a_chain_says_what_it_does_to_every_frequency() {
     let (graph, report) = graph::build(&preset, &opts(&factories, &host));
     assert!(report.all_active(), "{report:?}");
     let responses = graph.responses();
-    let [(id, response)] = &responses[..] else { panic!("one cabinet, not {}", responses.len()) };
+    let [(id, response)] = &responses[..] else {
+        panic!("one cabinet, not {}", responses.len())
+    };
     let levels = response.levels();
     assert_eq!(id, "box");
     assert!(levels[10] > -0.5 && levels[120] < -20.0, "it takes the highs off: {levels:?}");

@@ -82,7 +82,11 @@ fn block_levels(graph: &signal_dsp::Graph) -> EffectFeeds {
         let blocks = levels.iter().map(|(id, reader)| (id, reader.read()));
         blocks
             .flat_map(|(id, [into, out])| [feed(id, "input", into), feed(id, "output", out)])
-            .chain(responses.iter().map(|(id, response)| (effect_making::block_feed(id, "spectrum_response"), response.levels().to_vec())))
+            .chain(
+                responses
+                    .iter()
+                    .map(|(id, response)| (effect_making::block_feed(id, "spectrum_response"), response.levels().to_vec())),
+            )
             .collect()
     })
 }
