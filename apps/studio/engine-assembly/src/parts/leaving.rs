@@ -89,7 +89,7 @@ pub(crate) struct Leaving {
     /// Where what a session's computer refused is kept without it.
     beside: Mutex<Option<NewFolder>>,
     /// What was, and in which folder.
-    kept_beside: Mutex<Vec<(session_history::Contents, PathBuf)>>,
+    kept_beside: Mutex<Vec<KeptBeside>>,
     /// Held while one is saved: asked for twice at once, it's saved once.
     saving: Mutex<()>,
     /// The folder the last such song was given here.
@@ -98,6 +98,14 @@ pub(crate) struct Leaving {
     joined: Mutex<Option<Others>>,
     /// Said to the window, in turn ([`Engine::take_told`]).
     told: Mutex<std::collections::VecDeque<String>>,
+}
+
+/// What was kept once: the steps alone don't tell, for a window filled again
+/// goes on counting its person's from the same place.
+struct KeptBeside {
+    contents: session_history::Contents,
+    song: project::ProjectState,
+    folder: PathBuf,
 }
 
 /// The others of a session joined.
@@ -361,22 +369,24 @@ impl Engine {
         use sync::SharedDocument as _;
         let mut before = self.leaving.kept_beside.lock().unwrap_or_else(PoisonError::into_inner);
         let mut left = copies;
-        left.retain(|copy| {
-            !before
-                .iter()
-                .any(|(held, folder)| folder.exists() && held.lacks(&copy.0).is_empty())
-        });
         let mut kept = Vec::new();
         while !left.is_empty() {
             let held = SessionHistory::new(session_history::fresh_peer());
             let empty = held.version();
-            held.receive(left.clone()).map_err(|why| why.to_string())?;
+            let given = left.clone();
+            held.receive(given.clone()).map_err(|why| why.to_string())?;
             left.retain(|copy| !held.lacks(copy).is_empty());
             if held.version() == empty {
                 if left.is_empty() {
                     break;
                 }
                 return Err("it doesn't read".into());
+            }
+            let song = project::Project::state(&held);
+            let taken = given.iter().filter(|copy| held.lacks(copy).is_empty());
+            let is_in = |was: &KeptBeside| was.song == song && taken.clone().all(|copy| was.contents.lacks(&copy.0).is_empty());
+            if before.iter().any(|was| was.folder.exists() && is_in(was)) {
+                continue;
             }
             let folder = self.place_beside()?;
             let save = project_file::ProjectFileAction::SaveSession {
@@ -387,7 +397,11 @@ impl Engine {
             if let Some(home) = &*self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner) {
                 (home.saved)(&folder);
             }
-            before.push((held.contents(), folder.clone()));
+            before.push(KeptBeside {
+                contents: held.contents(),
+                song,
+                folder: folder.clone(),
+            });
             kept.push((held, folder));
         }
         Ok(kept)

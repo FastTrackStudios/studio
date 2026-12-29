@@ -2363,8 +2363,7 @@ impl sync::SharedDocument for SessionHistory {
                     break inner;
                 }
             };
-            let taken = sifted.and(inner.take_in(updates));
-            taken
+            sifted.and(inner.take_in(updates))
         };
         self.changed();
         taken

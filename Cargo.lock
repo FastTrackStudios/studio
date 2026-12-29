@@ -21614,6 +21614,7 @@ name = "session-link"
 version = "26.12.3"
 dependencies = [
  "carrier",
+ "carrier-conformance",
  "carrier-fake",
  "serde",
  "serde_json",

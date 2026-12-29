@@ -453,6 +453,21 @@ fn kept_and_said(studio: &Running, folder: &std::path::Path) -> (usize, Vec<Stri
     (kept, std::iter::from_fn(|| studio.engine.take_told()).collect())
 }
 
+/// A whole other song.
+fn another() -> sync::Update {
+    let other = studio_assembly::copy(500);
+    let track = Track::new(TrackId(9), "A9");
+    other.project.execute(TrackAction::AddTrack { track }.into()).unwrap();
+    other.shared.updates_since(sync::Version::NOTHING).unwrap().unwrap()
+}
+
+/// Send `song` to everyone in home's session under the name of its own.
+fn send_as_homes(network: &FakeNetwork, home: &Running, song: &sync::Update) {
+    let document = home.engine.session_document().1;
+    let old = network.join(PeerId(77));
+    old.send(To::Everyone, encode_for(&Frame::Update(song.clone()), document)).unwrap();
+}
+
 /// Home with its second song open, and a whole other song on its way to
 /// everyone there under that one's name.
 fn home_sent_another(root: &std::path::Path) -> (Running, FakeNetwork) {
@@ -464,13 +479,7 @@ fn home_sent_another(root: &std::path::Path) -> (Running, FakeNetwork) {
     settle(&mut [&mut home]);
     home.engine.open(&b).unwrap();
     settle(&mut [&mut home]);
-    let other = studio_assembly::copy(500);
-    let track = Track::new(TrackId(9), "A9");
-    other.project.execute(TrackAction::AddTrack { track }.into()).unwrap();
-    let all = other.shared.updates_since(sync::Version::NOTHING).unwrap().unwrap();
-    let old = network.join(PeerId(77));
-    let document = home.engine.session_document().1;
-    old.send(To::Everyone, encode_for(&Frame::Update(all), document)).unwrap();
+    send_as_homes(&network, &home, &another());
     (home, network)
 }
 
@@ -511,6 +520,64 @@ fn what_home_refused_of_its_own_window_is_kept_once_before_it_is_filled_again() 
         let kept = root.path().join("home").join("Not taken in");
         assert!(on_disk(&home, &kept).contains(&"mine".to_owned()));
     }
+}
+
+/// The other song comes twice, and each time the person goes on from it: both
+/// are kept, though the second counts its steps from where the first did.
+#[test]
+fn what_is_refused_after_the_window_was_filled_again_is_kept_as_well() {
+    let another = another();
+    for is_at_home in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let [a, _] = songs(root.path());
+        let network = FakeNetwork::new();
+        let engine = kept_in(&root.path().join("home"));
+        engine.open(&a).unwrap();
+        let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
+        let engine = kept_in(&root.path().join("guest"));
+        let mut guest = Running::on(Arc::new(network.clone()), engine, 2, connect());
+        as_time_goes_by(&mut [&mut home, &mut guest]);
+        for (id, name) in [(3, "mine"), (4, "your")] {
+            send_as_homes(&network, &home, &another);
+            let person = if is_at_home { &home } else { &guest };
+            person.person.borrow_mut().receive(person.now_ms);
+            assert_eq!(person.tracks()[0].len(), 2);
+            person.add(id, name);
+            as_time_goes_by(&mut [&mut home, &mut guest]);
+            for tracks in home.tracks().into_iter().chain(guest.tracks()) {
+                assert_eq!(tracks, ["A1"], "at home: {is_at_home}, {name}");
+            }
+        }
+        let (person, folder) = if is_at_home { (&home, "home") } else { (&guest, "guest") };
+        let folder = root.path().join(folder);
+        let (kept, said) = kept_and_said(person, &folder);
+        assert_eq!((kept, said.len()), (2, 2), "at home: {is_at_home}, {said:?}");
+        assert!(on_disk(person, &folder.join("Not taken in")).contains(&"mine".to_owned()));
+        assert!(on_disk(person, &folder.join("Not taken in 2")).contains(&"your".to_owned()));
+    }
+}
+
+/// A device refused before it heard which song it's in, whose song takes long
+/// to come: it has it in the end.
+#[test]
+fn a_device_refused_before_the_song_has_come_gets_it() {
+    let root = tempfile::tempdir().unwrap();
+    let network = FakeNetwork::new();
+    let engine = kept_in(&root.path().join("guest"));
+    let mut guest = Running::on(Arc::new(network.clone()), engine, 2, connect());
+    add_by_agent(&guest, 3, "mine");
+    let home = network.join(PeerId(9));
+    let say = |frame: &Frame| home.send(To::Everyone, encode_for(frame, Some(5_000))).unwrap();
+    say(&Frame::Refused(5_000));
+    say(&Frame::Document(5_000));
+    as_time_goes_by(&mut [&mut guest]);
+    assert!(!guest.engine.is_refused_there(), "kept, and asked for");
+    say(&Frame::Document(5_000));
+    as_time_goes_by(&mut [&mut guest]);
+    say(&Frame::Update(another()));
+    as_time_goes_by(&mut [&mut guest]);
+    assert_eq!(guest.tracks(), [["A9"], ["A9"]]);
+    assert_eq!(kept_and_said(&guest, &root.path().join("guest")).0, 1);
 }
 
 /// What home's person does while the engine looks at another song is only on

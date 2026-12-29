@@ -881,7 +881,7 @@ impl LoroProject {
     /// with much done that knows nothing of the other. Two people who began
     /// an empty song together have a step or two apart, not a song.
     pub fn holds_another(&self) -> bool {
-        let authors: Vec<u64> = self.doc.oplog_vv().iter().map(|(author, _)| *author).collect();
+        let authors: Vec<u64> = self.doc.oplog_vv().keys().copied().collect();
         let beginnings: Vec<ID> = authors
             .iter()
             .filter_map(|author| begins(&self.doc, *author).map(|_| ID::new(*author, 0)))
@@ -1250,8 +1250,8 @@ impl Begun {
         };
         let new: Vec<u64> = meta
             .partial_end_vv
-            .iter()
-            .map(|(author, _)| *author)
+            .keys()
+            .copied()
             .filter(|author| {
                 self.has.get(author).is_none()
                     && !self.let_in.contains(author)

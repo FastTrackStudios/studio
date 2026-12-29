@@ -112,7 +112,7 @@ struct Following {
     /// engine hasn't.
     undone_ms: Option<f64>,
     /// Windows' copies kept beside, each by its author, as they were: not
-    /// kept twice.
+    /// kept twice while a window can't come back.
     kept: Vec<(u64, sync::Version)>,
 }
 
@@ -552,7 +552,10 @@ impl Hub {
                 }
             }
         }
-        if !followed {
+        if followed {
+            // Their new copies count on from the same place.
+            self.following.kept.clear();
+        } else {
             // Tried again next frame.
             self.following.session = Some(was);
         }

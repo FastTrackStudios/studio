@@ -260,6 +260,10 @@ pub struct Door {
     known: Arc<Mutex<BTreeMap<u64, u64>>>,
 }
 
+/// The most bytes a frame saying which song it is has, with its tag: longer
+/// ones aren't looked into.
+const SAYS_WHICH: usize = 64;
+
 /// Devices remembered.
 const REMEMBERED: usize = 1024;
 
@@ -278,9 +282,13 @@ impl Door {
     /// `inside`, a carrier into the session, for the device it was made for.
     #[must_use]
     pub fn through(&self, inside: CarrierRef) -> CarrierRef {
+        Arc::new(self.threshold(inside))
+    }
+
+    fn threshold(&self, inside: CarrierRef) -> Threshold {
         let device = inside.me().0 & DEVICE;
         let known = self.known.lock().unwrap_or_else(PoisonError::into_inner).get(&device).copied();
-        Arc::new(Threshold {
+        Threshold {
             inside,
             home: Arc::clone(&self.home),
             device,
@@ -292,7 +300,7 @@ impl Door {
                 },
                 ..Now::default()
             }),
-        })
+        }
     }
 }
 
@@ -308,6 +316,8 @@ struct Now {
     held: std::collections::VecDeque<Held>,
     /// For the device.
     says: Vec<Frame>,
+    /// Who shares the session, as they said which song it's of.
+    sharer: Option<PeerId>,
 }
 
 /// A whole frame, and the messages it came in.
@@ -384,47 +394,45 @@ impl Carrier for Threshold {
 
     fn send(&self, to: To, bytes: Vec<u8>) -> Result<(), CarrierError> {
         let mut now = self.now();
-        let held = if is_part(&bytes) {
-            let Some(part) = Part::decode(&bytes) else { return Ok(()) };
-            let message = part.message;
-            now.pieces.entry(message).or_default().push(bytes);
-            while now.pieces.len() > crate::frame::MOST_UNFINISHED {
-                now.pieces.pop_first();
+        let part = is_part(&bytes).then(|| Part::decode(&bytes)).flatten();
+        let (whole, messages) = match part {
+            Some(part) => {
+                let message = part.message;
+                now.pieces.entry(message).or_default().push(bytes);
+                while now.pieces.len() > crate::frame::MOST_UNFINISHED {
+                    now.pieces.pop_first();
+                }
+                let Some(whole) = now.parts.take(part) else { return Ok(()) };
+                (decode_tagged(&whole), now.pieces.remove(&message).unwrap_or_default())
             }
-            let Some(whole) = now.parts.take(part) else { return Ok(()) };
-            Held {
-                to,
-                whole: decode_tagged(&whole),
-                messages: now.pieces.remove(&message).unwrap_or_default(),
-            }
-        } else {
-            Held {
-                to,
-                whole: decode_tagged(&bytes),
-                messages: vec![bytes],
-            }
+            None => (decode_tagged(&bytes), vec![bytes]),
         };
-        now.held.push_back(held);
+        now.held.push_back(Held { to, whole, messages });
         self.go_on(&mut now)
     }
 
     fn receive(&self) -> Vec<Event> {
+        let mut came = self.inside.receive();
         let mut now = self.now();
+        for event in &came {
+            if let Event::Received { from, bytes } = event
+                && bytes.len() <= SAYS_WHICH
+                && let Some((_, Frame::Document(_))) = decode_tagged(bytes)
+            {
+                now.sharer = Some(*from);
+            }
+        }
         if now.waits.is_some()
             && let Err(why) = self.go_on(&mut now)
         {
             tracing::debug!(error = %why, "the session a device is in has gone");
         }
-        let said = std::mem::take(&mut now.says);
-        drop(now);
-        let mut came = self.inside.receive();
-        if !said.is_empty() {
-            let from = self.inside.peers().first().copied().unwrap_or(PeerId(0));
-            came.extend(said.iter().map(|frame| Event::Received {
-                from,
-                bytes: frame.encode(),
-            }));
-        }
+        // As if from who shares the session: it's their word.
+        let from = now.sharer.or_else(|| self.inside.peers().first().copied()).unwrap_or(PeerId(0));
+        came.extend(std::mem::take(&mut now.says).iter().map(|frame| Event::Received {
+            from,
+            bytes: frame.encode(),
+        }));
         came
     }
 }
@@ -479,6 +487,28 @@ mod tests {
             self.2.lock().unwrap().extend(authors);
         }
     }
+
+    /// Everyone behind the door: it's a carrier like any other.
+    struct Doors(FakeNetwork, Door);
+
+    impl Default for Doors {
+        fn default() -> Doors {
+            let home = Open(Mutex::new(SONG), FakeDocument::new(1), Mutex::default());
+            Doors(FakeNetwork::new(), Door::new(Arc::new(home)))
+        }
+    }
+
+    impl carrier_conformance::Rig for Doors {
+        type Carrier = Threshold;
+
+        fn join(&mut self, peer: PeerId) -> Threshold {
+            self.1.threshold(Arc::new(self.0.join(peer)))
+        }
+
+        fn settle(&mut self) {}
+    }
+
+    carrier_conformance::suite!(Doors::default);
 
     struct Rig {
         home: Arc<Open>,

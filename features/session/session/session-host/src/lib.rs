@@ -22,7 +22,8 @@
 //!   ([`Frame::Document`]); a copy joined from elsewhere follows when that
 //!   changes, onto an empty copy they fill. Another song sent under this
 //!   one's name is refused by who shares it ([`Host::with_home`]), and a
-//!   copy that was refused passes nothing of it on.
+//!   copy that was refused passes nothing of it on. What somebody lacks
+//!   they get from who shares it, while they're there, and nobody else.
 //! - **Who is here** is never saved: session actions travel as frames and
 //!   every host applies them by the session's rule, timed by its own clock
 //!   as they arrive (two programs' clocks needn't agree); a device not heard
@@ -158,6 +159,9 @@ struct Inner {
     /// the one it was refused as.
     let_go: Arc<AtomicBool>,
     not_of: Option<u64>,
+    /// Who shares the session we joined, while they're there: who says which
+    /// song it's of.
+    sharer: Option<PeerId>,
 }
 
 impl Host {
@@ -195,6 +199,7 @@ impl Host {
             copies: std::collections::BTreeMap::new(),
             let_go: Arc::default(),
             not_of: None,
+            sharer: None,
         };
         inner.join_me(now_ms);
         Host {
@@ -259,6 +264,11 @@ impl Host {
     pub fn starts_afresh(&self) {
         let mut inner = self.inner();
         inner.is_let_go();
+        if inner.document_now() != inner.shown {
+            // It never had their song's name: they say it again, and ours
+            // follows.
+            inner.shown = None;
+        }
         inner.announced = inner.shared.version();
         inner.say_version();
     }
@@ -449,6 +459,7 @@ impl Inner {
     fn drop_link(&mut self) {
         self.transfers.clear();
         self.copies.clear();
+        self.sharer = None;
         self.is_let_go();
         if let Some(link) = self.link.take() {
             self.sent_before += link.sent;
@@ -662,6 +673,13 @@ impl Inner {
         }
     }
 
+    /// Whether `peer` is told what they lack of ours. Who shares the session
+    /// tells everyone, and the others tell only them: what isn't of the song
+    /// stops there, instead of going round between two copies that have it.
+    fn answers(&self, peer: PeerId) -> bool {
+        self.sharing.is_some() || self.sharer.is_none_or(|sharer| sharer == peer)
+    }
+
     /// Sharing: whether a frame from `from` is taken, or it holds another
     /// song under this one's name, and is told so.
     fn is_of_ours(&mut self, from: PeerId, bytes: &[u8], arrived: &mut Arrived) -> bool {
@@ -711,6 +729,7 @@ impl Inner {
                 Event::Left { peer } => {
                     self.transfers.remove(&peer);
                     self.copies.remove(&peer);
+                    self.sharer = self.sharer.filter(|sharer| *sharer != peer);
                     if let Some(link) = &mut self.link {
                         link.left(peer);
                     }
@@ -746,7 +765,7 @@ impl Inner {
                         self.held_of.0.push(self.link.as_ref().and_then(|link| link.document));
                     }
                 }
-                Frame::Version(theirs) if !self.hold.locked && self.reversals == 0 => {
+                Frame::Version(theirs) if !self.hold.locked && self.reversals == 0 && self.answers(from) => {
                     let ours_now = self.shared.version();
                     if self
                         .transfers
@@ -792,7 +811,10 @@ impl Inner {
                     };
                     arrived.said.push(heard_at(said, now_ms));
                 }
-                Frame::Document(document) => shown = Some(document),
+                Frame::Document(document) => {
+                    self.sharer = Some(from);
+                    shown = Some(document);
+                }
                 Frame::Refused(document) => {
                     if self.sharing.is_none() && ours.is_none_or(|ours| ours == document) {
                         self.not_of = Some(document);
