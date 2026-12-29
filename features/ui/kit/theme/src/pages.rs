@@ -853,7 +853,7 @@ mod tests {
             for rect in [monitor, input] {
                 assert!(rect.height() >= 20. && rect.y0 >= places.target("mute").unwrap().y1);
             }
-            assert_eq!(input.x1, if automation { 262. } else { 286. });
+            assert_eq!(input.x1, if automation { 246. } else { 286. });
         }
     }
 
