@@ -12,6 +12,7 @@ use comping::{BestCompChoice, CompAnalysisAnswer, CompId, CompingAction, Lane, L
 use dioxus::prelude::ReadableExt as _;
 use item::{ItemAction, ItemId};
 use item_editing::{ArrangeRequest, On};
+use jobs::Jobs as _;
 use mixer::{MixerAction, StripId};
 use project::{HistoryAction, Project as _, ProjectAction, ProjectState, lanes::LaneAction, lanes::Owner};
 use project_file::ProjectFileAction;

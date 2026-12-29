@@ -363,6 +363,7 @@ fn Activity(quiet: bool) -> Element {
         return rsx! { Ready {} };
     }
     let stop = stoppable(&jobs).map(|job| (job.id, format!("Stop {}", job.label)));
+    let stopping = screen.clone();
     rsx! {
         div { style:"flex:1;min-width:0;display:flex;align-items:center;",
             span { style:"min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;", "{text}" }
@@ -376,7 +377,7 @@ fn Activity(quiet: bool) -> Element {
                     style: "flex:none;width:32px;height:22px;line-height:22px;text-align:center;font-size:15px;cursor:pointer;",
                     onclick: move |event| {
                         event.stop_propagation();
-                        screen.run_action(actions::Action::Jobs(jobs::JobsAction::CancelJob { id }));
+                        stopping.run_action(actions::Action::Jobs(jobs::JobsAction::CancelJob { id }));
                     },
                     "×"
                 }

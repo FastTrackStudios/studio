@@ -495,11 +495,6 @@ impl Engine {
         let answered = self.editor.read(song_of(project), query.clone()).map_err(actions::Refusal::Edit)?;
         Ok(serde_json::to_value(answered).expect("our own values serialize"))
     }
-
-    /// The song as the editor reads it, of the project as it is now.
-    pub(crate) fn song(&self) -> editing::Song {
-        song_of(self.project.state())
-    }
 }
 
 /// A computed edit, worked out and not made: the document actions it is,
