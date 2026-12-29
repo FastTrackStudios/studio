@@ -101,6 +101,7 @@ fn processing_allocates_nothing_while_the_chain_is_changed() {
                 midi.push(MidiEvent {
                     offset: 40,
                     bytes: [0xB0, 1, (n % 128) as u8],
+                    turn: None,
                 });
             }
             rig.run(&mut processor, &block);

@@ -11,13 +11,21 @@ use track::TrackId;
 use crate::presence::{Lanes, Place, over};
 
 /// One place found.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Found {
     pub track: TrackId,
     pub start: f64,
     pub end: f64,
     /// Left alone: drawn faint.
     pub left: bool,
+    /// A drum marker with no hit under it, at `start`: dragged, it moves by
+    /// itself, there being nothing heard to take with it.
+    pub marker: Option<timeline_view_model::hits::Marker>,
+}
+
+/// The markers among `found` with no hit under them, where they play.
+pub(crate) fn lone_markers(found: &[Found]) -> Vec<timeline_view_model::hits::Marker> {
+    found.iter().filter_map(|place| place.marker.clone()).collect()
 }
 
 /// The most drawn at once: past it they're one another's neighbours.
@@ -70,6 +78,7 @@ mod tests {
             start: 1.0,
             end: 1.5,
             left,
+            marker: None,
         };
         let colours = (Color::rgb(1, 2, 3), Color::rgb(9, 9, 9));
         let drawn = places(&lanes, &[at(vocal, false), at(vocal, true), at(gone, false)], colours);

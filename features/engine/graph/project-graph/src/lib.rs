@@ -232,9 +232,10 @@ pub enum TapAt {
     /// Everything into its effects: its media, its children's sum and
     /// what's sent to it.
     PreFx,
-    /// Into the effect at `place` (from 1).
+    /// Into the effect at `place` (from 1, as the chain is shown: an
+    /// unloaded effect has its place and passes its sound on).
     FxIn(u32),
-    /// Out of the effect at `place` (from 1).
+    /// Out of the effect at `place` (from 1, likewise).
     FxOut(u32),
     /// After its effects, before its fader.
     PostFx,
@@ -454,12 +455,14 @@ pub fn place_taps(
             TapStrip::Master => (Role::Master, Chain::Master),
         };
         let effects = in_graph(project, makes, chain);
-        let effect = |place: u32| {
-            place
-                .checked_sub(1)
-                .and_then(|n| effects.get(n as usize))
-                .map(|placed| Role::Effect(placed.id))
-        };
+        // Places are counted as the chain is shown, unloaded effects too.
+        let places = project
+            .effects
+            .chain(chain)
+            .map(|of| effects::places(of, chain))
+            .unwrap_or_default();
+        let there = |at: u32| usize::try_from(at).ok().filter(|at| (1..=places.len()).contains(at));
+        let running = |id: &Option<Effect>| id.filter(|id| effects.iter().any(|placed| placed.id == *id)).map(Role::Effect);
         // What goes into `to`'s sound, as described.
         let into = |description: &Description<Role>, to: Role| -> Vec<(Role, &'static str)> {
             description
@@ -484,8 +487,15 @@ pub fn place_taps(
         let heard: Vec<(Role, &'static str)> = match place.at {
             TapAt::PostFader => vec![(fader, "out")],
             TapAt::PostFx => into(description, fader),
-            TapAt::FxOut(at) => effect(at).map(|effect| (effect, "out")).into_iter().collect(),
-            TapAt::FxIn(at) => effect(at).map(|effect| into(description, effect)).unwrap_or_default(),
+            // An unloaded effect passes its sound on: out of it is what comes
+            // out of the one before, into it what goes into the one after.
+            TapAt::FxOut(at) => there(at).map_or_else(Vec::new, |at| match places[..at].iter().rev().find_map(running) {
+                Some(effect) => vec![(effect, "out")],
+                None => into(description, entry(&effects, fader)),
+            }),
+            TapAt::FxIn(at) => there(at).map_or_else(Vec::new, |at| {
+                into(description, places[at - 1..].iter().find_map(running).unwrap_or(fader))
+            }),
             TapAt::PreFx => into(description, entry(&effects, fader)),
             TapAt::Input => into(description, head).into_iter().filter(|(from, _)| own(from)).collect(),
         };

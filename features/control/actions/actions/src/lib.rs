@@ -815,6 +815,20 @@ pub enum Refusal {
     Action(ActionError),
 }
 
+impl Refusal {
+    /// Whether nothing went wrong: it was stopped part way, as asked.
+    #[must_use]
+    pub fn is_a_stop(&self) -> bool {
+        matches!(
+            self,
+            Refusal::Edit(editing::RequestError::Cancelled)
+                | Refusal::Arrange(item_editing::ArrangeError::Stopped)
+                | Refusal::Listen(render::ListenError::Cancelled)
+                | Refusal::GainStaging(gain_staging::Refused::Stopped)
+        )
+    }
+}
+
 impl From<project::ProjectError> for Refusal {
     fn from(why: project::ProjectError) -> Refusal {
         use project::ProjectError as E;
@@ -1243,6 +1257,7 @@ actions! {
         ToggleTrackManager "toggle_track_manager" Changes,
         ToggleEnvelopeManager "toggle_envelope_manager" Changes,
         ToggleCleanUp "toggle_clean_up" Changes,
+        ToggleNoHitMarkers "toggle_no_hit_markers" Changes,
         ToggleRoutingMatrix "toggle_routing_matrix" Changes,
         OpenSettings "open_settings" Changes,
         OpenAudioSettings "open_audio_settings" Changes,
@@ -1630,6 +1645,7 @@ actions! {
         MarkKinds "mark_kinds" Changes,
         Detect "detect" Changes,
         AddSnappedEvent "add_snapped_event" Changes,
+        MoveMarker "move_marker" Changes,
         Apply "apply" Changes,
         Fix "fix" Changes,
         Plan "plan" Changes,
@@ -1698,6 +1714,7 @@ actions! {
         Scope "scope" Reads,
         WrittenNotes "written_notes" Reads,
         Judge "judge" Reads,
+        NoHit "no_hit" Reads,
         Preview "preview" Reads,
     }
     History("history", project::HistoryAction, project::HistoryAction) {

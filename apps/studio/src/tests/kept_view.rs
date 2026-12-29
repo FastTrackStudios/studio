@@ -323,6 +323,51 @@ fn the_metronome_is_as_it_was_left_in_each_song() {
     );
 }
 
+/// The chorus being mixed was to be looped, and found, again at every
+/// opening. A song never looped isn't by the one before it.
+#[test]
+fn a_song_has_its_loop_and_its_playhead_as_they_were_left() {
+    use transport::{Transport as _, TransportAction as T};
+    let plays = |app: &App| {
+        // What was asked is applied as a block is played.
+        app.engine.render_into(4096, &mut Vec::new()).expect("a block");
+        let state = app.engine.transport.state();
+        let seconds = |at| state.rate.seconds(at).0;
+        let range = state.loop_range.filter(|_| state.looping);
+        (
+            seconds(state.position_at(app.engine.transport.now())),
+            range.map(|range| (seconds(range.start), seconds(range.end))),
+        )
+    };
+    let computer = tempfile::tempdir().expect("a folder");
+    let mut app = App::start(computer.path(), None);
+    let river = app.new_song();
+    for action in [
+        T::SetLoopRange { start: 20.0, end: 30.0 },
+        T::SetLooping { on: true },
+        T::Seek { seconds: 24.0 },
+    ] {
+        app.window.does(|screen| screen.run_action(action.into()));
+    }
+    let left = (24.0, Some((20.0, 30.0)));
+    assert_eq!(plays(&app), left);
+    app.frames(2);
+    let shore = app.new_song();
+    assert_eq!(plays(&app), (0.0, None), "another song, from its start");
+    app.open(&river);
+    assert_eq!(plays(&app), left, "gone back to");
+    assert_eq!(app.person.borrow().loop_range(), left.1, "the loop is drawn too");
+    app.frames(2);
+    app.quit();
+    assert_eq!(plays(&App::start(computer.path(), Some(&river))), left, "and in another run");
+    let other = App::start(computer.path(), Some(&shore));
+    assert_eq!(plays(&other), (0.0, None));
+    assert!(
+        other.person.borrow().loop_range().is_none(),
+        "no range borrowed from the previous song"
+    );
+}
+
 /// A window opens small and is made big a moment later: what fitted the
 /// small one isn't what was left. A panel moved by hand stays as moved.
 #[test]

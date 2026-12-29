@@ -51,6 +51,7 @@
    1 benchmark-scenarios
   10 block-faces
    4 browser
+  19 card-canvas
   61 carrier
    8 carrier-conformance
   12 carrier-fake
@@ -300,6 +301,7 @@
   10 midi-sync
  103 mix-snapshot
  102 mix-variants
+   0 mix-wave
  116 mixer
   17 mixer-canvas
   18 mixer-store

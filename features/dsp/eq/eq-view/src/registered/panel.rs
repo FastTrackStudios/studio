@@ -6,7 +6,9 @@ pub(super) fn draw(face: FaceProps) -> Element {
     if hardware::plain_of(&face, id::MODEL, 0.) > 0.5 {
         return super::eq_face(face);
     }
-    rsx! { Panel { face } }
+    rsx! {
+        components::DropdownRoom { style: "position:relative;height:100%;min-width:300px", Panel { face } }
+    }
 }
 
 #[component]
@@ -49,7 +51,7 @@ fn Panel(face: FaceProps) -> Element {
     let freq_param = hardware::value_of(&face, &frequency);
     rsx! {
         div { class: "eq-mix-panel", style: "background:#12171e;color:#eef2f9;font:13px system-ui;padding:16px;box-sizing:border-box;overflow:auto;height:100%;min-width:300px;color-scheme:dark",
-            style { ".eq-mix-panel button,.eq-mix-panel select {{ color:#dce7f3; background:#263342; border:1px solid #415267; border-radius:4px; font:12px system-ui; padding:4px 8px; cursor:pointer }} .eq-mix-panel button:hover {{ border-color:#90e7d5 }} .eq-mix-panel button:disabled {{ opacity:.5;cursor:default }}" }
+            style { ".eq-mix-panel button {{ color:#dce7f3; background:#263342; border:1px solid #415267; border-radius:4px; font:12px system-ui; padding:4px 8px; cursor:pointer }} .eq-mix-panel button:hover {{ border-color:#90e7d5 }} .eq-mix-panel button:disabled {{ opacity:.5;cursor:default }}" }
             div { style: "display:flex;gap:14px;align-items:center;flex-wrap:wrap",
                 strong { style: "font-size:18px;letter-spacing:1px;margin-right:auto", "EQ" }
                 for name in [id::MODEL, id::PHASE_MODE, id::LINEAR_PHASE_RES, id::CHARACTER, id::PROPORTIONAL_Q, id::PHASE_INVERT] {
@@ -291,13 +293,16 @@ fn Field(
 ) -> Element {
     let mut editing = use_signal(|| false);
     let mut text = use_signal(String::new);
+    let mut typing = move || {
+        text.set(plain.to_string());
+        editing.set(true);
+    };
     let style = "width:100%;box-sizing:border-box;background:#202b38;border:1px solid #354353;border-radius:4px;color:#edf4ff;padding:6px;font:13px system-ui";
     rsx! {
         div { style: "display:grid;gap:5px;min-width:90px;flex:1",
             ondoubleclick: move |evt| {
                 if evt.modifiers().alt() {
-                    text.set(plain.to_string());
-                    editing.set(true);
+                    typing();
                 } else {
                     change.call(default);
                 }
@@ -313,14 +318,20 @@ fn Field(
                         _ => {}
                     }
                 }
+            } else if let [off, on] = &options[..] {
+                button { style: "{style};text-align:left", role: "switch", aria_label: "{label}", aria_checked: "{plain > 0.5}",
+                    onclick: move |_| change.call(f64::from(plain <= 0.5)), if plain > 0.5 { "{on}" } else { "{off}" } }
             } else if !options.is_empty() {
-                select { style, aria_label: "{label}", value: "{plain}", onchange: move |evt| if let Ok(v) = evt.value().parse() { change.call(v); },
-                    for (i, option) in options.iter().enumerate() {
-                        option { value: "{i}", selected: i as f64 == plain, "{option}" }
-                    }
-                }
+                components::Dropdown { style, aria_label: "{label}",
+                    shown: options.get(plain as usize).cloned().unwrap_or_default(),
+                    rows: components::choices(&options, Some(plain as usize)),
+                    onpick: move |n| change.call(n as f64),
+                    onreset: move |()| change.call(default),
+                    ontype: move |()| typing() }
             } else {
-                input { style, aria_label: "{label}", r#type: "text", inputmode: "decimal", value: "{typed_as(plain)}",
+                input { "data-number": "{label}", style, aria_label: "{label}", r#type: "text", inputmode: "decimal", value: "{typed_as(plain)}",
+                    onkeydown: move |event| event.stop_propagation(),
+                    onkeyup: move |event| event.stop_propagation(),
                     onchange: move |evt| if let Some(v) = parse.call(evt.value()) { change.call(v); }
                 }
             }
@@ -427,13 +438,17 @@ mod tests {
         ] {
             values[eq::position(id).unwrap()] = value;
         }
-        rsx! {
-            Panel { face: FaceProps {
-                session: None,
-                parameters, values, form: FormFactor::Panel, name: "EQ".into(), processor: PROCESSOR.into(),
-                bypassed: false, on_change: EventHandler::new(|_| {}), on_bypass: None
-            }}
-        }
+        draw(FaceProps {
+            session: None,
+            parameters,
+            values,
+            form: FormFactor::Panel,
+            name: "EQ".into(),
+            processor: PROCESSOR.into(),
+            bypassed: false,
+            on_change: EventHandler::new(|_| {}),
+            on_bypass: None,
+        })
     }
 
     #[test]

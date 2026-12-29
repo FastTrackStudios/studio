@@ -83,6 +83,8 @@ fn a_track_gets_the_profile_its_name_says() {
         ("KickIn_2", "kick"),
         ("Kick 808", "kick-808"),
         ("Bass Drum", "kick"),
+        ("Rooms", "rooms"),
+        ("Drum Room L", "rooms"),
         ("Bass", "bass"),
         ("808", "bass"),
         ("SNR Top", "snare"),
@@ -119,6 +121,7 @@ fn a_track_that_says_nothing_gets_its_folders_profile() {
     assert_eq!(of(&["Rhythm", "Electric GTR"]), "electric-guitar");
     assert_eq!(of(&["Kick", "Bass"]), "kick", "its own name first");
     assert_eq!(of(&["Room", "Drums"]), "rooms");
+    assert_eq!(of(&["Close", "Drums"]), GENERAL);
 }
 
 #[test]
@@ -139,9 +142,11 @@ fn the_profile_kept_with_the_eq_comes_first() {
 #[test]
 fn a_persons_own_file_adds_a_profile_or_takes_ones_place() {
     let mut all = Profiles::factory();
+    let original = all.iter().len();
     let banjo =
         "name Banjo\ntracks (Banjo)\nregions ({name Twang, low 800, high 2000, usual cut} {name Skin, low 200, high 400, usual sweet})";
     all.add("banjo", banjo).expect("it reads");
+    assert_eq!(all.iter().len(), original + 1);
     let found = all.choose(None, ["Banjo 2"]);
     assert_eq!((found.id.as_str(), found.low_cut), ("banjo", None));
     assert_eq!(found.regions[0].name, "Skin", "from low to high");
@@ -151,7 +156,7 @@ fn a_persons_own_file_adds_a_profile_or_takes_ones_place() {
     )
     .expect("it reads");
     assert_eq!(all.choose(None, ["Kick"]).regions.len(), 1);
-    assert_eq!(all.iter().len(), 20);
+    assert_eq!(all.iter().len(), original + 1);
 }
 
 #[test]
@@ -277,4 +282,38 @@ fn with_every_band_in_use_there_is_none_for_a_region() {
     let kick = kick();
     let full = (0..eq::BANDS).fold(Held::new(), |eq, band| eq.bell(band, 1000.0, 1.0));
     assert_eq!(full.bands(&kick).of(&kick.regions[0]), None);
+}
+
+#[test]
+fn an_eq_is_said_in_words() {
+    let kick = kick();
+    let held = Held::new()
+        .bell(4, 280.0, -3.0)
+        .bell(2, 1_240.0, 1.55)
+        .bell(5, 3_200.0, 2.0)
+        .called(5, "Beater")
+        .with(6, &[("on", 1.0), ("type", 3.0), ("freq", 30.0)])
+        .with(7, &[("on", 1.0), ("type", 0.0), ("freq", 90.0), ("gain", -0.01), ("bypass", 1.0)]);
+    let said = held.bands(&kick).in_words();
+    let by_hand = ["Bell +1.6 dB at 1.2 kHz", "Mud -3 dB at 280 Hz", "Beater +2 dB at 3.2 kHz"];
+    assert_eq!(said[..3], by_hand);
+    assert_eq!(said[3..], ["Low Cut at 30 Hz", "Weight 0 dB at 90 Hz, off"]);
+}
+
+#[test]
+fn a_region_turned_is_its_bands_gain_or_all_a_new_band_needs() {
+    let kick = kick();
+    let held = Held::new().bell(4, 280.0, -3.0);
+    let bands = held.bands(&kick);
+    let of = |name| kick.region(name).expect("a kick has it");
+    assert_eq!(bands.turned(of("Mud"), -5.0), [("gain_5".to_owned(), -5.0)]);
+    let new = bands.turned(of("Click"), 2.0);
+    assert_eq!(
+        new.iter().filter(|(id, _)| id == "gain_1").collect::<Vec<_>>(),
+        [&("gain_1".to_owned(), 2.0)]
+    );
+    let mut then = held.0.clone();
+    then.extend(new);
+    let then = Held(then, held.1.clone());
+    assert_eq!(then.bands(&kick).of(of("Click")), Some(Band::Existing(0)));
 }

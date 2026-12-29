@@ -46,6 +46,7 @@ fn each_opens_floating_from_its_command_and_closes_by_it() {
         ("command.toggle_track_manager", "track manager", "data-track-manager"),
         ("command.toggle_envelope_manager", "envelope manager", "data-envelope-manager"),
         ("command.toggle_clean_up", "clean up", "data-clean-up"),
+        ("command.toggle_no_hit_markers", "no hit markers", "data-no-hit"),
         ("command.toggle_routing_matrix", "routing matrix", "data-routing-matrix"),
         ("command.toggle_action_list", "action list", "data-action-list"),
     ] {
@@ -62,6 +63,30 @@ fn each_opens_floating_from_its_command_and_closes_by_it() {
         assert_eq!(area_of(&mut window, kind), None, "{command} again closes it");
     }
     assert_eq!(window.does(|screen| screen.refused.peek().clone()), None);
+}
+
+/// Clean Up put away while the Track Manager was open, the Track Manager
+/// closed by its own button since, Clean Up opened again: it came alone.
+#[test]
+fn a_panel_closed_meanwhile_stays_closed_when_another_is_shown_again() {
+    let (_room, studio) = person();
+    let mut window = Window::open_on(studio, None, "Session");
+    for command in ["command.toggle_track_manager", "command.toggle_clean_up", "command.toggle_clean_up"] {
+        window.does(|screen| screen.run_named(command));
+        window.settle();
+    }
+    window.does(|screen| {
+        let dock = screen.dock().expect("the dock is built");
+        let list = dock.space().of_kind("track manager").next().expect("it's open").id;
+        dock.edit(|space| space.close(list)).expect("closed");
+    });
+    window.settle();
+
+    window.does(|screen| screen.run_named("command.toggle_clean_up"));
+    window.settle();
+
+    assert!(matches!(area_of(&mut window, "clean up"), Some(AreaRef::Float(_))));
+    assert_eq!(area_of(&mut window, "track manager"), None);
 }
 
 #[test]
@@ -182,7 +207,12 @@ impl Hold {
 }
 
 impl crate::studio::Recording for Slow {
-    fn work_out(&self, project: project::ProjectState, edit: &Action) -> Result<studio_engine::WorkedOut, Refusal> {
+    fn work_out(
+        &self,
+        project: project::ProjectState,
+        edit: &Action,
+        _: &studio_engine::Stop,
+    ) -> Result<studio_engine::WorkedOut, Refusal> {
         let Action::Arrange(request) = edit else {
             unreachable!("only items are edited here")
         };
@@ -519,6 +549,22 @@ fn a_mic_edited_alone_and_a_groove_are_the_last_songs_only() {
     assert_eq!(shown.quantise.grid, Some(8), "what isn't about a track stays");
 }
 
+/// It went on measuring the song that's shut, or showing its loudness.
+#[test]
+fn the_loudness_window_shuts_with_the_song_it_measures() {
+    let (room, studio) = person();
+    let mut window = Window::open_on(studio.clone(), None, "Session");
+    let shown = |window: &mut Window| {
+        window.tick();
+        window.settle();
+        window.does(|screen| *screen.master_history.peek())
+    };
+    window.does(|screen| screen.run_command(key_bindings::Command::MasterHistory));
+    assert!(shown(&mut window), "open while the song is");
+    open_another(&room, &studio);
+    assert!(!shown(&mut window));
+}
+
 #[test]
 fn a_socket_save_can_wait_for_disk_without_holding_the_window() {
     let (_room, studio) = person();
@@ -566,7 +612,9 @@ fn a_socket_undo_of_a_thousand_items_leaves_the_window_then_publishes_one_step()
     assert_eq!(studio.borrow().state().items.all().len(), 1001);
     let ran = apart.run(undo);
     ran.answer.unwrap();
-    studio.borrow_mut().stepped_apart(ran.song, ran.stepped_from.unwrap(), ran.way);
+    studio
+        .borrow_mut()
+        .stepped_apart(ran.song, ran.stepped_from.unwrap(), ran.way, None);
     assert_eq!(studio.borrow().state(), original);
 }
 

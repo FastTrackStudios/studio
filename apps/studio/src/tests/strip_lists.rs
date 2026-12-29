@@ -433,7 +433,7 @@ fn where_is(window: &mut Headless, screen: &Screen, target: &str) -> (f32, f32) 
 /// A double click as a hand makes one: press, let go, press, let go, the
 /// pointer a pixel on by the second. The window counts it by the clock on
 /// the wall (500 ms), so on a computer too busy for that it's pressed again.
-fn double_click(window: &mut Headless, (x, y): (f32, f32), at_ms: f64) {
+pub(super) fn double_click(window: &mut Headless, (x, y): (f32, f32), at_ms: f64) {
     for _ in 0..5 {
         let began = std::time::Instant::now();
         for on in [0.0, 1.0] {
@@ -1437,6 +1437,76 @@ fn snapshot_window_recalls_only_ticked_kinds_in_one_undo() {
     window.key("Escape", 800.);
     settle(&mut window, 820.);
     assert!(window.find("[data-mix-versions]").is_none());
+}
+
+/// The whole song was measured, minutes of it, for the chorus being mixed.
+#[test]
+fn the_loudness_of_the_part_being_mixed_is_offered_before_the_whole_songs() {
+    use dioxus::prelude::WritableExt as _;
+    let (_room, _studio, mut window, screen) = mixing();
+    let mut open = screen.master_history;
+    window.in_runtime(|| open.set(true));
+    settle(&mut window, 100.);
+    assert!(window.find("[data-loudness-of=Song]").is_some());
+    assert!(window.find("[data-choice=loudness-of-Song]").is_none(), "nothing to choose");
+    // Close the first panel before opening another. Changing the signal
+    // twice in a frame would leave the original measurement mounted.
+    window.in_runtime(|| open.set(false));
+    settle(&mut window, 170.);
+    assert!(window.find("[data-loudness-of]").is_none());
+    window.in_runtime(|| {
+        let range = Some(timeline::Range { start: 0.5, end: 1.5 });
+        screen.run(timeline_view_model::Edit::Timeline(timeline::TimelineAction::SetTimeSelection {
+            range,
+        }));
+    });
+    settle(&mut window, 240.);
+    window.in_runtime(|| open.set(true));
+    settle(&mut window, 310.);
+    assert!(window.find("[data-loudness-of=Selection]").is_some());
+    click(&mut window, "[data-choice=loudness-of-Song]", 400.);
+    settle(&mut window, 420.);
+    assert!(window.find("[data-loudness-of=Song]").is_some());
+}
+
+/// Several were kept, and none said which one the mix was at; and the field
+/// went from under the hand as the list grew.
+#[test]
+fn the_snapshot_the_mix_is_at_is_marked_and_the_name_field_stays() {
+    let (_room, studio, mut window, screen) = mixing();
+    let take = |id: u64, name: &str| {
+        actions::Action::MixSnapshot(mix_snapshot::SnapshotAction::TakeSnapshot {
+            id: mix_snapshot::SnapshotId(id),
+            name: name.into(),
+            scope: None,
+            only: None,
+            parent: None,
+        })
+    };
+    let louder = |gain| mixer::MixerAction::SetVolume { id: KICK.into(), gain }.into();
+    window.in_runtime(|| {
+        screen.run_request(take(1, "Before")).unwrap();
+        screen.run_command(key_bindings::Command::MixVersions);
+    });
+    settle(&mut window, 200.);
+    assert_eq!(studio.borrow().project().at_snapshot(), Some((mix_snapshot::SnapshotId(1), true)));
+    let field = window.find("[data-version-name]").expect("the name's field");
+    let marked = |window: &headless_window::Headless| {
+        let is = |mark: &str| window.find(&format!("[data-version-{mark}]")).is_some();
+        ["here=1", "left=1", "here=2", "left=2"].map(is)
+    };
+    assert_eq!(marked(&window), [true, false, false, false], "as it was just kept");
+    window.in_runtime(|| screen.run_action(louder(0.25)));
+    settle(&mut window, 300.);
+    assert_eq!(marked(&window), [false, true, false, false], "changed since");
+    window.in_runtime(|| screen.run_request(take(2, "Louder")).unwrap());
+    settle(&mut window, 400.);
+    assert_eq!(marked(&window), [false, false, true, false]);
+    assert_eq!(window.find("[data-version-name]"), Some(field), "where it was, with a row more");
+    click(&mut window, "[data-version-recall=1]", 500.);
+    settle(&mut window, 520.);
+    assert_eq!(marked(&window), [true, false, false, false], "gone back to");
+    assert_eq!(studio.borrow().project().mixer.strip(KICK).gain, 1.);
 }
 
 /// What was opened over the panels goes first, wherever the focus is: what's

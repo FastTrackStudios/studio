@@ -197,7 +197,7 @@ pub fn preview(source: &ProjectState, target: &ProjectState, map: &Mapping, part
         }
         snap.strips = snap.strips.into_iter().filter_map(|(id, s)| Some((*map.get(&id)?, s))).collect();
         if sends {
-            let mut next = crate::sends::fresh(target);
+            let mut next = target.next_send();
             let mut keep = BTreeSet::new();
             for route in &mut snap.sends {
                 let Some(&from) = map.get(&route.from) else { continue };
