@@ -25,11 +25,11 @@ mod eclipse_reverb;
 mod eclipse_sound;
 mod eclipse_strip;
 mod eclipse_transient;
+mod eclipse_tuning;
 mod eclipse_unison;
 pub mod hardware;
 mod kit;
 mod modulation;
-mod pitch_correction;
 mod saturation;
 mod small;
 
@@ -50,9 +50,9 @@ pub use self::eclipse_limiter::{limiter, master_limiter};
 pub use self::eclipse_pitch::pitch;
 pub use self::eclipse_reverb::reverb;
 pub use self::eclipse_transient::transient;
+pub use self::eclipse_tuning::pitch_correction;
 pub use self::eclipse_unison::unison;
 pub use self::modulation::modulation;
-pub use self::pitch_correction::pitch_correction;
 pub use self::saturation::saturation;
 pub use self::small::cab;
 
