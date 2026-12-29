@@ -198,6 +198,37 @@ mod tests {
         assert_eq!(rest.look(scrolled, false), None);
     }
 
+    #[component]
+    fn Buttons() -> Element {
+        rsx! {
+            style { {LIGHT} }
+            div { style: "position:absolute; inset:0; background:#1b1c20;" }
+            div { "data-title-button": "pill", style: "position:absolute; left:10px; top:10px; width:36px; height:26px; border-radius:999px; background:transparent;" }
+            div { "data-snap": "", style: "position:absolute; left:60px; top:10px; width:28px; height:22px; border-radius:5px; background:#3b82f6;" }
+        }
+    }
+
+    #[test]
+    fn the_button_under_the_pointer_is_lighter_whatever_its_ground() {
+        let mut window = headless_window::Headless::new(VirtualDom::new(Buttons), (100, 50), 0.0);
+        window.settle(16.0);
+        // The red of the pixel a few in from the button's left, where no
+        // glyph is.
+        let red = |window: &mut headless_window::Headless, selector: &str| {
+            let (x, y, _, height) = window.find(selector).expect("drawn");
+            let picture = window.pixels();
+            i32::from(picture.rgba[4 * ((y + height / 2.0) as usize * picture.width as usize + x as usize + 6)])
+        };
+        for (selector, now) in [("[data-title-button]", 100.0), ("[data-snap]", 200.0)] {
+            let before = red(&mut window, selector);
+            let at = window.middle(selector).expect("drawn");
+            window.move_to(at, false, now);
+            window.settle(now + 16.0);
+            let lit = red(&mut window, selector);
+            assert!(lit > before + 8, "{selector}: {before}, then {lit}");
+        }
+    }
+
     #[test]
     fn a_tip_stays_in_its_window() {
         let window = (1440.0, 900.0);
