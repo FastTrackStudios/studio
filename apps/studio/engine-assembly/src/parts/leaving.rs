@@ -271,15 +271,8 @@ impl Engine {
                 return Err("the song open here is this computer's own".into());
             }
             // Ours, and only windows here were sent another: they take the
-            // song from us again. What their person did that never got here
-            // is kept beside, with what it was done to.
-            let undone = windows
-                .into_iter()
-                .filter(|(author, all)| self.session.lacks(all).contains(author))
-                .map(|(_, all)| all);
-            for (_, folder) in self.keep_beside(undone.collect())? {
-                self.tell(format!("{NOT_IN_THE_SONG}. It's kept in {}.", folder.display()));
-            }
+            // song from us again.
+            self.keep_undone(windows)?;
             self.session.seen_afresh();
             return Ok(());
         }
@@ -312,6 +305,30 @@ impl Engine {
         }
         self.is_theirs();
         self.session_host.starts_afresh();
+        Ok(())
+    }
+
+    /// Whether the song open is a copy of somebody else's.
+    #[must_use]
+    pub fn is_a_copy(&self) -> bool {
+        self.session.is_a_copy()
+    }
+
+    /// Before `windows` here, each with its author, take our song again: what
+    /// its person did that never got here is kept beside, with what it was
+    /// done to.
+    ///
+    /// # Errors
+    ///
+    /// Why it isn't kept.
+    pub fn keep_undone(&self, windows: Vec<(u64, sync::Update)>) -> Result<(), String> {
+        let undone = windows
+            .into_iter()
+            .filter(|(author, all)| self.session.lacks(all).contains(author))
+            .map(|(_, all)| all);
+        for (_, folder) in self.keep_beside(undone.collect())? {
+            self.tell(format!("{NOT_IN_THE_SONG}. It's kept in {}.", folder.display()));
+        }
         Ok(())
     }
 

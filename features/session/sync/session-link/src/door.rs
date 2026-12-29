@@ -52,7 +52,7 @@ pub trait Home: Send + Sync {
 pub struct Beginning {
     /// Who began something; nobody, when it changes the song.
     pub authors: Vec<u64>,
-    /// How much they did, in steps of the document.
+    /// How much was done from there on, in steps of the document.
     pub much: usize,
 }
 
@@ -202,8 +202,7 @@ impl Copy {
         let is_small = begins.much < A_SONG;
         let is_its_own = begins.authors.iter().all(|author| author & DEVICE == self.who);
         // In an empty new song a person may begin with a whole template.
-        (is_its_own && (is_new || is_small) && self.began_right != Some(false))
-            || (is_new && is_small && (self.trusted || self.began_right == Some(true)))
+        (is_its_own && (is_new || is_small) && self.began_right != Some(false)) || (is_new && is_small && self.began_right == Some(true))
     }
 
     fn says(&mut self, home: &dyn Home, open: u64, version: &Version) -> Heard {
@@ -583,7 +582,7 @@ mod tests {
                 Some(other.version())
             },
         );
-        for (is_here, copy) in [(true, Copy::trusted as fn(PeerId) -> Copy), (false, Copy::of)] {
+        for copy in [Copy::trusted as fn(PeerId) -> Copy, Copy::of] {
             for first in [None, nothing()] {
                 assert!(heard(&mut copy(PeerId(200 | 3 << 48)), SONG, 200, first.clone()), "its first steps");
                 assert!(heard(&mut copy(PeerId(100)), NEW, 100, first.clone()), "a template in a new song");
@@ -597,7 +596,7 @@ mod tests {
             assert!(!heard(&mut copy(PeerId(5)), NEW, 100, another()));
             assert!(!heard(&mut copy(PeerId(5)), SONG, 200, nothing()), "somebody else's");
             assert!(heard(&mut copy(PeerId(5)), NEW, 200, nothing()), "two who began together");
-            assert_eq!(heard(&mut copy(PeerId(5)), NEW, 200, None), is_here);
+            assert!(!heard(&mut copy(PeerId(5)), NEW, 200, None), "it hasn't said it began empty");
         }
         // Brought by another copy, once they were let in.
         let mut copy = Copy::of(PeerId(5));

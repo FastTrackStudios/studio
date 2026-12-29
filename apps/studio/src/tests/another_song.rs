@@ -10,7 +10,7 @@ use carrier_fake::FakeNetwork;
 use project::Project as _;
 use session_link::{
     door::Door,
-    frame::{Frame, decode_tagged},
+    frame::{Frame, decode_tagged, encode_for},
     link::Link,
 };
 use sync::SharedDocument as _;
@@ -215,7 +215,7 @@ fn kept_in(root: &std::path::Path) -> Arc<studio_engine::Engine> {
     let engine = common::engine();
     let root = root.to_path_buf();
     engine.keep_untitled_in(studio_engine::UntitledHome {
-        folder: Box::new(move |name| root.join(name.unwrap_or("Untitled"))),
+        folder: Box::new(move |name| launcher_home::new_project_folder(&root, name)),
         claim: Box::new(|_| Ok(())),
         saved: Box::new(|_| {}),
     });
@@ -294,8 +294,14 @@ fn a_session_started_again_beside_another_on_this_computer_keeps_its_songs_apart
     home_started_again_and_going_on_to_the_next_song(false);
 }
 
-/// What a person did on a device before home's song came isn't of it: home
-/// takes none of it, it's kept on the device and said, and the song comes.
+/// An agent's track on `studio`'s engine: nobody's own first steps.
+fn add_by_agent(studio: &Running, id: u64, name: &str) {
+    let track = Track::new(TrackId(id), name);
+    run_on(&studio.engine, TrackAction::AddTrack { track });
+}
+
+/// What a device had before home's song came isn't of it: home takes none of
+/// it, it's kept on the device and said, and the song comes.
 #[test]
 fn what_was_done_before_the_song_came_is_kept_on_the_device() {
     let root = tempfile::tempdir().unwrap();
@@ -307,7 +313,7 @@ fn what_was_done_before_the_song_came_is_kept_on_the_device() {
     settle(&mut [&mut home]);
     let guest_home = root.path().join("guest");
     let mut guest = Running::on(lines(&network, &home, true), kept_in(&guest_home), 2, connect());
-    guest.add(3, "mine");
+    add_by_agent(&guest, 3, "mine");
     for _ in 0..4 {
         settle(&mut [&mut home, &mut guest]);
     }
@@ -351,6 +357,9 @@ fn an_old_session_sends_the_last_song_into_one_just_made(from_elsewhere: bool) {
 
     let made = root.path().join("made");
     home.engine.new_session(&made).unwrap();
+    // While nothing is in it, too.
+    settle_with(&mut [&mut home], &mut old);
+    assert_eq!(home.tracks(), [const { Vec::<String>::new() }; 2]);
     home.add(1, "B1");
     settle_with(&mut [&mut home], &mut old);
     assert_eq!(
@@ -417,6 +426,40 @@ fn an_edit_made_before_the_song_reached_the_window_is_in_it() {
     }
 }
 
+/// Home's engine refuses what a window did and has the windows filled again
+/// before that window was told: it's kept all the same, and said.
+#[test]
+fn what_home_refused_of_its_own_window_is_kept_before_it_is_filled_again() {
+    let root = tempfile::tempdir().unwrap();
+    let [a, b] = songs(root.path());
+    let network = FakeNetwork::new();
+    let engine = kept_in(&root.path().join("home"));
+    engine.open(&a).unwrap();
+    let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
+    settle(&mut [&mut home]);
+    home.engine.open(&b).unwrap();
+    settle(&mut [&mut home]);
+    // Another song reaches the window, and its person goes on from there.
+    let other = studio_assembly::copy(500);
+    let track = Track::new(TrackId(9), "A9");
+    other.project.execute(TrackAction::AddTrack { track }.into()).unwrap();
+    let all = other.shared.updates_since(sync::Version::NOTHING).unwrap().unwrap();
+    let old = network.join(PeerId(77));
+    let document = home.engine.session_document().1;
+    old.send(To::Everyone, encode_for(&Frame::Update(all), document)).unwrap();
+    home.person.borrow_mut().receive(0.0);
+    assert_eq!(home.tracks()[0].len(), 2);
+    home.add(3, "mine");
+    home.hub.receive(0.0);
+    home.hub.follow(0.0);
+    settle(&mut [&mut home]);
+    assert_eq!(home.tracks(), [["B1"], ["B1"]]);
+    let kept = root.path().join("home").join("Not taken in");
+    assert!(on_disk(&home, &kept).contains(&"mine".to_owned()));
+    let said = home.engine.take_told().expect("it's said");
+    assert_eq!(crate::status::urgent_message(&said), Some("Changes not taken"));
+}
+
 /// An app that keeps no songs of its own (a second window on somebody's
 /// session) keeps what's refused too, and gets the song.
 #[test]
@@ -432,10 +475,10 @@ fn a_window_that_only_joins_keeps_what_was_refused() {
     let beside = root.path().join("beside");
     guest_engine.keep_refused_in({
         let beside = beside.clone();
-        move |name| beside.join(name)
+        move |name| launcher_home::new_project_folder(&beside, Some(name))
     });
     let mut guest = Running::on(lines(&network, &home, true), guest_engine, 2, connect());
-    guest.add(3, "mine");
+    add_by_agent(&guest, 3, "mine");
     for _ in 0..4 {
         settle(&mut [&mut home, &mut guest]);
     }

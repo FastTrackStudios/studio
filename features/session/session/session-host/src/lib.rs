@@ -21,7 +21,8 @@
 //! - **Another song.** Who shares the session says which document it's of
 //!   ([`Frame::Document`]); a copy joined from elsewhere follows when that
 //!   changes, onto an empty copy they fill. Another song sent under this
-//!   one's name is refused by who shares it ([`Host::with_home`]).
+//!   one's name is refused by who shares it ([`Host::with_home`]), and a
+//!   copy that was refused passes nothing of it on.
 //! - **Who is here** is never saved: session actions travel as frames and
 //!   every host applies them by the session's rule, timed by its own clock
 //!   as they arrive (two programs' clocks needn't agree); a device not heard
@@ -451,6 +452,11 @@ impl Inner {
     /// The same, `frame` being of `document`: read from it, whatever is
     /// open by now.
     fn send_of(&mut self, document: Option<u64>, to: To, frame: &Frame) {
+        // Refused, what we have is of another song: not for the others in
+        // the session either, who'd pass it on.
+        if matches!(frame, Frame::Update(_)) && self.let_go.load(Ordering::Acquire) {
+            return;
+        }
         if let Some(link) = &mut self.link {
             link.document = document;
             link.send(to, frame);

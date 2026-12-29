@@ -1204,7 +1204,7 @@ pub struct Begun {
 pub struct Beginning {
     /// Who began something.
     pub authors: Vec<u64>,
-    /// How many steps they made.
+    /// How many steps were made from there on.
     pub much: usize,
 }
 
@@ -1268,11 +1268,15 @@ impl Begun {
             };
         }
         let authors: Vec<u64> = new.into_iter().filter(|author| begins(&apart, *author).is_some()).collect();
+        if authors.is_empty() {
+            return Beginning::default();
+        }
+        // Theirs and everybody's who went on from there: a song is begun
+        // with a few steps, and most of it done by others.
         let done = apart.oplog_vv();
-        let much = authors
+        let much = done
             .iter()
-            .filter_map(|author| done.get(author))
-            .map(|steps| usize::try_from(*steps).unwrap_or(0))
+            .map(|(author, steps)| usize::try_from(steps - self.has.get(author).copied().unwrap_or(0)).unwrap_or(0))
             .sum();
         Beginning { authors, much }
     }

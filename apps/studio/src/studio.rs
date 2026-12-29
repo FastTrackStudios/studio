@@ -854,14 +854,16 @@ impl Studio {
         self.publish_presence(now_ms);
     }
 
-    /// What this window has, when the computer whose session it's in refuses
-    /// it: it isn't of the song there. With whose copy it is.
-    pub fn refused(&self) -> Option<(u64, Option<sync::Update>)> {
-        let is_refused = self.host.is_refused();
-        is_refused.then(|| {
-            let all = self.shared.updates_since(sync::Version::NOTHING);
-            (self.who.author.peer(), all.ok().flatten())
-        })
+    /// Whether the computer whose session this window is in refuses what it
+    /// has: it isn't of the song there.
+    pub fn is_refused(&self) -> bool {
+        self.host.is_refused()
+    }
+
+    /// All this window has, and whose copy it is; none for nothing.
+    pub fn held(&self) -> Option<(u64, sync::Update)> {
+        let all = self.shared.updates_since(sync::Version::NOTHING);
+        Some((self.who.author.peer(), all.ok()??))
     }
 
     /// This window's copy is of `document` (the engine's song, as the hub

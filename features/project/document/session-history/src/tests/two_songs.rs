@@ -447,6 +447,12 @@ fn a_song_made_today_takes_no_whole_other_song() {
     assert!(home.receive_of(home.document(), whole(&other)).is_err());
     assert!(home.receive(whole(&other)).is_err());
     assert_eq!(names(&home), ["B1"]);
+    // Nor one begun with a few steps, and most of it made by somebody else.
+    let other = song(&root.path().join("C"), "C1");
+    let person = SessionHistory::new(77);
+    person.receive(whole(&other)).unwrap();
+    (100..160).for_each(|id| add_track(&person, id, "track"));
+    assert!(home.receive_of(home.document(), whole(&person)).is_err());
     let person = SessionHistory::new(8);
     add_track(&person, 2, "B2");
     home.receive_of(home.document(), whole(&person)).unwrap();

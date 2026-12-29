@@ -499,6 +499,30 @@ impl Hub {
         if !replaced {
             return false;
         }
+        // The same song, filled again for what the windows were sent: what
+        // was done in one and never got to the engine goes with its copy.
+        if now.document.1.is_some() && was.document.1 == now.document.1 && !self.engine.is_a_copy() {
+            let is_soon = self
+                .following
+                .refused_ms
+                .is_some_and(|at| (0.0..REFUSED_AGAIN_MS).contains(&(now_ms - at)));
+            let kept = if is_soon {
+                Ok(false)
+            } else {
+                self.engine.keep_undone(self.held_in_windows()).map(|()| true)
+            };
+            if kept != Ok(true) {
+                if let Err(why) = kept {
+                    tracing::error!(%why, "what was done in a window couldn't be kept");
+                    self.following.refused_ms = Some(now_ms);
+                    self.engine
+                        .tell(format!("{}. It couldn't be kept beside it: {why}.", studio_engine::NOT_IN_THE_SONG));
+                }
+                self.following.session = Some(was);
+                return false;
+            }
+            self.following.refused_ms = None;
+        }
         let Some(rejoin) = &self.following.rejoin else { return false };
         self.following.rejoins += 1;
         let fresh_carrier = |peer: u64| peer ^ (self.following.rejoins << 48);
@@ -546,13 +570,9 @@ impl Hub {
     /// and the song fetched again, which the windows follow. Tried again now
     /// and then when it can't be kept: until then nothing is let go of.
     fn begin_again_if_refused(&mut self, now_ms: f64) {
-        let windows: Vec<_> = self
-            .following
-            .windows
-            .iter()
-            .filter_map(|(studio, _)| studio.try_borrow().ok()?.refused())
-            .collect();
-        if windows.is_empty() && !self.engine.is_refused_there() {
+        let mut windows = self.following.windows.iter();
+        let is_refused = windows.any(|(studio, _)| studio.try_borrow().is_ok_and(|studio| studio.is_refused()));
+        if !is_refused && !self.engine.is_refused_there() {
             return;
         }
         if self
@@ -563,10 +583,8 @@ impl Hub {
             return;
         }
         self.following.refused_ms = Some(now_ms);
-        match self
-            .engine
-            .begin_again(windows.into_iter().filter_map(|(author, all)| Some((author, all?))).collect())
-        {
+        // All of them: one that wasn't told yet is filled again as well.
+        match self.engine.begin_again(self.held_in_windows()) {
             Ok(()) => self.following.refused_ms = None,
             Err(why) => {
                 tracing::error!(%why, "what the other computer refused couldn't be kept here");
@@ -576,6 +594,12 @@ impl Hub {
                 ));
             }
         }
+    }
+
+    /// What every window has, each with its author.
+    fn held_in_windows(&self) -> Vec<(u64, sync::Update)> {
+        let windows = self.following.windows.iter();
+        windows.filter_map(|(studio, _)| studio.try_borrow().ok()?.held()).collect()
     }
 
     /// Every window's copy is of `document`: what it sends from now on is
