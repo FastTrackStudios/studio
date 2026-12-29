@@ -6,7 +6,14 @@ use project::Project as _;
 use signal_view_model::{SignalEdit, edit};
 use std::sync::Arc;
 
-fn prepare(engine: &studio_engine::Engine, id: u64, saved: &signal::Block, on_b: bool, from: f64) -> Result<Pair, String> {
+fn prepare(
+    engine: &studio_engine::Engine,
+    id: u64,
+    saved: &signal::Block,
+    on_b: bool,
+    from: f64,
+    until: Option<f64>,
+) -> Result<Pair, String> {
     let song = engine.project.state();
     let (owner, layer, now) = song.effects.block(id).ok_or("Effect removed")?;
     if now.kind != saved.kind || now.id != saved.id {
@@ -45,7 +52,7 @@ fn prepare(engine: &studio_engine::Engine, id: u64, saved: &signal::Block, on_b:
     ];
     actions.extend(changes.into_iter().map(project::ProjectAction::from));
     copy.project.execute_all(actions).map_err(|e| e.to_string())?;
-    let mut audio = copy.snapshot_pair(snapshot, from)?;
+    let mut audio = copy.snapshot_pair(snapshot, from, until)?;
     // The changed copy plays first. Its setting is the one not heard live.
     if !on_b {
         audio.swap(0, 1)
@@ -89,12 +96,12 @@ pub(crate) fn EffectMatch(id: u64, saved: signal::Block, on_b: bool) -> Element 
     let measure = move |_| {
         let e = engine.clone();
         let saved = saved.clone();
-        let (from, measuring) = starts(&screen.transport.peek(), screen.timeline.peek().presence.edit_cursor);
+        let (from, until, measuring) = starts(&screen.transport.peek(), screen.timeline.peek().presence.edit_cursor);
         let token = Arc::new(());
         preview.set(Preview::Working(token.clone(), measuring));
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(prepare(&e, id, &saved, on_b, from));
+            let _ = tx.send(prepare(&e, id, &saved, on_b, from, until));
         });
         spawn(async move {
             while matches!(&*preview.peek(),Preview::Working(now, _) if Arc::ptr_eq(now,&token)) {
@@ -124,7 +131,7 @@ pub(crate) fn EffectMatch(id: u64, saved: signal::Block, on_b: bool) -> Element 
     };
     rsx! {
         match &*preview.read(){
-            Preview::Idle=>rsx!{button{"data-match-effect":"",style,title:"Match A and B in the mix from the edit cursor",onclick:measure,"Match"}},
+            Preview::Idle=>rsx!{button{"data-match-effect":"",style,title:"Match A and B in the mix: in the loop when one is on, else from the edit cursor",onclick:measure,"Match"}},
             Preview::Working(..)=>rsx!{button{style,onclick:close,"Cancel…"}},
             Preview::Failed(why)=>rsx!{button{style:"{style} color:#ffbc71;max-width:155px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;",title:"{why}",onclick:close,"{why} ×"}},
             Preview::Ready(pair, _)=>rsx!{
@@ -152,7 +159,7 @@ fn effect_preview_of_a_song() {
     let id = std::env::var("EFFECT_SLOT").unwrap().parse().unwrap();
     let mut other = before.effects.block(id).unwrap().2.clone();
     other.params.insert("output_gain".into(), -10.);
-    let pair = prepare(&engine, id, &other, false, 48.).unwrap();
+    let pair = prepare(&engine, id, &other, false, 48., None).unwrap();
     assert_eq!(engine.project.state(), before);
     let levels = pair
         .samples

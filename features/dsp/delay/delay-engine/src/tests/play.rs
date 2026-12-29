@@ -208,6 +208,96 @@ fn its_declared_latency_is_what_an_impulse_measures() {
     assert_eq!(delay.latency(), 0);
 }
 
+/// Only the repeats of `input`, the same on both sides, from a delay of
+/// 200 ms on the left and `right` ms on the right, which plays `late` ms late.
+fn repeats(right: f64, late: f64, feedback: f64, blocks: usize, mut input: impl FnMut() -> f32) -> [Vec<f32>; 2] {
+    let mut values = Values::default();
+    for (id, value) in [
+        (id::LINK, 0.0),
+        (id::TIME_SYNC, 0.0),
+        (id::TIME_LEFT, 200.0),
+        (id::TIME_RIGHT, right),
+        (id::RIGHT_LATE, late),
+        (id::FEEDBACK, feedback),
+        (id::MIX, 1.0),
+    ] {
+        values.0[delay::position(id).unwrap()] = value;
+    }
+    let (_controller, mut delay) = Delay::with_values(values, RATE, FRAMES);
+    let mut rig = Rig::new(&delay, &FORMAT);
+    let mut block = Block::new(0, FRAMES, RATE);
+    let mut out = [Vec::new(), Vec::new()];
+    for _ in 0..blocks {
+        rig.clear_inputs(FRAMES);
+        for k in 0..FRAMES as usize {
+            let x = input();
+            let sound = rig.input::<Audio>(0).unwrap();
+            sound.channel_mut(0)[k] = x;
+            sound.channel_mut(1)[k] = x;
+        }
+        rig.run(&mut delay, &block);
+        let played = rig.output::<Audio>(0).unwrap();
+        for (channel, out) in out.iter_mut().enumerate() {
+            out.extend_from_slice(played.channel(channel));
+        }
+        block = block.next();
+    }
+    out
+}
+
+/// How loud what differs between the two sides is, against what they share,
+/// in dB, from noise in the middle.
+fn side_over_middle(late: f64) -> f64 {
+    let mut seed = 1_u32;
+    let [left, right] = repeats(200.0, late, 0.0, 200, || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (f64::from(seed >> 8) / f64::from(1_u32 << 24) - 0.5) as f32 * 0.5
+    });
+    let (mut side, mut middle) = (0.0, 0.0);
+    // Both sides repeat by now, their 200 ms well past.
+    for (l, r) in left.iter().zip(&right).skip(60 * FRAMES as usize) {
+        side += f64::from(l - r).powi(2);
+        middle += f64::from(l + r).powi(2);
+    }
+    10.0 * (side / middle).log10()
+}
+
+/// What a delay taken over from another maker counts on.
+#[test]
+fn the_right_side_played_late_is_wide_and_played_with_the_left_it_is_not() {
+    let wide = side_over_middle(8.0);
+    assert!(wide.abs() < 1.5, "8 ms late: {wide:.1} dB");
+    let together = side_over_middle(0.0);
+    assert!(together < -60.0, "both together: {together:.1} dB");
+}
+
+/// How late the right side is stays the same from repeat to repeat: it's
+/// added to what is heard, not to what goes round.
+#[test]
+fn the_right_side_is_as_late_at_the_fifth_repeat_as_at_the_first() {
+    let late_by = |right: f64, late: f64| -> Vec<f64> {
+        let mut first = true;
+        let out = repeats(right, late, 0.7, 210, || f32::from(std::mem::take(&mut first)));
+        let loudest = |side: &[f32], from: usize| {
+            let part = side[from..from + 9_600].iter().enumerate();
+            part.max_by(|a, b| a.1.abs().total_cmp(&b.1.abs())).unwrap().0 as f64
+        };
+        // Each repeat with 100 ms on either side of it.
+        (1..=5)
+            .map(|n| n * 9_600 - 4_800)
+            .map(|from| (loudest(&out[1], from) - loudest(&out[0], from)) / 48.0)
+            .collect()
+    };
+    for late in [0.0, 8.0, 20.0] {
+        for (n, by) in late_by(200.0, late).into_iter().enumerate() {
+            assert!((by - late).abs() < 0.2, "{late} ms late, repeat {}: {by:.2} ms", n + 1);
+        }
+    }
+    // A shorter loop on the right runs ahead of the left further each time.
+    let drift = late_by(192.0, 8.0);
+    assert!((drift[0]).abs() < 0.2 && (drift[4] + 32.0).abs() < 0.5, "{drift:?}");
+}
+
 #[test]
 fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
     let (controller, _) = Delay::new(RATE, FRAMES);

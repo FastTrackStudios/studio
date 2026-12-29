@@ -97,6 +97,7 @@ bass-enhancer-engine = { path = "features/dsp/bass-enhancer/bass-enhancer-engine
 bass-enhancer-view = { path = "features/dsp/bass-enhancer/bass-enhancer-view" }
 benchmark-scenarios = { path = "features/engine/benchmark/benchmark-scenarios" }
 block-faces = { path = "features/ui/kit/block-faces" }
+card-canvas = { path = "features/ui/kit/card-canvas" }
 carrier = { path = "features/session/carriers/carrier" }
 carrier-conformance = { path = "features/session/carriers/carrier-conformance" }
 carrier-fake = { path = "features/session/carriers/carrier-fake" }
@@ -392,6 +393,7 @@ midi-selection = { path = "features/items/midi/midi-selection" }
 midi-sync = { path = "features/session/transport-link/midi-sync" }
 mix-snapshot = { path = "features/project/mix-snapshots/mix-snapshot" }
 mix-variants = { path = "features/project/mix-snapshots/mix-variants" }
+mix-wave = { path = "features/project/transport/mix-wave" }
 mixer = { path = "features/project/mixer/mixer" }
 mixer-canvas = { path = "features/project/mixer/mixer-canvas" }
 mixer-store = { path = "features/project/mixer/mixer-store" }
@@ -912,8 +914,9 @@ anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "77dc
 # vendored copy (vendor/accesskit_unix/FTS-PATCH.md there).
 accesskit_unix = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "77dc40520c19cdce4a3b3924e72b7557730b65e9" }
 # Vendor branch fix/frame-grab-per-device: the frame grab (a shot is the
-# presented frame) plus a rasterizer per window device, on fts/shared-encodings.
-anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", rev = "1fde79cb93748f9f3a2f5329a6069cd4c4d868e4" }
+# presented frame) plus a rasterizer per window device, on fts/shared-encodings;
+# and a layer that is all post pass skips vello (perf/nothing-painted-nothing-rendered).
+anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", rev = "b387c5e4d4cd3b45f8022795349365ccc0a48fc4" }
 anyrender_vello_hybrid = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 # Branch `fix/uikit-return-key`: the on-screen keyboard's Return is Enter, and a
 # hardware keyboard's keys are key events.
@@ -933,9 +936,12 @@ anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "77dc
 [patch."https://github.com/FastTrackStudios/vendor"]
 # Branch `feat/live-input`: `handle_ui_event_in_runtime`, the mouse's events
 # given to the live window's document from inside its runtime (`session point`).
-dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "8ab5beeb993a7c58106a95fe9e80ec7ddacc49fe" }
+# On it `fix/change-events`: a field left with other words in it, and Enter in
+# one, tell the page (`onchange`), and `fix/buttons-click-as-in-a-browser`: a
+# press that slips is still one, and a control switched off gets none.
+dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "bea2293dbede6f00ffbf6dc1dbe6f27d94489894" }
 
 [patch."https://github.com/DioxusLabs/dioxus"]
 dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
-dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "8ab5beeb993a7c58106a95fe9e80ec7ddacc49fe" }
+dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "bea2293dbede6f00ffbf6dc1dbe6f27d94489894" }
 dioxus-vdom = { git = "https://github.com/FastTrackStudios/vendor", rev = "ab4fbe366ecc0a7c78df847f8b320e0216a77616" }

@@ -16,15 +16,24 @@ use crate::status_icons::{AudioChange, Reading};
 #[derive(Clone)]
 struct Asked(Rc<RefCell<Vec<AudioChange>>>);
 
+/// The output and the input that are open.
+#[derive(Clone, Copy, Default)]
+struct Open(Option<&'static str>, Option<&'static str>);
+
 #[component]
 fn Page() -> Element {
     let asked = use_context::<Asked>();
-    let read = use_callback(|()| Reading {
+    let open = try_consume_context::<Open>().unwrap_or_default();
+    let read = use_callback(move |()| Reading {
         device: "null".into(),
         rate: Some(48_000),
         block: Some(256),
-        outputs: vec!["Speakers".into(), "Headphones".into()],
-        inputs: vec![("Microphone".into(), false)],
+        outputs: ["System default", "Speakers", "Headphones"]
+            .map(|name| (name.into(), Some(name) == open.0))
+            .to_vec(),
+        inputs: ["System default", "Microphone"]
+            .map(|name| (name.into(), Some(name) == open.1))
+            .to_vec(),
         ..Reading::default()
     });
     let view = View {
@@ -280,4 +289,28 @@ fn a_sample_rate_is_picked_from_its_list() {
     press(&mut window, "[data-settings-pick=rate-44100]", 200.);
     assert!(window.find("[data-settings-pick=rate-44100]").is_none(), "shut");
     assert_eq!(*asked.0.borrow(), [AudioChange::Rate(44_100)]);
+}
+
+/// Each field says the device that's open, as its list names it: nothing is
+/// guessed from what was chosen (the interface may be off).
+#[test]
+fn a_device_field_says_the_one_that_is_open() {
+    for (open, said) in [
+        (Open(Some("System default"), Some("Microphone")), ["System default", "Microphone"]),
+        (Open(Some("Headphones"), Some("System default")), ["Headphones", "System default"]),
+        (Open(None, None), ["None", "None"]),
+    ] {
+        let vdom = VirtualDom::new(Page)
+            .with_root_context(Asked(Rc::default()))
+            .with_root_context(open);
+        let mut window = headless_window::Headless::new(vdom, (900, 1300), 0.);
+        window.settle(16.);
+        let tree = window.tree();
+        let fields = ["output", "input"].map(|field| {
+            let words = format!("[data-settings-device={field}] span");
+            let at = headless_window::find_matching(&tree, &words, None).expect("its field");
+            tree.elements[at].text.clone()
+        });
+        assert_eq!(fields, said);
+    }
 }

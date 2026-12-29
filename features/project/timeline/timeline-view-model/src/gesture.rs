@@ -162,7 +162,7 @@ pub struct NewTrack {
 
 /// A double-click on the track panel's empty space, below the last track:
 /// a new track at the end, named by its number ("Track 4", or the next no
-/// track has), with the next id after the highest in the project (REAPER's
+/// track has), with the next id no track or kept mix has (REAPER's
 /// `MM_CTX_TCP_DBLCLK` on empty space: insert a track).
 pub fn add_track(project: &project::ProjectState) -> NewTrack {
     let track = next_track(project);
@@ -213,12 +213,11 @@ pub fn add_track_under(project: &project::ProjectState, folded: &[TrackId], sele
 /// named by.
 fn next_track(project: &project::ProjectState) -> track::Track {
     let tracks = project.tracks.all();
-    let id = tracks.iter().map(|track| track.id.0).max().unwrap_or(0) + 1;
     let name = (tracks.len() + 1..)
         .map(|number| format!("Track {number}"))
         .find(|name| tracks.iter().all(|track| track.name != *name))
         .expect("some number is free");
-    track::Track::new(TrackId(id), name)
+    track::Track::new(project.next_track(), name)
 }
 
 /// A track's name being typed in the track panel (view state, this

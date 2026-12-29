@@ -485,7 +485,11 @@ impl HostedProcessor {
             latency: 0,
             channels: AudioPortBufferType::f32_output_only(port.iter_mut().map(|buffer| &mut buffer[span.clone()])),
         }));
-        started.access_shared_handler(|shared| shared.notices.flush.store(false, Ordering::Release));
+        started.access_shared_handler(|shared| {
+            if shared.notices.flush.swap(false, Ordering::AcqRel) {
+                shared.notices.flushed.fetch_add(1, Ordering::Release);
+            }
+        });
         let ran = started.process(
             &input_buffers,
             &mut output_buffers,
@@ -598,7 +602,29 @@ impl Processor for HostedProcessor {
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         mark_audio_thread();
-        let Some(active) = self.link.parked.take() else { return };
+        let Some(active) = self.link.parked.take() else {
+            // A stopped editor flush met the first block. Never wait for
+            // the main thread, and keep the dry signal on every main pair.
+            self.link.dropped.fetch_add(1, Ordering::Relaxed);
+            let pairs = self
+                .inputs
+                .0
+                .into_iter()
+                .zip([0])
+                .chain(self.main_pairs_in.iter().copied().zip(self.main_pairs_out.iter().copied()));
+            for (from, to) in pairs {
+                if let (Some(input), Some(output)) = (inputs.get::<Audio>(from), outputs.get_mut::<Audio>(to)) {
+                    for ch in 0..output.channels() {
+                        let samples = output.channel_mut(ch);
+                        let frames = samples.len().min(block.frames as usize);
+                        if input.channels() > 0 {
+                            samples[..frames].copy_from_slice(&input.channel(ch.min(input.channels() - 1))[..frames]);
+                        }
+                    }
+                }
+            }
+            return;
+        };
         self.audio = Some(active);
         self.process_exclusive(block, inputs, outputs);
         self.link.parked.store(self.audio.take());

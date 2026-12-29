@@ -3899,3 +3899,75 @@ fn cuts_between_removals_keep_rides_and_refuse_in_order() {
         actions.pop();
     }
 }
+
+#[test]
+fn a_snapshot_reserves_the_numbers_of_tracks_and_sends_removed_since() {
+    let song = full();
+    let last = song.tracks.all().iter().map(|track| track.id).max().unwrap();
+    assert!(song.snapshots.get(mix_snapshot::SnapshotId(1)).unwrap().strips.contains_key(&last));
+    let without = song.apply(&TrackAction::RemoveTrack { id: last }.into()).unwrap();
+    assert_ne!(without.next_track(), last);
+    assert_ne!(without.next_send(), SendId(1));
+}
+
+#[test]
+fn recalling_only_automation_follows_remade_sends_and_keeps_new_ones() {
+    use automation::{AutomationAction, Envelope};
+    use mix_snapshot::{Category, SnapshotAction as S, SnapshotId};
+    let send = |id| {
+        RoutingAction::AddSend {
+            send: Send::to_track(SendId(id), TrackId(1), TrackId(2)).beside(),
+        }
+        .into()
+    };
+    let ride = |id, value| {
+        let mut envelope = Envelope::new(EnvelopeId(id), Target::SendVolume(SendId(id)));
+        envelope.points = vec![Point::new(0., value)];
+        AutomationAction::AddEnvelope { envelope }.into()
+    };
+    let id = SnapshotId(1);
+    let only = Some([Category::Automation].into());
+    let take = |only| {
+        S::TakeSnapshot {
+            id,
+            name: "First".into(),
+            scope: None,
+            only,
+            parent: None,
+        }
+        .into()
+    };
+    let recall = S::RecallSnapshot {
+        id,
+        scope: None,
+        only: only.clone(),
+    }
+    .into();
+    let remade = song()
+        .apply_all(&[
+            send(1),
+            ride(1, 0.25),
+            take(None),
+            RoutingAction::RemoveSend { id: SendId(1) }.into(),
+            send(2),
+            ride(2, 0.8),
+            recall,
+        ])
+        .unwrap();
+    let value = |song: &ProjectState| song.automation.on(&Target::SendVolume(SendId(2)).into()).unwrap().value_at(0.);
+    assert_eq!(value(&remade), Some(0.25));
+    let added = song()
+        .apply_all(&[
+            take(only),
+            send(2),
+            ride(2, 0.8),
+            S::RecallSnapshot {
+                id,
+                scope: None,
+                only: None,
+            }
+            .into(),
+        ])
+        .unwrap();
+    assert_eq!(value(&added), Some(0.8));
+}
