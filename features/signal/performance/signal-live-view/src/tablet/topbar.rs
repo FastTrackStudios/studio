@@ -9,6 +9,7 @@
 //! upright) keeps the details, when shown, to what is wrong.
 //! The old "Start audio" badge is here as "Load rig", while the app has no rig
 //! playing ([`RigHere`]).
+//! Undo and Redo are before Save, where there's room for them.
 //! Cut: the practice player, Panic, Mute, the CPU chip (this engine reports
 //! no DSP load to the screen).
 
@@ -86,6 +87,9 @@ pub fn TopBar(
                 if !narrow || xruns > 0 {
                     span { style: "align-self: center; {label} color: {pick(health.ok(), INK_3, VOID)};", "{xruns} xruns" }
                 }
+            }
+            if !narrow {
+                UndoRedo {}
             }
             if rig.can_save() {
                 {
@@ -221,6 +225,37 @@ fn ViewMenu(prefs: ViewPrefs, has_strip: bool, program: bool, on_prefs: EventHan
                 menu::open_menu(host, x, at.y + 18.0, view_items(prefs, has_strip, program), EventHandler::new(move |picked: menu::Picked| on_prefs.call(view_picked(prefs, &picked.id))));
             },
             "⋯"
+        }
+    }
+}
+
+/// Undo and Redo of what's edited on the rig, dim with nothing to go back
+/// to. A narrow bar leaves them to the keys.
+#[component]
+fn UndoRedo() -> Element {
+    let rig = use_context::<Rig>();
+    let (can_undo, can_redo) = rig.can_undo_redo();
+    let redo = rig.clone();
+    rsx! {
+        HistoryButton { name: "Undo", hint: super::with_keys("Undo", super::keys::Command::Undo), on: can_undo, path: "M6 2.5 2.5 6 6 9.5M2.5 6h7a4 4 0 0 1 0 8H6", onpress: move |()| { rig.undo(); } }
+        HistoryButton { name: "Redo", hint: super::with_keys("Redo", super::keys::Command::Redo), on: can_redo, path: "M10 2.5 13.5 6 10 9.5M13.5 6h-7a4 4 0 0 0 0 8H10", onpress: move |()| { redo.redo(); } }
+    }
+}
+
+#[component]
+fn HistoryButton(name: &'static str, hint: String, on: bool, path: &'static str, onpress: EventHandler<()>) -> Element {
+    let ink = pick(on, INK_2, RULE_STRONG);
+    rsx! {
+        button {
+            "data-signal-history": "{name}",
+            "aria-label": "{name}",
+            title: "{hint}",
+            disabled: !on,
+            style: "align-self: stretch; min-width: 40px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border: none; background: {CLEAR}; cursor: pointer;",
+            onclick: move |_| onpress.call(()),
+            svg { key: "{ink}", width: "16", height: "16", view_box: "0 0 16 16",
+                path { d: path, fill: "none", stroke: ink, stroke_width: "1.5", stroke_linecap: "round", stroke_linejoin: "round" }
+            }
         }
     }
 }
