@@ -496,7 +496,6 @@ pub fn newer(snapshot: &Snapshot, roots: Option<&BTreeSet<TrackId>>, only: Optio
                 let way_out = is_way_out(send, mix.routing.sends(), !mix.routing.parent_send(send.from));
                 match stands(send, &wanted, &again, mix) {
                     Stands::Kept | Stands::InPlaceOf(_) => false,
-                    Stands::Rerouted => to_newer && way_out,
                     Stands::Since => to_newer || !way_out,
                 }
             })
@@ -567,8 +566,6 @@ fn same_key(a: &Send, b: &Send) -> bool {
 enum Stands {
     /// One it has, by its number or made again.
     Kept,
-    /// One it has, going another way since.
-    Rerouted,
     /// Another source where this one keyed an effect.
     InPlaceOf(SendId),
     /// None it has.
@@ -582,15 +579,10 @@ fn stands(send: &Send, wanted: &[&Send], again: &BTreeMap<SendId, SendId>, mix: 
         return Stands::Kept;
     }
     let there = |want: &Send| again.contains_key(&want.id) || mix.routing.send(want.id).is_some_and(|is| same_way(is, want));
-    let gone: Vec<&Send> = wanted
+    // A deleted send's number can be reused by an unrelated parallel send.
+    let keyed = wanted
         .iter()
-        .copied()
-        .filter(|want| !there(want) && comes_back(want, mix))
-        .collect();
-    if gone.iter().any(|want| want.id == send.id) {
-        return Stands::Rerouted;
-    }
-    let keyed = gone.iter().find(|want| same_key(want, send));
+        .find(|want| same_key(want, send) && !there(want) && comes_back(want, mix));
     keyed.map_or(Stands::Since, |want| Stands::InPlaceOf(want.id))
 }
 
