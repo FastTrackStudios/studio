@@ -8,7 +8,7 @@ use crate::{
     controls::{DIM, FAINT, Grip, Hands, Knob, Letter, Pill, SOLOED, Sign, Slider, Strengths, TEXT},
     drums::Place,
     edit::{self, CHOSEN, Dial},
-    kit::Browsing,
+    held::Browsing,
     stage::Letters,
 };
 
@@ -268,10 +268,4 @@ pub(crate) fn next_of(source: &Source, articulations: &[Articulation]) -> Source
             ..Source::default()
         },
     }
-}
-
-/// The layer shown of `part`: the chosen one, else its last.
-pub(crate) fn shown_layer(part: &Part, chosen: Option<LayerId>) -> Option<LayerId> {
-    let there = chosen.filter(|chosen| part.layers.iter().any(|layer| layer.id == *chosen));
-    there.or_else(|| part.layers.last().map(|layer| layer.id))
 }

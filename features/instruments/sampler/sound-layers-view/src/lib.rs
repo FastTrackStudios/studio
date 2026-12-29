@@ -15,6 +15,7 @@ mod colour;
 mod controls;
 mod drums;
 mod edit;
+mod held;
 mod kit;
 mod panel;
 mod sounds;
@@ -27,26 +28,47 @@ use std::{future::Future, pin::Pin, rc::Rc};
 use dioxus::prelude::*;
 use face::{FaceProps, ProcessorFaces};
 use face_form::FormFactor;
-use sound_layers::{Articulation, Sound};
+use sound_layers::{Action, Articulation, Sound};
 
 /// Something that takes a while, told when it's there.
 pub type Later<T> = Pin<Box<dyn Future<Output = T>>>;
 
+/// A kit that is played by hand: its block, and the block's state as the song
+/// has it. An edit made just before may still be on its way to where the song
+/// is heard; there, this says which one was meant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Played<'a> {
+    pub block: &'a str,
+    pub state: &'a str,
+}
+
 /// What the kit's screen asks of the app it is in.
 pub trait Host {
-    /// The drum sounds on this computer.
-    fn sounds(&self) -> Later<Vec<Sound>>;
+    /// The drum sounds where the song is heard, or why they can't be told.
+    fn sounds(&self) -> Later<Result<Vec<Sound>, String>>;
     /// What the sound pack `pack` can play, or why it can't be read.
     fn articulations(&self, pack: String) -> Later<Result<Vec<Articulation>, String>>;
-    /// Strike `key` of the kit in `block`, `velocity` hard. It is heard
-    /// where the song is heard, and nowhere else.
-    fn strike(&self, block: &str, key: u8, velocity: u8);
-    /// Play the kit in `block` as `state` has it, which isn't in the song
-    /// yet: a knob is being turned.
-    fn hear(&self, block: &str, state: String);
+    /// Strike `key` of `kit`, `velocity` hard. It is heard where the song is
+    /// heard, and nowhere else.
+    fn strike(&self, kit: Played<'_>, key: u8, velocity: u8);
+    /// Play `kit` as it is after `turned`, which isn't in the song yet: a
+    /// knob is being turned.
+    fn hear(&self, kit: Played<'_>, turned: &Action);
     /// The next key is the window's: what was clicked may be gone, and
     /// without this the keys go nowhere until the next click.
-    fn give_keys_back(&self);
+    fn give_keys_back(&self) {}
+    /// Where the song is heard, as it is said to a person.
+    fn place(&self) -> String {
+        "this computer".to_owned()
+    }
+}
+
+/// `state`, a block's, after `turned`: what [`Host::hear`] is to play. None
+/// where it holds no kit, or the kit can't become that.
+#[must_use]
+pub fn turned(state: &str, turned: &Action) -> Option<String> {
+    let kit = edit::read(Some(state)).ok()?;
+    kit.apply(turned).ok().map(|kit| edit::write(&kit))
 }
 
 /// The [`Host`] of the kit's screen, as a context.

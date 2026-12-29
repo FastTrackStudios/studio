@@ -9,7 +9,7 @@ use sound_layers::{Articulation, LayerId, Part, PartId, Sound};
 use crate::{
     controls::{DIM, Pill, Sign, TEXT},
     drums, edit,
-    kit::Browsing,
+    held::Browsing,
 };
 
 /// The sounds there are to choose from, and what is done with one.

@@ -5,13 +5,13 @@ use dioxus::prelude::*;
 
 /// Words, and the box they belong to: left, top, width and height, px from
 /// the surface's corner.
-pub type ToldWords = (String, [f64; 4]);
+pub(super) type Words = (String, [f64; 4]);
 
 /// The words, for the window's tips. They read them of a surface marked
 /// `data-tips` in this, its child: a leaf, so a pointer going over many
 /// things renders this and nothing else.
 #[component]
-pub fn Told(words: ReadSignal<Option<ToldWords>>) -> Element {
+pub(super) fn Told(words: ReadSignal<Option<Words>>) -> Element {
     let words = words.read();
     let Some((says, [x, y, w, h])) = words.as_ref() else {
         return rsx! {};

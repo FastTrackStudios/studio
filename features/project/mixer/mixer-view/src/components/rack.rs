@@ -253,7 +253,7 @@ pub(super) fn InsertRack(
     let missing = host.map(|h| h.unavailable.read().clone()).unwrap_or_default();
     // What the row under the pointer says ([`spot_says`]), and its box;
     // nothing once it's pressed, until the pointer has left it.
-    let mut tip = use_signal(|| None::<components::ToldWords>);
+    let mut tip = use_signal(|| None::<super::told::Words>);
     let mut pressed = use_signal(|| None::<Spot>);
     let rack_tip = rack.clone();
     let mut say = move |x: f64, y: f64| {
@@ -443,7 +443,7 @@ pub(super) fn InsertRack(
                                 held.set(None);
                             }
                         },
-                        components::Told { words: tip }
+                        super::told::Told { words: tip }
                     }
                     // An insert's own controls, under its row: over the
                     // surface, since their presses are theirs.

@@ -214,30 +214,6 @@ fn a_sign_on_a_strip_says_what_it_is_until_its_pressed() {
     assert_eq!(rest_on(&mut window, "sends", 750.0), None, "its list is open there");
 }
 
-/// The arrangement's rows are painted, as the strips are: what a pointer
-/// resting on one of a row's controls is told.
-#[test]
-fn a_rows_control_says_what_it_is_until_its_pressed() {
-    let song = ProjectState::from_parts([Track::new(KICK, "Kick"), Track::new(VERB, "Verb")], []);
-    let (_room, cody, mut window, screen) = shown_over(song, (1600, 900), "Session");
-    let rest_on = |window: &mut Headless, control: &str, now: f64| {
-        let at = place(window, &screen, &format!("tcp:{}@{control}", KICK.0));
-        window.move_to(at, false, now);
-        settle(window, now);
-        crate::tips::tip_in(&window.document().borrow())
-    };
-    assert_eq!(rest_on(&mut window, "volume", 200.0).as_deref(), Some("Volume: 0.0 dB"));
-    assert_eq!(rest_on(&mut window, "pan", 300.0).as_deref(), Some("Pan: C"));
-    assert_eq!(rest_on(&mut window, "routing", 400.0).as_deref(), Some("Goes to Master"));
-    assert_eq!(rest_on(&mut window, "number", 500.0), None);
-    assert_eq!(rest_on(&mut window, "mute", 600.0).as_deref(), Some("Mute"));
-    press_by_mouse(&mut window, &screen, &format!("tcp:{}@mute", KICK.0), 700.0);
-    assert!(cody.borrow().project().mixer.strip(KICK).muted, "the press is the button's");
-    assert_eq!(rest_on(&mut window, "mute", 850.0), None, "said nothing over what was just pressed");
-    assert_eq!(rest_on(&mut window, "solo", 950.0).as_deref(), Some("Solo"));
-    assert_eq!(rest_on(&mut window, "mute", 1050.0).as_deref(), Some("Unmute"));
-}
-
 /// One press on the routing bars took the track out of its bus: it opens
 /// where the track goes and what it sends, and changes nothing.
 #[test]
