@@ -14,7 +14,7 @@ pub(crate) use modulation::WahMode;
 
 /// LP, BP, HP mix weights for `mode` (the DSP's side of the contract's
 /// [`WahMode`]).
-const fn mix_weights(mode: WahMode) -> (f64, f64, f64) {
+pub(crate) const fn mix_weights(mode: WahMode) -> (f64, f64, f64) {
     match mode {
         WahMode::Classic => (0.2, 0.8, 0.0),
         WahMode::Mutron => (0.0, 1.0, 0.0),
@@ -86,21 +86,36 @@ impl WahFilter {
         self.set_freq(self.current_freq);
     }
 
+    /// The frequency `position` (0..1) puts the filter at, Hz.
+    ///
+    /// Exponential (base 7.0), for a perceptually uniform sweep.
+    #[must_use]
+    pub fn frequency(position: f64) -> f64 {
+        let position = position.clamp(0.0, 1.0);
+        (Self::MIN_FREQ + Self::MAX_FREQ * (Self::FREQ_BASE.powf(position) - 1.0) / Self::FREQ_BASE).clamp(Self::MIN_FREQ, Self::MAX_FREQ)
+    }
+
+    /// The SVF's two coefficients at `freq` Hz and resonance `q`:
+    /// f = 2·sin(π·fc/fs), held where it's stable, and 1/Q (per rkrlv2's
+    /// `HiQ` mode).
+    pub(crate) fn coefficients(freq: f64, q: f64, sample_rate: f64) -> (f64, f64) {
+        (
+            (2.0 * (PI * freq / sample_rate).sin()).clamp(0.0, 0.95),
+            (1.0 / q.max(0.5)).clamp(0.01, 1.99),
+        )
+    }
+
     /// Set the filter cutoff frequency directly.
     pub fn set_freq(&mut self, freq: f64) {
         self.current_freq = freq.clamp(Self::MIN_FREQ, Self::MAX_FREQ);
-        // Chamberlin SVF coefficient: f = 2 * sin(pi * fc / fs)
-        self.f_coeff = (2.0 * (PI * self.current_freq / self.sample_rate).sin()).clamp(0.0, 0.95); // stability clamp
-        self.update_q(self.q);
+        (self.f_coeff, self.q_coeff) = Self::coefficients(self.current_freq, self.q, self.sample_rate);
     }
 
     /// Set cutoff from a normalized position (0..1).
     ///
-    /// Uses exponential mapping (base 7.0) for perceptually uniform sweep.
+    /// Where that is: [`Self::frequency`].
     pub fn set_position(&mut self, pos: f64) {
-        let pos = pos.clamp(0.0, 1.0);
-        let freq = Self::MIN_FREQ + Self::MAX_FREQ * (Self::FREQ_BASE.powf(pos) - 1.0) / Self::FREQ_BASE;
-        self.set_freq(freq);
+        self.set_freq(Self::frequency(pos));
     }
 
     /// Set position with variable Q tracking.
@@ -114,13 +129,8 @@ impl WahFilter {
             // Q varies inversely with envelope: louder = less resonant
             let q_scale = 2.0f64.mul_add(1.0 - env_level, 1.0).exp2();
             let varied_q = self.q.mul_add(1.0 - self.variq, q_scale * self.variq);
-            self.update_q(varied_q);
+            (_, self.q_coeff) = Self::coefficients(self.current_freq, varied_q, self.sample_rate);
         }
-    }
-
-    fn update_q(&mut self, q: f64) {
-        // HiQ mode: direct inverse for better sound (per rkrlv2)
-        self.q_coeff = (1.0 / q.max(0.5)).clamp(0.01, 1.99);
     }
 
     /// Process one sample through the cascaded SVF.
