@@ -18,7 +18,7 @@ use time::SampleRate;
 use transport::TransportAction;
 use view_shell::Source as _;
 
-use super::SongThere;
+use super::{Keeps, SongThere};
 use crate::library::SongRead;
 
 /// The signals it sets.
@@ -68,6 +68,9 @@ struct Seen {
     opening: Option<String>,
     closely: bool,
     song: Option<Taken>,
+    keeps: Keeps,
+    /// The song that isn't open there any more, until it is here again.
+    closed: Option<(u64, String)>,
 }
 
 /// The song there, taken part in.
@@ -75,6 +78,7 @@ struct Taken {
     there: SongThere,
     /// Which it is, there.
     project: Option<(u64, String)>,
+    began_ms: f64,
     /// All of it has been here, once.
     whole: bool,
     /// The version its chart was read at, and when the song last changed.
@@ -92,6 +96,10 @@ const LIKELY: u32 = 48_000;
 const MOST_ASKED: usize = 4;
 /// A chart is read again once the song has rested this long.
 const RESTS_MS: f64 = 700.0;
+/// A computer that's being started is waited for this long.
+const STARTS_WITHIN_MS: f64 = 60_000.0;
+/// A song that's said to have nothing in it is believed after this long.
+const EMPTY_FOR_MS: f64 = 5_000.0;
 /// How often the list and the line are looked at.
 const LOOKS_MS: f64 = 250.0;
 /// The computer whose song was open when the page went away.
@@ -144,6 +152,10 @@ impl Sitting {
             spawn_forever(async move {
                 if again.look(&key).await.is_ok() {
                     let done = again.enter(None).await;
+                    if done.is_err() {
+                        // Not at every load: its songs are listed.
+                        remember(None);
+                    }
                     again.say(done);
                 }
             });
@@ -295,7 +307,8 @@ impl Sitting {
             };
             project.map_or_else(|| now.open.project.clone().map(|(_, name)| name), |(id, _)| named(id))
         };
-        at.now.borrow_mut().opening = Some(named.unwrap_or_else(|| at.name.clone()));
+        // Come back to, before that computer has said which it is.
+        at.now.borrow_mut().opening = Some(named.unwrap_or_else(|| "the song there".to_owned()));
         self.tell();
         let entered = self.entered(&at, project).await;
         at.now.borrow_mut().opening = None;
@@ -308,11 +321,17 @@ impl Sitting {
     async fn entered(&self, at: &Rc<Computer>, project: Option<(u64, bool)>) -> Result<(), String> {
         let before = at.now.borrow().open.project.clone();
         let open = match project {
-            Some((project, copy)) => at.visit.open(project, copy).await?,
+            Some((project, copy)) => opened_there(&at.visit, project, copy).await?,
             // What it has open is among the first things it says.
             None => {
                 let until = crate::show::now_ms() + 5_000.0;
-                while at.now.borrow().open.project.is_none() && crate::show::now_ms() < until {
+                // Not waited for once it has said that none is.
+                let may_come = || {
+                    let now = at.now.borrow();
+                    let told = now.was_up && now.keeps == Keeps::Up && now.open.opening.is_none();
+                    now.open.project.is_none() && !told
+                };
+                while may_come() && crate::show::now_ms() < until {
                     after(Duration::from_millis(50)).await;
                 }
                 at.now.borrow().open.clone()
@@ -362,7 +381,9 @@ impl Sitting {
     /// An empty copy of what's open there, to be filled from its session.
     fn take_part(&self, at: &Computer, open: &Open) {
         let mut now = at.now.borrow_mut();
-        if now.song.as_ref().is_some_and(|song| song.project == open.project) {
+        let stays = now.keeps != Keeps::Not && now.song.as_ref().is_some_and(|song| song.project == open.project);
+        now.keeps = Keeps::Up;
+        if stays {
             return;
         }
         let me = self.here.number().unwrap_or_default();
@@ -392,6 +413,7 @@ impl Sitting {
                 opened: self.opened.get(),
             },
             project: open.project.clone(),
+            began_ms: crate::show::now_ms(),
             whole: false,
             read: None,
             changed: (0, 0.0),
@@ -422,17 +444,28 @@ impl Sitting {
             match heard {
                 Heard::Up => {
                     now.was_up = true;
+                    now.keeps = now.keeps.line(true, crate::show::now_ms());
                     if let Some(song) = &now.song {
                         song.there.song.borrow_mut().line_is_new();
                     }
                 }
-                Heard::Down => {}
+                Heard::Down => now.keeps = now.keeps.line(false, crate::show::now_ms()),
                 Heard::News(News::Open(open)) => {
-                    let another = now.song.as_ref().is_some_and(|song| song.project != open.project);
+                    let was = now.song.as_ref().and_then(|song| song.project.clone());
+                    let another = now.song.is_some() && (was != open.project || now.keeps == Keeps::Not);
                     now.open = open.clone();
-                    drop(now);
-                    if another && open.project.is_some() {
-                        self.take_part(at, &open);
+                    if open.project.is_some() {
+                        drop(now);
+                        if another {
+                            self.take_part(at, &open);
+                        }
+                        at.now.borrow_mut().keeps = Keeps::Up;
+                    } else if now.keeps != Keeps::Not {
+                        now.keeps = Keeps::said(false, was.is_some());
+                        drop(now);
+                        if was.is_some() {
+                            self.closed(at, was);
+                        }
                     }
                 }
                 Heard::News(news) => {
@@ -447,12 +480,35 @@ impl Sitting {
         }
     }
 
+    /// The song isn't open there any more: it stays here as it was, for
+    /// whoever is at it to ask for again. What never got there is said to be
+    /// gone.
+    fn closed(&self, at: &Computer, was: Option<(u64, String)>) {
+        let mut now = at.now.borrow_mut();
+        now.closed = was;
+        let mut unheard = false;
+        if let Some(taken) = &mut now.song {
+            unheard = taken.there.song.borrow().is_unheard();
+            if std::mem::take(&mut taken.awake) {
+                at.visit.stay_awake(false);
+            }
+        }
+        drop(now);
+        if unheard {
+            self.say(Err(lost_changes(&at.name)));
+        }
+        self.tell();
+    }
+
     /// That computer opened the song anew (it was started again), or doesn't
     /// take this page's copy for it: a new one is fetched. What was changed
     /// here and never got there is said to be gone, for a page has nowhere to
     /// keep it.
     fn begin_again(&self, at: &Computer) {
         let mut now = at.now.borrow_mut();
+        if !now.keeps.is_up(crate::show::now_ms()) {
+            return;
+        }
         let unheard = match &now.song {
             Some(taken) if taken.there.song.borrow().is_over() => taken.there.song.borrow().is_unheard(),
             _ => return,
@@ -461,10 +517,7 @@ impl Sitting {
         let open = now.open.clone();
         drop(now);
         if unheard {
-            self.say(Err(format!(
-                "the last changes made here didn't get into the song on {}: look them over and make them again",
-                at.name
-            )));
+            self.say(Err(lost_changes(&at.name)));
         }
         if open.project.is_some() {
             self.take_part(at, &open);
@@ -474,8 +527,14 @@ impl Sitting {
     /// The song kept up with, and shown once all of it is here.
     fn keep(&self, at: &Computer, now_ms: f64) {
         let mut now = at.now.borrow_mut();
-        let holds = now.open.holds;
+        if !now.keeps.is_up(now_ms) {
+            return;
+        }
+        let said = (now.open.project.clone(), now.open.holds);
+        let mut still_opening = now.open.opening.is_some();
         let Some(taken) = &mut now.song else { return };
+        // Opened by hand there, it's named before it's read.
+        still_opening |= said.1 == (0, 0) && now_ms - taken.began_ms < EMPTY_FOR_MS;
         let (version, held, title, plays) = {
             let mut song = taken.there.song.borrow_mut();
             song.tick(now_ms);
@@ -491,7 +550,8 @@ impl Sitting {
             taken.changed = (version, now_ms);
         }
         if !taken.whole {
-            if held != holds {
+            // What it last said may still be of the song before, or of none.
+            if still_opening || (&taken.project, held) != (&said.0, said.1) {
                 return;
             }
             taken.whole = true;
@@ -507,6 +567,7 @@ impl Sitting {
             };
             let project = taken.there.song.borrow().project().clone();
             let there = taken.there.clone();
+            now.closed = None;
             drop(now);
             let mut read = self.signals.read;
             read.set(Some(Rc::new(launcher_home::read_project(sheet, project))));
@@ -566,6 +627,34 @@ fn ask_what_they_look_like(visit: &Rc<Visit>, song: &Taken) {
     }
 }
 
+/// Have `project` opened there. The line may go before it answers, for that
+/// computer is being started: it's asked again once the line is back. A copy
+/// isn't, for it may have been made.
+async fn opened_there(visit: &Visit, project: u64, copy: bool) -> Result<Open, String> {
+    let until = crate::show::now_ms() + STARTS_WITHIN_MS;
+    loop {
+        let why = match visit.open(project, copy).await {
+            Ok(open) => return Ok(open),
+            Err(why) => why,
+        };
+        // That the line went is known a moment later.
+        after(Duration::from_millis(300)).await;
+        if copy || visit.way() != Desk::Trying {
+            return Err(why);
+        }
+        while visit.way() == Desk::Trying {
+            if crate::show::now_ms() > until {
+                return Err(why);
+            }
+            after(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+fn lost_changes(computer: &str) -> String {
+    format!("the last changes made here didn't get into the song on {computer}: look them over and make them again")
+}
+
 impl Computer {
     fn shown(&self) -> There {
         let now = self.now.borrow();
@@ -582,9 +671,14 @@ impl Computer {
             },
             open_id: now.open.project.as_ref().map(|(id, _)| *id),
             open: now.open.project.clone().map(|(_, name)| name),
-            opening: now.opening.clone().or_else(|| now.open.opening.clone()),
+            opening: now.opening.clone().or_else(|| now.open.opening.clone()).or_else(|| {
+                // Open again there: on its way here.
+                now.closed.as_ref()?;
+                now.open.project.clone().map(|(_, name)| name)
+            }),
+            closed: now.closed.clone(),
             projects: now.projects.clone(),
-            inside: now.song.as_ref().is_some_and(|song| song.whole),
+            inside: now.closed.is_some() || now.song.as_ref().is_some_and(|song| song.whole),
             closely: now.closely,
             sounds: sound.sounds,
             direct: sound.direct,

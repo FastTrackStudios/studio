@@ -11,8 +11,9 @@
 /* The song, over every page: which of the set, its key, tempo and meter. */
 .st-head { flex: none; display: flex; align-items: center; gap: 10px; height: 60px; padding: 8px 16px 4px; }
 .st-head .title { flex: 1 1 0; min-width: 0; height: 48px; display: flex; align-items: center; gap: 8px; font-size: 21px; font-weight: 700; text-align: left; }
-.st-head .name { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-head .name { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-head .of { font-size: 13px; font-weight: 600; color: var(--ink-3); flex: none; }
+.st-head .title > svg { flex: none; color: var(--ink-3); }
 /* The line to the computer that plays the song, and its loss. */
 .st-head .far { flex: none; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-3); }
 .st-head .far i { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
@@ -21,6 +22,15 @@
 .st-head .far.cut i { background: var(--err-strong); }
 .st-cut { flex: none; display: flex; flex-direction: column; gap: 3px; margin: 0 12px 8px; padding: 12px 16px; border-radius: 14px; background: color-mix(in srgb, var(--err-strong) 72%, black); color: #fff; font-size: 14px; font-weight: 600; }
 .st-cut b { font-size: 18px; font-weight: 750; }
+.st-cut .tries { display: inline-grid; }
+.st-cut .tries > span { grid-area: 1 / 1; animation: st-over 1ms 20s forwards; }
+.st-cut .tries > :last-child { visibility: hidden; animation-name: st-late; }
+@keyframes st-over { from, to { visibility: hidden; } }
+@keyframes st-late { from, to { visibility: visible; } }
+.st-cut.closed { background: var(--surface-2); color: var(--ink); }
+.st-cut.closed span { color: var(--ink-2); }
+.st .st-cut button { height: 52px; text-align: center; margin-top: 9px; border-radius: 14px; background: var(--accent); color: var(--accent-ink); font-size: 17px; font-weight: 700; }
+.st .st-cut button:disabled { opacity: .5; }
 .st.cut > *:not(.st-head):not(.st-cut):not(.st-under):not(.st-list):not(.st-scrim):not(.st-sheet) { opacity: .35; }
 .st-under { flex: none; }
 .st-fact { flex: none; font-size: 15px; font-weight: 650; color: var(--ink-2); }
@@ -82,7 +92,7 @@
 
 /* A sheet, up from the foot over the page. */
 .st-scrim { position: absolute; inset: 0; z-index: 8; background: rgba(0,0,0,.5); }
-.st-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 9; max-height: 78%; display: flex; flex-direction: column; padding-bottom: var(--st-foot); border-radius: 22px 22px 0 0; background: var(--surface); }
+.st-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 9; max-height: 78%; display: flex; flex-direction: column; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); border-radius: 22px 22px 0 0; background: var(--surface); }
 .st-sheet > .st-scroll { flex: 0 1 auto; }
 .st-sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 60px; padding: 0 8px 0 20px; font-size: 19px; font-weight: 700; }
 .st .st-sheet-head button { width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
@@ -100,7 +110,7 @@
 
 /* The mixer: a row a strip, the whole row the fader. */
 .st-rows { padding: 0 12px 8px; display: grid; gap: 8px; align-content: start; }
-.st-row { display: grid; grid-template-columns: minmax(0,1fr) 48px 48px; gap: 6px; height: 62px; }
+.st-row { display: grid; grid-template-columns: minmax(0,1fr) 44px 44px 44px; gap: 6px; height: 62px; }
 .st-row.tall { height: 68px; }
 .st-fader { position: relative; border-radius: 14px; background: var(--surface); overflow: hidden; touch-action: pan-y; cursor: ew-resize; }
 .st-fader .st-level { position: absolute; inset: 0; transform-origin: 0 50%; background: color-mix(in srgb, var(--c, var(--accent)) 46%, var(--surface)); }
@@ -109,7 +119,7 @@
 .st-fader .st-meter { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: rgba(0,0,0,.35); }
 .st-fader .st-meter i { position: absolute; inset: 0; transform-origin: 0 50%; background: var(--ok); }
 .st-fader .st-meter i.hot { background: var(--err-strong); }
-.st-fader .words { position: absolute; inset: 0 14px; display: flex; align-items: center; gap: 10px; pointer-events: none; }
+.st-fader .words { position: absolute; inset: 0 14px; display: flex; align-items: center; gap: 10px; pointer-events: none; z-index: 1; }
 .st-fader .n { flex: 1 1 0; min-width: 0; font-size: 17px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-fader .db { font-size: 15px; font-weight: 600; color: var(--ink-2); }
 .st-fader.off { opacity: .5; }
@@ -118,6 +128,55 @@
 .st .st-key { text-align: center; border-radius: 14px; background: var(--surface); color: var(--ink-2); font-size: 18px; font-weight: 700; }
 .st .st-key.m[aria-pressed=true] { background: var(--err-strong); color: #fff; }
 .st .st-key.s[aria-pressed=true] { background: var(--warn); color: #1c1400; }
+.st .st-key.fx { position: relative; font-size: 15px; }
+.st-key.fx i { display: block; font: 650 12px/1 var(--font); color: var(--accent-hover); margin-top: 2px; }
+
+/* One strip, and one effect: a page over the mixer, a row a control. */
+.st-in { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.st-in-head { flex: none; display: flex; align-items: center; gap: 6px; height: 56px; padding: 0 12px 6px 0; }
+.st .st-in-head .st-up { flex: 1 1 0; min-width: 0; text-align: left; }
+.st-in-head .st-up span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-in-head .st-up .of { font-size: 15px; font-weight: 600; color: var(--ink-3); }
+.st .st-in-head .st-key { flex: none; width: 52px; height: 48px; }
+.st-slides { display: grid; gap: 8px; padding: 0 12px 8px; align-content: start; }
+.st-slides .st-fader { height: 58px; }
+.st-off .st-slides, .st-off .st-curve { opacity: .5; }
+.st .st-pick { display: flex; align-items: center; gap: 10px; width: 100%; height: 58px; padding: 0 14px; border-radius: 14px; background: var(--surface); text-align: left; }
+.st-pick .n { flex: 1 1 0; min-width: 0; font-size: 17px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-pick .db { font-size: 15px; font-weight: 600; color: var(--ink-2); }
+.st-pick .turn { display: inline-flex; transition: transform .15s; }
+.st-pick .turn.open { transform: rotate(90deg); }
+.st-choices { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 4px; }
+.st .st-choices button { min-height: 48px; padding: 0 16px; border-radius: 12px; background: var(--surface-2); font-size: 15px; font-weight: 650; }
+.st .st-choices button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-hover); box-shadow: inset 0 0 0 2px var(--accent); }
+.st .st-switch { flex: none; position: relative; width: 60px; height: 48px; }
+.st-switch::before { content: ""; position: absolute; left: 2px; right: 2px; top: 8px; bottom: 8px; border-radius: 16px; background: var(--rule); transition: background .12s; }
+.st-switch i { position: absolute; top: 11px; left: 5px; width: 26px; height: 26px; border-radius: 50%; background: var(--ink-2); transition: transform .12s; }
+.st-switch[aria-checked=true]::before { background: var(--accent); }
+.st-switch[aria-checked=true] i { transform: translateX(24px); background: #fff; }
+.st-effects { display: grid; gap: 8px; padding: 6px 12px 12px; }
+.st-effect { display: flex; align-items: center; height: 58px; padding-right: 6px; border-radius: 14px; background: var(--surface-2); }
+.st .st-effect .go { flex: 1 1 0; min-width: 0; height: 58px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 16px; text-align: left; font-size: 17px; font-weight: 650; }
+.st-effect .n { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-effect.off .go, .st-off .st-effect .go { opacity: .5; }
+.st-all { display: flex; align-items: center; height: 48px; padding: 0 6px 0 16px; }
+.st-all .n { flex: 1 1 0; min-width: 0; font-size: 15px; font-weight: 600; color: var(--ink-2); }
+.st-scroll > .st-all { margin: 0 12px 4px; }
+.st-none { margin: 0; padding: 20px 16px; font-size: 16px; color: var(--ink-2); }
+.st .st-more { display: block; width: calc(100% - 24px); height: 52px; margin: 0 12px 12px; border-radius: 14px; text-align: center; font-weight: 650; color: var(--accent-hover); }
+.st-curve { position: relative; margin: 0 12px; border-radius: 16px; background: var(--surface); overflow: hidden; touch-action: none; }
+.st-curve > * { pointer-events: none; }
+.st-curve svg { position: absolute; inset: 0; display: block; }
+.st-curve .grid { stroke: var(--rule); stroke-width: 1; }
+.st-curve .under { fill: var(--accent); fill-opacity: .16; }
+.st-curve .line { fill: none; stroke: var(--accent); stroke-width: 3; }
+.st-curve .hz { position: absolute; bottom: 5px; font-size: 12px; color: var(--ink-3); }
+.st-curve > i { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--surface-2); border: 2px solid var(--accent); font: 700 14px/1 var(--font); }
+.st-curve > i.on { background: var(--accent); color: var(--accent-ink); }
+.st-bands { display: flex; gap: 6px; padding: 8px 12px; overflow-x: auto; scrollbar-width: none; }
+.st .st-bands button { flex: none; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: var(--surface); font-size: 16px; font-weight: 700; }
+.st .st-bands button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-hover); box-shadow: inset 0 0 0 2px var(--accent); }
+.st .st-bands .away { margin-left: auto; color: var(--ink-2); }
 .st-master { flex: none; padding: 8px 12px 0; }
 .st-master .st-fader { background: var(--surface-2); }
 .st .st-up { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 12px; font-size: 19px; font-weight: 700; color: var(--accent-hover); }
@@ -126,12 +185,12 @@
 .st-arr { flex: 1 1 0; min-height: 0; position: relative; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; scrollbar-width: none; border-top: 1px solid var(--rule-soft); }
 .st-arr::-webkit-scrollbar { display: none; }
 .st-canvas { position: relative; }
-.st-ruler { position: sticky; top: 0; z-index: 3; height: 64px; background: var(--desk); }
-.st .st-ruler button { position: absolute; top: 0; height: 36px; overflow: hidden; white-space: nowrap; text-align: left; padding: 0 8px; border-radius: 6px; font-size: 14px; font-weight: 700; background: color-mix(in srgb, var(--c) 60%, var(--desk)); border-right: 2px solid var(--desk); }
-.st-ruler .tick { position: absolute; top: 38px; height: 26px; padding-left: 5px; border-left: 1px solid var(--rule); font-size: 12px; font-weight: 600; color: var(--ink-3); line-height: 26px; pointer-events: none; }
-.st .st-ruler .mark { top: 38px; height: 24px; z-index: 1; padding: 0 6px; font-size: 12px; border-radius: 0 6px 6px 0; border: 0; border-left: 3px solid var(--c); background: var(--surface-2); }
+.st-ruler { position: sticky; top: 0; z-index: 6; height: 84px; background: var(--desk); }
+.st .st-ruler button { position: absolute; top: 0; height: 42px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; padding: 0 8px; border-radius: 8px; font-size: 14px; font-weight: 700; background: color-mix(in srgb, var(--c) 60%, var(--desk)); border-right: 2px solid var(--desk); }
+.st-ruler .tick { position: absolute; top: 44px; height: 40px; padding-left: 5px; border-left: 1px solid var(--rule); font-size: 13px; font-weight: 600; color: var(--ink-3); line-height: 40px; pointer-events: none; }
+.st .st-ruler .mark { top: 44px; height: 38px; z-index: 1; padding: 0 10px 0 8px; font-size: 13px; border-radius: 0 8px 8px 0; border: 0; border-left: 3px solid var(--c); background: var(--surface-2); }
 .st-lane { position: absolute; left: 0; right: 0; border-bottom: 1px solid var(--rule-soft); }
-.st-lane .nm { position: sticky; left: 0; z-index: 2; display: inline-flex; align-items: center; height: 24px; max-width: 150px; margin: 3px 0 0 4px; padding: 0 8px; border-radius: 7px; background: rgba(5,8,15,.82); font-size: 13px; font-weight: 650; }
+.st-lane .nm { position: sticky; left: 0; z-index: 5; display: inline-flex; align-items: center; height: 24px; max-width: 150px; margin: 3px 0 0 4px; padding: 0 8px; border-radius: 7px; background: rgba(5,8,15,.82); font-size: 13px; font-weight: 650; }
 .st-lane .nm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-item { position: absolute; top: 2px; bottom: 2px; border-radius: 5px; background: color-mix(in srgb, var(--c) 42%, var(--surface)); border-left: 2px solid var(--c); }
 .st-item.muted { opacity: .35; }
@@ -140,6 +199,9 @@
 .st-head-line { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; z-index: 4; pointer-events: none; left: 0; }
 .st-zoom { position: absolute; right: 12px; bottom: calc(var(--st-foot) + 86px); z-index: 5; display: flex; gap: 6px; }
 .st .st-zoom button { min-width: 52px; height: 52px; padding: 0 14px; border-radius: 26px; background: var(--pill); border: 1px solid var(--rule); font-weight: 700; display: flex; align-items: center; justify-content: center; }
+/* A finger has the other one to zoom with. */
+.st .st-zoom .mouse { display: none; }
+@media (hover: hover) and (pointer: fine) { .st .st-zoom .mouse { display: flex; } }
 .st .st-zoom button[aria-pressed=true] { color: var(--accent-hover); border-color: var(--accent); }
 
 /* Record: arm by the row, what was taken under it. */
@@ -167,15 +229,45 @@
 .st.wide .st-now .in { padding: 20px 24px; }
 .st.wide .st-sections { grid-auto-rows: 64px; }
 .st.wide .st-transport button { height: 76px; }
-.st.wide .st-row { height: 72px; grid-template-columns: minmax(0,1fr) 56px 56px; }
+.st.wide .st-row { height: 72px; grid-template-columns: minmax(0,1fr) 56px 56px 56px; }
 .st.wide .st-row.sel .st-fader { box-shadow: inset 0 0 0 2px var(--accent); }
 .st.wide .st-two .st-rows, .st.wide .st-two .st-sections { padding-left: 0; padding-right: 0; }
 .st .st-lane .nm.group { background: rgba(5,8,15,.82); height: 34px; margin-top: 2px; padding: 0 12px 0 5px; }
 .st-lane .turn { display: inline-flex; transition: transform .15s; }
 .st-lane .turn.open { transform: rotate(90deg); }
 .st .st-transport button:disabled { opacity: .35; }
-.st-master .st-row > :first-child:nth-last-child(2) { grid-column: 1 / 3; }
+.st-master .st-row > :first-child:nth-last-child(3) { grid-column: 1 / 3; }
 /* The host's own under the set's songs: laid in the page, not over it. */
 .st-extra { padding: 12px; }
 .st-extra .ln-mode { position: static; align-items: stretch; }
 .st .st-extra .ln-mode-row button { text-align: center; flex: 1; height: 44px; font-size: 14px; }
+.st-play { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.st-play > .st-two { margin-top: 12px; }
+
+/* A phone on its side: what plays goes up beside the song's name, and Play
+   has its sections beside the transport. */
+@media (max-height: 520px) {
+  .st { --st-foot: 76px; }
+  .st .st-head, .st.wide .st-head { height: 54px; padding: 4px 16px 2px; }
+  .st .st-head .title, .st.wide .st-head .title { font-size: 20px; }
+  .st.barred .st-head { padding-right: 55%; }
+  .st-nowbar { position: absolute; top: 2px; right: 0; width: 54%; padding: 2px 12px; grid-template-columns: 48px minmax(0,1fr) 48px 64px; }
+  .st .st-nowbar > button:not(.st-here), .st .st-here { height: 48px; border-radius: 14px; }
+  .st-play { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-template-rows: minmax(0,1fr) auto; }
+  .st-play > .st-transport { grid-column: 1; grid-row: 2; padding-bottom: 4px; }
+  .st-play > :nth-child(2) { grid-column: 2; grid-row: 1 / 3; margin-top: 0; }
+  .st.wide .st-play > .st-two { grid-template-columns: minmax(0,1fr); padding: 0 12px 0 0; }
+  .st-play > .st-two > :nth-child(2) { display: none; }
+  .st .st-now, .st.wide .st-now { height: auto; margin: 0 0 0 12px; }
+  .st .st-now .name, .st.wide .st-now .name { font-size: 28px; }
+  .st .st-now .st-bar, .st.wide .st-now .st-bar { font-size: 48px; }
+  .st .st-now .in, .st.wide .st-now .in { padding: 10px 14px; }
+  .st .st-transport button, .st.wide .st-transport button { height: 56px; }
+  .st .st-sections, .st.wide .st-sections { padding: 0 12px 8px; grid-auto-rows: 50px; }
+  .st .st-row, .st.wide .st-row { height: 56px; }
+  .st-top { display: none; }
+  .st-in-head { height: 48px; padding-bottom: 2px; }
+  .st-zoom { bottom: calc(var(--st-foot) + 6px); }
+  .st-cut { flex-direction: row; align-items: baseline; gap: 12px; padding: 8px 16px; }
+  .st-sheet { max-height: 88%; left: 50%; transform: translateX(-50%); width: 480px; }
+}

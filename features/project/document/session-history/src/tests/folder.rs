@@ -185,8 +185,8 @@ fn a_folder_renamed_and_sent_without_its_history_is_still_its_song() {
     session.execute_all(&[volume(1, 0.5)]).unwrap();
     let after = session.state();
     let saved = session.save().unwrap();
-    assert_eq!(saved, folder.join("Song (1).session"));
-    assert_eq!(fs::read_to_string(&sent).unwrap(), session_text::to_text(&song()), "left as it was");
+    assert_eq!(saved, sent, "in its own file");
+    assert_eq!(fs::read_to_string(&sent).unwrap(), session_text::to_text(&after));
     let again = SessionHistory::new(2);
     assert_eq!(again.open(&folder).unwrap(), Opened::History);
     assert_eq!(again.state(), after);

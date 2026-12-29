@@ -466,22 +466,37 @@ fn cut(shape: u32, freq: f64, slope: f64) -> BandConfig {
     }
 }
 
-/// A low cut rolls off at the rate it was asked for, integer or not.
-///
-/// Pro-Q's slope control is continuous and 137 bands in its factory library
-/// sit between the integer orders.
+/// A low cut rolls off at the rate it was asked for on the whole steps, and
+/// takes more off the further its slope is turned, between them too.
 #[test]
 fn a_cut_rolls_off_at_its_continuous_slope() {
     // Shape 3 is the engine's Low Cut.
-    for (slope, want) in [(1.0f64, 6.0f64), (1.5, 9.0), (2.0, 12.0), (2.5, 15.0)] {
+    let mut taken = Vec::new();
+    for slope in [1.0f64, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] {
         let mut eq = FtsEq::new(SR);
         eq.prepare(SR, 256);
-        eq.set_band(0, cut(3, 1000.0, slope));
+        eq.set_band(
+            0,
+            BandConfig {
+                q: 1.0,
+                ..cut(3, 1000.0, slope)
+            },
+        );
         // Measured below the corner, clear of the knee.
         let got = measured_slope(&mut eq, 125.0, 500.0);
+        if slope.fract() == 0.0 {
+            let want = 6.0 * slope;
+            assert!(
+                (got - want).abs() < 0.8,
+                "slope {slope} should roll at {want} dB/oct, measured {got:.2}"
+            );
+        }
+        taken.push([125.0, 250.0, 500.0].map(|hz| eq.static_magnitude_db(hz)));
+    }
+    for (shallow, steep) in taken.iter().zip(&taken[1..]) {
         assert!(
-            (got - want).abs() < 2.5,
-            "slope {slope} should roll at {want} dB/oct, measured {got:.2}",
+            shallow.iter().zip(steep).all(|(shallow, steep)| steep + 0.3 < *shallow),
+            "{taken:?}"
         );
     }
 }
@@ -500,6 +515,80 @@ fn slope_is_monotonic_across_the_fraction() {
         a < b + 0.5 && b < c + 0.5,
         "slopes must increase with the control: {a:.2} / {b:.2} / {c:.2}",
     );
+}
+
+/// The curve the window draws is the curve that sounds, in every phase mode
+/// that has a rate of its own: natural phase designs at four times the rate,
+/// and the tilt and the in-between slopes were each wrong in their own way.
+#[test]
+fn the_drawn_curve_is_the_curve_that_sounds() {
+    use crate::{PhaseMode, ProportionalQ, host};
+    let tilt = BandConfig {
+        gain_db: 12.0,
+        ..cut(8, 1200.0, 2.0)
+    };
+    let bands = [tilt, cut(3, 122.0, 1.64), cut(4, 10_600.0, 5.04), cut(4, 2000.0, 1.72)];
+    let hz = [60.0, 250.0, 1000.0, 2000.0, 8000.0, 16_000.0];
+    for mode in [PhaseMode::ZeroLatency, PhaseMode::NaturalPhase] {
+        for band in bands {
+            let drawn = host::CanonicalBandConfig {
+                used: true,
+                enabled: true,
+                freq_hz: band.freq_hz,
+                gain_db: band.gain_db,
+                q: band.q,
+                shape: band.shape,
+                slope: band.slope,
+                placement: Placement::Stereo,
+                stream: 0,
+            };
+            let drawn = host::response_db(&[drawn], SR, mode, ProportionalQ::from_index(0), 1.0, &hz);
+            let mut eq = FtsEq::new(SR);
+            eq.set_phase_mode(mode);
+            eq.prepare(SR, 256);
+            eq.set_band(0, band);
+            for (hz, drawn) in hz.into_iter().zip(drawn) {
+                if drawn < -60.0 {
+                    continue;
+                }
+                let input = tone(hz, 0.1, 24_000);
+                let sounds = 10.0 * (goertzel(&render(&mut eq, &input), hz) / goertzel(&input[12_000..], hz)).log10();
+                assert!(
+                    (sounds - drawn).abs() < 0.25,
+                    "shape {} slope {} in {mode:?} at {hz} Hz: drawn {drawn:.2} dB, sounds {sounds:.2}",
+                    band.shape,
+                    band.slope
+                );
+            }
+        }
+    }
+}
+
+/// A tilt in natural phase turns about its own frequency: as much under it as
+/// over it, and the same as without latency. It used to turn two octaves up.
+#[test]
+fn a_tilt_turns_about_its_frequency_in_natural_phase() {
+    for mode in [crate::PhaseMode::ZeroLatency, crate::PhaseMode::NaturalPhase] {
+        let mut eq = FtsEq::new(SR);
+        eq.set_phase_mode(mode);
+        eq.prepare(SR, 256);
+        eq.set_band(
+            0,
+            BandConfig {
+                gain_db: 12.0,
+                ..cut(8, 1000.0, 2.0)
+            },
+        );
+        let (at, under, over) = (
+            eq.static_magnitude_db(1000.0),
+            eq.static_magnitude_db(250.0),
+            eq.static_magnitude_db(4000.0),
+        );
+        assert!(
+            at.abs() < 0.3 && (under + over).abs() < 0.6,
+            "{mode:?}: {under:.2} dB, {at:.2}, {over:.2}"
+        );
+    }
 }
 
 /// A bell with a fractional slope stays a bell.

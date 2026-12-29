@@ -1766,10 +1766,46 @@ pub fn field_named(name: &str) -> Option<&'static Field> {
 /// every view can bind any of them.
 #[must_use]
 pub fn schema() -> Schema {
+    schema_live_where(|_| true)
+}
+
+/// What moves on a page by itself, while its song plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moving {
+    /// Its meters.
+    Meters,
+    /// And the controls an envelope rides: the fader and the pan.
+    Ridden,
+}
+
+impl Moving {
+    /// Whether field `name` moves.
+    #[must_use]
+    pub fn has(self, name: &str) -> bool {
+        let ridden = [
+            "track.fader",
+            "track.volume",
+            "track.volume_label",
+            "track.volume_label_w",
+            "track.pan",
+        ];
+        name.starts_with("meter.") || (self == Moving::Ridden && ridden.contains(&name))
+    }
+
+    /// [`schema`] with only these live: what an edit or a gesture changes is
+    /// drawn with a page's still parts, for a host that keeps those by every
+    /// other field ([`crate::pages::Pages::moving`]).
+    #[must_use]
+    pub fn schema(self) -> Schema {
+        schema_live_where(|name| self.has(name))
+    }
+}
+
+fn schema_live_where(live: impl Fn(&str) -> bool) -> Schema {
     FIELDS.iter().fold(Schema::new(), |s, f| match f.class {
-        Class::Static => s.field(f.name),
         Class::Layout => s.layout(f.name),
-        Class::Live => s.live(f.name),
+        Class::Live if live(f.name) => s.live(f.name),
+        Class::Static | Class::Live => s.field(f.name),
     })
 }
 

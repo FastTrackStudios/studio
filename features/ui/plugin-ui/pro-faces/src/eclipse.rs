@@ -158,7 +158,6 @@ impl Theme {
     /// Reverb.
     pub const PURPLE: Self = Self::of("#a678ff", "#d9c6ff");
     /// Chorus and what else moves the sound.
-    #[expect(dead_code, reason = "modulation is not drawn in Eclipse yet")]
     pub const CYAN: Self = Self::of("#2fdcec", "#aaf4fa");
 }
 
@@ -944,6 +943,7 @@ impl Theme {
         let follows: HashSet<_> = (b.controls.values())
             .flat_map(|c| c.slots_of(SlotRole::Tint).collect::<Vec<_>>())
             .collect();
+        // In the tree's order: the ids are only made steady at the end.
         let mut found = Vec::new();
         let mut left = vec![root];
         while let Some(id) = left.pop() {
@@ -955,7 +955,6 @@ impl Theme {
                 found.push(id);
             }
         }
-        found.sort_unstable();
         let mut colour = Control::new(ControlKind::Readout).bound(Binding::param(address));
         for id in found {
             colour = colour.slot(SlotRole::Tint, id.0);
