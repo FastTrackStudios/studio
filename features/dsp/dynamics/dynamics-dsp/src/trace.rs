@@ -1,19 +1,17 @@
 //! The trace a panel draws across its whole width: levels in and out, the
-//! gain between, and where the beats fell. Kept whether anybody looks or
-//! not, so a panel opens on what was just played.
+//! gain between, and where the beats fell.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use dynamics_dsp::history::{FINE_POINTS, FINE_SECONDS, History, Pace, Point};
-use transport::Run;
+use crate::history::{FINE_POINTS, FINE_SECONDS, History, Pace, Point};
 
 /// What a point of the beats says.
-const NONE: u8 = 0;
-const BEAT: u8 = 1;
-const BAR: u8 = 2;
+pub const NONE: u8 = 0;
+pub const BEAT: u8 = 1;
+pub const BAR: u8 = 2;
 
 /// Written by the audio thread, read by a panel, both without waiting.
-pub(crate) struct Trace {
+pub struct Trace {
     points: History<FINE_POINTS>,
     beats: [AtomicU8; FINE_POINTS],
 }
@@ -44,8 +42,20 @@ impl Trace {
         self.points.play(begun, block);
     }
 
+    /// Forget what was played. For the audio thread.
+    pub fn clear(&self) {
+        self.play(FINE_POINTS, Point::default(), NONE);
+    }
+
+    /// The gain change of the newest point, dB (positive is turned down).
+    #[must_use]
+    pub fn reduction_db(&self) -> f32 {
+        self.points.latest().reduction_db
+    }
+
     /// These by the names a face's meters bind (`effect-schemas`): dB, the
     /// oldest first, and where a beat (1) and a bar (2) began.
+    #[must_use]
     pub fn feeds(&self) -> Vec<(String, Vec<f64>)> {
         let points = self.points.read();
         let oldest = self.points.newest() + 1;
@@ -69,25 +79,8 @@ impl Trace {
     }
 }
 
-pub(crate) fn pace(rate: f64) -> Pace {
+/// How fast a trace's points go by at `rate`.
+#[must_use]
+pub fn pace(rate: f64) -> Pace {
     Pace::over(rate, FINE_SECONDS, FINE_POINTS)
-}
-
-/// Whether a beat or a bar begins in `runs`, at `rate`.
-pub(crate) fn beat_in(runs: &[Run], rate: f64) -> u8 {
-    let one = |run: &Run| {
-        if !run.playing {
-            return NONE;
-        }
-        let beat = 4.0 / f64::from(run.meter.denominator.max(1));
-        let [from, to] = [0, run.frames].map(|n| run.quarters_at(run.exact(n), rate) / beat);
-        // One a rounding error past is that one.
-        let next = (from - 1e-6).ceil();
-        match next < to - 1e-6 {
-            false => NONE,
-            true if next.rem_euclid(f64::from(run.meter.numerator.max(1))) < 0.5 => BAR,
-            true => BEAT,
-        }
-    };
-    runs.iter().map(one).max().unwrap_or(NONE)
 }

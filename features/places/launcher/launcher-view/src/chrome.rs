@@ -142,7 +142,6 @@ pub fn Sidebar(home: Launcher, at: Where, on_press: EventHandler<Press>) -> Elem
             span { class: "mark", "{&at.app.name()[..1]}" }
             span { class: "nm",
                 b { "{at.app.name()}" }
-                span { "Launcher" }
             }
         }
         div { class: "scroll",
@@ -397,6 +396,9 @@ pub fn Foot(
     phone: bool,
     #[props(default)] cued: bool,
     #[props(default)] touch: Option<crate::TouchTabs>,
+    /// The tabs this app has no page for: not in the pill.
+    #[props(default)]
+    without: Vec<Tab>,
     #[props(default)] playing: bool,
     #[props(default)] guide: bool,
     /// The song the engine has, for the now-playing bar.
@@ -437,10 +439,11 @@ pub fn Foot(
     type RoundPill<'a> = (String, I, &'a str, &'a str);
     let (tabs, round): (Vec<TabPill>, Option<RoundPill<'_>>) = match at.top() {
         Some(top) if !top.tabs().is_empty() => {
-            let showing = at.tab();
+            let showing = lit(at.tab(), &without);
             let mut tabs: Vec<TabPill> = at
                 .pill(cued)
                 .into_iter()
+                .filter(|tab| !without.contains(tab))
                 .map(|tab| {
                     let on = showing == Some(tab) || (tab == Tab::More && at.sheet);
                     let (name, icon) = touch.and_then(|touch| touch_tab(tab, touch)).unwrap_or((tab.name(), tab_icon(tab)));
@@ -619,6 +622,15 @@ pub struct SetOpen {
     pub name: Option<String>,
     /// Told when the button is pressed: the sets to load put up.
     pub on_choose: EventHandler<()>,
+}
+
+/// The tab lit while `tab` shows: where the app has no page for it (one of
+/// `without`, by an address), its set's main page is what's there.
+pub(crate) fn lit(tab: Option<Tab>, without: &[Tab]) -> Option<Tab> {
+    match tab {
+        Some(tab) if without.contains(&tab) => tab.set().map(TabSet::main),
+        tab => tab,
+    }
 }
 
 /// What a Session tab is over a thumb's pages, and its picture.

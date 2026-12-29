@@ -49,6 +49,7 @@ pub mod generate;
 mod items;
 pub mod manager;
 mod modes;
+pub mod stretch;
 pub mod timebase;
 
 pub use self::address::OTHER;
@@ -1027,6 +1028,9 @@ impl Automation {
             AutomationAction::ThinPoints { id, ids, span, tolerance } => {
                 next.planned(*id, |envelope| edits::plan_thin(envelope, ids.as_deref(), *span, *tolerance))?;
             }
+            AutomationAction::SmoothSpan { id, span, reach } => {
+                next.planned(*id, |envelope| stretch::plan_smooth(envelope, *span, *reach))?;
+            }
             AutomationAction::ShiftSpan { id, from, by } => {
                 next.planned(*id, |envelope| edits::plan_shift(envelope, *from, *by))?;
             }
@@ -1282,6 +1286,10 @@ pub enum AutomationAction {
         span: Option<Span>,
         tolerance: f64,
     },
+    /// Take the wobble out of the curve in `span`: each value averaged with
+    /// those up to `reach` before and after it. The values at the ends stay,
+    /// and the curve outside is unchanged.
+    SmoothSpan { id: EnvelopeId, span: Span, reach: f64 },
     /// Move every point after `from` by `by` (a ripple; the curve up to
     /// `from` unchanged).
     ShiftSpan { id: EnvelopeId, from: f64, by: f64 },
@@ -1393,6 +1401,10 @@ pub enum AutomationError {
     NotAutomated,
     #[error("its envelope has {points} points: say force to remove them")]
     HasPoints { points: u32 },
+    #[error("a reach of {reach} isn't a positive time")]
+    BadReach { reach: f64 },
+    #[error("a parameter that's only on or off can't be smoothed")]
+    NotContinuous,
     #[error("a ratio of {ratio} isn't a positive number")]
     BadRatio { ratio: f64 },
     #[error("those two parameters' units differ: copy them normalised")]

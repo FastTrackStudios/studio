@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use automation::{Automation, AutomationAction, Envelope, EnvelopeId};
 use automation_writing::UnderWay;
+use parameters::Address;
 use project::ProjectState;
 
 /// What hands ride now, as the engine's writer has it.
@@ -15,6 +16,9 @@ pub struct Riding {
     /// The envelopes the song doesn't have yet: each written with its first
     /// pass.
     pub made: Vec<Envelope>,
+    /// What was ridden while the lanes are hidden: only these are shown,
+    /// till all of them are.
+    pub alone: Vec<Address>,
 }
 
 /// The lanes rides are written on ([`Riding::lanes`]): the same while the
@@ -23,13 +27,30 @@ pub struct Riding {
 pub struct Ridden {
     made: Vec<Envelope>,
     /// Those of the song's own that are ridden.
-    there: Vec<parameters::Address>,
+    there: Vec<Address>,
+    /// [`Riding::alone`].
+    pub alone: Vec<Address>,
 }
 
 impl Riding {
     /// The controls a pass has something of.
     fn written(&self) -> impl Iterator<Item = &UnderWay> {
         self.under_way.iter().filter(|one| one.pass.is_some() && !one.values.is_empty())
+    }
+
+    /// What's written has its lane at once: with the lanes hidden (not
+    /// `all`) its own alone, which stays when it's let go.
+    pub fn keep_alone(&mut self, all: bool) {
+        if all {
+            self.alone.clear();
+            return;
+        }
+        let new = self
+            .written()
+            .map(|one| &one.address)
+            .filter(|address| !self.alone.contains(address));
+        let new: Vec<Address> = new.cloned().collect();
+        self.alone.extend(new);
     }
 
     #[must_use]
@@ -43,6 +64,7 @@ impl Riding {
         let there = self.written().map(|one| one.address.clone());
         Ridden {
             there: there.filter(|address| made.iter().all(|one| one.target != *address)).collect(),
+            alone: self.alone.clone(),
             made,
         }
     }
@@ -55,7 +77,7 @@ impl Riding {
 
     /// The line of the ride on `address`, brought up to now, and where it's
     /// held. Only what's new is worked out: a pass can be as long as the song.
-    pub fn line(&self, address: &parameters::Address, line: &mut Line) -> Option<f64> {
+    pub fn line(&self, address: &Address, line: &mut Line) -> Option<f64> {
         let one = self.written().find(|one| one.address == *address)?;
         if line.pass != one.pass || line.points.len() > one.values.len() {
             *line = Line {
@@ -80,12 +102,28 @@ pub struct Line {
 }
 
 impl Ridden {
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.made.is_empty() && self.there.is_empty()
+    /// What's ridden now.
+    pub fn addresses(&self) -> impl Iterator<Item = &Address> {
+        self.made.iter().map(|envelope| &envelope.target).chain(&self.there)
     }
 
-    /// `project`'s automation with every ridden lane shown.
+    /// Whether `strip` is of a track ridden now: in the arrangement then,
+    /// also where it's left out of it (a bus).
+    #[must_use]
+    pub fn is_on(&self, project: &ProjectState, strip: mixer::StripId) -> bool {
+        self.made
+            .iter()
+            .chain(self.there.iter().filter_map(|address| project.automation.on(address)))
+            .any(|envelope| crate::envelope::lane_track(project, envelope) == Some(strip))
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.made.is_empty() && self.there.is_empty() && self.alone.is_empty()
+    }
+
+    /// `project`'s automation with every ridden lane shown, and no other
+    /// where they're [`alone`](Self::alone).
     #[must_use]
     pub fn shown(&self, project: &ProjectState) -> Automation {
         let mut automation = project.automation.clone();
@@ -104,38 +142,55 @@ impl Ridden {
                 },
             );
         }
-        let hidden: Vec<EnvelopeId> = self
-            .there
+        let turned: Vec<(EnvelopeId, bool)> = automation
+            .envelopes()
             .iter()
-            .filter_map(|address| automation.on(address))
-            .filter(|envelope| !envelope.visible)
-            .map(|envelope| envelope.id)
+            .filter_map(|envelope| {
+                let ridden = self.there.contains(&envelope.target);
+                let alone = self.alone.is_empty() || self.alone.contains(&envelope.target);
+                let visible = ridden || (alone && envelope.visible);
+                (visible != envelope.visible).then_some((envelope.id, visible))
+            })
             .collect();
-        for id in hidden {
-            run(&mut automation, AutomationAction::ShowEnvelope { id, visible: true });
+        for (id, visible) in turned {
+            run(&mut automation, AutomationAction::ShowEnvelope { id, visible });
         }
         automation
     }
 }
 
-/// A finished pass's `step`, and its lane shown with it where that's hidden:
-/// what was ridden is seen, and one undo takes both back.
+/// A finished pass's `step`, with its lane shown where that's hidden, and its
+/// track where the arrangement leaves it out: what was ridden is seen, and
+/// one undo takes it all back.
 #[must_use]
 pub fn seen(project: &ProjectState, mut step: Vec<project::ProjectAction>) -> Vec<project::ProjectAction> {
-    let hidden: Vec<EnvelopeId> = step
+    use project::ProjectAction;
+    let written = |action: &ProjectAction| match action {
+        ProjectAction::Automation(AutomationAction::WritePoints { id, .. }) => project.automation.get(*id).cloned(),
+        ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }) => Some(envelope.clone()),
+        _ => None,
+    };
+    let ridden: Vec<Envelope> = step.iter().filter_map(written).collect();
+    let lanes = ridden.iter().filter(|envelope| !envelope.visible).map(|envelope| {
+        AutomationAction::ShowEnvelope {
+            id: envelope.id,
+            visible: true,
+        }
+        .into()
+    });
+    let left_out: std::collections::BTreeSet<track::TrackId> = ridden
         .iter()
-        .filter_map(|action| match action {
-            project::ProjectAction::Automation(AutomationAction::WritePoints { id, .. }) => project.automation.get(*id),
-            _ => None,
+        .filter_map(|envelope| match crate::envelope::lane_track(project, envelope)? {
+            mixer::StripId::Track(track) => Some(track),
+            mixer::StripId::Master(_) => None,
         })
-        .filter(|envelope| !envelope.visible)
-        .map(|envelope| envelope.id)
+        .filter(|track| project.mixer.look(*track).hidden_in_arrangement)
         .collect();
-    step.extend(
-        hidden
-            .into_iter()
-            .map(|id| AutomationAction::ShowEnvelope { id, visible: true }.into()),
-    );
+    let tracks = left_out
+        .into_iter()
+        .map(|id| mixer::MixerAction::SetShownInArrangement { id, shown: true }.into());
+    let shown: Vec<ProjectAction> = lanes.chain(tracks).collect();
+    step.extend(shown);
     step
 }
 
@@ -148,7 +203,7 @@ mod tests {
 
     const VOX: TrackId = TrackId(1);
 
-    fn ridden(address: parameters::Address) -> UnderWay {
+    fn ridden(address: Address) -> UnderWay {
         UnderWay {
             address,
             pass: Some(1),
@@ -173,6 +228,7 @@ mod tests {
                 ..ridden(envelope.target.clone())
             }],
             made: vec![envelope.clone()],
+            alone: Vec::new(),
         };
         assert!(riding.lanes().is_empty(), "held, nothing said yet");
         riding.under_way = vec![ridden(envelope.target.clone())];
@@ -207,7 +263,7 @@ mod tests {
             .expect("added");
         let riding = Riding {
             under_way: vec![ridden(envelope.target)],
-            made: Vec::new(),
+            ..Riding::default()
         };
         assert!(riding.lanes().shown(&song).get(EnvelopeId(7)).is_some_and(|lane| lane.visible));
         let write = AutomationAction::WritePoints {
@@ -218,5 +274,71 @@ mod tests {
         let after = song.apply_all(&step).expect("written");
         assert!(after.automation.get(EnvelopeId(7)).is_some_and(|lane| lane.visible));
         assert_eq!(seen(&after, step[..1].to_vec()).len(), 1, "shown already");
+    }
+
+    /// With every lane put away, a ride brings out its own only: it stays
+    /// when it's let go, till all are shown.
+    #[test]
+    fn with_the_lanes_hidden_only_the_ridden_one_comes_out() {
+        const GTR: TrackId = TrackId(2);
+        let lane = |id, target| Envelope {
+            points: vec![Point::new(0.0, 1.0)],
+            visible: true,
+            ..Envelope::new(EnvelopeId(id), target)
+        };
+        let lanes = [
+            lane(1, Target::Volume(VOX)),
+            lane(2, Target::Pan(VOX)),
+            lane(3, Target::Volume(GTR)),
+        ];
+        let ridden_one = lanes[2].target.clone();
+        let steps: [project::ProjectAction; 3] = lanes.map(|envelope| AutomationAction::AddEnvelope { envelope }.into());
+        let song = ProjectState::from_parts([Track::new(VOX, "Vox"), Track::new(GTR, "Gtr")], [])
+            .apply_all(&steps)
+            .expect("added");
+        let seen = |riding: &Riding| -> Vec<u64> {
+            let shown = riding.lanes().shown(&song);
+            shown.envelopes().iter().filter(|one| one.visible).map(|one| one.id.0).collect()
+        };
+        let mut riding = Riding {
+            under_way: vec![ridden(ridden_one)],
+            ..Riding::default()
+        };
+        riding.keep_alone(false);
+        assert_eq!(seen(&riding), [3]);
+        riding.under_way.clear();
+        riding.keep_alone(false);
+        assert_eq!(seen(&riding), [3], "let go of");
+        riding.keep_alone(true);
+        assert!(riding.lanes().is_empty(), "all of them are shown");
+        assert_eq!(seen(&riding), [1, 2, 3]);
+    }
+
+    /// A bus left out of the arrangement is in it from its ride's first
+    /// move, and stays with it: one undo takes both back.
+    #[test]
+    fn a_bus_out_of_sight_comes_out_with_its_ride() {
+        const BUS: TrackId = TrackId(3);
+        let out = |shown| mixer::MixerAction::SetShownInArrangement { id: BUS, shown };
+        let song = ProjectState::from_parts([Track::new(VOX, "Vox"), Track::new(BUS, "Vox Bus")], [])
+            .apply(&out(false).into())
+            .expect("left out");
+        let envelope = Envelope {
+            points: vec![Point::new(0.0, 1.0)],
+            visible: true,
+            ..Envelope::new(EnvelopeId(1), Target::Volume(BUS))
+        };
+        let riding = Riding {
+            under_way: vec![ridden(envelope.target.clone())],
+            made: vec![envelope.clone()],
+            ..Riding::default()
+        };
+        assert!(riding.lanes().is_on(&song, BUS.into()));
+        assert!(!riding.lanes().is_on(&song, VOX.into()));
+        assert_eq!(riding.lanes().addresses().collect::<Vec<_>>(), [&envelope.target]);
+        let step = seen(&song, vec![AutomationAction::AddEnvelope { envelope }.into()]);
+        assert_eq!(step[1..], [project::ProjectAction::Mixer(out(true))]);
+        let after = song.apply_all(&step).expect("written");
+        assert!(!after.mixer.look(BUS).hidden_in_arrangement);
     }
 }

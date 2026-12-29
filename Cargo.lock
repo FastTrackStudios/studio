@@ -8378,6 +8378,7 @@ dependencies = [
  "delay",
  "dioxus",
  "dioxus-native-dom",
+ "dynamics-dsp",
  "effect-face",
  "effect-schemas",
  "face-library",
@@ -8396,6 +8397,7 @@ dependencies = [
  "serde_json",
  "studio-utils",
  "tracing",
+ "transient-dsp",
  "uuid",
  "web-time",
 ]
@@ -9668,7 +9670,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=689bd5e443822ebdf87060de3a22d6abdfbb9822#689bd5e443822ebdf87060de3a22d6abdfbb9822"
+source = "git+https://github.com/FastTrackStudios/frame?rev=d31e15a7fc084b595177d6d0899e2ccd228c8c35#d31e15a7fc084b595177d6d0899e2ccd228c8c35"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -13918,6 +13920,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "dynamics-dsp",
  "limiter",
  "parameters",
@@ -22792,6 +22795,7 @@ dependencies = [
  "saturation-view",
  "signal",
  "signal-view-model",
+ "sound-layers-view",
  "synth",
  "timeline",
  "timeline-view-model",
@@ -23429,9 +23433,25 @@ dependencies = [
  "sampler-dsp",
  "serde_json",
  "sound-layers",
+ "studio-utils",
  "tempfile",
  "thiserror 2.0.21",
  "time 26.12.3",
+]
+
+[[package]]
+name = "sound-layers-view"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "face",
+ "face-form",
+ "headless-window",
+ "keyboard-focus",
+ "note-range",
+ "parameters",
+ "serde_json",
+ "sound-layers",
 ]
 
 [[package]]
@@ -23738,6 +23758,7 @@ name = "step-words"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "comping",
  "effect-chains",
  "history",
  "item",
@@ -23996,6 +24017,7 @@ dependencies = [
  "blitz-dom",
  "blitz-shell",
  "blitz-traits",
+ "block2 0.6.2",
  "browser",
  "carrier",
  "carrier-fake",
@@ -24016,6 +24038,7 @@ dependencies = [
  "dioxus-native-dom",
  "dioxus-ssr",
  "dirs",
+ "dispatch2",
  "dmx-out",
  "dock",
  "dock-model",
@@ -24165,6 +24188,8 @@ dependencies = [
  "song-base",
  "song-notes-lens",
  "song-template",
+ "sound-layers",
+ "sound-layers-view",
  "sound-stream",
  "stage-feed-inprocess",
  "stage-link",
@@ -24317,6 +24342,7 @@ dependencies = [
  "signal-performance-store",
  "socket-carrier",
  "song-template",
+ "sound-layers",
  "sound-layers-engine",
  "sound-link",
  "sound-stream",
@@ -24391,6 +24417,7 @@ dependencies = [
  "automation-writing",
  "base64 0.22.1",
  "bass-channel",
+ "bass-channel-dsp",
  "bass-channel-engine",
  "bass-enhancer",
  "bass-enhancer-engine",
@@ -24798,6 +24825,7 @@ dependencies = [
 name = "studio-web-assembly"
 version = "26.12.3"
 dependencies = [
+ "account-devices",
  "architect",
  "carrier",
  "drive-access",
@@ -27043,6 +27071,7 @@ dependencies = [
  "architect",
  "audio",
  "dsp-core",
+ "dynamics-dsp",
  "parameters",
  "processor",
  "processor-conformance",

@@ -1,0 +1,26 @@
+<Document id="c449fadc-9023-516a-9d39-91b044570e6d">
+  <Page name="Surface" id="c2aa5f63-8d04-536d-8180-f2b9f2889b8b">
+    <Frame name="Transient in a strip" id="2a7b5295-fe30-5a48-813f-d658c5eb0e98" w=94 h=96>
+      <Frame name="picture" id="5a991eb9-b44a-52e9-b1ae-64408d141bd9" x=6 y=4 w=81 h=70 radius=9 clip=true fill="#111111">
+        <Frame name="going in" id="8dc7b25d-2f0f-5451-9e69-fcff451e9630" x=-243 w=324 h=70 control={{"between":{"series":"output"},"kind":{"Curve":{"inputs":[{"name":"input","source":{"Feed":{"id":"transient/in_trace"}}},{"name":"output","source":{"Feed":{"id":"transient/out_trace"}}},{"name":"reduction","source":{"Feed":{"id":"transient/gr_trace"}}}],"provider":"dynamics.history","series":"input","style":{"Area":{"baseline":-1000.0}},"x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":2.0,"min":-44.0}}},"slots":[{"node":"db5b46b1-1d54-561f-985d-933a71e72143","role":"Area"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="area" id="db5b46b1-1d54-561f-985d-933a71e72143" w=324 h=70 fill="#ffc92880" />
+        </Frame>
+        <Frame name="coming out" id="42afcd24-9292-5202-95d6-5eb48964088e" x=-243 w=324 h=70 control={{"kind":{"Curve":{"inputs":[{"name":"input","source":{"Feed":{"id":"transient/in_trace"}}},{"name":"output","source":{"Feed":{"id":"transient/out_trace"}}},{"name":"reduction","source":{"Feed":{"id":"transient/gr_trace"}}}],"provider":"dynamics.history","series":"output","style":{"Area":{"baseline":-1000.0}},"x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":2.0,"min":-44.0}}},"slots":[{"node":"5a7b36e6-b336-5dd0-8d0f-9a8b2868e847","role":"Area"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="area" id="5a7b36e6-b336-5dd0-8d0f-9a8b2868e847" w=324 h=70 fill="#3a3a3a" />
+        </Frame>
+        <Frame name="reduction" id="0a142b4e-b273-5d36-96fc-5774aae395be" x=-243 w=324 h=70 control={{"kind":{"Curve":{"inputs":[{"name":"input","source":{"Feed":{"id":"transient/in_trace"}}},{"name":"output","source":{"Feed":{"id":"transient/out_trace"}}},{"name":"reduction","source":{"Feed":{"id":"transient/gr_trace"}}}],"provider":"dynamics.history","series":"reduction","style":{"Area":{"baseline":1000.0}},"x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":24.0,"min":-24.0}}},"slots":[{"node":"a7963214-bac2-5e24-9076-2a8b4801e2b2","role":"Trace"},{"node":"9c32feb5-f831-5ca6-a6e6-bce95278d306","role":"Trace"},{"node":"3411895f-2290-543b-b4a9-a8016883232f","role":"Trace"},{"node":"7228e8f6-df4b-5eae-bc1c-4e29a314a60e","role":"Trace"},{"node":"46af4e36-ac7a-53bf-801c-fd931dabd0cf","role":"Trace"},{"node":"4c4f8579-12ac-527a-bd55-eca7eb760309","role":"Trace"},{"node":"f0e0f803-7ed6-57f6-a294-cb4a7c89aeaf","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="line" id="a7963214-bac2-5e24-9076-2a8b4801e2b2" w=324 h=70 stroke="#ffc92807" stroke-weight=9.600000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="9c32feb5-f831-5ca6-a6e6-bce95278d306" w=324 h=70 stroke="#ffc9280e" stroke-weight=8.000000000000002 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="3411895f-2290-543b-b4a9-a8016883232f" w=324 h=70 stroke="#ffc9281f" stroke-weight=6.400000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="7228e8f6-df4b-5eae-bc1c-4e29a314a60e" w=324 h=70 stroke="#ffc92835" stroke-weight=4.800000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="46af4e36-ac7a-53bf-801c-fd931dabd0cf" w=324 h=70 stroke="#ffc92849" stroke-weight=3.200000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="4c4f8579-12ac-527a-bd55-eca7eb760309" w=324 h=70 stroke="#ffc92844" stroke-weight=1.6000000000000014 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="f0e0f803-7ed6-57f6-a294-cb4a7c89aeaf" w=324 h=70 stroke="#fff0c2" stroke-weight=1.2 stroke-cap="round" stroke-join="round" />
+        </Frame>
+      </Frame>
+      <Frame name="reduction" id="ff36289a-dfa9-5fff-a397-60e650a1a556" x=6 y=78 w=79 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"transient/gr"}}},"format":{"decimals":1,"minus":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":1000.0,"lowest":true},"kind":"Readout","slots":[{"node":"0b661b18-8ce1-56c7-a831-c8cdc605f3ee","role":"Value"}],"tint_shades":false,"to_edges":false}}>
+        <Text name="value" id="0b661b18-8ce1-56c7-a831-c8cdc605f3ee" x=17 y=0.8499999999999996 w=62 h=14 fill="#ffc928" font="Instrument Sans" size=10 weight=450 letter-spacing=0.6 text-align="right" />
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

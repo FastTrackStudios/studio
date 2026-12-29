@@ -56,6 +56,16 @@ fn each_sets_main_tab_is_drawn_in_its_colour_and_overview_as_it_is() {
 }
 
 #[test]
+fn a_page_the_app_has_not_lights_its_sets_main_tab() {
+    use launcher_model::navigation::Tab;
+    let without = [Tab::SessionFx];
+    assert_eq!(crate::chrome::lit(Some(Tab::SessionFx), &without), Some(Tab::Session));
+    assert_eq!(crate::chrome::lit(Some(Tab::Mixer), &without), Some(Tab::Mixer));
+    assert_eq!(crate::chrome::lit(Some(Tab::SessionFx), &[]), Some(Tab::SessionFx));
+    assert_eq!(crate::chrome::lit(None, &without), None);
+}
+
+#[test]
 fn a_drag_across_the_pill_swipes_a_set_and_a_short_one_doesnt() {
     use crate::chrome::{SWIPE, swipe_by};
     assert_eq!(swipe_by(-SWIPE), 1, "left: the next");

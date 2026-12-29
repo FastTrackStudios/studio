@@ -38,7 +38,9 @@ fn owned(owner: Owner, was: Option<&Chain>, now: Option<&Chain>, song: &ProjectS
     };
     let said = match (was, now) {
         (Some(was), Some(now)) => chain(was, now),
-        (was, now) => chain(was.unwrap_or(&empty(now)), now.unwrap_or(&empty(was))),
+        (None, Some(now)) => chain(&empty(now), now),
+        (Some(was), None) => chain(was, &empty(was)),
+        (None, None) => return,
     };
     changes.extend(said.into_iter().map(|what| Change {
         on,
@@ -48,8 +50,8 @@ fn owned(owner: Owner, was: Option<&Chain>, now: Option<&Chain>, song: &ProjectS
 }
 
 /// `like` with nothing in it.
-fn empty(like: Option<&Chain>) -> Chain {
-    let mut chain = like.expect("one of the two is there").clone();
+fn empty(like: &Chain) -> Chain {
+    let mut chain = like.clone();
     for layer in &mut chain.lanes {
         layer.blocks.clear();
     }

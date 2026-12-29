@@ -1,8 +1,12 @@
+use comping::{CompingAction, Lane, LaneId};
 use effect_chains::{EffectsAction, Owner};
 use history::ChangeKind;
 use item::{Item, ItemAction, ItemId};
 use mixer::{MixerAction, StripId};
-use project::{ProjectAction, ProjectState};
+use project::{
+    ProjectAction, ProjectState,
+    lanes::{LaneAction, Owner as LaneOwner},
+};
 use routing::{RoutingAction, Send, SendId};
 use signal::{Block, BlockKind, ChainAction, MAIN};
 use track::{Track, TrackAction, TrackId};
@@ -152,6 +156,22 @@ fn clips_say_what_was_done_to_them() {
     assert_eq!(words(&song, &[moved.into()]), "Kick: 1 clip moved");
     let gone = [1, 2].map(|id| ItemAction::RemoveItem { id: ItemId(id) }.into());
     assert_eq!(words(&song, &gone), "Kick: 2 clips deleted");
+}
+
+#[test]
+fn a_comp_says_which_track_it_is_on() {
+    let on = |owner| {
+        ProjectAction::from(LaneAction {
+            owner,
+            action: CompingAction::AddLane {
+                lane: Lane::new(LaneId(1), "Take 1"),
+                at: None,
+            },
+        })
+    };
+    let song = song();
+    assert_eq!(words(&song, &[on(LaneOwner::Track(SNARE))]), "Snare: comp changed");
+    assert_eq!(words(&song, &[on(LaneOwner::Item(ItemId(2)))]), "Kick: comp changed");
 }
 
 #[test]

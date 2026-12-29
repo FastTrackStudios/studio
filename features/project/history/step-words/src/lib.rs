@@ -12,8 +12,10 @@ mod strips;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeSet;
+
 use history::ChangeKind;
-use project::ProjectState;
+use project::{ProjectState, lanes::Owner};
 use track::{TrackId, Tracks};
 
 /// What a step did.
@@ -123,12 +125,12 @@ fn tracks(before: &Tracks, after: &Tracks) -> Vec<Change> {
 /// own parts, each by its name.
 fn rest(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
     envelopes(before, after, changes);
+    comps(before, after, changes);
     let mut song = |changed: bool, kind, what: &str| {
         if changed {
             changes.push(Change::song(kind, what));
         }
     };
-    song(before.compings != after.compings, ChangeKind::Items, "comp changed");
     song(before.marks != after.marks, ChangeKind::Marker, "markers changed");
     song(before.tempo != after.tempo, ChangeKind::Song, "tempo changed");
     song(before.key != after.key, ChangeKind::Song, "key changed");
@@ -142,6 +144,26 @@ fn rest(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) 
     song(before.show != after.show, ChangeKind::Song, "light show changed");
     if changes.is_empty() && !after.same_as(before) {
         changes.push(Change::song(ChangeKind::Song, "song settings changed"));
+    }
+}
+
+/// A take swiped in, a comp made or chosen: on the track it's on.
+fn comps(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
+    if before.compings == after.compings {
+        return;
+    }
+    let differs = |owner| before.compings.get(owner) != after.compings.get(owner);
+    let owners = |song: &ProjectState| song.compings.all().iter().map(|owned| owned.owner).collect::<BTreeSet<_>>();
+    for owner in owners(before).union(&owners(after)).copied().filter(|owner| differs(*owner)) {
+        let on = match owner {
+            Owner::Track(track) => Some(track),
+            Owner::Item(item) => after.items.get(item).or_else(|| before.items.get(item)).map(|item| item.track),
+        };
+        changes.push(Change {
+            on: on.map_or(On::Song, On::Track),
+            what: "comp changed".to_owned(),
+            kind: ChangeKind::Items,
+        });
     }
 }
 

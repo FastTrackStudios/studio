@@ -292,6 +292,7 @@ impl ProjectAction {
                 A::ScalePoints { .. } | A::OffsetPoints { .. } | A::CompressPoints { .. } => "Scale automation",
                 A::SetShapes { .. } | A::RampBetween { .. } => "Automation shape",
                 A::ThinPoints { .. } => "Thin automation",
+                A::SmoothSpan { .. } => "Smooth automation",
                 A::ShiftSpan { .. } | A::CutSpan { .. } => "Cut automation",
                 A::CopySpan { .. } | A::PasteSpan { .. } => "Paste automation",
                 A::ClearEnvelope { .. } => "Clear automation",

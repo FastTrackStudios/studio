@@ -47,6 +47,8 @@ fn processors(only: Option<&str>) -> Vec<Processor> {
         ("nam", nam::parameters),
         ("synth", synth::parameters),
         ("sampler", sampler::parameters),
+        // A kit is its state: it has nothing to automate.
+        ("layers", Vec::new),
     ];
     known
         .iter()
@@ -90,6 +92,7 @@ pub fn registry() -> Registry {
         .with(&dynamics_view::registered::FACES)
         .with(&crate::gate_face::FACES)
         .with(&bass_channel_view::FACES)
+        .with(&sound_layers_view::FACES)
         .with(&crate::master_face::FACES)
         .with(&crate::master_face::MICS)
         .with(&bass_enhancer_view::FACES)

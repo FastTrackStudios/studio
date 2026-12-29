@@ -4,7 +4,10 @@
 //! Also read the part of that block held back by the reported latency.
 
 use super::{BLOCK, Unmade, capture_in, slot, studio_parts};
-use crate::tests::instruments::{RATE, Sine};
+use crate::tests::{
+    instruments::{RATE, Sine},
+    kit::{self, Pack},
+};
 use midi_conventions::click;
 
 #[test]
@@ -18,6 +21,7 @@ fn saved_controls_on_the_first_block() {
     let folder = tempfile::tempdir().unwrap();
     let capture = capture_in(folder.path()).display().to_string();
     let sine = Sine::new();
+    let pack = Pack::new();
     let built = studio_parts::built_in_effects::all();
 
     let format = Format {
@@ -38,6 +42,7 @@ fn saved_controls_on_the_first_block() {
                 .unwrap(),
             ),
             "sampler" => Some(sine.spec.display().to_string()),
+            "layers" => Some(kit::text(&kit::set(&pack.kit(), sound_layers::LayerChange::LevelDb(-6.)))),
             _ => None,
         };
         // Exercise continuous controls rather than changing algorithms.
@@ -68,9 +73,9 @@ fn saved_controls_on_the_first_block() {
             "nam" | "amp-sim" => &[("input_db", -3.), ("output_db", -6.)],
             "synth" => &[("amp_attack", 0.02)],
             "sampler" => &[("gain", -6.), ("pan", 0.3)],
-            // Guide has no controls. A one-block chain has numbered
-            // input and output gains.
-            "guide" => &[],
+            // Guide has no controls, and a kit has its own in its state.
+            // A one-block chain has numbered input and output gains.
+            "guide" | "layers" => &[],
             "gain" | "drive" | "align" => &[("0", 0.37), ("1", 0.55)],
             _ => panic!("add a startup setting for {name}"),
         };
@@ -86,6 +91,10 @@ fn saved_controls_on_the_first_block() {
             block.params.insert(key.to_owned(), value);
         }
         for (factory, rendering) in [(&built, Rendering::Live), (&offline, Rendering::Offline)] {
+            // A live kit's sounds are loaded after it is made (`tests::kit`).
+            if name == "layers" && rendering == Rendering::Live {
+                continue;
+            }
             let making = Making {
                 rate: RATE,
                 max_frames: BLOCK,

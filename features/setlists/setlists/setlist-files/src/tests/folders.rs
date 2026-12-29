@@ -169,6 +169,7 @@ fn a_session_folder_with_no_song_file_is_a_song() {
 #[test]
 fn songs_with_a_folder_for_each_of_their_sessions_are_all_in_the_library_by_name() {
     let root = tempfile::tempdir().unwrap();
+    fs::create_dir_all(root.path().join("Setlists")).unwrap();
     for song in ["shore", "the river "] {
         let folder = root.path().join("Songs/The album").join(song);
         fs::create_dir_all(folder.join("Mix")).unwrap();

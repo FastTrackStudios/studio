@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use drive_access::SignIn;
 
-use super::super::{Login, authorize_url, query_param};
+use super::super::{Login, SCOPE, authorize_url, query_param};
 use super::{browser, fresh, sheet};
 use crate::native::{FileSafe, Native, Safe, start};
 
@@ -104,7 +104,7 @@ fn the_browser_comes_back_to_the_program_that_sent_it_and_no_other_answer_counts
         state: of(&url, "state"),
     };
     assert_eq!(
-        authorize_url(&issuer, &redirect, &attempt, Login::Afresh),
+        authorize_url(&issuer, &redirect, &attempt, Login::Afresh, SCOPE),
         url,
         "the verifier is the challenge's"
     );

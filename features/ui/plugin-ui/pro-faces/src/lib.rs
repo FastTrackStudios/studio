@@ -8,20 +8,23 @@
 //! replaces it. Regenerate after a contract adds a parameter (the
 //! library refuses a Pro that leaves one out).
 
-mod deesser;
 mod eclipse;
 mod eclipse_comp;
 mod eclipse_deck;
+mod eclipse_deesser;
 mod eclipse_delay;
 mod eclipse_eq;
+mod eclipse_gate;
 mod eclipse_heat;
+mod eclipse_levels;
+mod eclipse_limiter;
 mod eclipse_menu;
 mod eclipse_modulation;
 mod eclipse_reverb;
 mod eclipse_saturation;
 mod eclipse_strip;
+mod eclipse_transient;
 mod enhancer;
-mod gate;
 pub mod hardware;
 mod kit;
 mod pitch;
@@ -35,17 +38,19 @@ use std::path::Path;
 use frame::document::proto::Scene;
 use parameters::{Parameter, ParameterId, Taper, Unit};
 
-pub use self::deesser::deesser;
 pub use self::eclipse_comp::comp;
+pub use self::eclipse_deesser::deesser;
 pub use self::eclipse_delay::delay;
 pub use self::eclipse_eq::eq;
+pub use self::eclipse_gate::gate;
+pub use self::eclipse_limiter::{limiter, master_limiter};
 pub use self::eclipse_modulation::modulation;
 pub use self::eclipse_reverb::reverb;
 pub use self::eclipse_saturation::saturation;
-pub use self::gate::gate;
+pub use self::eclipse_transient::transient;
 pub use self::pitch::pitch;
 pub use self::pitch_correction::pitch_correction;
-pub use self::small::{amp_sim, cab, limiter, nam, transient};
+pub use self::small::{amp_sim, cab, nam};
 pub use self::unison::unison;
 
 /// Every effect's Pro.
@@ -58,6 +63,7 @@ pub fn all() -> Vec<Pro> {
         enhancer::enhancer(),
         eq(),
         limiter(),
+        master_limiter(),
         transient(),
         saturation(),
         delay(),

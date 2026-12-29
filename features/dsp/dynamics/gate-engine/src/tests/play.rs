@@ -25,16 +25,16 @@ use time::{Block, SampleRate};
 
 architect::rt::count_allocations!();
 
-const RATE: SampleRate = SampleRate::constant(48_000);
-const FRAMES: u32 = 256;
-const FORMAT: Format = Format {
+pub(super) const RATE: SampleRate = SampleRate::constant(48_000);
+pub(super) const FRAMES: u32 = 256;
+pub(super) const FORMAT: Format = Format {
     max_frames: FRAMES,
     channels: 2,
     events: 8,
 };
 
 /// Drum hits over bleed, different per side.
-fn input(n: usize, channel: usize) -> f32 {
+pub(super) fn input(n: usize, channel: usize) -> f32 {
     let bleed = (((n * 13 + channel * 7) % 97) as f32 / 97.0 - 0.5) * 0.01;
     let since = n % 6_000;
     if since < 600 {
@@ -45,7 +45,7 @@ fn input(n: usize, channel: usize) -> f32 {
 }
 
 /// The defaults in the Drum style.
-fn drum() -> Values {
+pub(super) fn drum() -> Values {
     let mut values = Values::default();
     values.0[gate::position(id::STYLE).unwrap()] = 1.0;
     values

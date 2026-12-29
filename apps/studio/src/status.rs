@@ -165,6 +165,7 @@ pub(crate) fn urgent_message(message: &str) -> Option<&'static str> {
         studio_engine::NOT_OF_THE_SONG,
         studio_engine::NOT_IN_THE_SONG,
         studio_engine::CAME_LATE,
+        studio_engine::NOT_THERE_IN_TIME,
     ]
     .iter()
     .any(|begins| message.starts_with(begins))
