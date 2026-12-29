@@ -187,6 +187,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "account-devices"
+version = "26.12.3"
+dependencies = [
+ "home-machine",
+ "jiff 0.2.46",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "account-fake"
 version = "26.12.3"
 dependencies = [
@@ -23980,6 +23990,7 @@ dependencies = [
  "dmx-out",
  "dock",
  "dock-model",
+ "drive-access",
  "dsp-core",
  "ebur128",
  "edit-classes-dsp",
@@ -24167,6 +24178,7 @@ dependencies = [
  "view-shell",
  "vocal-tuning",
  "vocal-tuning-dsp",
+ "webbrowser",
  "wgpu 30.0.2",
  "wgpu_context",
  "which-key",
@@ -24177,6 +24189,7 @@ dependencies = [
 name = "studio-assembly"
 version = "26.12.3"
 dependencies = [
+ "account-devices",
  "amp-sim",
  "amp-sim-engine",
  "architect",
@@ -24199,6 +24212,7 @@ dependencies = [
  "deesser-engine",
  "delay",
  "delay-engine",
+ "drive-access",
  "drum-trigger",
  "drum-trigger-engine",
  "dsp-core",
@@ -24244,6 +24258,7 @@ dependencies = [
  "plugin-sandbox",
  "plugin-scan",
  "plugin-window",
+ "pollster",
  "processor",
  "project",
  "project-document",
@@ -24298,6 +24313,7 @@ dependencies = [
  "video-making",
  "video-recorder",
  "vst3-host",
+ "web-drive-access",
 ]
 
 [[package]]
