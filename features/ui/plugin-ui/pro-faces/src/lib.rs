@@ -8,16 +8,18 @@
 //! replaces it. Regenerate after a contract adds a parameter (the
 //! library refuses a Pro that leaves one out).
 
-mod deesser;
 mod eclipse;
 mod eclipse_comp;
 mod eclipse_deck;
+mod eclipse_deesser;
 mod eclipse_delay;
 mod eclipse_eq;
+mod eclipse_gate;
+mod eclipse_levels;
+mod eclipse_limiter;
 mod eclipse_menu;
 mod eclipse_strip;
 mod enhancer;
-mod gate;
 pub mod hardware;
 mod kit;
 mod marks;
@@ -35,17 +37,18 @@ use std::path::Path;
 use frame::document::proto::Scene;
 use parameters::{Parameter, ParameterId, Taper, Unit};
 
-pub use self::deesser::deesser;
 pub use self::eclipse_comp::comp;
+pub use self::eclipse_deesser::deesser;
 pub use self::eclipse_delay::delay;
 pub use self::eclipse_eq::eq;
-pub use self::gate::gate;
+pub use self::eclipse_gate::gate;
+pub use self::eclipse_limiter::limiter;
 pub use self::modulation::modulation;
 pub use self::pitch::pitch;
 pub use self::pitch_correction::pitch_correction;
 pub use self::reverb::reverb;
 pub use self::saturation::saturation;
-pub use self::small::{amp_sim, cab, limiter, nam, transient};
+pub use self::small::{amp_sim, cab, nam, transient};
 pub use self::unison::unison;
 
 /// Every effect's Pro.

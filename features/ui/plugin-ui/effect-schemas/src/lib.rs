@@ -33,6 +33,16 @@ const DYNAMICS_FEEDS: &[&str] = &[
     "output_history",
 ];
 
+/// What an effect that holds a level measures for its own panel
+/// (`dynamics_dsp::panel`): the level it hears now, and the fine traces a
+/// whole window draws.
+const PANEL_FEEDS: &[&str] = &["sidechain", "input_trace", "output_trace", "gain_reduction_trace", "beat_trace"];
+
+/// `feeds`, one list after another.
+fn listed(feeds: &[&[&str]]) -> Vec<String> {
+    feeds.iter().copied().flatten().map(|f| (*f).to_string()).collect()
+}
+
 /// The compressor (`comp`): one stage's parameters, its profiles as its
 /// algorithms.
 #[must_use]
@@ -127,7 +137,7 @@ pub fn gate() -> Schema {
                 .map(|(at, name)| (name.to_lowercase(), at as f64))
                 .collect(),
         }),
-        feeds: DYNAMICS_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[DYNAMICS_FEEDS, PANEL_FEEDS]),
     }
 }
 
@@ -143,11 +153,7 @@ pub fn deesser() -> Schema {
         version: DEESSER_VERSION,
         parameters: deesser::parameters(),
         algorithm: None,
-        feeds: DYNAMICS_FEEDS
-            .iter()
-            .map(|f| (*f).to_string())
-            .chain(["spectrum".to_string()])
-            .collect(),
+        feeds: listed(&[DYNAMICS_FEEDS, PANEL_FEEDS, &["spectrum"]]),
     }
 }
 
@@ -194,7 +200,8 @@ const REVERB_FEEDS: &[&str] = &[
 /// The limiter's schema version.
 pub const LIMITER_VERSION: u32 = 1;
 
-/// The limiter (`limiter`).
+/// The limiter (`limiter`): its levels, the traces, and how high a converter
+/// draws what comes out.
 #[must_use]
 pub fn limiter() -> Schema {
     Schema {
@@ -202,7 +209,7 @@ pub fn limiter() -> Schema {
         version: LIMITER_VERSION,
         parameters: limiter::parameters(),
         algorithm: None,
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[LEVEL_FEEDS, PANEL_FEEDS, &["gain_reduction", "output_true_peak"]]),
     }
 }
 
@@ -554,6 +561,16 @@ mod tests {
         for (at, engine) in ::unison::ENGINES.iter().enumerate() {
             assert_eq!(::pitch::ENGINES[at], *engine, "the unison's engines are the shifter's first");
         }
+    }
+
+    #[test]
+    fn what_holds_a_level_shows_what_it_was_and_what_it_is_now() {
+        for schema in [gate(), deesser(), limiter(), comp()] {
+            for feed in PANEL_FEEDS.iter().chain(&["gain_reduction", "input", "output"]) {
+                assert_eq!(schema.feeds.iter().filter(|f| f == feed).count(), 1, "{}: {feed}", schema.effect);
+            }
+        }
+        assert!(limiter().feeds.iter().any(|f| f == "output_true_peak"));
     }
 
     #[test]

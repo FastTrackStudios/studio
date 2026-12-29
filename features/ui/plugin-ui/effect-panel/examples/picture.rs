@@ -56,15 +56,46 @@ fn main() {
             .collect::<Vec<f64>>()
     };
     // A groove, as the compressor traces it: a hit every half beat over a
-    // sung line, 6 dB taken from what is over the threshold.
+    // sung line, 6 dB taken from what is over the threshold. What another
+    // effect does to its own sound, by the folder its package is in.
+    let effect = std::path::Path::new(&args[1])
+        .parent()
+        .and_then(|p| p.file_name())
+        .unwrap_or_default();
+    let kept = |id: &str, default: f64| held.get(id).copied().unwrap_or(default);
     let point = |i: usize| {
         let s = i as f64 * 7.2 / 480.0;
         let hit = |every: f64, off: f64, peak: f64, fall: f64| peak - (s + every - off).rem_euclid(every) * fall;
-        let level = hit(0.5, 0.0, -5.0, 90.0)
-            .max(hit(1.0, 0.25, -9.0, 60.0))
-            .max(-24.0 + 5.0 * (s * 2.1).sin() + 2.0 * (s * 31.0).sin() * (s * 7.0).cos());
-        let over = (level + 24.0).max(0.0);
-        (level, -over * 0.55)
+        let sung = -24.0 + 5.0 * (s * 2.1).sin() + 2.0 * (s * 31.0).sin() * (s * 7.0).cos();
+        let hits = hit(0.5, 0.0, -5.0, 90.0).max(hit(1.0, 0.25, -9.0, 60.0));
+        match effect.to_str() {
+            // A tom with the kit in its microphone: shut between its hits.
+            Some("gate") => {
+                let tom = hit(1.0, 0.1, -4.0, 55.0).max(hit(2.0, 1.55, -9.0, 60.0));
+                let since = (s + 0.9).rem_euclid(1.0).min((s + 0.45).rem_euclid(2.0));
+                let shut = -((since - 0.24).max(0.0) * 260.0).min(kept("range", 90.0).min(-kept("reduction", -90.0)));
+                (tom.max(sung - 9.0), shut)
+            }
+            Some("limiter" | "master-limiter") => {
+                let level = hits.max(-7.0 + 2.4 * (s * 7.0).sin() + 1.6 * (s * 31.0).sin()) + kept("in_gain", 0.0);
+                (level, -(level - kept("ceiling", -0.3)).max(0.0))
+            }
+            // What it listens for: four esses a phrase over a quiet rest.
+            Some("de-esser") => {
+                let ess = [(0.42, 0.17, 1.0), (1.02, 0.1, 0.72), (1.55, 0.22, 0.95), (2.2, 0.08, 0.6)];
+                let phrase = s.rem_euclid(2.6);
+                let loud = ess
+                    .iter()
+                    .map(|(at, w, g)| g * (-2.2 * ((phrase - at) / w).powi(2)).exp())
+                    .fold(0.0, f64::max);
+                let level = -52.0 + 40.0 * loud + 3.0 * (s * 40.0).sin();
+                (level, -((level - kept("threshold", -30.0)) * 0.9).clamp(0.0, kept("range", 6.0)))
+            }
+            _ => {
+                let level = hits.max(sung);
+                (level, -(level + 24.0).max(0.0) * 0.55)
+            }
+        }
     };
     let of = |f: fn((f64, f64)) -> f64| (0..480).map(|i| f(point(i))).collect::<Vec<f64>>();
     let beats: Vec<f64> = (0..480)
@@ -124,7 +155,11 @@ fn main() {
                 panel.feed("wet", &[-15.0, -17.0], now);
                 panel.feed("spectrum_wet", &spectrum(-4.0), now);
             }
-            panel.feed("gain_reduction", &[-4.7], now);
+            let last = point(479);
+            let reduced = if effect == "comp" { -4.7 } else { last.1 };
+            panel.feed("gain_reduction", &[reduced], now);
+            panel.feed("sidechain", &[last.0], now);
+            panel.feed("output_true_peak", &[last.0 + last.1, last.0 + last.1 - 0.8], now);
             panel.feed("spectrum_sidechain", &spectrum(3.0), now);
             for n in 1..=6 {
                 panel.feed(&format!("band_reduction_{n}"), &[-f64::from(n) * 2.0], now);

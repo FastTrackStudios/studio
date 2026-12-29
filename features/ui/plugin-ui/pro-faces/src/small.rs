@@ -1,5 +1,5 @@
-//! The Pros of the effects with a handful of controls: the limiter, the
-//! transient designer, the amp simulator, the capture player and the
+//! The Pros of the effects with a handful of controls: the transient
+//! designer, the amp simulator, the capture player and the
 //! cabinet. Each is its knobs, large, with the block's levels in and out
 //! (the chain's taps either side of it: none of these engines meters
 //! itself).
@@ -119,33 +119,6 @@ fn pro(
             .collect(),
         power: Some(format!("{}/on", layout.ns)),
     }
-}
-
-/// The limiter's Pro.
-#[must_use]
-pub fn limiter() -> Pro {
-    let layout = Layout {
-        ns: "limiter",
-        title: "LIMITER",
-        section: "Limiting",
-        knobs: &[
-            (limiter::id::INPUT, "Input"),
-            (limiter::id::CEILING, "Ceiling"),
-            (limiter::id::RELEASE, "Release"),
-            (limiter::id::CHARACTER, "Character"),
-        ],
-        toggles: &[(limiter::id::TRUE_PEAK, "TRUE PEAK")],
-        note: "",
-        files: &[],
-    };
-    pro(
-        "limiter",
-        "Limiter",
-        "Every part of the limiter: input against the ceiling, release, the ceiling stage's character, true peak.",
-        effect_schemas::LIMITER_VERSION,
-        &layout,
-        limiter::parameters(),
-    )
 }
 
 /// The transient designer's Pro.

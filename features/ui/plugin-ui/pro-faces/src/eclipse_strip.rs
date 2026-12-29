@@ -106,11 +106,30 @@ pub fn eq(curve: Vec<CurveInput>) -> Drawn {
     )
 }
 
-/// The compressor's: 44 dB of level, 16 dB of reduction, and how much it is.
+/// The compressor's: 16 dB of reduction.
 pub fn comp() -> Drawn {
+    holds("Compressor in a strip", "fts.comp.pro strip", "comp", 16.0)
+}
+
+/// The gate's: 60 dB.
+pub fn gate() -> Drawn {
+    holds("Gate in a strip", "fts.gate.pro strip", "gate", 60.0)
+}
+
+pub fn limiter() -> Drawn {
+    holds("Limiter in a strip", "fts.limiter.pro strip", "limiter", 16.0)
+}
+
+pub fn deesser() -> Drawn {
+    holds("De-esser in a strip", "fts.de-esser.pro strip", "deesser", 16.0)
+}
+
+/// An effect that holds a level, its addresses under `ns`: 44 dB of level,
+/// `deep` dB of what it takes away in a line of light, and how much that is.
+fn holds(name: &str, id: &str, ns: &str, deep: f64) -> Drawn {
     small(
-        "Compressor in a strip",
-        "fts.comp.pro strip",
+        name,
+        id,
         70.0,
         |b, window, size| {
             let of = |series: &str, (low, high): (f64, f64), baseline: f64, slots: &[(SlotRole, NodeId)]| {
@@ -121,7 +140,7 @@ pub fn comp() -> Drawn {
                         .map(|(name, id)| CurveInput {
                             name: name.into(),
                             source: InputSource::Feed {
-                                id: EntryId::new(format!("comp/{id}")),
+                                id: EntryId::new(format!("{ns}/{id}")),
                             },
                         })
                         .into(),
@@ -151,7 +170,7 @@ pub fn comp() -> Drawn {
             let light = eclipse::lit_traces(b, holder, size, (3.0, 1.5, 1.0), 0.8, |alpha| draw::solid(&at(LOOK.light, alpha)));
             let core = eclipse::trace(b, holder, size, None, Some((draw::solid(LOOK.pale), 1.2)));
             let slots: Vec<_> = light.into_iter().chain([core]).map(|id| (SlotRole::Trace, id)).collect();
-            b.controls.insert(holder, of("reduction", (-16.0, 0.0), 1000.0, &slots));
+            b.controls.insert(holder, of("reduction", (-deep, 0.0), 1000.0, &slots));
         },
         |b, root| {
             let holder = b.add(root, draw::frame("reduction", 6.0, 78.0, W - 15.0, 16.0));
@@ -168,7 +187,7 @@ pub fn comp() -> Drawn {
                 },
             );
             let mut control = Control::new(ControlKind::Readout)
-                .bound(Binding::stream("comp/gr"))
+                .bound(Binding::stream(format!("{ns}/gr")))
                 .formatted(number(1, false))
                 .slot(SlotRole::Value, value.0);
             control.hold = Some(frame::surface::proto::Hold {

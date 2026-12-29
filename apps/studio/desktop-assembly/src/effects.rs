@@ -597,12 +597,13 @@ fn helper(name: &str) -> PathBuf {
 /// new chains over by command can be busy: that change is dropped, and the
 /// slot's next change sends all again. `collect` frees what came back.
 macro_rules! made {
-    ($pair:expr) => {{
+    ($pair:expr) => {{ made!($pair, fed_by None) }};
+    ($pair:expr, fed_by $feeds:expr) => {{
         let (controller, processor) = $pair;
         let most_latency = processor::Processor::latency(&processor);
         return Ok(Made {
             compressor_meters: None,
-            feeds: None,
+            feeds: $feeds,
             processor: Box::new(processor),
             parameters: Box::new(move |values: &Values| {
                 #[allow(clippy::let_unit_value)]
@@ -684,6 +685,14 @@ macro_rules! made {
             instance: None,
         });
     }};
+}
+
+/// What an effect's panel draws, `feeds` of its `reader`.
+fn read_by_panel<R: Send + Sync + 'static>(
+    reader: R,
+    feeds: impl Fn(&R) -> Vec<(String, Vec<f64>)> + Send + Sync + 'static,
+) -> Option<effect_making::EffectFeeds> {
+    Some(Arc::new(move || feeds(&reader)))
 }
 
 fn offline_saturation(making: Making) -> Result<Made, Unmade> {
@@ -778,9 +787,14 @@ fn built_in(
                 let meters = controller.meters();
                 Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
             },
-            |_| None
+            |controller: &deesser_engine::DeesserController| read_by_panel(controller.reader(), deesser_engine::Reader::feeds)
         ),
-        "gate" => made!(gate_engine::Gate::new(making.rate), latency),
+        "gate" => made!(
+            gate_engine::Gate::new(making.rate),
+            latency,
+            |_| None,
+            |controller: &gate_engine::GateController| read_by_panel(controller.reader(), gate_engine::Reader::feeds)
+        ),
         "bass-channel" => {
             let files = bass_channel_engine::paths(block.state.as_deref()).map_err(failed)?;
             let load = |path: &Option<String>| {
@@ -800,8 +814,17 @@ fn built_in(
                 }
             )
         }
-        "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames), latency),
-        "master-limiter" => made!(limiter_engine::MasterLimiter::new(making.rate, making.max_frames)),
+        "limiter" => made!(
+            limiter_engine::Limiter::new(making.rate, making.max_frames),
+            latency,
+            |_| None,
+            |controller: &limiter_engine::LimiterController| read_by_panel(controller.reader(), limiter_engine::Reader::feeds)
+        ),
+        "master-limiter" => {
+            let (controller, processor) = limiter_engine::MasterLimiter::new(making.rate, making.max_frames);
+            let feeds = read_by_panel(controller.reader(), limiter_engine::Reader::feeds);
+            made!((controller, processor), fed_by feeds)
+        }
         "saturation" => made!(
             saturation_engine::Saturation::insert(making.rate, making.max_frames, &block.id),
             latency,

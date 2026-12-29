@@ -78,6 +78,10 @@ impl PanelSurface {
         let view = DocumentView::new(Surface::from_scene(package.scene.clone()), package.catalog.clone(), EmbedHost::Mcp);
         let mut embed = Embed::new(view, EmbedHost::Mcp);
         embed.register_curve("comp.bands", crate::bands::curves);
+        embed.register_curve(crate::levels::GATE_SHAPE, crate::levels::gate_shape);
+        embed.register_curve(crate::levels::GATE_HISTORY, crate::levels::gate_history);
+        embed.register_curve(crate::levels::LIMITER_CURVE, crate::levels::limiter_curve);
+        embed.register_curve(crate::levels::DEESSER_CUT, crate::levels::deesser_cut);
         let (w, h) = package.face.size();
         embed.set_size(w, h);
         embed.register_curve(crate::repeats::NAME, crate::repeats::repeats);

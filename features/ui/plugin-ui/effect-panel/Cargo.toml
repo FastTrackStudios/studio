@@ -43,6 +43,7 @@ required-features = ["window"]
 fontique = { workspace = true, optional = true }
 
 [dev-dependencies]
+dynamics-dsp.workspace = true
 key-bindings.workspace = true
 reverb.workspace = true
 effect-schemas.workspace = true
