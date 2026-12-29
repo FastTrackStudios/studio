@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 use effect_chains::{BlockId, EffectsAction, Owner};
 use mixer::StripId;
 use mixer_view_model::inserts;
-use parameters::{Normalized, Parameter, Unit};
+use parameters::{Normalized, Parameter, ParameterId, Unit};
 use project::{ProjectAction, ProjectState};
 use signal::{Block, ChainAction, parameter_key};
 
@@ -73,13 +73,41 @@ const FIRST: &[(&str, &[&str])] = &[
     ),
     (
         "fts:reverb",
-        &["mix", "decay", "size", "predelay", "tone", "damping", "width", "profile"],
+        &[
+            "mix",
+            "decay",
+            "decay_time",
+            "decay_div",
+            "size",
+            "predelay",
+            "pre_div",
+            "tone",
+            "damping",
+            "width",
+            "profile",
+        ],
     ),
     ("fts:modulation", &["rate", "depth", "mix", "output", "profile"]),
     ("fts:transient", &["attack", "sustain", "attack_time", "sustain_time", "output"]),
 ];
 /// How many of an effect's controls show at first, where [`FIRST`] says none.
 const FEW: usize = 10;
+
+/// The controls that do nothing but while another of their effect's is at one
+/// of its places: a time is a part of the most there is, or in seconds, or a
+/// note, and only one of them is heard. (Processor, control, the other, its
+/// place.)
+const ONLY_WHILE: &[(&str, &str, &str, usize)] = &[
+    ("fts:reverb", "decay", "decay_mode", 0),
+    ("fts:reverb", "decay_time", "decay_mode", 1),
+    ("fts:reverb", "decay_div", "decay_mode", 2),
+    ("fts:reverb", "predelay", "pre_sync", 0),
+    ("fts:reverb", "pre_div", "pre_sync", 1),
+    ("fts:delay", "time_l", "time_sync", 0),
+    ("fts:delay", "time_r", "time_sync", 0),
+    ("fts:delay", "div_l", "time_sync", 1),
+    ("fts:delay", "div_r", "time_sync", 1),
+];
 
 /// Each kind of effect's colour; an EQ's is its bands' ([`pitch_colour`]).
 /// One not named here has the app's.
@@ -160,13 +188,20 @@ impl Shown {
     }
 
     pub fn control(&self, key: &str) -> Option<&Parameter> {
-        self.parameters.iter().find(|parameter| parameter_key(&parameter.id) == key)
+        self.place(key).map(|at| &self.parameters[at])
+    }
+
+    /// Where control `key` is in its processor's list.
+    fn place(&self, key: &str) -> Option<usize> {
+        self.parameters.iter().position(|parameter| parameter_key(&parameter.id) == key)
     }
 
     /// Control `key`'s value now; `fallback` for one it hasn't.
     pub fn value(&self, key: &str, fallback: f64) -> f64 {
-        let held = self.block.params.get(key).copied();
-        held.or_else(|| Some(self.control(key)?.default)).unwrap_or(fallback)
+        let Some(at) = self.place(key) else {
+            return self.block.params.get(key).copied().unwrap_or(fallback);
+        };
+        self.block.held(&self.parameters, at).unwrap_or(self.parameters[at].default)
     }
 
     fn act(&self, action: ChainAction) -> ProjectAction {
@@ -183,8 +218,15 @@ impl Shown {
         })
     }
 
-    /// Control `key` put back to where it starts, if it was moved.
+    /// Control `key` put back to where it starts, if it was moved. An older
+    /// song's value under its place would show through once the key's is let
+    /// go of, so that one is set.
     pub fn reset(&self, key: &str) -> Option<ProjectAction> {
+        let older = self.place(key).filter(|at| self.block.params.contains_key(&at.to_string()));
+        let older = older.map(|at| &self.parameters[at]);
+        if let Some(control) = older.filter(|control| matches!(control.id, ParameterId::Name(_))) {
+            return (self.value(key, control.default) != control.default).then(|| self.set(key, control.default));
+        }
         self.block.params.contains_key(key).then(|| {
             self.act(ChainAction::ResetBlockParameter {
                 layer: self.layer.clone(),
@@ -210,7 +252,8 @@ impl Shown {
         };
         let others = all.iter().filter(|key| !first.contains(key) && self.is_shown(key, band));
         let others = others.cloned().collect();
-        (first.into_iter().filter(|key| all.contains(key)).collect(), others)
+        let first = first.into_iter().filter(|key| all.contains(key) && self.is_heard(key));
+        (first.collect(), others)
     }
 
     /// Whether the control does anything as the effect is set: not another
@@ -221,7 +264,14 @@ impl Shown {
             let of = key.rsplit_once('_').and_then(|(_, n)| n.parse::<usize>().ok());
             return !models && of.is_none_or(|of| Some(of) == band) && !key.starts_with("analyzer_");
         }
-        !(key.starts_with("mb_") || key.starts_with("split_")) || self.value("bands", 0.0) >= 0.5
+        self.is_heard(key) && (!(key.starts_with("mb_") || key.starts_with("split_")) || self.value("bands", 0.0) >= 0.5)
+    }
+
+    /// Whether what control `key` needs is as it needs it ([`ONLY_WHILE`]).
+    fn is_heard(&self, key: &str) -> bool {
+        let processor = self.block.kind.processor().to_string();
+        let mut needs = ONLY_WHILE.iter().filter(|(of, control, ..)| *of == processor && *control == key);
+        needs.all(|(_, _, other, place)| self.value(other, 0.0).round() as usize == *place)
     }
 
     fn model(&self) -> usize {

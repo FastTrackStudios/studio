@@ -5,6 +5,7 @@ use dioxus::prelude::*;
 use effect_chains::{EffectsAction, Owner};
 use mixer::view::InsertOperation as Op;
 use signal::{Chain, ChainAction};
+use window_parts::{Button, Corner, Tone};
 
 pub fn action(owner: Owner, operation: Op) -> actions::Action {
     let track = if let Owner::Track(id) = owner { Some(id) } else { None };
@@ -107,21 +108,38 @@ fn Panel(owner: Owner) -> Element {
     let stored = screen.alternates.read().contains_key(&owner);
     let store = screen.clone();
     let swap = screen.clone();
-    let buttons = "background:#333338;color:#eee;padding:5px 10px;border-radius:4px;border:0;";
+    crate::screen::use_dialog_keys();
     rsx! {
-        div{"data-insert-compare":"open",style:"position:absolute;right:18px;bottom:66px;z-index:32;width:440px;max-height:60%;overflow:auto;background:#202024;border:1px solid #46464b;border-radius:6px;box-shadow:0 7px 28px #0009;color:#eee;font-size:13px;padding:14px;",
-            onkeydown:move|e|if e.key().to_string()=="Escape"{e.stop_propagation();panel.set(None)},
-            div{style:"display:flex;align-items:center;gap:8px;margin-bottom:12px;",
-                strong{style:"flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;","{title} · Inserts"}
-                button{"data-store-inserts":"yes",style:buttons,onclick:move |_|store.run_action(action(owner,Op::Store)),"Store A"}
-                button{"data-swap-inserts":"yes",style:"{buttons}background:#176cbc;",disabled:!stored,onclick:move |_|swap.run_action(action(owner,Op::Swap)),"A ↔ B"}
-                button{style:buttons,onclick:move |_|panel.set(None),"×"}
-            }
-            for row in rows {
-                div{style:"display:flex;gap:8px;padding:6px 0;border-top:1px solid #343439;",
-                    span{style:"flex:1;overflow-wrap:anywhere;","{row.name}"}
-                    span{style:"color:#bdbdc5;font-variant-numeric:tabular-nums;",
-                        {if missing.contains(&row.slot.0){"Unavailable".into()}else if !row.enabled{"Bypassed".into()}else if let Some((samples,cpu))=costs.get(&row.slot.0){format!("{samples} samples    {cpu:.2}% CPU")}else{"No separate meter".into()}}
+        Corner {
+            title: "{title} · Inserts",
+            over: 32,
+            onclose: move |()| panel.set(None),
+            "data-insert-compare": "open",
+            beside: rsx! {
+                Button { bar: true, "data-store-inserts": "yes", title: "Keep these inserts as A",
+                    onpress: move |()| store.run_action(action(owner, Op::Store)),
+                    "Store A"
+                }
+                Button { bar: true, tone: Tone::Main, "data-swap-inserts": "yes", disabled: !stored, title: "Swap them with A",
+                    onpress: move |()| swap.run_action(action(owner, Op::Swap)),
+                    "A ↔ B"
+                }
+            },
+            div { class: "fts-w-list",
+                for row in rows {
+                    div { key: "{row.slot.0}", class: "fts-w-row",
+                        span { class: "fts-w-row-name", "{row.name}" }
+                        span { class: "fts-w-note", style: "font-variant-numeric:tabular-nums;",
+                            {if missing.contains(&row.slot.0) {
+                                "Unavailable".to_owned()
+                            } else if !row.enabled {
+                                "Bypassed".to_owned()
+                            } else if let Some((samples, cpu)) = costs.get(&row.slot.0) {
+                                format!("{samples} samples    {cpu:.2} % CPU")
+                            } else {
+                                "No separate meter".to_owned()
+                            }}
+                        }
                     }
                 }
             }

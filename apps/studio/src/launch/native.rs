@@ -64,7 +64,7 @@ pub fn run(platforms: Vec<Platform>, titles: Vec<String>, maximized: bool, first
         lights_left: crate::tab_strip::LIGHTS_LEFT,
         // The Mac's menu bar, its picks run by the main window (`menus`).
         menu: Some(crate::menus::bar(&keys)),
-        on_close: Some(app_shell_native::CloseGuard(std::rc::Rc::new(crate::menus::can_close))),
+        on_close: Some(app_shell_native::CloseGuard(std::rc::Rc::new(may_close))),
         on_menu: Some(app_shell_native::MenuHandler(std::rc::Rc::new(crate::menus::picked))),
         ..app_shell_native::Config::default()
     };
@@ -74,6 +74,22 @@ pub fn run(platforms: Vec<Platform>, titles: Vec<String>, maximized: bool, first
     crate::menus::clear_target();
     drop(PLATFORMS.take());
     drop(FIRST_FRAME.take());
+}
+
+/// Whether the main window may close; if so the engine is finished here,
+/// with every window still there. A graphics driver can end the process as
+/// it takes a window down (NVIDIA's does, for one closed earlier), and a
+/// recording, a song with no folder yet or a plug-in's last change went with
+/// it.
+fn may_close() -> bool {
+    finish_if(crate::menus::can_close(), super::finishing::finish)
+}
+
+fn finish_if(closing: bool, finish: impl FnOnce()) -> bool {
+    if closing {
+        finish();
+    }
+    closing
 }
 
 /// The window's size: `STUDIO_WINDOW_SIZE` (`402x874`, a phone's, for
@@ -120,6 +136,7 @@ fn main_window() -> Element {
     let mut focus = effect_panel::window::use_window_focus();
     dioxus_native::use_window_event(move |event, event_loop| {
         if crate::closing::approved() {
+            super::finishing::finish();
             event_loop.exit();
             return;
         }
@@ -147,6 +164,9 @@ fn main_window() -> Element {
             }));
         }
     });
+    // The desktop going away closes no window: the main window's page is the
+    // first thing dropped then.
+    use_drop(super::finishing::finish);
     let title = title_of(0);
     let windows: Option<Windows> = try_use_context();
     // Maximized as it opens, through the shell's own window button.
@@ -255,5 +275,19 @@ fn prefer_window() {
         if current > NICE && libc::setpriority(libc::PRIO_PROCESS, 0, NICE) != 0 {
             tracing::debug!(reason = %std::io::Error::last_os_error(), "window kept its normal priority");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_engine_is_finished_as_the_window_is_let_go_and_not_before() {
+        let finished = Cell::new(0);
+        assert!(!finish_if(false, || finished.set(finished.get() + 1)), "kept open");
+        assert_eq!(finished.get(), 0, "and still running");
+        assert!(finish_if(true, || finished.set(finished.get() + 1)));
+        assert_eq!(finished.get(), 1);
     }
 }
