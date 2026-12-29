@@ -8,9 +8,10 @@
 
 mod live;
 mod multiband;
+mod shape;
 use audio::Audio;
 use dsp_core::{Glide, playable};
-pub use live::{Reader, Readings, SPECTRUM_BINS};
+pub use live::{BAND_BINS, Reader, Readings, SPECTRUM_BINS};
 use parameters::{Automated, Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use saturation::profiles::{Controls, Engine, PROFILES, Profile};
@@ -22,6 +23,7 @@ use saturation_dsp::emphasis::{EmphBand, EmphShape, EmphasisEq};
 use saturation_dsp::multiband::{LINEAR_PHASE_LATENCY, MAX_OVERSAMPLER_LATENCY, MultibandProcessor, PreparedMultiband, ProcessSpec};
 use saturation_dsp::preamp::{ClassAPreamp, Makeup};
 use saturation_dsp::profiles::{apply, bluebox_params, deluxe_params};
+pub use shape::{HARMONICS, Shape, TRANSFER_POINTS};
 use std::sync::Arc;
 use time::{Block, SampleRate};
 
@@ -631,7 +633,7 @@ impl Processor for SaturationProcessor {
         }
         if watched {
             let bands = self.playing.multiband().then_some(&*self.bands);
-            self.live.leave(&self.left[..frames], &self.right[..frames], bands);
+            self.live.leave(&self.left[..frames], &self.right[..frames], &self.playing, bands);
         }
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {

@@ -5,6 +5,7 @@
   28 account
    0 account-auth
    3 account-conformance
+   9 account-devices
    0 account-fake
    7 account-local
   92 action-call
@@ -190,7 +191,7 @@
    0 history-fake
    8 hits-dsp
   13 home-link
-  16 home-machine
+  17 home-machine
    0 ignition
    6 ignition-arrangement
    2 ignition-engine
@@ -379,7 +380,7 @@
    9 project-import
    8 project-to-rpp
    8 quantize-dsp
-  12 realtime-thread
+  16 realtime-thread
    7 recorder
  103 recording
   23 reference-compare
@@ -498,7 +499,7 @@
   10 sound-layers-engine
   13 sound-link
    1 sound-space
-  18 sound-stream
+  19 sound-stream
   29 sound-tags
  164 spelling
    8 stage-3d
@@ -607,7 +608,7 @@
   10 vst3-host
   36 web-canvas
    8 web-carrier
-   9 web-drive-access
+  14 web-drive-access
    7 web-page
    4 which-key
   23 workspace
