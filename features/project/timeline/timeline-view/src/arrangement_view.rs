@@ -1642,11 +1642,16 @@ pub fn ArrangementView(
             }
         }
     };
-    // The bar ruler's meter changes, loop range and the project's end
-    // (Logic's): on the lanes built, a copy made only when they change (a
-    // loop range dragged draws no item again).
+    // The bar ruler's meter changes, loop range, the project's end
+    // (Logic's) and the comments on the mix: on the lanes built, a copy made
+    // only when they change (a loop range dragged draws no item again).
     let lanes_now = {
-        let marks = crate::song_bands::ruler_marks(&song_lanes::tempo_marks(&project), (loop_range, looping), derived.end);
+        let marks = crate::song_bands::ruler_marks(
+            &song_lanes::tempo_marks(&project),
+            (loop_range, looping),
+            derived.end,
+            &project.comments,
+        );
         if lanes_now.ruler_marks == marks {
             lanes_now
         } else {

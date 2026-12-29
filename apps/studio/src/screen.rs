@@ -2016,8 +2016,8 @@ impl Screen {
         let Some(dock) = self.dock.get() else {
             return Err("the window's panels aren't built yet".to_owned());
         };
-        // The song's chart and lyrics: one column at the right, the chart
-        // over the lyrics when both are showing.
+        // The song's chart and lyrics, its notes and the comments: the right
+        // side, each column's two over one another when both are showing.
         if RIGHT_GROUP.contains(&kind) {
             dock.edit(|space| show_or_hide_stacked(space, kind));
             self.redraw();
@@ -6256,6 +6256,14 @@ fn catalog() -> Catalog {
             Chrome::Bare,
             |_| rsx! { NotesPanelHere {} },
         ),
+        kind(
+            REVIEW,
+            "Review",
+            "REV",
+            Place::Edge(Side::Right),
+            Chrome::Bare,
+            |_| rsx! { crate::review::ReviewPanelHere {} },
+        ),
         kind("stage", "Stage", "STG", Place::Center, Chrome::Bare, |_| rsx! { StagePanel {} }),
         kind(
             "3d stage",
@@ -7566,21 +7574,21 @@ fn beside(space: &Dockspace) -> [bool; 2] {
     })
 }
 
-/// The right side's panels: the song's chart over its lyrics in one
-/// column, and its review notes at the far right.
-const RIGHT_GROUP: [&str; 3] = ["chart", dock::builtin::kind::LYRICS, NOTES];
+/// The right side's panels, in two columns: the song's chart over its
+/// lyrics, and at the far right its review notes over the comments on its mix.
+const RIGHT_GROUP: [&str; 4] = ["chart", dock::builtin::kind::LYRICS, NOTES, REVIEW];
 
-/// The notes panel's kind.
+/// The notes panel's kind, and the comments'.
 const NOTES: &str = "notes";
+use key_bindings::command::REVIEW;
 
-/// The notes column's width, and the chart and lyrics column's, logical px.
+/// The far right column's width, and the chart and lyrics column's, logical px.
 const NOTES_W: f32 = 320.0;
 const CHART_W: f32 = 480.0;
 
-/// `kind` (the chart, the lyrics or the notes) shown at the right, or
-/// hidden, each on its own, and the right side laid out again from what's
-/// showing: the notes at the far right, the chart and the lyrics in a
-/// column left of them (the chart on top). None showing, the edge shuts.
+/// `kind` (one of [`RIGHT_GROUP`]) shown at the right, or hidden, each on its
+/// own, and the right side laid out again from what's showing. None showing,
+/// the edge shuts.
 fn show_or_hide_stacked(space: &mut Dockspace, kind: &str) {
     use dock_model::dockspace::{AreaRef, Shown};
     let open = space.edges.get_mut(Side::Right).shown == Shown::Open;
@@ -7591,15 +7599,12 @@ fn show_or_hide_stacked(space: &mut Dockspace, kind: &str) {
             .find(|id| matches!(space.locate(*id), Some((AreaRef::Edge(Side::Right), _))))
     };
     // What shows after the press: the others as they are, this one flipped.
-    let showing = |which: &str| {
-        let now = open && here(space, which).is_some();
-        if which == kind { !now } else { now }
-    };
-    let (chart, lyrics, notes) = (showing(RIGHT_GROUP[0]), showing(RIGHT_GROUP[1]), showing(NOTES));
-    // Wide enough first, for the notes beside the column (a split the edge
-    // has no room for is refused).
-    let column = if chart || lyrics { CHART_W } else { 0.0 };
-    space.set_edge_size(Side::Right, column + if notes { NOTES_W } else { 0.0 });
+    let showing = |which: &&str| (open && here(space, which).is_some()) != (*which == kind);
+    let [inner, far] = [&RIGHT_GROUP[..2], &RIGHT_GROUP[2..]].map(|column| column.iter().copied().filter(showing).collect::<Vec<_>>());
+    // Wide enough first, for the two columns (a split the edge has no room
+    // for is refused).
+    let wide = |column: &[&str], width: f32| if column.is_empty() { 0.0 } else { width };
+    space.set_edge_size(Side::Right, wide(&inner, CHART_W) + wide(&far, NOTES_W));
     for which in RIGHT_GROUP {
         while let Some(id) = here(space, which) {
             if space.close(id).is_err() {
@@ -7607,33 +7612,19 @@ fn show_or_hide_stacked(space: &mut Dockspace, kind: &str) {
             }
         }
     }
-    let notes_at = notes.then(|| open_at(space, NOTES, Place::Edge(Side::Right))).flatten();
-    let chart_at = chart
-        .then(|| match notes_at {
-            Some(stack) => open_at(
-                space,
-                RIGHT_GROUP[0],
-                Place::Stack(stack, Zone::Split(Side::Left, Share::Second(NOTES_W))),
-            ),
-            None => open_at(space, RIGHT_GROUP[0], Place::Edge(Side::Right)),
-        })
-        .flatten();
-    if lyrics {
-        let _ = match (chart_at, notes_at) {
-            (Some(stack), _) => open_at(
-                space,
-                RIGHT_GROUP[1],
-                Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(0.5))),
-            ),
-            (None, Some(stack)) => open_at(
-                space,
-                RIGHT_GROUP[1],
-                Place::Stack(stack, Zone::Split(Side::Left, Share::Second(NOTES_W))),
-            ),
-            (None, None) => open_at(space, RIGHT_GROUP[1], Place::Edge(Side::Right)),
-        };
+    // Each column's top panel, side by side; then what's under each.
+    let far_top = far.first().and_then(|kind| open_at(space, kind, Place::Edge(Side::Right)));
+    let beside = far_top.map_or(Place::Edge(Side::Right), |stack| {
+        Place::Stack(stack, Zone::Split(Side::Left, Share::Second(NOTES_W)))
+    });
+    let inner_top = inner.first().and_then(|kind| open_at(space, kind, beside));
+    for (column, top) in [(&inner, inner_top), (&far, far_top)] {
+        if let (Some(kind), Some(stack)) = (column.get(1), top) {
+            open_at(space, kind, Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(0.5))));
+        }
     }
-    space.set_shown(Side::Right, if chart || lyrics || notes { Shown::Open } else { Shown::Hidden });
+    let shown = !(inner.is_empty() && far.is_empty());
+    space.set_shown(Side::Right, if shown { Shown::Open } else { Shown::Hidden });
 }
 
 /// `kind` opened at `place`: the stack it landed in.
@@ -10214,11 +10205,16 @@ mod right_group_tests {
     #[test]
     fn the_notes_sit_far_right_and_the_chart_over_the_lyrics_left_of_them() {
         let mut space = layout(holds("Session").expect("the Session screenset"));
-        for kind in [NOTES, RIGHT_GROUP[0], RIGHT_GROUP[1]] {
+        for kind in [NOTES, RIGHT_GROUP[0], REVIEW, RIGHT_GROUP[1]] {
             show_or_hide_stacked(&mut space, kind);
             assert!(on_the_right(&space, kind), "{kind} opened at the right");
         }
-        assert!(RIGHT_GROUP.iter().all(|kind| on_the_right(&space, kind)), "all three showing");
+        assert!(RIGHT_GROUP.iter().all(|kind| on_the_right(&space, kind)), "all four showing");
+        show_or_hide_stacked(&mut space, REVIEW);
+        assert!(
+            !on_the_right(&space, REVIEW) && on_the_right(&space, NOTES),
+            "the comments shut, the notes stay"
+        );
         assert_eq!(space.edges.get_mut(Side::Right).shown, Shown::Open);
         // Each shut on its own: the others stay; the last one shuts the edge.
         show_or_hide_stacked(&mut space, RIGHT_GROUP[0]);

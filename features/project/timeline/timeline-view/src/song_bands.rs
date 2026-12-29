@@ -111,11 +111,13 @@ pub(crate) fn song_bands(
 
 /// What the bar ruler shows besides its ticks (Logic's): each meter change
 /// of `tempo`; the transport's `loop_range` (lit while `looping`); the
-/// project hatched past its `end` (none for an empty project).
+/// project hatched past its `end` (none for an empty project); and a pin at
+/// each of the `comments` on its mix.
 pub(crate) fn ruler_marks(
     tempo: &[song_lanes::TempoMark],
     (loop_range, looping): (Option<(f64, f64)>, bool),
     end: f64,
+    comments: &comment::Comments,
 ) -> arrangement_canvas::RulerMarks {
     arrangement_canvas::RulerMarks {
         signs: song_lanes::meter_changes(tempo)
@@ -130,6 +132,17 @@ pub(crate) fn ruler_marks(
             .filter(|(start, end)| end > start)
             .map(|(start, end)| arrangement_canvas::Cycle { start, end, on: looping }),
         end: (end > 0.0).then_some(end),
+        pins: comments.threads().map(|thread| pin(thread.comment)).collect(),
+    }
+}
+
+/// `comment`'s pin: whoever wrote it by their colour, faint once it's done.
+fn pin(comment: &comment::Comment) -> arrangement_canvas::Pin {
+    let by = ::theme::pages::paint_of(::theme::pages::writer_color(&comment.by.id, comment.by.agent));
+    arrangement_canvas::Pin {
+        at: comment.at.seconds,
+        until: comment.until.map(|until| until.seconds),
+        ink: if comment.done { by.multiply_alpha(0.4) } else { by },
     }
 }
 
@@ -231,7 +244,14 @@ mod tests {
             signature: song_lanes::parse_signature(meter).expect("a meter"),
             index: None,
         };
-        let marks = ruler_marks(&[mark(0.0, "4/4"), mark(8.0, "12/8")], (Some((2.0, 6.0)), true), 30.0);
+        let said = |seconds, done| {
+            let by = comment::Writer::person(1, "Ada");
+            let at = comment::Moment::at(seconds);
+            let said = comment::Comment::new(by, seconds as u64, at, "a little louder");
+            comment::Comment { done, ..said }
+        };
+        let comments = comment::Comments::from_parts([said(9.0, true), said(3.0, false).through(comment::Moment::at(5.0))]);
+        let marks = ruler_marks(&[mark(0.0, "4/4"), mark(8.0, "12/8")], (Some((2.0, 6.0)), true), 30.0, &comments);
         assert_eq!(
             marks.signs,
             vec![arrangement_canvas::Sign {
@@ -249,10 +269,18 @@ mod tests {
             })
         );
         assert_eq!(marks.end, Some(30.0));
-        let none = ruler_marks(&[], (Some((6.0, 6.0)), false), 0.0);
+        assert_eq!(
+            marks.pins.iter().map(|pin| (pin.at, pin.until)).collect::<Vec<_>>(),
+            [(3.0, Some(5.0)), (9.0, None)]
+        );
+        assert_eq!(marks.pins[1].ink, marks.pins[0].ink.multiply_alpha(0.4), "one that's done is faint");
+        let nothing = comment::Comments::default();
+        let none = ruler_marks(&[], (Some((6.0, 6.0)), false), 0.0, &nothing);
         assert_eq!((none.cycle, none.end), (None, None), "an empty range and an empty project");
         assert_eq!(
-            ruler_marks(&[], (Some((1.0, 2.0)), false), 4.0).cycle.map(|cycle| cycle.on),
+            ruler_marks(&[], (Some((1.0, 2.0)), false), 4.0, &nothing)
+                .cycle
+                .map(|cycle| cycle.on),
             Some(false),
             "a range not looped: grey"
         );

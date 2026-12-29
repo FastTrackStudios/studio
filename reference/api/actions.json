@@ -591,6 +591,7 @@
   "toggle_piano_roll": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "toggle_recording": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_repeat": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "toggle_review": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.26"},
   "toggle_routing_matrix": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_snap": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_stage_3d": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},

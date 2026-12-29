@@ -64,7 +64,7 @@ fn camera(scroll: f64, zoom: f64) -> Camera {
 
 #[test]
 fn the_ruler_draws_its_loop_range_its_changes_and_hatches_past_the_end() {
-    use crate::{Cycle, RulerMarks, Sign};
+    use crate::{Cycle, Pin, RulerMarks, Sign};
     let mut lanes = Lanes::empty(Pages::fts());
     lanes.bars = (0..60).map(|n| n as f64 * 2.0).collect();
     (lanes.ruler, lanes.top) = (20.0, 20.0);
@@ -91,12 +91,21 @@ fn the_ruler_draws_its_loop_range_its_changes_and_hatches_past_the_end() {
             on: true,
         }),
         end: Some(16.0),
+        // Two in sight, one of them a range, and one past the window.
+        pins: [(0.0, None), (3.0, Some(5.0)), (40.0, None)]
+            .map(|(at, until)| Pin {
+                at,
+                until,
+                ink: peniko::Color::WHITE,
+            })
+            .to_vec(),
     };
     let painted = Painter::new().paint(&lanes, &camera, None, 1.0, &mut anyrender::Scene::new());
     // 800 px to 1000 px past the end: 25 tiles; the loop range; the meter
     // (and no tick under its stack: none falls there at 50 px a second).
     let hatch = crate::ruler::hatch_tiles(800.0, 1000.0).len();
-    assert_eq!(painted.placed, bare + hatch + 1 + 1, "{painted:?}");
+    let pins = 2;
+    assert_eq!(painted.placed, bare + hatch + 1 + 1 + pins, "{painted:?}");
 }
 
 #[test]
