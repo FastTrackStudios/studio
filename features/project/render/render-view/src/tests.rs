@@ -524,6 +524,41 @@ fn a_solo_is_said_before_the_master_is_rendered() {
     assert!(setup_with(names(&["Kick", "Snare", "Bass", "Vox"])).contains("Solo: Kick, Snare and 2 more"));
 }
 
+/// Back from a render goes on with the form as it was left: it was made anew
+/// from Settings, and a second render in 32-bit float came out in 24-bit.
+#[test]
+fn back_from_a_render_the_form_is_as_it_was_left() {
+    thread_local! {
+        static SHOWN: std::cell::RefCell<(Page, Setup)> = std::cell::RefCell::new((Page::Setup, Setup::default()));
+    }
+    #[allow(non_snake_case)]
+    fn Host() -> Element {
+        let (page, defaults) = SHOWN.with_borrow(Clone::clone);
+        let report = report(Phase::Finished, vec![file(true)]);
+        rsx! { RenderWindow { defaults, page, report, selected: 0, tracks: Vec::new(), close_when_done: false, back_when_done: false, on: move |_: Ask| {} } }
+    }
+    let lit = |dom: &VirtualDom, name: &str| dioxus_ssr::render(dom).contains(&format!("data-choice=\"{name}\" data-lit=\"true\""));
+    // The form as somebody left it, then what Settings says from there on.
+    SHOWN.set((
+        Page::Setup,
+        Setup {
+            sample: Sample::Float32,
+            over: Over::TimeSelection,
+            ..Setup::default()
+        },
+    ));
+    let mut dom = VirtualDom::new(Host);
+    dom.rebuild_in_place();
+    assert!(lit(&dom, "32-bit float") && lit(&dom, "Time selection"));
+    for page in [Page::Status, Page::Setup] {
+        SHOWN.set((page, Setup::default()));
+        dom.mark_dirty(ScopeId::APP);
+        dom.render_immediate(&mut dioxus::dioxus_vdom::NoOpMutations);
+        assert_eq!(dioxus_ssr::render(&dom).contains("data-choice"), page == Page::Setup);
+    }
+    assert!(lit(&dom, "32-bit float") && lit(&dom, "Time selection"));
+}
+
 /// The mix with its buses is always the whole song: said where the bounds
 /// were, never dropped without a word.
 #[test]
