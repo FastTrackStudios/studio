@@ -104,7 +104,10 @@ async fn whoever_has_the_link_hears_the_mix_and_not_where_the_song_is() {
     let (mut ear, _mouth) = rig.listen(&away().await, "tea ").await.expect("let in");
     let heard = hears(&mut ear, 100 * 240).await;
     let sent: Vec<f32> = (0..100).flat_map(|n| packet(n, 240).samples).collect();
-    assert!(heard.samples.iter().zip(&sent).all(|(a, b)| a.to_bits() == b.to_bits()), "bit for bit");
+    assert!(
+        heard.samples.iter().zip(&sent).all(|(a, b)| a.to_bits() == b.to_bits()),
+        "bit for bit"
+    );
     assert_eq!(heard.samples.len(), sent.len());
     assert_eq!(heard.clock, 1_000 + u64::from(APART), "not how long that machine has been on");
     let places: Vec<_> = heard.places.iter().map(|place| (place.position, place.rate)).collect();
@@ -149,7 +152,11 @@ async fn a_link_answers_nothing_but_the_sound() {
         b"h3",
     ];
     for other in others {
-        assert!(away.connect(rig.address(), other).await.is_err(), "{}", String::from_utf8_lossy(other));
+        assert!(
+            away.connect(rig.address(), other).await.is_err(),
+            "{}",
+            String::from_utf8_lossy(other)
+        );
     }
     // Let in, and then says what a session's window or a desk's would.
     let good = endpoint("127.0.0.1:0", vec![]).await;
@@ -169,7 +176,10 @@ async fn a_link_answers_nothing_but_the_sound() {
     // No stream but the two, and what's thrown at it goes nowhere.
     let (_heard, mouth) = rig.listen(&away, "").await.expect("let in");
     let more = async { mouth.line().open_bi().await.is_ok() || mouth.line().open_uni().await.is_ok() };
-    assert!(tokio::time::timeout(Duration::from_millis(300), more).await.is_err(), "no other stream");
+    assert!(
+        tokio::time::timeout(Duration::from_millis(300), more).await.is_err(),
+        "no other stream"
+    );
     for _ in 0..1_000 {
         let _: Result<(), _> = mouth.line().send_datagram(vec![0; 1_000].into());
     }
@@ -184,7 +194,10 @@ async fn a_link_that_ends_is_over_at_once_for_everyone() {
     hears(&mut ear, 10 * 240).await;
     rig.guests.end();
     assert_eq!(ear.next().await.map(|_| ()), Err(LinkError::Over));
-    tokio::time::timeout(Duration::from_secs(5), rig.answering).await.expect("at once").expect("no panic");
+    tokio::time::timeout(Duration::from_secs(5), rig.answering)
+        .await
+        .expect("at once")
+        .expect("no panic");
     assert_eq!((rig.readers.load(Ordering::Relaxed), rig.guests.listeners().len()), (0, 0));
 }
 

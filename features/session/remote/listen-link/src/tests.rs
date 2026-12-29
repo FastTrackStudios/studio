@@ -34,7 +34,11 @@ fn a_link_is_read_as_it_was_written_and_only_whole() {
         assert_eq!(Invitation::read(&format!("{text}A")), Err(NotALink));
     }
     assert_eq!(Invitation::read(""), Err(NotALink));
-    assert_eq!(Invitation::read(&BASE64_URL_SAFE_NO_PAD.encode([9; 49])), Err(NotALink), "a later version");
+    assert_eq!(
+        Invitation::read(&BASE64_URL_SAFE_NO_PAD.encode([9; 49])),
+        Err(NotALink),
+        "a later version"
+    );
 }
 
 #[test]
@@ -87,7 +91,10 @@ fn there_are_only_so_many() {
         links.give(&wanted(None), fresh(n as u8), NOW).unwrap();
     }
     assert_eq!(links.give(&wanted(None), fresh(99), NOW), Err(LinkRefused::TooMany));
-    assert!(links.give(&wanted(None), fresh(99), NOW + LASTS.as_secs()).is_ok(), "the old ones are over");
+    assert!(
+        links.give(&wanted(None), fresh(99), NOW + LASTS.as_secs()).is_ok(),
+        "the old ones are over"
+    );
 }
 
 #[test]
@@ -103,7 +110,10 @@ fn what_is_printed_says_no_secret_and_what_is_kept_comes_back() {
     let mut links = Links::default();
     let given = links.give(&wanted(Some("tea")), fresh(1), NOW).unwrap().clone();
     let printed = format!("{links:?} {given:?} {:?} {:?}", given.invitation(), given.key);
-    assert!(!printed.contains("singer") && !printed.contains("51") && !printed.contains("[1,"), "{printed}");
+    assert!(
+        !printed.contains("singer") && !printed.contains("51") && !printed.contains("[1,"),
+        "{printed}"
+    );
     let kept = serde_json::to_string(&links).unwrap();
     assert!(!kept.contains("tea"), "the password itself isn't kept");
     assert_eq!(serde_json::from_str::<Links>(&kept).unwrap(), links);

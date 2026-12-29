@@ -268,7 +268,11 @@ impl Links {
     pub fn end(&mut self, number: u32) -> Result<(), LinkRefused> {
         let before = self.given.len();
         self.given.retain(|given| given.number != number);
-        if self.given.len() == before { Err(LinkRefused::Unknown) } else { Ok(()) }
+        if self.given.len() == before {
+            Err(LinkRefused::Unknown)
+        } else {
+            Ok(())
+        }
     }
 
     /// Those whose time is up, taken off. Whether any was.

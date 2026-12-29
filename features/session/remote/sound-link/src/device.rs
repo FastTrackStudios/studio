@@ -2,7 +2,10 @@
 
 use std::{sync::Arc, time::Duration};
 
-use iroh::{Endpoint, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey, endpoint::QuicTransportConfig, endpoint::QuicTransportConfigBuilder, endpoint::presets};
+use iroh::{
+    Endpoint, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey, endpoint::QuicTransportConfig, endpoint::QuicTransportConfigBuilder,
+    endpoint::presets,
+};
 
 use crate::{LinkError, steady::Steady};
 

@@ -106,7 +106,10 @@ pub async fn listen(
     let unreachable = |why: String| LinkError::Unreachable { why };
     let Called { address, proof } = home.into();
     let protocol = if proof.is_some() { LISTEN } else { SOUND };
-    let connection = endpoint.connect(address, protocol).await.map_err(|why| unreachable(why.to_string()))?;
+    let connection = endpoint
+        .connect(address, protocol)
+        .await
+        .map_err(|why| unreachable(why.to_string()))?;
     if let Some(proof) = proof {
         let shown = async {
             let mut showing = connection.open_uni().await.map_err(wire::dropped)?;

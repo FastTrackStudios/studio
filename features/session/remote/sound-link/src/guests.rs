@@ -180,7 +180,9 @@ impl Source for OnlySound {
     fn read(&self, back: u64, since: u64) -> Box<dyn Mix> {
         Box::new(JustHeard {
             // As a listener's buffer needs, whatever they ask for.
-            mix: self.source.read(back.min(u64::from(self.rate()) * MOST_BACK), since.saturating_sub(self.apart)),
+            mix: self
+                .source
+                .read(back.min(u64::from(self.rate()) * MOST_BACK), since.saturating_sub(self.apart)),
             apart: self.apart,
             told: false,
         })
