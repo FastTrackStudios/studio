@@ -27,6 +27,34 @@ items and their pools (`AutomationItems`, `AutomationItemAction`, in
   above), one step. The section levels (`SectionFacts`) are measured by an
   implementation from the recordings' peaks.
 
+## Only here: a value of its own over a section (`over.rs`)
+
+A fader or a control that is somewhere else in one section and as it is in
+the rest of the song. It is an ordinary ride, so every player, lane and
+older build knows it; nothing new is in the file.
+
+- **Set**: `SetOver { rides }`, each `Over` one parameter: `rest` (what it
+  plays outside the parts), `step` (a switch or a choice) and `parts` (from,
+  to, value; no value takes the part away). It sets, never adds: the same
+  edit twice is the same ride. Several parameters go in one edit, one undo.
+- **Read**: `Envelope::parts()` gives the parts back, or `None` for a ride a
+  person has touched. The writer decides, not the shape: every point has to
+  be by `Author::Sections`. Setting a part of a ride made by hand is refused
+  (`RiddenByHand`).
+- **Edges**: the value is reached `LEAD` (25 ms) before the first beat, over
+  60 ms on a strip and 150 ms on an effect. A switch changes at once as the
+  others' ramps begin. Two parts that touch go straight from one to the
+  other.
+- **A strip's level** is ridden on `trim_volume`, on top of its fader in any
+  automation mode: `ProjectState::set_fader_over` and `fader_over`. A strip
+  with a locked volume refuses it.
+- **Sections that move**: time cut out or put in moves the ride with the
+  song (`CutSpan`, `ShiftSpan`). A section's edge dragged on its own moves
+  the ride's edge when whoever drags asks for it,
+  `ProjectState::rides_carried`, and sends its answer in the same edit (the
+  ruler and the chart do). `set_region_bounds` sent by itself moves the
+  region only.
+
 ## Where automation is heard (#1125)
 
 The engine's timeline is an event medium delayed like audio: every fader
