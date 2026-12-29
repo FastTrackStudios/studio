@@ -203,7 +203,9 @@ impl Screen {
         }
         if kept == asked {
             let mut refused = self.refused;
-            refused.set(Some("The best comp isn't made: the takes were changed while it was worked out".into()));
+            refused.set(Some(
+                "The best comp isn't made: the takes were changed while it was worked out".into(),
+            ));
         } else {
             let mut told = self.told;
             told.set(Some(format!(

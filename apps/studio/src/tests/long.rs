@@ -18,7 +18,7 @@ use project_file::ProjectFileAction;
 use studio_engine::Engine;
 use track::{Track, TrackAction, TrackId};
 
-use super::common::{self, Room, Window, engine};
+use super::common::{Room, Window, engine};
 use crate::studio::{Recording, Studio};
 
 const LONG: Duration = Duration::from_secs(60);
@@ -282,15 +282,15 @@ fn opened(folder: &Path) -> ProjectState {
     state
 }
 
-fn volume(gain: f32) -> MixerAction {
+fn volume(gain: f64) -> MixerAction {
     MixerAction::SetVolume {
         id: StripId::Track(BASS),
         gain,
     }
 }
 
-fn gain(song: &ProjectState) -> f32 {
-    song.mixer.strip(BASS).volume
+fn gain(song: &ProjectState) -> f64 {
+    song.mixer.strip(BASS).gain
 }
 
 /// The comps there are, and which places the one that plays takes from the
