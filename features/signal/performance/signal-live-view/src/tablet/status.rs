@@ -320,6 +320,7 @@ fn ChoiceRow(kind: &'static str, name: String, on: bool, on_press: EventHandler<
         button {
             "data-signal-follow": (kind == "follow").then(|| name.clone()),
             "data-signal-play-from": (kind == "play-from").then(|| name.clone()),
+            "data-signal-choice-on": "{on}",
             "aria-pressed": "{on}",
             style: "display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 14px; border: none; border-radius: {R}; text-align: left; font-size: 16px; font-weight: 560; font-family: {FONT}; cursor: pointer; background: {CLEAR}; color: {INK};",
             onclick: move |_| on_press.call(pressed.clone()),

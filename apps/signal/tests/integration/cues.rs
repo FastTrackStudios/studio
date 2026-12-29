@@ -387,11 +387,11 @@ fn the_midi_light_lists_every_input_and_a_press_switches_one() {
     run.until_with("its inputs", Duration::from_secs(20), press, |run| {
         run.has("[data-signal-play-from=Faders]")
     });
-    assert!(run.has("[data-signal-play-from=Keys][aria-pressed=true]"));
-    assert!(run.has("[data-signal-play-from=Faders][aria-pressed=false]"));
+    assert!(run.has("[data-signal-play-from=Keys][data-signal-choice-on=true]"));
+    assert!(run.has("[data-signal-play-from=Faders][data-signal-choice-on=false]"));
     run.tap("[data-signal-play-from=Faders]");
     run.until("the faders on", Duration::from_secs(10), |run| {
-        run.has("[data-signal-play-from=Faders][aria-pressed=true]")
+        run.has("[data-signal-play-from=Faders][data-signal-choice-on=true]")
     });
 }
 
