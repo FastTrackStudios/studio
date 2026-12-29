@@ -262,6 +262,9 @@ pub(crate) struct Mix {
     /// The effects nobody hears now (`quiet`), as last followed; the ones
     /// unheard for [`quiet::QUIET_AFTER`], to be parked; and the ones parked.
     pub(crate) unheard: std::collections::BTreeSet<Effect>,
+    /// In a render's copy, the whole song's strikes: the copy has only the
+    /// items near what it renders.
+    pub(crate) strikes: Strikes,
     pub(crate) quiet: std::collections::BTreeSet<Effect>,
     pub(crate) parked_effects: BTreeMap<Effect, NodeId>,
     /// The effect parameters a hand holds, by block and place: played over
@@ -841,22 +844,43 @@ fn opening_audio_keeps_the_playhead_and_two_seconds_ahead() {
 /// at the edge; the others play whatever is chosen), the ones that play.
 fn followed(
     project: &ProjectState,
-    track: TrackId,
-    kind: &str,
+    (track, kind): (TrackId, &str),
     plays: &[Plays],
     kinds: &ItemKinds,
     checked: &mut std::collections::HashMap<usize, (String, item::KindData, bool)>,
+    strikes: &Strikes,
 ) -> Vec<item::Item> {
-    pieces(project, track, kind, plays, kinds, checked, project.items.on(track))
+    pieces(project, (track, kind), plays, kinds, checked, strikes, project.items.on(track))
+}
+
+/// What each sampler that follows an edit's hits plays, worked out before.
+pub(crate) type Strikes = BTreeMap<TrackId, Vec<item::Item>>;
+
+/// What `track`'s sampler plays, where it follows an edit's hits.
+fn strikes_on(project: &ProjectState, track: TrackId) -> Option<Vec<item::Item>> {
+    let (id, block) = project_graph::sampler_hits(project, track)?;
+    let strikes = project
+        .editing
+        .group(editing::EditGroupId(id))
+        .map(|group| editing_engine::reinforcement::for_player(&project.items, group, track, &block.params));
+    Some(strikes.unwrap_or_default())
+}
+
+/// The strikes of the whole of `project`, for a copy that has only some of
+/// its items: where a hit is heard and how hard it is struck go by all the
+/// others, and by mics that needn't be heard.
+pub(crate) fn strikes_in(project: &ProjectState) -> Strikes {
+    let tracks = project.tracks.all().iter().map(|track| track.id);
+    tracks.filter_map(|track| Some((track, strikes_on(project, track)?))).collect()
 }
 
 fn pieces<'a>(
     project: &ProjectState,
-    track: TrackId,
-    kind: &str,
+    (track, kind): (TrackId, &str),
     plays: &[Plays],
     kinds: &ItemKinds,
     checked: &mut std::collections::HashMap<usize, (String, item::KindData, bool)>,
+    strikes: &Strikes,
     items: impl Iterator<Item = &'a item::Item>,
 ) -> Vec<item::Item> {
     let muted = plays
@@ -867,11 +891,9 @@ fn pieces<'a>(
         return Vec::new();
     }
     if kind == midi_item::KIND
-        && let Some((id, block)) = project_graph::sampler_hits(project, track)
+        && let Some(strikes) = strikes.get(&track).cloned().or_else(|| strikes_on(project, track))
     {
-        return project.editing.group(editing::EditGroupId(id)).map_or_else(Vec::new, |group| {
-            editing_engine::reinforcement::for_player(&project.items, group, track, &block.params)
-        });
+        return strikes;
     }
     let on_track = items.filter(|item| item.kind == kind);
     let lanes = project.compings.get(Owner::Track(track));
@@ -1635,7 +1657,15 @@ impl Mix {
                     if claimed {
                         Vec::new()
                     } else {
-                        pieces(project, *id, kind, plays, &self.kinds, &mut checked, by_track.on(project, *id))
+                        pieces(
+                            project,
+                            (*id, kind),
+                            plays,
+                            &self.kinds,
+                            &mut checked,
+                            &self.strikes,
+                            by_track.on(project, *id),
+                        )
                     },
                 )
             })
@@ -1742,7 +1772,7 @@ impl Mix {
             }
             let Some(instance) = node.instance else { continue };
             let timeline = track_of(project, *id).and_then(|track| {
-                let items = followed(project, track, midi_item::KIND, plays, &self.kinds, checked);
+                let items = followed(project, (track, midi_item::KIND), plays, &self.kinds, checked, &self.strikes);
                 midi_item_player::timeline(&items.iter().collect::<Vec<_>>(), song)
             });
             // The song's: its regions, and the loop while it plays round.
@@ -1880,7 +1910,10 @@ impl Mix {
             let Ok(node) = self.graph.add_boxed(processor) else { continue };
             // Parked from its first commit: made ready, never run until heard.
             let _ = self.graph.park(node, true);
-            let mut sounding = from_folder(followed(project, track, kind, &plays, &self.kinds, &mut checked), folder);
+            let mut sounding = from_folder(
+                followed(project, (track, kind), &plays, &self.kinds, &mut checked, &self.strikes),
+                folder,
+            );
             // Its takes as recorded till they've been heard for it
             // ([`follow_prepared`](Self::follow_prepared)): asked for here
             // they'd be heard as the open song's, and kept in its folder.
@@ -2130,7 +2163,10 @@ impl Mix {
         };
         let mut checked = std::mem::take(&mut self.checked);
         for ((track, kind), (_, player)) in set.iter().filter(|((_, kind), _)| *kind == audio_item::KIND) {
-            let sounding = from_folder(followed(project, *track, kind, &plays, &self.kinds, &mut checked), folder);
+            let sounding = from_folder(
+                followed(project, (*track, kind), &plays, &self.kinds, &mut checked, &self.strikes),
+                folder,
+            );
             player.follow(&sounding.iter().collect::<Vec<_>>(), &tune);
         }
         self.checked = checked;
