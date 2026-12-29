@@ -695,7 +695,7 @@ web-app-session:
     cd apps/session && dx bundle --platform web -p session-app --bin session --release
     just engine-into target/dx/session/release/web/public/engine
     just landing-into session target/dx/session/release/web/public
-    cp apps/studio-web/web/* target/dx/session/release/web/public/
+    cp apps/studio-web/web/* apps/session/web/* target/dx/session/release/web/public/
 
 # Ignition: the stage's page beside it (stage/, at /stage/ of its subdomain), and the
 # engine, for the song's reference.

@@ -83,11 +83,20 @@ pub struct Known {
     pub there: Option<There>,
 }
 
+impl Known {
+    /// Whether nobody has signed in or paired a computer here yet.
+    #[must_use]
+    pub fn is_new_here(&self) -> bool {
+        !self.computers.iter().any(|machine| machine.offers) && self.account.as_ref().is_none_or(|account| account.signed_in.is_none())
+    }
+}
+
 const STYLE: &str = include_str!("../assets/computers.css");
 
-/// Them all, and the way to pair another.
+/// Them all, and the way to pair another. `apart`: on a Home Screen that
+/// keeps what the browser knows from it.
 #[component]
-pub fn Computers(known: ReadSignal<Known>, on: EventHandler<Do>) -> Element {
+pub fn Computers(known: ReadSignal<Known>, #[props(default)] apart: bool, on: EventHandler<Do>) -> Element {
     let now = known.read();
     let mut pairs = use_signal(|| false);
     // Once it's paired its row says the rest, and the used code goes.
@@ -101,6 +110,9 @@ pub fn Computers(known: ReadSignal<Known>, on: EventHandler<Do>) -> Element {
     rsx! {
         style { {STYLE} }
         div { class: "ew-list", "data-computers": "",
+            if apart && now.is_new_here() {
+                p { class: "ew-says ew-apart", "data-apart": "", "On the Home Screen, Session is separate from your browser: connect once more here." }
+            }
             if let Some(account) = now.account.clone() {
                 SignedIn { account, on }
             }
