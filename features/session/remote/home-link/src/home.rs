@@ -23,7 +23,7 @@ use n0_future::{
     task,
     time::{self, Instant, MissedTickBehavior},
 };
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::{Semaphore, mpsc, watch};
 use track::TrackId;
 
 use crate::{DONE, NOT_LET_IN, PATIENCE, frame};
@@ -49,12 +49,42 @@ pub struct Home {
     house: Arc<dyn House>,
     may: May,
     called: Called,
+    /// Asks whose answer hasn't got there yet.
+    under_way: watch::Sender<usize>,
+}
+
+/// One of them.
+struct UnderWay(watch::Sender<usize>);
+
+impl UnderWay {
+    fn begins(count: &watch::Sender<usize>) -> UnderWay {
+        count.send_modify(|asks| *asks += 1);
+        UnderWay(count.clone())
+    }
+}
+
+impl Drop for UnderWay {
+    fn drop(&mut self) {
+        self.0.send_modify(|asks| *asks -= 1);
+    }
 }
 
 impl Home {
     #[must_use]
     pub fn new(house: Arc<dyn House>, may: May, called: Called) -> Home {
-        Home { house, may, called }
+        Home {
+            house,
+            may,
+            called,
+            under_way: watch::Sender::new(0),
+        }
+    }
+
+    /// Until every answer has got there: a line that's closed sooner takes
+    /// the last ones with it.
+    pub async fn answered_all(&self) {
+        // `self` has the sender, so it's never gone.
+        _ = self.under_way.subscribe().wait_for(|asks| *asks == 0).await;
     }
 
     /// See to `connection`, which asked for [`crate::DESK`], until it ends.
@@ -149,8 +179,9 @@ impl Home {
                 return;
             };
             let home = self.clone();
+            let under_way = UnderWay::begins(&self.under_way);
             task::spawn(async move {
-                let _place = place;
+                let _under_way = under_way;
                 let ask = time::timeout(PATIENCE, frame::read(&mut receiving, MOST_ASKED)).await;
                 let Some(ask) = ask.ok().flatten().and_then(|bytes| hear_said::<Ask>(&bytes).ok()) else {
                     return;
@@ -158,7 +189,11 @@ impl Home {
                 let answer = tokio::task::spawn_blocking(move || told(&home.answered(who, ask))).await;
                 if let Ok(answer) = answer {
                     frame::write(&mut sending, &answer).await;
-                    let _: Result<(), _> = sending.finish();
+                    drop(place);
+                    if sending.finish().is_ok() {
+                        // Until it's there, or nobody is.
+                        _ = time::timeout(PATIENCE, sending.stopped()).await;
+                    }
                 }
             });
         }
@@ -170,6 +205,10 @@ impl Home {
             _ if !may.edit => Answer::Refused("this computer may only listen".into()),
             Ask::Projects => Answer::Projects(self.house.projects()),
             Ask::Open { project, copy } => match self.house.open(project, copy) {
+                Ok(open) => Answer::Opened(open),
+                Err(why) => Answer::Refused(why),
+            },
+            Ask::New { name, bpm } => match self.house.new_song(&name, bpm) {
                 Ok(open) => Answer::Opened(open),
                 Err(why) => Answer::Refused(why),
             },

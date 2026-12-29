@@ -70,13 +70,17 @@ pub(crate) fn pressed(asked: elsewhere_view::Do) {
     // A phone's songs are its own: the account's others don't open them.
     let account = |ask| Do::Account { ask };
     act(match asked {
-        Asked::SignIn => account(Ask::SignIn { offer: false }),
+        Asked::SignIn => account(Ask::SignIn {
+            offer: false,
+            when_closed: false,
+        }),
         Asked::Confirm => account(Ask::Confirm),
         Asked::SignOut => account(Ask::SignOut),
         Asked::Pair { code } => Do::Pair { code },
         Asked::Forget { key } => Do::Forget { key },
         Asked::Look { key } => Do::Look { key },
         Asked::Open { project, copy } => Do::Open { project, copy },
+        Asked::New { name, bpm } => Do::New { name, bpm },
         Asked::Join => Do::Join,
         Asked::Back => Do::Back,
         Asked::Listen { closely } => Do::Listen { closely },
@@ -262,6 +266,36 @@ fn Computer(name: String, on: bool, says: String, onpress: EventHandler<()>) -> 
     }
 }
 
+/// A song on that computer, in its list.
+#[derive(Debug, Clone, PartialEq)]
+struct Row {
+    name: String,
+    /// Its number, for one it offers.
+    project: Option<u64>,
+    is_open: bool,
+}
+
+/// Its songs, each once: the open one is among those it offers, or on top.
+fn rows(there: &There) -> Vec<Row> {
+    let offered = there.projects.iter().map(|project| Row {
+        name: project.name.clone(),
+        project: Some(project.id),
+        is_open: there.open_id == Some(project.id),
+    });
+    let mut rows: Vec<Row> = offered.collect();
+    if let Some(name) = there.open.clone().filter(|_| !rows.iter().any(|row| row.is_open)) {
+        rows.insert(
+            0,
+            Row {
+                name,
+                project: None,
+                is_open: true,
+            },
+        );
+    }
+    rows
+}
+
 const SMALL: &str = "flex:none; padding:3px 9px; border-radius:5px; font-size:12px; color:inherit; cursor:pointer;";
 
 /// What's on that computer, and how it's heard from there.
@@ -276,7 +310,6 @@ fn Songs(there: There, open: Signal<bool>) -> Element {
     );
     let dim = chrome.text_dim.css();
     let row = "display:flex; align-items:center; gap:8px; padding:4px 14px 4px 36px;";
-    let elsewhere = there.open.clone().filter(|_| !there.inside);
     rsx! {
         if there.inside {
             div { style: "{row}",
@@ -292,33 +325,126 @@ fn Songs(there: There, open: Signal<bool>) -> Element {
                 }
             }
         }
-        if let Some(name) = elsewhere {
-            div { style: "{row}",
-                span { style: "flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{name}" }
-                button {
-                    "data-testid": "engine-join", style: "{button}",
-                    onclick: move |_| { act(Do::Join); open.set(false); },
-                    "Open there now · Join"
-                }
-            }
-        }
         if let Some(name) = &there.opening {
             div { style: "{row} color:{dim};", "Opening {name}…" }
+        } else if there.line == Line::Up {
+            NewSong { button: button.clone(), row, open }
         }
-        for project in there.projects {
-            div { key: "{project.id}", "data-testid": "engine-project", style: "{row}",
-                span { style: "flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", title: "{project.name}", "{project.name}" }
-                if there.inside && there.open_id == Some(project.id) {
-                    span { style: "color:{dim}; font-size:12px;", "Open now" }
+        for Row { name, project, is_open } in rows(&there) {
+            div { key: "{project:?}", "data-testid": "engine-project", style: "{row}",
+                // Its state under it: beside three things, a name has no room.
+                div { style: "flex:1; min-width:0;",
+                    div { style: "overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", title: "{name}", "{name}" }
+                    if is_open {
+                        div { style: "color:{dim}; font-size:12px;", if there.inside { "Open now" } else { "Open there now" } }
+                    }
                 }
-                for (copy, words) in [(false, "Open"), (true, "Open a copy")].into_iter().filter(|(copy, _)| *copy || !there.inside || there.open_id != Some(project.id)) {
+                if is_open && !there.inside {
                     button {
-                        style: "{button}",
-                        onclick: move |_| { act(Do::Open { project: project.id, copy }); open.set(false); },
-                        "{words}"
+                        "data-testid": "engine-join", style: "{button}",
+                        onclick: move |_| { act(Do::Join); open.set(false); },
+                        "Join"
+                    }
+                }
+                if let Some(project) = project {
+                    for (copy, words) in [(false, "Open"), (true, "Open a copy")].into_iter().filter(|(copy, _)| *copy || !is_open) {
+                        button {
+                            style: "{button}",
+                            onclick: move |_| { act(Do::Open { project, copy }); open.set(false); },
+                            "{words}"
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/// A new song on that computer: its name and its tempo, and it's opened.
+#[component]
+fn NewSong(button: String, row: &'static str, open: Signal<bool>) -> Element {
+    let chrome = theme::current::use_look().chrome;
+    let mut open = open;
+    let mut asks = use_signal(|| false);
+    let mut name = use_signal(String::new);
+    let mut bpm = use_signal(|| "120".to_owned());
+    if !asks() {
+        return rsx! {
+            div { style: "{row}",
+                button { "data-testid": "engine-new", style: "{button}", onclick: move |_| asks.set(true), "New song…" }
+            }
+        };
+    }
+    let field = format!(
+        "min-width:0; padding:4px 8px; border-radius:5px; font-size:13px; color:inherit; background:{}; border:1px solid {};",
+        chrome.surface.css(),
+        chrome.border.css()
+    );
+    let tempo = elsewhere_view::tempo(&bpm.read());
+    let mut make = move || {
+        if let Some(bpm) = elsewhere_view::tempo(&bpm.peek()) {
+            act(Do::New {
+                name: name.peek().trim().to_owned(),
+                bpm: Some(bpm),
+            });
+            asks.set(false);
+            open.set(false);
+        }
+    };
+    let mut pressed = move |event: Event<KeyboardData>| {
+        event.stop_propagation();
+        match event.key().to_string().as_str() {
+            "Enter" => make(),
+            "Escape" => asks.set(false),
+            _ => {}
+        }
+    };
+    rsx! {
+        div { style: "{row}",
+            input { "data-testid": "engine-new-name", style: "{field} flex:1;", placeholder: "Name of the new song", aria_label: "Name of the new song", value: "{name}",
+                onmounted: move |event| async move { let _ = event.set_focus(true).await; },
+                oninput: move |event| name.set(event.value()), onkeydown: move |event| pressed(event) }
+            input { "data-testid": "engine-new-tempo", style: "{field} width:52px; flex:none;", title: "Beats a minute, 20 to 400", aria_label: "Tempo, beats a minute", value: "{bpm}",
+                oninput: move |event| bpm.set(event.value()), onkeydown: move |event| pressed(event) }
+            button { "data-testid": "engine-new-make", style: "{button}", disabled: tempo.is_none(), onclick: move |_| make(), "Make it" }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use home_machine::desk::Offered;
+
+    use super::*;
+
+    fn there(open: Option<(u64, &str)>) -> There {
+        let offered = |(id, name): (u64, &str)| Offered {
+            id,
+            name: name.into(),
+            at_ms: 0,
+        };
+        There {
+            open: open.map(|(_, name)| name.into()),
+            open_id: open.map(|(id, _)| id),
+            projects: [(1, "A song"), (2, "Another")].map(offered).into(),
+            ..There::called("k".into(), "Studio".into())
+        }
+    }
+
+    /// The names in the list, the open one's marked.
+    fn listed(there: &There) -> Vec<String> {
+        let mark = |row: Row| format!("{}{}", row.name, if row.is_open { " *" } else { "" });
+        rows(there).into_iter().map(mark).collect()
+    }
+
+    #[test]
+    fn the_song_open_there_is_listed_once() {
+        assert_eq!(listed(&there(None)), ["A song", "Another"]);
+        assert_eq!(listed(&there(Some((2, "Another")))), ["A song", "Another *"]);
+        assert_eq!(
+            listed(&there(Some((3, "Untitled")))),
+            ["Untitled *", "A song", "Another"],
+            "one it doesn't offer"
+        );
     }
 }

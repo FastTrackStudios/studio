@@ -198,6 +198,12 @@ impl Engine {
                 }
                 let _writing = match file {
                     ProjectFileAction::SaveSession { .. } | ProjectFileAction::CheckpointSession { .. } => {
+                        self.keep_windows_changes(Windows::All).map_err(|error| {
+                            Refusal::ProjectFile(project_file::ProjectFileError::Disk {
+                                path: error.folder,
+                                why: error.why,
+                            })
+                        })?;
                         Some(crate::Activity::start(&self.jobs, "Saving song"))
                     }
                     ProjectFileAction::BackupSession { .. } => Some(crate::Activity::start(&self.jobs, "Copying media")),
@@ -510,7 +516,7 @@ impl Engine {
     /// What was done in a plug-in's window still open, or not yet kept, is
     /// kept first.
     pub fn save(&self) -> Result<std::path::PathBuf, OpenError> {
-        self.keep_windows_changes(Windows::All);
+        self.keep_windows_changes(Windows::All)?;
         let _job = crate::Activity::start(&self.jobs, "Saving song");
         Ok(self.session.save()?)
     }
