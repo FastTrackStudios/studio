@@ -150,10 +150,10 @@ pub(crate) fn LoadWarning() -> Element {
             return;
         }
         let current = watch.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().overloaded_track());
-        if let Some(track) = *dismissed.peek() {
-            if current.is_some_and(|(id, _)| id == track) {
-                return;
-            }
+        if let Some(track) = *dismissed.peek()
+            && current.is_some_and(|(id, _)| id == track)
+        {
+            return;
         }
         if dismissed.peek().is_some() {
             dismissed.set(None);

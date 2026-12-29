@@ -214,7 +214,7 @@ pub(super) fn Panel(mut mode: Signal<bool>) -> Element {
     let mut result = use_signal(|| None::<Result<Vec<Reading>, String>>);
     use_hook(|| {
         let song = song.clone();
-        let tracks = screen.timeline.peek().presence.tracks.iter().copied().collect::<Vec<_>>();
+        let tracks = screen.timeline.peek().presence.tracks.to_vec();
         let folder = screen
             .platform
             .hub

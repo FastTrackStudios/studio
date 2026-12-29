@@ -122,11 +122,13 @@ fn fit(space: &mut Dockspace, (width, height): (f32, f32)) {
     }
 }
 
+/// `rect` within the window. One too big is made smaller in its own shape: an
+/// effect's face fills it, with no empty bands beside or above it.
 fn within(rect: Rect, (width, height): (f32, f32)) -> Rect {
-    let (w, h) = (
-        rect.w.clamp(1.0, (width - 2.0 * RIM).max(1.0)),
-        rect.h.clamp(1.0, (height - 2.0 * RIM).max(1.0)),
-    );
+    let (most_w, most_h) = ((width - 2.0 * RIM).max(1.0), (height - 2.0 * RIM).max(1.0));
+    let (w, h) = (rect.w.max(1.0), rect.h.max(1.0));
+    let smaller = (most_w / w).min(most_h / h).min(1.0);
+    let (w, h) = (w * smaller, h * smaller);
     Rect::new(
         rect.x.clamp(RIM, (width - w - RIM).max(RIM)),
         rect.y.clamp(RIM, (height - h - RIM).max(RIM)),

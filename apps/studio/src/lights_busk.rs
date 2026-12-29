@@ -513,10 +513,13 @@ fn pressed_column(press: &DeskPress) -> Option<u32> {
     }
 }
 
+type FrontLayer = ((String, u32, Vec<String>), Vec<DeskPress>);
+type DelayedRelease = (Drive, std::time::Duration, String, u64);
+
 thread_local! {
     /// The front layer last laid, and the look, focus and leads it was
     /// worked out for: an energy move alone lays it again as it was.
-    static LAYER: std::cell::RefCell<Option<((String, u32, Vec<String>), Vec<DeskPress>)>> = const { std::cell::RefCell::new(None) };
+    static LAYER: std::cell::RefCell<Option<FrontLayer>> = const { std::cell::RefCell::new(None) };
 }
 
 /// How long a hit or fill plays at least: a tap's release waits this long
@@ -534,7 +537,7 @@ thread_local! {
 /// `drives` with each hit's or fill's early release taken out, and those
 /// releases with how long each waits (and its item's key and press), as of
 /// `now`: a press is noted, a release after [`HIT_PLAYS_FOR`] stays.
-fn played_out(drives: Vec<Drive>, now: std::time::Instant) -> (Vec<Drive>, Vec<(Drive, std::time::Duration, String, u64)>) {
+fn played_out(drives: Vec<Drive>, now: std::time::Instant) -> (Vec<Drive>, Vec<DelayedRelease>) {
     let mut later = Vec::new();
     let kept = drives
         .into_iter()

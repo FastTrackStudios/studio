@@ -44,6 +44,9 @@ pub struct Places {
     pub home: launcher_home::Places,
     /// The folder Home opened, locked.
     pub locks: FolderLocks,
+    /// The song file Studio was started on that's in another song's folder,
+    /// for the first window to ask about (`own_song`).
+    pub asks: std::cell::RefCell<Option<PathBuf>>,
 }
 
 impl Places {
@@ -52,6 +55,7 @@ impl Places {
         Places {
             home: launcher_home::Places::of(config, data_dir, env),
             locks: FolderLocks::default(),
+            asks: std::cell::RefCell::default(),
         }
     }
 }
@@ -438,6 +442,31 @@ pub fn open_project(hub: &mut Hub, places: &std::rc::Rc<Places>, path: &Path, no
     )
 }
 
+/// Open the song file `text`, in another song's folder, as a song of its
+/// own: a copy in a new folder beside that one, its media where it is.
+///
+/// # Errors
+///
+/// As [`open_project`]'s.
+fn open_as_its_own_song(hub: &mut Hub, places: &std::rc::Rc<Places>, text: &Path, now_ms: f64) -> Result<(), String> {
+    let _span = tracing::info_span!("home.open_as_its_own_song", file = %text.display()).entered();
+    crate::machines::back_first(hub, places, now_ms)?;
+    let folder = studio_engine::folder_for(text);
+    places.locks.take(&folder)?;
+    leave_setlist(hub, now_ms);
+    let (picked, to, noted) = (text.to_path_buf(), folder.clone(), places.clone());
+    hub.open_apart(
+        &studio_engine::song_name(text),
+        loading::Opening::Session,
+        move |engine| engine.open_as_its_own_song(&picked, &to).map(drop).map_err(|why| why.to_string()),
+        Box::new(move |hub, now_ms| {
+            hub.follow(now_ms);
+            noted.note(&folder, unix_ms());
+            Ok(())
+        }),
+    )
+}
+
 /// Play setlist `setlist` from Home, as `--setlist` does: shown in the
 /// setlist bar, the song `from` (else its first that's here) loaded.
 ///
@@ -487,6 +516,26 @@ pub fn press_open(screen: &Screen, path: &str) {
     act(screen, Does::Open(path.to_owned()));
 }
 
+/// The song file at `path`, in another song's folder, opened as its own.
+pub(crate) fn press_open_as_its_own_song(screen: &Screen, path: &Path) {
+    let (Some(places), Some(hub)) = (screen.platform.home.clone(), screen.platform.hub.clone()) else {
+        return;
+    };
+    let opened = open_as_its_own_song(&mut hub.borrow_mut(), &places, path, (screen.platform.now_ms)());
+    shown_or_refused(screen, opened, PROJECT);
+}
+
+/// What a press did shown on its screenset, or why it couldn't.
+fn shown_or_refused(screen: &Screen, done: Result<(), String>, on: &'static str) {
+    match done {
+        Ok(()) => recall(screen, on),
+        Err(why) => {
+            let mut refused = screen.refused;
+            refused.set(Some(why));
+        }
+    }
+}
+
 /// The sessions a window's Open list offers: the recent ones still here,
 /// the latest first, each its title and folder. None without Home.
 pub fn recent_sessions(screen: &Screen) -> Vec<(String, String)> {
@@ -530,6 +579,14 @@ fn act(screen: &Screen, does: Does) {
     let (Some(places), Some(hub)) = (screen.platform.home.clone(), screen.platform.hub.clone()) else {
         return;
     };
+    // Another song's folder around it: which is wanted, before anything is left.
+    if let Does::Open(path) = &does
+        && let Some(asked) = crate::own_song::asked(Path::new(path))
+    {
+        let mut asking = screen.status.own_song;
+        asking.set(Some(asked));
+        return;
+    }
     // No room for it in the songs' folder (its drive away): asked where.
     if matches!(does, Does::NewProject) && crate::songs_drive::asks(screen, &places) {
         return;
@@ -563,13 +620,7 @@ fn act(screen: &Screen, does: Does) {
             return;
         }
     };
-    match done {
-        Ok(()) => recall(screen, on),
-        Err(why) => {
-            let mut refused = screen.refused;
-            refused.set(Some(why));
-        }
-    }
+    shown_or_refused(screen, done, on);
     span.record("ms", started.elapsed().as_secs_f64() * 1e3);
 }
 
@@ -1279,6 +1330,8 @@ pub fn LauncherPanel() -> Element {
                         div { "data-home-stage": "realtime", style: "position:absolute; inset:0;",
                             crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
                         }
+                    } else if let Some(id) = id.filter(|_| !unlit) {
+                        StageMissing { id, name: realtime_venue_name(&project) }
                     } else if !unlit {
                         div { class: "gn-no-stage", "data-home-stage": "none", "No venue" }
                     }
@@ -1322,6 +1375,26 @@ fn RealtimeDefaults() -> Element {
     let busk = use_context::<launcher_view::BuskShared>().0;
     use_hook(move || crate::lights_busk::realtime_defaults(&screen, busk));
     rsx! {}
+}
+
+/// Realtime's stage when its venue can't be read: why, where the stage
+/// would be, and once in the log.
+#[component]
+fn StageMissing(id: String, name: String) -> Element {
+    let said = stage_missing(&id, &name);
+    use_hook(|| tracing::warn!(venue = %id, "the stage has no venue to show: {said}"));
+    rsx! {
+        div { class: "gn-no-stage", "data-home-stage": "missing", "{said}" }
+    }
+}
+
+/// What [`StageMissing`] says of the venue `id`, called `name`: one of
+/// Studio's own came with the app, so installing it again brings it back.
+fn stage_missing(id: &str, name: &str) -> String {
+    match launcher_model::live_fx::venue_name(id) {
+        Some(_) => format!("{name} isn't in this install, so there is no stage to show. Install the app again."),
+        None => format!("The venue {name} can't be found, so there is no stage to show."),
+    }
 }
 
 /// Realtime's venue in words: the paired venue's name, else the default's
@@ -1766,6 +1839,17 @@ mod starting {
         assert!(!super::makes_its_own_show(App::Ignition, Some(&sunday), true));
         assert!(!super::makes_its_own_show(App::Ignition, None, true), "a song opened on its own");
         assert!(!super::makes_its_own_show(App::default(), None, false), "Studio's open project");
+    }
+
+    #[test]
+    fn a_stage_without_its_venue_says_which_and_what_to_do() {
+        let ours = super::stage_missing(crate::stage_pane::REALTIME_VENUE, "The Lab");
+        assert!(
+            ours.starts_with("The Lab isn't in this install") && ours.ends_with("Install the app again."),
+            "{ours}"
+        );
+        let theirs = super::stage_missing("/venues/hall.ig-venue", "Town Hall");
+        assert_eq!(theirs, "The venue Town Hall can't be found, so there is no stage to show.");
     }
 
     #[test]

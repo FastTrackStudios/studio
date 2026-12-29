@@ -537,6 +537,7 @@
   14 synth-dsp
   13 synth-engine
    7 system-clock
+   9 system-motion
    8 system-video-decoder
    8 system-video-writer
   30 telemetry

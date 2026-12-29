@@ -23,6 +23,7 @@ pub fn wanted(soft: u64, hard: u64) -> Option<u64> {
 /// # Errors
 /// The system's refusal to read or change the limit.
 #[cfg(unix)]
+#[allow(clippy::useless_conversion, reason = "rlim_t can be narrower than u64 on 32-bit Unix.")]
 pub fn raise() -> std::io::Result<(u64, u64)> {
     let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
     // SAFETY: `limit` is a valid `rlimit` for the call to write.

@@ -15,7 +15,7 @@
 
 use std::{
     fs::{File, OpenOptions},
-    io,
+    io::{self, Read as _},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU32, Ordering},
 };
@@ -35,7 +35,7 @@ pub const RUNS: usize = 16;
 /// The words one run of the timeline takes.
 const RUN: usize = 19;
 
-/// "FTSB": a file that is a block region.
+/// "FTS" and the layout's own letter: a file that is a block region.
 const MAGIC: u32 = 0x4654_5343;
 
 /// Each field's first word.
@@ -444,6 +444,12 @@ impl Region {
     }
 }
 
+/// Whether `file` holds a region, of this layout or an older one.
+pub(crate) fn is_one(file: &mut File) -> bool {
+    let mut first = [0; 4];
+    file.read_exact(&mut first).is_ok() && u32::from_ne_bytes(first) >> 8 == MAGIC >> 8
+}
+
 fn map(file: &File) -> io::Result<MmapMut> {
     // SAFETY: the file is ours (made for this region) and the child's; both
     // touch the mapping only through `AtomicU32`s (`Region::words`), so the
@@ -455,8 +461,9 @@ fn map(file: &File) -> io::Result<MmapMut> {
 impl Drop for Region {
     fn drop(&mut self) {
         if self.owner {
-            // Ignored: the file is in the temporary folder, and a child that
-            // still maps it keeps its pages until it exits.
+            // Ignored: a child that still maps it keeps its pages until it
+            // exits, and one left behind is the next engine's to remove
+            // (`crate::leftovers`).
             let _ = std::fs::remove_file(&self.path);
         }
     }

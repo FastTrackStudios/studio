@@ -14,13 +14,7 @@ pub(crate) fn Window() -> Element {
 #[component]
 fn Choose() -> Element {
     let screen: Screen = use_context();
-    let mode = use_signal(|| {
-        !samples::groups(
-            &screen.project.peek(),
-            &screen.timeline.peek().presence.tracks.iter().copied().collect::<Vec<_>>(),
-        )
-        .is_empty()
-    });
+    let mode = use_signal(|| !samples::groups(&screen.project.peek(), &screen.timeline.peek().presence.tracks).is_empty());
     rsx! {
         if mode() {
             samples::Panel { mode }

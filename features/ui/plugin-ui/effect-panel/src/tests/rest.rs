@@ -7,6 +7,8 @@ use kurbo::Affine;
 use super::small;
 use crate::PanelSurface;
 use effect_face::Held;
+use face_library::Library;
+use frame::document::proto::Scene;
 use std::sync::Arc;
 
 /// A window at 60 frames a second, painting only when the panel asks.
@@ -207,4 +209,100 @@ fn every_factory_package_comes_to_rest_or_really_moves() {
         }
     }
     assert_eq!(still, Vec::<&str>::new(), "these ask to be painted and don't move");
+}
+
+/// `effect` in its own look, with `less` motion or not.
+fn look(library: &Library, effect: &str, less: bool) -> Window {
+    let package = crate::view::shown(library, effect, None).expect("a look");
+    let mut window = Window::on(package);
+    window.panel.show_less_motion(less);
+    window
+}
+
+#[test]
+fn with_less_motion_a_reverb_is_still_as_soon_as_its_sound_is() {
+    let library = super::library();
+    let painted_after = |less: bool| -> u32 {
+        let mut window = look(&library, "reverb", less);
+        window.panel.feed("tail_curve", &[4.0; 128], window.t);
+        let mut heard = |level: f64, readings: usize| -> u32 {
+            (0..readings)
+                .map(|_| {
+                    window.panel.feed("spectrum_wet", &[level; 128], window.t);
+                    window.wait(16.0)
+                })
+                .sum()
+        };
+        assert!(heard(-30.0, 30) > 0, "the sound itself is shown");
+        heard(-120.0, 90)
+    };
+    let (moving, still) = (painted_after(false), painted_after(true));
+    // (Painted when a ridge has moved by what can be seen, not every reading.)
+    assert!(moving > 30, "the sound runs off: {moving} frames");
+    // The sound gone, and the tenth of a second a picture is watched before
+    // it counts as at rest.
+    assert!(still <= 8, "nothing runs off: {still} frames");
+}
+
+/// How opaque the nodes called `name` are in `scene`, those that are shown.
+fn opacities(scene: &Scene, name: &str) -> Vec<f64> {
+    (scene.nodes.values())
+        .filter(|n| n.name == name && n.visible)
+        .map(|n| n.opacity)
+        .collect()
+}
+
+#[test]
+fn with_less_motion_a_glow_says_the_drive_and_not_the_sound() {
+    let library = super::library();
+    let glows = |less: bool, drive: f64, level: f64| {
+        let mut window = look(&library, "saturation", less);
+        window.panel.show(&[("drive".to_string(), drive)].into_iter().collect());
+        window.wait(100.0);
+        for _ in 0..60 {
+            window.panel.feed("input", &[level, level], window.t);
+            window.wait(16.0);
+        }
+        let lights = opacities(&window.panel.scene(window.t), "light");
+        assert!(!lights.is_empty(), "it glows");
+        lights
+    };
+    assert_ne!(glows(false, 0.6, -3.0), glows(false, 0.6, -50.0), "it swells with the sound");
+    assert_eq!(glows(true, 0.6, -3.0), glows(true, 0.6, -50.0));
+    assert_ne!(glows(true, 0.6, -3.0), glows(true, 0.1, -3.0));
+}
+
+#[test]
+fn with_less_motion_a_glow_is_at_its_place_as_soon_as_the_knob_is() {
+    let library = super::library();
+    let gone_on = |less: bool| {
+        let mut window = look(&library, "saturation", less);
+        let drive = |to: f64| -> Held { [("drive".to_string(), to)].into_iter().collect() };
+        window.panel.show(&drive(0.9));
+        window.wait(2000.0);
+        window.panel.show(&drive(0.1));
+        window.wait(32.0);
+        let first = opacities(&window.panel.scene(window.t), "light");
+        window.wait(3000.0);
+        let last = opacities(&window.panel.scene(window.t), "light");
+        first.iter().zip(&last).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max)
+    };
+    assert!(gone_on(false) > 0.05, "it dies away slowly");
+    assert!(gone_on(true) < 0.002, "it is there");
+}
+
+#[test]
+fn with_less_motion_a_modulation_moves_its_light_and_no_trail() {
+    let library = super::library();
+    let brightest = |less: bool, name: &str| {
+        let mut window = look(&library, "modulation", less);
+        window.panel.feed("motion_light", &[0.4, 1.0, 0.0, 0.0], window.t);
+        window.panel.feed("motion_loud", &[1.0; 8], window.t);
+        window.panel.feed("motion_now", &[0.6; 8], window.t);
+        window.wait(100.0);
+        opacities(&window.panel.scene(window.t), name).into_iter().fold(0.0, f64::max)
+    };
+    assert!(brightest(false, "tail") > 0.5);
+    assert!(brightest(true, "tail") == 0.0);
+    assert!(brightest(true, "now") > 0.5, "where the sound is stays");
 }

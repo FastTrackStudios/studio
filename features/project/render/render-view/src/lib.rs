@@ -235,9 +235,9 @@ fn SetupPage(
             if seconds {
                 Line { label: "",
                     span { class: "fts-w-note", "Start (s)" }
-                    Field { value: now.start.clone(), oninput: move |said| setup.write().start = said, aria_label: "Start (s)", style: "width:108px;" }
+                    Field { value: now.start.clone(), oninput: move |said| setup.write().start = said, inputmode: "decimal", "data-render-start": "", aria_label: "Start (s)", style: "width:108px;" }
                     span { class: "fts-w-note", "End (s)" }
-                    Field { value: now.end.clone(), oninput: move |said| setup.write().end = said, aria_label: "End (s)", style: "width:108px;" }
+                    Field { value: now.end.clone(), oninput: move |said| setup.write().end = said, inputmode: "decimal", "data-render-end": "", aria_label: "End (s)", style: "width:108px;" }
                 }
             }
             if bouncing {

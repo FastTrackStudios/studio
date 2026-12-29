@@ -529,6 +529,17 @@ impl Surface for Tools {
     }
 }
 
+pub(crate) fn mapped_mix(source: &ProjectState, target: &ProjectState, map: &Mapping, options: Value) -> Result<transfer::Plan, String> {
+    let mut parts = [false; 7];
+    for name in options["parts"].as_array().ok_or("Select mix parts")? {
+        let i = PARTS.iter().position(|p| name == p).ok_or("Unknown mix part")?;
+        parts[i] = true;
+    }
+    let opts: mix::Options = serde_json::from_value(options).map_err(|e| e.to_string())?;
+    let selected = opts.groups.as_ref().map(|g| mix::selected(source, map, g));
+    mix::plan(source, target, selected.as_ref().unwrap_or(map), &parts, &opts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -553,15 +564,4 @@ mod tests {
         assert!(!name.starts_with(&result_key(&before).unwrap()));
         assert!(!name.starts_with(&result_key(&copied.apply(&gain(0.4)).unwrap()).unwrap()));
     }
-}
-
-pub(crate) fn mapped_mix(source: &ProjectState, target: &ProjectState, map: &Mapping, options: Value) -> Result<transfer::Plan, String> {
-    let mut parts = [false; 7];
-    for name in options["parts"].as_array().ok_or("Select mix parts")? {
-        let i = PARTS.iter().position(|p| name == p).ok_or("Unknown mix part")?;
-        parts[i] = true;
-    }
-    let opts: mix::Options = serde_json::from_value(options).map_err(|e| e.to_string())?;
-    let selected = opts.groups.as_ref().map(|g| mix::selected(source, map, g));
-    mix::plan(source, target, selected.as_ref().unwrap_or(map), &parts, &opts)
 }
