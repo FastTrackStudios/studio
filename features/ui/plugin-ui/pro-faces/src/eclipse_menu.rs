@@ -352,7 +352,7 @@ impl Theme {
                 shown.show_if = Some(Condition::any_of(address, &[i as f64]));
                 b.controls.insert(holder, shown);
             }
-            let size = if w < 104.0 { 12.0 } else { size };
+            let size = if w < 116.0 { 12.0 } else { size };
             let value = text(
                 b,
                 root,

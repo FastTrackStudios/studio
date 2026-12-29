@@ -1,13 +1,16 @@
 //! The compressor in Eclipse: the whole window is what was just played,
 //! with the gain taken away as a curtain of light over it, its curve
 //! at the left on the same scale, and the controls in the dark below.
+//! With several bands it is [`bands`].
+
+mod bands;
 
 use frame::document::proto::{NodeId, Paint, Size, Stroke, StrokeAlign, StrokeCap, TextAlign};
 use frame::feed::proto::{Curve, CurvePoint, ValueFormat};
 use frame::surface::kit::draw;
 use frame::surface::proto::{
-    Axis, Binding, Command, Condition, Control, ControlKind, CurveInput, CurveRef, DragMode, DragRule, HandleAxis, InputSource, Interact,
-    ParamAddr, Placement, PlotRange, PlotStyle, Show, SlotRole, Uses, WheelRule, Zoom,
+    Axis, Binding, ButtonMode, Command, Condition, Control, ControlKind, CurveInput, CurveRef, DragMode, DragRule, HandleAxis, InputSource,
+    Interact, ParamAddr, Placement, PlotRange, PlotStyle, Show, SlotRole, Uses, WheelRule, Zoom,
 };
 use frame::surface::proto::{Chord, EntryId};
 use frame::surface::widgets::Builder;
@@ -18,18 +21,18 @@ use comp::id;
 use crate::eclipse::{self, Form, Knob, Screen, Theme, at, number, set};
 use crate::eclipse_eq::{names, options};
 use crate::eclipse_menu::{self as menus, Above, Face, Icon, Row, Wave};
-use crate::kit::Sheet;
+use crate::kit::{Sheet, contract};
 use crate::{Drawn, Pro};
 
 pub(crate) const LOOK: Theme = Theme::YELLOW;
 
 const NS: &str = "comp";
 const POWER: &str = "comp/on";
-/// Which drawer is open: none, the bands', the side chain's, the engine's.
+/// Which drawer is open: none, the side chain's, the engine's.
 const DRAWER: &str = "comp/drawer";
 const PANE_SHOWN: &str = "comp/curve";
 const SCALE: &str = "comp/scale";
-/// The band whose controls the bands' drawer shows.
+/// The band whose controls are shown, while there are several.
 const BAND: &str = "comp/band";
 
 /// What the scale spans, dB.
@@ -157,24 +160,27 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
         n.clips_content = true;
         n.fills = vec![draw::solid(LOOK.ground.floor)];
     }
-    sheet.local("drawer", "Drawer", &["Closed", "Bands", "Side chain", "Engine"]);
+    sheet.local("drawer", "Drawer", &["Closed", "Side chain", "Engine"]);
     let scales = Parameter {
         default: 1.0,
         ..Parameter::choice(ParameterId::name("scale"), "Scale", &["30 dB", "60 dB", "90 dB"])
     };
     sheet.local_as("scale", scales);
     sheet.local_as("curve", Parameter::toggle(ParameterId::name("curve"), "Curve", true));
+    sheet.local("band", "Band", &["1", "2", "3", "4", "5", "6"]);
 
     LOOK.well(b, root, (g.w, g.head, g.bottom));
+    let several = bands::several(sheet);
+    let one = shown_while(b, g, root, "one band", several.clone().negated());
     for i in 0..=6 {
         b.add(
-            root,
+            one,
             draw::rect("line", 0.0, g.zero + f64::from(i) * g.tall / 6.0 - 0.5, g.right, 1.0, hair(0.05)),
         );
     }
     let mut window = draw::frame("levels", 0.0, g.head, g.right + 2.0, g.bottom - g.head);
     window.clips_content = true;
-    let window = b.add(root, window);
+    let window = b.add(one, window);
     // 0 dB is its middle: the scale is picked by how far it spans.
     let plot = b.add(
         window,
@@ -184,23 +190,40 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
 
     // A model with controls of its own has neither this curve nor these.
     let measured = la2a(sheet);
-    let own = shown_while(b, g, root, "compressor", measured.clone().negated());
+    let own = shown_while(b, g, one, "compressor", measured.clone().negated());
     pane(b, g, own);
     let open = shown_while(b, g, own, "threshold beside the curve", Condition::on(PANE_SHOWN));
     threshold(b, g, open, g.pane);
     let closed = shown_while(b, g, own, "threshold", Condition::on(PANE_SHOWN).negated());
     threshold(b, g, closed, 0.0);
+    let many = shown_while(b, g, root, "bands", several.clone());
+    bands::pane(b, g, sheet, many);
+    bands::graph(b, g, sheet, many);
 
     let above = Above {
         root: b.add(root, draw::frame("floating", 0.0, 0.0, g.w, g.on.h)),
         on: g.on,
     };
     deck(b, g, root);
-    let own = shown_while(b, g, root, "controls", measured.clone().negated());
+    let one = shown_while(b, g, root, "one band's controls", several.clone().negated());
+    let own = shown_while(b, g, one, "controls", measured.clone().negated());
     pane_switch(b, g, own);
     controls(b, g, sheet, own, above);
-    let own = shown_while(b, g, root, "model's controls", measured);
+    let own = shown_while(b, g, one, "model's controls", measured);
     model(b, g, sheet, own);
+    reduction_meter(b, g, one, "gr");
+    let more = shown_while(b, g, root, "a band's controls", several);
+    let gain = (id::MAKEUP, "Gain", "dB");
+    let gain = knob(
+        b,
+        more,
+        sheet,
+        gain,
+        (g.columns[5] + 8.0, g.row - 14.0 * g.k),
+        26.0 * g.k,
+        number(1, true),
+    );
+    let mut coloured = bands::controls(b, g, sheet, more, above);
     sheet.take(id::MIX);
     knob(
         b,
@@ -216,9 +239,11 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     LOOK.header(b, root, g.on, "Compressor", POWER);
     LOOK.window(b, root, g.on, "Compressor");
     footer(b, g, sheet, root, above);
-    bands(b, g, sheet, above);
     side_chain(b, g, sheet, above);
     engine(b, g, sheet, root, above);
+    bands::colour(b, sheet, gain, &[]);
+    coloured.extend([many, more]);
+    bands::colour(b, sheet, root, &coloured);
     // Menus and drawers stand over everything.
     if let Some(floating) = b.scene.node_mut(root) {
         floating.children.retain(|id| *id != above.root);
@@ -775,8 +800,22 @@ fn model(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, own: NodeId) {
     }
 }
 
-/// The scale, the reduction's meter hanging from 0 dB and the output's, each
-/// with its peak over it.
+fn metered() -> eclipse::Span {
+    eclipse::Span {
+        floor: -60.0,
+        zoom: Some(spans()),
+        cut: 12.0,
+    }
+}
+
+/// What stream `of` takes away, hanging from 0 dB, with its peak over it.
+fn reduction_meter(b: &mut Builder<'_>, g: Room, parent: NodeId, of: &str) {
+    let (x, stream) = (g.on.side(71.0) + 10.0, format!("{NS}/{of}"));
+    LOOK.reduction(b, parent, &stream, (x, g.zero, g.tall), &metered());
+    eclipse::peak(b, parent, &stream, (x, g.head + 4.0), LOOK.light, true);
+}
+
+/// The scale, and the output's meter with its peak over it.
 fn scales_and_meters(b: &mut Builder<'_>, g: Room, root: NodeId) {
     for i in 0..6 {
         let y = g.zero + f64::from(i) * g.tall / 6.0;
@@ -812,20 +851,7 @@ fn scales_and_meters(b: &mut Builder<'_>, g: Room, root: NodeId) {
         b.controls.insert(holder, control);
     }
     let place = |x: f64| (x, g.zero, g.tall);
-    let shown = eclipse::Span {
-        floor: -60.0,
-        zoom: Some(spans()),
-        cut: 12.0,
-    };
-    LOOK.reduction(b, root, &format!("{NS}/gr"), place(g.on.side(71.0) + 10.0), &shown);
-    eclipse::peak(
-        b,
-        root,
-        &format!("{NS}/gr"),
-        (g.on.side(71.0) + 10.0, g.head + 4.0),
-        LOOK.light,
-        true,
-    );
+    let shown = metered();
     for (channel, x) in [(0, g.on.side(32.0) + 5.0), (1, g.on.side(32.0) + 14.0)] {
         LOOK.level(b, root, &format!("{NS}/out"), channel, place(x), &shown);
     }
@@ -856,12 +882,18 @@ fn drawer(b: &mut Builder<'_>, g: Room, bar: NodeId, name: &str, value: f64, x: 
 
 fn footer(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, root: NodeId, above: Above) {
     let bar = LOOK.footer(b, root, g.on);
-    drawer(b, g, bar, "Bands", 1.0, 14.0);
-    drawer(b, g, bar, "Side chain", 2.0, 108.0);
+    bands::number_of(b, g, sheet, bar, above);
+    drawer(b, g, bar, "Side chain", 1.0, 108.0);
     let (mode, over) = (sheet.address(id::MODE), sheet.address(id::OVERSAMPLING));
     sheet.take(id::MODE);
     sheet.take(id::OVERSAMPLING);
-    let lists: [(&str, &str, f64, f64, &[&str]); 3] = [
+    // The bands have a mode each, and how they are parted instead.
+    let phase = sheet.address("phase");
+    sheet.take("phase");
+    let phases = names(&contract(sheet, "phase"));
+    let phases: Vec<&str> = phases.iter().map(String::as_str).collect();
+    let lists: [(&str, &str, f64, f64, &[&str]); 4] = [
+        ("Phase", &phase, 232.0, 136.0, &phases),
         ("Mode", &mode, 232.0, 136.0, &MODES),
         ("Oversampling", &over, 376.0, 140.0, &["Off", "2×", "4×", "8×"]),
         ("Scale", SCALE, 532.0, 120.0, &["30 dB", "60 dB", "90 dB"]),
@@ -874,8 +906,26 @@ fn footer(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, root: NodeId, above: 
             .collect();
         let list = LOOK.menu(b, above, name, 140.0, rows, None);
         let item = eclipse::footer_item(b, bar, g.on, name, address, (x, w), Some(list), None);
-        b.controls.get_mut(&item).expect("an item").format = Some(ValueFormat::labels(says));
+        let control = b.controls.get_mut(&item).expect("an item");
+        control.format = Some(ValueFormat::labels(says));
+        control.show_if = match name {
+            "Phase" => Some(bands::several(sheet)),
+            "Mode" => Some(bands::several(sheet).negated()),
+            _ => None,
+        };
     }
+    let ahead = sheet.address(id::LOOKAHEAD);
+    let ahead = eclipse::footer_item(
+        b,
+        bar,
+        g.on,
+        "Lookahead",
+        &ahead,
+        (664.0, 140.0),
+        None,
+        Some(ValueFormat::decimals(1)),
+    );
+    b.controls.get_mut(&ahead).expect("an item").show_if = Some(bands::several(sheet));
     sheet.take(id::OUTPUT_LEVEL);
     eclipse::footer_item(
         b,
@@ -1013,170 +1063,9 @@ fn graph(b: &mut Builder<'_>, page: NodeId, stream: &str) -> NodeId {
     ground
 }
 
-/// Up to six bands: how many and where they meet, over the spectrum, and
-/// one's own controls beside it.
-fn bands(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, above: Above) {
-    let page = tray(b, g, above, "bands", 1.0);
-    pick(
-        b,
-        sheet,
-        (page, above),
-        "Bands",
-        "bands",
-        (26.0, 20.0, 112.0, 32.0),
-        &["One band", "2 bands", "3 bands", "4 bands", "5 bands", "6 bands"],
-    );
-    pick(b, sheet, (page, above), "Phase", "phase", (146.0, 20.0, 118.0, 32.0), &[]);
-    let used = sheet.address("bands");
-    let at_least = |n: usize| Condition {
-        at_least: n as f64 - 0.5,
-        ..Condition::on(&*used)
-    };
-
-    let ground = graph(b, page, "spectrum");
-    let (_, _, w, h) = GRAPH;
-    const BOX: f64 = 26.0;
-    for split in 0..comp::CROSSOVERS.len() {
-        let id = comp::band_id("split", split);
-        sheet.take(&id);
-        let grip = b.add(
-            ground,
-            draw::frame(&format!("Crossover {}", split + 1), (w - BOX) / 2.0, 0.0, BOX, h),
-        );
-        b.add(
-            grip,
-            draw::rect("line", BOX / 2.0 - 0.6, 0.0, 1.2, h, draw::solid(&at(LOOK.pale, 0.6))),
-        );
-        let ring = b.add(grip, draw::frame("handle", 0.0, h * 0.34, BOX, BOX));
-        let drawn = LOOK.handle(b, ring, g.on, BOX, "", eclipse::WHITE);
-        if let Some(n) = b.scene.node_mut(drawn.picked) {
-            n.visible = false;
-        }
-        let mut control = Control::new(ControlKind::Handle {
-            x: Some(Binding::param(sheet.address(&id))),
-            y: None,
-            wheel: None,
-            x_map: HandleAxis::new(across()),
-            y_map: HandleAxis::new(Axis::Linear { min: 0.0, max: 1.0 }),
-        })
-        .interacting(Interact {
-            drag: vec![DragRule {
-                chord: Chord::NONE,
-                mode: DragMode::XOnly,
-                when: None,
-            }],
-            ..Interact::default()
-        });
-        for id in drawn.tinted {
-            control = control.slot(SlotRole::Tint, id.0);
-        }
-        control.tint = eclipse::hues(20.0, 20_000.0);
-        control.tint_shades = true;
-        control.show_if = Some(at_least(split + 1));
-        b.controls.insert(grip, control);
-    }
-
-    // The bands there are, each with what it takes away under its number.
-    let left = 530.0;
-    let labels: Vec<String> = (1..=6).map(|n| n.to_string()).collect();
-    sheet.local("band", "Band", &labels.iter().map(String::as_str).collect::<Vec<_>>());
-    for (n, label) in labels.iter().enumerate() {
-        let holder = b.add(page, draw::frame("band", left + 54.0 * n as f64, 62.0, 50.0, 36.0));
-        let mut there = Control::new(ControlKind::Readout);
-        there.show_if = Some(at_least(n));
-        b.controls.insert(holder, there);
-        for lit in [false, true] {
-            let commands = vec![Command::Set {
-                addr: ParamAddr::new(BAND),
-                value: n as f64,
-            }];
-            let tab = LOOK.tab(b, holder, label, (0.0, 0.0, 50.0, 28.0), 12.0, lit, commands);
-            let here = Condition::any_of(BAND, &[n as f64]);
-            b.controls.get_mut(&tab).expect("a tab").show_if = Some(if lit { here } else { here.negated() });
-        }
-        LOOK.taken(b, holder, &format!("{NS}/band_{}", n + 1), (6.0, 31.0, 38.0));
-    }
-
-    for n in 0..6 {
-        for field in BAND_FIELDS {
-            sheet.take(&comp::band_id(&format!("mb_{field}"), n));
-        }
-    }
-    let own = |field: &str| format!("{NS}/mb_{field}_{{n}}");
-    let each = b.add(page, draw::frame("band {n}", 0.0, 0.0, TRAY.0, TRAY.1));
-    let mut one = Control::new(ControlKind::Repeat {
-        first: 1,
-        count: 6,
-        used: None,
-    });
-    one.uses = Some(Uses {
-        when: vec![Condition::place(BAND)],
-        ..Uses::default()
-    });
-    b.controls.insert(each, one);
-    let styles = names(&contract(sheet, id::STYLE));
-    let styles: Vec<&str> = styles.iter().map(String::as_str).collect();
-    for (name, field, says, x) in [
-        ("Style", "style", styles.as_slice(), left),
-        ("Mode", "mode", &MODES[..], left + 110.0),
-        ("Key", "scsrc", &KEYS[..], left + 220.0),
-    ] {
-        let address = own(field);
-        let rows = says
-            .iter()
-            .enumerate()
-            .map(|(i, label)| Row::option(label, &address, i as f64))
-            .collect();
-        let list = LOOK.menu(b, above, name, 150.0, rows, Some(each));
-        LOOK.choice(b, each, name, &address, (x, 108.0, 106.0, 28.0), Face::Raised, &[], (list, says));
-    }
-    let first: [(&str, &str, ValueFormat); 5] = [
-        ("threshold", "Threshold", number(1, false)),
-        ("ratio", "Ratio", number(1, false).mark(comp::RATIO_INFINITY_SENTINEL, "∞")),
-        ("attack", "Attack", plain()),
-        ("release", "Release", plain()),
-        ("knee", "Knee", number(0, false)),
-    ];
-    let second: [(&str, &str, ValueFormat); 4] = [
-        ("range", "Range", number(0, false)),
-        ("mix", "Mix", number(0, false)),
-        ("schp", "Key from", plain().mark(20.0, "Off")),
-        ("sclp", "Key to", plain().mark(20.0, "Off")),
-    ];
-    for (row, y) in [(&first[..], 170.0), (&second[..], 234.0)] {
-        for (i, (field, name, format)) in row.iter().enumerate() {
-            let at = (left + 30.0 + 66.0 * i as f64, y);
-            let k = Knob {
-                form: Form::Small,
-                address: &own(field),
-                name,
-                unit: "",
-                at,
-                radius: 17.0,
-                format: format.clone(),
-            };
-            let (made, _) = LOOK.knob(b, each, &k);
-            let bound = b.controls.get_mut(&made).and_then(|c| c.binding.as_mut());
-            if let ("ratio", Some(bound)) = (*field, bound) {
-                bound.curve = ratio_curve();
-            }
-        }
-    }
-    for (i, (field, name)) in [("solo", "Solo"), ("mute", "Mute"), ("bypass", "Bypass")].into_iter().enumerate() {
-        LOOK.word(b, each, name, &own(field), (left + 262.0, 214.0 + 24.0 * i as f64, 60.0, 24.0));
-    }
-}
-
-const BAND_FIELDS: [&str; 15] = comp::BAND_PARAMS;
-
-/// Parameter `id` as the contract has it.
-fn contract(sheet: &Sheet, id: &str) -> Parameter {
-    crate::kit::contract(sheet, id)
-}
-
 /// What the compressor listens to: the key, its level and its own EQ.
 fn side_chain(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, above: Above) {
-    let page = tray(b, g, above, "side chain", 2.0);
+    let page = tray(b, g, above, "side chain", 1.0);
     pick(b, sheet, (page, above), "Key", id::SC_SOURCE, (26.0, 20.0, 128.0, 32.0), &KEYS);
     sheet.take(id::SC_AUDITION);
     LOOK.switch(
@@ -1391,17 +1280,17 @@ fn side_chain(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, above: Above) {
         show: Show::Active,
         context: Some(each.0),
     });
-    follows.show_if = Some(Condition::any_of(DRAWER, &[2.0]));
+    follows.show_if = Some(Condition::any_of(DRAWER, &[1.0]));
     b.controls.insert(holder, follows);
 }
 
 /// The engine's own, behind the header's sign.
 fn engine(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, root: NodeId, above: Above) {
-    let here = Condition::any_of(DRAWER, &[3.0]);
+    let here = Condition::any_of(DRAWER, &[2.0]);
     for open in [false, true] {
         let commands = vec![Command::Set {
             addr: ParamAddr::new(DRAWER),
-            value: if open { 0.0 } else { 3.0 },
+            value: if open { 0.0 } else { 2.0 },
         }];
         let sign = menus::act(
             b,
@@ -1413,7 +1302,7 @@ fn engine(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, root: NodeId, above: 
         );
         b.controls.get_mut(&sign).expect("just made").show_if = Some(if open { here.clone() } else { here.clone().negated() });
     }
-    let page = tray(b, g, above, "engine", 3.0);
+    let page = tray(b, g, above, "engine", 2.0);
     let into = (page, above);
     for (name, id, x, w, says) in [
         ("Model", id::PROFILE, 26.0, 132.0, &[][..]),

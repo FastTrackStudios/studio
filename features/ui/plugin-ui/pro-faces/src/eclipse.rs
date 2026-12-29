@@ -40,8 +40,10 @@
 //! the line's own shape, each a little wider and fainter ([`falloff`]); a
 //! blurred dot is a radial gradient. Both are plain fills.
 
+use std::collections::HashSet;
+
 use frame::document::proto::{
-    Asset, CornerRadii, Node, NodeId, NodeKind, Paint, Scene, Stroke, StrokeAlign, StrokeCap, StrokeJoin, TextAlign,
+    Asset, Color, CornerRadii, Node, NodeId, NodeKind, Paint, PaintKind, Scene, Stroke, StrokeAlign, StrokeCap, StrokeJoin, TextAlign,
 };
 use frame::feed::proto::ValueFormat;
 use frame::motion::proto::{Motion, Target};
@@ -835,23 +837,6 @@ impl Theme {
         bar(b, parent, "reduction", (stream, None), at_, span, (gauge, true), &colours);
     }
 
-    /// A small bar that lies: how much `stream` takes away, to 24 dB.
-    pub fn taken(&self, b: &mut Builder<'_>, parent: NodeId, stream: &str, (x, y, w): (f64, f64, f64)) {
-        let root = b.add(parent, draw::frame("taken", x, y, w, 3.0));
-        b.add(
-            root,
-            round(draw::rect("track", 0.0, 0.0, w, 3.0, draw::solid(&at(HAIR, 0.13))), 1.5),
-        );
-        let lit = b.add(root, round(draw::rect("bar", 0.0, 0.0, w, 3.0, draw::solid(self.light)), 1.5));
-        let kind = ControlKind::Gauge {
-            sweep_degrees: 0.0,
-            floor_db: 0.0,
-            ceiling_db: -24.0,
-        };
-        b.controls
-            .insert(root, Control::new(kind).bound(Binding::stream(stream)).slot(SlotRole::Fill, lit.0));
-    }
-
     /// Draw a handle in `parent` (`size × size`), its light in `colour`.
     pub fn handle(&self, b: &mut Builder<'_>, parent: NodeId, on: Screen, size: f64, number: &str, colour: &str) -> Handle {
         let c = size / 2.0;
@@ -920,6 +905,45 @@ impl Theme {
         (root, light)
     }
 
+    /// Everything under `root` that is drawn in the theme's light takes the
+    /// colour of `ramp` that option `address` picks, but what is under `but`
+    /// or follows something else already. In a repeated thing, `root` is
+    /// that thing.
+    pub fn follow(&self, b: &mut Builder<'_>, root: NodeId, address: &str, ramp: &[&str], but: &[NodeId]) {
+        let own = draw::hex(self.light);
+        let ours = |c: &Color| (c.r, c.g, c.b) == (own.r, own.g, own.b);
+        let lit = |paint: &Paint| match &paint.kind {
+            PaintKind::Solid { color } => ours(color),
+            PaintKind::LinearGradient { stops, .. }
+            | PaintKind::RadialGradient { stops, .. }
+            | PaintKind::AngularGradient { stops, .. } => stops.iter().any(|stop| ours(&stop.color)),
+            _ => false,
+        };
+        let follows: HashSet<_> = (b.controls.values())
+            .flat_map(|c| c.slots_of(SlotRole::Tint).collect::<Vec<_>>())
+            .collect();
+        let mut found = Vec::new();
+        let mut left = vec![root];
+        while let Some(id) = left.pop() {
+            let Some(n) = b.scene.node(id).filter(|_| !but.contains(&id)) else {
+                continue;
+            };
+            left.extend(&n.children);
+            if !follows.contains(&id.0) && n.fills.iter().chain(&n.stroke.paints).any(lit) {
+                found.push(id);
+            }
+        }
+        found.sort_unstable();
+        let mut colour = Control::new(ControlKind::Readout).bound(Binding::param(address));
+        for id in found {
+            colour = colour.slot(SlotRole::Tint, id.0);
+        }
+        colour.tint = ramp.iter().map(ToString::to_string).collect();
+        colour.tint_shades = true;
+        let holder = b.add(root, draw::frame("colour", 0.0, 0.0, 1.0, 1.0));
+        b.controls.insert(holder, colour);
+    }
+
     /// The ground of a graph from `head` to `foot`: night, a little light
     /// falling in from above.
     pub fn well(&self, b: &mut Builder<'_>, root: NodeId, (w, head, foot): (f64, f64, f64)) {
@@ -965,22 +989,40 @@ impl Theme {
                 side + down
             )
         };
-        let along = |alpha: f64| {
-            let stops = [
-                (0.0, at(self.light, 0.0)),
-                (0.28, at(self.light, 0.35 * alpha)),
-                (0.5, at(WHITE, alpha)),
-                (0.72, at(self.light, 0.35 * alpha)),
-                (1.0, at(self.light, 0.0)),
-            ];
-            draw::linear(90.0, &stops.each_ref().map(|(u, c)| (*u, c.as_str())))
+        let along = |stops: [(f64, String); 5]| draw::linear(90.0, &stops.each_ref().map(|(u, c)| (*u, c.as_str())));
+        let light = |alpha: f64| {
+            let side = at(self.light, 0.4 * alpha);
+            let none = at(self.light, 0.0);
+            along([
+                (0.0, none.clone()),
+                (0.28, side.clone()),
+                (0.5, at(self.light, alpha)),
+                (0.72, side),
+                (1.0, none),
+            ])
+        };
+        // Its middle is white hot, whatever its colour.
+        let hot = |alpha: f64| {
+            let (none, some) = (at(WHITE, 0.0), at(WHITE, 0.3 * alpha));
+            along([
+                (0.24, none.clone()),
+                (0.4, some.clone()),
+                (0.5, at(WHITE, 0.95 * alpha)),
+                (0.6, some),
+                (0.76, none),
+            ])
+        };
+        let mut lit = |far: f64, alpha: f64| {
+            for paint in [light(alpha), hot(alpha)] {
+                b.add(parent, draw::path("light", 0.0, 0.0, w, edge + far, shape(far), paint));
+            }
         };
         for (width, blur, strength, step) in [(10.0, 5.5, 0.55, 1.6), (3.0, 1.25, 0.7, 0.6)] {
             for (far, alpha) in falloff(width, blur, strength * GLOW, step) {
-                b.add(parent, draw::path("light", 0.0, 0.0, w, edge + far, shape(far), along(alpha)));
+                lit(far, alpha);
             }
         }
-        b.add(parent, draw::path("horizon", 0.0, 0.0, w, edge + 0.6, shape(0.6), along(0.95)));
+        lit(0.6, 0.95);
         // Switched off, all but the header, the bottom bar and what floats is in the shade.
         let shade = b.add(
             parent,
