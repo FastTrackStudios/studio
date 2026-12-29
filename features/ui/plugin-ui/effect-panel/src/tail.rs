@@ -443,10 +443,10 @@ mod tests {
         tail.hear("tail_span", &[0.4, 6.4], 0.0, 1.0);
         for mode in [0.0, 1.0] {
             let mut now = held(&[(id::DECAY_MODE, mode), (id::DECAY_RATE_ALL, 1.5)]);
-            let edits = tail.moved(RING, height(2.4, 8.0), &now, 1.0).unwrap();
+            let edits = tail.moved(RING, height(2.0, 8.0), &now, 1.0).unwrap();
             assert_eq!(edits[0].0, [id::DECAY, id::DECAY_TIME][mode as usize]);
             now.extend(edits);
-            close(ring_s(&tail, &now), 2.4);
+            close(ring_s(&tail, &now), 2.0);
         }
         let bars = held(&[(id::DECAY_MODE, 2.0), (effect_face::TEMPO, 120.0)]);
         assert_eq!(
