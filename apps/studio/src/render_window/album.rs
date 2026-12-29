@@ -49,13 +49,14 @@ const STYLE: &str = r#"
 .album .needle{position:absolute;top:0;bottom:0;width:2px;background:#fff}
 .album .scrub {cursor:ew-resize;color:#a7ceff}
 .album footer{padding-top:9px;border-top:1px solid #323740}
-.album .songs{display:flex;flex-direction:column;gap:10px;width:min(560px,92%);max-height:80%;background:#1c2026;border:1px solid #373e48;border-radius:8px;padding:16px}
+.album .songs{display:flex;flex-direction:column;gap:10px;width:min(560px,92%);height:80%;background:#1c2026;border:1px solid #373e48;border-radius:8px;padding:16px}
 .album .songs .found{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:2px}
 .album .songs .found button{display:flex;gap:10px;align-items:baseline;border-color:transparent;background:transparent}
 .album .songs .found button:hover{background:#24282f}
 .album .songs .found button.in{background:#203555}
 .album .none{display:grid;gap:14px;justify-items:center;padding:12vh 20px;color:#b4becd;text-align:center}
 .album .veil{position:absolute;inset:0;z-index:5;background:#0009;display:grid;place-items:center}
+.album .veil.whole{display:flex;align-items:center;justify-content:center}
 .album .chooser{background:#191c22;display:flex;flex-direction:column;gap:12px;width:600px;height:550px;padding:20px}
 .album .chooser button{text-align:left}
 @media(max-height:950px){
@@ -161,6 +162,19 @@ fn pressed(set: &Setlist, song: &song::Song) -> SetlistAction {
     }
 }
 
+/// The album called what's typed, if that's another name.
+fn renamed(set: &Setlist, typed: &str) -> Option<SetlistAction> {
+    let name = typed.trim();
+    (!name.is_empty() && name != set.name).then(|| SetlistAction::RenameSetlist {
+        setlist: set.id.clone(),
+        name: name.to_owned(),
+    })
+}
+
+fn counted(songs: usize) -> String {
+    format!("{songs} song{}", if songs == 1 { "" } else { "s" })
+}
+
 /// The album's songs chosen from the library, over the page: pressed in
 /// the order they come.
 #[component]
@@ -171,19 +185,30 @@ fn Songs(set: Setlist, there: Result<song::Library, String>, run: EventHandler<V
         found.into_iter().map(|placed| placed.song.clone()).collect::<Vec<_>>()
     });
     let place = |song: &song::Song| set.songs().position(|entry| entry.song() == Some(&song.id));
-    let id = set.id.clone();
+    // Its name as typed: it's the album's with whatever is pressed next.
+    let mut typed = use_signal(|| set.name.clone());
+    let named = use_callback({
+        let set = set.clone();
+        move |mut then: Vec<SetlistAction>| {
+            then.splice(0..0, renamed(&set, &typed()));
+            if !then.is_empty() {
+                run.call(then);
+            }
+        }
+    });
+    let close = move || {
+        named.call(vec![]);
+        on_close.call(());
+    };
     rsx! {
-        div {class:"veil",onmousedown:move |e|e.stop_propagation(),onkeydown:move |e|{
+        div {class:"veil whole",onmousedown:move |e|e.stop_propagation(),onkeydown:move |e|{
             e.stop_propagation();
-            if e.key()==Key::Named(NamedKey::Escape){on_close.call(());}
+            if e.key()==Key::Named(NamedKey::Escape){close();}
         },
             div {class:"songs","data-album-songs":"",
                 header {
                     label {style:"flex:1","Album"
-                        input {style:"width:100%",value:"{set.name}",onchange:move |e|{
-                            let name=e.value().trim().to_owned();
-                            if !name.is_empty(){run.call(vec![SetlistAction::RenameSetlist{setlist:id.clone(),name}]);}
-                        }}
+                        input {style:"width:100%","data-album-name":"",value:"{typed}",oninput:move |e|typed.set(e.value())}
                     }
                     label {style:"flex:1","Find a song"
                         input {style:"width:100%",value:"{query}",onmounted:move |e|async move{let _=e.set_focus(true).await;},oninput:move |e|query.set(e.value())}
@@ -198,7 +223,7 @@ fn Songs(set: Setlist, there: Result<song::Library, String>, run: EventHandler<V
                             {let (at,set)=(place(&song),set.clone());rsx!{
                                 button {key:"{song.id.0}","data-song":"{song.id.0}",aria_pressed:at.is_some(),
                                     class:if at.is_some(){"in"}else{""},
-                                    onclick:move |_|run.call(vec![pressed(&set,&song)]),
+                                    onclick:move |_|named.call(vec![pressed(&set,&song)]),
                                     span{style:"flex:0 0 26px;color:#a1adbf",if let Some(at)=at{"{at+1}"}}
                                     span{style:"flex:1;text-align:left","{song.title}"}
                                     small{{song.artist.clone().unwrap_or_default()}}
@@ -207,7 +232,7 @@ fn Songs(set: Setlist, there: Result<song::Library, String>, run: EventHandler<V
                         }},
                     }
                 }
-                footer {span{style:"flex:1","{set.songs().count()} songs"} button {class:"primary","data-songs-done":"",onclick:move |_|on_close.call(()),"Done"}}
+                footer {span{style:"flex:1",{counted(set.songs().count())}} button {class:"primary","data-songs-done":"",onclick:move |_|close(),"Done"}}
             }
         }
     }
@@ -352,6 +377,7 @@ fn name(title: &str) -> String {
     let clean = title.replace('_', " ");
     clean
         .strip_suffix(" Mix")
+        .map(|t| t.trim_end_matches([' ', '·']))
         .filter(|t| !t.trim().is_empty())
         .unwrap_or(&clean)
         .to_owned()
@@ -1029,7 +1055,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                 div {class:"metric",small{"Peak · dBTP"} "{peak}"}
                 div {style:"flex:1"}
                 span {class:"amber",style:"width:92px",if recalled{"Saved levels"}else if report.stale{"Out of date"}else if report.measuring{"Measuring…"}}
-                button {class:"primary",style:"width:158px",disabled:busy||songs.is_empty(),onclick:move |_|reload(),
+                button {class:"primary",style:"width:158px;white-space:nowrap",disabled:busy||songs.is_empty(),onclick:move |_|reload(),
                     if busy && report.progress.is_empty() {"Checking media…"}else if busy {"Preparing {report.measured.len()}/{songs.len()}"}else if report.stale||!report.measured.is_empty(){"Refresh"}else{"Prepare album"}}
                 button {onclick:move |_|on.call(Ask::Back),"Back"}
                 button {onclick:move |_|on.call(Ask::Close),"Close"}
@@ -1037,7 +1063,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
             if !why.is_empty(){button {class:"alert",role:"alert",onclick:move |_|{error.set(String::new());status.write().error=None;},"{why}   ×"}}
             section {
                 button {disabled:previous.is_none(),onclick:move |_|if let Some(e)=previous{play(Some(e.0),0.,false);},"Previous"}
-                button {style:"width:80px",class:"primary",disabled:!can_play&&playback.is_none()&&paused().is_none(),onclick:move |_|toggle(),if playback.is_some(){"Pause"}else{"Play"}}
+                button {style:"width:80px",class:"primary",disabled:songs.is_empty()||!can_play&&playback.is_none()&&paused().is_none(),onclick:move |_|toggle(),if playback.is_some(){"Pause"}else{"Play"}}
                 button {disabled:next.is_none(),onclick:move |_|if let Some(e)=next{play(Some(e.0),0.,false);},"Next"}
                 span {style:"width:92px;text-align:center","{elapsed}"}
                 div {class:"timeline",
@@ -1254,5 +1280,6 @@ mod tests {
         assert_eq!(clock(119.9999), "2:00.000");
         assert_eq!(name("Another_song Mix"), "Another song");
         assert_eq!(name("Mix"), "Mix");
+        assert_eq!(name("Shore · Mix"), "Shore", "told apart from another of its name");
     }
 }

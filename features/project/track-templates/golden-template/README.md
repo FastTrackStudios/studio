@@ -54,7 +54,8 @@ the ordinary project actions out. Steps, in old Studio's order:
 4. Unless it's a separated record: the kit's Process folder; gain staging
    (by listening: each drum mic's and bass DI's take peaks, as old Studio's
    `.reapeaks` cache gives them, to the reference kit's levels, as item
-   gain); the Drums folder to -23 LUFS short-term (K-weighted, by
+   gain; a track with a switched-on effect that answers to level, as an
+   amp or a compressor, keeps the level that was set for); the Drums folder to -23 LUFS short-term (K-weighted, by
    listening); the golden kit; the vocal returns; gates keyed by the
    triggers; every track's chain.
 5. The top level's order.

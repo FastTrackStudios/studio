@@ -216,7 +216,9 @@ impl Levels {
         ];
         let bytes = values.map(f64::to_le_bytes);
         let bytes = bytes.as_flattened();
-        std::fs::create_dir_all(path.parent()?).ok()?;
+        // Never the song's folder again: its drive may be gone, and one made
+        // where it was passes for the song. Without `Peaks` the file fails.
+        let _ = std::fs::create_dir(path.parent()?);
         let tmp = path.with_extension(format!("{}.partial", std::process::id()));
         let mut file = std::fs::File::create_new(&tmp).ok()?;
         let wrote = file
@@ -345,6 +347,23 @@ mod tests {
         };
         assert!(matches!(levels.get(&request), Err(ListenError::Cancelled)));
         assert!(jobs.list().is_empty());
+    }
+
+    #[test]
+    fn a_level_is_kept_in_a_song_thats_there_and_never_makes_its_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let song = root.path().join("Songs/River");
+        let point = Point {
+            track: TrackId(1),
+            at: Tap::PreFx,
+        };
+        let level = crate::measure::figures(&tone(337., 0.16, 0.15, 4.1, 4.27), RATE, Default::default()).loudness;
+        let path = song.join("Peaks/a.levels");
+        assert!(Levels::save(&path, &[1; 32], &point, level).is_none());
+        assert!(!root.path().join("Songs").exists(), "its drive has gone");
+        std::fs::create_dir_all(&song).unwrap();
+        Levels::save(&path, &[1; 32], &point, level).unwrap();
+        assert_eq!(Levels::read(&path, &[1; 32], &point), Some(level));
     }
 
     #[test]

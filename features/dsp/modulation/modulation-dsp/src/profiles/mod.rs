@@ -1,5 +1,5 @@
 //! How a modulation profile reaches the DSP: the panel's [`Controls`], the
-//! one [`apply`] that points the three chains at a profile, and the
+//! one [`apply`] that points the four chains at a profile, and the
 //! [`shape`] a face draws from the engines themselves.
 //!
 //! What a profile *is* — its circuit, its voicing, its knobs, the rail it
@@ -12,6 +12,7 @@ use modulation::profiles::{ANALOG_STYLES, Character, Circuit, Knob, Profile, WAH
 use modulation::{AnalogStyle, TremMode, WahMode, WahSource};
 
 use crate::chorus::chain::ChorusChain;
+use crate::phaser::PhaserChain;
 use crate::trem::chain::TremChain;
 use crate::wah::chain::WahChain;
 
@@ -171,6 +172,8 @@ pub struct Settings {
     pub analog: AnalogStyle,
     /// `None` on a circuit without one: its chain keeps the last.
     pub crossover_hz: Option<f64>,
+    /// The middle of a phaser's sweep.
+    pub centre_hz: f64,
     pub position: f64,
     pub resonance: f64,
     pub sensitivity: f64,
@@ -200,6 +203,7 @@ impl Settings {
             accent: 0.0,
             analog: AnalogStyle::Clean,
             crossover_hz: None,
+            centre_hz: 700.0,
             position: 0.3,
             resonance: 6.0,
             sensitivity: 0.5,
@@ -233,6 +237,7 @@ impl Settings {
             Character::Accent => self.accent = between(-1.0, 1.0),
             Character::Analog => self.analog = ANALOG_STYLES[pick(v, knob.at_noon, ANALOG_STYLES.len())],
             Character::Crossover => self.crossover_hz = Some(f64::from(trim_ratio(v, knob.at_noon, 1.5, 100.0, 4_000.0))),
+            Character::Centre => self.centre_hz = f64::from(trim_ratio(v, knob.at_noon, 2.0, 100.0, 4_000.0)),
             Character::Position => self.position = between(0.0, 1.0),
             Character::Resonance => self.resonance = f64::from(trim_ratio(v, knob.at_noon, 1.2, 1.0, 20.0)),
             Character::Sensitivity => self.sensitivity = between(0.0, 1.0),
@@ -246,7 +251,7 @@ impl Settings {
 /// Point the engines at a profile: [`Settings::of`] it, written into the
 /// profile's own chain. The plugin calls it every block.
 ///
-/// The other two chains keep whatever they had, so switching back to a family
+/// The other chains keep whatever they had, so switching back to a family
 /// finds it as you left it.
 ///
 /// Allocation-free once the profile's chorus engine is in the chain:
@@ -254,7 +259,14 @@ impl Settings {
 /// (`modulation-engine` builds it on the control side and installs it
 /// first, [`ChorusChain::install_engine`]). Everything else here is plain
 /// field writes.
-pub fn apply(profile: &Profile, controls: &Controls, chorus: &mut ChorusChain, trem: &mut TremChain, wah: &mut WahChain) {
+pub fn apply(
+    profile: &Profile,
+    controls: &Controls,
+    chorus: &mut ChorusChain,
+    trem: &mut TremChain,
+    wah: &mut WahChain,
+    phaser: &mut PhaserChain,
+) {
     let s = Settings::of(profile, controls);
     match s.circuit {
         Circuit::Delay { engine, effect } => {
@@ -300,6 +312,16 @@ pub fn apply(profile: &Profile, controls: &Controls, chorus: &mut ChorusChain, t
             wah.set_q(s.resonance);
             wah.filter_l.stages = s.stages;
             wah.filter_r.stages = s.stages;
+        }
+        Circuit::Phaser => {
+            phaser.rate_hz = s.rate_hz;
+            phaser.cycle_quarters = s.clock.quarters();
+            phaser.depth = s.depth;
+            phaser.mix = s.mix;
+            phaser.feedback = s.feedback;
+            phaser.width = s.width;
+            phaser.centre_hz = s.centre_hz;
+            phaser.notches = s.stages;
         }
     }
 }
@@ -347,6 +369,7 @@ fn set_clock(trigger: &mut crate::trem::fts_modulation::TriggerEngine, rate: f64
 ///   profile there is nothing periodic to draw, and the line is flat at the
 ///   pedal position: correct, and worth seeing, because that circuit responds
 ///   to playing rather than to time.
+/// - **Phaser** plots its filters' frequency, in octaves.
 ///
 /// Normalisation is per-circuit against its own range, so the drawing fills
 /// the box whatever the units are. `out` may be any length ≥ 2.
@@ -357,7 +380,8 @@ pub fn shape(profile: &Profile, controls: &Controls, out: &mut [f64]) {
     let mut chorus = ChorusChain::new();
     let mut trem = TremChain::new();
     let mut wah = WahChain::new();
-    apply(profile, controls, &mut chorus, &mut trem, &mut wah);
+    let mut phaser = PhaserChain::new();
+    apply(profile, controls, &mut chorus, &mut trem, &mut wah, &mut phaser);
 
     match profile.voicing.circuit {
         Circuit::Delay { engine, effect } => {
@@ -397,6 +421,12 @@ pub fn shape(profile: &Profile, controls: &Controls, out: &mut [f64]) {
             for (i, slot) in out.iter_mut().enumerate() {
                 wah.modulator.tick(&clock.transport_at(i), 0.0);
                 *slot = wah.modulator.output().mul_add(wah.pattern_amount, wah.base_position);
+            }
+        }
+        Circuit::Phaser => {
+            let n = out.len() as f64;
+            for (i, slot) in out.iter_mut().enumerate() {
+                *slot = crate::phaser::swept(phaser.centre_hz, phaser.depth, i as f64 / n).log2();
             }
         }
     }

@@ -660,7 +660,7 @@ reasons! {
         Refused: NotCancellable;
     }
     signal_live::LiveError {
-        NotFound: NoSuchSong NoSuchSection NoSuchPatch NoSuchMacro;
+        NotFound: NoSuchSong NoSuchSection NoSuchPatch NoSuchMacro NoSuchPort;
         Conflict: NoSetOpen NoRig AlreadyLoaded;
         Refused: NoSections BadCues BadProfile MacroValue;
         Busy(1000): Loading WindowBusy;

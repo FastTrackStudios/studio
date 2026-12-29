@@ -329,14 +329,25 @@ fn a_song_not_on_this_machine_or_without_a_chart_says_why() {
     );
 }
 
+/// A Studio's network, in a private folder `name` of its own.
+fn network_in(root: &std::path::Path, name: &str) -> studio_assembly::LocalNetwork {
+    use std::os::unix::fs::PermissionsExt as _;
+    let folder = root.join(name);
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("private");
+    studio_assembly::local_network_in(&folder)
+}
+
 #[test]
 fn a_folder_opened_from_home_is_locked_and_another_studio_is_refused_it() {
     let root = tempfile::tempdir().expect("a folder");
     let (song, other) = (root.path().join("Songs/One"), root.path().join("Songs/Two"));
-    // Two Studios' relays, each answering on its socket.
-    let (ours, theirs) = (root.path().join("ours.sock"), root.path().join("theirs.sock"));
-    let _ours = std::os::unix::net::UnixListener::bind(&ours).expect("our relay");
-    let _theirs = std::os::unix::net::UnixListener::bind(&theirs).expect("their relay");
+    // Two Studios' relays, each answering at its door.
+    let (first, second) = (network_in(root.path(), "ours"), network_in(root.path(), "theirs"));
+    let (ours, theirs) = (
+        first.ready_to_share().expect("our relay"),
+        second.ready_to_share().expect("their relay"),
+    );
     let (mine, another) = (home::FolderLocks::default(), home::FolderLocks::default());
     mine.share_on(ours);
     another.share_on(theirs);
@@ -356,8 +367,8 @@ fn the_song_studio_started_on_is_opened_again_after_another() {
     let root = tempfile::tempdir().expect("a folder");
     let (song, other) = (root.path().join("One"), root.path().join("Two"));
     std::fs::create_dir_all(&song).expect("the song");
-    let ours = root.path().join("ours.sock");
-    let _ours = std::os::unix::net::UnixListener::bind(&ours).expect("our relay");
+    let network = network_in(root.path(), "ours");
+    let ours = network.ready_to_share().expect("our relay");
     let studio_assembly::FolderClaim::Host(launch) = studio_assembly::claim_folder(&song, &ours).expect("claimed") else {
         panic!("nobody else has it")
     };

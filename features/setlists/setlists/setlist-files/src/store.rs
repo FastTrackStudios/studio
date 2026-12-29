@@ -2,14 +2,15 @@
 //! [`SetlistStore`] Studio runs.
 //!
 //! Every answer reads the folders again, so a file another machine synced
-//! in (or a person edited) is what's answered: nothing is kept between
-//! calls. A file that doesn't read is a [`FileProblem`] beside what did;
+//! in (or a person edited) is what's answered. Only which songs a folder
+//! holds is kept between calls, until something in it comes or goes. A file that doesn't read is a [`FileProblem`] beside what did;
 //! it never stops the rest loading.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Component, Path, PathBuf},
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
+    time::SystemTime,
 };
 
 use people::{Org, Person, PersonKey, Team, TeamId, sharing_an_account};
@@ -77,6 +78,20 @@ pub struct FolderStore<F: Files = Disk> {
     files: F,
     /// One change at a time: each reads, decides and writes.
     writing: Mutex<()>,
+    /// What each folder of the songs held when it was last looked in, and
+    /// when that was so: a songs folder holds a hundred thousand files, and
+    /// one press in a setlist reads it three times.
+    seen: Mutex<BTreeMap<PathBuf, (SystemTime, Arc<InFolder>)>>,
+}
+
+/// What a look for songs wants of a folder, sorted.
+#[derive(Debug, Default)]
+struct InFolder {
+    songs: Vec<PathBuf>,
+    sessions: Vec<PathBuf>,
+    history: bool,
+    /// Its folders, and what may be one (a link, asked each time).
+    folders: Vec<(PathBuf, Option<bool>)>,
 }
 
 /// What the folders hold, read.
@@ -260,6 +275,7 @@ impl<F: Files> FolderStore<F> {
             folders,
             files,
             writing: Mutex::new(()),
+            seen: Mutex::default(),
         }
     }
 
@@ -366,8 +382,8 @@ impl<F: Files> FolderStore<F> {
         if depth > DEPTH {
             return;
         }
-        let entries = listing(&self.files, folder, &mut loaded.problems);
-        let song_files: Vec<&PathBuf> = entries.iter().filter(|p| self.files.is_file(p) && has_extension(p, SONG)).collect();
+        let here = self.look_in(folder, &mut loaded.problems);
+        let song_files: Vec<&PathBuf> = here.songs.iter().filter(|p| self.files.is_file(p)).collect();
         let place = relative(&self.folders.songs, folder);
         if let (Some(file), Some(place)) = (song_files.first(), place.clone()) {
             for extra in &song_files[1..] {
@@ -384,12 +400,11 @@ impl<F: Files> FolderStore<F> {
             }
             return;
         }
-        let is_session =
-            entries.iter().any(|p| self.files.is_file(p) && has_extension(p, SESSION)) || self.files.is_file(&folder.join(HISTORY));
+        let is_session = here.history || here.sessions.iter().any(|p| self.files.is_file(p));
         if is_session && let Some(place) = place.filter(|place| !place.is_here()) {
-            let texts: Vec<String> = entries
+            let texts: Vec<String> = here
+                .sessions
                 .iter()
-                .filter(|p| has_extension(p, SESSION))
                 .filter_map(|p| Some(p.file_stem()?.to_string_lossy().into_owned()))
                 .collect();
             let (above, name) = folder_names(&place);
@@ -408,9 +423,57 @@ impl<F: Files> FolderStore<F> {
             }
             return;
         }
-        for entry in entries.iter().filter(|p| self.files.is_dir(p)) {
-            self.songs_in(entry, depth + 1, out, loaded);
+        for (entry, known) in &here.folders {
+            if known.unwrap_or_else(|| self.files.is_dir(entry)) {
+                self.songs_in(entry, depth + 1, out, loaded);
+            }
         }
+    }
+
+    /// What `folder` holds of songs and folders: read again only once an
+    /// entry of it came, went or was renamed.
+    fn look_in(&self, folder: &Path, problems: &mut Vec<FileProblem>) -> Arc<InFolder> {
+        let seen = || self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        // Asked before it's read: a change meanwhile shows the next time.
+        let changed = self.files.changed(folder);
+        if let Some(changed) = changed
+            && let Some((at, here)) = seen().get(folder)
+            && *at == changed
+        {
+            return Arc::clone(here);
+        }
+        let entries = match self.files.listed(folder) {
+            Ok(entries) => entries,
+            Err(why) => {
+                problems.push(problem(folder, why));
+                return Arc::default();
+            }
+        };
+        let mut here = InFolder::default();
+        for (path, is_folder) in entries {
+            let name = path.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
+            if name == HISTORY {
+                here.history = is_folder.map_or_else(|| self.files.is_file(&path), |folder| !folder);
+            } else if name.starts_with('.') {
+                // Hidden.
+            } else if is_folder == Some(true) {
+                here.folders.push((path, is_folder));
+            } else if has_extension(&path, SONG) {
+                here.songs.push(path);
+            } else if has_extension(&path, SESSION) {
+                here.sessions.push(path);
+            } else if is_folder.is_none() {
+                here.folders.push((path, None));
+            }
+        }
+        here.songs.sort();
+        here.sessions.sort();
+        here.folders.sort();
+        let here = Arc::new(here);
+        if let Some(changed) = changed {
+            seen().insert(folder.to_path_buf(), (changed, Arc::clone(&here)));
+        }
+        here
     }
 
     fn setlists_in(&self, folder: &Path, depth: usize, found: &mut Found, loaded: &mut Loaded) {

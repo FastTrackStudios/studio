@@ -31,5 +31,6 @@ web-time.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+tempfile = "3"
 # The store the keeper is run on, and its songs.
 setlist-fake.workspace = true

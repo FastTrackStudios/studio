@@ -1461,6 +1461,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `play_patch` | Play a patch of the loaded rig now, by its name or id (`stack/patch` or the patch's own id), as a press on the screen would. | changes | `patch` | 1.0 |
 | `load_rig` | Load the rig (the sound card opens and the profile plays), as Load. | changes |  | 1.0 |
 | `unload_rig` | Unload the rig (the sound stops), as Unload. | changes |  | 1.0 |
+| `play_from` | Play the rig from a MIDI input of this computer (its name in the state's `keyboards`), or not; kept. | changes | `on`, `port` | 1.0 |
 | `edit_cues` | Change one section of a song's cues (its patch, its name, one added, taken out or moved), saved to the cue sheet (`cues.json` in Signal's home, the file before it kept). | changes | `edit`, `song` | 1.0 |
 | `set_song_cues` | Rewrite one song's cues whole (a song with none yet, or all of it at once): every section in order and the patch it plays, saved as an edit is. | changes | `cues`, `song` | 1.0 |
 | `auto_patches` | Automated patch changes on or off (none: read them), as the top bar's switch. | changes | `now`?, `on`? | 1.0 |

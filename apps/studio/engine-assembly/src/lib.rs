@@ -851,7 +851,7 @@ fn start_shared(
         }
         if pumped != graph_engine::Pumped::Clock {
             player.mix_device_outputs(out, block.frames);
-            idle.heard(&player, block);
+            idle.heard(&player, block, out);
         }
         ears.process(block, out);
         album_monitor.process(out, block.frames as usize);
