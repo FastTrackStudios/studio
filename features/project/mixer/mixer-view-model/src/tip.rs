@@ -60,11 +60,7 @@ pub fn tip(control: Control, strip: &Strip) -> Option<String> {
         }),
         Control::SendLevel => strip.send.as_ref().map(|send| {
             let level = level_text(send.gain);
-            let how = match (send.muted, send.rides) {
-                (true, _) => ", muted",
-                (_, true) => ", moved by its automation",
-                _ => "",
-            };
+            let how = if send.muted { ", muted" } else { "" };
             format!("Send to {}: {level} dB{how}", send.name)
         }),
         Control::Output => Some(format!("Output: {}", strip.output)),
@@ -160,7 +156,6 @@ mod tests {
             name: "Plate".into(),
             gain: 0.5,
             muted: true,
-            rides: false,
             others: 1,
         });
         strip.groups = vec![1, 3];
