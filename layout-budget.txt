@@ -299,6 +299,7 @@
   10 midi-sync
  103 mix-snapshot
  102 mix-variants
+   0 mix-wave
  116 mixer
   17 mixer-canvas
   18 mixer-store
