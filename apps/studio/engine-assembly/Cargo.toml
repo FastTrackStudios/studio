@@ -18,6 +18,8 @@ comp.workspace = true
 engine-part.workspace = true
 # What the engine asks of the app's built-in effects and plug-in host (`built-in-effects` answers for Studio).
 effect-making.workspace = true
+# Whether the microphone pack an amp names is on this computer, for an export's report.
+bass-channel-dsp.workspace = true
 effect-library.workspace = true
 effect-library-folder.workspace = true
 light-effect-library.workspace = true
@@ -322,7 +324,6 @@ delay-engine.workspace = true
 delay.workspace = true
 transient-engine.workspace = true
 bass-channel-engine.workspace = true
-bass-channel-dsp.workspace = true
 bass-channel.workspace = true
 bass-enhancer-engine.workspace = true
 bass-enhancer.workspace = true
