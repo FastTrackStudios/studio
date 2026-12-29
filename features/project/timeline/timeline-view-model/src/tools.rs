@@ -545,15 +545,20 @@ fn taken(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<Gr
             )
         })
     };
+    let body = item_under(scene, geometry, at).and_then(item_of_anchor);
+    // A muted print under the clip pressed has no edges there to take.
+    let muted = |item: item::ItemId| scene.project.items.get(item).is_some_and(|item| item.muted);
+    let buried = |item: item::ItemId| muted(item) && body.is_some_and(|body| !muted(body));
     let first = |kinds: &[(&str, drag::ItemEdge)]| {
         under.iter().find_map(|anchor| {
             let edge = kinds.iter().find(|(kind, _)| anchor.kind == *kind)?.1;
-            item_of_anchor(anchor).filter(|item| here(*item)).map(|item| (item, edge))
+            item_of_anchor(anchor)
+                .filter(|item| here(*item) && !buried(*item))
+                .map(|item| (item, edge))
         })
     };
     let fade = first(&[("item@fade-in", drag::ItemEdge::Start), ("item@fade-out", drag::ItemEdge::End)]);
     let edge = first(&[("item@start", drag::ItemEdge::Start), ("item@end", drag::ItemEdge::End)]);
-    let body = item_under(scene, geometry, at).and_then(item_of_anchor);
     let hit = fade.map(|(item, _)| item).or(edge.map(|(item, _)| item)).or(body);
     let on_hit = |kind: &str| under.iter().any(|anchor| anchor.kind == kind && item_of_anchor(anchor) == hit);
     let item = hit.and_then(|item| scene.project.items.get(item));

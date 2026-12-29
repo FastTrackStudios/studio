@@ -256,7 +256,8 @@ pub const FADE_HANDLE_ACROSS: f64 = 0.25;
 /// `held` keys, by `bindings`. `lane` is the lane under the pointer when
 /// its track's lanes are shown. Where it lands decides the [`Place`]: one
 /// of this person's razor areas, a take lane with a comp to swipe into, an
-/// item's edge (within [`EDGE_PX`]) or body (the last drawn, on top, wins),
+/// item's edge (within [`EDGE_PX`]) or body (the one drawn on top wins,
+/// [`lanes::Depth`]),
 /// or empty lane space; the bindings say what a drag from there does.
 /// Nothing over no track, or when nothing is bound.
 pub fn press(
@@ -276,22 +277,16 @@ pub fn press(
         .any(|area| area.track == track && area.range.contains(at.seconds));
     let near = EDGE_PX / pixels_per_second.max(f64::EPSILON);
     let lanes = TakeLanes::of(project, timeline);
+    let here = Range {
+        start: at.seconds - near,
+        end: at.seconds + near,
+    };
     let hit = project
         .items
-        .all()
-        .iter()
-        .rev()
-        .filter(|item| item.track == track && at.seconds >= item.position - near && at.seconds <= item.end() + near)
-        .find(|item| {
-            lanes.under(
-                item,
-                lane,
-                Range {
-                    start: at.seconds - near,
-                    end: at.seconds + near,
-                },
-            )
-        });
+        .on(track)
+        .filter(|item| at.seconds >= item.position - near && at.seconds <= item.end() + near)
+        .filter(|item| lanes.under(item, lane, here))
+        .max_by(|a, b| lanes::Depth::of(a).against(lanes::Depth::of(b)));
     let edge = hit.and_then(|item| {
         if (at.seconds - item.position).abs() <= near {
             Some(ItemEdge::Start)
