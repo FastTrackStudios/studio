@@ -335,13 +335,11 @@ pub fn show(
             let locked = song.mixer.strip(id).volume_locked;
             let folder = song.tracks.all().iter().any(|t| t.parent.is_some_and(|p| selected.contains(&p)));
             // On the row itself where they're mostly wanted (`tcp.frame`).
-            let tools = if folder_itself(song, id) {
-                vec![("Hits", editing_ui::hits(song, id)), ("Best comp", editing_ui::best_comp(id))]
-            } else if song.comping(project::lanes::Owner::Track(id)).lanes().len() > 1 {
-                vec![("Best comp", editing_ui::best_comp(id))]
-            } else {
-                Vec::new()
-            };
+            let hits = folder_itself(song, id).then(|| ("Hits", editing_ui::hits(song, id)));
+            let comp = mixer_view_model::row_tools::RowTools::of(song)
+                .can_comp(id)
+                .then(|| ("Best comp", editing_ui::best_comp(id)));
+            let tools = hits.into_iter().chain(comp);
             let song = song.clone();
             let choose = move |command| finish(Edit::Together(track_edits::plan(&song, &selected, command)));
             rsx! {
