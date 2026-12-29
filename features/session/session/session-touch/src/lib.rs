@@ -330,7 +330,7 @@ pub fn EffectWindow(strip: StripId, effect: effect_chains::BlockId, width: f64, 
         }
     });
     rsx! {
-        Look {}
+        style { {STYLE} }
         div { class: "st alone", "data-effect-window": "",
             strip::FxPage { width }
             button { class: "shut", "data-touch": "shut", aria_label: "Close", onclick: move |_| on_close.call(()), Icon { name: I::Close, size: 22 } }

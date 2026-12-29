@@ -824,7 +824,7 @@ async function run() {
         check(`${tag}: Open goes into ${views.join(" · ")}`, same(viewTabs, app.more ? [...views, "More"] : views), viewTabs ? viewTabs.join(" · ") : (await pill()).join(" · "));
         if (thumb) {
           const top = await js(`(() => { const r = document.querySelector("[data-touch=leave]").getBoundingClientRect(); return [r.x, r.y, !!document.querySelector("[data-home-foot]")]; })()`);
-          check(`${tag}: Back is at the very top left, and the foot is the pages' alone`, top[0] >= 0 && top[0] <= 8 && top[1] >= 0 && top[1] <= 8 && !top[2], top.join(" "));
+          check(`${tag}: Back is at the very top left, and the foot is the pages' alone`, top[0] === 14 && top[1] >= 0 && top[1] <= 8 && !top[2], top.join(" "));
         } else {
           check(`${tag}: Back is beside the pill`, (await js(`!!document.querySelector("[data-home-press=back]")`)) === true);
         }

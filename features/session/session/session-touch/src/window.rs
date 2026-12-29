@@ -1075,10 +1075,12 @@ fn the_strips_scroll_sideways_and_the_master_stays() {
         window.move_to((x - 10.0 * f32::from(n), y - 2.0 * f32::from(n)), true, 500.0 + 8.0 * f64::from(n));
         window.settle(500.0 + 8.0 * f64::from(n));
     }
-    window.up((x - 110.0, y - 22.0), 600.0);
-    window.settle(620.0);
+    // Measure while the finger is still down. After release, momentum can
+    // carry even the overheads out of the visible part of the bank.
     let stood = kick + 2.0 * (kick - group);
     assert!(columns(&window, "Overheads").expect("still there") < stood - 40.0, "it scrolled");
+    window.up((x - 110.0, y - 22.0), 600.0);
+    window.settle(620.0);
     assert_eq!(NOW.with_borrow(|now| now.1.len()), 0, "and no fader moved");
     assert_eq!(window.find("[data-touch-master]"), Some(master));
 }
