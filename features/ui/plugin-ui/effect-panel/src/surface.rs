@@ -12,7 +12,7 @@ use effect_face::{Held, Refused, Role};
 use face_library::Package;
 use frame::document::proto::NodeId;
 use frame::embed::{Button, DocumentView, Embed, EmbedHost, Handled, Modifiers, PanelLayer, Pointer};
-use frame::surface::proto::{Axis, ButtonMode, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source};
+use frame::surface::proto::{Axis, Binding, ButtonMode, Control, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source};
 use frame::surface::runtime::{EngineCall, Key, KeyCode, Surface};
 use kurbo::Affine;
 
@@ -732,10 +732,15 @@ impl PanelSurface {
     }
 
     /// The effect's parameter that the control at `(x, y)` moves, by its own
-    /// id: what is automated by a right press there.
+    /// id: what is automated by a right press there. Of a point that moves
+    /// two, a band's in the EQ, its height: the gain.
     #[must_use]
     pub fn drives_at(&self, x: f64, y: f64) -> Option<String> {
-        self.addresses_at(x, y).find_map(|address| {
+        let mut addresses = self.controls_at(x, y).filter_map(|control| match &control.kind {
+            ControlKind::Handle { x, y, .. } => address_of(y.as_ref().or(x.as_ref()).or(control.binding.as_ref())?),
+            _ => address_of(control.binding.as_ref()?),
+        });
+        addresses.find_map(|address| {
             let of = self.tail.as_ref().and_then(|(tail, _)| tail.parameter(&address, &self.held));
             let address = of.unwrap_or(address);
             self.package.face.drives(&address, &self.held).map(str::to_owned)
@@ -766,21 +771,19 @@ impl PanelSurface {
         self.addresses_at(x, y).next()
     }
 
-    /// The addresses of the controls at `(x, y)`, the innermost first.
-    fn addresses_at(&self, x: f64, y: f64) -> impl Iterator<Item = String> + '_ {
+    /// The controls at `(x, y)`, the innermost first.
+    fn controls_at(&self, x: f64, y: f64) -> impl Iterator<Item = &Control> + '_ {
         let surface = self.embed.runtime().surface();
         let nodes = std::iter::successors(self.embed.hit(x, y), move |node| surface.scene.node(*node)?.parent);
-        nodes.filter_map(move |node| {
-            let control = surface.controls.get(&node)?;
-            let bound = match &control.kind {
-                // A place on an axis of time is held by its handle.
-                ControlKind::Handle { x: None, y: Some(y), .. } if self.tail.is_some() => y,
-                _ => control.binding.as_ref()?,
-            };
-            match &bound.source {
-                Source::Param { addr } => Some(addr.0.clone()),
-                _ => None,
-            }
+        nodes.filter_map(move |node| surface.controls.get(&node))
+    }
+
+    /// The addresses of the controls at `(x, y)`, the innermost first.
+    fn addresses_at(&self, x: f64, y: f64) -> impl Iterator<Item = String> + '_ {
+        self.controls_at(x, y).filter_map(move |control| match &control.kind {
+            // A place on an axis of time is held by its handle.
+            ControlKind::Handle { x: None, y: Some(y), .. } if self.tail.is_some() => address_of(y),
+            _ => address_of(control.binding.as_ref()?),
         })
     }
 
@@ -996,5 +999,13 @@ impl HeldKey {
     /// a character acts as it goes down and as it comes up.
     fn acts_on(self) -> bool {
         !matches!(self.key, Key::Char(_))
+    }
+}
+
+/// The address a control is bound to.
+fn address_of(bound: &Binding) -> Option<String> {
+    match &bound.source {
+        Source::Param { addr } => Some(addr.0.clone()),
+        _ => None,
     }
 }

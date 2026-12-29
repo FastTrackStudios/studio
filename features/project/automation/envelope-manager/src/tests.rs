@@ -212,6 +212,8 @@ fn one_whose_effect_has_no_such_parameter_is_said_to_move_nothing() {
             [ParameterId::from("old_gain"), ParameterId::from(60)],
             "everything listed: {all}"
         );
+        let bypass = controls(&lines).into_iter().find(|control| control.name.ends_with(" / Bypass"));
+        assert!(bypass.is_some_and(|control| !control.gone), "everything listed: {all}");
     }
     // Of a plug-in whose parameters aren't known it isn't said.
     let unknown = lines(&song, &Asked::default(), &|_| None);

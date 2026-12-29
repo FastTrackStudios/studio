@@ -484,3 +484,20 @@ fn a_right_press_finds_the_effects_own_parameter_under_it() {
         assert!(unknown.is_empty(), "{effect}: {unknown:?}");
     }
 }
+
+/// A band's point in the EQ's graph moves a frequency and a gain: the gain is
+/// what's ridden.
+#[test]
+fn a_right_press_on_a_bands_point_finds_its_gain() {
+    let library = super::library();
+    let mut panel = PanelSurface::new(Arc::clone(view::shown(&library, "eq", None).expect("its Pro")));
+    panel.show(&Held::from([("gain_1".to_string(), 6.0)]));
+    let (wide, tall) = panel.package().face.size();
+    // Above the middle of the face there is only the graph.
+    let places = (0..tall as usize / 12).flat_map(|y| (0..wide as usize / 6).map(move |x| (x as f64 * 6.0, y as f64 * 6.0)));
+    let found: Vec<_> = places
+        .filter(|(x, y)| panel.drives_at(*x, *y).as_deref() == Some("gain_1"))
+        .collect();
+    let (left, right) = (found.first().expect("its point").0, found.iter().map(|at| at.0).fold(0.0, f64::max));
+    assert!(right - left <= 40.0, "one point, not the graph: {found:?}");
+}
