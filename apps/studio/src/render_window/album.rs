@@ -1052,18 +1052,21 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
     } else {
         "page"
     };
+    let dismiss = move |()| match dialog {
+        "choosing" => choosing.set(None),
+        "picking" => picking.set(false),
+        "checking" => checking.set(false),
+        "opened" => opened.set(None),
+        "menu" => menu.set(false),
+        _ => on.call(Ask::Close),
+    };
     rsx! {
         style {{STYLE}}
-        // A key each: were one Escape taken over by the next, the press that
-        // shut a list would shut the page too as it comes up.
-        crate::dialogs::Escape{key:"{dialog}",close:move |_|match dialog {
-            "choosing" => choosing.set(None),
-            "picking" => picking.set(false),
-            "checking" => checking.set(false),
-            "opened" => opened.set(None),
-            "menu" => menu.set(false),
-            _ => on.call(Ask::Close),
-        }}
+        // A new stack entry per layer, so releasing Escape after a list
+        // goes away cannot dismiss the page underneath.
+        for layer in [dialog] {
+            crate::dialogs::Escape{key:"{layer}",close:dismiss}
+        }
         div {class:if opened().is_some(){"album editing"}else{"album"},"data-album":"",tabindex:"0",
             onmounted:move|e|async move{let _=e.set_focus(true).await;},
             onmouseup:move |_|drag.set(None),
@@ -1073,7 +1076,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                     e.prevent_default();
                     if key!=super::AlbumKey::Play||!e.is_auto_repeating(){invoke.call(key);}
                 }else if e.key()==Key::Named(NamedKey::Escape)&&!e.is_auto_repeating(){
-                    if checking(){checking.set(false)}else if opened().is_some(){opened.set(None)}else if menu(){menu.set(false)}else{on.call(Ask::Close)}
+                    dismiss(())
                 }
             },
             header {
