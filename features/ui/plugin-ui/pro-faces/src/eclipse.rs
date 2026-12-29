@@ -1376,3 +1376,15 @@ pub fn asleep(b: &mut Builder<'_>, handle: &Handle, on: &str) {
         });
     }
 }
+
+/// A handle at rest is small and faint while its item changes nothing:
+/// while `least` (what it does, 0 for nothing, in the runtime's formulas)
+/// is 0.
+pub fn quiet(b: &mut Builder<'_>, handle: &Handle, least: &str) {
+    if let Some(n) = b.scene.node_mut(handle.rest) {
+        n.motion.push(Motion {
+            from: 0.42,
+            ..Motion::new(Target::Opacity).input(least.to_string())
+        });
+    }
+}

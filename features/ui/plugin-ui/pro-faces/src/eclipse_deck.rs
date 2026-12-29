@@ -5,7 +5,7 @@
 use frame::document::proto::{NodeId, Paint, Size, StrokeCap, TextAlign};
 use frame::feed::proto::ValueFormat;
 use frame::surface::kit::draw;
-use frame::surface::proto::{Command, Condition, Control, ControlKind, CurveInput, ParamAddr, SlotRole};
+use frame::surface::proto::{Binding, Command, Condition, Control, ControlKind, CurveInput, ParamAddr, Placement, Show, SlotRole};
 use frame::surface::widgets::Builder;
 
 use crate::eclipse::{self, Form, Knob, Screen, Theme, at, set};
@@ -159,6 +159,10 @@ impl Deck<'_> {
         b.add(root, draw::rect("deck", 0.0, g.deck, g.right + 4.0, g.bottom - g.deck, fall));
     }
 
+    pub fn address(&self, id: &str) -> String {
+        self.sheet.address(id)
+    }
+
     /// Parameter `id`'s control, recorded once however often it is drawn.
     pub fn own(&mut self, id: &str) -> String {
         let address = self.sheet.address(id);
@@ -267,9 +271,16 @@ impl Deck<'_> {
     }
 
     /// A value in the bottom bar.
-    pub fn foot_value(&mut self, b: &mut Builder<'_>, bar: NodeId, (id, name): (&str, &str), place: (f64, f64), format: ValueFormat) {
+    pub fn foot_value(
+        &mut self,
+        b: &mut Builder<'_>,
+        bar: NodeId,
+        (id, name): (&str, &str),
+        place: (f64, f64),
+        format: ValueFormat,
+    ) -> NodeId {
         let address = self.own(id);
-        eclipse::footer_item(b, bar, self.room.on, name, &address, place, None, Some(format));
+        eclipse::footer_item(b, bar, self.room.on, name, &address, place, None, Some(format))
     }
 
     /// A word in the bottom bar that switches `id`.
@@ -316,6 +327,56 @@ impl Deck<'_> {
         menus::act(b, page, "Close", Icon::Close, (w - 28.0, 26.0), sets(drawer, 0.0));
         page
     }
+
+    /// The panel of a picked item, in the place of the knobs: what holds it,
+    /// for the control that shows it ([`follows`]), and the panel, `(w, h)`
+    /// large as on a desk.
+    pub fn picked(&self, b: &mut Builder<'_>, name: &str, (w, h): (f64, f64)) -> (NodeId, NodeId) {
+        let g = self.room;
+        let k = g.on.pick(1.0, 1.3);
+        // Dark from where the deck's largest knobs begin to glow.
+        let top = g.deck + 7.0;
+        let tall = g.bottom - top;
+        let mut holder = draw::frame(name, 0.0, top, g.right + 4.0, tall);
+        let floor = |alpha: f64| at(self.look.ground.floor, alpha);
+        holder.fills = vec![draw::linear(
+            180.0,
+            &[(0.0, &floor(0.0)), (0.04, &floor(0.98)), (0.1, &floor(1.0)), (1.0, &floor(1.0))],
+        )];
+        let holder = b.add(self.above.root, holder);
+        menus::blocks(b, holder, (g.right + 4.0, tall));
+        let inside = eclipse::enlarged(b, holder, (14.0, (tall - h * k) / 2.0 + g.on.pick(6.0, 8.0), w, h), k);
+        (holder, self.look.panel(b, inside, "shell", (w, h), 1.0).root)
+    }
+}
+
+/// The unit of knob `made` gives way to what `of` is now, as `format` has it:
+/// how long a note is.
+pub fn unit_reads(b: &mut Builder<'_>, made: NodeId, g: Room, of: Binding, format: ValueFormat) {
+    let unit = b.controls.get_mut(&made).and_then(|c| {
+        let at = c.slots.iter().position(|s| s.role == SlotRole::Unit)?;
+        Some(c.slots.remove(at).node)
+    });
+    if let Some(n) = unit.and_then(|id| b.scene.node_mut(NodeId(id))) {
+        n.visible = false;
+    }
+    let (reach, r) = (g.big + 7.0, g.big);
+    let holder = b.add(made, draw::frame("length", 0.0, reach + r * 0.42 - 9.0, reach * 2.0, 18.0));
+    let small = set((r * 0.27).max(10.0), 450.0, eclipse::DIM, TextAlign::Center);
+    let value = eclipse::text(b, holder, "value", "", (reach, 9.0), r * 2.0, small);
+    let shown = Control::new(ControlKind::Readout).bound(of).formatted(format);
+    b.controls.insert(holder, shown.slot(SlotRole::Value, value.0));
+}
+
+/// A panel for the picked item of `each`, where it is drawn.
+pub fn follows(each: NodeId, grip: NodeId) -> Control {
+    Control::new(ControlKind::Popover {
+        anchor: Some(grip.0),
+        placement: Placement::Pinned,
+        gap: 0.0,
+        show: Show::Active,
+        context: Some(each.0),
+    })
 }
 
 pub fn caption(b: &mut Builder<'_>, page: NodeId, name: &str, (x, y): (f64, f64)) {

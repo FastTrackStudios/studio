@@ -19,6 +19,7 @@ pub mod hand;
 pub mod repeats;
 mod rest;
 pub mod surface;
+pub mod tail;
 pub mod view;
 #[cfg(feature = "window")]
 pub mod window;

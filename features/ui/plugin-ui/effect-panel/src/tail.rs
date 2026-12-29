@@ -148,13 +148,15 @@ impl Tail {
 
     /// Where each decay band stands and how long it rings there, `shown` of
     /// [`SHOWN_S`].
-    pub fn bands(&self, held: &Held, shown: f64) -> impl Iterator<Item = (String, f64)> {
+    pub fn bands(&self, held: &Held, shown: f64) -> Vec<(String, f64)> {
         let v = self.values(held);
-        (0..DECAY_BANDS).flat_map(move |band| {
-            let hz = v.get(&reverb::band_id(id::DECAY_FREQ, band));
-            let rest = height(at_hz(&self.plain, hz), shown_s(shown));
-            [(REST, rest), (RINGS, at_hz(&self.curve, hz))].map(|(address, value)| (format!("{address}{}", band + 1), value))
-        })
+        (0..DECAY_BANDS)
+            .flat_map(move |band| {
+                let hz = v.get(&reverb::band_id(id::DECAY_FREQ, band));
+                let rest = height(at_hz(&self.plain, hz), shown_s(shown));
+                [(REST, rest), (RINGS, at_hz(&self.curve, hz))].map(|(address, value)| (format!("{address}{}", band + 1), value))
+            })
+            .collect()
     }
 
     /// The edits for [`RING`] or [`WAIT`] moved to `to`: of what is playing,
@@ -411,7 +413,7 @@ mod tests {
         tail.hear("tail_curve", &with, 0.0, 1.0);
         let middle = (LOW_HZ * HIGH_HZ).sqrt();
         let now = held(&[(&reverb::band_id(id::DECAY_FREQ, 1), middle)]);
-        let bands: Vec<(String, f64)> = tail.bands(&now, 1.0).collect();
+        let bands = tail.bands(&now, 1.0);
         assert_eq!(bands.len(), 2 * DECAY_BANDS);
         assert_eq!((bands[2].0.as_str(), bands[3].0.as_str()), ("reverb/rest_2", "reverb/rings_2"));
         close(seconds(bands[2].1, 8.0), 2.0);
