@@ -41,5 +41,7 @@ parameters.workspace = true
 headless-window.workspace = true
 # An effect's own controls.
 comp.workspace = true
+delay.workspace = true
 eq.workspace = true
+reverb.workspace = true
 view-fixtures.workspace = true
