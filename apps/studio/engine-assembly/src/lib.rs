@@ -64,7 +64,7 @@ pub use parts::health::ProcessorMeter;
 pub(crate) use parts::hosting::Hosted;
 pub use parts::hosting::{EffectReport, Settling};
 pub(crate) use parts::leaving::Windows;
-pub use parts::leaving::{ANOTHER_SONG_IN_IT, NOT_IN_THE_SONG, NOT_OF_THE_SONG, Unkept, UntitledHome};
+pub use parts::leaving::{ANOTHER_SONG_IN_IT, CAME_LATE, NOT_IN_THE_SONG, NOT_OF_THE_SONG, Unkept, UntitledHome};
 pub use parts::lighting::LightingHold;
 pub use parts::media::{kinds, kinds_with};
 pub use parts::media_finding::relinked;
@@ -1150,7 +1150,13 @@ fn start_shared(
     // in it.
     let recording_step: Arc<Mutex<()>> = Arc::default();
     let writing: Arc<parts::writing::Writing> = Arc::new(parts::writing::Writing::of(elsewhere.clone()));
+    let told = parts::leaving::Told::default();
     let session_host = {
+        let late = parts::leaving::CameLate {
+            session: session.clone(),
+            told: told.clone(),
+            said_of: Mutex::default(),
+        };
         let (tagged, taking, following) = (session.clone(), session.clone(), session.clone());
         let (step, recorder) = (recording_step.clone(), recorder.clone());
         let (writing, mix, transport) = (writing.clone(), Arc::clone(&mix), transport.clone());
@@ -1158,7 +1164,13 @@ fn start_shared(
         session_host::Host::new(Arc::new(Traced(session.clone())), session_history::fresh_peer(), None, 0.0)
             .with_document(move || tagged.which().1)
             .with_documents(
-                move |document, updates| taking.receive_of(document, updates),
+                move |document, updates| {
+                    let taken = taking.receive_of(document, updates);
+                    if taken.is_err() {
+                        late.wasnt_taken(document);
+                    }
+                    taken
+                },
                 move |document| {
                     let _step = match step.try_lock() {
                         Ok(step) => step,
@@ -1308,7 +1320,7 @@ fn start_shared(
         imported_from: Mutex::default(),
         not_imported: Mutex::default(),
         brought: Mutex::default(),
-        leaving: parts::leaving::Leaving::default(),
+        leaving: parts::leaving::Leaving::telling(told),
         media,
         loading: feed,
         streamed,

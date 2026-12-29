@@ -16,6 +16,7 @@ pub(crate) struct Status {
     pub read_until: Signal<Option<f64>>,
     pub saving: Signal<bool>,
     pub save_error: Signal<Option<String>>,
+    pub came_back: crate::came_back::Shown,
 }
 
 #[derive(Clone, Default, PartialEq, serde::Serialize)]
@@ -138,9 +139,13 @@ pub(crate) fn urgent_message(message: &str) -> Option<&'static str> {
         Some("Recording stopped")
     } else if message.contains("couldn't be saved") || message.contains("wasn't kept") {
         Some("Changes not saved")
-    } else if [studio_engine::NOT_OF_THE_SONG, studio_engine::NOT_IN_THE_SONG]
-        .iter()
-        .any(|begins| message.starts_with(begins))
+    } else if [
+        studio_engine::NOT_OF_THE_SONG,
+        studio_engine::NOT_IN_THE_SONG,
+        studio_engine::CAME_LATE,
+    ]
+    .iter()
+    .any(|begins| message.starts_with(begins))
     {
         Some("Changes not taken")
     } else if message.starts_with(studio_engine::ANOTHER_SONG_IN_IT) {
@@ -232,6 +237,7 @@ pub(crate) fn describe(screen: &Screen) -> serde_json::Value {
         "notices":notices(screen), "missing_media":crate::missing_media::current(screen),
         "effects_off":screen.effects_not_running.peek().iter().map(crate::effects_not_running::row).collect::<Vec<_>>(),
         "not_imported":&**screen.not_imported.peek(), "unwritten":&*screen.unwritten.peek(),
+        "came_back":&*screen.status.came_back.said.peek(),
         "message":&*screen.told.peek(),"refused":&*screen.refused.peek(),"saving":*screen.status.saving.peek(),"save_error":&*screen.status.save_error.peek(),
         "overload":&*screen.status.overload.peek(),"late_parts":&*screen.status.late_parts.peek()
     })
@@ -388,6 +394,7 @@ pub(crate) fn Bar() -> Element {
                         if !stage { Numbers { compact:true } }
                     }
                     if !stage {
+                        crate::came_back::InBar {}
                         CancelMeasurement {}
                         crate::machines::EngineChip {}
                     }

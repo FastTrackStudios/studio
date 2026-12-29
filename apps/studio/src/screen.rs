@@ -1639,6 +1639,17 @@ impl Screen {
             self.send_save(&apart, action, None);
             return Ok(None);
         }
+        // Gone back to a whole song, its text read and compared.
+        if matches!(action, Action::ProjectHistory(history::HistoryAction::RestoreHistory { .. }))
+            && matches!(
+                self.platform.studio.borrow().source.get(),
+                crate::studio::Source::Key | crate::studio::Source::Menu | crate::studio::Source::Window
+            )
+            && let Some(apart) = self.platform.studio.borrow().apart()
+        {
+            self.send_asks(&apart, vec![(action, AskedFor::Done)]);
+            return Ok(None);
+        }
         // A kit or section can change thousands of items in one step.
         if matches!(action, Action::History(_))
             && matches!(
@@ -3818,6 +3829,11 @@ impl Screen {
                 shown.set(why);
             }
         }
+        let playing = self.transport.peek().playing;
+        // While it's being changed it says nothing: as it was, till then.
+        if let Some((_, said)) = engine.song_stands() {
+            self.status.came_back.follow(said, self.platform.studio.borrow().version(), playing);
+        }
         // The first window's to say and to do; a headless one leaves
         // nothing behind.
         let Some(places) = self.platform.home.as_ref().filter(|_| self.platform.kind != "headless") else {
@@ -5263,6 +5279,7 @@ pub fn App() -> Element {
             crate::settings::ExportWarning {}
             // A folder chosen (missing files, an imported song's first save).
             crate::folder_pick::FolderPickHere {}
+            crate::came_back::Ask {}
             {close_prompt}
             // The title bar's menus (the clock's units, the tempo's note,
             // the timebase, the count-in's bars).
