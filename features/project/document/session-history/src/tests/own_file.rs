@@ -138,9 +138,9 @@ fn every_shape_of_song_folder_keeps_its_one_file() {
 #[test]
 fn of_several_texts_the_one_opened_by_its_name_is_the_song() {
     let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("unbreakable");
-    let first = text_at(&folder.join("Unbreakable.session"), 0.8);
-    let other = text_at(&folder.join("unbreakable.trial.session"), 0.2);
+    let folder = dir.path().join("shore");
+    let first = text_at(&folder.join("Shore.session"), 0.8);
+    let other = text_at(&folder.join("shore.trial.session"), 0.2);
     assert_eq!(at(&opened(&first)), 0.8);
     assert_eq!(worked(&first, 0.5), first);
     // By its folder it's the same song from then on.
