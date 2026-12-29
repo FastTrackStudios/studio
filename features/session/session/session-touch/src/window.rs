@@ -1074,7 +1074,8 @@ fn a_phone_on_its_side_has_an_effects_picture_beside_its_controls() {
     ] {
         let mut window = at(Page::Tracks, SIDEWAYS);
         to_the_basss_effects(&mut window, 100.0);
-        window.wheel((640.0, 250.0), 6.0, 200.0);
+        // Bring both rows clear of the section bar in landscape.
+        window.wheel((640.0, 250.0), 8.0, 200.0);
         window.settle(250.0);
         tap(&mut window, &format!("[data-touch-effect={effect}]"), 300.0);
         keep(&mut window, &format!("native-{effect}-sideways.png").to_lowercase());
