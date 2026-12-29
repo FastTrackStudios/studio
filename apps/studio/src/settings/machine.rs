@@ -506,6 +506,25 @@ pub(crate) fn ExportWarning() -> Element {
     }
 }
 
+/// A plug-in's file as a person knows it: its name and its kind, `Comp 3 ·
+/// VST3`, whatever folder it's in.
+fn plugin_file(path: &str) -> String {
+    let file = std::path::Path::new(path);
+    let name = file.file_stem().map(|name| name.to_string_lossy());
+    let kind = file.extension().map(|kind| kind.to_string_lossy().to_uppercase());
+    match (name, kind) {
+        (Some(name), Some(kind)) => format!("{name} · {kind}"),
+        (Some(name), None) => name.into_owned(),
+        _ => path.to_owned(),
+    }
+}
+
+#[test]
+fn a_plug_ins_file_is_said_by_name_and_kind() {
+    assert_eq!(plugin_file("/home/me/.vst3/maker/Comp 3.vst3"), "Comp 3 · VST3");
+    assert_eq!(plugin_file("Comp"), "Comp");
+}
+
 #[component]
 pub(super) fn Plugins(folders: Vec<String>) -> Element {
     let engine = use_context::<View>().engine;
@@ -521,6 +540,7 @@ pub(super) fn Plugins(folders: Vec<String>) -> Element {
     });
     let add = folders.clone();
     let mut timeouts = use_signal(Vec::<String>::new);
+    let mut unfolded = use_signal(|| false);
     let startup = engine.clone();
     use_future(move || {
         let engine = startup.clone();
@@ -580,7 +600,14 @@ pub(super) fn Plugins(folders: Vec<String>) -> Element {
     });
     rsx! {
         Group {title:"CLAP and VST3",
-            Field {label:"Standard folders",div {style:"line-height:20px;overflow-wrap:anywhere;",for folder in standard {div {"{folder}"}}}}
+            Field {label:"Standard folders",
+                div {style:"flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px;",
+                    Press {style:BUTTON,"data-testid":"plugin-folders",aria_expanded:unfolded(),onclick:move |_|unfolded.toggle(),if unfolded(){"Hide"}else{"Show {standard.len()}"}}
+                    if unfolded() {
+                        div {style:"line-height:20px;overflow-wrap:anywhere;",for folder in standard.iter() {div {"{folder}"}}}
+                    }
+                }
+            }
             for (i,folder) in folders.iter().enumerate(){
                 {
                     let mut next=folders.clone();
@@ -604,7 +631,7 @@ pub(super) fn Plugins(folders: Vec<String>) -> Element {
             Field {label:"Catalog",Press {style:BUTTON,disabled:busy(),onclick:move |_|scan.call(None),if busy(){"Scanning…"}else{"Rescan plug-ins"}}}
             for bundle in timeouts() {
                 div {key:"{bundle}",style:"display:flex;align-items:center;gap:8px;padding:6px 14px;",
-                    span {style:"flex:1;overflow-wrap:anywhere;","{bundle} — didn't answer while scanning"}
+                    span {style:"flex:1;overflow-wrap:anywhere;",title:"{bundle}","{plugin_file(&bundle)}" span {style:"color:{DIM};"," — didn't answer while scanning"}}
                     Press {style:BUTTON,disabled:busy(),onclick:move |_|scan.call(Some(bundle.clone())),"Try again"}
                 }
             }
