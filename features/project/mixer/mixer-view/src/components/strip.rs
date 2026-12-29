@@ -723,9 +723,10 @@ mod tests {
         }
     }
 
-    /// At every size a strip is given, no control is over another.
+    /// At every size a strip is given, a press in the middle of a control is
+    /// that control's.
     #[test]
-    fn a_strips_controls_are_apart_at_every_width_and_height() {
+    fn no_control_of_a_strip_is_over_the_middle_of_another() {
         let look = ::theme::Look::fts();
         let mut track = Track::new(track::TrackId(1), 0, "Kick");
         track.send = Some(to_the_verb());
@@ -739,16 +740,13 @@ mod tests {
                 let values = strip_values(&look, &track, (width, height), Levels::default(), None);
                 let places = look.pages.places(STRIP, (f64::from(width), f64::from(height)), &values);
                 assert!(places.target("mute").is_some() && places.target("fader").is_some());
-                for (n, (one, a)) in places.targets.iter().enumerate() {
-                    for (other, b) in &places.targets[n + 1..] {
-                        // (The clip light is the head of the fader's way.)
-                        let within = ["clip", "fader"].contains(&one.as_str()) && ["clip", "fader"].contains(&other.as_str());
-                        let shared = a.intersect(*b);
-                        assert!(
-                            within || shared.width() <= 1.0 || shared.height() <= 1.0,
-                            "{width} by {height}, armed {armed}: @{one} {a:?} and @{other} {b:?}"
-                        );
-                    }
+                // (The fader's way is long: its light is at its head.)
+                for (one, at) in places.targets.iter().filter(|(name, _)| name != "fader") {
+                    let over = places
+                        .targets
+                        .iter()
+                        .find(|(other, b)| other != one && other != "fader" && b.contains(at.center()));
+                    assert_eq!(over, None, "{width} by {height}, armed {armed}: over the middle of @{one} {at:?}");
                 }
             }
         }

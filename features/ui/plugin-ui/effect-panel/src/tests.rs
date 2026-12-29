@@ -921,6 +921,39 @@ fn the_capture_players_picker_writes_its_asset() {
 }
 
 #[test]
+fn a_microphone_without_its_model_says_so() {
+    let library = library();
+    let pro = view::shown(&library, "mic-modeling", None).expect("the microphone's Pro");
+    for place in [None, Some(effect_face::Place::Tablet)] {
+        let mut panel = PanelSurface::new(pro.at(place));
+        panel.show(&Held::new());
+        // (What is hidden isn't in the picture at all.)
+        let mut says = |bar: Option<&HostBar>| {
+            panel.show_host(bar);
+            panel.scene(0.0).nodes.values().any(|n| n.name == "Mic model" && n.visible)
+        };
+        let running = HostBar::default();
+        let missing = HostBar {
+            missing: true,
+            ..running.clone()
+        };
+        assert!(!says(None), "where no window says");
+        assert!(!says(Some(&running)));
+        assert!(says(Some(&missing)));
+        assert!(!says(Some(&running)), "its model has come");
+        panel.show_host(Some(&missing));
+        shot(
+            &mut panel,
+            if place.is_some() {
+                "mic-missing-tablet.png"
+            } else {
+                "mic-missing.png"
+            },
+        );
+    }
+}
+
+#[test]
 fn a_picker_offers_the_accepted_files_by_name() {
     let root = std::env::temp_dir().join(format!("effect-panel-files-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
