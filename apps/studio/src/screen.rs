@@ -161,6 +161,10 @@ struct Hidden {
 pub struct Shown {
     pub playing: bool,
     pub looping: bool,
+    /// As last asked, for a button that undoes it: a song on another computer
+    /// plays there before it's heard here, or without.
+    pub asked_playing: bool,
+    pub asked_looping: bool,
     /// The engine's recorder is recording.
     pub recording: bool,
     /// How many tracks are armed to record.
@@ -186,6 +190,8 @@ impl Default for Shown {
         Shown {
             playing: false,
             looping: false,
+            asked_playing: false,
+            asked_looping: false,
             recording: false,
             armed: 0,
             metronome: false,
@@ -5021,10 +5027,13 @@ impl Screen {
 
     #[tracing::instrument(skip_all, name = "ui.follow_transport")]
     pub(crate) fn follow_transport(&self) {
-        let (state, now) = {
+        let (state, asked, now) = {
             let studio = self.platform.studio.borrow();
             let transport = studio.transport();
-            (transport.state(), transport.now())
+            let state = transport.state();
+            let elsewhere = self.platform.hub.as_ref().is_some_and(|hub| hub.borrow().engine().is_elsewhere());
+            let asked = if elsewhere { transport.sent() } else { state };
+            (state, asked, transport.now())
         };
         // What the speakers play is what the device was handed its output
         // latency ago: the cursor is drawn there, where the sound is (as a
@@ -5044,6 +5053,8 @@ impl Screen {
         let shown = Shown {
             playing: state.playing,
             looping: state.looping,
+            asked_playing: asked.playing,
+            asked_looping: asked.looping,
             recording,
             armed,
             metronome: state.metronome,
@@ -5527,7 +5538,8 @@ fn StatusPanelHere() -> Element {
             div {
                 "data-settings-drawer": "",
                 style: "position:absolute; top:0; right:0; bottom:0; display:flex; width:min(560px, 100%); z-index:51; background:#111214; border-left:1px solid #2a2c31;",
-                crate::settings::Settings { read, on_audio: move |change| changing.change_audio(change), section, view: crate::settings::View { engine:screen.platform.hub.as_ref().map(|hub|hub.borrow().engine().clone()),command:screen.settings_command.clone(), looks: screen.installed_looks.clone(), zooming: screen.zooming.clone(), pointer_line: screen.pointer_line.clone(), meter_hz: screen.meter_hz.clone() } }
+                // A phone's window is no wider than this: nothing beside it to press.
+                crate::settings::Settings { on_close: move |()| drawer.set(None), read, on_audio: move |change| changing.change_audio(change), section, view: crate::settings::View { engine:screen.platform.hub.as_ref().map(|hub|hub.borrow().engine().clone()),command:screen.settings_command.clone(), looks: screen.installed_looks.clone(), zooming: screen.zooming.clone(), pointer_line: screen.pointer_line.clone(), meter_hz: screen.meter_hz.clone() } }
             }
         }
     }

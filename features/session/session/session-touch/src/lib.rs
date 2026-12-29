@@ -124,7 +124,7 @@ pub fn TouchSession(
     under: Option<Element>,
 ) -> Element {
     let host = use_context::<Touch>();
-    let records = host.record.is_some();
+    let records = use_memo(move || host.record.is_some() && host.far.read().is_none());
     let stay = try_use_context::<Stay>();
     let song = host.song;
     let left = use_hook(|| {
@@ -149,10 +149,17 @@ pub fn TouchSession(
         fx: FxPlace::default(),
     });
     let frame = Frame {
-        page: use_signal(|| first),
+        page: use_signal(|| {
+            if first == Page::Takes && !*records.peek() {
+                Page::Play
+            } else {
+                first
+            }
+        }),
         behind: use_signal(|| behind),
-        foot: use_signal(|| slots.foot(kept.mode, records)),
+        foot: use_signal(|| slots.foot(kept.mode(*records.peek()), *records.peek())),
         kept: use_signal(|| kept),
+        records,
         shows: use_signal(|| None),
         scrub: use_signal(|| None),
         fx: use_signal(|| place),
@@ -184,7 +191,7 @@ pub fn TouchSession(
         }
     }
     // Another mode has other pages; the one shown stays if it has it too.
-    let pages = slots.foot((frame.kept)().mode, records);
+    let pages = slots.foot(frame.mode(), records());
     if *frame.foot.peek() != pages {
         let mut foot = frame.foot;
         let shown = !frame.is_over();
@@ -227,6 +234,7 @@ pub fn TouchSession(
     });
     let kept = (frame.kept)();
     let on = frame.page();
+    let transport = frame.has_transport(host);
     // Where the reference is heard, no fader or effect changes that.
     let compares = heard.filter(|_| by_reference && matches!(on, Page::Tracks | Page::Mix | Page::Fx));
     rsx! {
@@ -250,9 +258,9 @@ pub fn TouchSession(
                 }
             }
             if let Some(heard) = compares { div { class: "st-compare", heard::Switch { heard } } }
-            div { class: "st-bars", class: if kept.transport { "beside" },
+            div { class: "st-bars", class: if transport { "beside" },
                 if kept.progress { bars::Progress { width } }
-                if kept.transport { bars::Transport {} }
+                if transport { bars::Transport {} }
                 bars::Foot {}
             }
             Sheets { slots, also, on_also, extra }
