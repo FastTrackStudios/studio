@@ -375,11 +375,7 @@ pub(crate) fn row_targets(
         hover: None,
     };
     look.pages
-        .places(
-            "tcp.row",
-            (f64::from(width), f64::from(height)),
-            &row_values(look, track, at),
-        )
+        .places("tcp.row", (f64::from(width), f64::from(height)), &row_values(look, track, at))
         .targets
 }
 

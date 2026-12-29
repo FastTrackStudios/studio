@@ -123,7 +123,11 @@ impl Status {
             parts.push(Reading::new("Saving…", SAVED_ROOM));
         } else if let Some(saved) = engine.song_saved() {
             let kept = saved && screen.unwritten.peek().is_none() && self.save_error.peek().is_none();
-            parts.push(Reading::new(if kept { "Saved" } else { "Unsaved" }, SAVED_ROOM));
+            // "Unsaved changes from …" is in the bar already, with the way back.
+            let told = self.came_back.said.peek().as_ref().is_some_and(|back| back.unsaved.is_some());
+            if kept || !told {
+                parts.push(Reading::new(if kept { "Saved" } else { "Unsaved" }, SAVED_ROOM));
+            }
         }
         let now = Device {
             recording_seconds_left: engine.recording_seconds_left(),

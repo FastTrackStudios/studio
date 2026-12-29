@@ -561,7 +561,7 @@ fn MenuList(
                     },
                     MenuRow::Info { label, value } => rsx! {
                         div { key: "{n}", "data-menu-info": "{label}", style: "height:22px; display:flex; align-items:center; gap:8px; padding:0 10px 0 26px; color:#e5e7eb;",
-                            span { style: "flex:none; width:64px; color:#8b9099;", "{label}" }
+                            span { style: "flex:none; min-width:64px; white-space:nowrap; color:#8b9099;", "{label}" }
                             span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums;", "{value}" }
                         }
                     },
