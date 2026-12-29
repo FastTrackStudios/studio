@@ -202,7 +202,7 @@ fn SetupPage(
                 {choices("Songs", &SONGS, now.songs, move |songs| {
                     let mut setup = setup.write();
                     setup.songs = songs;
-                    if songs == Songs::Set && setup.heard == Heard::Stems {
+                    if songs == Songs::Set && matches!(setup.heard, Heard::Stems | Heard::Alone) {
                         setup.heard = Heard::MixAndBuses;
                     }
                 })}

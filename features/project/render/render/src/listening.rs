@@ -1051,7 +1051,9 @@ pub enum ListenAction {
     MeasureSections,
     /// LISTEN_RENDER.
     RenderPoints(RenderPoints),
-    /// MIX_RENDER.
+    /// Renders files and answers once they're written, which takes minutes
+    /// for a long song: [`ListenAction::StartRender`] answers at once and
+    /// says how far it is. (Old Studio's MIX_RENDER.)
     RenderMix(RenderMix),
     /// LISTEN_LIVE `on: true`.
     OpenLiveTap {
