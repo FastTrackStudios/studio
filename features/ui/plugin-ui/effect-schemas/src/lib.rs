@@ -374,7 +374,6 @@ pub const PITCH_ENGINE_IDS: [&str; 7] = ["psola", "wsola", "granular", "spectral
 
 /// The pitch shifter (`pitch`): its engines (`algo`: PSOLA, WSOLA,
 /// Granular, Spectral and the three octave-only ones) as its algorithms.
-/// No analysis of its own; the levels in and out are the chain's.
 #[must_use]
 pub fn pitch() -> Schema {
     Schema {
@@ -389,7 +388,7 @@ pub fn pitch() -> Schema {
                 .map(|(at, id)| ((*id).to_string(), at as f64))
                 .collect(),
         }),
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[LEVEL_FEEDS, SIDES_FEEDS]),
     }
 }
 
@@ -398,7 +397,7 @@ pub const UNISON_VERSION: u32 = 1;
 
 /// The unison (`unison`): the engine its voices shift with (`algo`:
 /// PSOLA, WSOLA, Granular, the pitch shifter's first three, by the same
-/// ids) as its algorithms. No analysis of its own.
+/// ids) as its algorithms.
 #[must_use]
 pub fn unison() -> Schema {
     Schema {
@@ -413,7 +412,7 @@ pub fn unison() -> Schema {
                 .map(|(at, id)| ((*id).to_string(), at as f64))
                 .collect(),
         }),
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[LEVEL_FEEDS, SIDES_FEEDS]),
     }
 }
 

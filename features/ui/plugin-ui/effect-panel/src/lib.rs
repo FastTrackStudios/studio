@@ -23,6 +23,7 @@ pub mod surface;
 mod sync;
 pub mod tail;
 pub mod view;
+mod voices;
 #[cfg(feature = "window")]
 pub mod window;
 

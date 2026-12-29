@@ -8379,6 +8379,7 @@ dependencies = [
  "keyboard-focus",
  "kurbo 0.13.1",
  "parameters",
+ "pitch",
  "plugin-input",
  "reverb",
  "serde_json",

@@ -882,8 +882,17 @@ fn built_in(
             }
         ),
         "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
-        "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),
-        "unison" => made!(unison_engine::Unison::new(making.rate, making.max_frames), latency),
+        "pitch" => {
+            let (controller, processor) = pitch_engine::Pitch::new(making.rate, making.max_frames);
+            let feeds = read_by_panel(controller.reader(), pitch_engine::Reader::feeds);
+            made!((controller, processor), latency_collect, fed_by feeds)
+        }
+        "unison" => made!(
+            unison_engine::Unison::new(making.rate, making.max_frames),
+            latency,
+            |_| None,
+            |controller: &unison_engine::UnisonController| read_by_panel(controller.reader(), unison_engine::Reader::feeds)
+        ),
         "pitch-correction" => Ok(pitch_correction_made(making)),
         "transient" => {
             let (controller, processor) = transient_engine::Transient::new(making.rate);

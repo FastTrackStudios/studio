@@ -18,6 +18,8 @@ delay.workspace = true
 reverb.workspace = true
 # One hit as the transient designer itself shapes it (`levels`).
 transient-dsp.workspace = true
+# What a pitch engine plays when it is asked for an interval (`voices`).
+pitch.workspace = true
 fts-audio-ui = {workspace = true, optional = true}
 dioxus = { workspace = true, optional = true }
 blitz-dom = { workspace = true, optional = true }
