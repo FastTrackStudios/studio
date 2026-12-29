@@ -37,7 +37,7 @@ use quantize_dsp::comp::{Candidate, Reference, Strike, rank, typical};
 use track::TrackId;
 
 use crate::{
-    EditingEngine, audio,
+    EditingEngine, Work, audio,
     cut::{self, Ids},
     judge,
 };
@@ -69,6 +69,27 @@ struct Member {
     track: TrackId,
     class: String,
     lanes: BTreeMap<String, LaneId>,
+}
+
+/// Each take, with what sounds on every lane of it, in the group's order.
+struct Takes<'m>(BTreeMap<&'m str, Vec<(&'m Member, Vec<Item>)>>);
+
+impl<'m> Takes<'m> {
+    fn of(song: &Song, members: &'m [Member]) -> Takes<'m> {
+        let mut takes = BTreeMap::<&str, Vec<_>>::new();
+        for member in members {
+            for (take, lane) in &member.lanes {
+                let sounds = audio::chosen(song, &song.on_lane(member.track, Some(*lane)));
+                takes.entry(take).or_default().push((member, sounds));
+            }
+        }
+        Takes(takes)
+    }
+
+    /// How many lanes there are to hear.
+    fn lanes(&self) -> usize {
+        self.0.values().map(Vec::len).sum()
+    }
 }
 
 fn lane_name(comping: &Comping, lane: LaneId) -> String {
@@ -498,17 +519,24 @@ pub(crate) fn recorded_parts(song: &Song, track: TrackId, lane: LaneId, span: St
 
 impl EditingEngine {
     /// Every take's strikes over `stretch`, and whether any of its lanes
-    /// holds audio there.
-    fn candidates(&self, song: &Song, members: &[Member], stretch: Stretch) -> Result<Vec<(Candidate, bool)>, RequestError> {
-        let takes: std::collections::BTreeSet<&String> = members.iter().flat_map(|m| m.lanes.keys()).collect();
+    /// holds audio there: a step of `work` for each lane heard.
+    fn candidates(
+        &self,
+        song: &Song,
+        takes: &Takes<'_>,
+        stretch: Stretch,
+        work: &mut Work<'_>,
+    ) -> Result<Vec<(Candidate, bool)>, RequestError> {
         let mut out = Vec::new();
-        for take in takes {
+        for (take, lanes) in &takes.0 {
             let mut hits = Vec::new();
             let mut sounds = false;
-            for member in members {
-                let Some(lane) = member.lanes.get(take) else { continue };
-                let items = audio::chosen(song, &song.on_lane(member.track, Some(*lane)));
-                sounds |= items.iter().any(|i| i.position < stretch.end && i.end() > stretch.start);
+            for (member, items) in lanes {
+                work.step()?;
+                if !items.iter().any(|i| i.position < stretch.end && i.end() > stretch.start) {
+                    continue;
+                }
+                sounds = true;
                 if let Some(group) = song
                     .editing
                     .group_of(member.track)
@@ -535,14 +563,15 @@ impl EditingEngine {
                     }
                     continue;
                 }
-                let heard = audio::hear(&self.media, &items, (stretch.start, stretch.end))?;
+                let heard = audio::hear(&self.media, items, (stretch.start, stretch.end))?;
                 hits.extend(gate(&heard.samples, heard.rate, &GATE).into_iter().map(|at| Strike {
                     class: member.class.clone(),
                     t: heard.time(at),
                 }));
             }
             hits.sort_by(|a, b| a.t.total_cmp(&b.t));
-            out.push((Candidate { take: take.clone(), hits }, sounds));
+            let take = (*take).to_owned();
+            out.push((Candidate { take, hits }, sounds));
         }
         Ok(out)
     }
@@ -551,11 +580,12 @@ impl EditingEngine {
     fn ranking(
         &self,
         song: &Song,
-        members: &[Member],
+        (members, takes): (&[Member], &Takes<'_>),
         holds: Option<&CompHolds>,
         stretch: Stretch,
+        work: &mut Work<'_>,
     ) -> Result<StretchRanking, RequestError> {
-        let candidates = self.candidates(song, members, stretch)?;
+        let candidates = self.candidates(song, takes, stretch, work)?;
         let plain: Vec<Candidate> = candidates.iter().map(|(c, _)| c.clone()).collect();
         let line_of = |t: f64| crate::lines::straight(song, 16, t);
         let mid = (stretch.start + stretch.end) / 2.0;
@@ -747,7 +777,7 @@ impl EditingEngine {
     ///
     /// # Errors
     ///
-    /// Media that can't be read.
+    /// Media that can't be read; asked to stop.
     pub fn analyse_comps(
         &self,
         song: &Song,
@@ -756,29 +786,41 @@ impl EditingEngine {
         action: &CompAnalysisAction,
     ) -> Result<CompAnalysis, RequestError> {
         let members = members(song, folder);
+        // How much there is to hear of so many stretches: every lane there.
+        let work = |what: &str, takes: &Takes<'_>, stretches: usize| {
+            let of = folder.and_then(|folder| song.tracks.get(folder));
+            let label = of.map_or_else(|| what.to_owned(), |folder| format!("{what}, {}", folder.name));
+            Work::start(self.jobs.as_ref(), label, (takes.lanes() * stretches) as u64)
+        };
         match action {
-            CompAnalysisAction::RankTakes { stretches } => Ok(CompAnalysis {
-                answer: CompAnalysisAnswer::Ranking {
-                    stretches: stretches
-                        .iter()
-                        .map(|s| self.ranking(song, &members, holds, *s))
-                        .collect::<Result<_, _>>()?,
-                },
-                actions: Vec::new(),
-            }),
+            CompAnalysisAction::RankTakes { stretches } => {
+                let takes = Takes::of(song, &members);
+                let mut work = work("Comparing takes", &takes, stretches.len());
+                let stretches = stretches
+                    .iter()
+                    .map(|s| self.ranking(song, (&members, &takes), holds, *s, &mut work))
+                    .collect::<Result<_, _>>()?;
+                work.goes_on()?;
+                Ok(CompAnalysis {
+                    answer: CompAnalysisAnswer::Ranking { stretches },
+                    actions: Vec::new(),
+                })
+            }
             CompAnalysisAction::ProposeBestComp {
                 stretches,
                 phrase_bars,
                 auto,
             } => {
                 let phrases = Self::phrases(song, &members, stretches, *phrase_bars);
+                let takes = Takes::of(song, &members);
+                let mut work = work("Best comp", &takes, phrases.len());
                 let held = holds.map_or_else(|| phrases.clone(), |h| h.outside(&phrases));
                 let main = holds.and_then(|h| h.main()).map(|t| t.0.clone());
                 let mut attacks = Vec::new();
                 let mut picks = Vec::new();
                 for (start, end) in &phrases {
                     let stretch = Stretch { start: *start, end: *end };
-                    let ranking = self.ranking(song, &members, holds, stretch)?;
+                    let ranking = self.ranking(song, (&members, &takes), holds, stretch, &mut work)?;
                     attacks.extend(ranking.takes.iter().flat_map(|t| t.played.iter().map(|h| h.at)));
                     if !held.iter().any(|(a, b)| a <= start && end <= b) {
                         continue;
@@ -803,6 +845,8 @@ impl EditingEngine {
                         ));
                     }
                 }
+                // Asked to stop while the last of them was heard.
+                work.goes_on()?;
                 attacks.sort_by(f64::total_cmp);
                 // Seams where two picks meet, moved clear of every take's hits.
                 let spans: Vec<(f64, f64)> = picks.iter().map(|(s, ..)| (s.start, s.end)).collect();

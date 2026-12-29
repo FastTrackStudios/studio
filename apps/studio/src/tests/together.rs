@@ -506,6 +506,32 @@ fn a_fingers_drag_is_heard_as_it_goes_and_is_one_undo() {
     assert_eq!(gain_in(&cody.borrow().project()), 0.5);
 }
 
+/// A best comp lands while a hand holds a fader: the name is the comp's, not
+/// the drag's it ends.
+#[test]
+fn a_step_with_a_name_keeps_it_from_the_drag_it_ends() {
+    use crate::studio::Source;
+    let mut room = room(0);
+    let ann = room.join(1, "Ann");
+    room.pump();
+    let gain_to = |track: u64, gain: f64| {
+        let id = StripId::Track(TrackId(track));
+        run(&ann, MixerAction::SetVolume { id, gain }).expect("the fader moves");
+    };
+    ann.borrow_mut().drag(true);
+    gain_to(1, 0.7);
+    ann.borrow().source.set(Source::Socket);
+    ann.borrow_mut().known_by(Some("Best comp, Bass".into()));
+    gain_to(2, 0.5);
+    ann.borrow_mut().known_by(None);
+    ann.borrow().source.set(Source::Window);
+    ann.borrow_mut().drag(false);
+    let steps = ann.borrow();
+    let words: Vec<_> = steps.steps().iter().map(|step| step.words.as_str()).collect();
+    assert_eq!(words.len(), 2, "{words:?}");
+    assert!(words[0] != "Best comp, Bass" && words[1] == "Best comp, Bass", "{words:?}");
+}
+
 /// A person holds a knob of an effect's window while their agent moves a
 /// fader: one undo took back both, called the person's.
 #[test]

@@ -53,6 +53,7 @@ mod quiet;
 pub mod rig;
 mod song_analysis;
 mod song_transport;
+mod stop;
 mod taps;
 
 pub use elsewhere::Away;
@@ -137,6 +138,7 @@ use set_performance::Performer;
 use setlist::{SetPerformer as _, SetPerformerRef, SetlistStore as _, SetlistStoreRef};
 use setlist_files::{FolderStore, Folders};
 use sound_card::SoundCard;
+pub use stop::Stop;
 use sync::SharedDocumentRef;
 use video_item::{VideoItemAction, VideoItemError, keep_linked};
 use vocal_tuning::{Tuner as _, TunerRef, TuningAction};

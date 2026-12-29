@@ -559,6 +559,9 @@ pub struct Screen {
     /// it ([`long`]): what's worked out of the song, and what measures it.
     computing: Rc<RefCell<Option<EngineAsks>>>,
     measurements: Rc<RefCell<Option<EngineAsks>>>,
+    /// The search for missing files walks whole drives: nothing waits for it
+    /// either, nor it for what's worked out.
+    searches: Rc<RefCell<Option<EngineAsks>>>,
     long: Signal<Vec<long::UnderWay>>,
     /// How many of those it's still at.
     pub engine_busy: Signal<usize>,
@@ -892,6 +895,7 @@ impl Screen {
             computing: Rc::default(),
             long: Signal::new(Vec::new()),
             measurements: Rc::default(),
+            searches: Rc::default(),
             engine_asks: Rc::default(),
             saves: Rc::default(),
             saving_since: Rc::default(),
@@ -2418,6 +2422,14 @@ impl Screen {
         self.redraw();
     }
 
+    /// `edit` as one step known by `called`.
+    fn run_called(&self, called: String, edit: Edit) {
+        let studio = || self.platform.studio.borrow_mut();
+        studio().known_by(Some(called));
+        self.run(edit);
+        studio().known_by(None);
+    }
+
     // Keep single gestures on their immediate path. A whole list can
     // keep the document writer busy for several frames.
     fn bulk_edit(&self, action: &Action) -> bool {
@@ -2549,6 +2561,11 @@ impl Screen {
         // Escape puts what lies over the panels away first, then the
         // effect's window on top, once no sequence is waiting for it.
         if escape && (self.close_top_list() || self.close_top_effect()) {
+            return true;
+        }
+        // Then, with the arrangement in front, what's still worked out.
+        let in_front = covers.is_none() && matches!(context, key_bindings::Context::Global | key_bindings::Context::Main);
+        if escape && in_front && self.stop_the_shown() {
             return true;
         }
         // A held binding (`z`, the zoom tool): run as its key goes down, its
@@ -3619,6 +3636,8 @@ impl Screen {
                 &self.saves
             } else if matches!(asked, AskedFor::Staging(_)) {
                 &self.measurements
+            } else if matches!(asked, AskedFor::MissingMedia) {
+                &self.searches
             } else if long {
                 &self.computing
             } else {
@@ -3810,7 +3829,7 @@ impl Screen {
     fn take_engine_answers(&self) {
         self.follow_open_song();
         let mut answers = Vec::new();
-        for queue in [&self.engine_asks, &self.saves, &self.computing, &self.measurements] {
+        for queue in [&self.engine_asks, &self.saves, &self.computing, &self.measurements, &self.searches] {
             answers.extend(queue.borrow().iter().flat_map(EngineAsks::answers));
         }
         // Of a song no longer open, or stopped: nobody's now.
@@ -3889,7 +3908,10 @@ impl Screen {
             return;
         }
         if let Some(before) = ran.stepped_from {
-            self.platform.studio.borrow_mut().stepped_apart(ran.song, before, ran.way);
+            self.platform
+                .studio
+                .borrow_mut()
+                .stepped_apart(ran.song, before, ran.way, ran.called);
         }
         if matches!(asked, AskedFor::Reverse(_)) {
             self.platform.studio.borrow().host().finish_reversal();
@@ -3972,6 +3994,7 @@ impl Screen {
                 }
             }
             (Ok(_), _) => {}
+            (Err(why), _) if why.is_a_stop() => {}
             (Err(why), _) => {
                 let mut refused = self.refused;
                 refused.set(Some(why.to_string()));
@@ -9373,7 +9396,8 @@ fn ParameterEnvelopeMenu() -> Element {
     let Some(descriptor) = catalog.get(&processor) else {
         return rsx! {};
     };
-    let Some((address, parameter)) = mixer_view_model::effect_rides::panel_parameter(&song, request.slot, &request.key, &descriptor.parameters)
+    let Some((address, parameter)) =
+        mixer_view_model::effect_rides::panel_parameter(&song, request.slot, &request.key, &descriptor.parameters)
     else {
         return rsx! {};
     };

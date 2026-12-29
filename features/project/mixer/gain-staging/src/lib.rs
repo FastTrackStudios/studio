@@ -274,6 +274,8 @@ pub enum Refused {
     Silent,
     #[error("couldn't measure: {why}")]
     NotMeasured { why: alloc::string::String },
+    #[error("asked to stop")]
+    Stopped,
 }
 
 #[cfg(test)]
