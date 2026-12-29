@@ -203,15 +203,15 @@ fn a_sign_on_a_strip_says_what_it_is_until_its_pressed() {
         let at = place(window, &screen, &format!("mixer.{control}[track=Kick]"));
         window.move_to(at, false, now);
         settle(window, now);
-        window.html()
+        crate::tips::tip_in(&window.document().borrow())
     };
-    assert!(rest_on(&mut window, "output", 200.0).contains("title=\"Output: Drums\""));
-    assert!(rest_on(&mut window, "phase", 300.0).contains("title=\"Polarity: normal\""));
-    assert!(rest_on(&mut window, "automation", 400.0).contains("title=\"Automation: Trim/Read\""));
-    assert!(rest_on(&mut window, "sends", 500.0).contains("title=\"Sends: none\""));
+    assert_eq!(rest_on(&mut window, "output", 200.0).as_deref(), Some("Output: Drums"));
+    assert_eq!(rest_on(&mut window, "phase", 300.0).as_deref(), Some("Polarity: normal"));
+    assert_eq!(rest_on(&mut window, "automation", 400.0).as_deref(), Some("Automation: Trim/Read"));
+    assert_eq!(rest_on(&mut window, "sends", 500.0).as_deref(), Some("Sends: none"));
     picture(&mut window, "a-tall-strip.png");
     press_by_mouse(&mut window, &screen, "mixer.sends[track=Kick]", 600.0);
-    assert!(!window.html().contains("title=\"Sends: none\""), "its list is open there");
+    assert_eq!(rest_on(&mut window, "sends", 750.0), None, "its list is open there");
 }
 
 /// One press on the routing bars took the track out of its bus: it opens
@@ -560,13 +560,23 @@ fn a_strip_counts_its_effects_and_its_plus_adds_one() {
     settle(&mut window, 100.0);
     let of = |name: &str| format!("[{name}=Track(TrackId({}))]", KICK.0);
     let (add, all) = (of("data-fx-add"), of("data-fx-all"));
-    assert!(window.html().contains("8 FX ▾"), "counted");
+    let count_says = {
+        let doc = window.document();
+        let doc = doc.borrow();
+        let node = doc.query_selector("[data-fx-all]").expect("a selector").expect("a count");
+        doc.get_node(node).expect("there").text_content()
+    };
+    assert_eq!(count_says, "8 FX ▾");
     let (plus, count) = (window.find(&add).expect("a plus"), window.find(&all).expect("a count"));
     assert!(plus.0 + plus.2 <= count.0 + 0.5, "side by side: {plus:?}, {count:?}");
 
     window.move_to((plus.0 + 40.0, plus.1 + 30.0), false, 150.0);
     settle(&mut window, 200.0);
-    assert!(window.html().contains("title=\"Pitch correction\""), "the first row's name, cut");
+    assert_eq!(
+        crate::tips::tip_in(&window.document().borrow()).as_deref(),
+        Some("Pitch correction"),
+        "the first row's name, cut"
+    );
 
     click(&mut window, &all, 300.0);
     settle(&mut window, 350.0);
