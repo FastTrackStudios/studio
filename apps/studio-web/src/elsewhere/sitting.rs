@@ -178,7 +178,7 @@ impl Sitting {
         if let Some(key) = storage().filter(|_| at_it).and_then(|storage| storage.get_item(SAT_AT).ok()?) {
             let again = Rc::clone(&sitting);
             spawn_forever(async move {
-                if again.look(&key).await.is_ok() {
+                if again.look(&key, None).await.is_ok() {
                     let done = again.enter(Which::Open).await;
                     if done.is_err() {
                         // Not at every load: its songs are listed.
@@ -261,7 +261,7 @@ impl Sitting {
                     return self.say(Ok(()));
                 }
                 spawn_forever(async move {
-                    let looked = sitting.look(&key).await;
+                    let looked = sitting.look(&key, None).await;
                     sitting.say(looked);
                 });
             }
@@ -294,7 +294,7 @@ impl Sitting {
     }
 
     /// Call the computer `key`, and ask what it has once it answers.
-    async fn look(&self, key: &str) -> Result<(), String> {
+    async fn look(&self, key: &str, pressed: Option<Visit>) -> Result<(), String> {
         let at = match self.at().filter(|at| at.key == key) {
             Some(at) => at,
             None => {
@@ -302,7 +302,10 @@ impl Sitting {
                 let name = machine.ok_or("this browser isn't paired with that computer")?.name;
                 self.now.borrow_mut().calls = Some((key.into(), name.clone()));
                 self.tell();
-                let visit = self.here.visit(key).await;
+                let visit = match pressed {
+                    Some(visit) => Ok(visit),
+                    None => self.here.visit(key).await,
+                };
                 self.now.borrow_mut().calls = None;
                 let visit = Rc::new(visit?);
                 self.leave_if(|_| true);
@@ -876,8 +879,14 @@ impl Sitting {
             }
             pending.set(Some((key.clone(), project)));
             let sitting = sitting.clone();
+            let pressed = if let Some(at) = sitting.at().filter(|at| at.key == key) {
+                at.visit.pressed(at.rate.get().map_or(LIKELY, |rate| rate.hz()));
+                None
+            } else {
+                sitting.here.pressed(&key, LIKELY)
+            };
             spawn(async move {
-                let result = match sitting.look(&key).await {
+                let result = match sitting.look(&key, pressed).await {
                     Ok(()) if sitting.at().is_some_and(|at| at.key == key) => sitting.enter(which).await,
                     Ok(()) => Ok(()),
                     Err(why) => Err(why),
@@ -904,6 +913,9 @@ impl Sitting {
                     Which::Offered(device.project, false)
                 };
                 connect.call((device.key, device.project, which));
+            }),
+            copy: Callback::new(move |device: launcher_model::OnDevice| {
+                connect.call((device.key, device.project, Which::Offered(device.project, true)))
             }),
             new: Callback::new(move |(key, name, bpm)| connect.call((key, 0, Which::New(name, Some(bpm))))),
             leave: Callback::new(move |()| back.act(Do::Back)),

@@ -786,13 +786,7 @@ fn loaded_now(screen: &Screen, hub: &Hub) -> Loaded {
     }
 }
 
-/// Song `entry` of setlist `setlist` come to on Home. `opens`: in the app's
-/// own view, so it's opened, unless something plays
-/// ([`launcher_model::loaded::open`]). Else looked at on the chart and
-/// lyrics: browsing, so the loaded set is never replaced
-/// ([`launcher_model::loaded::browse`]). Nothing loaded: the set opened on
-/// it (heard by its references, unless it's heard so already); the loaded
-/// set, stopped: gone to it; else read from its file.
+/// Return the transport to this device before loading a song from a local set.
 pub(crate) fn local_song(screen: &Screen, hub: &mut Hub, setlist: &SetlistId, now: f64) -> bool {
     if setlist.0 == elsewhere_view::SET {
         return false;
@@ -807,6 +801,13 @@ pub(crate) fn local_song(screen: &Screen, hub: &mut Hub, setlist: &SetlistId, no
     true
 }
 
+/// Song `entry` of setlist `setlist` come to on Home. `opens`: in the app's
+/// own view, so it's opened, unless something plays
+/// ([`launcher_model::loaded::open`]). Else looked at on the chart and
+/// lyrics: browsing, so the loaded set is never replaced
+/// ([`launcher_model::loaded::browse`]). Nothing loaded: the set opened on
+/// it (heard by its references, unless it's heard so already); the loaded
+/// set, stopped: gone to it; else read from its file.
 fn load_for_home(screen: &Screen, setlist: &SetlistId, entry: EntryId, opens: bool) {
     let Some(hub) = screen.platform.hub.clone() else { return };
     let now = (screen.platform.now_ms)();

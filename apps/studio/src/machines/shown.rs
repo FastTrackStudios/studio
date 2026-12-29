@@ -203,7 +203,14 @@ fn EngineList(shown: Signal<Option<Shown>>, open: Signal<bool>) -> Element {
     let Some(now) = shown() else { return rsx! {} };
     let signs_in = now.home.account.as_ref().is_some_and(|account| !account.signed_in);
     let away = now.there.as_ref().is_some_and(|there| there.inside);
-    let offers: Vec<_> = now.home.known.iter().filter(|machine| machine.offers).cloned().collect();
+    let unified = crate::launch::product() == crate::launch::Product::Session;
+    let offers: Vec<_> = now
+        .home
+        .known
+        .iter()
+        .filter(|machine| machine.offers && !unified)
+        .cloned()
+        .collect();
     let (dim, rule) = (chrome.text_dim.css(), chrome.border.css());
     rsx! {
         crate::dialogs::Escape { close: move |_| open.set(false) }
@@ -217,6 +224,9 @@ fn EngineList(shown: Signal<Option<Shown>>, open: Signal<bool>) -> Element {
             Computer {
                 name: "This computer", on: !away, says: "",
                 onpress: move |()| { if away { act(Do::Back); } open.set(false); }
+            }
+            if unified && let Some(there) = now.there.clone().filter(|there| there.inside) {
+                Listening { there }
             }
             for machine in offers {
                 {
@@ -296,11 +306,9 @@ fn rows(there: &There) -> Vec<Row> {
 
 const SMALL: &str = "flex:none; padding:3px 9px; border-radius:5px; font-size:12px; color:inherit; cursor:pointer;";
 
-/// What's on that computer, and how it's heard from there.
 #[component]
-fn Songs(there: There, open: Signal<bool>) -> Element {
+fn Listening(there: There) -> Element {
     let chrome = theme::current::use_look().chrome;
-    let mut open = open;
     let button = format!(
         "{SMALL}background:{};border:1px solid {};",
         chrome.surface.css(),
@@ -323,6 +331,23 @@ fn Songs(there: There, open: Signal<bool>) -> Element {
                 }
             }
         }
+    }
+}
+
+/// What's on that computer, and how it's heard from there.
+#[component]
+fn Songs(there: There, open: Signal<bool>) -> Element {
+    let chrome = theme::current::use_look().chrome;
+    let mut open = open;
+    let button = format!(
+        "{SMALL}background:{};border:1px solid {};",
+        chrome.surface.css(),
+        chrome.border.css()
+    );
+    let dim = chrome.text_dim.css();
+    let row = "display:flex; align-items:center; gap:8px; padding:4px 14px 4px 36px;";
+    rsx! {
+        Listening { there: there.clone() }
         if let Some(name) = &there.opening {
             div { style: "{row} color:{dim};", "Opening {name}…" }
         } else if there.line == Line::Up {
@@ -546,6 +571,9 @@ pub(crate) fn use_library() {
                 super::Which::Offered(device.project, false)
             };
             connect(device.key, which, device.project);
+        }),
+        copy: Callback::new(move |device: launcher_model::OnDevice| {
+            connect(device.key, super::Which::Offered(device.project, true), device.project)
         }),
         new: Callback::new(move |(key, name, bpm)| connect(key, super::Which::New(name, Some(bpm)), 0)),
         leave: Callback::new(move |()| act(Do::Back)),

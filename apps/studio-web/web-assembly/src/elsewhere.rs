@@ -270,6 +270,8 @@ impl Elsewhere {
         }
         let home = address(key.parse().map_err(|_| AskError::NotThere)?).map_err(|_| AskError::NotThere)?;
         let endpoint = self.endpoint_for(true).await.map_err(|_| AskError::NotThere)?;
+        // Only load the script. The audio device stays closed until a press.
+        let _ = self.prepare_sound().await;
         home_link::desk::library(endpoint, home, self.name()).await
     }
 
@@ -282,6 +284,11 @@ impl Elsewhere {
     pub async fn visit(&self, key: &str) -> Result<Visit, String> {
         let id: EndpointId = key.parse().map_err(|_| "that computer's key isn't one")?;
         let endpoint = self.endpoint().await?;
+        self.prepare_sound().await?;
+        self.visit_on(endpoint, id)
+    }
+
+    async fn prepare_sound(&self) -> Result<(), String> {
         // Here before anyone presses Play: a browser gives sound to a press alone.
         if self.0.now.borrow().sound.is_none() {
             let sound = import(&format!("{}far-sound.js", self.0.scripts)).await?;
@@ -289,6 +296,22 @@ impl Elsewhere {
             JsFuture::from(Promise::from(ready)).await.map_err(words)?;
             self.0.now.borrow_mut().sound = Some(sound);
         }
+        Ok(())
+    }
+
+    /// A listed device has its endpoint and script ready. Open the speaker
+    /// during the touch itself, before any network or browser await.
+    pub fn pressed(&self, key: &str, rate: u32) -> Option<Visit> {
+        if !self.known().iter().any(|m| m.offers && m.key == key) {
+            return None;
+        }
+        let endpoint = self.0.now.borrow().endpoint.clone()?;
+        let visit = self.visit_on(endpoint, key.parse().ok()?).ok()?;
+        visit.pressed(rate);
+        Some(visit)
+    }
+
+    fn visit_on(&self, endpoint: Endpoint, id: EndpointId) -> Result<Visit, String> {
         let sound = self.0.now.borrow().sound.clone().ok_or("the sound's script went away")?;
         let home = address(id)?;
         let heard: Arc<Mutex<VecDeque<Heard>>> = Arc::default();

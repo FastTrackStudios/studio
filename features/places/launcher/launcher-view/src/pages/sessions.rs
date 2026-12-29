@@ -28,6 +28,30 @@ enum Order {
     Artist,
 }
 
+/// Kept above the song page so Back restores the filters and the selected row.
+#[derive(Clone, Copy)]
+pub(crate) struct Browse {
+    filtering: Signal<bool>,
+    kind: Signal<Kind>,
+    order: Signal<Order>,
+    set: Signal<Option<String>>,
+    search: Signal<String>,
+    selected: Signal<String>,
+}
+
+impl Browse {
+    pub(crate) fn new() -> Self {
+        Self {
+            filtering: Signal::new(false),
+            kind: Signal::new(Kind::All),
+            order: Signal::new(Order::Recent),
+            set: Signal::new(None),
+            search: Signal::new(String::new()),
+            selected: Signal::new(String::new()),
+        }
+    }
+}
+
 /// The Sessions place. `today` dates the saves; `phone` lays it out for a phone.
 #[component]
 pub fn SessionsView(
@@ -47,11 +71,14 @@ pub fn SessionsView(
     let list = others.map(|other| (other.list)()).unwrap_or_default();
     let mut adding = use_signal(|| false);
     let mut devices = use_signal(|| false);
-    let mut filtering = use_signal(|| false);
-    let mut kind = use_signal(|| Kind::All);
-    let mut order = use_signal(|| Order::Recent);
-    let mut set = use_signal(|| None::<String>);
-    let mut search = use_signal(String::new);
+    let Browse {
+        mut filtering,
+        mut kind,
+        mut order,
+        mut set,
+        mut search,
+        ..
+    } = use_hook(|| try_consume_context::<Browse>().unwrap_or_else(Browse::new));
 
     let tagged = |card: &SessionCard, tag: &str| card.tags.iter().any(|t| t == tag);
     let listed: Vec<(usize, &SessionCard)> = sessions
@@ -327,7 +354,11 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
     let opening = away.is_some_and(|device| device.opening);
     let status = away.map(|device| format!("{} · {}", device.name, if offline { "Offline" } else { "Available" }));
     let target = card.device.clone();
+    let selected = try_use_context::<Browse>().map(|browse| browse.selected);
+    let restore = selected.is_some_and(|selected| *selected.peek() == card.path);
+    let path = card.path.clone();
     let current = others.and_then(|other| other.list.read().current.clone());
+    let resume = try_use_context::<crate::ReturnToSong>();
     let here = away.is_some_and(|device| {
         current
             .as_ref()
@@ -343,9 +374,18 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
     rsx! {
         div { class: "ss-entry", "data-offline": "{offline}",
         button { class: "ss-row", "data-home-session": "{card.title}", disabled: opening,
+            onmounted: move |event| async move {
+                if restore {
+                    let _ = event.data().scroll_to(ScrollBehavior::Instant).await;
+                }
+            },
             onclick: move |_| {
+                if !offline && let Some(mut selected) = selected {
+                    selected.set(path.clone());
+                }
                 match (&target, others) {
                     (Some(_), _) if offline => details.set(true),
+                    (Some(_), _) if here => { if let Some(back) = resume { back.0.call(()); } },
                     (Some(device), Some(other)) => other.open.call(device.clone()),
                     (None, _) => on_press.call(Press::Session(at)),
                     _ => {}
@@ -390,7 +430,7 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
                 span { class: "ss-t2 ss-r", "{saved}" }
             }
         }
-        if !card.copies.is_empty() || phone {
+        if !card.copies.is_empty() || phone || card.device.is_some() {
             button { class: "ss-more", aria_label: "Options for {card.title}", onclick: move |_| details.toggle(), Icon { name: I::More, size: 20 } }
         }
         if let Some(status) = status {
@@ -409,6 +449,9 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
         }
         if let Some(other) = others {
             if details() {
+                if let Some(device) = card.device.clone().filter(|d| d.online) {
+                    button { class: "ss-choice", onclick: move |_| other.copy.call(device.clone()), "Open a copy" }
+                }
                 for copy in card.copies {
                     {let label = copy.name.clone(); rsx! {
                     button { class: "ss-choice", disabled: !copy.online, onclick: move |_| other.open.call(copy.clone()), "Open on {label}" } } }
@@ -416,6 +459,9 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
             }
             if here {
                 div { class: "ss-actions",
+                    if let Some(back) = resume {
+                        button { onclick: move |_| back.0.call(()), "Return to song" }
+                    }
                     button { onclick: move |_| other.pause.call(()), "Pause" }
                     button { onclick: move |_| other.leave.call(()), "Leave" }
                 }
@@ -450,12 +496,14 @@ fn Destination(
     };
     rsx! {
         div { class: "ss-destination",
+            if create_here || places.len() > 1 {
             label { "New session on"
                 select { value: "{key}", onchange: move |event| key.set(event.value()),
                     if create_here { option { value: "", "This device" } }
-                    for (id, label) in places { option { value: "{id}", "{label}" } }
+                    for (id, label) in &places { option { value: "{id}", "{label}" } }
                 }
             }
+            } else if let Some((_, computer)) = places.first() { span { "New session on {computer}" } }
             if !key().is_empty() {
                 input { aria_label: "Name", placeholder: "Untitled", maxlength: 80, value: "{name}", oninput: move |event| name.set(event.value()) }
                 input { aria_label: "Tempo", inputmode: "decimal", value: "{tempo}", oninput: move |event| tempo.set(event.value()) }

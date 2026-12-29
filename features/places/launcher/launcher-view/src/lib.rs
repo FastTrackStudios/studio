@@ -72,6 +72,9 @@ use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
 pub use pages::fixture_test::{FixturePicker, FixtureTester};
 pub use pages::home::AlsoOnHome;
 
+#[derive(Clone, Copy)]
+struct ReturnToSong(Callback<()>);
+
 /// Devices that offer sessions to this launcher. The host handles the connection.
 #[derive(Clone, Copy)]
 pub struct OtherSessions {
@@ -80,6 +83,7 @@ pub struct OtherSessions {
     pub settings: Callback<(), Element>,
     pub set: &'static str,
     pub open: Callback<launcher_model::OnDevice>,
+    pub copy: Callback<launcher_model::OnDevice>,
     pub new: Callback<(String, String, f64)>,
     pub leave: Callback<()>,
     pub pause: Callback<()>,
@@ -255,6 +259,16 @@ pub fn LauncherPage(
     without: Vec<Tab>,
 ) -> Element {
     let others = try_use_context::<OtherSessions>();
+    use_context_provider(pages::sessions::Browse::new);
+    use_context_provider(|| {
+        ReturnToSong(Callback::new(move |()| {
+            if let Some(other) = others {
+                let here = at.peek().clone();
+                let set = Opened::Setlist(SetlistId(other.set.to_owned()));
+                on_does.call(Does::Go(Where::at(here.place).within(here.app).push(set).show_tab(Tab::Session)));
+            }
+        }))
+    });
     let on_press = EventHandler::new(move |press: Press| {
         if let Some(other) = others
             && matches!(press, Press::Back)
