@@ -425,14 +425,14 @@ fn a_past_render_is_named_by_its_first_file_and_its_loudness() {
 fn the_setup_page_offers_each_choice() {
     let html = drawn(Page::Setup, None, 0);
     for choice in [
-        "Master mix",
-        "Stems (each track)",
-        "Tracks alone (before their folder)",
-        "Each region",
-        "24-bit PCM",
-        "48 kHz",
-        "Mono",
-        "−14 LUFS, −1 dBTP",
+        "Source-Master mix",
+        "Source-Stems (each track)",
+        "Source-Tracks alone (before their folder)",
+        "Bounds-Each region",
+        "Depth-24-bit PCM",
+        "Rate-48 kHz",
+        "Channels-Mono",
+        "Level-−14 LUFS, −1 dBTP",
     ] {
         assert!(html.contains(&format!("data-choice=\"{choice}\"")), "{choice}");
     }
@@ -544,9 +544,9 @@ fn a_bounce_says_it_is_the_whole_song_where_the_bounds_are_chosen() {
         dioxus_ssr::render(&dom)
     }
     let master = setup_of(Heard::Master);
-    assert!(master.contains("data-choice=\"Time selection\"") && !master.contains("Entire song, always"));
+    assert!(master.contains("data-choice=\"Bounds-Time selection\"") && !master.contains("Entire song, always"));
     let bounce = setup_of(Heard::MixAndBuses);
-    assert!(!bounce.contains("data-choice=\"Time selection\"") && bounce.contains("Entire song, always"));
+    assert!(!bounce.contains("data-choice=\"Bounds-Time selection\"") && bounce.contains("Entire song, always"));
 }
 
 #[test]
