@@ -8522,9 +8522,10 @@ pub fn input_action(sent: input_select::Sent) -> Action {
 /// The arrangement with no dock around it (Home's Session tab): `tcp`
 /// is the track panel's width, the look's own when `None`. On a
 /// `phone`'s page the window's toolbars, the pointer's line and the key's
-/// lane leave their room to the tracks.
+/// lane leave their room to the tracks, whose rows are for fingers; with
+/// `only_tracks` the panel is all there is, as wide as the page.
 #[component]
-pub fn ArrangementHere(tcp: Option<f32>, #[props(default)] phone: bool) -> Element {
+pub fn ArrangementHere(tcp: Option<f32>, #[props(default)] phone: bool, #[props(default)] only_tracks: bool) -> Element {
     let screen: Screen = use_context();
     // Its knobs where the envelopes, or this hand, have them.
     let tracks_alone = use_memo(|| None);
@@ -8651,6 +8652,8 @@ pub fn ArrangementHere(tcp: Option<f32>, #[props(default)] phone: bool) -> Eleme
             },
             add_effect: desk.then_some(add_effect),
             track_panel_width: tcp,
+            finger_rows: phone,
+            only_tracks,
             // The window's title bar carries its commands (`WindowButtons`);
             // the toolbars are the window's (`toolbars.rs`).
             toolbar: false,

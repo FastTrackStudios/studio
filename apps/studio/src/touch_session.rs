@@ -253,6 +253,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let across = width as f32;
     let slots = Slots {
         arrange: Some(rsx! { crate::touch_arrange::Arrange {} }),
+        tracks: Some(rsx! { crate::touch_arrange::Tracks {} }),
         chart: Some(rsx! {
             div { "data-home-chart": "live", style: "position:absolute; inset:0; overflow-y:auto;",
                 crate::screen::ChartSheet { width: across, height: None, stand: false, bare: true }

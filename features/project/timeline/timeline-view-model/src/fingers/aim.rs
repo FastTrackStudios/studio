@@ -86,18 +86,67 @@ fn body(geometry: &Geometry, item: &Anchor, at: Point) -> Point {
         .unwrap_or(at)
 }
 
+/// The knobs of the track panel's row: turned by a drag, never by a tap.
+const KNOBS: [&str; 2] = ["tcp-row@volume", "tcp-row@pan"];
+
+/// The track panel's row at `at`, and which of its parts are there.
+fn on_row(geometry: &Geometry, at: Point) -> Option<(&Anchor, Vec<&Anchor>)> {
+    let under = geometry.at(at);
+    let row = under.iter().find(|anchor| anchor.kind == "tcp-row").copied()?;
+    let parts = under.into_iter().filter(|part| part.kind.starts_with("tcp-row@")).collect();
+    Some((row, parts))
+}
+
+/// Where a finger at `at` takes hold of a knob of the track panel's row:
+/// where it is, when it's on one.
+#[must_use]
+pub fn knob(geometry: &Geometry, at: Point) -> Option<Point> {
+    let (_, parts) = on_row(geometry, at)?;
+    parts.iter().any(|part| KNOBS.contains(&&*part.kind)).then_some(at)
+}
+
+/// How a row of the track panel is taken, to drag its track.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Grip {
+    /// Where a mouse would press: on its name.
+    pub on: Point,
+    /// The row's left edge. How far across the panel a drag is says how deep
+    /// in folders the track lands: from here, straight up and down puts it
+    /// in none it wasn't dropped into.
+    pub left: f64,
+}
+
+/// How a mouse would take the row a finger at `at` is on, whatever button
+/// the finger is over.
+#[must_use]
+pub fn grip(geometry: &Geometry, at: Point) -> Option<Grip> {
+    let (row, _) = on_row(geometry, at)?;
+    let name = geometry.children(&row.id).find(|part| part.kind == "tcp-row@name")?;
+    Some(Grip {
+        on: centre(name.rect),
+        left: row.rect.x,
+    })
+}
+
 /// The button of the track panel's row a finger at `at` means: the one
 /// under it, else the nearest in the row a finger reaches. Where it is
-/// itself, when there's none.
+/// itself, when there's none; on the number, which only drags, the row's
+/// name. None on a knob: a tap turns nothing.
 #[must_use]
-pub fn control(geometry: &Geometry, at: Point) -> Point {
-    let Some(row) = geometry.at(at).into_iter().find(|anchor| anchor.kind == "tcp-row") else {
-        return at;
+pub fn control(geometry: &Geometry, at: Point) -> Option<Point> {
+    let Some((row, parts)) = on_row(geometry, at) else {
+        return Some(at);
     };
+    if parts.iter().any(|part| KNOBS.contains(&&*part.kind)) {
+        return None;
+    }
+    if parts.iter().any(|part| part.kind == "tcp-row@number") {
+        return Some(grip(geometry, at).map_or(at, |grip| grip.on));
+    }
     let nearest = geometry
         .children(&row.id)
         // What's only to be dragged isn't what a tap means.
-        .filter(|part| part.kind.starts_with("tcp-row@") && !matches!(&*part.kind, "tcp-row@volume" | "tcp-row@pan"))
+        .filter(|part| part.kind.starts_with("tcp-row@") && part.kind != "tcp-row@number" && !KNOBS.contains(&&*part.kind))
         .map(|part| {
             let (across, down) = beside(part.rect, at);
             (part, across.hypot(down))
@@ -105,7 +154,7 @@ pub fn control(geometry: &Geometry, at: Point) -> Point {
         .filter(|(_, far)| *far <= REACH)
         // Under a finger that's on two, the smaller: a button on the name.
         .min_by(|(a, near), (b, nearer)| near.total_cmp(nearer).then((a.rect.w * a.rect.h).total_cmp(&(b.rect.w * b.rect.h))));
-    nearest.map_or(at, |(part, far)| if far == 0.0 { at } else { centre(part.rect) })
+    Some(nearest.map_or(at, |(part, far)| if far == 0.0 { at } else { centre(part.rect) }))
 }
 
 /// The time a finger at `at` means, seconds: on the sections and markers
@@ -175,6 +224,7 @@ mod tests {
                 row("mute", rect(-60.0, 130.0, 20.0, 18.0)),
                 row("solo", rect(-34.0, 130.0, 20.0, 18.0)),
                 row("volume", rect(-100.0, 130.0, 20.0, 20.0)),
+                row("number", rect(-110.0, 104.0, 10.0, 20.0)),
             ],
             axes: vec![Axis {
                 along: Along::X,
@@ -216,11 +266,33 @@ mod tests {
     #[test]
     fn a_tap_between_two_buttons_presses_the_nearer_and_one_on_the_name_the_name() {
         let lanes = lanes();
-        assert_eq!(control(&lanes, p(-36.0, 152.0)), p(-24.0, 139.0), "solo");
-        assert_eq!(control(&lanes, p(-55.0, 156.0)), p(-50.0, 139.0), "mute");
-        assert_eq!(control(&lanes, p(-50.0, 110.0)), p(-50.0, 110.0), "the name, where it was touched");
-        assert_eq!(control(&lanes, p(-90.0, 158.0)), p(-90.0, 158.0), "a knob isn't tapped");
-        assert_eq!(control(&lanes, p(200.0, 130.0)), p(200.0, 130.0), "off the panel");
+        assert_eq!(control(&lanes, p(-36.0, 152.0)), Some(p(-24.0, 139.0)), "solo");
+        assert_eq!(control(&lanes, p(-55.0, 156.0)), Some(p(-50.0, 139.0)), "mute");
+        assert_eq!(control(&lanes, p(-50.0, 110.0)), Some(p(-50.0, 110.0)), "the name, where it was touched");
+        assert_eq!(control(&lanes, p(-90.0, 158.0)), Some(p(-90.0, 158.0)), "beside a knob, not the knob");
+        assert_eq!(control(&lanes, p(200.0, 130.0)), Some(p(200.0, 130.0)), "off the panel");
+    }
+
+    #[test]
+    fn a_tap_on_a_knob_means_nothing_and_one_on_the_number_the_track() {
+        let lanes = lanes();
+        assert_eq!(control(&lanes, p(-90.0, 140.0)), None);
+        assert_eq!(control(&lanes, p(-105.0, 110.0)), Some(p(-55.0, 114.0)), "its name");
+    }
+
+    #[test]
+    fn a_finger_holds_a_knob_only_on_it_and_a_row_by_its_name() {
+        let lanes = lanes();
+        assert_eq!(knob(&lanes, p(-90.0, 140.0)), Some(p(-90.0, 140.0)));
+        assert_eq!(knob(&lanes, p(-50.0, 139.0)), None, "mute");
+        assert_eq!(knob(&lanes, p(200.0, 130.0)), None, "off the panel");
+        let by_name = Some(Grip {
+            on: p(-55.0, 114.0),
+            left: -110.0,
+        });
+        assert_eq!(grip(&lanes, p(-50.0, 139.0)), by_name, "from mute");
+        assert_eq!(grip(&lanes, p(-105.0, 158.0)), by_name, "from beside everything");
+        assert_eq!(grip(&lanes, p(-50.0, 300.0)), None, "no row there");
     }
 
     #[test]

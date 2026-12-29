@@ -17,6 +17,7 @@ use timeline_view_model::fingers::{Fingers, Fling, REST_MS, Said, TWICE_MS, aim}
 use timeline_view_model::tools::SceneRef;
 use tool::{Button, Geometry, Held, Point};
 
+use crate::arrangement_menu::Menu;
 use crate::arrangement_view::Pointing;
 use crate::prelude::*;
 
@@ -50,6 +51,8 @@ pub(crate) struct Does {
     pub playhead: ReadSignal<f32>,
     /// The playhead isn't followed any more.
     pub away: Callback<()>,
+    /// The menu a press opens.
+    pub menu: Signal<Option<Menu>>,
 }
 
 /// The fingers on one arrangement, kept from render to render.
@@ -67,6 +70,9 @@ struct Kept {
     /// From the finger to the place it holds, pixels: an edge is held by the
     /// edge, wherever beside it the finger came down.
     beside: Cell<(f64, f64)>,
+    /// The furthest left it goes, in the window: a track's drag stays on
+    /// the panel.
+    least: Cell<f64>,
     /// The view before two taps brought an item near, and as they left it.
     near: Cell<Option<(Seen, Seen)>>,
     /// The tap that waits to be sure it's only one.
@@ -139,16 +145,20 @@ impl Hand {
         self.act(said);
     }
 
-    /// Where a mouse would press for what's selected under `at`.
+    /// Where a mouse would press for what a finger at `at` can hold: what's
+    /// selected in the lanes, a knob in the track panel.
     fn held(&self, at: Point) -> Option<Point> {
         let does = self.doing()?;
+        let on = (does.lanes_at)(at.x, at.y)?;
+        if on.x < 0.0 {
+            return aim::knob(&(does.geometry)()?, on);
+        }
         // Nothing selected, nothing to look for: the geometry isn't asked
         // (read at a new zoom, it's worked out again).
-        if does.scene.borrow().timeline.presence.items.is_empty() {
+        if on.y < 0.0 || does.scene.borrow().timeline.presence.items.is_empty() {
             return None;
         }
-        let (on, geometry) = ((does.lanes_at)(at.x, at.y)?, (does.geometry)()?);
-        aim::held(&geometry, on).filter(|_| on.x >= 0.0 && on.y >= 0.0)
+        aim::held(&(does.geometry)()?, on)
     }
 
     fn act(&self, said: Said) {
@@ -164,7 +174,7 @@ impl Hand {
                 });
             }
             Said::Scrolled(by) => {
-                self.0.left.set(self.0.left.get() || by.x != 0.0);
+                self.0.left.set(self.0.left.get() || (by.x != 0.0 && does.room.has_lanes()));
                 see(&does, |seen| seen.scrolled(by, &does.room));
             }
             Said::Flung(speed) => self.fly(speed),
@@ -177,7 +187,8 @@ impl Hand {
                 };
                 let (from, to) = (inside(from), inside(to));
                 see(&does, |seen| seen.pinched((across, down), (from, to), &does.room));
-                self.0.left.set(self.0.left.get() || !shows_playhead(&does, seen(&does)));
+                let away = does.room.has_lanes() && !shows_playhead(&does, seen(&does));
+                self.0.left.set(self.0.left.get() || away);
             }
             Said::Took(at) => self.take(&does, at),
             Said::Moved(at) => {
@@ -198,17 +209,34 @@ impl Hand {
 
     fn holding(&self, at: Point) -> (f64, f64) {
         let (x, y) = self.0.beside.get();
-        (at.x + x, at.y + y)
+        ((at.x + x).max(self.0.least.get()), at.y + y)
     }
 
     /// What's under the finger pressed as a mouse would press it.
     fn take(&self, does: &Does, at: Point) {
-        let beside = self.held(at).and_then(|place| {
-            let on = (does.lanes_at)(at.x, at.y)?;
-            Some((place.x - on.x, place.y - on.y))
-        });
-        self.0.beside.set(beside.unwrap_or_default());
-        (does.pointing.press)(self.holding(at), Held::default(), Button::Left);
+        let on = (does.lanes_at)(at.x, at.y).unwrap_or(at);
+        // A track by its name, wherever on its row the finger is; its depth
+        // in folders by how far to the right the finger goes from there.
+        let row = (does.geometry)().and_then(|geometry| aim::grip(&geometry, on));
+        let (press, beside, least) = match (self.held(at), row) {
+            (Some(place), _) => {
+                let beside = (place.x - on.x, place.y - on.y);
+                (beside, beside, f64::NEG_INFINITY)
+            }
+            (None, Some(row)) => {
+                let left = row.left + 1.0 - on.x;
+                ((row.on.x - on.x, row.on.y - on.y), (left, 0.0), at.x + left)
+            }
+            (None, None) => ((0.0, 0.0), (0.0, 0.0), f64::NEG_INFINITY),
+        };
+        self.0.beside.set(beside);
+        self.0.least.set(least);
+        (does.pointing.press)((at.x + press.0, at.y + press.1), Held::default(), Button::Left);
+        // The menu the rest opened: a finger that goes on drags instead.
+        let mut menu = does.menu;
+        if menu.peek().is_some() {
+            menu.set(None);
+        }
     }
 
     fn tap(&self, does: &Does, at: Point) {
@@ -216,10 +244,11 @@ impl Hand {
         let Some(geometry) = (does.geometry)() else { return };
         // The track panel's buttons: pressed and let go.
         if on.x < 0.0 {
-            let meant = aim::control(&geometry, on);
+            let Some(meant) = aim::control(&geometry, on) else { return };
             let place = (at.x + meant.x - on.x, at.y + meant.y - on.y);
             (does.pointing.press)(place, Held::default(), Button::Left);
             (does.pointing.release)(place, Held::default());
+            menu_by_finger(does);
             return;
         }
         let seconds = aim::time(&geometry, on, |at| (does.snapped)(at));
@@ -351,6 +380,17 @@ fn rest(does: &Does, at: Point) {
     }
     (does.pointing.press)((at.x, at.y), Held::default(), Button::Right);
     (does.pointing.release)((at.x, at.y), Held::default());
+    menu_by_finger(does);
+}
+
+/// The menu a finger's press opened, if it opened one, with rows as tall as
+/// a finger needs.
+fn menu_by_finger(does: &Does) {
+    let mut menu = does.menu;
+    let open = *menu.peek();
+    if let Some(open) = open.filter(|open| !open.finger) {
+        menu.set(Some(Menu { finger: true, ..open }));
+    }
 }
 
 /// How far across the lanes the playhead goes before the page turns, and

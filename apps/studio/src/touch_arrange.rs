@@ -1,6 +1,6 @@
-//! The desktop's arrangement on a phone's page: the same view over the same
-//! session, and over its lanes the two buttons a thumb has for where it
-//! looks.
+//! The desktop's arrangement on a phone's pages: the same view over the same
+//! session. With its lanes ([`Arrange`]), and over them the two buttons a
+//! thumb has for where it looks; or its track panel alone ([`Tracks`]).
 
 use dioxus::prelude::*;
 use timeline::TimelineAction;
@@ -55,6 +55,15 @@ pub fn Arrange() -> Element {
                 }
             }
         }
+    }
+}
+
+/// The arrangement's track panel by finger, across the whole page: its rows,
+/// folders and controls, with no lanes beside them.
+#[component]
+pub fn Tracks() -> Element {
+    rsx! {
+        ArrangementHere { phone: true, only_tracks: true }
     }
 }
 

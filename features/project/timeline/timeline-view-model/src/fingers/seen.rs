@@ -23,7 +23,8 @@ pub struct Seen {
 /// What there is to see and the room to see it in.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Room {
-    /// The lanes' box, pixels.
+    /// The lanes' box, pixels. No width: only the tracks are seen, and
+    /// nothing moves across or zooms.
     pub width: f64,
     pub height: f64,
     /// Where the song ends, seconds.
@@ -39,6 +40,12 @@ impl Room {
     #[must_use]
     pub fn whole(&self) -> f64 {
         (self.width / (self.end.max(1.0) * 1.04)).clamp(timeline::MIN_ZOOM, NEAREST)
+    }
+
+    /// Whether there are lanes, and not the tracks alone.
+    #[must_use]
+    pub fn has_lanes(&self) -> bool {
+        self.width > 0.0
     }
 
     /// `seen` where there's something to see: nothing before the start or
@@ -74,16 +81,20 @@ impl Seen {
             ..self
         });
         Seen {
-            across: if by.x == 0.0 { self.across } else { kept.across },
+            across: if by.x == 0.0 || !room.has_lanes() { self.across } else { kept.across },
             down: if by.y == 0.0 { self.down } else { kept.down },
             ..self
         }
     }
 
     /// Zoomed `by` (the time, the rows) with what was under `from` under
-    /// `to`: both from the lanes' corner, pixels.
+    /// `to`: both from the lanes' corner, pixels. With the tracks alone two
+    /// fingers scroll, and the lanes elsewhere keep their zoom.
     #[must_use]
     pub fn pinched(self, by: (f64, f64), (from, to): (Point, Point), room: &Room) -> Seen {
+        if !room.has_lanes() {
+            return self.scrolled(Point { x: 0.0, y: to.y - from.y }, room);
+        }
         let zoom = if by.0 == 1.0 { self.zoom } else { room.zoomed(self.zoom * by.0) };
         let rows = if by.1 == 1.0 { self.rows } else { room.tallened(self.rows * by.1) };
         room.keep(Seen {
@@ -98,6 +109,9 @@ impl Seen {
     /// as the lanes nearly, its row half their height, in the middle.
     #[must_use]
     pub fn framing(self, item: Rect, room: &Room) -> Seen {
+        if !room.has_lanes() {
+            return self;
+        }
         let zoom = room.zoomed(self.zoom * room.width * FRAMED.0 / item.w.max(1.0));
         let taller = (room.height * FRAMED.1 / item.h.max(1.0)).max(1.0);
         let rows = room.tallened(self.rows * taller).max(self.rows);
@@ -113,6 +127,9 @@ impl Seen {
     /// The whole song, its rows as they are.
     #[must_use]
     pub fn whole(self, room: &Room) -> Seen {
+        if !room.has_lanes() {
+            return self;
+        }
         Seen {
             zoom: room.whole(),
             across: 0.0,
@@ -261,6 +278,24 @@ mod tests {
             let seen = SEEN.towards(to, part);
             assert!((second * seen.zoom - seen.across - 150.0).abs() < 1e-6, "{part}: {seen:?}");
         }
+    }
+
+    #[test]
+    fn with_the_tracks_alone_only_the_rows_scroll() {
+        let tracks = Room { width: 0.0, ..ROOM };
+        let on = SEEN.scrolled(p(-30.0, -20.0), &tracks);
+        assert_eq!(on, Seen { down: 420.0, ..SEEN });
+        let at = |y: f64| p(100.0, y);
+        assert_eq!(SEEN.pinched((2.0, 1.0), (at(200.0), at(200.0)), &tracks), SEEN);
+        assert_eq!(SEEN.pinched((1.0, 2.0), (at(200.0), at(170.0)), &tracks), Seen { down: 430.0, ..SEEN });
+        assert_eq!(SEEN.whole(&tracks), SEEN);
+        let item = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 80.0,
+            h: 56.0,
+        };
+        assert_eq!(SEEN.framing(item, &tracks), SEEN);
     }
 
     #[test]

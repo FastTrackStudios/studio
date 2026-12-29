@@ -17,7 +17,7 @@
 use std::{cell::Cell, collections::HashMap, rc::Rc};
 
 use crate::prelude::*;
-use crate::tcp::{EmptyPanel, EnvcpRow, TrackRow, panel_width};
+use crate::tcp::{EmptyPanel, EnvcpRow, RowsFor, TrackRow, panel_width};
 use crate::toolbars::{ModeDropdown, ModeOption, RightToolbar, ToolbarAction, TopToolbar};
 use ::theme::pages::Values;
 use ::theme::{current::use_look, look::Look};
@@ -150,10 +150,13 @@ pub enum ArrangeRowKind {
 /// column**, extended from "same pitch" to "same plan": both sides walk
 /// this list, so an envelope lane's envcp row is exactly as tall as the
 /// lane it controls, the way REAPER ties `envcp` height to the lane.
+///
+/// No track is shorter than `least`, whatever its own height or the rows'
+/// zoom.
 pub fn plan_rows(
     tracks: &[Track],
     lanes: &HashMap<String, Vec<EnvelopeLaneView>>,
-    (row_h, rows): (f32, f32),
+    (row_h, rows, least): (f32, f32, f32),
     takes: &HashMap<String, usize>,
 ) -> Vec<(ArrangeRowKind, f32, f32)> {
     let mut out = Vec::new();
@@ -163,7 +166,7 @@ pub fn plan_rows(
         // (old Studio's lane stack: the view model's `lane_stack`).
         let count = takes.get(&track.guid).copied().unwrap_or(0);
         // Its own height (saved with the song) times the rows' zoom, or the look's.
-        let own = track.height.map_or(row_h, |height| height as f32 * rows);
+        let own = track.height.map_or(row_h, |height| height as f32 * rows).max(least);
         let row_h = own * (1.0 + timeline_view_model::drag::TAKE_LANE_SHARE as f32 * count as f32);
         out.push((ArrangeRowKind::Track(i), top, row_h));
         top += row_h + 1.0;
@@ -471,6 +474,14 @@ pub fn ArrangementView(
     /// mouse would.
     #[props(default)]
     pointer: Option<crate::AgentPointer>,
+    /// The track panel's rows are for fingers (a phone's): drawn by, and
+    /// pressed where, the look's `tcp.finger` says instead of `tcp.row`.
+    #[props(default)]
+    finger_rows: bool,
+    /// Only the track panel, as wide as the view: no lanes beside it, no
+    /// ruler and no bands over it.
+    #[props(default)]
+    only_tracks: bool,
 ) -> Element {
     // The tool bar's row, when the view draws one.
     let header_h = if toolbar || top_bar.is_some() { HEADER_H } else { 0.0 };
@@ -482,8 +493,9 @@ pub fn ArrangementView(
     let follow_ink = if follow_automation { "#ffffff" } else { "#969eab" };
     let look = use_look();
     use_context_provider(painted::PageCache::default);
-    let full_w = panel_width(&look);
-    let row_w = track_panel_width.map_or(full_w, |width| width.clamp(40.0, full_w));
+    let rows_for = if finger_rows { RowsFor::Fingers } else { RowsFor::Mouse };
+    // The ruler over the lanes, when there are lanes.
+    let ruler_h = if only_tracks { 0.0 } else { RULER_H };
     // A track's name being typed: this window's only, never sent.
     let menu = use_signal(|| None::<crate::arrangement_menu::Menu>);
     let over = try_use_context::<components::Over>();
@@ -634,7 +646,11 @@ pub fn ArrangementView(
     // stacked small where they meet. The chords are the chart track's to
     // show, not the ruler's.
     let rows = timeline_lanes::bands::ONE_ROW as f32;
-    let band_count = if bands_open { bands(key_and_chords) } else { rows };
+    let band_count = match (only_tracks, bands_open) {
+        (true, _) => 0.0,
+        (false, true) => bands(key_and_chords),
+        (false, false) => rows,
+    };
     // The rows' zoom the panel's bounds and the geometry are laid out at
     // (this render's), and the one moved to since. The canvas's lanes are
     // laid out once at the look's height, and its camera carries the rows'
@@ -880,7 +896,12 @@ pub fn ArrangementView(
                     let mut menu = menu;
                     let mut curve_menu = curve_menu;
                     curve_menu.set(Default::default());
-                    menu.set(Some(crate::arrangement_menu::Menu { target, at, rename }));
+                    menu.set(Some(crate::arrangement_menu::Menu {
+                        target,
+                        at,
+                        rename,
+                        finger: false,
+                    }));
                 }
                 timeline_view_model::tools::Act::MarkDraft(_) | timeline_view_model::tools::Act::Draft(_) => {}
                 timeline_view_model::tools::Act::RowsTo(to) => zoom_rows.call((1.0, Some(f64::from(to)))),
@@ -1029,6 +1050,12 @@ pub fn ArrangementView(
     // Drawn at the box the dock gives, measured on mount — the same move
     // the mixer makes, for the same reason.
     let (w, h) = size.read().unwrap_or(UNMEASURED);
+    let full_w = panel_width(&look);
+    let row_w = if only_tracks {
+        w
+    } else {
+        track_panel_width.map_or(full_w, |width| width.clamp(40.0, full_w))
+    };
 
     // The TCP's spacer + row plan mirror `MainWindowPreview`'s "TCP |
     // arrangement" block exactly — one row list, two renderings, sharing
@@ -1116,9 +1143,18 @@ pub fn ArrangementView(
                 .collect();
         }
     }
-    let plan = plan_rows(&tracks, &env_lanes_snapshot, (row_h, view.rows as f32), &take_counts);
+    // With only the tracks to see, a row is never too low to press, however
+    // low the rows' zoom has it beside the lanes. The zoom itself stays.
+    let least = if only_tracks { rows_for.least_height(&look) } else { 0.0 };
+    let plan = plan_rows(&tracks, &env_lanes_snapshot, (row_h, view.rows as f32, least), &take_counts);
     // The canvas's rows, at the look's height: its camera scales them.
-    let base_plan = plan_rows(&tracks, &env_lanes_snapshot, (crate::tcp::row_height(&look), 1.0), &take_counts);
+    let least_laid = least / (view.rows as f32).max(f32::EPSILON);
+    let base_plan = plan_rows(
+        &tracks,
+        &env_lanes_snapshot,
+        (crate::tcp::row_height(&look), 1.0, least_laid),
+        &take_counts,
+    );
 
     // Where each ridden control's lane is, on the canvas's rows.
     let ride_rows: Vec<RideRow> = base_plan
@@ -1233,6 +1269,14 @@ pub fn ArrangementView(
         width: 0.0,
         height: 0.0,
     };
+    // The rows as drawn, for the line where dragged tracks would land: with
+    // no lanes the canvas has nowhere to draw it, and the panel does.
+    let drop_rows = only_tracks.then(|| crate::presence::Lanes {
+        rows: pointer_rows.clone(),
+        items: crate::presence::Shared::default(),
+        spans: crate::presence::Shared::default(),
+        ..presence_lanes.clone()
+    });
     // Other people, their pointers left out: what the selections leaf
     // reads, so a pointer moving redraws only the pointers.
     let no_one = use_signal(Vec::new);
@@ -1268,11 +1312,11 @@ pub fn ArrangementView(
         std::rc::Rc::new(move |client_x: f64, client_y: f64| {
             let ((left, top), (across, down)) = (origin.get(), scrolled.get());
             // Over the sticky track panel or ruler: not the lanes.
-            if client_x - left < f64::from(row_w) || client_y - top < f64::from(RULER_H + band_count * MARKER_BAND_H) {
+            if client_x - left < f64::from(row_w) || client_y - top < f64::from(ruler_h + band_count * MARKER_BAND_H) {
                 return None;
             }
             let x = client_x - left + across - f64::from(row_w);
-            let y = client_y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
+            let y = client_y - top + down - f64::from(ruler_h + band_count * MARKER_BAND_H);
             let at = gesture::pointer_at(x, y, f64::from(pixels_per_second), &rows);
             let lane = rows
                 .iter()
@@ -1311,7 +1355,7 @@ pub fn ArrangementView(
                 held.page_px = f64::from(h);
             }
             let (local_x, local_y) = (client_x - left, client_y - top);
-            let (panel, header) = (f64::from(row_w), f64::from(RULER_H + band_count * MARKER_BAND_H));
+            let (panel, header) = (f64::from(row_w), f64::from(ruler_h + band_count * MARKER_BAND_H));
             if local_x < 0.0 || local_y < 0.0 {
                 return None;
             }
@@ -1346,7 +1390,7 @@ pub fn ArrangementView(
         .iter()
         .map(|(_, top, rh)| top + rh)
         .fold(0.0f32, f32::max)
-        .max(h - RULER_H - band_count * MARKER_BAND_H);
+        .max(h - ruler_h - band_count * MARKER_BAND_H);
     // The lanes' canvas: what it paints, built again only when that
     // changes (an edit, a fold, new peaks, another look; never a scroll or
     // a zoom), and where the view is, which a scroll moves between renders.
@@ -1365,6 +1409,9 @@ pub fn ArrangementView(
     let rested = use_signal(|| 0u64);
     let _ = rested();
     let layout = use_hook(|| Rc::new(crate::builder::Layout::default()));
+    // The height a panel row's hit areas are laid out at: a finger's row's
+    // own, as it's drawn; a mouse's the look's at the rows' zoom.
+    let laid_h = move |height: f32| if finger_rows { height } else { row_h };
     // Each panel row's hit areas, by its track, with what they were laid
     // out from: laid out again only when its row changed.
     let row_targets_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(HashMap::<track::TrackId, RowTargets>::new())));
@@ -1417,6 +1464,7 @@ pub fn ArrangementView(
             folded: view.folded.clone(),
             renaming: renaming.read().as_ref().map(|typing| (typing.track, typing.typed.clone())),
             panel: row_w,
+            rows: rows_for,
             tracks: tracks.clone(),
             plan: base_plan.clone(),
             derived: derived.revision,
@@ -1424,7 +1472,7 @@ pub fn ArrangementView(
             waves: wave_version,
             bars: bar_starts.clone(),
             beats: ruler.beats_per_bar,
-            top: RULER_H + band_count * MARKER_BAND_H,
+            top: ruler_h + band_count * MARKER_BAND_H,
             takes: lane_bands.clone(),
             envelopes: env_lanes_snapshot.clone(),
             concert: view.concert,
@@ -1435,6 +1483,7 @@ pub fn ArrangementView(
             _ => {
                 let typed = renaming.peek().clone();
                 let heads = crate::canvas::Heads {
+                    rows: rows_for,
                     depths: &depths,
                     folded: &view.folded,
                     renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())),
@@ -1484,7 +1533,7 @@ pub fn ArrangementView(
                 lanes.panel = f64::from(row_w);
                 lanes.bar_beats = song_lanes::bar_beats(&project.tempo, &bar_starts);
                 lanes.bars = bar_starts;
-                (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
+                (lanes.ruler, lanes.top) = (f64::from(ruler_h), f64::from(ruler_h + band_count * MARKER_BAND_H));
                 // (The edit cursor and the time selection: the moving layer's.)
                 let typing = retyping.peek().clone();
                 let shown = crate::song_bands::song_bands(
@@ -1495,8 +1544,10 @@ pub fn ArrangementView(
                     (key_and_chords || !bands_open, key_and_chords && bands_open),
                     &lanes.bars,
                 );
-                (lanes.bands, lanes.marks, lanes.drops) =
-                    timeline_lanes::bands::bands(&look, &shown.shown(!bands_open), f64::from(RULER_H), f64::from(MARKER_BAND_H));
+                if !only_tracks {
+                    (lanes.bands, lanes.marks, lanes.drops) =
+                        timeline_lanes::bands::bands(&look, &shown.shown(!bands_open), f64::from(ruler_h), f64::from(MARKER_BAND_H));
+                }
 
                 let colour = |c: ::theme::look::Color| ::theme::pages::paint_of(c);
                 lanes.colours = arrangement_canvas::Colours {
@@ -1532,7 +1583,7 @@ pub fn ArrangementView(
     if !std::rc::Rc::ptr_eq(&lanes_signal.peek(), &lanes_now) {
         lanes_signal.set(lanes_now);
     }
-    let lanes_h = (h - header_h - RULER_H - band_count * MARKER_BAND_H).max(0.0);
+    let lanes_h = (h - header_h - ruler_h - band_count * MARKER_BAND_H).max(0.0);
     let rows_range = crate::zoom_sliders::rows_range(f64::from(lanes_h), f64::from(crate::tcp::row_height(&look)));
     rows_limits.set(rows_range);
     let aim_at = {
@@ -1545,7 +1596,7 @@ pub fn ArrangementView(
                 zoom,
                 top: down,
                 width: f64::from(arrange_w),
-                height: f64::from(lanes_h + RULER_H + band_count * MARKER_BAND_H),
+                height: f64::from(lanes_h + ruler_h + band_count * MARKER_BAND_H),
                 rows,
             });
         }
@@ -1571,7 +1622,7 @@ pub fn ArrangementView(
     }
     bounds.set((
         f64::from(arrange_w),
-        f64::from(lanes_h + RULER_H + band_count * MARKER_BAND_H),
+        f64::from(lanes_h + ruler_h + band_count * MARKER_BAND_H),
         f64::from((rows_total - lanes_h).max(0.0)),
     ));
     rows_room.set((f64::from(rows_total) / view.rows.max(f64::EPSILON), f64::from(lanes_h)));
@@ -1762,7 +1813,7 @@ pub fn ArrangementView(
                             let from = (
                                 tracks[*i].clone(),
                                 *i as u32,
-                                (row_w.to_bits(), row_h.to_bits()),
+                                (rows_for, row_w.to_bits(), laid_h(*height).to_bits()),
                                 depths[*i],
                                 view.is_folded(track),
                                 std::sync::Arc::as_ptr(&look) as usize,
@@ -1771,8 +1822,9 @@ pub fn ArrangementView(
                                 Some((was, targets)) if was == from => targets,
                                 _ => std::sync::Arc::new(crate::tcp::row_targets(
                                     &look,
+                                    rows_for,
                                     &tracks[*i],
-                                    (row_w, row_h),
+                                    (row_w, laid_h(*height)),
                                     depths[*i],
                                     tracks[*i].selected,
                                     view.is_folded(track),
@@ -1785,7 +1837,15 @@ pub fn ArrangementView(
                             tracks[*i].id,
                             *top,
                             *height,
-                            std::sync::Arc::new(crate::tcp::row_targets(&look, &tracks[*i], (row_w, row_h), 0, false, false)),
+                            std::sync::Arc::new(crate::tcp::row_targets(
+                                &look,
+                                rows_for,
+                                &tracks[*i],
+                                (row_w, laid_h(*height)),
+                                0,
+                                false,
+                                false,
+                            )),
                         )),
                     },
                     ArrangeRowKind::EnvelopeLane { .. } => None,
@@ -1814,8 +1874,9 @@ pub fn ArrangementView(
             .collect();
         // The bands under the ruler, and the tempo band's chips (each tempo
         // mark's tempo, its meter 30 px on), as the canvas draws them.
-        let band_top = -(RULER_H + band_count * MARKER_BAND_H) + RULER_H;
+        let band_top = -(ruler_h + band_count * MARKER_BAND_H) + ruler_h;
         let names: &[&'static str] = match (bands_open, key_and_chords) {
+            _ if only_tracks => &[],
             (false, _) => &["regions"],
             (true, true) => &["regions", "markers", "tempo", "key", "chords"],
             (true, false) => &["regions", "markers", "tempo"],
@@ -1931,7 +1992,7 @@ pub fn ArrangementView(
                 panel: (row_w, &panel_rows),
                 empty: (rows_total, (lanes_h + down_px - rows_total).max(MARKER_BAND_H)),
                 renaming,
-                ruler: (-(RULER_H + band_count * MARKER_BAND_H), RULER_H),
+                ruler: (-(ruler_h + band_count * MARKER_BAND_H), ruler_h),
                 bars: &bar_marks,
                 pixels_per_second,
                 size: (content_w, content_h),
@@ -2194,7 +2255,7 @@ pub fn ArrangementView(
         let track=draft.track;
         let rect=drawn_geometry().and_then(|g|g.get(&format!("tcp:{}@name",track.0)).map(|a|a.rect)).unwrap_or_default();
         let left=f64::from(row_w)+rect.x;
-        let top=f64::from(RULER_H + band_count * MARKER_BAND_H - down_px)+rect.y;
+        let top=f64::from(ruler_h + band_count * MARKER_BAND_H - down_px)+rect.y;
         let (width,height)=(rect.w.max(48.0),rect.h.max(18.0));
         let current=project.tracks.get(track).map(|t|t.name.clone()).unwrap_or_default();
         rsx!{
@@ -2223,7 +2284,7 @@ pub fn ArrangementView(
     let hold_at_edge = {
         let (edge_held, refeed, origin, bounds, scene) = (edge_held.clone(), refeed.clone(), origin.clone(), bounds.clone(), scene.clone());
         let (rows_anchor, rows_laid) = (rows_anchor.clone(), rows_laid.clone());
-        let header = f64::from(RULER_H + band_count * MARKER_BAND_H);
+        let header = f64::from(ruler_h + band_count * MARKER_BAND_H);
         use_callback(move |(at, keys): (At, ::tool::Held)| {
             let ((left, top), (width, height, _)) = (origin.get(), bounds.get());
             let lanes_left = left + f64::from(row_w);
@@ -2633,7 +2694,7 @@ pub fn ArrangementView(
                 if let Some(handler) = on_pointer {
                     let ((left, top), (across, down)) = (origin.get(), scrolled.get());
                     let x = client_x - left + across - f64::from(row_w);
-                    let y = client_y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
+                    let y = client_y - top + down - f64::from(ruler_h + band_count * MARKER_BAND_H);
                     // At the zoom and rows drawn now, which a scroll or a zoom
                     // moves ahead of the render the rows were laid out in.
                     let pps = scene.borrow().pixels_per_second;
@@ -2747,7 +2808,7 @@ pub fn ArrangementView(
         lanes_at: lanes_at.clone(),
         corner: {
             let origin = origin.clone();
-            let lanes_corner = (f64::from(row_w), f64::from(RULER_H + band_count * MARKER_BAND_H));
+            let lanes_corner = (f64::from(row_w), f64::from(ruler_h + band_count * MARKER_BAND_H));
             std::rc::Rc::new(move || (origin.get().0 + lanes_corner.0, origin.get().1 + lanes_corner.1))
         },
         room: timeline_view_model::fingers::seen::Room {
@@ -2765,6 +2826,7 @@ pub fn ArrangementView(
         playing,
         playhead: play_position,
         away: finger_leaves,
+        menu,
     });
     // An agent's pointer: placed in the window as the mouse would be (its
     // timeline terms through the geometry drawn now), then given to the
@@ -2788,7 +2850,7 @@ pub fn ArrangementView(
             scene.clone(),
             lanes_at.clone(),
         );
-        let lanes_corner = (f64::from(row_w), f64::from(RULER_H + band_count * MARKER_BAND_H));
+        let lanes_corner = (f64::from(row_w), f64::from(ruler_h + band_count * MARKER_BAND_H));
         let size = (f64::from(w), f64::from(h));
         // A tool armed by name (`arrangement.arm_tool`: a held `z`): a new
         // zoom hold, not yet dragged.
@@ -2969,7 +3031,7 @@ pub fn ArrangementView(
                         } else if key=="l" {run(Some(Edit::Timeline(timeline::TimelineAction::ShowLastTouched)));}
                         else {
                             let mut menu=menu;
-                            menu.set(Some(crate::arrangement_menu::Menu{target:timeline_view_model::tools::Target::Automation(selected_strip),at:tool::Point{x:0.,y:0.},rename:false}));
+                            menu.set(Some(crate::arrangement_menu::Menu{target:timeline_view_model::tools::Target::Automation(selected_strip),at:tool::Point{x:0.,y:0.},rename:false,finger:false}));
                         }
                         return;
                     }
@@ -2980,7 +3042,7 @@ pub fn ArrangementView(
                             evt.prevent_default();evt.stop_propagation();
                             let mut menu=menu;
                             curve_menu.set(Default::default());
-                            menu.set(Some(crate::arrangement_menu::Menu{target:timeline_view_model::tools::Target::Curve(id,presence.edit_cursor),at:tool::Point{x:0.,y:0.},rename:false}));
+                            menu.set(Some(crate::arrangement_menu::Menu{target:timeline_view_model::tools::Target::Curve(id,presence.edit_cursor),at:tool::Point{x:0.,y:0.},rename:false,finger:false}));
                             return;
                         }
                     }
@@ -2988,7 +3050,7 @@ pub fn ArrangementView(
                         use timeline_view_model::envelope;
                         let used = if key=="Enter" && let Some(&point)=set.ids.first() {
                             let mut menu=menu;
-                            menu.set(Some(crate::arrangement_menu::Menu{target:timeline_view_model::tools::Target::Point(set.envelope,point),at:tool::Point{x:0.,y:0.},rename:true}));
+                            menu.set(Some(crate::arrangement_menu::Menu{target:timeline_view_model::tools::Target::Point(set.envelope,point),at:tool::Point{x:0.,y:0.},rename:true,finger:false}));
                             true
                         } else if let Some(edit)=envelope::key(&project,set,&key,keys) {
                             run(Some(edit));
@@ -3206,17 +3268,17 @@ pub fn ArrangementView(
                     BelowTracks {
                         moved,
                         live: LiveView { scrolled: scrolled.clone(), rows_laid: rows_laid.clone(), rows_moved: rows_moved.clone() },
-                        header: RULER_H + band_count * MARKER_BAND_H,
+                        header: ruler_h + band_count * MARKER_BAND_H,
                         rows_end: plan.iter().map(|(_, top, rh)| top + rh).fold(0.0f32, f32::max),
                         height: h,
                         width: row_w,
                         {below}
                     }
                 }
-                if let Some(corner) = corner.clone() {
+                if let Some(corner) = corner.clone().filter(|_| !only_tracks) {
                     div {
                         "data-track-toolbar": "",
-                        style: "position:absolute; left:0; top:0; width:{row_w}px; height:{RULER_H + band_count * MARKER_BAND_H}px; z-index:6; display:flex; align-items:center; gap:4px; padding:0 6px; \
+                        style: "position:absolute; left:0; top:0; width:{row_w}px; height:{ruler_h + band_count * MARKER_BAND_H}px; z-index:6; display:flex; align-items:center; gap:4px; padding:0 6px; \
                                 box-sizing:border-box; background:{TOOLBAR_GROUND}; border-bottom:1px solid {TOOLBAR_SEAM}; border-right:1px solid {TOOLBAR_SEAM};",
                         {corner}
                     }
@@ -3244,7 +3306,7 @@ pub fn ArrangementView(
                     let top = match menu().map(|menu| menu.target) {
                         Some(Target::Track(_) | Target::Control(..) | Target::Automation(_) | Target::Point(..) | Target::Curve(..)) => -down as f32,
                         _ => 0.0,
-                    } + RULER_H + band_count * MARKER_BAND_H;
+                    } + ruler_h + band_count * MARKER_BAND_H;
                     (
                         (layer.0 + left, layer.1 + top),
                         window_room.map_or((w, h - header_h), |(w, h)| (w as f32, h as f32)),
@@ -3256,7 +3318,7 @@ pub fn ArrangementView(
                         crate::tcp::InputList {
                             track: strip.clone(),
                             left: layer.0 + (field.x + f64::from(row_w)) as f32,
-                            top: layer.1 + (field.y + field.h - scrolled.get().1) as f32 + RULER_H + band_count * MARKER_BAND_H,
+                            top: layer.1 + (field.y + field.h - scrolled.get().1) as f32 + ruler_h + band_count * MARKER_BAND_H,
                             width: field.w as f32,
                             window: window_room,
                             onchosen: move |()| {
@@ -3493,7 +3555,7 @@ pub fn ArrangementView(
                     div {
                         "data-lanes": "origin",
                         "data-geometry": "arrangement",
-                        style: "position:absolute; left:{row_w}px; top:{RULER_H + band_count * MARKER_BAND_H}px; width:{arrange_w}px; height:{lanes_h}px; pointer-events:none;",
+                        style: "position:absolute; left:{row_w}px; top:{ruler_h + band_count * MARKER_BAND_H}px; width:{arrange_w}px; height:{lanes_h}px; pointer-events:none;",
                     }
                     // Everyone's presence, this person's own included:
                     // selections, razor areas, edit cursors, what each is in
@@ -3540,8 +3602,18 @@ pub fn ArrangementView(
                             button { "data-quantise-close":"", onclick:move |_| settings.write().open=false, "×" }
                         }
                     }
+                    if let Some(rows) = drop_rows.clone() {
+                        DropLine {
+                            mine,
+                            moved,
+                            live: LiveView { scrolled: scrolled.clone(), rows_laid: rows_laid.clone(), rows_moved: rows_moved.clone() },
+                            me: me_now.clone(),
+                            lanes: rows,
+                            width: row_w,
+                        }
+                    }
                     // The cursor the tool under the pointer shows, over the lanes.
-                    LanesCursor { cursor: cursor_now, left: row_w, top: RULER_H + band_count * MARKER_BAND_H, width: arrange_w, height: lanes_h }
+                    LanesCursor { cursor: cursor_now, left: row_w, top: ruler_h + band_count * MARKER_BAND_H, width: arrange_w, height: lanes_h }
                     crate::presence::Pointers {
                         people: everyone,
                         // No items: a pointer is placed by rows alone,
@@ -3929,9 +4001,10 @@ fn as_drawn(
 const PUBLISH_REST_MS: u64 = 300;
 
 /// A panel row's hit areas, with what they were laid out from: its strip,
-/// index, height, depth, whether it's folded, and the look.
+/// index, whose rows they are with its width and height, depth, whether it's
+/// folded, and the look.
 type RowTargets = (
-    (Track, u32, (u32, u32), u32, bool, usize),
+    (Track, u32, (RowsFor, u32, u32), u32, bool, usize),
     std::sync::Arc<Vec<(String, kurbo::Rect)>>,
 );
 
@@ -3975,7 +4048,7 @@ pub fn lanes_for(
     let base_plan = plan_rows(
         &tracks,
         &env_lanes,
-        (crate::tcp::row_height(look), 1.0),
+        (crate::tcp::row_height(look), 1.0, 0.0),
         &take_lane_counts(project, &view),
     );
     let lane_bands: Vec<LaneBand> = timeline_view_model::lanes_shown(project, &view)
@@ -4012,6 +4085,7 @@ pub fn lanes_for(
     // The tempo map's own bars: every tempo and meter change taken.
     let bar_starts: Vec<f64> = song_lanes::bar_starts(&project.tempo, bars_to);
     let heads = crate::canvas::Heads {
+        rows: RowsFor::Mouse,
         depths: &depths,
         folded: &view.folded,
         renaming: None,
@@ -4332,6 +4406,7 @@ struct CanvasFrom {
     folded: Vec<track::TrackId>,
     renaming: Option<(track::TrackId, String)>,
     panel: f32,
+    rows: RowsFor,
     tracks: Vec<Track>,
     plan: Vec<(ArrangeRowKind, f32, f32)>,
     /// Which [`Derived`] the items and previews came from.
@@ -4384,6 +4459,35 @@ fn BelowTracks(moved: ReadSignal<u64>, live: LiveView, header: f32, rows_end: f3
                     display:{display}; align-items:center; justify-content:center; gap:6px; padding:0 8px;",
             {children}
         }
+    }
+}
+
+/// Where the tracks held would land, drawn over a panel with no lanes: the
+/// canvas's own line (`crate::presence`), in the panel. A leaf of its own,
+/// as the finger moves; it goes with the rows as they scroll (`moved`).
+#[component]
+fn DropLine(
+    mine: ReadSignal<Option<timeline::Gesture>>,
+    moved: ReadSignal<u64>,
+    live: LiveView,
+    me: timeline_view_model::people::Someone,
+    lanes: crate::presence::Lanes,
+    width: f32,
+) -> Element {
+    let look = use_look();
+    let _ = moved();
+    let gesture = mine().filter(|gesture| matches!(gesture, timeline::Gesture::Tracks { .. }));
+    if gesture.is_none() {
+        return rsx! {};
+    }
+    let me = timeline_view_model::people::Someone { gesture, ..me };
+    let shown = crate::presence::shown(&look, &lanes, &me);
+    let Some(over) = shown.into_iter().find(|shown| shown.kind == "drop").map(|shown| shown.over) else {
+        return rsx! {};
+    };
+    let drawn = painted::draw(&look, over.page, (width, over.height as f32), &over.values, "drop");
+    rsx! {
+        div { "data-drop-line": "", {picture(&drawn, 0.0, (over.top - live.scrolled.get().1) as f32)} }
     }
 }
 

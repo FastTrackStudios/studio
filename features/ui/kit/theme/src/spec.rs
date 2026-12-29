@@ -773,6 +773,9 @@ const TCP_TARGETS: &[&str] = &[
     "lanes",
 ];
 
+/// Where a track panel row for fingers is hit.
+const TCP_FINGER_TARGETS: &[&str] = &["number", "name", "folder", "arm", "volume", "fx", "mute", "solo"];
+
 /// What a track's lane binds.
 const LANE: &[&str] = &[
     "track.color",
@@ -848,6 +851,13 @@ pub const PARTS: &[Part] = &[
         TCP_ROW,
         TCP_TARGETS,
         &["steps", "icon", "meter"],
+    ),
+    drawn(
+        "tcp.finger",
+        "one track control panel row for fingers (a phone's), the track's height",
+        TCP_ROW,
+        TCP_FINGER_TARGETS,
+        &["steps", "meter"],
     ),
     drawn(
         "tcp.envelope",
