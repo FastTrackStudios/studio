@@ -118,7 +118,7 @@ impl Switch {
         match self {
             // What isn't automated gets a lane, armed where a hand on it is
             // written; none where no curve would play.
-            Switch::Show => control.envelope.is_some() || unwritten != Some(Unwritten::InChain),
+            Switch::Show => control.envelope.is_some() || !matches!(unwritten, Some(Unwritten::InChain | Unwritten::Locked)),
             Switch::Arm => control.armed || unwritten.is_none(),
             Switch::Bypass => control.envelope.is_some(),
             Switch::Clear => control.points > 0,

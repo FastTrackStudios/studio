@@ -63,6 +63,7 @@ pub fn envelope_rows(song: &ProjectState, address: Address, parameter: Option<&P
                 checked: false,
                 edit: toggle(song, address),
             }],
+            Some(Unwritten::Locked) => vec![Row::Dim("Unlock the fader to automate it".into())],
             Some(Unwritten::InChain) => vec![Row::Dim(PLAYS_AS_ONE.into())],
         };
     };
@@ -406,7 +407,7 @@ mod tests {
         assert_eq!(after.automation.envelopes().len(), 2);
     }
 
-    /// A width, a trim, a mute and a locked fader are only set by a hand:
+    /// A width, a trim and a mute are only set by a hand:
     /// their lane is shown to draw on, not armed, and the track's mode stays.
     #[test]
     fn a_control_whose_moves_are_not_written_only_gets_its_lane() {
@@ -417,12 +418,8 @@ mod tests {
             locked: true,
         };
         let locked = song.apply(&lock.into()).unwrap();
-        for (song, control) in [
-            (&song, Control::Width),
-            (&song, Control::Trim),
-            (&song, Control::Mute),
-            (&locked, Control::Fader),
-        ] {
+        assert!(matches!(&control_rows(&locked, VOX.into(), Control::Fader, None)[..], [Row::Dim(why)] if why.contains("Unlock")));
+        for (song, control) in [(&song, Control::Width), (&song, Control::Trim), (&song, Control::Mute)] {
             let rows = control_rows(song, VOX.into(), control, None);
             let [Row::Pick { label, edit, .. }] = &rows[..] else {
                 panic!("one row: {rows:?}")

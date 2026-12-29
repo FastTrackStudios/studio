@@ -399,7 +399,10 @@ impl ProjectState {
         // Played by notes, not mixed with.
         const INSTRUMENTS: [&str; 4] = ["drum-trigger", "synth", "sampler", "layers"];
         let set_only = |written: bool| (!written).then_some(Unwritten::SetOnly);
-        if self.mode_owner(address).is_none() || self.volume_locked(address) {
+        if self.volume_locked(address) {
+            return Some(Unwritten::Locked);
+        }
+        if self.mode_owner(address).is_none() {
             return Some(Unwritten::SetOnly);
         }
         let Holder::Slot(block) = address.holder else {
@@ -451,8 +454,10 @@ impl ProjectState {
 /// ([`ProjectState::unwritten`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Unwritten {
+    /// A volume lock also prevents creating a lane.
+    Locked,
     /// Moving it only sets it: a width, a trim, a mute, an effect's switch,
-    /// a fader that's locked. It can have a lane, its curve drawn by hand.
+    /// and similar controls. Their curves can be drawn by hand.
     SetOnly,
     /// Its effect is in a chain that plays as one, with layers, macros or a
     /// group: no curve moves a parameter in there.

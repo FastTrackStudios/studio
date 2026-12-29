@@ -477,7 +477,7 @@ pub fn reveal(project: &ProjectState, address: parameters::Address, unwritten: O
             envelope.visible = true;
             Some(AutomationAction::AddEnvelope { envelope })
         }
-        Some(Unwritten::InChain) => None,
+        Some(Unwritten::InChain | Unwritten::Locked) => None,
     }
 }
 

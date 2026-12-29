@@ -364,6 +364,8 @@ fn ControlLine(
             button { class: "c-name", title: "Go to its lane", onclick: move |_| on_go.call(()), "{control.name}" }
             if control.gone {
                 span { class: "gone", "not in the effect any more" }
+            } else if unwritten == Some(Unwritten::Locked) {
+                span { class: "why", "fader locked" }
             } else if unwritten == Some(Unwritten::InChain) {
                 span { class: "why", title: passes::PLAYS_AS_ONE, "its chain plays as one" }
             }

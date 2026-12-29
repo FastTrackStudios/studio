@@ -3945,7 +3945,10 @@ fn a_hand_is_written_on_faders_pans_and_knobs_only() {
             .into(),
         )
         .unwrap();
-    assert_eq!(locked.unwritten(&Address::new(Holder::Track(1), strip::VOLUME), None), set);
+    assert_eq!(
+        locked.unwritten(&Address::new(Holder::Track(1), strip::VOLUME), None),
+        Some(Unwritten::Locked)
+    );
 
     let threshold = Parameter::new("threshold", "Threshold", Unit::Decibels, -60.0, 0.0, 0.0);
     let lookahead = Parameter::new("lookahead", "Lookahead", Unit::Milliseconds, 0.0, 20.0, 0.0);
