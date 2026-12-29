@@ -355,6 +355,8 @@ pub struct Engine {
     /// What opening a session is doing right now (`loading`'s progress):
     /// what the splash, a window's in-place view and an agent read.
     pub loading: load_feed::Feed,
+    /// Gives back the memory a song left behind.
+    free_pages: Arc<parts::free_pages::FreePages>,
     /// The same store, as itself: what its reader holds.
     streamed: Arc<Traced<media_store::FileStore>>,
     /// The app's video, once registered ([`Engine::register_video`]): the
@@ -1236,6 +1238,17 @@ fn start_shared(
         config,
         live: true,
     });
+    let free_pages = parts::free_pages::FreePages::new(
+        {
+            let (busy, transport) = (mixdown.device_busy.clone(), transport.clone());
+            // Asked to play is as good as playing.
+            move || !transport.sent().playing && !transport.state().playing && !busy()
+        },
+        {
+            let feed = feed.clone();
+            move || feed.loading()
+        },
+    );
     let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
     let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
     let live_taps = Arc::new(taps::EngineTaps {
@@ -1348,6 +1361,7 @@ fn start_shared(
         leaving,
         media,
         loading: feed,
+        free_pages,
         streamed,
         video: std::sync::RwLock::new(None),
         no_video: Arc::new(video::FramePool::new(1, 1, 1)),

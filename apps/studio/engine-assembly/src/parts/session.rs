@@ -484,6 +484,7 @@ impl Engine {
         self.heard_afresh();
         self.find_opened_media(Some(moved));
         self.opened_untitled(Some(path));
+        self.free_pages.give_back();
         Ok(Open::Imported(not_carried))
     }
 

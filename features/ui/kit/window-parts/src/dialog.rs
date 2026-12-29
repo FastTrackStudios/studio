@@ -1,12 +1,29 @@
 //! What the parts sit in: a dialog over the window, a panel in its corner,
 //! and the head both have.
 
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 use dioxus::prelude::*;
 use keyboard_focus::Over;
 
 use crate::Close;
+
+/// One open panel: which it is, and what takes the focus.
+type Panel = (Rc<()>, Rc<MountedData>);
+
+/// The corner panels open in a window, the last opened last: the app keeps
+/// it in context, and gives the last one the keys nothing else has. (A
+/// dialog that opened over a panel and closed leaves the focus with no one,
+/// and Escape would no longer reach the panel.)
+#[derive(Clone, Default)]
+pub struct Corners(Rc<RefCell<Vec<Panel>>>);
+
+impl Corners {
+    #[must_use]
+    pub fn last(&self) -> Option<Rc<MountedData>> {
+        self.0.borrow().last().map(|(_, panel)| panel.clone())
+    }
+}
 
 /// A window's title, what `children` put beside it, and its ×.
 #[component]
@@ -85,6 +102,12 @@ pub fn Corner(
     // edits isn't meant for that.
     let window = try_use_context::<Over>();
     let front = use_hook(move || window.map(|window| Rc::new(window.window())));
+    let corners = try_use_context::<Corners>().unwrap_or_default();
+    let me = use_hook(Rc::<()>::default);
+    use_drop({
+        let (corners, me) = (corners.clone(), me.clone());
+        move || corners.0.borrow_mut().retain(|(panel, _)| !Rc::ptr_eq(panel, &me))
+    });
     rsx! {
         div {
             class: "fts-w-box fts-w-corner",
@@ -93,8 +116,11 @@ pub fn Corner(
             aria_label: "{title}",
             style: "z-index:{over}; width:{width}px; max-height:78%;",
             tabindex: "0",
-            onmounted: move |event| async move {
-                let _ = event.data().set_focus(true).await;
+            onmounted: move |event| {
+                corners.0.borrow_mut().push((me.clone(), event.data()));
+                async move {
+                    let _ = event.data().set_focus(true).await;
+                }
             },
             onkeydown: move |event| closes(&event, onclose),
             ..attributes,
