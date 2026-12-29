@@ -1,0 +1,50 @@
+/* The comments on a mix. The phone's frame names the colours and the sizes;
+   a dock panel, which has none, gets the ones after the commas. */
+.rv { --rv-tx: var(--tx, var(--ink, #f5f6f8)); --rv-t2: var(--t2, var(--ink-2, #ffffff8f)); --rv-t3: var(--t3, var(--ink-3, #ffffff6b)); --rv-glass: var(--glass, var(--surface-2, #ffffff17)); --rv-acc: var(--acc, var(--accent, #62b8ff)); --rv-on: var(--bg, #0b0c0f); --rv-main: var(--s-main, 17px); --rv-side: var(--s-side, 15px); --rv-small: var(--s-small, 13px); position: absolute; inset: 0; display: flex; flex-direction: column; color: var(--rv-tx); }
+.rv * { box-sizing: border-box; }
+.rv button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; touch-action: manipulation; }
+.rv button:focus-visible { outline: 2px solid var(--rv-acc); outline-offset: -2px; border-radius: 12px; }
+.rv-pin { display: block; width: 18px; height: 18px; margin-top: 2px; border-radius: 50%; background: var(--c); color: var(--rv-on); font-size: 11px; line-height: 18px; font-weight: 600; text-align: center; }
+.rv-pin.done { opacity: .4; }
+
+/* What was said, in song order: text on the page's own ground. */
+.rv-list { flex: 1 1 0; min-height: 0; padding-top: 6px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.rv-list::-webkit-scrollbar { display: none; }
+.rv-comment { padding: 12px 8px 12px 20px; cursor: pointer; }
+.rv-comment.done { opacity: .46; }
+.rv-top { display: flex; align-items: center; height: 26px; gap: 12px; }
+.rv-who { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--c); color: var(--rv-on); font-size: 12px; line-height: 26px; font-weight: 600; text-align: center; }
+.rv-by { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; height: 26px; font-size: var(--rv-side); font-weight: 600; white-space: nowrap; }
+.rv-by b { padding: 2px 7px; border-radius: 7px; background: var(--rv-glass); font-size: var(--rv-small); line-height: 17px; font-weight: 500; font-variant-numeric: tabular-nums; }
+/* The one that's playing. */
+.rv-comment[aria-current=true] > .rv-top b { background: var(--rv-acc); color: var(--rv-on); }
+.rv .rv-tick { flex: none; width: 44px; height: 44px; display: grid; place-items: center; color: var(--rv-t3); }
+.rv .rv-comment.done .rv-tick { color: #5fe0a8; }
+/* It ends the thin line at the comment's letter. */
+.rv-under { position: relative; overflow: hidden; padding: 0 44px 0 38px; }
+.rv-text { font-size: var(--rv-main); line-height: 1.38; opacity: .86; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+.rv-reply { position: relative; display: flex; gap: 10px; margin-top: 14px; }
+.rv-reply::before { content: ""; position: absolute; left: -26px; top: -2000px; height: 2013px; width: 22px; border: solid #ffffff2b; border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 12px; }
+.rv-answer { flex: 1 1 0; min-width: 0; }
+.rv-does { display: flex; gap: 4px; margin: 0 0 -10px -12px; }
+.rv .rv-does button { height: 44px; min-width: 44px; padding: 0 12px; font-size: var(--rv-side); font-weight: 500; color: var(--rv-acc); }
+
+/* What's being written. */
+.rv-write { flex: none; display: flex; align-items: center; margin: 6px 16px 4px; height: 44px; padding: 0 4px 0 18px; border-radius: 22px; background: var(--rv-glass); }
+.rv-write input { flex: 1 1 0; min-width: 0; height: 44px; padding: 0; border: 0; outline: 0; background: none; color: var(--rv-tx); font: inherit; font-size: var(--rv-main); }
+.rv-write input::placeholder { color: var(--rv-t2); opacity: 1; }
+.rv .rv-write button { flex: none; width: 40px; height: 44px; display: grid; place-items: center; color: var(--rv-t2); }
+.rv .rv-write button[aria-pressed=true] { color: var(--rv-acc); }
+.rv .rv-write .rv-send { width: 36px; height: 36px; border-radius: 50%; background: #fff; color: #0b0c0f; }
+
+/* A desktop's panel: a mouse is finer than a thumb. */
+.rv.beside { --rv-main: 13px; --rv-side: 12px; --rv-small: 11px; }
+.rv.beside .rv-comment { padding: 8px 6px 8px 12px; }
+.rv.beside .rv-tick { width: 28px; height: 28px; }
+.rv.beside .rv-under { padding-right: 28px; }
+.rv.beside .rv-does { margin-bottom: 0; }
+.rv.beside .rv-does button { height: 28px; }
+.rv.beside .rv-write { margin: 6px 10px 10px; height: 32px; border-radius: 16px; padding-left: 12px; }
+.rv.beside .rv-write input { height: 32px; }
+.rv.beside .rv-write button { width: 28px; height: 28px; }
+.rv.beside .rv-write .rv-send { width: 26px; height: 26px; }

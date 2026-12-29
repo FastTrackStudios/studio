@@ -8493,6 +8493,7 @@ name = "elsewhere-view"
 version = "26.12.3"
 dependencies = [
  "carrier",
+ "comment",
  "dioxus",
  "home-machine",
  "media",
@@ -15362,6 +15363,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "mix-wave"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "dioxus",
+ "headless-window",
+ "item",
+ "media",
+ "mixer",
+ "progress-view-model",
+ "project",
+ "timeline-lanes",
+ "timeline-view-model",
+ "track",
+]
+
+[[package]]
 name = "mixer"
 version = "26.12.3"
 dependencies = [
@@ -20444,6 +20462,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "review-view"
+version = "26.12.3"
+dependencies = [
+ "comment",
+ "dioxus",
+ "headless-window",
+ "media",
+ "mix-wave",
+ "progress-view-model",
+ "project",
+ "theme",
+ "track",
+ "view-fixtures",
+]
+
+[[package]]
 name = "rfd"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -24276,6 +24310,7 @@ dependencies = [
  "render",
  "render-ahead",
  "render-view",
+ "review-view",
  "rmcp",
  "routing-matrix",
  "roxmltree 0.20.0",
@@ -26346,6 +26381,7 @@ dependencies = [
  "automation",
  "chart-editing",
  "chart-reader",
+ "comment",
  "comping",
  "components",
  "curve",
@@ -26399,6 +26435,7 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
+ "comment",
  "comping",
  "curve",
  "edit-classes-dsp",

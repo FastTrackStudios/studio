@@ -153,7 +153,8 @@ fn a_window_between_beats_still_has_a_scale() {
 }
 
 /// What the ruler row shows besides its ticks (Logic's bar ruler): the
-/// meter changes, the loop range and where the project ends.
+/// meter changes, the loop range, where the project ends and the comments on
+/// the mix.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RulerMarks {
     /// Each meter change, in time order, drawn ending just before its
@@ -163,7 +164,23 @@ pub struct RulerMarks {
     pub cycle: Option<Cycle>,
     /// Where the project ends, seconds: the row hatched past it.
     pub end: Option<f64>,
+    /// The comments on the mix, in song order.
+    pub pins: Vec<Pin>,
 }
+
+/// A comment on the mix: a disc at its moment, and a line as far as it goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pin {
+    pub at: f64,
+    /// Where its range ends, seconds.
+    pub until: Option<f64>,
+    /// Whoever wrote it.
+    pub ink: peniko::Color,
+}
+
+/// A pin's disc: half as wide as it is, px, and how far its middle is from
+/// the row's foot.
+pub const PIN: (f64, f64) = (4.0, 6.0);
 
 /// A meter change at a barline, drawn as a stacked fraction (numerator
 /// over denominator, no slash: Logic's).

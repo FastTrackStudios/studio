@@ -136,6 +136,8 @@ transport.workspace = true
 marker.workspace = true
 # Comments on the mix (src/studio.rs).
 comment.workspace = true
+# The panel they are read and written in.
+review-view.workspace = true
 track.workspace = true
 automation-writing.workspace = true
 reference-compare.workspace = true

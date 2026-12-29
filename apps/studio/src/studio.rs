@@ -363,6 +363,8 @@ pub struct Studio {
     /// Where the action running now came from (`Screen::from` sets it).
     pub source: std::cell::Cell<Source>,
     who: Who,
+    /// Whom a comment written in this window is by, when its account says.
+    pub(crate) signed_in: Option<comment::Writer>,
     project: ProjectRef,
     /// The same document as the session sees it: its version says, in a
     /// few bytes, whether the project changed (reading the project is a
@@ -890,6 +892,7 @@ impl Studio {
             named: history::History::default(),
             heard: 0,
             source: std::cell::Cell::default(),
+            signed_in: None,
             who,
         };
         studio.prune();
@@ -981,6 +984,12 @@ impl Studio {
 
     pub fn who(&self) -> &Who {
         &self.who
+    }
+
+    /// Whom a comment written in this window is by while nobody is signed
+    /// in: whoever is at this computer.
+    pub(crate) fn signed_out(&self) -> comment::Writer {
+        comment::Writer::signed_out(&crate::agent_devices::host_name(), &self.who.name)
     }
 
     /// The project as it is now, read now if it must be (a test's, a
