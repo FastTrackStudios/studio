@@ -1056,9 +1056,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         (Some(network), Some(invite)) => {
             let (network, invite) = (network.clone(), invite.clone());
             let me = crate::show_follow::follower_peer();
-            crate::show_follow::beside::follow(engine.clone(), move || {
-                network.connect_clock(&invite, me).map_err(|why| why.to_string())
-            })?;
+            let gone = network.host_gone();
+            crate::show_follow::beside::follow(
+                engine.clone(),
+                move || network.connect_clock(&invite, me).map_err(|why| why.to_string()),
+                move || gone.is_raised(),
+            )?;
             None
         }
         (None, _) => None,
@@ -1314,17 +1317,36 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         None => None,
     };
     let host_gone = local.as_ref().map(studio_assembly::LocalNetwork::host_gone);
-    // A joined window closes when its host does: the host's folder is the
-    // host's to write, so nothing here is left to save. A host that goes just
-    // after it was joined was closing already: the song is this one's then.
-    if let (Some(_), Some(host_gone), false) = (&joining, host_gone.clone(), options.drive) {
-        let by_its_folder = folder.is_some() && options.join.is_none();
+    // The host's folder is the host's to write: once it closes, nothing more
+    // is done here. A host that goes just after it was joined was closing
+    // already: the song is this one's then. One that goes later leaves the
+    // song closed, to be opened here or joined again (`closed_there`); a
+    // session joined by an invite is over, and its window closes.
+    if let (Some(invite), Some(host_gone), false) = (&joining, host_gone.clone(), options.drive) {
+        let own = folder.clone().filter(|_| options.join.is_none());
+        let (ask, asked) = std::sync::mpsc::channel();
+        let joined = own.as_deref().filter(|_| windowed).map(|folder| {
+            crate::closed_there::Joined::new(folder, move || {
+                // Its thread is there for as long as the app.
+                let _ = ask.send(());
+            })
+        });
+        if let Some(joined) = &joined {
+            hub.borrow_mut().joins(joined.clone());
+        }
+        let was = PathBuf::from(invite.0.trim_start_matches("unix:"));
         std::thread::Builder::new()
             .name("host watch".into())
             .spawn(move || {
                 host_gone.wait(None);
-                if by_its_folder && STARTED.get_or_init(Instant::now).elapsed() < JUST_STARTED {
+                if own.is_some() && STARTED.get_or_init(Instant::now).elapsed() < JUST_STARTED {
                     start_again();
+                }
+                if let (Some(joined), Some(folder)) = (joined, own) {
+                    eprintln!("studio: the app that had {} open closed it", folder.display());
+                    joined.close();
+                    until_opened(&folder, &was, &asked);
+                    start_over(chosen_here.then_some(folder));
                 }
                 if windowed {
                     eprintln!("studio: the host closed the session; closing");
@@ -1705,13 +1727,60 @@ fn until_closed(folder: &Path, windowed: bool) -> Result<(), String> {
         .ok_or_else(|| format!("{name} isn't open: another Session is still closing it. Open it again in a moment."))
 }
 
+/// Says a program has been started again once ([`start_again`]): a host that
+/// answers at its door and never lets anyone in would have it go round for
+/// ever.
+const AGAIN: &str = "STUDIO_STARTED_AGAIN";
+
+/// Wait until the song in `folder` is `asked` for here, or is open in another
+/// app again: not the one that closed it, whose socket `was` this.
+fn until_opened(folder: &Path, was: &Path, asked: &std::sync::mpsc::Receiver<()>) {
+    /// How often it's looked for.
+    const LOOKS: std::time::Duration = std::time::Duration::from_millis(250);
+    while matches!(asked.recv_timeout(LOOKS), Err(std::sync::mpsc::RecvTimeoutError::Timeout)) {
+        let host = studio_assembly::folder_host(folder);
+        if crate::closed_there::opened_again(host.as_ref().map(|host| host.socket.as_path()), was) {
+            return;
+        }
+    }
+}
+
+/// This program from its start while its windows are up, on the song it was
+/// on (`unnamed`: what it was started with doesn't name it): it opens the
+/// song, or joins whoever has it by now. Comes back only when it can't.
+fn start_over(unnamed: Option<PathBuf>) {
+    use std::os::unix::process::CommandExt as _;
+    #[cfg(feature = "window")]
+    finishing::finish();
+    let args = crate::closed_there::again_with(std::env::args_os().skip(1), unnamed);
+    let why = std::env::current_exe().map_or_else(
+        |why| why,
+        |me| {
+            let mut again = std::process::Command::new(me);
+            again.args(args).env_remove(AGAIN);
+            // A Mac app's windows belong to its process: a new one takes over.
+            if cfg!(target_os = "macos") {
+                match again.spawn() {
+                    Ok(_) => {
+                        #[cfg(feature = "window")]
+                        finishing::end_beside_the_windows();
+                        #[cfg(not(feature = "window"))]
+                        std::process::exit(0)
+                    }
+                    Err(why) => why,
+                }
+            } else {
+                again.exec()
+            }
+        },
+    );
+    eprintln!("studio: couldn't start again: {why}");
+}
+
 /// This program from its start, in this process, with what it was started
 /// with. Comes back only when it can't, or has done so before.
 fn start_again() {
     use std::os::unix::process::CommandExt as _;
-    /// Says it has been started again once: a host that answers at its door
-    /// and never lets anyone in would have it go round for ever.
-    const AGAIN: &str = "STUDIO_STARTED_AGAIN";
     // An app on a phone can't start itself.
     if cfg!(target_os = "ios") || std::env::var_os(AGAIN).is_some() {
         return;

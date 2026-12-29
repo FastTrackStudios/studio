@@ -4355,6 +4355,13 @@ impl Screen {
             let mut asked = self.status.own_song;
             asked.set(crate::own_song::asked(&file));
         }
+        let mut closed_there = self.status.closed_there;
+        if !*closed_there.peek()
+            && let Some(hub) = &self.platform.hub
+            && hub.borrow().joined().is_some_and(crate::closed_there::Joined::is_closed)
+        {
+            closed_there.set(true);
+        }
         let stepped = match (&self.platform.hub, &self.platform.home) {
             (Some(hub), Some(places)) => crate::machines::step(&mut hub.borrow_mut(), places, now, opened.as_ref()),
             _ => Ok(false),
@@ -5481,6 +5488,7 @@ pub fn App() -> Element {
             crate::folder_pick::FolderPickHere {}
             crate::came_back::Ask {}
             crate::own_song::Ask {}
+            crate::closed_there::Over {}
             {close_prompt}
             // The title bar's menus (the clock's units, the tempo's note,
             // the timebase, the count-in's bars).

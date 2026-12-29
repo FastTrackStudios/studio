@@ -76,6 +76,8 @@ pub struct Hub {
     /// A session or song opening inside the running windows, apart from
     /// their frames ([`Hub::open_apart`]).
     opening: Option<crate::opening::InWindow>,
+    /// The song this app joined, open in another one.
+    joined: Option<crate::closed_there::Joined>,
 }
 
 /// How a window gets back into the session: a carrier of its own as
@@ -215,8 +217,20 @@ impl Hub {
             stages: BTreeMap::new(),
             routed: Vec::new(),
             opening: None,
+            joined: None,
             listening: false,
         }
+    }
+
+    /// Its song is `joined` from another app, which may close it.
+    pub fn joins(&mut self, joined: crate::closed_there::Joined) {
+        self.joined = Some(joined);
+    }
+
+    /// The song joined from another app, if this one is.
+    #[must_use]
+    pub fn joined(&self) -> Option<&crate::closed_there::Joined> {
+        self.joined.as_ref()
     }
 
     /// Open something as a load of `name` without holding the windows:

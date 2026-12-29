@@ -6,6 +6,8 @@ mod audio_editor;
 mod bays;
 mod came_back;
 mod chart_keys;
+#[cfg(feature = "showcase")]
+mod closed_there;
 pub(crate) mod common;
 mod dock_actions;
 mod drawn_copy;
