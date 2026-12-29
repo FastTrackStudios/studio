@@ -961,31 +961,23 @@ pub fn ArrangementView(
     let lanes_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::LanesMemo::default())));
     let riding = try_use_context::<RidingHost>();
     let ridden = use_memo(move || riding.map(|host| host.0.read().lanes()).unwrap_or_default());
-    // The song with the lanes being ridden: kept, so the lanes are made once.
-    let with_ridden = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(automation::Automation, _, ProjectState)>)));
+    // The song's automation with the lanes being ridden: kept, so the lanes are made once.
+    let with_ridden = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(automation::Automation, _, automation::Automation)>)));
     let ridden_song = view
         .automation
         .then(|| ridden.read().clone())
         .filter(|ridden| !ridden.is_empty())
         .map(|ridden| {
             let mut kept = with_ridden.borrow_mut();
-            let same = kept
-                .as_ref()
-                .is_some_and(|(was, lanes, _)| *was == project.automation && *lanes == ridden);
-            if !same {
-                let automation = ridden.shown(&project);
-                *kept = Some((
-                    project.automation.clone(),
-                    ridden,
-                    ProjectState {
-                        automation,
-                        ..project.clone()
-                    },
-                ));
-            }
-            let kept = kept.as_ref().map(|(_, _, song)| song.automation.clone()).unwrap_or_default();
+            let kept = match &mut *kept {
+                Some(kept) if kept.0 == project.automation && kept.1 == ridden => kept,
+                kept => {
+                    let shown = ridden.shown(&project);
+                    kept.insert((project.automation.clone(), ridden, shown))
+                }
+            };
             ProjectState {
-                automation: kept,
+                automation: kept.2.clone(),
                 ..project.clone()
             }
         });
@@ -3706,10 +3698,7 @@ const PUBLISH_REST_MS: u64 = 300;
 
 /// A panel row's hit areas, with what they were laid out from: its strip,
 /// index, height, depth, whether it's folded, and the look.
-type RowTargets = (
-    (Track, u32, u32, u32, bool, usize),
-    std::sync::Arc<Vec<(String, kurbo::Rect)>>,
-);
+type RowTargets = ((Track, u32, u32, u32, bool, usize), std::sync::Arc<Vec<(String, kurbo::Rect)>>);
 
 /// A number for `parts`.
 fn key_of_parts(parts: impl std::hash::Hash) -> u64 {
