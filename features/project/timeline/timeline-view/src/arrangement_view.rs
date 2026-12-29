@@ -4061,7 +4061,7 @@ pub fn lanes_for(
     let base_plan = plan_rows(
         &tracks,
         &env_lanes,
-        (crate::tcp::row_height(look), 1.0, 0.0),
+        (crate::tcp::row_height(look), 1.0),
         &take_lane_counts(project, &view),
     );
     let lane_bands: Vec<LaneBand> = timeline_view_model::lanes_shown(project, &view)
