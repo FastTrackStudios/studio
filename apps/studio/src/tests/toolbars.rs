@@ -269,7 +269,7 @@ pub(super) mod drawn {
         let line = window.find("[data-midi-editor=none]").expect("the editor").3;
         assert!((30.0..=44.0).contains(&line), "one line: {line}");
         let roomy = lanes(&window);
-        let mut pick = |window: &mut headless_window::Headless, items: Vec<ItemId>, at: f64| {
+        let pick = |window: &mut headless_window::Headless, items: Vec<ItemId>, at: f64| {
             window.in_runtime(|| {
                 let how = timeline::Pick::Only;
                 screen.run_action(timeline::TimelineAction::SelectItems { items, how }.into());
