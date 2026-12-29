@@ -629,7 +629,9 @@ chip at the right of the status bar.
 - **A song takes nothing but changes to itself.** Home looks at what a copy says
   it holds and at what it sends before any of it goes on (`session_link::door`),
   and its history looks again (`SessionHistory`), whatever song it's said to be
-  for and however old the device's Session is. A copy that holds another song is
+  for and however old the device's Session is. A song is only begun by whoever
+  does it in the copy it comes from, which says who they are: what others began
+  is another song, however small. A copy that holds another song is
   told so: it's kept beside, in a project called "Not taken in", its person is
   told where, and the song is fetched again. A page in a browser has nowhere to
   keep one and says that its last changes are gone.
