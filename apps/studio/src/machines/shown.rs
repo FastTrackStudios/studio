@@ -379,6 +379,7 @@ mod tests {
             inside: false,
             closely: false,
             sounds: false,
+            waits_for_a_tap: false,
             direct: None,
             delay_ms: None,
             round_trip_ms: None,
