@@ -79,17 +79,20 @@ pub fn AskSignIn(
     /// Under some that are here already: a row.
     #[props(default)]
     slim: bool,
+    /// What signing in brings, where it isn't setlists.
+    #[props(default)]
+    brings: Option<&'static str>,
 ) -> Element {
     // Made and kept here all the same, where it can be.
     let editing = use_editing().is_some();
     let only_here = try_use_context::<OnlyHere>().filter(|_| slim);
-    let said = match only_here {
+    let said = brings.unwrap_or(match only_here {
         Some(only_here) if (only_here.for_now)() => {
             "These are only in this browser, which may clear them. Save a copy, or sign in to keep them."
         }
         _ if editing => "Setlists made here are kept in this browser only. Sign in to have them everywhere.",
         _ => "Sign in to keep your setlists.",
-    };
+    });
     rsx! {
         div { class: if slim { "ln-empty slim" } else { "ln-empty" }, "data-sign-in": "",
             p { "{said}" }
