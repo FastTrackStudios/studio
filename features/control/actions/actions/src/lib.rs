@@ -1240,6 +1240,7 @@ actions! {
         ToggleMediaBay "toggle_media_bay" Changes,
         ToggleFxBay "toggle_fx_bay" Changes,
         ToggleTrackManager "toggle_track_manager" Changes,
+        ToggleEnvelopeManager "toggle_envelope_manager" Changes,
         ToggleCleanUp "toggle_clean_up" Changes,
         ToggleRoutingMatrix "toggle_routing_matrix" Changes,
         OpenSettings "open_settings" Changes,

@@ -1,0 +1,62 @@
+/* The envelope manager: the Track Manager's palette and its table. */
+.fts-em {
+  position: relative; width: 100%; height: 100%;
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  background: #18191c; color: #e5e7eb; font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.fts-em button { font: inherit; color: inherit; background: transparent; border: 0; padding: 0; cursor: pointer; }
+.fts-em button:disabled { cursor: default; opacity: 0.35; }
+.fts-em-head {
+  flex: none; height: 34px; box-sizing: border-box; display: flex; align-items: center; gap: 8px;
+  padding: 0 10px; border-bottom: 1px solid #2a2c31;
+}
+.fts-em-title { flex: none; font-weight: 600; }
+.fts-em-filter {
+  flex: 0 1 240px; min-width: 80px; height: 24px; padding: 0 8px;
+  border-radius: 6px; border: 1px solid #2a2c31; background: #1d1e22;
+  color: #e5e7eb; font-size: 12px;
+}
+.fts-em-filter:focus { border-color: #2f6fea; outline: none; }
+.fts-em .fts-em-which { flex: none; height: 22px; padding: 0 9px; border-radius: 6px; color: #8b9099; white-space: nowrap; }
+.fts-em .fts-em-which:hover { color: #e5e7eb; }
+.fts-em .fts-em-which.on { background: #2b2e35; color: #e5e7eb; }
+.fts-em-count { flex: none; margin-left: auto; color: #8b9099; }
+
+.fts-em-columns {
+  flex: none; height: 24px; box-sizing: border-box; display: flex; align-items: center;
+  padding: 0 16px 0 10px; color: #8b9099; font-size: 11px; font-weight: 600;
+  border-bottom: 1px solid #2a2c31; background: #1d1e22;
+}
+.fts-em-columns .every { height: 18px; padding: 0 6px; border-radius: 4px; color: #8b9099; font-weight: 600; }
+.fts-em-columns .every:hover { background: #2b2e35; color: #e5e7eb; }
+.fts-em-columns .every.on { color: #e5e7eb; }
+
+.fts-em-lines { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; }
+.fts-em-empty { padding: 16px 12px; color: #8b9099; }
+.fts-em-line {
+  position: absolute; left: 0; right: 0; height: 26px; box-sizing: border-box;
+  display: flex; align-items: center; padding: 0 16px 0 10px;
+}
+.fts-em-line:hover { background: #202126; }
+.fts-em-line.track { gap: 6px; font-weight: 600; cursor: pointer; background: #1b1c20; }
+.fts-em-line.track .fold { flex: none; width: 10px; color: #8b9099; font-size: 10px; }
+.fts-em-line.track .swatch { flex: none; width: 4px; height: 14px; border-radius: 2px; }
+.fts-em-line.track .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fts-em-line.track .mode { flex: none; font-weight: 500; }
+.fts-em-line.track .automated { flex: none; margin-left: auto; color: #8b9099; font-weight: 400; }
+.fts-em-line .c-name { padding-left: 24px; }
+.fts-em-line.none .c-name { color: #8b9099; }
+
+.fts-em .c-name { flex: 1 1 auto; min-width: 60px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fts-em .c-points { flex: none; width: 84px; text-align: right; padding-right: 14px; color: #8b9099; }
+.fts-em .c-switch { flex: none; width: 58px; display: flex; justify-content: center; }
+.fts-em .switch { width: 22px; height: 16px; border-radius: 4px; border: 1px solid #3a3d44; }
+.fts-em .switch:hover { border-color: #6b7079; }
+.fts-em .switch.on.show { background: #4a505b; border-color: #5a616d; }
+.fts-em .switch.on.arm { background: #e0443a; border-color: #e0443a; }
+.fts-em .switch.on.bypass { background: #e8a317; border-color: #e8a317; }
+.fts-em .clear { width: 22px; height: 18px; border-radius: 4px; color: #8b9099; font-size: 14px; line-height: 16px; }
+.fts-em .clear:hover { background: #3a2326; color: #ff8e86; }
+.fts-em-bar { position: absolute; right: 3px; width: 7px; border-radius: 4px; background: #3a3d44; cursor: pointer; }
+.fts-em-bar:hover { background: #5a616d; }

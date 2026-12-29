@@ -83,6 +83,7 @@ automation = { path = "features/project/automation/automation" }
 automation-conformance = { path = "features/project/automation/automation-conformance" }
 automation-lane = { path = "features/project/automation/automation-lane" }
 automation-writer = { path = "features/project/automation/automation-writer" }
+envelope-manager = { path = "features/project/automation/envelope-manager" }
 automation-writing = { path = "features/project/automation/automation-writing" }
 automation-writing-conformance = { path = "features/project/automation/automation-writing-conformance" }
 bass-channel = { path = "features/dsp/bass-channel/bass-channel" }

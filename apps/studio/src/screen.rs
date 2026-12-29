@@ -5822,6 +5822,14 @@ fn catalog() -> Catalog {
             |_| rsx! { crate::bays::TrackManagerHere {} },
         ),
         kind(
+            key_bindings::command::ENVELOPE_MANAGER,
+            "Envelope Manager",
+            "ENVS",
+            floating(200.0, 120.0, 720.0, 560.0),
+            Chrome::Bare,
+            |_| rsx! { crate::bays::EnvelopeManagerHere {} },
+        ),
+        kind(
             key_bindings::command::CLEAN_UP,
             "Clean Up",
             "TIDY",
