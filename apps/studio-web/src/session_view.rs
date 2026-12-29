@@ -209,9 +209,11 @@ mod views {
         }
     }
 
-    /// The view a Session tab shows.
+    /// The view a Session tab shows: Session's the whole song at a glance (the
+    /// arrangement over the mixer), as an installed Session has it.
     pub fn view_of(tab: Tab) -> View {
         match tab {
+            Tab::Session => View::Session,
             Tab::Mixer => View::Mixer,
             _ => View::Arrangement,
         }
@@ -266,11 +268,7 @@ mod views {
             seen.1
         };
         let key = format!("{}-{}-{}-{revision}{}", song.setlist, song.song, tab.name(), opened(there.as_ref()));
-        // The whole song at a glance, as an installed Session has it.
-        let view = match (&there, tab) {
-            (Some(_), Tab::Session) => View::Session,
-            _ => view_of(tab),
-        };
+        let view = view_of(tab);
         rsx! {
             for key in [key] {
                 ViewsOf { key: "{key}", view, project: project.clone(), song: song.clone(), played: played.clone(), there: there.clone() }
@@ -288,7 +286,7 @@ mod views {
             let host = Host {
                 windowed: true,
                 presents: true,
-                ..Host::new(source, view, crate::show::now_ms, next_frame)
+                ..Host::new(source, view, crate::show::now_ms, next_frame).with_window_bar()
             };
             match &there {
                 Some(there) => host.with_peaks(there.shapes.clone()),

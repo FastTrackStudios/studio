@@ -1,0 +1,11 @@
+---
+"studio-web" = "minor"
+"session" = "patch"
+"timeline-view" = "patch"
+"view-shell" = "patch"
+"launcher-view" = "patch"
+"session-touch" = "patch"
+"studio" = "patch"
+---
+
+Session in a browser window has Play, the sections and the song's bar over every page of a song, and "Session" shows the arrangement over the mixer. The arrangement zooms with two small sliders instead of a row of buttons, and a new track is a press under the last one.

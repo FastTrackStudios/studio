@@ -954,8 +954,14 @@ pub fn Studio(ready: Ready) -> Element {
     };
     #[cfg(feature = "session-pages")]
     let on_play = {
-        let act = act.clone();
+        let (act, listen) = (act.clone(), listen.clone());
         use_callback(move |()| {
+            let Some(id) = library::setlist_of(&at.peek().stack) else { return };
+            // The library's: the song shown, whichever of the set was on.
+            if !crate::elsewhere::is(&id.0) {
+                let n = at.peek().song;
+                return listen.clone()(&id, n);
+            }
             // Read before acting: acting writes the position.
             let on = position.peek().playing;
             act.clone()(match on {
@@ -1015,17 +1021,16 @@ pub fn Studio(ready: Ready) -> Element {
                 };
                 rsx! {
                     div { style: "position:absolute; inset:0;",
-                        match line.filter(|_| !touched) {
-                            Some(line) => rsx! {
-                                crate::elsewhere::Over { project, playhead, playing, progress: progress.clone(), line, on_play, on_seek: seek }
-                                div { style: "position:absolute; inset:{crate::elsewhere::OVER_PX}px 0 0 0;", crate::split::Split { chunk: crate::split::Chunk::Session(props) } }
-                            },
-                            None => rsx! {
-                                crate::split::Split { chunk: crate::split::Chunk::Session(props) }
-                                if !touched {
-                                    launcher_view::ModeSwitch { mode: mode(), on_mode: set_mode }
+                        if touched {
+                            crate::split::Split { chunk: crate::split::Chunk::Session(props) }
+                        } else {
+                            crate::strip::Strip { project, playhead, playing: playing && seconds() >= 0.0, progress: progress.clone(), on_play, on_seek: seek,
+                                match line {
+                                    Some(line) => rsx! { crate::elsewhere::Line { line } },
+                                    None => rsx! { launcher_view::ModeSwitch { mode: mode(), on_mode: set_mode } },
                                 }
-                            },
+                            }
+                            div { style: "position:absolute; inset:{crate::strip::STRIP_PX}px 0 0 0;", crate::split::Split { chunk: crate::split::Chunk::Session(props) } }
                         }
                     }
                 }

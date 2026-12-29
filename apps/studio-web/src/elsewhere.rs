@@ -25,53 +25,15 @@ pub fn is(set: &str) -> bool {
 /// What the page knows of the computers, and what it asks of them.
 pub type LineTo = (ReadSignal<Known>, EventHandler<Do>);
 
-/// How high [`Over`] is.
-pub const OVER_PX: u32 = 56;
-
-/// Over a wide page's views of the song, for the page has no window's title
-/// strip: the transport, `progress` (the song's bar) and the line. The space
-/// bar plays and stops.
+/// The song's computer and the line to it, for the strip's end
+/// ([`crate::strip::Strip`]).
 #[component]
-pub fn Over(
-    project: ReadSignal<project::ProjectState>,
-    playhead: ReadSignal<f32>,
-    playing: bool,
-    progress: Element,
-    line: LineTo,
-    on_play: Callback<()>,
-    on_seek: EventHandler<f64>,
-) -> Element {
-    crate::browser::use_space(on_play);
-    let song = use_memo(move || progress_view_model::song(&project.read()));
-    let at = move || f64::from(*playhead.peek());
-    let presses = app_frame::transport::Presses {
-        back: EventHandler::new(move |()| on_seek.call(progress_view_model::back(&song.peek(), at()))),
-        play: EventHandler::new(move |()| on_play.call(())),
-        stop: EventHandler::new(move |()| {
-            if playing {
-                on_play.call(());
-            }
-        }),
-        record: None,
-        forward: EventHandler::new(move |()| {
-            if let Some(next) = progress_view_model::forward(&song.peek(), at()) {
-                on_seek.call(next);
-            }
-        }),
-    };
-    let shown = app_frame::transport::Shown {
-        playing,
-        ..Default::default()
-    };
+pub fn Line(line: LineTo) -> Element {
     let (known, on) = line;
-    let known = known.read();
+    let there = known.read().there.clone();
     rsx! {
-        div { "data-over": "", style: "position:absolute; inset:0 0 auto 0; height:{OVER_PX}px; box-sizing:border-box; display:flex; align-items:center; gap:16px; padding:0 16px; background:#0b0c0f; border-bottom:1px solid #1c1c21;",
-            app_frame::transport::TransportPill { shown, presses }
-            div { style: "flex:1; min-width:0;", {progress} }
-            if let Some(there) = known.there.clone() {
-                div { style: "flex:none; width:330px;", elsewhere_view::SongLine { there, on } }
-            }
+        if let Some(there) = there {
+            div { style: "width:330px;", elsewhere_view::SongLine { there, on } }
         }
     }
 }
