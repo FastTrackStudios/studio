@@ -415,7 +415,7 @@ mod tests {
         let gone = Path::new("/mnt/A drive that never was/Album");
         assert_eq!(
             masters(&audio, 48000, gone, &tags, -1.).unwrap_err(),
-            "/mnt/A drive that never was/Album is on a drive that isn’t connected"
+            "The drive “A drive that never was” isn’t connected: /mnt/A drive that never was/Album"
         );
         assert!(!gone.exists());
     }

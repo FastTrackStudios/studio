@@ -124,7 +124,7 @@ mod tests {
         let why = Disk.write(&gone.join("Tour.setlist"), "a tour").unwrap_err();
         assert_eq!(
             why.to_string(),
-            "/mnt/A drive that never was/Setlists is on a drive that isn’t connected"
+            "The drive “A drive that never was” isn’t connected: /mnt/A drive that never was/Setlists"
         );
         assert!(!gone.exists());
         let root = tempfile::tempdir().unwrap();

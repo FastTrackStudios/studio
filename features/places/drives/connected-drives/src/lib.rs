@@ -4,7 +4,7 @@
 
 use std::{
     cmp::Ordering,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 /// Where systems put the drives that come and go, and how many folders down
@@ -39,7 +39,18 @@ pub fn away(folder: &Path) -> Option<String> {
 }
 
 fn isnt_connected(folder: &Path) -> String {
-    format!("{} is on a drive that isn’t connected", folder.display())
+    match drive(&followed(folder)) {
+        Some(drive) => format!("The drive “{drive}” isn’t connected: {}", folder.display()),
+        None => format!("{} is on a drive that isn’t connected", folder.display()),
+    }
+}
+
+/// The name of the drive the way to `folder` goes through.
+fn drive(folder: &Path) -> Option<String> {
+    let named = |(drives, down): (&str, usize)| folder.strip_prefix(drives).ok()?.components().nth(down - 1);
+    let letter = || folder.components().next().filter(|first| matches!(first, Component::Prefix(_)));
+    let drive = DRIVES.into_iter().find_map(named).or_else(letter)?;
+    Some(drive.as_os_str().to_string_lossy().into_owned())
 }
 
 /// Make `folder` when nobody has yet.
@@ -210,7 +221,7 @@ mod tests {
         let gone = Path::new("/Volumes/A drive that never was/Songs");
         assert_eq!(
             make(gone).unwrap_err(),
-            "/Volumes/A drive that never was/Songs is on a drive that isn’t connected"
+            "The drive “A drive that never was” isn’t connected: /Volumes/A drive that never was/Songs"
         );
         assert!(!gone.exists());
     }
@@ -225,7 +236,7 @@ mod tests {
         for gone in ["/Volumes/A drive that never was/Exports", "/mnt/A drive that never was/Exports"] {
             assert_eq!(
                 make_for_files(Path::new(gone)).unwrap_err(),
-                format!("{gone} is on a drive that isn’t connected")
+                format!("The drive “A drive that never was” isn’t connected: {gone}")
             );
             assert!(!Path::new(gone).exists());
         }
@@ -237,6 +248,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_drive_goes_by_the_name_of_its_place() {
+        let said = |folder: &str| drive(Path::new(folder));
+        assert_eq!(said("/Volumes/T7/Songs/River").as_deref(), Some("T7"));
+        assert_eq!(said("/run/media/me/Album drive/Songs").as_deref(), Some("Album drive"));
+        assert_eq!(said("/mnt/songs").as_deref(), Some("songs"));
+        assert_eq!(said("/run/media/me"), None, "no drive's place");
+        assert_eq!(said("/home/me/Songs"), None);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_link_to_a_drive_is_followed() {
@@ -244,6 +265,9 @@ mod tests {
         let songs = root.path().join("Songs");
         std::os::unix::fs::symlink("/Volumes/A drive that never was/Songs", &songs).unwrap();
         assert!(is_away(&songs) && is_away(&songs.join("River")));
+        let why = away(&songs).unwrap();
+        assert!(why.starts_with("The drive “A drive that never was” isn’t connected: "), "{why}");
+        assert!(why.ends_with(&songs.display().to_string()), "the way somebody knows it by: {why}");
         std::fs::remove_file(&songs).unwrap();
         std::os::unix::fs::symlink("Elsewhere", &songs).unwrap();
         assert!(!is_away(&songs), "not on a drive at all");

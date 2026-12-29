@@ -376,7 +376,7 @@ mod tests {
         let gone = Path::new("/mnt/A drive that never was/Songs");
         assert_eq!(
             copied(&river, gone).unwrap_err(),
-            "/mnt/A drive that never was/Songs is on a drive that isn’t connected"
+            "The drive “A drive that never was” isn’t connected: /mnt/A drive that never was/Songs"
         );
         assert!(!gone.exists());
         let copy = copied(&river, &songs).unwrap();

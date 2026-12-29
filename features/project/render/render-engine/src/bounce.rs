@@ -85,11 +85,15 @@ impl Bounces {
     ///
     /// # Errors
     ///
-    /// One is running; there is no song; no thread to run it on.
+    /// One is running; there is no song; the folder's drive isn't connected;
+    /// no thread to run it on.
     pub fn start(&self, songs: Vec<SongToBounce>, request: BounceRequest, folder: PathBuf) -> Result<BounceReport, ListenError> {
         request.check().map_err(ListenError::Render)?;
         if songs.is_empty() {
             return Err(ListenError::Render(render::RenderError::NothingToRender));
+        }
+        if let Some(why) = connected_drives::away_for_files(&folder) {
+            return Err(ListenError::Failed { why });
         }
         let mut kept = self.kept();
         if kept.reports.values().any(BounceReport::running) {
