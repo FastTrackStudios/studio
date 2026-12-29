@@ -775,13 +775,20 @@ pub struct CameBack {
     /// With both: the version of the song that holds the file as it was found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_kept_as: Option<String>,
+    /// Written while the song was open, and nothing of it is in the song
+    /// yet: saving would take it in beside what's here.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub waiting: bool,
+    /// With `waiting`: what the file has otherwise than the song, a line each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub differences: Vec<String>,
 }
 
 impl CameBack {
     /// Whether two people's, or one person's two, versions of the song met:
     /// somebody has to say which is wanted.
     pub fn is_a_question(&self) -> bool {
-        self.unsaved.is_some() && self.outside.is_some()
+        self.waiting || (self.unsaved.is_some() && self.outside.is_some())
     }
 }
 

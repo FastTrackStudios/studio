@@ -278,6 +278,12 @@ song as it was here, `file_kept_as` the version the file was kept as).
 version the file keeps, the version open staying the one open. Saving keeps
 everything as it is.
 
+`waiting` in it means the file was written over by another program while the
+song is open, and nothing of it is in the song yet: `differences` lists what it
+has otherwise, `file_kept_as` is the version it was kept as. In the window,
+saving asks the person first. A save from a script takes both together, and
+says so in `came_back` afterwards.
+
 ## Made, not yet on the disk
 
 An edit is answered once it's in the song's history file, which takes a few
