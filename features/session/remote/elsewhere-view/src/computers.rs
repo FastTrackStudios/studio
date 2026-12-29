@@ -75,7 +75,7 @@ pub fn Computers(known: ReadSignal<Known>, on: EventHandler<Do>) -> Element {
                 {
                     let there = now.there.clone().filter(|there| there.key == machine.key);
                     let says = there.as_ref().map(line).unwrap_or_else(|| "Its songs, played there and heard here".into());
-                    let (key, open) = (machine.key.clone(), there.is_some());
+                    let (key, open, on_account) = (machine.key.clone(), there.is_some(), machine.by_account.is_some());
                     rsx! {
                         div { key: "{machine.key}", class: "ew-computer",
                             button { class: "ew-row", "data-computer": "{machine.name}", aria_expanded: open,
@@ -87,7 +87,7 @@ pub fn Computers(known: ReadSignal<Known>, on: EventHandler<Do>) -> Element {
                                 }
                             }
                             if let Some(there) = there {
-                                Songs { there, on }
+                                Songs { there, on_account, on }
                             }
                         }
                     }
@@ -157,9 +157,9 @@ fn Pair(pairing: Option<Pairing>, on: EventHandler<Do>) -> Element {
     }
 }
 
-/// What that computer has.
+/// What that computer has. One `on_account` came by itself, not by a code.
 #[component]
-fn Songs(there: There, on: EventHandler<Do>) -> Element {
+fn Songs(there: There, on_account: bool, on: EventHandler<Do>) -> Element {
     // A song being opened, or a line that's down, takes nothing more.
     let waits = there.opening.is_some() || there.line != Line::Up;
     let key = there.key.clone();
@@ -191,7 +191,9 @@ fn Songs(there: There, on: EventHandler<Do>) -> Element {
             }
             if forgets() {
                 div { class: "ew-song",
-                    span { class: "ew-says", "It will need a new code to come back." }
+                    span { class: "ew-says",
+                        if on_account { "It's taken off your account, and has to sign in again to come back." } else { "It will need a new code to come back." }
+                    }
                     button { class: "ew-do", onclick: move |_| forgets.set(false), "Keep" }
                     button { class: "ew-do", "data-forget": "", onclick: move |_| on.call(Do::Forget { key: key.clone() }), "Remove" }
                 }
@@ -214,13 +216,19 @@ pub fn SongLine(there: There, on: EventHandler<Do>) -> Element {
                 span { class: "ew-name", "{there.name}" }
                 span { class: "ew-says", "data-line": "", "{says}" }
             }
-            div { class: "ew-choice", role: "group", aria_label: "How long the sound may wait",
-                for (closely , words , why) in [
-                    (false, "Mix", "As little behind as the line allows"),
-                    (true, "Listen", "A second and a half behind, so nothing the line does is heard"),
-                ] {
-                    button { class: if there.closely == closely { "on" }, "data-listen": "{words}", title: "{why}", aria_pressed: there.closely == closely,
-                        onclick: move |_| on.call(Do::Listen { closely }), "{words}"
+            if let Some((project, _)) = there.to_open_again().cloned() {
+                button { class: "ew-do main", "data-again": "", disabled: there.opening.is_some(),
+                    onclick: move |_| on.call(Do::Open { project, copy: false }), "Open again"
+                }
+            } else {
+                div { class: "ew-choice", role: "group", aria_label: "How long the sound may wait",
+                    for (closely , words , why) in [
+                        (false, "Mix", "As little behind as the line allows"),
+                        (true, "Listen", "A second and a half behind, so nothing the line does is heard"),
+                    ] {
+                        button { class: if there.closely == closely { "on" }, "data-listen": "{words}", title: "{why}", aria_pressed: there.closely == closely,
+                            onclick: move |_| on.call(Do::Listen { closely }), "{words}"
+                        }
                     }
                 }
             }

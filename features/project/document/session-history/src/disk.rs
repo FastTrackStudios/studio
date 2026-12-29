@@ -336,6 +336,7 @@ pub(super) fn take_in(
     // What was done before is in the history, so what comes next is this.
     folder.keep(doc);
     folder.check()?;
+    let apart = base.is_some_and(|base| base != now);
     if actions.is_empty() {
         folder.note_written(&disk.written(&text))?;
     } else {
@@ -345,6 +346,7 @@ pub(super) fn take_in(
             ..disk.written(&text)
         };
         folder.note_written(&written)?;
+        let found = folder.found(doc, apart, &text);
         if let Err(why) = doc.execute_all(&actions) {
             let store = folder.store.store();
             for (seq, _) in store
@@ -357,6 +359,7 @@ pub(super) fn take_in(
             }
             return Err(refused(why));
         }
+        folder.taken(found);
         folder.keep(doc);
         folder.check()?;
     }

@@ -332,7 +332,7 @@ pub fn routed(
     });
     let refresh = {
         let (clap, vst3) = (clap.clone(), vst3.clone());
-        move |folders: Vec<PathBuf>| {
+        move |folders: Vec<PathBuf>, retry: Option<PathBuf>| {
             let folders = plugin_scan::tested::readable(folders);
             let mut vst = self::vst3_folders();
             for folder in &folders {
@@ -340,15 +340,8 @@ pub fn routed(
                     vst.push(folder.clone());
                 }
             }
-            let fresh = plugin_scan::ScanCatalog::new(plugin_scan::Setup {
-                program: helper("sandboxed-plugin"),
-                folders: vec![(Format::Clap, folders), (Format::Vst3, vst)],
-                cache: None,
-                timeout: std::time::Duration::from_secs(30),
-                turn: Some(scan_turn()),
-            });
-            let mut report = clap.end_scan(fresh.scan(Format::Clap));
-            let other = vst3.end_scan(fresh.scan(Format::Vst3));
+            let mut report = clap.end_scan(scan.rescan(Format::Clap, &folders, retry.as_deref()));
+            let other = vst3.end_scan(scan.rescan(Format::Vst3, &vst, retry.as_deref()));
             report.found.extend(other.found);
             report.failed.extend(other.failed);
             report.blocked.extend(other.blocked);
@@ -857,7 +850,14 @@ fn built_in(
                 Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
             }
         ),
-        "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
+        "modulation" => made!(
+            modulation_engine::Modulation::new(making.rate, making.max_frames),
+            collect,
+            |controller: &Arc<modulation_engine::ModulationController>| {
+                let reader = modulation_engine::Reader::new(controller);
+                Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
+            }
+        ),
         "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),
         "unison" => made!(unison_engine::Unison::new(making.rate, making.max_frames), latency),
         "pitch-correction" => Ok(pitch_correction_made(making)),

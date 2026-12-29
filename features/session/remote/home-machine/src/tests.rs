@@ -10,7 +10,7 @@ use crate::{
     desk::{self, Answer, Ask, News, Peaks, Say},
     effects::{Looks, Packed, Reading},
     heard::Far,
-    machines::{Machines, Rights, shown},
+    machines::{GOOD_FOR, Listed, Machines, Rights, shown},
 };
 
 const RATE: SampleRate = SampleRate::constant(48_000);
@@ -313,4 +313,146 @@ fn what_an_effect_shows_moves_with_the_sound() {
     assert_eq!(level(looks.shown(7, Some(3_401))), Some(-20.0), "until the next is heard");
     assert_eq!(level(looks.shown(7, None)), None, "it's silent there: how it ended");
     assert_eq!(looks.shown(8, None), None);
+}
+
+fn listed(key: &str, kind: &str) -> Listed {
+    Listed {
+        key: key.into(),
+        name: format!("The {key}"),
+        kind: kind.into(),
+        since: 5,
+    }
+}
+
+fn names(machines: &Machines) -> Vec<&str> {
+    machines.known.iter().map(|machine| machine.name.as_str()).collect()
+}
+
+#[test]
+fn the_accounts_machines_are_let_in_and_a_new_one_is_told_of_once() {
+    let mut machines = Machines {
+        on: true,
+        ..Machines::default()
+    };
+    let first = [listed("me", "linux"), listed("laptop", "macos")];
+    assert!(
+        machines.hear_account("me", "ann", &first, 10).is_empty(),
+        "what was there before this one signed in is no news"
+    );
+    assert_eq!(names(&machines), ["The laptop"], "not itself");
+    assert_eq!(machines.may("laptop"), Rights::OWN);
+    assert_eq!(machines.may("me"), Rights::default());
+
+    let then = [listed("me", "linux"), listed("laptop", "macos"), listed("phone", "ios")];
+    let came = machines.hear_account("me", "ann", &then, 20);
+    assert_eq!(came.iter().map(|one| one.name.as_str()).collect::<Vec<_>>(), ["The phone"]);
+    assert!(machines.hear_account("me", "ann", &then, 30).is_empty());
+    let unseen = |machines: &Machines| {
+        machines
+            .known
+            .iter()
+            .filter(|machine| machine.by_account.as_ref().is_some_and(|by| by.unseen))
+            .count()
+    };
+    assert_eq!(unseen(&machines), 1, "until the person has seen it");
+    machines.seen();
+    assert_eq!(unseen(&machines), 0);
+    assert_eq!(
+        machines.homes().map(|home| home.name.as_str()).collect::<Vec<_>>(),
+        ["The laptop"],
+        "nothing is opened from a phone"
+    );
+
+    machines.on = false;
+    assert_eq!(machines.may("phone"), Rights::default(), "the switch comes first");
+}
+
+#[test]
+fn one_taken_off_the_account_is_let_in_no_more_not_even_by_its_code() {
+    let mut machines = Machines {
+        on: true,
+        ..Machines::default()
+    };
+    machines.let_in("phone", "Phone", Rights::OWN);
+    machines.let_in("guest", "Guest", Rights::OWN);
+    machines.hear_account("me", "ann", &[listed("me", "linux"), listed("phone", "ios")], 10);
+    machines.hear_account("me", "ann", &[listed("me", "linux")], 20);
+    assert_eq!(names(&machines), ["Guest"], "a code alone goes on");
+    assert_eq!(machines.may("phone"), Rights::default());
+}
+
+#[test]
+fn signing_out_leaves_what_a_code_gave() {
+    let mut machines = Machines {
+        on: true,
+        ..Machines::default()
+    };
+    machines.offered_by("tower", "Tower");
+    let all = [listed("tower", "linux"), listed("laptop", "macos")];
+    machines.hear_account("me", "ann", &all, 10);
+    assert_eq!(machines.may("tower"), Rights::OWN);
+    // Paired while on the account too.
+    machines.let_in("laptop", "Laptop", Rights::OWN);
+    machines.leave_account();
+    assert_eq!(names(&machines), ["The tower", "Laptop"]);
+    assert_eq!(machines.may("tower"), Rights::default(), "its code only let this one go there");
+    assert_eq!(machines.homes().count(), 1);
+    assert_eq!(machines.may("laptop"), Rights::OWN);
+    assert!(machines.on, "for the laptop, which a code let in");
+    machines.hear_account("me", "ann", &all, 20);
+    machines.forget("laptop");
+    machines.leave_account();
+    assert!(!machines.on, "nobody is left who may come in");
+    machines.on = true;
+    machines.leave_account();
+    assert!(machines.on, "turned on since, for a code");
+
+    // Another account's are never mixed with this one's.
+    let mut machines = Machines::default();
+    machines.hear_account("me", "ann", &all, 10);
+    let came = machines.hear_account("me", "ben", &[listed("other", "linux")], 20);
+    assert!(came.is_empty());
+    assert_eq!(names(&machines), ["The other"]);
+}
+
+#[test]
+fn the_account_is_good_for_a_week_after_the_servers_last_word() {
+    let week = u64::try_from(GOOD_FOR.as_millis()).unwrap();
+    let heard = 1_000 * week;
+    let mut machines = Machines {
+        on: true,
+        ..Machines::default()
+    };
+    machines.let_in("paired", "Paired", Rights::OWN);
+    machines.hear_account("me", "ann", &[listed("laptop", "macos"), listed("paired", "linux")], heard);
+    assert!(!machines.keep_time(heard + week));
+    assert_eq!(machines.may("laptop"), Rights::OWN);
+    assert!(machines.keep_time(heard + week + 1));
+    assert_eq!(machines.may("laptop"), Rights::default());
+    assert_eq!(machines.may("paired"), Rights::OWN, "its code has no end");
+    assert!(!machines.keep_time(heard + week + 2), "no news");
+    // Setting the clock back doesn't help, to before the server's last word
+    // or to a day it was still good on.
+    for back in [heard - week, heard + 1] {
+        assert!(!machines.keep_time(back));
+        assert_eq!(machines.may("laptop"), Rights::default());
+    }
+    machines.hear_account("me", "ann", &[listed("laptop", "macos")], heard + 2 * week);
+    assert_eq!(machines.may("laptop"), Rights::OWN);
+    // The latest it was heard is what counts, whatever order answers come in.
+    machines.hear_account("me", "ann", &[listed("laptop", "macos")], heard + week);
+    assert_eq!(machines.account.as_ref().map(|account| account.heard), Some(heard + 2 * week));
+}
+
+#[test]
+fn a_list_from_before_there_were_accounts_still_opens() {
+    let before = r#"{"on":true,"quiet_here":true,"known":[
+        {"key":"a","name":"Laptop","may":{"listen":true,"edit":true,"record":false},"offers":false}]}"#;
+    let machines: Machines = serde_json::from_str(before).unwrap();
+    assert_eq!(machines.may("a"), Rights::OWN);
+    assert_eq!(machines.account, None);
+    let mut signed_in = machines;
+    signed_in.hear_account("me", "ann", &[listed("a", "linux"), listed("b", "ios")], 10);
+    let again: Machines = serde_json::from_str(&serde_json::to_string(&signed_in).unwrap()).unwrap();
+    assert_eq!(again, signed_in);
 }

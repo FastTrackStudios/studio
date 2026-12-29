@@ -223,7 +223,7 @@ pub fn MixerPanel(
                 });
                 mixer_canvas::Strip {
                     guid: track.guid.clone(),
-                    key: hash_of(&values.static_key()),
+                    key: hash_of(&values.still_key()),
                     values,
                     step,
                 }
@@ -1088,6 +1088,13 @@ fn rows_of(
         }
         (hit::Menu::Group, StripId::Track(track)) => edits(groups::menu(project, track, picked)),
         (hit::Menu::Output, StripId::Track(track)) => edits(output::menu(project, track, picked)),
+        (hit::Menu::Routing, StripId::Track(_)) => {
+            let list = |which| rows_of(which, project, strip, picked, sends_to, host);
+            let mut rows = list(hit::Menu::Output);
+            rows.push(Row::Separator);
+            rows.push(Row::Sub("Sends and receives".into(), list(hit::Menu::Sends)));
+            rows
+        }
         (hit::Menu::Automation, _) => {
             let mut rows = modes::automation_menu(project, strip, picked);
             if let (Some(host), StripId::Track(track)) = (host, strip) {
@@ -1208,9 +1215,8 @@ fn rows_of(
         }
         // The master goes to the outputs, and is in no group. The input's
         // list is its own (`input_menu`); icons' lands with #856.
-        (hit::Menu::Sends | hit::Menu::Group | hit::Menu::Output, StripId::Master(_)) | (hit::Menu::Input | hit::Menu::Icon, _) => {
-            Vec::new()
-        }
+        (hit::Menu::Sends | hit::Menu::Routing | hit::Menu::Group | hit::Menu::Output, StripId::Master(_))
+        | (hit::Menu::Input | hit::Menu::Icon, _) => Vec::new(),
     }
 }
 

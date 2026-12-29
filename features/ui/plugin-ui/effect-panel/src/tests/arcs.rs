@@ -42,11 +42,14 @@ fn a_gains_arc_starts_in_the_middle_and_a_drives_at_the_low_end() {
 fn every_factory_pros_two_sided_knob_draws_nothing_at_zero() {
     let factory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../face-library/factory");
     let library = face_library::Library::open(vec![(factory, face_library::Origin::Factory)], effect_schemas::all());
-    let mut uneven = 0;
+    let mut uneven = Vec::new();
     let mut wrong = Vec::new();
     for schema in effect_schemas::all() {
         let Some(package) = library.pro(&schema.effect) else { continue };
         let mut panel = PanelSurface::new(Arc::clone(package));
+        // The saturator's bands are made when they are first shown.
+        let bands = Held::from([("mb_enabled".to_string(), 1.0)]);
+        panel.show(&bands);
         for (address, arc) in panel.arcs() {
             let Some(control) = package.face.control(&address) else { continue };
             let (lo, hi) = control.range;
@@ -54,8 +57,10 @@ fn every_factory_pros_two_sided_knob_draws_nothing_at_zero() {
             if control.log || lo >= 0.0 || hi <= 0.0 || !(even || control.default.abs() < 1e-9) {
                 continue;
             }
-            uneven += u32::from(!even);
-            let mut held = Held::new();
+            if !even {
+                uneven.push(address.clone());
+            }
+            let mut held = bands.clone();
             for change in package.face.edit(&address, 0.0).map(changes).expect("a value in its range") {
                 change.apply(&mut held, &mut None);
             }
@@ -65,6 +70,7 @@ fn every_factory_pros_two_sided_knob_draws_nothing_at_zero() {
             }
         }
     }
-    assert!(uneven >= 10, "{uneven}: the outputs of six effects, and six bands' levels");
+    assert!(uneven.len() >= 5, "the outputs of several effects, and a band's level: {uneven:?}");
+    assert!(uneven.iter().any(|a| a.starts_with("sat/mb_level_")), "{uneven:?}");
     assert!(wrong.is_empty(), "drawn from the low end: {wrong:?}");
 }

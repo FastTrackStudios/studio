@@ -358,24 +358,22 @@ impl Engine {
         drop(mix);
         let readings = self.readings();
         let budget = self.reading_device().block_ms() * 1000.;
-        use project_file::{ProjectFileAnswer, ProjectFileQuery, ProjectFiles as _};
-        let saved = matches!(
-            self.files.read(ProjectFileQuery::ListVersions),
-            ProjectFileAnswer::Versions { unsaved: Some(false), .. }
-        );
         // Check the recording volume on the keeper, outside the frame loop.
         let remaining = self.space_for(&state);
         {
             let mut load = self.effect_load.lock().unwrap_or_else(PoisonError::into_inner);
             load.observe(&readings, budget);
             load.remaining = remaining;
-            load.saved = Some(saved);
         }
         if let Some(heard) = self.device_heard() {
             let (missed_callbacks, deadline_incidents) = heard.times().deadline_counts();
             tracing::info!(missed_callbacks, deadline_incidents, "null device deadlines");
         }
-        if self.guard.is_some() {
+        if let Some(active) = &self.guard {
+            let fallbacks = active.shared.fallbacks.swap(0, std::sync::atomic::Ordering::Relaxed);
+            if fallbacks != 0 {
+                tracing::warn!(fallbacks, "Buffer Guard delivered no audio for 50 ms, switching to live playback");
+            }
             let guard = self.with_guard(Default::default());
             tracing::info!(
                 ahead_ms = guard.ahead_ms,
@@ -396,10 +394,32 @@ impl Engine {
         );
     }
 
-    /// The keeper checks the song outside the frame loop. None before its first report.
+    /// Whether the song's file says all the song does. None while that's
+    /// being changed (it never waits), and with no file.
     pub fn song_saved(&self) -> Option<bool> {
         // Another machine's song is saved there.
-        self.effect_load.try_lock().ok()?.saved.filter(|_| !self.is_elsewhere())
+        self.session.is_saved().filter(|_| !self.is_elsewhere())
+    }
+
+    /// What the song came back with that its file doesn't say, for the
+    /// window to say and ask about. Never waits.
+    pub fn came_back(&self) -> Option<project_file::CameBack> {
+        self.session.came_back().filter(|_| !self.is_elsewhere())
+    }
+
+    /// Whether the song's file says all it does, and what it came back
+    /// with. None while it's being changed: ask again. Never waits.
+    pub fn song_stands(&self) -> Option<(Option<bool>, Option<project_file::CameBack>)> {
+        // Another machine's song is saved there.
+        if self.is_elsewhere() {
+            return Some((None, None));
+        }
+        self.session.stands()
+    }
+
+    /// The song is wanted as it is, with all it came back with.
+    pub fn keep_came_back(&self) {
+        self.session.keep_came_back();
     }
 
     /// Time on the recording volume at the armed inputs’ current PCM rate.
@@ -466,7 +486,6 @@ pub(crate) struct EffectLoad {
     blocks: u64,
     cpu: f64,
     remaining: Option<u64>,
-    saved: Option<bool>,
     micros: BTreeMap<TrackId, f64>,
     worst: Option<(TrackId, u32)>,
 }

@@ -56,7 +56,8 @@ pub(crate) fn use_known() -> Memo<Known> {
 pub(crate) fn as_a_set(known: &Known) -> Option<RunningOrder> {
     let there = known.there.as_ref().filter(|there| there.inside && there.opening.is_none())?;
     let id = SetlistId(elsewhere_view::SET.into());
-    Some(RunningOrder::of_one(id, there.name.clone(), there.open.clone()?))
+    let song = there.open.as_ref().or(there.closed.as_ref().map(|(_, name)| name));
+    Some(RunningOrder::of_one(id, there.name.clone(), song?.clone()))
 }
 
 /// What's pressed there, done.
@@ -84,8 +85,21 @@ pub(crate) fn use_far() -> Memo<Option<session_touch::Far>> {
             says: there.mark(),
             cut: there.is_cut_off(),
             heard: there.is_heard(),
+            closed: there.to_open_again().map(|(_, song)| session_touch::Closed {
+                song: song.clone(),
+                opens: there.opening.is_some(),
+                problem: known.problem.clone(),
+            }),
         })
     })
+}
+
+/// The song that computer closed, asked for again.
+pub(crate) fn open_again() {
+    let there = machines().and_then(|machines| machines.shown().there);
+    if let Some((project, _)) = there.and_then(|there| there.to_open_again().cloned()) {
+        act(Do::Open { project, copy: false });
+    }
 }
 
 /// The list of them on a phone's Home.
@@ -151,6 +165,7 @@ pub(crate) fn EngineChip() -> Element {
         if open() {
             EngineList { shown, open }
         }
+        super::account::Came { shown }
     }
 }
 
@@ -160,9 +175,11 @@ fn EngineList(shown: Signal<Option<Shown>>, open: Signal<bool>) -> Element {
     let mut open = open;
     let screen: Screen = use_context();
     let settings = crate::screen::use_open_settings_on(&screen);
+    super::account::use_looking();
     let Some(now) = shown() else { return rsx! {} };
+    let signs_in = now.home.account.as_ref().is_some_and(|account| !account.signed_in);
     let away = now.there.as_ref().is_some_and(|there| there.inside);
-    let offers: Vec<_> = now.home.known.into_iter().filter(|machine| machine.offers).collect();
+    let offers: Vec<_> = now.home.known.iter().filter(|machine| machine.offers).cloned().collect();
     let (dim, rule) = (chrome.text_dim.css(), chrome.border.css());
     rsx! {
         div {
@@ -178,7 +195,7 @@ fn EngineList(shown: Signal<Option<Shown>>, open: Signal<bool>) -> Element {
             for machine in offers {
                 {
                     let there = now.there.clone().filter(|there| there.key == machine.key);
-                    let says = there.as_ref().map(line).unwrap_or_default();
+                    let says = there.as_ref().map_or_else(|| super::account::there(&now, &machine).to_owned(), line);
                     let key = machine.key.clone();
                     rsx! {
                         Computer {
@@ -199,7 +216,7 @@ fn EngineList(shown: Signal<Option<Shown>>, open: Signal<bool>) -> Element {
                     open.set(false);
                     settings.call(Some(crate::settings::Section::Devices));
                 },
-                "Pair another computer…"
+                if signs_in { "Sign in to find your computers…" } else { "Your computers…" }
             }
         }
     }

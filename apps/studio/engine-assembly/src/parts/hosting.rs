@@ -101,6 +101,24 @@ impl Engine {
 
     /// Run only on a worker. Scan helpers can take seconds per bundle.
     pub fn rescan_plugins(&self) -> Result<plugin_host::ScanReport, String> {
+        self.refresh_plugins(None)
+    }
+
+    /// None while the startup scan is still collecting its answers.
+    pub fn plugin_timeouts(&self) -> Option<Vec<String>> {
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(catalog) = mix.hosting.as_ref().and_then(|hosting| hosting.catalog.as_ref()) else {
+            return Some(Vec::new());
+        };
+        (!catalog.scanning()).then(|| catalog.timeouts())
+    }
+
+    /// Try one timed-out bundle again, keeping the rest of the catalog.
+    pub fn retry_plugin(&self, path: String) -> Result<plugin_host::ScanReport, String> {
+        self.refresh_plugins(Some(PathBuf::from(path)))
+    }
+
+    fn refresh_plugins(&self, retry: Option<PathBuf>) -> Result<plugin_host::ScanReport, String> {
         let hosting = self
             .mix
             .lock()
@@ -114,7 +132,7 @@ impl Engine {
         let scan = hosting.rescan.as_ref().ok_or("Plug-in scan unavailable")?;
         let mut folders = self.plugin_roots.lock().unwrap_or_else(PoisonError::into_inner).clone();
         folders.extend(self.device_settings().plugin_folders.into_iter().map(PathBuf::from));
-        let result = scan(folders);
+        let result = scan(folders, retry);
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         for node in mix.effects.values_mut() {
             if matches!(node.status, EffectStatus::Unavailable { .. }) {

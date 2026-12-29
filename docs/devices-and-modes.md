@@ -717,3 +717,53 @@ Designed, not built: a link that only listens;
 recording from the other computer, which is the same as a second person
 recording in a shared song (the sound's clock, the rights and a reserved
 `fts/session/media/1` leave room for it).
+
+## 12. Your own devices, by your account (built for computers)
+
+Sign in to Session on two computers with the same FastTrackStudio account and
+each lists the other by name, says whether it's open now, and opens its
+projects as section 11 has it, with no code. The code stays, for a computer
+without an account.
+
+The account server is `https://auth.fasttrackstudio.app`. It's asked nothing
+until somebody signs in. `STUDIO_ACCOUNT_SERVER` names another one (an `https`
+address, or one on this computer for a trial); empty, it takes the sign-in away.
+A phone and the browser have no sign-in yet and use the code.
+
+- **Signing in** is in Settings, Devices & Sharing, on the system's browser, and
+  always asks for a fresh login. Beside the button is the switch that lets the
+  account's other devices open this computer's projects, on unless it's turned
+  off there, and one line that says what that means.
+- **The account's mail address has to be confirmed**: until then it takes no
+  devices. The window says so in the place of the sign-in, with a button that
+  opens the account's profile page, where the code is sent and typed in, and one
+  that then connects this computer with the login already made (good for ten
+  minutes; after that the browser asks again).
+- **A device on the account has the rights of a paired one**: it may listen and
+  edit. Only the account's own; never an organisation's or anyone else's.
+- **A device speaks by its own key**, the one its connections prove
+  (`device.key`). The login's token puts that key on the account, once, and is
+  then forgotten: no token is ever written down. Each question to the server is
+  signed for that server, that call and that moment.
+- **The server only introduces**: it keeps a name, a kind, the key, the relay and
+  when the device was last seen. No project's name, no sound, no song. Whether a
+  device is open now is asked of the device itself.
+- **A new device shows a notice** on the others, with Remove.
+
+How soon a device that was removed, or signed out, is let in no more:
+
+| Where | When |
+|---|---|
+| At the computer it was removed on | at once, and what it was doing there ends |
+| At one that's open and online | in a moment: it's told to ask the server. If that doesn't reach it, within a minute, which is how often each asks |
+| At one that can't reach the server | seven days after the server's last answer, when all the account's devices are refused until it answers again |
+
+A device this computer has never heard of is let in only once the server has
+listed it, so never while the server can't be reached. A computer paired by a
+code goes on as before when this one signs out; removing a device from the
+account takes its code away too, since it may be the one that was lost.
+
+Crates: `account-devices` (what's asked and answered, no network),
+`home-machine`'s `Machines` (who may come in), `home-link`'s `hello` (whether a
+device is there), and `studio-assembly`'s `remote/account.rs` (when, and the
+server).

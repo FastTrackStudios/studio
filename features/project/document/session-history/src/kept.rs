@@ -45,7 +45,7 @@ use project_file::{
     ProjectFileError, ProjectFileQuery, ProjectFiles, SavedCheck, SongFile, Version, When, backup_path, prune_plan,
 };
 
-use crate::{EXTENSION, Folder, Inner, SessionHistory, StoreError, fresh_peer, name_of, store::Checkpoint};
+use crate::{EXTENSION, Folder, Inner, SessionHistory, StoreError, came_back::FileNow, fresh_peer, name_of, store::Checkpoint};
 
 /// What's kept beside the document, in memory.
 #[derive(Debug, Default)]
@@ -72,7 +72,7 @@ struct Switch {
     undone: bool,
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| i64::try_from(since.as_secs()).unwrap_or(i64::MAX))
@@ -205,6 +205,56 @@ impl Inner {
         self.keep_last_step();
     }
 
+    /// Keep the song as it was at `before` as a step, and as it is now, with
+    /// what its file changed outside, as the next. The first one's revision.
+    pub(crate) fn keep_two_steps(&mut self, before: Vec<u8>, unsaved: bool) -> u64 {
+        let when = history::When(now());
+        let last = self.kept.history.revision();
+        let at = if last.0 > 0 && self.kept.versions.get(&last.0) == Some(&before) {
+            last
+        } else {
+            self.kept.history = self.kept.history.record(NewStep {
+                label: if unsaved { "Changes not saved" } else { "As it was here" }.into(),
+                when,
+                ..NewStep::default()
+            });
+            let at = self.kept.history.revision();
+            self.kept.versions.insert(at.0, before);
+            self.keep_step(at);
+            at
+        };
+        self.kept.history = self.kept.history.record(NewStep {
+            label: "Its file, changed outside, came in".into(),
+            when,
+            ..NewStep::default()
+        });
+        self.keep_last_step();
+        at.0
+    }
+
+    /// The song as `to` has it, and the version of it open then; its file
+    /// too, when it's what `to` names.
+    fn aim(&self, to: &RestoreTo) -> Result<(String, String, Option<FileNow>), HistoryError> {
+        let no_file = |why| HistoryError::NoSavedFile { why };
+        match to {
+            RestoreTo::SavedFile => {
+                let file = self.file_now().map_err(no_file)?;
+                Ok((file.text.clone(), self.version_open(), Some(file)))
+            }
+            RestoreTo::Version { name } => {
+                let folder = self.folder.as_ref().ok_or_else(|| no_file("it has never been saved".into()))?;
+                let versions = folder.store.store().checkpoints().map_err(|why| no_file(why.to_string()))?;
+                let version = versions.into_iter().find(|version| version.name == *name);
+                let text = version.ok_or_else(|| HistoryError::NoSuchVersion { name: name.clone() })?.text;
+                Ok((text, self.version_open(), None))
+            }
+            RestoreTo::Step { .. } | RestoreTo::Mark { .. } => {
+                let at = self.step_of(to)?;
+                Ok((session_text::to_text(&self.state_after(at)?), self.version_at(at), None))
+            }
+        }
+    }
+
     /// The step `to` names.
     fn step_of(&self, to: &RestoreTo) -> Result<Revision, HistoryError> {
         match to {
@@ -219,6 +269,7 @@ impl Inner {
                 .map(|mark| mark.at)
                 .filter(|at| *at > Revision(0))
                 .ok_or(HistoryError::NotRestorable { revision: Revision(0) }),
+            RestoreTo::SavedFile | RestoreTo::Version { .. } => Err(HistoryError::NotRestorable { revision: Revision(0) }),
         }
     }
 
@@ -233,8 +284,8 @@ impl Inner {
 
     /// Bring the document to `target` as one step (nothing when it's
     /// there already). Whether it changed.
-    fn bring_to(&mut self, target: &ProjectState) -> Result<bool, String> {
-        let actions = session_text::import(&session_text::to_text(target), &self.doc.state()).map_err(|why| why.to_string())?;
+    fn bring_to(&mut self, target: &str) -> Result<bool, String> {
+        let actions = session_text::import(target, &self.doc.state()).map_err(|why| why.to_string())?;
         if actions.is_empty() {
             return Ok(false);
         }
@@ -344,7 +395,7 @@ impl Inner {
         if self.edited_since_last_step() {
             self.keep_as_a_step(history::When(now.0));
         }
-        let changed = self.switch_to(name, from, &target).map_err(not_read)?;
+        let changed = self.switch_to(name, from, &session_text::to_text(&target)).map_err(not_read)?;
         if changed || name != open {
             self.kept.history = self.kept.history.record(NewStep {
                 action: Some("project_file.open_session".into()),
@@ -373,7 +424,7 @@ impl Inner {
     /// A version is named before the document is brought to it, and the
     /// song's own after: stopped between the two, what's there is never
     /// taken for the song's own version, and kept in its place.
-    fn switch_to(&mut self, name: &str, from: String, target: &ProjectState) -> Result<bool, String> {
+    fn switch_to(&mut self, name: &str, from: String, target: &str) -> Result<bool, String> {
         let open = self.version_open();
         if name != MAIN_VERSION {
             self.set_open(name);
@@ -487,16 +538,17 @@ impl SessionHistory {
         let revision = {
             let mut inner = self.inner();
             let mut next = inner.kept.history.apply(&action, by, when)?;
-            let at = inner.step_of(&to)?;
-            let refused = || HistoryError::NotRestorable { revision: at };
+            let now = inner.kept.history.revision();
+            let refused = || HistoryError::NotRestorable {
+                revision: if let RestoreTo::Step { revision } = &to { *revision } else { now },
+            };
             let current = copy.state();
             let before = shared.version();
             if !inner.doc.is_at(&before.0) {
                 return Err(refused());
             }
-            let target = inner.state_after(at)?;
-            let actions = session_text::import(&session_text::to_text(&target), &current).map_err(|_| refused())?;
-            let version = inner.version_at(at);
+            let (target, version, file) = inner.aim(&to)?;
+            let actions = session_text::import(&target, &current).map_err(|_| refused())?;
             let open = inner.version_open();
             if version != open {
                 // Stash the old version before the switch. Never overwrite
@@ -536,7 +588,9 @@ impl SessionHistory {
             }
             inner.set_open(&version);
             inner.kept.history = next;
-            inner.keep_last_step()
+            let revision = inner.keep_last_step();
+            inner.went_back(&to, file.as_ref());
+            revision
         };
         self.changed();
         Ok(revision)
@@ -599,9 +653,8 @@ impl HistoryStore for SessionHistory {
                     }
                 }
                 HistoryAction::RestoreHistory { to } => {
-                    let at = inner.step_of(to)?;
-                    let target = inner.state_after(at)?;
-                    let version = inner.version_at(at);
+                    let at = inner.kept.history.revision();
+                    let (target, version, file) = inner.aim(to)?;
                     let mut from = inner.version_open();
                     if version != from {
                         inner.end_compare().map_err(|_| HistoryError::NotRestorable { revision: at })?;
@@ -614,6 +667,7 @@ impl HistoryStore for SessionHistory {
                     inner
                         .switch_to(&version, from, &target)
                         .map_err(|_| HistoryError::NotRestorable { revision: at })?;
+                    inner.went_back(to, file.as_ref());
                     restored = true;
                 }
             }
@@ -638,7 +692,7 @@ impl HistoryStore for SessionHistory {
 }
 
 /// A date and time from seconds since 1970: `2026-12-01 140507` (UTC).
-fn stamp(seconds: i64) -> String {
+pub(crate) fn stamp(seconds: i64) -> String {
     let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
     // Days to a civil date (Howard Hinnant's algorithm).
     let z = days + 719_468;
@@ -1133,7 +1187,17 @@ impl ProjectFiles for SessionHistory {
     }
 
     fn read(&self, query: ProjectFileQuery) -> ProjectFileAnswer {
-        self.inner().kept.files.answer(&query)
+        let inner = self.inner();
+        let mut answer = inner.kept.files.answer(&query);
+        // What only the document and its files on disk know.
+        match &mut answer {
+            ProjectFileAnswer::Versions {
+                unsaved: Some(unsaved), ..
+            } => *unsaved = !inner.is_clean(),
+            ProjectFileAnswer::SongFile(Some(song)) => song.came_back = inner.came_back().cloned(),
+            _ => {}
+        }
+        answer
     }
 }
 

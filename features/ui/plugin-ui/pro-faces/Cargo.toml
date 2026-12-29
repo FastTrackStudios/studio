@@ -25,6 +25,8 @@ saturation.workspace = true
 delay.workspace = true
 reverb.workspace = true
 modulation.workspace = true
+# How the modulation's knobs read and where its handles stand is the engine's own.
+modulation-dsp.workspace = true
 pitch.workspace = true
 unison.workspace = true
 pitch-correction.workspace = true

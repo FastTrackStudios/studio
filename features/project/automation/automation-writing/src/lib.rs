@@ -286,6 +286,21 @@ pub fn next(phase: Phase, event: Event, context: Context) -> (Phase, Vec<Effect>
     }
 }
 
+/// One control being ridden, as it is now: what a view draws of it before
+/// it's written.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct UnderWay {
+    pub address: Address,
+    /// Its pass, a new one after each wrap or locate. None: held, but not
+    /// written (a preview, or read).
+    pub pass: Option<u64>,
+    /// The value heard instead of the envelope's.
+    pub held: Option<f64>,
+    /// What the pass has so far: (seconds, value), in order. The last is
+    /// held from there to now.
+    pub values: Vec<(f64, f64)>,
+}
+
 /// How the writer writes: how long a touch's release glides back, how
 /// finely a pass is thinned, what happens at stop.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]

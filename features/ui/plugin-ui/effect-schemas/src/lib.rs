@@ -82,8 +82,10 @@ fn comp_feeds() -> Vec<String> {
 
 /// The saturator's feeds: spectra in, out and of each band
 /// (`spectrum_band_2`), each band's levels, live drive and dynamics, and
-/// where each modulation source, slot and pad stands; and the levels either
-/// side of its block, which the host feeds for any effect.
+/// where each modulation source, slot and pad stands; how the circuit and
+/// each band bend the sound (`transfer`, `reach` and `harmonics`, as
+/// `saturation-engine`'s `Shape` says them); and the levels either side of
+/// its block, which the host feeds for any effect.
 fn saturation_feeds() -> Vec<String> {
     let numbered = [
         ("spectrum_band", saturation::MAX_BANDS),
@@ -97,8 +99,11 @@ fn saturation_feeds() -> Vec<String> {
         ("slot", saturation::MAX_MOD_SLOTS),
         ("pad_x", saturation::multiband::PADS),
         ("pad_y", saturation::multiband::PADS),
+        ("transfer_band", saturation::MAX_BANDS),
+        ("reach_band", saturation::MAX_BANDS),
+        ("harmonics_band", saturation::MAX_BANDS),
     ];
-    let whole = ["spectrum", "spectrum_input", "input", "output"].map(str::to_string);
+    let whole = ["spectrum", "spectrum_input", "input", "output", "transfer", "reach", "harmonics"].map(str::to_string);
     whole
         .into_iter()
         .chain(
@@ -332,9 +337,25 @@ pub fn modulation() -> Schema {
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
         }),
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: LEVEL_FEEDS.iter().chain(&MOTION_FEEDS).map(|f| (*f).to_string()).collect(),
     }
 }
+
+/// Where the modulation stands while it plays (`modulation-engine`'s
+/// `Readings`): the lights along its picture, how high each line is now,
+/// where it stands between the sides and how loud it is, the movement's own
+/// place, its slow second one alone (what stands still is drawn anew when it
+/// moves, so it doesn't come with what moves every frame), and what a wah that
+/// follows the playing just did.
+pub const MOTION_FEEDS: [&str; 7] = [
+    "motion_light",
+    "motion_now",
+    "motion_place",
+    "motion_loud",
+    "motion_moment",
+    "motion_slow",
+    "motion_heard",
+];
 
 /// The pitch shifter's schema version.
 pub const PITCH_VERSION: u32 = 1;
@@ -543,7 +564,17 @@ mod tests {
         assert_eq!(modulation().parameters.len(), ::modulation::PARAMETER_COUNT);
         assert_eq!(reverb().feeds, REVERB_FEEDS);
         assert_eq!(delay().feeds, DELAY_FEEDS);
-        assert_eq!(modulation().feeds, ["input", "output"], "only the chain's levels");
+        // As `modulation-engine`'s `Readings::feeds` names them.
+        let moving = [
+            "motion_light",
+            "motion_now",
+            "motion_place",
+            "motion_loud",
+            "motion_moment",
+            "motion_slow",
+            "motion_heard",
+        ];
+        assert_eq!(modulation().feeds[2..], moving);
     }
 
     #[test]

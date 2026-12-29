@@ -11,10 +11,11 @@
 //! What waits (a line, a pairing, a copy) does so on a thread of its own;
 //! what the windows do is done in their frames ([`step`]).
 
+pub(crate) mod account;
 mod here;
 mod shown;
 
-pub(crate) use shown::{Computers, Elsewhere, EngineChip, as_a_set, use_far, use_known, use_shown};
+pub(crate) use shown::{Computers, Elsewhere, EngineChip, as_a_set, open_again, use_far, use_known, use_shown};
 
 use std::{
     path::{Path, PathBuf},
@@ -122,6 +123,10 @@ pub(crate) enum Do {
     Listen {
         closely: bool,
     },
+    /// Sign in or out, and the account's devices.
+    Account {
+        ask: account::Ask,
+    },
 }
 
 /// Everything a screen or an agent is told.
@@ -153,6 +158,8 @@ struct Arriving {
     inside: AtomicBool,
     was_up: AtomicBool,
     open: Mutex<Open>,
+    /// The song this window is at, once it isn't open there any more.
+    closed: Mutex<Option<(u64, String)>>,
 }
 
 impl Arriving {
@@ -162,6 +169,10 @@ impl Arriving {
 
     fn open(&self) -> Open {
         self.open.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn closed(&self) -> MutexGuard<'_, Option<(u64, String)>> {
+        self.closed.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -178,8 +189,14 @@ impl Arrives for Arriving {
             News::Open(open) => {
                 let mut now = self.open.lock().unwrap_or_else(PoisonError::into_inner);
                 let another = now.project != open.project;
-                *now = open;
+                let was = std::mem::replace(&mut *now, open);
+                let is_open = now.project.is_some();
                 drop(now);
+                if is_open {
+                    *self.closed() = None;
+                } else if self.is_inside() && was.project.is_some() {
+                    *self.closed() = was.project;
+                }
                 if another && self.is_inside() {
                     self.engine.home_opened_another();
                 }
@@ -244,7 +261,10 @@ pub(crate) fn start(engine: &Arc<Engine>, local: &Arc<dyn Network>, invite: &Inv
     let offering = Arc::clone(&machines);
     if HERE.set(machines).is_ok() {
         // Opening the line waits on the network.
-        apart(move || offering.offer());
+        apart(move || {
+            offering.offer();
+            account::start(&offering);
+        });
     }
 }
 
@@ -326,11 +346,13 @@ impl Machines {
             Do::Offer { on } => apart(move || machines.say(machines.remote.turn_on(on))),
             Do::QuietHere { on } => self.say(self.remote.keep_quiet_here(on)),
             Do::ShowCode => apart(move || machines.say(machines.remote.new_code().map(drop))),
+            Do::Account { ask } => account::act(self, ask),
             Do::Forget { key } => {
                 if self.visit().is_some_and(|visit| visit.key == key && !visit.arrives.is_inside()) {
                     self.now().visit = None;
                 }
-                self.say(self.remote.forget(&key));
+                // One of the account's is taken off it, which asks the server.
+                apart(move || machines.say(machines.remote.forget(&key)));
             }
         }
     }
@@ -355,6 +377,7 @@ impl Machines {
                     inside: AtomicBool::new(false),
                     was_up: AtomicBool::new(false),
                     open: Mutex::default(),
+                    closed: Mutex::default(),
                 });
                 let rate = rate_of(&self.engine);
                 let listens = self.now().listens;
@@ -530,6 +553,7 @@ impl Visit {
             open_id: open.project.as_ref().map(|(id, _)| *id),
             open: open.project.map(|(_, name)| name),
             opening: open.opening.or_else(|| self.coming().clone()),
+            closed: self.arrives.closed().clone().filter(|_| self.arrives.is_inside()),
             projects: self.projects.lock().unwrap_or_else(PoisonError::into_inner).clone(),
             inside: self.arrives.is_inside(),
             closely: listens == Listens::Closely,
