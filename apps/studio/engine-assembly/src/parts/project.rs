@@ -748,9 +748,11 @@ fn changes_places(state: &ProjectState, action: &ProjectAction) -> bool {
 }
 
 /// Changes that must follow the edit in the same undo step on any copy.
-/// Track colours follow names and written notes follow the kit's hits.
+/// Track colours follow names and written notes follow the kit's hits, and a
+/// track added beside one of the same name is numbered.
 #[must_use]
 pub fn with_following_edits(state: &ProjectState, mut actions: Vec<ProjectAction>) -> Vec<ProjectAction> {
+    state.number_new_tracks(&mut actions);
     item_editing::carry_plain_moves(state, &mut actions);
     track_colours::follow_renames(state, &mut actions);
     let moves_hits = |action: &ProjectAction| changes_places(state, action);
