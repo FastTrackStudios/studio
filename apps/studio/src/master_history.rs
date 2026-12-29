@@ -106,7 +106,11 @@ fn analyse(wav: &[u8], tempo: &tempo_map::TempoMap) -> Result<Vec<Point>, String
 /// highest true peak.
 fn whole(data: &[Point]) -> [Option<f64>; 3] {
     let most = |read: fn(&Point) -> Option<f64>| data.iter().filter_map(read).reduce(f64::max);
-    [data.last().and_then(|p| p.integrated), most(|p| p.short_term), most(|p| p.true_peak)]
+    [
+        data.last().and_then(|p| p.integrated),
+        most(|p| p.short_term),
+        most(|p| p.true_peak),
+    ]
 }
 
 /// The plot's lowest level.
