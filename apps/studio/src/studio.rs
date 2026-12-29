@@ -391,8 +391,10 @@ pub struct Studio {
     /// sent to everyone once, when it closes, so the engine takes the
     /// batch in (and rebuilds) once, not once a step.
     grouped: Option<(sync::Version, std::time::Instant)>,
-    /// A finger's drag is on ([`Studio::drag`]).
-    dragging: bool,
+    /// Whose hand's drag is on ([`Studio::drag`]).
+    hand: Option<crate::steps::By>,
+    /// The step that drag holds open: the version it began at.
+    dragging: Option<sync::Version>,
     /// Whose edits the open step holds: one undo of it takes back all of them.
     grouped_edits: GroupedEdits,
     /// Every step made here, with who made it.
@@ -820,7 +822,8 @@ impl Studio {
             prune_behind: false,
             left_loop: None,
             grouped: None,
-            dragging: false,
+            hand: None,
+            dragging: None,
             grouped_edits: GroupedEdits::default(),
             steps: Default::default(),
             way: Default::default(),
@@ -851,7 +854,7 @@ impl Studio {
         };
         // A step still open was of that song: what it holds goes there.
         self.end_step();
-        (self.named, self.dragging) = (history::History::default(), false);
+        (self.named, self.hand) = (history::History::default(), None);
         // The new song's undo is empty.
         self.steps = Default::default();
         // What's still worked out for the old song is for nobody now.
@@ -1204,6 +1207,13 @@ impl Studio {
     ) -> Result<Option<Value>, Refusal> {
         let span = tracing::info_span!("action.run", action = %request.action.name(), source = self.source.get().word(), outcome = tracing::field::Empty);
         let _entered = span.enter();
+        self.keep_apart(|| {
+            let opens = matches!(
+                request.action,
+                Action::ProjectHistory(history::HistoryAction::BeginHistoryStep { .. })
+            );
+            opens || request.action.is_document_edit()
+        });
         let done = self.execute_here(edit, request, now_ms);
         span.record("outcome", if done.is_ok() { "done" } else { "refused" });
         done
@@ -1550,6 +1560,7 @@ impl Studio {
         if project.is_empty() {
             return Ok(());
         }
+        self.keep_apart(|| true);
         let state = self.project.state();
         studio_engine::unless_compared(&state, &project)?;
         let project = studio_engine::with_following_edits(&state, project);
@@ -1617,18 +1628,50 @@ impl Studio {
     /// holds its edits back until it closes). In a step open already it's
     /// that step's.
     pub fn drag(&mut self, on: bool) {
-        if on && self.grouped.is_none() && !self.dragging {
-            self.dragging = true;
+        if on {
+            self.hand.get_or_insert(crate::steps::By::of(self.source.get()));
+            self.keep_apart(|| true);
+        } else {
+            self.let_go();
+            self.hand = None;
+        }
+    }
+
+    /// An edit is about to be made (`edits`). In the middle of a drag, one of
+    /// the hand's joins its step; an agent's is a step of its own, and what
+    /// the hand does after it another: one undo would take back both.
+    pub(crate) fn keep_apart(&mut self, edits: impl FnOnce() -> bool) {
+        let Some(hand) = self.hand else { return };
+        let hands = hand == crate::steps::By::of(self.source.get());
+        // The hand's next move, in the step it holds open: nothing to do.
+        if self.grouped.is_some() || hands == self.dragging.is_some() || !edits() {
+            return;
+        }
+        if hands {
+            self.dragging = Some(self.shared.version());
             self.project.begin_group();
-        } else if !on && std::mem::take(&mut self.dragging) && self.grouped.is_none() {
-            self.project.end_group();
-            self.made(crate::steps::By::of(self.source.get()));
-            let project::Latest { project, current } = self.project.latest();
-            // Read later, it's described when that's done ([`Studio::prune`]).
-            self.prune_behind |= !current;
-            if current {
-                self.read_steps(&project);
-            }
+        } else {
+            self.let_go();
+        }
+    }
+
+    /// The step a drag holds open ends. A knob only pressed has changed
+    /// nothing: it's no step, as it's no undo.
+    fn let_go(&mut self) {
+        let (Some(began), Some(hand)) = (self.dragging.take(), self.hand) else {
+            return;
+        };
+        self.project.end_group();
+        if self.shared.version() == began {
+            return;
+        }
+        self.way = crate::steps::Way::New;
+        self.made(hand);
+        let project::Latest { project, current } = self.project.latest();
+        // Read later, it's described when that's done ([`Studio::prune`]).
+        self.prune_behind |= !current;
+        if current {
+            self.read_steps(&project);
         }
     }
 
@@ -1636,6 +1679,8 @@ impl Studio {
     /// sent to everyone.
     fn end_step(&mut self) {
         self.project.end_group();
+        // A drag still on goes on after it in a step of its own.
+        self.dragging = None;
         let GroupedEdits { agents, persons } = std::mem::take(&mut self.grouped_edits);
         if let Some((opened, _)) = self.grouped.take() {
             if agents || persons {
@@ -1665,7 +1710,7 @@ impl Studio {
                 self.grouped = Some((self.shared.version(), std::time::Instant::now()));
             }
             None => {
-                if !self.dragging && self.shared.version() != before {
+                if self.dragging.is_none() && self.shared.version() != before {
                     self.made(crate::steps::By::of(self.source.get()));
                 }
                 self.host.announce_since(before);
@@ -1685,7 +1730,7 @@ impl Studio {
     /// changed, and told to the engine's history.
     fn read_steps(&mut self, project: &ProjectState) {
         // What an open step holds is one step, when it ends.
-        if self.grouped.is_some() || self.dragging {
+        if self.grouped.is_some() || self.dragging.is_some() {
             return;
         }
         let told = self.steps.read(project, self.clock);
