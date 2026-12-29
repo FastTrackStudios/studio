@@ -2115,6 +2115,17 @@ impl SampleEngine {
         self.voices.shed(level);
     }
 
+    /// Give every voice started from now on `shape` (see
+    /// [`voice::StrikeShape`]). Real-time safe.
+    pub fn shape_strikes(&mut self, shape: Option<voice::StrikeShape>) {
+        self.voices.shape_strikes(shape);
+    }
+
+    /// Everything still sounding goes to silence over `frames`. Real-time safe.
+    pub fn fade_sounding(&mut self, frames: usize) {
+        self.voices.fade_sounding(frames);
+    }
+
     /// Keep up to `capacity` finished voices for
     /// [`take_finished_voices`](Self::take_finished_voices) instead of
     /// freeing them on the audio thread. Control side.

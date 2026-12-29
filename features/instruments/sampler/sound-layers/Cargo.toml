@@ -1,0 +1,18 @@
+[package]
+name = "sound-layers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "An instrument made of layered sounds, a drum kit or a keyboard: its drums, each drum's layers with settings of their own, every edit one action, undoable, and the form it's saved in"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
