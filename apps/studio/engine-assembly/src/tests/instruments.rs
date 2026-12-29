@@ -139,7 +139,7 @@ fn synth() -> Box<dyn Processor> {
 }
 
 /// Block `id` running `effect` (`fts:synth`, `clap:…`), called `name`.
-fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
+pub(super) fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
     let processor = plugin_host::PluginId::parse(effect).expect("format:id");
     let mut block = signal::Block::new(id.to_string(), signal::BlockKind::from_processor(&processor, String::new()));
     block.name = name.into();
@@ -147,7 +147,7 @@ fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
 }
 
 /// `block` added at the end of `owner`'s chain.
-fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
+pub(super) fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
     let action = signal::ChainAction::AddBlock {
         layer: signal::MAIN.into(),
         block,

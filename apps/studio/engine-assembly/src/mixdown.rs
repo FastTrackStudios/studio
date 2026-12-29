@@ -512,7 +512,11 @@ pub(crate) fn sounding(state: ProjectState, from: f64, upto: f64) -> ProjectStat
         .iter()
         // Before the stretch, only recordings: an instrument played from the
         // song's start still has a MIDI item's program change and its tail.
-        .filter(|item| (item.kind == audio_item::KIND && item.end() < from - NEAR) || item.position > upto + NEAR)
+        // Nor the notes after it: which of a drum's alternate recordings a
+        // hit plays goes by the hits on both sides.
+        .filter(|item| {
+            item.kind != midi_item::KIND && (item.position > upto + NEAR || (item.kind == audio_item::KIND && item.end() < from - NEAR))
+        })
         .map(|item| ProjectAction::Item(item::ItemAction::RemoveItem { id: item.id }))
         .collect();
     if elsewhere.is_empty() {
@@ -697,6 +701,7 @@ impl SongAsItWas {
         let workers = {
             let mut mix = copy.mix.lock().unwrap_or_else(PoisonError::into_inner);
             mix.graph.for_export();
+            mix.strikes = crate::parts::mix::strikes_in(&self.state);
             mix.graph.workers().clone()
         };
         let copy = Copy {
