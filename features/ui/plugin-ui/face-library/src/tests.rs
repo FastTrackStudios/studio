@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use super::*;
 
@@ -212,16 +213,48 @@ fn every_factory_file_is_carried_in_the_binary() {
 
 #[test]
 fn the_carried_factory_unpacks_and_loads() {
-    let cache = scratch("unpacked");
-    let at = cache.join("faces-factory-test");
-    for (path, bytes) in factory::FILES.iter().copied().flatten() {
-        let file = at.join(path);
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(file, bytes).unwrap();
-    }
+    let at = factory::unpacked(&factory::FILES.concat(), &scratch("unpacked")).unwrap();
     let library = Library::open(vec![(at, Origin::Factory)], effect_schemas::all());
     assert!(library.refused().is_empty(), "{:#?}", library.refused());
     assert!(library.pro("comp").is_some());
+}
+
+/// The folder a release build was made in moves on to other commits, and a
+/// newer build is started beside an older window: neither changes what the
+/// older one reads.
+#[test]
+fn a_build_reads_its_own_packages_whatever_is_built_after_it() {
+    let cache = scratch("two-builds");
+    let read = |at: &Path| std::fs::read_to_string(at.join("eq/pro/face.styx")).unwrap();
+    let first = factory::unpacked(&[("eq/pro/face.styx", b"first")], &cache).unwrap();
+    let next = factory::unpacked(&[("eq/pro/face.styx", b"next")], &cache).unwrap();
+    assert_eq!((read(&first), read(&next)), ("first".into(), "next".into()));
+    assert_eq!(factory::unpacked(&[("eq/pro/face.styx", b"first")], &cache).unwrap(), first);
+    assert_eq!(factory::folder(&cache).unwrap() == factory(), cfg!(debug_assertions));
+}
+
+#[test]
+fn what_builds_long_gone_unpacked_is_removed_but_for_the_last_two() {
+    let cache = scratch("tidied");
+    std::fs::create_dir(cache.join("peaks")).unwrap();
+    let build = |day: u64| {
+        let at = factory::unpacked(&[("eq/pro/face.styx", &day.to_le_bytes())], &cache).unwrap();
+        let when = SystemTime::UNIX_EPOCH + Duration::from_secs(day * 86_400);
+        std::fs::File::open(&at).unwrap().set_modified(when).unwrap();
+        at
+    };
+    let builds = [1, 2, 3, 4].map(build);
+    let own = factory::unpacked(&[("eq/pro/face.styx", b"own")], &cache).unwrap();
+    assert_eq!(builds.each_ref().map(|at| at.is_dir()), [false, false, true, true]);
+    assert!(own.is_dir() && cache.join("peaks").is_dir());
+}
+
+/// No right to write, a full disk: said, and never a panic.
+#[test]
+fn a_cache_that_cannot_be_written_is_an_error() {
+    let file = scratch("no-cache").join("file");
+    std::fs::write(&file, "not a folder").unwrap();
+    assert!(factory::unpacked(&[("eq/pro/face.styx", b"own")], &file).is_err());
 }
 
 /// One amp package serves the amp simulator and the capture player: each
