@@ -30,7 +30,7 @@ use files::SongFiles;
 pub const RECENT_FILE: &str = "recent.json";
 
 /// Where Home finds and puts things on this machine.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Places {
     /// Where new projects are made (the config's songs' folder).
     pub songs: PathBuf,
@@ -115,10 +115,13 @@ impl Places {
             noted = noted.still_here(|path| path != gone);
         }
         let text = noted.note(&folder.display().to_string(), &title, at).text();
+        // Whole or not at all: with no room left the list that's there stays.
+        let partial = file.with_extension("partial");
         let written = file
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(file, text));
+            .and_then(|()| std::fs::write(&partial, text))
+            .and_then(|()| std::fs::rename(&partial, file));
         if let Err(why) = written {
             tracing::warn!(file = %file.display(), error = %why, "the recent projects weren't kept");
         }
