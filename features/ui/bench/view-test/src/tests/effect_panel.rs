@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::Modifiers;
 use dioxus::prelude::*;
-use effect_face::{Held, Schema};
+use effect_face::{Files, Held, Schema};
 use effect_panel::HostBar;
 use effect_panel::files::Offered;
 use effect_panel::view::{Change, Looks};
@@ -44,14 +44,14 @@ const MENU: &str = r##"<Frame id="00000000-0000-0000-0000-000000000050" name="mo
 
 /// A button that asks for the block's file.
 const CHOOSE: &str = r##"<Frame id="00000000-0000-0000-0000-000000000070" name="Choose" x=300 y=140 w=60 h=40 fill="#404448" control={{"kind":{"Button":{"mode":"Trigger"}},"binding":{"source":{"Action":{"id":"tone/choose"}},"curve":"Linear","min":0.0,"max":1.0},"slots":[]}}></Frame>"##;
-const FILES: &str = "files { \"tone/choose\" { label Capture, accepts (nam), asset true } }\n";
+const FILES_OF_IT: &str = "files { \"tone/choose\" { label Capture, accepts (nam), asset true } }\n";
 
 fn write(folder: &Path, (id, name, kind): (&str, &str, &str), controls: &str, ground: &str, body: &str) {
     std::fs::create_dir_all(folder).expect("a package folder");
     let manifest = format!(
         "format 1\nid {id}\nname {name}\nversion 1.0.0\nauthor Test\nlicense CC0-1.0\nkind {kind}\neffect tone\nschema 1\ndocument face.frame\nsize (400 240)\ncontrols {{{controls}}}\nmeters {{}}\n"
     );
-    let files = if body.contains("tone/choose") { FILES } else { "" };
+    let files = if body.contains("tone/choose") { FILES_OF_IT } else { "" };
     std::fs::write(folder.join("face.styx"), manifest + files).expect("a manifest");
     let document = format!(
         r#"<Document id="00000000-0000-0000-0000-000000000001" name="t"><Page id="00000000-0000-0000-0000-000000000002" name="p"><Frame id="00000000-0000-0000-0000-000000000009" name="face" w=400 h=240 fill="{ground}">{body}</Frame></Page></Document>"#
@@ -153,6 +153,7 @@ fn Root() -> Element {
     let bar = use_signal(HostBar::default);
     let (drawn, more) = (use_signal(|| true), use_signal(|| false));
     let ask = use_callback(|_| {});
+    let mut files = use_signal(Files::default);
     use_context_provider(|| {
         let offered = |name: &str| Offered {
             name: name.into(),
@@ -189,6 +190,12 @@ fn Root() -> Element {
         for change in &changes {
             let (held, face) = &mut *block;
             change.apply(held, face);
+            if let Change::Asset(asset) = change {
+                files.set(Files {
+                    asset: asset.clone(),
+                    state: None,
+                });
+            }
         }
         host.asked.borrow_mut().extend(changes);
         shown.set(block.clone());
@@ -199,7 +206,7 @@ fn Root() -> Element {
             if open() && strip {
                 EffectView { effect: "tone", held, face, on_change }
             } else if open() {
-                EffectPanel { effect: "tone", held, face, live, on_change }
+                EffectPanel { effect: "tone", held, face, live, files: files(), on_change }
             }
         }
     }
@@ -534,6 +541,26 @@ fn a_list_of_files_takes_the_typing_and_escape_closes_it_alone() {
     opened.window.key("ArrowUp", opened.now + 100.0);
     opened.window.settle(opened.now + 100.0);
     assert!(opened.host.block.borrow().0["drive"] > 7.0, "{:?}", opened.asked());
+}
+
+/// The arrow keys go through the list and Enter takes the file they are at;
+/// a block that has one can be left with none.
+#[test]
+fn a_file_is_chosen_from_the_keyboard_and_taken_out_again() {
+    let mut opened = opened("files-keys", Held::new(), Some(PEDAL));
+    opened.click(CHOOSE_AT);
+    opened.window.settle(opened.now);
+    assert!(opened.window.find("[data-file-none]").is_none(), "it has none");
+    for key in ["ArrowDown", "Enter"] {
+        opened.window.key(key, opened.now);
+        opened.window.settle(opened.now);
+    }
+    assert_eq!(opened.asked(), [Change::Asset(Some("second.nam".into()))]);
+    assert!(opened.window.find("[data-file-picker]").is_none(), "closed");
+    opened.click(CHOOSE_AT);
+    opened.window.settle(opened.now);
+    opened.press("[data-file-none]");
+    assert_eq!(opened.asked(), [Change::Asset(None)]);
 }
 
 #[test]

@@ -7,7 +7,7 @@
 use super::shape::{Law, Shape, Shapes};
 use super::{SaturationController, Values};
 use dsp_core::audio::spectrum::{self, Levels, Ring};
-use dsp_core::audio::watched::Watched;
+use dsp_core::audio::watched::{Watched, look_frames};
 use saturation::multiband::{MB_BAND_PARAMETERS, MB_GLOBAL_PARAMETERS};
 use saturation::{LEGACY_PARAMETER_COUNT, PARAMETER_COUNT};
 use saturation::{MAX_BANDS, MAX_MOD_SLOTS, MAX_MOD_SOURCES, multiband::PADS};
@@ -19,8 +19,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 /// the EQ's), and across a band's.
 pub const SPECTRUM_BINS: usize = 480;
 pub const BAND_BINS: usize = 128;
-/// How long one look keeps the audio thread measuring.
-const LOOK_SECONDS: f64 = 0.7;
 const SILENT_DB: f32 = spectrum::SILENT_DB;
 const AXES: usize = 2 * PADS;
 /// How long the furthest the sound reached takes to fall to a third, s.
@@ -314,7 +312,7 @@ impl Reader {
     #[must_use]
     pub fn read(&self) -> Readings {
         let live = &self.live;
-        live.watched.look((LOOK_SECONDS * self.rate) as u32);
+        live.watched.look(look_frames(self.rate));
         if !live.current.load(Ordering::Acquire) {
             return Readings::nothing();
         }

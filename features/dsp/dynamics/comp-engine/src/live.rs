@@ -7,15 +7,13 @@
 use super::{CompController, CompMeters, METER_HISTORY_LEN, Values};
 use dsp_core::audio::loudness::KWeightingFilter;
 use dsp_core::audio::spectrum::{self, Levels, Ring};
-use dsp_core::audio::watched::Watched;
+use dsp_core::audio::watched::{Watched, look_frames};
 use dynamics_dsp::history::NO_LEVEL_DB;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 /// Points across a spectrum, 20 Hz to 20 kHz evenly in octaves.
 pub const SPECTRUM_BINS: usize = 128;
-/// How long one look keeps the audio thread measuring.
-const LOOK_SECONDS: f64 = 0.7;
 const SILENT_DB: f32 = spectrum::SILENT_DB;
 
 /// Shared between the audio thread and a reader.
@@ -329,7 +327,7 @@ impl Reader {
     #[must_use]
     pub fn read(&self) -> Readings {
         let live = &self.meters.live;
-        live.watched.look((LOOK_SECONDS * self.rate) as u32);
+        live.watched.look(look_frames(self.rate));
         let trace = self.meters.trace.feeds();
         if !live.current.load(Ordering::Acquire) {
             return Readings::nothing((self.values)().0[super::THRESHOLD] as f32, trace);
