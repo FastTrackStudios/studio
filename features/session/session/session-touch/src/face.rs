@@ -69,8 +69,9 @@ impl Shown {
                     asset: path.map(AssetRef::path),
                 },
                 Change::State(state) => ChainAction::SetBlockState { layer, block, state },
+                Change::Word { key, text } => ChainAction::SetBlockText { layer, block, key, text },
                 // The page's own questions.
-                Change::Pick(_) | Change::Ask(_) => continue,
+                Change::Pick(_) | Change::Ask(_) | Change::Regions(_) => continue,
             });
         }
         if !turned.is_empty() {

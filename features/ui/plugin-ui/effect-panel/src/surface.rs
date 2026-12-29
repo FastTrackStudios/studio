@@ -594,7 +594,7 @@ impl PanelSurface {
     }
 
     /// Item `n` picked, and no other.
-    pub fn pick(&mut self, n: u32) {
+    pub fn pick_item(&mut self, n: u32) {
         let runtime = self.embed.runtime_mut();
         let of_it = |node: &NodeId| runtime.item_of(*node).is_some_and(|(_, of)| of == n);
         // Another page's have the same numbers.

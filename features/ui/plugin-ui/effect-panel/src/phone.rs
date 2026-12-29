@@ -196,7 +196,7 @@ impl Wired {
 
     fn pick(&self, n: u32) {
         self.act(|_, panel, _| {
-            panel.pick(n);
+            panel.pick_item(n);
             Heard::default()
         });
     }

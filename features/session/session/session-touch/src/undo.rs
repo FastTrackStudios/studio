@@ -70,6 +70,12 @@ fn of_an_effect(project: &ProjectState, owner: Owner, action: &ChainAction) -> O
             block: block.clone(),
             bypass: held(layer, block)?.bypass,
         }],
+        ChainAction::SetBlockText { layer, block, key, .. } => vec![ChainAction::SetBlockText {
+            layer: layer.clone(),
+            block: block.clone(),
+            key: key.clone(),
+            text: held(layer, block)?.texts.get(key).cloned(),
+        }],
         ChainAction::SetBlockFace { layer, block, .. } => vec![ChainAction::SetBlockFace {
             layer: layer.clone(),
             block: block.clone(),

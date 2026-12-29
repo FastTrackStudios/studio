@@ -485,6 +485,12 @@ fn what_an_effects_own_face_does_is_taken_back() {
             block: of.clone(),
             asset: Some(AssetRef::path("a room.wav")),
         }],
+        vec![ChainAction::SetBlockText {
+            layer: layer.clone(),
+            block: of.clone(),
+            key: "name_3".into(),
+            text: Some("Weight".into()),
+        }],
         vec![ChainAction::SetBlockState {
             layer: layer.clone(),
             block: of.clone(),
