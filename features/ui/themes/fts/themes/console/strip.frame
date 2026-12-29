@@ -89,7 +89,7 @@
           <Vector name="Mark" y=5 w=12 h=10 geometry="M 1 1 L 11 1 M 1 4 L 11 4 M 1 7 L 8 7" stroke-weight=1.2 bind:stroke="track.has_notes ? #fafafa : #a1a1aa" bind:x="pw / 2 - 6" />
         </Frame>
         <Frame name="@output" y=132 w=36 h=20 bind:x="6" bind:w="w - 12" fill="#0a0a0c">
-          <Text name="Value" x=3 w=30 h=20 y=4 size=9 text-align="center" truncate="middle" bind:w="pw - 6" fill="#a1a1aa" bind:text="\"→ \" + track.output"></Text>
+          <Text name="Value" x=3 w=30 h=20 y=4 size=9 text-align="center" truncate="middle" bind:w="pw - 6" fill="#a1a1aa" bind:text="track.output != \"\" ? \"→ \" + track.output : \"\""></Text>
         </Frame>
       </Frame>
       <Frame name="@icon" w=14 h=12 bind:x="w - 14" bind:y="h - 12" />
