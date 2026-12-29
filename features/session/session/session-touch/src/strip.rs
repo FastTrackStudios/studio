@@ -2,7 +2,7 @@
 //! to open and to switch off.
 
 use dioxus::prelude::*;
-use effect_chains::{BlockId, EffectsAction, Owner};
+use effect_chains::{EffectsAction, Owner};
 use mixer::{MixerAction, StripId};
 use mixer_view_model::{Edit as Asked, FxRow, db_label, fader, fx_rows, gesture, inserts, master, strips};
 use parameters::{Holder, Normalized, Parameter};
@@ -10,20 +10,42 @@ use project::{ProjectAction, ProjectState};
 use routing::{RoutingAction, SendId};
 use signal::ChainAction;
 
+use crate::Touch;
+use crate::effect::EffectPage;
+use crate::frame::{Frame, FxDepth, FxPlace, beside};
 use crate::icon::{I, Icon};
 use crate::slide::{Slide, Slides};
-use crate::{NowBar, Touch};
 
-/// What is open over the mixer, if anything.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Inside {
-    Strip(StripId),
-    Effect(StripId, BlockId),
+/// Where the FX page is; an [`crate::EffectWindow`] has one of its own.
+#[derive(Clone, Copy)]
+pub(crate) struct Fx(pub Signal<FxPlace>);
+
+impl Fx {
+    /// To `at` on the same strip.
+    pub fn go(self, at: FxDepth) {
+        let Fx(mut fx) = self;
+        fx.write().at = at;
+    }
+
+    /// To all of `strip`; to none, an effect's window goes away.
+    pub fn show(self, strip: Option<StripId>) {
+        let Fx(mut fx) = self;
+        fx.set(FxPlace { strip, at: FxDepth::All });
+    }
 }
 
-/// Every page's: [`Inside`], or none.
-#[derive(Clone, Copy)]
-pub(crate) struct Within(pub Signal<Option<Inside>>);
+/// A strip, or one of its effects.
+#[component]
+pub(crate) fn FxPage(width: f64) -> Element {
+    let Fx(fx) = use_context();
+    let FxPlace { strip, at } = fx();
+    let Some(id) = strip else { return rsx! {} };
+    match at {
+        FxDepth::Effect { block, .. } => rsx! { EffectPage { key: "{block.0}", strip: id, id: block, width } },
+        // This page has no macros.
+        FxDepth::All | FxDepth::Macro(_) => rsx! { StripPage { key: "{id:?}", id, width } },
+    }
+}
 
 /// A level into a bus.
 #[derive(Debug, Clone, PartialEq)]
@@ -144,14 +166,17 @@ pub fn slid(strip: StripId, id: &str, at: Option<f64>) -> Option<Asked> {
 #[component]
 pub(crate) fn StripPage(id: StripId, width: f64) -> Element {
     let touch = use_context::<Touch>();
-    let Within(mut within) = use_context();
+    let fx = use_context::<Fx>();
+    // In the frame the top's Back leaves, and the strips are gone through.
+    let framed = try_use_context::<Frame>().is_some();
     let shown = use_memo(use_reactive!(|id| whole(&touch.project.read(), id)));
     // Taken away, here or by someone else.
     use_effect(move || {
-        if shown.read().is_none() {
-            within.set(None);
+        if shown.read().is_none() && !framed {
+            fx.show(None);
         }
     });
+    let step = move |by: isize| fx.show(Some(beside(&touch.project.peek(), id, by)));
     let asked = move |edit: Asked| touch.run.call(edit.into());
     let Some(strip) = shown() else { return rsx! {} };
     let row = width - 24.0;
@@ -160,7 +185,13 @@ pub(crate) fn StripPage(id: StripId, width: f64) -> Element {
     rsx! {
         div { class: "st-in", "data-touch-whole": "{strip.name}",
             div { class: "st-in-head",
-                button { class: "st-up", "data-touch": "back-out", aria_label: "Back to the mixer", onclick: move |_| within.set(None), Icon { name: I::Out, size: 24 } span { "{strip.name}" } }
+                if framed {
+                    button { class: "st-step", "data-touch": "strip-before", aria_label: "The strip before", onclick: move |_| step(-1), Icon { name: I::Out, size: 22 } }
+                    span { class: "st-whose", "{strip.name}" }
+                    button { class: "st-step", "data-touch": "strip-after", aria_label: "The strip after", onclick: move |_| step(1), Icon { name: I::Into, size: 22 } }
+                } else {
+                    button { class: "st-up", "data-touch": "back-out", aria_label: "Back to the mixer", onclick: move |_| fx.show(None), Icon { name: I::Out, size: 24 } span { "{strip.name}" } }
+                }
                 button { class: "st-key m", "data-touch": "mute", aria_label: "Mute", aria_pressed: "{strip.muted}", onclick: move |_| asked(MixerAction::SetMute { id, muted: !strip.muted }.into()), "M" }
                 if let Some(soloed) = strip.soloed {
                     button { class: "st-key s", "data-touch": "solo", aria_label: "Solo", aria_pressed: "{soloed}", onclick: move |_| asked(solo(id, !soloed)), "S" }
@@ -182,7 +213,7 @@ pub(crate) fn StripPage(id: StripId, width: f64) -> Element {
                     }
                     for effect in strip.effects {
                         div { key: "{effect.slot.0}", class: "st-effect", class: if !effect.enabled { "off" },
-                            button { class: "go", "data-touch-effect": "{effect.name}", onclick: move |_| within.set(Some(Inside::Effect(id, effect.slot))),
+                            button { class: "go", "data-touch-effect": "{effect.name}", onclick: move |_| fx.go(FxDepth::Effect { block: effect.slot, from: None }),
                                 span { class: "n", "{effect.name}" }
                                 Icon { name: I::Into, size: 20 }
                             }
@@ -197,7 +228,6 @@ pub(crate) fn StripPage(id: StripId, width: f64) -> Element {
                 }
             }
         }
-        NowBar {}
     }
 }
 

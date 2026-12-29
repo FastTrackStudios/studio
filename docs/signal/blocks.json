@@ -1155,7 +1155,8 @@
         "tap_time_15",
         "tap_level_15",
         "tap_pan_15",
-        "unity_center"
+        "unity_center",
+        "right_late"
       ],
       "parameters": [
         "profile",
@@ -1296,7 +1297,8 @@
         "tap_time_15",
         "tap_level_15",
         "tap_pan_15",
-        "unity_center"
+        "unity_center",
+        "right_late"
       ],
       "web": true
     },

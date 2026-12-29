@@ -22,7 +22,7 @@ use transport::TransportAction;
 
 use crate::icon::{I, Icon};
 use crate::mix::colour_of;
-use crate::{NowBar, Touch, places, play};
+use crate::{Touch, places, play};
 
 /// A lane's height, px.
 const LANE: f64 = 62.0;
@@ -597,6 +597,7 @@ pub fn ArrangePage(width: f64) -> Element {
             }
         }
         div { class: "st-zoom",
+            places::Flag {}
             if !follow() {
                 button { "data-touch": "follow", aria_label: "Go to the playhead and follow it", onclick: move |_| follow.set(true), Icon { name: I::Follow, size: 22 } }
             }
@@ -618,7 +619,6 @@ pub fn ArrangePage(width: f64) -> Element {
                 Icon { name: I::Whole, size: 22 }
             }
         }
-        NowBar {}
     }
 }
 
