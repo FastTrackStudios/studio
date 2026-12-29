@@ -52,11 +52,14 @@ impl Home {
     fn reads(&self, selector: &str) -> Option<String> {
         let tree = self.window.tree();
         let at = headless_window::find_matching(&tree, selector, None)?;
-        // Its own words, or those of what's in it.
+        // Its own words, else those of what's in it. A plain box beside it isn't
+        // in the tree, and what's in that one looks as if it were in this.
         let line = &tree.elements[at];
+        if !line.text.is_empty() {
+            return Some(line.text.clone());
+        }
         let inside = tree.elements[at + 1..].iter().take_while(|element| element.depth > line.depth);
-        let words: Vec<&str> = std::iter::once(line)
-            .chain(inside)
+        let words: Vec<&str> = inside
             .map(|element| element.text.as_str())
             .filter(|text| !text.is_empty())
             .collect();
