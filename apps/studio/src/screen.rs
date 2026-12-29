@@ -1422,6 +1422,7 @@ impl Screen {
         *self.presentation.borrow_mut() = Presentation::default();
         self.choices.switched();
         self.item_views.clear();
+        self.riding.clone().set(Default::default());
         if let Some(queue) = self.engine_asks.borrow_mut().as_mut() {
             queue.lag = None;
         }
@@ -2274,6 +2275,7 @@ impl Screen {
             }
             Action::Automation(
                 A::ThinPoints { id, .. }
+                | A::SmoothSpan { id, .. }
                 | A::CutSpan { id, .. }
                 | A::ClearPoints { id, .. }
                 | A::ClearAuthored { id, .. }
@@ -3514,26 +3516,24 @@ impl Screen {
         }
     }
 
-    /// What's being ridden, for the lanes and the faders that show it. The
-    /// first of a ride shows the lanes, where they're put away.
+    /// What's being ridden, for the lanes and the faders that show it. Where
+    /// the lanes are put away, only the ridden one comes out.
     fn follow_rides(&self) {
         let Some(hub) = &self.platform.hub else { return };
         let mut riding = self.riding;
+        let all = self.timeline.peek().view.automation;
         // Asked every frame: nothing is copied, or told, till a hand moves.
         if !hub.borrow().engine().rides_on(&riding.peek().under_way) {
+            if all && !riding.peek().alone.is_empty() {
+                riding.write().keep_alone(all);
+            }
             return;
         }
-        let was = riding.peek().is_written();
-        {
-            let mut now = riding.write();
-            if let Some(made) = hub.borrow().engine().riding(&mut now.under_way) {
-                now.made = made;
-            }
+        let mut now = riding.write();
+        if let Some(made) = hub.borrow().engine().riding(&mut now.under_way) {
+            now.made = made;
         }
-        let began = !was && riding.peek().is_written();
-        if began && !self.timeline.peek().view.automation {
-            self.run(timeline::TimelineAction::ShowAllAutomation { on: true }.into());
-        }
+        now.keep_alone(all);
     }
 
     /// The engine's answers to what it was asked apart, taken in: a comp's

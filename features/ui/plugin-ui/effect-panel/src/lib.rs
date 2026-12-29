@@ -25,6 +25,7 @@ mod rest;
 pub mod surface;
 mod sync;
 pub mod tail;
+mod turning;
 pub mod view;
 mod voices;
 #[cfg(feature = "window")]

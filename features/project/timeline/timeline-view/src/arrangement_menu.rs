@@ -34,16 +34,12 @@ pub fn show(
         184.
     };
     let left = (origin.0 + menu.at.x as f32).clamp(0., (size.0 - width - 10.).max(0.));
-    let top = (origin.1 + menu.at.y as f32).clamp(
-        0.,
-        (size.1
-            - if manager || matches!(target, Target::Point(..)) {
-                height + 10.
-            } else {
-                174.
-            })
-        .max(0.),
-    );
+    let needs = if manager || matches!(target, Target::Point(..)) {
+        height + 10.
+    } else {
+        174.
+    };
+    let (edge, away, height) = opens(origin.1 + menu.at.y as f32, size.1, needs, height);
     let mut finish = move |edit| {
         open.set(None);
         run(Some(edit))
@@ -390,11 +386,25 @@ pub fn show(
         div {style:"position:absolute;left:0;top:0;width:100%;height:100%;z-index:200;",
             onmousedown:move |_|open.set(None),
             onkeydown:move |e|{if !matches!(target,Target::Curve(..)){e.stop_propagation();if e.key().to_string()=="Escape"{open.set(None)}}},
-            div {style:"position:absolute;left:{left}px;top:{top}px;width:{width}px;max-height:{height}px;overflow-y:auto;display:flex;flex-direction:column;padding:3px;background:#25282d;color:#ebedf0;border:1px solid #474c54;font-size:13px;",
+            div {style:"position:absolute;left:{left}px;{edge}:{away}px;width:{width}px;max-height:{height}px;overflow-y:auto;display:flex;flex-direction:column;padding:3px;background:#25282d;color:#ebedf0;border:1px solid #474c54;font-size:13px;",
                 onmousedown:move |e|e.stop_propagation(),
                 {contents}
             }
         }
+    }
+}
+
+/// Where a menu asked for at `y` of a box `box_height` tall opens: down from
+/// there, or up where it `needs` more than is left below and there's more
+/// above. Its edge there (its distance from the box's own), and the most it
+/// may be tall. Either way it touches the click, however few rows it has.
+fn opens(y: f32, box_height: f32, needs: f32, most: f32) -> (&'static str, f32, f32) {
+    let above = y.clamp(0., box_height.max(0.));
+    let below = (box_height - above).max(0.);
+    if below >= needs || below >= above {
+        ("top", above, most.min((below - 10.).max(0.)))
+    } else {
+        ("bottom", below, most.min((above - 10.).max(0.)))
     }
 }
 
@@ -527,20 +537,15 @@ impl CurveMenu {
                 buttons.push((label.into(), Choice::Commit(action(ItemCurve::Capture { envelope, points }))));
             }
         }
-        if let Some(env) = song.automation.get(envelope)
-            && let Some(range) = presence.time_selection
-            && automation::edits::is_gain(&env.target)
-            && !env.points.is_empty()
-            && items::at(song, envelope, seconds).is_none()
-        {
-            sections.push((buttons.len(), "Trim selected time"));
-            for by in [-1., 1., -0.5, 0.5] {
-                let span = automation::Span {
-                    from: range.start,
-                    to: range.end,
-                };
-                if let Some(action) = automation::edits::trim_seconds(env, &song.tempo, span, by) {
-                    buttons.push((format!("{by:+} dB"), Choice::Commit(Edit::Project(action.into()))));
+        if items::at(song, envelope, seconds).is_none() {
+            use timeline_view_model::stretch;
+            for (name, edits) in [
+                ("Selected time", stretch::choices(song, presence, envelope)),
+                ("Copy selected time to", stretch::copies(song, presence, envelope)),
+            ] {
+                if !edits.is_empty() {
+                    sections.push((buttons.len(), name));
+                    buttons.extend(edits.into_iter().map(|(label, edit)| (label, Choice::Commit(edit))));
                 }
             }
         }
@@ -662,6 +667,18 @@ impl CurveMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The list of modes low in the window opens up from the click, its foot
+    /// at it: not where a list of its greatest height would start.
+    #[test]
+    fn a_menu_touches_the_click_wherever_it_is() {
+        assert_eq!(opens(100., 1000., 390., 380.), ("top", 100., 380.));
+        assert_eq!(opens(900., 1000., 390., 380.), ("bottom", 100., 380.));
+        assert_eq!(opens(300., 500., 390., 380.), ("bottom", 200., 290.), "as tall as there's room for");
+        assert_eq!(opens(200., 500., 390., 380.), ("top", 200., 290.));
+        assert_eq!(opens(-40., 500., 390., 380.), ("top", 0., 380.), "a row scrolled away");
+    }
+
     #[test]
     fn headings_skip_empty_cells() {
         let sections = vec![(0, "Shape"), (5, "Points per bar"), (12, "Pool")];

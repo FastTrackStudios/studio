@@ -157,6 +157,11 @@ pub fn every_envelope_action_lands_and_is_one_undo_step<P: Project>(new: impl Fn
             span: None,
             tolerance: 0.01,
         },
+        A::SmoothSpan {
+            id: EnvelopeId(1),
+            span: Span { from: 0.0, to: 2.0 },
+            reach: 0.3,
+        },
         A::ClearEnvelope { id: EnvelopeId(3) },
     ];
     for action in actions {

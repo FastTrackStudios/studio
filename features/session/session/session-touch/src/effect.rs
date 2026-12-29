@@ -81,6 +81,30 @@ const FIRST: &[(&str, &[&str])] = &[
 /// How many of an effect's controls show at first, where [`FIRST`] says none.
 const FEW: usize = 10;
 
+/// Each kind of effect's colour; an EQ's is its bands' ([`pitch_colour`]).
+/// One not named here has the app's.
+const COLOURS: &[(&str, &str)] = &[
+    (EQ, "#8f959e"),
+    ("fts:comp", "#e0b23a"),
+    ("fts:gate", "#e0b23a"),
+    ("fts:limiter", "#e0b23a"),
+    ("fts:de-esser", "#e0b23a"),
+    ("fts:saturation", "#dc4338"),
+    ("fts:delay", "#3f8cf0"),
+    ("fts:reverb", "#9a70ee"),
+    ("fts:modulation", "#36bfd2"),
+];
+
+/// A frequency's colour: low warm, high cool, as the EQ's own window has it.
+fn pitch_colour(hz: f64) -> String {
+    let t = ((hz / 40.0).ln() / (14_000.0_f64 / 40.0).ln()).clamp(0.0, 1.0);
+    format!(
+        "oklch(0.79 {:.3} {:.1})",
+        0.125 + 0.02 * (t * 3.1).sin(),
+        44.0 + 246.0 * t.powf(1.05)
+    )
+}
+
 const EQ: &str = "fts:eq";
 /// The EQ's hardware models' controls start so, by its `model`.
 const MODELS: [&str; 6] = ["", "pultec_", "neve_", "api_", "ssl_", "ssl_"];
@@ -92,6 +116,9 @@ const CUTS: [usize; 2] = [3, 4];
 const REACH: f64 = 40.0;
 /// The curve's height, px.
 const TALL: f64 = 214.0;
+/// From this width on, the curve has the controls beside it: a phone on its
+/// side has no room for them under it.
+const BESIDE: f64 = 660.0;
 /// The curve's points.
 const POINTS: usize = 120;
 
@@ -117,6 +144,19 @@ impl Shown {
 
     fn is_eq(&self) -> bool {
         self.block.kind.processor().to_string() == EQ
+    }
+
+    /// Its kind's colour, if it has one.
+    pub(crate) fn colour(&self) -> Option<&'static str> {
+        let processor = self.block.kind.processor().to_string();
+        COLOURS.iter().find(|(id, _)| *id == processor).map(|(_, colour)| *colour)
+    }
+
+    /// Control `key`'s own colour: a band's.
+    pub(crate) fn colour_of(&self, key: &str) -> Option<String> {
+        let (_, n) = key.rsplit_once('_').filter(|_| self.is_eq())?;
+        let hz = self.control(&format!("freq_{}", n.parse::<usize>().ok()?))?.default;
+        Some(pitch_colour(self.value(&format!("freq_{n}"), hz)))
     }
 
     pub fn control(&self, key: &str) -> Option<&Parameter> {
@@ -340,10 +380,13 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
     let Some((effect, (whose, name, enabled, together))) = shown().zip(facts()) else {
         return rsx! {};
     };
-    let row = width - 24.0;
+    let colour = effect.colour();
+    let curve = effect.is_eq() && effect.model() == 0;
+    let beside = curve && width >= BESIDE;
+    let row = if beside { width / 2.0 } else { width } - 24.0;
     let (first, others) = effect.keys(on());
     rsx! {
-        div { class: "st-in", "data-touch-effect-page": "{name}",
+        div { class: "st-in", class: if colour.is_some() { "st-tint" }, style: "--fx:{colour.unwrap_or_default()}", "data-touch-effect-page": "{name}",
             div { class: "st-in-head",
                 button { class: "st-up", "data-touch": "back-out", aria_label: "Back to {whose}", onclick: move |_| within.set(Some(Inside::Strip(strip))), Icon { name: I::Out, size: 24 }
                     span { "{name}" }
@@ -356,15 +399,16 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
                     }
                 } }
             }
-            div { class: "st-scroll", class: if !(enabled && together) { "st-off" },
+            div { class: "st-scroll", class: if !(enabled && together) { "st-off" }, class: if beside { "st-beside" },
                 if !together {
                     AllEffects { of: strip, on: false }
                 }
                 if effect.parameters.is_empty() {
                     p { class: "st-none", "Its controls open on {away}" }
                 }
-                if effect.is_eq() && effect.model() == 0 {
+                if curve {
                     Curve { effect: effect.clone(), band: on(), width: row, on_band: move |n| band.set(Some(n)) }
+                    Bands { effect: effect.clone(), band: on(), on_band: move |n| band.set(Some(n)) }
                 }
                 Slides {
                     on_slide: move |(key, at): (String, f64)| {
@@ -454,6 +498,7 @@ fn Control(effect: Shown, of: String, width: f64) -> Element {
         }
         _ => rsx! {
             Slide {
+                colour: effect.colour_of(&of),
                 id: of,
                 name,
                 text: parameter.text(value),
@@ -511,7 +556,6 @@ fn Curve(effect: Shown, band: Option<usize>, width: f64, on_band: EventHandler<u
     let at_dot = bands.clone();
     let moved = effect.clone();
     let lifted = effect.clone();
-    let gone = effect.clone();
     rsx! {
         div {
             class: "st-curve",
@@ -571,12 +615,23 @@ fn Curve(effect: Shown, band: Option<usize>, width: f64, on_band: EventHandler<u
                 span { key: "t{hz}", class: "hz num", style: "left:{graph.x(hz) + 5.0}px", "{says}" }
             }
             for each in bands.iter().copied() {
-                i { key: "{each.n}", class: "num", class: if band == Some(each.n) { "on" }, "data-touch-dot": "{each.n}", style: "left:{graph.dot(each).0}px; top:{graph.dot(each).1}px;", "{each.n}" }
+                i { key: "{each.n}", class: "num", class: if band == Some(each.n) { "on" }, "data-touch-dot": "{each.n}", style: "--b:{pitch_colour(each.hz)}; left:{graph.dot(each).0}px; top:{graph.dot(each).1}px;", "{each.n}" }
             }
         }
+    }
+}
+
+/// Its bands by number, another one, and the one looked at taken off.
+#[component]
+fn Bands(effect: Shown, band: Option<usize>, on_band: EventHandler<usize>) -> Element {
+    let touch = use_context::<Touch>();
+    let bands = effect.bands();
+    let gone = effect.clone();
+    let run = move |action: ProjectAction| touch.run.call(action.into());
+    rsx! {
         div { class: "st-bands",
             for each in bands.iter().copied() {
-                button { key: "{each.n}", class: "num", "data-touch-band": "{each.n}", aria_pressed: "{band == Some(each.n)}", onclick: move |_| on_band.call(each.n), "{each.n}" }
+                button { key: "{each.n}", class: "num", "data-touch-band": "{each.n}", style: "--b:{pitch_colour(each.hz)}", aria_pressed: "{band == Some(each.n)}", onclick: move |_| on_band.call(each.n), "{each.n}" }
             }
             button { "data-touch": "new-band", aria_label: "Another band",
                 onclick: {

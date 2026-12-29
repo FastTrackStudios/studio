@@ -26,6 +26,9 @@ pub enum Heard {
     /// counts.
     Up,
     News(News),
+    /// Home said something this one doesn't know: it's from before an update
+    /// there.
+    Unknown,
     Down,
 }
 
@@ -183,13 +186,11 @@ async fn hold(connection: &Connection, hear: &Hear, state: &State) -> bool {
         now.way = Way::Up;
     }
     hear(Heard::Up);
-    let news = |bytes: &[u8]| hear_told::<News>(bytes).map(|news| hear(Heard::News(news))).is_ok();
+    let news = |bytes: &[u8]| hear(hear_told::<News>(bytes).map_or(Heard::Unknown, Heard::News));
     let hearing = async {
         let mut next = Some(first);
         while let Some(bytes) = next {
-            if !news(&bytes) {
-                break;
-            }
+            news(&bytes);
             next = frame::read(&mut receiving, MOST_TOLD).await;
         }
     };
