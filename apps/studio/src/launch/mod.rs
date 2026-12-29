@@ -1675,6 +1675,10 @@ fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool
 /// few seconds with a slow plug-in or drive.
 const CLOSES_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// The same with the wait on screen: the song picked is worth more of it than
+/// a new one in its place, and on a busy drive the other writes for longer.
+const CLOSES_WITHIN_SHOWN: std::time::Duration = std::time::Duration::from_secs(45);
+
 /// How long after its start a host that goes was closing already then, and
 /// nothing has been done in the session yet.
 const JUST_STARTED: std::time::Duration = std::time::Duration::from_secs(8);
@@ -1683,19 +1687,21 @@ const JUST_STARTED: std::time::Duration = std::time::Duration::from_secs(8);
 /// takes longer than a moment: on the terminal and, `windowed`, on screen.
 ///
 /// # Errors
-/// It's still closing after [`CLOSES_WITHIN`].
+/// It's still closing after [`CLOSES_WITHIN`] ([`CLOSES_WITHIN_SHOWN`]).
 fn until_closed(folder: &Path, windowed: bool) -> Result<(), String> {
     let name = folder
         .file_name()
         .map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned());
+    let on_screen = windowed && std::env::var("STUDIO_SPLASH").as_deref() != Ok("0");
+    let within = if on_screen { CLOSES_WITHIN_SHOWN } else { CLOSES_WITHIN };
     let mut said = None;
-    let closed = studio_assembly::until_folder_closed(folder, CLOSES_WITHIN, |other| {
+    let closed = studio_assembly::until_folder_closed(folder, within, |other| {
         eprintln!(
             "studio: waiting for another Session (process {}) to close {}",
             other.pid,
             folder.display()
         );
-        if windowed && std::env::var("STUDIO_SPLASH").as_deref() != Ok("0") {
+        if on_screen {
             said = splash::Splash::waiting(&name);
         }
     });

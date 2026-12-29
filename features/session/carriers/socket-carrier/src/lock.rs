@@ -14,6 +14,9 @@
 //!   it has let go. Who starts meanwhile waits for it ([`until_closed`]).
 //! - On a shared volume another machine cannot reach our local socket.
 //!   A file lock held for the relay’s lifetime prevents it from taking over.
+//!   Some drives show nobody else's file locks (a FUSE mount): there a host
+//!   too busy to answer is known by its process and by its socket, which
+//!   still takes a connection.
 //! - **A stale lock** (its process died: the socket is gone or refuses) is
 //!   moved aside under a name of the taker's, so only one taker wins, and
 //!   removed; then the lock is taken as above.
@@ -159,6 +162,12 @@ impl Holder {
     fn is_here(&self) -> bool {
         self.closing || self.socket.exists() || alive(self.pid)
     }
+
+    /// Whether its process is there and its relay listens, however long it
+    /// is about answering.
+    fn is_running(&self) -> bool {
+        alive(self.pid) && UnixStream::connect(&self.socket).is_ok()
+    }
 }
 
 /// What the relay at `socket` answers to a pass nobody has (it lays no
@@ -222,13 +231,13 @@ pub fn hosted(folder: &Path) -> Option<Holder> {
     (holder.is_for(Place::of(folder).ok().as_ref()) && holder.answers()).then_some(holder)
 }
 
-/// Who had `folder` open and is closing it: its lock is held, and it says
-/// it's closing or no longer answers.
+/// Who had `folder` open and is closing it: its lock is held or it's still
+/// running, and it says it's closing or no longer answers.
 pub fn closing(folder: &Path) -> Option<Holder> {
     let path = folder.join(LOCK);
     let holder = read(&path)?;
     let going = holder.is_for(Place::of(folder).ok().as_ref()) && !holder.answers() && holder.is_here();
-    (going && is_held(&path)).then_some(holder)
+    (going && (is_held(&path) || holder.is_running())).then_some(holder)
 }
 
 /// Whether the process that took the lock at `path` has it still: a crash
@@ -314,9 +323,10 @@ pub fn claim(folder: &Path, socket: &Path) -> io::Result<Claim> {
                     Err(why) if why.kind() == io::ErrorKind::NotFound => continue,
                     Err(why) => return Err(why),
                 };
+                let is_running = |there: &Holder| there.is_for(holder.folder.as_ref()) && there.is_running();
                 match lease.try_lock() {
-                    Ok(()) => {}
-                    Err(fs::TryLockError::WouldBlock) => {
+                    Ok(()) if !there.as_ref().is_some_and(is_running) => {}
+                    Ok(()) | Err(fs::TryLockError::WouldBlock) => {
                         // Someone else may only be looking at it, or be just
                         // taking it: asked again before it's called held.
                         held += 1;

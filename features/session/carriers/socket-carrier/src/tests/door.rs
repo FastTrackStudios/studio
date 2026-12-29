@@ -312,17 +312,39 @@ fn a_host_that_begins_to_close_is_neither_joined_nor_opened_twice() {
     assert!(matches!(lock::claim(session.path(), &other), Ok(Claim::Host(_))), "let go of: free");
 }
 
-#[test]
-fn a_socket_that_takes_a_connection_and_resets_it_is_a_host_that_is_closing() {
-    let (session, runtime) = (tempfile::tempdir().expect("a session"), private());
-    let socket = runtime.path().join("going.sock");
-    // As a host on its way out: whoever connects is sent away unheard.
+/// A socket in `folder` as a host on its way out has it, or one with too much
+/// to do: whoever connects is sent away unheard.
+fn deaf(folder: &Path) -> std::path::PathBuf {
+    let socket = folder.join("going.sock");
     let listener = std::os::unix::net::UnixListener::bind(&socket).expect("a socket");
     std::thread::spawn(move || {
         for connection in listener.incoming() {
             drop(connection);
         }
     });
+    socket
+}
+
+/// Its song was opened a second time, and both wrote it.
+#[test]
+fn a_host_that_does_not_answer_keeps_its_song_on_a_drive_that_shows_no_file_locks() {
+    let (session, runtime) = (tempfile::tempdir().expect("a session"), private());
+    let mut other = another_program();
+    // Held by nobody, as far as this drive says.
+    drop(held_by(other.id(), session.path(), &deaf(runtime.path()), false));
+    assert_eq!(lock::closing(session.path()).map(|holder| holder.pid), Some(other.id()));
+    let mine = runtime.path().join("mine.sock");
+    let why = lock::claim(session.path(), &mine).expect_err("it has the song still");
+    assert_eq!(why.kind(), std::io::ErrorKind::ResourceBusy, "{why}");
+    other.kill().expect("ended");
+    other.wait().expect("reaped");
+    assert!(matches!(lock::claim(session.path(), &mine), Ok(Claim::Host(_))), "gone: free");
+}
+
+#[test]
+fn a_socket_that_takes_a_connection_and_resets_it_is_a_host_that_is_closing() {
+    let (session, runtime) = (tempfile::tempdir().expect("a session"), private());
+    let socket = deaf(runtime.path());
     let mut other = another_program();
     let held = held_by(other.id(), session.path(), &socket, false);
     assert_eq!(lock::hosted(session.path()), None, "a connection alone isn't an answer");
