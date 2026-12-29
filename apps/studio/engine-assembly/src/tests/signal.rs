@@ -281,7 +281,8 @@ mod project_chains {
             let found = feeds.into_iter().find(|(fed, _)| fed == name);
             found.unwrap_or_else(|| panic!("no {name} in {names:?}")).1
         };
-        let _ = feed(2, "spectrum");
+        // Looked at, so both measure.
+        let _ = (feed(2, "spectrum"), feed(3, "spectrum_response"));
         let _ = render(&engine);
         for (slot, name) in [(2, "spectrum_input"), (2, "spectrum"), (3, "spectrum_response")] {
             let levels = feed(slot, name);
