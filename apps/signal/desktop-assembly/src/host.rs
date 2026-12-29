@@ -1145,7 +1145,7 @@ fn remember_rig(home: &Path, name: &str) {
 
 /// The cue sheet in Signal's home `home` (an empty one when there's none
 /// or it doesn't read: the pedal still steps song to song).
-fn read_sheet(home: &Path) -> CueSheet {
+pub(crate) fn read_sheet(home: &Path) -> CueSheet {
     sheet_to_edit(home).unwrap_or_else(|why| {
         tracing::warn!(%why, "signal: the cue sheet doesn't read");
         CueSheet::default()

@@ -12,7 +12,7 @@ const RESTS: usize = 3 * RATE as usize / BLOCK;
 
 /// A rig that plays its input `gain` times louder.
 fn through(gain: f32) -> Play {
-    Box::new(move |input, left, right| {
+    Box::new(move |input, _, left, right| {
         for ((from, left), right) in input.iter().zip(left).zip(right) {
             (*left, *right) = (from * gain, from * gain);
         }
@@ -22,7 +22,7 @@ fn through(gain: f32) -> Play {
 /// A rig whose last sound goes on for ever, a thousandth quieter a frame.
 fn ringing() -> Play {
     let mut held = 0.0_f32;
-    Box::new(move |input, left, right| {
+    Box::new(move |input, _, left, right| {
         for ((from, left), right) in input.iter().zip(left).zip(right) {
             held = (held * 0.999).max(*from);
             (*left, *right) = (held, held);
@@ -32,7 +32,7 @@ fn ringing() -> Play {
 
 /// A rig that never goes quiet.
 fn droning() -> Play {
-    Box::new(|_, left, right| {
+    Box::new(|_, _, left, right| {
         left.fill(0.5);
         right.fill(0.5);
     })
@@ -43,7 +43,7 @@ fn play(player: &mut RackPlayer, blocks: usize) -> Vec<f32> {
     let mut heard = Vec::new();
     for _ in 0..blocks {
         let (mut left, mut right) = ([9.0; BLOCK], [9.0; BLOCK]);
-        player.process(&[1.0; BLOCK], &mut left, &mut right);
+        player.process(&[1.0; BLOCK], &[], &mut left, &mut right);
         assert_eq!(left, right);
         heard.extend(left);
     }
@@ -126,7 +126,7 @@ fn a_delays_next_repeat_is_heard_after_a_quiet_second() {
     let mut frame = 0_usize;
     let every = RATE as usize;
     let seat = rack
-        .join(Box::new(move |_, left, right| {
+        .join(Box::new(move |_, _, left, right| {
             for (left, right) in left.iter_mut().zip(right) {
                 let repeat = if frame.is_multiple_of(every) { 0.5 } else { 0.0 };
                 (*left, *right) = (repeat, repeat);
@@ -209,8 +209,93 @@ fn rigs_come_go_and_switch_without_an_allocation() {
             }
             _ => {}
         }
-        architect::rt::assert_no_alloc(|| player.process(&[1.0; BLOCK], &mut left, &mut right));
+        architect::rt::assert_no_alloc(|| player.process(&[1.0; BLOCK], &[], &mut left, &mut right));
     }
     rack.collect();
     assert_eq!(rack.taken(), 1);
+}
+
+/// A rig that writes down every message it hears.
+fn listening(heard: &std::sync::Arc<std::sync::Mutex<Vec<[u8; 3]>>>) -> Play {
+    let heard = heard.clone();
+    Box::new(move |_, keys, left, right| {
+        heard.lock().expect("a list").extend(keys.iter().map(|key| key.bytes));
+        left.fill(0.0);
+        right.fill(0.0);
+    })
+}
+
+/// Two rigs in a rack, the first sounding, and what each has heard since
+/// it was last asked.
+struct Pair {
+    _rack: crate::rack::Rack,
+    player: RackPlayer,
+    seats: [crate::rack::Seat; 2],
+    heard: [std::sync::Arc<std::sync::Mutex<Vec<[u8; 3]>>>; 2],
+}
+
+impl Pair {
+    fn new() -> Pair {
+        let (rack, player) = rack(RATE, BLOCK as u32);
+        let heard: [std::sync::Arc<std::sync::Mutex<Vec<[u8; 3]>>>; 2] = Default::default();
+        let seats = std::array::from_fn(|at| rack.join(listening(&heard[at])).expect("a seat"));
+        let pair = Pair {
+            _rack: rack,
+            player,
+            seats,
+            heard,
+        };
+        pair.seats[0].sound(true);
+        pair
+    }
+
+    fn plays(&mut self, keys: &[[u8; 3]]) -> [Vec<[u8; 3]>; 2] {
+        let keys: Vec<midi::MidiEvent> = keys.iter().map(|&bytes| midi::MidiEvent { offset: 0, bytes }).collect();
+        let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+        self.player.process(&[0.0; BLOCK], &keys, &mut left, &mut right);
+        [0, 1].map(|at| std::mem::take(&mut *self.heard[at].lock().expect("a list")))
+    }
+
+    fn goes_to(&self, rig: usize) {
+        self.seats[1 - rig].sound(false);
+        self.seats[rig].sound(true);
+    }
+}
+
+#[test]
+fn the_keys_go_to_the_rig_that_sounds_and_a_chord_held_over_a_switch_ends_where_it_was_struck() {
+    let mut pair = Pair::new();
+    let chord = [[0x90, 60, 100], [0x90, 64, 100], [0xb0, 64, 127]];
+    assert_eq!(pair.plays(&chord), [chord.to_vec(), vec![]]);
+    pair.goes_to(1);
+    // The foot is still down: the new rig is told, before the key.
+    assert_eq!(
+        pair.plays(&[[0x90, 67, 90]]),
+        [vec![], vec![[0xb0, 64, 127], [0x90, 67, 90]]],
+        "the one left starts nothing"
+    );
+    let ends = [[0x80, 60, 0], [0xb0, 64, 0], [0x90, 64, 0]];
+    assert_eq!(pair.plays(&ends)[0], ends, "and ends all of its own");
+}
+
+#[test]
+fn a_rig_stopped_with_a_key_down_lets_go_of_it_before_it_plays_again() {
+    let mut pair = Pair::new();
+    pair.plays(&[[0x90, 60, 100]]);
+    pair.goes_to(1);
+    for _ in 0..RESTS {
+        pair.plays(&[]);
+    }
+    // Let go of while it isn't run.
+    assert_eq!(pair.plays(&[[0x80, 60, 0]])[0], Vec::<[u8; 3]>::new());
+    pair.goes_to(0);
+    assert_eq!(pair.plays(&[[0x90, 62, 80]])[0], [[0x80, 60, 0], [0x90, 62, 80]]);
+}
+
+/// A sound card's block longer than the rack's: each key in its own part.
+#[test]
+fn a_key_keeps_its_frame_when_a_block_is_split() {
+    let keys = [5, 130, 255, 999].map(|offset| midi::MidiEvent::note_on(offset, 0, 60, 1));
+    let part = |at, to| crate::rack::within(&keys, at, to, 256).map(|key| key.offset).collect::<Vec<_>>();
+    assert_eq!((part(0, 128), part(128, 256)), (vec![5], vec![2, 127, 127]));
 }

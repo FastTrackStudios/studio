@@ -8,7 +8,7 @@
 //! The rig's patches are made of `eq`, `comp` and `gain` blocks: every
 //! implementation can make those.
 
-use signal::{Block, Chain};
+use signal::{Block, Chain, Notes};
 use signal_performance::{LiveRig, PresetError, RigError, RigFiles, TUNER_WINDOW, presets::BlockPreset};
 
 /// Two patches: `clean/one` (an EQ and a compressor) playing, and
@@ -54,6 +54,26 @@ pub fn values_and_bypass_reach_a_named_block_only<R: LiveRig>(new: impl Fn(&sign
     assert_eq!(rig.bypassed("clean/one", "comp"), Some(false), "only the one named");
     assert!(!rig.bypass("clean/one", "nope", true));
     assert_eq!(rig.bypassed("clean/one", "nope"), None);
+}
+
+/// A layer it has is given the notes it plays; a layer or a patch it hasn't,
+/// and notes no layer can play, are refused.
+pub fn a_layers_notes_are_set_by_its_name<R: LiveRig>(new: impl Fn(&signal::Patches) -> R) {
+    let given = patches();
+    let layer = &given.patches[0].1.lanes[0].name;
+    let rig = new(&given);
+    let up = Notes {
+        transpose: 12,
+        ..Notes::default()
+    };
+    assert_eq!(rig.set_notes("clean/one", layer, &up), Ok(()));
+    assert!(matches!(rig.set_notes("clean/one", "nope", &up), Err(RigError::Refused { .. })));
+    assert_eq!(
+        rig.set_notes("no/such", layer, &up),
+        Err(RigError::NoPatch { id: "no/such".into() })
+    );
+    let far = Notes { transpose: 99, ..up };
+    assert!(matches!(rig.set_notes("clean/one", layer, &far), Err(RigError::Refused { .. })));
 }
 
 /// A patch rebuilt is the rig's at once (its new block answers); one it
@@ -197,6 +217,10 @@ macro_rules! suite {
             #[test]
             fn values_and_bypass_reach_a_named_block_only() {
                 $crate::values_and_bypass_reach_a_named_block_only($new);
+            }
+            #[test]
+            fn a_layers_notes_are_set_by_its_name() {
+                $crate::a_layers_notes_are_set_by_its_name($new);
             }
             #[test]
             fn a_patch_rebuilt_answers_with_its_new_blocks() {

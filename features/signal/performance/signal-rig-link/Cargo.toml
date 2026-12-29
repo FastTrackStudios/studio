@@ -37,6 +37,7 @@ bass-enhancer.workspace = true
 drum-trigger.workspace = true
 nam.workspace = true
 amp-sim.workspace = true
+synth.workspace = true
 
 [dev-dependencies]
 carrier-fake.workspace = true
