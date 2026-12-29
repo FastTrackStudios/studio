@@ -1862,8 +1862,8 @@ impl SessionHistory {
         let _saving = self.shared.saving.lock().unwrap_or_else(PoisonError::into_inner);
         let mut inner = self.inner();
         let id = inner.id;
-        let folder = inner.folder.as_mut().ok_or(SessionError::NoFolder)?;
-        folder.keep_older()?;
+        inner.folder.as_mut().ok_or(SessionError::NoFolder)?.keep_older()?;
+        let folder = inner.folder.as_ref().expect("open folder");
         let file = folder.text_file();
         if folder.show.is_none() {
             let version = inner.doc.version();
