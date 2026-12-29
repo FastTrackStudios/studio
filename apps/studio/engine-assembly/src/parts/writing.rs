@@ -1313,6 +1313,11 @@ impl Engine {
         })
     }
 
+    /// Whether [`Engine::riding`] has anything `seen` hasn't.
+    pub fn rides_on(&self, seen: &[UnderWay]) -> bool {
+        self.writing.writer.is_news(seen)
+    }
+
     /// Latch previews that can be punched now, including a first ride
     /// that has no envelope in the document yet.
     pub fn previews(&self) -> Vec<Address> {

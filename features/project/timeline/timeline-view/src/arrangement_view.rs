@@ -4184,13 +4184,17 @@ type RideRow = (parameters::Address, f32, f32);
 /// its own, so a hand moving renders nothing else.
 #[component]
 fn RideFeed(riding: ReadSignal<timeline_view_model::riding::Riding>, rows: Vec<RideRow>, overlay: arrangement_canvas::Overlay) -> Element {
+    let lines = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(HashMap::<_, timeline_view_model::riding::Line>::new())));
     let riding = riding.read();
+    let mut lines = lines.borrow_mut();
+    lines.retain(|address, _| rows.iter().any(|(ridden, ..)| ridden == address));
     let rides = rows.iter().filter_map(|(address, top, height)| {
-        let (points, held) = riding.line(address)?;
+        let line = lines.entry(address.clone()).or_default();
+        let held = riding.line(address, line)?;
         Some(arrangement_canvas::Ride {
             top: f64::from(*top),
             height: f64::from(*height),
-            points: std::rc::Rc::new(points),
+            points: line.points.clone(),
             held,
         })
     });
