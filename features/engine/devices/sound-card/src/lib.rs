@@ -315,15 +315,18 @@ impl SoundCard {
     }
 
     /// The device it plays on and the one it records from, as [`offered`]
-    /// lists them. No input while none is open: an interface that isn't
-    /// there or went, or the machine has none.
+    /// lists them, each while it's open: none for an interface that isn't
+    /// there or went, or a machine without one.
     #[must_use]
-    pub fn opened(&self) -> (String, Option<String>) {
-        let output = if self.choice.is_default_output() {
-            SYSTEM_DEFAULT.to_owned()
-        } else {
-            self.name()
-        };
+    pub fn opened(&self) -> (Option<String>, Option<String>) {
+        let plays = self.config.is_some() && !self.lost() && !self.stands_in && self.resting.is_none();
+        let output = plays.then(|| {
+            if self.choice.is_default_output() {
+                SYSTEM_DEFAULT.to_owned()
+            } else {
+                self.name()
+            }
+        });
         // Its name stays when it goes.
         let is_open = self.resting.is_none() && self.lost.input_open.load(Relaxed) && !self.lost.input.load(Relaxed);
         let input = self.input.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -748,6 +751,19 @@ fn listens(node: &str) -> bool {
     node == "echo-cancel-capture" || node.starts_with("input.")
 }
 
+/// The first channel heard of the input `opened` for `choice`. The one a rig
+/// counts from is its interface's: the system's default is heard from its
+/// first, unless it is that interface.
+fn first_channel(choice: &Choice, opened: &str) -> u16 {
+    let interface = choice.output.trim();
+    let is_the_interface = !interface.is_empty() && matches_name(opened, interface);
+    if is_the_systems(&choice.input) && !is_the_interface {
+        0
+    } else {
+        choice.input_from
+    }
+}
+
 /// An open device's name as a person reads it: PipeWire's stand-in for the
 /// default one ("default_input") is the system's default.
 fn readable(name: String) -> String {
@@ -757,11 +773,11 @@ fn readable(name: String) -> String {
 /// The names in `listed` a person can choose: the system's default first,
 /// then each device that goes `the_way` wanted, once. Without the default's
 /// stand-ins, and what has no name (on PipeWire a program playing or
-/// recording, never a device).
+/// recording, never a device; on an iPhone all there is, the default).
 fn to_choose(listed: Vec<(String, cpal::DeviceDirection)>, the_way: impl Fn(cpal::DeviceDirection) -> bool) -> Vec<String> {
     let mut names = vec![SYSTEM_DEFAULT.to_owned()];
     for (name, way) in listed {
-        let nameless = name.trim().is_empty() || name == "unknown";
+        let nameless = name.trim().is_empty() || name == "unknown" || (cfg!(target_os = "ios") && name == "Default Device");
         if the_way(way) && !nameless && !is_the_systems(&name) && !names.contains(&name) {
             names.push(name);
         }
@@ -852,13 +868,7 @@ fn open_input(
         .default_input_config()
         .map_err(|why| DeviceError::Driver(why.to_string()))?
         .channels();
-    // The channel a rig counts from is its interface's: another's from its
-    // first.
-    let from = if is_the_systems(&choice.input) {
-        0
-    } else {
-        usize::from(choice.input_from)
-    };
+    let from = usize::from(first_channel(choice, &name));
     let wanted = |buffer_size| cpal::StreamConfig {
         channels,
         sample_rate: config.rate.hz(),
@@ -1267,13 +1277,34 @@ mod tests {
         assert!(!choice("", "Galaxy 32").is_default_input());
         // The name of one that was open stays with it, and isn't open.
         let mut card = SoundCard::choosing(choice("", "Galaxy 32"));
+        assert_eq!(card.opened(), (None, None), "nothing yet");
+        card.config = Some(CONFIG);
         card.input = Arc::new(Mutex::new(Some((SYSTEM_DEFAULT.to_owned(), 2))));
-        assert_eq!(card.opened(), (SYSTEM_DEFAULT.to_owned(), None), "the interface is off");
+        assert_eq!(card.opened(), (Some(SYSTEM_DEFAULT.to_owned()), None), "the interface is off");
         card.input = Arc::new(Mutex::new(Some(("Galaxy 32".to_owned(), 32))));
         card.lost.input_open.store(true, Relaxed);
         assert_eq!(card.opened().1.as_deref(), Some("Galaxy 32"));
         card.lost.input.store(true, Relaxed);
         assert_eq!(card.opened().1, None, "unplugged");
+        card.lost.output.store(true, Relaxed);
+        assert_eq!(card.opened(), (None, None), "nor is there one to play on");
+    }
+
+    #[test]
+    fn a_rig_counts_its_channel_on_its_own_interface_only() {
+        let choice = |input: &str| Choice {
+            output: "Galaxy 32".into(),
+            input: input.into(),
+            input_from: 4,
+            ..Default::default()
+        };
+        assert_eq!(first_channel(&choice(""), "Galaxy 32 via PCI"), 4, "its own inputs");
+        assert_eq!(
+            first_channel(&choice(SYSTEM_DEFAULT), "Galaxy 32 via PCI"),
+            4,
+            "the system's default is the same one"
+        );
+        assert_eq!(first_channel(&choice(SYSTEM_DEFAULT), "Microphone"), 0);
     }
 
     #[test]

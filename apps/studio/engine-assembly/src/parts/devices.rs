@@ -352,13 +352,13 @@ impl Engine {
     /// then the sound card's output devices), each with whether it's the
     /// one open: what the window's audio settings offer.
     pub fn output_devices(&self) -> Vec<(String, bool)> {
-        let open = self.opened_devices().map(|(output, _)| output);
+        let open = self.opened_devices().and_then(|(output, _)| output);
         with_the_open(sound_card::offered().0, open.as_deref())
     }
 
     /// The sound card's output and input as they're open; none without one
     /// (offline, or a window heard in another app).
-    fn opened_devices(&self) -> Option<(String, Option<String>)> {
+    fn opened_devices(&self) -> Option<(Option<String>, Option<String>)> {
         match &*self.device.lock().unwrap_or_else(PoisonError::into_inner) {
             Device::SoundCard(card) => Some(card.opened()),
             Device::Offline(_) | Device::Null(_) => None,
