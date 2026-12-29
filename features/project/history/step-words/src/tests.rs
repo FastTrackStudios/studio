@@ -202,6 +202,20 @@ fn clips_say_what_was_done_to_them() {
     assert_eq!(words(&song, &gone), "Kick: 2 clips deleted");
 }
 
+/// A clip written again just as it was isn't named beside what was done.
+#[test]
+fn a_clip_left_as_it_was_is_not_named() {
+    let song = song();
+    let at = |position| ItemAction::MoveItem {
+        id: ItemId(1),
+        track: KICK,
+        position,
+    };
+    let home = song.items.get(ItemId(1)).expect("the clip").position;
+    let alone = words(&song, &[mute(KICK)]);
+    assert_eq!(words(&song, &[at(9.0).into(), at(home).into(), mute(KICK)]), alone);
+}
+
 #[test]
 fn a_comp_says_which_track_it_is_on() {
     let on = |owner| {

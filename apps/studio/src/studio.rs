@@ -31,6 +31,8 @@ use sync::{SharedDocument as _, SharedDocumentRef};
 use timeline::Timeline;
 use transport::{Transport, TransportRef};
 
+use crate::screen::long::Long;
+
 /// How far our playhead is from where the others work it out to be before
 /// it's sent again, in seconds.
 const PLAYHEAD_OFF: f64 = 0.05;
@@ -115,6 +117,8 @@ pub struct Apart {
     song: u64,
     open: Arc<AtomicU64>,
     preparation: prediction::Preparation,
+    /// What it's run for, when that takes long and may be stopped.
+    long: Option<Arc<Long>>,
 }
 
 /// Something run apart: its answer, the song it was run on, and the version
@@ -125,6 +129,7 @@ pub struct RanApart {
     pub song: u64,
     /// Whether it was an undo, a redo or a step of its own.
     pub way: crate::steps::Way,
+    pub(crate) long: Option<Arc<Long>>,
 }
 
 /// What a step run apart answers, and the version it was made from.
@@ -209,7 +214,17 @@ impl Apart {
             stepped_from,
             song: self.song,
             way: crate::steps::Way::New,
+            long: self.long.clone(),
         }
+    }
+
+    /// The same copy, for what takes `long`.
+    pub(crate) fn taking(&self, long: Option<Arc<Long>>) -> Apart {
+        Apart { long, ..self.clone() }
+    }
+
+    pub(crate) fn stopped(&self) -> bool {
+        self.long.as_ref().is_some_and(|long| long.stopped())
     }
 
     fn run_steps(&self, action: Action) -> Result<Stepped, Refusal> {
@@ -308,15 +323,20 @@ impl Apart {
             return Ok((Some(worked.answer), None));
         }
         studio_engine::unless_compared(&self.project.state(), &worked.actions)?;
+        if self.long.as_ref().is_some_and(|long| !long.lands()) {
+            return Err(refused("It was stopped"));
+        }
         let before = self.shared.version();
         self.project.execute_all(worked.actions)?;
         self.anticipate(last);
         Ok((Some(worked.answer), Some(before)))
     }
 
-    /// Refused once the window has another song open.
+    /// Refused once the window has another song open, or it was stopped.
     fn still_open(&self) -> Result<(), Refusal> {
-        if self.open.load(Ordering::Acquire) == self.song {
+        if self.stopped() {
+            Err(refused("It was stopped"))
+        } else if self.open.load(Ordering::Acquire) == self.song {
             Ok(())
         } else {
             Err(refused("Another song was opened before this was done"))
@@ -1055,6 +1075,11 @@ impl Studio {
         self.recorder = Some(recorder);
     }
 
+    /// How many steps an undo could take back, since the song was opened.
+    pub(crate) fn depth(&self) -> i64 {
+        self.steps.depth()
+    }
+
     /// Every step made in this window, oldest first.
     #[must_use]
     pub fn steps(&self) -> &[crate::steps::Line] {
@@ -1093,6 +1118,7 @@ impl Studio {
             song: self.song(),
             open: self.song.clone(),
             preparation: self.preparation.clone(),
+            long: None,
         }
     }
 

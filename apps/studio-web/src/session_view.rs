@@ -59,7 +59,9 @@ mod views {
     use std::rc::Rc;
 
     use dioxus::prelude::*;
+    use effect_chains::Owner;
     use launcher_model::navigation::Tab;
+    use mixer::StripId;
     use project::{ProjectAction, ProjectState};
     use show_position::{ShowAction, ShowPlayer, SongOf};
     use timeline::Timeline;
@@ -68,6 +70,7 @@ mod views {
     use view_shell::{Host, Shell, Shown, Source, SourceRef, View};
 
     use super::{Forward, Keep, Played};
+    use crate::session_touched::{BESIDE_PX, Benched, EffectBeside, Opened};
 
     /// The meters are read this often, ms.
     const METER_MS: u32 = 45;
@@ -295,11 +298,26 @@ mod views {
 
     #[component]
     fn ViewsOf(view: View, shown: SongShown, played: Played, there: Option<crate::elsewhere::SongThere>) -> Element {
+        let mut opened = use_signal(|| None::<Opened>);
+        let of = shown.0.clone();
+        let open = use_callback(move |block: effect_chains::BlockId| {
+            let strip = match of.borrow().project().effects.block(block.0) {
+                Some((Owner::Track(track), ..)) => StripId::Track(track),
+                Some((Owner::Master, ..)) => StripId::MASTER,
+                _ => return,
+            };
+            let nth = opened.peek().map_or(0, |last| last.nth + 1);
+            opened.set(Some(Opened { strip, block, nth }));
+        });
+        let close = use_callback(move |()| opened.set(None));
         let host = use_hook(|| {
             let host = Host {
                 windowed: true,
                 presents: true,
-                ..Host::new(shown.0.clone(), view, crate::show::now_ms, next_frame).with_window_bar()
+                ..Host::new(shown.0.clone(), view, crate::show::now_ms, next_frame)
+                    .with_window_bar()
+                    .with_effects(open)
+                    .with_master()
             };
             match &there {
                 Some(there) => host.with_peaks(there.shapes.clone()),
@@ -307,6 +325,7 @@ mod views {
             }
         });
         use_context_provider(|| host.clone());
+        let bench = host.bench.clone();
         let levels = played.levels.clone();
         use_future(move || {
             let (host, levels) = (host.clone(), levels.clone());
@@ -325,8 +344,14 @@ mod views {
                 }
             }
         });
+        // An effect has the page's right side, and the views the rest.
+        let beside = opened().and_then(|opened| Some((opened, bench.borrow().clone()?)));
+        let room = if beside.is_some() { BESIDE_PX } else { 0 };
         rsx! {
-            div { "data-session-view": "{view:?}", style: "position:absolute; inset:0 0 96px 0; overflow:hidden;", Shell {} }
+            div { "data-session-view": "{view:?}", style: "position:absolute; inset:0 {room}px 96px 0; overflow:hidden;", Shell {} }
+            for (opened, bench) in beside {
+                EffectBeside { key: "{opened.nth}", opened, bench: Benched(bench), there: there.clone(), on_close: close }
+            }
         }
     }
 
@@ -386,6 +411,7 @@ mod views {
         #[component]
         fn Page() -> Element {
             let (tab, tracks) = (use_context::<Signal<Tab>>(), use_context::<Tracks>());
+            let project = try_use_context::<ProjectState>().unwrap_or_default();
             let song = SongOf {
                 setlist: "s".into(),
                 song: 0,
@@ -400,7 +426,7 @@ mod views {
             };
             rsx! {
                 div { style: "position:relative; width:1440px; height:900px;",
-                    SessionViews { tab: tab(), project: ProjectState::default(), song, played, touch: None, there: None, line: None }
+                    SessionViews { tab: tab(), project, song, played, touch: None, there: None, line: None }
                 }
             }
         }
@@ -424,6 +450,47 @@ mod views {
             window.in_runtime(|| tab.set(Tab::Session));
             add(&mut window);
             assert_eq!(*tracks.borrow(), [(0, 1), (1, 2)], "the second beside the first");
+        }
+
+        #[test]
+        fn an_effect_pressed_in_the_mixer_is_shown_beside_it_and_put_away() {
+            let track = track::Track::new(track::TrackId(1), "Keys");
+            let keys = ProjectState::default()
+                .apply(&track::TrackAction::AddTrack { track }.into())
+                .unwrap();
+            let added = mixer_view_model::inserts::add(&keys, Owner::Track(track::TrackId(1)), "fts:comp");
+            let Some((block, mixer_view_model::Edit::Project(add))) = added else {
+                panic!("a compressor is offered")
+            };
+            let page = VirtualDom::new(Page).with_root_context(Tracks::default());
+            let page = page.with_root_context(keys.apply(&add).unwrap());
+            let tab = page.in_runtime(|| Signal::new_in_scope(Tab::Mixer, ScopeId::ROOT));
+            let mut window = headless_window::Headless::new(page.with_root_context(tab), (1440, 900), 0.0);
+            let mut now = 0.0;
+            let mut press = |window: &mut headless_window::Headless, what: &str| {
+                now += 1000.0;
+                window.settle(now);
+                let at = window.middle(what).unwrap_or_else(|| panic!("{what} is there"));
+                window.down(at, now + 1.0);
+                window.up(at, now + 40.0);
+                window.settle(now + 50.0);
+                window.settle(now + 90.0);
+            };
+            press(&mut window, &format!("[data-fx-slot=\"{}\"]", block.0));
+            let wide = |window: &headless_window::Headless, what: &str| window.find(what).map(|(.., wide, _)| wide);
+            assert!(
+                window.find("[data-effect-window] [data-touch-effect-page]").is_some(),
+                "its controls"
+            );
+            assert_eq!(
+                wide(&window, "[data-session-view]"),
+                Some(1040.0),
+                "the mixer beside it, not under it"
+            );
+            assert!(window.find("[data-master]").is_some(), "the master's strip too");
+            press(&mut window, "[data-effect-window] [data-touch=shut]");
+            assert!(window.find("[data-effect-window]").is_none());
+            assert_eq!(wide(&window, "[data-session-view]"), Some(1440.0));
         }
 
         #[test]

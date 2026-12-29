@@ -1059,6 +1059,7 @@ mod tests {
         let song = project::ProjectState::from_parts(tracks, []);
         let strips = mixer_view_model::strips(&song, None);
         let at = RowAt {
+            width: 343.0,
             height: 70.0,
             depth: 0,
             selected: false,

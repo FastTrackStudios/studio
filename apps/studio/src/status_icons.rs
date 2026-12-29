@@ -96,7 +96,11 @@ pub(crate) fn reading_for(engine: &studio_engine::Engine, others: Vec<(String, S
         guard: engine.device_settings().render_ahead,
         lost: status.lost,
         ports: engine.midi_state(),
-        device: engine.device_name(),
+        device: if engine.config.heard_beside {
+            "Heard in the app that opened it first".to_owned()
+        } else {
+            engine.device_name()
+        },
         rate,
         block: status.config.map(|config| config.block_frames),
         xruns: status.xruns,

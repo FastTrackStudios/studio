@@ -9,6 +9,9 @@ use time::{Block, SampleRate};
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 256;
+/// Blocks enough for a look at the readings to have run out, and one more
+/// with nobody looking.
+const PAST_A_LOOK: u64 = (dsp_core::audio::watched::look_frames(48_000.0) / FRAMES + 2) as u64;
 const FORMAT: Format = Format {
     max_frames: FRAMES,
     channels: 2,
@@ -280,10 +283,10 @@ fn a_reader_sees_the_key_the_loudness_and_the_bands_allocating_nothing() {
     let feeds = seen.feeds();
     assert_eq!(feeds.len(), 20);
 
-    // Unread for a second it stops. A panel opened again isn't told what
+    // Unread for longer than a look lasts it stops. A panel opened again isn't told what
     // was so the last time: nothing, then what plays now.
     let meters = playing.controller.meters();
-    playing.tone(300, 1_000.0, [0.5; 2]);
+    playing.tone(PAST_A_LOOK, 1_000.0, [0.5; 2]);
     playing.tone(100, 1_000.0, [0.05; 2]);
     near(meters.readings().input_peak_db[0], -26.0, 0.1);
     for _ in 0..2 {

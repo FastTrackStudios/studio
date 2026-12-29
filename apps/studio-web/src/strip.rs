@@ -7,10 +7,11 @@ use dioxus::prelude::*;
 /// How high [`Strip`] is.
 pub const STRIP_PX: u32 = 56;
 
-/// The transport, `progress` (the song's bar) and `children`. The space bar
-/// plays and stops.
+/// The transport, the song's `title`, `progress` (its bar) and `children`. The
+/// space bar plays and stops.
 #[component]
 pub fn Strip(
+    title: String,
     project: ReadSignal<project::ProjectState>,
     playhead: ReadSignal<f32>,
     playing: bool,
@@ -45,6 +46,9 @@ pub fn Strip(
     rsx! {
         div { "data-strip": "", style: "position:absolute; inset:0 0 auto 0; z-index:30; height:{STRIP_PX}px; box-sizing:border-box; display:flex; align-items:center; gap:16px; padding:0 16px; background:#0b0c0f; border-bottom:1px solid #1c1c21;",
             app_frame::transport::TransportPill { shown, presses }
+            if !title.is_empty() {
+                div { "data-strip-title": "", style: "flex:0 1 auto; min-width:72px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink); font:700 16px var(--font);", "{title}" }
+            }
             div { style: "flex:1; min-width:0;", {progress} }
             div { style: "flex:none;", {children} }
         }
