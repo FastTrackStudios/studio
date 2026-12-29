@@ -16,7 +16,7 @@ use effect_chains::Owner;
 use mixer::Pass;
 use project::ProjectState;
 use project_graph::effects::Effect;
-use routing::{Destination, Tap};
+use routing::{Destination, Send, Tap};
 use track::TrackId;
 
 /// How long a track has been unheard before its effects are parked.
@@ -24,9 +24,51 @@ pub(crate) const QUIET_AFTER: std::time::Duration = std::time::Duration::from_se
 
 /// The tracks whose chain's output reaches nothing heard.
 pub(crate) fn unheard_tracks(project: &ProjectState) -> BTreeSet<TrackId> {
-    let tracks = project.tracks.all();
     let passes = project.mixer.passes(&project.tracks, &project.routing);
     let pass = |n: usize| passes.as_ref().map_or(Pass::On, |passes| passes[n]);
+    let heard = reaching(project, pass, |send| match send.to {
+        _ if send.audio.is_none() => None,
+        Destination::Track { track, .. } => Some(Way::Track(track)),
+        Destination::Hardware { .. } => Some(Way::Out),
+    });
+    project
+        .tracks
+        .all()
+        .iter()
+        .map(|track| track.id)
+        .filter(|id| !heard.contains(id))
+        .collect()
+}
+
+/// The tracks heard in the mix, whatever is soloed: the ones that reach the
+/// master, with their sound or the notes they send. A click for the
+/// headphones only is not one, nor is anything in a muted folder.
+pub(crate) fn tracks_in_the_mix(project: &ProjectState) -> BTreeSet<TrackId> {
+    let tracks = project.tracks.all();
+    let pass = |n: usize| {
+        if project.mixer.in_a_muted_folder(&project.tracks, tracks[n].id) {
+            Pass::Off
+        } else {
+            Pass::On
+        }
+    };
+    reaching(project, pass, |send| match send.to {
+        Destination::Track { track, .. } => Some(Way::Track(track)),
+        Destination::Hardware { .. } => None,
+    })
+}
+
+/// Where a send leads.
+enum Way {
+    Track(TrackId),
+    /// Heard there.
+    Out,
+}
+
+/// The tracks that reach the master, or an [`Out`](Way::Out), with what
+/// each passes (`pass`, by its place) and where each send leads (`way`).
+fn reaching(project: &ProjectState, pass: impl Fn(usize) -> Pass, way: impl Fn(&Send) -> Option<Way>) -> BTreeSet<TrackId> {
+    let tracks = project.tracks.all();
     let mut heard: BTreeSet<TrackId> = BTreeSet::new();
     // Heard only grows: go round until nothing more is.
     loop {
@@ -51,23 +93,21 @@ pub(crate) fn unheard_tracks(project: &ProjectState) -> BTreeSet<TrackId> {
                 .routing
                 .sends()
                 .iter()
-                .filter(|send| send.from == track.id && !send.muted && send.audio.is_some())
-                .any(|send| {
-                    (fader_open || send.tap != Tap::PostFader)
-                        && match send.to {
-                            Destination::Track { track: to, .. } => heard.contains(&to),
-                            Destination::Hardware { .. } => true,
-                        }
+                .filter(|send| send.from == track.id && !send.muted)
+                .filter(|send| fader_open || send.tap != Tap::PostFader)
+                .any(|send| match way(send) {
+                    Some(Way::Track(to)) => heard.contains(&to),
+                    Some(Way::Out) => true,
+                    None => false,
                 });
             if through_fader || through_send {
                 heard.insert(track.id);
             }
         }
         if heard.len() == before {
-            break;
+            return heard;
         }
     }
-    tracks.iter().map(|track| track.id).filter(|id| !heard.contains(id)).collect()
 }
 
 /// Of `effects`, the ones on a track nobody hears: its own chain's, and its

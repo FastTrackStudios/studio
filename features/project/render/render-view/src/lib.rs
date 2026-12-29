@@ -67,6 +67,14 @@ pub enum Ask {
     BackWhenDone(bool),
 }
 
+/// Why the last press on Render made nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    pub why: String,
+    /// Whether another folder is what's needed: its drive isn't connected.
+    pub elsewhere: bool,
+}
+
 /// Which page the window shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -111,7 +119,7 @@ pub fn RenderWindow(
     selected: usize,
     tracks: Vec<TrackId>,
     #[props(default)] soloed: Vec<String>,
-    #[props(default)] refused: Option<String>,
+    #[props(default)] refused: Option<Refused>,
     /// Whether a folder can be chosen here ([`Ask::ChooseFolder`]).
     #[props(default)]
     browses: bool,
@@ -183,13 +191,17 @@ fn SetupPage(
     mut setup: Signal<Setup>,
     tracks: Vec<TrackId>,
     soloed: Vec<String>,
-    refused: Option<String>,
+    refused: Option<Refused>,
     browses: bool,
     in_a_set: bool,
     past: Vec<RenderReport>,
     on: EventHandler<Ask>,
 ) -> Element {
     let chosen = use_callback(move |folder: PathBuf| setup.write().folder = folder.display().to_string());
+    let choose_folder = move || {
+        let from = setup.peek().folder.clone();
+        on.call(Ask::ChooseFolder { from, chosen });
+    };
     let now = setup();
     let rates: [(u32, &str); 4] = [(44_100, "44.1 kHz"), (48_000, "48 kHz"), (88_200, "88.2 kHz"), (96_000, "96 kHz")];
     let bounce_rates: Vec<(Option<u32>, &str)> = std::iter::once((None, "Project"))
@@ -282,10 +294,7 @@ fn SetupPage(
                     style: "flex:1 1 0;",
                 }
                 if browses {
-                    {button("Choose…", "folder", false, move |_| {
-                        let from = setup.peek().folder.clone();
-                        on.call(Ask::ChooseFolder { from, chosen });
-                    })}
+                    {button("Choose…", "folder", false, move |_| choose_folder())}
                 }
             }
             if !bouncing {
@@ -314,8 +323,14 @@ fn SetupPage(
         }
         div { style: "flex:1;" }
         div { style: "display:flex; justify-content:flex-end; align-items:center; gap:8px;",
-            if let Some(why) = refused.as_deref().map(sentence) {
-                span { "data-render-refused": "{why}", role: "alert", style: "flex:1; min-width:0; text-align:right; color:{WARNING};", "{why}" }
+            if let Some(Refused { why, elsewhere }) = refused {
+                {
+                    let why = sentence(&why);
+                    rsx! { span { "data-render-refused": "{why}", role: "alert", style: "flex:1; min-width:0; text-align:right; color:{WARNING};", "{why}" } }
+                }
+                if elsewhere && browses {
+                    {button("Choose folder…", "elsewhere", false, move |_| choose_folder())}
+                }
             }
             {button("Close", "close", false, move |_| on.call(Ask::Close))}
             Button {

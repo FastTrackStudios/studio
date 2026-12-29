@@ -503,6 +503,76 @@ fn an_effect_added_from_the_strip_opens_and_its_window_closes() {
     assert!(window.find("[data-effect-window]").is_none(), "closed by Escape");
 }
 
+/// More effects than a strip has room for: it counts them, and the count
+/// opens them all by name; the "+" beside it adds one. A name cut short is
+/// said whole to a pointer resting on it.
+#[test]
+fn a_strip_counts_its_effects_and_its_plus_adds_one() {
+    use mixer_view_model::{Edit, inserts};
+    let kick = effect_chains::Owner::Track(KICK);
+    // As many strips as leave each no more than its least width.
+    let others = (10..34).map(|id| Track::new(TrackId(id), format!("Track {id}")));
+    let mut song = ProjectState::from_parts([Track::new(KICK, "Kick")].into_iter().chain(others), []);
+    let effects = [
+        "master-limiter",
+        "eq",
+        "comp",
+        "gate",
+        "saturation",
+        "transient",
+        "limiter",
+        "eq",
+        "comp",
+        "gate",
+        "saturation",
+        "delay",
+    ];
+    for effect in effects {
+        let Some((_, Edit::Project(add))) = inserts::add(&song, kick, &format!("fts:{effect}")) else {
+            panic!("added")
+        };
+        song = song.apply(&add).expect("allowed");
+    }
+    let (_room, cody, mut window, _screen) = mixing_over(song, (1600, 520));
+    settle(&mut window, 100.0);
+    let of = |name: &str| format!("[{name}=Track(TrackId({}))]", KICK.0);
+    let (add, all) = (of("data-fx-add"), of("data-fx-all"));
+    let count_says = {
+        let doc = window.document();
+        let doc = doc.borrow();
+        let node = doc.query_selector("[data-fx-all]").expect("a selector").expect("a count");
+        doc.get_node(node).expect("there").text_content()
+    };
+    assert_eq!(count_says, "12 FX ▾");
+    let (plus, count) = (window.find(&add).expect("a plus"), window.find(&all).expect("a count"));
+    assert!(plus.0 + plus.2 <= count.0 + 0.5, "side by side: {plus:?}, {count:?}");
+
+    window.move_to((plus.0 + 40.0, plus.1 + 30.0), false, 150.0);
+    settle(&mut window, 200.0);
+    assert_eq!(
+        crate::tips::tip_in(&window.document().borrow()).as_deref(),
+        Some("True peak limiter"),
+        "the first row's name, cut"
+    );
+
+    click(&mut window, &all, 300.0);
+    settle(&mut window, 350.0);
+    picture(&mut window, "all-its-effects.png");
+    click(&mut window, "[data-menu-item=Delay]", 400.0);
+    settle(&mut window, 450.0);
+    assert!(
+        window.find("[data-effect-window]").is_some(),
+        "the last one's window, out of sight on the strip"
+    );
+    click(&mut window, "[data-float-close]", 500.0);
+    settle(&mut window, 550.0);
+
+    click(&mut window, &add, 700.0);
+    click(&mut window, "[data-menu-item=EQ]", 800.0);
+    settle(&mut window, 900.0);
+    assert_eq!(mixer_view_model::fx_rows(&cody.borrow().project(), kick).len(), 13, "one more");
+}
+
 /// Where an effect's window goes, with plain numbers: right of its strip,
 /// left of it where the strips end, over the master when neither fits, and
 /// one asked for from a track's row only clear of the strip.

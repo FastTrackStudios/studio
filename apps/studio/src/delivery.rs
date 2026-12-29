@@ -61,9 +61,14 @@ pub fn Masters(
     let mut fields = use_signal(|| ["", "", "", "", "", "1", "", "-1"].map(String::from));
     let mut filled = use_signal(<[String; 2]>::default);
     let mut status = use_signal(String::new);
+    // Whether another folder is what's needed: this one's drive isn't connected.
+    let mut elsewhere = use_signal(|| false);
     let mut picking = screen.picking;
     let destination = use_callback(move |folder: PathBuf| {
         fields.write()[1] = folder.display().to_string();
+        if elsewhere.replace(false) {
+            status.set(String::new());
+        }
     });
     let browse = move |()| {
         let at = browse_from(Path::new(&fields.peek()[1]), std::env::home_dir());
@@ -128,7 +133,9 @@ pub fn Masters(
             None
         };
         busy.set(true);
+        elsewhere.set(false);
         status.set("Writing masters…".into());
+        let goes_in = folder.clone();
         let (sent, progress) = std::sync::mpsc::channel();
         let job = std::thread::spawn(move || {
             if let Some(source) = prepared {
@@ -160,7 +167,9 @@ pub fn Masters(
                 futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
             }
             busy.set(false);
-            status.set(match job.join() {
+            let made = job.join();
+            elsewhere.set(matches!(made, Ok(Err(_))) && launcher_home::drive::away_for_files(goes_in.as_ref()).is_some());
+            status.set(match made {
                 Ok(Ok(files)) => files
                     .iter()
                     .map(|f| {
@@ -246,6 +255,9 @@ pub fn Masters(
                 }
                 if !status.read().is_empty() {
                     div { style: "flex:0 1 auto; min-height:0; white-space:pre-wrap; max-height:25vh; overflow-y:auto;", "{status}" }
+                }
+                if elsewhere() {
+                    div { style: "flex:none; display:flex;", Button { onpress: browse, "Choose folder…" } }
                 }
                 div { class: "fts-w-foot",
                     Button { onpress: move |()| open.set(false), "Close" }
