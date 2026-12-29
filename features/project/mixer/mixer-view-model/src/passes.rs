@@ -433,7 +433,11 @@ mod tests {
             assert!(lane.visible && !lane.armed, "{control:?}");
             assert_eq!(after.automation.mode_of(ModeOwner::Track(VOX)), Mode::TrimRead);
             let rows = control_rows(&after, VOX.into(), control, None);
-            assert_eq!(labels(&rows), ["Automation", "Show envelope", "Bypass", "Remove envelope"], "{control:?}");
+            assert_eq!(
+                labels(&rows),
+                ["Automation", "Show envelope", "Bypass", "Remove envelope"],
+                "{control:?}"
+            );
         }
     }
 

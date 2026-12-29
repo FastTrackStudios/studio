@@ -7924,7 +7924,9 @@ fn parameters_in(project: &ProjectState, block: u64) -> Vec<parameters::Paramete
 
 /// What the effect `address` is on says of that parameter.
 pub(crate) fn parameter_at(project: &ProjectState, address: &parameters::Address) -> Option<parameters::Parameter> {
-    let parameters::Holder::Slot(block) = address.holder else { return None };
+    let parameters::Holder::Slot(block) = address.holder else {
+        return None;
+    };
     let mut known = parameters_in(project, block);
     let place = mixer_view_model::effect_rides::place_of(&known, &address.parameter)?;
     Some(known.swap_remove(place))
@@ -9297,7 +9299,8 @@ fn ParameterEnvelopeMenu() -> Element {
     let Some(descriptor) = catalog.get(&processor) else {
         return rsx! {};
     };
-    let Some((address, parameter)) = mixer_view_model::effect_rides::panel_parameter(&song, request.slot, &request.key, &descriptor.parameters)
+    let Some((address, parameter)) =
+        mixer_view_model::effect_rides::panel_parameter(&song, request.slot, &request.key, &descriptor.parameters)
     else {
         return rsx! {};
     };

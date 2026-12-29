@@ -195,7 +195,10 @@ fn an_effect_in_a_chain_with_a_macro_gets_no_lane() {
         [Action::Timeline(TimelineAction::SelectTracks { .. })]
     ));
     let lines = listed(&as_one, &asked("knob 3"));
-    let automated = controls(&lines).into_iter().find(|control| control.envelope.is_some()).expect("knob 3");
+    let automated = controls(&lines)
+        .into_iter()
+        .find(|control| control.envelope.is_some())
+        .expect("knob 3");
     let can = Switch::ALL.map(|which| which.can(automated, why));
     assert_eq!(can, [true, automated.armed, true, true], "shown, bypassed and cleared, not armed");
 }

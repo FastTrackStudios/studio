@@ -319,9 +319,13 @@ fn the_envelope_menu_addresses_the_send_even_from_the_receive() {
         let row = inside(inside(&rows, "Drums"), name);
         assert_eq!(row.iter().map(Row::label).collect::<Vec<_>>(), [offered]);
         let step = match &row[0] {
-            Row::Pick { edit: Edit::Together(step), .. } => step.clone(),
             Row::Pick {
-                edit: Edit::Project(action), ..
+                edit: Edit::Together(step),
+                ..
+            } => step.clone(),
+            Row::Pick {
+                edit: Edit::Project(action),
+                ..
             } => vec![action.clone()],
             other => panic!("a choice: {other:?}"),
         };

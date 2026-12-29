@@ -1757,3 +1757,56 @@ fn master_mute_closes_and_returns_at_the_written_times() {
     );
     assert!(muted[0] > 0. && muted[24000] == 0. && muted[47000] > 0.);
 }
+
+#[test]
+fn automating_pan_while_volume_is_latched_keeps_both_rides() {
+    use automation_writing::WritingAction;
+    use parameters::{Address, Holder, ParameterId, strip};
+
+    let dir = tempfile::tempdir().unwrap();
+    let engine = steady(
+        dir.path(),
+        256,
+        Envelope::new(EnvelopeId(1), Target::Width(TrackId(1))),
+        Mode::Latch,
+    );
+    let volume = Address::new(Holder::Track(1), ParameterId::from(strip::VOLUME));
+    let pan = Address::new(Holder::Track(1), ParameterId::from(strip::PAN));
+    let write = |action| {
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: actions::Action::AutomationWriting(action),
+            })
+            .unwrap()
+    };
+    let ride = |address: &Address, value| {
+        let begun = write(WritingAction::BeginTouch {
+            address: address.clone(),
+            at: None,
+        });
+        let touch = serde_json::from_value(begun.unwrap()).unwrap();
+        write(WritingAction::TouchValue { touch, value, at: None });
+        left_of(&engine, 4800);
+        write(WritingAction::EndTouch { touch, at: None });
+        engine.writing_tick();
+    };
+    left_of(&engine, 4800);
+    ride(&volume, 0.25);
+    assert!(engine.project.state().automation.on(&volume).is_none());
+    // The menu sees only lane 1. Lane 2 is already in use by the unfinished pass.
+    super_run(
+        &engine,
+        ProjectAction::Automation(AutomationAction::Automate {
+            address: pan.clone(),
+            new_id: EnvelopeId(2),
+        }),
+    );
+    ride(&pan, -0.5);
+    left_of(&engine, 4800);
+    engine.transport.execute(TransportAction::Stop).unwrap();
+    engine.writing_tick();
+    let song = engine.project.state();
+    assert_eq!(song.automation.on(&volume).unwrap().value_at(0.25), Some(0.25));
+    assert_eq!(song.automation.on(&pan).unwrap().value_at(0.25), Some(-0.5));
+}
