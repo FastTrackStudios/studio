@@ -658,6 +658,7 @@ web-carrier = { path = "features/session/carriers/web-carrier" }
 web-drive-access = { path = "features/session/drive/web-drive-access" }
 web-page = { path = "features/ui/web-page/web-page" }
 which-key = { path = "features/ui/kit/which-key" }
+window-parts = { path = "features/ui/kit/window-parts" }
 word-merge = { path = "features/project/document/word-merge" }
 workspace = { path = "features/ui/workspace/workspace" }
 

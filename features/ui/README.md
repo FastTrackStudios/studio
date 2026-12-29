@@ -1,5 +1,8 @@
 # Working on one view
 
+What a window, a dialog or a panel of Session is made of, which part to use
+and the one set of colours and sizes: [`kit/window-parts`](kit/window-parts/README.md).
+
 Open ONE view in a window, with no engine and no other panels, and test it
 headless in a few lines. The view code is the same as in `apps/studio`.
 

@@ -212,30 +212,52 @@ impl Store {
 
     /// Carry the waiting rows and their latest snapshot in one commit.
     /// A snapshot covers exactly the prefix present when it was taken.
-    pub fn append_batch(&self, mut updates: Vec<Vec<u8>>, snapshot: Option<(usize, Vec<u8>)>) -> StoreResult<()> {
+    pub fn append_batch(&self, updates: Vec<Vec<u8>>, snapshot: Option<(usize, Vec<u8>)>) -> StoreResult<()> {
         run(async {
-            let sql = "INSERT INTO updates (at, data) VALUES (?1, ?2)";
-            if updates.len() == 1 && snapshot.is_none() {
-                self.conn.execute(sql, (now(), updates.pop().expect("one update"))).await?;
-                return Ok(());
+            self.undo_what_is_open().await?;
+            let written = self.write_batch(updates, snapshot).await;
+            if written.is_err()
+                && let Err(why) = self.undo_what_is_open().await
+            {
+                tracing::error!(%why, "a batch that failed half way isn't undone yet");
             }
-            let mut conn = self.conn.clone();
-            let tx = conn.transaction().await?;
-            let mut prefix = None;
-            for (index, data) in updates.into_iter().enumerate() {
-                tx.execute(sql, (now(), data)).await?;
-                if snapshot.as_ref().is_some_and(|(count, _)| index + 1 == *count) {
-                    prefix = Some(tx.last_insert_rowid());
-                }
-            }
-            if let (Some(upto), Some((_, data))) = (prefix, snapshot) {
-                tx.execute("INSERT INTO snapshots (upto, at, data) VALUES (?1, ?2, ?3)", (upto, now(), data))
-                    .await?;
-                tx.execute("DELETE FROM snapshots WHERE upto < ?1", (upto,)).await?;
-            }
-            tx.commit().await?;
-            Ok(())
+            written
         })
+    }
+
+    async fn write_batch(&self, mut updates: Vec<Vec<u8>>, snapshot: Option<(usize, Vec<u8>)>) -> StoreResult<()> {
+        let sql = "INSERT INTO updates (at, data) VALUES (?1, ?2)";
+        if updates.len() == 1 && snapshot.is_none() {
+            self.conn.execute(sql, (now(), updates.pop().expect("one update"))).await?;
+            return Ok(());
+        }
+        let mut conn = self.conn.clone();
+        let tx = conn.transaction().await?;
+        let mut prefix = None;
+        for (index, data) in updates.into_iter().enumerate() {
+            tx.execute(sql, (now(), data)).await?;
+            if snapshot.as_ref().is_some_and(|(count, _)| index + 1 == *count) {
+                prefix = Some(tx.last_insert_rowid());
+            }
+        }
+        if let (Some(upto), Some((_, data))) = (prefix, snapshot) {
+            tx.execute("INSERT INTO snapshots (upto, at, data) VALUES (?1, ?2, ?3)", (upto, now(), data))
+                .await?;
+            tx.execute("DELETE FROM snapshots WHERE upto < ?1", (upto,)).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Undo a batch that failed half way. The library leaves its transaction
+    /// open, and does this only for the clone of the connection it was begun
+    /// on: whatever is written next would go in it, be taken for written, and
+    /// go with it as the file closes.
+    async fn undo_what_is_open(&self) -> StoreResult<()> {
+        if !self.conn.is_autocommit()? {
+            self.conn.execute("ROLLBACK", ()).await?;
+        }
+        Ok(())
     }
 
     async fn last_update_async(&self) -> StoreResult<i64> {
@@ -833,6 +855,51 @@ mod tests {
         let opened = Store::open(&path).unwrap();
         other.join().unwrap();
         assert_eq!(opened.meta("a").unwrap().as_deref(), Some("b"));
+    }
+
+    /// The updates another reader of the file at `path` finds: those that are
+    /// in it, not only asked for.
+    fn in_the_file(path: &Path) -> Vec<Vec<u8>> {
+        Store::open(path).unwrap().load().unwrap().updates
+    }
+
+    fn batch(updates: &[&str]) -> Vec<Vec<u8>> {
+        updates.iter().map(|update| update.as_bytes().to_vec()).collect()
+    }
+
+    /// The disk full in the middle of a batch, say.
+    #[test]
+    fn a_batch_that_fails_half_way_is_undone_and_what_comes_after_it_is_in_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history");
+        let store = Store::open(&path).unwrap();
+        store.append(b"one").unwrap();
+        run(store.conn.execute("DROP TABLE snapshots", ())).unwrap();
+        assert!(
+            store
+                .append_batch(batch(&["two", "three"]), Some((2, b"all three".to_vec())))
+                .is_err()
+        );
+        store.append_batch(batch(&["two and three"]), None).unwrap();
+        store.append_batch(batch(&["four", "five"]), None).unwrap();
+        drop(store);
+        assert_eq!(in_the_file(&path), batch(&["one", "two and three", "four", "five"]));
+    }
+
+    #[test]
+    fn a_batch_refused_while_another_writes_is_in_the_file_once_its_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history");
+        let store = Store::open(&path).unwrap();
+        let mut other = Store::open(&path).unwrap();
+        run(async {
+            let write = other.conn.transaction_with_behavior(TransactionBehavior::Immediate).await.unwrap();
+            write.execute("INSERT INTO meta VALUES ('a', 'b')", ()).await.unwrap();
+            assert!(store.append_batch(batch(&["one", "two"]), None).is_err());
+            write.commit().await.unwrap();
+        });
+        store.append_batch(batch(&["one and two"]), None).unwrap();
+        assert_eq!(in_the_file(&path), batch(&["one and two"]));
     }
 
     #[test]
