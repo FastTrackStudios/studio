@@ -601,6 +601,7 @@ impl Sitting {
             at.visit.stay_awake(plays);
         }
         ask_what_they_look_like(&at.visit, taken);
+        ask_what_effects_show(&at.visit, &taken.there.song);
         if taken.changed.0 != version {
             taken.changed = (version, now_ms);
         }
@@ -692,6 +693,16 @@ fn ask_what_they_look_like(visit: &Rc<Visit>, song: &Taken) {
             shapes.shows(media, peaks);
         });
     }
+}
+
+/// The effects drawn asked about, once the last answer is here.
+fn ask_what_effects_show(visit: &Rc<Visit>, song: &Rc<RefCell<Song>>) {
+    let Some(slots) = song.borrow_mut().looks_into() else { return };
+    let (visit, song) = (Rc::clone(visit), Rc::clone(song));
+    spawn_forever(async move {
+        let reading = visit.effects_show(slots).await;
+        song.borrow_mut().shows_effects(reading);
+    });
 }
 
 /// Have `project` opened there. The line may go before it answers, for that

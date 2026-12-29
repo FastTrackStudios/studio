@@ -9,6 +9,7 @@
 //! - [`desk`]: which projects there are and opening one, moves of the
 //!   transport, what the meters read and what the waveforms look like.
 //!   [`desk::House`] is what home does about it.
+//! - [`effects`]: what an effect that's looked at shows of itself.
 //! - [`heard`]: moves and levels as they're heard: later than home made
 //!   them, by as long as the sound took.
 //!
@@ -17,6 +18,7 @@
 
 pub mod code;
 pub mod desk;
+pub mod effects;
 pub mod heard;
 pub mod machines;
 
