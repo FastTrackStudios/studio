@@ -52,7 +52,7 @@ These are `dx bundle` underneath (each app's `Dioxus.toml`); the scripts add sig
 - `main` takes changes only by pull request. CI is off by default (next section): check locally, then merge. Never wait for CI.
 - **Merge with `just pr-merge <n>`**, never `gh pr merge` by hand: it runs the PR's fast checks on this machine (fmt, `cargo check --workspace --all-targets`, clippy on the affected packages, the layout gate, `Cargo.lock`'s budget, the gates' own tests; no other tests), posts each as a commit status (`local/*`) and one comment on the PR, and only if all passed squash-merges (admin) and cancels the PR's GitHub CI runs. `just pr-verify <n>` checks without merging; `just pr-verify-full <n>` also runs the tests and rt-check, for before a release. [`docs/agents/local-ci.md`](docs/agents/local-ci.md).
 - Issues carry an `app:` label (session, signal, ignition, keyflow, fasttrackstudio, engine) and a priority: [`docs/agents/issues.md`](docs/agents/issues.md).
-- Releases are tags of `main`, one CalVer version (`YY.M.MICRO`) for every app (`docs/apps.md`, "Versions"); the fleet's `release-workflow` skill has the steps.
+- Releases are tags of `main`, one CalVer version (`YY.M.MICRO`) for every app (`docs/apps.md`, "Versions"); the fleet's `release-workflow` skill has the steps. Before the tag, `just check-ios` on a Mac: nothing else compiles for iOS.
 
 ## Commands
 

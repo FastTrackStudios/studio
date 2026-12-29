@@ -313,8 +313,8 @@ left.
 - **Build**: the `agent` feature (default) links Studio's library with its
   window feature (it doesn't build without), like Ignition and Session do
   until each has its own crates. The phone's and the web's builds of Signal
-  should leave it out (`--no-default-features`); `scripts/bundle/ios.sh`
-  doesn't pass that yet.
+  leave it out (`--no-default-features`), which `scripts/bundle/ios.sh`
+  passes.
 - **Layout**: `cargo xtask layout` is red on this branch's base (510
   problems); this adds `signal-app → studio` (the edge Ignition and Session
   have) and `signal-app` to the recompile sets of `studio` and `studio-mcp`.

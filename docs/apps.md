@@ -611,6 +611,10 @@ the crate version dx reads. The build number stays the upload's unix time
 (`BUILD_NO`). `26.12.x` sorts above the first Ignition upload's `0.2.0` in
 App Store Connect.
 
+**Before a release's tag:** `just check-ios` on a Mac with Xcode (airlock)
+compiles every iPhone app for iOS and bundles nothing. A pull request's
+checks never build for iOS, so it's the first to see a crate that can't be.
+
 **Ignition's playback (owner, 2026-12-10).** Inside an opened show, on
 every Ignition tab (not Realtime's busk), Studio's transport (play/pause,
 the song and section before and after) sits under the song's progress

@@ -44,7 +44,7 @@ default = ["window"]
 # Blitz's loader (blitz-net) builds reqwest with native-tls; the dev shell
 # gives openssl-sys its OpenSSL (devenv.nix). Without the feature the app
 # is its screen and its session, drawn headless (`--headless`).
-window = ["dep:anyrender_vello", "dep:app-shell", "dep:app-shell-native", "app-frame/window", "ignition-pages/window", "app-shell-native?/hot-reload", "app-shell-native?/menu", "dep:dioxus-native", "dep:fontique"]
+window = ["dep:anyrender_vello", "dep:app-shell", "dep:app-shell-native", "app-frame/window", "ignition-pages/window", "app-shell-native?/hot-reload", "dep:dioxus-native", "dep:fontique"]
 # The phone (docs/one-app.md): this app in a phone-sized window, with what
 # only a phone has (`src/phone`): the 3D stage drawn in this process, the
 # library given to its Documents, iOS's scene and audio session. Required on
@@ -392,6 +392,10 @@ audio-session.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { workspace = true, optional = true }
+
+# The platform's menu bar: a phone has none, and `muda` doesn't build there.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+app-shell-native = { workspace = true, optional = true, features = ["menu"] }
 
 # iOS: the UIScene lifecycle iOS 27 requires (`phone::ios_scene`, the
 # phone's bootstrap).
