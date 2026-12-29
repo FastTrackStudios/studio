@@ -17,9 +17,44 @@ pub(crate) struct Point {
     true_peak: Option<f64>,
 }
 
-pub(crate) fn measure(engine: &studio_engine::Engine, tempo: &tempo_map::TempoMap) -> Result<Vec<Point>, String> {
-    let (wav, _) = engine.render_song_wav().map_err(|e| e.to_string())?;
-    analyse(&wav, tempo)
+pub(crate) fn measure(engine: &studio_engine::Engine, tempo: &tempo_map::TempoMap, range: render::Range) -> Result<Vec<Point>, String> {
+    let (from, wav, _) = engine.render_range_wav(range).map_err(|e| e.to_string())?;
+    analyse(&wav, from, tempo)
+}
+
+/// What is measured: the song, or the part of it being mixed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Over {
+    Song,
+    Selection(f64, f64),
+    Loop(f64, f64),
+}
+
+impl Over {
+    /// The part being mixed: the time selection, else the loop when it's on.
+    fn part(selection: Option<timeline::Range>, shown: &crate::screen::Shown) -> Option<Over> {
+        let selection = selection.map(|range| Over::Selection(range.start, range.end));
+        let looped = || shown.loop_range.filter(|_| shown.looping).map(|(from, to)| Over::Loop(from, to));
+        selection.or_else(looped).filter(|over| match *over {
+            Over::Selection(from, to) | Over::Loop(from, to) => to > from,
+            Over::Song => true,
+        })
+    }
+
+    fn range(self) -> render::Range {
+        match self {
+            Over::Song => render::Range::WholeSong,
+            Over::Selection(from, to) | Over::Loop(from, to) => render::Range::Span { from, to },
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Over::Song => "Song",
+            Over::Selection(..) => "Selection",
+            Over::Loop(..) => "Loop",
+        }
+    }
 }
 
 /// The render the window waits for, among the engine's `jobs`: the first
@@ -61,7 +96,8 @@ impl Drop for Measuring {
     }
 }
 
-fn analyse(wav: &[u8], tempo: &tempo_map::TempoMap) -> Result<Vec<Point>, String> {
+/// The points of `wav`, which starts `from` seconds into the song.
+fn analyse(wav: &[u8], from: f64, tempo: &tempo_map::TempoMap) -> Result<Vec<Point>, String> {
     let reader = hound::WavReader::new(std::io::Cursor::new(wav)).map_err(|e| e.to_string())?;
     let spec = reader.spec();
     if spec.channels != 2 {
@@ -86,7 +122,7 @@ fn analyse(wav: &[u8], tempo: &tempo_map::TempoMap) -> Result<Vec<Point>, String
             .prev_true_peak(0)
             .map_err(|e| e.to_string())?
             .max(meter.prev_true_peak(1).map_err(|e| e.to_string())?);
-        let seconds = frame as f64 / f64::from(rate);
+        let seconds = from + frame as f64 / f64::from(rate);
         frame += chunk.len() / 2;
         data.push(Point {
             seconds,
@@ -102,7 +138,7 @@ fn analyse(wav: &[u8], tempo: &tempo_map::TempoMap) -> Result<Vec<Point>, String
     Ok(data)
 }
 
-/// The whole mix: its integrated loudness, its loudest short term and its
+/// All of it: its integrated loudness, its loudest short term and its
 /// highest true peak.
 fn whole(data: &[Point]) -> [Option<f64>; 3] {
     let most = |read: fn(&Point) -> Option<f64>| data.iter().filter_map(read).reduce(f64::max);
@@ -165,12 +201,84 @@ pub(crate) fn Window() -> Element {
     }
     rsx! {Panel{}}
 }
+/// What has been measured since the window was opened, each once.
+type Measured = Vec<(Over, Result<Arc<Vec<Point>>, String>)>;
+
 #[component]
 fn Panel() -> Element {
     let screen: Screen = use_context();
     let mut open = screen.master_history;
-    let mut ready = use_signal(|| None::<Result<Arc<Vec<Point>>, String>>);
+    let part = use_hook(|| Over::part(screen.timeline.peek().presence.time_selection, &screen.transport.peek()));
+    // What's being mixed first: it's sooner measured, too.
+    let mut over = use_signal(|| part.unwrap_or(Over::Song));
+    let measured = use_signal(Measured::new);
     let mut index = use_signal(|| 0usize);
+    let ready = use_memo(move || {
+        measured
+            .read()
+            .iter()
+            .find(|(of, _)| *of == over())
+            .map(|(_, result)| result.clone())
+    });
+    let go = use_callback(move |at: f64| {
+        screen.run(timeline::TimelineAction::SetEditCursor { at }.into());
+        screen.run_action(transport::TransportAction::Seek { seconds: at }.into());
+    });
+    crate::screen::use_dialog_keys();
+    let onkey = move |e: KeyboardEvent| {
+        if let Some(Ok(data)) = ready.read().as_ref() {
+            let i = index();
+            match e.key().to_string().as_str() {
+                "ArrowLeft" => index.set(i.saturating_sub(1)),
+                "ArrowRight" => index.set((i + 1).min(data.len() - 1)),
+                "Enter" => go.call(data[i].seconds),
+                _ => {}
+            }
+        }
+    };
+    let offered: Vec<Over> = part.into_iter().chain([Over::Song]).collect();
+    rsx! {
+        crate::dialogs::Escape { close: move |_| open.set(false) }
+        window_parts::Dialog { title: "Master loudness", width: 834, onclose: move |()| open.set(false), onkey,
+            beside: part.map(|_| rsx! {
+                window_parts::Choices {
+                    mark: "loudness-of",
+                    names: offered.iter().map(|over| over.name().to_owned()).collect::<Vec<_>>(),
+                    lit: offered.iter().position(|one| *one == over()).into_iter().collect::<Vec<_>>(),
+                    onpick: move |n: usize| {
+                        index.set(0);
+                        over.set(offered[n]);
+                    },
+                }
+            }),
+            // Another picked is measured, or drawn, from its start.
+            for one in [over()] {
+                Reading { key: "{one:?}", over: one, measured, ready, index, go }
+            }
+        }
+    }
+}
+
+#[component]
+fn Reading(
+    over: Over,
+    measured: Signal<Measured>,
+    ready: ReadSignal<Option<Result<Arc<Vec<Point>>, String>>>,
+    index: Signal<usize>,
+    go: Callback<f64>,
+) -> Element {
+    match ready() {
+        None => rsx! { Measure { over, measured } },
+        Some(Err(why)) => rsx! { Said { "{why}" } },
+        Some(Ok(data)) => rsx! { Plot { data, index, go } },
+    }
+}
+
+/// `over` being measured, and how far it is; another picked, or the window
+/// shut, stops it.
+#[component]
+fn Measure(over: Over, measured: Signal<Measured>) -> Element {
+    let screen: Screen = use_context();
     let mut done = use_signal(|| None::<u64>);
     use_hook(|| {
         let engine = screen.platform.hub.as_ref().map(|h| h.borrow().engine().clone());
@@ -190,16 +298,16 @@ fn Panel() -> Element {
             let result = engine
                 .filter(|_| !left.load(Ordering::Acquire))
                 .ok_or_else(|| "No engine".to_string())
-                .and_then(|engine| measure(&engine, &tempo));
+                .and_then(|engine| measure(&engine, &tempo, over.range()));
             // The window is shut: nobody waits for it.
-            let _ = tx.send(result.map(|data| Arc::new(sounding(data))));
+            let _ = tx.send(result.map(|data| Arc::new(if over == Over::Song { sounding(data) } else { data })));
         });
-        // Dropped with the window, the measurement with it.
+        // Dropped with this, the measurement with it.
         spawn(async move {
             loop {
                 match rx.try_recv() {
                     Ok(result) => {
-                        ready.set(Some(result));
+                        measured.write().push((over, result));
                         break;
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => {
@@ -210,47 +318,23 @@ fn Panel() -> Element {
                         futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
                     }
                     Err(_) => {
-                        ready.set(Some(Err("Measurement interrupted".into())));
+                        measured.write().push((over, Err("Measurement interrupted".into())));
                         break;
                     }
                 }
             }
         });
     });
-    let go = use_callback(move |at: f64| {
-        screen.run(timeline::TimelineAction::SetEditCursor { at }.into());
-        screen.run_action(transport::TransportAction::Seek { seconds: at }.into());
-    });
-    crate::screen::use_dialog_keys();
-    let onkey = move |e: KeyboardEvent| {
-        if let Some(Ok(data)) = ready.read().as_ref() {
-            let i = index();
-            match e.key().to_string().as_str() {
-                "ArrowLeft" => index.set(i.saturating_sub(1)),
-                "ArrowRight" => index.set((i + 1).min(data.len() - 1)),
-                "Enter" => go.call(data[i].seconds),
-                _ => {}
-            }
-        }
-    };
+    let what = over.name().to_lowercase();
     rsx! {
-        crate::dialogs::Escape { close: move |_| open.set(false) }
-        window_parts::Dialog { title: "Master loudness", width: 834, onclose: move |()| open.set(false), onkey,
-            match ready() {
-                None => rsx! {
-                    Said {
-                        div { role: "status", "data-master-history": "measuring",
-                            {done().map_or_else(|| "Getting the song ready…".to_owned(), |percent| format!("Measuring the whole song… {percent}%"))}
-                        }
-                        div { style: "width:420px; max-width:100%; height:4px; border-radius:2px; background:{look::GROUND};",
-                            div { style: "width:{done().unwrap_or(0)}%; height:4px; border-radius:2px; background:{look::LIT};" }
-                        }
-                        div { "Closing this window stops it." }
-                    }
-                },
-                Some(Err(why)) => rsx! { Said { "{why}" } },
-                Some(Ok(data)) => rsx! { Plot { data, index, go } },
+        Said {
+            div { role: "status", "data-master-history": "measuring",
+                {done().map_or_else(|| "Getting the song ready…".to_owned(), |percent| format!("Measuring the {what}… {percent}%"))}
             }
+            div { style: "width:420px; max-width:100%; height:4px; border-radius:2px; background:{look::GROUND};",
+                div { style: "width:{done().unwrap_or(0)}%; height:4px; border-radius:2px; background:{look::LIT};" }
+            }
+            div { "Closing this window stops it." }
         }
     }
 }
@@ -279,7 +363,7 @@ fn Plot(data: Arc<Vec<Point>>, mut index: Signal<usize>, go: Callback<f64>) -> E
     let hover = data.clone();
     let click = data.clone();
     rsx! {
-        // The whole song first; what's under the pointer at the far end.
+        // All that was measured first; what's under the pointer at the far end.
         div{style:"display:flex;align-items:baseline;gap:18px;font-variant-numeric:tabular-nums;white-space:nowrap;",
             for (n,(name,unit)) in [("Integrated","LUFS"),("Short term max","LUFS"),("True peak max","dBTP")].into_iter().enumerate() {
                 span{"data-master-history":"{name}",style:"color:{COLOURS[n]};","{name} " strong{"{text(all[n])}"} " {unit}"}
@@ -340,7 +424,7 @@ mod tests {
             wav.write_sample(if n == 60200 { 0.8 } else { tone }).unwrap();
         }
         wav.finalize().unwrap();
-        let points = analyse(bytes.get_ref(), &tempo_map::TempoMap::default()).unwrap();
+        let points = analyse(bytes.get_ref(), 0., &tempo_map::TempoMap::default()).unwrap();
         assert_eq!(points.len(), 40);
         assert_eq!(points[12].seconds, 1.2);
         assert!(points[12].true_peak.unwrap() > -3.);
@@ -348,8 +432,32 @@ mod tests {
         assert!(points[39].integrated.is_some() && points[39].short_term.is_some());
         assert_eq!(peak(&points, 240), 12);
         assert_eq!(peak(&points, 800), 39);
+        let later = analyse(bytes.get_ref(), 8., &tempo_map::TempoMap::default()).unwrap();
+        assert_eq!(
+            (later[0].seconds, later[12].seconds),
+            (8., 9.2),
+            "a part of the song: where it is in it"
+        );
+        assert_ne!(later[0].position, points[0].position);
         let long = points.iter().cloned().cycle().take(3200).collect::<Vec<_>>();
         assert_eq!(peak(&long, 3), 12);
+    }
+
+    #[test]
+    fn the_part_being_mixed_is_the_selection_else_the_loop_when_its_on() {
+        let mut shown = crate::screen::Shown {
+            loop_range: Some((80., 100.)),
+            ..Default::default()
+        };
+        assert_eq!(Over::part(None, &shown), None, "a loop that's off is no part");
+        shown.looping = true;
+        assert_eq!(Over::part(None, &shown), Some(Over::Loop(80., 100.)));
+        let selection = timeline::Range { start: 4., end: 6. };
+        let part = Over::part(Some(selection), &shown).unwrap();
+        assert_eq!(part, Over::Selection(4., 6.));
+        assert_eq!(part.range(), render::Range::Span { from: 4., to: 6. });
+        let nothing = timeline::Range { start: 4., end: 4. };
+        assert_eq!(Over::part(Some(nothing), &Default::default()), None);
     }
 
     #[test]
@@ -404,7 +512,7 @@ mod tests {
         let path = std::path::PathBuf::from(std::env::var_os("HISTORY_RPP").unwrap());
         engine.open_song_file(&path).unwrap();
         use project::Project;
-        let data = measure(&engine, &engine.project.state().tempo).unwrap();
+        let data = measure(&engine, &engine.project.state().tempo, render::Range::WholeSong).unwrap();
         let i = (0..data.len())
             .max_by(|&a, &b| data[a].true_peak.partial_cmp(&data[b].true_peak).unwrap())
             .unwrap();

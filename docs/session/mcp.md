@@ -428,7 +428,9 @@ so and pass.
 ### Master history
 
 Open **Loudness…** beside the master or press Ctrl+Alt+H. The window measures
-a stereo render of the open mix. Each point covers 100 ms. The white trace
+a stereo render of the open mix: the time selection if there is one, else the
+loop when it's on, else the whole song. **Song** at its top measures the
+whole of it then. Each point covers 100 ms. The white trace
 is integrated LUFS so far, blue is short-term LUFS and orange is the true
 peak within that interval. Point or click to find the highest peak in a
 column. Left and Right move one reading, Enter seeks and Escape closes.

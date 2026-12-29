@@ -1283,6 +1283,35 @@ fn snapshot_window_recalls_only_ticked_kinds_in_one_undo() {
     assert!(window.find("[data-mix-versions]").is_none());
 }
 
+/// The whole song was measured, minutes of it, for the chorus being mixed.
+#[test]
+fn the_loudness_of_the_part_being_mixed_is_offered_before_the_whole_songs() {
+    use dioxus::prelude::WritableExt as _;
+    let (_room, _studio, mut window, screen) = mixing();
+    let mut open = screen.master_history;
+    let lit = |window: &headless_window::Headless, name: &str| {
+        window
+            .find(&format!("[data-choice=loudness-of-{name}][aria-pressed=true]"))
+            .is_some()
+    };
+    window.in_runtime(|| open.set(true));
+    settle(&mut window, 100.);
+    assert!(window.find("[data-master-history]").is_some());
+    assert!(window.find("[data-choice=loudness-of-Song]").is_none(), "nothing to choose");
+    window.in_runtime(|| {
+        open.set(false);
+        let range = Some(timeline::Range { start: 0.5, end: 1.5 });
+        screen.run(timeline_view_model::Edit::Timeline(timeline::TimelineAction::SetTimeSelection {
+            range,
+        }));
+        open.set(true);
+    });
+    settle(&mut window, 200.);
+    assert!(lit(&window, "Selection"));
+    click(&mut window, "[data-choice=loudness-of-Song]", 300.);
+    assert!(lit(&window, "Song") && !lit(&window, "Selection"));
+}
+
 /// What was opened over the panels goes first, wherever the focus is: what's
 /// picked under it stays picked.
 #[test]
