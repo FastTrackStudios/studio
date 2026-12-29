@@ -248,6 +248,19 @@ impl FolderLocks {
         if locks.held.as_ref().is_some_and(|(held, _)| held == folder) {
             return Ok(());
         }
+        // The relay may still be starting. A second spelling of our own
+        // folder must not depend on a live socket to identify its owner.
+        let held = locks.held.as_ref().map(|(path, _)| path.clone());
+        if let Some(held) = held {
+            drop(locks);
+            let same = held
+                .canonicalize()
+                .is_ok_and(|path| folder.canonicalize().is_ok_and(|other| path == other));
+            locks = self.locks();
+            if same && locks.held.as_ref().is_some_and(|(current, _)| *current == held) {
+                return Ok(());
+            }
+        }
         // It may be this folder that's being let go of.
         let left = (locks.coming.take(), std::mem::take(&mut locks.letting_go));
         // The window asks which folder is held meanwhile.
