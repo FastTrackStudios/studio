@@ -586,6 +586,8 @@ fn Panel(face: FaceProps) -> Element {
                                                 style: "box-sizing:border-box;width:100%;padding:7px;margin-bottom:10px;background:#10151c;color:#dae5ef;border:1px solid #435064;",
                                                 placeholder: "Impulse response file",
                                                 value: "{text}",
+                                                onkeydown: move |event| event.stop_propagation(),
+                                                onkeyup: move |event| event.stop_propagation(),
                                                 onchange: move |event| {
                                                     let name = event.value();
                                                     files[slot] = (!name.trim().is_empty()).then(|| name.trim().to_owned());

@@ -90,6 +90,8 @@ fn NoteRow(row: Row, on_action: EventHandler<PointOfInterestAction>, on_go: Even
                 value: "{row.note}",
                 placeholder: "What to check here",
                 style: "flex:1 1 0; min-width:0; background:transparent; border:none; color:{text_ink}; text-decoration:{strike}; font-size:12px; padding:1px 0;",
+                onkeydown: move |event| event.stop_propagation(),
+                onkeyup: move |event| event.stop_propagation(),
                 onchange: move |event| {
                     if let Some(action) = model::typed(&typing, &event.value()) {
                         on_action.call(action);
