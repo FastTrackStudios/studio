@@ -198,7 +198,8 @@ impl Inbox {
         .await
     }
 
-    /// Only a request the window hasn't taken can still be cancelled.
+    /// Only a request the window hasn't taken can still be cancelled: one it
+    /// has is being done.
     fn cancel(&self, ticket: &Arc<()>) -> bool {
         let jobs = &mut self.0.queue.lock().unwrap_or_else(PoisonError::into_inner).jobs;
         let Some(index) = jobs
@@ -423,17 +424,21 @@ impl Host {
     }
 
     fn ask_timed(&self, window: usize, ask: Ask, edit: Option<crate::meter::EditTime>) -> Option<Answer> {
-        // A queued save must never time out and later overwrite a retry.
-        let save = matches!(
-            &ask,
-            Ask::Run(request)
-                if matches!(request.action, actions::Action::ProjectFile(project_file::ProjectFileAction::SaveSession { .. }))
-        );
-        let ticket = save.then(|| Arc::new(()));
+        self.ask_within(WINDOW_ANSWERS_WITHIN, window, ask, edit)
+    }
+
+    fn ask_within(&self, within: Duration, window: usize, ask: Ask, edit: Option<crate::meter::EditTime>) -> Option<Answer> {
+        // Said not to have happened, it must never happen after all: a save
+        // would overwrite a retry, an edit be made twice.
+        let ticket = matches!(ask, Ask::Run(_) | Ask::Inserts(..) | Ask::Freeze(..)).then(|| Arc::new(()));
+        // Made already, on its way to everybody.
+        let made = matches!(ask, Ask::Stepped(..));
         let waiting = self.inbox.put(window, ask, ticket.clone(), edit);
-        let (answer, published) = match waiting.recv_timeout(WINDOW_ANSWERS_WITHIN) {
+        let (answer, published) = match waiting.recv_timeout(within) {
             Ok(reply) => reply,
-            Err(mpsc::RecvTimeoutError::Timeout) if ticket.as_ref().is_some_and(|t| !self.inbox.cancel(t)) => waiting.recv().ok()?,
+            Err(mpsc::RecvTimeoutError::Timeout) if made || ticket.as_ref().is_some_and(|t| !self.inbox.cancel(t)) => {
+                waiting.recv().ok()?
+            }
             Err(_) => return None,
         };
         if let Answer::Saving(saved) = answer {
@@ -1844,4 +1849,26 @@ fn only_an_unserved_save_can_be_cancelled() {
     let jobs = inbox.take(1);
     assert_eq!(jobs.len(), 1);
     assert!(!inbox.cancel(&b));
+}
+
+/// A script told that its edit wasn't taken in makes it again: the first
+/// one must not turn up later.
+#[test]
+fn an_edit_said_not_to_be_taken_in_is_never_made_later() {
+    let engine = crate::start_engine(studio_engine::Config {
+        output: studio_engine::Output::Offline,
+        ..studio_engine::Config::default()
+    });
+    let host = Host {
+        inbox: Inbox::default(),
+        windows: 1,
+        engine: Arc::new(engine.expect("an offline engine")),
+        shots: None,
+    };
+    let edit = Request {
+        by: session::Author::LOCAL,
+        action: project::HistoryAction::Undo.into(),
+    };
+    assert!(host.ask_within(Duration::from_millis(20), 0, Ask::Run(edit), None).is_none());
+    assert!(host.inbox.take(0).is_empty(), "the window finds nothing to do when it's back");
 }

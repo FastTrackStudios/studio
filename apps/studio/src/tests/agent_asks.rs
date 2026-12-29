@@ -493,3 +493,30 @@ fn an_edit_made_is_never_called_refused_because_the_disk_is_behind() {
     let faders: Vec<f64> = (1..=7).map(|id| state.mixer.strip(TrackId(id)).gain).collect();
     assert_eq!(faders, [0.5; 7], "every one was moved");
 }
+
+// TEMPORARY A60: the fault of friction 10 on main.
+#[test]
+fn tmp_fault_a_song_reopened_with_unsaved_changes_isnt_called_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let first = engine();
+    first.new_session(&folder).unwrap();
+    let add = |engine: &studio_engine::Engine, id| {
+        use project::Project as _;
+        let track = Track::new(TrackId(id), "Drum");
+        engine.project.execute(TrackAction::AddTrack { track }.into()).unwrap();
+    };
+    add(&first, 1);
+    first.save().unwrap();
+    add(&first, 2);
+    first.finish();
+    let again = engine();
+    again.open(&folder).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    let mut room = Room::new(again.clone(), 0);
+    let studio = room.join(1, "Someone");
+    room.pump();
+    let window = Window::open_on(studio, Some(room.hub.clone()), "Session");
+    println!("A60 says unsaved: {}", window.html().contains("nsaved"));
+    assert_eq!(again.song_saved(), Some(false), "two tracks here, one in the file");
+}
