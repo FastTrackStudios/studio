@@ -1227,7 +1227,7 @@ mod tests {
                 }
             }
         }
-        let shut = Rc::new(Cell::new(0));
+        let shut = Rc::new(Cell::new(0_u32));
         let dom = VirtualDom::new(Strip).with_root_context(shut.clone());
         let mut window = headless_window::Headless::new(dom, (700, 120), 0.0);
         window.settle(20.0);
