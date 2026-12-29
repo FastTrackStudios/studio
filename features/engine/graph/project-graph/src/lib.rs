@@ -96,6 +96,53 @@ use routing::{Send, SendId, Tap};
 use track::TrackId;
 use video::Video;
 
+/// A phase may occur more than once. Its final insert is unique in the song.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PhaseRun {
+    pub last: u64,
+    pub phase: signal::Phase,
+}
+
+impl PhaseRun {
+    /// The static controls and the lanes played in their place. Both
+    /// desktop and browser use their ordinary strip automation reader.
+    pub fn settings(
+        self,
+        project: &ProjectState,
+        played: fn(&ProjectState, &automation::Envelope) -> Vec<curve::Point>,
+    ) -> Option<(bool, f32, [Vec<curve::Point>; 2])> {
+        use parameters::{Address, Holder, ParameterId};
+        let (owner, _, _) = project.effects.block(self.last)?;
+        let chain = project.effects.chain(owner)?;
+        let layer = effects::plain(chain)?;
+        let db = layer
+            .trims
+            .iter()
+            .find(|trim| trim.phase == self.phase)
+            .map_or(0., |trim| trim.gain_db);
+        let on = !chain.bypass && !layer.bypass_phases.contains(&self.phase);
+        let holder = match owner {
+            Chain::Track(id) => Holder::Track(id.0),
+            Chain::Master => Holder::Master,
+            Chain::Input(_) | Chain::Item(_) | Chain::Monitoring => return None,
+        };
+        let lanes = if chain.bypass {
+            Default::default()
+        } else {
+            ["on", "makeup"].map(|key| {
+                let address = Address::new(holder, ParameterId::name(format!("phase.{}.{key}", self.phase.slug())));
+                project
+                    .automation
+                    .on(&address)
+                    .filter(|env| project.plays(env))
+                    .map(|env| played(project, env))
+                    .unwrap_or_default()
+            })
+        };
+        Some((on, db, lanes))
+    }
+}
+
 /// What a node is for: the assembly makes each one's processor from this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Role {
@@ -141,6 +188,8 @@ pub enum Role {
     ClockOut,
     /// An effect: a block of a plain chain, or a whole chain ([`effects`]).
     Effect(Effect),
+    /// Mix one run of a phase against its aligned input, after this slot.
+    Phase(PhaseRun),
     /// A track's MIDI as it leaves the track: what its players make,
     /// merged. What a MIDI output (or a test) reads.
     MidiOutlet(TrackId),
@@ -596,7 +645,8 @@ fn build(project: &ProjectState, makes: &Makes<'_>, device: bool) -> Description
     let mut midi: Vec<(TrackId, Vec<(Role, &'static str)>)> = Vec::new();
     let mut receivers: Vec<(TrackId, Vec<(Role, &'static str)>)> = Vec::new();
     let master_effects = in_graph(project, makes, Chain::Master);
-    chain(&mut description, &master_effects, Role::Master, 0);
+    let mut dry = Vec::new();
+    chain(&mut description, &master_effects, Role::Master, 0, &mut dry);
     let master_entry = entry(&master_effects, Role::Master);
 
     for track in project.tracks.all() {
@@ -716,7 +766,13 @@ fn build(project: &ProjectState, makes: &Makes<'_>, device: bool) -> Description
                 .connect_ordered(Role::Transport, "timeline", input, "timeline")
                 .connect_ordered(input, "out", into, "in");
         }
-        chain(&mut description, &effects, fader, lanes_of(project, Chain::Track(track.id)));
+        chain(
+            &mut description,
+            &effects,
+            fader,
+            lanes_of(project, Chain::Track(track.id)),
+            &mut dry,
+        );
         for placed in effects.iter().filter(|placed| (makes.midi_out)(&placed.block)) {
             let effect = Role::Effect(placed.id);
             sources.push((effect, "midi"));
@@ -770,6 +826,19 @@ fn build(project: &ProjectState, makes: &Makes<'_>, device: bool) -> Description
         }
     }
     sends(&mut description, project, makes, device);
+    // Only now are the sends and child tracks into a bus known. Preserve
+    // their summing order. The graph compensates the two paths where
+    // they meet, even when an insert changes latency.
+    for tap in dry {
+        let incoming: Vec<_> = description
+            .into_node(&tap.first)
+            .filter(|edge| edge.input == "in" && !tap.instruments.contains(&edge.from))
+            .map(|edge| (edge.from, edge.output))
+            .collect();
+        for (from, port) in incoming {
+            description.connect_ordered(from, port, tap.end, "dry");
+        }
+    }
     for track in project.tracks.all() {
         let outlet = Role::MidiOutlet(track.id);
         if project.mixer.strip(track.id).midi_output.is_some() && description.has_node(&outlet) {
@@ -994,16 +1063,23 @@ fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Ma
     }
 }
 
+struct PhaseInput {
+    first: Role,
+    end: Role,
+    instruments: Vec<Role>,
+}
+
 /// `effects` in order, the last into `then`. Each effect that takes sound
 /// hears what came before it (the previous effect, and any instrument since);
 /// an instrument takes no sound, so it adds its own to what goes on. One
 /// hears the transport's timeline: its automation plays at the
 /// transport's place, and an effect that follows the tempo reads it.
-fn chain(description: &mut Description<Role>, effects: &[Placed<'_>], then: Role, lanes: usize) {
+fn chain(description: &mut Description<Role>, effects: &[Placed<'_>], then: Role, lanes: usize, dry: &mut Vec<PhaseInput>) {
     let mut pending: Vec<Role> = Vec::new();
     // On a wide chain: the last effect that takes sound, whose lanes go on.
     let mut last_wide: Option<Role> = None;
-    for Placed { id, takes, .. } in effects {
+    let mut start = 0;
+    for (index, Placed { id, takes, block }) in effects.iter().enumerate() {
         let node = Role::Effect(*id);
         description.node_ordered(node);
         description.connect_ordered(Role::Transport, "timeline", node, "timeline");
@@ -1022,6 +1098,36 @@ fn chain(description: &mut Description<Role>, effects: &[Placed<'_>], then: Role
             }
         }
         pending.push(node);
+        let phase = block.phase;
+        if phase.is_some() && effects.get(index + 1).is_some_and(|next| next.block.phase == phase) {
+            continue;
+        }
+        if let (Some(phase), Effect::Block(last)) = (phase, *id) {
+            let end = Role::Phase(PhaseRun { last, phase });
+            description
+                .node_ordered(end)
+                .connect_ordered(Role::Transport, "timeline", end, "timeline");
+            let group = &effects[start..=index];
+            let instruments: Vec<_> = group.iter().take_while(|p| !p.takes.audio()).map(|p| Role::Effect(p.id)).collect();
+            if let Some(first) = group.get(instruments.len()) {
+                dry.push(PhaseInput {
+                    first: Role::Effect(first.id),
+                    end,
+                    instruments,
+                });
+            } else {
+                // A group consisting only of instruments adds to the
+                // previous sound. Bypass removes only those instruments.
+                for &from in pending.iter().filter(|from| !instruments.contains(from)) {
+                    description.connect_ordered(from, "out", end, "dry");
+                }
+            }
+            for from in pending.drain(..) {
+                description.connect_ordered(from, "out", end, "in");
+            }
+            pending.push(end);
+        }
+        start = index + 1;
     }
     for from in pending {
         description.connect_ordered(from, "out", then, "in");

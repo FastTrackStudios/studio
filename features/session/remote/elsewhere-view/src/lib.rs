@@ -14,6 +14,8 @@
 #![forbid(unsafe_code)]
 
 mod computers;
+mod library;
+pub use library::Library;
 mod shapes;
 mod song;
 mod there;

@@ -147,6 +147,9 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
             }
             let mut refused = screen.refused;
             let mut hub = hub.borrow_mut();
+            if !crate::launcher::local_song(&screen, &mut hub, &setlist, (screen.platform.now_ms)()) {
+                return;
+            }
             // Entries are numbered within their set.
             let action = if hub.sets().shown.as_ref() == Some(&setlist) {
                 PerformAction::GoToSong { entry }
