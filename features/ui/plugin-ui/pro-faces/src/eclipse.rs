@@ -157,7 +157,6 @@ impl Theme {
     /// Delay.
     pub const BLUE: Self = Self::of("#4aa8ff", "#a9d4ff");
     /// Reverb.
-    #[expect(dead_code, reason = "the reverb is not drawn in Eclipse yet")]
     pub const PURPLE: Self = Self::of("#a678ff", "#d9c6ff");
     /// Chorus and what else moves the sound.
     #[expect(dead_code, reason = "modulation is not drawn in Eclipse yet")]

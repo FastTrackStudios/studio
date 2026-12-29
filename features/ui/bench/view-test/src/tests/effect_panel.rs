@@ -12,7 +12,7 @@ use dioxus::prelude::*;
 use effect_face::{Held, Schema};
 use effect_panel::HostBar;
 use effect_panel::view::{Change, Looks};
-use effect_panel::window::{EffectPanel, EffectView, HostHeader, OpensWith, WindowFocus, use_faces_provider, use_window_focus};
+use effect_panel::window::{EffectPanel, EffectView, Faces, HostHeader, OpensWith, WindowFocus, use_faces_provider, use_window_focus};
 use face_library::{Library, Origin};
 use headless_window::Headless;
 use parameters::{Parameter, Unit};
@@ -124,8 +124,7 @@ struct Page {
     focus: Signal<WindowFocus>,
     /// The look each effect opens with.
     looks: Signal<Looks>,
-    /// How often the library was read again.
-    reads: Signal<u64>,
+    faces: Signal<Faces>,
     /// Moves when there are new readings.
     beat: Signal<u64>,
 }
@@ -135,6 +134,7 @@ fn Root() -> Element {
     let host = use_context::<Host>();
     let library = use_context::<Rc<RefCell<Option<Library>>>>();
     let faces = use_faces_provider(|| library.borrow_mut().take().expect("the test's library"));
+    let faces = use_signal(|| faces);
     let mut shown = use_signal(|| host.block.borrow().clone());
     let open = use_signal(|| true);
     let beat = use_signal(|| 0u64);
@@ -159,7 +159,7 @@ fn Root() -> Element {
         open,
         focus,
         looks,
-        reads: faces.generation,
+        faces,
         beat,
     });
     host.made.set(host.made.get() + 1);
@@ -511,7 +511,11 @@ type Way = (&'static str, fn(Page));
 fn another_view_a_reload_or_a_closed_panel_lets_go_what_is_pressed() {
     let ways: [Way; 3] = [
         ("view", |mut page| page.shown.write().1 = Some(NIGHT.into())),
-        ("reload", |mut page| *page.reads.write() += 1),
+        ("reload", |page| {
+            let mut faces = page.faces.peek().clone();
+            faces.library.write().expect("the library").read();
+            *faces.generation.write() += 1;
+        }),
         ("closed", |mut page| page.open.set(false)),
     ];
     for strip in [false, true] {

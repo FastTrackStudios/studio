@@ -467,8 +467,8 @@ mod tests {
         tail.hear("tail_curve", &curve, 0.0, 1.0);
         let mut past = Vec::new();
         for frame in 0..60 {
-            // A fifth of a second, then nothing.
-            let level = if frame < 12 { -30.0 } else { -120.0 };
+            // Under half a second, then nothing.
+            let level = if frame < 25 { -30.0 } else { -120.0 };
             past = tail.hear("spectrum_wet", &[level; 128], f64::from(frame) * 16.0, 1.0).unwrap();
         }
         let row = |k: usize| &past[k * POINTS..(k + 1) * POINTS];
