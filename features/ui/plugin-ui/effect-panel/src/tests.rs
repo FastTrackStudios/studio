@@ -897,9 +897,12 @@ fn the_amps_pickers_choose_its_capture_and_cabinet() {
     let changes = pro.click(picker, 0.0);
     assert_eq!(changes, vec![Change::Pick("amp/choose_amp".into())]);
     // A file chosen: the amp's state with its capture, the cabinet kept.
-    let Some(Change::State(Some(state))) =
-        view::choose_file(&pro.package().face, "amp/choose_amp", "rig-library/guitar/models/AC30.nam", &files)
-    else {
+    let Some(Change::State(Some(state))) = view::choose_file(
+        &pro.package().face,
+        "amp/choose_amp",
+        Some("rig-library/guitar/models/AC30.nam"),
+        &files,
+    ) else {
         panic!("a state")
     };
     assert!(state.contains("AC30.nam") && state.contains("irs/2x12.wav"), "{state}");
