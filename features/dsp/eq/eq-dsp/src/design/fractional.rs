@@ -22,8 +22,9 @@
 //! extends the rate as far as it is wanted. The ripple is the price, and it
 //! shrinks with the cell width.
 //!
-//! So the integer part of the order is built the way it always was, and this
-//! supplies the remainder.
+//! That is what a slope under one pole gets here ([`sections`]). From one pole
+//! up the poles themselves can carry the slope across the audible band, with a
+//! resonance and a corner 3 dB down: [`cut`].
 
 use crate::inline::{InlineVec, inline_vec};
 
@@ -114,7 +115,142 @@ pub fn first_order_cut(freq_hz: f64, sample_rate: f64, high_pass: bool) -> Coeff
     }
 }
 
-/// The ladder that supplies a fractional slope.
+/// A cut whose slope lies between two whole steps.
+///
+/// `poles` is the slope in poles (6 dB/oct each) and isn't a whole number;
+/// from one pole up. Q 1 is the flattest.
+///
+/// A flat-topped cut of a whole order puts its poles on a circle, each pair
+/// at an angle that depends on the order alone. That angle is as good for an
+/// order between two whole ones, so the pairs move from the lower step's
+/// places to the upper one's as the slope turns, and nothing jumps. What's
+/// left is where the response ends up far below the corner: the next whole
+/// order would have one more zero at DC than the lower one, and the slope
+/// between them has that zero on its way there. It sits where the corner
+/// stays 3 dB down, which is what a corner is.
+///
+/// Q acts on the least damped pair and on nothing else, so a resonance keeps
+/// its height across the slope's whole range.
+#[must_use]
+pub fn cut(freq_hz: f64, q: f64, poles: f64, sample_rate: f64, high_pass: bool) -> InlineVec<Coeffs> {
+    use std::f64::consts::{FRAC_PI_2, SQRT_2};
+    let poles = poles.max(1.0);
+    let q = q.max(1.0e-3);
+    let freq_hz = freq_hz.clamp(1.0, sample_rate * 0.4995);
+    let order = dsp_core::num::f64_to_index(poles.ceil()).max(2);
+    let odd = order % 2 == 1;
+    let pairs = order / 2;
+    let damping = |pair: usize| 2.0 * (dsp_core::num::count_to_f64(2 * pair + 1) * FRAC_PI_2 / poles).sin();
+    // What the cut loses at its corner before the zero gives some back.
+    let square: f64 = (0..pairs).map(|pair| damping(pair).powi(2)).product();
+    let zero = (if odd { square } else { 0.5 * square } - 1.0).max(0.0).sqrt();
+    // Below two poles the one pair is also the one with the zero, and the
+    // resonance comes in with the second pole.
+    let q = if order == 2 { (poles - 1.0).mul_add(q - 1.0, 1.0) } else { q };
+    let zero = if order == 2 { zero / q } else { zero };
+
+    let corner = Corner::new(freq_hz, sample_rate, high_pass);
+    let mut sections = InlineVec::new();
+    for pair in 0..pairs {
+        let damping = if pair == 0 { damping(0) / q } else { damping(pair) };
+        let last = pair + 1 == pairs;
+        sections.push(if last && !odd {
+            corner.pair(damping, Some(zero))
+        } else if high_pass || freq_hz > sample_rate * 0.45 {
+            // The whole steps' own section has its poles on the unit circle
+            // at half the sample rate, and a resonance there never dies down.
+            corner.pair(damping, None)
+        } else {
+            crate::design::cascade::lowpass_s2_proq4(freq_hz, SQRT_2 / damping, sample_rate)
+        });
+    }
+    if odd {
+        sections.push(corner.single(zero));
+    }
+    sections
+}
+
+/// The corner a cut's sections share, normalised to 1 in the analog design.
+struct Corner {
+    /// In radians a sample.
+    omega: f64,
+    /// Where the bilinear transform needs it, so it lands on `omega`.
+    warped: f64,
+    high_pass: bool,
+}
+
+impl Corner {
+    fn new(freq_hz: f64, sample_rate: f64, high_pass: bool) -> Self {
+        let omega = std::f64::consts::TAU * freq_hz / sample_rate;
+        Self {
+            omega,
+            warped: (0.5 * omega).tan(),
+            high_pass,
+        }
+    }
+
+    /// Two poles `s^2 + damping s + 1`, over two zeros at the far end, one
+    /// of them moved to `zero` when there is one.
+    fn pair(&self, damping: f64, zero: Option<f64>) -> Coeffs {
+        let zero = zero.unwrap_or(0.0);
+        if self.high_pass {
+            // s (s + zero), bilinear.
+            let k = self.warped;
+            let a0 = k.mul_add(k + damping, 1.0);
+            return [
+                1.0,
+                2.0 * (k * k - 1.0) / a0,
+                k.mul_add(k - damping, 1.0) / a0,
+                zero.mul_add(k, 1.0) / a0,
+                -2.0 / a0,
+                zero.mul_add(-k, 1.0) / a0,
+            ];
+        }
+        let half = 0.5 * damping * self.omega;
+        let turn = (0.25 * damping).mul_add(-damping, 1.0);
+        let swing = if turn >= 0.0 {
+            (turn.sqrt() * self.omega).cos()
+        } else {
+            ((-turn).sqrt() * self.omega).cosh()
+        };
+        let a1 = -2.0 * (-half).exp() * swing;
+        let a2 = (-2.0 * half).exp();
+        self.matched(a1, a2, |w| {
+            let bottom = (1.0 - w * w).mul_add(1.0 - w * w, (damping * w).powi(2));
+            (zero * w).mul_add(zero * w, 1.0) / bottom
+        })
+    }
+
+    /// One pole at the corner, over one zero at `zero`.
+    fn single(&self, zero: f64) -> Coeffs {
+        if self.high_pass {
+            let k = self.warped;
+            let a0 = 1.0 + k;
+            return [1.0, (k - 1.0) / a0, 0.0, zero.mul_add(k, 1.0) / a0, zero.mul_add(k, -1.0) / a0, 0.0];
+        }
+        self.matched(-(-self.omega).exp(), 0.0, |w| (zero * w).mul_add(zero * w, 1.0) / w.mul_add(w, 1.0))
+    }
+
+    /// A numerator for these poles that gives the analog `power` (the square
+    /// of the magnitude, at a frequency in corners) at DC, at the corner and
+    /// at half the sample rate, where the bilinear transform would give
+    /// nothing at all.
+    fn matched(&self, a1: f64, a2: f64, power: impl Fn(f64) -> f64) -> Coeffs {
+        let high = (0.5 * self.omega).sin().powi(2);
+        let low = 1.0 - high;
+        let mid = 4.0 * low * high;
+        let bottom = [(1.0 + a1 + a2).powi(2), (1.0 - a1 + a2).powi(2), -4.0 * a2];
+        let dc = bottom[0] * power(0.0);
+        let top = bottom[1] * power(std::f64::consts::PI / self.omega);
+        let here = power(1.0) * (bottom[0] * low + bottom[1] * high + bottom[2] * mid);
+        let bend = (here - dc * low - top * high) / mid;
+        let half = 0.5 * (dc.sqrt() + top.sqrt());
+        let b0 = 0.5 * (half + half.mul_add(half, bend).max(0.0).sqrt());
+        [1.0, a1, a2, b0, 0.5 * (dc.sqrt() - top.sqrt()), -bend / (4.0 * b0)]
+    }
+}
+
+/// The ladder that supplies a slope shallower than one pole.
 ///
 /// `fraction` is the part of the order beyond the integer sections, in the
 /// range 0..1; `high_pass` puts the extra roll-off below the corner (a low
@@ -122,7 +258,9 @@ pub fn first_order_cut(freq_hz: f64, sample_rate: f64, high_pass: bool) -> Coeff
 /// pass-throughs, so a caller can always cascade these without branching.
 ///
 /// The gain is normalised to unity in the pass band, so adding this to an
-/// integer-order design changes its slope and not its level.
+/// integer-order design changes its slope and not its level. From one pole up
+/// [`cut`] is the better answer: this one rolls on past the corner's own fall
+/// and doesn't know the Q.
 #[must_use]
 pub fn sections(freq_hz: f64, fraction: f64, sample_rate: f64, high_pass: bool) -> InlineVec<Coeffs> {
     let f = fraction.clamp(0.0, 1.0);
@@ -240,6 +378,95 @@ mod tests {
                 (got - want).abs() < 1.0,
                 "fraction {f} should roll at {want:.2} dB/oct, measured {got:.2}",
             );
+        }
+    }
+
+    const Q_FLAT: f64 = 1.0;
+
+    fn cut_db(q: f64, poles: f64, high_pass: bool, hz: f64) -> f64 {
+        compute_magnitude_response(&cut(1000.0, q, poles, SR, high_pass), &[hz], SR)[0]
+    }
+
+    /// The corner is where a cut is 3 dB down, whatever its slope. The ladder
+    /// on top of a whole order put it 5 dB down.
+    #[test]
+    fn the_corner_is_three_decibels_down_at_every_slope() {
+        for tenth in 11..=119 {
+            let poles = f64::from(tenth) / 10.0;
+            for high_pass in [true, false] {
+                let db = cut_db(Q_FLAT, poles, high_pass, 1000.0);
+                assert!((db + 3.01).abs() < 0.03, "{poles} poles, high pass {high_pass}: {db:.2} dB");
+            }
+        }
+    }
+
+    /// Two octaves out, the slope is on its way from one step to the next.
+    #[test]
+    fn a_slope_between_two_steps_falls_between_them() {
+        for step in 1..=5 {
+            for (high_pass, hz) in [(true, 250.0), (false, 4000.0)] {
+                let at = |part: f64| cut_db(Q_FLAT, f64::from(step) + part, high_pass, hz);
+                let fall: Vec<f64> = [0.001, 0.25, 0.5, 0.75, 0.999].map(at).to_vec();
+                assert!(fall.windows(2).all(|pair| pair[1] < pair[0]), "{step}: {fall:?}");
+                assert!((fall[0] - fall[4] - 12.04).abs() < 0.6, "{step}: {fall:?}");
+            }
+        }
+    }
+
+    /// Turning the slope through a whole step moves nothing.
+    #[test]
+    fn a_slope_meets_the_whole_steps_on_both_sides() {
+        use crate::design::{FilterType, design_filter};
+        let hz = [100.0, 500.0, 900.0, 1100.0, 2000.0, 8000.0];
+        for (kind, high_pass) in [(FilterType::Highpass, true), (FilterType::Lowpass, false)] {
+            for order in 2..=6 {
+                for q in [0.5, 1.0, 2.4] {
+                    let whole = compute_magnitude_response(&design_filter(kind, 1000.0, q, 0.0, SR, order), &hz, SR);
+                    for near in [-1.0e-4, 1.0e-4] {
+                        let poles = f64::from(u32::try_from(order).unwrap()) + near;
+                        let ours = compute_magnitude_response(&cut(1000.0, q, poles, SR, high_pass), &hz, SR);
+                        for ((hz, whole), ours) in hz.iter().zip(&whole).zip(&ours) {
+                            assert!(
+                                (whole - ours).abs() < 0.3 || *whole < -45.0,
+                                "{kind:?} order {order} Q {q} at {hz} Hz: {whole:.2} dB whole, {ours:.2} beside it"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Q raises the corner by as much between two steps as on one.
+    #[test]
+    fn a_resonance_keeps_its_height_between_the_steps() {
+        for poles in [2.25, 2.5, 3.5, 4.75, 5.5] {
+            for high_pass in [true, false] {
+                let lift = cut_db(4.0, poles, high_pass, 1000.0) - cut_db(Q_FLAT, poles, high_pass, 1000.0);
+                assert!((lift - 12.04).abs() < 0.1, "{poles} poles: {lift:.2} dB");
+            }
+        }
+    }
+
+    /// A corner near half the sample rate, and any Q, stay stable.
+    #[test]
+    fn a_cut_is_stable_wherever_it_is_put() {
+        for rate in [44_100.0, 48_000.0, 192_000.0] {
+            for hz in [10.0, 1000.0, 15_000.0, 21_900.0, 30_000.0] {
+                for q in [0.025, 1.0, 40.0] {
+                    for poles in [1.01, 1.7, 2.3, 5.9, 11.5] {
+                        for high_pass in [true, false] {
+                            for [_, a1, a2, b0, b1, b2] in cut(hz, q, poles, rate, high_pass) {
+                                assert!(
+                                    a2.abs() < 1.0 && a1.abs() < 1.0 + a2,
+                                    "{hz} Hz Q {q} {poles} poles at {rate}: {a1} {a2}"
+                                );
+                                assert!((b0 + b1 + b2).is_finite());
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
