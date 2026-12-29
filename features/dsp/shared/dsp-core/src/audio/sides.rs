@@ -7,8 +7,9 @@ use std::sync::Arc;
 use super::spectrum::{Levels, Ring, window};
 use super::watched::Watched;
 
-/// How long a look lasts: longer than the slowest panel takes to look again.
-const LOOK_SECONDS: f64 = 0.7;
+/// How long a look lasts: longer than the slowest panel takes to look again,
+/// also while the engine puts an edit into the mix and has no answer for it.
+const LOOK_SECONDS: f64 = 3.0;
 /// The points a panel's spectrum has.
 const POINTS: usize = 480;
 
@@ -106,11 +107,16 @@ mod tests {
         };
         assert!((loudest("spectrum_input") / 440.0 - 1.0).abs() < 0.04);
         assert!((loudest("spectrum") / 880.0 - 1.0).abs() < 0.04);
-        for _ in 0..200 {
-            if tap.is_watched() {
-                tap.after((0..256).map(|_| 0.0), 256);
+        let silence = |tap: &mut Tap, seconds: f64| {
+            for _ in 0..(seconds * RATE / 256.0) as usize {
+                if tap.is_watched() {
+                    tap.after((0..256).map(|_| 0.0), 256);
+                }
             }
-        }
-        assert!(!tap.is_watched(), "the last look was over half a second ago");
+        };
+        silence(&mut tap, 2.0);
+        assert!(tap.is_watched(), "a slow edit doesn't end the look");
+        silence(&mut tap, 1.5);
+        assert!(!tap.is_watched(), "the last look was over three seconds ago");
     }
 }

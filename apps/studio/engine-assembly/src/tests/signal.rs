@@ -259,4 +259,39 @@ mod project_chains {
             assert!(engine.effect_feeds(99).unwrap().is_none());
         }
     }
+
+    /// A block that holds a file is run as a chain of it alone: its window
+    /// still finds what it draws, under the plain names.
+    #[test]
+    fn a_capture_and_a_cabinet_show_what_they_do() {
+        use view_fixtures::live;
+        let dir = tempfile::tempdir().expect("a folder");
+        let held = |id: &str, kind: &str, name: &str, bytes: Vec<u8>| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).expect("written");
+            BlockSpec::signal(id, kind).asset(signal::AssetRef::path(path.display().to_string()))
+        };
+        let engine = engine(vec![
+            held("2", "nam", "clean.nam", live::capture(48_000)),
+            held("3", "cab", "2x12.wav", live::cabinet(48_000)),
+        ]);
+        let feed = |slot: u64, name: &str| {
+            let feeds = engine.effect_feeds(slot).unwrap().expect("it plays");
+            let names: Vec<_> = feeds.iter().map(|(fed, _)| fed.clone()).collect();
+            let found = feeds.into_iter().find(|(fed, _)| fed == name);
+            found.unwrap_or_else(|| panic!("no {name} in {names:?}")).1
+        };
+        let _ = feed(2, "spectrum");
+        let _ = render(&engine);
+        for (slot, name) in [(2, "spectrum_input"), (2, "spectrum"), (3, "spectrum_response")] {
+            let levels = feed(slot, name);
+            assert!(
+                levels.len() > 100 && levels.iter().any(|db| *db > -60.0),
+                "{slot} {name}: {levels:?}"
+            );
+        }
+        for slot in [2, 3] {
+            assert!(feed(slot, "output")[0] > -60.0, "{slot}: its level");
+        }
+    }
 }

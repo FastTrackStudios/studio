@@ -1403,6 +1403,18 @@ impl Graph {
             .collect()
     }
 
+    /// Each block that shows more of itself than its levels, by id.
+    #[must_use]
+    pub fn feeds(&self) -> Vec<(String, crate::block::Feeds)> {
+        let blocks = self.lanes.iter().flat_map(|lane| &lane.blocks);
+        blocks
+            .filter_map(|block| match block.backend() {
+                crate::block::Backend::Linked(linked) => Some((block.id.clone(), linked.feeds()?)),
+                crate::block::Backend::Clap(_) => None,
+            })
+            .collect()
+    }
+
     /// How many lanes, and how many blocks lane `lane` has.
     #[must_use]
     pub fn lane_count(&self) -> usize {

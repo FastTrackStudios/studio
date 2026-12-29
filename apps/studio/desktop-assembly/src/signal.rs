@@ -74,10 +74,11 @@ impl signal_dsp::SignalHost for Files {
     }
 }
 
-/// The levels into and out of each of `graph`'s blocks, and what a cabinet
-/// does to every frequency, as feeds of the whole chain.
+/// The levels into and out of each of `graph`'s blocks, what a cabinet does
+/// to every frequency and what else a block shows of itself, as feeds of the
+/// whole chain.
 fn block_levels(graph: &signal_dsp::Graph) -> EffectFeeds {
-    let (levels, responses) = (graph.levels(), graph.responses());
+    let (levels, responses, shown) = (graph.levels(), graph.responses(), graph.feeds());
     let feed = |id: &str, name: &str, db: [f32; 2]| (effect_making::block_feed(id, name), db.map(f64::from).to_vec());
     Arc::new(move || {
         let blocks = levels.iter().map(|(id, reader)| (id, reader.read()));
@@ -88,6 +89,10 @@ fn block_levels(graph: &signal_dsp::Graph) -> EffectFeeds {
                     .iter()
                     .map(|(id, response)| (effect_making::block_feed(id, "spectrum_response"), response.levels().to_vec())),
             )
+            .chain(shown.iter().flat_map(|(id, feeds)| {
+                let feeds = feeds().into_iter();
+                feeds.map(move |(name, values)| (effect_making::block_feed(id, &name), values))
+            }))
             .collect()
     })
 }
