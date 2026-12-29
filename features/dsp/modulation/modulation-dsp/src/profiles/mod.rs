@@ -9,7 +9,7 @@
 //! Pure arithmetic over the chains — no GUI, no framework deps.
 
 use modulation::profiles::{ANALOG_STYLES, Character, Circuit, Knob, Profile, WAH_SHAPES};
-use modulation::{AnalogStyle, TremMode, WahSource};
+use modulation::{AnalogStyle, TremMode, WahMode, WahSource};
 
 use crate::chorus::chain::ChorusChain;
 use crate::trem::chain::TremChain;
@@ -59,6 +59,23 @@ pub enum Clock {
     Free,
     /// One cycle per note value, phase-locked to the transport.
     Synced(dsp_core::time::MusicalTime),
+}
+
+impl Clock {
+    /// One cycle per the note value the contract's `rate_div` has at `at`.
+    #[must_use]
+    pub fn to_note(at: f64) -> Self {
+        Self::Synced(dsp_core::time::MusicalTime::from_param(at.round() as i32))
+    }
+
+    /// How many quarter notes a cycle lasts, when a note value times it.
+    #[must_use]
+    pub fn quarters(self) -> Option<f64> {
+        match self {
+            Self::Free => None,
+            Self::Synced(note) => Some(note.quarter_notes()),
+        }
+    }
 }
 
 /// The rate knob's range.
@@ -127,15 +144,110 @@ fn pick(knob: f32, at_noon: f32, count: usize) -> usize {
     }
 }
 
-/// Point the engines at a profile.
+/// What a profile and its controls come to, in the units the engines take.
 ///
-/// This is the only place that knows how a knob reaches the DSP. The plugin
-/// calls it every block; the editor calls it to draw the modulation shape,
-/// which is why the picture on the panel is the movement the audio thread
-/// will actually apply rather than a drawing of one.
+/// The one place that knows how a knob reaches the DSP: [`apply`] writes this
+/// into the chains, and [`crate::picture`] draws from it, so the picture on
+/// the panel is the movement the audio thread applies rather than a drawing
+/// of one. What a profile doesn't wire is at its default here, so switching
+/// profiles never inherits the last one's feedback.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Settings {
+    pub circuit: Circuit,
+    /// The free rate, Hz.
+    pub rate_hz: f64,
+    pub clock: Clock,
+    pub depth: f64,
+    /// 1 on a wet-only circuit, which ignores the mix knob rather than
+    /// pretending: see `Voicing::wet_only`.
+    pub mix: f64,
+    pub voices: usize,
+    pub colour: f64,
+    pub feedback: f64,
+    pub width: f64,
+    pub groove: f64,
+    pub feel: f64,
+    pub accent: f64,
+    pub analog: AnalogStyle,
+    /// `None` on a circuit without one: its chain keeps the last.
+    pub crossover_hz: Option<f64>,
+    pub position: f64,
+    pub resonance: f64,
+    pub sensitivity: f64,
+    pub stages: usize,
+    pub pattern: f64,
+    pub shape: WahMode,
+}
+
+impl Settings {
+    /// `controls` on `profile`. Allocation-free: the audio thread asks every
+    /// block.
+    #[must_use]
+    pub fn of(profile: &Profile, controls: &Controls) -> Self {
+        let v = &profile.voicing;
+        let mut settings = Self {
+            circuit: v.circuit,
+            rate_hz: f64::from(rate_hz_from(controls.rate)),
+            clock: controls.clock,
+            depth: f64::from(controls.depth.clamp(0.0, 1.0)),
+            mix: if v.wet_only { 1.0 } else { f64::from(controls.mix.clamp(0.0, 1.0)) },
+            voices: 2,
+            colour: 0.5,
+            feedback: 0.0,
+            width: 0.5,
+            groove: 0.0,
+            feel: 0.0,
+            accent: 0.0,
+            analog: AnalogStyle::Clean,
+            crossover_hz: None,
+            position: 0.3,
+            resonance: 6.0,
+            sensitivity: 0.5,
+            stages: 2,
+            pattern: 0.5,
+            shape: WahMode::Classic,
+        };
+        if let Circuit::Wah { source, filter } = v.circuit {
+            settings.shape = filter;
+            if source == WahSource::Envelope {
+                settings.pattern = 0.0;
+            }
+        }
+        for (knob, value) in v.knobs.iter().zip(controls.knobs) {
+            settings.turn(*knob, value.clamp(0.0, 1.0));
+        }
+        settings
+    }
+
+    fn turn(&mut self, knob: Knob, v: f32) {
+        let between = |lo: f32, hi: f32| f64::from(trim(v, knob.at_noon, lo, hi));
+        let steps = || trim(v, knob.at_noon, 1.0, 4.0).round().clamp(1.0, 4.0) as usize;
+        match knob.role {
+            Character::None => {}
+            Character::Voices => self.voices = steps(),
+            Character::Colour => self.colour = between(0.0, 1.0),
+            Character::Feedback => self.feedback = between(0.0, 0.95),
+            Character::Width => self.width = between(0.0, 1.0),
+            Character::Groove => self.groove = between(-1.0, 1.0),
+            Character::Feel => self.feel = between(-1.0, 1.0),
+            Character::Accent => self.accent = between(-1.0, 1.0),
+            Character::Analog => self.analog = ANALOG_STYLES[pick(v, knob.at_noon, ANALOG_STYLES.len())],
+            Character::Crossover => self.crossover_hz = Some(f64::from(trim_ratio(v, knob.at_noon, 1.5, 100.0, 4_000.0))),
+            Character::Position => self.position = between(0.0, 1.0),
+            Character::Resonance => self.resonance = f64::from(trim_ratio(v, knob.at_noon, 1.2, 1.0, 20.0)),
+            Character::Sensitivity => self.sensitivity = between(0.0, 1.0),
+            Character::Stages => self.stages = steps(),
+            Character::Pattern => self.pattern = between(0.0, 1.0),
+            Character::Shape => self.shape = WAH_SHAPES[pick(v, knob.at_noon, WAH_SHAPES.len())],
+        }
+    }
+}
+
+/// Point the engines at a profile: [`Settings::of`] it, written into the
+/// profile's own chain. The plugin calls it every block.
 ///
-/// Only the profile's own chain is touched — the other two keep whatever they
-/// had, so switching back to a family finds it as you left it.
+/// The other two chains keep whatever they had, so switching back to a family
+/// finds it as you left it.
 ///
 /// Allocation-free once the profile's chorus engine is in the chain:
 /// [`ChorusChain::set_engine`] builds one the first time it is picked
@@ -143,62 +255,52 @@ fn pick(knob: f32, at_noon: f32, count: usize) -> usize {
 /// first, [`ChorusChain::install_engine`]). Everything else here is plain
 /// field writes.
 pub fn apply(profile: &Profile, controls: &Controls, chorus: &mut ChorusChain, trem: &mut TremChain, wah: &mut WahChain) {
-    let v = profile.voicing;
-    let rate = f64::from(rate_hz_from(controls.rate));
-    let depth = f64::from(controls.depth.clamp(0.0, 1.0));
-    // A wet-only circuit ignores the mix knob rather than pretending: see
-    // `Voicing::wet_only`.
-    let mix = if v.wet_only { 1.0 } else { f64::from(controls.mix.clamp(0.0, 1.0)) };
-
-    match v.circuit {
+    let s = Settings::of(profile, controls);
+    match s.circuit {
         Circuit::Delay { engine, effect } => {
             chorus.set_engine(engine);
             chorus.effect_type = effect;
-            chorus.rate_hz = rate;
-            chorus.depth = depth;
-            chorus.mix = mix;
-            // Defaults for anything this profile does not wire, so switching
-            // profiles never inherits the last one's feedback.
-            chorus.feedback = 0.0;
-            chorus.color = 0.5;
-            chorus.width = 0.5;
-            chorus.num_voices = 2;
+            chorus.rate_hz = s.rate_hz;
+            chorus.cycle_quarters = s.clock.quarters();
+            chorus.depth = s.depth;
+            chorus.mix = s.mix;
+            chorus.feedback = s.feedback;
+            chorus.color = s.colour;
+            chorus.width = s.width;
+            chorus.num_voices = s.voices;
         }
         Circuit::Tremolo { mode } => {
             trem.set_mode(mode);
-            trem.set_depth(depth);
-            trem.mix = mix;
-            set_clock(&mut trem.modulator.trigger, rate, controls.clock);
+            trem.set_depth(s.depth);
+            trem.mix = s.mix;
+            set_clock(&mut trem.modulator.trigger, s.rate_hz, s.clock);
             // Stereo voicing is a 90° offset; the chain only reads its stereo
             // path when `stereo_phase` is nonzero.
             let (phase, offset) = if mode == TremMode::Stereo { (90.0, 0.25) } else { (0.0, 0.0) };
             trem.stereo_phase = phase;
             trem.modulator.stereo_offset = offset;
-            trem.groove = 0.0;
-            trem.feel = 0.0;
-            trem.accent = 0.0;
-            trem.analog_l.style = AnalogStyle::Clean;
-            trem.analog_r.style = AnalogStyle::Clean;
+            trem.groove = s.groove;
+            trem.feel = s.feel;
+            trem.accent = s.accent;
+            trem.set_analog_style(s.analog);
+            if let Some(hz) = s.crossover_hz {
+                trem.tremolo_l.crossover_freq = hz;
+                trem.tremolo_r.crossover_freq = hz;
+            }
         }
-        Circuit::Wah { source, filter } => {
+        Circuit::Wah { source, .. } => {
             wah.source = source;
-            wah.env_amount = depth;
-            wah.mix = mix;
-            set_clock(&mut wah.modulator.trigger, rate, controls.clock);
-            wah.filter_l.mode = filter;
-            wah.filter_r.mode = filter;
-            wah.base_position = 0.3;
-            wah.sensitivity = 0.5;
-            wah.pattern_amount = if source == WahSource::Envelope { 0.0 } else { 0.5 };
-            wah.filter_l.q = 6.0;
-            wah.filter_r.q = 6.0;
-            wah.filter_l.stages = 2;
-            wah.filter_r.stages = 2;
+            wah.env_amount = s.depth;
+            wah.mix = s.mix;
+            set_clock(&mut wah.modulator.trigger, s.rate_hz, s.clock);
+            wah.set_mode(s.shape);
+            wah.base_position = s.position;
+            wah.sensitivity = s.sensitivity;
+            wah.pattern_amount = s.pattern;
+            wah.set_q(s.resonance);
+            wah.filter_l.stages = s.stages;
+            wah.filter_r.stages = s.stages;
         }
-    }
-
-    for (knob, value) in v.knobs.iter().zip(controls.knobs.iter()) {
-        apply_knob(*knob, *value, chorus, trem, wah);
     }
 }
 
@@ -220,50 +322,6 @@ fn set_clock(trigger: &mut crate::trem::fts_modulation::TriggerEngine, rate: f64
         Clock::Synced(note) => {
             trigger.mode = TriggerMode::Sync;
             trigger.division = SyncDivision::from(note);
-        }
-    }
-}
-
-fn apply_knob(knob: Knob, value: f32, chorus: &mut ChorusChain, trem: &mut TremChain, wah: &mut WahChain) {
-    let v = value.clamp(0.0, 1.0);
-    match knob.role {
-        Character::None => {}
-        Character::Voices => {
-            chorus.num_voices = trim(v, knob.at_noon, 1.0, 4.0).round().clamp(1.0, 4.0) as usize;
-        }
-        Character::Colour => chorus.color = f64::from(trim(v, knob.at_noon, 0.0, 1.0)),
-        Character::Feedback => chorus.feedback = f64::from(trim(v, knob.at_noon, 0.0, 0.95)),
-        Character::Width => chorus.width = f64::from(trim(v, knob.at_noon, 0.0, 1.0)),
-        Character::Groove => trem.groove = f64::from(trim(v, knob.at_noon, -1.0, 1.0)),
-        Character::Feel => trem.feel = f64::from(trim(v, knob.at_noon, -1.0, 1.0)),
-        Character::Accent => trem.accent = f64::from(trim(v, knob.at_noon, -1.0, 1.0)),
-        Character::Analog => {
-            let style = ANALOG_STYLES[pick(v, knob.at_noon, ANALOG_STYLES.len())];
-            trem.analog_l.style = style;
-            trem.analog_r.style = style;
-        }
-        Character::Crossover => {
-            let hz = f64::from(trim_ratio(v, knob.at_noon, 1.5, 100.0, 4_000.0));
-            trem.tremolo_l.crossover_freq = hz;
-            trem.tremolo_r.crossover_freq = hz;
-        }
-        Character::Position => wah.base_position = f64::from(trim(v, knob.at_noon, 0.0, 1.0)),
-        Character::Resonance => {
-            let q = f64::from(trim_ratio(v, knob.at_noon, 1.2, 1.0, 20.0));
-            wah.filter_l.q = q;
-            wah.filter_r.q = q;
-        }
-        Character::Sensitivity => wah.sensitivity = f64::from(trim(v, knob.at_noon, 0.0, 1.0)),
-        Character::Stages => {
-            let n = trim(v, knob.at_noon, 1.0, 4.0).round().clamp(1.0, 4.0) as usize;
-            wah.filter_l.stages = n;
-            wah.filter_r.stages = n;
-        }
-        Character::Pattern => wah.pattern_amount = f64::from(trim(v, knob.at_noon, 0.0, 1.0)),
-        Character::Shape => {
-            let shape = WAH_SHAPES[pick(v, knob.at_noon, WAH_SHAPES.len())];
-            wah.filter_l.mode = shape;
-            wah.filter_r.mode = shape;
         }
     }
 }

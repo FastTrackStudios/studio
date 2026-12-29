@@ -3,6 +3,7 @@
 //! nearest to the free time plays. Whichever skin the switch is on.
 
 use effect_face::{Edit, Face, Held, nearest_note, note_beats, tempo};
+use modulation_dsp::profiles::{rate_hz_from, rate_knob_from};
 
 /// A time that plays as a note while its switch says so.
 struct Synced {
@@ -12,30 +13,68 @@ struct Synced {
     notes: f64,
     time: &'static str,
     note: &'static str,
-    /// The time's own unit, in ms.
-    unit_ms: f64,
+    of: Of,
 }
 
-/// A time in ms with a switch that is off or on.
-const fn switched(when: &'static str, time: &'static str, note: &'static str) -> Synced {
+/// What a time's parameter says of it.
+#[derive(Clone, Copy)]
+enum Of {
+    Milliseconds,
+    Seconds,
+    /// How often a modulation goes round, as its knob's place.
+    RateKnob,
+}
+
+impl Of {
+    /// The parameter at `value`, in quarter notes at `bpm`.
+    fn beats(self, value: f64, bpm: f64) -> f64 {
+        match self {
+            Self::Milliseconds => value * bpm / 60_000.0,
+            Self::Seconds => value * bpm / 60.0,
+            Self::RateKnob => bpm / 60.0 / f64::from(rate_hz_from(value as f32)),
+        }
+    }
+
+    /// The parameter's value for `beats` quarter notes at `bpm`.
+    fn value(self, beats: f64, bpm: f64) -> f64 {
+        match self {
+            Self::Milliseconds => beats * 60_000.0 / bpm,
+            Self::Seconds => beats * 60.0 / bpm,
+            Self::RateKnob => f64::from(rate_knob_from((bpm / 60.0 / beats) as f32)),
+        }
+    }
+}
+
+/// A time with a switch that is off or on.
+const fn switched(when: &'static str, time: &'static str, note: &'static str, of: Of) -> Synced {
     Synced {
         when,
         free: 0.0,
         notes: 1.0,
         time,
         note,
-        unit_ms: 1.0,
+        of,
     }
 }
 
 const DELAY: [Synced; 2] = [
-    switched(delay::id::TIME_SYNC, delay::id::TIME_LEFT, delay::id::NOTE_LEFT),
-    switched(delay::id::TIME_SYNC, delay::id::TIME_RIGHT, delay::id::NOTE_RIGHT),
+    switched(delay::id::TIME_SYNC, delay::id::TIME_LEFT, delay::id::NOTE_LEFT, Of::Milliseconds),
+    switched(delay::id::TIME_SYNC, delay::id::TIME_RIGHT, delay::id::NOTE_RIGHT, Of::Milliseconds),
 ];
 
 const REVERB: [Synced; 3] = [
-    switched(reverb::id::PREDELAY_SYNC, reverb::id::PREDELAY, reverb::id::PREDELAY_NOTE),
-    switched(reverb::id::GATE_SYNC, reverb::id::GATE_HOLD, reverb::id::GATE_NOTE),
+    switched(
+        reverb::id::PREDELAY_SYNC,
+        reverb::id::PREDELAY,
+        reverb::id::PREDELAY_NOTE,
+        Of::Milliseconds,
+    ),
+    switched(
+        reverb::id::GATE_SYNC,
+        reverb::id::GATE_HOLD,
+        reverb::id::GATE_NOTE,
+        Of::Milliseconds,
+    ),
     // A share of the space (0), a time (1) or a note (2).
     Synced {
         when: reverb::id::DECAY_MODE,
@@ -43,14 +82,22 @@ const REVERB: [Synced; 3] = [
         notes: 2.0,
         time: reverb::id::DECAY_TIME,
         note: reverb::id::DECAY_NOTE,
-        unit_ms: 1000.0,
+        of: Of::Seconds,
     },
 ];
+
+const MODULATION: [Synced; 1] = [switched(
+    modulation::id::RATE_SYNC,
+    modulation::id::RATE,
+    modulation::id::RATE_NOTE,
+    Of::RateKnob,
+)];
 
 fn times(effect: &str) -> &'static [Synced] {
     match effect {
         "delay" => &DELAY,
         "reverb" => &REVERB,
+        "modulation" => &MODULATION,
         _ => &[],
     }
 }
@@ -59,18 +106,17 @@ fn times(effect: &str) -> &'static [Synced] {
 /// switch among them would move them.
 pub(crate) fn kept(face: &Face, held: &Held, mut edits: Vec<Edit>) -> Vec<Edit> {
     let schema = face.schema();
-    let beat_ms = 60_000.0 / tempo(held);
+    let bpm = tempo(held);
     for synced in times(&schema.effect) {
         let Some((_, to)) = edits.iter().find(|(id, _)| id == synced.when) else {
             continue;
         };
         let now = |id: &str| schema.value(held, id);
-        let unit = beat_ms / synced.unit_ms;
         let (from, to) = (now(synced.when).round(), to.round());
         let (id, value) = if (from, to) == (synced.free, synced.notes) {
-            (synced.note, nearest_note(now(synced.time) / unit))
+            (synced.note, nearest_note(synced.of.beats(now(synced.time), bpm)))
         } else if (from, to) == (synced.notes, synced.free) {
-            (synced.time, note_beats(now(synced.note)) * unit)
+            (synced.time, synced.of.value(note_beats(now(synced.note)), bpm))
         } else {
             continue;
         };

@@ -105,7 +105,7 @@ impl Hand {
         };
         if double && let Some(address) = parameter {
             if press.mods.option {
-                self.types = Some(address);
+                self.types = Some(panel.said(&address));
             } else {
                 // One with nothing to write has nothing to reset.
                 heard.changes = panel.reset(&address).unwrap_or_default();

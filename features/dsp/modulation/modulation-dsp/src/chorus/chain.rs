@@ -7,10 +7,11 @@
 //! (a stepped delay is a click on anything with top end).
 
 use dsp_core::audio::{AudioConfig, Processor};
+use dsp_core::modulation::tempo::TransportInfo;
 
 use crate::chorus::classic::Classic;
 use crate::chorus::dsp::Smooth;
-use crate::chorus::engine::{EffectType, EngineType, Frame, MAX_VOICES, StereoEngine, VoiceBank};
+use crate::chorus::engine::{EffectType, EngineType, Frame, MAX_VOICES, Moment, StereoEngine, VoiceBank};
 
 /// Build one engine, as the chain does.
 #[must_use]
@@ -42,7 +43,7 @@ pub fn build_engine(engine: EngineType, prepared_rate: Option<f64>) -> Box<dyn S
 ///
 /// A vibrato is one voice through the line (see `VoiceBank::tick`), so the
 /// original engines' multi-voice makeup does not apply to it.
-const fn engine_makeup(engine: EngineType, effect: EffectType) -> f64 {
+pub(crate) const fn engine_makeup(engine: EngineType, effect: EffectType) -> f64 {
     if matches!(effect, EffectType::Vibrato) {
         // Pink noise and plucked chords disagree by up to 2 dB on the
         // filtered and saturating ones; these split the difference.
@@ -79,7 +80,7 @@ const fn engine_makeup(engine: EngineType, effect: EffectType) -> f64 {
 /// with `chorus_gain flanger`): linear left the filtered engines 1.7 dB down
 /// at 50/50 and equal power the wide ones 1.9 dB up, so it takes the mean of
 /// the two laws, which holds every engine within ±0.5 dB. Vibrato has no dry.
-fn mix_gains(effect: EffectType, mix: f64) -> (f64, f64) {
+pub(crate) fn mix_gains(effect: EffectType, mix: f64) -> (f64, f64) {
     let mix = mix.clamp(0.0, 1.0);
     let theta = mix * std::f64::consts::FRAC_PI_2;
     let (c, s) = (theta.cos(), theta.sin());
@@ -107,6 +108,9 @@ enum Switch {
     },
 }
 
+/// How far a synced rate leans to meet the beat ([`ChorusChain::set_transport`]).
+const LEAN: f64 = 1.0 / 6.0;
+
 /// Complete stereo chorus/flanger/vibrato processor.
 pub struct ChorusChain {
     /// By `EngineType::index`: built when first picked ([`Self::set_engine`])
@@ -122,6 +126,9 @@ pub struct ChorusChain {
     pub num_voices: usize,
     /// LFO rate in Hz.
     pub rate_hz: f64,
+    /// How many quarter notes one cycle lasts, in time with the transport
+    /// ([`Self::set_transport`]); `None` runs at [`Self::rate_hz`].
+    pub cycle_quarters: Option<f64>,
     /// Modulation depth (0..1).
     pub depth: f64,
     /// Feedback amount (0..1). Mainly for flanger.
@@ -137,6 +144,7 @@ pub struct ChorusChain {
     /// Stereo width (0..1). 0 = the engine's mono output, 1 = full spread.
     pub width: f64,
 
+    transport: TransportInfo,
     playing: EngineType,
     playing_effect: EffectType,
     switch: Switch,
@@ -161,6 +169,7 @@ impl ChorusChain {
             prepared_sr: None,
             num_voices: 2,
             rate_hz: 1.0,
+            cycle_quarters: None,
             depth: 0.5,
             feedback: 0.0,
             color: 0.5,
@@ -168,6 +177,7 @@ impl ChorusChain {
             effect_type: EffectType::Chorus,
             mix: 0.5,
             width: 1.0,
+            transport: TransportInfo::default(),
             playing: engine,
             playing_effect: EffectType::Chorus,
             switch: Switch::None,
@@ -253,6 +263,44 @@ impl ChorusChain {
             .map_or(0.0, |e| e.delay_ms())
     }
 
+    /// Where the movement of the playing engine stands.
+    #[must_use]
+    pub fn moment(&self) -> Moment {
+        self.engines
+            .get(self.playing.index())
+            .and_then(Option::as_deref)
+            .map_or_else(Moment::default, |e| e.moment())
+    }
+
+    /// Where the transport is on the next block's first frame.
+    pub const fn set_transport(&mut self, transport: TransportInfo) {
+        self.transport = transport;
+    }
+
+    /// The rate this block runs at.
+    ///
+    /// Synced, a cycle lasts its note value, and while the transport plays it
+    /// is drawn towards starting on the beat: the rate leans, by a sixth at
+    /// most, until the two meet. A jump of the playhead would otherwise step
+    /// the delay, which is a click. With no tempo it runs free.
+    fn rate_now(&self) -> f64 {
+        let (Some(quarters), at) = (self.cycle_quarters, self.transport) else {
+            return self.rate_hz;
+        };
+        if at.tempo_bpm <= 0.0 || quarters <= 0.0 {
+            return self.rate_hz;
+        }
+        let rate = at.tempo_bpm / 60.0 / quarters;
+        if !at.playing {
+            return rate;
+        }
+        let ahead = (at.position_qn / quarters - self.moment().phase).rem_euclid(1.0);
+        let off = if ahead > 0.5 { ahead - 1.0 } else { ahead };
+        // Slower than the rate's own glide can follow, or it would swing.
+        let pull = (4.0 / rate).min(0.8);
+        rate * (1.0 + (off * pull).clamp(-LEAN, LEAN))
+    }
+
     fn set_times(&mut self, sr: f64) {
         self.s_rate.set_time(60.0, sr);
         self.s_depth.set_time(40.0, sr);
@@ -301,7 +349,7 @@ impl Processor for ChorusChain {
     }
 
     fn process(&mut self, left: &mut [f64], right: &mut [f64]) {
-        let rate = self.rate_hz.clamp(0.0, 40.0);
+        let rate = self.rate_now().clamp(0.0, 40.0);
         let depth = self.depth.clamp(0.0, 1.0);
         let feedback = self.feedback.clamp(0.0, 1.0);
         let color = self.color.clamp(0.0, 1.0);
@@ -456,6 +504,96 @@ mod tests {
             c.process(bl, br);
         }
         (l, r)
+    }
+
+    /// Play `seconds` of a chain synced to `quarters`, the song at `bpm` from
+    /// `beat`; how far each block's phase is from the beat's, in cycles.
+    fn off_the_beat(c: &mut ChorusChain, quarters: f64, bpm: f64, beat: f64, seconds: f64) -> Vec<f64> {
+        c.cycle_quarters = Some(quarters);
+        (0..(SR * seconds / 64.0) as usize)
+            .map(|block| {
+                let position_qn = ((block * 64) as f64 / SR).mul_add(bpm / 60.0, beat);
+                c.set_transport(TransportInfo {
+                    position_qn,
+                    tempo_bpm: bpm,
+                    playing: true,
+                });
+                let off = (c.moment().phase - position_qn / quarters).rem_euclid(1.0);
+                c.process(&mut [0.0; 64], &mut [0.0; 64]);
+                if off > 0.5 { off - 1.0 } else { off }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn synced_it_turns_on_the_beat() {
+        for engine in EngineType::ALL {
+            for (quarters, bpm) in [(4.0, 90.0), (1.0, 120.0), (0.5, 174.0), (0.25, 120.0)] {
+                let mut c = chain(engine);
+                // From the start of the song it is on the beat at once…
+                let played = off_the_beat(&mut c, quarters, bpm, 0.0, 1.0);
+                assert!(played.iter().all(|off| off.abs() < 0.03), "{engine:?} on {quarters} at {bpm}");
+                // …and after a jump, half a cycle out, it gets there.
+                let seconds = 12.0 * quarters * 60.0 / bpm;
+                let played = off_the_beat(&mut c, quarters, bpm, 40.0 + 0.45 * quarters, seconds);
+                let end = played.last().copied().unwrap();
+                assert!(end.abs() < 0.01, "{engine:?} on {quarters} at {bpm}: {end} out");
+            }
+        }
+    }
+
+    /// Meeting the beat again never steps the delay: a steady tone through it
+    /// has no click where the playhead jumps.
+    #[test]
+    fn a_jump_of_the_song_is_not_heard() {
+        let mut c = chain(EngineType::Cubic);
+        c.mix = 1.0;
+        c.cycle_quarters = Some(1.0);
+        let mut most = 0.0f64;
+        let mut before: Option<f64> = None;
+        for block in 0..3000usize {
+            c.set_transport(TransportInfo {
+                position_qn: (block * 64) as f64 / SR * 2.0 + if block > 1500 { 7.4 } else { 0.0 },
+                tempo_bpm: 120.0,
+                playing: true,
+            });
+            let mut l: [f64; 64] = std::array::from_fn(|n| 0.5 * ((block * 64 + n) as f64 * 220.0 * 2.0 * PI / SR).sin());
+            let mut r = l;
+            c.process(&mut l, &mut r);
+            for x in l {
+                if block > 100 {
+                    most = most.max((x - before.unwrap_or(x)).abs());
+                }
+                before = Some(x);
+            }
+        }
+        assert!(most < 0.5 * 220.0 * 2.0 * PI / SR * 1.3, "a step of {most}");
+    }
+
+    /// Off, the song's tempo is nothing to it; and on, with no song, it goes
+    /// at its own rate.
+    #[test]
+    fn it_keeps_its_own_rate_unless_synced_to_a_song() {
+        let tone: Vec<f64> = (0..48_000).map(|n| (f64::from(n) * 0.05).sin() * 0.2).collect();
+        let song = TransportInfo {
+            position_qn: 3.3,
+            tempo_bpm: 137.0,
+            playing: true,
+        };
+        let plain = run(&mut chain(EngineType::Ce2), &tone);
+        let mut told = chain(EngineType::Ce2);
+        told.set_transport(song);
+        assert!(plain == run(&mut told, &tone));
+        let mut alone = chain(EngineType::Ce2);
+        alone.cycle_quarters = Some(0.5);
+        assert!(plain == run(&mut alone, &tone));
+        // Stopped, it goes on at the note's rate.
+        let mut stopped = chain(EngineType::Ce2);
+        stopped.cycle_quarters = Some(0.5);
+        stopped.set_transport(TransportInfo { playing: false, ..song });
+        let mut free = chain(EngineType::Ce2);
+        free.rate_hz = 137.0 / 60.0 / 0.5;
+        assert!(run(&mut free, &tone) == run(&mut stopped, &tone));
     }
 
     /// Peak pitch deviation (cents) of the playing engine's first voice.
