@@ -940,7 +940,7 @@ fn a_page_whose_song_was_opened_anew_has_a_copy_to_let_go_of() {
 struct Far {
     network: FakeNetwork,
     /// Home's door, while home is there, and how often it has come.
-    home: Arc<std::sync::Mutex<(u64, Option<Door>)>>,
+    home: Arc<std::sync::Mutex<(u64, Option<Arc<Door>>)>>,
 }
 
 impl Far {
@@ -951,9 +951,10 @@ impl Far {
         }
     }
 
-    fn comes(&self, home: &Running) {
+    /// Home is there: its `door`, one for as long as it runs.
+    fn comes(&self, door: &Arc<Door>) {
         let mut now = self.home.lock().unwrap();
-        *now = (now.0 + 1, Some(home.engine.door()));
+        *now = (now.0 + 1, Some(Arc::clone(door)));
     }
 
     fn goes(&self) {
@@ -1062,14 +1063,14 @@ fn with_home_started_again(keeps_songs: bool, alone: impl Fn(&mut Running, &Far)
     let far = Far::to(&network);
     let folder = root.path().join("device");
     let mut home = home_at(&network, &a);
-    far.comes(&home);
+    far.comes(&Arc::new(home.engine.door()));
     let mut guest = Running::on(Arc::new(far.clone()), device(&folder, keeps_songs), 2, connect());
     as_time_goes_by(&mut [&mut home, &mut guest]);
     assert_eq!(guest.tracks(), [["A1"], ["A1"]]);
     alone(&mut guest, &far);
     drop(home);
     let mut home = home_at(&network, &a);
-    far.comes(&home);
+    far.comes(&Arc::new(home.engine.door()));
     as_time_goes_by(&mut [&mut home, &mut guest]);
     assert_eq!(home.tracks(), [["A1"], ["A1"]]);
     let (_, said) = kept_and_said(&guest, &folder);
@@ -1146,7 +1147,8 @@ fn what_is_done_while_the_line_is_down_gets_there() {
     let network = FakeNetwork::new();
     let far = Far::to(&network);
     let mut home = home_at(&network, &a);
-    far.comes(&home);
+    let door = Arc::new(home.engine.door());
+    far.comes(&door);
     let folder = root.path().join("device");
     let mut guest = Running::on(Arc::new(far.clone()), device(&folder, false), 2, connect());
     as_time_goes_by(&mut [&mut home, &mut guest]);
@@ -1155,7 +1157,7 @@ fn what_is_done_while_the_line_is_down_gets_there() {
     as_time_goes_by(&mut [&mut home, &mut guest]);
     add_by_agent(&guest, 4, "agent's");
     as_time_goes_by(&mut [&mut home, &mut guest]);
-    far.comes(&home);
+    far.comes(&door);
     as_time_goes_by(&mut [&mut home, &mut guest]);
     for mut tracks in home.tracks().into_iter().chain(guest.tracks()) {
         tracks.sort();

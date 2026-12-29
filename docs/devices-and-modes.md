@@ -738,6 +738,11 @@ there is a set of one, on the Session tabs, with the line under its name.
   song plays on at home, where others may hear it, and is heard again where it
   is by then (`devices/sound_taken.rs`). A song of the phone's own waits for
   Play after five seconds.
+- **The line down** is on every page: the mark beside the song's name, and a red
+  band over the page, which is dimmed. A press then changes nothing here or
+  there, and the band says so (`session-touch`'s `far.rs`). The first sign is
+  the sound: 1.5 s without any counts as down, before the line itself is known
+  to be, and it counts as down until the sound is back.
 - **The phone plays one rate** (48 kHz). A song at another is converted to it,
   and the line says so ("44.1 → 48 kHz"): `sound-stream`'s `convert.rs`, a
   windowed sinc of 128 frames, flat to 20 kHz. So does a computer whose sound

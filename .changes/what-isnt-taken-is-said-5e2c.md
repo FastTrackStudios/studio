@@ -3,6 +3,7 @@
 "studio-engine" = "patch"
 "studio-web" = "patch"
 "studio-assembly" = "patch"
+"session-history" = "patch"
 "session-host" = "patch"
 "session-link" = "patch"
 "home-machine" = "patch"

@@ -71,8 +71,10 @@ impl Here {
         self.now.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(super) fn entered_by(&self, door: Arc<session_link::door::Door>) {
-        self.now().door = Some(door);
+    /// The way in the others take: the same for as long as Session runs, for
+    /// it knows which of them have the song.
+    pub(super) fn door(&self) -> Arc<session_link::door::Door> {
+        Arc::clone(self.now().door.get_or_insert_with(|| Arc::new(self.engine.door())))
     }
 
     pub(super) fn offered_at(&self, rate: u32) {
