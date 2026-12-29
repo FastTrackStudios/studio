@@ -72,6 +72,8 @@ struct Served {
     scroll: Option<Scroll>,
     /// The strips' box in the window: left, top, width, height.
     surface: Option<(f64, f64, f64, f64)>,
+    /// The strip that stays in view as the panel gets narrower.
+    kept: Option<track::TrackId>,
 }
 
 /// A host's hold on the mixer shown ([`crate::MixerPanel`]'s `remote`):
@@ -134,6 +136,16 @@ impl MixerRemote {
         self.0.borrow().surface
     }
 
+    /// `track`'s strip stays in view as the panel gets narrower: the one
+    /// something is being shown beside the mixer for.
+    pub fn keep(&self, track: Option<track::TrackId>) {
+        self.0.borrow_mut().kept = track;
+    }
+
+    pub(crate) fn kept(&self) -> Option<track::TrackId> {
+        self.0.borrow().kept
+    }
+
     pub(crate) fn serve(&self, feed: Feed, scroll: Scroll) {
         let mut served = self.0.borrow_mut();
         served.feed = Some(feed);
@@ -164,6 +176,19 @@ impl Aim {
             Aim::Anchor(id) => id.starts_with("strip:") || id.starts_with("step:"),
             Aim::Find { kind, .. } => kind.starts_with("mixer."),
         }
+    }
+}
+
+/// The strips' scroll once they are laid out again: the `nth` strip still in
+/// view if it was, moved as little as that takes. `before` and `now` are the
+/// room there is and how wide a strip is.
+pub(crate) fn still_in_view(scroll: f64, nth: usize, before: (f64, f64), now: (f64, f64)) -> f64 {
+    let of = |width: f64| (nth as f64 * width, (nth + 1) as f64 * width);
+    let (was, is) = (of(before.1), of(now.1));
+    if was.0 < scroll + before.0 && was.1 > scroll {
+        scroll.max(is.1 - now.0).min(is.0)
+    } else {
+        scroll
     }
 }
 
@@ -221,6 +246,8 @@ pub fn committed(act: &mixer_view_model::pointer::Act) -> String {
     use mixer_view_model::pointer::Act;
     match act {
         Act::Edit(_) | Act::EditAlone(_) => "edit".to_owned(),
+        Act::Reset { drag, .. } => format!("reset_{drag:?}").to_lowercase(),
+        Act::ClearClips => "clear_clips".to_owned(),
         Act::Set { drag, .. } => format!("set_{drag:?}").to_lowercase(),
         Act::Select { .. } => "select".to_owned(),
         Act::Fold { .. } => "fold".to_owned(),
@@ -228,4 +255,21 @@ pub fn committed(act: &mixer_view_model::pointer::Act) -> String {
         Act::Open { menu, .. } => format!("open_{}", menu.name().replace('-', "_")),
         Act::Type { entry, .. } => format!("type_{entry:?}").to_lowercase(),
     }
+}
+
+#[test]
+fn a_strip_in_view_stays_in_view_as_the_panel_gets_narrower() {
+    // The tenth of strips of 86 is from 774 to 860.
+    let tenth = |scroll, before, now| still_in_view(scroll, 9, (before, 86.0), (now, 86.0));
+    assert_eq!(tenth(0.0, 900.0, 500.0), 360.0);
+    // Still seen whole: nothing moves, nor when the panel gets wide again.
+    assert_eq!(tenth(500.0, 900.0, 500.0), 500.0);
+    assert_eq!(tenth(360.0, 500.0, 900.0), 360.0);
+    // Half out at the left is brought in; scrolled away from is left alone.
+    assert_eq!(tenth(800.0, 900.0, 500.0), 774.0);
+    assert_eq!(tenth(0.0, 500.0, 400.0), 0.0);
+    // Narrower than a strip: its left side.
+    assert_eq!(tenth(0.0, 900.0, 40.0), 774.0);
+    // Strips that get narrower with the panel.
+    assert_eq!(still_in_view(0.0, 9, (1200.0, 120.0), (500.0, 86.0)), 360.0);
 }

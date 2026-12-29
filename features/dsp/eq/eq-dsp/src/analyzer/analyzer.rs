@@ -24,15 +24,15 @@ use crate::analyzer::smoother::SpectrumSmoother;
 use crate::analyzer::tilter::SpectrumTilter;
 use crate::analyzer::window::{WindowKind, build_scaled};
 
-use dsp_core::audio::watched::Watched;
+use dsp_core::audio::watched::{Watched, look_frames};
 use std::sync::Arc;
 
 const FLOOR_DB: f32 = -200.0;
 /// Rings hold a few max-size frames so a slow UI tick never loses recent audio.
 const RING_FRAMES: usize = 4;
 
-/// How long one look keeps the audio thread feeding: the rings' length.
-const LOOK_FRAMES: u32 = (Resolution::MAX_FFT_SIZE * RING_FRAMES) as u32;
+/// What the rings hold.
+const FULL_FRAMES: u32 = (Resolution::MAX_FFT_SIZE * RING_FRAMES) as u32;
 
 /// Power (already window-normalized) to dB.
 #[inline]
@@ -266,7 +266,7 @@ impl Analyzer {
             label: RwLock::new(String::new()),
             // Watched until its rings are full: the first look has something
             // to show.
-            watched: Arc::new(Watched::new(LOOK_FRAMES)),
+            watched: Arc::new(Watched::new(FULL_FRAMES)),
         });
 
         *analyzer.shared.analyzer.lock() = Arc::downgrade(&analyzer);
@@ -328,8 +328,11 @@ impl Analyzer {
         // pull one level, even when two editors compare against each other.
         let source = self.state.lock().external_source;
         if let Some(peer) = source.and_then(sharing::analyzer) {
-            peer.watched.look(LOOK_FRAMES);
-            let pending = peer.state.lock().post.consumer.available();
+            let (rate, pending) = {
+                let state = peer.state.lock();
+                (state.sample_rate, state.post.consumer.available())
+            };
+            peer.watched.look(look_frames(f64::from(rate)));
             if pending > 0 {
                 peer.analyze(refresh_hz);
             }
@@ -338,9 +341,9 @@ impl Analyzer {
     }
 
     fn analyze(&self, refresh_hz: f32) {
-        self.watched.look(LOOK_FRAMES);
         let settings = *self.settings.read();
         let mut guard = self.state.lock();
+        self.watched.look(look_frames(f64::from(guard.sample_rate)));
         // Reborrow the guard once to a plain `&mut` so disjoint field borrows
         // (e.g. `&mut st.pre` and `&mut st.post` together) are allowed — going
         // through the guard's `DerefMut` each time would borrow the whole guard.

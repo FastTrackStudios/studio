@@ -315,7 +315,7 @@ fn the_envelope_menu_addresses_the_send_even_from_the_receive() {
     ] {
         let address = parameters::Address::new(parameters::Holder::Send(9), parameter);
         let rows = sends::menu(&song, BASS);
-        let shown = after(&song, &pick(inside(inside(&rows, "Drums"), name), "Show envelope"));
+        let shown = after(&song, &pick(inside(inside(&rows, "Drums"), name), "Automate"));
         assert!(shown.automation.on(&address).unwrap().visible);
         let rows = sends::menu(&shown, DRUMS);
         let controls = inside(inside(inside(&rows, "Receives: 1"), "Bass"), name);

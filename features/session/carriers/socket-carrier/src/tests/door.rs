@@ -13,7 +13,7 @@ use crate::{
     join, join_with,
     lock::{self, Claim, LOCK},
 };
-use carrier::{Carrier, CarrierError, Invite, Network, PeerId, Refusal};
+use carrier::{Carrier, CarrierError, Event, Invite, Network, PeerId, Refusal, To};
 
 fn private() -> tempfile::TempDir {
     let folder = tempfile::tempdir().expect("a folder");
@@ -424,7 +424,9 @@ fn sockets_left_by_a_process_that_is_gone_are_cleared_and_others_left() {
     let names = [
         format!("session-{gone}-0.sock"),
         format!("session-{gone}-0.sock.ticket"),
+        format!("clock-{gone}.sock"),
         format!("session-{mine}-0.sock"),
+        format!("clock-{mine}.sock"),
         format!("session-{gone}-x.sock"),
         "control-1.sock".into(),
         ".session-host".into(),
@@ -432,13 +434,13 @@ fn sockets_left_by_a_process_that_is_gone_are_cleared_and_others_left() {
     for name in &names {
         std::fs::write(dir.path().join(name), b"").unwrap();
     }
-    assert_eq!(crate::clear_dead(dir.path()), 2);
+    assert_eq!(crate::clear_dead(dir.path()), 3);
     let mut left: Vec<String> = std::fs::read_dir(dir.path())
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
     left.sort();
-    let mut expected: Vec<String> = names[2..].to_vec();
+    let mut expected: Vec<String> = names[3..].to_vec();
     expected.sort();
     assert_eq!(left, expected);
 }
@@ -461,4 +463,44 @@ fn a_live_writer_on_a_shared_drive_is_not_stale_when_its_local_socket_is_unreach
     );
     drop(held);
     assert!(matches!(lock::claim(session.path(), &local), Ok(Claim::Host(_))));
+}
+
+/// The clock of the process a session is joined in is found by the session's
+/// invite alone, and is one a process.
+#[test]
+fn whoever_joins_a_session_finds_the_clock_of_its_process() {
+    let folder = private();
+    let traffic = Traffic::default();
+    let network = || {
+        SocketNetwork::in_folder(folder.path().to_path_buf(), traffic.clone(), |carrier| -> carrier::CarrierRef {
+            Arc::new(carrier)
+        })
+    };
+    let (host, joined) = (network(), network());
+    let session = host.share(PeerId(7)).expect("shared");
+    assert!(
+        matches!(
+            joined.connect_clock(&session.invite, PeerId(9)),
+            Err(CarrierError::Unreachable { .. })
+        ),
+        "not there yet"
+    );
+    let clock = host.share_clock(PeerId(1)).expect("a clock");
+    assert!(host.share_clock(PeerId(1)).is_err(), "one a process");
+    let follower = joined.connect_clock(&session.invite, PeerId(9)).expect("found");
+    clock.carrier.send(To::Peer(PeerId(9)), b"3.5 s".to_vec()).expect("sent");
+    assert!(traffic.settle(Duration::from_secs(10)));
+    let said = Event::Received {
+        from: PeerId(1),
+        bytes: b"3.5 s".to_vec(),
+    };
+    assert!(follower.receive().contains(&said));
+    drop(clock);
+    let left = std::fs::read_dir(folder.path()).expect("the folder");
+    let clocks = left.filter(|entry| {
+        entry
+            .as_ref()
+            .is_ok_and(|entry| entry.file_name().to_string_lossy().starts_with("clock-"))
+    });
+    assert_eq!(clocks.count(), 0, "gone with what kept it");
 }

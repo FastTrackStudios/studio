@@ -1,6 +1,7 @@
 //! A hand on a panel: what a window's presses, moves, wheel and keys do to
 //! it. The standard controls first (a double-click on a parameter resets
-//! it, Alt+double-click types its value), everything else to the face.
+//! it, Alt+double-click types its value; on a band's point in the EQ that is
+//! its gain), everything else to the face.
 
 use crate::surface::{KeyPress, PanelSurface};
 use crate::view::Change;
@@ -77,9 +78,9 @@ pub struct Hand {
     /// before: the click gives the panel the keyboard as it ends, and would
     /// take it from a field already open.
     types: Option<String>,
-    /// The file asked for by the press, its list opened once the button
-    /// comes up: it is typed into as well.
-    picks: Option<Change>,
+    /// The file the pressed button chooses, its list opened once the button
+    /// comes up on it: it is typed into as well.
+    picks: Option<String>,
     /// Where the pointer last was.
     at: (f64, f64),
     mods: Modifiers,
@@ -107,7 +108,9 @@ impl Hand {
             touched: parameter.clone(),
             ..Heard::default()
         };
-        if double && let Some(address) = parameter {
+        // A point that stands at a level keeps its place: only the level goes
+        // back, or is typed.
+        if double && let Some(address) = parameter.or_else(|| panel.level_at(x, y)) {
             if press.mods.option {
                 self.types = Some(panel.said(&address));
             } else {
@@ -132,9 +135,11 @@ impl Hand {
                 t,
             )
         };
-        if let Some(asked) = heard.changes.iter().position(|c| matches!(c, Change::Pick(_))) {
-            self.picks = Some(heard.changes.remove(asked));
-        }
+        heard.changes.retain(|change| {
+            let Change::Pick(key) = change else { return true };
+            self.picks = Some(key.clone());
+            false
+        });
         heard
     }
 
@@ -158,7 +163,8 @@ impl Hand {
                 self.holds = false;
                 let mut changes = panel.pointer(Pointer::Up { x, y, button }, t);
                 changes.extend(panel.poll(t));
-                changes.extend(self.picks.take());
+                let picks = self.picks.take().filter(|key| panel.action_at(x, y).as_ref() == Some(key));
+                changes.extend(picks.map(Change::Pick));
                 Heard {
                     changes,
                     held: Some(false),

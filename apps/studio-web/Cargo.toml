@@ -157,4 +157,6 @@ sound-stream.workspace = true
 signal.workspace = true
 # The rig's page and the setlists over it, pressed with no screen.
 headless-window.workspace = true
+# An effect put on a track, to press in the mixer.
+mixer-view-model.workspace = true
 pollster.workspace = true

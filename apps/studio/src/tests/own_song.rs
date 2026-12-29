@@ -146,6 +146,7 @@ fn a_song_file_in_another_songs_folder_opens_as_its_own() {
     assert_eq!(std::fs::read(&beside).unwrap(), kept);
     assert_eq!(engine.save().unwrap(), own.join("Loud mix.session"));
     assert_eq!(opened.screen.refused.peek().clone(), None);
+    home.locks.settle();
     assert!(home.recents().list().iter().any(|recent| Path::new(&recent.path) == own));
     opened.picture("its-own.png");
 

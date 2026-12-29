@@ -78,8 +78,13 @@ impl Net {
 
     /// Wait (bounded, never a fixed time) until what's in flight has arrived.
     pub fn settle(&self) {
-        if let Net::Loopback { traffic, .. } = self {
-            assert!(traffic.settle(std::time::Duration::from_secs(10)), "everything in flight arrived");
+        assert!(self.settles_in(std::time::Duration::from_secs(10)), "everything in flight arrived");
+    }
+
+    fn settles_in(&self, bound: std::time::Duration) -> bool {
+        match self {
+            Net::Loopback { traffic, .. } => traffic.settle(bound),
+            Net::Lossy(_) => true,
         }
     }
 
@@ -99,6 +104,8 @@ pub struct Room {
     pub hub: Rc<RefCell<Hub>>,
     pub studios: Vec<Rc<RefCell<Studio>>>,
     pub now_ms: f64,
+    /// Something sent to a copy that had gone was never read.
+    has_lost: std::cell::Cell<bool>,
 }
 
 impl Room {
@@ -129,6 +136,7 @@ impl Room {
             hub: Rc::new(RefCell::new(hub)),
             studios: Vec::new(),
             now_ms: 0.0,
+            has_lost: std::cell::Cell::new(false),
         }
     }
 
@@ -174,20 +182,33 @@ impl Room {
     pub fn pump(&mut self) -> usize {
         let mut taken = 0;
         for _ in 0..64 {
-            self.network.settle();
+            self.settle();
             // Someone joining is work too: it's answered with who we are.
             let work = |arrived: session_link::link::Arrived| arrived.frames + arrived.joined.len();
             let mut round = work(self.hub.borrow_mut().receive(self.now_ms));
             for studio in &self.studios {
                 round += work(studio.borrow_mut().receive(self.now_ms));
             }
-            self.network.settle();
+            self.settle();
             if round == 0 {
                 return taken;
             }
             taken += round;
         }
         panic!("frames still arriving after 64 rounds");
+    }
+
+    /// Until everything in flight has arrived. What was sent to a window's
+    /// copy as it went (another song followed) may never be read, so once
+    /// one has followed the counts may not meet again: waits are short then.
+    fn settle(&self) {
+        if !self.hub.borrow().rejoined() {
+            self.network.settle();
+        } else if !self.has_lost.get() {
+            self.has_lost.set(!self.network.settles_in(std::time::Duration::from_secs(1)));
+        } else {
+            self.network.settles_in(std::time::Duration::from_millis(20));
+        }
     }
 
     /// Two seconds pass: everyone says who they are and what they have,
