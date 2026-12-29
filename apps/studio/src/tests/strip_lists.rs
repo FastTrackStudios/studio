@@ -1454,17 +1454,23 @@ fn the_loudness_of_the_part_being_mixed_is_offered_before_the_whole_songs() {
     settle(&mut window, 100.);
     assert!(window.find("[data-master-history]").is_some());
     assert!(window.find("[data-choice=loudness-of-Song]").is_none(), "nothing to choose");
+    // Close the first panel before opening another. Changing the signal
+    // twice in a frame would leave the original measurement mounted.
+    window.in_runtime(|| open.set(false));
+    settle(&mut window, 170.);
+    assert!(window.find("[data-master-history]").is_none());
     window.in_runtime(|| {
-        open.set(false);
         let range = Some(timeline::Range { start: 0.5, end: 1.5 });
         screen.run(timeline_view_model::Edit::Timeline(timeline::TimelineAction::SetTimeSelection {
             range,
         }));
-        open.set(true);
     });
-    settle(&mut window, 200.);
+    settle(&mut window, 240.);
+    window.in_runtime(|| open.set(true));
+    settle(&mut window, 310.);
     assert!(lit(&window, "Selection"));
-    click(&mut window, "[data-choice=loudness-of-Song]", 300.);
+    click(&mut window, "[data-choice=loudness-of-Song]", 400.);
+    settle(&mut window, 420.);
     assert!(lit(&window, "Song") && !lit(&window, "Selection"));
 }
 
