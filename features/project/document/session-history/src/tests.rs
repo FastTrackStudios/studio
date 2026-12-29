@@ -7,6 +7,7 @@ mod lost;
 mod own_file;
 mod prepared;
 mod published;
+mod returned;
 mod survey;
 mod sync;
 mod two_songs;

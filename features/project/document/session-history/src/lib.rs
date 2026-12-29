@@ -41,6 +41,7 @@ mod pending;
 mod read_cache;
 pub use pending::Pending;
 mod recovery;
+mod returned;
 mod sorting;
 pub use sorting::{Much, SortError, SortedOut, sort_out};
 mod store;
@@ -373,6 +374,8 @@ struct Folder {
     saved_text: Option<(Vec<u8>, Stamps)>,
     /// What the song came back with that its file doesn't say.
     back: came_back::Back,
+    /// Its drive gone, and back.
+    back_again: returned::Return,
 }
 
 /// The document up to an append to the history file.
@@ -1814,15 +1817,25 @@ impl SessionHistory {
         let Ok(mut inner) = self.shared.inner.try_lock() else {
             return std::task::Poll::Pending;
         };
+        if let Some(folder) = &mut inner.folder
+            && let Some(file) = folder.opened_again()
+        {
+            folder.file = Some(file);
+            self.shared.which.lock().unwrap_or_else(PoisonError::into_inner).file = Some(file);
+            // What it lacks.
+            inner.keep();
+        }
         let why = inner.folder.as_ref().and_then(|folder| {
             folder.store.queue_aside();
             folder.store.failed()
         });
         if why.is_some() {
             inner.keep();
-            if let Some(folder) = &inner.folder {
-                folder.store.retry();
-            }
+        }
+        if let Some(folder) = &inner.folder
+            && (why.is_some() || folder.away.load(std::sync::atomic::Ordering::Acquire))
+        {
+            folder.look_for_the_file(inner.doc.version(), why.is_some());
         }
         if why.is_none()
             && let Some(folder) = &inner.folder
@@ -2119,7 +2132,8 @@ impl Folder {
     /// A folder's history, `store`, holding the document at `kept`,
     /// `since_snapshot` updates past its last snapshot.
     fn new(path: &Path, store: Store, kept: Vec<u8>, since_snapshot: i64) -> Folder {
-        let kept = Upto { append: 0, version: kept };
+        // Not 0: that's before any, for a file opened again ([`returned`]).
+        let kept = Upto { append: 1, version: kept };
         Folder {
             path: path.to_path_buf(),
             name: name_of(path),
@@ -2132,7 +2146,7 @@ impl Folder {
             waiting: batch::Waiting::default(),
             confirmed: std::sync::Arc::new(Mutex::new(kept.clone())),
             kept,
-            last_append: 0,
+            last_append: 1,
             append_failed: std::sync::Arc::default(),
             once_written: std::sync::Arc::default(),
             since_snapshot,
@@ -2141,6 +2155,7 @@ impl Folder {
             seen: Stamps::default(),
             saved_text: None,
             back: came_back::Back::default(),
+            back_again: returned::Return::default(),
         }
     }
 

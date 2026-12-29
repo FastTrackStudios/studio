@@ -26,8 +26,9 @@ enum Job {
     Write(Write, &'static str),
     /// One that's tried again with every later one until it's done.
     Again(Again, &'static str),
-    /// Those refused, tried again now.
-    Retry,
+    /// Those refused, tried again now: first, whether the file is another
+    /// from here on.
+    Retry(Box<dyn FnOnce(&Store) -> bool + Send>),
     /// Told once every job before it is done.
     Flush(Sender<()>),
     /// Something else to do once they are.
@@ -90,11 +91,13 @@ impl Writer {
         }
     }
 
-    /// Try again what [`write_until_done`](Self::write_until_done) couldn't.
-    pub fn retry(&self) {
+    /// Try again what [`write_until_done`](Self::write_until_done) couldn't,
+    /// once `opened` has looked at the file: true when it opened it again,
+    /// and what an earlier write failed of says nothing any more.
+    pub fn retry_in(&self, opened: impl FnOnce(&Store) -> bool + Send + 'static) {
         if let Some(jobs) = &self.jobs {
             // The thread only ends when this writer drops: sending can't fail.
-            let _ = jobs.send(Job::Retry);
+            let _ = jobs.send(Job::Retry(Box::new(opened)));
         }
     }
 
@@ -208,7 +211,12 @@ fn write_all(store: &Store, queue: &Receiver<Job>, failed: &Mutex<Option<String>
                 refused.push((write, what));
                 what
             }
-            Job::Retry => "what was refused before",
+            Job::Retry(opened) => {
+                if opened(store) {
+                    last = None;
+                }
+                "what was refused before"
+            }
             Job::After(then) => {
                 then();
                 continue;
