@@ -13,7 +13,8 @@ use std::sync::Arc;
 
 use crate::Stage;
 use crate::items::{ItemsCook, frame, lists};
-use crate::live_items::{ItemLights, PlayingItems};
+use crate::live_items::{ItemLights, PlayingItems, prepare_overlay};
+use crate::tick::Evaluate as _;
 use item::{Item, ItemId};
 use lighting_item::{
     Blend, Clip, ClipContent, ClipFan, ClipId, Direction, EffectRef, FromTo, Lane, LaneId, LightingItem, Palettes, PresetKind,
@@ -22,7 +23,7 @@ use lighting_item::{
 use palette::Target;
 use show::CueListId;
 use tempo_map::{TempoMap, TimeSignature};
-use time::SampleRate;
+use time::{SampleRate, Seconds};
 use track::TrackId;
 
 const RATE: SampleRate = SampleRate::constant(48_000);
@@ -327,6 +328,131 @@ fn every_frame_of_lighting_items_evaluated_live_is_the_cooks() {
     }
     println!("{FRAMES} frames of lighting items equal, {changing} differ from the one before");
     assert!(changing > 1_000, "the items move ({changing} of {FRAMES})");
+}
+
+/// A clip's speed (the desk's Rate) is how fast its effect goes round: at
+/// twice the speed every frame is the one it has twice as late, at half the
+/// one half as late. In a song's items, and played from the desk with no
+/// song under it.
+#[test]
+fn an_effect_goes_round_at_its_clips_speed_with_a_song_and_from_the_desk() {
+    let stage = Arc::new(norco());
+    let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
+    let lists = lists(&[]);
+    let played = |name: &str, speed: f64| {
+        let lighting = LightingItem {
+            lanes: vec![Lane::new(LaneId(1), "All")],
+            clips: BTreeMap::from([(
+                ClipId(1),
+                Clip {
+                    speed,
+                    ..clip(1, 1, 0.0, 400.0, effect(name, None))
+                },
+            )]),
+        };
+        lighting.item(ItemId(1), TrackId(1), 0.0, 200.0)
+    };
+    let lights = |items: &[Item]| {
+        ItemLights::build(&PlayingItems {
+            stage: stage.clone(),
+            lists: &lists,
+            items,
+            tempo: &tempo,
+            rate: RATE,
+            hz: HZ,
+            hand: None,
+        })
+    };
+    let in_a_song = |name: &str, speed: f64| lights(&[played(name, speed)]);
+    let from_the_desk = |name: &str, speed: f64| {
+        let mut lights = lights(&[]);
+        lights.take_hand(&mut prepare_overlay(&stage, &lists, Some(played(name, speed)), &tempo, 0.0));
+        lights
+    };
+    // At the frame's start, so that twice as far is exactly twice as late.
+    let at = |lights: &mut ItemLights, k: u64| -> Vec<[u8; 512]> {
+        #[expect(clippy::cast_precision_loss, reason = "a few hundred frames")]
+        let shown = lights.evaluate_at(k, Seconds(k as f64 / f64::from(HZ)), 0.0);
+        stage.table.universes().iter().map(|n| *shown.universe(*n).unwrap()).collect()
+    };
+    for name in ["strobe", "colour cycle", "circle"] {
+        assert!(stage.profile.effects.contains_key(name), "{name} is in the library");
+        for (whence, play) in [
+            ("in a song", &in_a_song as &dyn Fn(&str, f64) -> ItemLights),
+            ("from the desk", &from_the_desk),
+        ] {
+            let (mut own, mut twice, mut half) = (play(name, 1.0), play(name, 2.0), play(name, 0.5));
+            let mut differs = 0;
+            for k in 0..400 {
+                let as_written = at(&mut own, 2 * k);
+                assert!(at(&mut twice, k) == as_written, "{name} {whence} at twice the speed, frame {k}");
+                assert!(at(&mut half, 4 * k) == as_written, "{name} {whence} at half the speed, frame {k}");
+                differs += usize::from(as_written != at(&mut own, k));
+            }
+            assert!(differs > 100, "{name} {whence} goes round ({differs} of 400 frames)");
+        }
+    }
+}
+
+/// The FX page's Rate moved while an effect runs: it goes on from where it is
+/// at the new speed, however late in the song, and is on the beat again at a
+/// rate that is (half as fast, as written, twice as fast).
+#[test]
+fn a_rate_moved_while_an_effect_runs_takes_it_on_from_where_it_is() {
+    let stage = Arc::new(norco());
+    let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
+    let lists = lists(&[]);
+    let desk = |name: &str, speed: f64| {
+        let lighting = LightingItem {
+            lanes: vec![Lane::new(LaneId(1), "All")],
+            clips: BTreeMap::from([(
+                ClipId(1),
+                Clip {
+                    speed,
+                    ..clip(1, 1, 0.0, 800.0, effect(name, None))
+                },
+            )]),
+        };
+        prepare_overlay(&stage, &lists, Some(lighting.item(ItemId(1), TrackId(1), 0.0, 400.0)), &tempo, 0.0)
+    };
+    let lights = |overlay| {
+        ItemLights::build(&PlayingItems {
+            stage: stage.clone(),
+            lists: &lists,
+            items: &[],
+            tempo: &tempo,
+            rate: RATE,
+            hz: HZ,
+            hand: None,
+        })
+        .with_overlay(overlay)
+    };
+    let at = |lights: &mut ItemLights, seconds: f64| -> Vec<[u8; 512]> {
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a positive frame number")]
+        let shown = lights.evaluate_at((seconds * f64::from(HZ)) as u64, Seconds(seconds), 0.0);
+        stage.table.universes().iter().map(|n| *shown.universe(*n).unwrap()).collect()
+    };
+    for name in ["strobe", "colour cycle", "circle"] {
+        let (mut own, mut moved) = (lights(desk(name, 1.0)), lights(desk(name, 1.0)));
+        // The rate, when it's moved to it, and where the effect is by then.
+        for (rate, since, place) in [(1.25, 120.0, 120.0), (1.5, 124.0, 125.0), (1.75, 126.0, 128.0)] {
+            assert!(at(&mut moved, since) == at(&mut own, place), "{name}: about to be moved to {rate}");
+            moved.take_hand(&mut desk(name, rate));
+            assert!(
+                at(&mut moved, since) == at(&mut own, place),
+                "{name} at {rate}: on from where it was"
+            );
+            assert!(
+                at(&mut moved, since + 1.0) == at(&mut own, place + rate),
+                "{name} at {rate}: at its new speed"
+            );
+        }
+        moved.take_hand(&mut desk(name, 2.0));
+        assert!(
+            at(&mut moved, 130.0) == at(&mut own, 260.0),
+            "{name}: on the beat again, twice as fast"
+        );
+    }
 }
 
 // MAtricks on clips reach what plays: a stage of eight pars in a row (no

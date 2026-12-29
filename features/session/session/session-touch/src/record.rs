@@ -1,5 +1,4 @@
-//! Recording: the tracks to arm, each one's takes to choose from, record,
-//! and undo.
+//! Recording: the tracks to arm, and each one's takes to choose from.
 
 use comping::{Choice, CompingAction, LaneId};
 use dioxus::prelude::*;
@@ -8,9 +7,7 @@ use mixer_view_model::{input::input_text, strips};
 use project::lanes::{LaneAction, Owner};
 use project::{ProjectAction, ProjectState};
 use track::TrackId;
-use transport::TransportAction;
 
-use crate::icon::{I, Icon};
 use crate::{Touch, play};
 
 /// A track to record on, and what's been taken.
@@ -73,6 +70,11 @@ fn takes(project: &ProjectState, track: TrackId) -> Vec<Take> {
     takes
 }
 
+/// Whether anything would be recorded.
+pub fn is_armed(project: &ProjectState) -> bool {
+    strips(project, None).iter().any(|strip| strip.armed && !strip.is_folder)
+}
+
 /// `take` of `track` heard.
 pub fn choose(track: TrackId, take: LaneId) -> ProjectAction {
     ProjectAction::Lanes(LaneAction {
@@ -82,16 +84,11 @@ pub fn choose(track: TrackId, take: LaneId) -> ProjectAction {
 }
 
 #[component]
-pub fn RecordPage() -> Element {
+pub fn TakesPage() -> Element {
     let touch = use_context::<Touch>();
-    let place = use_context::<play::Place>();
     let tracks = use_memo(move || armables(&touch.project.read()));
     let mut open = use_signal(|| None::<TrackId>);
-    let playing = (touch.playing)();
-    let recording = (touch.recording)();
-    let armed = tracks.read().iter().any(|track| track.armed);
     rsx! {
-        div { class: "st-top", crate::Here {} }
         div { class: "st-scroll",
             div { class: "st-rows",
                 for row in tracks() {
@@ -127,34 +124,6 @@ pub fn RecordPage() -> Element {
                     }
                 }
             }
-        }
-        div { class: "st-transport",
-            button { "data-touch": "undo", aria_label: "Undo", onclick: move |_| touch.undo.call(true), Icon { name: I::Undo, size: 26 } }
-            button { "data-touch": "back", aria_label: "The section before",
-                onclick: move |_| {
-                    let seconds = play::back(&place.song.peek(), *touch.playhead.peek());
-                    touch.run.call(TransportAction::Seek { seconds }.into());
-                },
-                Icon { name: I::Back, size: 26 }
-            }
-            if let Some(record) = touch.record {
-                button { class: "st-rec", "data-touch": "record", aria_label: if recording { "Stop recording" } else { "Record" }, aria_pressed: "{recording}", disabled: !armed && !recording,
-                    onclick: move |_| record.call(()),
-                    Icon { name: I::Dot, size: 34 }
-                }
-                button { "data-touch": "play-stop", aria_label: if playing { "Pause" } else { "Play" }, onclick: move |_| play::toggle(touch), Icon { name: if playing { I::Pause } else { I::Play }, size: 28 } }
-            } else {
-                button { class: "play", "data-touch": "play-stop", aria_label: if playing { "Pause" } else { "Play" }, onclick: move |_| play::toggle(touch), Icon { name: if playing { I::Pause } else { I::Play }, size: 34 } }
-                button { "data-touch": "forward", aria_label: "The section after",
-                    onclick: move |_| {
-                        if let Some(seconds) = play::forward(&place.song.peek(), *touch.playhead.peek()) {
-                            touch.run.call(TransportAction::Seek { seconds }.into());
-                        }
-                    },
-                    Icon { name: I::Forward, size: 26 }
-                }
-            }
-            button { "data-touch": "redo", aria_label: "Redo", onclick: move |_| touch.undo.call(false), Icon { name: I::Redo, size: 26 } }
         }
     }
 }

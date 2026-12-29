@@ -124,6 +124,10 @@ pub(super) fn carry(data: &[u8], new: &mut Block) -> String {
         (v[11] != 0., "freeze"),
         (v[13] != 0., "auto gate"),
         (v[18] != 0., "pre-delay sync"),
+        (
+            free.is_none(),
+            "a darker top (all six tone bands are taken, so ours is brighter over 6 kHz)",
+        ),
     ]
     .into_iter()
     .filter_map(|(used, name)| used.then_some(name))

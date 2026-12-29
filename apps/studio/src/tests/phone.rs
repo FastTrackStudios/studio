@@ -117,6 +117,10 @@ impl Run {
         // SAFETY of the call: one test in this process, set before any
         // thread that reads it is started.
         unsafe { std::env::set_var("STUDIO_LAUNCHER_FOLLOW", &follow) };
+        // What the window remembers for the next time (the frame's mode) is
+        // this test's, never the person's whose machine it runs on.
+        // SAFETY of the call: as above.
+        unsafe { std::env::set_var("XDG_CONFIG_HOME", root.join("config")) };
         let env = |name: &str| match name {
             studio_config::ENV_SONGS => Some(folders.songs.display().to_string()),
             studio_config::ENV_SETLISTS => Some(folders.setlists.display().to_string()),
@@ -222,8 +226,70 @@ impl Run {
         self.harness.engine.transport.state().playing
     }
 
+    /// The set's song the engine is on.
+    fn song(&self) -> Option<setlist::EntryId> {
+        dioxus::prelude::ReadableExt::peek(&self.harness.people[0].screen.set).current
+    }
+
     fn has(&self, selector: &str) -> bool {
         self.window().find(selector).is_some()
+    }
+
+    /// A picture `name`, where `STUDIO_SHOTS` names a folder for them.
+    fn shot(&mut self, name: &str) {
+        if let Some(folder) = std::env::var_os("STUDIO_SHOTS") {
+            let to = PathBuf::from(folder).join(format!("{name}.png"));
+            self.harness.shot("Phone", &to).expect("a picture");
+        }
+    }
+}
+
+/// Each of a mode's pages by its button in the foot, and the bars over it
+/// put away and brought back.
+fn over_the_foot(run: &mut Run) {
+    for (mode, pages) in [
+        ("Live", ["Songs", "Chart", "Lyrics", "Mix", "FX", "Play"]),
+        ("Mix", ["TCP", "Arrange", "Mix", "FX", "Mix", "Play"]),
+    ] {
+        run.tap("[data-touch=mode]");
+        run.until("the modes", Duration::from_secs(5), |run| run.has("[data-touch-mode]"));
+        run.shot("modes");
+        run.tap(&format!("[data-touch-mode={mode}]"));
+        run.run_for(Duration::from_millis(200));
+        for page in pages {
+            run.tap(&format!("[data-touch-tab={page}]"));
+            run.run_for(Duration::from_millis(500));
+            let shown = match page {
+                "TCP" => "Tracks",
+                "FX" => "Fx",
+                page => page,
+            };
+            assert!(run.has(&format!("[data-session-touch={shown}]")), "{mode}: {page}");
+            run.shot(&format!("{mode}-{page}"));
+        }
+    }
+    for shown in [false, true] {
+        run.tap("[data-touch=position]");
+        run.run_for(Duration::from_millis(200));
+        assert_eq!(run.has("[data-touch=play]"), shown, "the transport");
+    }
+}
+
+/// Another of the set's songs picked from the frame's own list, which the
+/// next presses in the foot stay on.
+fn another_song(run: &mut Run) {
+    run.tap("[data-touch=songs]");
+    run.until("the songs", Duration::from_secs(5), |run| run.has("[data-session-touch=Songs]"));
+    let was = run.song();
+    run.tap("[data-touch-song-open=false]");
+    run.until("the song picked", Duration::from_secs(20), |run| run.song() != was);
+    run.run_for(Duration::from_millis(500));
+    let picked = run.song();
+    for page in ["Mix", "Play"] {
+        run.tap(&format!("[data-touch-tab={page}]"));
+        run.run_for(Duration::from_millis(1_000));
+        assert!(run.has(&format!("[data-session-touch={page}]")), "{page}");
+        assert_eq!(run.song(), picked, "{page} is the picked song's");
     }
 }
 
@@ -295,11 +361,16 @@ fn drive(root: &Path, folders: &library_bundle::Folders, setlist: &str) {
         run.go(&format!("setlist={setlist},set=session,tab={tab},song=0"));
         run.run_for(Duration::from_millis(400));
     }
+    run.step = "every page of the frame's foot";
+    over_the_foot(&mut run);
     run.step = "an effect at work";
     effects::is_seen_at_work(&mut run, setlist);
+    run.shot("an-effect");
     run.step = "the next song on the Session tab";
     run.go(&format!("setlist={setlist},set=session,tab=session,song=1"));
     run.run_for(Duration::from_millis(1500));
+    run.step = "a song picked from the frame's list";
+    another_song(&mut run);
 
     run.step = "Play the set from the Overview";
     run.go(&at("overview", 0));

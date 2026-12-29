@@ -142,3 +142,18 @@ fn a_device_of_the_account_is_forgotten_only_once_the_server_has_taken_it_off() 
     remote.forget("desk").unwrap();
     assert_eq!(kept(&folder).may("desk"), Rights::default());
 }
+
+#[test]
+fn a_phone_kept_by_a_wrong_name_is_put_right_when_it_calls_and_stays_so() {
+    let (folder, remote) = remote();
+    remote
+        .change(|machines| machines.let_in("phone", "localhost", Rights::OWN))
+        .unwrap();
+    remote.called("phone", "iPhone 16 Pro");
+    remote.called("stranger", "Somebody");
+    hears(&remote, &devices(&[ME, "phone"]));
+    for machines in [remote.now().machines.clone(), kept(&folder)] {
+        let names: Vec<_> = machines.known.iter().map(|machine| machine.name.as_str()).collect();
+        assert_eq!(names, ["iPhone 16 Pro"]);
+    }
+}
