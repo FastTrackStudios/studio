@@ -200,7 +200,8 @@ fn those_at_rest_take_their_turns_unheard() {
     let given = Given::default();
     let mut played = rig(&given, Loads::Near, &["a", "b", "c", "d"]);
     for _ in 0..12 {
-        assert_eq!(played.hear(&[]), 0.0);
+        let heard = architect::rt::assert_no_alloc(|| played.hear(&[]));
+        assert_eq!(heard, 0.0);
     }
     assert_eq!(
         given.runs(),
