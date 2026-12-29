@@ -668,6 +668,7 @@ fn the_faders_are_the_sends_to_a_reverb() {
 #[test]
 fn a_send_level_picked_while_the_song_plays_is_written_on_its_envelope() {
     use automation::{AutomationAction, Mode, ModeOwner, Target as Of};
+    use dioxus::prelude::*;
     use transport::TransportAction;
     let (mut room, cody, window, _screen) = mixing();
     drop(window);
