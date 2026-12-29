@@ -125,14 +125,15 @@ fn what_an_effect_shows_there_is_asked_for_while_its_drawn_and_comes_with_the_so
     };
     let shown = |here: &mut Song, now_ms: f64| here.effect_feeds(7, now_ms).map(|feeds| feeds[0].1[0]);
 
-    assert_eq!(here.looks_into(), None, "nobody looks at one");
+    let asked = |here: &mut Song| here.looks_into().map(|question| (question.number, question.slots));
+    assert_eq!(asked(&mut here), None, "nobody looks at one");
     assert_eq!(shown(&mut here, 1_000.0), None);
-    assert_eq!((here.looks_into(), here.looks_into()), (Some(vec![7]), None), "asked once");
-    assert_eq!((shown(&mut here, 1_010.0), here.looks_into()), (None, None), "it hasn't answered");
+    assert_eq!((asked(&mut here), asked(&mut here)), (Some((1, vec![7])), None), "asked once");
+    assert_eq!((shown(&mut here, 1_010.0), asked(&mut here)), (None, None), "it hasn't answered");
     // Nobody pressed to hear it: there's no sound to wait for.
-    here.shows_effects(answer(9_000, -2.0));
-    assert_eq!((shown(&mut here, 1_020.0), here.looks_into()), (Some(-2.0), None), "not so soon");
-    assert_eq!((shown(&mut here, 1_200.0), here.looks_into()), (Some(-2.0), Some(vec![7])));
+    here.shows_effects(1, answer(9_000, -2.0));
+    assert_eq!((shown(&mut here, 1_020.0), asked(&mut here)), (Some(-2.0), None), "not so soon");
+    assert_eq!((shown(&mut here, 1_200.0), asked(&mut here)), (Some(-2.0), Some((2, vec![7]))));
 
     // Heard: what's shown is what the sound was read with.
     let hears = |clock: u64, now: u64| {
@@ -145,15 +146,15 @@ fn what_an_effect_shows_there_is_asked_for_while_its_drawn_and_comes_with_the_so
         line.1.set((Some(moment), now));
     };
     hears(10_000, 500);
-    here.shows_effects(answer(10_100, -6.0));
+    here.shows_effects(2, answer(10_100, -6.0));
     assert_eq!(shown(&mut here, 1_210.0), Some(-2.0), "its sound isn't here yet");
     hears(10_100, 500);
     assert_eq!(shown(&mut here, 1_220.0), Some(-6.0));
 
     // An older Session there doesn't answer: it's left alone till the line is new.
-    assert_eq!((shown(&mut here, 1_300.0), here.looks_into()), (Some(-6.0), Some(vec![7])));
-    here.shows_effects(None);
-    assert_eq!((shown(&mut here, 2_000.0), here.looks_into()), (Some(-6.0), None));
+    assert_eq!((shown(&mut here, 1_300.0), asked(&mut here)), (Some(-6.0), Some((3, vec![7]))));
+    here.shows_effects(3, None);
+    assert_eq!((shown(&mut here, 2_000.0), asked(&mut here)), (Some(-6.0), None));
     here.line_is_new();
-    assert_eq!((shown(&mut here, 2_010.0), here.looks_into()), (Some(-6.0), Some(vec![7])));
+    assert_eq!((shown(&mut here, 2_010.0), asked(&mut here)), (Some(-6.0), Some((4, vec![7]))));
 }
