@@ -126,7 +126,11 @@ pub fn copies(project: &ProjectState, presence: &Presence, id: EnvelopeId) -> Ve
     let own = regions
         .iter()
         .filter(|region| shared(region.start, region.end) > 0.0)
-        .max_by(|a, b| shared(a.start, a.end).total_cmp(&shared(b.start, b.end)));
+        // Of two that have all of it, the shorter: a region over the whole song is no section.
+        .max_by(|a, b| {
+            let more = shared(a.start, a.end).total_cmp(&shared(b.start, b.end));
+            more.then_with(|| b.length().total_cmp(&a.length()))
+        });
     if let Some(own) = own.filter(|own| !stem(&own.name).is_empty()) {
         let into = beats(project, range.start) - beats(project, own.start);
         let same = regions
@@ -194,8 +198,14 @@ mod tests {
         ];
         let mut song = ProjectState::default();
         song.automation = automation::Automation::from_envelopes([envelope]);
-        for (n, (name, start)) in [("Chorus 1", 4.0), ("Verse 2", 8.0), ("Chorus 2", 12.0)].into_iter().enumerate() {
-            let region = Region::new(MarkId(n as u64 + 1), start, start + 4.0, name);
+        let sections = [
+            ("Chorus 1", 4.0, 8.0),
+            ("Verse 2", 8.0, 12.0),
+            ("Chorus 2", 12.0, 16.0),
+            ("The song", 0.0, 30.0),
+        ];
+        for (n, (name, start, end)) in sections.into_iter().enumerate() {
+            let region = Region::new(MarkId(n as u64 + 1), start, end, name);
             song = song
                 .apply(&ProjectAction::Markers(MarkerAction::AddRegion { region }))
                 .expect("a region");
