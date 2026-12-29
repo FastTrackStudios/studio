@@ -1,0 +1,128 @@
+//! The desktop's arrangement on the phone's Arrange page, scrolled by a
+//! finger away from the playhead and back to it.
+
+use dioxus::prelude::ReadableExt as _;
+
+use super::*;
+
+/// The first `kind` drawn in the arrangement: its middle in the window.
+pub(super) fn drawn(run: &Run, kind: &str) -> Option<(f32, f32)> {
+    let person = &run.harness.people[0];
+    let geometry = person.screen.geometry.borrow().clone()?;
+    let (left, top, _, _) = person.window.find("[data-lanes=origin]")?;
+    let rect = geometry.of_kind(kind).next()?.rect;
+    Some((
+        left + (rect.x + rect.w / 2.0 - geometry.visible.x) as f32,
+        top + (rect.y + rect.h / 2.0 - geometry.visible.y) as f32,
+    ))
+}
+
+fn view(run: &Run) -> timeline::View {
+    run.harness.people[0].screen.timeline.peek().view.clone()
+}
+
+/// [`effects::is_seen_at_work`]'s song, in the narrow style.
+pub(super) fn is_used_by_finger(run: &mut Run, setlist: &str) {
+    run.go(&format!("setlist={setlist},set=session,tab=editor,song=0"));
+    run.until("the arrangement", Duration::from_secs(20), |run| {
+        run.has("[data-lanes=origin]") && drawn(run, "item").is_some()
+    });
+    run.run_for(Duration::from_millis(400));
+    let across = drawn_across(run);
+    assert!((f64::from(SCREEN.0) - across).abs() < 1.0, "the lanes from edge to edge: {across}");
+    assert!(view(run).follow, "it goes along with the playhead");
+
+    // The lanes go with the finger, and the playhead is left to itself.
+    let before = view(run);
+    let lanes = (300.0, 400.0);
+    run.harness.swipe("Phone", lanes, (-120.0, 0.0), 12).expect("a swipe");
+    run.until("the view told", Duration::from_secs(5), |run| {
+        let current = view(run);
+        !current.follow && current.scroll > before.scroll
+    });
+    let after = view(run);
+    assert!(after.scroll > before.scroll, "scrolled: {} from {}", after.scroll, before.scroll);
+
+    // Back at it, it's followed again.
+    run.harness.swipe("Phone", (90.0, 400.0), (300.0, 0.0), 12).expect("a swipe back");
+    run.until("followed again", Duration::from_secs(5), |run| view(run).follow);
+}
+
+/// How wide the lanes are.
+fn drawn_across(run: &Run) -> f64 {
+    let geometry = run.harness.people[0].screen.geometry.borrow().clone();
+    geometry.map_or(0.0, |geometry| geometry.visible.w)
+}
+
+/// The scroll belongs to the song's timeline even while FX has the page.
+pub(super) fn tracks_back_from_fx(run: &mut Run) {
+    use track::{Track, TrackAction, TrackId};
+
+    if run.playing() {
+        run.tap("[data-touch=play]");
+        run.run_for(Duration::from_millis(300));
+    }
+    let phone = &mut run.harness.people[0];
+    let screen = phone.screen.clone();
+    phone.window.in_runtime(|| {
+        screen.run_actions(
+            (9_002..9_022)
+                .map(|id| {
+                    TrackAction::AddTrack {
+                        track: Track::new(TrackId(id), format!("Channel {id}")),
+                    }
+                    .into()
+                })
+                .collect(),
+        );
+    });
+    run.tap("[data-touch=mode]");
+    run.until("the modes", Duration::from_secs(5), |run| run.has("[data-touch-mode=Mix]"));
+    run.tap("[data-touch-mode=Mix]");
+    run.until("the Mix tabs", Duration::from_secs(5), |run| run.has("[data-touch-tab=TCP]"));
+    run.tap("[data-touch-tab=TCP]");
+    run.until("the Tracks page", Duration::from_secs(5), |run| {
+        run.has("[data-session-touch=Tracks]")
+    });
+    run.until("the track panel", Duration::from_secs(5), |run| {
+        run.harness.people[0]
+            .screen
+            .geometry
+            .borrow()
+            .as_ref()
+            .is_some_and(|geometry| geometry.of_kind("tcp-row@fx").any(|anchor| anchor.rect.x < 0.0))
+    });
+    run.harness
+        .swipe("Phone", (180.0, 580.0), (0.0, -220.0), 12)
+        .expect("the tracks scrolled");
+    // A tap during a fling stops it. Wait until the rows have come to rest.
+    for _ in 0..35 {
+        let before = view(run).top;
+        run.run_for(Duration::from_millis(100));
+        if view(run).top == before {
+            break;
+        }
+    }
+    let top = view(run).top;
+    assert!(top > 0.0);
+    let fx = |run: &Run| {
+        let geometry = run.harness.people[0].screen.geometry.borrow();
+        let geometry = geometry.as_ref()?;
+        // On TCP the lanes have zero width. Rows extend left from the right edge.
+        let (left, above, width, _) = run.window().find("[data-pointer-capture=lanes]")?;
+        geometry.of_kind("tcp-row@fx").find_map(|anchor| {
+            let rect = anchor.rect;
+            let x = left + width + (rect.x + rect.w / 2.0) as f32;
+            let y = above + (rect.y + rect.h / 2.0 - geometry.visible.y) as f32;
+            (180.0..400.0).contains(&y).then_some((x, y))
+        })
+    };
+    let pressed = fx(run).expect("an FX button on screen");
+    run.harness.swipe("Phone", pressed, (0.0, 0.0), 0).expect("open its effects");
+    run.until("its FX page", Duration::from_secs(5), |run| run.has("[data-session-touch=Fx]"));
+    run.tap("[data-touch=leave]");
+    run.until("back at the same track", Duration::from_secs(5), |run| {
+        run.has("[data-session-touch=Tracks]") && fx(run) == Some(pressed)
+    });
+    assert_eq!(view(run).top, top);
+}

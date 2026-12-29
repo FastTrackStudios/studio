@@ -1382,10 +1382,13 @@ impl Rig {
         }
     }
 
-    /// Say `text` for two seconds over the screen.
+    /// Say `text` for two seconds over the screen: nothing, when the screen
+    /// is gone (a file dialog is answered after its rig is closed).
     pub fn say(&self, text: impl Into<String>) {
         let mut toast = self.toast;
-        toast.set(Some((text.into(), Instant::now())));
+        if let Ok(mut said) = toast.try_write() {
+            *said = Some((text.into(), Instant::now()));
+        }
     }
 
     /// Whether an edit in the SONG scope isn't what's heard: the scene
@@ -2252,6 +2255,16 @@ mod tests {
 
     fn guitar() -> Profile {
         signal_performance::worship_guitar("/made/up/captures")
+    }
+
+    #[test]
+    fn a_file_chosen_after_its_rig_is_closed_changes_and_says_nothing() {
+        thread_local! { static KEPT: RefCell<Option<Rig>> = const { RefCell::new(None) }; }
+        let (document, ..) = after(|rig, _| KEPT.set(Some(rig.clone())));
+        let rig = KEPT.take().expect("the screen's rig");
+        rig.say("Not changed: that isn't an amp capture (.nam)");
+        rig.stand_in("/made/up/captures/amp.nam", std::path::Path::new("/my/amp.nam"));
+        assert!(document.edits().is_empty());
     }
 
     #[test]

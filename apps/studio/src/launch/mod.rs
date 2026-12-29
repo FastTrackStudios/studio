@@ -1035,6 +1035,13 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                         }
                     }
                     (Err(why), _) if chosen_here => eprintln!("session: the session didn't open ({why}): started with none"),
+                    // Asked for by a click on its file, where nobody reads
+                    // the terminal: the app is there all the same, and says it.
+                    (Err(why), _) if windowed && product() == Product::Session && options.import_to.is_none() => {
+                        eprintln!("session: {why}: started with none");
+                        nowhere = Some(not_opened_text(&path, &why));
+                        (options.path, folder, lock) = (None, None, None);
+                    }
                     (opened, _) => opened?,
                 }
                 if let Some(bpm) = options.tempo {
@@ -2025,6 +2032,21 @@ fn makes_a_song(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// What the window says of a song it was started with that didn't open: the
+/// song by its name, then why, without saying where it is twice.
+fn not_opened_text(path: &Path, why: &str) -> String {
+    let name = path.file_stem().unwrap_or(path.as_os_str()).to_string_lossy();
+    if why.contains("locked by another process") {
+        return format!(
+            "\u{201c}{name}\u{201d} is still open in another Session, or that one is still closing. Open it again in a moment."
+        );
+    }
+    let why = why
+        .strip_prefix(&*path.to_string_lossy())
+        .map_or(why, |rest| rest.trim_start_matches([',', ':', ' ']));
+    format!("\u{201c}{name}\u{201d} couldn't be opened: {why}")
+}
+
 /// Open `path`: a session folder (made if it isn't there), or a file the
 /// engine imports; a song old Studio saved, imported into `import_to` when
 /// it's given, and refused (the import offered) when it isn't.
@@ -2257,6 +2279,20 @@ fn until_next_tick(now: f64, hz: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Started by a click on a song's file, the window is the only place that
+    /// can say why it didn't open.
+    #[test]
+    fn a_song_that_does_not_open_is_named_with_the_reason() {
+        let song = Path::new("/songs/Shore/Mix/Shore.session");
+        assert_eq!(
+            not_opened_text(song, "/songs/Shore/Mix/Shore.session, line 9, column 8: it isn't Styx"),
+            "\u{201c}Shore\u{201d} couldn't be opened: line 9, column 8: it isn't Styx"
+        );
+        let taken = "/songs/Shore/Mix/.session-history: the history file: Locking error: File is locked by another process";
+        let said = not_opened_text(song, taken);
+        assert!(said.starts_with("\u{201c}Shore\u{201d} is still open in another Session"), "{said}");
+    }
 
     #[test]
     fn a_headless_window_has_a_document_before_it_draws() {

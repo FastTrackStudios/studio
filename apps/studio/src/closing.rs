@@ -156,6 +156,40 @@ fn leave(mut prompt: Signal<Option<Prompt>>) {
 }
 
 fn save(parent: &Path, original: &Path, state: &ProjectState) -> io::Result<PathBuf> {
+    let name = original.file_name().unwrap_or_default().to_string_lossy();
+    let dir = tempfile::Builder::new().prefix(&format!("{name} copy ")).tempdir_in(parent)?;
+    let path = save_in(dir.path(), original, state)?;
+    let _ = dir.keep();
+    std::fs::File::open(parent)?.sync_all()?;
+    Ok(path)
+}
+
+/// `state`, a version of the song in `original`, as a song of its own beside
+/// it, called `name` (numbered when that's taken).
+pub(crate) fn save_beside(original: &Path, name: &str, state: &ProjectState) -> io::Result<PathBuf> {
+    let parent = original.parent().unwrap_or(Path::new("."));
+    for number in 1.. {
+        let folder = parent.join(if number == 1 { name.to_owned() } else { format!("{name} {number}") });
+        match std::fs::create_dir(&folder) {
+            Err(why) if why.kind() == io::ErrorKind::AlreadyExists => continue,
+            made => made?,
+        }
+        let saved = save_in(&folder, original, state).and_then(|path| {
+            std::fs::File::open(parent)?.sync_all()?;
+            Ok(path)
+        });
+        if saved.is_err() {
+            // Made just now, with at most the text cut short in it.
+            let _ = std::fs::remove_file(folder.join(format!("{}.session", folder.file_name().unwrap_or_default().to_string_lossy())));
+            let _ = std::fs::remove_dir(&folder);
+        }
+        return saved;
+    }
+    unreachable!("a free name is found")
+}
+
+/// `state` written as the song in `folder`, its media where `original` has it.
+fn save_in(folder: &Path, original: &Path, state: &ProjectState) -> io::Result<PathBuf> {
     let original = std::path::absolute(original)?;
     let edits: Vec<_> = audio_item::sources_changed(state.items.all(), |source| {
         (!source.is_empty() && Path::new(source).is_relative()).then(|| original.join(source).to_string_lossy().into_owned())
@@ -165,16 +199,12 @@ fn save(parent: &Path, original: &Path, state: &ProjectState) -> io::Result<Path
     .collect();
     let copy = state.apply_all(&edits).map_err(io::Error::other)?;
     let text = session_text::to_text(&copy);
-    let name = original.file_name().unwrap_or_default().to_string_lossy();
-    let dir = tempfile::Builder::new().prefix(&format!("{name} copy ")).tempdir_in(parent)?;
-    let title = dir.path().file_name().unwrap_or_default().to_string_lossy();
-    let path = dir.path().join(format!("{title}.session"));
+    let title = folder.file_name().unwrap_or_default().to_string_lossy();
+    let path = folder.join(format!("{title}.session"));
     let mut file = std::fs::File::create_new(&path)?;
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
-    std::fs::File::open(dir.path())?.sync_all()?;
-    let _ = dir.keep();
-    std::fs::File::open(parent)?.sync_all()?;
+    std::fs::File::open(folder)?.sync_all()?;
     Ok(path)
 }
 
