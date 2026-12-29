@@ -1,6 +1,8 @@
 //! A hand on a small package, as a window sends it: the standard controls
 //! first, everything else to the face.
 
+use std::sync::Arc;
+
 use frame::embed::{Button, Modifiers, Recording};
 use frame::surface::runtime::{Key, KeyCode};
 use kurbo::Affine;
@@ -9,7 +11,7 @@ use super::small;
 use crate::PanelSurface;
 use crate::hand::{Hand, Heard, Modifier, Press};
 use crate::surface::KeyPress;
-use crate::view::Change;
+use crate::view::{self, Change};
 use effect_face::Held;
 
 const NONE: Modifiers = Modifiers {
@@ -429,4 +431,30 @@ fn the_wheel_turns_a_knob_and_finer_with_shift() {
     };
     let (coarse, fine) = (turned("wheel", NONE), turned("wheel-fine", SHIFT));
     assert!(coarse > 0.0 && fine > 0.0 && fine < coarse / 2.0, "{coarse} {fine}");
+}
+
+#[test]
+fn a_file_is_asked_for_as_the_button_comes_up() {
+    let library = super::library();
+    let package = view::shown(&library, "amp-sim", None).expect("the amp's Pro");
+    let mut panel = PanelSurface::new(Arc::clone(package));
+    panel.show(&Held::new());
+    let mut hand = Hand::default();
+    let at = super::picker_of(&panel, "amp/choose_amp");
+    let press = Press {
+        at,
+        button: Button::Left,
+        mods: NONE,
+    };
+    let asked = |heard: Heard| heard.changes;
+    assert_eq!(asked(hand.press(&mut panel, press, 0.0)), []);
+    let picks = [Change::Pick("amp/choose_amp".into())];
+    assert_eq!(asked(hand.release(&mut panel, at, Button::Left, 20.0)), picks);
+    assert_eq!(asked(hand.release(&mut panel, at, Button::Left, 40.0)), [], "once");
+    // A press the system took away, or whose panel went, asks for nothing.
+    let _ = hand.press(&mut panel, press, 1000.0);
+    assert_eq!(asked(hand.cancel(&mut panel, 1020.0)), []);
+    assert_eq!(asked(hand.release(&mut panel, at, Button::Left, 1040.0)), []);
+    let _ = hand.press(&mut panel, press, 2000.0);
+    assert_eq!(asked(hand.close(&mut panel, 2020.0)), []);
 }

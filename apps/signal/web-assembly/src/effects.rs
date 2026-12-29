@@ -104,7 +104,7 @@ impl Assets {
 fn files_of(block: &Block) -> Vec<String> {
     let mut paths: Vec<String> = block.asset.iter().map(|asset| asset.path.clone()).collect();
     match &block.kind {
-        signal::BlockKind::Signal(kind) if kind == "nam" => paths.extend(block.state.clone()),
+        signal::BlockKind::Signal(kind) if kind == "nam" => paths.extend(block.state.clone().filter(|path| !path.is_empty())),
         signal::BlockKind::Signal(kind) if kind == "bass-channel" => {
             if let Ok(files) = bass_channel_engine::paths(block.state.as_deref()) {
                 paths.extend(files.into_iter().flatten());
@@ -116,7 +116,7 @@ fn files_of(block: &Block) -> Vec<String> {
                 .as_deref()
                 .and_then(|text| serde_json::from_str::<amp_sim::Rig>(text).ok())
             {
-                paths.push(rig.amp);
+                paths.extend(Some(rig.amp).filter(|path| !path.is_empty()));
                 paths.extend(rig.cab);
             }
         }
@@ -222,9 +222,15 @@ pub fn by_its_processor(block: &Block) -> bool {
         && block.fallback.is_none()
         && block.analysis.is_none();
     let contract = parameters_of(block);
+    let id = block.kind.processor();
+    let in_a_chain = signal_dsp::blocks::parameter_ids(&id.id, None).is_some();
+    // Only Signal's chain makes it (a cabinet), with a file or without.
+    if contract.is_none() && in_a_chain && id.format == plugin_host::Format::BuiltIn && !BLOCKS.contains(&id.id.as_str()) {
+        return false;
+    }
     // Signal's chain has no such block: a name its contract hasn't is left
     // out, and it plays with the rest of its values.
-    let only_here = contract.is_some() && signal_dsp::blocks::parameter_ids(&block.kind.processor().id, None).is_none();
+    let only_here = contract.is_some() && !in_a_chain;
     let contract: &[parameters::Parameter] = contract.as_deref().unwrap_or(&[]);
     plain && block.params.keys().all(|key| only_here || place(contract, key, 0.0).is_some())
 }
@@ -349,26 +355,34 @@ fn built_in(name: &str, block: &Block, assets: &Assets, making: Making) -> Resul
         "bass-enhancer" => made!(bass_enhancer_engine::BassEnhancer::new(rate)),
         "drum-trigger" => made!(drum_trigger_engine::Trigger::new(rate, max_frames), collect),
         "nam" => {
-            let capture = block.state.as_deref().ok_or("its state names no capture")?;
             let (controller, processor) = nam_engine::NeuralAmp::new(rate, max_frames);
-            controller.load_bytes(&file(capture)?, capture).map_err(|why| why.to_string())?;
+            // None chosen yet: its sound goes through it.
+            if let Some(capture) = block.state.as_deref().filter(|path| !path.is_empty()) {
+                controller.load_bytes(&file(capture)?, capture).map_err(|why| why.to_string())?;
+            }
             made!((controller, processor), collect)
         }
         "amp-sim" => {
-            let text = block.state.as_deref().ok_or("its state names no rig")?;
-            let rig: amp_sim::Rig = serde_json::from_str(text).map_err(|why| why.to_string())?;
-            let (amp, cab) = (rig.amp, rig.cab);
-            let amp_bytes = file(&amp)?;
-            let cab_bytes = cab.as_deref().map(file).transpose()?;
-            let models = amp_sim_engine::Models::from_bytes(
-                (&amp_bytes, &amp),
-                cab.as_deref().zip(cab_bytes.as_deref()).map(|(name, bytes)| (bytes, name)),
-                rate,
-                max_frames,
-            )
-            .map_err(|why| why.to_string())?;
+            let rig: Option<amp_sim::Rig> = block
+                .state
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()
+                .map_err(|why| why.to_string())?;
             let (controller, processor) = amp_sim_engine::AmpSim::new(rate, max_frames);
-            controller.play(models).map_err(|why| why.to_string())?;
+            // No amp chosen yet: its sound goes through it.
+            if let Some(amp_sim::Rig { amp, cab }) = rig.filter(|rig| !rig.amp.is_empty()) {
+                let amp_bytes = file(&amp)?;
+                let cab_bytes = cab.as_deref().map(file).transpose()?;
+                let models = amp_sim_engine::Models::from_bytes(
+                    (&amp_bytes, &amp),
+                    cab.as_deref().zip(cab_bytes.as_deref()).map(|(name, bytes)| (bytes, name)),
+                    rate,
+                    max_frames,
+                )
+                .map_err(|why| why.to_string())?;
+                controller.play(models).map_err(|why| why.to_string())?;
+            }
             made!((controller, processor), collect)
         }
         "synth" => {
