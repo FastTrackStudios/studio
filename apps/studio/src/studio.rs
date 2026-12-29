@@ -250,7 +250,11 @@ impl Apart {
     /// What tells the engine it's no longer wanted.
     fn stop(&self) -> Stop {
         let (long, open, song) = (self.long.clone(), self.open.clone(), self.song);
-        Stop::when(move || long.as_ref().is_some_and(|long| long.stopped()) || open.load(Ordering::Acquire) != song)
+        let stop = Stop::when(move || long.as_ref().is_some_and(|long| long.stopped()) || open.load(Ordering::Acquire) != song);
+        match self.long.clone() {
+            Some(long) => stop.telling(move |job| long.begins(job)),
+            None => stop,
+        }
     }
 
     pub(crate) fn stopped(&self) -> bool {
@@ -615,6 +619,7 @@ impl Recording for studio_engine::Engine {
     }
 
     fn analyse_comps(&self, project: ProjectState, analysis: &actions::CompAnalysisRequest, stop: &Stop) -> Result<Value, Refusal> {
+        self.listens_here(&Action::CompAnalysis(analysis.clone()))?;
         studio_engine::Engine::analyse_comps(self, project, analysis, stop)
     }
 
@@ -1795,6 +1800,9 @@ impl Studio {
             None => {
                 if self.dragging.is_none() && self.shared.version() != before {
                     self.made(crate::steps::By::of(self.source.get()));
+                    if let Some(called) = self.called.take() {
+                        self.steps.last_is_called(called);
+                    }
                 }
                 self.host.announce_since(before);
             }
@@ -1807,9 +1815,6 @@ impl Studio {
     fn made(&mut self, by: crate::steps::By) {
         let way = std::mem::take(&mut self.way);
         self.steps.made(by, way, self.clock);
-        if let Some(called) = self.called.take() {
-            self.steps.last_is_called(called);
-        }
     }
 
     /// The steps made since the song was last read, described by what they

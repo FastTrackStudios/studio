@@ -131,15 +131,20 @@ impl<'a> Work<'a> {
 
     /// One stage done; refused when the job was asked to stop.
     fn step(&mut self) -> Result<(), RequestError> {
-        let (Some(jobs), Some(id)) = (self.jobs, self.id) else {
-            return Ok(());
-        };
-        if jobs.is_cancelled(id) {
-            return Err(RequestError::Cancelled);
+        self.goes_on()?;
+        if let (Some(jobs), Some(id)) = (self.jobs, self.id) {
+            self.done += 1;
+            let _ = jobs.progress(id, self.done, self.total);
         }
-        self.done += 1;
-        let _ = jobs.progress(id, self.done, self.total);
         Ok(())
+    }
+
+    /// Refused when the job was asked to stop.
+    fn goes_on(&self) -> Result<(), RequestError> {
+        match (self.jobs, self.id) {
+            (Some(jobs), Some(id)) if jobs.is_cancelled(id) => Err(RequestError::Cancelled),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -305,7 +310,8 @@ impl EditingEngine {
                     .iter()
                     .any(|(part, track)| mic.track == *track && part.from < span.to && span.from < part.to)
             });
-            match detect::detect(&self.media, &song, &group, Some(span), &classes, &editing::DetectPatch::default()) {
+            let patch = editing::DetectPatch::default();
+            match detect::detect(&self.media, &song, &group, Some(span), &classes, &patch, || Ok(())) {
                 Ok((found, notes)) => {
                     let found = editing_only(vec![found]);
                     song = song.after(&found)?;
@@ -326,9 +332,12 @@ impl EditingEngine {
         span: Option<Span>,
         classes: &[ClassLabel],
         patch: &editing::DetectPatch,
+        work: &mut Work<'_>,
     ) -> Result<EditOutcome, RequestError> {
         let song = comps::as_cut(song, group);
-        let (found, unheard) = detect::detect(&self.media, &song, song.group(group.id)?, span, classes, patch)?;
+        work.total += group.tracks.len() as u64;
+        let next = || work.step();
+        let (found, unheard) = detect::detect(&self.media, &song, song.group(group.id)?, span, classes, patch, next)?;
         let count = if let EditingAction::ReplaceFound { events, .. } = &found {
             events.len()
         } else {
@@ -471,7 +480,7 @@ impl EditingEngine {
             EditRequest::Detect {
                 span, classes, settings, ..
             } => {
-                let found = self.detect(song, &group, *span, classes, settings)?;
+                let found = self.detect(song, &group, *span, classes, settings, work)?;
                 work.step()?;
                 found
             }
@@ -1095,20 +1104,21 @@ fn level(
     Ok(outcome)
 }
 
-impl Editor for EditingEngine {
-    fn edit(&self, song: Song, request: EditRequest) -> Result<EditOutcome, RequestError> {
+impl EditingEngine {
+    /// [`Editor::edit`], shown as `called` while it's worked out.
+    fn edit_called(&self, called: String, song: &Song, request: &EditRequest) -> Result<EditOutcome, RequestError> {
         request.check(&song.editing)?;
         let every = matches!(request, EditRequest::Detect { all_takes: true, .. });
-        let mut work = Work::start(self.jobs.as_ref(), label(&song, &request), if every { 0 } else { 2 });
+        let mut work = Work::start(self.jobs.as_ref(), called, if every { 0 } else { 2 });
         if !every {
             work.step()?;
         } else {
             work.total = 2;
         }
-        let Some((mut outcome, song)) = self.with_takes_in(&song, &request)? else {
-            return self.work(&song, &request, &mut work);
+        let Some((mut outcome, song)) = self.with_takes_in(song, request)? else {
+            return self.work(song, request, &mut work);
         };
-        let done = self.work(&song, &request, &mut work)?;
+        let done = self.work(&song, request, &mut work)?;
         outcome.comping.extend(done.comping);
         outcome.items.extend(done.items);
         outcome.editing.extend(done.editing);
@@ -1116,6 +1126,13 @@ impl Editor for EditingEngine {
         outcome.report = done.report;
         outcome.report.notes.splice(0..0, notes);
         Ok(outcome)
+    }
+}
+
+impl Editor for EditingEngine {
+    fn edit(&self, song: Song, request: EditRequest) -> Result<EditOutcome, RequestError> {
+        let called = label(&song, &request);
+        self.edit_called(called, &song, &request)
     }
 
     fn read(&self, song: Song, query: EditQuery) -> Result<EditAnswer, RequestError> {
@@ -1201,7 +1218,9 @@ impl Editor for EditingEngine {
                     song
                 };
                 let song = self.with_takes_in(&song, &request)?.map_or(song, |(_, song)| song);
-                let outcome = self.edit(song.clone(), (*request).clone())?;
+                // Nothing is made of it: it isn't to read as if it were.
+                let called = format!("Preview of {}", label(&song, &request));
+                let outcome = self.edit_called(called, &song, &request)?;
                 let group = song.group(request.group()).cloned()?;
                 let (place, patch) = judge::terms(&request);
                 let settings = group.settings.with(&patch);

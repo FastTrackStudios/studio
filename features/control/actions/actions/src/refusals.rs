@@ -300,7 +300,7 @@ reasons! {
     }
     gain_staging::Refused {
         NotFound: NoSuchTrack;
-        Refused: NoTracks EmptySpan NoSuchLevel Silent;
+        Refused: NoTracks EmptySpan NoSuchLevel Silent Stopped;
         Failed: NotMeasured;
     }
     timebase::TimebaseError {

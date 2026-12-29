@@ -824,6 +824,7 @@ impl Refusal {
             Refusal::Edit(editing::RequestError::Cancelled)
                 | Refusal::Arrange(item_editing::ArrangeError::Stopped)
                 | Refusal::Listen(render::ListenError::Cancelled)
+                | Refusal::GainStaging(gain_staging::Refused::Stopped)
         )
     }
 }

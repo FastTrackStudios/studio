@@ -235,6 +235,8 @@ fn a_best_comp_says_how_far_it_is_and_stops_between_two_takes() {
     };
     let stood = Some(("Best comp, Bass".to_owned(), 4, 6));
     assert_eq!(stops_at(4), (Err(editing::RequestError::Cancelled), stood));
+    let (stopped, _) = stops_at(6);
+    assert_eq!(stopped, Err(editing::RequestError::Cancelled), "the last of them too");
     assert_eq!(stops_at(7), (Ok(()), None), "never more than there are");
 }
 

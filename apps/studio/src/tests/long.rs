@@ -38,7 +38,7 @@ struct Slow {
 
 impl Slow {
     fn listen(&self, stop: &Stop) -> Result<(), Refusal> {
-        let jobs = &self.engine.jobs;
+        let jobs = stop.among(&self.engine.jobs);
         let job = jobs.start(LISTENING.into(), 100, true);
         let _ = jobs.progress(job, 35, 100);
         // Begun once the one before it has stopped: it would take the go
@@ -418,6 +418,30 @@ fn it_is_shown_and_stopped_from_the_bottom_line_or_with_escape() {
         assert!(!song.window.html().contains("stop-job"));
         assert_eq!((comps(&song.song()), song.refused()), ((1, vec![]), None));
     }
+}
+
+/// Escape stops what the line shows, and only one of these: an export, or a
+/// comp behind it, goes on.
+#[test]
+fn escape_stops_what_the_line_shows_and_never_an_export() {
+    let mut song = Song::open();
+    let escape = |song: &mut Song| {
+        let key = crate::keys::chord("Escape", false, false, false, false).expect("a key");
+        song.window.does(|screen| screen.key(key, false, false));
+        song.frame();
+    };
+    song.best_comp();
+    let export = song.room.engine.jobs.start("Exporting River".into(), 100, true);
+    song.bottom_line();
+    assert!(song.window.html().contains("Exporting River"));
+    escape(&mut song);
+    assert!(song.room.engine.jobs.list().iter().all(|job| !job.cancelled), "neither");
+
+    song.room.engine.jobs.finish(export);
+    song.bottom_line();
+    escape(&mut song);
+    song.until("over", |song| song.room.engine.jobs.list().is_empty());
+    assert_eq!((comps(&song.song()), song.refused()), ((1, vec![]), None));
 }
 
 /// Items that are listened to are cut by the engine's thread, not by the

@@ -138,10 +138,10 @@ impl Engine {
             exact: false,
             bands: Default::default(),
         };
-        let heard = self
-            .levels
-            .get(&listen)
-            .map_err(|why| Refused::NotMeasured { why: why.to_string() })?;
+        let heard = self.levels.get(&listen).map_err(|why| match why {
+            render::ListenError::Cancelled => Refused::Stopped,
+            why => Refused::NotMeasured { why: why.to_string() },
+        })?;
         let heard: Vec<Heard> = listen
             .points
             .iter()

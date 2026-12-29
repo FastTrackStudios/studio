@@ -1,7 +1,7 @@
 //! Which rows "Hits" and "Best comp" are of use on, and where they're asked
 //! for in the row's menu instead.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use edit_classes_dsp::kit::hit_folders;
 use project::{ProjectState, lanes::Owner};
@@ -16,16 +16,20 @@ pub struct RowTools {
     takes: BTreeSet<TrackId>,
     /// Folders of several parts with takes: not a whole band's.
     parts: BTreeSet<TrackId>,
+    /// The folders around a drum folder: a whole band's.
+    bands: BTreeSet<TrackId>,
 }
+
+/// Tracks count as recorded at once when half their recordings begin and end
+/// together, to this many seconds.
+const AT_ONCE: f64 = 0.05;
 
 impl RowTools {
     #[must_use]
     pub fn of(project: &ProjectState) -> RowTools {
         let tracks = &project.tracks;
-        let above = |track: TrackId| {
-            let parent = move |id: TrackId| tracks.get(id)?.parent;
-            std::iter::successors(parent(track), move |id| parent(*id)).take(tracks.all().len())
-        };
+        let parent = |id: TrackId| tracks.get(id)?.parent;
+        let above = |track: TrackId| std::iter::successors(parent(track), move |id| parent(*id)).take(tracks.all().len());
         // The lane a kit is cut on is no take.
         let groups = project.editing.groups();
         let cut: BTreeSet<TrackId> = groups
@@ -47,11 +51,29 @@ impl RowTools {
             deeper.extend(above(track.id).skip(1));
         }
         let folders: BTreeSet<TrackId> = right_in.union(&deeper).copied().collect();
-        let of_one_part = |folder: &TrackId| kits.contains(folder) || !deeper.contains(folder);
+        // Microphones on one player are recorded at once; a guitar and a
+        // voice side by side in a folder, each in its own time.
+        let mut spans: BTreeMap<TrackId, BTreeSet<(i64, i64)>> = own.iter().map(|track| (*track, BTreeSet::new())).collect();
+        let slot = |at: f64| (at / AT_ONCE).round() as i64;
+        for item in project.items.all() {
+            if let Some(spans) = spans.get_mut(&item.track) {
+                spans.insert((slot(item.position), slot(item.end())));
+            }
+        }
+        let at_once = |folder: &TrackId| {
+            let mut inside = own
+                .iter()
+                .filter(|track| parent(**track) == Some(*folder))
+                .map(|track| &spans[track]);
+            let Some(first) = inside.next() else { return true };
+            inside.all(|other| 2 * first.intersection(other).count() >= first.len().min(other.len()))
+        };
+        let of_one_part = |folder: &TrackId| kits.contains(folder) || !deeper.contains(folder) && at_once(folder);
         let (one, several): (BTreeSet<_>, BTreeSet<_>) = folders.into_iter().partition(of_one_part);
         RowTools {
             takes: own.into_iter().chain(one).collect(),
             parts: several.difference(&bands).copied().collect(),
+            bands,
             kits,
         }
     }
@@ -60,6 +82,13 @@ impl RowTools {
     #[must_use]
     pub fn finds_hits(&self, track: TrackId) -> bool {
         self.kits.contains(&track)
+    }
+
+    /// Whether `track` is the folder around a whole band, with its drums in
+    /// it: its hits would be the band's.
+    #[must_use]
+    pub fn is_a_band(&self, track: TrackId) -> bool {
+        self.bands.contains(&track)
     }
 
     /// Whether there's more than one take of `track` to choose from: its own,
@@ -141,5 +170,25 @@ mod tests {
         assert_eq!(rows(|track| tools.has_takes(track)), on_the_row);
         // In the menu besides: several singers' folder, never the band's.
         assert_eq!(rows(|track| tools.can_comp(track) && !tools.has_takes(track)), ["Vocals"]);
+        assert_eq!(rows(|track| tools.is_a_band(track)), ["Band"]);
+    }
+
+    /// Two tracks right in a folder: microphones on one player, or two
+    /// players recorded one after the other.
+    #[test]
+    fn a_folder_of_players_recorded_apart_is_not_one_part() {
+        let item = |id: u64, track: u64, at: f64| {
+            let item = item::Item::new(item::ItemId(id), TrackId(track), "audio", at, 4.);
+            ProjectAction::from(item::ItemAction::AddItem { item })
+        };
+        let takes = [take(5, 1), take(5, 2), take(6, 1), take(6, 2)];
+        let bass = |other: [f64; 2]| {
+            let items = [item(1, 5, 0.), item(2, 5, 8.), item(3, 6, other[0]), item(4, 6, other[1])];
+            let song = band().apply_all(&takes).unwrap().apply_all(&items).unwrap();
+            let tools = RowTools::of(&song);
+            (tools.has_takes(TrackId(4)), tools.can_comp(TrackId(4)))
+        };
+        assert_eq!(bass([0.01, 8.01]), (true, true), "at once");
+        assert_eq!(bass([2., 11.]), (false, true), "in the menu");
     }
 }

@@ -796,13 +796,13 @@ impl EditingEngine {
             CompAnalysisAction::RankTakes { stretches } => {
                 let takes = Takes::of(song, &members);
                 let mut work = work("Comparing takes", &takes, stretches.len());
+                let stretches = stretches
+                    .iter()
+                    .map(|s| self.ranking(song, (&members, &takes), holds, *s, &mut work))
+                    .collect::<Result<_, _>>()?;
+                work.goes_on()?;
                 Ok(CompAnalysis {
-                    answer: CompAnalysisAnswer::Ranking {
-                        stretches: stretches
-                            .iter()
-                            .map(|s| self.ranking(song, (&members, &takes), holds, *s, &mut work))
-                            .collect::<Result<_, _>>()?,
-                    },
+                    answer: CompAnalysisAnswer::Ranking { stretches },
                     actions: Vec::new(),
                 })
             }
@@ -845,6 +845,8 @@ impl EditingEngine {
                         ));
                     }
                 }
+                // Asked to stop while the last of them was heard.
+                work.goes_on()?;
                 attacks.sort_by(f64::total_cmp);
                 // Seams where two picks meet, moved clear of every take's hits.
                 let spans: Vec<(f64, f64)> = picks.iter().map(|(s, ..)| (s.start, s.end)).collect();

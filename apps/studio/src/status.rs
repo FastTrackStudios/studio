@@ -55,6 +55,11 @@ const DROPOUTS_ROOM: u16 = 86;
 const SAVED_ROOM: u16 = 52;
 
 impl Status {
+    /// The work the bar shows, when it can be stopped.
+    pub(crate) fn stoppable(&self) -> Option<Job> {
+        stoppable(&self.jobs.peek()).cloned()
+    }
+
     /// The device as a test has it: its load, its dropouts, and the drive's
     /// time left (told while a track is armed).
     #[cfg(test)]
@@ -368,14 +373,14 @@ fn Activity(quiet: bool) -> Element {
     if quiet && text.is_empty() {
         return rsx! { Ready {} };
     }
-    let stop = stoppable(&jobs).map(|job| (job.id, format!("Stop {}", job.label)));
+    let stop = stoppable(&jobs).map(|job| (job.clone(), format!("Stop {}", job.label)));
     let stopping = screen.clone();
     rsx! {
         div { style:"flex:1;min-width:0;display:flex;align-items:center;",
             span { style:"min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;", "{text}" }
-            if let Some((id, stops)) = stop {
+            if let Some((job, stops)) = stop {
                 div {
-                    key: "{id.0}",
+                    key: "{job.id.0}",
                     "data-testid": "stop-job",
                     role: "button",
                     title: "{stops}",
@@ -383,7 +388,9 @@ fn Activity(quiet: bool) -> Element {
                     style: "flex:none;width:32px;height:22px;line-height:22px;text-align:center;font-size:15px;cursor:pointer;",
                     onclick: move |event| {
                         event.stop_propagation();
-                        stopping.run_action(actions::Action::Jobs(jobs::JobsAction::CancelJob { id }));
+                        if !stopping.stop_job(&job) {
+                            stopping.run_action(jobs::JobsAction::CancelJob { id: job.id }.into());
+                        }
                     },
                     "×"
                 }
