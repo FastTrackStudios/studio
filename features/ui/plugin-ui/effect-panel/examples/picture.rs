@@ -29,6 +29,11 @@ fn main() {
         }
     }
     panel.show(&held);
+    // The files it holds: `ASSET=<path>`, `STATE=<json>`.
+    panel.show_files(&effect_face::Files {
+        asset: std::env::var("ASSET").ok(),
+        state: std::env::var("STATE").ok(),
+    });
     if let Ok(text) = std::env::var("HOST") {
         let (track, preset) = text.split_once('|').unwrap();
         panel.show_host(Some(&effect_panel::HostBar {
@@ -37,11 +42,12 @@ fn main() {
             on_b: false,
         }));
     }
-    // A chord's harmonics over a falling floor, as fine as the EQ's feed.
-    let spectrum = |lift: f64| {
+    // A chord's harmonics over a falling floor, as fine as the EQ's feed,
+    // `by` semitones higher.
+    let shifted = |lift: f64, by: f64| {
         (0..480)
             .map(|i| {
-                let hz = 20.0 * 1000f64.powf(i as f64 / 479.0);
+                let hz = 20.0 * 1000f64.powf(i as f64 / 479.0) * (-by / 12.0).exp2();
                 let floor = -46.0 - 9.0 * (hz / 200.0).log2().max(0.0) - 10.0 * (90.0 / hz).log2().max(0.0)
                     + (i as f64 * 1.7).sin() * 1.6
                     + (i as f64 * 0.61).sin() * 2.2;
@@ -55,6 +61,7 @@ fn main() {
             })
             .collect::<Vec<f64>>()
     };
+    let spectrum = |lift: f64| shifted(lift, 0.0);
     // A groove, as the compressor traces it: a hit every half beat over a
     // sung line, 6 dB taken from what is over the threshold. What another
     // effect does to its own sound, by the folder its package is in.
@@ -104,6 +111,40 @@ fn main() {
                 (level, -(level + 24.0).max(0.0) * 0.55)
             }
         }
+    };
+    // What one that changes a sound's colour or pitch makes of the chord, and
+    // the harmonics of a low bass note.
+    let made: Vec<f64> = match effect.to_str() {
+        Some("pitch") => shifted(-3.0, kept("semitones", 0.0) + kept("cents", 0.0) / 100.0),
+        Some("unison") => {
+            let sides = [-0.3, 0.3].map(|by| shifted(2.0, by * kept("detune", 12.0) / 12.0));
+            sides[0].iter().zip(&sides[1]).map(|(a, b)| a.max(*b)).collect()
+        }
+        Some("amp-sim" | "nam") => spectrum(16.0)
+            .iter()
+            .enumerate()
+            .map(|(i, db)| {
+                let hz = 20.0 * 1000f64.powf(i as f64 / 479.0);
+                db + 5.0 - 10.0 * (1.0 + (hz / 5200.0).powi(8)).log10() - 10.0 * (1.0 + (75.0 / hz).powi(4)).log10()
+            })
+            .collect(),
+        _ => spectrum(6.0),
+    };
+    let low = |harmonics: std::ops::Range<i32>, by: f64| {
+        (0..480)
+            .map(|i| {
+                let hz = 20.0 * 1000f64.powf(f64::from(i) / 479.0);
+                let of = |h: i32| by - 7.0 * f64::from(h).log2() - ((hz / (55.0 * f64::from(h))).log2() * 16.0).powi(2);
+                harmonics.clone().map(of).fold(-78.0 + 3.0 * (f64::from(i) * 0.7).sin(), f64::max)
+            })
+            .collect::<Vec<f64>>()
+    };
+    let bass = effect == "bass-enhancer";
+    // A sung line that comes in under its notes, and is brought to them.
+    let sung = |i: usize| {
+        let s = i as f64 / 240.0 * 5.0;
+        let into = (s + 0.4).rem_euclid(1.3);
+        -46.0 * (-into / 0.16).exp() + 17.0 * (s * 33.0).sin() * (into - 0.35).clamp(0.0, 0.6) - 9.0
     };
     let of = |f: fn((f64, f64)) -> f64| (0..480).map(|i| f(point(i))).collect::<Vec<f64>>();
     let beats: Vec<f64> = (0..480)
@@ -182,8 +223,22 @@ fn main() {
                 panel.feed("wet", &[-15.0, -17.0], now);
                 panel.feed("spectrum_wet", &wet, now);
             }
-            panel.feed("spectrum", &spectrum(6.0), now);
-            panel.feed("spectrum_input", &spectrum(0.0), now);
+            panel.feed("spectrum", &made, now);
+            panel.feed("spectrum_input", &if bass { low(1..4, -12.0) } else { spectrum(0.0) }, now);
+            if bass {
+                panel.feed("spectrum_wet", &low(2..9, -14.0), now);
+            }
+            if effect == "pitch-correction" {
+                let line: Vec<f64> = (0..240).map(sung).collect();
+                let played: Vec<f64> = line.iter().map(|cents| cents * 0.16).collect();
+                panel.feed("pitch_sung", &line, now);
+                panel.feed("pitch_played", &played, now);
+                panel.feed("note_aimed", &[57.0], now);
+                panel.feed("pitch_pull", &[-line[239].round()], now);
+                for (key, lit) in [0.4, 0.0, 0.4, 0.0, 0.4, 0.4, 0.0, 0.4, 0.0, 1.0, 0.0, 0.4].iter().enumerate() {
+                    panel.feed(&format!("pitch_key_{key}"), &[*lit], now);
+                }
+            }
             panel.feed("output", &[-12.0, -13.5], now);
             panel.feed("input_trace", &of(|p| p.0), now);
             panel.feed("output_trace", &of(|p| p.0 + p.1), now);
