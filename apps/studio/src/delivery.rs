@@ -100,8 +100,12 @@ pub fn Masters(
             status.set("Type the album's name".into());
             return;
         }
-        let (Ok(track), Ok(ceiling)) = (if sequence() { Ok(0) } else { number.parse() }, limit.parse()) else {
-            status.set("Check number and ceiling".into());
+        let Ok(track) = (if sequence() { Ok(0) } else { number.trim().parse() }) else {
+            status.set("Track number: 1 or higher".into());
+            return;
+        };
+        let Ok(ceiling) = limit.trim().parse() else {
+            status.set("Ceiling: a number of dB, −20 to 0".into());
             return;
         };
         let ceiling = if sequence() && !custom() {
