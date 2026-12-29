@@ -166,7 +166,7 @@ pub(super) fn Came(shown: Signal<Option<Shown>>) -> Element {
     rsx! {
         div {
             "data-testid": "device-came",
-            style: "position:absolute; bottom:30px; right:12px; width:380px; z-index:68; display:flex; flex-direction:column; gap:8px; \
+            style: "position:absolute; bottom:30px; left:12px; width:380px; z-index:68; display:flex; flex-direction:column; gap:8px; \
                     padding:12px 14px; border-radius:8px; background:{chrome.surface_raised.css()}; color:{chrome.text.css()}; \
                     border:1px solid {chrome.border.css()}; font-size:13px; white-space:normal;",
             onclick: move |e| e.stop_propagation(),
