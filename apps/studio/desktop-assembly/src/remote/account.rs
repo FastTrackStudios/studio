@@ -450,7 +450,9 @@ impl Remote {
         self.read_anew(&mut now);
         let before = now.machines.clone();
         change(&mut now.machines);
-        if let Some(account) = self.0.account.get() {
+        if !now.unreadable
+            && let Some(account) = self.0.account.get()
+        {
             let mut talk = account.talk();
             let lately = talk.kept.is_some_and(|at| at.elapsed() < KEPT_EVERY);
             if !(lately && same_but_for_time(&before, &now.machines)) {

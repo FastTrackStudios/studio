@@ -37,7 +37,8 @@ fn what_one_program_here_changes_the_other_goes_by_and_never_undoes() {
     answers.look_again_on_the_disk();
     assert!(!answers.status().on);
     // Its own words are no news to it.
-    assert!(!answers.read_anew(&mut answers.now()));
+    answers.read_anew(&mut answers.now());
+    assert!(!answers.now().reconcile);
 }
 
 #[test]
@@ -50,6 +51,8 @@ fn a_list_that_cant_be_read_any_more_changes_nobody_and_is_said() {
     answers.look_again_on_the_disk();
     assert!(lets_in(&answers, "phone"));
     assert!(answers.status().problem.is_some());
+    assert!(answers.keep_quiet_here(true).is_err());
+    assert_eq!(std::fs::read(folder.path().join(MACHINES)).unwrap(), b"{");
 }
 
 #[test]

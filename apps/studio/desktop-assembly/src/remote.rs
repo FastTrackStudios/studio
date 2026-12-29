@@ -71,6 +71,9 @@ struct Now {
     machines: Machines,
     /// The file they're kept in, as it was last read or written here.
     file: Option<Stamp>,
+    /// A writer may see another program's change before the next poll.
+    reconcile: bool,
+    unreadable: bool,
     /// Another program on this computer answers by its key.
     waits: bool,
     offer: Option<Arc<Offer>>,
@@ -164,6 +167,7 @@ impl Remote {
             now: Mutex::new(Now {
                 machines,
                 file,
+                unreadable: problem.is_some(),
                 problem,
                 ..Now::default()
             }),
@@ -327,34 +331,42 @@ impl Remote {
         let mut now = self.now();
         let _alone = alone(&self.0.folder);
         self.read_anew(&mut now);
+        if now.unreadable {
+            return Err("the list of paired computers can't be read".into());
+        }
         let mut machines = now.machines.clone();
         change(&mut machines);
         now.file =
             write(&self.0.folder.join(MACHINES), &machines).map_err(|why| format!("the paired computers couldn't be kept: {why}"))?;
         now.machines = machines;
+        now.send_away();
         now.problem = None;
         Ok(())
     }
 
     /// What another program on this computer has written of the machines since
-    /// they were read here. Whether it had.
-    fn read_anew(&self, now: &mut Now) -> bool {
+    /// they were read here.
+    fn read_anew(&self, now: &mut Now) {
         let file = self.0.folder.join(MACHINES);
         // Looked at first: one written in between is read again.
         let stamp = Stamp::of(&file);
-        if stamp == now.file {
-            return false;
+        if !now.unreadable && stamp == now.file {
+            return;
         }
         now.file = stamp;
         match read(&file) {
             Ok(mut machines) => {
                 machines.heard_already(&now.machines);
                 now.machines = machines;
-                true
+                now.reconcile = true;
+                if now.unreadable {
+                    now.unreadable = false;
+                    now.problem = None;
+                }
             }
             Err(why) => {
                 now.problem = Some(format!("the list of paired computers can't be read: {why}"));
-                false
+                now.unreadable = true;
             }
         }
     }
@@ -366,7 +378,8 @@ impl Remote {
     pub fn look_again_on_the_disk(&self) {
         let (on, answers) = {
             let mut now = self.now();
-            if !self.read_anew(&mut now) {
+            self.read_anew(&mut now);
+            if !std::mem::take(&mut now.reconcile) {
                 return;
             }
             now.send_away();

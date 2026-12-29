@@ -154,6 +154,8 @@ fn signed_in_or_out_in_one_program_here_is_so_in_the_other() {
     answers.on_account(server).unwrap();
     assert!(answers.account().unwrap().talk().every_minute.is_none(), "nothing is asked before");
     hears(&window, &devices(&[ME, "phone"]));
+    // A local write sees the sign-in before the poll. It must still start the account refresh.
+    answers.keep_quiet_here(true).unwrap();
     answers.look_again_on_the_disk();
     assert_eq!(answers.now().machines.may("phone"), Rights::OWN);
     assert!(answers.account().unwrap().talk().every_minute.is_some(), "it asks from now on");
