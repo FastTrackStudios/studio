@@ -25,10 +25,15 @@ pub(crate) struct Shown {
     then: Signal<Option<sync::Version>>,
 }
 
-const SAVED_FILE: &str = "Back to the saved file";
+const SAVED_FILE: &str = "Went back to the saved file";
 const CHOSEN: &str = "Changed to your choice";
 
 impl Shown {
+    /// Whether it says the song went back, which is the last step too.
+    pub fn went_back(&self) -> bool {
+        self.gone.read().is_some()
+    }
+
     /// The engine says `said` now, of the song at `version`.
     pub fn follow(mut self, said: Option<CameBack>, version: sync::Version, playing: bool) {
         if *self.said.peek() != said {
@@ -240,9 +245,8 @@ fn keep(screen: &Screen) {
     shown.said.set(None);
 }
 
-const BUTTON: &str =
-    "flex:none;height:18px;align-self:center;padding:0 9px;border-radius:4px;font-size:12px;color:#fff;background:#2563c4;cursor:pointer;";
-const CLOSE: &str = "flex:none;width:24px;font-size:14px;color:inherit;background:transparent;cursor:pointer;";
+const BUTTON: &str = "flex:none;box-sizing:border-box;height:18px;align-self:center;padding:0 8px;border-radius:4px;font-size:12px;background:transparent;cursor:pointer;";
+const CLOSE: &str = "flex:none;width:24px;font-size:14px;background:transparent;cursor:pointer;";
 
 /// In the status line.
 #[component]
@@ -254,19 +258,26 @@ pub(crate) fn InBar() -> Element {
         "flex:none;max-width:75%;display:flex;align-items:stretch;gap:8px;padding-left:10px;font-size:12px;white-space:nowrap;color:{};",
         look.meters.warn.css()
     );
+    // Quiet: the way back, not what to do next.
+    let button_style = format!(
+        "{BUTTON}color:{};border:1px solid {};",
+        look.chrome.text.css(),
+        look.chrome.border_strong.css()
+    );
+    let close_style = format!("{CLOSE}color:{};", look.chrome.text_dim.css());
     if let Some(says) = (shown.gone)() {
         let undo = screen.clone();
         return rsx! {
             div { "data-testid":"went-back", style:"{line}",
                 span { style:"align-self:center;color:{look.chrome.text.css()};", "{says}" }
-                button { "data-testid":"went-back-undo", style:BUTTON,
+                button { "data-testid":"went-back-undo", style:"{button_style}",
                     onclick:move |_| {
                         shown.gone.set(None);
                         undo.run_action(Action::History(project::HistoryAction::Undo));
                     },
                     "Undo"
                 }
-                button { title:"Close", style:CLOSE, onclick:move |_|shown.gone.set(None), "×" }
+                button { title:"Close", style:"{close_style}", onclick:move |_|shown.gone.set(None), "×" }
             }
         };
     }
@@ -282,7 +293,7 @@ pub(crate) fn InBar() -> Element {
     rsx! {
         div { "data-testid":"came-back", style:"{line}",
             span { style:"align-self:center;overflow:hidden;text-overflow:ellipsis;", "●   {says}" }
-            button { "data-testid":"came-back-go", style:BUTTON, disabled:going,
+            button { "data-testid":"came-back-go", style:"{button_style}", disabled:going,
                 onclick:move |_| {
                     if back.is_a_question() {
                         shown.asking.set(true);
@@ -294,7 +305,7 @@ pub(crate) fn InBar() -> Element {
                 },
                 "{button}"
             }
-            button { "data-testid":"came-back-keep", title:"Keep the song as it is now", style:CLOSE, onclick:move |_|keep(&closing), "×" }
+            button { "data-testid":"came-back-keep", title:"Keep the song as it is now", style:"{close_style}", onclick:move |_|keep(&closing), "×" }
         }
     }
 }

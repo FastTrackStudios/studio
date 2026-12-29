@@ -38,7 +38,7 @@ pub(crate) use elsewhere_view::Pairing;
 use elsewhere_view::{Line, There};
 use home_machine::{
     desk::{House, News, Offered, Open, Say},
-    effects::Reading,
+    effects::{Question, Reading},
 };
 use media::{MediaId, MediaPeaks};
 use serde::Serialize;
@@ -274,8 +274,8 @@ impl Arrives for Arriving {
         self.engine.home_shows(media, peaks);
     }
 
-    fn shows_effects(&self, reading: Option<Reading>) {
-        self.engine.home_shows_effects(reading);
+    fn shows_effects(&self, number: u64, reading: Option<Reading>) {
+        self.engine.home_shows_effects(number, reading);
     }
 }
 
@@ -291,8 +291,8 @@ impl studio_engine::Away for Away {
         self.0.look_at(media);
     }
 
-    fn look_into(&self, slots: Vec<u64>) {
-        self.0.look_into(slots);
+    fn look_into(&self, question: Question) {
+        self.0.look_into(question);
     }
 }
 

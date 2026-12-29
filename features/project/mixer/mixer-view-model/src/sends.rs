@@ -328,7 +328,7 @@ pub fn send_rows(project: &ProjectState, row: &SendRow) -> Vec<Row> {
         ] {
             rows.push(Row::Sub(
                 label.into(),
-                crate::passes::envelope_rows(project, parameters::Address::new(holder, name)),
+                crate::passes::envelope_rows(project, parameters::Address::new(holder, name), None),
             ));
         }
         rows.extend([

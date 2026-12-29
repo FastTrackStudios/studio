@@ -384,7 +384,7 @@ impl Engine {
             // has no slots to list.
             PluginQuery::ListEffects { track } => {
                 let chain = state.effects.chain(effect_chains::Owner::Track(TrackId(*track)));
-                let plain = chain.and_then(|chain| Some((chain, project_graph::effects::plain(chain)?)));
+                let plain = chain.and_then(|chain| Some((chain, effect_chains::plain(chain)?)));
                 let blocks = plain
                     .iter()
                     .flat_map(|(chain, layer)| layer.blocks.iter().map(move |block| (chain, layer, block)));

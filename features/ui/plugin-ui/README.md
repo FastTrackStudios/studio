@@ -169,6 +169,57 @@ said once, in `face_library::feed_kind`.
 One control may write several parameters (a Peak Reduction that sets a
 threshold and a ratio), each through its own law.
 
+## On a phone
+
+A Pro has a second form for a phone: a **picture** that is played with the
+fingers, and under it **pages of knobs**, four across. The picture is the
+package's drawing for `place phone` (402 × 240, on the page's own dark
+ground, into which it fades: no header, no knobs); the pages are data in the manifest, drawn by
+the phone's page itself, so every effect's look and work alike. A cell names
+a control of the package: its range, its choices and what it writes are the
+control's own, so a phone and a desk turn the same thing. Only the names of
+its choices may be shorter here (`says`).
+
+It is quiet: nothing has a box, the one colour is what is lit, a cap says its
+number alone, and the unit is said while it is held.
+
+```styx
+sizes ({place phone, document phone.frame, size (402 240)})
+phone {
+    light "#ffc928"                            // the effect's one colour
+    bands ({name Band, most 6, count "comp/bands", picked "comp/band", tint {…}})  // what the picture has several of
+    pages (
+        {name Band, of Band, cells ({at "comp/mb_threshold_{n}", name Threshold} …)}  // {n}: the picked one
+        {name Main, cells ({at "comp/threshold", name Threshold} {at "comp/panmode", name "Pans are", says (Centre Sides)} …),
+         when ({at "comp/bands", is (0)})}     // there while this holds
+        {name "Key EQ", each ({name Point, most 6}), cells ({at "comp/scfreq_{n}", name Frequency} …)}
+    )
+}
+```
+
+A page of several of the same has a row of numbers over it (`each`; a second
+one is `{k}`, a step of a source), and one the picture has a view of its own
+for turns it there (`sets {at "reverb/page", to 1}`).
+
+Checked when loaded, as the rest of the package: a page naming a control the
+package hasn't got is refused. `pro-faces`' tests hold a face to more: every
+control of the effect stands on some page, and names fit their place.
+
+What a finger does, in every effect:
+
+- **The picture.** A finger anywhere takes the handle nearest to it, from where it
+  stands (nothing jumps), and what it holds is said at the picture's top,
+  name and value. Two fingers spread the picked band. A tap on empty ground
+  adds a band, where there can be one.
+- **A knob.** A slide turns it, up or to the right for more; twice
+  tapped it goes back to its default; held it opens for typing. A switch is
+  a key; a choice opens its list from below.
+
+In Rust (`effect_panel::phone`, feature `window`): `PhoneFace` is all of an
+effect, `PhonePicture` the picture alone, for a page with other controls, and
+`Knob` a knob of a thumb's size. To draw one for an effect, start at
+`pro-faces/src/eclipse_phone.rs`.
+
 ## Checked when loaded
 
 A package that can't be used is refused with every reason at once, logged

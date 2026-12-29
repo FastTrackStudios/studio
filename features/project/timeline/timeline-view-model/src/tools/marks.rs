@@ -13,6 +13,10 @@ pub enum Target {
     Point(automation::EnvelopeId, automation::PointId),
     Marker(MarkId),
     Region(MarkId),
+    /// A clip and the time pressed, on the grid.
+    Clip(item::ItemId, f64),
+    /// An empty lane and the time pressed.
+    Lane(TrackId, f64),
     /// The items selected.
     Items,
     /// A place in the song with nothing on it, seconds.

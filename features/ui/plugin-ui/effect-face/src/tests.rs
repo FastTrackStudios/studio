@@ -668,3 +668,60 @@ fn a_control_is_two_sided_when_its_range_is_even_about_its_default_or_it_says_so
     let face = la2a();
     assert!(!face.control("opto/limit").expect("the switch").bipolar);
 }
+
+/// [`LA2A`] with a picture for a phone, and `phone` under it.
+fn on_a_phone(phone: &str) -> Result<Face, Refusal> {
+    let sized = "sizes ({place phone, document phone.frame, size (402 240)})\n";
+    load(&format!("{LA2A}\n{sized}{phone}"), &schema(), "a phone")
+}
+
+#[test]
+fn a_phones_pages_name_the_packages_own_controls() {
+    let page = |cells: &str| format!("phone {{light \"#ffc928\", pages ({{name Main, cells ({cells})}})}}");
+    let face = on_a_phone(&page("{at opto/gain, mark {at 0, says Off}}")).unwrap_or_else(|why| panic!("{why}"));
+    let phone = face.manifest().phone.as_ref().expect("its pages");
+    assert_eq!(phone.pages[0].cells[0].at, "opto/gain");
+    assert_eq!(phone.marked("opto/gain", 0.0), Some("Off"));
+    assert_eq!(phone.marked("opto/gain", 1.0), None);
+    let why = |phone: &str| on_a_phone(phone).err().map(|why| why.to_string()).unwrap_or_default();
+    assert!(
+        why(&page("{at opto/loudness}")).contains("no control \"opto/loudness\""),
+        "{}",
+        why(&page("{at opto/loudness}"))
+    );
+    assert!(
+        why(&page("{at \"opto/gain_{n}\"}")).contains("no control \"opto/gain_1\""),
+        "a band's, without bands"
+    );
+    let of_none = "phone {light \"#ffc928\", pages ({name Band, of Band, cells ({at opto/gain})})}";
+    assert!(why(of_none).contains("bands it hasn't got"), "{}", why(of_none));
+    assert!(why(&page("")).contains("no controls"));
+    assert!(why("").contains("a phone has both"), "a picture without controls");
+    let says = page("{at opto/gain, says (Low High)}");
+    assert!(why(&says).contains("2 names for the choices"), "a knob has no choices");
+    assert!(why("phone {light yellow, pages ({name Main, cells ({at opto/gain})})}").contains("#rrggbb"));
+}
+
+#[test]
+fn a_bands_colour_follows_its_control() {
+    let tint = |log| phone::Tint {
+        of: "eq/b{n}_freq".into(),
+        range: vec![100.0, 10_000.0],
+        log,
+        shades: vec!["#000000".into(), "#808080".into(), "#ffffff".into()],
+    };
+    assert_eq!(tint(true).at(1_000.0), "#808080", "the middle of a frequency's travel");
+    assert_eq!(tint(false).at(10_000.0), "#ffffff");
+    assert_eq!(tint(true).at(1.0), "#000000", "below it, the first");
+}
+
+/// A knob travels as its parameter does.
+#[test]
+fn a_controls_travel_goes_there_and_back() {
+    let face = load(LA2A, &schema(), "LA-2A").unwrap_or_else(|why| panic!("{why}"));
+    for at in [0.0, 0.25, 0.5, 1.0] {
+        let value = face.at_travel("opto/gain", at).expect("a value");
+        assert!((value - at * 100.0).abs() < 1e-6, "{value}");
+        assert!((face.along("opto/gain", value).expect("a place") - at).abs() < 1e-9);
+    }
+}

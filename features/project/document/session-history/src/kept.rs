@@ -557,18 +557,53 @@ impl SessionHistory {
         let action = HistoryAction::RestoreHistory { to: to.clone() };
         let revision = {
             let mut inner = self.inner();
-            let mut next = inner.kept.history.apply(&action, by, when)?;
             let now = inner.kept.history.revision();
             let refused = || HistoryError::NotRestorable {
                 revision: if let RestoreTo::Step { revision } = &to { *revision } else { now },
             };
-            let current = copy.state();
             let before = shared.version();
             if !inner.doc.is_at(&before.0) {
                 return Err(refused());
             }
-            let (target, version, file) = inner.aim(&to)?;
-            let actions = but_not_said(session_text::import(&target, &current).map_err(|_| refused())?, &current);
+            let changes_to = |text: &str, current: &ProjectState| {
+                session_text::import(text, current)
+                    .map(|actions| but_not_said(actions, current))
+                    .map_err(|_| refused())
+            };
+            let (actions, version, file) = if matches!(to, RestoreTo::SavedFile) {
+                // Leave the live song available to frames and peers while the
+                // worker reads, compares and validates the replacement.
+                let folder = inner.folder.as_ref().ok_or_else(|| HistoryError::NoSavedFile {
+                    why: "the song has never been saved".into(),
+                })?;
+                let (id, path, text, seen) = (inner.id, folder.path.clone(), folder.text_file(), folder.seen);
+                let version = inner.version_open();
+                drop(inner);
+                let current = copy.state();
+                let file = FileNow::read(&path, &text, &current).map_err(|why| HistoryError::NoSavedFile { why })?;
+                let actions = changes_to(&file.text, &current)?;
+                if !actions.is_empty() {
+                    let _ = copy.prepare_batch(actions.clone());
+                }
+                if !file.unchanged(&path, &text) {
+                    return Err(refused());
+                }
+                inner = self.inner();
+                if inner.id != id
+                    || inner.folder.as_ref().is_none_or(|f| f.text_file() != text || f.seen != seen)
+                    || inner.version_open() != version
+                    || !inner.doc.is_at(&before.0)
+                    || !inner.doc.is_at(&shared.version().0)
+                {
+                    return Err(refused());
+                }
+                (actions, version, Some(file))
+            } else {
+                let (target, version, file) = inner.aim(&to)?;
+                let actions = changes_to(&target, &copy.state())?;
+                (actions, version, file)
+            };
+            let mut next = inner.kept.history.apply(&action, by, when)?;
             let open = inner.version_open();
             if version != open {
                 // Stash the old version before the switch. Never overwrite

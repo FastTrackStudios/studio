@@ -453,6 +453,40 @@ impl Face {
         Some(vec![(v.param.clone(), p.clamp(beats * s.beat(held)))])
     }
 
+    /// What control `address` shows of `held`, in its own units.
+    #[must_use]
+    pub fn value(&self, address: &str, held: &Held) -> Option<f64> {
+        self.control(address).map(|c| self.shown(c, held))
+    }
+
+    /// How far along its travel control `address` is at `value`, 0 to 1: as
+    /// its parameter travels, or evenly over a control of the face's own.
+    #[must_use]
+    pub fn along(&self, address: &str, value: f64) -> Option<f64> {
+        let c = self.control(address)?;
+        Some(match self.travels(c) {
+            Some((p, law)) => p.normalize(law.to_engine(value)).get(),
+            None => (value - c.range.0) / (c.range.1 - c.range.0),
+        })
+    }
+
+    /// Control `address`'s value `along` its travel, 0 to 1.
+    #[must_use]
+    pub fn at_travel(&self, address: &str, along: f64) -> Option<f64> {
+        let c = self.control(address)?;
+        let along = along.clamp(0.0, 1.0);
+        Some(match self.travels(c) {
+            Some((p, law)) => c.clamp(law.to_face(p.plain(parameters::Normalized::new(along)))),
+            None => c.range.0 + along * (c.range.1 - c.range.0),
+        })
+    }
+
+    /// The parameter whose travel a control that shows a number has.
+    fn travels<'a>(&'a self, c: &'a Control) -> Option<(&'a parameters::Parameter, &'a Checked)> {
+        let (param, law) = c.writes.first().filter(|_| c.labels.is_empty())?;
+        Some((self.schema.parameter(param)?, law))
+    }
+
     /// What control `c` shows: its first write's parameter read back
     /// through its law; an unbound control sits at its default.
     fn shown(&self, c: &Control, held: &Held) -> f64 {

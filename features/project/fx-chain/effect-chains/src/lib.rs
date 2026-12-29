@@ -29,7 +29,7 @@ use alloc::{
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use signal::{Block, Chain, ChainAction, Macro, SignalError};
+use signal::{Block, Chain, ChainAction, Layer, Macro, SignalError};
 
 /// Who a chain belongs to. As JSON `{"track": 1}`, `{"input": 1}`,
 /// `{"item": 10}`, `"master"`, `"monitoring"` (what an old slot list's `Chain`
@@ -353,6 +353,26 @@ fn blocks(chain: &Chain) -> impl Iterator<Item = &Block> {
 /// Whether `id` is a block number as the project writes one.
 fn is_number(id: &str) -> bool {
     id.parse::<u64>().is_ok_and(|n| alloc::string::ToString::to_string(&n) == id)
+}
+
+/// The layer of `chain` when it is **plain**: one layer, nothing but blocks
+/// in order (no running macros, routing, hit detection, layer
+/// gain or mute), every block id a slot's number. Its blocks are then run
+/// one by one, each with the automation of its own parameters; any other
+/// chain is run as one, and no parameter in it plays an envelope.
+#[must_use]
+pub fn plain(chain: &Chain) -> Option<&Layer> {
+    let [layer] = chain.lanes.as_slice() else { return None };
+    let plain = chain.macros_are_in_the_values()
+        && layer.to.is_none()
+        && layer.sends.is_empty()
+        && layer.trigger.is_none()
+        && layer.midi_hits.is_empty()
+        && layer.notes.is_all()
+        && layer.gain_db == 0.0
+        && !layer.mute
+        && layer.blocks.iter().all(|block| is_number(&block.id));
+    plain.then_some(layer)
 }
 
 /// `chain` without the macro targets that move a block it doesn't have (one

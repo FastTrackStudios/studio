@@ -142,11 +142,19 @@ pub fn armed(project: &ProjectState, edit: Edit) -> Edit {
         Holder::Send(send) => project.routing.send(routing::SendId(send)).map(|send| ModeOwner::Track(send.from)),
         _ => None,
     };
+    // Asked again of an edit that arms them already.
+    let armed: Vec<automation::EnvelopeId> = actions
+        .iter()
+        .filter_map(|action| match action {
+            ProjectAction::Automation(AutomationAction::SetEnvelopeArmed { id, armed: true }) => Some(*id),
+            _ => None,
+        })
+        .collect();
     let unarmed = project
         .automation
         .envelopes()
         .iter()
-        .filter(|envelope| !envelope.armed && faders(&envelope.target));
+        .filter(|envelope| !envelope.armed && !armed.contains(&envelope.id) && faders(&envelope.target));
     let theirs = unarmed.filter(|envelope| owner(&envelope.target).is_some_and(|owner| writing.contains(&owner)));
     actions.extend(theirs.map(|envelope| {
         ProjectAction::from(AutomationAction::SetEnvelopeArmed {

@@ -1,0 +1,56 @@
+/* An effect on a phone: a picture over pages of knobs. Nothing has a box: the
+   page's own ground is behind all of it, and the effect's one colour is what
+   is lit. */
+.pf { background: #000; font-family: var(--font, system-ui), sans-serif; position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; display: flex; flex-direction: column; color: #f5f6f8; font-variant-numeric: tabular-nums; letter-spacing: -.012em; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.pf button { margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font-family: inherit; letter-spacing: inherit; text-align: center; touch-action: manipulation; }
+.pf-head { flex: none; height: 44px; display: flex; align-items: center; padding: 0 16px 0 10px; }
+.pf-head b { font-size: 20px; font-weight: 600; letter-spacing: -.02em; white-space: nowrap; }
+.pf-head .of { flex: 1 1 0; min-width: 0; margin-left: 8px; font-size: 15px; color: rgba(255,255,255,.42); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf .pf-power { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
+.pf .pf-macros { flex: none; height: 44px; padding: 0 4px; font-size: 15px; font-weight: 500; color: rgba(255,255,255,.56); }
+.pf-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.pf.beside .pf-body { flex-direction: row; }
+.pf-body.off { opacity: .42; }
+.pf-picture { flex: none; position: relative; }
+.pf-drawn { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.pf-fades { position: absolute; inset: 0; -webkit-mask-image: linear-gradient(#000 82%, transparent); mask-image: linear-gradient(#000 82%, transparent); overflow: hidden; }
+/* As high as it was drawn for its width: a lower box cuts what fades. */
+.pf-scene { position: relative; width: 100%; height: 0; }
+.pf-whole { position: absolute; inset: 0; }
+.pf-fingers { position: absolute; inset: 0; z-index: 2; touch-action: none; }
+/* What a finger holds, where the finger isn't. */
+.pf-says { position: absolute; z-index: 3; top: 8px; left: 20px; right: 20px; display: flex; align-items: baseline; gap: 14px; font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; pointer-events: none; }
+.pf-says b { margin-left: 8px; font-weight: 600; color: #fff; }
+.pf-says i { flex: none; font-style: normal; }
+.pf-deck { flex: 1 1 0; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.pf-tabs, .pf-bands { box-sizing: border-box; width: 100%; touch-action: pan-x pan-y; display: flex; align-items: center; height: 44px; padding: 0 10px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.pf .pf-tabs button { flex: 0 0 auto; height: 44px; padding: 0 10px; font-size: 15px; font-weight: 500; color: rgba(255,255,255,.42); white-space: nowrap; }
+.pf .pf-tabs button.on { color: #fff; }
+.pf-bands > span { flex: none; padding: 0 10px; font-size: 15px; color: rgba(255,255,255,.42); }
+.pf .pf-bands button { flex: none; width: 44px; height: 44px; font-size: 17px; font-weight: 600; color: rgba(255,255,255,.42); }
+.pf .pf-bands .away { display: flex; align-items: center; justify-content: center; margin-left: auto; }
+.pf-none { margin: 24px 20px; font-size: 15px; color: rgba(255,255,255,.56); text-align: center; }
+.pf-cells { display: grid; row-gap: 10px; }
+.pf-knob, .pf .pf-key { min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.pf-knob { touch-action: none; cursor: ns-resize; }
+.pf-dial { position: relative; flex: none; display: flex; align-items: center; justify-content: center; }
+.pf-dial > svg { position: absolute; left: 0; }
+.pf-cap { position: absolute; box-sizing: border-box; border-radius: 50%; border: 1px solid rgba(255,255,255,.08); background: radial-gradient(circle at 50% 15%, #2a2c32 0%, #141519 95%); display: flex; align-items: center; justify-content: center; line-height: 1; font-weight: 600; color: #fff; white-space: nowrap; }
+.pf-name { max-width: 100%; line-height: 1.3; font-weight: 400; color: rgba(255,255,255,.56); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-press { max-width: 100%; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 5px; font-weight: 600; line-height: 1.15; }
+.pf-press span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pf-press svg { flex: none; }
+/* A list, up from below. */
+.pf-scrim { position: absolute; inset: 0; z-index: 8; background: rgba(5,6,8,.6); }
+.pf-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 9; max-height: 82%; display: flex; flex-direction: column; padding-bottom: 10px; border-radius: 26px 26px 0 0; background: #17181d; }
+.pf-sheet-name { flex: none; padding: 18px 20px 8px; font-size: 17px; font-weight: 600; }
+.pf-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: grid; padding: 0 10px; scrollbar-width: none; }
+.pf .pf-list button { min-height: 48px; padding: 0 10px; font-size: 17px; font-weight: 400; text-align: left; color: rgba(255,255,255,.72); }
+.pf .pf-list button.on { font-weight: 600; }
+/* A value typed: at the top, a keyboard comes up from below. */
+.pf-typing { position: absolute; left: 10px; right: 10px; top: 10px; z-index: 9; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 12px; border-radius: 26px; background: #17181d; }
+.pf-typing .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pf-typing b { padding-left: 10px; font-size: 17px; font-weight: 600; }
+.pf-typing input { flex: 1 1 0; min-width: 0; height: 48px; box-sizing: border-box; padding: 0 16px; border: 0; border-radius: 24px; background: rgba(255,255,255,.09); color: #fff; font-family: inherit; font-size: 20px; font-weight: 600; outline: none; }
+.pf .pf-typing button { flex: none; height: 44px; padding: 0 12px; font-size: 15px; font-weight: 500; color: rgba(255,255,255,.56); }
+.pf .pf-typing .main { height: 48px; padding: 0 20px; border-radius: 24px; background: #f5f6f8; color: #0b0c0f; font-weight: 600; }

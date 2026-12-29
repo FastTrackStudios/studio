@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use dioxus::prelude::*;
-use progress_view_model::{Song, label, seek_to_fraction, short};
+use progress_view_model::{Song, seek_to_fraction, short};
 use tempo_map::{BarPosition, TempoMap};
 use time::Seconds;
 
@@ -17,7 +17,12 @@ use crate::sheet::{Showing, Under};
 use crate::{Touch, heard, play};
 
 /// The page's own margin beside the song's sections, px each side.
-const MARGIN: f64 = 10.0;
+const MARGIN: f64 = 16.0;
+/// Between two sections, px.
+const GAP: f64 = 3.0;
+/// A letter of a section's name, px, and what's free between two names.
+const LETTER: f64 = 6.4;
+const APART: f64 = 4.0;
 /// How often a moving position is said, a second.
 const SAID: f64 = 20.0;
 
@@ -57,6 +62,7 @@ enum Line {
     /// The song is this device's own.
     Here,
     Good,
+    Weak,
     /// No sound from there yet.
     Waits,
     /// A press is missing to hear it.
@@ -70,6 +76,9 @@ impl Line {
             None => Line::Here,
             Some(far) if far.cut => Line::Cut,
             Some(far) if far.asks => Line::Asks,
+            // Half a second is a beat at 120 bpm. The sound still comes,
+            // but a change made now will be heard a beat or more later.
+            Some(far) if far.heard && far.delay_ms.is_some_and(|ms| ms >= 500) => Line::Weak,
             Some(far) if far.heard => Line::Good,
             Some(_) => Line::Waits,
         }
@@ -79,6 +88,7 @@ impl Line {
         match self {
             Line::Here => "here",
             Line::Good => "good",
+            Line::Weak => "weak",
             Line::Waits => "waits",
             Line::Asks => "asks",
             Line::Cut => "cut",
@@ -90,11 +100,8 @@ impl Line {
 pub(crate) fn Top(on_back: Callback<()>) -> Element {
     let touch = use_context::<Touch>();
     let frame = use_context::<Frame>();
-    let title = use_memo(move || {
-        let songs = touch.songs.read();
-        songs.get((touch.song)()).map(|song| song.title.clone()).unwrap_or_default()
-    });
-    let mode = frame.mode();
+    let title = use_memo(move || touch.open_song().title);
+    let mode = frame.mode().name();
     let listed = frame.page() == Page::Songs;
     let mut shows = frame.shows;
     rsx! {
@@ -106,7 +113,7 @@ pub(crate) fn Top(on_back: Callback<()>) -> Element {
                         on_back.call(());
                     }
                 },
-                Icon { name: I::Leave, size: 24 }
+                span { Icon { name: I::Leave, size: 24 } }
             }
             button { class: "title", "data-touch": "songs", aria_expanded: "{listed}",
                 onclick: move |_| {
@@ -116,29 +123,30 @@ pub(crate) fn Top(on_back: Callback<()>) -> Element {
                 },
                 "{title}"
             }
-            button { class: "st-chip", "data-touch": "mode", aria_label: "Mode: {mode.name()}", aria_haspopup: "menu", onclick: move |_| shows.set(Some(Showing::Menu)),
-                span { "{mode.name()}" Icon { name: I::Down, size: 14 } }
+            div { class: "st-capsule",
+                button { class: "for", "data-touch": "mode", aria_label: "Mode: {mode}", aria_haspopup: "menu", onclick: move |_| shows.set(Some(Showing::Menu)), "{mode}" }
+                At {}
+                Sign {}
             }
-            At { shown: frame.has_transport(touch) }
-            Sign {}
         }
     }
 }
 
 /// The position, pressed to show or hide the transport.
 #[component]
-fn At(shown: bool) -> Element {
+fn At() -> Element {
     let touch = use_context::<Touch>();
     let frame = use_context::<Frame>();
+    let shown = frame.has_transport(touch);
     let at = use_memo(move || {
-        let at = (frame.scrub)().unwrap_or_else(|| {
+        let at = frame.scrub().unwrap_or_else(|| {
             let at = (touch.playhead)();
             if (touch.playing)() { (at * SAID).floor() / SAID } else { at }
         });
         position(&touch.project.read().tempo, at)
     });
     rsx! {
-        button { class: "st-chip at num", "data-touch": "position", aria_label: "Show or hide the transport", aria_pressed: "{shown}",
+        button { class: "at num", "data-touch": "position", aria_label: "Show or hide the transport", aria_pressed: "{shown}",
             onclick: move |_| {
                 let kept = *frame.kept.peek();
                 // Where it has to be there, there's nothing to hide.
@@ -146,7 +154,7 @@ fn At(shown: bool) -> Element {
                     frame.keep(Kept { transport: !shown, ..kept });
                 }
             },
-            span { "{at}" }
+            "{at}"
         }
     }
 }
@@ -168,8 +176,10 @@ fn Sign() -> Element {
                 Line::Waits | Line::Asks => rsx! { Icon { name: I::Quiet, size: 20 } },
                 _ => rsx! {
                     svg { width: "20", height: "16", view_box: "0 0 20 16", fill: "currentColor",
-                        path { d: "M1 10h2v6H1zM7 6h2v10H7zM13 1h2v15h-2z", stroke: "currentColor", stroke_width: "1.5", stroke_linejoin: "round" }
-                        if line == Line::Cut { path { d: "M1 1l17 14", stroke: "var(--desk)", stroke_width: "5" } path { d: "M1 1l17 14", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round" } }
+                        rect { x: "0", y: "9.5", width: "4", height: "6", rx: "1.5" }
+                        rect { x: "6", y: "5.5", width: "4", height: "10", rx: "1.5" }
+                        if line != Line::Weak { rect { x: "12", y: ".5", width: "4", height: "15", rx: "1.5" } }
+                        if line == Line::Cut { path { d: "M0 1l16 14", stroke: "#26292f", stroke_width: "5" } path { d: "M0 1l16 14", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round" } }
                     }
                 },
             }
@@ -189,7 +199,7 @@ struct Drag {
     moving: bool,
 }
 
-/// Where a finger let go, until the playhead is there: a song on another
+/// Where the song was sent, until the playhead is there: one on another
 /// computer goes on from where it was until that has heard of it.
 #[derive(Clone, Copy, PartialEq)]
 struct Asked {
@@ -198,11 +208,44 @@ struct Asked {
     until: f64,
 }
 
-/// How long the line stands where a finger let go, milliseconds.
+/// How long the line stands where the song was sent, milliseconds.
 const STANDS_MS: f64 = 2_000.0;
 
-/// The song's sections with the playhead: a press goes to a section, a
-/// finger along it to a bar.
+/// The song sent to these seconds ([`Frame::seek`]); `scrub` is there until
+/// the playhead is.
+pub(crate) fn use_seek(mut scrub: Signal<Option<f64>>) -> Callback<f64> {
+    let touch = use_context::<Touch>();
+    let mut asked = use_signal(|| None::<Asked>);
+    let cut = move || touch.far.read().as_ref().is_some_and(|far| far.cut);
+    use_effect(move || {
+        let Some(to) = asked() else { return };
+        // Looked at again as the song goes on, or while it only sounds.
+        let there = (-0.2..1.0).contains(&((touch.playhead)() - to.seconds));
+        let _ = touch.levels.read();
+        if there || cut() || (touch.now_ms)() > to.until {
+            asked.set(None);
+            // A finger may have it elsewhere by now.
+            if *scrub.peek() == Some(to.seconds) {
+                scrub.set(None);
+            }
+        }
+    });
+    use_callback(move |seconds| {
+        if *touch.recording.peek() {
+            return;
+        }
+        play::step(touch, &progress_view_model::song(&touch.project.peek()), seconds);
+        let held = !touch.far.peek().as_ref().is_some_and(|far| far.cut);
+        scrub.set(held.then_some(seconds));
+        asked.set(held.then(|| Asked {
+            seconds,
+            until: (touch.now_ms)() + STANDS_MS,
+        }));
+    })
+}
+
+/// The song's sections, each its name over a line that fills as it plays: a
+/// press goes to a section, a finger along it to a bar.
 #[component]
 pub(crate) fn Progress(width: f64) -> Element {
     let touch = use_context::<Touch>();
@@ -210,17 +253,6 @@ pub(crate) fn Progress(width: f64) -> Element {
     let place = use_context::<play::Place>();
     let mut scrub = frame.scrub;
     let mut drag = use_signal(|| None::<Drag>);
-    let mut asked = use_signal(|| None::<Asked>);
-    use_effect(move || {
-        let at = (touch.playhead)();
-        let Some(to) = asked() else { return };
-        let there = (-0.2..1.0).contains(&(at - to.seconds));
-        let cut = touch.far.read().as_ref().is_some_and(|far| far.cut);
-        if there || cut || (touch.now_ms)() > to.until {
-            asked.set(None);
-            scrub.set(None);
-        }
-    });
     // As wide as it's drawn, once touched: a phone on its side leaves less
     // of the window than `width`, and says so late.
     let mut bar = use_signal(|| None::<Rc<MountedData>>);
@@ -240,17 +272,13 @@ pub(crate) fn Progress(width: f64) -> Element {
             }
         });
     };
-    let through = use_memo(move || {
-        let song = place.song.read();
-        let at = (frame.scrub)().unwrap_or_else(|| (touch.playhead)());
-        (progress_view_model::place(&song, at).through_song * 1000.0).round() / 1000.0
-    });
+    let through =
+        use_memo(move || (progress_view_model::place(&place.song.read(), frame.at(touch)).through_song * 1000.0).round() / 1000.0);
+    // The first section not all played yet, and the one now.
     let on = use_memo(move || {
-        let at = (frame.scrub)();
-        at.map_or_else(
-            || place.now.read().section,
-            |at| progress_view_model::current(&place.song.read(), at),
-        )
+        let (song, at) = (place.song.read(), frame.at(touch));
+        let left = song.sections.iter().position(|section| section.end > at + play::ON_THE_LINE);
+        (left.unwrap_or(song.sections.len()), progress_view_model::current(&song, at))
     });
     let mut let_go = move |event: &PointerEvent, up: bool| {
         // Another finger's: this one is still on it.
@@ -258,34 +286,29 @@ pub(crate) fn Progress(width: f64) -> Element {
             return;
         }
         let Some(was) = drag.write().take() else { return };
-        let to = *scrub.peek();
-        let cut = touch.far.peek().as_ref().is_some_and(|far| far.cut);
-        if !up || !was.moving || cut {
-            scrub.set(None);
-        }
+        let to = scrub.write().take();
         if !up {
+            return;
+        }
+        if was.moving {
+            if let Some(seconds) = to {
+                frame.seek(seconds);
+            }
             return;
         }
         let from = (was.from / *room.peek()).clamp(0.0, 1.0);
         let song = place.song.peek();
-        if let Some(seconds) = to.filter(|_| was.moving) {
-            play::step(touch, &song, seconds);
-            if !cut {
-                let until = (touch.now_ms)() + STANDS_MS;
-                asked.set(Some(Asked { seconds, until }));
-            }
-            return;
-        }
         // At the bar's very end is on its last section.
         let pressed = seek_to_fraction(&song, from).map(|at| at.min(song.end - play::ON_THE_LINE));
-        if let Some(n) = pressed.and_then(|at| progress_view_model::current(&song, at)) {
-            play::jump(touch, &song, n);
-        } else if let Some(seconds) = landing(&song, &touch.project.peek().tempo, from) {
-            play::step(touch, &song, seconds);
+        let section = pressed.and_then(|at| progress_view_model::current(&song, at));
+        let start = section.map(|n| song.sections[n].start);
+        if let Some(seconds) = start.or_else(|| landing(&song, &touch.project.peek().tempo, from)) {
+            frame.seek(seconds);
         }
     };
     let song = place.song.read();
     let names = names(&song, room());
+    let last = song.sections.len().wrapping_sub(1);
     rsx! {
         div { class: "st-progress",
             onpointermove: move |event| {
@@ -308,7 +331,6 @@ pub(crate) fn Progress(width: f64) -> Element {
             "data-pointer-capture": "",
             onpointerdown: move |event: PointerEvent| {
                 if !*touch.recording.peek() && (drag.peek().is_none() || event.is_primary()) {
-                    asked.set(None);
                     scrub.set(None);
                     measure();
                     let from = event.element_coordinates().x - MARGIN;
@@ -318,15 +340,15 @@ pub(crate) fn Progress(width: f64) -> Element {
             onpointerup: move |event| let_go(&event, true),
             onpointercancel: move |event| let_go(&event, false),
             onpointerleave: move |event| if leaves(&event) { let_go(&event, false) },
-            div { class: "st-parts", onmounted: move |event| bar.set(Some(event.data())), "data-touch-progress": "{song.sections.len()}", role: "slider", aria_label: "Through the song", aria_valuetext: "{place.now.read().name}",
-                if song.sections.is_empty() { i { class: "none", style: "left:0; width:100%" } }
+            div { class: "st-parts", onmounted: move |event| bar.set(Some(event.data())), "data-touch-progress": "{song.sections.len()}", "data-touch-through": "{through}", role: "slider", aria_label: "Through the song", aria_valuetext: "{place.now.read().name}",
+                if song.sections.is_empty() { i { class: "on", style: "left:0; width:100%", Played { through } } }
                 for (n, (section, name)) in song.sections.iter().zip(names).enumerate() {
-                    i { key: "{n}", class: if on() == Some(n) { "on" }, class: if is_light(&section.colour) { "light" }, "data-touch-progress-section": "{section.name}",
-                        style: "--c:{section.colour}; left:{section.from * 100.0}%; width:calc({section.width() * 100.0}% - 2px)",
-                        "{name}"
+                    i { key: "{n}", class: if n < on().0 { "past" }, class: if on().1 == Some(n) { "on" }, class: if n == last { "end" }, "data-touch-progress-section": "{section.name}",
+                        style: "left:calc((100% + {GAP}px) * {section.from}); width:calc((100% + {GAP}px) * {section.width()} - {GAP}px)",
+                        span { "{name}" }
+                        if on().1 == Some(n) { Played { through: place.through } }
                     }
                 }
-                b { "data-touch-through": "{through}", style: "left:{through() * 100.0}%" }
             }
             // The finger may leave the bar and still move along the song.
             if drag().is_some() { div { class: "st-over" } }
@@ -334,36 +356,34 @@ pub(crate) fn Progress(width: f64) -> Element {
     }
 }
 
-/// Whether dark letters are read better on `colour` (`#rrggbb`) than white.
-pub fn is_light(colour: &str) -> bool {
-    let part = |at: usize| {
-        let part = colour.strip_prefix('#').and_then(|hex| hex.get(at..at + 2));
-        let part = part.and_then(|part| u8::from_str_radix(part, 16).ok());
-        (f64::from(part.unwrap_or(0)) / 255.0).powf(2.2)
-    };
-    // As bright as the eye has it; white and dark letters are even at 0.18,
-    // white ones are the bar's where either does.
-    0.2126 * part(0) + 0.7152 * part(2) + 0.0722 * part(4) > 0.4
+/// As much of a section's line as is played.
+#[component]
+fn Played(through: Memo<f64>) -> Element {
+    rsx! { u { "data-touch-played": "", style: "width:{through() * 100.0}%" } }
 }
 
 /// The sections' names on a bar `room` px wide, all of one kind: whole where
 /// every one fits, else each in its short form, or none where not even that
-/// fits.
+/// fits. The last one ends with the bar, over the end of the one before.
 pub fn names(song: &Song, room: f64) -> Vec<String> {
-    // Its letters are a little wider than the ones `label` counts.
-    let room = room / 1.15;
-    let whole = song
-        .sections
-        .iter()
-        .all(|section| section.name.is_empty() || label(&section.name, section.width(), room).is_some());
-    let name = |section: &progress_view_model::Section| {
-        if whole {
-            return section.name.clone();
-        }
-        let brief = short(&section.name);
-        label(&brief, section.width(), room).unwrap_or_default().to_owned()
+    let needs = |name: &str| name.chars().count() as f64 * LETTER + APART;
+    let sections = &song.sections;
+    if sections.iter().all(|section| needs(&section.name) <= section.width() * room) {
+        return sections.iter().map(|section| section.name.clone()).collect();
+    }
+    let brief: Vec<String> = sections.iter().map(|section| short(&section.name)).collect();
+    let ends = sections.len().saturating_sub(1);
+    let fits = |n: usize| {
+        let own = sections[n].width() * room;
+        let free = if n == ends && n > 0 {
+            sections[n - 1].width() * room - needs(&brief[n - 1])
+        } else {
+            0.0
+        };
+        needs(&brief[n]) <= own + free.max(0.0)
     };
-    song.sections.iter().map(name).collect()
+    let shown = |n: usize| if fits(n) { brief[n].clone() } else { String::new() };
+    (0..sections.len()).map(shown).collect()
 }
 
 #[component]
@@ -378,44 +398,41 @@ pub(crate) fn Transport() -> Element {
     let armed = use_memo(move || crate::record::is_armed(&touch.project.read()));
     rsx! {
         div { class: "st-transport",
-            button { "data-touch": "undo", aria_label: "Undo", onclick: move |_| touch.undo.call(true), Icon { name: I::Undo, size: 23 } }
-            // A take that runs is seen, and ended, in every mode.
+            button { "data-touch": "undo", aria_label: "Undo", onclick: move |_| touch.undo.call(true), Icon { name: I::Undo, size: 20 } }
+            button { "data-touch": "redo", aria_label: "Redo", onclick: move |_| touch.undo.call(false), Icon { name: I::Redo, size: 20 } }
+            button { class: "main", "data-touch": "back", aria_label: "The section before", disabled: recording,
+                onclick: move |_| frame.seek(play::back(&place.song.peek(), frame.peek_at(touch))),
+                Icon { name: I::Back, size: 28 }
+            }
+            button { class: "main play", "data-touch": "play", aria_label: if playing { "Pause" } else { "Play" }, aria_pressed: "{playing}", onclick: move |_| play::toggle(touch),
+                Icon { name: if playing { I::Pause } else { I::Play }, size: 38 }
+            }
+            button { class: "main", "data-touch": "forward", aria_label: "The section after", disabled: recording,
+                onclick: move |_| {
+                    if let Some(seconds) = play::forward(&place.song.peek(), frame.peek_at(touch)) {
+                        frame.seek(seconds);
+                    }
+                },
+                Icon { name: I::Forward, size: 28 }
+            }
             if let Some(record) = touch.record.filter(|_| recording || frame.mode() == Mode::Record) {
                 button { class: "st-rec", "data-touch": "record", aria_label: if recording { "Stop recording" } else { "Record" }, aria_pressed: "{recording}", disabled: !armed() && !recording,
                     onclick: move |_| record.call(()),
-                    Icon { name: I::Dot, size: 28 }
+                    Icon { name: I::Dot, size: 26 }
                 }
             } else {
                 button { "data-touch": "loop", aria_label: "Loop this section", aria_pressed: "{looping}",
                     onclick: move |_| {
-                        for action in play::loop_press(&place.song.peek(), *touch.playhead.peek(), looping) {
+                        for action in play::loop_press(&place.song.peek(), frame.peek_at(touch), looping) {
                             touch.run.call(action.into());
                         }
                     },
-                    Icon { name: I::Loop, size: 23 }
+                    Icon { name: I::Loop, size: 20 }
                 }
-            }
-            button { "data-touch": "back", aria_label: "The section before", disabled: recording,
-                onclick: move |_| {
-                    let seconds = play::back(&place.song.peek(), *touch.playhead.peek());
-                    play::step(touch, &place.song.peek(), seconds);
-                },
-                Icon { name: I::Back, size: 23 }
-            }
-            button { class: "play", "data-touch": "play", aria_label: if playing { "Pause" } else { "Play" }, aria_pressed: "{playing}", onclick: move |_| play::toggle(touch),
-                Icon { name: if playing { I::Pause } else { I::Play }, size: 28 }
-            }
-            button { "data-touch": "forward", aria_label: "The section after", disabled: recording,
-                onclick: move |_| {
-                    if let Some(seconds) = play::forward(&place.song.peek(), *touch.playhead.peek()) {
-                        play::step(touch, &place.song.peek(), seconds);
-                    }
-                },
-                Icon { name: I::Forward, size: 23 }
             }
             button { "data-touch": "progress", aria_label: "Show or hide the song's sections", aria_pressed: "{kept.progress}",
                 onclick: move |_| frame.keep(Kept { progress: !kept.progress, ..kept }),
-                Icon { name: I::Progress, size: 23 }
+                Icon { name: I::Progress, size: 20 }
             }
         }
     }
@@ -430,7 +447,7 @@ pub(crate) fn Foot() -> Element {
         nav { class: "st-foot", "data-touch-foot": "",
             for page in (frame.foot)() {
                 button { key: "{page.name()}", "data-touch-tab": page.name(), aria_current: if on == page { "page" } else { "false" }, onclick: move |_| frame.go(page),
-                    Icon { name: page.icon(), size: 22 }
+                    Icon { name: page.icon(), size: 23 }
                     span { "{page.name()}" }
                 }
             }
@@ -476,13 +493,6 @@ pub(crate) fn Menu(slots: Slots, also: Vec<String>, on_also: Callback<usize>) ->
             if let Some(heard) = heard { heard::Switch { heard } }
             for page in others {
                 button { key: "{page.name()}", "data-touch-menu": page.name(), onclick: move |_| frame.go(page), "{page.name()}" }
-            }
-            button { "data-touch-menu": "Redo",
-                onclick: move |_| {
-                    shows.set(None);
-                    touch.undo.call(false);
-                },
-                "Redo"
             }
             for (n, name) in also.into_iter().enumerate() {
                 button { key: "{name}", "data-touch-menu": "{name}",

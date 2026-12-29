@@ -1,6 +1,6 @@
 //! What the pages decide, as plain values.
 
-use effect_chains::Owner;
+use effect_chains::{EffectsAction, Owner};
 use marker::{MarkId, MarkerAction, Region};
 use mixer::{Levels, MixerAction, StripId};
 use mixer_view_model::Edit;
@@ -8,17 +8,18 @@ use parameters::{Normalized, ParameterId};
 use progress_view_model::song;
 use project::{ProjectAction, ProjectState};
 use routing::{RoutingAction, Send, SendId};
+use signal::{AssetRef, ChainAction};
 use track::{Track, TrackAction, TrackId};
 use transport::TransportAction;
 
-use crate::bars::{is_light, landing, names, position};
+use crate::bars::{landing, names, position};
 use crate::effect::{Graph, Shown};
 use crate::far::{Far, is_down};
 use crate::frame::{FxDepth, Kept, Mode, Page, Slots, beside, standing};
 use crate::live::Turned;
 use crate::mix::{Goes, buses, dragged, goes, meter, rows, set_gain};
 use crate::places::{Spot, left_at, spots};
-use crate::play::{back, bars_between, bars_left, forward, loop_press, minutes, now};
+use crate::play::{back, bars_between, comes, forward, loop_press, minutes, now};
 use crate::record::armables;
 use crate::undo::History;
 use crate::upright::columns;
@@ -78,24 +79,16 @@ fn a_song() -> ProjectState {
 }
 
 #[test]
-fn letters_on_a_light_section_are_dark() {
-    for light in ["#facc15", "#ffffff", "#7fe0c0"] {
-        assert!(is_light(light), "{light}");
-    }
-    for dark in ["#2f9e6e", "#2f6fee", "#9b59e0", "#4f7fa8", "#ef4444", "no colour"] {
-        assert!(!is_light(dark), "{dark}");
-    }
-}
-
-#[test]
-fn the_section_now_and_the_bars_left_in_it() {
+fn the_section_now_and_how_soon_the_next_comes() {
     let project = a_song();
     let song = song(&project);
     assert_eq!(song.sections.len(), 2);
     assert_eq!(now(&song, 17.0).name, "Chorus");
     assert_eq!(bars_between(&project.tempo, 0.0, 16.0), 8);
-    assert_eq!(bars_left(&project.tempo, &song, 0.0), 8);
-    assert_eq!(bars_left(&project.tempo, &song, 15.0), 1, "in the last bar: this one");
+    let says = |seconds| comes(&project.tempo, &song, seconds);
+    assert_eq!(says(0.0), "Chorus in 8 bars");
+    assert_eq!(says(15.0), "Chorus in 1 bar", "in the last bar: this one");
+    assert_eq!(says(17.0), "Ends in 8 bars");
     assert_eq!(minutes(72.9), "1:12");
 }
 
@@ -216,7 +209,7 @@ fn the_sections_names_are_all_whole_or_all_short() {
         ]
     };
     assert_eq!(named(even(), 380.0), ["Verse 1", "Chorus", "Bridge"]);
-    assert_eq!(named(even(), 150.0), ["VS 1", "CH", "BR"]);
+    assert_eq!(named(even(), 130.0), ["VS 1", "CH", "BR"]);
     // One that has no room makes them all short; one with none at all is bare.
     let brief = [
         part(1, 0.0, 2.0, "Intro"),
@@ -226,6 +219,20 @@ fn the_sections_names_are_all_whole_or_all_short() {
     assert_eq!(named(brief, 380.0), ["IN", "CH", "Your turn"]);
     let sliver = [part(1, 0.0, 0.5, "Intro"), part(2, 0.5, 16.0, "Chorus"), part(3, 16.0, 30.0, "")];
     assert_eq!(named(sliver, 380.0), ["", "CH", ""]);
+    // The last ends with the bar, over the end of the one before.
+    let ends = [
+        part(1, 0.0, 14.0, "Verse"),
+        part(2, 14.0, 29.0, "Chorus"),
+        part(3, 29.0, 30.0, "Outro"),
+    ];
+    assert_eq!(named(ends, 380.0), ["VS", "CH", "OUT"]);
+}
+
+#[test]
+fn similar_strip_names_keep_their_last_words() {
+    assert_eq!(crate::upright::label("Drums", 6), "Drums");
+    assert_eq!(crate::upright::label("Voices Left", 8), "Voi…Left");
+    assert_eq!(crate::upright::label("Voices Right", 8), "Voi…ight");
 }
 
 #[test]
@@ -457,6 +464,69 @@ fn a_strips_pan_and_an_effects_controls_are_taken_back() {
     for before in seen.iter().rev() {
         made = after(made, history.step(true));
         assert_eq!(&made, before);
+    }
+}
+
+/// An effect's own face turns several controls in one edit, and chooses its
+/// file: each hand's work is one step back.
+#[test]
+fn what_an_effects_own_face_does_is_taken_back() {
+    let song = a_song();
+    let (id, add) = mixer_view_model::inserts::add(&song, Owner::Track(VOX), "fts:comp").expect("offered");
+    let Edit::Project(add) = add else { panic!("one action") };
+    let song = after(song, [add]);
+    let block = |song: &ProjectState| song.effects.block(id.0).expect("there").2.clone();
+    let (layer, of) = (Shown::of(&song, id, |_| comp::parameters()).expect("there").layer, block(&song).id);
+    let edit = |changes: &[(&str, f64)]| ChainAction::EditBlock {
+        layer: layer.clone(),
+        block: of.clone(),
+        changes: changes.iter().map(|(name, value)| ((*name).to_owned(), *value)).collect(),
+        editor: None,
+    };
+    let steps = [
+        vec![edit(&[("threshold", -20.5)]), edit(&[("threshold", -31.0)])],
+        vec![edit(&[("threshold", -12.0), ("ratio", 6.0)]), edit(&[("mix", 40.0)])],
+        vec![ChainAction::SetBlockAsset {
+            layer: layer.clone(),
+            block: of.clone(),
+            asset: Some(AssetRef::path("a room.wav")),
+        }],
+        vec![ChainAction::SetBlockText {
+            layer: layer.clone(),
+            block: of.clone(),
+            key: "name_3".into(),
+            text: Some("Weight".into()),
+        }],
+        vec![ChainAction::SetBlockState {
+            layer: layer.clone(),
+            block: of.clone(),
+            state: Some("another".into()),
+        }],
+    ];
+    let mut history = History::default();
+    let mut seen = vec![song.clone()];
+    let mut made = song;
+    for step in steps {
+        history.hold(true);
+        for action in step {
+            let action = ProjectAction::Effects(EffectsAction {
+                owner: Owner::Track(VOX),
+                action,
+            });
+            history.did(&made, &action);
+            made = after(made, [action]);
+        }
+        history.hold(false);
+        seen.push(made.clone());
+    }
+    assert!(block(&made).params.is_empty(), "another state lets go of what was set");
+    for before in seen[..seen.len() - 1].iter().rev() {
+        made = after(made, history.step(true));
+        assert_eq!(&made, before);
+    }
+    for then in &seen[1..] {
+        made = after(made, history.step(false));
+        assert_eq!(&made, then);
     }
 }
 

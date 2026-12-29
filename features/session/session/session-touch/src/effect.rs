@@ -212,7 +212,7 @@ impl Shown {
         self.block.held(&self.parameters, at).unwrap_or(self.parameters[at].default)
     }
 
-    fn act(&self, action: ChainAction) -> ProjectAction {
+    pub(crate) fn act(&self, action: ChainAction) -> ProjectAction {
         ProjectAction::Effects(EffectsAction { owner: self.owner, action })
     }
 
@@ -434,9 +434,23 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
             .map_or_else(|| "a computer".to_owned(), |far| far.name.clone())
     });
     let run = move |action: ProjectAction| touch.run.call(action.into());
+    let drawn = crate::face::use_has_face(shown.read().as_ref());
     let Some((effect, (whose, name, enabled, together))) = shown().zip(facts()) else {
         return rsx! {};
     };
+    if drawn != Some(false) {
+        let back = rsx! {
+            button { class: "st-out", "data-touch": "back-out", aria_label: "Back to {whose}", onclick: move |_| fx.go(FxDepth::All), Icon { name: I::Out, size: 24 } }
+        };
+        return rsx! {
+            div { class: "st-in", "data-touch-effect-page": "{name}",
+                if !together {
+                    AllEffects { of: strip, on: false }
+                }
+                div { class: "st-face", crate::face::BlockFace { id, before: (!framed).then_some(back) } }
+            }
+        };
+    }
     let colour = effect.colour();
     let curve = effect.is_eq() && effect.model() == 0;
     let turns_down = touch.live.is_some() && turns_down(&effect).is_some();

@@ -53,6 +53,7 @@ pub mod bounce_command;
 /// What Studio's browser shows: the selected track's rig, the Songs folder, recent sessions.
 pub mod browse;
 mod came_back;
+mod closed_there;
 #[cfg(feature = "window")]
 mod closing;
 pub mod control;
@@ -123,6 +124,7 @@ pub mod reference;
 pub mod rehearse;
 pub mod render_window;
 mod replace;
+pub mod review;
 pub mod screen;
 pub mod scripting;
 mod set_editing;

@@ -16,7 +16,43 @@ size (1040 660)
 sizes (
     {place tablet, document tablet.frame, size (1180 820)}
     {place strip, document strip.frame, size (94 96)}
+    {place phone, document phone.frame, size (402 240)}
 )
+
+// The controls under its picture on a phone, in pages: four in a row.
+phone {
+    light "#cdb9a0"
+    pages (
+        {name "First", cells (
+            {at "mic/type1", name "Microphone", says ("LD-47K" "LD-49K" "LD-67" "LD-67 NOS" "LD-87 Vintage" "LD-87 Modern" "LD-87 TK" "LD-103" "LD-12" "LD-251" "LD-800" "LD-37A" "LD-37P" "LD-BV1" "LD-414 Brass" "LD-414 Nylon" "LD-414 US" "LD-414 T2" "LD-563" "LD-017T" "SD-451" "SD-416" "RB-4038" "RB-77DX Satin" "RB-77DX Umber" "RB-121" "RB-160" "DN-57" "DN-7" "DN-20" "DN-409N" "DN-409U" "DN-421N" "DN-421S" "DN-421B" "DN-12A" "DN-12E" "Linear" "Diffuse" "Direct")}
+            {at "mic/pattern1", name "Pattern", says ("Omni" "Sub-Omni" "Wide-Card" "Sub-Card" "Cardioid" "Super-Card" "Hyper-Card" "Sub-8" "Figure-8")}
+            {at "mic/filter1", name "Low cut", says ("None" "Low" "Mid" "High")}
+            {at "mic/axis1", name "Turned"}
+            {at "mic/proximity", name "Proximity"}
+            {at "mic/rear_trim", name "Rear"}
+            {at "mic/output", name "Output"}
+            {at "mic/source", name "Made with"}
+        )}
+        {name "Second", cells (
+            {at "mic/dual", name "Two mixed"}
+            {at "mic/stereo180", name "Back to back"}
+            {at "mic/type2", name "Microphone", says ("LD-47K" "LD-49K" "LD-67" "LD-67 NOS" "LD-87 Vintage" "LD-87 Modern" "LD-87 TK" "LD-103" "LD-12" "LD-251" "LD-800" "LD-37A" "LD-37P" "LD-BV1" "LD-414 Brass" "LD-414 Nylon" "LD-414 US" "LD-414 T2" "LD-563" "LD-017T" "SD-451" "SD-416" "RB-4038" "RB-77DX Satin" "RB-77DX Umber" "RB-121" "RB-160" "DN-57" "DN-7" "DN-20" "DN-409N" "DN-409U" "DN-421N" "DN-421S" "DN-421B" "DN-12A" "DN-12E" "Linear" "Diffuse" "Direct"), when ({at "mic/dual", is (1)})}
+            {at "mic/pattern2", name "Pattern", says ("Omni" "Sub-Omni" "Wide-Card" "Sub-Card" "Cardioid" "Super-Card" "Hyper-Card" "Sub-8" "Figure-8"), when ({at "mic/dual", is (1)})}
+            {at "mic/filter2", name "Low cut", says ("None" "Low" "Mid" "High"), when ({at "mic/dual", is (1)})}
+            {at "mic/axis2", name "Turned", when ({at "mic/dual", is (1)})}
+            {at "mic/mix", name "Mix", when ({at "mic/stereo180", is (0)} {at "mic/dual", is (1)})}
+            {at "mic/align", name "Align", when ({at "mic/stereo180", is (0)} {at "mic/dual", is (1)})}
+            {at "mic/pan", name "Pan", when ({at "mic/stereo180", is (1)})}
+            {at "mic/width", name "Width", when ({at "mic/stereo180", is (1)})}
+        )}
+        {name "More", cells (
+            {at "mic/solo", name "Hear", says ("Both" "First" "Second")}
+            {at "mic/link", name "As the first"}
+            {at "mic/swap", name "Front / rear"}
+            {at "mic/phase", name "Invert"}
+        )}
+    )
+}
 
 controls {
     "mic/on" {

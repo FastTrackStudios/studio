@@ -1,10 +1,10 @@
 //! What the effects at home show of themselves (a spectrum, how far a
 //! compressor pulls down), for their windows here.
 //!
-//! Asked for only while somebody looks: one question at a time for every
-//! effect that's looked at, and the next once it's answered, so a slow line
-//! slows it down by itself. What comes is shown with the sound it was read
-//! from, as the meters are.
+//! Asked for only while somebody looks: one question for every effect that's
+//! looked at, and at most two on the way, so a slow line slows it down by
+//! itself. What comes is shown with the sound it was read from, as the
+//! meters are.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -93,53 +93,94 @@ struct Look {
     shown: Option<Feeds>,
 }
 
+/// What home is to be asked: what the effects of `slots` show. What it
+/// answers is heard by the question's `number`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    pub number: u64,
+    pub slots: Vec<u64>,
+}
+
+/// A question home hasn't answered yet.
+struct Out {
+    number: u64,
+    at: u64,
+    /// Home's frame in what came since, to a question beside it.
+    over: Option<u64>,
+}
+
 /// The effects looked at here.
 #[derive(Default)]
 pub struct Looks {
     effects: BTreeMap<u64, Look>,
-    asked: Asked,
-}
-
-#[derive(Default)]
-enum Asked {
-    #[default]
-    Never,
-    /// Then, and it hasn't answered.
-    At(u64),
-    Answered(u64),
-    /// Then, and it doesn't say, as one that isn't up to date doesn't.
-    InVain(u64),
+    out: Vec<Out>,
+    /// How many were ever asked, over every line.
+    asked: u64,
+    last: Option<u64>,
+    /// When the last one to be answered was asked, until it's looked at how
+    /// long that took.
+    answered: Option<u64>,
+    /// How long that took: none before home has answered on this line.
+    took: Option<u64>,
+    /// When one was asked that home didn't answer, as one that isn't up to
+    /// date doesn't.
+    in_vain: Option<u64>,
 }
 
 impl Looks {
     /// Somebody looks at the effect of `slot` at `now`, by this device's
-    /// clock: the slots to ask home about, when it's time to.
-    pub fn look(&mut self, slot: u64, now: u64) -> Option<Vec<u64>> {
+    /// clock: what to ask home about, when it's time to.
+    pub fn look(&mut self, slot: u64, now: u64) -> Option<Question> {
         self.effects.entry(slot).or_default().at = now;
-        // A device that was opened again counts from nothing.
-        let since = |at: u64, long: u64| now < at || now - at >= long;
-        let asks = match self.asked {
-            Asked::Never => true,
-            Asked::At(_) => false,
-            Asked::Answered(at) => since(at, EVERY),
-            Asked::InVain(at) => since(at, TRIES_AGAIN),
+        if let Some(at) = self.answered.take() {
+            self.took = Some(now.saturating_sub(at));
+        }
+        // A second one halfway to the first one's answer, for what comes to
+        // come evenly.
+        let apart = match (&self.out[..], self.took) {
+            ([], _) => EVERY,
+            ([_], Some(took)) => EVERY.max(took / 2),
+            _ => return None,
         };
-        asks.then(|| {
-            self.asked = Asked::At(now);
-            self.effects.retain(|_, look| look.at <= now && now - look.at < LOOKED_AWAY);
-            self.effects.keys().copied().take(MOST_LOOKED_AT).collect()
+        // A device that was opened again counts from nothing.
+        let since = |at: Option<u64>, long: u64| at.is_none_or(|at| now < at || now - at >= long);
+        if !since(self.last, apart) || !since(self.in_vain, TRIES_AGAIN) {
+            return None;
+        }
+        self.effects.retain(|_, look| look.at <= now && now - look.at < LOOKED_AWAY);
+        self.asked += 1;
+        self.last = Some(now);
+        self.out.push(Out {
+            number: self.asked,
+            at: now,
+            over: None,
+        });
+        Some(Question {
+            number: self.asked,
+            slots: self.effects.keys().copied().take(MOST_LOOKED_AT).collect(),
         })
     }
 
-    /// Home's answer; none when it doesn't give one.
-    pub fn hear(&mut self, reading: Option<Reading>) {
-        // One to a question from the last line: this one's is still to come.
-        let Asked::At(at) = self.asked else { return };
-        let Some(reading) = reading else {
-            self.asked = Asked::InVain(at);
+    /// Home's answer to question `number`; none when it doesn't give one.
+    pub fn hear(&mut self, number: u64, reading: Option<Reading>) {
+        // One from the last line is nothing to this one.
+        let Some(at) = self.out.iter().position(|out| out.number == number) else {
             return;
         };
-        self.asked = Asked::Answered(at);
+        let out = self.out.remove(at);
+        let Some(reading) = reading else {
+            self.in_vain = Some(out.at);
+            return;
+        };
+        self.in_vain = None;
+        self.answered = Some(out.at);
+        // It was overtaken: what it shows is over.
+        if out.over.is_some_and(|over| reading.clock < over) {
+            return;
+        }
+        for beside in &mut self.out {
+            beside.over = Some(reading.clock);
+        }
         for (slot, shown) in reading.effects {
             // Not looked at any more: it isn't in there.
             let Some(look) = self.effects.get_mut(&slot) else { continue };
@@ -152,7 +193,8 @@ impl Looks {
 
     /// The line is new, and so may home be: it can be asked again.
     pub fn starts_again(&mut self) {
-        self.asked = Asked::Never;
+        self.out.clear();
+        (self.last, self.answered, self.took, self.in_vain) = (None, None, None, None);
     }
 
     /// What the effect of `slot` shows when home's frame `heard` is; what it

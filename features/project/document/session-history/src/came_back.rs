@@ -380,10 +380,7 @@ impl Inner {
     /// The song's file as it is on disk, as one text.
     pub(crate) fn file_now(&self) -> Result<FileNow, String> {
         let folder = self.folder.as_ref().ok_or("the song has never been saved")?;
-        let (stamps, disk) = OnDisk::read(&folder.path, &folder.text_file()).map_err(|why| why.to_string())?;
-        let disk = disk.ok_or("the song has never been saved")?;
-        let text = disk.joined(&folder.path, &self.doc.state()).map_err(|why| why.to_string())?;
-        Ok(FileNow { stamps, disk, text })
+        FileNow::read(&folder.path, &folder.text_file(), &self.doc.state())
     }
 
     /// The document was brought to `file`: it's what the song was last
@@ -436,6 +433,27 @@ pub(crate) struct FileNow {
     stamps: Stamps,
     disk: OnDisk,
     pub(crate) text: String,
+}
+
+impl FileNow {
+    pub(crate) fn read(folder: &std::path::Path, path: &std::path::Path, current: &ProjectState) -> Result<Self, String> {
+        let (stamps, disk) = OnDisk::read(folder, path).map_err(|why| why.to_string())?;
+        let disk = disk.ok_or("the song has never been saved")?;
+        let text = disk.joined(folder, current).map_err(|why| why.to_string())?;
+        Ok(Self { stamps, disk, text })
+    }
+
+    pub(crate) fn unchanged(&self, folder: &std::path::Path, path: &std::path::Path) -> bool {
+        let show = self
+            .disk
+            .show_name()
+            .and_then(|name| crate::disk::stamp(&session_text::light_show::file(folder, name)));
+        self.stamps
+            == Stamps {
+                song: crate::disk::stamp(path),
+                show,
+            }
+    }
 }
 
 /// Whether `text` says anything `state` doesn't.

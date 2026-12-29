@@ -14,6 +14,7 @@ use super::*;
 mod ahead;
 mod arcs;
 mod feeds;
+mod fingers;
 mod hand;
 mod modulation;
 mod names;

@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 
 use facet::Facet;
 
+use crate::phone::Phone;
+
 /// The package format this build reads. A manifest names the one it was
 /// written for; a newer one is refused (this build can't know what it adds).
 pub const FORMAT: u32 = 1;
@@ -61,6 +63,10 @@ pub struct Manifest {
     /// own. Where there is none for a place, [`Self::document`] is drawn.
     #[facet(default)]
     pub sizes: Vec<Drawing>,
+    /// The controls under its picture on a phone, for a package that has a
+    /// drawing for one ([`Place::Phone`]).
+    #[facet(default)]
+    pub phone: Option<Phone>,
     /// Its controls, by their Frame address (`opto/peak_reduction`).
     #[facet(default)]
     pub controls: BTreeMap<String, ControlSpec>,
@@ -106,6 +112,9 @@ pub enum Place {
     Tablet,
     /// A strip of the mixer: a small picture of what the effect does.
     Strip,
+    /// A phone: the picture at the top of its page, played with a finger. The
+    /// controls under it are [`Manifest::phone`].
+    Phone,
 }
 
 /// A package drawn for one place ([`Manifest::sizes`]).

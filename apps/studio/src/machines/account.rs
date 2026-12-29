@@ -138,6 +138,16 @@ pub(super) fn listed(signed: &Signed) -> Option<elsewhere_view::Account> {
     })
 }
 
+/// Who a comment is by on a device that's on the account, called `device`
+/// where the account says no name; none on another.
+pub(super) fn writer(signed: &Signed, device: &str) -> Option<comment::Writer> {
+    let (account, name) = signed.me.as_ref()?;
+    Some(comment::Writer::person(
+        account::person_of(account).0,
+        name.as_deref().unwrap_or(device),
+    ))
+}
+
 /// The account's devices, by name.
 pub(crate) fn devices(shown: &Shown) -> Vec<Machine> {
     let mut devices: Vec<Machine> = shown.home.known.iter().filter(|one| one.by_account.is_some()).cloned().collect();
@@ -261,6 +271,18 @@ mod tests {
             ..signed
         };
         assert_eq!(words(&removed), "This device was removed from your account.");
+    }
+
+    #[test]
+    fn a_comment_is_by_the_same_person_on_each_of_the_accounts_devices() {
+        let on = |name: Option<&str>, device: &str| {
+            let me = Some(("u-1".to_owned(), name.map(str::to_owned)));
+            writer(&Signed { me, ..Signed::default() }, device).expect("signed in")
+        };
+        let phone = on(Some("Ada"), "A phone");
+        assert_eq!((phone.name.as_str(), phone.agent), ("Ada", false));
+        assert_eq!(on(None, "Desk").id, phone.id);
+        assert_eq!(writer(&Signed::default(), "Desk"), None);
     }
 
     #[test]

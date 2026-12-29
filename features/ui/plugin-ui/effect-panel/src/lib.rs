@@ -12,17 +12,22 @@
 //! - [`ahead`]: panels made before they're drawn, off the window's thread.
 //! - [`hand`]: what a window's presses, wheel and keys do to one: the
 //!   standard controls first, the rest to the face.
+//! - [`fingers`]: what fingers do to a picture, on a phone.
+//! - `phone`: an effect on a phone, its picture over pages of knobs (`window`).
 
 pub mod ahead;
 mod bands;
 mod bend;
 pub mod files;
+pub mod fingers;
 pub mod hand;
 mod hits;
 pub mod levels;
 mod microphones;
 pub mod modulation;
 pub mod names;
+#[cfg(feature = "window")]
+pub mod phone;
 #[cfg(feature = "window")]
 mod picker;
 pub mod repeats;

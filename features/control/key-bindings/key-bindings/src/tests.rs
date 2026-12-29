@@ -417,6 +417,7 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
         (Command::ToggleMediaBay, "command.toggle_media_bay", "media bay"),
         (Command::ToggleFxBay, "command.toggle_fx_bay", "fx bay"),
         (Command::ToggleEffectChain, "command.toggle_effect_chain", "fx-row"),
+        (Command::ToggleReview, "command.toggle_review", "review"),
         (Command::ToggleTrackManager, "command.toggle_track_manager", "track manager"),
         (
             Command::ToggleEnvelopeManager,

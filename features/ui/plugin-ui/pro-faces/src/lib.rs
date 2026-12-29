@@ -24,6 +24,7 @@ mod eclipse_limiter;
 mod eclipse_menu;
 mod eclipse_mic;
 mod eclipse_modulation;
+mod eclipse_phone;
 mod eclipse_pitch;
 mod eclipse_reverb;
 mod eclipse_saturation;
@@ -39,6 +40,7 @@ mod kit;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use effect_face::phone::Phone;
 use frame::document::proto::Scene;
 use parameters::{Parameter, ParameterId, Taper, Unit};
 
@@ -99,6 +101,8 @@ pub struct Pro {
     pub size: (f64, f64),
     /// The same controls laid out for other places.
     pub sizes: Vec<Drawn>,
+    /// Its picture on a phone, and the controls under it.
+    pub phone: Option<(Drawn, Phone)>,
     pub controls: Vec<ProControl>,
     /// Each meter's Frame stream id and the effect's feed it shows.
     pub meters: Vec<(String, String)>,
@@ -121,9 +125,16 @@ pub fn unheard(effect: &str) -> &'static [&'static str] {
     }
 }
 
+impl Pro {
+    /// Its drawings for other places than a window on a desk.
+    pub fn others(&self) -> impl Iterator<Item = &Drawn> {
+        self.sizes.iter().chain(self.phone.iter().map(|(picture, _)| picture))
+    }
+}
+
 /// A [`Pro`] drawn again for another place, the mapping being the same.
 pub struct Drawn {
-    /// Where it is for, as the manifest says it (`tablet`, `strip`).
+    /// Where it is for, as the manifest says it (`tablet`, `strip`, `phone`).
     pub place: &'static str,
     pub scene: Scene,
     pub size: (f64, f64),
@@ -237,7 +248,7 @@ impl ProControl {
 pub fn write(pro: &Pro, folder: &Path) -> Result<(), String> {
     std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     frame::document::io::save_surface(folder.join("face.frame"), &pro.scene).map_err(|e| format!("face.frame: {e}"))?;
-    for drawn in &pro.sizes {
+    for drawn in pro.others() {
         let file = format!("{}.frame", drawn.place);
         frame::document::io::save_surface(folder.join(&file), &drawn.scene).map_err(|e| format!("{file}: {e}"))?;
     }
@@ -285,9 +296,9 @@ pub fn manifest(pro: &Pro) -> String {
         let _ = writeln!(out, "// The engine doesn't hear these yet, so no knob says it does.");
         let _ = writeln!(out, "unheard ({})", left_out.join(" "));
     }
-    if !pro.sizes.is_empty() {
+    if pro.others().next().is_some() {
         let _ = writeln!(out, "\nsizes (");
-        for drawn in &pro.sizes {
+        for drawn in pro.others() {
             let _ = writeln!(
                 out,
                 "    {{place {0}, document {0}.frame, size ({1} {2})}}",
@@ -295,6 +306,9 @@ pub fn manifest(pro: &Pro) -> String {
             );
         }
         let _ = writeln!(out, ")");
+    }
+    if let Some((_, phone)) = &pro.phone {
+        out.push_str(&eclipse_phone::written(phone));
     }
     let _ = writeln!(out, "\ncontrols {{");
     if let Some(power) = &pro.power {

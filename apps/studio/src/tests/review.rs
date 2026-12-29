@@ -10,6 +10,7 @@ use comment::{
     Comment, CommentAction, Moment, Writer,
     ask::{ReviewAction, ReviewQuery},
 };
+use dioxus::prelude::ReadableExt as _;
 use item::{Item, ItemId};
 use project::{HistoryAction, Project as _, ProjectState};
 use serde_json::Value;
@@ -128,4 +129,26 @@ fn the_agent_hears_of_a_comment_left_on_another_device_and_answers_it() {
     let left = ask(list(), &mut || {});
     assert_eq!(left["open"], 0);
     assert_eq!(engine.project.state().comments, on_the_phone(), "one song everywhere");
+}
+
+/// The comments have a panel beside the arrangement, by a command of their
+/// own, and a pin each in its ruler.
+#[test]
+fn the_review_panel_opens_by_its_command_with_what_was_said() {
+    let engine = engine();
+    engine.project.execute_all(song().building_actions()).expect("the song builds");
+    let mut room = Room::new(engine.clone(), 0);
+    let studio = room.join(1, "Someone");
+    room.pump();
+    let comment = Comment::new(Writer::person(2, "Ada"), 5, Moment::at(3.0), "the voice is too loud");
+    run(&studio, CommentAction::AddComment { comment }).expect("said");
+    let mut window = Window::open_on(studio, None, "Session");
+    let said = |window: &Window| window.html().contains("the voice is too loud");
+    assert!(!said(&window), "the panel is shut");
+    for now in [true, false] {
+        window.does(|screen| screen.run_named("command.toggle_review"));
+        window.settle();
+        assert_eq!(said(&window), now, "the command shows it, then hides it");
+    }
+    assert_eq!(window.does(|screen| screen.refused.peek().clone()), None);
 }

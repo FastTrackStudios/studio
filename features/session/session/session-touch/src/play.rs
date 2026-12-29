@@ -1,7 +1,9 @@
-//! Play: the section now and how far through it, the song's sections and
-//! markers to go to, and the song after. And the set's songs.
+//! Play: the section now and what comes after it, the mix's wave gliding by,
+//! the song's sections and markers to go to, and the song after. And the
+//! set's songs.
 
 use dioxus::prelude::*;
+use mix_wave::{MixWave, Travels};
 use progress_view_model::{Song, current, place, seek_to_section, song};
 pub(crate) use progress_view_model::{back, forward};
 use project::ProjectState;
@@ -25,12 +27,11 @@ pub struct Facts {
     pub meter: String,
 }
 
-/// The section now: what the big words say. Changes with the section.
+/// The section now. Changes with the section.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Now {
     pub section: Option<usize>,
     pub name: String,
-    pub colour: String,
 }
 
 /// Where the song is, each part told only when it changes.
@@ -40,20 +41,16 @@ pub struct Place {
     pub now: Memo<Now>,
     /// Through the section, 0 to 1.
     pub through: Memo<f64>,
-    /// `17.4`: the bar and its beat.
-    pub bar: Memo<String>,
-    /// The beat, and how many the bar has.
-    pub beat: Memo<(i32, u32)>,
-    pub left: Memo<i32>,
-    pub clock: Memo<String>,
+    /// What comes, and in how many bars.
+    pub next: Memo<String>,
     pub facts: Memo<Facts>,
 }
 
-/// [`Place`] over the page's [`Touch`].
-pub fn use_place() -> Place {
+/// [`Place`] over the page's [`Touch`], as `frame` shows it.
+pub fn use_place(frame: Frame) -> Place {
     let touch = use_context::<Touch>();
     let song = use_memo(move || song(&touch.project.read()));
-    let at = touch.playhead;
+    let at = move || frame.at(touch);
     Place {
         song,
         now: use_memo(move || now(&song.read(), at())),
@@ -61,19 +58,7 @@ pub fn use_place() -> Place {
             // To a five-hundredth: finer than any screen's pixel here.
             (place(&song.read(), at()).through_section * 500.0).round() / 500.0
         }),
-        bar: use_memo(move || bar(&touch.project.read().tempo, at())),
-        beat: use_memo(move || {
-            let tempo = &touch.project.read().tempo;
-            (
-                tempo.bar_at(Seconds(at() + ON_THE_LINE)).beat,
-                tempo.signature_at(Seconds(at())).numerator,
-            )
-        }),
-        left: use_memo(move || bars_left(&touch.project.read().tempo, &song.read(), at())),
-        clock: use_memo(move || {
-            let song = song.read();
-            format!("{} / {}", minutes(at() - song.start), minutes(song.length()))
-        }),
+        next: use_memo(move || comes(&touch.project.read().tempo, &song.read(), at())),
         facts: use_memo(move || facts(&touch.project.read(), at())),
     }
 }
@@ -81,30 +66,21 @@ pub fn use_place() -> Place {
 /// The section at `seconds`; between two, the song without one.
 pub fn now(song: &Song, seconds: f64) -> Now {
     let section = current(song, seconds);
-    match section.and_then(|n| song.sections.get(n)) {
-        Some(on) => Now {
-            section,
-            name: on.name.clone(),
-            colour: on.colour.clone(),
-        },
-        None => Now {
-            section: None,
-            name: "–".to_owned(),
-            colour: "#4b5563".to_owned(),
-        },
+    let on = section.and_then(|n| song.sections.get(n));
+    Now {
+        section,
+        name: on.map_or_else(|| "–".to_owned(), |on| on.name.clone()),
     }
 }
 
-fn bar(tempo: &TempoMap, seconds: f64) -> String {
-    let at = tempo.bar_at(Seconds(seconds + ON_THE_LINE));
-    format!("{}.{}", at.bar, at.beat)
-}
-
-/// Bars from the one playing to the section's end, this one counted.
-pub fn bars_left(tempo: &TempoMap, song: &Song, seconds: f64) -> i32 {
-    current(song, seconds)
-        .and_then(|n| song.sections.get(n))
-        .map_or(0, |on| bars_between(tempo, seconds, on.end))
+/// `Chorus 2 in 10 bars`, or how far the song's end is; the bar playing is
+/// counted.
+pub fn comes(tempo: &TempoMap, song: &Song, seconds: f64) -> String {
+    let next = song.sections.iter().find(|section| section.start > seconds + ON_THE_LINE);
+    let bars = bars_between(tempo, seconds, next.map_or(song.end, |next| next.start));
+    let what = next.map_or("Ends", |next| &next.name);
+    let bars = format!("{bars} {}", if bars == 1 { "bar" } else { "bars" });
+    format!("{what} in {bars}")
 }
 
 /// The bars `from` to `to` touch.
@@ -200,16 +176,16 @@ pub(crate) fn step(touch: Touch, song: &Song, seconds: f64) {
 }
 
 #[component]
-pub fn PlayPage(wide: bool) -> Element {
+pub fn PlayPage(width: f64, wide: bool) -> Element {
     rsx! {
         div { class: "st-play",
             div { class: "st-top",
                 NowBlock {}
-                FactsRow {}
+                Wave { width }
             }
             if wide {
                 div { class: "st-two",
-                    div { class: "st-pane", div { class: "st-scroll", Places {} } }
+                    div { class: "st-pane", div { class: "st-scroll", Places {} NextSong {} } }
                     div { class: "st-pane", div { class: "st-scroll", div { class: "st-sections", Songs {} } } }
                 }
             } else {
@@ -227,17 +203,58 @@ pub(crate) fn SongsPage() -> Element {
     }
 }
 
-/// The song's key, tempo and meter where it is, and a marker to leave there.
+/// The section now, what comes after it, and a marker to leave here.
 #[component]
-fn FactsRow() -> Element {
-    let facts = use_context::<Place>().facts;
-    let Facts { key, tempo, meter } = facts();
+fn NowBlock() -> Element {
+    let place = use_context::<Place>();
+    let now = place.now.read();
     rsx! {
-        div { class: "st-facts",
-            if let Some(key) = key { span { class: "key", "data-touch-key": "", "{key}" } }
-            span { class: "num", "data-touch-tempo": "", "{tempo}" }
-            span { class: "num", "{meter}" }
+        div { class: "st-now", "data-touch-now": "{now.name}",
+            b { "{now.name}" }
+            span { class: "num", "data-touch-next": "", {(place.next)()} }
             Flag {}
+        }
+    }
+}
+
+/// The wave's height, px, and what of it the sections' names have.
+const WAVE: (f64, f64) = (132.0, 22.0);
+/// Px a second on the wave: two bars or so to a finger's width.
+const SCALE: f64 = 8.5;
+
+/// The mix's wave with the sections' names over it, and under it the time
+/// and what key, tempo and meter are here.
+#[component]
+fn Wave(width: f64) -> Element {
+    let touch = use_context::<Touch>();
+    let frame = use_context::<Frame>();
+    let place = use_context::<Place>();
+    // As wide as it's drawn: beside the sections on a phone on its side.
+    let mut drawn = use_signal(|| None::<f64>);
+    let on = use_memo(move || place.now.read().section);
+    let song = place.song.read();
+    let Facts { key, tempo, meter } = (place.facts)();
+    rsx! {
+        div { class: "st-wave",
+            onresize: move |event| {
+                if let Ok(size) = event.get_content_box_size()
+                    && size.width > 1.0
+                    && *drawn.peek() != Some(size.width)
+                {
+                    drawn.set(Some(size.width));
+                }
+            },
+            MixWave { project: touch.project, playhead: touch.playhead, finger: frame.scrub, shapes: touch.shapes, width: drawn().unwrap_or(width), height: WAVE.0, top: WAVE.1, scale: SCALE,
+                on_go: move |seconds| frame.seek(seconds),
+                for (n, section) in song.sections.iter().enumerate() {
+                    Travels { key: "{n}", at: section.start, span { class: if on() == Some(n) { "st-over-wave on" } else { "st-over-wave" }, "{section.name}" } }
+                }
+            }
+            div { class: "st-facts num",
+                if let Some(key) = key { span { "data-touch-key": "", "{key}" } }
+                span { "data-touch-tempo": "", "{tempo}" }
+                span { "{meter}" }
+            }
         }
     }
 }
@@ -257,73 +274,32 @@ fn NextSong() -> Element {
     }
 }
 
-#[component]
-fn NowBlock() -> Element {
-    let place = use_context::<Place>();
-    let now = place.now.read();
-    let (through, bar, clock) = (place.through, place.bar, place.clock);
-    let (beat, beats) = (place.beat)();
-    let left = (place.left)();
-    let words = if left == 1 { "bar" } else { "bars" };
-    rsx! {
-        div { class: "st-now", style: "--c:{now.colour}", "data-touch-now": "{now.name}",
-            div { class: "fill", style: "transform:scaleX({through})" }
-            div { class: "in",
-                div { class: "row",
-                    span { class: "name", "{now.name}" }
-                    if left > 0 { span { class: "left num", "{left} {words}" } }
-                }
-                div { class: "row", style: "align-items:flex-end",
-                    span { class: "st-bar num", "data-touch-bar": "", "{bar}" }
-                    span { style: "display:flex; flex-direction:column; align-items:flex-end; gap:8px",
-                        span { class: "st-beats",
-                            for n in 1..=beats.min(12) {
-                                i { key: "{n}", class: if i64::from(n) <= i64::from(beat) { "on" } else { "" } }
-                            }
-                        }
-                        span { class: "clock num", "{clock}" }
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// The song's sections and markers, one press to go there.
 #[component]
 fn Places() -> Element {
     let touch = use_context::<Touch>();
+    let frame = use_context::<Frame>();
     let place = use_context::<Place>();
     let mut rows = use_signal(std::collections::BTreeMap::<usize, std::rc::Rc<MountedData>>::new);
     let on = use_memo(move || place.now.read().section);
-    // The section now, kept in the middle of the list.
+    // The section now, kept under the one before it.
     use_effect(move || {
-        let Some(row) = on().and_then(|on| rows.peek().get(&on).cloned()) else {
+        let row = |n: usize| rows.peek().get(&n).cloned();
+        let Some(row) = on().and_then(|on| row(on.saturating_sub(1))) else {
             return;
         };
         spawn(async move {
-            let middle = ScrollToOptions {
+            let first = ScrollToOptions {
                 behavior: ScrollBehavior::Smooth,
-                vertical: ScrollLogicalPosition::Center,
+                vertical: ScrollLogicalPosition::Start,
                 horizontal: ScrollLogicalPosition::Nearest,
             };
-            let _ = row.scroll_to_with_options(middle).await;
+            let _ = row.scroll_to_with_options(first).await;
         });
-    });
-    let next = use_memo(move || {
-        let song = place.song.read();
-        let after = on().map_or_else(|| (touch.playhead)(), |on| song.sections[on].start);
-        song.sections.iter().position(|section| section.start > after + ON_THE_LINE)
     });
     let song = place.song.read();
     let project = touch.project.read();
     let looping = (touch.looping)();
-    let class = |n: usize| match on() {
-        Some(on) if on == n => "st-section on",
-        _ if next() == Some(n) => "st-section next",
-        Some(on) if n < on => "st-section past",
-        _ => "st-section",
-    };
     rsx! {
         div { class: "st-sections", "data-touch-sections": "{song.sections.len()}",
             for spot in spots(&song, &project.marks) {
@@ -333,12 +309,16 @@ fn Places() -> Element {
                         rsx! {
                             button {
                                 key: "s{n}",
-                                class: class(n),
-                                style: "--c:{section.colour}",
+                                class: "st-section",
                                 "data-touch-section": "{section.name}",
                                 aria_current: if on() == Some(n) { "true" } else { "false" },
                                 onmounted: move |row| { rows.write().insert(n, row.data()); },
-                                onclick: move |_| jump(touch, &place.song.peek(), n),
+                                onclick: move |_| {
+                                    let start = place.song.peek().sections.get(n).map(|section| section.start);
+                                    if let Some(start) = start {
+                                        frame.seek(start);
+                                    }
+                                },
                                 span { class: "n", "{section.name}" }
                                 if looping && on() == Some(n) { Icon { name: I::Loop, size: 20 } }
                                 span { class: "b num", {bars_between(&project.tempo, section.start, section.end).to_string()} }
@@ -377,7 +357,7 @@ pub fn Songs() -> Element {
                 },
                 span { class: "i num", "{n + 1}" }
                 span { class: "n", "{song.title}" }
-                span { class: "k", "{song.key}" }
+                span { class: "b", "{song.key}" }
             }
         }
     }

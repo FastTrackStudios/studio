@@ -62,6 +62,8 @@ pub fn set_songs(order: &RunningOrder) -> Vec<SetSong> {
         .iter()
         .map(|row| SetSong {
             title: row.title.clone(),
+            hue: launcher_view::cover_hue(&row.title),
+            entry: (order.id.0.clone(), row.entry.0),
             key: key(&row.what),
         })
         .collect()
@@ -153,6 +155,15 @@ fn use_live(there: Option<&SongThere>, beat: ReadSignal<u64>) -> Option<session_
     says.then_some(session_touch::Live { of, beat })
 }
 
+/// The faces a phone draws effects with, for the pages under it. They are
+/// served beside the page (`just faces-into`).
+fn use_phone_faces() {
+    async fn file(path: String) -> Option<Vec<u8>> {
+        crate::browser::get_bytes(&format!("faces/{path}")).await
+    }
+    effect_panel::window::use_faces_fetched(effect_schemas::all, file);
+}
+
 /// An effect of a wide page's mixer: its strip, its block, and how many were
 /// opened before it, so that one pressed again shows itself again.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -179,6 +190,7 @@ pub const BESIDE_PX: u32 = 400;
 /// pages' own, over the wide page's `bench`.
 #[component]
 pub fn EffectBeside(opened: Opened, bench: Benched, there: Option<SongThere>, on_close: Callback<()>) -> Element {
+    use_phone_faces();
     let Benched(bench) = bench;
     let mut beat = use_signal(|| 0_u64);
     use_future(move || async move {
@@ -223,6 +235,7 @@ pub fn EffectBeside(opened: Opened, bench: Benched, there: Option<SongThere>, on
         far: far.into(),
         heard: None,
         again,
+        shapes: None,
         effects: EFFECTS,
         live,
         now_ms,
@@ -244,6 +257,7 @@ pub fn TouchedSession(
     there: Option<SongThere>,
     line: Option<LineTo>,
 ) -> Element {
+    use_phone_faces();
     let unsaved = use_hook(Unsaved::default);
     // The latest props, for what outlives a render (the frames, the save).
     let latest = use_hook(|| Rc::new(RefCell::new(played.clone())));
@@ -372,7 +386,7 @@ pub fn TouchedSession(
                 if let Some(before) = before {
                     let mut history = history.borrow_mut();
                     if let [action] = &actions[..]
-                        && session_touch::undo::inverse(&before, action).is_some()
+                        && !session_touch::undo::inverse(&before, action).is_empty()
                     {
                         history.did(&before, action);
                     } else {
@@ -423,6 +437,8 @@ pub fn TouchedSession(
         let known = known.read();
         let there = known.there.as_ref()?;
         Some(session_touch::Far {
+            project: there.open_id.map(|id| (there.key.clone(), id)),
+            delay_ms: there.delay_ms,
             name: there.name.clone(),
             says: there.mark(),
             cut: there.is_cut_off(),
@@ -460,6 +476,10 @@ pub fn TouchedSession(
         }
     });
     // What the recordings look like: that computer's to say. A song of the page's own has none.
+    let shapes = session_touch::review::use_shapes(
+        there.as_ref().map(|there| there.shapes.clone() as media::PeakStoreRef),
+        known_shapes.into(),
+    );
     if let Some(there) = &there {
         use_context_provider(|| timeline_view::Waves {
             store: there.shapes.clone(),
@@ -489,12 +509,27 @@ pub fn TouchedSession(
             hear,
         }),
         again,
-
+        shapes,
         effects: EFFECTS,
         live,
         now_ms,
     });
+    let guest = use_hook(|| {
+        const KEY: &str = "session-review-writer";
+        let id = crate::browser::stored(KEY).unwrap_or_else(|| {
+            let id = web_time::SystemTime::now()
+                .duration_since(web_time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+                .to_string();
+            crate::browser::store(KEY, &id);
+            id
+        });
+        comment::Writer::signed_out(&id, "Browser")
+    });
+    let me = use_memo(move || line.and_then(|(known, _)| known.read().me.clone()).unwrap_or_else(|| guest.clone()));
     let mut pages = slots(&read, width);
+    pages.review = Some(rsx! { session_touch::review::ReviewHere { width, me } });
     pages.arrange = Some(rsx! { timeline_view::PhoneLook { SongPanel { timeline, execute, tracks: false } } });
     pages.tracks = Some(rsx! { SongPanel { timeline, execute, tracks: true } });
     let extra = match line {
@@ -541,6 +576,8 @@ fn SongPanel(
 ) -> Element {
     let touch = use_context::<Touch>();
     let frame = use_context::<session_touch::Frame>();
+    let zoom = timeline.read().view.zoom;
+    let folded = timeline.read().view.folded.len();
     let position = use_memo(move || (touch.playhead)() as f32);
     use_effect(move || {
         if !tracks && !timeline.peek().view.follow {
@@ -548,7 +585,7 @@ fn SongPanel(
         }
     });
     rsx! {
-        div { style: "position:absolute; inset:0; display:flex; overflow:hidden;",
+        div { "data-timeline-zoom": "{zoom}", "data-folded": "{folded}", style: "position:absolute; inset:0; display:flex; overflow:hidden;",
             timeline_view::ArrangementView {
                 project: (touch.project)(),
                 timeline: timeline(),

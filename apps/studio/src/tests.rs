@@ -7,6 +7,8 @@ mod bays;
 mod browsing;
 mod came_back;
 mod chart_keys;
+#[cfg(feature = "showcase")]
+mod closed_there;
 pub(crate) mod common;
 mod dock_actions;
 mod drawn_copy;
@@ -62,6 +64,8 @@ mod socket_session;
 mod songs_drive;
 mod stage_keys;
 mod staging;
+#[cfg(not(feature = "phone"))]
+mod status_bar;
 mod strip_lists;
 #[cfg(feature = "showcase")]
 mod threads;

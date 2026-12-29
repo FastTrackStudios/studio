@@ -287,10 +287,17 @@ impl Default for Stay {
     }
 }
 
+/// Stable across renames and reordering, distinct across sets and computers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Song {
+    Entry((String, u64)),
+    Remote((String, u64)),
+}
+
 /// The page shown, and what the host asked for then.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Left {
-    pub song: usize,
+    pub song: Song,
     pub asked: Page,
     pub page: Page,
     pub behind: Vec<Page>,
@@ -311,8 +318,10 @@ pub struct Frame {
     /// Whether a take can be made: not of a song on another computer.
     pub(crate) records: Memo<bool>,
     pub(crate) shows: Signal<Option<Showing>>,
-    /// Where a finger along the song is, in seconds.
+    /// Where a finger along the song is, in seconds, or where it was sent
+    /// and isn't yet.
     pub(crate) scrub: Signal<Option<f64>>,
+    pub(crate) sent: Callback<f64>,
     /// The reference was heard here: from then on it and the tracks are
     /// compared by going back and forth.
     pub(crate) compared: Signal<bool>,
@@ -336,6 +345,27 @@ impl Frame {
     /// Whether the transport shows: always where a take is made or runs.
     pub(crate) fn has_transport(self, touch: Touch) -> bool {
         (self.kept)().transport || (touch.recording)() || self.page() == Page::Takes
+    }
+
+    /// Where a finger along the song has it, in seconds, or where it was sent
+    /// and isn't yet: shown instead of the playhead.
+    pub fn scrub(self) -> Option<f64> {
+        (self.scrub)()
+    }
+
+    /// Where the song is shown to be.
+    pub(crate) fn at(self, touch: Touch) -> f64 {
+        self.scrub().unwrap_or_else(|| (touch.playhead)())
+    }
+
+    pub(crate) fn peek_at(self, touch: Touch) -> f64 {
+        self.scrub.peek().unwrap_or(*touch.playhead.peek())
+    }
+
+    /// The song to these seconds; [`Frame::scrub`] is there at once. To a
+    /// section's start is as a press on the section: the loop goes with it.
+    pub fn seek(self, seconds: f64) {
+        self.sent.call(seconds);
     }
 
     /// To `page`, as a press on it in the foot; FX pressed again shows all of

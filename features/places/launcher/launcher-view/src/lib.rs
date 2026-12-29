@@ -33,6 +33,7 @@ pub mod editing;
 mod icons;
 #[allow(dead_code)]
 mod look;
+pub use look::str_hue as cover_hue;
 mod pages {
     pub mod detail;
     pub mod every;
