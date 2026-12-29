@@ -53,16 +53,16 @@
           <Text name="Mode" y=2 w=36 h=12 size=10 text-align="center" bind:text="track.automation" bind:fill="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : alpha(#f4f4f5, track.selected || ui.hover == \"envelopes\" ? 1 : 0.7))))))">Trim</Text>
         </Frame>
         <Frame name="@envelopes" x=248 bind:x="248 - row.less" y=38 bind:y="h >= 64 ? 42 : 38" w=36 h=20 bind:visible="h >= 58 && ui.automation" />
-        <Frame name="Folder tools" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164)" y=38 bind:y="h >= 64 ? 42 : 38" w=34 h=16 bind:visible="h >= 58 && track.folder">
+        <Frame name="Folder tools" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164)" y=38 bind:y="h >= 64 ? 42 : 38" w=34 h=16 bind:visible="h >= 58 && track.hits">
           <Rectangle name="Hits face" w=34 h=16 radius=3 bind:fill="alpha(mix(track.tint, #09090b, 0.72), track.selected || ui.hover == \"hits\" ? 1 : 0.45)" />
           <Text name="Hits" w=34 y=2 h=12 size=10 text-align="center" bind:fill="alpha(#f4f4f5, track.selected || ui.hover == \"hits\" ? 1 : 0.7)">Hits</Text>
         </Frame>
-        <Frame name="Comp tool" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164) + (track.folder ? 38 : 0)" y=38 bind:y="h >= 64 ? 42 : 38" w=58 bind:w="row.less > 20 ? 38 : 58" h=16 bind:visible="h >= 58 && (track.folder || (!track.armed && track.lanes > 1))">
+        <Frame name="Comp tool" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164) + (track.hits ? 38 : 0)" y=38 bind:y="h >= 64 ? 42 : 38" w=58 bind:w="row.less > 20 ? 38 : 58" h=16 bind:visible="h >= 58 && track.takes && (track.folder || !track.armed)">
           <Rectangle name="Comp face" x=0 w=58 bind:w="row.less > 20 ? 38 : 58" h=16 radius=3 bind:fill="alpha(mix(track.tint, #09090b, 0.72), track.selected || ui.hover == \"best-comp\" ? 1 : 0.45)" />
           <Text name="Best comp" x=0 y=2 w=58 bind:w="row.less > 20 ? 38 : 58" h=12 size=10 text-align="center" bind:text="row.less > 20 ? \"Comp\" : \"Best comp\"" bind:fill="alpha(#f4f4f5, track.selected || ui.hover == \"best-comp\" ? 1 : 0.7)">Best comp</Text>
         </Frame>
-        <Frame name="@hits" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164)" y=38 bind:y="h >= 64 ? 42 : 38" w=34 h=20 bind:visible="h >= 58 && track.folder" />
-        <Frame name="@best-comp" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164) + (track.folder ? 38 : 0)" y=38 bind:y="h >= 64 ? 42 : 38" w=58 bind:w="row.less > 20 ? 38 : 58" h=20 bind:visible="h >= 58 && (track.folder || (!track.armed && track.lanes > 1))" />
+        <Frame name="@hits" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164)" y=38 bind:y="h >= 64 ? 42 : 38" w=34 h=20 bind:visible="h >= 58 && track.hits" />
+        <Frame name="@best-comp" bind:x="clamp(row.lead - 2, row.less > 20 ? 22 : 56, 164) + (track.hits ? 38 : 0)" y=38 bind:y="h >= 64 ? 42 : 38" w=58 bind:w="row.less > 20 ? 38 : 58" h=20 bind:visible="h >= 58 && track.takes && (track.folder || !track.armed)" />
         <!-- Lanes: in the gutter under mute and solo (the owner, 2026-12-15), only on a
              track with more than one take lane (the owner, 2026-12-16). -->
         <Frame name="Lanes" x=298 bind:x="298 - row.less" y=38 bind:y="h >= 64 ? 42 : 38" w=43 h=16 bind:visible="h >= 58 && ((!track.folder && track.lanes > 1) || track.collapsed)">

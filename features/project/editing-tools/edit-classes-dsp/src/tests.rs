@@ -329,3 +329,25 @@ fn a_second_kit_stays_out_unless_it_is_the_same_performance() {
     let new = |id| ![3, 4, 8, 10, 12].map(TrackId).contains(&id);
     assert_eq!(ids(&kit::joining(&made, &tracks, TrackId(1), &new)), [13]);
 }
+
+#[test]
+fn hits_are_found_on_a_kits_folder_and_on_percussions_and_on_no_other() {
+    let track = |id, name: &str, parent: Option<u64>| track::Track {
+        parent: parent.map(TrackId),
+        ..track::Track::new(TrackId(id), name)
+    };
+    let tracks = Tracks::from_tracks([
+        track(1, "Band", None),
+        track(2, "Drums", Some(1)),
+        track(3, "Kick", Some(2)),
+        track(4, "Kick In", Some(3)),
+        track(5, "Percussion", Some(2)),
+        track(6, "Shaker", Some(5)),
+        track(7, "Bass", Some(1)),
+        track(8, "Clean", Some(7)),
+        track(9, "Loud one", None),
+        track(10, "Snare Top", Some(9)),
+        track(11, "Drum Kit", None),
+    ]);
+    assert_eq!(kit::hit_folders(&tracks), [2, 5, 9].map(TrackId));
+}
