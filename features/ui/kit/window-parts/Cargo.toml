@@ -1,0 +1,18 @@
+[package]
+name = "window-parts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The parts Session's windows and dialogs are made of: one button, one row of choices, one tick, one field, one head, one dialog, and the colours they share"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# A field being typed in holds the keyboard from the window's keys.
+keyboard-focus.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+dioxus-ssr.workspace = true

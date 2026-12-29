@@ -6,7 +6,7 @@ use std::{path::Path, sync::atomic::Ordering, task::Poll};
 use project::{Project as _, ProjectAction, ProjectState};
 use track::{Track, TrackAction, TrackId};
 
-use crate::{SessionHistory, store::StoreError};
+use crate::{HISTORY, SessionHistory, store::StoreError};
 
 fn add(session: &SessionHistory, id: u64, name: &str) {
     session
@@ -116,6 +116,49 @@ fn a_change_that_isnt_written_is_said_and_written_once_it_can_be() {
     // Asked for, it was tried again: written, with no edit to bring it on.
     session.flush();
     assert_eq!(session.trouble(), Poll::Ready(None));
+}
+
+/// Several edits at once, refused half way for as long as another has the
+/// file (a disk that stays full): said each time, never taken for kept, and
+/// in the file once each when it's over.
+#[test]
+fn edits_refused_again_and_again_stay_unsaved_and_are_written_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = dir.path().join("Song");
+    let session = SessionHistory::new(1);
+    session.create(&song).unwrap();
+    session.flush();
+    let updates = session.update_count().unwrap();
+    let file = pollster::block_on(turso::Builder::new_local(&song.join(HISTORY).to_string_lossy()).build()).unwrap();
+    let other = file.connect().unwrap();
+    let sql = |sql: &str| pollster::block_on(other.execute(sql, ())).unwrap();
+    sql("BEGIN IMMEDIATE");
+    // The writer held up meanwhile: the edits are one batch.
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    session.inner().folder.as_ref().unwrap().store.write("held up", move |_| {
+        wait.recv().unwrap();
+        Ok(())
+    });
+    for (id, name) in [(1, "Drums"), (2, "Bass"), (3, "Keys")] {
+        add(&session, id, name);
+    }
+    go.send(()).unwrap();
+    for _ in 0..3 {
+        session.flush();
+        assert!(matches!(session.trouble(), Poll::Ready(Some(_))));
+        assert!(!session.safe_to_close());
+    }
+    add(&session, 4, "Voice");
+    session.flush();
+    assert!(!session.safe_to_close());
+    sql("ROLLBACK");
+    let _ = session.trouble();
+    session.flush();
+    assert_eq!(session.trouble(), Poll::Ready(None));
+    assert!(session.safe_to_close());
+    assert_eq!(session.update_count().unwrap(), updates + 1, "nothing of the tries before is left");
+    drop(session);
+    assert_eq!(read(&song), ["Drums", "Bass", "Keys", "Voice"]);
 }
 
 /// A mark the disk refused is only in memory, and no edit brings it on:
