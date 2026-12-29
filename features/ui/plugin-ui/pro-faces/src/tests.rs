@@ -1,4 +1,8 @@
 use super::*;
+use crate::eclipse::{Screen, Theme};
+use crate::eclipse_menu::{Above, Row};
+use effect_face::host::Ask;
+use frame::surface::proto::Source;
 
 #[test]
 fn the_compressor_pro_draws_every_parameter_once() {
@@ -302,6 +306,44 @@ fn a_drawing_for_each_place_checks_as_its_own_face() {
         for drawn in &pro.sizes {
             let root = drawn.scene.node(drawn.scene.root).expect("a root");
             assert!(!root.children.is_empty(), "{}: nothing drawn for {}", pro.effect, drawn.place);
+        }
+    }
+}
+
+/// Frame moves an open menu until it is inside its panel; one that is taller
+/// would lose its last rows without a word.
+#[test]
+#[should_panic(expected = "use fewer rows")]
+fn a_menu_longer_than_its_panel_is_refused() {
+    let on = Screen::DESK;
+    let _ = plugin_faces::face::canvas("menu", |b, root| {
+        let above = Above {
+            root: b.add(root, frame::surface::kit::draw::frame("floating", 0.0, 0.0, on.w, on.h)),
+            on,
+        };
+        let rows = (0..22).map(|i| Row::option(&i.to_string(), "eq/one", f64::from(i))).collect();
+        Theme::BLUE.menu(b, above, "too long", 140.0, rows, None);
+    });
+}
+
+/// A look with the window's header in it hides the window's own bar, and
+/// with it where a key comes from, the routing and the pin.
+#[test]
+fn a_look_that_hides_the_windows_bar_has_the_way_back_to_it() {
+    for pro in all() {
+        let others = pro.sizes.iter().filter(|drawn| drawn.place != "strip");
+        for (place, scene) in std::iter::once(("desk", &pro.scene)).chain(others.map(|drawn| (drawn.place, &drawn.scene))) {
+            let asks: Vec<Ask> = (scene.walk(scene.root).into_iter())
+                .filter_map(|id| match &scene.node(id)?.control.as_ref()?.binding.as_ref()?.source {
+                    Source::Action { id } => Ask::at(&id.0),
+                    _ => None,
+                })
+                .collect();
+            assert!(
+                asks.is_empty() || asks.contains(&Ask::More),
+                "{} ({place}): `LOOK.rest` or `window_bar` is missing",
+                pro.effect
+            );
         }
     }
 }

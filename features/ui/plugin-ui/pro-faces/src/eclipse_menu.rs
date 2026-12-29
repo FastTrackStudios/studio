@@ -284,8 +284,16 @@ impl Theme {
         root
     }
 
-    /// What a menu's rows stand on.
+    /// What a menu's rows stand on. An open menu is moved until it is inside
+    /// its panel, so one larger than the panel would lose its last rows.
     fn menu_ground(&self, b: &mut Builder<'_>, above: Above, name: &str, (w, h): (f64, f64)) -> NodeId {
+        let room = b.scene.node(above.root).expect("menus have a layer").size;
+        assert!(
+            w <= room.width && h <= room.height,
+            "the menu \"{name}\" is {w} by {h}, its panel {} by {}: use fewer rows or `menu_in_columns`",
+            room.width,
+            room.height
+        );
         let root = b.add(above.root, draw::frame(name, 0.0, 0.0, w, h));
         for i in 0..6 {
             let by = 22.0 - f64::from(i) * 4.0;
@@ -625,6 +633,14 @@ impl Theme {
             face(b, true);
         }
         here
+    }
+
+    /// The header's sign that shows the window's own bar: the effect's other
+    /// views, where its key comes from, its routing, keeping the window open.
+    /// It goes in what [`Theme::window`] made. An effect whose sign opens a
+    /// drawer has [`window_bar`] in that instead.
+    pub fn rest(&self, b: &mut Builder<'_>, window: NodeId, on: Screen) {
+        ask(b, window, Ask::More, Icon::More, (on.w - 29.0 * on.apart(), on.head / 2.0));
     }
 }
 
