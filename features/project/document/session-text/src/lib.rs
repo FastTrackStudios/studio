@@ -96,6 +96,18 @@ pub enum Problem {
     Repeated { what: &'static str, id: u64 },
     #[error("the project can't hold this {what} as written: {why}")]
     NotKept { what: &'static str, why: &'static str },
+    #[error("this {what}'s {field} is {found}, and it goes from {least} to {most}")]
+    OutOfRange {
+        what: &'static str,
+        field: &'static str,
+        found: String,
+        least: String,
+        most: String,
+    },
+    /// Its `effects` lines and a signal chain, or two signal chains: the
+    /// first of them is on line `first`.
+    #[error("the effects of one track (or item, or master) are written in two places, here and on line {first}: put them in one")]
+    EffectsTwice { first: u32 },
     #[error("this {what} doesn't read: {why}")]
     Invalid { what: &'static str, why: String },
     #[error("refused: {why}")]
@@ -204,7 +216,15 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
             return Err(refuse(at(Kind::Track, id.0), "track", "its timebase isn't one"));
         }
         if project.mixer.strip(id) != entry.strip {
-            return Err(refuse(at(Kind::Track, id.0), "track", "a level, pan or input is out of range"));
+            let place = at(Kind::Track, id.0);
+            return Err(match out_of_range("track", &entry.strip) {
+                Some(problem) => TextError {
+                    line: place.line,
+                    column: place.column,
+                    problem,
+                },
+                None => refuse(place, "track", "an input, an output or a pan law isn't one there is"),
+            });
         }
         if *project.mixer.ports(id) != entry.ports {
             return Err(refuse(
@@ -215,11 +235,18 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         }
     }
     if project.mixer.master != parts.master {
-        return Err(refuse(
-            read.master,
-            "master",
-            "a level or pan is out of range, or it arms, monitors or has an input",
-        ));
+        return Err(match out_of_range("master", &parts.master) {
+            Some(problem) => TextError {
+                line: read.master.line,
+                column: read.master.column,
+                problem,
+            },
+            None => refuse(
+                read.master,
+                "master",
+                "it arms, monitors or has an input, or a pan law isn't one there is",
+            ),
+        });
     }
     for item in &parts.items {
         if !project.tracks.get(item.track).is_some() {
@@ -264,10 +291,25 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
             ));
         }
     }
-    for owned in parts.effects.iter().filter(|owned| !chain_gone(owned.owner)) {
+    let written_at = |owned| at(Kind::Effect, block_ids(owned).first().copied().unwrap_or_default());
+    for (n, owned) in parts.effects.iter().enumerate().filter(|(_, owned)| !chain_gone(owned.owner)) {
         if project.effects.chain(owned.owner) != Some(&owned.chain) {
+            let place = written_at(owned);
+            let refused = |problem| TextError {
+                line: place.line,
+                column: place.column,
+                problem,
+            };
+            if let Some(first) = parts.effects[..n].iter().find(|first| first.owner == owned.owner) {
+                let first = written_at(first).line;
+                return Err(refused(Problem::EffectsTwice { first }));
+            }
+            if let Err(why) = owned.chain.check() {
+                let why = effect_chains::EffectsError::from(why).into();
+                return Err(refused(Problem::Refused { why }));
+            }
             return Err(refuse(
-                at(Kind::Effect, block_ids(owned).first().copied().unwrap_or_default()),
+                place,
                 "effect",
                 "what it's on isn't there, it names no effect, a value is out of range, or its chain breaks the chain's rules",
             ));
@@ -347,6 +389,33 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
     });
     project.mix_variants = mix_variants::MixVariants::from_parts(groups.collect::<Vec<_>>(), project.mix_variants.active);
     Ok(auditions_kept(project, current))
+}
+
+/// The first of `strip`'s numbers past where the mixer goes: what it is,
+/// and how far it may go.
+fn out_of_range(what: &'static str, strip: &mixer::Strip) -> Option<Problem> {
+    let level = |gain: f64| match gain {
+        0.0 => "-inf dB".into(),
+        gain if gain > 0.0 => format!("{:.2} dB", 20.0 * gain.log10()),
+        gain => write::number(gain),
+    };
+    let trim = |db: f64| format!("{} dB", write::number(db));
+    let say: [(_, _, _, _, &dyn Fn(f64) -> String); 6] = [
+        ("gain", strip.gain, 0.0, mixer::MAX_GAIN, &level),
+        ("pan", strip.pan, -1.0, 1.0, &write::number),
+        ("width", strip.width, -1.0, 1.0, &write::number),
+        ("trim", strip.trim, mixer::MIN_TRIM, mixer::MAX_TRIM, &trim),
+        ("left pan", strip.dual.left, -1.0, 1.0, &write::number),
+        ("right pan", strip.dual.right, -1.0, 1.0, &write::number),
+    ];
+    let past = say.into_iter().find(|(_, value, least, most, _)| !(least..=most).contains(&value));
+    past.map(|(field, value, least, most, said)| Problem::OutOfRange {
+        what,
+        field,
+        found: said(value),
+        least: said(least),
+        most: said(most),
+    })
 }
 
 /// `project` with each lane auditioned in `current` still an audition,

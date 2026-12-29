@@ -271,12 +271,12 @@ pub(super) fn take_in(
         // here, never dropped at the next save.
         let saved_by = folder.store.store().saved_by().map_err(history_error(&history))?;
         if saved_by.is_some_and(|version| crate::newer(&version, crate::VERSION)) {
-            use session_text::Problem::{NotKept, Refused, Repeated};
+            use session_text::Problem::{EffectsTwice, NotKept, OutOfRange, Refused, Repeated};
             match session_text::import(&written.text, &doc.state()) {
                 // Words this version has too, about things that are gone.
                 Ok(_)
                 | Err(session_text::TextError {
-                    problem: NotKept { .. } | Refused { .. } | Repeated { .. },
+                    problem: NotKept { .. } | OutOfRange { .. } | EffectsTwice { .. } | Refused { .. } | Repeated { .. },
                     ..
                 }) => {}
                 Err(error) => {

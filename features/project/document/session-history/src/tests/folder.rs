@@ -559,6 +559,32 @@ fn a_damaged_last_history_update_keeps_unsaved_steps_before_it() {
     assert!(after.take_recovery().is_none());
 }
 
+/// A song file written by hand with a value too far: the history is what
+/// opens, and the word about it says so, with the line and the value.
+#[test]
+fn a_refused_song_file_says_what_was_refused_and_that_the_history_is_open() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("Song");
+    let song = made(&folder);
+    song.save().unwrap();
+    let wanted = song.state();
+    drop(song);
+    let file = folder.join("Song.session");
+    let text = fs::read_to_string(&file).unwrap();
+    let line = text.lines().position(|line| line.trim_start().starts_with("{id 1, name ")).unwrap();
+    let written = text.replacen("{id 1, name ", "{id 1, trim 30, name ", 1);
+    assert_ne!(written, text);
+    fs::write(&file, &written).unwrap();
+    let again = SessionHistory::new(2);
+    again.open(&folder).unwrap();
+    assert_eq!(again.state(), wanted);
+    let said = again.take_recovery().unwrap();
+    for part in ["history", &format!("line {}", line + 1), "trim is 30 dB", "24 dB", "not that file"] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    assert_eq!(fs::read_to_string(folder.join("Song.session.changed-outside")).unwrap(), written);
+}
+
 #[test]
 fn an_unreadable_snapshot_does_not_hide_the_newer_manual_save() {
     let root = tempfile::tempdir().unwrap();
