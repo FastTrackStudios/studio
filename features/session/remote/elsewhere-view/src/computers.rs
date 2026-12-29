@@ -164,7 +164,7 @@ fn SignedIn(account: Account, on: EventHandler<Do>) -> Element {
                 Person {}
                 span { class: "ew-mid",
                     span { class: "ew-name", "{whose}" }
-                    span { class: "ew-says", {says.unwrap_or_else(|| "Your computers signed in with it are here by themselves".into())} }
+                    span { class: "ew-says", {says.unwrap_or_else(|| "Your computers are here by themselves".into())} }
                 }
                 button { class: "ew-do", "data-sign-out": "", onclick: move |_| on.call(Do::SignOut), "Sign out" }
             }
@@ -176,7 +176,7 @@ fn SignedIn(account: Account, on: EventHandler<Do>) -> Element {
             span { class: "ew-mid",
                 span { class: "ew-name", if account.signing_in { "Signing in…" } else { "Connect your computers" } }
                 span { class: "ew-says ew-wraps", role: "status",
-                    {says.unwrap_or_else(|| "Sign in with your FastTrackStudio account: they're here by themselves. Whoever uses this device can then open and change their songs.".into())}
+                    {says.unwrap_or_else(|| "Sign in with your FastTrackStudio account, and they're here by themselves. Whoever uses this device can then open and change their songs.".into())}
                 }
             }
         }

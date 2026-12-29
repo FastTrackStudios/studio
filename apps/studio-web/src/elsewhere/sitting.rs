@@ -675,7 +675,7 @@ fn shown(signed: Signed, signing_in: bool) -> Account {
         _ if signing_in => String::new(),
         (Some(why), true) => format!("{} Your computers go on as they were.", elsewhere_view::sentence(why)),
         (Some(why), false) => elsewhere_view::sentence(why),
-        (None, true) => "Your computers signed in with it are here by themselves. When you sign out, this browser forgets them all.".into(),
+        (None, true) => "When you sign out, this browser forgets your computers.".into(),
         (None, false) => String::new(),
     };
     Account {
