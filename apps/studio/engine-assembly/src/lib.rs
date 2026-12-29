@@ -1047,6 +1047,7 @@ fn start_shared(
         effects: BTreeMap::new(),
         chords: None,
         unheard: std::collections::BTreeSet::new(),
+        strikes: Default::default(),
         quiet: std::collections::BTreeSet::new(),
         parked_effects: BTreeMap::new(),
         hands: automate::Hands::new(),
