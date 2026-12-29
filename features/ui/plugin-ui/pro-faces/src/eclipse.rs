@@ -158,7 +158,6 @@ impl Theme {
     /// Reverb.
     pub const PURPLE: Self = Self::of("#a678ff", "#d9c6ff");
     /// Chorus and what else moves the sound.
-    #[expect(dead_code, reason = "modulation is not drawn in Eclipse yet")]
     pub const CYAN: Self = Self::of("#2fdcec", "#aaf4fa");
 }
 

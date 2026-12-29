@@ -425,6 +425,52 @@ impl Store {
         })
     }
 
+    /// The hash of the first text noted: the one the history began with, for
+    /// a song that was there before it.
+    pub(crate) fn first_save(&self) -> StoreResult<Option<String>> {
+        run(async {
+            let mut rows = self.conn.query("SELECT hash FROM saves ORDER BY seq LIMIT 1", ()).await?;
+            Ok(match rows.next().await? {
+                Some(row) => Some(row.get(0)?),
+                None => None,
+            })
+        })
+    }
+
+    /// Whether the song was ever saved as a text of this hash.
+    pub(crate) fn has_save(&self, hash: &str) -> StoreResult<bool> {
+        run(async {
+            let mut rows = self
+                .conn
+                .query("SELECT 1 FROM saves WHERE hash = ?1 LIMIT 1", (hash.to_owned(),))
+                .await?;
+            Ok(rows.next().await?.is_some())
+        })
+    }
+
+    /// When the last save was noted (seconds).
+    pub(crate) fn last_save_at(&self) -> StoreResult<Option<i64>> {
+        self.time("SELECT MAX(at) FROM saves")
+    }
+
+    /// When the history began (seconds).
+    pub(crate) fn begun_at(&self) -> StoreResult<Option<i64>> {
+        self.time("SELECT MIN(at) FROM (SELECT at FROM updates UNION ALL SELECT at FROM snapshots UNION ALL SELECT at FROM saves)")
+    }
+
+    fn time(&self, sql: &'static str) -> StoreResult<Option<i64>> {
+        run(async {
+            let mut rows = self.conn.query(sql, ()).await?;
+            Ok(match rows.next().await? {
+                Some(row) => match row.get_value(0)? {
+                    turso::Value::Integer(at) => Some(at),
+                    _ => None,
+                },
+                None => None,
+            })
+        })
+    }
+
     /// When the last change was kept.
     pub fn last_change(&self) -> StoreResult<Option<i64>> {
         run(async {

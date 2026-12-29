@@ -775,6 +775,32 @@ pub fn folder_for(title: &str) -> Option<RelativePath> {
     RelativePath::new(name).ok()
 }
 
+/// The song's own file among `texts`, a session folder's `.session` files
+/// without their ending: the one named for the `folder`, else for the folder
+/// `above` it (`<song>/Mix/<song>.session`, where each of a song's sessions
+/// has a folder of its own), else the only one. With none, or several of
+/// other names, the folder's name: what its file will be called.
+///
+/// The one rule for it: what opens, saves and names a song all ask here.
+pub fn session_name<'a>(above: Option<&str>, folder: &'a str, texts: &'a [impl AsRef<str>]) -> &'a str {
+    let named = |name: &str| texts.iter().map(AsRef::as_ref).find(|text| text.trim() == name.trim());
+    let only = || match texts {
+        [only] => Some(only.as_ref()),
+        _ => None,
+    };
+    named(folder).or_else(|| named(above?)).or_else(only).unwrap_or(folder)
+}
+
+/// What a person calls the song in a session folder: its file's name
+/// ([`session_name`]). A folder that got a file of its own name beside the
+/// song's (`<song>/Mix/Mix.session`) is still the song's.
+pub fn session_title<'a>(above: Option<&'a str>, folder: &'a str, texts: &'a [impl AsRef<str>]) -> &'a str {
+    above
+        .map(str::trim)
+        .filter(|above| texts.iter().any(|text| text.as_ref().trim() == *above))
+        .unwrap_or_else(|| session_name(above, folder, texts).trim())
+}
+
 /// The JSON Schema of [`LibraryAction`].
 pub fn action_schema() -> schemars::Schema {
     schemars::schema_for!(LibraryAction)

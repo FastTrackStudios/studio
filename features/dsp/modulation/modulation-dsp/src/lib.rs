@@ -6,6 +6,7 @@
 //! lands.
 
 pub mod chorus;
+pub mod picture;
 pub mod profiles;
 pub mod trem;
 pub mod wah;
