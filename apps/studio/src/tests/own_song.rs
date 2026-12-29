@@ -245,7 +245,7 @@ fn a_song_an_agent_opens_is_read_beside_the_window_and_its_folder_is_held() {
     // the place of the one coming.
     let others = vec![
         mixer::MixerAction::SetVolume {
-            id: mixer::StripId::Master,
+            id: TrackId(1).into(),
             gain: 0.5,
         }
         .into(),
