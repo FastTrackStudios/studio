@@ -159,7 +159,8 @@ fn a_fader_goes_as_far_as_the_finger_and_stops_at_its_ends() {
 
 #[test]
 fn a_shut_group_is_one_lane_with_what_is_in_it() {
-    let item = item::Item::new(item::ItemId(1), KICK, "audio", 2.0, 4.0);
+    let mut item = item::Item::new(item::ItemId(1), KICK, "audio", 2.0, 4.0);
+    item.color = Some(0x20_40_60);
     let project = after(a_song(), [item::ItemAction::AddItem { item }.into()]);
     let open = lanes(&project, &BTreeSet::new());
     assert_eq!(
@@ -171,6 +172,13 @@ fn a_shut_group_is_one_lane_with_what_is_in_it() {
         shut.iter().map(|lane| (lane.name.as_str(), lane.blocks.len())).collect::<Vec<_>>(),
         [("Drums", 1), ("Vox", 0), ("Vox mon", 0)]
     );
+    assert_eq!(shut[0].blocks[0].colour, "#204060", "the item's own, at its edge");
+    assert_eq!(
+        shut[0].ground.as_deref(),
+        Some(rows(&project, None, None)[0].colour.as_str()),
+        "on the group's"
+    );
+    assert!(open.iter().chain(&shut[1..]).all(|lane| lane.ground.is_none()));
 }
 
 #[test]
@@ -456,6 +464,10 @@ fn a_compressor_shows_what_is_reached_for_first() {
     assert_eq!(first[..4], ["threshold", "ratio", "attack", "release"]);
     assert_eq!(first.len(), 10, "each is one of its controls");
     assert!(others.iter().all(|key| !key.starts_with("mb_")), "it has one band");
+    assert!(
+        shown.colour().is_some() && shown.colour_of("mb_ratio_1").is_none(),
+        "one colour, its kind's"
+    );
 }
 
 #[test]
@@ -478,6 +490,11 @@ fn an_eqs_dots_are_where_its_bands_are() {
     let (first, others) = shown(&song).keys(Some(3));
     assert_eq!(first, ["freq_3", "gain_3", "q_3", "type_3", "output_gain", "model"]);
     assert!(others.contains(&"dynrange_3".to_owned()) && !others.contains(&"dynrange_2".to_owned()));
+    let colour = |song: &ProjectState, key| shown(song).colour_of(key);
+    assert_eq!(colour(&song, "gain_3"), colour(&song, "q_3"), "a band has one colour");
+    let higher = after(song.clone(), [shown(&song).set("freq_3", 8_000.0)]);
+    assert_ne!(colour(&song, "gain_3"), colour(&higher, "gain_3"), "its frequency's");
+    assert_eq!(colour(&song, "output_gain"), None);
     let neve = shown(&after(song.clone(), [shown(&song).set("model", 2.0)]));
     assert!(
         neve.keys(None)

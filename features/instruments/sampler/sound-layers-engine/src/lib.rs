@@ -16,6 +16,9 @@
 //! latency ([`latency`](SoundLayersController::latency)), 0 unless a layer
 //! is shifted ahead.
 //!
+//! A key can also be struck by hand ([`strike`](SoundLayersController::strike)):
+//! it sounds where the instrument sounds, and nowhere else.
+//!
 //! Ports: `midi` in, `out` and `main2` to `main16` ([`Audio`], stereo) for
 //! the mics' outputs. Every MIDI channel plays the same instrument.
 
@@ -24,6 +27,7 @@ mod follower;
 mod load;
 mod loader;
 mod plan;
+mod shelf;
 mod slot;
 #[cfg(test)]
 mod tests;
@@ -41,6 +45,7 @@ pub use file::{FileError, open, save};
 pub use follower::{Follower, written};
 pub use load::{FindPack, Setup, Trouble, Why, on_this_computer};
 pub use loader::{Loader, Tell};
+pub use shelf::{articulations, drum_sounds};
 
 use load::Seats;
 use plan::Plan;
@@ -120,6 +125,9 @@ impl Moved {
 pub struct SoundLayers {
     #[command(capacity = 16)]
     changes: Box<Change>,
+    /// A key struck by hand, on the screen, and how hard.
+    #[command(capacity = 64)]
+    strikes: (u8, u8),
     /// What the control side knows of what is loaded.
     #[control]
     seats: Seats,
@@ -148,6 +156,8 @@ pub struct SoundLayers {
     #[init(0)]
     now: u64,
     max_frames: u32,
+    /// How long a key struck by hand is held: a second.
+    held: u64,
     /// True for an export only. Played live it never waits on disk.
     #[init(false)]
     offline: bool,
@@ -185,8 +195,16 @@ impl SoundLayers {
     pub fn new(setup: Setup) -> (SoundLayersController, SoundLayersProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         let (voice_collector, voices_back) = rt::give_back(FINISHED);
-        let max_frames = setup.max_frames;
-        SoundLayers::pair(Seats::new(setup), returns, collector, voices_back, voice_collector, max_frames)
+        let (max_frames, held) = (setup.max_frames, u64::from(setup.rate));
+        SoundLayers::pair(
+            Seats::new(setup),
+            returns,
+            collector,
+            voices_back,
+            voice_collector,
+            max_frames,
+            held,
+        )
     }
 }
 
@@ -214,6 +232,14 @@ impl SoundLayersController {
         // so the send has room.
         let _ = self.send_changes(Box::new(change));
         Ok(seats.troubles(instrument))
+    }
+
+    /// Strike `key` at the next block, `velocity` hard, and let go of it a
+    /// second later. It is never waited for: with 64 of them waiting, one
+    /// more isn't heard.
+    pub fn strike(&self, key: u8, velocity: u8) {
+        // Full: the block that would play them doesn't come.
+        let _ = self.send_strikes((key, velocity));
     }
 
     /// Look again for the sounds that couldn't be loaded, at the next
@@ -283,6 +309,13 @@ impl SoundLayersProcessor {
         }
     }
 
+    fn take_strikes(&mut self) {
+        while let Some((key, velocity)) = self.strikes.pop() {
+            self.hear(self.now, [0x90, key & 0x7f, velocity.clamp(1, 127)]);
+            self.hear(self.now + self.held, [0x80, key & 0x7f, 0]);
+        }
+    }
+
     /// One MIDI message at `at`, on this processor's clock, to the layers it
     /// is for.
     fn hear(&mut self, at: u64, message: [u8; 3]) {
@@ -340,6 +373,7 @@ impl SoundLayersProcessor {
     fn play_block(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let _reads = self.offline.then(sampler_bank::offline_reads);
         self.take_changes();
+        self.take_strikes();
         let frames = block.frames.min(self.max_frames);
         if let Some(midi) = inputs.get::<Midi>(0) {
             for event in midi.iter() {
