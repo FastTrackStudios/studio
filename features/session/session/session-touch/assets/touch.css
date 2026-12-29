@@ -197,7 +197,7 @@
 .st-lane { position: absolute; left: 0; right: 0; border-bottom: 1px solid var(--rule-soft); }
 .st-lane .nm { position: sticky; left: 0; z-index: 5; display: inline-flex; align-items: center; height: 24px; max-width: 150px; margin: 3px 0 0 4px; padding: 0 8px; border-radius: 7px; background: rgba(5,8,15,.82); font-size: 13px; font-weight: 650; }
 .st-lane .nm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-item { position: absolute; top: 2px; bottom: 2px; border-radius: 5px; background: color-mix(in srgb, var(--c) 42%, var(--surface)); border-left: 2px solid var(--c); }
+.st-item { position: absolute; top: 2px; bottom: 2px; border-radius: 5px; background: color-mix(in srgb, var(--g, var(--c)) 34%, var(--surface)); border-left: 2px solid var(--c); }
 .st-item.muted { opacity: .35; }
 .st-item { overflow: hidden; }
 .st-item svg { position: absolute; top: 0; display: block; pointer-events: none; }

@@ -159,7 +159,8 @@ fn a_fader_goes_as_far_as_the_finger_and_stops_at_its_ends() {
 
 #[test]
 fn a_shut_group_is_one_lane_with_what_is_in_it() {
-    let item = item::Item::new(item::ItemId(1), KICK, "audio", 2.0, 4.0);
+    let mut item = item::Item::new(item::ItemId(1), KICK, "audio", 2.0, 4.0);
+    item.color = Some(0x20_40_60);
     let project = after(a_song(), [item::ItemAction::AddItem { item }.into()]);
     let open = lanes(&project, &BTreeSet::new());
     assert_eq!(
@@ -171,6 +172,13 @@ fn a_shut_group_is_one_lane_with_what_is_in_it() {
         shut.iter().map(|lane| (lane.name.as_str(), lane.blocks.len())).collect::<Vec<_>>(),
         [("Drums", 1), ("Vox", 0), ("Vox mon", 0)]
     );
+    assert_eq!(shut[0].blocks[0].colour, "#204060", "the item's own, at its edge");
+    assert_eq!(
+        shut[0].ground.as_deref(),
+        Some(rows(&project, None, None)[0].colour.as_str()),
+        "on the group's"
+    );
+    assert!(open.iter().chain(&shut[1..]).all(|lane| lane.ground.is_none()));
 }
 
 #[test]
