@@ -43,6 +43,8 @@ pub struct HostBar {
     pub preset: String,
     /// The second of the two settings compared is heard.
     pub on_b: bool,
+    /// It isn't running: what it plays with isn't on this computer.
+    pub missing: bool,
 }
 
 /// A package, live.
@@ -287,6 +289,7 @@ impl PanelSurface {
         self.embed.apply_values([
             value(host::HERE, is(bar.is_some())),
             value(host::ON_B, is(bar.is_some_and(|b| b.on_b))),
+            value(host::MISSING, is(bar.is_some_and(|b| b.missing))),
         ]);
         let text = |address: &str, text: &str| frame::surface::proto::TextValue {
             addr: ParamAddr::new(address),
