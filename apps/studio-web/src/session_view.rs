@@ -65,7 +65,7 @@ mod views {
     use timeline::Timeline;
     use timeline_view_model::{Edit, Refusal};
     use transport::TransportAction;
-    use view_shell::{Host, Shell, Shown, Source, View};
+    use view_shell::{Host, Shell, Shown, Source, SourceRef, View};
 
     use super::{Forward, Keep, Played};
 
@@ -236,15 +236,20 @@ mod views {
         /// The line to that computer.
         line: Option<crate::elsewhere::LineTo>,
     ) -> Element {
+        // Made again for each song: a one-item keyed list remounts.
+        let key = format!("{}-{}{}", song.setlist, song.song, opened(there.as_ref()));
         if let Some(touch) = touch {
-            let key = format!("{}-{}{}", song.setlist, song.song, opened(there.as_ref()));
             return rsx! {
                 for key in [key] {
                     crate::session_touched::TouchedSession { key: "{key}", tab, project: project.clone(), song: song.clone(), played: played.clone(), touch: touch.clone(), there: there.clone(), line }
                 }
             };
         }
-        rsx! { DeskViews { tab, project, song, played, there } }
+        rsx! {
+            for key in [key] {
+                DeskViews { key: "{key}", tab, project: project.clone(), song: song.clone(), played: played.clone(), there: there.clone() }
+            }
+        }
     }
 
     /// Which of the songs opened elsewhere, for a key.
@@ -252,41 +257,49 @@ mod views {
         there.map_or_else(String::new, |there| format!("-{}", there.opened()))
     }
 
+    /// The song its pages show, its edits, what's selected in it and where it
+    /// is: compared by reference (a prop).
+    #[derive(Clone)]
+    struct SongShown(SourceRef);
+
+    impl PartialEq for SongShown {
+        fn eq(&self, other: &SongShown) -> bool {
+            Rc::ptr_eq(&self.0, &other.0)
+        }
+    }
+
+    /// A wide page's views, one at a time, of one song: what's done to it on
+    /// one page is done on the next.
     #[component]
     fn DeskViews(tab: Tab, project: ProjectState, song: SongOf, played: Played, there: Option<crate::elsewhere::SongThere>) -> Element {
-        // Made again for each song and view: a one-item keyed list remounts. And again when
-        // the project handed down changes: that is another device's edit, read from Drive
-        // (the page's own edits are the view's and don't change it), which an open view
-        // would otherwise never show (the demo's visitors edit one session together).
-        let seen = use_hook(|| Rc::new(RefCell::new((project.clone(), 0_u32))));
-        let revision = {
-            let mut seen = seen.borrow_mut();
-            if seen.0 != project {
-                seen.0 = project.clone();
-                seen.1 += 1;
-            }
-            seen.1
-        };
-        let key = format!("{}-{}-{}-{revision}{}", song.setlist, song.song, tab.name(), opened(there.as_ref()));
+        let own = use_hook(|| Rc::new(RefCell::new(SessionSource::new(project.clone(), song.clone(), played.clone()))));
+        // What's handed down changes when another device's edit was read from
+        // Drive (the demo's visitors edit one session together), the page's own
+        // in it: shown.
+        let handed = use_hook(|| Rc::new(RefCell::new(project.clone())));
+        if *handed.borrow() != project {
+            handed.borrow_mut().clone_from(&project);
+            own.borrow_mut().read_again(project.clone());
+        }
+        let shown = SongShown(match &there {
+            Some(there) => there.song.clone(),
+            None => own,
+        });
         let view = view_of(tab);
         rsx! {
-            for key in [key] {
-                ViewsOf { key: "{key}", view, project: project.clone(), song: song.clone(), played: played.clone(), there: there.clone() }
+            for view in [view] {
+                ViewsOf { key: "{view:?}", view, shown: shown.clone(), played: played.clone(), there: there.clone() }
             }
         }
     }
 
     #[component]
-    fn ViewsOf(view: View, project: ProjectState, song: SongOf, played: Played, there: Option<crate::elsewhere::SongThere>) -> Element {
+    fn ViewsOf(view: View, shown: SongShown, played: Played, there: Option<crate::elsewhere::SongThere>) -> Element {
         let host = use_hook(|| {
-            let source: Rc<RefCell<dyn Source>> = match &there {
-                Some(there) => there.song.clone(),
-                None => Rc::new(RefCell::new(SessionSource::new(project.clone(), song.clone(), played.clone()))),
-            };
             let host = Host {
                 windowed: true,
                 presents: true,
-                ..Host::new(source, view, crate::show::now_ms, next_frame).with_window_bar()
+                ..Host::new(shown.0.clone(), view, crate::show::now_ms, next_frame).with_window_bar()
             };
             match &there {
                 Some(there) => host.with_peaks(there.shapes.clone()),
@@ -364,6 +377,53 @@ mod views {
                 .execute(Edit::Project(track::TrackAction::AddTrack { track }.into()), 0.0)
                 .unwrap();
             assert!(*kept.borrow() >= 1, "an edit is kept (saved to Drive)");
+        }
+
+        /// Each edit kept: the tracks before it, and after.
+        type Tracks = Rc<RefCell<Vec<(usize, usize)>>>;
+
+        /// A wide page on the tab its context says.
+        #[component]
+        fn Page() -> Element {
+            let (tab, tracks) = (use_context::<Signal<Tab>>(), use_context::<Tracks>());
+            let song = SongOf {
+                setlist: "s".into(),
+                song: 0,
+            };
+            let played = Played {
+                player: use_hook(|| Rc::new(crate::show::ClockPlayer::default()) as Rc<dyn ShowPlayer>),
+                forward: None,
+                keep: Some(Rc::new(move |was, now| {
+                    tracks.borrow_mut().push((was.tracks.len(), now.tracks.len()))
+                })),
+                levels: None,
+            };
+            rsx! {
+                div { style: "position:relative; width:1440px; height:900px;",
+                    SessionViews { tab: tab(), project: ProjectState::default(), song, played, touch: None, there: None, line: None }
+                }
+            }
+        }
+
+        #[test]
+        fn whats_done_on_one_page_is_done_on_the_next() {
+            let tracks = Tracks::default();
+            let page = VirtualDom::new(Page).with_root_context(tracks.clone());
+            let mut tab = page.in_runtime(|| Signal::new_in_scope(Tab::Editor, ScopeId::ROOT));
+            let mut window = headless_window::Headless::new(page.with_root_context(tab), (1440, 900), 0.0);
+            let mut now = 0.0;
+            let mut add = |window: &mut headless_window::Headless| {
+                now += 1000.0;
+                window.settle(now);
+                let plus = window.middle("[data-toolbar-widget=NewTrackBelow]").expect("under the last track");
+                window.down(plus, now + 1.0);
+                window.up(plus, now + 40.0);
+                window.settle(now + 50.0);
+            };
+            add(&mut window);
+            window.in_runtime(|| tab.set(Tab::Session));
+            add(&mut window);
+            assert_eq!(*tracks.borrow(), [(0, 1), (1, 2)], "the second beside the first");
         }
 
         #[test]

@@ -70,6 +70,14 @@ fn reads_song(tab: Tab) -> bool {
     )
 }
 
+/// Whether the song is read again from tab `was` to `next`: the Session
+/// set's pages edit it, one copy between them, and every other page, and
+/// they when they're come back to, have what its file says.
+fn is_read_again(was: Option<Tab>, next: Option<Tab>) -> bool {
+    let edits = |tab: Option<Tab>| tab.and_then(Tab::set) == Some(launcher_model::navigation::TabSet::Session);
+    was != next && !(edits(was) && edits(next))
+}
+
 /// Why the page didn't open.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Refused {
@@ -514,7 +522,8 @@ pub fn Studio(ready: Ready) -> Element {
                 Some(_) => {}
                 None => order.set(None),
             }
-            if next.tab().is_some_and(reads_song) && (chart.peek().is_none() || was.song != next.song || was.top() != next.top()) {
+            let anew = was.song != next.song || was.top() != next.top() || is_read_again(was.tab(), next.tab());
+            if next.tab().is_some_and(reads_song) && (chart.peek().is_none() || anew) {
                 read_shown.clone()(&next);
             }
             if next.top().is_none() {
