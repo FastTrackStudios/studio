@@ -342,6 +342,8 @@ home-machine.workspace = true
 # The account they're signed in with: where it is.
 drive-access.workspace = true
 elsewhere-view.workspace = true
+sound-layers.workspace = true
+sound-layers-view.workspace = true
 sound-stream.workspace = true
 # Ignition's factory library: looks seeded onto the desk, plans.
 ignition-library.workspace = true

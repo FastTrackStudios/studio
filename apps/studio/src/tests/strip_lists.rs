@@ -83,6 +83,23 @@ fn press(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
     settle(window, at_ms);
 }
 
+/// [`press`], as a mouse does it: the button is let go a moment later, with
+/// the list already open.
+fn press_by_mouse(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
+    let input = PointerInput::Place {
+        at: Target::parse(target).expect("a target"),
+    };
+    let there = window
+        .in_runtime(|| crate::control::point_in(screen, input))
+        .expect("the mixer took it");
+    let at = [0, 1].map(|n| there["at"][n].as_f64().expect("a point") as f32);
+    let at = (at[0], at[1]);
+    window.down(at, at_ms);
+    settle(window, at_ms);
+    window.up(at, at_ms + 90.0);
+    settle(window, at_ms + 90.0);
+}
+
 /// `text` as a selector's value has it: a space there is between steps, so
 /// one in a value is written as a hard one.
 fn value(text: &str) -> String {
@@ -128,6 +145,38 @@ fn the_routing_bars_open_a_list_and_change_nothing() {
     hover(&mut window, "Sends and receives", 300.0);
     picture(&mut window, "routing.png");
     assert_eq!(cody.borrow().project().routing, before);
+}
+
+/// `ver` typed over the routing list, then Enter: sent to the reverb, and
+/// still going where it went. Escape takes what's typed back first.
+#[test]
+fn a_track_is_found_in_the_routing_list_by_typing() {
+    let (_room, cody, mut window, screen) = mixing();
+    press_by_mouse(&mut window, &screen, "mixer.routing[track=Kick]", 120.0);
+    let typed = |window: &mut Headless, keys: &[&str], from_ms: f64| {
+        for (n, key) in keys.iter().enumerate() {
+            let at = from_ms + 60.0 * n as f64;
+            window.key(key, at);
+            settle(window, at + 5.0);
+        }
+    };
+    typed(&mut window, &["s", "n"], 300.0);
+    assert!(window.find("[data-menu-item=Snare]").is_some(), "found inside its folder");
+    assert!(window.find("[data-menu-item=Verb]").is_none(), "and nothing else");
+    typed(&mut window, &["Escape"], 500.0);
+    assert!(
+        window.find("[data-menu-submenu=Somewhere\u{a0}else]").is_some(),
+        "the whole list again"
+    );
+    typed(&mut window, &["v", "e", "r"], 600.0);
+    picture(&mut window, "routing-found.png");
+    assert!(cody.borrow().project().routing.sends().is_empty(), "nothing is picked yet");
+    typed(&mut window, &["Enter"], 900.0);
+    let project = cody.borrow().project().clone();
+    let sends: Vec<_> = project.routing.sends().iter().map(|send| (send.from, send.to_track_id())).collect();
+    assert_eq!(sends, [(KICK, Some(VERB))]);
+    assert!(project.routing.parent_send(KICK), "beside where it goes");
+    assert!(window.find("[data-menu]").is_none(), "picked: the list shut");
 }
 
 #[test]

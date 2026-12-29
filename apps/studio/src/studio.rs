@@ -860,6 +860,12 @@ impl Studio {
         self.host.is_refused()
     }
 
+    /// Whether something done here may never have got into the session: the
+    /// line to it dropped before it was known to be there.
+    pub fn is_lost(&self) -> bool {
+        self.host.is_lost()
+    }
+
     /// All this window has, and whose copy it is; none for nothing.
     pub fn held(&self) -> Option<(u64, sync::Update)> {
         let all = self.shared.updates_since(sync::Version::NOTHING);

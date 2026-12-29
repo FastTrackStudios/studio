@@ -454,6 +454,7 @@ fn lane_onto(project: &ProjectState, item: &Item, track: TrackId, at: f64) -> Op
 
 /// The fades that crossfade `landed` with the items staying where they are,
 /// on one track and lane, across each overlap: the earlier out, the later in.
+/// One lying inside the other keeps its fades, as `Items::placing` has it.
 fn crossfades(project: &ProjectState, landed: &[Item], shape: item::FadeShape) -> Vec<ItemAction> {
     let moving: HashSet<ItemId> = landed.iter().map(|item| item.id).collect();
     let tracks: HashSet<TrackId> = landed.iter().map(|item| item.track).collect();
@@ -476,7 +477,7 @@ fn crossfades(project: &ProjectState, landed: &[Item], shape: item::FadeShape) -
                 (item, *other)
             };
             let overlap = earlier.end() - later.position;
-            if overlap <= 0.0 || earlier.end() >= later.end() {
+            if overlap <= 0.0 || earlier.end() >= later.end() || later.position <= earlier.position {
                 continue;
             }
             let own = |fades: &BTreeMap<ItemId, (f64, f64)>, item: &Item| {

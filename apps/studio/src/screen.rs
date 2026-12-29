@@ -7590,6 +7590,7 @@ fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<()
 #[component]
 pub(crate) fn SignalPanelHere() -> Element {
     let screen: Screen = use_context();
+    use_context_provider(|| crate::kit::host(&screen));
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
     let (registry, catalog) = use_hook(signal_parts);
@@ -7835,10 +7836,19 @@ fn EffectTools(id: u64) -> Element {
     }
 }
 
+/// A drum kit's window: the kit's size, and what the window has around it.
+const KIT_WINDOW: (f32, f32) = (
+    sound_layers_view::SIZE.0 as f32 + 16.,
+    sound_layers_view::SIZE.1 as f32 + 48. + EFFECT_TITLE,
+);
+/// How high the bar is that an effect's window is moved by.
+const EFFECT_TITLE: f32 = 30.;
+
 /// One effect's window: the block its panel's state names, while it's there.
 #[component]
 fn EffectPanelHere(panel: InstanceId) -> Element {
     let screen: Screen = use_context();
+    use_context_provider(|| crate::kit::host(&screen));
     let dock = use_dock();
     let mut block = use_signal(|| dock.state(panel).parse::<u64>().unwrap_or_default());
     let places = screen.effect_places.clone();
@@ -7864,12 +7874,14 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
             if let Some((_, _, insert)) = song.read().effects.block(state)
                 && let signal::BlockKind::Signal(kind) = &insert.kind
             {
-                let height = match kind.as_str() {
-                    "master-limiter" => 320.,
-                    "mic-modeling" => 390.,
-                    "bass-channel" => 620.,
-                    _ => shown.h,
+                let (width, height) = match kind.as_str() {
+                    "master-limiter" => (shown.w, 320.),
+                    "mic-modeling" => (shown.w, 390.),
+                    "bass-channel" => (shown.w, 620.),
+                    "layers" => KIT_WINDOW,
+                    _ => (shown.w, shown.h),
                 };
+                shown.w = shown.w.min(width);
                 shown.h = shown.h.min(height);
             }
             let visible = fit_effect(shown, body);
