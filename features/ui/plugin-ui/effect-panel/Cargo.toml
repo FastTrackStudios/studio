@@ -20,6 +20,9 @@ reverb.workspace = true
 transient-dsp.workspace = true
 # What a pitch engine plays when it is asked for an interval (`voices`).
 pitch.workspace = true
+# How hard a hit plays, as the trigger maps it.
+drum-trigger.workspace = true
+drum-trigger-dsp.workspace = true
 fts-audio-ui = {workspace = true, optional = true}
 dioxus = { workspace = true, optional = true }
 blitz-dom = { workspace = true, optional = true }

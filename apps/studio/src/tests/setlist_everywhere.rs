@@ -253,3 +253,16 @@ fn a_setlist_made_in_ignition_is_the_file_every_app_writes() {
 fn a_setlist_another_app_made_opens_in_ignition_on_its_song() {
     opened_in(Product::Ignition, "setlist=sunday-morning", look_at_it);
 }
+
+/// Ignition opened on no page of its own: the first thing done in it is
+/// the pencil beside a set, and its page is there with its songs.
+#[test]
+fn a_setlist_is_changed_from_the_sheet_before_any_other_page_is_opened() {
+    let root = tempfile::tempdir().expect("a folder");
+    let folders = library(root.path());
+    std::fs::write(folders.setlists.join(everywhere::FILE), everywhere::TEXT).expect("written");
+    let mut person = Person::using(Product::Ignition, root.path(), "");
+    look_at_it(&mut person);
+    let songs = format!("[data-home-set-over={}] [data-home-song]", everywhere::ID);
+    person.until("its songs", |person| person.has(&songs));
+}

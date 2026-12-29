@@ -3,7 +3,8 @@
 //! it there; the second beside the first, to mix with it or for the other
 //! side.
 
-use frame::document::proto::NodeId;
+use effect_face::host;
+use frame::document::proto::{NodeId, TextAlign};
 use frame::surface::kit::draw;
 use frame::surface::proto::{Axis, Condition, CurveInput, PlotRange};
 use frame::surface::widgets::Builder;
@@ -11,7 +12,7 @@ use parameters::{Parameter, ParameterId, Unit};
 
 use mic_modeling::{MICS, PATTERNS, SOURCES, id};
 
-use crate::eclipse::{self, Form, Screen, at, number};
+use crate::eclipse::{self, Form, Screen, at, number, set};
 use crate::eclipse_cab::LOOK;
 use crate::eclipse_deck::{Deck, Room, finish, ground, hair, shown_while, whole};
 use crate::eclipse_levels::{Drawing, Levels, button, one_row};
@@ -219,6 +220,7 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     for (i, one) in BOTH.iter().enumerate() {
         column(b, &mut deck, root, one, (half * i as f64 + g.on.pick(20.0, 22.0), middle));
     }
+    missing(b, g, root);
     knobs(b, &mut deck, root);
     LOOK.header(b, root, g.on, "Microphone", POWER);
     let heading = LOOK.window(b, root, g.on, "Microphone");
@@ -226,6 +228,26 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     let bar = LOOK.footer(b, root, g.on);
     foot(b, &mut deck, bar);
     finish(b, g, root, above);
+}
+
+/// Said where an amp asks for its file, between the two microphones: the
+/// model they are heard through isn't on this computer, so what comes in
+/// goes out as it was. It isn't a button, as there is nothing to pick.
+fn missing(b: &mut Builder<'_>, g: Room, root: NodeId) {
+    let here = shown_while(b, g, root, "no model", Condition::on(host::MISSING));
+    let (w, h) = (g.on.pick(168.0, 200.0), g.on.pick(56.0, 68.0));
+    let place = ((g.right - w) / 2.0, g.head + g.on.pick(24.0, 28.0));
+    let plate = b.add(here, draw::frame("Mic model", place.0, place.1, w, h));
+    b.add(
+        plate,
+        eclipse::round(draw::rect("body", 0.0, 0.0, w, h, draw::solid("#101010")), 16.0),
+    );
+    let edge = eclipse::round(draw::frame("rim", 0.5, 0.5, w - 1.0, h - 1.0), 15.5);
+    b.add(plate, eclipse::outline(edge, draw::solid(&at(eclipse::WARNING, 0.5)), 1.0));
+    let quiet = set(11.0, 450.0, eclipse::DIM, TextAlign::Center);
+    eclipse::text(b, plate, "what", "Mic model", (w / 2.0, h * 0.27), w - 20.0, quiet);
+    let loud = set(16.0, 550.0, eclipse::WARNING, TextAlign::Center);
+    eclipse::text(b, plate, "how", "Not installed", (w / 2.0, h * 0.64), w - 20.0, loud);
 }
 
 /// Which it is, how it hears and how it is turned, one under the other from

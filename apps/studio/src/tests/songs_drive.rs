@@ -104,7 +104,7 @@ fn songs_on_a_drive_that_isnt_connected_are_said_to_be_and_found_again() {
         screen,
         at_ms: 1_000.0,
     };
-    let missing = format!("{} is on a drive that isn’t connected", songs.display());
+    let missing = format!("The drive “A drive that never was” isn’t connected: {}", songs.display());
     home.until("said", |home| home.says().is_some());
     assert_eq!(home.says(), Some(missing.clone()));
     home.picture("away.png");

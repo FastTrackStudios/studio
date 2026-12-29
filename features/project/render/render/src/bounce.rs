@@ -285,7 +285,19 @@ pub struct BouncedFile {
     pub loudness: Loudness,
     /// Samples over full scale: cut there in a 24-bit file, kept in a float.
     pub clips: u64,
+    /// How long a mix is silent at its end, seconds, when that is
+    /// [`LATE_END_S`] or more: the song ends long before its file does.
+    /// None for a stem, silent where it doesn't play.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub silent_end_s: Option<f64>,
 }
+
+/// What counts as silence at a file's end: -80 dBFS, over a 16-bit file's
+/// dither and under what anyone hears of a tail.
+pub const SILENT_END: f32 = 1e-4;
+
+/// From how many silent seconds on a file's end is said to come late.
+pub const LATE_END_S: f64 = 5.0;
 
 impl BouncedFile {
     /// Its length, seconds.

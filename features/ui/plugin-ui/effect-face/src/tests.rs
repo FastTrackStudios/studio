@@ -410,16 +410,22 @@ fn a_file_picker_writes_the_blocks_asset_or_its_state() {
     };
     assert_eq!(face.file("amp/choose_capture", &held).as_deref(), Some("a.nam"));
     assert_eq!(face.file("nam/choose", &held), None);
-    let Some(FileEdit::State(Some(state))) = face.choose("amp/choose_capture", "b.nam", &held) else {
+    let Some(FileEdit::State(Some(state))) = face.choose("amp/choose_capture", Some("b.nam"), &held) else {
         panic!()
     };
     let state: serde_json::Value = serde_json::from_str(&state).unwrap();
     assert_eq!(state["amp"], "b.nam");
     assert_eq!(state["cab"], "old.wav", "the rest of the state kept");
     assert_eq!(
-        face.choose("nam/choose", "c.nam", &held),
+        face.choose("nam/choose", Some("c.nam"), &held),
         Some(FileEdit::Asset(Some("c.nam".into())))
     );
+    // None of them: the field is gone, the rest stays.
+    assert_eq!(
+        face.choose("amp/choose_capture", None, &held),
+        Some(FileEdit::State(Some(r#"{"cab":"old.wav"}"#.into())))
+    );
+    assert_eq!(face.choose("nam/choose", None, &held), Some(FileEdit::Asset(None)));
 }
 
 /// A capture player's capture may be its asset or, as the presets have it,
@@ -442,7 +448,7 @@ fn a_picker_of_the_blocks_file_finds_it_in_its_state_too() {
         (files(None, Some("{}")), None, asset("b.nam")),
     ] {
         assert_eq!(face.file("nam/choose", &held).as_deref(), shown, "{held:?}");
-        assert_eq!(face.choose("nam/choose", "b.nam", &held), chosen, "{held:?}");
+        assert_eq!(face.choose("nam/choose", Some("b.nam"), &held), chosen, "{held:?}");
     }
 }
 
