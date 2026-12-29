@@ -864,14 +864,16 @@ impl PanelSurface {
     }
 
     /// Where control `address` is drawn: its centre, designed coordinates.
+    /// A button that asks something of the window ([`Ask::address`]) too.
     #[must_use]
     pub fn centre_of(&self, address: &str) -> Option<(f64, f64)> {
         let runtime = self.embed.runtime();
-        let (node, _) = runtime.surface().controls.iter().find(|(_, c)| {
-            c.binding
-                .as_ref()
-                .is_some_and(|b| matches!(&b.source, Source::Param { addr } if addr.0 == address))
-        })?;
+        let is_it = |source: &Source| match source {
+            Source::Param { addr } => addr.0 == address,
+            Source::Action { id } => id.0 == address,
+            _ => false,
+        };
+        let (node, _) = (runtime.surface().controls.iter()).find(|(_, c)| c.binding.as_ref().is_some_and(|b| is_it(&b.source)))?;
         let b = runtime.hit_box(*node)?;
         Some((b.x + b.width / 2.0, b.y + b.height / 2.0))
     }
