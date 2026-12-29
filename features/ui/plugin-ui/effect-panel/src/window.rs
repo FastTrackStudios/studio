@@ -436,6 +436,12 @@ impl Playing {
         played.borrow_mut().close()
     }
 
+    /// What a value typed on control `address` is typed into
+    /// ([`PanelSurface::said`]).
+    fn said(&self, address: String) -> String {
+        self.0.borrow().as_ref().map(|p| p.borrow().panel.said(&address)).unwrap_or(address)
+    }
+
     /// Whether the face is using the keyboard.
     fn wants_keyboard(&self) -> bool {
         self.0.borrow().as_ref().is_some_and(|p| p.borrow().panel.wants_keyboard())
@@ -791,7 +797,7 @@ pub fn EffectPanel(
                     match keyed {
                         Some(view::Keyed::Type(address)) => {
                             entry_at.set(*touched_at.peek());
-                            entry.set(Some((address, String::new())));
+                            entry.set(Some((playing.said(address), String::new())));
                         }
                         Some(view::Keyed::Changes(changes)) => on_change.call(changes),
                         None => return,
@@ -846,7 +852,10 @@ pub fn EffectPanel(
                         ValueEntry { address, text, entry, place: "width:110px; background:#14171c; color:#d9dde5; border:1px solid {accent}; border-radius:4px; padding:1px 6px;" }
                     } else if let Some((address, label, text)) = readout {
                         button { "data-readout": "{address}", title: "Type a value", style: "{chip(false)} min-width:150px; text-align:right;",
-                            onclick: move |_| entry.set(Some((address.clone(), String::new()))),
+                            onclick: {
+                                let playing = playing.clone();
+                                move |_| entry.set(Some((playing.said(address.clone()), String::new())))
+                            },
                             "{label}: {text}"
                         }
                     }

@@ -603,11 +603,9 @@ pub fn note(sheet: &mut Sheet, id: &str) {
 }
 
 /// What one of a lit picture's inputs reads instead of the address frame
-/// gave it: a control of the Pro (in the units the picture wants), or a
-/// fixed value (the engine has no such value, or shows it in other units).
+/// gave it: a control of the Pro, in the units the picture wants.
 pub enum Input {
     At(String),
-    Fixed(f64),
 }
 
 /// The lit picture placed at `root` (frame's `viz.delay_taps`,
@@ -625,7 +623,6 @@ pub fn rebind(b: &mut Builder<'_>, root: NodeId, input: impl Fn(&str) -> Option<
                         addr: frame::surface::proto::ParamAddr::new(addr),
                     }
                 }
-                Some(Input::Fixed(value)) => each.source = InputSource::Const { value },
                 None => {}
             }
         }
@@ -648,7 +645,6 @@ pub fn rebind(b: &mut Builder<'_>, root: NodeId, input: impl Fn(&str) -> Option<
                                     addr: frame::surface::proto::ParamAddr::new(addr),
                                 }
                             }
-                            Some(Input::Fixed(value)) => each.source = ShaderInputSource::Const { values: vec![value] },
                             None => {}
                         },
                         _ => {}

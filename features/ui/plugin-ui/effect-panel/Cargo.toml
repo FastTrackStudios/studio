@@ -37,6 +37,9 @@ face-library.workspace = true
 plugin-input.workspace = true
 frame = { workspace = true, features = ["embed"] }
 kurbo.workspace = true
+# What a modulation effect's window draws is the engine's own picture of it.
+modulation.workspace = true
+modulation-dsp.workspace = true
 
 [[example]]
 name = "cost"
