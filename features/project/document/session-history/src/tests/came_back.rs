@@ -486,40 +486,14 @@ fn keep_mine_on_an_older_builds_song_survives_reopening_before_save() {
 
 #[test]
 fn a_kill_while_an_outside_file_waits_keeps_both_edits() {
-    use std::io::{BufRead, BufReader, Write};
-    use std::process::{Command, Stdio};
-    const CHILD: &str = "SESSION_TEST_OUTSIDE_FOLDER";
-    if let Some(folder) = std::env::var_os(CHILD) {
-        let session = written_over(Path::new(&folder));
-        assert!(session.came_back().unwrap().waiting);
-        session.flush();
-        println!("waiting for the choice");
-        std::io::stdout().flush().unwrap();
-        let mut line = String::new();
-        std::io::stdin().read_line(&mut line).unwrap();
-        panic!("the parent should kill this child");
-    }
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("Song");
-    let mut child = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "tests::came_back::a_kill_while_an_outside_file_waits_keeps_both_edits",
-            "--nocapture",
-        ])
-        .env(CHILD, &folder)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let ready = BufReader::new(child.stdout.take().unwrap())
-        .lines()
-        .any(|line| line.unwrap().contains("waiting for the choice"));
-    if ready {
-        child.kill().unwrap();
-    }
-    let status = child.wait().unwrap();
-    assert!(ready && !status.success(), "{status}");
+    kill_at_choice(&folder, |path| {
+        let session = written_over(path);
+        assert!(session.came_back().unwrap().waiting);
+        session.flush();
+        session
+    });
     let again = opened(&folder);
     assert_eq!(gains(&again), (0.5, 0.5));
     assert!(again.came_back().unwrap().is_a_question());
@@ -538,4 +512,58 @@ fn a_second_outside_write_is_not_answered_by_the_first_choice() {
     look(&session);
     session.take_both().unwrap();
     assert_eq!(gains(&session), (0.5, 0.25));
+}
+
+#[test]
+fn a_kill_while_offering_an_older_history_leaves_the_newer_file_and_the_mix() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = saved(&folder);
+    session.flush();
+    session.inner().folder.as_ref().unwrap().store.store().keep_write(-1).unwrap();
+    session.execute_all(&[gain(1, 0.5)]).unwrap();
+    session.flush();
+    drop(session);
+    write_outside(&folder, "name Bass", "sparkle 3, name Bass");
+    let file = folder.join("Song.session");
+    let newer = fs::read(&file).unwrap();
+    kill_at_choice(&folder, |path| {
+        assert!(SessionHistory::new(2).open(path).is_err());
+        let state = SessionHistory::readable_history(path).unwrap();
+        assert_eq!(state.mixer.strip(TrackId(1)).gain, 0.5);
+        state
+    });
+    assert_eq!(fs::read(file).unwrap(), newer);
+    assert!(SessionHistory::new(3).open(&folder).is_err());
+    let state = SessionHistory::readable_history(&folder).unwrap();
+    assert_eq!(state.mixer.strip(TrackId(1)).gain, 0.5);
+}
+
+fn kill_at_choice<T>(folder: &Path, prepare: impl FnOnce(&Path) -> T) {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+    const CHILD: &str = "SESSION_TEST_OUTSIDE_FOLDER";
+    if let Some(path) = std::env::var_os(CHILD) {
+        let _held = prepare(Path::new(&path));
+        println!("waiting for the choice");
+        std::io::stdout().flush().unwrap();
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).unwrap();
+        panic!("the parent should kill this child");
+    }
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+        .env(CHILD, folder)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ready = BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .any(|line| line.unwrap().contains("waiting for the choice"));
+    if ready {
+        child.kill().unwrap();
+    }
+    let status = child.wait().unwrap();
+    assert!(ready && !status.success(), "{status}");
 }
