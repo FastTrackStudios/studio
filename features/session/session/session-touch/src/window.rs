@@ -71,6 +71,7 @@ fn Held(page: Page, wide: bool, #[props(default)] far: Option<Far>) -> Element {
     let record = use_callback(|()| {});
     let known = use_signal(|| 0_u64);
     let shaped = use_callback(|media: MediaId| Some(recorded(&media)));
+    let again = use_callback(|()| AGAIN.set(AGAIN.get() + 1));
     use_context_provider(|| Touch {
         project: project.into(),
         playhead: playhead.into(),
@@ -86,7 +87,7 @@ fn Held(page: Page, wide: bool, #[props(default)] far: Option<Far>) -> Element {
         record: Some(record),
         recording: off.into(),
         far: far.into(),
-        again: use_callback(|()| AGAIN.set(AGAIN.get() + 1)),
+        again,
         shapes: Some(crate::Shapes {
             of: shaped,
             version: known.into(),
