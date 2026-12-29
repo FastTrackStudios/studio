@@ -5144,7 +5144,10 @@ impl Screen {
             .map(|someone| (someone.name.clone(), someone.seat.clone()))
             .collect();
         match &self.platform.hub {
-            Some(hub) => crate::status_icons::reading_for(hub.borrow().engine(), others, &self.project.peek()),
+            Some(hub) => crate::status_icons::Reading {
+                dropping: self.status.dropping(),
+                ..crate::status_icons::reading_for(hub.borrow().engine(), others, &self.project.peek())
+            },
             None => crate::status_icons::Reading {
                 others,
                 ..Default::default()

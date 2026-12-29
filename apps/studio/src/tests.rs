@@ -64,6 +64,8 @@ mod socket_session;
 mod songs_drive;
 mod stage_keys;
 mod staging;
+#[cfg(not(feature = "phone"))]
+mod status_bar;
 mod strip_lists;
 #[cfg(feature = "showcase")]
 mod threads;
