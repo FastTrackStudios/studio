@@ -114,11 +114,25 @@ impl Elsewhere {
 
     /// Off the account: no computer is known here any more, at once. The key
     /// goes when the server has been told, which is tried until it has.
+    ///
+    /// A sign-in given up before the account took this browser ends nothing:
+    /// what a code paired stays, and a key that no computer knows goes.
     pub fn sign_out(&self, server: &SignIn) {
+        self.take_in_kept();
         self.0.now.borrow_mut().went = None;
+        let (never_on, knows_none) = {
+            let machines = &self.0.now.borrow().machines;
+            (machines.account.is_none() && !machines.leaving, machines.known.is_empty())
+        };
+        if never_on {
+            if knows_none {
+                self.forget_all();
+            }
+            return;
+        }
         let left = self.change(|machines| {
             *machines = Machines {
-                leaving: machines.account.is_some(),
+                leaving: machines.leaving || machines.account.is_some(),
                 ..Machines::default()
             };
         });

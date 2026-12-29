@@ -174,9 +174,9 @@ fn SignedIn(account: Account, on: EventHandler<Do>) -> Element {
         button { class: "ew-row ew-computer", "data-sign-in": "", disabled: account.signing_in, onclick: move |_| on.call(Do::SignIn),
             Person {}
             span { class: "ew-mid",
-                span { class: "ew-name", if account.signing_in { "Signing in…" } else { "Sign in" } }
+                span { class: "ew-name", if account.signing_in { "Signing in…" } else { "Connect your computers" } }
                 span { class: "ew-says ew-wraps", role: "status",
-                    {says.unwrap_or_else(|| "With your FastTrackStudio account your computers are here by themselves. Whoever uses this device can then open and change their songs.".into())}
+                    {says.unwrap_or_else(|| "Sign in with your FastTrackStudio account: they're here by themselves. Whoever uses this device can then open and change their songs.".into())}
                 }
             }
         }

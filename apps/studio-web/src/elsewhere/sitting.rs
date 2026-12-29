@@ -201,7 +201,9 @@ impl Sitting {
             }
             Do::SignOut => {
                 let Some((server, _)) = &self.account else { return };
-                self.leave_if(|_| true);
+                if self.here.signed().signed_in {
+                    self.leave_if(|_| true);
+                }
                 self.here.sign_out(server);
                 self.say(Ok(()));
             }
