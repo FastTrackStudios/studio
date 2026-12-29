@@ -3749,7 +3749,10 @@ impl Screen {
             }
         }
         let playing = self.transport.peek().playing;
-        self.status.came_back.follow(engine.came_back(), engine.song_saved(), playing);
+        // While it's being changed it says nothing: as it was, till then.
+        if let Some((_, said)) = engine.song_stands() {
+            self.status.came_back.follow(said, self.platform.studio.borrow().version(), playing);
+        }
         // The first window's to say and to do; a headless one leaves
         // nothing behind.
         let Some(places) = self.platform.home.as_ref().filter(|_| self.platform.kind != "headless") else {

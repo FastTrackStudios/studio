@@ -93,8 +93,12 @@ impl Opened {
     fn until(&mut self, what: &str, there: impl Fn(&mut Opened) -> bool) {
         let begun = std::time::Instant::now();
         while !there(self) {
-            let refused = self.screen.refused.peek().clone();
-            assert!(begun.elapsed() < Duration::from_secs(20), "{what}: refused {refused:?}");
+            if begun.elapsed() > Duration::from_secs(20) {
+                self.picture("never.png");
+                let refused = self.screen.refused.peek().clone();
+                let (stands, names) = (self.engine.song_stands(), self.names());
+                panic!("{what}: refused {refused:?}, {names:?}, the engine says {stands:?}");
+            }
             self.frame();
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -164,6 +168,7 @@ fn a_file_changed_outside_under_unsaved_changes_is_asked_about() {
     opened.picture("asked.png");
     opened.press("choose-mine");
     opened.until("mine", |opened| opened.names() == ["Kick", "Snare"]);
+    opened.until("answered", |opened| opened.shows("went-back"));
     assert_eq!(opened.tracks(), ["Kick", "Snare"]);
     assert!(!opened.shows("came-back-ask") && !opened.shows("came-back"));
     // Undone, it's both again.

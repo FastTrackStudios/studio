@@ -317,6 +317,15 @@ fn differs(text: &str, state: &ProjectState) -> bool {
 }
 
 impl SessionHistory {
+    /// [`is_saved`](Self::is_saved) and [`came_back`](Self::came_back) at
+    /// one moment. None while the session is being changed: ask again, it
+    /// says nothing of the song. Never waits.
+    pub fn stands(&self) -> Option<(Option<bool>, Option<CameBack>)> {
+        let inner = self.shared.inner.try_lock().ok()?;
+        let folder = inner.folder.as_ref();
+        Some((folder.map(|folder| folder.is_clean(&inner.doc)), inner.came_back().cloned()))
+    }
+
     /// Whether the song's file says what the song does, by what was done
     /// since. None with no song file, and while the session is being
     /// changed (ask again): this never waits.

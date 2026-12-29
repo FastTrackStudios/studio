@@ -18,27 +18,35 @@ pub(crate) struct Shown {
     asking: Signal<bool>,
     /// Asked to go back, and not there yet: what it says once it is.
     going: Signal<Option<&'static str>>,
-    /// Gone back: what it says, with undo beside it, until the song changes.
+    /// Gone back: what it says, with undo beside it, until the song changes
+    /// from what it was then.
     gone: Signal<Option<&'static str>>,
+    then: Signal<Option<sync::Version>>,
 }
 
 const SAVED_FILE: &str = "Back to the saved file";
 const CHOSEN: &str = "Changed to your choice";
 
 impl Shown {
-    /// The engine says `said` now, and whether the song is as its file has it.
-    pub fn follow(mut self, said: Option<CameBack>, saved: Option<bool>, playing: bool) {
+    /// The engine says `said` now, of the song at `version`.
+    pub fn follow(mut self, said: Option<CameBack>, version: sync::Version, playing: bool) {
         if *self.said.peek() != said {
             // Asked in front of everything once, never over a song playing.
             let asks = said.as_ref().is_some_and(CameBack::is_a_question);
             self.asking.set(asks && !playing);
             self.said.set(said);
         }
-        if self.going.peek().is_some() && self.said.peek().is_none() && saved == Some(true) {
+        if self.going.peek().is_some() && self.said.peek().is_none() {
             let says = self.going.take();
             self.gone.set(says);
-        } else if self.gone.peek().is_some() && saved == Some(false) {
-            self.gone.set(None);
+            self.then.set(None);
+        } else if self.gone.peek().is_some() {
+            let then = self.then.peek().clone();
+            match then {
+                None => self.then.set(Some(version)),
+                Some(then) if then != version => self.gone.set(None),
+                Some(_) => {}
+            }
         }
     }
 }

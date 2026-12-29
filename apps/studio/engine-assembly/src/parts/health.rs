@@ -403,6 +403,16 @@ impl Engine {
         self.session.came_back().filter(|_| !self.is_elsewhere())
     }
 
+    /// Whether the song's file says all it does, and what it came back
+    /// with. None while it's being changed: ask again. Never waits.
+    pub fn song_stands(&self) -> Option<(Option<bool>, Option<project_file::CameBack>)> {
+        // Another machine's song is saved there.
+        if self.is_elsewhere() {
+            return Some((None, None));
+        }
+        self.session.stands()
+    }
+
     /// The song is wanted as it is, with all it came back with.
     pub fn keep_came_back(&self) {
         self.session.keep_came_back();

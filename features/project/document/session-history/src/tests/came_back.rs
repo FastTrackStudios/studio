@@ -305,3 +305,43 @@ fn a_song_with_no_file_has_none_to_go_back_to() {
     );
     assert!(refused.is_err());
 }
+
+/// Another copy of `session`'s song, as a window has it.
+fn window_of(session: &SessionHistory) -> SessionHistory {
+    use sync::SharedDocument as _;
+    let window = SessionHistory::new(crate::fresh_peer());
+    let update = session.updates_since(window.version()).unwrap().unwrap();
+    window.receive(vec![update]).unwrap();
+    window
+}
+
+#[test]
+fn a_window_goes_back_to_the_saved_file_and_to_what_was_here_as_the_song_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = saved(&folder);
+    session.execute_all(&[gain(1, 0.5)]).unwrap();
+    drop(session);
+    let session = opened(&folder);
+    let window = window_of(&session);
+    let go = |session: &SessionHistory, window: &SessionHistory, to| {
+        session
+            .restore_window(to, By::default(), history::When(7), window, window)
+            .unwrap();
+    };
+    go(&session, &window, RestoreTo::SavedFile);
+    assert_eq!(gains(&session), (1., 1.));
+    assert_eq!(session.stands(), Some((Some(true), None)));
+
+    session.execute_all(&[gain(1, 0.5)]).unwrap();
+    drop(session);
+    write_outside(&folder, "name Bass", "name Low");
+    let session = opened(&folder);
+    let back = session.came_back().expect("asked");
+    assert!(back.is_a_question());
+    let mine = RestoreTo::Step {
+        revision: Revision(back.before.unwrap()),
+    };
+    go(&session, &window_of(&session), mine);
+    assert_eq!(session.stands(), Some((Some(false), None)));
+}
