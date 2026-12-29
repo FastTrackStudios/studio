@@ -17,6 +17,7 @@ mod bands;
 mod bend;
 pub mod files;
 pub mod hand;
+mod hits;
 pub mod levels;
 mod microphones;
 pub mod modulation;
