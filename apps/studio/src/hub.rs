@@ -76,6 +76,7 @@ pub struct Hub {
     /// A session or song opening inside the running windows, apart from
     /// their frames ([`Hub::open_apart`]).
     opening: Option<crate::opening::InWindow>,
+    refused_song: Option<std::sync::mpsc::Receiver<crate::came_back::Unreadable>>,
 }
 
 /// How a window gets back into the session: a carrier of its own as
@@ -215,6 +216,7 @@ impl Hub {
             stages: BTreeMap::new(),
             routed: Vec::new(),
             opening: None,
+            refused_song: None,
             listening: false,
         }
     }
@@ -273,10 +275,23 @@ impl Hub {
             return Err(format!("{} is still opening", going.name()));
         }
         let (handing, coming) = self.handing(true);
+        let (send, receive) = std::sync::mpsc::channel();
+        self.refused_song = Some(receive);
         let host = self.host.clone();
         let work = move |engine: &Arc<Engine>| {
             let open = || {
                 let opened = engine.open_song_in_window(&path, handing(engine));
+                if let Err(why) = &opened
+                    && let Some((reason, history)) = why.refused_song(&path)
+                {
+                    let folder = if path.is_file() { path.parent().unwrap_or(&path) } else { &path };
+                    // A closed window no longer needs the choice.
+                    let _ = send.send(crate::came_back::Unreadable {
+                        folder: folder.to_path_buf(),
+                        reason,
+                        history: history.map(Arc::new),
+                    });
+                }
                 host.announce();
                 opened.map(drop).map_err(|why| why.to_string())
             };
@@ -344,6 +359,10 @@ impl Hub {
             }
             crate::opening::Step::Done(done) => Some(done),
         }
+    }
+
+    pub(crate) fn refused_song(&mut self) -> Option<crate::came_back::Unreadable> {
+        self.refused_song.take()?.try_recv().ok()
     }
 
     /// Whether something is opening inside the windows now.
