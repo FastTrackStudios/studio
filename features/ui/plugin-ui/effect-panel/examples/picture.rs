@@ -166,6 +166,23 @@ fn main() {
             .collect()
     };
     let (rings, plain) = (rings(true), rings(false));
+    // A saturator's: a bend that leans to one side, as hard as it is driven.
+    let bent = |drive: f64| -> [Vec<f64>; 3] {
+        let k = 1.0 + 7.0 * drive;
+        let curve = |x: f64| {
+            let y = (x * k + 0.12 * drive * k).tanh() - (0.12 * drive * k).tanh();
+            if x < 0.0 { y * (1.0 - 0.2 * drive) } else { y }
+        };
+        let most = curve(1.0).max(-curve(-1.0));
+        let transfer = (0..=64).map(|i| curve(f64::from(i) / 32.0 - 1.0) / most).collect();
+        let far = 0.72;
+        let harmonics = (2..=8).map(|h| {
+            let odd = h % 2 == 1;
+            (drive * if odd { 1.5 } else { 0.8 } * 2.2 / f64::from(h)).min(1.0)
+        });
+        [transfer, vec![far, curve(-far) / most, curve(far) / most], harmonics.collect()]
+    };
+    let drive = |id: &str| held.get(id).copied().unwrap_or(0.35);
     let mut t = 0.0;
     // Before the clicks, and again after them: what a click opens has heard
     // nothing yet.
@@ -205,6 +222,26 @@ fn main() {
             panel.feed("spectrum_sidechain", &spectrum(3.0), now);
             for n in 1..=6 {
                 panel.feed(&format!("band_reduction_{n}"), &[-f64::from(n) * 2.0], now);
+            }
+            let mut shape = |of: String, drive: f64| {
+                for (name, values) in ["transfer", "reach", "harmonics"].iter().zip(bent(drive)) {
+                    panel.feed(&format!("{name}{of}"), &values, now);
+                }
+            };
+            shape(String::new(), drive("drive"));
+            for n in 1..=6 {
+                shape(format!("_band_{n}"), drive(&format!("mb_drive_{n}")));
+            }
+            for n in 1..=6 {
+                panel.feed(&format!("band_input_{n}"), &[-11.0 - 3.0 * f64::from(n)], now);
+                panel.feed(&format!("band_drive_{n}"), &[drive(&format!("mb_drive_{n}"))], now);
+            }
+            for n in 1..=8 {
+                let beat = (now / 536.0 / f64::from(n)).fract();
+                panel.feed(&format!("source_{n}"), &[(beat * std::f64::consts::TAU).sin() * 0.8], now);
+                panel.feed(&format!("source_phase_{n}"), &[beat], now);
+                panel.feed(&format!("source_input_{n}"), &[-8.0 - 40.0 * beat], now);
+                panel.feed(&format!("slot_{n}"), &[(beat * std::f64::consts::TAU).sin() * 0.3], now);
             }
             for n in 1..=24 {
                 let gain = if n == 5 {

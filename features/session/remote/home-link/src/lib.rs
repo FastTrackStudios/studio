@@ -4,6 +4,7 @@
 //! - [`home`]: answers a desk: the projects, moves, levels, waveforms.
 //! - [`desk`]: a desk's line to home. It lasts as long as whoever holds it,
 //!   and is tried again whenever it drops.
+//! - [`hello`]: whether a machine is there now.
 //!
 //! What a connection may do is settled by the key it proved and the protocol
 //! it asked for. Nothing here listens: connections are handed in.
@@ -13,6 +14,7 @@
 
 pub mod desk;
 mod frame;
+pub mod hello;
 #[cfg(not(target_family = "wasm"))]
 pub mod home;
 pub mod pair;
@@ -21,6 +23,8 @@ pub mod pair;
 pub const DESK: &[u8] = b"fts/session/desk/1";
 /// And a machine's that has a code, at the endpoint the code names.
 pub const PAIRING: &[u8] = b"fts/session/pairing/1";
+/// One that only asks whether this machine is there.
+pub const HELLO: &[u8] = b"fts/session/hello/1";
 
 /// Closed because the door is.
 const NOT_LET_IN: u32 = 1;
