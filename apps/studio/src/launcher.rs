@@ -385,15 +385,15 @@ pub fn open_project(hub: &mut Hub, places: &std::rc::Rc<Places>, path: &Path, no
     let name = path
         .file_stem()
         .map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
-    let (folder, noted) = (path.to_path_buf(), (places.clone(), path.to_path_buf()));
-    hub.open_apart(
+    let noted = (places.clone(), path.to_path_buf());
+    hub.open_song(
         &name,
         if import {
             loading::Opening::Import
         } else {
             loading::Opening::Session
         },
-        move |engine| engine.open_song_file(&folder).map(drop).map_err(|why| why.to_string()),
+        path.to_path_buf(),
         Box::new(move |hub, now_ms| {
             hub.follow(now_ms);
             if import {

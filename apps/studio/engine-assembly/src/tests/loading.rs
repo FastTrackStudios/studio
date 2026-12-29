@@ -375,3 +375,137 @@ fn opening_seek_puts_the_destination_before_the_remaining_tracks() {
     assert!(heard("last.wav"));
     assert!(!engine.peak_builder.paused.load(std::sync::atomic::Ordering::Acquire));
 }
+
+/// A song in `folder`: a track with "now.wav" at its start and one with
+/// "later.wav" five seconds in.
+fn song_of_two(folder: &std::path::Path) {
+    let making = engine();
+    making.new_session(folder).unwrap();
+    let mut actions: Vec<ProjectAction> = Vec::new();
+    for (id, name, start) in [(1, "now.wav", 0.0), (2, "later.wav", 5.0)] {
+        tone(&folder.join(name), 4800);
+        let track = TrackId(id);
+        actions.push(
+            TrackAction::AddTrack {
+                track: Track::new(track, name),
+            }
+            .into(),
+        );
+        let item = AudioItem::new(name).item(ItemId(id), track, start, 0.1);
+        actions.push(ItemAction::AddItem { item }.into());
+    }
+    making.project.execute_all(actions).unwrap();
+    making.save().unwrap();
+}
+
+/// An engine that opens songs as one with a sound card does.
+fn live_engine() -> std::sync::Arc<Engine> {
+    let engine = engine();
+    engine.mix.lock().unwrap().rendering = effect_making::Rendering::Live;
+    std::sync::Arc::new(engine)
+}
+
+/// Opening a big song in a running window held it for 12 to 98 s: the whole
+/// of it was made to play, every file opened, before the window had any.
+#[test]
+fn a_song_opened_in_a_window_is_the_windows_before_anything_plays_it() {
+    let root = tempfile::tempdir().unwrap();
+    let song = root.path().join("Song");
+    std::fs::create_dir(&song).unwrap();
+    song_of_two(&song);
+    let engine = live_engine();
+    let (send, given) = std::sync::mpsc::channel();
+    let its = std::sync::Arc::downgrade(&engine);
+    let in_place = Box::new(move || {
+        let engine = its.upgrade().unwrap();
+        let copy = engine.for_window(1234).expect("the window's own copy");
+        let mix = engine.mix.lock().unwrap();
+        send.send((copy.state().items.all().len(), mix.players.len(), engine.media.loads_ended()))
+            .unwrap();
+    });
+    engine.open_song_in_window(&song, in_place).unwrap();
+    assert_eq!(given.try_recv().unwrap(), (2, 0, 0), "both items, no player and no file yet");
+    assert!(given.try_recv().is_err(), "given once");
+    // Whoever renders still waits for all of it.
+    engine.wait_for_media();
+    for name in ["now.wav", "later.wav"] {
+        assert!(engine.media.audio(media::MediaId(name.into())).is_some(), "{name}");
+    }
+    assert!(!engine.peak_builder.paused.load(std::sync::atomic::Ordering::Acquire));
+}
+
+/// The rest of the audio is still to come while its players haven't asked
+/// for it: the load isn't over, and says so.
+#[test]
+fn a_load_is_not_over_while_the_rest_of_the_song_is_held_back() {
+    use jobs::Jobs as _;
+    let root = tempfile::tempdir().unwrap();
+    let song = root.path().join("Song");
+    std::fs::create_dir(&song).unwrap();
+    song_of_two(&song);
+    let engine = live_engine();
+    engine.loading.begin("Song", loading::Opening::Session);
+    // As a window opens it, its last step still to come.
+    engine.open_path(&song, true, Some(Box::new(|| ()))).unwrap();
+    engine.loading.finish();
+    assert!(engine.media.wait_loaded(std::time::Duration::from_secs(5)));
+    assert!(engine.loading.loading(), "\"later.wav\" hasn't been asked for");
+    let told = |engine: &Engine| engine.jobs.list().iter().any(|job| job.label == crate::LOADING_AUDIO);
+    assert!(told(&engine), "and the status line says it's loading");
+    engine.wait_for_media();
+    assert!(!engine.loading.loading() && !told(&engine), "all in");
+    let load = engine.loading.progress().unwrap();
+    assert_eq!((load.stage(Stage::Media).done, load.stage(Stage::Media).total), (2, 2));
+}
+
+/// Another song opened while the rest of one is still being given: that
+/// one's thread doesn't give the new one's.
+#[test]
+fn what_is_left_of_the_last_song_is_dropped_as_the_next_one_opens() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = live_engine();
+    let songs = ["One", "Two"].map(|name| root.path().join(name));
+    for song in &songs {
+        std::fs::create_dir(song).unwrap();
+        song_of_two(song);
+        engine.open_path(song, true, Some(Box::new(|| ()))).unwrap();
+        let mix = engine.mix.lock().unwrap();
+        assert_eq!(
+            mix.remaining.pending.keys().collect::<Vec<_>>(),
+            [&TrackId(2)],
+            "{}",
+            song.display()
+        );
+    }
+    let first = engine.mix.lock().unwrap().opening - 1;
+    engine.give_remaining(first);
+    assert_eq!(engine.mix.lock().unwrap().remaining.pending.len(), 1, "still the second's to give");
+    engine.finish_opening();
+    assert!(engine.mix.lock().unwrap().remaining.pending.is_empty());
+}
+
+/// Playing 25 s into one song and opening another left the new one at 0:25.
+#[test]
+fn another_song_opens_at_its_start_and_the_same_one_where_it_was() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = std::sync::Arc::new(engine());
+    let [one, two] = ["One", "Two"].map(|name| root.path().join(name));
+    for song in [&one, &two] {
+        std::fs::create_dir(song).unwrap();
+        song_of_two(song);
+    }
+    let open = |song: &std::path::Path| engine.open_song_in_window(song, Box::new(|| ()));
+    open(&one).unwrap();
+    engine
+        .transport
+        .execute(transport::TransportAction::Seek { seconds: 25.0 })
+        .unwrap();
+    engine.render_wav(512).unwrap();
+    open(&root.path().join("Gone.rpp")).unwrap_err();
+    assert!((engine.playhead() - 25.0).abs() < 0.1, "not opened: {}", engine.playhead());
+    open(&one).unwrap();
+    assert!((engine.playhead() - 25.0).abs() < 0.1, "the same song again: {}", engine.playhead());
+    open(&two).unwrap();
+    engine.render_wav(512).unwrap();
+    assert!(engine.playhead() < 0.1, "{}", engine.playhead());
+}

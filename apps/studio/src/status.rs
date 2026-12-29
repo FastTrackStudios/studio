@@ -89,6 +89,9 @@ fn job_text(job: &Job) -> String {
     if job.label == "Loading waveforms" {
         return format!("Waveforms {} of {}", job.done, job.total);
     }
+    if job.label == studio_engine::LOADING_AUDIO {
+        return format!("{} {} of {}", job.label, job.done, job.total);
+    }
     format!("{}  {:.0}%", job.label, 100. * job.done as f64 / job.total as f64)
 }
 
@@ -473,6 +476,11 @@ mod tests {
         let (board, id) = board.start("Exporting", 100, true);
         let board = board.progress(id, 25, 100).unwrap();
         assert_eq!(newest(board.jobs()), "Exporting  25%   +2");
+        let (board, audio) = board.start(studio_engine::LOADING_AUDIO, 0, false);
+        assert_eq!(newest(board.jobs()), "Loading audio   +3");
+        let board = board.progress(audio, 66, 228).unwrap();
+        assert_eq!(newest(board.jobs()), "Loading audio 66 of 228   +3");
+        let board = board.finish(audio);
         assert!(newest(board.cancel(id).unwrap().jobs()).starts_with("Stopping"));
     }
 }

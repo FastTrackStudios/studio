@@ -1164,9 +1164,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             hub.add_window(
                 platform.studio.clone(),
                 if options.headless {
-                    studio_assembly::copy
+                    crate::hub::Reads::InPlace
                 } else {
-                    studio_assembly::copy_reading_apart
+                    crate::hub::Reads::Apart
                 },
             );
         }

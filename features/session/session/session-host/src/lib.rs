@@ -133,6 +133,9 @@ struct Inner {
     /// this copy. Keep receiving edits, but publish only its final side.
     reversals: usize,
     deferred: Option<Version>,
+    /// Another song is opening whose copies are handed to those here
+    /// ([`Host::hand_over`]): nothing is announced meanwhile.
+    handing_over: bool,
     network: Option<Arc<dyn Network>>,
     /// While sharing: what keeps the place others join.
     sharing: Option<Box<dyn std::any::Any + Send + Sync>>,
@@ -183,6 +186,7 @@ impl Host {
             announced,
             reversals: 0,
             deferred: None,
+            handing_over: false,
             network: None,
             standings: Arc::new(|_| Standing::Member),
             own: Arc::new(|_, _| false),
@@ -337,6 +341,19 @@ impl Host {
         self.inner().announce();
     }
 
+    /// Another song is about to open here, and those in the session are
+    /// handed their copies of it as they are, not sent it: nothing is
+    /// announced till what's given back says which version they have, or is
+    /// dropped (they weren't handed any: all of it is announced).
+    #[must_use]
+    pub fn hand_over(&self) -> HandOver {
+        let mut inner = self.inner();
+        inner.announce();
+        inner.handing_over = true;
+        drop(inner);
+        HandOver(self.clone())
+    }
+
     /// One more local undo or redo is shown ahead of this copy.
     pub fn begin_reversal(&self) {
         self.inner().reversals += 1;
@@ -406,6 +423,22 @@ impl Host {
             inner.say_version();
         }
         inner.session = inner.session.expire(now_ms);
+    }
+}
+
+/// A song's copies on their way to those here ([`Host::hand_over`]).
+pub struct HandOver(Host);
+
+impl HandOver {
+    /// They have the song as of `version`: only what's made since is sent.
+    pub fn they_have(self, version: Version) {
+        self.0.inner().announced = version;
+    }
+}
+
+impl Drop for HandOver {
+    fn drop(&mut self) {
+        self.0.inner().handing_over = false;
     }
 }
 
@@ -629,6 +662,9 @@ impl Inner {
     }
 
     fn announce(&mut self) {
+        if self.handing_over {
+            return;
+        }
         if self.reversals != 0 {
             self.deferred.get_or_insert_with(|| self.announced.clone());
             return;

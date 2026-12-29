@@ -8,7 +8,7 @@
 //! read always sees every write asked before it.
 
 use std::sync::{
-    Arc, Mutex, PoisonError,
+    Arc, Mutex, PoisonError, Weak,
     mpsc::{Receiver, Sender, channel},
 };
 
@@ -30,13 +30,15 @@ enum Job {
     Flush(Sender<()>),
     /// Something else to do once they are.
     After(Box<dyn FnOnce() + Send>),
+    /// Something to do with the file that no edit waits on.
+    Aside(Box<dyn FnOnce(&Store) + Send>),
 }
 
 /// The history file, and the thread that writes it.
 pub struct Writer {
     store: Arc<Store>,
     /// `None` only while dropping: the queue closed so the thread ends.
-    jobs: Option<Sender<Job>>,
+    jobs: Option<Arc<Sender<Job>>>,
     thread: Option<std::thread::JoinHandle<()>>,
     /// Why the last failed write failed, until a later one succeeds.
     failed: Arc<Mutex<Option<String>>>,
@@ -57,7 +59,7 @@ impl Writer {
             .expect("a thread for the history file starts");
         Writer {
             store,
-            jobs: Some(jobs),
+            jobs: Some(Arc::new(jobs)),
             thread: Some(thread),
             failed,
         }
@@ -89,6 +91,12 @@ impl Writer {
             // The thread only ends when this writer drops: sending can't fail.
             let _ = jobs.send(Job::Retry);
         }
+    }
+
+    /// Its queue, for work that takes a while elsewhere before it has
+    /// something to write: closing doesn't wait for it.
+    pub fn if_open(&self) -> IfOpen {
+        IfOpen(self.jobs.as_ref().map(Arc::downgrade).unwrap_or_default())
     }
 
     /// `then` on the writer's thread, after every write queued before it.
@@ -139,6 +147,20 @@ impl Writer {
     }
 }
 
+/// A writer's queue, while it's open ([`Writer::if_open`]).
+pub struct IfOpen(Weak<Sender<Job>>);
+
+impl IfOpen {
+    /// `work` with the file, after every write queued before it; not at
+    /// all once the file is closed.
+    pub fn do_aside(&self, work: impl FnOnce(&Store) + Send + 'static) {
+        if let Some(jobs) = self.0.upgrade() {
+            // The thread only ends once every sender is gone: this is one.
+            let _ = jobs.send(Job::Aside(Box::new(work)));
+        }
+    }
+}
+
 impl Drop for Writer {
     /// Every queued write done before the file closes.
     fn drop(&mut self) {
@@ -176,6 +198,10 @@ fn write_all(store: &Store, queue: &Receiver<Job>, failed: &Mutex<Option<String>
             Job::Retry => "what was refused before",
             Job::After(then) => {
                 then();
+                continue;
+            }
+            Job::Aside(work) => {
+                work(store);
                 continue;
             }
             // The flusher may have stopped waiting: nobody to tell is fine.
