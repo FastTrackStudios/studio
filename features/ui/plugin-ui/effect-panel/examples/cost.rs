@@ -81,6 +81,11 @@ fn main() {
         panel.feed("motion_slow", &[slow], t);
         let heard: Vec<f64> = (0..240).map(|i| 0.5 + ((i + k) as f64 * 0.1).sin() * 0.2).collect();
         panel.feed("motion_heard", &heard, t);
+        // A drum trigger's: a hit every sixth of a second.
+        let hit = |i: usize| ((i + k) % 40 < 2).then_some((i + k) / 40 % 5);
+        let hits = |none: f64, of: &dyn Fn(usize) -> f64| (0..480).map(|i| hit(i).map_or(none, of)).collect::<Vec<f64>>();
+        panel.feed("hit_levels", &hits(-120.0, &|n| -4.0 - 3.0 * n as f64), t);
+        panel.feed("hit_velocities", &hits(0.0, &|n| 120.0 - 13.0 * n as f64), t);
         panel.poll(t);
         let mid = Instant::now();
         let mut scene = anyrender::Scene::new();

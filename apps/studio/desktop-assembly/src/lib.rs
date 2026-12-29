@@ -114,6 +114,7 @@ fn traced(carrier: socket_carrier::SocketCarrier) -> CarrierRef {
 /// a relay on a Unix socket in the user's private runtime folder, behind a
 /// pass minted for the session; connecting goes through that door with the
 /// pass (this process's own, else the host's ticket's). Binds no port.
+#[derive(Clone)]
 pub struct LocalNetwork(Arc<socket_carrier::SocketNetwork>);
 
 impl LocalNetwork {
@@ -140,6 +141,23 @@ impl LocalNetwork {
     /// The readied relay won't be shared: it stops.
     pub fn not_sharing(&self) {
         self.0.not_sharing();
+    }
+
+    /// Where this process's engine plays, for the apps that join its
+    /// session: a relay of its own, `me` in it (`SocketNetwork::share_clock`).
+    ///
+    /// # Errors
+    /// The process has one already, or it couldn't start.
+    pub fn share_clock(&self, me: PeerId) -> Result<carrier::Shared, carrier::CarrierError> {
+        self.0.share_clock(me)
+    }
+
+    /// The clock of the process whose session `invite` is to.
+    ///
+    /// # Errors
+    /// It has none, or not yet.
+    pub fn connect_clock(&self, invite: &carrier::Invite, me: PeerId) -> Result<CarrierRef, carrier::CarrierError> {
+        self.0.connect_clock(invite, me)
     }
 }
 

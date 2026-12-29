@@ -12,7 +12,7 @@ use effect_face::{Held, Refused, Role};
 use face_library::Package;
 use frame::document::proto::NodeId;
 use frame::embed::{Button, DocumentView, Embed, EmbedHost, Handled, Modifiers, PanelLayer, Pointer};
-use frame::surface::proto::{Axis, ButtonMode, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source};
+use frame::surface::proto::{Axis, ButtonMode, Control, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source};
 use frame::surface::runtime::{EngineCall, Key, KeyCode, Surface};
 use kurbo::Affine;
 
@@ -758,12 +758,25 @@ impl PanelSurface {
         self.addresses_at(x, y).next()
     }
 
-    /// The addresses of the controls at `(x, y)`, the innermost first.
-    fn addresses_at(&self, x: f64, y: f64) -> impl Iterator<Item = String> + '_ {
+    /// The action of the button at `(x, y)`.
+    #[must_use]
+    pub fn action_at(&self, x: f64, y: f64) -> Option<String> {
+        self.controls_at(x, y).find_map(|control| match &control.binding.as_ref()?.source {
+            Source::Action { id } => Some(id.0.clone()),
+            _ => None,
+        })
+    }
+
+    /// The controls at `(x, y)`, the innermost first.
+    fn controls_at(&self, x: f64, y: f64) -> impl Iterator<Item = &Control> + '_ {
         let surface = self.embed.runtime().surface();
         let nodes = std::iter::successors(self.embed.hit(x, y), move |node| surface.scene.node(*node)?.parent);
-        nodes.filter_map(move |node| {
-            let control = surface.controls.get(&node)?;
+        nodes.filter_map(move |node| surface.controls.get(&node))
+    }
+
+    /// The addresses of the controls at `(x, y)`, the innermost first.
+    fn addresses_at(&self, x: f64, y: f64) -> impl Iterator<Item = String> + '_ {
+        self.controls_at(x, y).filter_map(move |control| {
             let bound = match &control.kind {
                 // A place on an axis of time is held by its handle.
                 ControlKind::Handle { x: None, y: Some(y), .. } if self.tail.is_some() => y,
