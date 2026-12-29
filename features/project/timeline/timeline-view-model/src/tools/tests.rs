@@ -1739,7 +1739,10 @@ fn the_curve_in_the_time_selection_is_dragged_as_one() {
         panic!("drawn as it goes")
     };
     assert_eq!(readout.as_deref(), Some("-15 %"));
-    assert!(matches!(actions.as_slice(), [Act::Draft(draft)] if draft.envelope.points.len() > 2), "{actions:?}");
+    assert!(
+        matches!(actions.as_slice(), [Act::Draft(draft)] if draft.envelope.points.len() > 2),
+        "{actions:?}"
+    );
     let out = tool.input(&geometry, &Input::Release { at: down, held: none });
     assert_eq!(
         pan_after(&scene, &out),
