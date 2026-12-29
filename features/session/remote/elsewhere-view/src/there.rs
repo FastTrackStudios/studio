@@ -69,8 +69,8 @@ impl There {
     }
 
     /// Whether [`line`] is worth a row of the song's page. A gap in the sound
-    /// isn't, nor a tap that's missing: the mark says it, and a row that comes for a second moves what
-    /// a thumb was about to press.
+    /// isn't, nor a tap that's missing: the page's sign says it, and a row
+    /// that comes for a second moves what a thumb was about to press.
     #[must_use]
     pub fn wants_a_row(&self) -> bool {
         !self.is_heard() && !self.is_late() && !self.asks_for_a_tap()
@@ -137,7 +137,11 @@ pub enum Line {
 pub fn line(there: &There) -> String {
     match there.line {
         Line::Connecting => "Connecting…".into(),
-        Line::Dropped => "Connection lost · Joining again…".into(),
+        // It goes for a moment as that computer hands the song over.
+        Line::Dropped => match &there.opening {
+            Some(name) => format!("Opening {name}…"),
+            None => "Connection lost · Joining again…".into(),
+        },
         Line::NotLetIn => "Not let in there".into(),
         Line::Up if there.closed.is_some() => match (&there.opening, &there.closed) {
             (Some(name), _) => format!("Opening {name}…"),
@@ -224,6 +228,11 @@ pub(crate) mod tests {
             ..looked_at
         };
         assert_eq!(line(&opening), "Opening Another…");
+        let handed_over = There {
+            line: Line::Dropped,
+            ..opening
+        };
+        assert_eq!(line(&handed_over), "Opening Another…");
         let silent = There {
             sounds: false,
             delay_ms: None,

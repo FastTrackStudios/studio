@@ -1,5 +1,5 @@
-//! Places in the song: a marker left where it's heard now, and the list of
-//! sections and markers to go to, from any page.
+//! Places in the song: its sections and markers in order, and a marker left
+//! where it's heard now, named or taken away.
 
 use dioxus::prelude::*;
 use marker::{MarkId, Marker, MarkerAction, Marks};
@@ -7,11 +7,11 @@ use progress_view_model::Song;
 use project::ProjectAction;
 use tempo_map::TempoMap;
 use time::Seconds;
-use transport::TransportAction;
 
+use crate::Touch;
+use crate::frame::Frame;
 use crate::icon::{I, Icon};
-use crate::sheet::{Sheet, Showing, Shows};
-use crate::{Touch, play};
+use crate::sheet::{Sheet, Showing};
 
 /// A marker's colour, where it has none of its own.
 const PLAIN: u32 = 0xf4_c352;
@@ -53,73 +53,42 @@ fn at_bar(tempo: &TempoMap, seconds: f64) -> String {
 }
 
 /// A marker left where the song is now, and its name asked for.
-fn leave(touch: Touch, mut shows: Shows) {
+fn leave(touch: Touch, mut shows: Signal<Option<Showing>>) {
     let mark = left_at(&touch.project.peek().marks, *touch.playhead.peek());
     let id = mark.id;
     touch.run.call(ProjectAction::from(MarkerAction::AddMarker { marker: mark }).into());
     // Refused, or the line down: there's none to name.
     if touch.project.peek().marks.markers().iter().any(|mark| mark.id == id) {
-        shows.0.set(Some(Showing::Marker(id)));
+        shows.set(Some(Showing::Marker(id)));
     }
 }
 
-/// The flag to press, on every page.
+/// The flag to press.
 #[component]
 pub(crate) fn Flag() -> Element {
     let touch = use_context::<Touch>();
-    let shows = use_context::<Shows>();
+    let shows = use_context::<Frame>().shows;
     rsx! {
-        button { "data-touch": "marker", aria_label: "Leave a marker here", onclick: move |_| leave(touch, shows), Icon { name: I::Flag, size: 26 } }
+        button { class: "st-flag", "data-touch": "marker", aria_label: "Leave a marker here", onclick: move |_| leave(touch, shows), Icon { name: I::Flag, size: 22 } }
     }
 }
 
-/// The song's places, one press to go there.
+/// A marker among the sections: one press to go there, another to name it.
 #[component]
-pub(crate) fn PlacesSheet() -> Element {
+pub(crate) fn MarkRow(mark: Marker) -> Element {
     let touch = use_context::<Touch>();
-    let mut shows = use_context::<Shows>();
-    let place = use_context::<play::Place>();
-    let song = place.song.read();
-    let on = place.now.read().section;
-    let project = touch.project.read();
+    let mut shows = use_context::<Frame>().shows;
+    let (id, at) = (mark.id, mark.at);
     rsx! {
-        Sheet { name: "Places",
-            div { class: "st-sections",
-                for spot in spots(&song, &project.marks) {
-                    match spot {
-                        Spot::Section(n) => rsx! {
-                            button {
-                                key: "s{n}",
-                                class: if on == Some(n) { "st-section on" } else { "st-section" },
-                                style: "--c:{song.sections[n].colour}",
-                                "data-touch-place": "{song.sections[n].name}",
-                                onclick: move |_| {
-                                    play::jump(touch, &place.song.peek(), n);
-                                    shows.0.set(None);
-                                },
-                                span { class: "n", "{song.sections[n].name}" }
-                                span { class: "b num", {at_bar(&project.tempo, song.sections[n].start)} }
-                            }
-                        },
-                        Spot::Mark(mark) => rsx! {
-                            div { key: "m{mark.id.0}", class: "st-markrow", style: "--c:{colour(&mark)}",
-                                button { class: "go", "data-touch-place": "{mark.name}",
-                                    onclick: move |_| {
-                                        touch.run.call(TransportAction::Seek { seconds: mark.at }.into());
-                                        shows.0.set(None);
-                                    },
-                                    span { class: "flag", Icon { name: I::Flag, size: 20 } }
-                                    span { class: "n", if mark.name.is_empty() { "Marker" } else { "{mark.name}" } }
-                                    span { class: "b num", {at_bar(&project.tempo, mark.at)} }
-                                }
-                                button { class: "pen", "data-touch": "edit-marker", aria_label: "Name or remove this marker",
-                                    onclick: move |_| shows.0.set(Some(Showing::Marker(mark.id))),
-                                    Icon { name: I::Pen, size: 20 }
-                                }
-                            }
-                        },
-                    }
-                }
+        div { class: "st-markrow", style: "--c:{colour(&mark)}",
+            button { class: "go", "data-touch-place": "{mark.name}", onclick: move |_| crate::play::seek(touch, at),
+                span { class: "flag", Icon { name: I::Flag, size: 18 } }
+                span { class: "n", if mark.name.is_empty() { "Marker" } else { "{mark.name}" } }
+                span { class: "b num", {at_bar(&touch.project.read().tempo, at)} }
+            }
+            button { class: "pen", "data-touch": "edit-marker", aria_label: "Name or remove this marker",
+                onclick: move |_| shows.set(Some(Showing::Marker(id))),
+                Icon { name: I::Pen, size: 18 }
             }
         }
     }
@@ -129,7 +98,7 @@ pub(crate) fn PlacesSheet() -> Element {
 #[component]
 pub(crate) fn MarkerSheet(id: MarkId) -> Element {
     let touch = use_context::<Touch>();
-    let mut shows = use_context::<Shows>();
+    let mut shows = use_context::<Frame>().shows;
     let mark = use_memo(move || {
         let project = touch.project.read();
         project.marks.markers().iter().find(|mark| mark.id == id).cloned()
@@ -142,11 +111,11 @@ pub(crate) fn MarkerSheet(id: MarkId) -> Element {
         if mark.peek().as_ref().is_some_and(|mark| mark.name != name) {
             touch.run.call(ProjectAction::from(MarkerAction::RenameMarker { id, name }).into());
         }
-        shows.0.set(None);
+        shows.set(None);
     };
     let bar = at_bar(&touch.project.read().tempo, now.at);
     rsx! {
-        Sheet { name: "Marker at {bar}", on_close: move |()| done(),
+        Sheet { name: "Marker at {bar}", types: true, on_close: move |()| done(),
             div { class: "st-name",
                 input { "data-touch": "marker-name", value: "{typed}", placeholder: "Name", autocomplete: "off", enterkeyhint: "done",
                     oninput: move |event| typed.set(event.value()),
@@ -161,7 +130,7 @@ pub(crate) fn MarkerSheet(id: MarkId) -> Element {
                 button { "data-touch": "remove-marker",
                     onclick: move |_| {
                         touch.run.call(ProjectAction::from(MarkerAction::RemoveMarker { id }).into());
-                        shows.0.set(None);
+                        shows.set(None);
                     },
                     "Remove"
                 }

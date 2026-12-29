@@ -51,6 +51,44 @@ fn ids(routing: &Routing) -> Vec<u64> {
     routing.sends().iter().map(|send| send.id.0).collect()
 }
 
+/// Of a track's sends one is its output: the one made as it, and only
+/// without one, one that could be.
+#[test]
+fn one_send_is_the_way_out() {
+    let marked = Send {
+        output: Some(true),
+        gain: 0.5,
+        ..Send::to_track(s(3), t(3), t(5))
+    };
+    let unsaid = Send::to_track(s(1), t(3), t(4));
+    let quiet = Send {
+        gain: 0.3,
+        ..unsaid.clone()
+    };
+    let loud = Send {
+        id: s(2),
+        ..unsaid.clone()
+    };
+    let way = |sends: &[Send]| way_out(sends).map(|send| send.id.0);
+    assert_eq!(way(&[unsaid.clone(), marked]), Some(3));
+    assert_eq!(way(&[quiet.clone(), loud]), Some(2), "as loud as the track is");
+    assert_eq!(way(&[quiet]), Some(1));
+    let muted = Send {
+        muted: true,
+        ..unsaid.clone()
+    };
+    let early = Send {
+        tap: Tap::PreFader,
+        ..unsaid.clone()
+    };
+    let key = Destination::Track {
+        track: t(4),
+        channels: Channels { start: 2, count: 2 },
+    };
+    let key = Send { to: key, ..unsaid.clone() };
+    assert_eq!(way(&[muted, early, key, unsaid.beside()]), None);
+}
+
 #[test]
 fn receives_and_feeds_follow_the_graph() {
     let routing = routing();

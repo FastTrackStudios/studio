@@ -2,16 +2,19 @@
 //! set, mixing, moving through the arrangement and recording.
 //!
 //! The host fills a [`Touch`] (what is shown, and where an edit goes) and
-//! draws [`TouchSession`] with the [`Page`] its foot has on. The rules are
-//! plain functions beside each page: [`play`] (where the song is, what a
-//! press of the transport does), [`mix`] (which strips show, what a drag
-//! does to one), [`arrange`] and [`record`].
+//! draws [`TouchSession`], which has the pages, the bars round them and the
+//! way between them; pages of the host's own go in its [`Slots`], and reach
+//! the frame through [`Frame`]. The rules are plain functions beside each
+//! page: [`play`] (where the song is, what a press of the transport does),
+//! [`mix`] (which strips show, what a drag does to one) and
+//! [`record`].
 
 #![forbid(unsafe_code)]
 
-pub mod arrange;
+pub mod bars;
 pub mod effect;
 pub mod far;
+pub mod frame;
 mod heard;
 pub mod icon;
 pub mod live;
@@ -23,31 +26,24 @@ mod sheet;
 mod slide;
 pub mod strip;
 pub mod undo;
+pub mod upright;
 
 use dioxus::prelude::*;
 use mixer::{Levels, StripId};
 use project::ProjectState;
 use timeline_view_model::Edit;
 
-pub use arrange::Shapes;
 pub use effect::Effects;
 pub use far::{Closed, Far};
+use frame::Left;
+pub use frame::{Frame, FxDepth, FxPlace, Kept, Mode, Page, Slots, Stay};
 pub use heard::Heard;
 use icon::{I, Icon};
 pub use live::{Feeds, Live};
-use sheet::{Sheets, Showing, Shows};
-use strip::{Inside, Within};
+use sheet::Sheets;
+use strip::Fx;
 
 const STYLE: &str = include_str!("../assets/touch.css");
-
-/// The page the foot has on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Page {
-    Play,
-    Mixer,
-    Arrange,
-    Record,
-}
 
 /// A song of the set, as the list of them says it.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -86,8 +82,6 @@ pub struct Touch {
     pub heard: Option<Heard>,
     /// The song that computer closed, opened there again.
     pub again: Callback<()>,
-    /// What the recordings look like; none where nobody can say.
-    pub shapes: Option<Shapes>,
     /// What the effects are.
     pub effects: Effects,
     /// What an effect shows of itself while it plays; none where nobody can say.
@@ -96,68 +90,179 @@ pub struct Touch {
     pub now_ms: fn() -> f64,
 }
 
-/// The songs of the set are listed over the page.
-#[derive(Clone, Copy)]
-struct Choosing(Signal<bool>);
-
-/// The page over [`Touch`] (in context), `width` logical px wide; at
-/// `wide` (a tablet) in two panes where that helps. `extra` stands under
-/// the set's songs: the host's own (what this device plays). `under` stands
-/// under the song's name: what must be seen without looking for it.
+/// The song under a thumb, over [`Touch`] (in context), `width` logical px
+/// wide; at `wide` (a tablet) in two panes where that helps.
+///
+/// `page` is the host's say in what is shown: another one goes there. The
+/// frame goes between pages by itself, and tells (`on_page`).
 #[component]
 pub fn TouchSession(
     page: Page,
     width: f64,
     wide: bool,
-    #[props(default)] extra: Option<Element>,
-    #[props(default)] under: Option<Element>,
+    /// The host's own pages.
+    #[props(default)]
+    slots: Slots,
+    /// What this device remembered, and what it has to now.
+    #[props(default)]
+    kept: Kept,
+    #[props(default)] on_kept: Callback<Kept>,
+    #[props(default)] on_page: Callback<Page>,
+    /// Out of the song.
+    #[props(default)]
+    on_back: Callback<()>,
+    /// Where else the mode button leads.
+    #[props(default)]
+    also: Vec<String>,
+    #[props(default)] on_also: Callback<usize>,
+    /// Under the line's sign: the computer that plays the song, or what this
+    /// device plays.
+    #[props(default)]
+    extra: Option<Element>,
+    /// Under the top: what must be seen without looking for it.
+    #[props(default)]
+    under: Option<Element>,
 ) -> Element {
-    let mut choosing = use_signal(|| false);
-    use_context_provider(|| Choosing(choosing));
-    let mut shows = use_signal(|| None);
-    use_context_provider(|| Shows(shows));
+    let host = use_context::<Touch>();
+    let records = use_memo(move || host.record.is_some() && host.far.read().is_none());
+    let stay = try_use_context::<Stay>();
+    let song = host.song;
+    let left = use_hook(|| {
+        let left = stay.and_then(|stay| stay.0.peek().clone())?;
+        (left.asked == page).then(|| Left {
+            fx: if left.song == *song.peek() { left.fx } else { FxPlace::default() },
+            ..left
+        })
+    });
+    let Left {
+        page: first,
+        behind,
+        kept,
+        fx: place,
+        ..
+    } = left.unwrap_or(Left {
+        song: *song.peek(),
+        asked: page,
+        page,
+        behind: Vec::new(),
+        kept,
+        fx: FxPlace::default(),
+    });
+    let frame = Frame {
+        page: use_signal(|| {
+            if first == Page::Takes && !*records.peek() {
+                Page::Play
+            } else {
+                first
+            }
+        }),
+        behind: use_signal(|| behind),
+        foot: use_signal(|| slots.foot(kept.mode(*records.peek()), *records.peek())),
+        kept: use_signal(|| kept),
+        records,
+        shows: use_signal(|| None),
+        scrub: use_signal(|| None),
+        fx: use_signal(|| place),
+        compared: use_signal(|| false),
+        stay,
+        on_page,
+        on_kept,
+    };
+    use_context_provider(|| frame);
+    use_context_provider(|| Fx(frame.fx));
     let bus = use_signal(|| None);
     use_context_provider(|| mix::Into(bus));
-    let mut within = use_signal(|| None);
-    use_context_provider(|| Within(within));
-    let kept = arrange::use_kept();
-    use_context_provider(|| kept);
+    let opened = mix::use_opened();
+    use_context_provider(|| opened);
     let down = far::use_gate();
-    let by_reference = heard::here(&use_context::<Touch>()).is_some_and(|heard| (heard.by_reference)());
+    let heard = heard::here(&use_context::<Touch>());
+    let by_reference = heard.is_some_and(|heard| (heard.by_reference)());
+    let mut compared = frame.compared;
+    if by_reference && !*compared.peek() {
+        compared.set(true);
+    }
     let place = play::use_place();
     use_context_provider(|| place);
-    // Another page shows itself, not the songs.
-    let mut was = use_signal(|| page);
-    if *was.peek() != page {
-        was.set(page);
-        choosing.set(false);
-        shows.set(None);
-        within.set(None);
+    let mut asked = use_signal(|| page);
+    if *asked.peek() != page {
+        asked.set(page);
+        if *frame.page.peek() != page {
+            frame.go(page);
+        }
     }
+    // Another mode has other pages; the one shown stays if it has it too.
+    let pages = slots.foot(frame.mode(), records());
+    if *frame.foot.peek() != pages {
+        let mut foot = frame.foot;
+        let shown = !frame.is_over();
+        foot.set(pages);
+        if shown && frame.is_over() {
+            frame.go(Page::Play);
+        }
+    }
+    // Another song's tracks are others, whatever their numbers.
+    let mut of = use_signal(|| *song.peek());
+    use_effect(move || {
+        let now = song();
+        if *of.peek() != now {
+            of.set(now);
+            let (mut fx, mut bus) = (frame.fx, bus);
+            fx.set(FxPlace::default());
+            bus.set(None);
+            opened.shut();
+        }
+    });
+    use_effect(move || {
+        let Some(Stay(mut stay)) = stay else { return };
+        stay.set(Some(Left {
+            song: song(),
+            asked: asked(),
+            page: frame.page(),
+            behind: (frame.behind)(),
+            kept: (frame.kept)(),
+            fx: (frame.fx)(),
+        }));
+    });
+    // The strip whose effects are shown may be taken away.
+    use_effect(move || {
+        let mut fx = frame.fx;
+        let was = fx.read().strip;
+        let strip = frame::standing(&host.project.read(), was);
+        if strip != was {
+            fx.set(FxPlace { strip, at: FxDepth::All });
+        }
+    });
+    let kept = (frame.kept)();
+    let on = frame.page();
+    let transport = frame.has_transport(host);
+    // Where the reference is heard, no fader or effect changes that.
+    let compares = heard.filter(|_| by_reference && matches!(on, Page::Tracks | Page::Mix | Page::Fx));
     rsx! {
         style { {STYLE} }
-        div { class: "st", class: if wide { "wide" }, class: if down.cut() { "cut" }, class: if by_reference { "by-reference" }, class: if matches!(page, Page::Mixer | Page::Arrange) { "barred" }, "data-session-touch": "{page:?}",
-            Head {}
+        div { class: "st", class: if wide { "wide" }, class: if down.cut() { "cut" }, class: if by_reference { "by-reference" }, class: if on == Page::Songs { "listed" }, "data-session-touch": "{on:?}",
+            bars::Top { on_back }
             far::Cut { down }
-            if choosing() {
-                div { class: "st-scroll st-list", div { class: "st-sections", play::Songs {} }
-                    if let Some(extra) = extra { div { class: "st-extra", {extra} } }
-                }
-            } else {
-                // The line down says so itself.
-                if let Some(under) = under.filter(|_| !down.cut()) { div { class: "st-under", {under} } }
-                match page {
-                    Page::Play => rsx! { play::PlayPage { wide } },
-                    Page::Mixer => match within() {
-                        None => rsx! { mix::MixerPage { width, wide } },
-                        Some(Inside::Strip(id)) => rsx! { strip::StripPage { key: "{id:?}", id, width } },
-                        Some(Inside::Effect(strip, id)) => rsx! { effect::EffectPage { key: "{id.0}", strip, id, width } },
-                    },
-                    Page::Arrange => rsx! { arrange::ArrangePage { width } },
-                    Page::Record => rsx! { record::RecordPage {} },
+            // The line down says so itself.
+            if let Some(under) = under.filter(|_| !down.cut()) { div { class: "st-under", {under} } }
+            div { class: "st-page",
+                match (slots.of(on), on) {
+                    (Some(own), _) => rsx! { {own} },
+                    (None, Page::Play) => rsx! { play::PlayPage { wide } },
+                    (None, Page::Mix) => rsx! { upright::MixPage {} },
+                    (None, Page::Tracks | Page::Arrange) => rsx! {},
+                    (None, Page::Fx) => rsx! { strip::FxPage { width } },
+                    (None, Page::Takes) => rsx! { record::TakesPage {} },
+                    (None, Page::Songs) => rsx! { play::SongsPage {} },
+                    (None, Page::Review | Page::Chart | Page::Lyrics) => rsx! {},
                 }
             }
-            Sheets {}
+            if let Some(heard) = compares { div { class: "st-compare", heard::Switch { heard } } }
+            div { class: "st-bars", class: if transport { "beside" },
+                if kept.progress { bars::Progress { width } }
+                if transport { bars::Transport {} }
+                bars::Foot {}
+            }
+            Sheets { slots, also, on_also, extra }
         }
     }
 }
@@ -167,90 +272,21 @@ pub fn TouchSession(
 /// [`Touch`], and gone (`on_close`) when it's closed or its strip is taken away.
 #[component]
 pub fn EffectWindow(strip: StripId, effect: effect_chains::BlockId, width: f64, on_close: Callback<()>) -> Element {
-    let within = use_signal(|| Some(Inside::Effect(strip, effect)));
-    use_context_provider(|| Within(within));
+    let at = use_signal(|| FxPlace {
+        strip: Some(strip),
+        at: FxDepth::Effect { block: effect, from: None },
+    });
+    use_context_provider(|| Fx(at));
     use_effect(move || {
-        if within().is_none() {
+        if at.read().strip.is_none() {
             on_close.call(());
         }
     });
     rsx! {
         style { {STYLE} }
         div { class: "st alone", "data-effect-window": "",
-            match within() {
-                Some(Inside::Effect(strip, id)) => rsx! { effect::EffectPage { key: "{id.0}", strip, id, width } },
-                Some(Inside::Strip(id)) => rsx! { strip::StripPage { key: "{id:?}", id, width } },
-                None => rsx! {},
-            }
+            strip::FxPage { width }
             button { class: "shut", "data-touch": "shut", aria_label: "Close", onclick: move |_| on_close.call(()), Icon { name: I::Close, size: 22 } }
-        }
-    }
-}
-
-/// The song: which of the set, its key, tempo and meter where it is now.
-/// Its name lists the set.
-#[component]
-fn Head() -> Element {
-    let touch = use_context::<Touch>();
-    let Choosing(mut choosing) = use_context();
-    let facts = use_context::<play::Place>().facts;
-    let songs = touch.songs.read();
-    let n = (touch.song)();
-    let title = songs.get(n).map(|song| song.title.clone()).unwrap_or_default();
-    let of = songs.len();
-    let far = touch.far.read();
-    let play::Facts { key, tempo, meter } = facts();
-    rsx! {
-        div { class: "st-head",
-            button { class: "title", "data-touch": "songs", aria_expanded: "{choosing}", onclick: move |_| choosing.toggle(),
-                if let Some(far) = &*far { far::Mark { far: far.clone() } } else if of > 1 { span { class: "of num", "{n + 1}/{of}" } }
-                span { class: "name", "{title}" }
-                // What's behind it: the set's songs, and the line.
-                if of > 1 || far.is_some() { Icon { name: I::Down, size: 18 } }
-            }
-            if let Some(heard) = heard::here(&touch) { heard::Switch { heard } }
-            if let Some(key) = key { span { class: "st-fact key", "data-touch-key": "", "{key}" } }
-            span { class: "st-fact num", "data-touch-tempo": "", "{tempo}" }
-            span { class: "st-fact num", "{meter}" }
-        }
-    }
-}
-
-/// What plays now, over the foot of every page without a transport of its
-/// own: undo, the section (press it for the song's places), a marker, and
-/// play, all under the thumb. An [`EffectWindow`]'s host has its own.
-#[component]
-fn NowBar() -> Element {
-    let touch = use_context::<Touch>();
-    if try_use_context::<play::Place>().is_none() {
-        return rsx! {};
-    }
-    let playing = (touch.playing)();
-    rsx! {
-        div { class: "st-nowbar",
-            button { "data-touch": "undo", aria_label: "Undo", onclick: move |_| touch.undo.call(true), Icon { name: I::Undo, size: 24 } }
-            Here {}
-            places::Flag {}
-            button { class: "play", "data-touch": "play", aria_label: if playing { "Pause" } else { "Play" }, onclick: move |_| play::toggle(touch),
-                Icon { name: if playing { I::Pause } else { I::Play }, size: 28 }
-            }
-        }
-    }
-}
-
-/// The section now, filling as it goes, and the bar. Pressed, it lists the
-/// song's places.
-#[component]
-fn Here() -> Element {
-    let place = use_context::<play::Place>();
-    let Shows(mut shows) = use_context();
-    let now = place.now.read();
-    let (through, bar) = (place.through, place.bar);
-    rsx! {
-        button { class: "st-here", "data-touch": "places", aria_label: "Go to a place in the song", style: "--c:{now.colour}", onclick: move |_| shows.set(Some(Showing::Places)),
-            span { class: "fill", style: "transform:scaleX({through})" }
-            span { class: "name", "{now.name}" }
-            span { class: "num", "{bar}" }
         }
     }
 }

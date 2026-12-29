@@ -12,6 +12,7 @@ const PARALLEL_LIMITER: f64 = 16.;
 /// The pitch shifter's "Granular" engine: it moves the voice's own colour
 /// with its pitch.
 const GRANULAR: f64 = 2.;
+const SPECTRAL: f64 = 3.;
 /// How much louder ours shifts a voice down an octave.
 const VOICE_OVER_DB: f64 = 1.4;
 
@@ -113,6 +114,10 @@ pub(super) fn read(id: &str, texts: &[String]) -> Option<Match> {
             if number(3, 0., 100.)? != 0. {
                 left.push("Drive");
             }
+            // Spectral follows a solo octave more closely. With the dry
+            // voice mixed in, Granular stays closer to the original.
+            let solo_octave = pitch == -12. && formant == pitch && mix == 1. && left.is_empty();
+            let (algorithm, trim) = if solo_octave { (SPECTRAL, 2.25) } else { (GRANULAR, VOICE_OVER_DB) };
             // Only the shifted voice is louder, so the trim is its share of
             // the sound.
             let share = mix * mix / (mix * mix + (1. - mix) * (1. - mix));
@@ -122,13 +127,13 @@ pub(super) fn read(id: &str, texts: &[String]) -> Option<Match> {
                     [
                         ("semitones", pitch.round()),
                         ("cents", 100. * (pitch - pitch.round())),
-                        ("algo", GRANULAR),
+                        ("algo", algorithm),
                         ("mix", mix),
-                        ("output", -VOICE_OVER_DB * share),
+                        ("output", -trim * share),
                     ],
                 )],
                 off,
-                finding: "Close in two tests (0.1 dB) · listen to how smooth the voice stays",
+                finding: "Differs, listen · the shifted voice can change colour and smoothness",
                 details: if left.is_empty() {
                     "Pitch, formant and mix carried, read while it runs".into()
                 } else {
@@ -179,8 +184,9 @@ mod tests {
     fn a_voice_an_octave_down_comes_over_and_its_other_modes_dont() {
         let ours = block(VOICE, &["Off", "-12.0", "-12.0", "0.0", "100.0", "Transpose", "Off"]);
         assert_eq!((ours.params["semitones"], ours.params["cents"], ours.params["mix"]), (-12., 0., 1.));
-        assert_eq!(ours.params["output"], -VOICE_OVER_DB);
+        assert_eq!((ours.params["algo"], ours.params["output"]), (SPECTRAL, -2.25));
         let blended = block(VOICE, &["Off", "-12.0", "-12.0", "0.0", "24.5", "Transpose", "Off"]);
+        assert_eq!(blended.params["algo"], GRANULAR);
         assert!((blended.params["output"] + 0.13).abs() < 0.01);
         let other = read(VOICE, &texts(&["Off", "5.3", "0.0", "3.0", "50.0", "Transpose", "Off"])).unwrap();
         assert!(other.details.ends_with("original only: Formant and Drive"), "{}", other.details);

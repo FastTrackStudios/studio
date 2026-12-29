@@ -21,6 +21,7 @@ mod looks;
 mod machine;
 mod pages;
 use actions::Request;
+use audio_device::SYSTEM_DEFAULT;
 use dioxus::prelude::*;
 pub use looks::Installed;
 use machine::Apply;
@@ -287,7 +288,15 @@ fn TitleStrip(onclose: EventHandler<()>) -> Element {
 
 /// Settings: the sections, and the chosen one's page.
 #[component]
-pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>, section: Section, view: View) -> Element {
+pub fn Settings(
+    read: Callback<(), Reading>,
+    on_audio: EventHandler<AudioChange>,
+    section: Section,
+    view: View,
+    /// Closed from inside, where no window's own button does it.
+    #[props(default)]
+    on_close: Option<EventHandler<()>>,
+) -> Element {
     let mut narrow = use_signal(|| cfg!(feature = "phone"));
     let mut stacked = use_signal(|| false);
     use_context_provider(|| Stacked(stacked));
@@ -350,11 +359,27 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
         now.set(read.call(()));
     };
     let hardware = use_callback(change);
+    use_context_provider(|| hardware);
+    let Popups { open: mut popup, mut root } = use_context_provider(|| Popups {
+        open: Signal::new(None),
+        root: Signal::new(None),
+    });
     rsx! {
-        components::DropdownRoom {
+        div {
             "data-settings": "",
-            onresize:move |e: ResizeEvent|if let Ok(size)=e.get_content_box_size(){narrow.set(size.width<710.);stacked.set(size.width<475.);},
+            onresize:move |e|if let Ok(size)=e.get_content_box_size(){narrow.set(size.width<710.);stacked.set(size.width<475.);},
             style: "position:relative; flex:1 1 0; min-height:0; min-width:0; display:flex;flex-direction:{stack}; color:{TEXT}; font-family:{FONT}; font-size:13px;",
+            onmounted: move |event| root.set(Some(event.data())),
+            if let Some(open) = popup() {
+                components::Menu {
+                    rows: open.rows.clone(),
+                    left: open.at.0,
+                    top: open.at.1,
+                    width: open.width,
+                    on_pick: move |n: usize| (open.pick)(n),
+                    on_close: move |()| popup.set(None),
+                }
+            }
             nav { style: "flex:none; {nav} padding:10px 8px; border-right:1px solid {RULE}; background:{SIDEBAR}; display:flex; gap:2px;",
                 div {style:"display:flex;flex:none;align-items:center;gap:10px;padding:4px;",
                     if narrow() {
@@ -370,6 +395,9 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                         if e.key().to_string()=="Escape" {search.set(String::new());}
                         if e.key().to_string()=="Enter" {chosen.set(page);LAST.with(|last|last.set(page));}
                     }}
+                    if let Some(on_close) = on_close {
+                        Press { "data-settings-shut": "", style: "{BUTTON}min-height:44px;margin:0;", onclick: move |()| on_close.call(()), "Done" }
+                    }
                 }
                 if !narrow() || menu {
                 for one in found.iter().copied() {
@@ -623,12 +651,85 @@ fn PrivacyPage() -> Element {
 const RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
 const BUFFERS: [u32; 6] = [32, 64, 128, 256, 512, 1024];
 
+/// A dropdown asked for by a field of a page: the kit's menu, drawn over
+/// Settings from its root (a card clips what's in it), under the field.
+#[derive(Clone)]
+struct Popup {
+    /// Which field asked (its chevron points up while it's open).
+    mark: &'static str,
+    rows: Vec<components::MenuRow>,
+    /// Where, in Settings: the field's left and its foot.
+    at: (f64, f64),
+    width: f64,
+    pick: Rc<dyn Fn(usize)>,
+}
+
+/// The open dropdown, if one is: the pages ask for it, the root draws it, and
+/// a field measures itself against the root.
+#[derive(Clone, Copy)]
+struct Popups {
+    open: Signal<Option<Popup>>,
+    root: Signal<Option<Rc<MountedData>>>,
+}
+
+/// Which device list is open, if either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Listing {
+    Output,
+    Input,
+}
+
+/// The one of `devices` that's open.
+fn the_open(devices: &[(String, bool)]) -> Option<String> {
+    devices.iter().find(|(_, open)| *open).map(|(name, _)| name.clone())
+}
+
 /// Audio, as one form: each setting once, a label and its control, and what
 /// it costs (the latency) beside the buffer that sets it.
 #[component]
 fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: EventHandler<AudioChange>) -> Element {
-    let output = reading.outputs.iter().find(|name| reading.device.contains(name.as_str())).cloned();
-    let input = reading.inputs.iter().find(|(_, open)| *open).map(|(name, _)| name.clone());
+    let mut popup = use_context::<Popups>().open;
+    let output = the_open(&reading.outputs);
+    let input = the_open(&reading.inputs);
+    let open_mark = popup().map(|open| open.mark);
+    // A field's list, as the kit's menu under it: the one chosen ticked.
+    let mut list = move |which: Listing, names: Vec<String>, on: Option<String>, at: (f64, f64, f64)| {
+        let mark = match which {
+            Listing::Output => "output",
+            Listing::Input => "input",
+        };
+        if popup.peek().as_ref().is_some_and(|open| open.mark == mark) {
+            popup.set(None);
+            return;
+        }
+        let rows = if names.is_empty() {
+            vec![components::MenuRow::Item {
+                label: "No devices".into(),
+                checked: false,
+                enabled: false,
+            }]
+        } else {
+            names
+                .iter()
+                .map(|name| components::MenuRow::item(name.clone(), on.as_deref() == Some(name.as_str())))
+                .collect()
+        };
+        let pick: Rc<dyn Fn(usize)> = Rc::new(move |n: usize| {
+            if let Some(name) = names.get(n) {
+                on_change.call(match which {
+                    Listing::Output => AudioChange::Output(name.clone()),
+                    Listing::Input => AudioChange::Input(name.clone()),
+                });
+            }
+        });
+        popup.set(Some(Popup {
+            mark,
+            rows,
+            at: (at.0, at.1),
+            width: at.2,
+            pick,
+        }));
+    };
     let output_shown = output.clone().unwrap_or_else(|| {
         if reading.device.is_empty() || reading.device == "null" {
             "None".to_owned()
@@ -636,7 +737,8 @@ fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: Eve
             reading.device.clone()
         }
     });
-    let input_names: Vec<String> = reading.inputs.iter().map(|(name, _)| name.clone()).collect();
+    let names = |devices: &[(String, bool)]| -> Vec<String> { devices.iter().map(|(name, _)| name.clone()).collect() };
+    let (output_names, input_names) = (names(&reading.outputs), names(&reading.inputs));
     let (dot, state) = running(&reading);
     let guard = reading.guard;
     let preroll = reading.seek_preroll;
@@ -649,10 +751,16 @@ fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: Eve
                 }
             }
             Field { label: "Output",
-                Devices { value: output_shown, names: reading.outputs.clone(), on: output, mark: "output", onpick: move |name| on_change.call(AudioChange::Output(name)) }
+                Select { value: output_shown, open: open_mark == Some("output"), mark: "output", ontoggle: {
+                    let on = output.clone();
+                    move |at| list(Listing::Output, output_names.clone(), on.clone(), at)
+                } }
             }
             Field { label: "Input",
-                Devices { value: input.clone().unwrap_or_else(|| "None".to_owned()), names: input_names, on: input, mark: "input", onpick: move |name| on_change.call(AudioChange::Input(name)) }
+                Select { value: input.clone().unwrap_or_else(|| "None".to_owned()), open: open_mark == Some("input"), mark: "input", ontoggle: {
+                    let on = input.clone();
+                    move |at| list(Listing::Input, input_names.clone(), on.clone(), at)
+                } }
             }
             Note {"Changing devices or buffer size restarts audio."}
         }
@@ -844,28 +952,47 @@ fn Field(#[props(into)] label: String, #[props(default)] dim: bool, children: El
     }
 }
 
-/// The audio devices to choose from, the one `on` ticked; a double-click goes
-/// back to the system's own.
 #[component]
-fn Devices(value: String, names: Vec<String>, on: Option<String>, mark: &'static str, onpick: EventHandler<String>) -> Element {
-    let rows = if names.is_empty() {
-        vec![components::MenuRow::Item {
-            label: "No devices".into(),
-            checked: false,
-            enabled: false,
-        }]
-    } else {
-        components::choices(&names, names.iter().position(|name| Some(name) == on.as_ref()))
+/// A dropdown's face: the value chosen and a chevron; pressed, it says
+/// where its foot is in Settings and how wide it is (`(left, foot,
+/// width)`), for its list to drop there.
+fn Select(value: String, open: bool, mark: &'static str, ontoggle: EventHandler<(f64, f64, f64)>) -> Element {
+    let hardware = use_context::<Callback<AudioChange>>();
+    let root = use_context::<Popups>().root;
+    let mut face = use_signal(|| None::<Rc<MountedData>>);
+    // Measured at the press: as it's mounted nothing is laid out yet (every
+    // side is 0), and later the page is scrolled and the window resized.
+    let toggle = move || {
+        spawn(async move {
+            let (Some(root), Some(face)) = (root.peek().clone(), face.peek().clone()) else {
+                return;
+            };
+            if let (Ok(root), Ok(face)) = (root.get_client_rect().await, face.get_client_rect().await) {
+                ontoggle.call((face.min_x() - root.min_x(), face.max_y() - root.min_y(), face.width()));
+            }
+        });
     };
+    let mut focused = use_signal(|| false);
+    let chevron = if open { "M4 10l4-4 4 4" } else { "M4 6l4 4 4-4" };
+    let border = if open || focused() { ACCENT } else { RULE };
     rsx! {
-        components::Dropdown {
-            aria_label: mark,
+        button {
+            aria_label:mark, tabindex:"0",
+            onfocus:move |_|focused.set(true),onblur:move |_|focused.set(false),
+            onkeydown:move |e| if activates(&e) {toggle();},
             "data-settings-device": "{mark}",
-            style: "color:{TEXT}; font-size:13px; flex:1 1 0; max-width:380px; height:28px; padding:0 10px; border-radius:7px; border:1px solid {RULE}; background:{GROUND};",
-            shown: value,
-            rows,
-            onpick: move |n: usize| if let Some(name) = names.get(n) { onpick.call(name.clone()) },
-            onreset: move |()| onpick.call("system default".into()),
+            ondoubleclick:move |_|{
+
+                hardware.call(if mark=="input"{AudioChange::Input(SYSTEM_DEFAULT.into())}else{AudioChange::Output(SYSTEM_DEFAULT.into())});
+            },
+            style: "color:{TEXT};font-size:13px;text-align:left;flex:1 1 0; min-width:0; max-width:380px; height:28px; display:flex; align-items:center; gap:8px; padding:0 10px; \
+                    border-radius:7px; border:1px solid {border}; background:{GROUND}; cursor:pointer;",
+            onmounted: move |event| face.set(Some(event.data())),
+            onclick: move |_| toggle(),
+            span { style: "flex:1 1 0; min-width:0; white-space:nowrap; overflow:hidden;", "{value}" }
+            svg { key: "{open}", width: "14", height: "14", view_box: "0 0 16 16", style: "flex:none; width:14px; height:14px;",
+                path { d: chevron, fill: "none", stroke: DIM, stroke_width: "1.6", stroke_linecap: "round", stroke_linejoin: "round" }
+            }
         }
     }
 }
@@ -1297,8 +1424,8 @@ fn reset(page: Section, apply: Callback<serde_json::Value>, audio: EventHandler<
                 AudioChange::SeekPrerollPlayback(seek.playback),
                 AudioChange::SeekPrerollLiveInput(seek.live_input),
                 AudioChange::SeekPrerollLength(seek.ms),
-                AudioChange::Output("system default".into()),
-                AudioChange::Input("system default".into()),
+                AudioChange::Output(SYSTEM_DEFAULT.into()),
+                AudioChange::Input(SYSTEM_DEFAULT.into()),
                 AudioChange::Rate(0),
                 AudioChange::Block(0),
             ] {

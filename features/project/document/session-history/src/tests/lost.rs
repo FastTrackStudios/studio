@@ -348,33 +348,25 @@ fn a_save_takes_in_what_was_written_outside_while_the_song_was_open() {
 }
 
 #[test]
-fn a_text_that_doesnt_read_is_kept_beside_the_song_a_save_writes() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("Song");
-    let session = saved(&folder);
-    let file = folder.join("Song.session");
-    fs::write(&file, "version 1\ntracks (\n    {id 1, nmae Drums}\n)\n").unwrap();
-    session.save().unwrap();
-    assert_eq!(names(&session.state()), ["Drums", "Bass"]);
-    assert!(fs::read_to_string(&file).unwrap().contains("Bass"));
-    let aside = fs::read_to_string(folder.join("Song.session.changed-outside")).unwrap();
-    assert!(aside.contains("nmae"));
-}
-
-/// Not even text (another program's file under this name): kept too.
-#[test]
-fn a_file_that_isnt_text_is_kept_beside_the_song_a_save_writes() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("Song");
-    let session = saved(&folder);
-    let file = folder.join("Song.session");
-    fs::write(&file, [0xff, 0xfe, 0x00, 0xd8]).unwrap();
-    session.save().unwrap();
-    assert!(fs::read_to_string(&file).unwrap().contains("Bass"));
-    assert_eq!(
-        fs::read(folder.join("Song.session.changed-outside")).unwrap(),
-        [0xff, 0xfe, 0x00, 0xd8]
-    );
+fn a_save_refuses_unreadable_text_in_place() {
+    for bytes in [
+        b"version 1\ntracks (\n    {id 1, nmae Drums}\n)\n".as_slice(),
+        &[0xff, 0xfe, 0, 0xd8],
+        b"",
+        b"version 1\n",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Song");
+        let session = saved(&folder);
+        let file = folder.join("Song.session");
+        fs::write(&file, bytes).unwrap();
+        for _ in 0..2 {
+            assert!(session.save().is_err());
+            assert_eq!(names(&session.state()), ["Drums", "Bass"]);
+            assert_eq!(fs::read(&file).unwrap(), bytes);
+            assert!(!folder.join("Song.session.changed-outside").exists());
+        }
+    }
 }
 
 /// Written by somebody else just as a save was about to: it isn't gone over.
@@ -419,18 +411,77 @@ fn a_save_cut_short_between_the_show_and_the_song_takes_nothing_back() {
 }
 
 #[test]
-fn an_emptied_text_opens_as_the_history_has_it() {
-    for left in ["", "\0\0\0\0"] {
+fn an_unknown_part_never_falls_back_to_a_previous_mix() {
+    let chain = r#"signal-chains ({owner {track 1}, name "Vocal", lanes ({name "Main", blocks ({id "7", kind {signal "delay"}, phase "later"})})})"#;
+    for part in [
+        r#"envelopes ({id 1, target @address{holder {track 1}, parameter "future.on"}, points ((0 1))})"#.to_owned(),
+        "master {future 1}".to_owned(),
+        chain.to_owned(),
+        chain.replace(r#"signal "delay""#, r#"future "delay""#).replace("later", "tone"),
+        "effects ({id 7, chain @track(1), effect future:id})".to_owned(),
+    ] {
         let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join("Song");
-        drop(saved(&folder));
-        fs::write(folder.join("Song.session"), left).unwrap();
-        let again = SessionHistory::new(2);
-        assert_eq!(again.open(&folder).unwrap(), Opened::History);
-        assert_eq!(names(&again.state()), ["Drums", "Bass"]);
-        again.save().unwrap();
-        assert!(fs::read_to_string(folder.join("Song.session")).unwrap().contains("Bass"));
+        let folder = dir.path().join("River");
+        fs::create_dir(&folder).unwrap();
+        let file = folder.join("River.session");
+        let future = format!("version 1\ntracks ({{id 1, name Vocal}})\n{part}\n");
+        let check = |error: crate::SessionError| {
+            let said = error.to_string();
+            assert_eq!(error.read_failure(), Some(crate::ReadFailure::Newer), "{said}");
+            assert!(
+                said.contains("River.session") && said.contains("made with a newer Session"),
+                "{said}"
+            );
+            assert_eq!(fs::read_to_string(&file).unwrap(), future);
+            assert!(!folder.join("River.session.changed-outside").exists());
+        };
+        fs::write(&file, &future).unwrap();
+        let reader = SessionHistory::new(2);
+        check(reader.open(&file).unwrap_err());
+        let request = ProjectFileAction::OpenSession {
+            name: None,
+            path: Some(file.display().to_string()),
+        };
+        let message = reader.run(request, When(1)).unwrap_err().to_string();
+        assert!(
+            message.contains("River.session") && message.contains("made with a newer Session"),
+            "{message}"
+        );
+        assert!(!folder.join(crate::HISTORY).exists());
+        fs::remove_file(&file).unwrap();
+        let session = saved(&folder);
+        let original = fs::read(&file).unwrap();
+        fs::write(&file, &future).unwrap();
+        check(session.save().unwrap_err());
+        drop(session);
+        check(reader.open(&folder).unwrap_err());
+        assert!(SessionHistory::has_readable_history(&folder));
+        fs::write(&file, original).unwrap();
+        reader.open(&folder).unwrap();
+        assert_eq!(names(&reader.state()), ["Drums", "Bass"]);
     }
+}
+
+#[test]
+fn a_matching_save_from_the_same_release_still_needs_a_reader_that_knows_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = saved(&folder);
+    let file = folder.join("Song.session");
+    let text = fs::read_to_string(&file).unwrap().replace("name Bass", "name Bass, future 3");
+    let written = crate::store::Written {
+        song: crate::hash_of(&text),
+        text: text.clone(),
+        show: None,
+        after: None,
+    };
+    noted_as(&session, &[&written], Some((1, &text)));
+    drop(session);
+    fs::write(&file, &text).unwrap();
+    let error = SessionHistory::new(2).open(&folder).unwrap_err();
+    assert_eq!(error.read_failure(), Some(crate::ReadFailure::Newer), "{error}");
+    assert!(error.to_string().contains("future"));
+    assert_eq!(fs::read_to_string(file).unwrap(), text);
 }
 
 #[test]
@@ -480,9 +531,8 @@ fn a_song_kept_ready_whose_text_doesnt_read_stays_ready() {
     fs::write(&file, "version 1\ntracks (\n    {id 1, nmae Drums}\n)\n").unwrap();
     assert!(session.open(&folder).is_err());
     assert_eq!(names(&session.prepared_state(&folder).unwrap()), ["Drums", "Bass", "Keys"]);
-    // A set doesn't stop for it.
-    assert!(matches!(session.open_in_a_set(&folder), Ok(Opened::History)));
-    assert_eq!(names(&session.state()), ["Drums", "Bass", "Keys"]);
+    assert!(session.open_in_a_set(&folder).is_err());
+    assert_eq!(names(&session.prepared_state(&folder).unwrap()), ["Drums", "Bass", "Keys"]);
     assert!(fs::read_to_string(&file).unwrap().contains("nmae"), "left as it is");
 }
 

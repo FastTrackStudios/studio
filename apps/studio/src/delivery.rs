@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
 use studio_engine::delivery::{Tags, deliver};
+use window_parts::{Button, Choices, Dialog, Field, Item, Tone};
 
 /// Start at the chosen folder, or its nearest existing parent for a new destination.
 pub(crate) fn browse_from(path: &Path, home: Option<PathBuf>) -> PathBuf {
@@ -69,7 +70,7 @@ pub fn Masters(
             status.set(String::new());
         }
     });
-    let browse = move |_| {
+    let browse = move |()| {
         let at = browse_from(Path::new(&fields.peek()[1]), std::env::home_dir());
         picking.set(Some(crate::folder_pick::Pick {
             what: crate::folder_pick::For::Masters(destination),
@@ -92,7 +93,6 @@ pub fn Masters(
         .enumerate()
         .filter_map(|(i, s)| Some((s.files.into_iter().find(|f| f.holds == render::Holds::Mix)?.path, s.title, i + 1)))
         .collect::<Vec<_>>();
-    let taken = files.iter().position(|(path, _, _)| *path == fields.read()[0]);
     let start = use_callback(move |(): ()| {
         if busy() {
             return;
@@ -185,68 +185,104 @@ pub fn Masters(
             });
         });
     });
+    let modes = ["Float bounce", "Prepared album + cue + tracks"].map(String::from).to_vec();
     rsx! {
-        button { style:"background:#252831;color:white;padding:6px 12px",
-            onclick:move |_| {
-                if !busy(){
+        Button {
+            onpress: move |()| {
+                if !busy() {
                     sequence.set(album_page);
-                    let actual=if album_page && !album_ready {None}else{for_open.platform.hub.as_ref().and_then(|h|h.borrow().engine().prepared_album()).and_then(|album|album.ceiling())};
-                    album_limit.set(actual.or(planned_limit));
+                    let prepared = screen_ceiling(&for_open).filter(|_| !album_page || album_ready);
+                    album_limit.set(prepared.or(planned_limit));
                     if !album.is_empty() {
                         fill_in(&mut fields.write(), &mut filled.write(), &for_open.folder_to_start_in(), &album);
                     }
                 }
                 open.set(true);
-            }, "Export masters…"
+            },
+            "Export masters…"
         }
         if open() {
-            components::DropdownRoom { style:"position:absolute;inset:0;background:#0009;display:grid;place-items:center;z-index:3",
-                onkeydown:move |e: KeyboardEvent| {
-                    e.stop_propagation();
-                    if e.key().to_string()=="Escape" { open.set(false) }
-                },
-        crate::dialogs::Escape {close:move |_|open.set(false)}
-                div { style:"background:#1b1d21;color:#ddd;padding:20px;width:min(860px,92%);max-height:90%;overflow:auto;display:grid;gap:10px;font:14px sans-serif",
-                    strong { "WAV masters · 24-bit native + 16-bit 44.1 kHz" }
-                    div { style:"display:flex;gap:8px",
-                        for (mode,name) in [(false,"Float bounce"),(true,"Prepared album + cue + tracks")] {
-                            button { disabled:busy(),style:if mode==sequence(){"background:#2064b8;color:white;padding:6px"}else{"background:#30333b;color:#ddd;padding:6px"},
-                                onclick:move |_|{sequence.set(mode);status.set(String::new());},"{name}"
+            Dialog { title: "Export masters", width: 640, onclose: move |()| open.set(false),
+                beside: rsx! { span { class: "fts-w-note", "WAV · 24-bit native + 16-bit 44.1 kHz" } },
+                // Its Escape, not the export window's under it.
+                crate::dialogs::Escape { close: move |()| open.set(false) }
+                Choices {
+                    names: modes,
+                    lit: vec![usize::from(sequence())],
+                    disabled: busy(),
+                    mark: "masters",
+                    onpick: move |mode| {
+                        sequence.set(mode == 1);
+                        status.set(String::new());
+                    },
+                }
+                if !sequence() && !files.is_empty() {
+                    div { class: "fts-w-list well", style: "max-height:132px;",
+                        for (path , title , track) in files.iter().cloned() {
+                            Item {
+                                key: "{path}",
+                                lit: fields.read()[0] == path,
+                                onpress: {
+                                    let title = title.clone();
+                                    move |()| if !busy() { choose(path.clone(), title.clone(), track) }
+                                },
+                                span { class: "fts-w-item-name", "{title}" }
                             }
                         }
                     }
-                    if !sequence() && !files.is_empty() {
-                        components::Dropdown { "data-masters-bounce":"", disabled:busy(),
-                            shown:taken.map_or("Latest bounce…",|i|&files[i].1),
-                            style:"color:white;background:#30333b;border:1px solid #474950;border-radius:4px;padding:5px 8px;font:13px sans-serif",
-                            rows:components::choices(files.iter().map(|(_,title,_)|title),taken),
-                            onpick:move |i:usize| if let Some((p,t,n))=files.get(i) { choose(p.clone(),t.clone(),*n) } }
-                    }
-                    if sequence() && let Some(limit)=album_limit(){
-                        div { "Album ceiling {limit:.1} dBTP" }
-                    }
-                    for (i,label) in ["Float WAV","Output folder","Title","Artist","Album","Track","ISRC","Ceiling dBTP"].into_iter().enumerate().filter(|(i,_)|!sequence()||matches!(*i,1|3|4|7)) {
-                        label { key:"{i}", style:"display:grid;grid-template-columns:140px minmax(0,1fr);align-items:center", "{label}"
-                            input { style:"width:100%;min-width:0;box-sizing:border-box;background:#111316;color:white;padding:5px;border:1px solid #474950",
-                                disabled:busy(), value:if i==7&&sequence()&&!custom()&&let Some(limit)=album_limit(){format!("{limit:.1}")}else{fields.read()[i].clone()},
-                                oninput:move |e| {if i==7{custom.set(true);} fields.write()[i]=e.value();},
-                                onkeydown:move |e| if e.key().to_string()=="Enter" { e.prevent_default(); start.call(()) }
-                            }
-                            if i == 1 {
-                                button { style:"grid-column:2;justify-self:start;padding:5px;color:white;background:#30333b", disabled:busy(), onclick:browse,"Browse…" }
-                            }
+                }
+                if sequence() && let Some(limit) = album_limit() {
+                    div { class: "fts-w-note", "Album ceiling {limit:.1} dBTP" }
+                }
+                for (i , label) in LABELS.into_iter().enumerate().filter(|(i, _)| !sequence() || matches!(*i, 1 | 3 | 4 | 7)) {
+                    div { key: "{i}", style: "flex:none; display:flex; align-items:center; gap:8px;",
+                        span { class: "fts-w-note", style: "flex:none; width:104px;", "{label}" }
+                        Field {
+                            value: if i == 7 && sequence() && !custom() && let Some(limit) = album_limit() { format!("{limit:.1}") } else { fields.read()[i].clone() },
+                            oninput: move |said| {
+                                if i == 7 {
+                                    custom.set(true);
+                                }
+                                fields.write()[i] = said;
+                            },
+                            onenter: move |()| start.call(()),
+                            disabled: busy(),
+                            aria_label: "{label}",
+                            style: "flex:1 1 0;",
+                        }
+                        if i == 1 {
+                            Button { disabled: busy(), onpress: browse, "Browse…" }
                         }
                     }
-                    div { style:"white-space:pre-wrap;max-height:25vh;overflow:auto", "{status}" }
-                    if elsewhere() {
-                        button { style:"justify-self:start;padding:6px 14px;color:white;background:#30333b", onclick:browse, "Choose folder…" }
-                    }
-                    div { style:"display:flex;justify-content:end;gap:10px",
-                        button { onclick:move |_| open.set(false), "Close" }
-                        button { style:"background:#2064b8;color:white;padding:6px 14px",disabled:busy(),onclick:move |_|start.call(()),"Export both" }
-                    }
+                }
+                if !status.read().is_empty() {
+                    div { style: "flex:0 1 auto; min-height:0; white-space:pre-wrap; max-height:25vh; overflow-y:auto;", "{status}" }
+                }
+                if elsewhere() {
+                    div { style: "flex:none; display:flex;", Button { onpress: browse, "Choose folder…" } }
+                }
+                div { class: "fts-w-foot",
+                    Button { onpress: move |()| open.set(false), "Close" }
+                    Button { tone: Tone::Main, disabled: busy(), onpress: move |()| start.call(()), "Export both" }
                 }
             }
         }
     }
+}
+
+/// What's typed for a master, in `fields`' order.
+const LABELS: [&str; 8] = [
+    "Float WAV",
+    "Output folder",
+    "Title",
+    "Artist",
+    "Album",
+    "Track",
+    "ISRC",
+    "Ceiling dBTP",
+];
+
+/// The prepared album's ceiling, once one is prepared.
+fn screen_ceiling(screen: &crate::screen::Screen) -> Option<f64> {
+    screen.platform.hub.as_ref()?.borrow().engine().prepared_album()?.ceiling()
 }

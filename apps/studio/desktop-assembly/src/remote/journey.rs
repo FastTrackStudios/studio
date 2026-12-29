@@ -133,7 +133,7 @@ impl Remote {
             })
         };
         let journey = Journey {
-            desk: Arc::new(Desk::open(endpoint.clone(), home.clone(), hear)),
+            desk: Arc::new(Desk::open(endpoint.clone(), home.clone(), self.0.name.clone(), hear)),
             tunnels: Tunnels::new(endpoint.clone(), home.clone(), Traffic::default()),
             endpoint,
             home,
@@ -230,7 +230,21 @@ impl Journey {
     ///
     /// Why not, in words.
     pub fn open(&self, project: u64, copy: bool) -> Result<Open, String> {
-        match self.runtime.block_on(self.desk.ask(Ask::Open { project, copy })) {
+        self.opened(Ask::Open { project, copy })
+    }
+
+    /// Have it make a new song, called `name` if that says anything, and
+    /// open it.
+    ///
+    /// # Errors
+    ///
+    /// Why not, in words.
+    pub fn new_song(&self, name: String, bpm: Option<f64>) -> Result<Open, String> {
+        self.opened(Ask::New { name, bpm })
+    }
+
+    fn opened(&self, ask: Ask) -> Result<Open, String> {
+        match self.runtime.block_on(self.desk.ask(ask)) {
             Ok(Answer::Opened(open)) => Ok(open),
             Ok(_) => Err(home_machine::desk::Unknown.to_string()),
             Err(why) => Err(why.to_string()),
