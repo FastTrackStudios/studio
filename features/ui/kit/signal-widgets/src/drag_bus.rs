@@ -137,9 +137,11 @@ mod tests {
     /// A control a finger is on, as a macro's cell is.
     #[component]
     fn Held() -> Element {
-        let mut active = use_signal(|| false);
+        let active = use_signal(|| false);
+        let bus = DragBus::try_use().expect("a bus");
         use_hook(|| {
-            DragBus::try_use().expect("a bus").begin(move |event| {
+            bus.begin(move |event| {
+                let mut active = active;
                 active.set(matches!(event, DragEvent::Move { .. }));
                 if matches!(event, DragEvent::End) {
                     ENDS.set(ENDS.get() + 1);
@@ -149,8 +151,8 @@ mod tests {
         rsx! {}
     }
 
-    /// The screen with a control held, `while_held`, and its bus after.
-    fn held(while_held: impl FnOnce(&mut VirtualDom)) -> DragBus {
+    /// A control held, `while_held`, then moved and let go.
+    fn held(while_held: impl FnOnce(&mut VirtualDom)) {
         ENDS.set(0);
         SHOWN.set(true);
         let mut dom = VirtualDom::new(Root);
@@ -163,7 +165,6 @@ mod tests {
             bus.end();
             assert!(!bus.dragging());
         });
-        bus
     }
 
     #[test]
