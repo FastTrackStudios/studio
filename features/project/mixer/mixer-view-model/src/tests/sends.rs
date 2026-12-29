@@ -325,6 +325,54 @@ fn the_envelope_menu_addresses_the_send_even_from_the_receive() {
     }
 }
 
+/// A level picked while the song plays goes where a ride of it would: on
+/// Latch always, on Touch once there's automation to go back to, else it's
+/// a plain change. Said as what the envelope is to say: the send is heard
+/// at its own level times that.
+#[test]
+fn a_level_picked_is_written_where_its_track_writes() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Mode, ModeOwner};
+    let set = |song: &ProjectState, mode| {
+        after(
+            song,
+            &AutomationAction::SetTrackMode {
+                owner: ModeOwner::Track(BASS),
+                mode,
+            }
+            .into(),
+        )
+    };
+    let address = |name: &str| parameters::Address::new(parameters::Holder::Send(9), name);
+    let level: ProjectAction = RoutingAction::SetSendLevel { id: SendId(9), gain: 0.25 }.into();
+    let pan: ProjectAction = RoutingAction::SetSendPan { id: SendId(9), pan: -0.5 }.into();
+    let (volume, panned) = (address(parameters::strip::VOLUME), address(parameters::strip::PAN));
+
+    let bare = after(&project(), &RoutingAction::SetSendLevel { id: SendId(9), gain: 0.5 }.into());
+    assert_eq!(sends::ridden(&bare, &level, 0.0), None, "its track writes nothing");
+    assert_eq!(sends::ridden(&set(&bare, Mode::Touch), &level, 0.0), None, "nothing to go back to");
+    let latched = set(&bare, Mode::Latch);
+    assert_eq!(sends::ridden(&latched, &level, 0.0), Some((volume.clone(), 0.25)));
+    assert_eq!(sends::ridden(&latched, &pan, 0.0), Some((panned, -0.5)));
+    let muted = RoutingAction::SetSendMute {
+        id: SendId(9),
+        muted: true,
+    };
+    assert_eq!(sends::ridden(&latched, &muted.into(), 0.0), None);
+
+    let envelope = Envelope {
+        points: vec![curve::Point::new(0.0, 1.0)],
+        armed: true,
+        ..Envelope::new(EnvelopeId(1), volume.clone())
+    };
+    let ridden = after(&bare, &AutomationAction::AddEnvelope { envelope }.into());
+    assert_eq!(
+        sends::ridden(&set(&ridden, Mode::Touch), &level, 0.0),
+        Some((volume, 0.5)),
+        "half of its own half"
+    );
+    assert_eq!(sends::ridden(&set(&ridden, Mode::Read), &level, 0.0), None);
+}
+
 /// What the strip shows is the last send made, its way out aside; its level
 /// is held, reset and typed as a fader's, and one an envelope plays is set
 /// in the list.
@@ -360,11 +408,55 @@ fn a_strip_shows_the_send_made_last_and_holds_its_level() {
     // Only its own strip's: a group has other sends.
     assert_eq!(crate::gang::held(&project, BASS.into(), level, 0.5, false), [(BASS.into(), 0.5)]);
 
-    let played = crate::Strip {
-        send: Some(crate::StripSend { rides: true, ..shown }),
-        ..bass
+    let bare = crate::Strip { send: None, ..bass };
+    assert_eq!(press(Control::SendLevel, &bare), Press::Open(Menu::Sends));
+}
+
+/// A send's level under its envelope: the strip shows what's heard, a hand
+/// moves it from there, and what it says is told as the envelope's. On the
+/// faders of the sends it's on two controls, and both show it.
+#[test]
+fn a_strips_send_rides_as_its_fader_does() {
+    use crate::{gang, hit::Drag, rides::Rides};
+    use automation::{AutomationAction, Envelope, EnvelopeId, Mode, ModeOwner};
+    let id = SendId(9);
+    let volume = parameters::Address::new(parameters::Holder::Send(9), parameters::strip::VOLUME);
+    let envelope = Envelope {
+        points: vec![curve::Point::new(0.0, 0.5)],
+        armed: true,
+        ..Envelope::new(EnvelopeId(1), volume)
     };
-    assert_eq!(press(Control::SendLevel, &played), Press::Open(Menu::Sends));
+    let mode = |mode| AutomationAction::SetTrackMode {
+        owner: ModeOwner::Track(BASS),
+        mode,
+    };
+    let mut song = after(&project(), &RoutingAction::SetSendLevel { id, gain: 0.5 }.into());
+    song = after(&song, &AutomationAction::AddEnvelope { envelope }.into());
+    song = after(&song, &mode(Mode::Touch).into());
+    let level = Drag::Send(id);
+    let on = |rides: &[crate::rides::Ride]| rides.iter().map(|ride| (ride.on, ride.value)).collect::<Vec<_>>();
+    let rides = Rides::of(&song).at(1.0);
+    assert_eq!(on(&rides), [((BASS.into(), level), 0.25)], "half of its own half");
+    let moved = gang::held_riding(&song, &rides, BASS.into(), level, 0.125, false);
+    assert_eq!(moved.len(), 1);
+    assert_eq!((moved[0].seen, moved[0].told, moved[0].own), (0.125, Some(0.25), Some(0.25)));
+
+    // Its list says what's heard, and a level picked there is what it is then.
+    let row = |song: &ProjectState| sends::row_of(song, id).expect("the send").gain;
+    assert_eq!((row(&song), row(&crate::rides::sends_heard(&song, &rides))), (0.5, 0.25));
+    let picked = crate::rides::typed(&rides, sends::set_level(id, 0.1));
+    assert_eq!(picked, sends::set_level(id, 0.2), "its own under the half");
+    let Edit::Project(picked) = picked else { panic!("one action") };
+    let (_, said) = sends::ridden(&song, &picked, 1.0).expect("written in touch");
+    assert!((said - 0.2).abs() < 1e-9, "0.1 through its own half: {said}");
+
+    let to = song.routing.send(id).and_then(routing::Send::to_track_id).expect("a bus");
+    let both = Rides::on(&song, Some(to)).at(1.0);
+    assert_eq!(on(&both), [((BASS.into(), Drag::Volume), 0.25), ((BASS.into(), level), 0.25)]);
+
+    let read = after(&song, &mode(Mode::Read).into());
+    let kept = gang::held_riding(&read, &rides, BASS.into(), level, 0.125, false);
+    assert_eq!(kept[0].own, None, "in read it goes back to its curve");
 }
 
 /// The way out is what the output says: it isn't shown as a send too.

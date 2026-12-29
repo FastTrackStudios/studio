@@ -10,8 +10,8 @@ description = "The window every app of the family opens in: the title strip with
 kind = "ui"
 
 [features]
-# A window on screen: the title bar's empty parts move it (app-shell's
-# `DragArea`). Without it (headless, the harness) they are plain rows.
+# A window on screen: the title bar's rows are laid out as app-shell's
+# `DragArea`. Without it (headless, the harness) they are plain rows.
 window = []
 
 [dependencies]
@@ -25,3 +25,5 @@ web-time.workspace = true
 
 [dev-dependencies]
 dioxus-ssr.workspace = true
+# The title strip pressed as a window sends it (src/tests/title.rs).
+headless-window.workspace = true

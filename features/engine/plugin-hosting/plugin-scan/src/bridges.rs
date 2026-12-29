@@ -21,7 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rustix::process::{Pid, Signal, getpid, kill_process, set_child_subreaper};
+use rustix::process::{Pid, Signal, getpid, getppid, kill_process, set_child_subreaper};
 
 /// How often the reading, and the bridges being ended, are looked at.
 const LOOK_EVERY: Duration = Duration::from_millis(20);
@@ -40,6 +40,12 @@ const ENDED_WITHIN: Duration = Duration::from_secs(2);
 /// This process can't take in what the reading loses, or the reading
 /// didn't start.
 pub fn overseen(reading: &mut Command, asker: impl Read + Send + 'static) -> io::Result<ExitStatus> {
+    // A second writer can keep stdin open after Session dies. Use the
+    // launcher's pid even if we were reparented before we started.
+    let parent = std::env::var("FTS_SANDBOX_PARENT")
+        .ok()
+        .map(|pid| pid.parse::<i32>().map_err(io::Error::other))
+        .transpose()?;
     set_child_subreaper(Some(getpid()))?;
     let mut child = reading.spawn()?;
     let given_up = closed(asker);
@@ -47,7 +53,8 @@ pub fn overseen(reading: &mut Command, asker: impl Read + Send + 'static) -> io:
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        if given_up.recv_timeout(LOOK_EVERY) != Err(RecvTimeoutError::Timeout) {
+        let orphaned = parent.is_some_and(|pid| getppid().is_none_or(|now| now.as_raw_nonzero().get() != pid));
+        if orphaned || given_up.recv_timeout(LOOK_EVERY) != Err(RecvTimeoutError::Timeout) {
             // Already gone is what was wanted.
             let _ = child.kill();
             break child.wait()?;
