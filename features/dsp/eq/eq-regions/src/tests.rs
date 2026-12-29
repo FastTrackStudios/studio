@@ -47,7 +47,7 @@ fn kick() -> Profile {
 #[test]
 fn every_profile_reads_and_every_region_has_one_word() {
     let all = Profiles::factory();
-    assert_eq!(all.iter().len(), 18);
+    assert_eq!(all.iter().len(), 19);
     for profile in all.iter() {
         assert!(!profile.regions.is_empty(), "{}", profile.id);
         assert_eq!(profile.tracks.is_empty(), profile.id == GENERAL, "{}", profile.id);
@@ -83,6 +83,8 @@ fn a_track_gets_the_profile_its_name_says() {
         ("KickIn_2", "kick"),
         ("Kick 808", "kick-808"),
         ("Bass Drum", "kick"),
+        ("Rooms", "rooms"),
+        ("Drum Room L", "rooms"),
         ("Bass", "bass"),
         ("808", "bass"),
         ("SNR Top", "snare"),
