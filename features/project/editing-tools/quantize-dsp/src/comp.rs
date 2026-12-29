@@ -29,6 +29,8 @@
 //! Times are seconds, in the song's time: every take of a song is
 //! recorded from the same place.
 
+use std::collections::BTreeMap;
+
 /// One hit of a take, or one written note: which class, when.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Strike {
@@ -180,31 +182,50 @@ pub fn similarity(hits: &[Strike], reference: &[Strike]) -> f64 {
     if hits.is_empty() && reference.is_empty() {
         return 1.0;
     }
+    let played = hits.len() + reference.len();
+    let (hits, reference) = (by_class(hits), by_class(reference));
     let steps = (LINE_UP / LINE_UP_STEP).round() as i32;
     let shared = (-steps..=steps)
-        .map(|k| shared_strokes(hits, reference, f64::from(k) * LINE_UP_STEP))
+        .map(|k| {
+            let by = f64::from(k) * LINE_UP_STEP;
+            reference
+                .iter()
+                .filter_map(|(class, strokes)| Some(shared_strokes(hits.get(class)?, strokes, by)))
+                .sum::<usize>()
+        })
         .max()
         .unwrap_or(0);
-    2.0 * shared as f64 / (hits.len() + reference.len()) as f64
+    2.0 * shared as f64 / played as f64
 }
 
-/// How many of `reference`'s strokes `hits`, moved by `by`, play.
-fn shared_strokes(hits: &[Strike], reference: &[Strike], by: f64) -> usize {
+/// When each class is struck, in order.
+fn by_class(strikes: &[Strike]) -> BTreeMap<&str, Vec<f64>> {
+    let mut classes = BTreeMap::<&str, Vec<f64>>::new();
+    for strike in strikes {
+        classes.entry(&strike.class).or_default().push(strike.t);
+    }
+    for times in classes.values_mut() {
+        times.sort_by(f64::total_cmp);
+    }
+    classes
+}
+
+/// How many of `reference`'s strokes `hits`, moved by `by`, play: one
+/// class's of each, in order.
+fn shared_strokes(hits: &[f64], reference: &[f64], by: f64) -> usize {
     let mut used = vec![false; hits.len()];
-    let mut shared = 0usize;
-    for r in reference {
-        let best = hits
-            .iter()
-            .enumerate()
-            .filter(|(i, h)| h.class == r.class && !used.get(*i).copied().unwrap_or(true))
-            .map(|(i, h)| (i, (h.t + by - r.t).abs()))
-            .filter(|(_, d)| *d <= SAME_STROKE)
-            .min_by(|a, b| a.1.total_cmp(&b.1));
-        if let Some((i, _)) = best {
-            if let Some(slot) = used.get_mut(i) {
-                *slot = true;
-            }
-            shared = shared.saturating_add(1);
+    let mut shared = 0_usize;
+    // The first hit that isn't too early for this stroke, nor for those after it.
+    let mut first = 0;
+    for stroke in reference {
+        first += hits[first..].iter().take_while(|hit| *hit + by - stroke < -SAME_STROKE).count();
+        let near = hits[first..].iter().take_while(|hit| *hit + by - stroke <= SAME_STROKE).count();
+        let best = (first..first + near)
+            .filter(|i| !used[*i])
+            .min_by(|a, b| (hits[*a] + by - stroke).abs().total_cmp(&(hits[*b] + by - stroke).abs()));
+        if let Some(i) = best {
+            used[i] = true;
+            shared += 1;
         }
     }
     shared
@@ -500,6 +521,52 @@ mod tests {
         assert!((similarity(&behind, &part) - 1.0).abs() < 1e-9, "lined up first");
         let between: Vec<Strike> = part.iter().map(|h| s("Snare", h.t + 0.125)).collect();
         assert!(similarity(&between, &part) < 1e-9, "the off-beats are not the beats");
+    }
+
+    /// Every hit against every stroke, whatever the class and the order.
+    fn shared_the_long_way(hits: &[Strike], reference: &[Strike], by: f64) -> usize {
+        let mut used = vec![false; hits.len()];
+        reference
+            .iter()
+            .filter(|stroke| {
+                let nearest = hits
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, hit)| hit.class == stroke.class && !used[*i])
+                    .map(|(i, hit)| (i, (hit.t + by - stroke.t).abs()))
+                    .filter(|(_, off)| *off <= SAME_STROKE)
+                    .min_by(|a, b| a.1.total_cmp(&b.1));
+                nearest.inspect(|(i, _)| used[*i] = true).is_some()
+            })
+            .count()
+    }
+
+    #[test]
+    fn strokes_are_shared_as_when_each_is_held_up_to_every_other() {
+        let mut random = 7_u64;
+        let mut next = |below: u64| {
+            random = random
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (random >> 33) % below
+        };
+        // Close enough that a stroke has several hits in reach, some at once.
+        let mut take = |hits: u64| -> Vec<Strike> {
+            let mut strikes: Vec<Strike> = (0..hits)
+                .map(|_| s(["Kick", "Snare", "Tom"][next(3) as usize], next(2_000) as f64 * 0.005))
+                .collect();
+            strikes.sort_by(|a, b| a.t.total_cmp(&b.t));
+            strikes
+        };
+        for hits in [0, 1, 40, 200, 400] {
+            let (one, other) = (take(hits), take(300));
+            let long = (-10..=10)
+                .map(|k| shared_the_long_way(&one, &other, f64::from(k) * LINE_UP_STEP))
+                .max()
+                .unwrap();
+            let alike = 2.0 * long as f64 / (one.len() + other.len()) as f64;
+            assert!((similarity(&one, &other) - alike).abs() < 1e-12, "{hits} hits");
+        }
     }
 
     #[test]

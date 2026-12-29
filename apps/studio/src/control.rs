@@ -80,8 +80,9 @@ enum Ask {
     /// engine for it, what its person must be allowed, and whether it edits
     /// (undo waits for it then).
     Apart(Arc<Engine>, Option<session::Permission>, bool),
-    /// A step made that way on a song since a version: to be sent to everyone.
-    Stepped(u64, sync::Version, Option<Arc<()>>),
+    /// A step made that way on a song since a version, and what it's known
+    /// by: to be sent to everyone.
+    Stepped(u64, sync::Version, Option<String>, Option<Arc<()>>),
     /// How many edits it's still working out, and what it last refused.
     Working,
 }
@@ -321,10 +322,13 @@ impl Slot {
                     let studio = platform.studio.borrow();
                     Answer::Apart(studio.may(needed).map(|()| studio.apart_on(engine)), at_work)
                 }
-                Ask::Stepped(song, before, _at_work) => {
+                Ask::Stepped(song, before, called, _at_work) => {
                     // The control socket's edit, as one it runs here is.
                     screen.from(crate::studio::Source::Socket, || {
-                        platform.studio.borrow_mut().stepped_apart(song, before, crate::steps::Way::New)
+                        platform
+                            .studio
+                            .borrow_mut()
+                            .stepped_apart(song, before, crate::steps::Way::New, called)
                     });
                     screen.redraw_after_edit(job.edit);
                     Answer::Stepped
@@ -1297,7 +1301,7 @@ impl agent_socket::Host for Host {
             Some(Answer::Apart(apart, at_work)) => {
                 let ran = apart?.run(request.action);
                 if let Some(before) = ran.stepped_from {
-                    match self.ask_timed(window, Ask::Stepped(ran.song, before, at_work), edit) {
+                    match self.ask_timed(window, Ask::Stepped(ran.song, before, ran.called, at_work), edit) {
                         Some(Answer::Stepped) => {}
                         Some(Answer::Ran(Ok(Some(said)))) => return ran.answer.map(|answer| Some(beside(answer, &said))),
                         _ => return unanswered(),
