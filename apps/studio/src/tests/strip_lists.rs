@@ -631,7 +631,8 @@ fn the_envelope_manager_clears_a_ride_and_gives_a_send_its_lane() {
     click(&mut window, "[data-envelope-track=Snare]", 700.0);
     settle(&mut window, 750.0);
     picture(&mut window, "envelope-manager-everything.png");
-    click(&mut window, "[data-envelope-line=\"Verb / Volume\"] [data-switch=show]", 800.0);
+    let to_verb = format!("[data-envelope-line={}] [data-switch=show]", value("Verb / Volume"));
+    click(&mut window, &to_verb, 800.0);
     let song = cody.borrow().project();
     let send = mixer_view_model::sends::out_of(&song, SNARE)[0].id;
     let lane = song.automation.on(&Of::SendVolume(send).address()).expect("a lane of its own");
