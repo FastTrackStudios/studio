@@ -501,9 +501,20 @@ fn base(main: bool) -> Description<Role> {
     description
 }
 
+/// The instruments played from sound packs: one pack (`sampler`), or a kit or
+/// a keyboard of layered ones (`layers`).
+pub const SAMPLED: [&str; 2] = ["sampler", "layers"];
+
+/// Whether `block` is one of [`SAMPLED`]: it has 16 outputs, plays an edit
+/// group's hits, and follows its MIDI from one side of Buffer Guard to the
+/// other.
+pub fn sampled(block: &Block) -> bool {
+    matches!(&block.kind, signal::BlockKind::Signal(name) if SAMPLED.contains(&name.as_str()))
+}
+
 /// A sampler's hit key selects an edit group instead of a sidechain.
 pub fn hit_group(block: &Block) -> Option<u64> {
-    if block.unloaded || !matches!(&block.kind, signal::BlockKind::Signal(name) if name == "sampler") {
+    if block.unloaded || !sampled(block) {
         return None;
     }
     block.key.as_deref()?.strip_prefix("hits:")?.parse().ok()
@@ -912,11 +923,7 @@ fn return_pair(project: &ProjectState, makes: &Makes<'_>, send: &Send) -> Option
     let pair = audio.start as usize / 2;
     let owner = Chain::Track(send.from);
     let effects = in_graph(project, makes, owner);
-    if let Some(source) = effects
-        .iter()
-        .rev()
-        .find(|p| p.takes == Takes::Midi && matches!(&p.block.kind,signal::BlockKind::Signal(id) if id=="sampler"))
-    {
+    if let Some(source) = effects.iter().rev().find(|p| p.takes == Takes::Midi && sampled(&p.block)) {
         return Some((Role::Effect(source.id), *RETURNS.get(pair - 1)?));
     }
     if pair > lanes_of(project, owner) {

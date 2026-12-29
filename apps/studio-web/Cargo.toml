@@ -69,6 +69,8 @@ reference-playback.workspace = true
 session-text.workspace = true
 # The made-up songs' tracks and items, and Signal's track in the engine.
 track.workspace = true
+# Which tracks have a kit, which the browser's engine doesn't play.
+effect-chains.workspace = true
 item.workspace = true
 audio-item.workspace = true
 # Their light show.
@@ -144,6 +146,8 @@ carrier-fake.workspace = true
 home-machine.workspace = true
 session.workspace = true
 sound-stream.workspace = true
+# A kit in a track (src/engine.rs).
+signal.workspace = true
 # The rig's page and the setlists over it, pressed with no screen.
 headless-window.workspace = true
 pollster.workspace = true
