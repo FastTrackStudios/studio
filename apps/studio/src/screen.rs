@@ -5600,7 +5600,18 @@ pub fn App() -> Element {
 fn StatusPanelHere() -> Element {
     let screen: Screen = use_context();
     let looking = screen.clone();
-    let read = use_callback(move |()| looking.status_now());
+    let read = use_callback(move |()| {
+        let now = looking.status_now();
+        // A phone's Settings are here, and it has one device each way: they
+        // are listed at no cost.
+        match looking.settings_source().filter(|_| cfg!(feature = "phone")) {
+            Some(source) => {
+                let crate::status_icons::Reading { outputs, inputs, .. } = source.reading();
+                crate::status_icons::Reading { outputs, inputs, ..now }
+            }
+            None => now,
+        }
+    });
     let changing = screen.clone();
     let mut drawer = screen.settings_drawer;
     rsx! {

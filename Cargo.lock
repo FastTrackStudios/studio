@@ -6782,6 +6782,7 @@ dependencies = [
 name = "device-settings-file"
 version = "26.12.3"
 dependencies = [
+ "audio-device",
  "device-settings",
  "device-settings-conformance",
  "key-bindings",
