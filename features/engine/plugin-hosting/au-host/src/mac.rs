@@ -415,7 +415,12 @@ impl PluginHost for AuHost {
         }
     }
 
+    /// Every Audio Unit of this Mac: the system's list, read when it's first
+    /// asked for.
     fn plugins(&self) -> Vec<Descriptor> {
+        if !lock(&self.0.known).scanned {
+            self.scan_all();
+        }
         lock(&self.0.known)
             .found
             .values()
@@ -721,6 +726,12 @@ mod tests {
     /// Apple's delay, which every Mac has.
     fn delay() -> PluginId {
         PluginId::new(Format::Au, "aufx.dely.appl")
+    }
+
+    #[test]
+    fn its_list_is_there_before_one_is_asked_for_by_name() {
+        let listed = AuHost::new(Setup::default()).plugins();
+        assert!(listed.iter().any(|plugin| plugin.id == delay()), "{} listed", listed.len());
     }
 
     #[test]
