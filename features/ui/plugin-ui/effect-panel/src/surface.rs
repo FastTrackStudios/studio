@@ -92,6 +92,8 @@ pub struct PanelSurface {
     touched: Option<NodeId>,
     /// What an equaliser's regions and bands are called, where that is said.
     named: Option<Named>,
+    /// Frame reports each character. The document gets one change when the field closes.
+    typing: Option<(ParamAddr, String)>,
     /// The band a region was moved by, to be picked when it is on the face.
     picks: Option<usize>,
 }
@@ -167,6 +169,7 @@ impl PanelSurface {
             keys: Vec::new(),
             touched: None,
             named: None,
+            typing: None,
             picks: None,
         };
         panel.embed.set_key_ups(true);
@@ -789,13 +792,8 @@ impl PanelSurface {
                 }
                 continue;
             }
-            if let EngineCall::SetText { addr, text } = &call {
-                out.extend(
-                    self.named
-                        .as_mut()
-                        .and_then(|named| named.typed(&addr.0, text, &self.held))
-                        .unwrap_or_default(),
-                );
+            if let EngineCall::SetText { addr, text } = call {
+                self.typing = Some((addr, text));
                 continue;
             }
             let EngineCall::SetParam { addr, value, .. } = call else { continue };
@@ -840,6 +838,25 @@ impl PanelSurface {
             if let Ok(edits) = self.package.face.edit(&addr.0, real) {
                 out.extend(self.kept(edits));
             }
+        }
+        // Commit can be silent if the last character already set the final text.
+        // Escape instead reports the original value, replacing the draft above.
+        let runtime = self.embed.runtime();
+        let editing = runtime.editing().and_then(|(node, _)| {
+            let binding = runtime.surface().controls.get(&node)?.binding.as_ref()?;
+            match &binding.source {
+                Source::Param { addr } => Some(addr),
+                _ => None,
+            }
+        });
+        if let Some((addr, text)) = self.typing.take_if(|(addr, _)| Some(&*addr) != editing)
+            && let Some(named) = &mut self.named
+            && let Some(changes) = named.typed(&addr.0, &text, &self.held)
+        {
+            if changes.is_empty() {
+                self.show_named();
+            }
+            out.extend(changes);
         }
         self.move_rings(rings, &mut out);
         // The next move may come before the block is shown again.

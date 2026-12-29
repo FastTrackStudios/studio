@@ -170,8 +170,8 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     });
     levels.pane_switch(b, root, "Notes", PANE);
     controls(b, &mut deck, root);
-    LOOK.header(b, root, g.on, "Trigger", POWER);
-    let heading = LOOK.window(b, root, g.on, "Trigger");
+    LOOK.header(b, root, g.on, "Drum trigger", POWER);
+    let heading = LOOK.window(b, root, g.on, "Drum trigger");
     LOOK.rest(b, heading, g.on);
     let bar = LOOK.footer(b, root, g.on);
     deck.foot_word(b, bar, (id::LISTEN, "Listen to the hits"), 14.0);

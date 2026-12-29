@@ -120,7 +120,8 @@ fn a_track_that_says_nothing_gets_its_folders_profile() {
     assert_eq!(of(&["Top", "Sum", "Snare", "Drums"]), "snare");
     assert_eq!(of(&["Rhythm", "Electric GTR"]), "electric-guitar");
     assert_eq!(of(&["Kick", "Bass"]), "kick", "its own name first");
-    assert_eq!(of(&["Room", "Drums"]), GENERAL);
+    assert_eq!(of(&["Room", "Drums"]), "rooms");
+    assert_eq!(of(&["Close", "Drums"]), GENERAL);
 }
 
 #[test]
@@ -141,9 +142,11 @@ fn the_profile_kept_with_the_eq_comes_first() {
 #[test]
 fn a_persons_own_file_adds_a_profile_or_takes_ones_place() {
     let mut all = Profiles::factory();
+    let original = all.iter().len();
     let banjo =
         "name Banjo\ntracks (Banjo)\nregions ({name Twang, low 800, high 2000, usual cut} {name Skin, low 200, high 400, usual sweet})";
     all.add("banjo", banjo).expect("it reads");
+    assert_eq!(all.iter().len(), original + 1);
     let found = all.choose(None, ["Banjo 2"]);
     assert_eq!((found.id.as_str(), found.low_cut), ("banjo", None));
     assert_eq!(found.regions[0].name, "Skin", "from low to high");
@@ -153,7 +156,7 @@ fn a_persons_own_file_adds_a_profile_or_takes_ones_place() {
     )
     .expect("it reads");
     assert_eq!(all.choose(None, ["Kick"]).regions.len(), 1);
-    assert_eq!(all.iter().len(), 19);
+    assert_eq!(all.iter().len(), original + 1);
 }
 
 #[test]

@@ -7,6 +7,7 @@ use effect_face::named::{self, Of};
 use eq::id;
 use eq_regions::Profiles;
 use frame::embed::{Button, Modifiers, Pointer};
+use frame::surface::proto::Source;
 use frame::surface::runtime::Key;
 
 use super::library;
@@ -60,6 +61,28 @@ fn says(panel: &PanelSurface, address: &str) -> String {
     texts.into_iter().find(|t| t.addr.0 == address).map(|t| t.text).unwrap_or_default()
 }
 
+/// A region moves with its frequency and a field with its selected band.
+/// Press the drawn control, not the original box or a readout of the same value.
+fn drawn_at(panel: &PanelSurface, address: &str) -> Option<(f64, f64)> {
+    let scene = panel.scene(0.0);
+    let runtime = panel.runtime();
+    runtime.surface().controls.iter().find_map(|(&id, control)| {
+        let Source::Param { addr } = &control.binding.as_ref()?.source else {
+            return None;
+        };
+        if addr.0 != address {
+            return None;
+        }
+        let node = scene.node(id)?;
+        let (mut x, mut y) = (node.size.width / 2.0, node.size.height / 2.0);
+        for parent in std::iter::successors(Some(node), |node| scene.node(node.parent?)) {
+            let t = &parent.transform;
+            (x, y) = (t.a * x + t.b * y + t.tx, t.c * x + t.d * y + t.ty);
+        }
+        (runtime.hit(x, y) == Some(id)).then_some((x, y))
+    })
+}
+
 /// Region `name`'s number on the face.
 fn number(panel: &PanelSurface, name: &str) -> String {
     let mut all = (1..=named::REGIONS).map(|n| n.to_string());
@@ -92,7 +115,7 @@ fn there_is_room_for_all_a_profile_has() {
 fn a_region_turned_moves_its_band() {
     let mut panel = panel(&mud(), on(&["Kick"], &[]));
     let at = named::region(&number(&panel, "Mud"), Of::Amount);
-    let from = panel.centre_of(&at).expect("its name is on the graph");
+    let from = drawn_at(&panel, &at).expect("its name is on the graph");
     let changes = panel.drag(from, (from.0, from.1 + 20.0), 0.0);
     let [Change::Parameter { id, value }] = &changes[..] else {
         panic!("{changes:?}")
@@ -105,7 +128,7 @@ fn a_region_turned_moves_its_band() {
 fn a_region_with_no_band_gets_one_when_it_is_turned() {
     let mut panel = panel(&mud(), on(&["Kick"], &[]));
     let at = named::region(&number(&panel, "Weight"), Of::Amount);
-    let from = panel.centre_of(&at).expect("its name is on the graph");
+    let from = drawn_at(&panel, &at).expect("its name is on the graph");
     assert!(panel.click(from, 0.0).is_empty(), "a press alone makes none");
     let changes = panel.drag(from, (from.0, from.1 - 20.0), 1000.0);
     let of = |parameter: &str| {
@@ -129,14 +152,14 @@ fn a_region_with_no_band_gets_one_when_it_is_turned() {
     panel.show(&now);
     let handle = panel.handle(0).expect("the band's handle");
     assert_eq!(panel.runtime().selection(), [handle]);
-    assert!(panel.centre_of(&named::band("1")).is_some(), "its panel is open");
+    assert!(drawn_at(&panel, &named::band("1")).is_some(), "its panel is open");
 }
 
 #[test]
 fn a_press_on_a_region_picks_its_band() {
     let mut panel = panel(&mud(), on(&["Kick"], &[]));
     let of = |panel: &PanelSurface, name| named::region(&number(panel, name), Of::Amount);
-    let at = panel.centre_of(&of(&panel, "Mud")).expect("its name is on the graph");
+    let at = drawn_at(&panel, &of(&panel, "Mud")).expect("its name is on the graph");
     assert!(panel.click(at, 0.0).is_empty());
     let handle = panel.handle(4).expect("the band's handle");
     assert_eq!(panel.runtime().selection(), [handle]);
@@ -146,10 +169,10 @@ fn a_press_on_a_region_picks_its_band() {
 fn a_band_is_called_by_hand_and_by_its_region_again() {
     let mut panel = panel(&mud(), on(&["Kick"], &[]));
     let of_mud = named::region(&number(&panel, "Mud"), Of::Amount);
-    let picks_it = panel.centre_of(&of_mud).expect("its name is on the graph");
+    let picks_it = drawn_at(&panel, &of_mud).expect("its name is on the graph");
     panel.click(picks_it, 0.0);
-    let field = panel.centre_of(&named::band("5")).expect("its panel is open");
-    let type_in = |panel: &mut PanelSurface, text: &str, t: f64| {
+    let field = drawn_at(&panel, &named::band("5")).expect("its panel is open");
+    let type_in = |panel: &mut PanelSurface, text: &str, t: f64, finish: Key| {
         // Two presses on it mark all that is there.
         let (x, y) = field;
         let button = Button::Left;
@@ -167,14 +190,18 @@ fn a_band_is_called_by_hand_and_by_its_region_again() {
             panel.key(press, t + 100.0).unwrap_or_default()
         };
         if text.is_empty() {
-            press(Key::Backspace);
+            assert!(press(Key::Backspace).is_empty());
         }
-        text.chars().for_each(|letter| drop(press(Key::Char(letter))));
-        press(Key::Enter)
+        for letter in text.chars() {
+            assert!(press(Key::Char(letter)).is_empty());
+        }
+        press(finish)
     };
-    assert_eq!(type_in(&mut panel, "Boxy", 1000.0), [word("name_5", Some("Boxy"))]);
-    assert_eq!(type_in(&mut panel, "Boxy", 2000.0), [], "it is called that");
-    assert_eq!(type_in(&mut panel, "", 3000.0), [word("name_5", None)]);
+    assert!(type_in(&mut panel, "Cancelled", 500.0, Key::Escape).is_empty());
+    assert_eq!(says(&panel, &named::band("5")), "Mud");
+    assert_eq!(type_in(&mut panel, "Boxy", 1000.0, Key::Enter), [word("name_5", Some("Boxy"))]);
+    assert_eq!(type_in(&mut panel, "Boxy", 2000.0, Key::Enter), [], "it is called that");
+    assert_eq!(type_in(&mut panel, "", 3000.0, Key::Enter), [word("name_5", None)]);
     assert_eq!(says(&panel, &named::band("5")), "Mud");
 }
 
