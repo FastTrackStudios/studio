@@ -622,8 +622,8 @@ impl PanelSurface {
     /// The addresses of the controls at `(x, y)`, the innermost first.
     fn addresses_at(&self, x: f64, y: f64) -> impl Iterator<Item = String> + '_ {
         let surface = self.embed.runtime().surface();
-        let nodes = std::iter::successors(self.embed.hit(x, y), |node| surface.scene.node(*node)?.parent);
-        nodes.filter_map(|node| match &surface.controls.get(&node)?.binding.as_ref()?.source {
+        let nodes = std::iter::successors(self.embed.hit(x, y), move |node| surface.scene.node(*node)?.parent);
+        nodes.filter_map(move |node| match &surface.controls.get(&node)?.binding.as_ref()?.source {
             Source::Param { addr } => Some(addr.0.clone()),
             _ => None,
         })
