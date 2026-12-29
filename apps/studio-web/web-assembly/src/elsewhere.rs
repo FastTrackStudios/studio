@@ -19,6 +19,7 @@ use std::{
 pub use account::Signed;
 use account_devices::Clock;
 use futures_util::future::{AbortHandle, abortable};
+pub use home_link::desk::AskError;
 use home_link::{desk::Desk, pair};
 use home_machine::{
     code::Code,
@@ -31,6 +32,7 @@ use iroh_carrier::{Traffic, Tunnels};
 use js_sys::{Float64Array, Function, Promise, Reflect, Uint8Array};
 use media::{MediaId, MediaPeaks};
 use serde::{Deserialize, Serialize};
+pub use setlist_files::text::song_from_text;
 use sound_link::{
     device::{self, OUR_RELAY, Reach},
     listening::{self, Listening},
@@ -203,6 +205,11 @@ impl Elsewhere {
 
     /// This browser's endpoint, opened if it isn't, in this tab from now on.
     async fn endpoint(&self) -> Result<Endpoint, String> {
+        self.endpoint_for(false).await
+    }
+
+    // A background refresh must never take the line from a tab playing a song.
+    async fn endpoint_for(&self, browse: bool) -> Result<Endpoint, String> {
         if let Some(endpoint) = &self.0.now.borrow().endpoint {
             return Ok(endpoint.clone());
         }
@@ -217,10 +224,13 @@ impl Elsewhere {
                 }
             })
         };
-        let mine = call(&browser, "takeOver", &[lost.as_ref()])?;
+        let mine = call(&browser, "takeOver", &[lost.as_ref(), &JsValue::from_bool(browse)])?;
+        let granted = JsFuture::from(Promise::from(mine)).await.map_err(words)?;
+        if granted.as_bool() == Some(false) {
+            return Err("another tab is using this computer".into());
+        }
         // Called at most once, whenever another tab takes over.
         lost.forget();
-        let _ = JsFuture::from(Promise::from(mine)).await;
         let key = self.key()?;
         let reach = Reach::Relayed {
             relays: vec![OUR_RELAY.into()],
@@ -252,6 +262,19 @@ impl Elsewhere {
         self.0.now.borrow().endpoint.is_none()
     }
 
+    /// Read a library without preparing a speaker or joining a song.
+    pub async fn library(&self, key: &str) -> Result<Vec<home_machine::desk::Listing>, home_link::desk::AskError> {
+        use home_link::desk::AskError;
+        if !self.known().iter().any(|machine| machine.key == key && machine.offers) {
+            return Err(AskError::NotThere);
+        }
+        let home = address(key.parse().map_err(|_| AskError::NotThere)?).map_err(|_| AskError::NotThere)?;
+        let endpoint = self.endpoint_for(true).await.map_err(|_| AskError::NotThere)?;
+        // Only load the script. The audio device stays closed until a press.
+        let _ = self.prepare_sound().await;
+        home_link::desk::library(endpoint, home, self.name()).await
+    }
+
     /// Call the computer whose key is `key`. One that doesn't answer is no
     /// error: it's tried until it does.
     ///
@@ -261,6 +284,11 @@ impl Elsewhere {
     pub async fn visit(&self, key: &str) -> Result<Visit, String> {
         let id: EndpointId = key.parse().map_err(|_| "that computer's key isn't one")?;
         let endpoint = self.endpoint().await?;
+        self.prepare_sound().await?;
+        self.visit_on(endpoint, id)
+    }
+
+    async fn prepare_sound(&self) -> Result<(), String> {
         // Here before anyone presses Play: a browser gives sound to a press alone.
         if self.0.now.borrow().sound.is_none() {
             let sound = import(&format!("{}far-sound.js", self.0.scripts)).await?;
@@ -268,6 +296,22 @@ impl Elsewhere {
             JsFuture::from(Promise::from(ready)).await.map_err(words)?;
             self.0.now.borrow_mut().sound = Some(sound);
         }
+        Ok(())
+    }
+
+    /// A listed device has its endpoint and script ready. Open the speaker
+    /// during the touch itself, before any network or browser await.
+    pub fn pressed(&self, key: &str, rate: u32) -> Option<Visit> {
+        if !self.known().iter().any(|m| m.offers && m.key == key) {
+            return None;
+        }
+        let endpoint = self.0.now.borrow().endpoint.clone()?;
+        let visit = self.visit_on(endpoint, key.parse().ok()?).ok()?;
+        visit.pressed(rate);
+        Some(visit)
+    }
+
+    fn visit_on(&self, endpoint: Endpoint, id: EndpointId) -> Result<Visit, String> {
         let sound = self.0.now.borrow().sound.clone().ok_or("the sound's script went away")?;
         let home = address(id)?;
         let heard: Arc<Mutex<VecDeque<Heard>>> = Arc::default();

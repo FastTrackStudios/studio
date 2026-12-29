@@ -207,6 +207,7 @@ fn passable(mix: &Mix, project: &ProjectState, track: TrackId) -> Result<(), Str
         for edge in mix.applied.connections().iter().filter(|c| c.from == from && c.output == "out") {
             let own = match edge.to {
                 Role::Meter(_) | Role::LiveTap(_) | Role::MasterMeter => continue,
+                Role::Phase(_) => return Err("Mix phases need the ordinary route".into()),
                 _ if edge.input != "in" => return Err("Coupled or wide routing".into()),
                 Role::Effect(id) if own => {
                     let node = mix.effects.get(&id);
@@ -282,6 +283,7 @@ impl Path {
                         own = false;
                         self.fader(mix, project, role)?
                     }
+                    Role::Phase(_) => return Err("Mix phases need the ordinary route".into()),
                     Role::Master | Role::PreFx(_) | Role::Trim(_) => self.fader(mix, project, role)?,
                     _ => return Err("Dedicated hardware routing".into()),
                 };

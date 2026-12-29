@@ -298,9 +298,6 @@ impl Chain {
             && layer.trigger.is_none()
             && layer.midi_hits.is_empty()
             && layer.notes.is_all()
-            && layer.modules.is_empty()
-            && layer.trims.is_empty()
-            && layer.bypass_phases.is_empty()
             && layer.gain_db == 0.0
             && !layer.mute
             && layer.blocks.iter().all(|block| block.slot_number().is_some());
