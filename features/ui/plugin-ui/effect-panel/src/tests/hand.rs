@@ -504,3 +504,29 @@ fn a_right_press_on_a_bands_point_finds_its_gain() {
     let (left, right) = (found.first().expect("its point").0, found.iter().map(|at| at.0).fold(0.0, f64::max));
     assert!(right - left <= 40.0, "one point, not the graph: {found:?}");
 }
+
+/// A double-click on a band's point takes its gain back to 0 dB, and leaves
+/// the frequency and the Q that were found for it.
+#[test]
+fn a_double_click_on_a_bands_point_resets_its_gain_alone() {
+    let library = super::library();
+    let set = [("gain_1", 3.0), ("freq_1", 5000.0), ("q_1", 2.0)];
+    let held = Held::from([("on_1", 1.0), ("type_1", 0.0), set[0], set[1], set[2]].map(|(id, value)| (id.to_string(), value)));
+    let mut bench = Bench {
+        panel: super::eq_pro(&library, &held),
+        hand: Hand::default(),
+        held,
+        t: 0.0,
+    };
+    let at = super::on_graph(5000.0, 3.0);
+    let heard = bench.double(at, OPTION);
+    assert!(heard.entry.is_some(), "its gain is typed: {heard:?}");
+    // A press writes where the point stands, near enough.
+    let stands = |bench: &Bench, gain: f64| {
+        let [now, hz, q] = set.map(|(id, _)| bench.holds(id));
+        (now - gain).abs() < 1e-6 && (hz - 5000.0).abs() < 1e-6 && q == 2.0
+    };
+    assert!(stands(&bench, 3.0), "{:?}", bench.held);
+    let heard = bench.double(at, NONE);
+    assert!(stands(&bench, 0.0), "{heard:?}");
+}
