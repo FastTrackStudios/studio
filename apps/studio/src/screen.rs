@@ -8813,7 +8813,7 @@ fn BrowserHere() -> Element {
     let screen: Screen = use_context();
     let library = use_hook({
         let screen = screen.clone();
-        move || browser::Libraries(Rc::new(crate::browse::StudioLibrary { screen }) as Rc<dyn browser::Library>)
+        move || browser::Libraries(Rc::new(crate::browse::StudioLibrary::new(screen)) as Rc<dyn browser::Library>)
     });
     use_context_provider(|| library);
     // What it reads: the project (the rig, its patch; the track's
@@ -8838,7 +8838,7 @@ fn BrowserHere() -> Element {
         }
         *revision
     };
-    rsx! { browser::Browser { revision
+    rsx! { browser::Browser { revision, follows: screen.shown_dock().is_some_and(|dock| dock.shows("inspector"))
         }
     }
 }
