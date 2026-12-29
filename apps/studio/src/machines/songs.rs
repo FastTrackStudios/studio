@@ -178,6 +178,24 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn nothing_is_made_where_the_songs_drive_goes() {
+        let root = tempfile::tempdir().unwrap();
+        let river = root.path().join("River");
+        std::fs::create_dir(&river).unwrap();
+        std::fs::write(river.join("River.session"), "a song").unwrap();
+        let river = Song { folder: river, new: None };
+        let mut places = places_in(root.path());
+        let copy = copied(&places, &river).unwrap().folder;
+        assert_eq!(copy, places.songs.join("River copy"), "a first song makes the folder");
+        assert!(copy.join("River copy.session").is_file());
+        places.songs = "/mnt/A drive that never was/Songs".into();
+        let why = "The drive “A drive that never was” isn’t connected: /mnt/A drive that never was/Songs";
+        assert_eq!(copied(&places, &river).unwrap_err(), why);
+        assert_eq!(new_one(&places, "Lake", None).unwrap_err(), why);
+        assert!(!places.songs.exists());
+    }
+
+    #[test]
     fn a_new_songs_folder_is_in_the_songs_folder_whatever_was_typed() {
         let root = tempfile::tempdir().unwrap();
         let places = places_in(root.path());

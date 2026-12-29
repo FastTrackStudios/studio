@@ -299,6 +299,10 @@ impl Slot {
                 )),
                 Ask::Apart(engine, needed, edits) => {
                     let at_work = edits.then(|| screen.agent_at_work());
+                    if edits {
+                        let source = crate::studio::Source::Socket;
+                        screen.from(source, || platform.studio.borrow_mut().keep_apart(|| true));
+                    }
                     let studio = platform.studio.borrow();
                     Answer::Apart(studio.may(needed).map(|()| studio.apart_on(engine)), at_work)
                 }
