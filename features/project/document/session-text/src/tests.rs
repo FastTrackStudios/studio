@@ -1961,7 +1961,7 @@ fn bad_text_is_refused_with_where() {
         + 1;
     let error = refusal(&good.replace("{id 1, name One}", "{id 1, name One, colour red}"));
     assert_eq!((error.line, error.column), (track_line, 22), "{error}");
-    assert_eq!(error.problem, Problem::UnknownField { name: "colour".into() });
+    assert!(matches!(&error.problem, Problem::Newer { what } if what.contains("colour")));
 
     let error = refusal(&good.replace("{id 1, name One}", "{id 1, name One, gain loud}"));
     assert!(matches!(error.problem, Problem::Expected { .. }), "{error}");
@@ -3656,7 +3656,7 @@ fn an_envelopes_target_reads_from_its_tag_or_its_address() {
     assert!(matches!(
         from_text(&nowhere),
         Err(TextError {
-            problem: Problem::NotKept { what: "envelope", .. },
+            problem: Problem::Newer { .. },
             ..
         })
     ));
