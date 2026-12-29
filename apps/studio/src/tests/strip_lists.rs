@@ -662,6 +662,73 @@ fn the_faders_are_the_sends_to_a_reverb() {
     );
 }
 
+/// With the kick on Latch and the song playing, a level picked in its sends
+/// list is written on the send's envelope, not set on the send; stopped, a
+/// pick is a plain change.
+#[test]
+fn a_send_level_picked_while_the_song_plays_is_written_on_its_envelope() {
+    use automation::{AutomationAction, Mode, ModeOwner, Target as Of};
+    use transport::TransportAction;
+    let (mut room, cody, window, _screen) = mixing();
+    drop(window);
+    let (mut window, screen) = super::window_point::draw_with_hub(cody.clone(), "Mix", Some(room.hub.clone()));
+    let sent = mixer_view_model::sends::add(&cody.borrow().project(), KICK, VERB);
+    window.in_runtime(|| {
+        screen.run_action(
+            timeline::TimelineAction::FoldTrack {
+                track: DRUMS,
+                folded: false,
+            }
+            .into(),
+        );
+        screen.run(sent.into());
+        let owner = ModeOwner::Track(KICK);
+        screen.run_action(AutomationAction::SetTrackMode { owner, mode: Mode::Latch }.into());
+    });
+    room.pump();
+    let send = mixer_view_model::sends::out_of(&cody.borrow().project(), KICK)[0].id;
+    let level = || cody.borrow().project().routing.send(send).map(|send| send.gain);
+    let written = |room: &Room| {
+        let song = room.engine.project.state();
+        let points = song.automation.on(&Of::SendVolume(send).address()).map(|lane| lane.points.clone());
+        points.unwrap_or_default().iter().map(|point| point.value).collect::<Vec<_>>()
+    };
+    let play = |room: &mut Room, window: &mut Headless, action: TransportAction, at_ms: f64| {
+        window.in_runtime(|| screen.run_action(action.into()));
+        room.engine.render_wav(24_000).expect("rendered");
+        window.in_runtime(|| screen.tick());
+        room.pump();
+        settle(window, at_ms);
+    };
+    let pick_level = |window: &mut Headless, item: &str, at_ms: f64| {
+        press(window, &screen, "mixer.sends[track=Kick]", at_ms);
+        hover(window, "Level · Verb", at_ms + 50.0);
+        pick(window, "Level · Verb", item, at_ms + 100.0);
+        settle(window, at_ms + 150.0);
+    };
+
+    play(&mut room, &mut window, TransportAction::Play, 200.0);
+    assert!(window.in_runtime(|| screen.transport.peek().playing), "it plays");
+    pick_level(&mut window, "-10 dB", 400.0);
+    assert_eq!(level(), Some(1.0), "the send itself isn't set");
+    play(&mut room, &mut window, TransportAction::Stop, 700.0);
+    let values = written(&room);
+    let minus_ten = 10f64.powf(-0.5);
+    assert!(
+        values.iter().any(|value| (value - minus_ten).abs() < 1e-3),
+        "-10 dB is on its lane: {values:?}"
+    );
+
+    pick_level(&mut window, "-3 dB", 1000.0);
+    assert!(
+        level().is_some_and(|gain| (gain - 10f64.powf(-0.15)).abs() < 1e-3),
+        "stopped: {:?}",
+        level()
+    );
+    room.pump();
+    assert_eq!(written(&room), values, "and its lane stays as it is");
+}
+
 #[test]
 fn the_floating_meter_follows_the_effect_shown_without_a_chain_panel() {
     let (mut room, _studio, _window, _screen) = an_effects_window();

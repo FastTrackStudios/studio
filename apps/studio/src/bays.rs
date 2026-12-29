@@ -260,7 +260,12 @@ pub(crate) fn RoutingMatrixHere() -> Element {
     let screen: Screen = use_context();
     let project = screen.project.read().clone();
     let running = screen.clone();
-    let execute = move |actions: Vec<Action>| running.run_actions(actions);
+    let execute = move |actions: Vec<Action>| {
+        let ridden = matches!(&actions[..], [one] if one.project().is_some_and(|one| running.rides_a_send(&one)));
+        if !ridden {
+            running.run_actions(actions);
+        }
+    };
     rsx! {
         routing_matrix::RoutingMatrix { project, execute }
     }

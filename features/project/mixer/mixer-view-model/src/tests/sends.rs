@@ -324,3 +324,50 @@ fn the_envelope_menu_addresses_the_send_even_from_the_receive() {
         assert!(after(&shown, &pick(controls, "Remove envelope")).automation.on(&address).is_none());
     }
 }
+
+/// A level picked while the song plays goes where a ride of it would: on
+/// Latch always, on Touch once there's automation to go back to, else it's
+/// a plain change. Said as what the envelope is to say: the send is heard
+/// at its own level times that.
+#[test]
+fn a_level_picked_is_written_where_its_track_writes() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Mode, ModeOwner};
+    let set = |song: &ProjectState, mode| {
+        after(
+            song,
+            &AutomationAction::SetTrackMode {
+                owner: ModeOwner::Track(BASS),
+                mode,
+            }
+            .into(),
+        )
+    };
+    let address = |name: &str| parameters::Address::new(parameters::Holder::Send(9), name);
+    let level: ProjectAction = RoutingAction::SetSendLevel { id: SendId(9), gain: 0.25 }.into();
+    let pan: ProjectAction = RoutingAction::SetSendPan { id: SendId(9), pan: -0.5 }.into();
+    let (volume, panned) = (address(parameters::strip::VOLUME), address(parameters::strip::PAN));
+
+    let bare = after(&project(), &RoutingAction::SetSendLevel { id: SendId(9), gain: 0.5 }.into());
+    assert_eq!(sends::ridden(&bare, &level), None, "its track writes nothing");
+    assert_eq!(sends::ridden(&set(&bare, Mode::Touch), &level), None, "nothing to go back to");
+    let latched = set(&bare, Mode::Latch);
+    assert_eq!(sends::ridden(&latched, &level), Some((volume.clone(), 0.25)));
+    assert_eq!(sends::ridden(&latched, &pan), Some((panned, -0.5)));
+    let muted = RoutingAction::SetSendMute {
+        id: SendId(9),
+        muted: true,
+    };
+    assert_eq!(sends::ridden(&latched, &muted.into()), None);
+
+    let envelope = Envelope {
+        points: vec![curve::Point::new(0.0, 1.0)],
+        ..Envelope::new(EnvelopeId(1), volume.clone())
+    };
+    let ridden = after(&bare, &AutomationAction::AddEnvelope { envelope }.into());
+    assert_eq!(
+        sends::ridden(&set(&ridden, Mode::Touch), &level),
+        Some((volume, 0.5)),
+        "half of its own half"
+    );
+    assert_eq!(sends::ridden(&set(&ridden, Mode::Read), &level), None);
+}

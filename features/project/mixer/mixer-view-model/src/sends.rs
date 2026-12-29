@@ -14,12 +14,14 @@
 //! - The gestures are one action each, as the contract has them
 //!   (`routing.*`): the same an agent sends.
 
+use automation::Mode;
+use parameters::{Address, Holder, ParameterId, strip};
 use project::{ProjectAction, ProjectState};
 use routing::{Channels, Destination, RoutingAction, RoutingError, Send, SendId, Tap};
 use track::TrackId;
 
 use crate::list::{MOST, Row, folded};
-use crate::{Edit, db_label};
+use crate::{Edit, db_label, modes};
 
 /// The second pair, REAPER's 3/4: where an effect with a sidechain listens.
 pub const ASIDE: Channels = Channels { start: 2, count: 2 };
@@ -188,6 +190,33 @@ pub fn set_level(id: SendId, gain: f64) -> Edit {
 pub fn set_pan(id: SendId, pan: f64) -> Edit {
     let pan = if pan.is_nan() { 0.0 } else { pan.clamp(-1.0, 1.0) };
     RoutingAction::SetSendPan { id, pan }.into()
+}
+
+/// A send's level or pan picked or typed (`action`) as a ride of it while
+/// the song plays: the control, and what its envelope is to say from here.
+/// None where it's a change like any other: the send's track writes nothing,
+/// or only while a hand holds on (Touch) and there's no automation to go
+/// back to after it.
+#[must_use]
+pub fn ridden(project: &ProjectState, action: &ProjectAction) -> Option<(Address, f64)> {
+    let ProjectAction::Routing(action) = action else { return None };
+    let (id, parameter, seen) = match action {
+        RoutingAction::SetSendLevel { id, gain } => (*id, strip::VOLUME, *gain),
+        RoutingAction::SetSendPan { id, pan } => (*id, strip::PAN, *pan),
+        _ => return None,
+    };
+    let address = Address::new(Holder::Send(id.0), ParameterId::from(parameter));
+    let plays = project.automation.on(&address).is_some_and(|envelope| project.plays(envelope));
+    if !modes::is_written(project, &address) || (project.mode_for(&address) == Mode::Touch && !plays) {
+        return None;
+    }
+    // Heard times its envelope, so the envelope says what its own level
+    // leaves of it; through one that's silent nothing is heard.
+    let own = project.routing.send(id)?.gain;
+    match parameter {
+        strip::VOLUME if plays => (own > 0.0).then(|| (address, seen / own)),
+        _ => Some((address, seen)),
+    }
 }
 
 /// The send muted, or unmuted.
