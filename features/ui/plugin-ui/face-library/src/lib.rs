@@ -728,6 +728,14 @@ pub fn catalog(face: &Face) -> Catalog {
         .meters()
         .map(|(address, feed)| FeedInfo::new(address, feed, feed_kind(feed)))
         .collect();
+    // A level shown over 0 dB, which the panel tells its number.
+    for (address, _) in face.meters() {
+        params.push(ParamInfo::new(
+            host::over(address),
+            "Over 0 dB",
+            Range::linear(0.0, 1.0, Unit::None),
+        ));
+    }
     // Each view: a param in its own units that the panel fills.
     for view in face.views() {
         let mut info = ParamInfo::new(

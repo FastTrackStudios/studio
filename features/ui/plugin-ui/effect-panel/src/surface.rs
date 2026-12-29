@@ -74,6 +74,9 @@ pub struct PanelSurface {
     /// shown at.
     tail: Option<(Tail, Vec<(String, f64)>)>,
     pages: Pages,
+    /// The levels whose highest reading is a number: its control, the value
+    /// that says it is over 0 dB ([`host::over`]), and whether it is.
+    highest: Vec<(NodeId, ParamAddr, bool)>,
     /// Each feed's last frame, and how many times over it came the same.
     fed: BTreeMap<String, (Vec<f64>, u32)>,
     watch: Watch,
@@ -128,6 +131,13 @@ impl PanelSurface {
             })
             .max()
             .unwrap_or(0);
+        let highest = (embed.runtime().surface().controls.iter())
+            .filter(|(_, c)| c.hold.as_ref().is_some_and(|hold| !hold.lowest))
+            .filter_map(|(node, c)| match &c.binding.as_ref()?.source {
+                Source::Stream { id, .. } => Some((*node, ParamAddr::new(host::over(&id.0)), false)),
+                _ => None,
+            })
+            .collect();
         let mut panel = PanelSurface {
             package,
             embed,
@@ -142,6 +152,7 @@ impl PanelSurface {
             longest_trace,
             tail,
             pages,
+            highest,
             fed: BTreeMap::new(),
             watch,
             pressed: false,
@@ -867,12 +878,40 @@ impl PanelSurface {
     /// while nothing else changes ([`Self::layer_needs_draw`]).
     pub fn paint_layer(&mut self, layer: PanelLayer, canvas: &mut (impl frame::embed::Canvas + ?Sized), at: Affine, t: f64) {
         self.embed.set_clock(t / 1000.0);
+        if layer == PanelLayer::Moving {
+            self.tell_overs(t);
+        }
         self.embed.sort_layers(t);
         self.embed.paint_layer(layer, canvas, at, t);
         if layer == PanelLayer::Moving {
             (self.stale, self.news) = (false, false);
             self.painted_at = t;
             self.moving = self.moves(t);
+        }
+    }
+
+    /// Each highest reading told whether the number it shows at `t` ms is
+    /// over 0 dB: by the number, so that a peak that is held says it for as
+    /// long as it stands there.
+    fn tell_overs(&mut self, t: f64) {
+        let runtime = self.embed.runtime();
+        let mut told = Vec::new();
+        for (node, addr, was) in &mut self.highest {
+            let Some(control) = runtime.surface().controls.get(node) else {
+                continue;
+            };
+            let shown = runtime.state(*node, control, t).value_text;
+            let over = shown.is_some_and(|number| number.starts_with('+'));
+            if over != *was {
+                *was = over;
+                told.push(ParamValue {
+                    addr: addr.clone(),
+                    value: if over { 1.0 } else { 0.0 },
+                });
+            }
+        }
+        if !told.is_empty() {
+            self.embed.apply_values(told);
         }
     }
 
@@ -891,6 +930,7 @@ impl PanelSurface {
     /// # Errors
     /// When the PNG can't be encoded.
     pub fn png(&mut self, scale: f64, t: f64) -> Result<Vec<u8>, String> {
+        self.tell_overs(t);
         let mut raster = frame::embed::cpu::Rasterizer::new();
         frame::embed::cpu::snapshot(&mut raster, &mut self.embed, scale, t).png()
     }

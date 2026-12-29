@@ -74,6 +74,8 @@ use frame::surface::proto::{
 };
 use frame::surface::widgets::Builder;
 
+use crate::eclipse_heat::push;
+
 // ── tokens ──────────────────────────────────────────────────────────────
 
 /// How strong the light is: 1 as designed.
@@ -94,6 +96,8 @@ pub const RIM: &str = "#d8d8d8";
 pub const WHITE: &str = "#ffffff";
 /// Something is wrong: as the "!" on an effect that isn't running.
 pub const WARNING: &str = "#ffbc71";
+/// What an engine reads where there is no sound.
+const SILENT_DB: f64 = -120.0;
 
 /// The stops of a gradient that is always the same.
 type Stops<const N: usize> = [(f64, &'static str); N];
@@ -1246,7 +1250,8 @@ fn bar(
     b.controls.insert(root, control);
 }
 
-/// The furthest reading of `stream`, held a while, with its middle at `at_`.
+/// The furthest reading of `stream`, held a while, with its middle at `at_`:
+/// silence as "−∞", and one over 0 dB with its plus, in the warning colour.
 pub fn peak(b: &mut Builder<'_>, parent: NodeId, stream: &str, (x, y): (f64, f64), colour: &str, lowest: bool) {
     let root = b.add(parent, draw::frame("peak", x - 20.0, y - 8.0, 40.0, 16.0));
     let value = text(
@@ -1261,9 +1266,16 @@ pub fn peak(b: &mut Builder<'_>, parent: NodeId, stream: &str, (x, y): (f64, f64
             ..set(11.0, 450.0, colour, TextAlign::Center)
         },
     );
+    let mut says = number(1, false);
+    if !lowest {
+        says = number(1, true).mark(SILENT_DB, "−∞");
+        let colors = vec![colour.to_owned(), WARNING.to_owned()];
+        let over = format!("or(param({}),0)", effect_face::host::over(stream));
+        push(b, value, Motion::new(Target::Fill { colors }).input(over));
+    }
     let mut control = Control::new(ControlKind::Readout)
         .bound(Binding::stream(stream))
-        .formatted(number(1, false))
+        .formatted(says)
         .slot(SlotRole::Value, value.0);
     control.hold = Some(Hold {
         hold_ms: 3000.0,
