@@ -11,11 +11,14 @@ use frame::surface::proto::{
 use frame::surface::widgets::Builder;
 use parameters::{Parameter, ParameterId, Taper, Unit};
 
-use crate::eclipse::{self, Form, Knob, Screen, Type, at, number};
+use crate::eclipse::{self, Form, Knob, Screen, Theme, Type, at, number};
 use crate::eclipse_menu::{self as menus, Above, Face, Icon, Row};
 use crate::kit::Sheet;
 use crate::kit::{contract, table};
 use crate::{Drawn, Pro};
+
+/// Neutral: only the bands are coloured.
+pub(crate) const LOOK: Theme = Theme::NEUTRAL;
 
 const NS: &str = "eq";
 const POWER: &str = "eq/on";
@@ -150,7 +153,7 @@ fn build(b: &mut Builder<'_>, g: Graph, root: NodeId, sheet: &mut Sheet) {
             height: g.on.h,
         };
         n.clips_content = true;
-        n.fills = vec![draw::solid(eclipse::GROUND)];
+        n.fills = vec![draw::solid(LOOK.ground.floor)];
     }
     for band in 0..eq::BANDS {
         map_band(sheet, band);
@@ -158,7 +161,7 @@ fn build(b: &mut Builder<'_>, g: Graph, root: NodeId, sheet: &mut Sheet) {
     sheet.map("range", eq::id::DB_RANGE, contract(sheet, eq::id::DB_RANGE), "");
     sheet.local("drawer", "Drawer", &["Closed", "Band", "Engine"]);
 
-    eclipse::well(b, root, (g.w, g.head, g.bottom));
+    LOOK.well(b, root, (g.w, g.head, g.bottom));
     spectrum(b, g, root);
     grid(b, g, root);
     let mut window = draw::frame("graph", 0.0, g.head, g.w, g.bottom - g.head);
@@ -174,8 +177,8 @@ fn build(b: &mut Builder<'_>, g: Graph, root: NodeId, sheet: &mut Sheet) {
     let handle = handles(b, g, plot, each);
     let band = each;
     scales(b, g, root);
-    eclipse::header(b, root, g.on, "EQ", POWER);
-    menus::window(b, root, g.on, "EQ");
+    LOOK.header(b, root, g.on, "EQ", POWER);
+    LOOK.window(b, root, g.on, "EQ");
     let above = Above {
         root: b.add(root, draw::frame("floating", 0.0, 0.0, g.w, g.on.h)),
         on: g.on,
@@ -309,10 +312,10 @@ fn grid(b: &mut Builder<'_>, g: Graph, root: NodeId) {
 /// What goes in as a line, what comes out as a body of light.
 fn spectrum(b: &mut Builder<'_>, g: Graph, root: NodeId) {
     let size = (g.right, g.bottom - g.loud);
-    let body = draw::linear(180.0, &[(0.15, "#78a5e14d"), (0.55, "#5f8ccd2b"), (1.0, "#466eaa0d")]);
+    let (body, line) = eclipse::heard();
     for (name, stream, area, line) in [
-        ("going in", "spectrum_pre", None, "#96b4e138"),
-        ("coming out", "spectrum", Some(body), "#aacdfa6b"),
+        ("going in", "spectrum_pre", None, draw::solid("#b4b4b438")),
+        ("coming out", "spectrum", Some(body), line),
     ] {
         let holder = b.add(root, draw::frame(name, 0.0, g.loud, size.0, size.1));
         let mut control = Control::new(ControlKind::Plot {
@@ -324,10 +327,7 @@ fn spectrum(b: &mut Builder<'_>, g: Graph, root: NodeId) {
         if let Some(fill) = area {
             control = control.slot(SlotRole::Area, eclipse::trace(b, holder, size, Some(fill), None).0);
         }
-        control = control.slot(
-            SlotRole::Trace,
-            eclipse::trace(b, holder, size, None, Some((draw::solid(line), 1.0))).0,
-        );
+        control = control.slot(SlotRole::Trace, eclipse::trace(b, holder, size, None, Some((line, 1.0))).0);
         control.to_edges = true;
         let hidden = if stream == "spectrum" { 1.0 } else { 2.0 };
         control.show_if = Some(Condition::any_of(format!("{NS}/analyser"), &[hidden, 3.0]).negated());
@@ -337,31 +337,11 @@ fn spectrum(b: &mut Builder<'_>, g: Graph, root: NodeId) {
     const SLICE: f64 = 24.0;
     let mut y = g.head;
     while y < g.bottom {
-        let ground = ground_at(g, g.right - 30.0, y + SLICE / 2.0);
+        let ground = LOOK.ground_at((g.w, g.head, g.bottom), (g.right - 30.0, y + SLICE / 2.0));
         let melt = draw::linear(90.0, &[(0.0, &format!("{ground}00")), (1.0, &format!("{ground}ff"))]);
         b.add(root, draw::rect("melt", g.right - 70.0, y, 70.0, SLICE.min(g.bottom - y), melt));
         y += SLICE;
     }
-}
-
-/// The colour of the ground at a point: the night with the light on it.
-fn ground_at(g: Graph, x: f64, y: f64) -> String {
-    let mix = |a: f64, b: f64, t: f64| a + (b - a) * t;
-    let u = ((y - g.head + 14.0) / (g.bottom - g.head + 14.0)).clamp(0.0, 1.0);
-    let (from, to, t) = if u < 0.45 {
-        ([15.0, 22.0, 38.0], [10.0, 15.0, 27.0], u / 0.45)
-    } else {
-        ([10.0, 15.0, 27.0], [7.0, 10.0, 18.0], (u - 0.45) / 0.55)
-    };
-    let far = ((x - g.w / 2.0).hypot(y - g.head + 40.0) / (g.w * 0.52)).min(1.0);
-    let light = if far < 0.5 {
-        mix(0.13, 0.035, far * 2.0)
-    } else {
-        mix(0.035, 0.0, far * 2.0 - 1.0)
-    };
-    let sky = [98.0, 184.0, 255.0];
-    let c: Vec<u8> = (0..3).map(|i| mix(mix(from[i], to[i], t), sky[i], light).round() as u8).collect();
-    format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
 }
 
 /// What `eq.response` reads for one band, `n` a number or `{n}`.
@@ -616,7 +596,7 @@ fn scales(b: &mut Builder<'_>, g: Graph, root: NodeId) {
         cut: 12.0,
     };
     for (channel, x) in [(0, g.on.side(37.0) + 5.0), (1, g.on.side(37.0) + 14.0)] {
-        eclipse::level(b, root, &format!("{NS}/out"), channel, (x, g.loud, tall), &shown);
+        LOOK.level(b, root, &format!("{NS}/out"), channel, (x, g.loud, tall), &shown);
     }
     eclipse::peak(
         b,
@@ -655,7 +635,7 @@ fn handles(b: &mut Builder<'_>, g: Graph, plot: NodeId, each: NodeId) -> NodeId 
         each,
         draw::frame("band {n} handle", (g.right - side) / 2.0, middle - side / 2.0, side, side),
     );
-    let drawn = eclipse::handle(b, handle, g.on, side, "{n}", eclipse::WHITE);
+    let drawn = LOOK.handle(b, handle, g.on, side, "{n}", eclipse::WHITE);
     eclipse::asleep(b, &drawn, &band_address("on"));
     let octave = 2.0_f64.ln() / (40.0_f64 / 0.025).ln();
     let notch = 1.15_f64.ln() / (40.0_f64 / 0.025).ln();
@@ -711,7 +691,7 @@ fn handles(b: &mut Builder<'_>, g: Graph, plot: NodeId, each: NodeId) -> NodeId 
         draw::frame("band {n} range", (g.right - DOT) / 2.0, middle - DOT / 2.0, DOT, DOT),
     );
     let ring = b.add(far, draw::circle("ring", DOT / 2.0, DOT / 2.0, 5.7, draw::solid("#ffffffcc")));
-    b.add(far, draw::circle("hole", DOT / 2.0, DOT / 2.0, 4.3, draw::solid("#060911")));
+    b.add(far, draw::circle("hole", DOT / 2.0, DOT / 2.0, 4.3, draw::solid(LOOK.ground.hole)));
     let mut reach = halved(gain.clone());
     reach.after = vec![ParamAddr::new(band_address("gain"))];
     let mut control = Control::new(ControlKind::Handle {
@@ -735,8 +715,8 @@ fn handles(b: &mut Builder<'_>, g: Graph, plot: NodeId, each: NodeId) -> NodeId 
     control.show_if = Some(Condition::any_of(band_address("dyn_range"), &STILL).negated());
     b.controls.insert(far, control);
 
-    let mut marquee = draw::stroked(draw::frame("marquee", 0.0, 0.0, 10.0, 10.0), &at(eclipse::ICE, 0.6), 1.0);
-    marquee.fills = vec![draw::solid(&at(eclipse::BLUE, 0.12))];
+    let mut marquee = draw::stroked(draw::frame("marquee", 0.0, 0.0, 10.0, 10.0), &at(LOOK.pale, 0.6), 1.0);
+    marquee.fills = vec![draw::solid(&at(LOOK.light, 0.12))];
     marquee.visible = false;
     let marquee = b.add(plot, marquee);
     let add = AddRule {
@@ -808,7 +788,7 @@ pub(crate) fn names(choice: &Parameter) -> Vec<String> {
 }
 
 fn footer(b: &mut Builder<'_>, g: Graph, sheet: &mut Sheet, root: NodeId, above: Above) {
-    let bar = eclipse::footer(b, root, g.on);
+    let bar = LOOK.footer(b, root, g.on);
     sheet.local("analyser", "Analyser", &["In and out", "In only", "Out only", "Off"]);
     let analyser = sheet.address("analyser");
     let views = ["In and out", "In only", "Out only", "Off"].iter().enumerate();
@@ -847,12 +827,12 @@ fn footer(b: &mut Builder<'_>, g: Graph, sheet: &mut Sheet, root: NodeId, above:
     sheet.take(eq::id::PHASE_MODE);
     sheet.take(eq::id::CHARACTER);
     for (name, address, x, w, rows) in lists {
-        let opens = menus::menu(b, above, name, 160.0, rows, None);
+        let opens = LOOK.menu(b, above, name, 160.0, rows, None);
         let format = (name == "Scale").then(|| ValueFormat::labels(&RANGES.map(|r| format!("±{r} dB")).each_ref().map(String::as_str)));
         eclipse::footer_item(b, bar, g.on, name, &address, (x, w), Some(opens), format);
     }
     sheet.take(eq::id::DELTA);
-    menus::switch(
+    LOOK.switch(
         b,
         bar,
         "What it changes",
@@ -899,16 +879,16 @@ impl Lists {
                 row
             }
         });
-        let shape = menus::menu(b, above, "shapes", 164.0, shapes.collect(), Some(band));
+        let shape = LOOK.menu(b, above, "shapes", 164.0, shapes.collect(), Some(band));
         let slopes = SLOPES.iter().enumerate().map(|(i, name)| Row::option(name, &a("slope"), i as f64));
-        let slope = menus::menu(b, above, "slopes", 130.0, slopes.collect(), Some(band));
+        let slope = LOOK.menu(b, above, "slopes", 130.0, slopes.collect(), Some(band));
         let places = eq::PLACEMENTS
             .iter()
             .enumerate()
             .map(|(i, name)| Row::option(name, &a("placement"), i as f64).with(Icon::Place(i)));
-        let placement = menus::menu(b, above, "places", 136.0, places.collect(), Some(band));
+        let placement = LOOK.menu(b, above, "places", 136.0, places.collect(), Some(band));
         let keys = KEYS.iter().enumerate().map(|(i, name)| Row::option(name, &a("key"), i as f64));
-        let key = menus::menu(b, above, "what moves it", 136.0, keys.collect(), Some(band));
+        let key = LOOK.menu(b, above, "what moves it", 136.0, keys.collect(), Some(band));
         Self {
             shape,
             slope,
@@ -941,12 +921,12 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
     );
     let lead = draw::linear(180.0, &[(0.0, "#ffffff80"), (1.0, "#ffffff29")]);
     let lead = b.add(holder, draw::rect("lead", 0.0, 0.0, 1.2, 10.0, lead));
-    let made = eclipse::panel(b, holder, "shell", size, k);
+    let made = LOOK.panel(b, holder, "shell", size, k);
     let (shell, mut tinted, light) = (made.root, made.tinted, made.light);
     crate::kit::move_to(b, shell, EDGE, 0.0);
     tinted.push(lead);
     let a = band_address;
-    tinted.push(eclipse::power(b, shell, &a("on"), place(20.0, 14.0, 28.0, 26.0)).1);
+    tinted.push(LOOK.power(b, shell, &a("on"), place(20.0, 14.0, 28.0, 26.0)).1);
     menus::act(
         b,
         shell,
@@ -974,7 +954,7 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
     );
     let shapes: Vec<Icon> = (0..GRAPH_SHAPES).map(Icon::Shape).collect();
     tinted.extend(
-        menus::choice(
+        LOOK.choice(
             b,
             shell,
             "Shape",
@@ -988,7 +968,7 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
     );
     // It is for a cut: faint on any other shape.
     for cuts in [true, false] {
-        let (slope, _) = menus::choice(
+        let (slope, _) = LOOK.choice(
             b,
             shell,
             "Slope",
@@ -1023,17 +1003,16 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
             at: spot(at.0, at.1),
             radius: radius * k,
             format,
-            colour: eclipse::BLUE,
         };
-        let (root, lit) = eclipse::knob(b, shell, &knob);
+        let (root, lit) = LOOK.knob(b, shell, &knob);
         tinted.extend(lit);
         if name == "Gain" {
             let without = Condition::any_of(a("shape"), &NO_GAIN);
             b.controls.get_mut(&root).expect("a knob").show_if = Some(without.clone().negated());
-            let idle = eclipse::idle(b, shell, &knob);
+            let idle = LOOK.idle(b, shell, &knob);
             b.controls.get_mut(&idle).expect("a readout").show_if = Some(without);
             if moving {
-                tinted.extend(eclipse::moved(b, shell, &knob, &a("dyn_range"), &now()));
+                tinted.extend(LOOK.moved(b, shell, &knob, &a("dyn_range"), &now()));
             }
         }
     }
@@ -1047,7 +1026,7 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
         shown.show_if = Some(Condition::on(a("auto")).negated());
         b.controls.insert(by_hand, shown);
         tinted.extend(
-            eclipse::fader(
+            LOOK.fader(
                 b,
                 by_hand,
                 "Threshold",
@@ -1059,7 +1038,7 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
             .1,
         );
         // While it finds its own threshold there is nothing to set.
-        let auto = menus::word(b, shell, "Auto", &a("auto"), place(446.0, 62.0, 40.0, 20.0));
+        let auto = LOOK.word(b, shell, "Auto", &a("auto"), place(446.0, 62.0, 40.0, 20.0));
         b.controls.get_mut(&auto).expect("a word").show_if = Some(Condition::on(a("auto")));
         eclipse::divider(b, shell, (596.0 * k, 12.0, size.1 - 24.0));
         menus::act(
@@ -1082,7 +1061,7 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
             70.0,
             eclipse::set(12.0, 500.0, eclipse::NAME, TextAlign::Center),
         );
-        menus::choice(
+        LOOK.choice(
             b,
             shell,
             "What moves it",
@@ -1093,7 +1072,7 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
             (lists.key, &KEYS),
         );
     }
-    let (_, heard) = menus::switch(b, shell, "Hear only this band", Icon::Listen, &a("focus"), spot(left + 15.0, 27.0));
+    let (_, heard) = LOOK.switch(b, shell, "Hear only this band", Icon::Listen, &a("focus"), spot(left + 15.0, 27.0));
     tinted.push(heard);
     let range = if moving { 0.0 } else { -6.0 };
     let commands = vec![Command::Set {
@@ -1102,7 +1081,7 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
     }];
     let middle = left + wide / 2.0;
     if moving {
-        tinted.push(b.add(shell, eclipse::soft_dot("light", spot(middle, 27.0), 8.0, 3.5, eclipse::BLUE, 0.6)));
+        tinted.push(b.add(shell, eclipse::soft_dot("light", spot(middle, 27.0), 8.0, 3.5, LOOK.light, 0.6)));
     }
     menus::act(
         b,
@@ -1122,7 +1101,7 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
     );
     let places: Vec<Icon> = (0..eq::PLACEMENTS.len()).map(Icon::Place).collect();
     tinted.extend(
-        menus::choice(
+        LOOK.choice(
             b,
             shell,
             "Placement",
@@ -1180,7 +1159,7 @@ fn trigger(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: No
         ),
     );
     let inside = eclipse::enlarged(b, holder, (0.0, 0.0, w, h), k);
-    let shell = eclipse::panel(b, inside, "shell", (w, h), 1.0).root;
+    let shell = LOOK.panel(b, inside, "shell", (w, h), 1.0).root;
     let title = |b: &mut Builder<'_>, x: f64, name: &str| {
         eclipse::text(
             b,
@@ -1193,12 +1172,12 @@ fn trigger(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: No
         )
     };
     title(b, 30.0, "Threshold");
-    menus::word(b, shell, "Auto", &a("auto"), (24.0, 44.0, 60.0, 26.0));
-    menus::word(b, shell, "Relative", &a("relative"), (24.0, 74.0, 72.0, 26.0));
+    LOOK.word(b, shell, "Auto", &a("auto"), (24.0, 44.0, 60.0, 26.0));
+    LOOK.word(b, shell, "Relative", &a("relative"), (24.0, 74.0, 72.0, 26.0));
     eclipse::divider(b, shell, (112.0, 10.0, 92.0));
     title(b, 130.0, "Spectral");
-    menus::word(b, shell, "On", &a("spectral"), (124.0, 44.0, 52.0, 26.0));
-    menus::word(b, shell, "Tilt", &a("tilt"), (124.0, 74.0, 52.0, 26.0));
+    LOOK.word(b, shell, "On", &a("spectral"), (124.0, 44.0, 52.0, 26.0));
+    LOOK.word(b, shell, "Tilt", &a("tilt"), (124.0, 74.0, 52.0, 26.0));
     let percent = ValueFormat {
         unit: Some(" %".into()),
         ..ValueFormat::decimals(0)
@@ -1211,15 +1190,14 @@ fn trigger(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: No
         at,
         radius: 15.0,
         format,
-        colour: eclipse::BLUE,
     };
     let (density, low, high) = (a("density"), a("side_low"), a("side_high"));
-    eclipse::knob(b, shell, &beside(&density, "Density", (206.0, 66.0), percent));
+    LOOK.knob(b, shell, &beside(&density, "Density", (206.0, 66.0), percent));
     eclipse::divider(b, shell, (292.0, 10.0, 92.0));
     title(b, 310.0, "Trigger range");
-    menus::word(b, shell, "On", &a("filtered"), (304.0, 54.0, 46.0, 26.0));
-    eclipse::knob(b, shell, &beside(&low, "From", (374.0, 66.0), ValueFormat::default()));
-    eclipse::knob(b, shell, &beside(&high, "To", (484.0, 66.0), ValueFormat::default()));
+    LOOK.word(b, shell, "On", &a("filtered"), (304.0, 54.0, 46.0, 26.0));
+    LOOK.knob(b, shell, &beside(&low, "From", (374.0, 66.0), ValueFormat::default()));
+    LOOK.knob(b, shell, &beside(&high, "To", (484.0, 66.0), ValueFormat::default()));
     menus::act(
         b,
         shell,
@@ -1270,7 +1248,7 @@ fn engine(b: &mut Builder<'_>, g: Graph, sheet: &mut Sheet, root: NodeId, above:
     let mut shown = Control::new(ControlKind::Readout).bound(Binding::param(DRAWER));
     shown.show_if = Some(Condition::any_of(DRAWER, &[2.0]));
     b.controls.insert(holder, shown);
-    let page = eclipse::panel(b, holder, "engine panel", (w, h), 1.0).root;
+    let page = LOOK.panel(b, holder, "engine panel", (w, h), 1.0).root;
     let title = |b: &mut Builder<'_>, name: &str, x: f64, y: f64| {
         eclipse::text(
             b,
@@ -1287,8 +1265,9 @@ fn engine(b: &mut Builder<'_>, g: Graph, sheet: &mut Sheet, root: NodeId, above:
         let address = sheet.address(id);
         let rows = options(sheet, id, &address);
         sheet.take(id);
-        let list = menus::menu(b, above, name, w.max(150.0), rows, None);
-        menus::choice(b, page, name, &address, (x, y + 14.0, w, 32.0), Face::Raised, &[], (list, &[])).0
+        let list = LOOK.menu(b, above, name, w.max(150.0), rows, None);
+        LOOK.choice(b, page, name, &address, (x, y + 14.0, w, 32.0), Face::Raised, &[], (list, &[]))
+            .0
     };
     for (n, (name, id)) in [
         ("Model", i::MODEL),
@@ -1320,7 +1299,7 @@ fn engine(b: &mut Builder<'_>, g: Graph, sheet: &mut Sheet, root: NodeId, above:
     {
         sheet.take(id);
         let address = sheet.address(id);
-        eclipse::knob(
+        LOOK.knob(
             b,
             page,
             &Knob {
@@ -1331,7 +1310,6 @@ fn engine(b: &mut Builder<'_>, g: Graph, sheet: &mut Sheet, root: NodeId, above:
                 at: (54.0 + n as f64 * 131.0, 118.0),
                 radius: 15.0,
                 format,
-                colour: eclipse::BLUE,
             },
         );
     }
@@ -1346,7 +1324,7 @@ fn engine(b: &mut Builder<'_>, g: Graph, sheet: &mut Sheet, root: NodeId, above:
     {
         sheet.take(id);
         let wide = if n == 3 { 112.0 } else { 86.0 };
-        menus::word(b, page, name, &sheet.address(id), (448.0 + n as f64 * 90.0, 105.0, wide, 26.0));
+        LOOK.word(b, page, name, &sheet.address(id), (448.0 + n as f64 * 90.0, 105.0, wide, 26.0));
     }
     let mut rule = draw::linear(90.0, &[(0.0, &at_hair(0.0)), (0.5, &at_hair(0.17)), (1.0, &at_hair(0.0))]);
     rule.opacity = 1.0;
@@ -1463,7 +1441,7 @@ fn models(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, above: Above) {
         b.controls.insert(own, shown);
         for (n, (id, name)) in switches.iter().enumerate() {
             sheet.take(id);
-            menus::word(b, own, name, &sheet.address(id), (30.0 + n as f64 * 90.0, 20.0, 82.0, 26.0));
+            LOOK.word(b, own, name, &sheet.address(id), (30.0 + n as f64 * 90.0, 20.0, 82.0, 26.0));
         }
         for (n, (id, name)) in steps.iter().enumerate() {
             let address = sheet.address(id);
@@ -1479,8 +1457,8 @@ fn models(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, above: Above) {
                 80.0,
                 eclipse::set(12.0, 450.0, eclipse::DIM, TextAlign::Left),
             );
-            let list = menus::menu(b, above, name, 130.0, rows, None);
-            menus::choice(
+            let list = LOOK.menu(b, above, name, 130.0, rows, None);
+            LOOK.choice(
                 b,
                 own,
                 name,
@@ -1501,7 +1479,7 @@ fn models(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, above: Above) {
                 ((420.0 + (n as f64 - (knobs.len() as f64 - 1.0) / 2.0) * 104.0, 104.0), 26.0)
             };
             let form = if rows { Form::Small } else { Form::Cap };
-            eclipse::knob(
+            LOOK.knob(
                 b,
                 own,
                 &Knob {
@@ -1515,7 +1493,6 @@ fn models(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, above: Above) {
                         unit: Some(String::new()),
                         ..ValueFormat::default()
                     },
-                    colour: eclipse::BLUE,
                 },
             );
         }

@@ -15,11 +15,13 @@ use parameters::{Parameter, ParameterId};
 
 use comp::id;
 
-use crate::eclipse::{self, Form, Knob, Screen, at, number, set};
+use crate::eclipse::{self, Form, Knob, Screen, Theme, at, number, set};
 use crate::eclipse_eq::{names, options};
 use crate::eclipse_menu::{self as menus, Above, Face, Icon, Row, Wave};
 use crate::kit::Sheet;
 use crate::{Drawn, Pro};
+
+pub(crate) const LOOK: Theme = Theme::YELLOW;
 
 const NS: &str = "comp";
 const POWER: &str = "comp/on";
@@ -91,8 +93,6 @@ impl Room {
     }
 }
 
-use crate::eclipse::EMBER;
-
 /// The compressor's own look.
 ///
 /// # Panics
@@ -155,7 +155,7 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
             height: g.on.h,
         };
         n.clips_content = true;
-        n.fills = vec![draw::solid(eclipse::GROUND)];
+        n.fills = vec![draw::solid(LOOK.ground.floor)];
     }
     sheet.local("drawer", "Drawer", &["Closed", "Bands", "Side chain", "Engine"]);
     let scales = Parameter {
@@ -165,7 +165,7 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     sheet.local_as("scale", scales);
     sheet.local_as("curve", Parameter::toggle(ParameterId::name("curve"), "Curve", true));
 
-    eclipse::well(b, root, (g.w, g.head, g.bottom));
+    LOOK.well(b, root, (g.w, g.head, g.bottom));
     for i in 0..=6 {
         b.add(
             root,
@@ -213,8 +213,8 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     );
     scales_and_meters(b, g, root);
 
-    eclipse::header(b, root, g.on, "Compressor", POWER);
-    menus::window(b, root, g.on, "Compressor");
+    LOOK.header(b, root, g.on, "Compressor", POWER);
+    LOOK.window(b, root, g.on, "Compressor");
     footer(b, g, sheet, root, above);
     bands(b, g, sheet, above);
     side_chain(b, g, sheet, above);
@@ -282,8 +282,8 @@ fn history(b: &mut Builder<'_>, g: Room, plot: NodeId) {
     }
     // What was taken away: between the two.
     let holder = b.add(plot, draw::frame("going in", 0.0, 0.0, size.0, size.1));
-    let taken = eclipse::trace(b, holder, size, Some(draw::solid(&at("#ff884a", 0.46))), None);
-    let line = eclipse::trace(b, holder, size, None, Some((draw::solid(&at("#ffb487", 0.45)), 1.0)));
+    let taken = eclipse::trace(b, holder, size, Some(draw::solid(&at(LOOK.taken, 0.46))), None);
+    let line = eclipse::trace(b, holder, size, None, Some((draw::solid(&at(LOOK.taken_pale, 0.45)), 1.0)));
     let mut control = of("input", &[(SlotRole::Area, taken), (SlotRole::Trace, line)]);
     control.between = Some(CurveRef::series("output"));
     b.controls.insert(holder, control);
@@ -295,22 +295,25 @@ fn history(b: &mut Builder<'_>, g: Room, plot: NodeId) {
     let body = draw::linear(
         180.0,
         &[
-            (from, &at("#82aff0", 0.46)),
-            (from + 0.6 * (1.0 - from), &at("#5a87c8", 0.2)),
-            (1.0, &at("#3c5f96", 0.06)),
+            (from, &at("#b0b0b0", 0.46)),
+            (from + 0.6 * (1.0 - from), &at("#888888", 0.2)),
+            (1.0, &at("#606060", 0.06)),
         ],
     );
     let area = eclipse::trace(b, holder, size, Some(body), None);
-    let line = eclipse::trace(b, holder, size, None, Some((draw::solid(&at("#c8e1ff", 0.75)), 1.2)));
+    let line = eclipse::trace(b, holder, size, None, Some((draw::solid(&at("#e0e0e0", 0.75)), 1.2)));
     b.controls
         .insert(holder, of("output", &[(SlotRole::Area, area), (SlotRole::Trace, line)]));
 
     // The reduction: a curtain of ember light from the top edge.
     let holder = b.add(plot, draw::frame("reduction", 0.0, 0.0, size.0, size.1));
-    let curtain = draw::linear(180.0, &[(down(g.zero), &at(EMBER, 0.02)), (down(g.zero + 120.0), &at(EMBER, 0.34))]);
+    let curtain = draw::linear(
+        180.0,
+        &[(down(g.zero), &at(LOOK.taken, 0.02)), (down(g.zero + 120.0), &at(LOOK.taken, 0.34))],
+    );
     let curtain = eclipse::trace(b, holder, size, Some(curtain), None);
-    let light = eclipse::lit_traces(b, holder, size, (4.0, 2.5, 0.8), 1.25, |alpha| draw::solid(&at(EMBER, alpha)));
-    let core = eclipse::trace(b, holder, size, None, Some((draw::solid("#ffd9c4"), 1.8)));
+    let light = eclipse::lit_traces(b, holder, size, (4.0, 2.5, 0.8), 1.25, |alpha| draw::solid(&at(LOOK.taken, alpha)));
+    let core = eclipse::trace(b, holder, size, None, Some((draw::solid(LOOK.taken_pale), 1.8)));
     let mut control = of("reduction", &[(SlotRole::Area, curtain)]);
     if let ControlKind::Curve { style, .. } = &mut control.kind {
         // Down from just over the window's top.
@@ -350,7 +353,7 @@ fn pane(b: &mut Builder<'_>, g: Room, own: NodeId) {
     let window = b.add(holder, window);
     b.add(
         window,
-        draw::rect("ground", 0.0, 0.0, g.pane, tall, draw::solid(&at("#090d18", 0.9))),
+        draw::rect("ground", 0.0, 0.0, g.pane, tall, draw::solid(&at(LOOK.ground.floor, 0.88))),
     );
     // Its middle is 0 dB in and 0 dB out.
     let size = (g.pane * 2.0, g.tall * 2.0);
@@ -392,7 +395,7 @@ fn pane(b: &mut Builder<'_>, g: Room, own: NodeId) {
     let holder = frame(b, "where it begins");
     let reach = (300.0, size.1 * 2.0);
     let mark = b.add(holder, draw::frame("mark", 0.0, 0.0, reach.0, reach.1));
-    let glow = draw::radial(&[(0.0, &at(eclipse::BLUE, 0.14 * eclipse::GLOW)), (1.0, &at(eclipse::BLUE, 0.0))]);
+    let glow = draw::radial(&[(0.0, &at(LOOK.light, 0.14 * eclipse::GLOW)), (1.0, &at(LOOK.light, 0.0))]);
     b.add(mark, draw::circle("light", reach.0 / 2.0, reach.1 / 2.0, 150.0, glow));
     let line = format!("M {0} 0 V {1}", reach.0 / 2.0, reach.1);
     b.add(
@@ -419,20 +422,19 @@ fn pane(b: &mut Builder<'_>, g: Room, own: NodeId) {
     let line = eclipse::trace(b, holder, size, None, Some((draw::solid(&at(eclipse::RIM, 0.5)), 2.0)));
     curve(b, "transfer", vec![(SlotRole::Trace, line)], holder, Vec::new());
     let holder = frame(b, "lit");
-    let mut slots: Vec<(SlotRole, NodeId)> = eclipse::lit_traces(b, holder, size, (5.0, 3.0, 1.0), 1.4, |alpha| {
-        draw::solid(&at(eclipse::BLUE, alpha))
-    })
-    .into_iter()
-    .map(|id| (SlotRole::Trace, id))
-    .collect();
+    let mut slots: Vec<(SlotRole, NodeId)> =
+        eclipse::lit_traces(b, holder, size, (5.0, 3.0, 1.0), 1.4, |alpha| draw::solid(&at(LOOK.light, alpha)))
+            .into_iter()
+            .map(|id| (SlotRole::Trace, id))
+            .collect();
     slots.push((
         SlotRole::Trace,
-        eclipse::trace(b, holder, size, None, Some((draw::solid("#eaf5ff"), 2.2))),
+        eclipse::trace(b, holder, size, None, Some((draw::solid(eclipse::BRIGHT), 2.2))),
     ));
     curve(b, "lit", slots, holder, live());
     let holder = frame(b, "now");
     let dot = b.add(holder, draw::frame("dot", size.0 / 2.0 - 24.0, size.1 / 2.0 - 24.0, 48.0, 48.0));
-    b.add(dot, eclipse::soft_dot("light", (24.0, 24.0), 9.0, 2.5, eclipse::BLUE, 1.0));
+    b.add(dot, eclipse::soft_dot("light", (24.0, 24.0), 9.0, 2.5, LOOK.light, 1.0));
     b.add(dot, draw::circle("bead", 24.0, 24.0, 3.6, draw::solid(eclipse::WHITE)));
     curve(b, "now", vec![(SlotRole::Marker, dot)], holder, live());
 
@@ -442,9 +444,9 @@ fn pane(b: &mut Builder<'_>, g: Room, own: NodeId) {
     let ring = b.add(holder, draw::frame("ring", 0.0, 0.0, RING, RING));
     let grip = b.add(ring, draw::frame("Ratio", 0.0, 0.0, RING, RING));
     let c = RING / 2.0;
-    b.add(grip, eclipse::soft_dot("halo", (c, c), 10.0, 2.5, eclipse::BLUE, 0.5));
-    b.add(grip, draw::circle("ring", c, c, 7.85, draw::solid(eclipse::ICE)));
-    b.add(grip, draw::circle("disc", c, c, 6.15, draw::solid(eclipse::GROUND)));
+    b.add(grip, eclipse::soft_dot("halo", (c, c), 10.0, 2.5, LOOK.light, 0.5));
+    b.add(grip, draw::circle("ring", c, c, 7.85, draw::solid(LOOK.pale)));
+    b.add(grip, draw::circle("disc", c, c, 6.15, draw::solid(LOOK.ground.floor)));
     let flat = || HandleAxis::new(Axis::Linear { min: 0.0, max: 1.0 });
     let ratio = Binding::param(format!("{NS}/{}", id::RATIO));
     let pulled = DragRule {
@@ -515,13 +517,13 @@ fn threshold(b: &mut Builder<'_>, g: Room, parent: NodeId, from: f64) {
             "line",
             (0.0, 0.0, w, side),
             format!("M 0 {0} H {end}", side / 2.0),
-            &at(eclipse::ICE, 0.75),
+            &at(LOOK.pale, 0.75),
             1.2,
             [5.0, 5.0],
         ),
     );
     let ring = b.add(grip, draw::frame("handle", w - 12.0 - 10.0 - side / 2.0, 0.0, side, side));
-    let drawn = eclipse::handle(b, ring, g.on, side, "", eclipse::BLUE);
+    let drawn = LOOK.handle(b, ring, g.on, side, "", LOOK.light);
     if let Some(n) = b.scene.node_mut(drawn.picked) {
         n.visible = false;
     }
@@ -554,7 +556,7 @@ fn threshold(b: &mut Builder<'_>, g: Room, parent: NodeId, from: f64) {
 /// The dark the controls stand in.
 fn deck(b: &mut Builder<'_>, g: Room, root: NodeId) {
     let top = g.row - g.big - g.on.pick(27.0, 34.0);
-    let night = |alpha: f64| at(eclipse::GROUND, alpha);
+    let night = |alpha: f64| at(LOOK.ground.floor, alpha);
     let fall = draw::linear(
         180.0,
         &[(0.0, &night(0.0)), (0.16, &night(0.72)), (0.4, &night(0.93)), (1.0, &night(0.97))],
@@ -573,7 +575,7 @@ fn knob(
     format: ValueFormat,
 ) -> NodeId {
     let address = sheet.address(id);
-    eclipse::knob(
+    LOOK.knob(
         b,
         parent,
         &Knob {
@@ -584,7 +586,6 @@ fn knob(
             at,
             radius,
             format,
-            colour: eclipse::BLUE,
         },
     )
     .0
@@ -616,7 +617,7 @@ fn controls(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, own: NodeId, above:
     let reach = g.big + 10.0;
     let ring = b.add(own, draw::frame("level", a - reach, g.row - reach, reach * 2.0, reach * 2.0));
     let mut arc = draw::frame("arc", 0.0, 0.0, reach * 2.0, reach * 2.0);
-    arc.fills = vec![draw::solid(&at(eclipse::BLUE, 0.5))];
+    arc.fills = vec![draw::solid(&at(LOOK.light, 0.5))];
     arc.stroke = Stroke {
         paints: vec![draw::solid("#00000000")],
         weight: 2.0,
@@ -678,14 +679,14 @@ fn controls(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, own: NodeId, above:
         (id::AUTO_MAKEUP, side + 8.0 + 26.0 * g.k * 0.72 + 5.0, g.row - 39.0 * g.k - 3.0),
     ] {
         sheet.take(id);
-        menus::word(b, own, "Auto", &sheet.address(id), (x, y, 30.0, 20.0));
+        LOOK.word(b, own, "Auto", &sheet.address(id), (x, y, 30.0, 20.0));
     }
 
     let (style, character) = (sheet.address(id::STYLE), sheet.address(id::CHARACTER));
     let rows = options(sheet, id::STYLE, &style);
     sheet.take(id::STYLE);
-    let list = menus::menu(b, above, "styles", 150.0, rows, None);
-    menus::choice(
+    let list = LOOK.menu(b, above, "styles", 150.0, rows, None);
+    LOOK.choice(
         b,
         own,
         "Style",
@@ -701,8 +702,8 @@ fn controls(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, own: NodeId, above:
     let rows = rows
         .map(|(i, (name, icon))| Row::option(name, &character, i as f64).with(icon))
         .collect();
-    let list = menus::menu(b, above, "characters", 140.0, rows, None);
-    menus::choice(
+    let list = LOOK.menu(b, above, "characters", 140.0, rows, None);
+    LOOK.choice(
         b,
         own,
         "Character",
@@ -747,7 +748,7 @@ fn beside(
     format: ValueFormat,
 ) -> NodeId {
     let address = sheet.address(id);
-    eclipse::knob(
+    LOOK.knob(
         b,
         parent,
         &Knob {
@@ -758,7 +759,6 @@ fn beside(
             at,
             radius,
             format,
-            colour: eclipse::BLUE,
         },
     )
     .0
@@ -817,10 +817,17 @@ fn scales_and_meters(b: &mut Builder<'_>, g: Room, root: NodeId) {
         zoom: Some(spans()),
         cut: 12.0,
     };
-    eclipse::reduction(b, root, &format!("{NS}/gr"), place(g.on.side(71.0) + 10.0), &shown);
-    eclipse::peak(b, root, &format!("{NS}/gr"), (g.on.side(71.0) + 10.0, g.head + 4.0), EMBER, true);
+    LOOK.reduction(b, root, &format!("{NS}/gr"), place(g.on.side(71.0) + 10.0), &shown);
+    eclipse::peak(
+        b,
+        root,
+        &format!("{NS}/gr"),
+        (g.on.side(71.0) + 10.0, g.head + 4.0),
+        LOOK.taken,
+        true,
+    );
     for (channel, x) in [(0, g.on.side(32.0) + 5.0), (1, g.on.side(32.0) + 14.0)] {
-        eclipse::level(b, root, &format!("{NS}/out"), channel, place(x), &shown);
+        LOOK.level(b, root, &format!("{NS}/out"), channel, place(x), &shown);
     }
     eclipse::peak(
         b,
@@ -842,13 +849,13 @@ fn drawer(b: &mut Builder<'_>, g: Room, bar: NodeId, name: &str, value: f64, x: 
             addr: ParamAddr::new(DRAWER),
             value: if open { 0.0 } else { value },
         }];
-        let tab = menus::tab(b, bar, name, (x, 4.0, w, g.on.foot - 8.0), size, open, commands);
+        let tab = LOOK.tab(b, bar, name, (x, 4.0, w, g.on.foot - 8.0), size, open, commands);
         b.controls.get_mut(&tab).expect("a tab").show_if = Some(if open { here } else { here.negated() });
     }
 }
 
 fn footer(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, root: NodeId, above: Above) {
-    let bar = eclipse::footer(b, root, g.on);
+    let bar = LOOK.footer(b, root, g.on);
     drawer(b, g, bar, "Bands", 1.0, 14.0);
     drawer(b, g, bar, "Side chain", 2.0, 108.0);
     let (mode, over) = (sheet.address(id::MODE), sheet.address(id::OVERSAMPLING));
@@ -865,7 +872,7 @@ fn footer(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, root: NodeId, above: 
             .enumerate()
             .map(|(i, label)| Row::option(label, address, i as f64))
             .collect();
-        let list = menus::menu(b, above, name, 140.0, rows, None);
+        let list = LOOK.menu(b, above, name, 140.0, rows, None);
         let item = eclipse::footer_item(b, bar, g.on, name, address, (x, w), Some(list), None);
         b.controls.get_mut(&item).expect("an item").format = Some(ValueFormat::labels(says));
     }
@@ -898,7 +905,7 @@ fn tray(b: &mut Builder<'_>, g: Room, above: Above, name: &str, value: f64) -> N
     let mut shown = Control::new(ControlKind::Readout);
     shown.show_if = Some(Condition::any_of(DRAWER, &[value]));
     b.controls.insert(holder, shown);
-    let page = eclipse::panel(b, holder, name, TRAY, 1.0).root;
+    let page = LOOK.panel(b, holder, name, TRAY, 1.0).root;
     // What is behind it is not touched through it.
     menus::blocks(b, page, TRAY);
     menus::act(
@@ -947,8 +954,8 @@ fn pick(
             .collect()
     };
     sheet.take(id);
-    let list = menus::menu(b, above, name, at.2.max(150.0), rows, None);
-    menus::choice(b, page, name, &address, at, Face::Raised, &[], (list, says)).0
+    let list = LOOK.menu(b, above, name, at.2.max(150.0), rows, None);
+    LOOK.choice(b, page, name, &address, at, Face::Raised, &[], (list, says)).0
 }
 
 /// The graph of a drawer: a spectrum behind what is set over it.
@@ -964,7 +971,7 @@ fn across() -> Axis {
 fn graph(b: &mut Builder<'_>, page: NodeId, stream: &str) -> NodeId {
     let (x, y, w, h) = GRAPH;
     let mut ground = eclipse::round(draw::frame("graph", x, y, w, h), 14.0);
-    ground.fills = vec![draw::solid(&at(eclipse::GROUND, 0.7))];
+    ground.fills = vec![draw::solid(&at(LOOK.ground.floor, 0.7))];
     ground.clips_content = true;
     let ground = b.add(page, ground);
     for hz in [50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10_000.0] {
@@ -990,9 +997,9 @@ fn graph(b: &mut Builder<'_>, page: NodeId, stream: &str) -> NodeId {
         }
     }
     let holder = b.add(ground, draw::frame("spectrum", 0.0, 0.0, w, h));
-    let body = draw::linear(180.0, &[(0.15, "#78a5e14d"), (0.55, "#5f8ccd2b"), (1.0, "#466eaa0d")]);
+    let (body, line) = eclipse::heard();
     let area = eclipse::trace(b, holder, (w, h), Some(body), None);
-    let line = eclipse::trace(b, holder, (w, h), None, Some((draw::solid("#aacdfa6b"), 1.0)));
+    let line = eclipse::trace(b, holder, (w, h), None, Some((line, 1.0)));
     let mut control = Control::new(ControlKind::Plot {
         style: PlotStyle::Line,
         x: across(),
@@ -1038,10 +1045,10 @@ fn bands(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, above: Above) {
         );
         b.add(
             grip,
-            draw::rect("line", BOX / 2.0 - 0.6, 0.0, 1.2, h, draw::solid(&at(eclipse::ICE, 0.6))),
+            draw::rect("line", BOX / 2.0 - 0.6, 0.0, 1.2, h, draw::solid(&at(LOOK.pale, 0.6))),
         );
         let ring = b.add(grip, draw::frame("handle", 0.0, h * 0.34, BOX, BOX));
-        let drawn = eclipse::handle(b, ring, g.on, BOX, "", eclipse::WHITE);
+        let drawn = LOOK.handle(b, ring, g.on, BOX, "", eclipse::WHITE);
         if let Some(n) = b.scene.node_mut(drawn.picked) {
             n.visible = false;
         }
@@ -1083,11 +1090,11 @@ fn bands(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, above: Above) {
                 addr: ParamAddr::new(BAND),
                 value: n as f64,
             }];
-            let tab = menus::tab(b, holder, label, (0.0, 0.0, 50.0, 28.0), 12.0, lit, commands);
+            let tab = LOOK.tab(b, holder, label, (0.0, 0.0, 50.0, 28.0), 12.0, lit, commands);
             let here = Condition::any_of(BAND, &[n as f64]);
             b.controls.get_mut(&tab).expect("a tab").show_if = Some(if lit { here } else { here.negated() });
         }
-        eclipse::taken(b, holder, &format!("{NS}/band_{}", n + 1), (6.0, 31.0, 38.0));
+        LOOK.taken(b, holder, &format!("{NS}/band_{}", n + 1), (6.0, 31.0, 38.0));
     }
 
     for n in 0..6 {
@@ -1120,8 +1127,8 @@ fn bands(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, above: Above) {
             .enumerate()
             .map(|(i, label)| Row::option(label, &address, i as f64))
             .collect();
-        let list = menus::menu(b, above, name, 150.0, rows, Some(each));
-        menus::choice(b, each, name, &address, (x, 108.0, 106.0, 28.0), Face::Raised, &[], (list, says));
+        let list = LOOK.menu(b, above, name, 150.0, rows, Some(each));
+        LOOK.choice(b, each, name, &address, (x, 108.0, 106.0, 28.0), Face::Raised, &[], (list, says));
     }
     let first: [(&str, &str, ValueFormat); 5] = [
         ("threshold", "Threshold", number(1, false)),
@@ -1147,9 +1154,8 @@ fn bands(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, above: Above) {
                 at,
                 radius: 17.0,
                 format: format.clone(),
-                colour: eclipse::BLUE,
             };
-            let (made, _) = eclipse::knob(b, each, &k);
+            let (made, _) = LOOK.knob(b, each, &k);
             let bound = b.controls.get_mut(&made).and_then(|c| c.binding.as_mut());
             if let ("ratio", Some(bound)) = (*field, bound) {
                 bound.curve = ratio_curve();
@@ -1157,7 +1163,7 @@ fn bands(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, above: Above) {
         }
     }
     for (i, (field, name)) in [("solo", "Solo"), ("mute", "Mute"), ("bypass", "Bypass")].into_iter().enumerate() {
-        menus::word(b, each, name, &own(field), (left + 262.0, 214.0 + 24.0 * i as f64, 60.0, 24.0));
+        LOOK.word(b, each, name, &own(field), (left + 262.0, 214.0 + 24.0 * i as f64, 60.0, 24.0));
     }
 }
 
@@ -1173,7 +1179,7 @@ fn side_chain(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, above: Above) {
     let page = tray(b, g, above, "side chain", 2.0);
     pick(b, sheet, (page, above), "Key", id::SC_SOURCE, (26.0, 20.0, 128.0, 32.0), &KEYS);
     sheet.take(id::SC_AUDITION);
-    menus::switch(
+    LOOK.switch(
         b,
         page,
         "Hear the key",
@@ -1267,7 +1273,7 @@ fn side_chain(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, above: Above) {
         }),
     );
     let grip = b.add(each, draw::frame("key band {n} handle", (w - BOX) / 2.0, (h - BOX) / 2.0, BOX, BOX));
-    let drawn = eclipse::handle(b, grip, g.on, BOX, "{n}", eclipse::WHITE);
+    let drawn = LOOK.handle(b, grip, g.on, BOX, "{n}", eclipse::WHITE);
     eclipse::asleep(b, &drawn, &own(id::SC_ON));
     let mut control = Control::new(ControlKind::Handle {
         x: Some(Binding::param(own(id::SC_FREQ))),
@@ -1302,9 +1308,9 @@ fn side_chain(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, above: Above) {
     let holder = b.add(above.root, draw::frame("key band", x + left * k, y + 64.0 * k, pw * k, ph * k));
     let inside = eclipse::enlarged(b, holder, (0.0, 0.0, pw, ph), k);
     let mut shell = draw::frame("shell", 0.0, 0.0, pw, ph);
-    shell.fills = vec![draw::linear(180.0, &[(0.0, "#161e31"), (1.0, "#0f1523")])];
+    shell.fills = vec![draw::linear(180.0, &[(0.0, "#202020"), (1.0, "#161616")])];
     let shell = b.add(inside, eclipse::round(shell, 14.0));
-    let mut tinted = vec![eclipse::power(b, shell, &own(id::SC_ON), (6.0, 6.0, 28.0, 26.0)).1];
+    let mut tinted = vec![LOOK.power(b, shell, &own(id::SC_ON), (6.0, 6.0, 28.0, 26.0)).1];
     menus::act(b, shell, "The band before", Icon::Left, (51.0, 19.0), vec![Command::SelectBefore]);
     eclipse::text(
         b,
@@ -1322,9 +1328,9 @@ fn side_chain(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, above: Above) {
     let rows = rows
         .map(|(i, (name, icon))| Row::option(name, &address, i as f64).with(*icon))
         .collect();
-    let list = menus::menu(b, above, "key shapes", 150.0, rows, Some(each));
+    let list = LOOK.menu(b, above, "key shapes", 150.0, rows, Some(each));
     tinted.extend(
-        menus::choice(
+        LOOK.choice(
             b,
             shell,
             "Shape",
@@ -1344,8 +1350,8 @@ fn side_chain(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, above: Above) {
         .enumerate()
         .map(|(i, label)| Row::option(label, &address, i as f64))
         .collect();
-    let list = menus::menu(b, above, "key slopes", 130.0, rows, Some(each));
-    let (slope, _) = menus::choice(
+    let list = LOOK.menu(b, above, "key slopes", 130.0, rows, Some(each));
+    let (slope, _) = LOOK.choice(
         b,
         shell,
         "Slope",
@@ -1370,9 +1376,8 @@ fn side_chain(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, above: Above) {
             at: (x, 136.0),
             radius: 30.0,
             format,
-            colour: eclipse::BLUE,
         };
-        let (root, lit) = eclipse::knob(b, shell, &k);
+        let (root, lit) = LOOK.knob(b, shell, &k);
         tinted.extend(lit);
         if name == "Gain" {
             b.controls.get_mut(&root).expect("a knob").show_if = Some(gainless().negated());
@@ -1425,7 +1430,7 @@ fn engine(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, root: NodeId, above: 
         (id::DUCKING, "Ducking", 732.0, 66.0),
     ] {
         sheet.take(id);
-        menus::word(b, page, name, &sheet.address(id), (x, 38.0, w, 26.0));
+        LOOK.word(b, page, name, &sheet.address(id), (x, 38.0, w, 26.0));
     }
 
     caption(b, page, "In time", (30.0, 96.0));
@@ -1439,7 +1444,7 @@ fn engine(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, root: NodeId, above: 
     {
         let x = 90.0 + 178.0 * i as f64;
         sheet.take(sync);
-        menus::word(b, page, name, &sheet.address(sync), (x, 83.0, 66.0, 26.0));
+        LOOK.word(b, page, name, &sheet.address(sync), (x, 83.0, 66.0, 26.0));
         pick(b, sheet, into, name, note, (x + 70.0, 82.0, 90.0, 28.0), &[]);
     }
     menus::window_bar(b, page, (TRAY.0 - 26.0 - 136.0, 83.0, 136.0));
@@ -1492,9 +1497,8 @@ fn engine(b: &mut Builder<'_>, g: Room, sheet: &mut Sheet, root: NodeId, above: 
                 at: (62.0 + 76.0 * i as f64, y),
                 radius: 18.0,
                 format: format.clone(),
-                colour: eclipse::BLUE,
             };
-            eclipse::knob(b, page, &k);
+            LOOK.knob(b, page, &k);
         }
     }
 }
