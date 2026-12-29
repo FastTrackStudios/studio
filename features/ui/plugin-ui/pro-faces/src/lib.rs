@@ -9,9 +9,10 @@
 //! library refuses a Pro that leaves one out).
 
 mod deesser;
-mod delay;
 mod eclipse;
 mod eclipse_comp;
+mod eclipse_deck;
+mod eclipse_delay;
 mod eclipse_eq;
 mod eclipse_menu;
 mod eclipse_strip;
@@ -35,8 +36,8 @@ use frame::document::proto::Scene;
 use parameters::{Parameter, ParameterId, Taper, Unit};
 
 pub use self::deesser::deesser;
-pub use self::delay::delay;
 pub use self::eclipse_comp::comp;
+pub use self::eclipse_delay::delay;
 pub use self::eclipse_eq::eq;
 pub use self::gate::gate;
 pub use self::modulation::modulation;
@@ -94,6 +95,16 @@ pub struct Pro {
     pub power: Option<String>,
 }
 
+/// The parameters of `effect` nothing in its engine hears yet: a knob for
+/// one would do nothing, so its window leaves it out.
+#[must_use]
+pub fn unheard(effect: &str) -> &'static [&'static str] {
+    match effect {
+        "delay" => &[::delay::id::CHARACTER_A, ::delay::id::CHARACTER_B],
+        _ => &[],
+    }
+}
+
 /// A [`Pro`] drawn again for another place, the mapping being the same.
 pub struct Drawn {
     /// Where it is for, as the manifest says it (`tablet`, `strip`).
@@ -123,6 +134,8 @@ pub struct ProView {
     /// While the effect plays a note value instead: the parameter that
     /// says so, its value then, and the note-value parameter.
     pub synced: Option<(String, f64, String)>,
+    /// In quarter notes at the host's tempo, and a handle can move it.
+    pub beats: bool,
 }
 
 /// The picture family each profile draws as: its category's place in
@@ -259,6 +272,10 @@ pub fn manifest(pro: &Pro) -> String {
     let _ = writeln!(out, "schema {}", pro.schema);
     let _ = writeln!(out, "document face.frame");
     let _ = writeln!(out, "size ({} {})", pro.size.0, pro.size.1);
+    if let left_out @ [_, ..] = unheard(pro.effect) {
+        let _ = writeln!(out, "// The engine doesn't hear these yet, so no knob says it does.");
+        let _ = writeln!(out, "unheard ({})", left_out.join(" "));
+    }
     if !pro.sizes.is_empty() {
         let _ = writeln!(out, "\nsizes (");
         for drawn in &pro.sizes {
@@ -336,11 +353,12 @@ pub fn manifest(pro: &Pro) -> String {
             });
             let _ = writeln!(
                 out,
-                "    {} {{ param {param}, law {}, range ({} {}){synced} }}",
+                "    {} {{ param {param}, law {}, range ({} {}){synced}{} }}",
                 quoted(&view.address),
                 view.law,
                 number(view.range.0),
-                number(view.range.1)
+                number(view.range.1),
+                if view.beats { ", beats true" } else { "" }
             );
         }
     }

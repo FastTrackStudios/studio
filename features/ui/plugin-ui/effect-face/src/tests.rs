@@ -516,6 +516,59 @@ fn a_note_typed_on_a_time_is_its_length_at_the_tempo() {
 }
 
 #[test]
+fn a_time_in_beats_is_dragged_free_or_from_note_to_note() {
+    let text = DELAY.replace(
+        "    \"delay/bpm_picture\"",
+        "    \"delay/beats\" { param time, range (0 16), beats true, synced {when time_sync, note div_l} }\n    \"delay/bpm_picture\"",
+    );
+    let face = load(&text, &delay_schema(), "delay").unwrap();
+    let beats = |held: &Held| face.values(held).into_iter().find(|(a, _)| a == "delay/beats").unwrap().1;
+    let moved = |to: f64, held: &Held| face.move_view("delay/beats", to, held).expect("it moves");
+
+    let free = held(&[("time", 500.0), (TEMPO, 90.0)]);
+    assert!((beats(&free) - 0.75).abs() < 1e-9, "half a second at 90");
+    close(moved(1.5, &free), "time", 1000.0);
+    close(moved(40.0, &free), "time", 4000.0);
+
+    let synced = held(&[("time", 500.0), ("time_sync", 1.0), (TEMPO, 90.0)]);
+    assert_eq!(beats(&synced), 0.75, "the note, whatever the tempo");
+    // By ear: 1.14 is nearer to a quarter (1) than to a half triplet (4/3).
+    close(moved(1.14, &synced), "div_l", 6.0);
+    close(moved(0.0, &synced), "div_l", 20.0);
+    // Where it starts is a reset, of what is playing.
+    close(moved(0.75, &synced), "div_l", 10.0);
+    close(moved(0.75, &held(&[("time", 900.0), (TEMPO, 100.0)])), "time", 375.0);
+    // Only a view in beats moves.
+    assert_eq!(face.move_view("delay/time_picture", 1.0, &synced), None);
+
+    let unsynced = DELAY.replace("range (20 400)", "range (20 400), beats true");
+    let refusal = load(&unsynced, &delay_schema(), "bad").unwrap_err();
+    assert!(refusal.reasons.iter().any(|r| r.contains("only a synced time")), "{refusal}");
+}
+
+#[test]
+fn a_pro_leaves_out_only_what_nothing_hears() {
+    let without = |line: &str| {
+        DELAY
+            .replace(
+                "    \"delay/mix\" { label Mix, range (0 1), default 0.3, writes ({param mix}) }\n",
+                "",
+            )
+            .replace("schema 1\n", line)
+    };
+    let quiet = load(&without("schema 1\nunheard (mix)\n"), &delay_schema(), "delay").unwrap();
+    assert!(quiet.uncovered().is_empty());
+    assert!(quiet.pro_settings(&held(&[("mix", 0.9)])).is_empty());
+    let said = |text: &str, why: &str| {
+        let refusal = load(text, &delay_schema(), "bad").unwrap_err();
+        assert!(refusal.reasons.iter().any(|r| r.contains(why)), "{refusal}");
+    };
+    said(&without("schema 1\nunheard (mixer)\n"), "hasn't got");
+    said(&DELAY.replace("schema 1\n", "schema 1\nunheard (mix)\n"), "a control writes it");
+    said(&without("schema 1\nignores (mix)\n"), "ignores none");
+}
+
+#[test]
 fn a_synced_view_needs_a_time_and_the_parameters_it_names() {
     let text = DELAY
         .replace("synced {when time_sync, note div_l}", "synced {when sync, note div_l}")

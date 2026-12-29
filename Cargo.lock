@@ -8968,6 +8968,7 @@ version = "26.12.3"
 name = "face-library"
 version = "26.12.3"
 dependencies = [
+ "delay",
  "dirs",
  "effect-face",
  "effect-schemas",

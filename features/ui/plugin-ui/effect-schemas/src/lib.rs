@@ -249,7 +249,11 @@ pub fn saturation() -> Schema {
 /// The delay's feeds: the chain's levels, and the repeats alone, before the
 /// mix: their level (linear peak, left and right) and spectrum (dB, 20 Hz to
 /// 20 kHz even in pitch), from `delay-engine`'s `Meters`.
-const DELAY_FEEDS: &[&str] = &["input", "output", "wet", "spectrum_wet"];
+///
+/// `repeats` is the sound and each repeat of it as rows (`delay::live`), and
+/// `loop_left` and `loop_right` one trip through the loop's filters, dB at
+/// the spectrum's frequencies: `DelayController::feeds`.
+const DELAY_FEEDS: &[&str] = &["input", "output", "wet", "spectrum_wet", "repeats", "loop_left", "loop_right"];
 
 /// The delay's schema version.
 pub const DELAY_VERSION: u32 = 1;
