@@ -108,7 +108,7 @@ pub fn line(there: &There) -> String {
     match there.line {
         Line::Connecting => "Connecting…".into(),
         Line::Dropped => "Connection lost · Joining again…".into(),
-        Line::NotLetIn => "Not paired there".into(),
+        Line::NotLetIn => "Not let in there".into(),
         Line::Up if there.closed.is_some() => match (&there.opening, &there.closed) {
             (Some(name), _) => format!("Opening {name}…"),
             (None, song) => format!("{} was closed there", song.as_ref().map_or("The song", |(_, name)| name)),

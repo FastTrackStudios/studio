@@ -74,7 +74,7 @@ pub fn Computers(known: ReadSignal<Known>, on: EventHandler<Do>) -> Element {
             for machine in paired {
                 {
                     let there = now.there.clone().filter(|there| there.key == machine.key);
-                    let (key, open) = (machine.key.clone(), there.is_some());
+                    let (key, open, on_account) = (machine.key.clone(), there.is_some(), machine.by_account.is_some());
                     rsx! {
                         div { key: "{machine.key}", class: "ew-computer",
                             button { class: "ew-row", "data-computer": "{machine.name}", aria_expanded: open,
@@ -86,7 +86,7 @@ pub fn Computers(known: ReadSignal<Known>, on: EventHandler<Do>) -> Element {
                                 }
                             }
                             if let Some(there) = there {
-                                Songs { there, on }
+                                Songs { there, on_account, on }
                             }
                         }
                     }
@@ -172,8 +172,9 @@ fn Says(there: There) -> Element {
 }
 
 /// What that computer has: a song opens by its row.
+/// `on_account`, it came by itself, not by a code.
 #[component]
-fn Songs(there: There, on: EventHandler<Do>) -> Element {
+fn Songs(there: There, on_account: bool, on: EventHandler<Do>) -> Element {
     // A song being opened, or a line that's down, takes nothing more.
     let waits = there.opening.is_some() || there.line != Line::Up;
     let key = there.key.clone();
@@ -216,7 +217,9 @@ fn Songs(there: There, on: EventHandler<Do>) -> Element {
             }
             if forgets() {
                 div { class: "ew-song",
-                    span { class: "ew-says", "It will need a new code to come back." }
+                    span { class: "ew-says",
+                        if on_account { "It's taken off your account, and has to sign in again to come back." } else { "It will need a new code to come back." }
+                    }
                     button { class: "ew-do", onclick: move |_| forgets.set(false), "Keep" }
                     button { class: "ew-do", "data-forget": "", onclick: move |_| on.call(Do::Forget { key: key.clone() }), "Remove" }
                 }

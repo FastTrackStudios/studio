@@ -13,3 +13,6 @@ kind = "app"
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }
 studio-sandbox-assembly.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "account-devices"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "My own devices, by the account: what a device says to the account server to be on the list, to read it and to take one off, signed by its own key, and what the answers mean"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+home-machine.workspace = true
+jiff.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

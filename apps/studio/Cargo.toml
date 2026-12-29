@@ -338,6 +338,8 @@ launcher-model.workspace = true
 launcher-home.workspace = true
 # The person's other computers: what one says to another, and the sound from there.
 home-machine.workspace = true
+# The account they're signed in with: where it is.
+drive-access.workspace = true
 elsewhere-view.workspace = true
 sound-stream.workspace = true
 # Ignition's factory library: looks seeded onto the desk, plans.
@@ -392,6 +394,10 @@ crash-report = { workspace = true, optional = true }
 # The engine's audio session, set before the sound card opens (the
 # assembly's, per platform).
 audio-session.workspace = true
+
+# The page to sign in on, in the person's own browser.
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios")))'.dependencies]
+webbrowser = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { workspace = true, optional = true }

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use drive_access::SignIn;
 
-use super::super::{authorize_url, query_param};
+use super::super::{Login, authorize_url, query_param};
 use super::{browser, fresh, sheet};
 use crate::native::{FileSafe, Native, Safe, start};
 
@@ -90,7 +90,7 @@ fn the_browser_comes_back_to_the_program_that_sent_it_and_no_other_answer_counts
         });
         Ok(())
     };
-    let tokens = pollster::block_on(browser(&issuer, Duration::from_secs(20), open)).expect("signed in");
+    let tokens = pollster::block_on(browser(&issuer, Duration::from_secs(20), Login::Afresh, open)).expect("signed in");
     assert_eq!((tokens.access_token.as_str(), tokens.refresh_token.as_deref()), ("a1", Some("r1")));
     assert!(!tokens.sign_in.is_empty(), "a sign-in of its own");
     let (url, redirect, not_ours, ours) = pages.recv().expect("the pages");
@@ -103,7 +103,11 @@ fn the_browser_comes_back_to_the_program_that_sent_it_and_no_other_answer_counts
         verifier: query_param(&body, "code_verifier").expect("the verifier"),
         state: of(&url, "state"),
     };
-    assert_eq!(authorize_url(&issuer, &redirect, &attempt), url, "the verifier is the challenge's");
+    assert_eq!(
+        authorize_url(&issuer, &redirect, &attempt, Login::Afresh),
+        url,
+        "the verifier is the challenge's"
+    );
     assert_eq!(query_param(&body, "redirect_uri"), Some(redirect));
 }
 
@@ -124,11 +128,11 @@ fn a_sign_in_declined_or_left_says_so() {
         });
         Ok(())
     };
-    let declined = pollster::block_on(browser(&nobody, Duration::from_secs(20), declines)).expect_err("declined");
+    let declined = pollster::block_on(browser(&nobody, Duration::from_secs(20), Login::Kept, declines)).expect_err("declined");
     assert!(declined.contains("declined"), "{declined}");
-    let left = pollster::block_on(browser(&nobody, Duration::from_millis(100), |_| Ok(()))).expect_err("nobody came back");
+    let left = pollster::block_on(browser(&nobody, Duration::from_millis(100), Login::Kept, |_| Ok(()))).expect_err("nobody came back");
     assert!(left.contains("in time"), "{left}");
-    let no_browser = pollster::block_on(browser(&nobody, Duration::from_secs(20), |_| Err("no browser".into())));
+    let no_browser = pollster::block_on(browser(&nobody, Duration::from_secs(20), Login::Kept, |_| Err("no browser".into())));
     assert_eq!(no_browser.expect_err("none opened"), "no browser");
 }
 
@@ -137,15 +141,21 @@ fn a_phones_sheet_ends_at_the_apps_own_address() {
     let (issuer, asked) = issuer(vec![(200, TOKENS)]);
     let redirect = "app.example://auth/callback";
     let show = |url: String| async move { Ok(format!("{redirect}?code=c%2F2&state={}#", of(&url, "state"))) };
-    let tokens = pollster::block_on(sheet(&issuer, redirect, show)).expect("signed in");
+    let tokens = pollster::block_on(sheet(&issuer, redirect, Login::Kept, show)).expect("signed in");
     assert_eq!(tokens.access_token, "a1");
     let (_, body) = asked.recv().expect("the trade");
     assert_eq!(query_param(&body, "code").as_deref(), Some("c/2"));
     assert_eq!(query_param(&body, "redirect_uri").as_deref(), Some(redirect));
     let other = |_| async { Ok(format!("{redirect}?code=c&state=another")) };
-    assert!(pollster::block_on(sheet(&issuer, redirect, other)).is_err(), "not this sign-in's");
+    assert!(
+        pollster::block_on(sheet(&issuer, redirect, Login::Kept, other)).is_err(),
+        "not this sign-in's"
+    );
     let closed = |_| async { Err("closed".to_owned()) };
-    assert_eq!(pollster::block_on(sheet(&issuer, redirect, closed)).expect_err("closed"), "closed");
+    assert_eq!(
+        pollster::block_on(sheet(&issuer, redirect, Login::Kept, closed)).expect_err("closed"),
+        "closed"
+    );
 }
 
 /// The app's one sign-in from being kept to being left. One test: an app has
