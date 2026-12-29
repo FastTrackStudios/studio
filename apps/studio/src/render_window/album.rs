@@ -1052,7 +1052,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
     } else {
         "page"
     };
-    let dismiss = move |()| match dialog {
+    let mut dismiss = move |()| match dialog {
         "choosing" => choosing.set(None),
         "picking" => picking.set(false),
         "checking" => checking.set(false),
