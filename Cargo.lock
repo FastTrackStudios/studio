@@ -24570,6 +24570,7 @@ dependencies = [
  "engine-readings",
  "eq",
  "eq-engine",
+ "eq-regions",
  "event-report",
  "fixture",
  "fixture-test",

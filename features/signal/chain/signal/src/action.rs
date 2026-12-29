@@ -755,7 +755,7 @@ impl Chain {
                 let texts = &mut next.block_mut(layer, block)?.texts;
                 match text.as_deref().map(str::trim).filter(|text| !text.is_empty()) {
                     Some(text) => {
-                        texts.insert(key.clone(), text.to_owned());
+                        texts.insert(key.clone(), text.into());
                     }
                     None => {
                         texts.remove(key);

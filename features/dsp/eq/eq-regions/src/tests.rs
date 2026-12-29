@@ -280,3 +280,19 @@ fn with_every_band_in_use_there_is_none_for_a_region() {
     let full = (0..eq::BANDS).fold(Held::new(), |eq, band| eq.bell(band, 1000.0, 1.0));
     assert_eq!(full.bands(&kick).of(&kick.regions[0]), None);
 }
+
+#[test]
+fn an_eq_is_said_in_words() {
+    let kick = kick();
+    let held = Held::new()
+        .bell(4, 280.0, -3.0)
+        .bell(2, 1_240.0, 1.55)
+        .bell(5, 3_200.0, 2.0)
+        .called(5, "Beater")
+        .with(6, &[("on", 1.0), ("type", 3.0), ("freq", 30.0)])
+        .with(7, &[("on", 1.0), ("type", 0.0), ("freq", 90.0), ("gain", -0.01), ("bypass", 1.0)]);
+    let said = held.bands(&kick).in_words();
+    let by_hand = ["Bell +1.6 dB at 1.2 kHz", "Mud -3 dB at 280 Hz", "Beater +2 dB at 3.2 kHz"];
+    assert_eq!(said[..3], by_hand);
+    assert_eq!(said[3..], ["Low Cut at 30 Hz", "Weight 0 dB at 90 Hz, off"]);
+}
