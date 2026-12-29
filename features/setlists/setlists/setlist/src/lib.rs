@@ -78,7 +78,7 @@ mod lineup;
 mod plan;
 pub use event::{Event, EventId, EventReport, Recurrence, Slot, SlotItem, VenueId, VenueRef};
 pub use lineup::{HandOver, Holder, Lineup, Player, Playing, Position, Takes};
-pub use plan::{AlbumTrack, CAPO_MAX, COUNT_IN_MAX, Gap, Hears, PresetRef, SeatRig, ShowChoice, SongPlan, Tracks, Words, gaps};
+pub use plan::{AlbumTrack, CAPO_MAX, COUNT_IN_MAX, Gap, Hears, PresetRef, SeatRig, ShowChoice, SongPlan, Tracks, Words, gaps, song_name};
 
 /// A day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]

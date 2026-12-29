@@ -139,7 +139,7 @@ pub fn deliver(input: &Path, folder: &Path, tags: &Tags, ceiling: f64) -> Result
 
 fn masters(audio: &[f32], rate: u32, folder: &Path, tags: &Tags, ceiling: f64) -> Result<Vec<Report>, String> {
     if tags.track == 0 {
-        return Err("Expected a positive track number".into());
+        return Err("Track number: 1 or higher".into());
     }
     program(audio, rate, folder, tags, ceiling, &[])
 }
@@ -150,20 +150,28 @@ struct Song {
     frames: std::ops::Range<usize>,
 }
 
+/// Why a master can't carry `tags`: the one that's wrong, by its name.
 fn validate(tags: &Tags) -> Result<(), String> {
-    if tags.title.trim().is_empty()
-        || [&tags.title, &tags.album, &tags.artist, &tags.isrc]
-            .iter()
-            .any(|v| v.len() > 4096 || v.contains(char::is_control))
-        || !(tags.isrc.is_empty()
-            || tags.isrc.len() == 12
-                && tags.isrc.bytes().enumerate().all(|(i, b)| match i {
-                    0..2 => b.is_ascii_uppercase(),
-                    2..5 => b.is_ascii_uppercase() || b.is_ascii_digit(),
-                    _ => b.is_ascii_digit(),
-                }))
-    {
-        return Err("Check output path, track number, tags, ISRC and ceiling (−20 to 0 dBTP)".into());
+    if tags.title.trim().is_empty() {
+        return Err("Type the title".into());
+    }
+    for (name, text) in [
+        ("Title", &tags.title),
+        ("Album", &tags.album),
+        ("Artist", &tags.artist),
+        ("ISRC", &tags.isrc),
+    ] {
+        if text.len() > 4096 || text.contains(char::is_control) {
+            return Err(format!("{name}: one line of text, no longer than 4096 characters"));
+        }
+    }
+    let code = |(i, b): (usize, u8)| match i {
+        0..2 => b.is_ascii_uppercase(),
+        2..5 => b.is_ascii_uppercase() || b.is_ascii_digit(),
+        _ => b.is_ascii_digit(),
+    };
+    if !(tags.isrc.is_empty() || tags.isrc.len() == 12 && tags.isrc.bytes().enumerate().all(code)) {
+        return Err("ISRC: 12 letters and digits, as in USABC2600001".into());
     }
     Ok(())
 }
@@ -232,12 +240,15 @@ fn writing(
     songs: &[Song],
     mut progress: impl FnMut(usize, usize),
 ) -> Result<Vec<Report>, String> {
-    if !folder.is_absolute() || !(-20.0..=0.).contains(&ceiling) {
-        return Err("Check output folder and ceiling (−20 to 0 dBTP)".into());
+    if !folder.is_absolute() {
+        return Err("Output folder: its whole path, from /".into());
+    }
+    if !(-20.0..=0.).contains(&ceiling) {
+        return Err("Ceiling: −20 to 0 dBTP".into());
     }
     validate(tags)?;
     for song in songs {
-        validate(&song.tags)?
+        validate(&song.tags).map_err(|why| format!("Song {}: {why}", song.tags.track))?;
     }
     if audio.is_empty() || audio.len() % 2 != 0 || audio.iter().any(|s| !s.is_finite()) {
         return Err("Invalid master samples".into());
@@ -401,6 +412,34 @@ mod tests {
             assert!((0.23..0.27).contains(&(nonzero as f64 / r.rate as f64)));
         }
         assert!(masters(&audio, 48000, dir.path(), &tags, -1.).is_err());
+    }
+    #[test]
+    fn a_refused_delivery_names_the_field_that_is_wrong() {
+        let dir = tempfile::tempdir().unwrap();
+        let good = Tags {
+            title: "Test".into(),
+            album: "Album".into(),
+            artist: "Artist".into(),
+            track: 1,
+            isrc: "USABC2600001".into(),
+        };
+        let refused = |change: &dyn Fn(&mut Tags), folder: &Path, ceiling: f64| {
+            let mut tags = good.clone();
+            change(&mut tags);
+            masters(&[0.1; 96], 48000, folder, &tags, ceiling).unwrap_err()
+        };
+        let there = dir.path();
+        for (why, names) in [
+            (refused(&|t| t.track = 0, there, -1.), "Track number"),
+            (refused(&|t| t.title.clear(), there, -1.), "title"),
+            (refused(&|t| t.artist = "Two\nlines".into(), there, -1.), "Artist"),
+            (refused(&|t| t.isrc = "US-ABC".into(), there, -1.), "ISRC"),
+            (refused(&|_| {}, Path::new("Masters"), -1.), "Output folder"),
+            (refused(&|_| {}, there, 3.), "Ceiling"),
+        ] {
+            assert!(why.contains(names), "{names}: {why}");
+        }
+        assert_eq!(std::fs::read_dir(there).unwrap().count(), 0, "and nothing is written");
     }
     #[test]
     fn delivery_cues_and_splits_share_the_final_pcm() {

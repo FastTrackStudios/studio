@@ -204,15 +204,25 @@ impl Shown {
 
 /// Take the song to where it was after line `to`.
 fn go_to(screen: &Screen, lines: &[Line], to: Option<usize>) {
-    let steps = steps_to(lines, to);
+    go(screen, steps_to(lines, to));
+}
+
+/// `steps` back (below 0) or forward through the undo, one after the other:
+/// one asked for while the last is still being worked out is refused.
+pub(crate) fn go(screen: &Screen, steps: i64) {
     let way = if steps < 0 {
         project::HistoryAction::Undo
     } else {
         project::HistoryAction::Redo
     };
-    for _ in 0..steps.unsigned_abs() {
-        screen.run_action(way.into());
-    }
+    let screen = screen.clone();
+    spawn(async move {
+        for _ in 0..steps.unsigned_abs() {
+            if !screen.edits_done().await || screen.answered(|screen| screen.run_action(way.into())).is_err() {
+                return;
+            }
+        }
+    });
 }
 
 /// The last step, on the bottom line: an agent's in the accent's colour

@@ -1410,6 +1410,19 @@ impl Screen {
         false
     }
 
+    /// Wait off the event loop until no edit is being worked out for this
+    /// window: false when another song was opened meanwhile.
+    pub(crate) async fn edits_done(&self) -> bool {
+        let song = self.studio().borrow().song();
+        while self.still_working().0 != 0 {
+            futures_timer::Delay::new(std::time::Duration::from_millis(16)).await;
+            if self.studio().borrow().song() != song {
+                return false;
+            }
+        }
+        true
+    }
+
     fn progress(&self, now: f64) {
         let busy = self.working.get() != 0 || std::sync::Arc::strong_count(&self.agents_at_work.borrow()) > 1;
         let pending = self.choice_wait() == Ok(true);

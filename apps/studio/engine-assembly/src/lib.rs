@@ -1328,7 +1328,7 @@ fn start_shared(
         outgoing,
         history,
         files,
-        album,
+        album: album.with_jobs(jobs.clone()),
         audition,
         monitor_pair,
         bounces: render_engine::bounce::Bounces::new(jobs.clone()),
