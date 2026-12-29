@@ -950,7 +950,7 @@ dependencies = [
 [[package]]
 name = "app-shell"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=7078cc27828e3f09f2697a6ed555e21fbff98c2c#7078cc27828e3f09f2697a6ed555e21fbff98c2c"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=8703a29344d5c48bf48cdbb7fb140abd065dbd95#8703a29344d5c48bf48cdbb7fb140abd065dbd95"
 dependencies = [
  "dioxus",
  "futures-channel",
@@ -965,7 +965,7 @@ dependencies = [
 [[package]]
 name = "app-shell-native"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=7078cc27828e3f09f2697a6ed555e21fbff98c2c#7078cc27828e3f09f2697a6ed555e21fbff98c2c"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=8703a29344d5c48bf48cdbb7fb140abd065dbd95#8703a29344d5c48bf48cdbb7fb140abd065dbd95"
 dependencies = [
  "anyrender",
  "anyrender_vello",
