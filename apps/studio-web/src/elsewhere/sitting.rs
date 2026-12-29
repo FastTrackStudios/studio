@@ -78,6 +78,7 @@ struct Taken {
     there: SongThere,
     /// Which it is, there.
     project: Option<(u64, String)>,
+    began_ms: f64,
     /// All of it has been here, once.
     whole: bool,
     /// The version its chart was read at, and when the song last changed.
@@ -95,6 +96,10 @@ const LIKELY: u32 = 48_000;
 const MOST_ASKED: usize = 4;
 /// A chart is read again once the song has rested this long.
 const RESTS_MS: f64 = 700.0;
+/// A computer that's being started is waited for this long.
+const STARTS_WITHIN_MS: f64 = 60_000.0;
+/// A song that's said to have nothing in it is believed after this long.
+const EMPTY_FOR_MS: f64 = 5_000.0;
 /// How often the list and the line are looked at.
 const LOOKS_MS: f64 = 250.0;
 /// The computer whose song was open when the page went away.
@@ -302,7 +307,8 @@ impl Sitting {
             };
             project.map_or_else(|| now.open.project.clone().map(|(_, name)| name), |(id, _)| named(id))
         };
-        at.now.borrow_mut().opening = Some(named.unwrap_or_else(|| at.name.clone()));
+        // Come back to, before that computer has said which it is.
+        at.now.borrow_mut().opening = Some(named.unwrap_or_else(|| "the song there".to_owned()));
         self.tell();
         let entered = self.entered(&at, project).await;
         at.now.borrow_mut().opening = None;
@@ -315,11 +321,17 @@ impl Sitting {
     async fn entered(&self, at: &Rc<Computer>, project: Option<(u64, bool)>) -> Result<(), String> {
         let before = at.now.borrow().open.project.clone();
         let open = match project {
-            Some((project, copy)) => at.visit.open(project, copy).await?,
+            Some((project, copy)) => opened_there(&at.visit, project, copy).await?,
             // What it has open is among the first things it says.
             None => {
                 let until = crate::show::now_ms() + 5_000.0;
-                while at.now.borrow().open.project.is_none() && crate::show::now_ms() < until {
+                // Not waited for once it has said that none is.
+                let may_come = || {
+                    let now = at.now.borrow();
+                    let told = now.was_up && now.keeps == Keeps::Up && now.open.opening.is_none();
+                    now.open.project.is_none() && !told
+                };
+                while may_come() && crate::show::now_ms() < until {
                     after(Duration::from_millis(50)).await;
                 }
                 at.now.borrow().open.clone()
@@ -401,6 +413,7 @@ impl Sitting {
                 opened: self.opened.get(),
             },
             project: open.project.clone(),
+            began_ms: crate::show::now_ms(),
             whole: false,
             read: None,
             changed: (0, 0.0),
@@ -525,8 +538,11 @@ impl Sitting {
         if !now.keeps.is_up(now_ms) {
             return;
         }
-        let holds = now.open.holds;
+        let said = (now.open.project.clone(), now.open.holds);
+        let mut still_opening = now.open.opening.is_some();
         let Some(taken) = &mut now.song else { return };
+        // Opened by hand there, it's named before it's read.
+        still_opening |= said.1 == (0, 0) && now_ms - taken.began_ms < EMPTY_FOR_MS;
         let (version, held, title, plays) = {
             let mut song = taken.there.song.borrow_mut();
             song.tick(now_ms);
@@ -542,7 +558,8 @@ impl Sitting {
             taken.changed = (version, now_ms);
         }
         if !taken.whole {
-            if held != holds {
+            // What it last said may still be of the song before, or of none.
+            if still_opening || (&taken.project, held) != (&said.0, said.1) {
                 return;
             }
             taken.whole = true;
@@ -615,6 +632,30 @@ fn ask_what_they_look_like(visit: &Rc<Visit>, song: &Taken) {
             }
             shapes.shows(media, peaks);
         });
+    }
+}
+
+/// Have `project` opened there. The line may go before it answers, for that
+/// computer is being started: it's asked again once the line is back. A copy
+/// isn't, for it may have been made.
+async fn opened_there(visit: &Visit, project: u64, copy: bool) -> Result<Open, String> {
+    let until = crate::show::now_ms() + STARTS_WITHIN_MS;
+    loop {
+        let why = match visit.open(project, copy).await {
+            Ok(open) => return Ok(open),
+            Err(why) => why,
+        };
+        // That the line went is known a moment later.
+        after(Duration::from_millis(300)).await;
+        if copy || visit.way() != Desk::Trying {
+            return Err(why);
+        }
+        while visit.way() == Desk::Trying {
+            if crate::show::now_ms() > until {
+                return Err(why);
+            }
+            after(Duration::from_millis(50)).await;
+        }
     }
 }
 

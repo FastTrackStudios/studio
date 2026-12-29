@@ -514,6 +514,11 @@ pub fn Studio(ready: Ready) -> Element {
             }
             either.go_there();
             order.set(None);
+            // Opened again while its pages are looked at: on the same page.
+            let here = at.peek().clone();
+            if library::setlist_of(&here.stack).is_some_and(|id| crate::elsewhere::is(&id.0)) {
+                return gone_there.clone()(here);
+            }
             let set = launcher_model::navigation::Opened::Setlist(setlist::SetlistId(elsewhere_view::SET.into()));
             let next = Where::at(launcher_model::navigation::Place::Home).within(crate::product::get().app);
             gone_there.clone()(next.push(set).show_tab(Tab::Session));

@@ -769,6 +769,10 @@ fn the_stack_pushes_and_pops() {
     assert_eq!(notes.stack.len(), 2);
     assert_eq!(notes.pop(), at, "back to the setlist keeps its song");
     assert_eq!(notes.show_place(Place::Home), Where::at(Place::Home), "a place closes everything");
+    let chart = at.show_tab(Tab::Chart);
+    let over = chart.push(Opened::Notes(sunday()));
+    assert_eq!(over.tab(), None, "Notes has no tabs");
+    assert_eq!(over.pop(), chart, "and back to the page they were opened from");
     // From the drawer, or from Signal, a thing opens in its own place.
     let drawer = Where::at(Place::Home).with_drawer(true);
     assert_eq!(drawer.pop(), Where::at(Place::Home), "back pulls the drawer in");
