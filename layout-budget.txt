@@ -317,7 +317,7 @@
    1 notation-conformance
    0 notation-fake
   23 notation-view
- 171 note-range
+ 172 note-range
    4 notes-view
    7 null-device
    7 offline-device
@@ -495,8 +495,9 @@
    7 song-structure
    9 song-template
   10 sound-card
-  11 sound-layers
+  23 sound-layers
   10 sound-layers-engine
+  16 sound-layers-view
   13 sound-link
    1 sound-space
   19 sound-stream

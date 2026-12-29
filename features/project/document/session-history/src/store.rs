@@ -32,6 +32,7 @@
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
+use turso::transaction::TransactionBehavior;
 
 /// The schema this build writes, kept in `meta.schema`.
 pub const SCHEMA: i64 = 1;
@@ -97,6 +98,9 @@ pub struct Store {
     _db: turso::Database,
 }
 
+/// How long opening waits for another's write to end.
+const OPEN_WAITS: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Run `future` to completion here.
 fn run<T>(future: impl std::future::Future<Output = T>) -> T {
     pollster::block_on(future)
@@ -127,7 +131,10 @@ impl Store {
             let db = turso::Builder::new_local(&path.to_string_lossy()).build().await?;
             let mut conn = db.connect()?;
             // A first save needs just one durable commit for all the tables and their version.
-            let schema = conn.transaction().await?;
+            // Another copy of the song may be keeping a step just now: that's
+            // over in a moment, and no reason not to open it.
+            conn.busy_timeout(OPEN_WAITS)?;
+            let schema = conn.transaction_with_behavior(TransactionBehavior::Immediate).await?;
             for sql in [
                 "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS updates (seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, data BLOB NOT NULL)",
@@ -167,6 +174,7 @@ impl Store {
                 )
                 .await?;
             schema.commit().await?;
+            conn.busy_timeout(std::time::Duration::ZERO)?;
             Ok(Store { conn, _db: db })
         })
     }
@@ -412,6 +420,72 @@ impl Store {
                     hash: row.get(1)?,
                     file: row.get(2)?,
                 }),
+                None => None,
+            })
+        })
+    }
+
+    /// The hash of the first text noted: the one the history began with, for
+    /// a song that was there before it.
+    pub(crate) fn first_save(&self) -> StoreResult<Option<String>> {
+        run(async {
+            let mut rows = self.conn.query("SELECT hash FROM saves ORDER BY seq LIMIT 1", ()).await?;
+            Ok(match rows.next().await? {
+                Some(row) => Some(row.get(0)?),
+                None => None,
+            })
+        })
+    }
+
+    /// Whether the song was ever saved as a text of this hash.
+    pub(crate) fn has_save(&self, hash: &str) -> StoreResult<bool> {
+        run(async {
+            let mut rows = self
+                .conn
+                .query("SELECT 1 FROM saves WHERE hash = ?1 LIMIT 1", (hash.to_owned(),))
+                .await?;
+            Ok(rows.next().await?.is_some())
+        })
+    }
+
+    /// When the last save was noted (seconds).
+    pub(crate) fn last_save_at(&self) -> StoreResult<Option<i64>> {
+        self.time("SELECT MAX(at) FROM saves")
+    }
+
+    /// When the history began (seconds).
+    pub(crate) fn begun_at(&self) -> StoreResult<Option<i64>> {
+        self.time("SELECT MIN(at) FROM (SELECT at FROM updates UNION ALL SELECT at FROM snapshots UNION ALL SELECT at FROM saves)")
+    }
+
+    fn time(&self, sql: &'static str) -> StoreResult<Option<i64>> {
+        run(async {
+            let mut rows = self.conn.query(sql, ()).await?;
+            Ok(match rows.next().await? {
+                Some(row) => match row.get_value(0)? {
+                    turso::Value::Integer(at) => Some(at),
+                    _ => None,
+                },
+                None => None,
+            })
+        })
+    }
+
+    /// When the last change was kept.
+    pub fn last_change(&self) -> StoreResult<Option<i64>> {
+        run(async {
+            let mut rows = self
+                .conn
+                .query(
+                    "SELECT COALESCE((SELECT MAX(at) FROM updates), (SELECT MAX(at) FROM snapshots))",
+                    (),
+                )
+                .await?;
+            Ok(match rows.next().await? {
+                Some(row) => match row.get_value(0)? {
+                    turso::Value::Integer(at) => Some(at),
+                    _ => None,
+                },
                 None => None,
             })
         })
@@ -713,6 +787,32 @@ pub struct Checkpoint {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Opened while another copy of the song is keeping a step.
+    #[test]
+    fn a_write_going_on_is_waited_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history");
+        let mut writing = Store::open(&path).unwrap();
+        let (begun, wait) = std::sync::mpsc::channel();
+        let other = std::thread::spawn(move || {
+            run(async {
+                let write = writing
+                    .conn
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .await
+                    .unwrap();
+                write.execute("INSERT INTO meta VALUES ('a', 'b')", ()).await.unwrap();
+                begun.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                write.commit().await.unwrap();
+            });
+        });
+        wait.recv().unwrap();
+        let opened = Store::open(&path).unwrap();
+        other.join().unwrap();
+        assert_eq!(opened.meta("a").unwrap().as_deref(), Some("b"));
+    }
 
     #[test]
     fn refusing_a_newer_schema_leaves_its_tables_alone() {

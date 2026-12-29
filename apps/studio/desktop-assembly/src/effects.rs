@@ -608,6 +608,7 @@ macro_rules! made {
             collect: Box::new(|| {}),
             chords: None,
             state: None,
+            strike: None,
             instance: None,
         });
     }};
@@ -633,6 +634,7 @@ macro_rules! made {
             }),
             chords: None,
             state: None,
+            strike: None,
             instance: None,
         });
     }};
@@ -659,6 +661,7 @@ macro_rules! made {
             }),
             chords: None,
             state: None,
+            strike: None,
             instance: None,
         });
     }};
@@ -680,6 +683,7 @@ macro_rules! made {
             collect: Box::new(|| {}),
             chords: None,
             state: None,
+            strike: None,
             instance: None,
         });
     }};
@@ -709,6 +713,7 @@ fn pitch_correction_made(making: Making) -> Made {
         }),
         chords: Some(Box::new(move |spans| chords.set_chords(spans))),
         state: None,
+        strike: None,
         instance: None,
     }
 }
@@ -738,7 +743,7 @@ fn layers(
     let (follower, mut processor) = sound_layers_engine::Follower::new(setup, block.state.as_deref(), offline, Box::new(tell))?;
     processor.follow_partition(placement.map(|placement| placement.ahead.clone()));
     let follower = Arc::new(follower);
-    let (takes, frees) = (Arc::clone(&follower), Arc::clone(&follower));
+    let (takes, frees, struck) = (Arc::clone(&follower), Arc::clone(&follower), Arc::clone(&follower));
     Ok(Made {
         compressor_meters: None,
         feeds: None,
@@ -748,6 +753,7 @@ fn layers(
         collect: Box::new(move || frees.collect()),
         chords: None,
         state: Some(Box::new(move |state| takes.take(state))),
+        strike: Some(Box::new(move |key, velocity, sent| struck.strike(key, velocity, sent))),
         instance: None,
     })
 }
@@ -850,7 +856,14 @@ fn built_in(
                 Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
             }
         ),
-        "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
+        "modulation" => made!(
+            modulation_engine::Modulation::new(making.rate, making.max_frames),
+            collect,
+            |controller: &Arc<modulation_engine::ModulationController>| {
+                let reader = modulation_engine::Reader::new(controller);
+                Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
+            }
+        ),
         "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),
         "unison" => made!(unison_engine::Unison::new(making.rate, making.max_frames), latency),
         "pitch-correction" => Ok(pitch_correction_made(making)),
@@ -909,6 +922,7 @@ fn built_in(
                 collect: Box::new(|| {}),
                 chords: None,
                 state: None,
+                strike: None,
                 instance: None,
             })
         }

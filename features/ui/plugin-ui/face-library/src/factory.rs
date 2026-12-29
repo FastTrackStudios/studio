@@ -1,9 +1,13 @@
 //! The factory packages, carried in the binary: a released app has no
 //! source tree to read them from. [`folder`] gives the folder to read:
-//! the source folder in a development build (so a saved edit redraws a
-//! running window), else a copy unpacked once into a cache folder.
+//! the source folder in a debug build (so a saved edit redraws a running
+//! window), else a copy unpacked once into a cache folder.
 
+use std::cmp::Reverse;
+use std::fs::File;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 /// The factory folder in the source tree.
 pub const SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/factory");
@@ -706,7 +710,41 @@ pub const FILES: &[(&str, &[u8])] = &[
         include_bytes!("../factory/modulation/phaser/face.styx"),
     ),
     ("modulation/pro/face.frame", include_bytes!("../factory/modulation/pro/face.frame")),
+    (
+        "modulation/pro/face.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/modulation/pro/face.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "modulation/pro/face.frame.assets/manifest.json",
+        include_bytes!("../factory/modulation/pro/face.frame.assets/manifest.json"),
+    ),
     ("modulation/pro/face.styx", include_bytes!("../factory/modulation/pro/face.styx")),
+    (
+        "modulation/pro/strip.frame",
+        include_bytes!("../factory/modulation/pro/strip.frame"),
+    ),
+    (
+        "modulation/pro/strip.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/modulation/pro/strip.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "modulation/pro/strip.frame.assets/manifest.json",
+        include_bytes!("../factory/modulation/pro/strip.frame.assets/manifest.json"),
+    ),
+    (
+        "modulation/pro/tablet.frame",
+        include_bytes!("../factory/modulation/pro/tablet.frame"),
+    ),
+    (
+        "modulation/pro/tablet.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!(
+            "../factory/modulation/pro/tablet.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"
+        ),
+    ),
+    (
+        "modulation/pro/tablet.frame.assets/manifest.json",
+        include_bytes!("../factory/modulation/pro/tablet.frame.assets/manifest.json"),
+    ),
     (
         "modulation/rotary/face.frame",
         include_bytes!("../factory/modulation/rotary/face.frame"),
@@ -1044,19 +1082,37 @@ pub const FILES: &[(&str, &[u8])] = &[
     ("unison/pro/face.styx", include_bytes!("../factory/unison/pro/face.styx")),
 ];
 
-/// The factory folder to read: `SOURCE` when it is there (a development
-/// build on its own machine), else `FILES` unpacked into `cache` under
-/// this build's version (written once; a later build writes its own).
+/// The factory folder to read: `SOURCE` in a debug build on its own machine,
+/// else what's carried, [`unpacked`]. A release build never reads `SOURCE`:
+/// that folder moves on to other commits, whose packages don't fit it.
 ///
 /// # Errors
 /// A cache folder that can't be written.
 pub fn folder(cache: &Path) -> Result<PathBuf, String> {
     let source = PathBuf::from(SOURCE);
-    if source.is_dir() {
+    if cfg!(debug_assertions) && source.is_dir() {
         return Ok(source);
     }
-    let at = cache.join(format!("faces-factory-{}", env!("CARGO_PKG_VERSION")));
-    for (path, bytes) in FILES {
+    unpacked(FILES, cache)
+}
+
+/// How the folders [`unpacked`] makes are named.
+const UNPACKED: &str = "faces-factory-";
+
+/// How many folders of other builds stay: a window of one may still be open.
+const OTHERS: usize = 2;
+
+/// `files` in a folder of `cache` named by what they say, written once: a
+/// build with others writes its own and leaves these to a window still open.
+/// All but the [`OTHERS`] used last are removed.
+///
+/// # Errors
+/// A cache folder that can't be written.
+pub fn unpacked(files: &[(&str, &[u8])], cache: &Path) -> Result<PathBuf, String> {
+    let mut said = DefaultHasher::new();
+    files.hash(&mut said);
+    let at = cache.join(format!("{UNPACKED}{:016x}", said.finish()));
+    for (path, bytes) in files {
         let file = at.join(path);
         if std::fs::read(&file).is_ok_and(|on_disk| on_disk == *bytes) {
             continue;
@@ -1066,5 +1122,25 @@ pub fn folder(cache: &Path) -> Result<PathBuf, String> {
         }
         std::fs::write(&file, bytes).map_err(|e| format!("{}: {e}", file.display()))?;
     }
+    tidy(cache, &at);
     Ok(at)
+}
+
+/// Remove what other builds unpacked in `cache`, but for the [`OTHERS`] used
+/// last. What can't be removed stays: it's in nobody's way.
+fn tidy(cache: &Path, own: &Path) {
+    // A folder's own time is when a build last started on it.
+    let _ = File::open(own).and_then(|folder| folder.set_modified(SystemTime::now()));
+    let mut others: Vec<PathBuf> = std::fs::read_dir(cache)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(UNPACKED))
+        .map(|entry| entry.path())
+        .filter(|at| at != own)
+        .collect();
+    others.sort_by_key(|at| Reverse(std::fs::metadata(at).and_then(|of| of.modified()).ok()));
+    for old in others.iter().skip(OTHERS) {
+        let _ = std::fs::remove_dir_all(old);
+    }
 }

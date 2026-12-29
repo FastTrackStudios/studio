@@ -114,6 +114,9 @@ struct Following {
     /// Windows' copies kept beside, each by its author, as they were: not
     /// kept twice while a window can't come back.
     kept: Vec<(u64, sync::Version)>,
+    /// Whether the song they have is of somebody else's session, though the
+    /// engine has left it since.
+    has_joined: bool,
 }
 
 impl Hub {
@@ -479,6 +482,8 @@ impl Hub {
             song,
         };
         let was = self.following.session.replace(now.clone());
+        let had_joined = self.following.has_joined;
+        self.following.has_joined |= self.engine.has_joined();
         if was.as_ref() == Some(&now) {
             return false;
         }
@@ -514,6 +519,12 @@ impl Hub {
         let is_the_same = now.document.1.is_some() && was.document.1 == now.document.1;
         if is_the_same && !self.engine.is_a_copy() && !self.may_fill_again(now_ms) {
             // Looked at again next frame.
+            self.following.session = Some(was);
+            return false;
+        }
+        // Another one, or theirs opened anew: what was done in a window
+        // while the line was down goes with its copy too.
+        if !is_the_same && had_joined && !self.keeps_what_is_lost(now_ms) {
             self.following.session = Some(was);
             return false;
         }
@@ -555,6 +566,7 @@ impl Hub {
         if followed {
             // Their new copies count on from the same place.
             self.following.kept.clear();
+            self.following.has_joined = self.engine.has_joined();
         } else {
             // Tried again next frame.
             self.following.session = Some(was);
@@ -630,6 +642,40 @@ impl Hub {
                 self.following.refused_ms = Some(now_ms);
                 self.engine
                     .tell(format!("{}. It couldn't be kept beside it: {why}.", studio_engine::NOT_IN_THE_SONG));
+                false
+            }
+        }
+    }
+
+    /// Whether what was done in a window and may never have got to the
+    /// computer whose session this was is kept, if there is any.
+    fn keeps_what_is_lost(&mut self, now_ms: f64) -> bool {
+        let windows = self.following.windows.iter();
+        let lost: Vec<_> = windows
+            .filter_map(|(studio, _)| studio.try_borrow().ok().filter(|studio| studio.is_lost())?.held())
+            .collect();
+        if lost.is_empty() {
+            return true;
+        }
+        let again = self
+            .following
+            .refused_ms
+            .is_some_and(|at| (0.0..REFUSED_AGAIN_MS).contains(&(now_ms - at)));
+        if again {
+            return false;
+        }
+        match self.engine.keep_lost(lost) {
+            Ok(()) => {
+                self.following.refused_ms = None;
+                true
+            }
+            Err(why) => {
+                tracing::error!(%why, "what was done in a window last couldn't be kept");
+                self.following.refused_ms = Some(now_ms);
+                self.engine.tell(format!(
+                    "{}. It couldn't be kept here either: {why}. Save it somewhere.",
+                    studio_engine::NOT_THERE_IN_TIME
+                ));
                 false
             }
         }
@@ -1014,12 +1060,7 @@ impl Outlines {
 }
 
 fn outline_of(folder: &std::path::Path) -> Option<setlist_bar::model::Outline> {
-    let file = std::fs::read_dir(folder)
-        .ok()?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .find(|path| path.extension().is_some_and(|e| e == "session"))?;
-    let text = session_text::light_show::read_whole(&file).ok()?;
+    let text = session_text::light_show::read_whole(&studio_engine::song_file(folder)).ok()?;
     let actions = session_text::import(&text, &project::ProjectState::default()).ok()?;
     let project = project::ProjectState::default().apply_all(&actions).ok()?;
     setlist_bar::model::outline(&project)

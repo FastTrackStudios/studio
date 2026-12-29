@@ -122,7 +122,7 @@ impl OnDisk {
 
     /// Whether every file is as one of `writes` left it (or was leaving it):
     /// one cut short between the two leaves them of two writes.
-    fn ours(&self, writes: &[(i64, Written)]) -> bool {
+    pub(crate) fn ours(&self, writes: &[(i64, Written)]) -> bool {
         writes.iter().any(|(_, written)| written.song == self.song_hash)
             && self
                 .show_hash()
@@ -336,6 +336,7 @@ pub(super) fn take_in(
     // What was done before is in the history, so what comes next is this.
     folder.keep(doc);
     folder.check()?;
+    let apart = base.is_some_and(|base| base != now);
     if actions.is_empty() {
         folder.note_written(&disk.written(&text))?;
     } else {
@@ -345,6 +346,7 @@ pub(super) fn take_in(
             ..disk.written(&text)
         };
         folder.note_written(&written)?;
+        let found = folder.found(doc, apart, &text);
         if let Err(why) = doc.execute_all(&actions) {
             let store = folder.store.store();
             for (seq, _) in store
@@ -357,6 +359,7 @@ pub(super) fn take_in(
             }
             return Err(refused(why));
         }
+        folder.taken(found);
         folder.keep(doc);
         folder.check()?;
     }
@@ -368,21 +371,28 @@ pub(super) fn take_in(
 /// (`<name>.changed-outside`) so writing over them loses nothing.
 pub(crate) fn keep_aside(files: impl IntoIterator<Item = PathBuf>) -> Result<(), SessionError> {
     for file in files {
-        let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        let aside = (1..)
-            .map(|n| match n {
-                1 => file.with_file_name(format!("{name}.changed-outside")),
-                n => file.with_file_name(format!("{name}.changed-outside-{n}")),
-            })
-            .find(|aside| !aside.exists())
-            .expect("some number is free");
-        match fs::rename(&file, &aside) {
-            Ok(()) => tracing::warn!(file = %aside.display(), "a text changed outside doesn't read: kept beside the song"),
+        match put_aside(&file, "changed-outside") {
+            Ok(aside) => tracing::warn!(file = %aside.display(), "a text changed outside doesn't read: kept beside the song"),
             Err(why) if why.kind() == std::io::ErrorKind::NotFound => {}
             Err(why) => return Err(file_error(&file)(why)),
         }
     }
     Ok(())
+}
+
+/// `file` moved beside itself, `what` added to its name (`<name>.<what>`,
+/// numbered from the second). What it's called then.
+pub(crate) fn put_aside(file: &Path, what: &str) -> std::io::Result<PathBuf> {
+    let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let aside = (1..)
+        .map(|n| match n {
+            1 => file.with_file_name(format!("{name}.{what}")),
+            n => file.with_file_name(format!("{name}.{what}-{n}")),
+        })
+        .find(|aside| !aside.exists())
+        .expect("some number is free");
+    fs::rename(file, &aside)?;
+    Ok(aside)
 }
 
 /// `text` in a file of its own beside `file`, named after it with `what`

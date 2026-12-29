@@ -180,6 +180,11 @@ pub(crate) fn sloped_filter(kind: FilterType, hz: f64, q: f64, gain: f64, rate: 
     // and can turn a broad cut into a much deeper one. Bell gains add in
     // dB, so share the requested gain between the two complete designs.
     let split = kind == FilterType::Peak && fraction > 1e-6;
+    let cut = matches!(kind, FilterType::Highpass | FilterType::Lowpass);
+    if cut && order > 0 && fraction > 1e-6 {
+        let poles = dsp_core::num::count_to_f64(order) + fraction;
+        return fractional::cut(hz, q, poles, rate, kind == FilterType::Highpass);
+    }
     let lower_gain = if split { gain * (1.0 - fraction) } else { gain };
     let mut sections = if order == 0 {
         InlineVec::new()
@@ -189,7 +194,7 @@ pub(crate) fn sloped_filter(kind: FilterType, hz: f64, q: f64, gain: f64, rate: 
     if fraction <= 1e-6 {
         return sections;
     }
-    if matches!(kind, FilterType::Highpass | FilterType::Lowpass) {
+    if cut {
         sections.extend(fractional::sections(hz, fraction, rate, kind == FilterType::Highpass));
     } else {
         let next = match order {

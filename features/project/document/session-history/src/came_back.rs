@@ -1,0 +1,419 @@
+//! What a song comes back with that its file doesn't say: changes made here
+//! and never saved, and what something else has written in the file since.
+//! All of it is kept as the song opens (`disk`, `recovery`); this knows
+//! that it is so, for whoever opened it to be told and to choose.
+//!
+//! The document says what the file does at one version of it, the `clean`
+//! one: at another, the song has changes that aren't saved. What an app
+//! does by itself as it opens a song ([`SessionHistory::settling`]) or
+//! finds its media ([`SessionHistory::mend`]) leaves a clean song clean, or
+//! the next opening would call it somebody's change.
+
+use project::ProjectState;
+use project_file::{CameBack, Version as SongVersion, When};
+
+use crate::{Checkpoint, Folder, Inner, OnDisk, SessionHistory, Stamps, kept, store::StoreResult};
+
+/// The `meta` rows: the clean version when it isn't the last save's
+/// ([`NONE`]: there's none, whatever the save points say), and a question
+/// nobody has answered yet.
+const CLEAN: &str = "clean";
+const NONE: &str = "-";
+const QUESTION: &str = "came_back";
+
+/// What's known of it, with the folder open.
+#[derive(Default)]
+pub(crate) struct Back {
+    /// The document's version that says what the text files do.
+    clean: Option<Vec<u8>>,
+    /// Noted in the history file that there's no clean version.
+    noted_none: bool,
+    /// Opened with steps past its last save, the last made then: whether
+    /// they come to anything is still to be looked at.
+    look: Option<When>,
+    said: Option<CameBack>,
+    /// Taken in from the files just now, still to be kept in the history.
+    found: Option<Found>,
+}
+
+/// What something else wrote in the song's files, taken in.
+pub(crate) struct Found {
+    /// The document's version before.
+    before: Vec<u8>,
+    /// With changes in it that were never saved: when the last was made.
+    unsaved: Option<When>,
+    outside: When,
+    /// The files as they were found, as one text.
+    text: String,
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::new(), |mut hex, byte| {
+        let _ = write!(hex, "{byte:02x}");
+        hex
+    })
+}
+
+fn seconds(at: std::time::SystemTime) -> When {
+    let since = at.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    When(i64::try_from(since.as_secs()).unwrap_or(i64::MAX))
+}
+
+impl Folder {
+    /// Whether `doc` says what the files do.
+    pub(crate) fn is_clean(&self, doc: &crate::LoroProject) -> bool {
+        self.back.clean.as_ref().is_some_and(|clean| doc.is_at(clean))
+    }
+
+    /// Before the files are read, whether the history has anything past
+    /// their last save.
+    pub(crate) fn recall(&mut self, doc: &crate::LoroProject) -> StoreResult<()> {
+        let store = self.store.store();
+        let version = doc.version();
+        let noted = store.meta(CLEAN)?;
+        let noted_none = noted.as_deref() == Some(NONE);
+        let last = store.last_update()?;
+        let is_last_save = || Ok::<_, crate::StoreError>(store.last_save()?.is_some_and(|save| save.upto >= last));
+        let clean = !noted_none && (noted.as_deref() == Some(hex(&version).as_str()) || is_last_save()?);
+        self.back = Back {
+            clean: clean.then_some(version),
+            noted_none,
+            ..Back::default()
+        };
+        Ok(())
+    }
+
+    /// The song isn't what its file says, whatever the last save was.
+    pub(crate) fn is_not_the_file(&mut self) {
+        self.back.clean = None;
+    }
+
+    /// `doc` was changed by the app itself, clean before.
+    pub(crate) fn still_clean(&mut self, doc: &crate::LoroProject) {
+        if self.is_clean(doc) {
+            return;
+        }
+        let version = doc.version();
+        let at = hex(&version);
+        self.back.clean = Some(version);
+        self.store
+            .write_until_done("what the song's file says", move |store| store.set_meta(CLEAN, &at));
+    }
+
+    /// The files are read: a question left unanswered is asked again, and
+    /// steps past the last save are to be looked at.
+    pub(crate) fn recalled(&mut self, doc: &crate::LoroProject) -> StoreResult<()> {
+        if self.back.found.is_some() || self.is_clean(doc) || self.seen.song.is_none() {
+            return Ok(());
+        }
+        let store = self.store.store();
+        self.back.said = store.meta(QUESTION)?.and_then(|said| serde_json::from_str(&said).ok());
+        if self.back.said.is_none() {
+            self.back.look = Some(self.last_change());
+        }
+        Ok(())
+    }
+
+    /// When the song was last changed here.
+    fn last_change(&self) -> When {
+        When(self.store.store().last_change().ok().flatten().unwrap_or_else(kept::now))
+    }
+
+    /// Gone on to from another song, open here all along: whether it's
+    /// saved is looked at as if it had been opened.
+    pub(crate) fn look_again(&mut self, doc: &crate::LoroProject) {
+        if self.back.said.is_none() && self.seen.song.is_some() && !self.is_clean(doc) {
+            self.back.look = Some(self.last_change());
+        }
+    }
+
+    /// `text`, written by something else, is about to come in on top of
+    /// `doc`; `apart` when `doc` has steps the files were never made from.
+    #[must_use]
+    pub(crate) fn found(&self, doc: &crate::LoroProject, apart: bool, text: &str) -> Found {
+        let unsaved = (apart && !self.is_clean(doc)).then(|| self.last_change());
+        let written = [Stamps::of(self).song, self.seen.song].into_iter().flatten().next();
+        Found {
+            before: doc.version(),
+            unsaved,
+            outside: written.map_or(When(kept::now()), |(_, at)| seconds(at)),
+            text: text.to_owned(),
+        }
+    }
+
+    /// It came in.
+    pub(crate) fn taken(&mut self, found: Found) {
+        self.back.found = Some(found);
+    }
+
+    /// The files and `version` of the document say the same from now on.
+    pub(crate) fn now_clean(&mut self, version: Vec<u8>) {
+        self.answered();
+        self.still_clean_at(version);
+    }
+
+    /// As [`now_clean`](Self::now_clean), with what's said still to say.
+    pub(crate) fn still_clean_at(&mut self, version: Vec<u8>) {
+        self.back.clean = Some(version);
+        if std::mem::take(&mut self.back.noted_none) {
+            self.store
+                .write_until_done("what the song's file says", |store| store.set_meta(CLEAN, ""));
+        }
+    }
+
+    /// Nobody has to say any more which they want.
+    fn answered(&mut self) {
+        self.back.look = None;
+        if self.back.said.take().is_some_and(|said| said.is_a_question()) {
+            self.store.write_until_done("the song chosen", |store| store.set_meta(QUESTION, ""));
+        }
+    }
+}
+
+impl Inner {
+    pub(crate) fn came_back(&self) -> Option<&CameBack> {
+        self.folder.as_ref()?.back.said.as_ref()
+    }
+
+    pub(crate) fn is_clean(&self) -> bool {
+        self.folder.as_ref().is_some_and(|folder| folder.is_clean(&self.doc))
+    }
+
+    /// After what the app does by itself: a song that `was` clean before
+    /// stays one.
+    pub(crate) fn still_clean(&mut self, was: bool) {
+        if let Some(folder) = self.folder.as_mut().filter(|_| was) {
+            folder.still_clean(&self.doc);
+        }
+    }
+
+    /// What was just taken in from the files, kept so either side can be
+    /// gone back to: the song as it was here as a step, and the file as it
+    /// was found as a version of the song, when it's not the song now.
+    pub(crate) fn keep_found(&mut self) {
+        let Some(found) = self.folder.as_mut().and_then(|folder| folder.back.found.take()) else {
+            return;
+        };
+        let version = self.doc.version();
+        if found.before.len() <= 1 {
+            // Built from its text: nothing was here before.
+            if let Some(folder) = &mut self.folder {
+                folder.now_clean(version);
+            }
+            return;
+        }
+        let before = self.keep_two_steps(found.before, found.unsaved.is_some());
+        let file_kept_as = found.unsaved.and_then(|_| self.keep_file_found(found.text, found.outside));
+        let said = CameBack {
+            unsaved: found.unsaved,
+            outside: Some(found.outside),
+            before: Some(before),
+            file_kept_as,
+        };
+        let Some(folder) = &mut self.folder else { return };
+        folder.back.look = None;
+        if said.is_a_question() {
+            // The save point noted for the files is of what they say, which
+            // isn't what the song does.
+            folder.back.clean = None;
+            folder.back.noted_none = true;
+            let asked = serde_json::to_string(&said).expect("a question serializes");
+            folder.store.write_until_done("what the song came back with", move |store| {
+                store.set_meta(CLEAN, NONE)?;
+                store.set_meta(QUESTION, &asked)
+            });
+        } else {
+            folder.still_clean_at(version);
+        }
+        folder.back.said = Some(said);
+    }
+
+    /// The file as it was found, a version of the song's. Its name.
+    fn keep_file_found(&mut self, text: String, when: When) -> Option<String> {
+        let folder = self.folder.as_ref()?;
+        let song = self.kept.files.song.as_mut()?;
+        let taken: Vec<&str> = song.versions.iter().map(|version| version.name.as_str()).collect();
+        let name = history::unique_mark_name(&format!("File changed outside {}", kept::stamp(when.0)), &taken);
+        let kept = folder.store.store().put_checkpoint(&Checkpoint {
+            name: name.clone(),
+            at: self.kept.history.revision().0 as i64,
+            parent: None,
+            text,
+            when: when.0,
+        });
+        if let Err(why) = kept {
+            tracing::warn!(%why, "the song's file, changed outside, couldn't be kept as a version of it");
+            return None;
+        }
+        song.versions.push(SongVersion {
+            path: format!("{}/{name}", folder.text_file().display()),
+            name: name.clone(),
+            when,
+            parent: None,
+        });
+        Some(name)
+    }
+
+    /// The song's file as it is on disk, as one text.
+    pub(crate) fn file_now(&self) -> Result<FileNow, String> {
+        let folder = self.folder.as_ref().ok_or("the song has never been saved")?;
+        let (stamps, disk) = OnDisk::read(&folder.path, &folder.text_file()).map_err(|why| why.to_string())?;
+        let disk = disk.ok_or("the song has never been saved")?;
+        let text = disk.joined(&folder.path, &self.doc.state()).map_err(|why| why.to_string())?;
+        Ok(FileNow { stamps, disk, text })
+    }
+
+    /// The document was brought to `file`: it's what the song was last
+    /// made from, and nothing is unsaved.
+    pub(crate) fn is_the_file(&mut self, file: &FileNow) {
+        let Inner { doc, folder, .. } = self;
+        let Some(folder) = folder else { return };
+        folder.keep(doc);
+        folder.show = file.disk.show_name().map(str::to_owned);
+        let noted = folder
+            .check()
+            .and_then(|()| folder.note_written(&file.disk.written(&file.text)))
+            .and_then(|()| folder.note_finished(&file.text));
+        match noted {
+            Ok(()) => {
+                folder.seen = file.stamps;
+                folder.now_clean(doc.version());
+            }
+            Err(why) => tracing::warn!(%why, "the song is as its file has it, which couldn't be noted"),
+        }
+    }
+
+    /// The song was brought to `to`: what it came back with was asked about
+    /// and this is the answer, when it's one.
+    pub(crate) fn went_back(&mut self, to: &history::RestoreTo, file: Option<&FileNow>) {
+        use history::RestoreTo;
+        let Some(folder) = &mut self.folder else { return };
+        let said = folder.back.said.clone().unwrap_or_default();
+        match to {
+            RestoreTo::Step { revision } if said.before == Some(revision.0) => folder.answered(),
+            RestoreTo::Version { name } if said.file_kept_as.as_ref() == Some(name) => {
+                folder.answered();
+                // Not saved over yet, it's what the file says.
+                if let Ok(file) = self.file_now()
+                    && !differs(&file.text, &self.doc.state())
+                {
+                    self.is_the_file(&file);
+                }
+            }
+            _ => {}
+        }
+        if let Some(file) = file {
+            self.is_the_file(file);
+        }
+    }
+}
+
+/// The song's files as they are on disk ([`Inner::file_now`]).
+pub(crate) struct FileNow {
+    stamps: Stamps,
+    disk: OnDisk,
+    pub(crate) text: String,
+}
+
+/// Whether `text` says anything `state` doesn't.
+fn differs(text: &str, state: &ProjectState) -> bool {
+    session_text::to_text(state) != text && session_text::import(text, state).is_ok_and(|actions| !actions.is_empty())
+}
+
+impl SessionHistory {
+    /// [`is_saved`](Self::is_saved) and [`came_back`](Self::came_back) at
+    /// one moment. None while the session is being changed: ask again, it
+    /// says nothing of the song. Never waits.
+    pub fn stands(&self) -> Option<(Option<bool>, Option<CameBack>)> {
+        let inner = self.shared.inner.try_lock().ok()?;
+        let folder = inner.folder.as_ref();
+        Some((folder.map(|folder| folder.is_clean(&inner.doc)), inner.came_back().cloned()))
+    }
+
+    /// Whether the song's file says what the song does, by what was done
+    /// since. None with no song file, and while the session is being
+    /// changed (ask again): this never waits.
+    pub fn is_saved(&self) -> Option<bool> {
+        let inner = self.shared.inner.try_lock().ok()?;
+        let folder = inner.folder.as_ref()?;
+        Some(folder.is_clean(&inner.doc))
+    }
+
+    /// What the song came back with that its file doesn't say, once
+    /// [`look_back`](Self::look_back) has looked, until it's saved, gone
+    /// back from or [`kept`](Self::keep_came_back). Never waits.
+    pub fn came_back(&self) -> Option<CameBack> {
+        self.shared.inner.try_lock().ok()?.folder.as_ref()?.back.said.clone()
+    }
+
+    /// Everything the song came back with is wanted: nothing more to say.
+    pub fn keep_came_back(&self) {
+        if let Some(folder) = &mut self.inner().folder {
+            folder.answered();
+        }
+    }
+
+    /// Whether [`look_back`](Self::look_back) has anything to look at.
+    pub fn is_to_look_back(&self) -> bool {
+        self.inner().folder.as_ref().is_some_and(|folder| folder.back.look.is_some())
+    }
+
+    /// Whether the steps the song came back with past its last save come to
+    /// anything its file doesn't say. A song's whole text is read and
+    /// compared, so on a thread that can wait; the song isn't held meanwhile.
+    pub fn look_back(&self) {
+        let (id, version, state, folder, file) = {
+            let inner = self.inner();
+            let Some(folder) = inner.folder.as_ref().filter(|folder| folder.back.look.is_some()) else {
+                return;
+            };
+            (
+                inner.id,
+                inner.doc.version(),
+                inner.doc.state(),
+                folder.path.clone(),
+                folder.text_file(),
+            )
+        };
+        let text = OnDisk::read(&folder, &file).and_then(|(_, disk)| disk.map(|disk| disk.joined(&folder, &state)).transpose());
+        let changed = match text {
+            Ok(text) => text.is_some_and(|text| differs(&text, &state)),
+            // What's the matter with it is said by what reads it next.
+            Err(why) => {
+                tracing::warn!(%why, "the song's file couldn't be compared with the song");
+                false
+            }
+        };
+        let mut inner = self.inner();
+        if inner.id != id {
+            return;
+        }
+        let Inner { doc, folder, .. } = &mut *inner;
+        let Some(folder) = folder else { return };
+        let Some(unsaved) = folder.back.look.take() else { return };
+        if changed {
+            folder.back.said = Some(CameBack {
+                unsaved: Some(unsaved),
+                ..CameBack::default()
+            });
+        } else if doc.is_at(&version) {
+            folder.back.clean = Some(version);
+        }
+    }
+
+    /// Run `steps`, what the app does by itself as a song opens: a song
+    /// that was as its file has it still counts as saved.
+    pub fn settling<T>(&self, steps: impl FnOnce() -> T) -> T {
+        let (id, was) = {
+            let inner = self.inner();
+            (inner.id, inner.is_clean())
+        };
+        let done = steps();
+        let mut inner = self.inner();
+        if inner.id == id {
+            inner.still_clean(was);
+        }
+        done
+    }
+}

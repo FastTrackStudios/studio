@@ -141,6 +141,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let looks = store.is_some();
     let shaped = use_callback(move |id: media::MediaId| store.as_ref().and_then(|store| media::PeakStore::peaks(&**store, id)));
     let version = screen.peaks;
+    let again = use_callback(|()| crate::machines::open_again());
     use_context_provider(|| Touch {
         project: screen.project.into(),
         playhead: playhead.into(),
@@ -156,10 +157,19 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         record: Some(record),
         recording: recording.into(),
         far: far.into(),
+        again,
         shapes: looks.then(|| session_touch::Shapes {
             of: shaped,
             version: version.into(),
         }),
+        effects: session_touch::Effects {
+            parameters: |processor| {
+                let name = processor.strip_prefix("fts:").unwrap_or_default();
+                let mut found = signal_view::builtin::for_panel(name).processors;
+                found.pop().map(|processor| processor.parameters).unwrap_or_default()
+            },
+            response: eq_view::registered::response,
+        },
         now_ms,
     });
     rsx! {

@@ -11,6 +11,7 @@ use track::TrackId;
 
 use crate::icon::{I, Icon};
 use crate::sheet::{Sheet, Showing, Shows};
+use crate::strip::{Inside, Within, effect_count};
 use crate::{NowBar, Touch};
 
 /// A finger that went less far than this hasn't said what it does.
@@ -19,7 +20,7 @@ const SLOP: f64 = 10.0;
 /// up or down; anything else scrolls the list, however long it goes on.
 const ALONG: f64 = 1.7;
 /// Two taps within this reset the fader.
-const TWICE_MS: f64 = 320.0;
+pub(crate) const TWICE_MS: f64 = 320.0;
 /// The foot of a meter, dB.
 const METER_FLOOR: f64 = -60.0;
 
@@ -55,7 +56,7 @@ fn track_of(id: StripId) -> Option<TrackId> {
     }
 }
 
-fn colour_of(color: Option<u32>) -> String {
+pub(crate) fn colour_of(color: Option<u32>) -> String {
     color.map_or_else(|| "#4d6f94".to_owned(), |rgb| format!("#{:06x}", rgb & 0xff_ffff))
 }
 
@@ -252,9 +253,9 @@ pub fn MixerPage(width: f64, wide: bool) -> Element {
             }),
         }
     });
-    let keys = if wide { 56.0 } else { 48.0 };
-    // A row's fader: what its two keys and the gaps leave.
-    let fader = move |room: f64| room - 2.0 * (keys + 6.0);
+    let keys = if wide { 56.0 } else { 44.0 };
+    // A row's fader: what its three keys and the gaps leave.
+    let fader = move |room: f64| room - 3.0 * (keys + 6.0);
     let whole = width - 24.0;
     let pane = |share: f64| (whole - 12.0) * share;
     // The finger lifted (`up`), or taken away: a tap is only the first.
@@ -382,7 +383,7 @@ fn Rows(rows: Vec<Row>, open: Option<TrackId>, width: f64, on_into: EventHandler
     }
 }
 
-/// One strip: its fader, Mute and Solo. `own`: its own level though a bus
+/// One strip: its fader, its effects, Mute and Solo. `own`: its own level though a bus
 /// is mixed (the bus's at the foot).
 #[component]
 fn FaderRow(
@@ -416,6 +417,8 @@ fn FaderRow(
         }
     };
     let (muted, soloed) = (row.muted, row.soloed);
+    let Within(mut within) = use_context();
+    let effects = use_memo(use_reactive!(|id| effect_count(&touch.project.read(), id)));
     rsx! {
         div { class: if open { "st-row sel" } else { "st-row" }, "data-touch-strip": "{row.name}",
             div {
@@ -456,6 +459,10 @@ fn FaderRow(
                     span { class: "n", "{row.name}" }
                     span { class: "db num", "{db_label(row.gain)}" }
                 }
+            }
+            button { class: "st-key fx", "data-touch": "effects", aria_label: "{row.name}: pan, sends and effects", onclick: move |_| within.set(Some(Inside::Strip(id))),
+                "FX"
+                if effects() > 0 { i { class: "num", "{effects}" } }
             }
             button { class: "st-key m", "data-touch": "mute", aria_label: "Mute {row.name}", aria_pressed: "{muted}",
                 onclick: { let row = row.clone(); move |_| asked(mute(&row, into.is_some())) },

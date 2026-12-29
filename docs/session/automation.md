@@ -1,0 +1,21 @@
+# Automation by hand
+
+Ride a fader while the song plays, see the ride, repair it where it lies.
+
+## Ride
+
+1. Press the mode button on a strip in the mixer or on a track's row in the arrangement, and pick **Touch**. With several tracks selected, all of them get it.
+2. Play, and move the fader. A pan, a send's level and the knobs of our effects are ridden the same way.
+3. Let go. In Touch the control glides back to its curve; in **Latch** it stays where it was let go of until the song stops.
+
+The ride's lane opens under its track with the first move and is drawn as it is written. If the lanes are hidden, only the ridden ones come out; the automation button in the toolbar shows all of them. A lane out of sight is scrolled to, and a bus left out of the arrangement comes into it. One ride is one undo.
+
+| Mode | What a move does while playing |
+|---|---|
+| Trim (no name on the button) | nothing is written; the fader moves the whole curve |
+| Read | nothing is written; the control goes back to its curve |
+| Touch | writes while held |
+| Latch | writes from the first move until the song stops |
+| Preview | is heard, and written only when it's punched in |
+| Write | writes from play to stop, moved or not |
+| Off | the curves don't play |

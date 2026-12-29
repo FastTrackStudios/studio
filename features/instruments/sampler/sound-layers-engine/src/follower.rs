@@ -7,7 +7,11 @@ use std::sync::{
 
 use sound_layers::{Instrument, Saved, Setting};
 
-use crate::{FileError, Loader, Setup, SoundLayers, SoundLayersController, SoundLayersProcessor, file, loader::Tell, plan};
+use crate::{
+    FileError, Loader, Setup, SoundLayers, SoundLayersController, SoundLayersProcessor, file,
+    loader::{Strike, Tell},
+    plan,
+};
 
 /// Who loads: a thread of its own while the song plays on, or whoever hands
 /// the text over (an export, which has all the time it needs).
@@ -86,6 +90,19 @@ impl Follower {
         }
         self.latency.store(latency, Ordering::Relaxed);
         true
+    }
+
+    /// Strike `key` by hand, `velocity` hard: with the sounds of the last
+    /// instrument taken, as soon as they're loaded. `sent` is called when
+    /// it is on its way to the player.
+    pub fn strike(&self, key: u8, velocity: u8, sent: Box<dyn FnOnce() + Send>) {
+        match &self.loads {
+            Loads::Beside(loader) => loader.strike(Strike { key, velocity, sent }),
+            Loads::Here { controller, .. } => {
+                controller.strike(key, velocity);
+                sent();
+            }
+        }
     }
 
     /// How many frames late the last instrument taken plays.

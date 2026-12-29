@@ -223,7 +223,7 @@ pub fn MixerPanel(
                 });
                 mixer_canvas::Strip {
                     guid: track.guid.clone(),
-                    key: hash_of(&values.static_key()),
+                    key: hash_of(&values.still_key()),
                     values,
                     step,
                 }
@@ -890,6 +890,7 @@ pub fn MixerPanel(
                     super::strip_list::AskList {
                         named: which.name(),
                         rows: rows_of(which, &project, strip, &selected, sends_to, inserts_host),
+                        finds: finds_of(which, &project, strip, &selected),
                         left,
                         top,
                         room: (view_w.get(), f64::from(strip_h)),
@@ -1050,6 +1051,27 @@ fn owner_of(id: StripId) -> effect_chains::Owner {
     }
 }
 
+/// What typing finds in list `which` of `strip`: where it could be sent, and
+/// where it could go.
+fn finds_of(which: hit::Menu, project: &ProjectState, strip: StripId, picked: &[track::TrackId]) -> Vec<Row<Ask>> {
+    use mixer_view_model::{output, sends};
+    let StripId::Track(track) = strip else { return Vec::new() };
+    let (to_send, to_go) = match which {
+        hit::Menu::Routing => (true, true),
+        hit::Menu::Sends => (true, false),
+        hit::Menu::Output => (false, true),
+        _ => return Vec::new(),
+    };
+    let mut rows = Vec::new();
+    if to_send {
+        rows.extend(sends::finds(project, track, picked));
+    }
+    if to_go {
+        rows.extend(output::finds(project, track, picked));
+    }
+    rows.into_iter().map(|row| row.map(&Ask::Edit)).collect()
+}
+
 /// The list button `which` of `strip` opens.
 fn rows_of(
     which: hit::Menu,
@@ -1088,6 +1110,12 @@ fn rows_of(
         }
         (hit::Menu::Group, StripId::Track(track)) => edits(groups::menu(project, track, picked)),
         (hit::Menu::Output, StripId::Track(track)) => edits(output::menu(project, track, picked)),
+        (hit::Menu::Routing, StripId::Track(track)) => {
+            let mut rows: Vec<_> = edits(output::routing(project, track, picked));
+            let sends = rows_of(hit::Menu::Sends, project, strip, picked, sends_to, host);
+            rows.push(Row::Sub("Sends and receives".into(), sends));
+            rows
+        }
         (hit::Menu::Automation, _) => {
             let mut rows = modes::automation_menu(project, strip, picked);
             if let (Some(host), StripId::Track(track)) = (host, strip) {
@@ -1208,9 +1236,8 @@ fn rows_of(
         }
         // The master goes to the outputs, and is in no group. The input's
         // list is its own (`input_menu`); icons' lands with #856.
-        (hit::Menu::Sends | hit::Menu::Group | hit::Menu::Output, StripId::Master(_)) | (hit::Menu::Input | hit::Menu::Icon, _) => {
-            Vec::new()
-        }
+        (hit::Menu::Sends | hit::Menu::Routing | hit::Menu::Group | hit::Menu::Output, StripId::Master(_))
+        | (hit::Menu::Input | hit::Menu::Icon, _) => Vec::new(),
     }
 }
 

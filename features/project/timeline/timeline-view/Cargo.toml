@@ -31,6 +31,8 @@ tool-host.workspace = true
 chart-reader.workspace = true
 # An envelope point held while it's dragged (its envelope's id).
 automation.workspace = true
+# Whose lane a ride is on.
+parameters.workspace = true
 curve.workspace = true
 timeline-view-model.workspace = true
 value-drag.workspace = true

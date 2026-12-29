@@ -52,6 +52,7 @@ pub mod benchrun;
 pub mod bounce_command;
 /// What Studio's browser shows: the selected track's rig, the Songs folder, recent sessions.
 pub mod browse;
+mod came_back;
 #[cfg(feature = "window")]
 mod closing;
 pub mod control;
@@ -84,6 +85,7 @@ mod insert_media;
 /// The Inspector: the selected track's rig or effects, in groups; a press focuses the browser.
 pub mod inspector;
 pub mod keys;
+mod kit;
 pub mod late_parts;
 /// The program: arguments, the engine, the windows ([`launch::main`]).
 pub mod launch;

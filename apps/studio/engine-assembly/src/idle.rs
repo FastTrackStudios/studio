@@ -27,6 +27,12 @@ impl Wake {
         self.monitoring.store(monitoring, Ordering::Relaxed);
         self.changed.store(true, Ordering::Release);
     }
+
+    /// Something is about to sound that the graph can't see coming: a key
+    /// struck by hand.
+    pub(crate) fn struck(&self) {
+        self.changed.store(true, Ordering::Release);
+    }
 }
 
 pub(crate) struct Idle {

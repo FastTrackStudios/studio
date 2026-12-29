@@ -1,6 +1,7 @@
 //! The arrangement to look at and move through: the lanes scrolled with a
 //! finger and zoomed with two, the sections along the top to jump to, the
-//! playhead followed until the finger moves it away. No editing.
+//! playhead followed until a finger moves it away. Nothing here edits, and
+//! only a finger that is put down and lifted where it was goes to a place.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -20,12 +21,20 @@ use track::TrackId;
 use transport::TransportAction;
 
 use crate::icon::{I, Icon};
+use crate::mix::colour_of;
 use crate::{NowBar, Touch, places, play};
 
 /// A lane's height, px.
 const LANE: f64 = 62.0;
 /// The ruler's: sections, and the bars and markers under them.
-const RULER: f64 = 64.0;
+const RULER: f64 = 84.0;
+/// Lanes that moved under a finger this short a while ago, ms, are only
+/// stopped by a press.
+const REST_MS: f64 = 200.0;
+/// A marker's name is this wide at least, px, however close the next is.
+const MARK: f64 = 30.0;
+/// And this wide at most.
+const NAME: f64 = 220.0;
 /// Px a second, from a long set's song across a phone to a beat a thumb wide.
 const ZOOM: (f64, f64) = (1.0, 400.0);
 /// A tick no closer to the next than this, px.
@@ -48,7 +57,16 @@ pub struct Lane {
     pub depth: u32,
     /// A group: whether it's shut.
     pub shut: Option<bool>,
+    /// A shut group's colour, under all that's drawn as it: the items' own
+    /// are their edges.
+    pub ground: Option<String>,
     pub blocks: Vec<Block>,
+}
+
+impl Lane {
+    fn ground_style(&self) -> String {
+        self.ground.as_ref().map_or_else(String::new, |ground| format!(" --g:{ground};"))
+    }
 }
 
 /// An item, as its lane draws it.
@@ -59,7 +77,32 @@ pub struct Block {
     pub colour: String,
     pub muted: bool,
     /// The recordings it stands for: its own, and those drawn as one with it.
-    pub waves: Vec<Wave>,
+    pub waves: Vec<Heard>,
+}
+
+/// A [`Wave`] shared by whoever draws it: each step of two fingers asks for
+/// all in sight anew, and compares them with those drawn.
+#[derive(Debug, Clone)]
+pub struct Heard(Rc<Wave>);
+
+impl From<Wave> for Heard {
+    fn from(wave: Wave) -> Heard {
+        Heard(Rc::new(wave))
+    }
+}
+
+impl std::ops::Deref for Heard {
+    type Target = Wave;
+
+    fn deref(&self) -> &Wave {
+        &self.0
+    }
+}
+
+impl PartialEq for Heard {
+    fn eq(&self, other: &Heard) -> bool {
+        Rc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
 }
 
 /// A recording as an item plays it.
@@ -165,9 +208,9 @@ pub fn lanes(project: &ProjectState, shut: &BTreeSet<TrackId>) -> Vec<Lane> {
             .map(move |item| Block {
                 start: item.position,
                 length: item.length,
-                colour: format!("#{:06x}", item.color.or(colour).unwrap_or(0x4d_6f94) & 0xff_ffff),
+                colour: colour_of(item.color.or(colour)),
                 muted: item.muted,
-                waves: Wave::of(item).into_iter().collect(),
+                waves: Wave::of(item).map(Heard::from).into_iter().collect(),
             })
             .collect::<Vec<_>>()
     };
@@ -182,11 +225,13 @@ pub fn lanes(project: &ProjectState, shut: &BTreeSet<TrackId>) -> Vec<Lane> {
             }
             continue;
         }
+        let is_shut = folders.contains(&track).then(|| shut.contains(&track));
         lanes.push(Lane {
             track,
             name: strip.name.clone(),
             depth: strip.depth,
-            shut: folders.contains(&track).then(|| shut.contains(&track)),
+            shut: is_shut,
+            ground: (is_shut == Some(true)).then(|| colour_of(strip.color)),
             blocks: here,
         });
     }
@@ -248,28 +293,99 @@ pub fn zoomed(zoom: f64, by: f64, least: f64) -> f64 {
     (zoom * by).clamp(least.max(ZOOM.0).min(ZOOM.1), ZOOM.1)
 }
 
-fn markers(project: &ProjectState) -> Vec<Marker> {
-    project.marks.markers().to_vec()
+/// Two fingers on the lanes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pinch {
+    /// How far apart they were put down, px, and the zoom then.
+    apart: f64,
+    zoom: f64,
+    /// The place between them, seconds: it stays between them.
+    seconds: f64,
+}
+
+impl Pinch {
+    /// `apart` px, `middle` px across a page scrolled to `left` at `zoom`.
+    pub fn begin(apart: f64, middle: f64, left: f64, zoom: f64) -> Pinch {
+        Pinch {
+            apart: apart.max(1.0),
+            zoom,
+            seconds: (left + middle) / zoom,
+        }
+    }
+
+    /// The zoom, and where the page is scrolled to, with them `apart` about
+    /// `middle` now.
+    pub fn to(self, apart: f64, middle: f64, least: f64) -> (f64, f64) {
+        let zoom = zoomed(self.zoom, apart.max(1.0) / self.apart, least);
+        (zoom, (self.seconds * zoom - middle).max(0.0))
+    }
+}
+
+/// Whether a press at `now` goes to the place under it: the lanes last moved
+/// at `moved`, ms, and one that stops them does nothing else.
+pub fn is_tap(now: f64, moved: f64) -> bool {
+    now - moved > REST_MS
+}
+
+/// The markers with `from` to `to` seconds in sight, and the room each has
+/// before the next, px.
+pub fn flags(project: &ProjectState, from: f64, to: f64, zoom: f64) -> Vec<(Marker, f64)> {
+    let mut all = project.marks.markers().to_vec();
+    all.sort_by(|a, b| a.at.total_cmp(&b.at));
+    let next: Vec<f64> = all.iter().skip(1).map(|mark| mark.at).chain([f64::INFINITY]).collect();
+    all.into_iter()
+        .zip(next)
+        .filter(|(mark, _)| (from..to).contains(&mark.at))
+        .map(|(mark, next)| {
+            let room = ((next - mark.at) * zoom - 2.0).clamp(MARK, NAME);
+            (mark, room)
+        })
+        .collect()
+}
+
+/// What of the page stands while another is looked at.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Kept {
+    zoom: Signal<Option<f64>>,
+    /// The groups shut, of the song they're of.
+    shut: Signal<Option<(usize, BTreeSet<TrackId>)>>,
+}
+
+pub fn use_kept() -> Kept {
+    Kept {
+        zoom: use_signal(|| None),
+        shut: use_signal(|| None),
+    }
 }
 
 #[component]
 pub fn ArrangePage(width: f64) -> Element {
     let touch = use_context::<Touch>();
     let place = use_context::<play::Place>();
+    let mut kept = use_context::<Kept>();
     let end = use_memo(move || touch.project.read().end().max(1.0));
     let least = use_memo(use_reactive!(|width| width / (end() * 1.02)));
-    let mut zoom = use_signal(|| zoomed(least.peek().max(8.0), 1.0, *least.peek()));
+    let mut zoom = use_signal(|| zoomed(kept.zoom.peek().unwrap_or(least.peek().max(8.0)), 1.0, *least.peek()));
     let mut left = use_signal(|| 0.0_f64);
-    let mut follow = use_signal(|| true);
-    let mut pinch = use_signal(|| None::<(f64, f64)>);
-    let mut page = use_signal(|| None::<Rc<MountedData>>);
-    let mut shut = use_signal(|| shut_at_first(&touch.project.peek()));
     let mut top = use_signal(|| 0.0_f64);
+    let mut follow = use_signal(|| true);
+    let mut pinch = use_signal(|| None::<Pinch>);
+    let mut page = use_signal(|| None::<Rc<MountedData>>);
+    // Where the lanes begin across the window, px.
+    let mut origin = use_signal(|| 0.0_f64);
+    // When a finger last moved the lanes, ms, and where the page itself did.
+    let mut moved = use_signal(|| f64::NEG_INFINITY);
+    let mut own = use_signal(|| 0.0_f64);
+    let mut shut = use_signal(|| {
+        let song = *touch.song.peek();
+        let kept = kept.shut.peek().clone().filter(|(of, _)| *of == song);
+        kept.map_or_else(|| shut_at_first(&touch.project.peek()), |(_, shut)| shut)
+    });
     let drawn = use_memo(move || lanes(&touch.project.read(), &shut.read()));
-    let marks = use_memo(move || markers(&touch.project.read()));
     // Scrolled by the page itself, not a finger.
-    let scroll = move |to: f64| {
+    let mut scroll = move |to: f64| {
         let to = to.max(0.0);
+        own.set(to);
         if let Some(page) = page.peek().clone() {
             let top = *top.peek();
             spawn(async move {
@@ -287,15 +403,44 @@ pub fn ArrangePage(width: f64) -> Element {
             }
         }
     });
-    // Zoomed about the middle of the page.
-    let mut set_zoom = move |by: f64| {
-        let was = *zoom.peek();
-        let next = zoomed(was, by, *least.peek());
-        let middle = (*left.peek() + width / 2.0) / was;
-        zoom.set(next);
-        let to = (middle * next - width / 2.0).max(0.0);
+    // Played: it's what is looked at.
+    use_effect(move || {
+        if (touch.playing)() {
+            follow.set(true);
+        }
+    });
+    // The page is as wide as its new zoom before it's scrolled there.
+    let mut wants = use_signal(|| None::<f64>);
+    use_effect(move || {
+        zoom.read();
+        let to = *wants.peek();
+        if let Some(to) = to {
+            wants.set(None);
+            scroll(to);
+        }
+    });
+    let mut show = move |(next, to): (f64, f64)| {
         left.set(to);
-        scroll(to);
+        if *zoom.peek() == next {
+            scroll(to);
+        } else {
+            wants.set(Some(to));
+            zoom.set(next);
+            kept.zoom.set(Some(next));
+        }
+    };
+    // Zoomed about `middle` px across the page.
+    let mut zoom_at = move |by: f64, middle: f64| {
+        follow.set(false);
+        let held = Pinch::begin(1.0, middle, *left.peek(), *zoom.peek());
+        show(held.to(by, middle, *least.peek()));
+    };
+    // A press goes to `seconds`, unless it only stopped the lanes.
+    let mut go = move |seconds: f64| {
+        if is_tap((touch.now_ms)(), *moved.peek()) {
+            follow.set(true);
+            touch.run.call(TransportAction::Seek { seconds }.into());
+        }
     };
     // Drawn half a page either side of what's in sight; told in half pages.
     let half = width / 2.0;
@@ -310,45 +455,70 @@ pub fn ArrangePage(width: f64) -> Element {
         let y = LANE * n as f64 - high();
         (-LANE..DEEP).contains(&y)
     };
-    if let Some(shapes) = touch.shapes {
-        shapes.version.read();
-    }
-    let tall = RULER + LANE * lanes.len() as f64 + 88.0;
+    let marks = flags(&touch.project.read(), from, to, z);
+    let whole = z <= least() * 1.001;
+    let tall = RULER + LANE * lanes.len() as f64 + 76.0;
     let across = (end() * z).max(width);
     rsx! {
         div {
             class: "st-arr",
             "data-touch-arrangement": "{lanes.len()}",
-            onmounted: move |event| page.set(Some(event.data())),
+            onmounted: move |event| {
+                let lanes = event.data();
+                page.set(Some(lanes.clone()));
+                spawn(async move {
+                    if let Ok(at) = lanes.get_client_rect().await {
+                        origin.set(at.origin.x);
+                    }
+                });
+            },
             onscroll: move |event| {
-                left.set(event.scroll_left());
+                let across = event.scroll_left();
+                let by_hand = (across - *own.peek()).abs() > 1.5 && across != *left.peek();
+                if by_hand && pinch.peek().is_none() && *follow.peek() {
+                    follow.set(false);
+                }
+                if by_hand || event.scroll_top() != *top.peek() {
+                    moved.set((touch.now_ms)());
+                }
+                left.set(across);
                 top.set(event.scroll_top());
             },
             ontouchmove: move |event: TouchEvent| {
                 let touches = event.touches();
-                let [a, b] = touches.as_slice() else {
-                    // One finger scrolls it away from the playhead.
-                    if *follow.peek() {
-                        follow.set(false);
-                    }
-                    return;
-                };
-                let apart = (a.client_coordinates() - b.client_coordinates()).length().max(1.0);
+                let [a, b] = touches.as_slice() else { return };
+                // The page's own zoom and scroll stand back.
+                event.prevent_default();
+                moved.set((touch.now_ms)());
+                let (a, b) = (a.client_coordinates(), b.client_coordinates());
+                let (apart, middle) = ((a - b).length(), (a.x + b.x) / 2.0 - *origin.peek());
                 let began = *pinch.peek();
                 match began {
-                    None => pinch.set(Some((apart, *zoom.peek()))),
-                    Some((began, was)) => {
-                        let by = was * apart / began / *zoom.peek();
-                        set_zoom(by);
+                    None => {
+                        follow.set(false);
+                        pinch.set(Some(Pinch::begin(apart, middle, *left.peek(), *zoom.peek())));
                     }
+                    Some(began) => show(began.to(apart, middle, *least.peek())),
                 }
             },
-            ontouchend: move |_| pinch.set(None),
+            ontouchend: move |event: TouchEvent| {
+                if pinch.peek().is_some() && event.touches().len() < 2 {
+                    moved.set((touch.now_ms)());
+                    pinch.set(None);
+                }
+            },
             ontouchcancel: move |_| pinch.set(None),
-            onwheel: move |_| follow.set(false),
+            onwheel: move |event| {
+                // A laptop's pinch is a wheel with Control.
+                if event.modifiers().ctrl() {
+                    event.prevent_default();
+                    let by = (-event.delta().strip_units().y / 200.0).exp();
+                    zoom_at(by, event.client_coordinates().x - *origin.peek());
+                }
+            },
             onclick: move |event| {
-                let seconds = (event.client_coordinates().x + *left.peek()) / *zoom.peek();
-                touch.run.call(TransportAction::Seek { seconds: seconds.min(*end.peek()).max(0.0) }.into());
+                let seconds = (event.client_coordinates().x - *origin.peek() + *left.peek()) / *zoom.peek();
+                go(seconds.min(*end.peek()).max(0.0));
             },
             div { class: "st-canvas", style: "width:{across}px; height:{tall}px;",
                 div { class: "st-ruler",
@@ -359,7 +529,10 @@ pub fn ArrangePage(width: f64) -> Element {
                             style: "--c:{section.colour}; left:{section.start * z}px; width:{(section.end - section.start) * z}px;",
                             onclick: move |event| {
                                 event.stop_propagation();
-                                play::jump(touch, &place.song.peek(), n);
+                                if is_tap((touch.now_ms)(), *moved.peek()) {
+                                    follow.set(true);
+                                    play::jump(touch, &place.song.peek(), n);
+                                }
                             },
                             "{section.name}"
                         }
@@ -367,22 +540,22 @@ pub fn ArrangePage(width: f64) -> Element {
                     for (bar, seconds) in ticks(&touch.project.read(), from, to, z) {
                         span { key: "t{bar}", class: "tick num", style: "left:{seconds * z}px;", "{bar}" }
                     }
-                    for mark in marks.read().iter().filter(|mark| mark.at < to && mark.at >= from).cloned() {
+                    for (mark, room) in marks {
                         button {
                             key: "m{mark.id.0}",
                             class: "mark",
                             "data-touch-marker": "{mark.name}",
-                            style: "--c:{places::colour(&mark)}; left:{mark.at * z}px;",
+                            style: "--c:{places::colour(&mark)}; left:{mark.at * z}px; max-width:{room}px;",
                             onclick: move |event| {
                                 event.stop_propagation();
-                                touch.run.call(TransportAction::Seek { seconds: mark.at }.into());
+                                go(mark.at);
                             },
                             "{mark.name}"
                         }
                     }
                 }
                 for (n, lane) in lanes.iter().enumerate() {
-                    div { key: "{lane.track.0}", class: "st-lane", "data-touch-lane": "{lane.name}", style: "top:{RULER + LANE * n as f64}px; height:{LANE}px;",
+                    div { key: "{lane.track.0}", class: "st-lane", "data-touch-lane": "{lane.name}", style: "top:{RULER + LANE * n as f64}px; height:{LANE}px;{lane.ground_style()}",
                         for (k, block) in in_sight(&lane.blocks, from, to, z).into_iter().enumerate() {
                             span {
                                 key: "{k}",
@@ -406,6 +579,7 @@ pub fn ArrangePage(width: f64) -> Element {
                                         if !shut.remove(&track) {
                                             shut.insert(track);
                                         }
+                                        kept.shut.set(Some((*touch.song.peek(), shut.clone())));
                                     }
                                 },
                                 span { class: if is_shut { "turn" } else { "turn open" }, Icon { name: I::Into, size: 18 } }
@@ -420,9 +594,26 @@ pub fn ArrangePage(width: f64) -> Element {
             }
         }
         div { class: "st-zoom",
-            button { "data-touch": "follow", aria_label: "Follow the playhead", aria_pressed: "{follow}", onclick: move |_| follow.toggle(), Icon { name: I::Follow, size: 22 } }
-            button { "data-touch": "zoom-out", aria_label: "Zoom out", onclick: move |_| set_zoom(1.0 / 1.6), Icon { name: I::Less, size: 22 } }
-            button { "data-touch": "zoom-in", aria_label: "Zoom in", onclick: move |_| set_zoom(1.6), Icon { name: I::More, size: 22 } }
+            if !follow() {
+                button { "data-touch": "follow", aria_label: "Go to the playhead and follow it", onclick: move |_| follow.set(true), Icon { name: I::Follow, size: 22 } }
+            }
+            // Two fingers do this; a mouse has none.
+            button { class: "mouse", "data-touch": "zoom-out", aria_label: "Zoom out", onclick: move |_| zoom_at(1.0 / 1.6, width / 2.0), Icon { name: I::Less, size: 22 } }
+            button { class: "mouse", "data-touch": "zoom-in", aria_label: "Zoom in", onclick: move |_| zoom_at(1.6, width / 2.0), Icon { name: I::More, size: 22 } }
+            button {
+                "data-touch": "whole",
+                aria_label: "The whole song",
+                aria_pressed: "{whole}",
+                onclick: move |_| {
+                    if whole {
+                        let at = *touch.playhead.peek() * 8.0 - width * 0.15;
+                        show((zoomed(8.0, 1.0, *least.peek()), at.max(0.0)));
+                    } else {
+                        show((*least.peek(), 0.0));
+                    }
+                },
+                Icon { name: I::Whole, size: 22 }
+            }
         }
         NowBar {}
     }
@@ -431,7 +622,7 @@ pub fn ArrangePage(width: f64) -> Element {
 /// What of `block` is in sight, `from` to `to` seconds, as its waveform.
 #[component]
 fn Waveform(block: Block, from: f64, to: f64, zoom: f64, shapes: Shapes) -> Element {
-    // Read here too: this one is drawn again when more is known.
+    // This alone is drawn again when more is known.
     shapes.version.read();
     let step = POINT / zoom;
     // The points stand still in the item as the page moves.

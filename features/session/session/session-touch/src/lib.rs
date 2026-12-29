@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 pub mod arrange;
+pub mod effect;
 pub mod far;
 pub mod icon;
 pub mod mix;
@@ -17,6 +18,8 @@ pub mod places;
 pub mod play;
 pub mod record;
 mod sheet;
+mod slide;
+pub mod strip;
 pub mod undo;
 
 use dioxus::prelude::*;
@@ -25,9 +28,11 @@ use project::ProjectState;
 use timeline_view_model::Edit;
 
 pub use arrange::Shapes;
-pub use far::Far;
+pub use effect::Effects;
+pub use far::{Closed, Far};
 use icon::{I, Icon};
 use sheet::{Sheets, Showing, Shows};
+use strip::{Inside, Within};
 
 const STYLE: &str = include_str!("../assets/touch.css");
 
@@ -73,8 +78,12 @@ pub struct Touch {
     pub recording: ReadSignal<bool>,
     /// The song is played on another computer: how the line there is.
     pub far: ReadSignal<Option<Far>>,
+    /// The song that computer closed, opened there again.
+    pub again: Callback<()>,
     /// What the recordings look like; none where nobody can say.
     pub shapes: Option<Shapes>,
+    /// What the effects are.
+    pub effects: Effects,
     /// The host's clock, milliseconds.
     pub now_ms: fn() -> f64,
 }
@@ -101,6 +110,10 @@ pub fn TouchSession(
     use_context_provider(|| Shows(shows));
     let bus = use_signal(|| None);
     use_context_provider(|| mix::Into(bus));
+    let mut within = use_signal(|| None);
+    use_context_provider(|| Within(within));
+    let kept = arrange::use_kept();
+    use_context_provider(|| kept);
     let down = far::use_gate();
     let place = play::use_place();
     use_context_provider(|| place);
@@ -110,10 +123,11 @@ pub fn TouchSession(
         was.set(page);
         choosing.set(false);
         shows.set(None);
+        within.set(None);
     }
     rsx! {
         style { {STYLE} }
-        div { class: "st", class: if wide { "wide" }, class: if down.cut() { "cut" }, "data-session-touch": "{page:?}",
+        div { class: "st", class: if wide { "wide" }, class: if down.cut() { "cut" }, class: if matches!(page, Page::Mixer | Page::Arrange) { "barred" }, "data-session-touch": "{page:?}",
             Head {}
             far::Cut { down }
             if choosing() {
@@ -125,7 +139,11 @@ pub fn TouchSession(
                 if let Some(under) = under.filter(|_| !down.cut()) { div { class: "st-under", {under} } }
                 match page {
                     Page::Play => rsx! { play::PlayPage { wide } },
-                    Page::Mixer => rsx! { mix::MixerPage { width, wide } },
+                    Page::Mixer => match within() {
+                        None => rsx! { mix::MixerPage { width, wide } },
+                        Some(Inside::Strip(id)) => rsx! { strip::StripPage { key: "{id:?}", id, width } },
+                        Some(Inside::Effect(strip, id)) => rsx! { effect::EffectPage { key: "{id.0}", strip, id, width } },
+                    },
                     Page::Arrange => rsx! { arrange::ArrangePage { width } },
                     Page::Record => rsx! { record::RecordPage {} },
                 }
@@ -153,6 +171,8 @@ fn Head() -> Element {
             button { class: "title", "data-touch": "songs", aria_expanded: "{choosing}", onclick: move |_| choosing.toggle(),
                 if let Some(far) = &*far { far::Mark { far: far.clone() } } else if of > 1 { span { class: "of num", "{n + 1}/{of}" } }
                 span { class: "name", "{title}" }
+                // What's behind it: the set's songs, and the line.
+                if of > 1 || far.is_some() { Icon { name: I::Down, size: 18 } }
             }
             if let Some(key) = key { span { class: "st-fact key", "data-touch-key": "", "{key}" } }
             span { class: "st-fact num", "data-touch-tempo": "", "{tempo}" }
