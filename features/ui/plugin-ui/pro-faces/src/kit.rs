@@ -461,47 +461,6 @@ pub fn grid(
     well
 }
 
-/// A strip on a control already recorded at `address` (one shown in its
-/// own units: a note value by its name).
-pub fn strip_again(
-    b: &mut Builder<'_>,
-    sheet: &Sheet,
-    parent: NodeId,
-    address: &str,
-    legend: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-) -> NodeId {
-    let address = sheet.address(address);
-    let mut root = draw::frame(legend, x, y, w, h);
-    root.fills = vec![draw::solid(WELL)];
-    root.corner_radii = CornerRadii::uniform(4.0);
-    let root = b.add(parent, draw::stroked(root, LINE, 1.0));
-    let text_y = (h - 11.0) / 2.0 - 2.0;
-    let split = if legend.is_empty() { 0.0 } else { 58.0_f64.min(w * 0.4) };
-    if !legend.is_empty() {
-        b.add(
-            root,
-            draw::text("legend", legend, 8.0, text_y, split - 8.0, 8.5, DIM, TextAlign::Left),
-        );
-    }
-    let value = b.add(
-        root,
-        draw::text("value", "", split, text_y, w - split - 8.0, 9.5, TEXT, TextAlign::Right),
-    );
-    let track = b.add(root, draw::frame("track", 4.0, h - 4.0, w - 8.0, 2.0));
-    let mut thumb = draw::rect("thumb", 0.0, 0.0, 14.0, 2.0, draw::solid(ACCENT));
-    thumb.corner_radii = CornerRadii::uniform(1.0);
-    let thumb = b.add(track, thumb);
-    let control = Control::new(ControlKind::Fader {
-        orientation: Orientation::Horizontal,
-    })
-    .bound(Binding::param(address))
-    .slot(SlotRole::Thumb, thumb.0)
-    .slot(SlotRole::Value, value.0);
-    b.controls.insert(root, control);
-    root
-}
-
 /// A vertical bar meter on stream `stream`, channel `channel`; `reduction`
 /// reads a gain-reduction stream, empty at no reduction.
 pub fn meter(
@@ -585,80 +544,6 @@ pub const NOTES: [&str; 21] = [
 
 /// The host's tempo as a view reads it (`effect_face::TEMPO`).
 pub const TEMPO: &str = "@bpm";
-
-/// Note-value parameter `id` (an index into [`NOTES`]) recorded as drawn
-/// at its own address, shown as the note it is.
-pub fn note(sheet: &mut Sheet, id: &str) {
-    let parameter = sheet
-        .parameters
-        .iter()
-        .find(|p| matches!(&p.id, ParameterId::Name(n) if n == id))
-        .unwrap_or_else(|| panic!("no parameter {id}"))
-        .clone();
-    let shown = Parameter {
-        default: parameter.default,
-        ..Parameter::choice(ParameterId::name(id), &parameter.name, &NOTES)
-    };
-    sheet.map(id, id, shown, "");
-}
-
-/// What one of a lit picture's inputs reads instead of the address frame
-/// gave it: a control of the Pro (in the units the picture wants), or a
-/// fixed value (the engine has no such value, or shows it in other units).
-pub enum Input {
-    At(String),
-    Fixed(f64),
-}
-
-/// The lit picture placed at `root` (frame's `viz.delay_taps`,
-/// `viz.reverb_space`, `viz.mod_lfo`), each of its inputs (by the
-/// provider's or the shader's name) read as `input` says; an input it
-/// names none for is left as it is.
-pub fn rebind(b: &mut Builder<'_>, root: NodeId, input: impl Fn(&str) -> Option<Input>) {
-    use frame::document::proto::ShaderInputSource;
-    use frame::surface::proto::{CurveInput, InputSource};
-    let curve = |inputs: &mut Vec<CurveInput>| {
-        for each in inputs.iter_mut() {
-            match input(&each.name) {
-                Some(Input::At(addr)) => {
-                    each.source = InputSource::Param {
-                        addr: frame::surface::proto::ParamAddr::new(addr),
-                    }
-                }
-                Some(Input::Fixed(value)) => each.source = InputSource::Const { value },
-                None => {}
-            }
-        }
-    };
-    let mut stack = vec![root];
-    while let Some(id) = stack.pop() {
-        if let Some(control) = b.controls.get_mut(&id)
-            && let ControlKind::Curve { inputs, .. } = &mut control.kind
-        {
-            curve(inputs);
-        }
-        if let Some(n) = b.scene.node_mut(id) {
-            if let Some(fx) = n.shader.as_mut() {
-                for each in &mut fx.inputs {
-                    match &mut each.source {
-                        ShaderInputSource::Curve { inputs, .. } => curve(inputs),
-                        ShaderInputSource::Param { .. } => match input(&each.name) {
-                            Some(Input::At(addr)) => {
-                                each.source = ShaderInputSource::Param {
-                                    addr: frame::surface::proto::ParamAddr::new(addr),
-                                }
-                            }
-                            Some(Input::Fixed(value)) => each.source = ShaderInputSource::Const { values: vec![value] },
-                            None => {}
-                        },
-                        _ => {}
-                    }
-                }
-            }
-            stack.extend(n.children.iter().copied());
-        }
-    }
-}
 
 /// The block's levels in and out (the chain's taps either side of it,
 /// streams `<ns>/in` and `<ns>/out`): two bars each, `tall`, from `(x, y)`.
