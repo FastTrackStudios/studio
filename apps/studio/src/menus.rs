@@ -238,6 +238,16 @@ pub fn use_menu_target(screen: &Screen) {
         CLOSE.with(|slot| *slot.borrow_mut() = Some(Rc::new(move || root.in_scope(ScopeId::ROOT, || crate::closing::request(&main)))));
         let run: Target = Rc::new(move |id: &str| {
             let screen = screen.clone();
+            // The key a menu shows comes here, not to the window (⌘A, ⌘X).
+            let by_key = screen.keys.borrow().keys_for(id).into_iter().find_map(accelerator).is_some();
+            if by_key
+                && screen
+                    .over
+                    .covers()
+                    .is_some_and(|covers| !crate::keys::passes(covers, &key_bindings::Context::Main, id))
+            {
+                return;
+            }
             runtime.in_scope(ScopeId::ROOT, || screen.from(crate::studio::Source::Menu, || screen.run_named(id)));
         });
         TARGET.with(|slot| *slot.borrow_mut() = Some(run));

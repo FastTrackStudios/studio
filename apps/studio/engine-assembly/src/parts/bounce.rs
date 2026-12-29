@@ -246,7 +246,7 @@ impl Engine {
                         }),
                         crossfade_ms: master.crossfade_ms,
                         entry: entry.id.0,
-                        title,
+                        title: setlist::song_name(&title),
                         artist: artist.unwrap_or_default(),
                         isrc: master.isrc.clone(),
                         gap_ms: master.gap_ms,

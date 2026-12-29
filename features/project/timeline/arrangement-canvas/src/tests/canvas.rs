@@ -294,6 +294,7 @@ fn a_heads_meter_is_two_bars_from_its_strips_levels() {
         values: Values::new(),
         key: 7,
         meter: Some(meter),
+        at_height: None,
     };
     lanes.rows.push(Row {
         top: 0.0,
@@ -453,6 +454,48 @@ fn a_rows_zoom_moved_since_the_lanes_were_laid_out_is_drawn_at_once() {
         as_laid - taller >= 9 * 9,
         "fewer rows on screen: {taller} placed, {as_laid} as laid out"
     );
+}
+
+/// What stands by a head's height (an icon, a number) is asked for at the
+/// height the rows' zoom draws it at, not the one it was laid out at.
+#[test]
+fn a_zoomed_head_is_drawn_with_its_values_at_that_height() {
+    let mut lanes = Lanes::empty(Pages::fts());
+    lanes.panel = 280.0;
+    let asked: std::sync::Arc<std::sync::Mutex<Vec<f64>>> = std::sync::Arc::default();
+    let heights = asked.clone();
+    let head = crate::Head {
+        strip: None,
+        page: "tcp.row",
+        values: Values::new().text("track.name", "Kick"),
+        key: 7,
+        meter: None,
+        at_height: Some(std::sync::Arc::new(move |values, height| {
+            heights.lock().unwrap().push(height);
+            values.num("row.icon_y", height / 2.0)
+        })),
+    };
+    assert_eq!(head.values_at(90.0).num_of("row.icon_y"), Some(45.0));
+    lanes.rows.push(Row {
+        top: 0.0,
+        height: 71.0,
+        page: "lane.track",
+        values: Values::new(),
+        key: 1,
+        fill: None,
+        head: Some(head),
+        layers: Vec::new(),
+        follow: None,
+        scales: true,
+    });
+    asked.lock().unwrap().clear();
+    let mut painter = Painter::new();
+    let twice = Camera {
+        rows: 2.0,
+        ..camera(0.0, 100.0)
+    };
+    painter.paint(&lanes, &twice, None, 1.0, &mut anyrender::Scene::new());
+    assert!(asked.lock().unwrap().contains(&140.0), "70 px, twice as tall: {asked:?}");
 }
 
 /// A wave that counts what it's asked for: every column at half loudness,
@@ -788,6 +831,7 @@ fn the_panel_and_the_lanes_paint_apart() {
             values: Values::new().text("track.name", "Kick"),
             key,
             meter: None,
+            at_height: None,
         })
     };
     for n in 0..3u64 {
