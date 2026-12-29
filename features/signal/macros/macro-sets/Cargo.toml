@@ -25,3 +25,4 @@ track.workspace = true
 
 [dev-dependencies]
 item.workspace = true
+routing.workspace = true

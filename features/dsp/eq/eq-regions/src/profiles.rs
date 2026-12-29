@@ -15,6 +15,7 @@ const FACTORY: [(&str, &str); 18] = [
     ("snare", include_str!("../profiles/snare.styx")),
     ("toms", include_str!("../profiles/toms.styx")),
     ("cymbals", include_str!("../profiles/cymbals.styx")),
+    ("rooms", include_str!("../profiles/rooms.styx")),
     ("bass", include_str!("../profiles/bass.styx")),
     ("acoustic-guitar", include_str!("../profiles/acoustic-guitar.styx")),
     ("electric-guitar", include_str!("../profiles/electric-guitar.styx")),

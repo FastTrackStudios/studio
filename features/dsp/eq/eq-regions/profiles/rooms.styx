@@ -1,0 +1,9 @@
+// The room round a drum kit.
+name Rooms
+tracks (room "drum room")
+regions (
+    {name Weight, low 60, high 150, usual boost}
+    {name Mud, low 200, high 600, usual cut}
+    {name Harsh, low 2500, high 5000, usual cut}
+    {name Air, low 6000, high 12000, usual boost}
+)

@@ -36,7 +36,12 @@ fn turned_to_where_it_stands_it_writes_what_was_there() {
             assert!(before.keys().all(|key| after.contains_key(key)));
             for (key, now) in after {
                 let was = before.get(&key).copied().or_else(|| default(&key));
-                assert_eq!(was.map(f64::to_bits), Some(now.to_bits()), "{set}, {}: {key} {was:?} {now}", cell.knob.name);
+                assert_eq!(
+                    was.map(f64::to_bits),
+                    Some(now.to_bits()),
+                    "{set}, {}: {key} {was:?} {now}",
+                    cell.knob.name
+                );
             }
         }
     }
@@ -47,18 +52,13 @@ fn turned_up_and_back_every_value_is_what_it_was_to_the_last_bit() {
     let sets = Sets::factory();
     for (set, song) in busy_with_each(&sets) {
         for cell in &song.page(&sets, "Kick").cells {
-            let place = cell.knob.value.get();
+            let (name, place) = (&cell.knob.name, cell.knob.value.get());
             // (Beside one that only stood there: an effect may have come in.)
             let stood = song.turned("Kick", cell, place);
             for to in [0.0, 1.0] {
-                let there = song.turned("Kick", cell, to);
-                let page = there.page(&sets, "Kick");
-                let stored: Vec<&Cell> = page.cells.iter().filter(|cell| cell.is_stored).collect();
-                assert_eq!(stored.len(), 1, "{set}, {}", cell.knob.name);
-                assert_eq!(stored[0].knob.value.get(), to);
-                let back = there.turned("Kick", stored[0], place);
+                let back = song.turned("Kick", cell, to).moved_to("Kick", name, place);
                 let changed = differences(&stood, &back, 0.0);
-                assert!(changed.is_empty(), "{set}, {} to {to}: {changed:?}", cell.knob.name);
+                assert!(changed.is_empty(), "{set}, {name} to {to}: {changed:?}");
             }
         }
     }
@@ -71,17 +71,23 @@ fn macros_can_be_turned_in_any_order() {
     let sets = Sets::factory();
     let mut wrong = Vec::new();
     for (set, song) in busy_with_each(&sets) {
-        let all: Vec<String> = origins(&song.page(&sets, "Kick")).into_iter().map(str::to_owned).collect();
-        let with_each = |song: &Song, to: &dyn Fn(&Cell) -> f64| {
-            all.iter().fold(song.clone(), |song, origin| {
-                let page = song.page(&sets, "Kick");
-                let cell = page.cells.iter().find(|cell| cell.knob.origin == *origin);
-                cell.map_or_else(|| song.clone(), |cell| song.turned("Kick", cell, to(cell)))
-            })
-        };
-        let stood = with_each(&song, &|cell| cell.knob.value.get());
-        let up = with_each(&song, &|_| 1.0);
-        let back = with_each(&up, &|cell| cell.knob.rest().get());
+        // Beside a song in which each only stood where it was.
+        let (mut stood, mut up) = (song.clone(), song.clone());
+        let mut places = Vec::new();
+        for origin in origins(&song.page(&sets, "Kick")) {
+            let [still, turned] = [&stood, &up].map(|song| {
+                let mut cells = song.page(&sets, "Kick").cells.into_iter();
+                cells.find(|cell| cell.knob.origin == origin)
+            });
+            let (Some(still), Some(turned)) = (still, turned) else {
+                wrong.push(format!("{set}: {origin} is gone from the page"));
+                continue;
+            };
+            stood = stood.turned("Kick", &still, still.knob.value.get());
+            places.push((turned.knob.name.clone(), turned.knob.rest().get()));
+            up = up.turned("Kick", &turned, 1.0);
+        }
+        let back = places.iter().fold(up, |song, (name, place)| song.moved_to("Kick", name, *place));
         let changed = differences(&stood, &back, 1e-6);
         wrong.extend((!changed.is_empty()).then(|| format!("{set}: {changed:?}")));
     }
@@ -137,7 +143,9 @@ fn the_knob_stands_where_the_first_value_lies() {
 #[test]
 fn what_else_it_moves_goes_the_same_way() {
     let sets = sets();
-    let song = song().track("Kick").effect("comp", &[("threshold", -20.0), ("attack", 10.0), ("makeup", 2.0)]);
+    let song = song()
+        .track("Kick")
+        .effect("comp", &[("threshold", -20.0), ("attack", 10.0), ("makeup", 2.0)]);
     let punch = song.cell(&sets, "Kick", "Punch");
     let up = song.turned("Kick", &punch, 1.0);
     let down = song.turned("Kick", &punch, 0.0);
@@ -154,7 +162,7 @@ fn what_else_it_moves_goes_the_same_way() {
 fn one_with_a_place_of_its_own_stands_there() {
     let mut sets = sets();
     let mut held = sets.recipe("punch").expect("there").clone();
-    ("held".clone_into(&mut held.id), "Held".clone_into(&mut held.name));
+    (held.id, held.name) = ("held".to_owned(), "Held".to_owned());
     held.rest = Some(0.5);
     held.moves.truncate(1);
     held.moves[0].off = None;

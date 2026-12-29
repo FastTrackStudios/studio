@@ -53,11 +53,13 @@ pub(crate) fn MacrosPage(id: StripId, width: f64, name: Option<String>, side: Si
         let effect = Shown::of(&project, block, touch.effects.parameters)?;
         picture_of(touch, effect, block, band.map(|band| band as usize), room())
     });
+    let title = use_callback(|block: signal::Block| mixer_view_model::inserts::block_name(&block));
     use_context_provider(|| Host {
         project: touch.project,
         run,
         held: touch.held,
         picture: Some(picture),
+        title,
         works: None,
         on_type: None,
     });

@@ -47,7 +47,7 @@ fn kick() -> Profile {
 #[test]
 fn every_profile_reads_and_every_region_has_one_word() {
     let all = Profiles::factory();
-    assert_eq!(all.iter().len(), 18);
+    assert_eq!(all.iter().len(), 19);
     for profile in all.iter() {
         assert!(!profile.regions.is_empty(), "{}", profile.id);
         assert_eq!(profile.tracks.is_empty(), profile.id == GENERAL, "{}", profile.id);
@@ -118,7 +118,7 @@ fn a_track_that_says_nothing_gets_its_folders_profile() {
     assert_eq!(of(&["Top", "Sum", "Snare", "Drums"]), "snare");
     assert_eq!(of(&["Rhythm", "Electric GTR"]), "electric-guitar");
     assert_eq!(of(&["Kick", "Bass"]), "kick", "its own name first");
-    assert_eq!(of(&["Room", "Drums"]), GENERAL);
+    assert_eq!(of(&["Room", "Drums"]), "rooms");
 }
 
 #[test]
@@ -151,7 +151,7 @@ fn a_persons_own_file_adds_a_profile_or_takes_ones_place() {
     )
     .expect("it reads");
     assert_eq!(all.choose(None, ["Kick"]).regions.len(), 1);
-    assert_eq!(all.iter().len(), 19);
+    assert_eq!(all.iter().len(), 20);
 }
 
 #[test]

@@ -14,11 +14,11 @@
 //!   only hands it the events. It hears them over itself; a page that hears
 //!   its whole window's (Signal's drag bus) goes on telling it from there
 //!   ([`Follow`]).
-//! - **Its colours are the page's**, from `--cell-ink`, `--cell-ink-2`,
-//!   `--cell-ink-3`, `--cell-ground`, `--cell-ground-held`,
-//!   `--cell-ground-open`, `--cell-tick`, `--cell-meter-open` and
-//!   `--cell-meter-shut`, set on [`MacroCells`] or above it; Signal's where
-//!   they aren't. The font is what's around it.
+//! - **How a cell looks is all in `cell`**: its name, what it reads, and a
+//!   slim line for how far it is turned. Its colours are the page's, from
+//!   `--cell-ink`, `--cell-ink-2`, `--cell-ink-3`, `--cell-line`,
+//!   `--cell-middle`, `--cell-meter-open` and `--cell-meter-shut`, set on
+//!   [`MacroCells`] or above it. The font is what's around it.
 
 #![forbid(unsafe_code)]
 

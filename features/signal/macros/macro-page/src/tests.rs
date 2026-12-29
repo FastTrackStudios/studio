@@ -76,6 +76,7 @@ fn Window() -> Element {
         run,
         held,
         picture: None,
+        title: Callback::new(|block: signal::Block| block.name),
         works: None,
         on_type: None,
     });

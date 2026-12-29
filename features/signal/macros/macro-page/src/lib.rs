@@ -17,6 +17,7 @@ use dioxus::prelude::*;
 use effect_chains::{BlockId, Owner};
 use macro_sets::{Cell, Page, Place, Sets};
 use project::{ProjectAction, ProjectState};
+use signal::Block;
 
 pub use self::all::{AllMacros, phase_name};
 use self::hand::drawn;
@@ -36,10 +37,25 @@ pub struct Host {
     /// The live picture of an effect, to play with a finger (of an EQ: about
     /// this band, from 1). `None` where there are no pictures.
     pub picture: Option<Callback<(BlockId, Option<u32>), Option<Element>>>,
+    /// What an effect is called.
+    pub title: Callback<Block, String>,
     /// How hard an effect works now, 0 to 1. `None` where nobody can say.
     pub works: Option<Callback<BlockId, f64>>,
     /// To type a macro's value at a place: its name, and where.
     pub on_type: Option<EventHandler<(String, f64, f64)>>,
+}
+
+impl Host {
+    /// What the effect is called whose picture `cell` has; before it is there
+    /// too.
+    fn effect_of(self, cell: &Cell) -> Option<String> {
+        if let Some(added) = &cell.adds {
+            return Some(self.title.call(added.block.clone()));
+        }
+        let project = self.project.read();
+        let (_, _, block) = project.effects.block(cell.shown?.block.0)?;
+        Some(self.title.call(block.clone()))
+    }
 }
 
 /// The sets, read once for a window.
@@ -117,12 +133,26 @@ fn Slot(owner: Owner, cell: Option<Cell>, width: f64, #[props(default)] is_large
                     let knob = drawn(owner, &cell, false, 0.0);
                     rsx! {
                         div { class: "mp-plain",
-                            b { style: "color:color-mix(in oklab, {knob.colour} 78%, white)", "{name}" }
+                            b { "{name}" }
                             span { "{knob.reading(knob.value)}" }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/// A macro's name and its effect's, over what is about it (`is_large`: as the
+/// page's title).
+#[component]
+fn Caption(cell: Cell, #[props(default)] is_large: bool) -> Element {
+    let host = use_context::<Host>();
+    let effect = host.effect_of(&cell);
+    rsx! {
+        div { class: if is_large { "mp-title" } else { "mp-line" },
+            b { "{cell.knob.name}" }
+            if let Some(effect) = effect { span { "{effect}" } }
         }
     }
 }

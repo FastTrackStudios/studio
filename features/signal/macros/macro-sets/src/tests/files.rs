@@ -89,7 +89,8 @@ fn a_persons_own_file_adds_a_set_or_takes_ones_place() {
     assert_eq!(sets.iter().len(), count + 1);
     let named = |sets: &Sets, name: &str| sets.choose(None, false, [name]).id.clone();
     assert_eq!(named(&sets, "tambourine L"), "tambourine");
-    sets.add("kick", "name \"My kick\"\nprofiles (kick)\nmacros (drive)").expect("it reads");
+    sets.add("kick", "name \"My kick\"\nprofiles (kick)\nmacros (drive)")
+        .expect("it reads");
     assert_eq!(sets.iter().len(), count + 1);
     assert_eq!(sets.find("kick").expect("there").name, "My kick");
     assert_eq!(names(&song().track("Kick").page(&sets, "Kick")), ["Drive"]);

@@ -107,7 +107,9 @@ impl Song {
 
     /// The strip of the track named last, set.
     fn mixed(mut self, action: impl FnOnce(StripId) -> MixerAction) -> Self {
-        let Owner::Track(track) = self.at else { panic!("a track is named first") };
+        let Owner::Track(track) = self.at else {
+            panic!("a track is named first")
+        };
         self.apply(&[action(track.into()).into()]);
         self
     }
@@ -147,6 +149,17 @@ impl Song {
     fn turned(&self, track: &str, cell: &Cell, to: f64) -> Self {
         let mut song = self.clone();
         song.apply(&cell.turned(&self.project, self.owner(track), Normalized::new(to)));
+        song
+    }
+
+    /// This song with the macro called `name`, which `track` has, at `to`.
+    fn moved_to(&self, track: &str, name: &str, to: f64) -> Self {
+        let mut song = self.clone();
+        let action = ChainAction::SetMacro {
+            name: name.to_owned(),
+            value: Normalized::new(to),
+        };
+        song.does(song.owner(track), action);
         song
     }
 
@@ -221,7 +234,9 @@ fn differences(one: &Song, other: &Song, by: f64) -> Vec<String> {
     };
     let keys: BTreeSet<&String> = one.keys().chain(other.keys()).collect();
     let differ = keys.into_iter().filter(|key| !is_same(key));
-    differ.map(|key| format!("{key}: {:?} and {:?}", one.get(key), other.get(key))).collect()
+    differ
+        .map(|key| format!("{key}: {:?} and {:?}", one.get(key), other.get(key)))
+        .collect()
 }
 
 fn names(page: &Page) -> Vec<&str> {

@@ -219,7 +219,7 @@ pub fn PhoneMacros() -> Element {
                     }
                 }
                 for knob in knobs {
-                    div { key: "{knob.name}", style: "min-height: 0; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column;",
+                    div { key: "{knob.name}", style: "min-height: 0; display: flex; flex-direction: column;",
                         MacroCell { knob, tall: true }
                     }
                 }
@@ -237,13 +237,13 @@ pub fn TouchMacroBar() -> Element {
         div {
             style: "position: relative;",
             RigCells {
-                style: "display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 1px; background: #000;",
+                style: "display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); row-gap: 1px; background: {SHEET_2};",
                 for knob in knobs {
                     MacroCell { key: "{knob.name}", knob }
                 }
                 // An empty slot: the bar's ground, as the old panel padded a row.
                 for n in 0..pad {
-                    span { key: "pad{n}", style: "height: 44px; background: {SHEET_2};" }
+                    span { key: "pad{n}", style: "height: 44px;" }
                 }
             }
         }

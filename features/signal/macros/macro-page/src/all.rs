@@ -7,7 +7,7 @@ use macro_sets::{Cell, Page};
 use signal::Phase;
 
 use crate::hand::{Ground, drawn, use_hand};
-use crate::{Host, Slot, use_page};
+use crate::{Caption, Host, Slot, use_page};
 
 /// The most cells beside each other.
 const ACROSS: usize = 4;
@@ -19,7 +19,7 @@ pub fn phase_name(phase: Option<Phase>) -> &'static str {
         Some(Phase::Rescue) => "Rescue",
         Some(Phase::Tone) => "Tone",
         Some(Phase::Polish) => "Polish",
-        Some(Phase::Relational) => "Relation",
+        Some(Phase::Relational) => "Relational",
         Some(Phase::Depth) => "Depth",
         Some(Phase::Creative) => "Creative",
         None => "Other",
@@ -54,21 +54,24 @@ pub fn AllMacros(owner: Owner, width: f64, on_macro: EventHandler<String>) -> El
     let of_picture = name.clone();
     rsx! {
         Ground { set: shown.set.clone(), width, follow,
-            Slot { owner, cell: pictured, width, on_press: move |()| on_macro.call(of_picture.clone()) }
-            MacroCells {
-                class: "mp-all",
-                scrolls: true,
-                on_turn: move |(id, turn): (String, macro_cells::Turn)| {
-                    let name = hand.name_of(&id);
-                    if name.is_some() && *last.peek() != name {
-                        last.set(name);
-                    }
-                    hand.turn(&id, turn);
-                },
-                on_tap: move |id: String| if let Some(name) = hand.name_of(&id) { on_macro.call(name) },
-                on_type: host.on_type,
-                on_follow: move |press| follow.set(Some(press)),
-                Phases { owner, page: shown, pictured: name }
+            Slot { owner, cell: pictured.clone(), width, on_press: move |()| on_macro.call(of_picture.clone()) }
+            div { class: "mp-side",
+                if let Some(cell) = pictured { Caption { cell } }
+                MacroCells {
+                    class: "mp-all",
+                    scrolls: true,
+                    on_turn: move |(id, turn): (String, macro_cells::Turn)| {
+                        let name = hand.name_of(&id);
+                        if name.is_some() && *last.peek() != name {
+                            last.set(name);
+                        }
+                        hand.turn(&id, turn);
+                    },
+                    on_tap: move |id: String| if let Some(name) = hand.name_of(&id) { on_macro.call(name) },
+                    on_type: host.on_type,
+                    on_follow: move |press| follow.set(Some(press)),
+                    Phases { owner, page: shown, pictured: name }
+                }
             }
         }
     }

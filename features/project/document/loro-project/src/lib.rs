@@ -3750,6 +3750,14 @@ fn edited_chains<'c>(chains: &'c effect_chains::EffectChains, other: &effect_cha
     chains.chains().iter().filter(edited).collect()
 }
 
+/// Whether a chain came or went between two sets of [`chain_records`], or has
+/// other layers or modules: all that says where a block is. A macro turned
+/// doesn't.
+fn are_regrouped(before: &BTreeMap<String, Fields>, after: &BTreeMap<String, Fields>) -> bool {
+    let same = |(was, is): (&Fields, &Fields)| was.get("lanes") == is.get("lanes");
+    !before.keys().eq(after.keys()) || !before.values().zip(after.values()).all(same)
+}
+
 /// Store the difference between two sets of chains.
 pub fn write_effect_chains(doc: &LoroDoc, before: &effect_chains::EffectChains, after: &effect_chains::EffectChains) -> LoroResult<()> {
     if before == after {
@@ -3761,11 +3769,12 @@ pub fn write_effect_chains(doc: &LoroDoc, before: &effect_chains::EffectChains, 
     let (chains, chains_after) = (chain_records(&was), chain_records(&is));
     write_records(&doc.get_map(SIGNAL_CHAINS), &chains, &chains_after)?;
     let blocks = doc.get_map(SIGNAL_BLOCKS);
-    if chains != chains_after {
+    let is_regrouped = are_regrouped(&chains, &chains_after);
+    if is_regrouped {
         (was, is) = (before.chains().iter().collect(), after.chains().iter().collect());
     }
     let mut had = block_records(&was);
-    if chains != chains_after {
+    if is_regrouped {
         // A block read out of a layer or a module that's gone still names it
         // in the document: written as it's read, or one made by that name now
         // would have it in every copy but this one.

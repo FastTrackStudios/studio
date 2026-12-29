@@ -6,9 +6,9 @@ use effect_chains::{BlockId, Owner};
 use macro_cells::{Follow, Knob, MacroCell, MacroCells, Reads, Turn, colour};
 use macro_sets::{Cell, Detail, LOW_CUT, Page, REGION};
 
-use crate::all::{Rows, phase_name};
+use crate::all::Rows;
 use crate::hand::{Ground, use_hand};
-use crate::{Host, Slot, use_page, use_sets};
+use crate::{Caption, Host, Slot, use_page, use_sets};
 
 /// The macros shown beside `cell`: of an EQ its regions, else its phase's.
 pub(crate) fn beside(page: &Page, cell: &Cell) -> Vec<Cell> {
@@ -43,7 +43,6 @@ fn drawn(detail: &Detail, colour: &str) -> Knob {
         }),
         says: Some(detail.text()),
         sweep: detail.swept_at().map(|[from, to]| (from, to)),
-        quiet: true,
         ..Knob::default()
     }
 }
@@ -68,8 +67,7 @@ pub fn OneMacro(owner: Owner, name: String, width: f64, on_macro: EventHandler<S
         };
     };
     let sisters = beside(&shown, &cell);
-    let ink = colour(&cell.knob.family);
-    let effect = cell.shown.map(|shown| shown.block);
+    let effect = cell.shown.map(|shown| shown.block).zip(host.effect_of(&cell));
     rsx! {
         Ground { set: shown.set.clone(), width, close: name.clone(), follow,
             Slot { owner, cell: cell.clone(), width, is_large: true }
@@ -83,17 +81,14 @@ pub fn OneMacro(owner: Owner, name: String, width: f64, on_macro: EventHandler<S
                     on_follow: move |press| follow.set(Some(press)),
                     Rows { owner, cells: sisters, pictured: name.clone() }
                 }
-                div { class: "mp-title",
-                    b { style: "color:color-mix(in oklab, {ink} 78%, white)", "{name}" }
-                    span { {phase_name(cell.phase)} }
-                }
+                Caption { cell: cell.clone(), is_large: true }
                 if cell.adds.is_some() {
                     p { class: "mp-none", "Turn it up: its effect goes in with the first turn." }
                 } else {
                     Details { owner, cell: cell.clone(), follow }
                 }
-                if let Some(effect) = effect {
-                    button { class: "mp-open", "data-macro-effect": "{effect.0}", onclick: move |_| on_effect.call(effect), "Whole effect" }
+                if let Some((effect, title)) = effect {
+                    button { class: "mp-open", "data-macro-effect": "{effect.0}", onclick: move |_| on_effect.call(effect), "Open {title}" }
                 }
             }
         }

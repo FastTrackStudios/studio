@@ -64,14 +64,12 @@ pub struct Knob {
     pub meter: Option<(f64, f64)>,
     /// There is more behind it: the small arrow.
     pub more: bool,
-    /// That is open: a line in its colour along the foot.
+    /// It is the one that is open, or whose picture is shown: its name is as
+    /// bright as its value.
     pub open: bool,
     /// The stretch a macro takes it through, 0 to 1 at either end, where it
-    /// is a control of an effect: a line along the foot.
+    /// is a control of an effect: marked on its line.
     pub sweep: Option<(f64, f64)>,
-    /// Beside macros, not one: its name in ink, not its colour, and not in
-    /// capitals.
-    pub quiet: bool,
 }
 
 /// What of a cell is filled, 0 to 1 across.
@@ -116,7 +114,12 @@ impl Knob {
         held.unwrap_or(self.value).clamp(0.0, 1.0)
     }
 
-    /// Whether it does nothing at `at`: it reads faint, with no tick of its own.
+    /// Whether it says "off" at `at`: there is no tick then.
+    pub(crate) fn reads_off(&self, at: f64) -> bool {
+        matches!(self.reads, Reads::Level | Reads::Wet) && self.is_idle(at)
+    }
+
+    /// Whether it does nothing at `at`: it reads faint.
     pub(crate) fn is_idle(&self, at: f64) -> bool {
         self.count(at) == 0
     }
