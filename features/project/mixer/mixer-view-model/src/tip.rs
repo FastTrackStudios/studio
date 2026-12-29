@@ -77,6 +77,21 @@ pub fn tip(control: Control, strip: &Strip) -> Option<String> {
     }
 }
 
+/// The words for `control` of a track's row in the arrangement, by the name
+/// its page has for it.
+#[must_use]
+pub fn row_tip(control: &str, strip: &Strip) -> Option<String> {
+    match control {
+        "volume" => Some(format!("Volume: {} dB", shown(Entry::Volume, strip))),
+        "envelopes" => tip(Control::Automation, strip),
+        "folder-art" => tip(Control::Folder, strip),
+        "hits" => Some("Find the hits of what's inside".to_owned()),
+        "best-comp" => Some("Comp the takes as proposed".to_owned()),
+        "lanes" => Some("Show or hide its take lanes".to_owned()),
+        control => tip(Control::named(control)?, strip),
+    }
+}
+
 /// Where the strip goes, and how many sends and receives it has.
 fn routing(strip: &Strip) -> String {
     let some = |count: u32, one: &str, more: &str| match count {
@@ -171,6 +186,23 @@ mod tests {
         assert_eq!(says(Control::Trim, &strip), "Gain before the effects: -3.0 dB");
         assert_eq!(says(Control::Phase, &strip), "Polarity: flipped");
         assert_eq!(says(Control::Notes, &strip), "Notes: Second mic…");
+    }
+
+    /// A row's page has names of its own for a few of them; its knobs say
+    /// where they stand, as on the strip.
+    #[test]
+    fn a_rows_controls_say_what_they_are_as_the_strips_do() {
+        let mut strip = Strip::new(TrackId(1), 0, "Kick");
+        strip.volume = 0.5;
+        strip.muted = true;
+        let says = |control: &str| row_tip(control, &strip).unwrap_or_else(|| panic!("@{control} says nothing"));
+        assert_eq!(says("volume"), "Volume: -6.0 dB");
+        assert_eq!(says("mute"), "Unmute");
+        assert_eq!(says("envelopes"), "Automation: Trim/Read");
+        for control in ["pan", "routing", "fx", "solo", "arm", "phase", "hits", "best-comp", "lanes"] {
+            assert!(!says(control).is_empty());
+        }
+        assert_eq!((row_tip("number", &strip), row_tip("name", &strip)), (None, None));
     }
 
     #[test]
