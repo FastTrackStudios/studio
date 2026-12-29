@@ -61,6 +61,53 @@ fn mixing_over(song: ProjectState, size: (u32, u32)) -> (Room, Rc<RefCell<Studio
     (room, cody, window, screen)
 }
 
+/// A song whose tracks are all in one folder (a mix under its output
+/// headroom) opens on the families in it, each one strip and one row. That
+/// folder shut, the mixer had one strip and the arrangement one row.
+#[test]
+fn a_song_all_in_one_folder_opens_on_the_families_in_it() {
+    let (headroom, drums, kick, vocals, lead) = (TrackId(1), TrackId(2), TrackId(3), TrackId(4), TrackId(5));
+    let within = |parent, id, name: &str| Track {
+        parent: Some(parent),
+        ..Track::new(id, name)
+    };
+    let song = ProjectState::from_parts(
+        [
+            Track::new(headroom, "Headroom"),
+            within(headroom, drums, "Drums"),
+            within(drums, kick, "Kick"),
+            within(headroom, vocals, "Vocals"),
+            within(vocals, lead, "Lead"),
+        ],
+        [],
+    );
+    let engine = engine();
+    engine.project.execute_all(song.building_actions()).expect("the song builds");
+    let mut room = Room::new(engine, 0);
+    let person = room.join(1, "Mixing");
+    room.pump();
+    let (mut window, screen) = drawn((1600, 1100), person.clone(), "Mix");
+    settle(&mut window, 50.0);
+    picture(&mut window, "one-folder.png");
+    let strips: Vec<&str> = ["Headroom", "Drums", "Kick", "Vocals", "Lead"]
+        .into_iter()
+        .filter(|name| {
+            let at = Target::parse(&format!("mixer.name[track={name}]")).expect("a target");
+            window
+                .in_runtime(|| crate::control::point_in(&screen, PointerInput::Place { at }))
+                .is_ok()
+        })
+        .collect();
+    assert_eq!(strips, ["Headroom", "Drums", "Vocals"], "the families, each shut");
+    let studio = person.borrow();
+    let view = &studio.timeline().view;
+    assert_eq!(
+        [headroom, drums, vocals].map(|track| view.is_folded(track)),
+        [false, true, true],
+        "the arrangement's rows are the same"
+    );
+}
+
 fn settle(window: &mut Headless, at_ms: f64) {
     for frame in 0..4 {
         window.settle(at_ms + f64::from(frame) * 16.0);

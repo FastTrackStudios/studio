@@ -924,17 +924,23 @@ fn built_in(
         }
         "drum-trigger" => made!(drum_trigger_engine::Trigger::new(making.rate, making.max_frames), latency_collect),
         "nam" => {
-            let capture = block.state.as_deref().ok_or_else(|| failed("its state names no capture".into()))?;
             let (controller, processor) = nam_engine::NeuralAmp::new(making.rate, making.max_frames);
-            controller.load(Path::new(capture)).map_err(|why| failed(why.to_string()))?;
+            // None chosen yet: its sound goes through it.
+            if let Some(capture) = block.state.as_deref().filter(|path| !path.is_empty()) {
+                controller.load(Path::new(capture)).map_err(|why| failed(why.to_string()))?;
+            }
             let feeds = read_by_panel(controller.reader(), nam_engine::Reader::feeds);
             made!((controller, processor), latency_collect, fed_by feeds)
         }
         "amp-sim" => {
-            let text = block.state.as_deref().ok_or_else(|| failed("its state names no rig".into()))?;
-            let rig: amp_sim::Rig = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
             let (controller, processor) = amp_sim_engine::AmpSim::new(making.rate, making.max_frames);
-            controller.load(&rig).map_err(|why| failed(why.to_string()))?;
+            if let Some(text) = block.state.as_deref() {
+                let rig: amp_sim::Rig = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
+                // No amp chosen yet: its sound goes through it.
+                if !rig.amp.is_empty() {
+                    controller.load(&rig).map_err(|why| failed(why.to_string()))?;
+                }
+            }
             let feeds = read_by_panel(controller.reader(), amp_sim_engine::Reader::feeds);
             made!((controller, processor), latency_collect, fed_by feeds)
         }
