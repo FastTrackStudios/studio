@@ -98,14 +98,14 @@ fn a_song_file_in_another_songs_folder_opens_as_its_own() {
     let songs = root.path().join("Songs");
     let maker = engine();
     let loud = song_at(&maker, &songs.join("Made elsewhere"), "Loud drums");
-    let plague = song_at(&maker, &songs.join("Plague/Mix"), "Drums");
+    let river = song_at(&maker, &songs.join("River/Mix"), "Drums");
     maker.finish();
     drop(maker);
-    let folder = plague.parent().unwrap();
-    std::fs::rename(&plague, folder.join("Plague.session")).unwrap();
+    let folder = river.parent().unwrap();
+    std::fs::rename(&river, folder.join("River.session")).unwrap();
     std::fs::remove_file(folder.join(".session-history")).unwrap();
     let engine = engine();
-    engine.open(&folder.join("Plague.session")).unwrap();
+    engine.open(&folder.join("River.session")).unwrap();
     let beside = folder.join("Loud mix.session");
     std::fs::copy(&loud, &beside).unwrap();
     let kept = std::fs::read(&beside).unwrap();
@@ -136,7 +136,7 @@ fn a_song_file_in_another_songs_folder_opens_as_its_own() {
     opened.open(&beside);
     opened.press("open-as-its-own-song");
     opened.until("its own song", |opened| opened.tracks() == ["Loud drums"]);
-    let own = songs.join("Plague/Loud mix");
+    let own = songs.join("River/Loud mix");
     assert_eq!(
         engine.session_folder().map(|folder| folder.display().to_string()),
         Some(own.display().to_string())
