@@ -34,6 +34,7 @@ mod address;
 mod block;
 mod chain;
 mod delay_times;
+mod notes;
 pub mod offline;
 mod patches;
 pub mod platform;
@@ -47,6 +48,7 @@ pub use self::chain::{
     BlockPort, Chain, Layer, LayerSend, MAIN, Macro, MacroMode, MacroTarget, MidiHit, Module, Phase, PhaseTrim, Trigger,
 };
 pub use self::delay_times::Since;
+pub use self::notes::{MAX_TRANSPOSE, Notes};
 pub use self::patches::{FADE_MS, HEARD_FRAMES, LAST_PATCH, PATCH, Patches, PatchesError, TAIL_SECONDS};
 pub use self::preset::{
     BlockPreset, ChainPreset, LayerPreset, ModulePreset, Owner, PresetAction, PresetId, PresetLibrary, PresetLibraryRef, Presets,

@@ -4,6 +4,7 @@ mod keyed_dyn_eq;
 mod keyed_reverb;
 mod legacy_eq;
 mod legacy_nam;
+mod notes;
 mod offline;
 mod ports;
 mod rescue_eq;

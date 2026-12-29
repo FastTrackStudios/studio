@@ -51,7 +51,7 @@
   10 block-faces
    4 browser
   61 carrier
-   7 carrier-conformance
+   8 carrier-conformance
   12 carrier-fake
   25 changes
    2 changes-conformance
@@ -316,7 +316,7 @@
    1 notation-conformance
    0 notation-fake
   23 notation-view
-   2 note-range
+ 171 note-range
    4 notes-view
    7 null-device
    7 offline-device

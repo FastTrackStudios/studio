@@ -67,6 +67,7 @@ pub fn plain(chain: &Chain) -> Option<&Layer> {
         && layer.sends.is_empty()
         && layer.trigger.is_none()
         && layer.midi_hits.is_empty()
+        && layer.notes.is_all()
         && layer.modules.is_empty()
         && layer.trims.is_empty()
         && layer.bypass_phases.is_empty()

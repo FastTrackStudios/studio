@@ -342,8 +342,8 @@ In `features/project/automation/automation/src/lib.rs`:
   - modules: `create_module`, `set_block_module`, `ungroup_module`,
     `remove_module`, `rename_module`, `bypass_module`, `move_module`;
   - layers: `add_layer`, `remove_layer`, `rename_layer`, `move_layer`,
-    `set_layer_gain`, `mute_layer`, `set_layer_output`, `add_layer_send`,
-    `remove_layer_send`, `set_layer_trigger`;
+    `set_layer_gain`, `mute_layer`, `set_layer_notes`, `set_layer_output`,
+    `add_layer_send`, `remove_layer_send`, `set_layer_trigger`;
   - phases: `bypass_phase`, `set_phase_makeup`;
   - the chain: `bypass_chain`, `rename_chain`, `replace_chain`;
   - macros: `add_macro`, `remove_macro`, `rename_macro`, `assign_macro`,

@@ -13,6 +13,7 @@ use crate::block::{
     Backend, BlockFactory, BlockKind, BlockStatus, BuildContext, Built, ChainBlock, Midi, ParamBank, ParamChange, Passthrough, Unavailable,
 };
 use crate::host::SignalHost;
+use crate::layer_notes::LayerNotes;
 use crate::param::MACROS;
 use crate::platform::Platforms;
 use crate::session::{HitCursor, Session, SessionHit};
@@ -98,6 +99,8 @@ struct Lane {
     detector: Option<plugin_processors::trigger::HitDetector>,
     /// A MIDI note that is also one of this lane's hits.
     note: Option<u8>,
+    /// Which notes its blocks are played.
+    notes: LayerNotes,
     /// This lane's place in the preset: the piece its hits are, to the
     /// session.
     piece: u16,
@@ -666,6 +669,7 @@ pub fn build(preset: &Preset, opts: &BuildOptions<'_>) -> (Graph, BuildReport) {
                 .as_ref()
                 .map(|t| plugin_processors::trigger::HitDetector::new(opts.sample_rate, max_block, t.threshold_db)),
             note: spec.trigger.as_ref().and_then(|t| t.note),
+            notes: LayerNotes::new(spec.notes.clone()),
             piece: preset
                 .lanes
                 .iter()
@@ -1415,7 +1419,8 @@ impl Graph {
             .collect()
     }
 
-    /// Hand a MIDI event to every block. A note-on of a lane's trigger
+    /// Hand a MIDI event to every block whose layer plays it
+    /// ([`signal::Notes`]). A note-on of a lane's trigger
     /// note is a hit of that lane, at the start of the next piece (the
     /// processor splits a block at every MIDI event).
     pub fn midi(&mut self, event: Midi) {
@@ -1477,9 +1482,18 @@ impl Graph {
                     }
                 }
             }
-            for block in &mut lane.blocks {
-                block.midi(event);
-            }
+            let Lane { notes, blocks, .. } = lane;
+            let bytes = crate::midi::to_bytes(event);
+            notes.hear(bytes, &mut |heard| {
+                let heard = if heard == bytes {
+                    Some(event)
+                } else {
+                    crate::midi::from_bytes(heard)
+                };
+                if let Some(heard) = heard {
+                    blocks.iter_mut().for_each(|block| block.midi(heard));
+                }
+            });
         }
     }
 

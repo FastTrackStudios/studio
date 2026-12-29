@@ -407,6 +407,7 @@ impl Sitting {
                 return self.say(Err("the song went on in another tab: open it here again to have it back".into()));
             }
             self.take_in(&at);
+            self.begin_again(&at);
             self.keep(&at, now_ms);
         }
         if now_ms - self.looked_ms.get() >= LOOKS_MS {
@@ -443,6 +444,30 @@ impl Sitting {
                     }
                 }
             }
+        }
+    }
+
+    /// That computer opened the song anew (it was started again), or doesn't
+    /// take this page's copy for it: a new one is fetched. What was changed
+    /// here and never got there is said to be gone, for a page has nowhere to
+    /// keep it.
+    fn begin_again(&self, at: &Computer) {
+        let mut now = at.now.borrow_mut();
+        let unheard = match &now.song {
+            Some(taken) if taken.there.song.borrow().is_over() => taken.there.song.borrow().is_unheard(),
+            _ => return,
+        };
+        now.song = None;
+        let open = now.open.clone();
+        drop(now);
+        if unheard {
+            self.say(Err(format!(
+                "the last changes made here didn't get into the song on {}: look them over and make them again",
+                at.name
+            )));
+        }
+        if open.project.is_some() {
+            self.take_part(at, &open);
         }
     }
 

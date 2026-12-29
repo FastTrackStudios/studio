@@ -31,6 +31,9 @@ pub struct Link {
     pub document: Option<u64>,
     /// Updates and versions of another document dropped, ever.
     pub foreign: u64,
+    /// Whether some of what was changed here ([`Link::send_since`]) isn't
+    /// known to have been heard by anyone.
+    pub unheard: bool,
 }
 
 /// What one look at the carrier brought.
@@ -44,6 +47,12 @@ pub struct Arrived {
     pub said: Vec<Said>,
     /// Peers who arrived since the last look.
     pub joined: Vec<carrier::PeerId>,
+    /// Whether whoever shares the session refuses what this copy has: it
+    /// isn't their song ([`crate::door`]).
+    pub refused: bool,
+    /// Whether whoever shares the session has it on another document now:
+    /// nothing goes between it and this copy any more.
+    pub moved: bool,
 }
 
 impl Link {
@@ -56,6 +65,7 @@ impl Link {
             parts: std::collections::BTreeMap::new(),
             document: None,
             foreign: 0,
+            unheard: false,
         }
     }
 
@@ -83,6 +93,7 @@ impl Link {
     /// step made.
     pub fn send_since(&mut self, before: Version) {
         if let Ok(Some(update)) = self.shared.updates_since(before) {
+            self.unheard = true;
             self.send(To::Everyone, &Frame::Update(update));
         }
     }
@@ -119,7 +130,7 @@ impl Link {
     /// setlist's songs) puts it there.
     pub fn accept_or(&mut self, bytes: &[u8], elsewhere: impl FnOnce(u64, Update)) -> Option<Frame> {
         let (theirs, frame) = decode_tagged(bytes)?;
-        if matches!(frame, Frame::Session(_) | Frame::Document(_)) {
+        if matches!(frame, Frame::Session(_) | Frame::Document(_) | Frame::Refused(_)) {
             return Some(frame);
         }
         match (self.document, theirs) {
@@ -167,12 +178,16 @@ impl Link {
                 Frame::Update(update) => updates.push(update),
                 Frame::Version(theirs) => match self.shared.updates_since(theirs) {
                     Ok(Some(missing)) => self.send(To::Peer(from), &Frame::Update(missing)),
-                    Ok(None) => {}
+                    Ok(None) => self.unheard = false,
                     Err(why) => tracing::debug!(error = %why, "a version that isn't one, dropped"),
                 },
                 Frame::Session(said) => arrived.said.push(said),
-                // Following it takes an empty copy: a host's to make.
-                Frame::Document(_) => {}
+                // Following it takes an empty copy: whoever has this one makes it.
+                Frame::Document(theirs) => match self.document {
+                    None => self.document = Some(theirs),
+                    Some(ours) => arrived.moved = ours != theirs,
+                },
+                Frame::Refused(document) => arrived.refused |= self.document.is_none_or(|ours| ours == document),
             }
         }
         if !updates.is_empty() {
