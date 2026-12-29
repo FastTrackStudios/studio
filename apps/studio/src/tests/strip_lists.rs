@@ -729,8 +729,15 @@ fn a_knob_dragged_on_an_effects_face_is_one_undo() {
     window.up((x, y - 36.0), 2_500.0);
     settle(&mut window, 2_520.0);
     assert_ne!(comp().params, before.params, "the knob turned");
-    super::common::run(&cody, project::HistoryAction::Undo).expect("one step back");
+    let turned = comp();
+    // With its window in front the keys that take back and bring again are
+    // the song's still.
+    assert!(window.press("ctrl+z", 2_700.0));
+    settle(&mut window, 2_720.0);
     assert_eq!(comp(), before, "the drag taken back whole");
+    assert!(window.press("ctrl+shift+z", 2_900.0));
+    settle(&mut window, 2_920.0);
+    assert_eq!(comp(), turned, "and brought again");
 }
 
 /// The master's panel is one strip wide: its insert list opens beside it,
@@ -895,6 +902,48 @@ fn the_routing_matrix_sends_from_a_cell() {
         [(SNARE, Some(VERB)), (KICK, Some(VERB))],
         "and in the engine"
     );
+}
+
+/// The envelope manager over the same song: a ride listed under its track,
+/// cleared by its button and back with undo; everything else listed, and a
+/// parameter with no lane given one by its switch.
+#[test]
+fn the_envelope_manager_clears_a_ride_and_gives_a_send_its_lane() {
+    use automation::{AutomationAction, EnvelopeId, Target as Of};
+    let (_room, cody, mut window, screen) = mixing();
+    let sent = mixer_view_model::sends::add(&cody.borrow().project(), SNARE, VERB);
+    let ride = automation::Envelope {
+        points: vec![curve::Point::new(0.0, 1.0), curve::Point::new(2.0, 0.5)],
+        ..automation::Envelope::new(EnvelopeId(1), Of::Volume(KICK))
+    };
+    window.in_runtime(|| {
+        screen.run(sent.into());
+        screen.run_action(AutomationAction::AddEnvelope { envelope: ride }.into());
+        screen.run_named("command.toggle_envelope_manager");
+    });
+    settle(&mut window, 300.0);
+    picture(&mut window, "envelope-manager.png");
+    let points = || cody.borrow().project().automation.get(EnvelopeId(1)).map(|lane| lane.points.len());
+    assert!(window.find("[data-envelope-line=Volume]").is_some(), "the ride");
+    click(&mut window, "[data-envelope-line=Volume] [data-switch=clear]", 400.0);
+    assert_eq!(points(), Some(0), "cleared");
+    settle(&mut window, 450.0);
+    assert!(window.find("[data-envelope-line=Volume]").is_none(), "nothing automated is left");
+    window.in_runtime(|| screen.run_named("command.undo"));
+    settle(&mut window, 500.0);
+    assert_eq!(points(), Some(2), "one undo has it back");
+
+    click(&mut window, "[data-choice=envelopes-Everything]", 600.0);
+    settle(&mut window, 650.0);
+    click(&mut window, "[data-envelope-track=Snare]", 700.0);
+    settle(&mut window, 750.0);
+    picture(&mut window, "envelope-manager-everything.png");
+    let to_verb = format!("[data-envelope-line={}] [data-switch=show]", value("Verb / Volume"));
+    click(&mut window, &to_verb, 800.0);
+    let song = cody.borrow().project();
+    let send = mixer_view_model::sends::out_of(&song, SNARE)[0].id;
+    let lane = song.automation.on(&Of::SendVolume(send).address()).expect("a lane of its own");
+    assert!(lane.visible && lane.armed, "shown, and armed for a ride");
 }
 
 /// The sends to the reverb put on the faders from a send's list: a fader

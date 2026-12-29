@@ -2,7 +2,7 @@
 //! each panel drawn from the window's project and selection, its gestures
 //! run as this window's person (`Screen::run_actions`, one step each).
 //! Opened from the View menu, or `session do command.toggle_media_bay`,
-//! `command.toggle_fx_bay`, `command.toggle_track_manager`, each floating
+//! `command.toggle_fx_bay`, `command.toggle_track_manager`, `command.toggle_envelope_manager`, each floating
 //! over the window (their kinds' home in `screen.rs`'s catalog).
 //!
 //! What the media bay knows of the disk is looked at on a thread of its
@@ -13,6 +13,7 @@
 //! answer in.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -283,6 +284,34 @@ pub(crate) fn RoutingMatrixHere() -> Element {
     };
     rsx! {
         routing_matrix::RoutingMatrix { project, execute }
+    }
+}
+
+/// The envelope manager, on this window's project: an effect's parameters
+/// asked of the engine once each.
+#[component]
+pub(crate) fn EnvelopeManagerHere() -> Element {
+    let screen: Screen = use_context();
+    let project = screen.project.read().clone();
+    let known = use_hook(|| Rc::new(RefCell::new(HashMap::new())));
+    let asking = screen.clone();
+    let parameters = use_callback(move |id: effect_chains::BlockId| {
+        let song = asking.project.peek();
+        let (_, _, block) = song.effects.block(id.0)?;
+        let kind = block.kind.processor().to_string();
+        known
+            .borrow_mut()
+            .entry((id, kind))
+            .or_insert_with(|| {
+                let hub = asking.platform.hub.as_ref()?.borrow();
+                studio_engine::rig::parameters_of(block, &hub.engine().built_ins()).map(Rc::new)
+            })
+            .clone()
+    });
+    let running = screen.clone();
+    let execute = move |actions: Vec<Action>| running.run_actions(actions);
+    rsx! {
+        envelope_manager::EnvelopeManager { project, parameters, execute }
     }
 }
 
