@@ -919,7 +919,7 @@ impl Automation {
         over.set_on(&mut ride)?;
         let kept = !ride.points.is_empty() || ride.visible || ride.armed;
         match (place, kept) {
-            (Some(_), true) => *self.envelope_mut(ride.id)? = ride,
+            (Some(place), true) => self.envelopes[place] = ride,
             (Some(_), false) => self.envelopes.retain(|envelope| envelope.id != ride.id),
             (None, true) => self.envelopes.push(ride),
             (None, false) => {}
