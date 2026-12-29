@@ -243,9 +243,14 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
     // A link writes nothing yet (Drive's "not built yet" 2); the made-up library writes to memory.
     let writes = shared.is_none() && sign_in.is_none();
     // A split app lands on a set (docs/apps.md; Ignition on its live page): the one asked
-    // for, else the next one Home lists.
+    // for, else the next one Home lists. A song on another computer: Home, where the
+    // computers are, until that computer has said it (`elsewhere`).
+    #[cfg(feature = "session-pages")]
+    let away = opening.setlist.as_deref().is_some_and(crate::elsewhere::is);
+    #[cfg(not(feature = "session-pages"))]
+    let away = false;
     let setlist = match (setlist, product.app.view(), opening.place) {
-        (None, Some(_), None) if !opening.realtime => first_setlist(&library, browser::today_days()),
+        (None, Some(_), None) if !opening.realtime && !away => first_setlist(&library, browser::today_days()),
         (setlist, ..) => setlist,
     };
     // As this app has it: another app's place (`/signal` on Session) opens Home, and
@@ -1092,7 +1097,7 @@ pub fn Studio(ready: Ready) -> Element {
         _ => rsx! {},
     };
     let launcher = move |foot: bool| {
-        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress: Some(progress.clone()), foot, touch: session_touched(width()).then_some(launcher_view::TouchTabs { records: false }) } }
+        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress: Some(progress.clone()), foot, touch: session_touched(width()).then_some(launcher_view::TouchTabs { records: false }), without: if session_touched(width()) { Vec::new() } else { vec![Tab::SessionFx] } } }
     };
     // Ignition is its own window, its pages with their own foot; the other
     // apps are Home's.
@@ -1108,6 +1113,9 @@ pub fn Studio(ready: Ready) -> Element {
     // thin line, clear of the page's first row.
     let note_at = if crate::product::get().app == launcher_model::navigation::App::Ignition && width() <= launcher_view::PHONE_WIDTH {
         "top:53px; padding:0 8px; font:10px/15px system-ui, sans-serif;"
+    } else if crate::product::get().app == launcher_model::navigation::App::Session && !session_touched(width()) {
+        // Under the places: its views go up to the top, and have the mode switch at the bottom right.
+        "right:auto; left:12px; bottom:12px; max-width:204px; padding:4px 10px; font:11px system-ui, sans-serif;"
     } else {
         "top:8px; padding:4px 10px; font:11px system-ui, sans-serif;"
     };
