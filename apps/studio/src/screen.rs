@@ -2025,6 +2025,18 @@ impl Screen {
         true
     }
 
+    /// The window of an effect listed beside the arrangement, or why it has
+    /// none here.
+    pub(crate) fn open_listed_effect(&self, block: effect_chains::BlockId) {
+        let loaded = self.project.peek().effects.block(block.0).is_some_and(|(_, _, it)| !it.unloaded);
+        if loaded && !self.unavailable_slots.peek().contains(&block.0) {
+            self.open_effect(block, OpenedFrom::Elsewhere);
+        } else {
+            let mut refused = self.refused;
+            refused.set(Some("This effect isn't loaded here. Its row in the mixer has what to do.".into()));
+        }
+    }
+
     /// Where `owner`'s strip is among the panels; none when it's not in
     /// sight.
     fn strip_across(&self, owner: effect_chains::Owner) -> Option<StripAcross> {
@@ -2106,6 +2118,9 @@ impl Screen {
         let Some(panel) = dock.open(EFFECT) else { return };
         dock.set_state(panel, state);
         let stepped = 28.0 * (count % 6) as f32;
+        // Clear of the list it was picked in, at the left.
+        let left = dock.space().edges.get(Side::Left).clone();
+        let listed = if left.root.is_some() && left.shown == dock_model::dockspace::Shown::Open { left.size + 12.0 } else { 0.0 };
         dock.edit(|space| {
             let Some(float) = space
                 .floats
@@ -2117,7 +2132,7 @@ impl Screen {
             };
             let bounds = by_hand.unwrap_or_else(|| {
                 let mut opened = dock_model::dockspace::Rect {
-                    x: float.1.x + stepped,
+                    x: float.1.x.max(listed) + stepped,
                     y: float.1.y + stepped,
                     ..float.1
                 };
