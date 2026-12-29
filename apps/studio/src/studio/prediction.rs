@@ -71,7 +71,10 @@ impl Apart {
                 return;
             }
             let request = quantise(group);
-            let Ok(result) = apart.engine.work_out(on.clone(), &Action::Edit(request.clone()), &studio_engine::Stop::default()) else {
+            let Ok(result) = apart
+                .engine
+                .work_out(on.clone(), &Action::Edit(request.clone()), &studio_engine::Stop::default())
+            else {
                 return;
             };
             if apart.still_open().is_ok() && apart.shared.version() == version {

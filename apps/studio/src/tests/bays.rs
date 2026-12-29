@@ -182,7 +182,12 @@ impl Hold {
 }
 
 impl crate::studio::Recording for Slow {
-    fn work_out(&self, project: project::ProjectState, edit: &Action, _: &studio_engine::Stop) -> Result<studio_engine::WorkedOut, Refusal> {
+    fn work_out(
+        &self,
+        project: project::ProjectState,
+        edit: &Action,
+        _: &studio_engine::Stop,
+    ) -> Result<studio_engine::WorkedOut, Refusal> {
         let Action::Arrange(request) = edit else {
             unreachable!("only items are edited here")
         };

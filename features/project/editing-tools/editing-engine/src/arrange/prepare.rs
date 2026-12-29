@@ -183,11 +183,7 @@ impl EditingEngine {
         });
         prep.hits
             .extend(cold.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner));
-        if running() {
-            Ok(())
-        } else {
-            Err(ArrangeError::Stopped)
-        }
+        if running() { Ok(()) } else { Err(ArrangeError::Stopped) }
     }
 }
 
