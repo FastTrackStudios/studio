@@ -12,7 +12,7 @@ use effect_face::{Held, Refused, Role};
 use face_library::Package;
 use frame::document::proto::NodeId;
 use frame::embed::{Button, DocumentView, Embed, EmbedHost, Handled, Modifiers, PanelLayer, Pointer};
-use frame::surface::proto::{Axis, Binding, ButtonMode, Control, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source};
+use frame::surface::proto::{Axis, ButtonMode, Control, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source};
 use frame::surface::runtime::{EngineCall, Key, KeyCode, Surface};
 use kurbo::Affine;
 
@@ -43,6 +43,8 @@ pub struct HostBar {
     pub preset: String,
     /// The second of the two settings compared is heard.
     pub on_b: bool,
+    /// It isn't running: what it plays with isn't on this computer.
+    pub missing: bool,
 }
 
 /// A package, live.
@@ -287,6 +289,7 @@ impl PanelSurface {
         self.embed.apply_values([
             value(host::HERE, is(bar.is_some())),
             value(host::ON_B, is(bar.is_some_and(|b| b.on_b))),
+            value(host::MISSING, is(bar.is_some_and(|b| b.missing))),
         ]);
         let text = |address: &str, text: &str| frame::surface::proto::TextValue {
             addr: ParamAddr::new(address),
@@ -769,6 +772,15 @@ impl PanelSurface {
     #[must_use]
     pub fn control_at(&self, x: f64, y: f64) -> Option<String> {
         self.addresses_at(x, y).next()
+    }
+
+    /// The action of the button at `(x, y)`.
+    #[must_use]
+    pub fn action_at(&self, x: f64, y: f64) -> Option<String> {
+        self.controls_at(x, y).find_map(|control| match &control.binding.as_ref()?.source {
+            Source::Action { id } => Some(id.0.clone()),
+            _ => None,
+        })
     }
 
     /// The controls at `(x, y)`, the innermost first.

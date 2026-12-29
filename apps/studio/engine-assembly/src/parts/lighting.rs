@@ -481,6 +481,8 @@ impl Engine {
             }
             *seen = opens;
         }
+        // In place of another, or of nothing: then there's little to give.
+        self.free_pages.give_back();
         self.forget_rides();
         // Still recording the song before: its takes put in that one.
         self.recording_over();

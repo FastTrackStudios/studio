@@ -1038,6 +1038,11 @@ pub fn Studio(ready: Ready) -> Element {
                 let keep = file.filter(|_| writes).map(keep_session.clone());
                 let there = away.there.read().clone().filter(|_| crate::elsewhere::is(&id.0));
                 let song = SongOf { setlist: id.0, song: n };
+                let title = order
+                    .read()
+                    .as_ref()
+                    .and_then(|order| Some(order.songs().get(n)?.title.clone()))
+                    .unwrap_or_default();
                 let touched = crate::session_touched::is_touched(width());
                 let played = crate::session_view::Played {
                     player: player.clone(),
@@ -1080,7 +1085,7 @@ pub fn Studio(ready: Ready) -> Element {
                         if touched {
                             crate::split::Split { chunk: crate::split::Chunk::Session(props) }
                         } else {
-                            crate::strip::Strip { project, playhead, playing: playing && seconds() >= 0.0, progress: progress.clone(), on_play, on_seek: seek,
+                            crate::strip::Strip { title, project, playhead, playing: playing && seconds() >= 0.0, progress: progress.clone(), on_play, on_seek: seek,
                                 match line {
                                     Some(line) => rsx! { crate::elsewhere::Line { line } },
                                     None => rsx! { launcher_view::ModeSwitch { mode: mode(), on_mode: set_mode } },

@@ -17,7 +17,8 @@
 //! What `until` waits for (`shows`): `{"gain": [track, gain]}`, `{"item":
 //! [id, track, position]}`, `{"tracks": [names]}` (in order), `{"others":
 //! n}` (others in the session besides this window, at least),
-//! `{"playing_past": seconds}` (the engine's playhead), `{"waveforms": n}`
+//! `{"playing_past": seconds}` (the engine's playhead), `{"playing": bool}`
+//! (whether it plays), `{"waveforms": n}`
 //! (the peaks of at least n media files held to draw).
 //!
 //! A joined window whose host stops says `{"event": "host_gone"}` and the
@@ -207,6 +208,9 @@ fn seen(window: &Window, platform: &Platform, engine: &Engine, shows: &Value) ->
     if let Some(past) = shows["playing_past"].as_f64() {
         return playhead(engine) > past;
     }
+    if let Some(playing) = shows["playing"].as_bool() {
+        return engine.transport.state().playing == playing;
+    }
     false
 }
 
@@ -225,7 +229,8 @@ fn status(window: &Window, platform: &Platform, engine: &Engine) -> Value {
         "playing": engine.transport.state().playing,
         "seconds": playhead(engine),
         "shown_playing": window.screen.transport.peek().playing,
-        "device": engine.device_name(),
+        // Joined, the host is what plays: its own clock is no device.
+        "device": if engine.config.heard_beside { "joined".to_owned() } else { engine.device_name() },
         "device_frames": heard.as_ref().map(|heard| heard.frames()),
         "device_loudest": heard.as_ref().map(|heard| heard.loudest()),
         "tracks": project.tracks.all().iter().map(|track| track.name.clone()).collect::<Vec<_>>(),

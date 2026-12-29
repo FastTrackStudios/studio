@@ -4,7 +4,7 @@
 //! block, and only while somebody reads.
 
 use super::{Chains, ModulationController, Values};
-use dsp_core::audio::watched::Watched;
+use dsp_core::audio::watched::{Watched, look_frames};
 use modulation::WahSource;
 use modulation::profiles::{Chain, Circuit};
 use modulation_dsp::chorus::engine::Moment;
@@ -15,8 +15,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use transport::Run;
 
-/// How long one look keeps the audio thread noting.
-const LOOK_SECONDS: f64 = 0.7;
 /// How much of what a wah did is kept, and how finely.
 const HEARD: usize = 240;
 const HEARD_HZ: f64 = 60.0;
@@ -146,7 +144,7 @@ fn picture(values: &Values, bpm: f64) -> Picture {
 }
 
 /// Reads the modulation for a window, off the audio thread. Each look keeps
-/// the audio thread noting for the next half second or so.
+/// the audio thread noting for the next few seconds.
 pub struct Reader {
     controller: Arc<ModulationController>,
     live: Arc<Live>,
@@ -178,7 +176,7 @@ impl Reader {
     #[must_use]
     pub fn read(&self) -> Readings {
         let live = &self.live;
-        live.watched.look((LOOK_SECONDS * self.rate) as u32);
+        live.watched.look(look_frames(self.rate));
         let mut followed = self.followed.lock().unwrap_or_else(PoisonError::into_inner);
         if !live.current.load(Ordering::Acquire) {
             followed.heard.clear();

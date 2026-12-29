@@ -666,12 +666,14 @@ set is four pages of its own, not the desktop's: **Play** (the section now,
 bars left, the sections to jump to, the transport, the section looped),
 **Mixer** (a row a strip, the whole row the fader; groups first, their tracks
 behind; or how much of each goes to a monitor), **Arrange** (scrolled and
-zoomed, not edited) and **Record** (arm, takes, undo; *Takes* in a browser,
-which doesn't record). They are `session-touch`
+zoomed, not edited) and **Record** (arm, takes, undo; the phone app's only: a
+browser doesn't record yet). They are `session-touch`
 (`features/session/session/session-touch`), filled by its host:
 `apps/studio-web/src/session_touched.rs` on the web (up to 900 px wide, or
 1400 where a finger points) and `apps/studio/src/touch_session.rs` in the phone
-app. The desktop's pages are as they were.
+app. The desktop's pages are as they were. On a wider page in a browser an
+effect pressed in the mixer is shown at the page's right with the same page
+(`session_touch::EffectWindow`), the mixer beside it.
 
 **Phone navigation in the split apps (owner, 2026-12-10; the Overview
 landing superseded 2026-12-15 by "No launchers": each app opens into its
