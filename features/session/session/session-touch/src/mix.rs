@@ -180,6 +180,36 @@ pub(crate) fn leaves(event: &PointerEvent) -> bool {
     event.pointer_type() != "touch"
 }
 
+/// The host told of a page's drag ([`Touch::held`]): one that begins ends
+/// once, also where the page goes away under the finger.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct Hold {
+    on: Signal<bool>,
+    held: Callback<bool>,
+}
+
+impl Hold {
+    pub(crate) fn begins(mut self) {
+        if !self.on.replace(true) {
+            self.held.call(true);
+        }
+    }
+
+    pub(crate) fn ends(mut self) {
+        if self.on.replace(false) {
+            self.held.call(false);
+        }
+    }
+}
+
+pub(crate) fn use_hold() -> Hold {
+    let held = use_context::<Touch>().held;
+    let on = use_signal(|| false);
+    let hold = Hold { on, held };
+    use_drop(move || hold.ends());
+    hold
+}
+
 /// How far along its row a meter reaches, 0 to 1.
 pub fn meter(levels: &Levels) -> f64 {
     let peak = f64::from(levels.hold_left.max(levels.hold_right));
@@ -247,6 +277,7 @@ pub fn MixerPage(width: f64, wide: bool) -> Element {
     };
     use_context_provider(|| hand);
     let Hand { mut held, mut tapped } = hand;
+    let hold = use_hold();
     let Into(bus) = use_context();
     // A bus or a group taken away (undone, or by someone else) is left. Two
     // panes open on the first group, not on nothing.
@@ -299,7 +330,7 @@ pub fn MixerPage(width: f64, wide: bool) -> Element {
         }
         let Some(now) = held.write().take() else { return };
         if now.moving {
-            touch.held.call(false);
+            hold.ends();
             return;
         }
         let at = (touch.now_ms)();
@@ -336,7 +367,7 @@ pub fn MixerPage(width: f64, wide: bool) -> Element {
                     now.moving = true;
                     now.x = event.client_coordinates().x;
                     held.set(Some(now));
-                    touch.held.call(true);
+                    hold.begins();
                     event.prevent_default();
                     return;
                 }
