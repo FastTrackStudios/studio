@@ -20,6 +20,7 @@ use dioxus::prelude::*;
 use plugin_host::Descriptor;
 use project::ProjectState;
 use track::TrackId;
+use window_parts::{Button, Choices, Close, Field, Item, Tick, Tone};
 
 const STYLE: &str = include_str!("fx_bay.css");
 
@@ -41,9 +42,14 @@ pub fn FxBay(
     let all = rows(&project);
     let shown = filtered(&all, &text.read(), kind());
     let groups = groups(&shown);
-    let kinds: Vec<Kind> = Kind::ALL
-        .into_iter()
-        .filter(|kind| all.iter().any(|row| row.kind == *kind))
+    // Every kind there is one of, after all of them.
+    let offered: Vec<Option<Kind>> = std::iter::once(None)
+        .chain(
+            Kind::ALL
+                .into_iter()
+                .filter(|kind| all.iter().any(|row| row.kind == *kind))
+                .map(Some),
+        )
         .collect();
     let count = if shown.len() == all.len() {
         format!("{} effects · {} plug-ins", all.len(), groups.len())
@@ -55,29 +61,18 @@ pub fn FxBay(
         style { {STYLE} }
         div { class: "fts-fx", "data-fx-bay": "",
             div { class: "fts-fx-head",
-                span { class: "fts-fx-title", "FX Bay" }
-                input {
-                    class: "fts-fx-filter",
-                    "data-fx-filter": "",
+                Field {
+                    value: text(),
                     placeholder: "Filter by name or track",
-                    value: "{text}",
-                    oninput: move |event| text.set(event.value()),
+                    oninput: move |typed| text.set(typed),
+                    "data-fx-filter": "",
+                    style: "flex:0 1 240px;",
                 }
-                div { class: "fts-fx-kinds",
-                    button {
-                        class: if kind().is_none() { "chip lit" } else { "chip" },
-                        "data-fx-kind": "all",
-                        onclick: move |_| kind.set(None),
-                        "All"
-                    }
-                    for each in kinds {
-                        button {
-                            class: if kind() == Some(each) { "chip lit" } else { "chip" },
-                            "data-fx-kind": "{each.label()}",
-                            onclick: move |_| kind.set(if kind() == Some(each) { None } else { Some(each) }),
-                            "{each.label()}"
-                        }
-                    }
+                Choices {
+                    names: offered.iter().map(|each| each.map_or("All", Kind::label).to_owned()).collect::<Vec<_>>(),
+                    lit: offered.iter().position(|each| *each == kind()).into_iter().collect::<Vec<_>>(),
+                    mark: "fx-kind",
+                    onpick: move |n: usize| kind.set(offered.get(n).copied().flatten()),
                 }
                 span { class: "fts-fx-count", "{count}" }
             }
@@ -143,10 +138,10 @@ fn GroupRows(
             span { class: "badge", "{group.kind.label()}" }
             span { class: "instances", "{instances}" }
             span { class: "spacer" }
-            button {
-                class: "act",
+            Button {
+                bar: true,
                 "data-fx-group-bypass": "",
-                onclick: move |_| {
+                onpress: move |()| {
                     let actions = bypass(&for_bypass, !all_off);
                     if !actions.is_empty() {
                         execute.call(actions);
@@ -154,20 +149,22 @@ fn GroupRows(
                 },
                 if all_off { "Enable all" } else { "Bypass all" }
             }
-            button {
-                class: if picking { "act lit" } else { "act" },
+            Button {
+                bar: true,
+                tone: if picking { Tone::Main } else { Tone::Plain },
                 "data-fx-group-replace": "",
-                onclick: move |_| {
+                onpress: move |()| {
                     let open = replacing() != Some(pick_key.clone());
                     replacing.set(open.then(|| pick_key.clone()));
                     search.set(String::new());
                 },
                 "Replace…"
             }
-            button {
-                class: if confirming { "act danger armed" } else { "act danger" },
+            Button {
+                bar: true,
+                tone: if confirming { Tone::Danger } else { Tone::Plain },
                 "data-fx-group-remove": "",
-                onclick: move |_| {
+                onpress: move |()| {
                     if removing() == Some(remove_key.clone()) {
                         removing.set(None);
                         execute.call(remove(&for_remove));
@@ -179,25 +176,32 @@ fn GroupRows(
             }
         }
         if picking {
-            div { class: "fts-fx-picker", "data-fx-picker": "",
-                input {
-                    class: "fts-fx-filter",
+            div {
+                class: "fts-fx-picker",
+                "data-fx-picker": "",
+                // Escape puts the picker away, not the bay.
+                onkeydown: move |event: KeyboardEvent| if event.key().to_string() == "Escape" {
+                    event.stop_propagation();
+                    replacing.set(None);
+                },
+                Field {
+                    value: search(),
                     placeholder: "Replace with…",
-                    value: "{search}",
-                    autofocus: true,
-                    oninput: move |event| search.set(event.value()),
+                    first: true,
+                    oninput: move |typed| search.set(typed),
+                    style: "flex:none; width:260px;",
                 }
                 if offered.is_empty() {
                     div { class: "fts-fx-empty", if installed.is_empty() { "No plug-ins found on this computer" } else { "No plug-in matches" } }
                 }
                 for plugin in offered {
-                    div {
-                        class: "pick",
+                    Item {
+                        key: "{plugin.id}",
                         "data-fx-replacement": "{plugin.id}",
-                        onclick: {
+                        onpress: {
                             let rows = for_replace.clone();
                             let plugin = plugin.clone();
-                            move |_| {
+                            move |()| {
                                 replacing.set(None);
                                 let actions = replace(&rows, &plugin);
                                 if !actions.is_empty() {
@@ -205,8 +209,8 @@ fn GroupRows(
                                 }
                             }
                         },
-                        span { class: "name", "{plugin.name}" }
-                        span { class: "vendor", "{plugin.vendor}" }
+                        span { class: "fts-w-item-name", "{plugin.name}" }
+                        span { class: "fts-w-note", "{plugin.vendor}" }
                         span { class: "badge", "{plugin.id.format.prefix()}" }
                     }
                 }
@@ -253,29 +257,18 @@ fn RowLine(row: FxRow, execute: EventHandler<Vec<Action>>, on_open: EventHandler
             }
             span { class: "c-slot", "{slot}" }
             span { class: "c-name", "{row.name}" }
-            span { class: "c-state",
-                button {
-                    class: if row.bypassed { "power" } else { "power on" },
+            // A press on either isn't one on the row.
+            span { class: "c-state", onclick: move |event| event.stop_propagation(),
+                Tick {
+                    on: !row.bypassed && !row.offline,
+                    label: state,
                     "data-fx-bypass": "{row.block}",
                     title: if row.bypassed { "Turn on" } else { "Bypass" },
-                    onclick: move |event| {
-                        event.stop_propagation();
-                        execute.call(bypass(std::slice::from_ref(&switched), !switched.bypassed));
-                    },
+                    ontick: move |_| execute.call(bypass(std::slice::from_ref(&switched), !switched.bypassed)),
                 }
-                span { class: "said", "{state}" }
             }
-            span { class: "c-act",
-                button {
-                    class: "remove",
-                    "data-fx-remove": "{row.block}",
-                    title: "Remove this effect",
-                    onclick: move |event| {
-                        event.stop_propagation();
-                        execute.call(remove(std::slice::from_ref(&removed)));
-                    },
-                    "×"
-                }
+            span { class: "c-act", "data-fx-remove": "{row.block}", onclick: move |event| event.stop_propagation(),
+                Close { bar: true, title: "Remove this effect", onpress: move |()| execute.call(remove(std::slice::from_ref(&removed))) }
             }
         }
     }

@@ -228,6 +228,32 @@ pub fn rows(project: &ProjectState, scan: &Scan) -> Vec<MediaRow> {
     rows
 }
 
+/// The folder most of `rows`' files are in: not said on each of them.
+#[must_use]
+pub fn usual_folder(rows: &[MediaRow]) -> String {
+    let mut held: BTreeMap<&str, usize> = BTreeMap::new();
+    for row in rows {
+        *held.entry(&row.folder).or_default() += 1;
+    }
+    held.into_iter()
+        .max_by_key(|(_, files)| *files)
+        .map_or_else(String::new, |(folder, _)| folder.to_owned())
+}
+
+/// Where a file is, beside its name: nothing for one in the `usual`
+/// folder, else the end of its path.
+#[must_use]
+pub fn place(folder: &str, usual: &str) -> String {
+    if folder == usual {
+        return String::new();
+    }
+    let parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
+    match parts.as_slice() {
+        [.., above, last] if parts.len() > 2 => format!("…/{above}/{last}"),
+        _ => folder.to_owned(),
+    }
+}
+
 /// What a row can be sorted by: its columns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Column {

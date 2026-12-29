@@ -214,6 +214,19 @@ fn a_file_replaced_takes_its_tuned_notes_with_it_and_one_relinked_keeps_them() {
     assert!(tuned(&after(&project, &moved)));
 }
 
+/// The one folder nearly every file is in isn't said on each row: a file
+/// from elsewhere is, by the end of its path.
+#[test]
+fn a_file_says_its_folder_only_when_its_not_the_usual_one() {
+    let usual = "/home/me/Songs/One/Media";
+    assert_eq!(place(usual, usual), "");
+    assert_eq!(place("Media", usual), "Media");
+    assert_eq!(place("/mnt/drive/Drums/Day 1", usual), "…/Drums/Day 1");
+    let rows = rows(&golden(), &Scan::default());
+    let most = rows.iter().filter(|row| row.folder == usual_folder(&rows)).count();
+    assert!(most * 2 > rows.len(), "{most} of {}", rows.len());
+}
+
 #[test]
 fn a_rename_keeps_the_folder_and_extension_and_refuses_a_path() {
     let row = named("Kick In.wav", None, None);
@@ -496,10 +509,7 @@ fn the_bay_draws_the_songs_files_and_selects_the_items_of_the_one_picked() {
     let first = sorted[0].clone();
     let (mut window, sent) = mounted(Scan::default());
     let tree = window.tree().snapshot();
-    assert!(
-        tree.contains("Project Media") && tree.contains(&format!("{} files", sorted.len())),
-        "{tree}"
-    );
+    assert!(tree.contains(&format!("{} files", sorted.len())), "{tree}");
     assert!(tree.contains("looking at the disk"), "no scan yet");
     assert!(!file.is_empty());
     press(&mut window, &format!("[data-media-row=\"{}\"]", first.id), 10.0);
@@ -521,7 +531,7 @@ fn a_file_nothing_uses_is_put_aside_only_when_asked_twice() {
     };
     scan.unused.insert("Media/Old take.wav".into(), here(3.0));
     let (mut window, sent) = mounted(scan);
-    press(&mut window, "[data-media-show=Unused]", 10.0);
+    press(&mut window, "[data-choice=media-show-Unused]", 10.0);
     // A selector's spaces split it: one inside a value is written as a no-break space.
     press(&mut window, "[data-media-row=\"Media/Old\u{a0}take.wav\"]", 600.0);
     press(&mut window, "[data-media-delete]", 1200.0);

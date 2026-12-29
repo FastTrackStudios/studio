@@ -5,9 +5,10 @@
 
 use actions::Action;
 use effect_chains::{EffectsAction, Owner};
+use mixer_view_model::inserts::{block_name, effect_name, product};
 use plugin_host::{Descriptor, Format};
 use project::ProjectState;
-use signal::{BlockKind, ChainAction};
+use signal::{Block, BlockKind, ChainAction};
 use timeline::{Pick, TimelineAction};
 use track::TrackId;
 
@@ -130,7 +131,9 @@ pub fn rows(project: &ProjectState) -> Vec<FxRow> {
         let colour = track.and_then(|track| project.mixer.look(track).color);
         for layer in &owned.chain.lanes {
             for (at, block) in layer.blocks.iter().enumerate() {
-                let plugin = plugin_name(&block.kind);
+                let plugin = plugin_name(block);
+                let processor = block.kind.processor().to_string();
+                let called = block_name(block);
                 rows.push(FxRow {
                     owner: owned.owner,
                     track,
@@ -139,12 +142,9 @@ pub fn rows(project: &ProjectState) -> Vec<FxRow> {
                     layer: layer.name.clone(),
                     slot: at + 1,
                     block: block.id.clone(),
-                    name: if block.name.is_empty() {
-                        plugin.clone()
-                    } else {
-                        block.name.clone()
-                    },
-                    processor: block.kind.processor().to_string(),
+                    // Nothing but its id to call it by: its plug-in's name.
+                    name: if called == processor { plugin.clone() } else { called },
+                    processor,
                     plugin,
                     kind: Kind::of(&block.kind),
                     bypassed: block.bypass,
@@ -156,13 +156,21 @@ pub fn rows(project: &ProjectState) -> Vec<FxRow> {
     rows
 }
 
-/// What a person calls a block's plug-in: a plug-in's own name, or a
-/// built-in's (`eq`).
-fn plugin_name(kind: &BlockKind) -> String {
-    match kind {
-        BlockKind::Signal(name) => name.clone(),
-        BlockKind::Plugin(plugin) if plugin.name.is_empty() => plugin.id.clone(),
-        BlockKind::Plugin(plugin) => plugin.name.clone(),
+/// What a person calls a block's plug-in, as the mixer does: a built-in's
+/// name (`EQ`), or a plug-in's own. A song from elsewhere may hold only the
+/// plug-in's id: then the name its host listed the block under, if it's
+/// still that.
+fn plugin_name(block: &Block) -> String {
+    match &block.kind {
+        BlockKind::Signal(name) => match effect_name(&block.kind.processor().to_string()) {
+            offered if offered.ends_with(name.as_str()) => name.clone(),
+            offered => offered.to_owned(),
+        },
+        BlockKind::Plugin(plugin) if !plugin.name.is_empty() && plugin.name != plugin.id => product(&plugin.name).to_owned(),
+        BlockKind::Plugin(plugin) => match product(&block.name) {
+            listed if listed != block.name => listed.to_owned(),
+            _ => plugin.id.clone(),
+        },
     }
 }
 
@@ -189,7 +197,13 @@ pub fn groups(rows: &[FxRow]) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
     for row in rows {
         match groups.iter_mut().find(|group| group.processor == row.processor) {
-            Some(group) => group.rows.push(row.clone()),
+            Some(group) => {
+                // One of them may know the plug-in's name where the first didn't.
+                if group.processor.ends_with(&group.plugin) {
+                    group.plugin.clone_from(&row.plugin);
+                }
+                group.rows.push(row.clone());
+            }
             None => groups.push(Group {
                 processor: row.processor.clone(),
                 plugin: row.plugin.clone(),

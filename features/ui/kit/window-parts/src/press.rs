@@ -122,12 +122,16 @@ pub fn Item(
     }
 }
 
-/// A window's ×.
+/// A window's ×, or a row's (`title` says what it takes away).
 #[component]
-pub fn Close(#[props(default)] bar: bool, onpress: EventHandler<()>) -> Element {
+pub fn Close(
+    #[props(default)] bar: bool,
+    #[props(into, default = "Close".to_owned())] title: String,
+    onpress: EventHandler<()>,
+) -> Element {
     let bar = if bar { " bar" } else { "" };
     rsx! {
-        Press { class: "fts-w-button fts-w-close quiet{bar}", disabled: false, onpress, title: "Close", aria_label: "Close",
+        Press { class: "fts-w-button fts-w-close quiet{bar}", disabled: false, onpress, aria_label: "{title}", title,
             svg { width: "12", height: "12", view_box: "0 0 12 12", style: "width:12px;height:12px;pointer-events:none;",
                 path { d: "M2 2l8 8M10 2l-8 8", fill: "none", stroke: "currentColor", stroke_width: "1.5", stroke_linecap: "round" }
             }

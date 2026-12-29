@@ -9925,11 +9925,13 @@ dependencies = [
  "golden-session",
  "headless-window",
  "mixer",
+ "mixer-view-model",
  "plugin-host",
  "project",
  "signal",
  "timeline",
  "track",
+ "window-parts",
 ]
 
 [[package]]
@@ -14792,6 +14794,7 @@ dependencies = [
  "thiserror 2.0.21",
  "timeline",
  "track",
+ "window-parts",
 ]
 
 [[package]]

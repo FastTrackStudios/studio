@@ -98,9 +98,9 @@ fn every_effect_is_a_row_saying_where_it_is_and_what_it_is() {
         said,
         [
             ("Vox", 1, "Pro-C 2", Kind::Vst3, false),
-            ("Vox", 2, "eq", Kind::BuiltIn, false),
+            ("Vox", 2, "EQ", Kind::BuiltIn, false),
             ("Bass", 1, "Pro-C 2", Kind::Vst3, true),
-            ("Vox · input", 1, "gate", Kind::BuiltIn, false),
+            ("Vox · input", 1, "Gate", Kind::BuiltIn, false),
             ("Master", 1, "Limiter No6", Kind::Clap, false),
         ]
     );
@@ -137,8 +137,32 @@ fn the_golden_sessions_instruments_are_one_plug_in_with_an_instance_on_each_trac
 fn effects_group_by_plug_in_named_in_order() {
     let groups = groups(&rows(&small()));
     let names: Vec<(&str, usize)> = groups.iter().map(|group| (group.plugin.as_str(), group.rows.len())).collect();
-    assert_eq!(names, [("eq", 1), ("gate", 1), ("Limiter No6", 1), ("Pro-C 2", 2)]);
+    assert_eq!(names, [("EQ", 1), ("Gate", 1), ("Limiter No6", 1), ("Pro-C 2", 2)]);
     assert!(!groups[3].all_bypassed() && groups[3].rows[1].bypassed);
+}
+
+/// A song from elsewhere holds a plug-in's id and the name its host listed:
+/// the bay says the plug-in's name, never the id.
+#[test]
+fn a_plug_in_known_by_its_id_is_called_what_its_host_listed() {
+    let listed = |id: &str, name: &str| {
+        let mut listed = block(id, "clap:com.maker.comp.3", "");
+        listed.name = name.into();
+        listed
+    };
+    let song = small()
+        .apply_all(&[
+            add(Owner::Track(BASS), listed("6", "Squash")),
+            add(Owner::Track(BASS), listed("7", "CLAP: Comp 3 (Maker)")),
+        ])
+        .expect("both added");
+    let group = groups(&rows(&song))
+        .into_iter()
+        .find(|group| group.processor == "clap:com.maker.comp.3");
+    let group = group.expect("theirs");
+    assert_eq!(group.plugin, "Comp 3");
+    let names: Vec<&str> = group.rows.iter().map(|row| row.name.as_str()).collect();
+    assert_eq!(names, ["Squash", "Comp 3"], "a name somebody gave stays");
 }
 
 #[test]
@@ -270,7 +294,7 @@ fn the_bay_draws_the_golden_sessions_effects_and_a_row_opens_its_track() {
     let (mut window, sent) = mounted(project);
     let tree = window.tree().snapshot();
     assert!(
-        tree.contains("FX Bay") && tree.contains("synth") && tree.contains("Built-in"),
+        tree.contains("effects ·") && tree.contains("synth") && tree.contains("Built-in"),
         "{tree}"
     );
     let row = window

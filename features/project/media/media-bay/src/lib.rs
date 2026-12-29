@@ -19,14 +19,15 @@ mod model;
 mod tests;
 
 pub use model::{
-    Column, Facts, Header, Kind, MediaRow, Scan, Show, State, Usage, clock, filtered, rate, remove_from_project, renamed, replace, rows,
-    select_items, size, sort, uses,
+    Column, Facts, Header, Kind, MediaRow, Scan, Show, State, Usage, clock, filtered, place, rate, remove_from_project, renamed, replace,
+    rows, select_items, size, sort, uses, usual_folder,
 };
 
 use actions::Action;
 use dioxus::prelude::*;
 use item::Items;
 use project::ProjectState;
+use window_parts::{Button, Choices, Field, Item, Tone};
 
 const STYLE: &str = include_str!("media_bay.css");
 
@@ -74,41 +75,39 @@ pub fn MediaBay(
     };
     let total = if bytes > 0 { format!(" · {}", size(bytes)) } else { String::new() };
     let checking = !scan.done;
+    let usual = usual_folder(&all);
     let chosen = picked().and_then(|id| all.iter().find(|row| row.id == id).cloned());
 
     rsx! {
         style { {STYLE} }
         div { class: "fts-mb", "data-media-bay": "",
             div { class: "fts-mb-head",
-                span { class: "fts-mb-title", "Project Media" }
-                input {
-                    class: "fts-mb-filter",
-                    "data-media-filter": "",
+                Field {
+                    value: text(),
                     placeholder: "Search files",
-                    value: "{text}",
-                    oninput: move |event| text.set(event.value()),
+                    oninput: move |typed| text.set(typed),
+                    "data-media-filter": "",
+                    style: "flex:0 1 240px;",
                 }
-                div { class: "fts-mb-chips",
-                    for each in Show::ALL {
-                        button {
-                            class: if show() == each { "chip lit" } else { "chip" },
-                            "data-media-show": "{each.label()}",
-                            onclick: move |_| show.set(each),
-                            "{each.label()}"
-                        }
-                    }
+                Choices {
+                    names: Show::ALL.map(|each| each.label().to_owned()).to_vec(),
+                    lit: Show::ALL.iter().position(|each| *each == show()).into_iter().collect::<Vec<_>>(),
+                    mark: "media-show",
+                    onpick: move |n: usize| if let Some(each) = Show::ALL.get(n) { show.set(*each) },
                 }
                 span { class: "fts-mb-count", "{count}{total}" }
                 if checking {
                     span { class: "fts-mb-count", "· looking at the disk…" }
                 }
                 if !unused.is_empty() {
-                    button {
-                        class: if clearing() { "act danger armed" } else { "act danger" },
+                    span { style: "flex:1 1 auto;" }
+                    Button {
+                        bar: true,
+                        tone: if clearing() { Tone::Danger } else { Tone::Plain },
                         "data-media-delete-unused": "",
-                        onclick: {
+                        onpress: {
                             let unused = unused.clone();
-                            move |_| {
+                            move |()| {
                                 if clearing() {
                                     clearing.set(false);
                                     on_delete.call(unused.clone());
@@ -147,6 +146,7 @@ pub fn MediaBay(
                     Line {
                         key: "{row.id}",
                         picked: picked() == Some(row.id.clone()),
+                        place: place(&row.folder, &usual),
                         row: row.clone(),
                         on_pick: move |id: String| {
                             picked.set(Some(id));
@@ -187,7 +187,7 @@ fn column_class(column: Column) -> &'static str {
 
 /// One file's row.
 #[component]
-fn Line(row: MediaRow, picked: bool, on_pick: EventHandler<String>) -> Element {
+fn Line(row: MediaRow, place: String, picked: bool, on_pick: EventHandler<String>) -> Element {
     let class = match (picked, row.used()) {
         (true, _) => "fts-mb-row picked",
         (false, true) => "fts-mb-row",
@@ -211,9 +211,11 @@ fn Line(row: MediaRow, picked: bool, on_pick: EventHandler<String>) -> Element {
     let id = row.id.clone();
     rsx! {
         div { class, "data-media-row": "{row.id}", onclick: move |_| on_pick.call(id.clone()),
-            span { class: "c-name",
+            span { class: "c-name", title: "{row.id}",
                 span { class: "name", "{row.name}" }
-                span { class: "folder", "{row.folder}" }
+                if !place.is_empty() {
+                    span { class: "folder", "{place}" }
+                }
             }
             span { class: "c-kind", span { class: "badge", "{row.kind.label()}" } }
             span { class: "c-length", "{length}" }
@@ -250,29 +252,46 @@ fn Tools(
     let (selecting, removing, replacing, renaming) = (row.clone(), row.clone(), row.clone(), row.clone());
     let (deleting, typed) = (row.id.clone(), row.clone());
     let uses = format!("{} items on {} tracks", row.items.len(), row.tracks.len());
+    // Escape puts the picker or the typing away, not the bay.
+    let put_away = move |event: KeyboardEvent| {
+        if event.key().to_string() == "Escape" {
+            event.stop_propagation();
+            tool.set(None);
+        }
+    };
+    let rename = use_callback(move |(): ()| {
+        tool.set(None);
+        if let Some(to) = renamed(&typed, &draft.peek()) {
+            on_rename.call((typed.id.clone(), to));
+        }
+    });
 
     rsx! {
         div { class: "fts-mb-tools", "data-media-tools": "{row.id}",
             if now == Some(Tool::Replace) {
-                div { class: "fts-mb-picker", "data-media-picker": "",
-                    input {
-                        class: "fts-mb-filter",
+                div {
+                    class: "fts-mb-picker",
+                    "data-media-picker": "",
+                    onkeydown: put_away,
+                    Field {
+                        value: search(),
                         placeholder: "Play which file instead?",
-                        value: "{search}",
-                        autofocus: true,
-                        oninput: move |event| search.set(event.value()),
+                        first: true,
+                        oninput: move |typed| search.set(typed),
+                        style: "flex:none; width:300px;",
                     }
                     if offered.is_empty() {
                         div { class: "fts-mb-empty", "No other file of this kind" }
                     }
                     for other in offered {
-                        div {
-                            class: "pick",
+                        Item {
+                            key: "{other}",
                             "data-media-replacement": "{other}",
-                            onclick: {
+                            title: "{other}",
+                            onpress: {
                                 let (items, replacing) = (items.clone(), replacing.clone());
                                 let other = other.clone();
-                                move |_| {
+                                move |()| {
                                     tool.set(None);
                                     let actions = replace(&items, &replacing, &other);
                                     if !actions.is_empty() {
@@ -280,41 +299,42 @@ fn Tools(
                                     }
                                 }
                             },
-                            "{other}"
+                            span { class: "fts-w-item-name", "{other}" }
                         }
                     }
                 }
             }
             if now == Some(Tool::Rename) {
-                div { class: "fts-mb-picker",
-                    input {
-                        class: "fts-mb-filter",
+                div {
+                    class: "fts-mb-rename",
+                    onkeydown: put_away,
+                    Field {
+                        value: draft(),
+                        first: true,
+                        oninput: move |typed| draft.set(typed),
+                        onenter: rename,
                         "data-media-rename": "",
-                        value: "{draft}",
-                        autofocus: true,
-                        oninput: move |event| draft.set(event.value()),
-                        onkeydown: move |event: KeyboardEvent| match event.key().to_string().as_str() {
-                            "Enter" => {
-                                tool.set(None);
-                                if let Some(to) = renamed(&typed, &draft()) {
-                                    on_rename.call((typed.id.clone(), to));
-                                }
-                            }
-                            "Escape" => tool.set(None),
-                            _ => {}
-                        },
+                        aria_label: "New name",
+                        style: "flex:0 1 420px;",
                     }
-                    span { class: "hint", "Enter renames the file on disk; its items follow" }
+                    Button {
+                        bar: true,
+                        tone: Tone::Main,
+                        onpress: rename,
+                        "data-media-rename-now": "",
+                        title: "Renames the file on disk; its items follow",
+                        "Rename"
+                    }
                 }
             }
             div { class: "fts-mb-bar",
                 span { class: "which", "{row.name}" }
                 if row.used() {
                     span { class: "uses", "{uses}" }
-                    button {
-                        class: "act",
+                    Button {
+                        bar: true,
                         "data-media-select": "",
-                        onclick: move |_| {
+                        onpress: move |()| {
                             if let Some(action) = select_items(&selecting) {
                                 execute.call(vec![action]);
                             }
@@ -322,10 +342,11 @@ fn Tools(
                         "Select items"
                     }
                     if row.relinkable {
-                        button {
-                            class: if now == Some(Tool::Replace) { "act lit" } else { "act" },
+                        Button {
+                            bar: true,
+                            tone: if now == Some(Tool::Replace) { Tone::Main } else { Tone::Plain },
                             "data-media-replace": "",
-                            onclick: move |_| {
+                            onpress: move |()| {
                                 search.set(String::new());
                                 tool.set(if tool() == Some(Tool::Replace) { None } else { Some(Tool::Replace) });
                             },
@@ -333,20 +354,22 @@ fn Tools(
                         }
                     }
                 }
-                button {
-                    class: if now == Some(Tool::Rename) { "act lit" } else { "act" },
+                Button {
+                    bar: true,
+                    tone: if now == Some(Tool::Rename) { Tone::Main } else { Tone::Plain },
                     "data-media-rename-start": "",
-                    onclick: move |_| {
+                    onpress: move |()| {
                         draft.set(renaming.name.clone());
                         tool.set(if tool() == Some(Tool::Rename) { None } else { Some(Tool::Rename) });
                     },
                     "Rename…"
                 }
                 if row.used() {
-                    button {
-                        class: if now == Some(Tool::Remove) { "act danger armed" } else { "act danger" },
+                    Button {
+                        bar: true,
+                        tone: if now == Some(Tool::Remove) { Tone::Danger } else { Tone::Plain },
                         "data-media-remove": "",
-                        onclick: move |_| {
+                        onpress: move |()| {
                             if tool() == Some(Tool::Remove) {
                                 tool.set(None);
                                 execute.call(remove_from_project(&removing));
@@ -357,10 +380,11 @@ fn Tools(
                         if now == Some(Tool::Remove) { "Remove {row.items.len()} items?" } else { "Remove from project" }
                     }
                 } else {
-                    button {
-                        class: if now == Some(Tool::Delete) { "act danger armed" } else { "act danger" },
+                    Button {
+                        bar: true,
+                        tone: if now == Some(Tool::Delete) { Tone::Danger } else { Tone::Plain },
                         "data-media-delete": "",
-                        onclick: move |_| {
+                        onpress: move |()| {
                             if tool() == Some(Tool::Delete) {
                                 tool.set(None);
                                 on_delete.call(vec![deleting.clone()]);

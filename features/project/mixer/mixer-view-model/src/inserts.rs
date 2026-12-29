@@ -106,7 +106,8 @@ pub fn block_name(block: &Block) -> String {
 
 /// A plug-in's own name in what a host lists it as: `Comp 3` of
 /// `VST3: Comp 3 (Maker)`. A name nobody's host wrote stays as it is.
-fn product(listed: &str) -> &str {
+#[must_use]
+pub fn product(listed: &str) -> &str {
     const FORMATS: [&str; 9] = ["VST3", "VST3i", "VST", "VSTi", "CLAP", "CLAPi", "AU", "AUi", "AAX"];
     let Some((_, name)) = listed.split_once(": ").filter(|(format, _)| FORMATS.contains(format)) else {
         return listed;
