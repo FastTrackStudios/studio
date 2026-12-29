@@ -415,7 +415,14 @@ fn the_pointer_over_another_control_of_a_strip_asks_for_a_frame() {
 /// And a track row's knob.
 #[test]
 fn a_double_click_with_the_mouse_puts_a_track_rows_volume_back() {
-    let (_room, cody, mut window, screen) = mixing();
+    let engine = engine();
+    let song = ProjectState::from_parts([Track::new(KICK, "Kick")], []);
+    engine.project.execute_all(song.building_actions()).expect("the song builds");
+    let mut room = Room::new(engine, 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let (mut window, screen) = drawn((2560, 1440), cody.clone(), "Edit");
+    settle(&mut window, 50.0);
     window.in_runtime(|| {
         screen.run_action(
             mixer::MixerAction::SetVolume {
