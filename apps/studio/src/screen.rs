@@ -1500,6 +1500,7 @@ impl Screen {
         self.insert_panel.clone().set(None);
         self.print_path.clone().set(None);
         self.versions.clone().set(false);
+        self.master_history.clone().set(false);
         self.matched.clone().set(Default::default());
         self.alternates.clone().write().clear();
         let mut failure = self.status.save_error;

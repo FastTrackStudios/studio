@@ -549,6 +549,22 @@ fn a_mic_edited_alone_and_a_groove_are_the_last_songs_only() {
     assert_eq!(shown.quantise.grid, Some(8), "what isn't about a track stays");
 }
 
+/// It went on measuring the song that's shut, or showing its loudness.
+#[test]
+fn the_loudness_window_shuts_with_the_song_it_measures() {
+    let (room, studio) = person();
+    let mut window = Window::open_on(studio.clone(), None, "Session");
+    let shown = |window: &mut Window| {
+        window.tick();
+        window.settle();
+        window.does(|screen| *screen.master_history.peek())
+    };
+    window.does(|screen| screen.run_command(key_bindings::Command::MasterHistory));
+    assert!(shown(&mut window), "open while the song is");
+    open_another(&room, &studio);
+    assert!(!shown(&mut window));
+}
+
 #[test]
 fn a_socket_save_can_wait_for_disk_without_holding_the_window() {
     let (_room, studio) = person();
