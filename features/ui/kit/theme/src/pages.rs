@@ -20,7 +20,7 @@
 //! arguments (`arg:ink`, Frame's); the view draws its content there.
 
 use std::fmt;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use frame::theme::runtime::{Fields, Rgba, Schema, TextAlign, TextRun, Theme, Value};
 use kurbo::{Affine, Point, Rect};
@@ -31,7 +31,7 @@ use kurbo::{Affine, Point, Rect};
 pub use frame::theme::runtime::Canvas;
 
 use crate::look::Color;
-use crate::spec;
+use crate::spec::{self, Moving};
 
 mod svg;
 
@@ -134,20 +134,21 @@ static FTS: LazyLock<Pages> =
 #[derive(Clone)]
 pub struct Pages {
     themes: Vec<Arc<Theme>>,
-    /// What they were compiled from, and with only the meters live
-    /// ([`Pages::metered`]), once asked for.
+    /// What they were compiled from, and with less of them live
+    /// ([`Pages::moving`]), once asked for.
     from: Arc<Source>,
     /// Why the pack's pages didn't layer over FTS's, when they didn't.
     pub layering: Option<String>,
 }
 
 /// A pack's files (label and markup) and its mode, and its pages compiled
-/// with only the meters live.
+/// with only what moves by itself live.
 #[derive(Default)]
 struct Source {
     files: Vec<(String, String)>,
     mode: Option<String>,
-    metered: std::sync::OnceLock<Vec<Arc<Theme>>>,
+    metered: OnceLock<Vec<Arc<Theme>>>,
+    ridden: OnceLock<Vec<Arc<Theme>>>,
 }
 
 impl PartialEq for Pages {
@@ -189,19 +190,27 @@ impl Pages {
         Ok(Pages { themes, from, layering })
     }
 
-    /// These pages with only the meters live ([`spec::metered_schema`]): for
-    /// a view whose still parts are kept by all their other fields
-    /// ([`Values::still_key`]), so that a moving meter paints the meter and
-    /// not the buttons beside it. Compiled the first time it is asked for;
-    /// these pages themselves should that fail.
+    /// These pages with only `what` live ([`spec::Moving`]): for a view whose
+    /// still parts are kept by all their other fields ([`Values::still_key`]),
+    /// so that a moving meter paints the meter and not the buttons beside it.
+    /// Compiled the first time they are asked for; these pages themselves
+    /// should that fail.
     #[must_use]
-    pub fn metered(&self) -> Pages {
-        // layout:allow(static) the schema with only the meters live, built once as `SCHEMA` is
-        static METERED: LazyLock<Schema> = LazyLock::new(spec::metered_schema);
-        let themes = self.from.metered.get_or_init(|| {
-            let files: Vec<(&str, &str)> = self.from.files.iter().map(|(label, markup)| (label.as_str(), markup.as_str())).collect();
-            let below = || Pages::fts().metered().themes[0].clone();
-            Self::themes(&files, self.from.mode.as_deref(), &METERED, below).map_or_else(|_| self.themes.clone(), |(themes, _)| themes)
+    pub fn moving(&self, what: Moving) -> Pages {
+        let once = match what {
+            Moving::Meters => &self.from.metered,
+            Moving::Ridden => &self.from.ridden,
+        };
+        let themes = once.get_or_init(|| {
+            let files: Vec<(&str, &str)> = self
+                .from
+                .files
+                .iter()
+                .map(|(label, markup)| (label.as_str(), markup.as_str()))
+                .collect();
+            let below = || Pages::fts().moving(what).themes[0].clone();
+            Self::themes(&files, self.from.mode.as_deref(), &what.schema(), below)
+                .map_or_else(|_| self.themes.clone(), |(themes, _)| themes)
         });
         Pages {
             themes: themes.clone(),
@@ -533,10 +542,10 @@ impl Values {
     }
 
     /// [`Values::key`] without the meters: what a recording of a page's still
-    /// parts is kept by where only the meters are live ([`Pages::metered`]).
+    /// parts is kept by where only the meters are live ([`Pages::moving`]).
     #[must_use]
     pub fn still_key(&self) -> String {
-        self.key_where(|slot| crate::spec::FIELDS.get(slot).is_none_or(|field| !crate::spec::is_meter(field.name)))
+        self.key_where(|slot| crate::spec::FIELDS.get(slot).is_none_or(|field| !Moving::Meters.has(field.name)))
     }
 
     fn key_where(&self, keep: impl Fn(usize) -> bool) -> String {
@@ -794,7 +803,8 @@ mod tests {
                     assert_eq!(rect.x0, 78.);
                     assert_eq!(places.target("best-comp").unwrap().x0 - rect.x1, 4.);
                 }
-                assert!(rect.height() >= 24. && rect.y0 >= 30. && rect.y1 <= size.1, "{id} {rect:?}");
+                let switches = places.target("mute").unwrap();
+                assert!(rect.height() >= 20. && rect.y0 >= switches.y1 && rect.y1 <= size.1, "{id} {rect:?}");
                 let (before, _) = svg.split_once(&format!(">{label}</text>")).unwrap();
                 assert!(before.rsplit_once("<text").unwrap().1.contains("rgb(244,244,245)"));
             }
@@ -802,7 +812,7 @@ mod tests {
     }
 
     #[test]
-    fn track_switches_share_a_line_without_covering_the_name_or_the_second_row() {
+    fn track_switches_share_a_line_beside_the_name_or_under_it_and_leave_the_last_line() {
         let pages = Pages::fts();
         let fields = Values::new().flag("ui.recording", true).num("row.lead", 56.);
         for height in [26., 36., 58., 70.] {
@@ -811,12 +821,16 @@ mod tests {
             let arm = target("arm");
             let mute = target("mute");
             let solo = target("solo");
-            assert!(arm.x1 <= target("name").x0 && mute.x1 <= solo.x0 && solo.x1 <= 343.);
+            let name = target("name");
+            assert!(mute.x1 <= solo.x0 && solo.x1 <= 343.);
             for rect in [arm, mute, solo] {
                 assert_eq!(rect.size(), kurbo::Size::new(24., 24.));
-                assert_eq!(rect.y0, target("name").y0);
-                assert!(rect.y1 <= height.min(30.));
+                assert_eq!(rect.y0, arm.y0);
+                assert!(rect.intersect(name).is_zero_area(), "{height}: {rect:?} on {name:?}");
+                assert!(rect.y1 <= height.min(38.));
             }
+            // From 40 on the name has a line of its own over them.
+            assert_eq!(name.y1 <= arm.y0, height >= 40., "{height}: {name:?}");
         }
     }
 
@@ -833,8 +847,9 @@ mod tests {
             let input = places.target("input").unwrap();
             assert_eq!(monitor.x0, 78.);
             assert!(monitor.x1 < input.x0);
-            assert_eq!(monitor.height(), 24.);
-            assert_eq!(input.height(), 24.);
+            for rect in [monitor, input] {
+                assert!(rect.height() >= 20. && rect.y0 >= places.target("mute").unwrap().y1);
+            }
             assert_eq!(input.x1, if automation { 262. } else { 286. });
         }
     }

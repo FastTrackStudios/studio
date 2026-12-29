@@ -1769,18 +1769,36 @@ pub fn schema() -> Schema {
     schema_live_where(|_| true)
 }
 
-/// [`schema`] with only the meters live: what an edit or a gesture changes is
-/// drawn with a page's still parts, for a host that keeps those by every
-/// other field ([`crate::pages::Pages::metered`]).
-#[must_use]
-pub fn metered_schema() -> Schema {
-    schema_live_where(is_meter)
+/// What moves on a page by itself, while its song plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moving {
+    /// Its meters.
+    Meters,
+    /// And the controls an envelope rides: the fader and the pan.
+    Ridden,
 }
 
-/// Whether field `name` is a meter's: it moves with the sound, by itself.
-#[must_use]
-pub fn is_meter(name: &str) -> bool {
-    name.starts_with("meter.")
+impl Moving {
+    /// Whether field `name` moves.
+    #[must_use]
+    pub fn has(self, name: &str) -> bool {
+        let ridden = [
+            "track.fader",
+            "track.volume",
+            "track.volume_label",
+            "track.volume_label_w",
+            "track.pan",
+        ];
+        name.starts_with("meter.") || (self == Moving::Ridden && ridden.contains(&name))
+    }
+
+    /// [`schema`] with only these live: what an edit or a gesture changes is
+    /// drawn with a page's still parts, for a host that keeps those by every
+    /// other field ([`crate::pages::Pages::moving`]).
+    #[must_use]
+    pub fn schema(self) -> Schema {
+        schema_live_where(|name| self.has(name))
+    }
 }
 
 fn schema_live_where(live: impl Fn(&str) -> bool) -> Schema {

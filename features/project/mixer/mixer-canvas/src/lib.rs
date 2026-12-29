@@ -6,13 +6,14 @@
 //!
 //! A strip's page is recorded once for all it shows but its meters
 //! ([`theme::pages::Values::still_key`]) and its size; the meters are painted
-//! over that recording as they move ([`theme::pages::Pages::metered`]). They
+//! over that recording as they move ([`theme::pages::Pages::moving`]), with
+//! the fader and the pan of a strip whose envelopes ride them. The meters
 //! come through a shared handle ([`Meters`]), set as often as they're
 //! measured: a meter moving asks for a frame, never a render or an element.
 //! A sideways scroll is the camera's ([`Aim`]), not the window's.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -23,6 +24,7 @@ use dioxus::prelude::*;
 use dioxus_native_dom::CustomWidgetAttr;
 use kurbo::{Affine, Rect};
 use theme::pages::{Pages, Values};
+use theme::spec::Moving;
 
 mod accessible;
 #[cfg(not(target_arch = "wasm32"))]
@@ -126,6 +128,15 @@ pub struct Moved {
 }
 
 impl Moved {
+    /// What of its strip moves by itself.
+    fn moving(&self) -> Moving {
+        if self.fader.is_some() || self.pan.is_some() {
+            Moving::Ridden
+        } else {
+            Moving::Meters
+        }
+    }
+
     fn over(&self, mut values: Values) -> Values {
         if let Some((travel, gain, label)) = &self.fader {
             let wide = label.chars().count() as f64 * 5.5 + 6.0;
@@ -149,8 +160,8 @@ pub struct Meters {
     by_strip: Rc<RefCell<HashMap<String, Reading>>>,
     moved: Rc<RefCell<HashMap<String, Moved>>>,
     changes: Rc<Cell<u64>>,
-    /// How often [`Self::move_to`] moved something.
-    moves: Rc<Cell<u64>>,
+    /// How often envelopes began or ceased to ride a strip's controls.
+    rides: Rc<Cell<u64>>,
 }
 
 impl PartialEq for Meters {
@@ -177,11 +188,18 @@ impl Meters {
     /// The strips whose controls their envelopes move, and where to; the
     /// others are drawn at their own. A change moves [`Self::changes`].
     pub fn move_to(&self, moved: HashMap<String, Moved>) {
-        if *self.moved.borrow() != moved {
-            *self.moved.borrow_mut() = moved;
-            self.changes.set(self.changes.get().wrapping_add(1));
-            self.moves.set(self.moves.get().wrapping_add(1));
+        if *self.moved.borrow() == moved {
+            return;
         }
+        let ridden = |moved: &HashMap<String, Moved>| -> HashSet<String> {
+            let ridden = moved.iter().filter(|(_, moved)| moved.moving() == Moving::Ridden);
+            ridden.map(|(guid, _)| guid.clone()).collect()
+        };
+        let was = self.moved.replace(moved);
+        if ridden(&was) != ridden(&self.moved.borrow()) {
+            self.rides.set(self.rides.get().wrapping_add(1));
+        }
+        self.changes.set(self.changes.get().wrapping_add(1));
     }
 
     /// Where strip `guid`'s controls are moved to.
@@ -369,9 +387,8 @@ pub struct Painter {
     /// With the frame each was last used in.
     kept: HashMap<(u64, &'static str, u32, u32), (u64, Recorded)>,
     frames: u64,
-    /// The strips' pages, and those with only the meters live.
-    pages: Option<(Pages, Pages)>,
-    /// Each strip's meters as last painted, by its index, and what they
+    pages: Option<Pages>,
+    /// Each strip's moving parts as last painted, by its index, and what they
     /// were painted from (its other fields, their readings, its size): painted
     /// again only when that changes. For one set of strips ([`Self::live_of`]).
     live: HashMap<usize, (u64, Recorded)>,
@@ -395,7 +412,7 @@ pub enum Parts {
     All,
     /// All but the live ones.
     Still,
-    /// The meters.
+    /// The meters, and what envelopes ride.
     Live,
 }
 
@@ -426,16 +443,11 @@ impl Painter {
         scale: f64,
         scene: &mut anyrender::Scene,
     ) -> Painted {
-        let pages = match &self.pages {
-            Some((pages, metered)) if *pages == strips.pages => metered.clone(),
-            _ => {
-                self.kept.clear();
-                self.live.clear();
-                let metered = strips.pages.metered();
-                self.pages = Some((strips.pages.clone(), metered.clone()));
-                metered
-            }
-        };
+        if self.pages.as_ref() != Some(&strips.pages) {
+            self.kept.clear();
+            self.live.clear();
+            self.pages = Some(strips.pages.clone());
+        }
         if self.kept.len() > KEPT {
             let last = self.frames;
             self.kept.retain(|_, (used, _)| *used == last);
@@ -458,7 +470,7 @@ impl Painter {
             if let Some(step) = &strip.step {
                 if parts.still() {
                     let size = (strips.width, strips.step_h);
-                    let recorded = self.recorded((&pages, strips.ink), step.key, STEP, size, &step.values, &mut painted);
+                    let recorded = self.recorded((&strips.pages, strips.ink), step.key, STEP, size, &step.values, &mut painted);
                     scene.append_shared(&recorded, window * Affine::translate((x, 0.0)));
                 }
                 top = strips.step_h;
@@ -469,16 +481,13 @@ impl Painter {
             // field it's recorded with: this strip alone is recorded again).
             let over = hover.and_then(|hover| hover.on(&strip.guid));
             let moved = meters.map(|meters| meters.moved(&strip.guid)).unwrap_or_default();
+            let moving = moved.moving();
+            let pages = strips.pages.moving(moving);
             let mut values = moved.over(strip.values.clone());
             if let Some(area) = over {
                 values = values.text("ui.hover", area);
             }
-            let key = number(&(
-                strip.key,
-                over,
-                moved.fader.as_ref().map(|(travel, gain, _)| (travel.to_bits(), gain.to_bits())),
-                moved.pan.map(f64::to_bits),
-            ));
+            let key = number(&(strip.key, over, moving == Moving::Ridden));
             painted.placed += 1;
             if parts.still() {
                 let recorded = self.recorded((&pages, strips.ink), key, STRIP, size, &values, &mut painted);
@@ -492,10 +501,12 @@ impl Painter {
                 .map(|meters| meters.get(&strip.guid))
                 .unwrap_or_default()
                 .in_steps(size.1 * scale * 2.0);
-            // Its meters: as last painted while what they're drawn from is
-            // the same (a silent strip's).
+            // Its moving parts: as last painted while what they're drawn from
+            // is the same (a silent strip's).
             let live_key = number(&(
                 key,
+                moved.fader.as_ref().map(|(travel, gain, _)| (travel.to_bits(), gain.to_bits())),
+                moved.pan.map(f64::to_bits),
                 [
                     size.0,
                     size.1,
@@ -703,11 +714,11 @@ impl Widget {
         Frame {
             strips: Rc::as_ptr(strips) as usize,
             camera,
-            // The still layer has the controls that envelopes move.
+            // The still layer has the controls until an envelope rides them.
             meters: self
                 .meters
                 .as_ref()
-                .map_or(0, |meters| if self.parts.live() { meters.changes() } else { meters.moves.get() }),
+                .map_or(0, |meters| if self.parts.live() { meters.changes() } else { meters.rides.get() }),
             hover: self.hover.as_ref().map_or(0, Hover::changes),
         }
     }
@@ -899,12 +910,22 @@ mod tests {
         );
         assert_eq!(wants(&layers), [false, true], "a meter is the live layer's");
         let layers = layers.map(paint);
-        let moved = Moved {
-            pan: Some(0.5),
-            ..Moved::default()
+        let ride = |pan| {
+            let moved = Moved {
+                pan: Some(pan),
+                ..Moved::default()
+            };
+            meters.move_to([("2".to_owned(), moved)].into());
         };
-        meters.move_to([("2".to_owned(), moved)].into());
-        assert_eq!(wants(&layers), [true, true], "a control an envelope moves is the still layer's");
+        ride(0.5);
+        assert_eq!(
+            wants(&layers),
+            [true, true],
+            "a pan an envelope takes hold of leaves the still layer"
+        );
+        let layers = layers.map(paint);
+        ride(0.6);
+        assert_eq!(wants(&layers), [false, true], "and then moves without it");
         let layers = layers.map(paint);
         for layer in &layers {
             layer.aim.set(Camera {
@@ -943,13 +964,19 @@ mod tests {
         reading.left += 0.0001;
         meters.set("0", reading);
         assert_eq!(paint(Parts::Live, &strips, &meters).0.live, 0, "less than a pixel is no change");
-        let fader = Some((0.4, 0.5, "-6.0".to_owned()));
-        meters.move_to([("0".to_owned(), Moved { fader, pan: None })].into());
-        assert_eq!(
-            paint(Parts::Still, &strips, &meters).0.recorded,
-            1,
-            "a fader an envelope moves is drawn with the strip"
-        );
+        let ride = |travel: f64| {
+            let fader = Some((travel, 0.5, "-6.0".to_owned()));
+            meters.move_to([("0".to_owned(), Moved { fader, pan: None })].into());
+        };
+        ride(0.4);
+        let (first, without) = paint(Parts::Still, &strips, &meters);
+        assert_eq!(first.recorded, 1);
+        assert!(without < still, "a fader an envelope rides isn't drawn with its strip");
+        let (_, ridden) = paint(Parts::Live, &strips, &meters);
+        assert!(live < ridden, "but with its meter");
+        ride(0.5);
+        assert_eq!(paint(Parts::Still, &strips, &meters).0.recorded, 0, "it moves over the strip");
+        assert_eq!(paint(Parts::Live, &strips, &meters).0.live, 1);
     }
 
     #[test]
