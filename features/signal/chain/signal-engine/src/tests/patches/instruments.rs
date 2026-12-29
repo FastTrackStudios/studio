@@ -89,7 +89,9 @@ fn one_that_was_at_rest_knows_the_pedal_and_holds_nothing() {
     assert!(played.control.play("b"));
     played.hear(&[up(60)]);
     // It has been quiet for two and a half seconds: it rests.
-    (0..1_100).for_each(|_| drop(played.hear(&[])));
+    for _ in 0..1_100 {
+        played.hear(&[]);
+    }
     played.hear(&[PEDAL_DOWN, down(62)]);
     assert!(played.control.play("a"));
     assert_eq!(played.later(), 0.0, "a key struck in `b`");
