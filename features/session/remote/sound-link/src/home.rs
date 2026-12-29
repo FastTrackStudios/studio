@@ -68,6 +68,15 @@ pub struct Home {
     listeners: Arc<Mutex<BTreeMap<usize, Listening>>>,
 }
 
+/// Takes the listener with this number off the list as it's dropped.
+struct Leaves<'a>(&'a Home, usize);
+
+impl Drop for Leaves<'_> {
+    fn drop(&mut self) {
+        self.0.on_listeners(|listeners| listeners.remove(&self.1));
+    }
+}
+
 impl Home {
     #[must_use]
     pub fn new(source: Arc<dyn Source>, door: Door) -> Home {
@@ -99,8 +108,10 @@ impl Home {
             connection.close(NOT_LET_IN.into(), b"not let in");
             return Err(LinkError::NotLetIn);
         }
+        // Also when this is given up in the middle: a link that ends.
+        let leaves = Leaves(self, connection.stable_id());
         let ended = self.send(&connection).await;
-        self.on_listeners(|listeners| listeners.remove(&connection.stable_id()));
+        drop(leaves);
         // Whatever they said wrong, they needn't be told what.
         connection.close(DONE.into(), b"");
         ended
