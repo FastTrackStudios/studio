@@ -744,7 +744,13 @@ fn ready_is_shown_whole_or_not_at_all() {
         screen.status.show_device(100, 139, Some(2 * 3600));
         screen.told.set(Some("Song saved".into()));
         screen.refused.set(Some("Stop recording first".into()));
+        let mut came_back = screen.status.came_back.said;
+        came_back.set(Some(project_file::CameBack {
+            unsaved: Some(project_file::When(1_700_000_000)),
+            ..Default::default()
+        }));
     });
+    settle_layout(&mut window, 100.);
     // Its line in the bar, or the one under it, which is out of sight.
     let shown = |window: &headless_window::Headless| {
         let room = window.find("[data-testid=status-ready-room]").expect("its room");
@@ -754,12 +760,12 @@ fn ready_is_shown_whole_or_not_at_all() {
         whole
     };
     let mut seen = Vec::new();
-    for (step, width) in [1600, 900, 640, 560, 520, 480, 440, 400, 360].into_iter().enumerate() {
-        window.resize((width, 900), 200. + 100. * step as f64);
+    for (step, width) in (1200..=1600).rev().step_by(20).enumerate() {
+        window.resize((width, 900), 200. + 20. * step as f64);
         seen.push(shown(&window));
     }
     assert!(seen[0], "with room for it");
-    assert!(!seen[8], "with none: {seen:?}");
+    assert!(!seen[20], "with none: {seen:?}");
 }
 
 #[cfg(feature = "phone")]
