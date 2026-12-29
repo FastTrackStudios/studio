@@ -68,6 +68,19 @@ impl std::ops::Deref for Places {
 }
 
 impl Places {
+    /// The folder of the song `hub` has open now is the one held: another
+    /// was opened or made, not by Home.
+    pub(crate) fn holds_the_open_song(&self, hub: &Hub) {
+        match hub.engine().session_folder() {
+            Some(folder) => {
+                if let Err(why) = self.locks.take(&folder) {
+                    tracing::warn!(%why, "the song open isn't held");
+                }
+            }
+            None => self.locks.has_no_folder(),
+        }
+    }
+
     /// The song in `folder` is open: its folder is the one held, and it's
     /// noted in the recent projects, which nothing waits for.
     fn is_open(&self, folder: PathBuf) {
@@ -250,6 +263,8 @@ impl FolderLocks {
                 self.locks().coming = Some((folder.to_path_buf(), lock));
                 Ok(())
             }
+            // The song open, by another path to its folder.
+            studio_assembly::FolderClaim::Join(host) if host.socket == socket => Ok(()),
             studio_assembly::FolderClaim::Join(host) => Err(is_elsewhere(folder, &host)),
         }
     }

@@ -9,7 +9,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 
 use setlist::{EntryId, PerformAction, SetlistId};
 
@@ -76,6 +76,8 @@ pub struct Hub {
     /// A session or song opening inside the running windows, apart from
     /// their frames ([`Hub::open_apart`]).
     opening: Option<crate::opening::InWindow>,
+    /// Who waits for it to be over ([`Hub::when_opened`]).
+    told: Vec<mpsc::Sender<Result<(), String>>>,
 }
 
 /// How a window gets back into the session: a carrier of its own as
@@ -215,6 +217,7 @@ impl Hub {
             stages: BTreeMap::new(),
             routed: Vec::new(),
             opening: None,
+            told: Vec::new(),
             listening: false,
         }
     }
@@ -337,6 +340,20 @@ impl Hub {
     /// The open going on, one step on (called first in each frame): `Some`
     /// once it's over, with why it failed if it did.
     pub fn step_opening(&mut self, now_ms: f64) -> Option<Result<(), String>> {
+        let over = self.stepped_opening(now_ms)?;
+        // Whoever asked may have stopped listening.
+        self.told.drain(..).for_each(|told| drop(told.send(over.clone())));
+        Some(over)
+    }
+
+    /// What becomes of the open going on, once it's over.
+    pub(crate) fn when_opened(&mut self) -> mpsc::Receiver<Result<(), String>> {
+        let (tell, told) = mpsc::channel();
+        self.told.push(tell);
+        told
+    }
+
+    fn stepped_opening(&mut self, now_ms: f64) -> Option<Result<(), String>> {
         match self.opening.take()?.step(self, now_ms) {
             crate::opening::Step::Going(going) => {
                 self.opening = Some(going);
@@ -349,6 +366,11 @@ impl Hub {
     /// Whether something is opening inside the windows now.
     pub fn opening_in_window(&self) -> bool {
         self.opening.is_some()
+    }
+
+    /// What's opening inside the windows now; empty with nothing.
+    pub(crate) fn opening_name(&self) -> &str {
+        self.opening.as_ref().map_or("", crate::opening::InWindow::name)
     }
 
     /// Whether the windows still wait for what's opening: the load is laid
