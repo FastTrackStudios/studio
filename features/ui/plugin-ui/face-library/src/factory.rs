@@ -3,8 +3,11 @@
 //! the source folder in a debug build (so a saved edit redraws a running
 //! window), else a copy unpacked once into a cache folder.
 
+use std::cmp::Reverse;
+use std::fs::File;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 /// The factory folder in the source tree.
 pub const SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/factory");
@@ -1093,15 +1096,22 @@ pub fn folder(cache: &Path) -> Result<PathBuf, String> {
     unpacked(FILES, cache)
 }
 
+/// How the folders [`unpacked`] makes are named.
+const UNPACKED: &str = "faces-factory-";
+
+/// How many folders of other builds stay: a window of one may still be open.
+const OTHERS: usize = 2;
+
 /// `files` in a folder of `cache` named by what they say, written once: a
 /// build with others writes its own and leaves these to a window still open.
+/// All but the [`OTHERS`] used last are removed.
 ///
 /// # Errors
 /// A cache folder that can't be written.
 pub fn unpacked(files: &[(&str, &[u8])], cache: &Path) -> Result<PathBuf, String> {
     let mut said = DefaultHasher::new();
     files.hash(&mut said);
-    let at = cache.join(format!("faces-factory-{:016x}", said.finish()));
+    let at = cache.join(format!("{UNPACKED}{:016x}", said.finish()));
     for (path, bytes) in files {
         let file = at.join(path);
         if std::fs::read(&file).is_ok_and(|on_disk| on_disk == *bytes) {
@@ -1112,5 +1122,25 @@ pub fn unpacked(files: &[(&str, &[u8])], cache: &Path) -> Result<PathBuf, String
         }
         std::fs::write(&file, bytes).map_err(|e| format!("{}: {e}", file.display()))?;
     }
+    tidy(cache, &at);
     Ok(at)
+}
+
+/// Remove what other builds unpacked in `cache`, but for the [`OTHERS`] used
+/// last. What can't be removed stays: it's in nobody's way.
+fn tidy(cache: &Path, own: &Path) {
+    // A folder's own time is when a build last started on it.
+    let _ = File::open(own).and_then(|folder| folder.set_modified(SystemTime::now()));
+    let mut others: Vec<PathBuf> = std::fs::read_dir(cache)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(UNPACKED))
+        .map(|entry| entry.path())
+        .filter(|at| at != own)
+        .collect();
+    others.sort_by_key(|at| Reverse(std::fs::metadata(at).and_then(|of| of.modified()).ok()));
+    for old in others.iter().skip(OTHERS) {
+        let _ = std::fs::remove_dir_all(old);
+    }
 }

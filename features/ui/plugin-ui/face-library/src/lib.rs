@@ -307,10 +307,16 @@ pub fn standard(schemas: Vec<Schema>) -> Library {
 #[must_use]
 pub fn standard_unread(schemas: Vec<Schema>) -> Library {
     let mut folders = Vec::new();
-    let cache = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("studio");
-    match factory::folder(&cache) {
-        Ok(folder) => folders.push((folder, Origin::Factory)),
-        Err(why) => tracing::warn!(target: "faces", %why, "the factory faces couldn't be unpacked"),
+    // The cache folder, else (a full disk, no right to write there) the
+    // system's temporary one. Neither: effects show as lists of controls.
+    for place in dirs::cache_dir().into_iter().chain([std::env::temp_dir()]) {
+        match factory::folder(&place.join("studio")) {
+            Ok(folder) => {
+                folders.push((folder, Origin::Factory));
+                break;
+            }
+            Err(why) => tracing::warn!(target: "faces", %why, "the factory faces couldn't be unpacked"),
+        }
     }
     if let Some(local) = local_folder(std::env::var_os(ENV_FACES).map(PathBuf::from), dirs::data_dir()) {
         folders.push((local, Origin::Local));

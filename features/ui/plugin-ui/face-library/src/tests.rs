@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use super::*;
 
@@ -225,6 +226,30 @@ fn a_build_reads_its_own_packages_whatever_is_built_after_it() {
     assert_eq!((read(&first), read(&next)), ("first".into(), "next".into()));
     assert_eq!(factory::unpacked(&[("eq/pro/face.styx", b"first")], &cache).unwrap(), first);
     assert_eq!(factory::folder(&cache).unwrap() == factory(), cfg!(debug_assertions));
+}
+
+#[test]
+fn what_builds_long_gone_unpacked_is_removed_but_for_the_last_two() {
+    let cache = scratch("tidied");
+    std::fs::create_dir(cache.join("peaks")).unwrap();
+    let build = |day: u64| {
+        let at = factory::unpacked(&[("eq/pro/face.styx", &day.to_le_bytes())], &cache).unwrap();
+        let when = SystemTime::UNIX_EPOCH + Duration::from_secs(day * 86_400);
+        std::fs::File::open(&at).unwrap().set_modified(when).unwrap();
+        at
+    };
+    let builds = [1, 2, 3, 4].map(build);
+    let own = factory::unpacked(&[("eq/pro/face.styx", b"own")], &cache).unwrap();
+    assert_eq!(builds.each_ref().map(|at| at.is_dir()), [false, false, true, true]);
+    assert!(own.is_dir() && cache.join("peaks").is_dir());
+}
+
+/// No right to write, a full disk: said, and never a panic.
+#[test]
+fn a_cache_that_cannot_be_written_is_an_error() {
+    let file = scratch("no-cache").join("file");
+    std::fs::write(&file, "not a folder").unwrap();
+    assert!(factory::unpacked(&[("eq/pro/face.styx", b"own")], &file).is_err());
 }
 
 /// One amp package serves the amp simulator and the capture player: each
