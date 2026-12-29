@@ -121,6 +121,11 @@ impl Mounted {
         Mounted::hosted_by(view, fixture, size, |host| host.with_item_pictures(pictures))
     }
 
+    /// The arrangement on `fixture` as a phone's page of tracks, `size` pixels.
+    pub fn tracks_alone(fixture: Fixture, size: (u32, u32)) -> Mounted {
+        Mounted::hosted_by(View::Arrangement, fixture, size, Host::with_tracks_alone)
+    }
+
     fn hosted(
         view: View,
         fixture: Fixture,

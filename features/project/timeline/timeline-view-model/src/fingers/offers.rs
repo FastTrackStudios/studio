@@ -48,11 +48,7 @@ pub fn for_place(project: &ProjectState, timeline: &Timeline, at: f64) -> Vec<Of
     offered([(true, Command::InsertMarker, "Marker here")], project, &there)
 }
 
-fn offered(
-    lines: impl IntoIterator<Item = (bool, Command, &'static str)>,
-    project: &ProjectState,
-    timeline: &Timeline,
-) -> Vec<Offer> {
+fn offered(lines: impl IntoIterator<Item = (bool, Command, &'static str)>, project: &ProjectState, timeline: &Timeline) -> Vec<Offer> {
     let lines = lines.into_iter().filter(|(possible, ..)| *possible);
     lines
         .map(|(_, command, label)| Offer {
@@ -124,7 +120,10 @@ mod tests {
         let anywhere = [Command::DuplicateItems, Command::MuteSelectedItems, Command::DeleteSelectedItems];
         assert_eq!(offered(&song(1.0)), anywhere, "before it");
         let inside = offered(&song(3.0));
-        assert!(inside.contains(&Command::SplitAtCursor) && inside.contains(&Command::FadeInToCursor), "{inside:?}");
+        assert!(
+            inside.contains(&Command::SplitAtCursor) && inside.contains(&Command::FadeInToCursor),
+            "{inside:?}"
+        );
         assert!(!inside.contains(&Command::JoinItems), "one alone has nothing to join");
     }
 

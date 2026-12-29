@@ -32,7 +32,9 @@ impl Target {
         let within = |start: f64, end: f64| (start * scale..end * scale).contains(&x);
         marker.map(|marker| Target::Marker(marker.id)).or_else(|| {
             let mut regions = marks.regions().iter().rev();
-            regions.find(|region| within(region.start, region.end)).map(|region| Target::Region(region.id))
+            regions
+                .find(|region| within(region.start, region.end))
+                .map(|region| Target::Region(region.id))
         })
     }
 }

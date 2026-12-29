@@ -1,6 +1,7 @@
-//! The desktop's arrangement on a phone's page: the same view over the same
-//! session, in the narrow style (`fts_theme::PHONE`): no track panel, each
-//! track's name on its lane, and nothing over the lanes but what they hold.
+//! The desktop's arrangement on a phone's pages: the same view over the same
+//! session. Its lanes ([`Arrange`]) in the narrow style (`fts_theme::PHONE`):
+//! no track panel, each track's name on its lane, and nothing over the lanes
+//! but what they hold. Or its track panel alone ([`Tracks`]).
 
 use std::sync::{Arc, OnceLock};
 
@@ -28,6 +29,16 @@ pub fn Arrange() -> Element {
     });
     rsx! {
         Narrow { of: LookOf(use_look()) }
+    }
+}
+
+/// The arrangement's track panel by finger, across the whole page: its rows,
+/// folders and controls, with no lanes beside them. Record arm is among them
+/// while `recording`, the frame's mode for it.
+#[component]
+pub fn Tracks(recording: ReadSignal<bool>) -> Element {
+    rsx! {
+        ArrangementHere { phone: true, only_tracks: true, arm: recording() }
     }
 }
 
@@ -63,7 +74,9 @@ fn phone(look: &Look) -> Look {
     static PAGES: OnceLock<Option<Pages>> = OnceLock::new();
     let pages = PAGES.get_or_init(|| {
         let compiled = Pages::compile(&[fts_theme::PHONE], Some("dark"));
-        compiled.inspect_err(|why| tracing::error!(%why, "a phone's pages don't compile")).ok()
+        compiled
+            .inspect_err(|why| tracing::error!(%why, "a phone's pages don't compile"))
+            .ok()
     });
     let mut look = look.clone();
     if let Some(pages) = pages {
@@ -79,7 +92,14 @@ mod tests {
     fn a_phones_pages_layer_over_the_looks() {
         let pages = theme::pages::Pages::compile(&[fts_theme::PHONE], Some("dark")).expect("the phone's pages compile");
         assert_eq!(pages.layering, None, "they lie over FTS's own");
-        for page in ["lane.name", "lane.ahead", "band.region.now", "cursor.play.knob", "item.audio", "tcp.row"] {
+        for page in [
+            "lane.name",
+            "lane.ahead",
+            "band.region.now",
+            "cursor.play.knob",
+            "item.audio",
+            "tcp.row",
+        ] {
             assert!(pages.has(page), "{page}");
         }
     }
