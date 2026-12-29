@@ -265,13 +265,10 @@ fn a_change_is_checked() {
     let refused = |patch: &str, layer: &str, notes: &Notes| played.control.set_notes(patch, layer, notes).expect_err("refused");
     assert_eq!(refused("z", "keys", &Notes::default()), PatchesError::NoPatch { id: "z".into() });
     let no_layer = SignalError::NoSuchLayer { layer: "z".into() };
-    assert!(matches!(refused("a", "z", &Notes::default()), PatchesError::Refused { why, .. } if why == no_layer));
+    assert!(matches!(refused("a", "z", &Notes::default()), PatchesError::Refused { why, .. } if *why == no_layer));
     assert!(matches!(
         refused("a", "keys", &keys(60, 40)),
-        PatchesError::Refused {
-            why: SignalError::BadNotes { .. },
-            ..
-        }
+        PatchesError::Refused { why, .. } if matches!(*why, SignalError::BadNotes { .. })
     ));
     assert_eq!(played.hear(&[down(60)]), sounds(60, 100));
     assert_eq!(played.hear(&[up(60)]), 0.0);

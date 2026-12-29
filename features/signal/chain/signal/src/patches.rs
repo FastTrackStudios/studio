@@ -8,7 +8,7 @@
 //! rings on for up to [`TAIL_SECONDS`], so its delays and reverbs aren't
 //! cut. A live rig (Signal Live's profile) is a track with such a block.
 
-use alloc::{string::String, vec::Vec};
+use alloc::{boxed::Box, string::String, vec::Vec};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -82,7 +82,7 @@ pub enum PatchesError {
     TakesNoSound { patch: String, block: String },
     /// A change the patch's chain can't take.
     #[error("{patch}: {why}")]
-    Refused { patch: String, why: SignalError },
+    Refused { patch: String, why: Box<SignalError> },
     /// The audio thread hasn't taken the last changes yet: try again.
     #[error("the patches are still taking the last changes")]
     Busy,

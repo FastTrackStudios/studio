@@ -913,7 +913,7 @@ impl PatchesControl {
         };
         let chain = tables[at].chain.apply(&action).map_err(|why| PatchesError::Refused {
             patch: patch.to_owned(),
-            why,
+            why: Box::new(why),
         })?;
         let place = chain.lanes.iter().position(|lane| lane.name == layer).unwrap_or_default();
         let blocks = chain.lanes[place].blocks.len();
