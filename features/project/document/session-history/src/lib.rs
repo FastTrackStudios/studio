@@ -1888,7 +1888,7 @@ impl SessionHistory {
                 .is_some_and(|(saved, stamps)| *saved == version && *stamps == folder.seen);
             let state = (!unchanged).then(|| inner.doc.state());
             inner.keep();
-            let result = inner.folder.as_mut().expect("open folder").queue_save(state);
+            let result = inner.folder.as_mut().expect("open folder").queue_save(state.clone());
             drop(inner);
             let stamp = result.recv().map_err(|_| SessionError::File {
                 path: shown(&file),
@@ -1904,7 +1904,7 @@ impl SessionHistory {
             if let Some(stamp) = stamp {
                 let folder = inner.folder.as_mut().expect("same open folder");
                 folder.seen.song = stamp;
-                folder.now_clean(version.clone());
+                folder.now_saved(version.clone(), state);
                 folder.saved_text = Some((version, folder.seen));
                 folder.put_beside_away();
                 self.shared.saves.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -2058,6 +2058,7 @@ impl Inner {
                 bytes = changes.iter().map(Vec::len).sum::<usize>()
             )
             .entered();
+            self.about_to_change();
             self.doc.receive(&changes)
         };
         let _span = tracing::info_span!("history.keep").entered();

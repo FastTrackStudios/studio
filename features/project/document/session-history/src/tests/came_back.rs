@@ -135,6 +135,67 @@ fn a_saved_song_and_one_changed_back_come_back_with_nothing_to_say() {
 
 /// What the app does by itself as a song opens (its venue paired, its media
 /// found) is nobody's change.
+fn redo(session: &SessionHistory) {
+    session
+        .execute_all(&[ProjectAction::History(project::HistoryAction::Redo)])
+        .unwrap();
+}
+
+#[test]
+fn a_song_with_everything_undone_is_saved_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = saved(&folder);
+    let two = [
+        gain(1, 0.5),
+        track::TrackAction::RenameTrack {
+            id: TrackId(2),
+            name: "Low".into(),
+        }
+        .into(),
+    ];
+    for step in two {
+        session.execute_all(&[step]).unwrap();
+        assert_eq!(session.is_saved(), Some(false));
+    }
+    undo(&session);
+    assert_eq!(session.is_saved(), Some(false), "one of the two is still there");
+    undo(&session);
+    assert_eq!((says_unsaved(&session), session.is_saved()), (Some(false), Some(true)));
+    assert_eq!(session.stands(), Some((Some(true), None)));
+    redo(&session);
+    assert_eq!(session.is_saved(), Some(false), "done again, the file lacks it again");
+
+    // Saved like this, going back to before is a change.
+    session.save().unwrap();
+    assert_eq!(session.is_saved(), Some(true));
+    undo(&session);
+    assert_eq!(session.is_saved(), Some(false));
+    redo(&session);
+    assert_eq!(session.is_saved(), Some(true));
+    drop(session);
+    let session = opened(&folder);
+    assert_eq!((session.came_back(), session.is_saved()), (None, Some(true)));
+}
+
+#[test]
+fn a_song_a_window_changed_and_undid_is_saved_again() {
+    use sync::SharedDocument as _;
+    let dir = tempfile::tempdir().unwrap();
+    let session = saved(&dir.path().join("Song"));
+    let window = window_of(&session);
+    let send = || {
+        let update = window.updates_since(session.version()).unwrap().unwrap();
+        session.receive(vec![update]).unwrap();
+    };
+    window.execute_all(&[gain(1, 0.5)]).unwrap();
+    send();
+    assert_eq!(session.is_saved(), Some(false));
+    undo(&window);
+    send();
+    assert_eq!((gains(&session), session.is_saved()), ((1., 1.), Some(true)));
+}
+
 #[test]
 fn what_opening_does_by_itself_isnt_said_to_be_a_change() {
     let dir = tempfile::tempdir().unwrap();
