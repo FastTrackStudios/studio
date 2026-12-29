@@ -21,6 +21,7 @@ use std::time::Duration;
 use actions::Action;
 use dioxus::prelude::*;
 use media_bay::{Scan, disk};
+use mixer_view_model::rides::Rides;
 
 use crate::screen::Screen;
 
@@ -258,9 +259,23 @@ pub(crate) fn FxBayHere() -> Element {
 #[component]
 pub(crate) fn RoutingMatrixHere() -> Element {
     let screen: Screen = use_context();
-    let project = screen.project.read().clone();
+    // The sends as they're heard, a tenth of a second at a time: its cells
+    // are drawn with the rest of the matrix.
+    let (song, playhead) = (screen.project, screen.playhead);
+    let rides = use_memo(move || Rides::of(&song.read()));
+    let tenth = use_memo(move || (f64::from(playhead()) * 10.0).floor() / 10.0);
+    let riding = use_memo(move || rides.read().at(tenth()));
+    let project = mixer_view_model::rides::sends_heard(&song.read(), &riding.read());
     let running = screen.clone();
     let execute = move |actions: Vec<Action>| {
+        let own = |action: Action| match action {
+            Action::Routing(set) => match mixer_view_model::rides::typed(&riding.peek(), set.clone().into()) {
+                mixer_view_model::Edit::Project(project::ProjectAction::Routing(set)) => Action::Routing(set),
+                _ => Action::Routing(set),
+            },
+            other => other,
+        };
+        let actions: Vec<Action> = actions.into_iter().map(own).collect();
         let ridden = matches!(&actions[..], [one] if one.project().is_some_and(|one| running.rides_a_send(&one)));
         if !ridden {
             running.run_actions(actions);

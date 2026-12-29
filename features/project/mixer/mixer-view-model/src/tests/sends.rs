@@ -348,16 +348,16 @@ fn a_level_picked_is_written_where_its_track_writes() {
     let (volume, panned) = (address(parameters::strip::VOLUME), address(parameters::strip::PAN));
 
     let bare = after(&project(), &RoutingAction::SetSendLevel { id: SendId(9), gain: 0.5 }.into());
-    assert_eq!(sends::ridden(&bare, &level), None, "its track writes nothing");
-    assert_eq!(sends::ridden(&set(&bare, Mode::Touch), &level), None, "nothing to go back to");
+    assert_eq!(sends::ridden(&bare, &level, 0.0), None, "its track writes nothing");
+    assert_eq!(sends::ridden(&set(&bare, Mode::Touch), &level, 0.0), None, "nothing to go back to");
     let latched = set(&bare, Mode::Latch);
-    assert_eq!(sends::ridden(&latched, &level), Some((volume.clone(), 0.25)));
-    assert_eq!(sends::ridden(&latched, &pan), Some((panned, -0.5)));
+    assert_eq!(sends::ridden(&latched, &level, 0.0), Some((volume.clone(), 0.25)));
+    assert_eq!(sends::ridden(&latched, &pan, 0.0), Some((panned, -0.5)));
     let muted = RoutingAction::SetSendMute {
         id: SendId(9),
         muted: true,
     };
-    assert_eq!(sends::ridden(&latched, &muted.into()), None);
+    assert_eq!(sends::ridden(&latched, &muted.into(), 0.0), None);
 
     let envelope = Envelope {
         points: vec![curve::Point::new(0.0, 1.0)],
@@ -366,11 +366,11 @@ fn a_level_picked_is_written_where_its_track_writes() {
     };
     let ridden = after(&bare, &AutomationAction::AddEnvelope { envelope }.into());
     assert_eq!(
-        sends::ridden(&set(&ridden, Mode::Touch), &level),
+        sends::ridden(&set(&ridden, Mode::Touch), &level, 0.0),
         Some((volume, 0.5)),
         "half of its own half"
     );
-    assert_eq!(sends::ridden(&set(&ridden, Mode::Read), &level), None);
+    assert_eq!(sends::ridden(&set(&ridden, Mode::Read), &level, 0.0), None);
 }
 
 /// What the strip shows is the last send made, its way out aside; its level
@@ -440,6 +440,15 @@ fn a_strips_send_rides_as_its_fader_does() {
     let moved = gang::held_riding(&song, &rides, BASS.into(), level, 0.125, false);
     assert_eq!(moved.len(), 1);
     assert_eq!((moved[0].seen, moved[0].told, moved[0].own), (0.125, Some(0.25), Some(0.25)));
+
+    // Its list says what's heard, and a level picked there is what it is then.
+    let row = |song: &ProjectState| sends::row_of(song, id).expect("the send").gain;
+    assert_eq!((row(&song), row(&crate::rides::sends_heard(&song, &rides))), (0.5, 0.25));
+    let picked = crate::rides::typed(&rides, sends::set_level(id, 0.1));
+    assert_eq!(picked, sends::set_level(id, 0.2), "its own under the half");
+    let Edit::Project(picked) = picked else { panic!("one action") };
+    let (_, said) = sends::ridden(&song, &picked, 1.0).expect("written in touch");
+    assert!((said - 0.2).abs() < 1e-9, "0.1 through its own half: {said}");
 
     let to = song.routing.send(id).and_then(routing::Send::to_track_id).expect("a bus");
     let both = Rides::on(&song, Some(to)).at(1.0);

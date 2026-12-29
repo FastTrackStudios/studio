@@ -4583,7 +4583,8 @@ impl Screen {
         if !self.transport.peek().playing {
             return false;
         }
-        let ride = mixer_view_model::sends::ridden(&self.project.peek(), action);
+        let at = f64::from(*self.playhead.peek());
+        let ride = mixer_view_model::sends::ridden(&self.project.peek(), action, at);
         ride.is_some_and(|(address, value)| {
             let ride = WritingAction::UntouchedValue { address, value, at: None };
             self.run_on_engine(Action::AutomationWriting(ride)).is_ok()

@@ -68,7 +68,23 @@ pub fn own(rides: &[Ride], id: StripId, drag: Drag, seen: f64) -> Option<f64> {
     }
 }
 
-/// A level typed on a fader, as its strip's own that shows it.
+/// `project` with its sends at the levels `rides` play them to: what a list
+/// of them and the matrix show.
+#[must_use]
+pub fn sends_heard(project: &ProjectState, rides: &[Ride]) -> ProjectState {
+    let mut heard = project.clone();
+    for ride in rides {
+        let (_, Drag::Send(id)) = ride.on else { continue };
+        let gain = ride.value.clamp(0.0, routing::MAX_GAIN);
+        let set = routing::RoutingAction::SetSendLevel { id, gain };
+        if let Ok(routing) = heard.routing.apply(&heard.tracks, &set) {
+            heard.routing = routing;
+        }
+    }
+    heard
+}
+
+/// A level typed on a fader or picked for a send, as its own that shows it.
 #[must_use]
 pub fn typed(rides: &[Ride], edit: crate::Edit) -> crate::Edit {
     use mixer::MixerAction;
@@ -77,6 +93,11 @@ pub fn typed(rides: &[Ride], edit: crate::Edit) -> crate::Edit {
         crate::Edit::Project(ProjectAction::Mixer(MixerAction::SetVolume { id, gain })) => {
             let gain = own(rides, id, Drag::Volume, gain).unwrap_or(gain).min(mixer::MAX_GAIN);
             MixerAction::SetVolume { id, gain }.into()
+        }
+        crate::Edit::Project(ProjectAction::Routing(routing::RoutingAction::SetSendLevel { id, gain })) => {
+            let on = rides.iter().find(|ride| ride.on.1 == Drag::Send(id)).map(|ride| ride.on);
+            let own = on.and_then(|(strip, drag)| own(rides, strip, drag, gain));
+            crate::sends::set_level(id, own.unwrap_or(gain).min(routing::MAX_GAIN))
         }
         other => other,
     }
@@ -96,14 +117,13 @@ pub fn shown(rides: &[Ride], id: StripId, drag: Drag, own: f64) -> f64 {
 }
 
 /// The controls that show `address`, each with its own level: the one on the
-/// faders `to` says ([`crate::faders`]), and for a send its strip's own, if
-/// it's the one that strip shows.
+/// faders `to` says ([`crate::faders`]), and for a send's level the send's,
+/// which its strip, its list and the matrix show.
 fn shown_on(project: &ProjectState, to: Option<track::TrackId>, address: &Address) -> Vec<((StripId, Drag), f64)> {
     let beside = match address.holder {
         Holder::Send(send) if address.parameter == strip::VOLUME.into() => project.routing.send(routing::SendId(send)),
         _ => None,
     };
-    let beside = beside.filter(|send| crate::sends::shown(project, send.from).is_some_and(|shown| shown.id == send.id));
     let beside = beside.map(|send| ((send.from.into(), Drag::Send(send.id)), send.gain));
     on_faders(project, to, address).into_iter().chain(beside).collect()
 }

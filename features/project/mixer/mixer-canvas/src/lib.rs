@@ -972,7 +972,7 @@ mod tests {
         assert_eq!(paint(Parts::Live, &strips, &meters).0.live, 0, "less than a pixel is no change");
         let ride = |travel: f64| {
             let fader = Some((travel, 0.5, "-6.0".to_owned()));
-            meters.move_to([("0".to_owned(), Moved { fader, pan: None })].into());
+            meters.move_to([("0".to_owned(), Moved { fader, ..Moved::default() })].into());
         };
         ride(0.4);
         let (first, without) = paint(Parts::Still, &strips, &meters);
