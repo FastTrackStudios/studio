@@ -256,3 +256,52 @@ fn a_floating_window_keeps_the_editing_keys_until_the_arrangement_is_pressed() {
         assert_eq!((screen.over.covers(), window.find(inside)), (None, None), "Escape shuts {what}");
     }
 }
+
+/// The next menu too: what's drawn over the whole window, and is shut from
+/// there, says it's open where the window's keys are asked for.
+#[test]
+fn what_is_drawn_over_the_whole_window_says_it_is_open() {
+    fn sources(folder: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(folder).expect("a source folder").flatten() {
+            let at = entry.path();
+            if at.is_dir() {
+                sources(&at, found);
+            } else if at.extension().is_some_and(|kind| kind == "rs") {
+                found.push(at);
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    for folder in [
+        "apps/studio/src",
+        "features/project/timeline/timeline-view/src",
+        "features/project/mixer/mixer-view/src",
+        "features/items/audio/audio-editor-view/src",
+        "features/ui/kit/components/src",
+        "features/ui/kit/dock/src",
+        "features/ui/kit/window-parts/src",
+    ] {
+        sources(&root.join(folder), &mut files);
+    }
+    let (mut covers, mut silent) = (0, Vec::new());
+    for at in files {
+        let source = std::fs::read_to_string(&at).expect("read");
+        let lines: Vec<String> = source.lines().map(|line| line.replace(' ', "")).collect();
+        let draws = lines.iter().enumerate().any(|(n, line)| {
+            let whole = line.contains("inset:0") || line.contains("width:100%;height:100%;z-index");
+            let near = &lines[n.saturating_sub(3)..(n + 4).min(lines.len())];
+            let shut = [".set(false)", ".set(None)", "close"];
+            whole && line.contains("z-index") && near.iter().any(|line| shut.iter().any(|one| line.contains(one)))
+        });
+        if draws {
+            covers += 1;
+            let says = ["OnTop", "use_on_top", "dialogs::Escape", "keyboard_focus::Over"];
+            if !says.iter().any(|one| source.contains(one)) {
+                silent.push(at);
+            }
+        }
+    }
+    assert!(covers > 12, "only {covers} found: they're drawn another way now");
+    assert!(silent.is_empty(), "`components::OnTop` belongs in {silent:#?}");
+}
