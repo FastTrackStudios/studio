@@ -104,7 +104,7 @@ impl Here {
     fn open_folder(&self, folder: PathBuf, copy: bool) -> Result<(), String> {
         let folder = if copy {
             let name = folder.file_name().map(|name| format!("{} copy", name.to_string_lossy()));
-            launcher_home::drive::make(&self.places.songs)?;
+            std::fs::create_dir_all(&self.places.songs).map_err(|why| why.to_string())?;
             let to = launcher_home::new_project_folder(&self.places.songs, name.as_deref());
             copy_folder(&folder, &to).map_err(|why| format!("the song couldn't be copied: {why}"))?;
             to
