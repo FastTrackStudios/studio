@@ -45,6 +45,76 @@ fn refuse(session: &SessionHistory) {
     folder.store.flush();
 }
 
+/// The drive of the song open in `session` busy, until told or let go of.
+fn busy(session: &SessionHistory) -> std::sync::mpsc::Sender<()> {
+    let (release, busy) = std::sync::mpsc::channel::<()>();
+    session.inner().folder.as_ref().unwrap().store.after(move || {
+        // Told, or the test is over: either way it goes on.
+        let _ = busy.recv();
+    });
+    release
+}
+
+/// Two songs with nothing in them, the first open.
+fn two_songs(root: &Path) -> (SessionHistory, std::path::PathBuf, std::path::PathBuf) {
+    let (a, b) = (root.join("A"), root.join("B"));
+    let session = SessionHistory::new(1);
+    for folder in [&b, &a] {
+        session.create(folder).unwrap();
+        session.save().unwrap();
+    }
+    (session, a, b)
+}
+
+/// The app quit as the next song has just come in: the last edits of the one
+/// before are on their way to its file, and in neither song kept here.
+#[test]
+fn closing_waits_for_a_song_that_is_just_being_left() {
+    let root = tempfile::tempdir().unwrap();
+    let (session, a, b) = two_songs(root.path());
+    let release = busy(&session);
+    add(&session, 1, "Late");
+    let opening = {
+        let (session, b) = (session.clone(), b.clone());
+        std::thread::spawn(move || session.open(&b).map(drop))
+    };
+    while session.folder().as_deref() != Some(&b) {
+        std::thread::yield_now();
+    }
+    assert!(!session.safe_to_close(), "A lacks its last edit");
+    let finishing = {
+        let (session, a) = (session.clone(), a.clone());
+        std::thread::spawn(move || {
+            session.finish();
+            read(&a)
+        })
+    };
+    // It waits, or it's done too early.
+    while !finishing.is_finished() && session.shared.switching.try_lock().is_ok() {
+        std::thread::yield_now();
+    }
+    release.send(()).unwrap();
+    assert_eq!(finishing.join().unwrap(), ["Late"]);
+    opening.join().unwrap().unwrap();
+    assert!(session.safe_to_close());
+}
+
+/// One swapped out for a song made ready is waited for as the open one is.
+#[test]
+fn closing_waits_for_the_songs_kept_ready_too() {
+    let root = tempfile::tempdir().unwrap();
+    let (session, a, b) = two_songs(root.path());
+    session.prepare(&b).unwrap();
+    let release = busy(&session);
+    add(&session, 1, "Late");
+    session.open(&b).unwrap();
+    assert!(!session.safe_to_close(), "A lacks its last edit");
+    release.send(()).unwrap();
+    session.finish();
+    assert!(session.safe_to_close());
+    assert_eq!(read(&a), ["Late"]);
+}
+
 /// The last edits of the song that's left still going to a busy drive: the
 /// next one is read meanwhile, and they're in their file once it's open.
 #[test]

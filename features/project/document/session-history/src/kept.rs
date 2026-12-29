@@ -990,13 +990,13 @@ impl SessionHistory {
                 let title = title.unwrap_or_else(|| "Untitled".into());
                 let doc = loro_project::LoroProject::new(fresh_peer());
                 let version = doc.version();
-                *self.inner() = Inner {
+                self.leave_for(Inner {
                     doc,
                     id: crate::fresh_document(),
                     folder: None,
                     fresh: true,
                     kept: Kept::untitled(&title, version),
-                };
+                });
                 SongFile::untitled(title)
             }
         };

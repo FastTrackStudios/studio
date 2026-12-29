@@ -84,9 +84,12 @@ impl Folder {
         });
     }
 
-    /// The number of the file it's open in again, if it has just been.
-    pub(crate) fn opened_again(&self) -> Option<FileId> {
-        self.back_again.seen().opened.take()
+    /// Whether it was opened again since this was last asked. That file is
+    /// the song's from here on, and what it lacks is still to be kept in it.
+    pub(crate) fn opened_again(&mut self) -> bool {
+        let Some(file) = self.back_again.seen().opened.take() else { return false };
+        self.file = Some(file);
+        true
     }
 }
 

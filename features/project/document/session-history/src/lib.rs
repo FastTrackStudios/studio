@@ -100,6 +100,10 @@ struct Shared {
     /// Held while the song open and one made ready change places: until it's
     /// let go, the one going out is in neither place.
     switching: Mutex<()>,
+    /// Held from when a song is taken out of its place until all of it is in
+    /// its file, or it's kept beside: until then, its last edits are only in
+    /// the hands of whoever took it. Taken after `reading` and `switching`.
+    leaving: Mutex<()>,
     saving: Mutex<()>,
     /// Songs made ready to open ([`SessionHistory::prepare`]), by folder:
     /// each opened whole, its project worked out. Opening one swaps it in.
@@ -578,6 +582,7 @@ impl SessionHistory {
                 folder_now: Mutex::new(inner.folder.as_ref().map(|folder| folder.path.clone())),
                 which: Mutex::new(Which::of(&inner)),
                 switching: Mutex::new(()),
+                leaving: Mutex::new(()),
                 saving: Mutex::new(()),
                 inner: Mutex::new(inner),
                 prepared: Mutex::new(std::collections::HashMap::new()),
@@ -712,12 +717,20 @@ impl SessionHistory {
     /// whose edits its disk refused stays, as they're only in it.
     fn let_go(&self, key: &Path, is_gone: impl Fn(&Folder) -> bool) -> Option<Gone> {
         let song = self.prepared().get(key).map(|ready| ready.doc.clone())?;
-        let whole = song.inner().folder.as_ref().is_some_and(|folder| {
-            is_gone(folder) && {
-                folder.store.flush();
-                folder.store.failed().is_none()
-            }
-        });
+        let whole = {
+            let mut inner = song.inner();
+            let Inner { doc, folder, .. } = &mut *inner;
+            folder.as_mut().is_some_and(|folder| {
+                is_gone(folder) && {
+                    folder.store.flush();
+                    if folder.opened_again() {
+                        folder.keep(doc);
+                        folder.store.flush();
+                    }
+                    is_gone(folder) && folder.store.failed().is_none()
+                }
+            })
+        };
         if !whole {
             return None;
         }
@@ -1311,6 +1324,7 @@ impl SessionHistory {
         if !folder.join(HISTORY).exists() {
             return Ok(false);
         }
+        let _leaving = self.shared.leaving.lock().unwrap_or_else(PoisonError::into_inner);
         match self.read_ready(folder, None) {
             // Written to its history as it's let go.
             Ok(song) => {
@@ -1341,6 +1355,7 @@ impl SessionHistory {
         };
         let mut empty = Inner::empty(fresh_peer());
         empty.id = document;
+        let leaving = self.shared.leaving.lock().unwrap_or_else(PoisonError::into_inner);
         let outgoing = {
             let mut inner = self.inner();
             if inner.id == document {
@@ -1367,6 +1382,7 @@ impl SessionHistory {
         }
         // Its writes finished with nothing locked.
         self.hold_unwritten(outgoing);
+        drop(leaving);
         self.changed();
         true
     }
@@ -1643,7 +1659,8 @@ impl SessionHistory {
         }
         let (inner, opened) = Self::read(folder, asked, &before)?;
         gone.into_iter().for_each(|gone| gone.keep_beside(&inner));
-        let (outgoing, reopened) = {
+        let leaving = self.shared.leaving.lock().unwrap_or_else(PoisonError::into_inner);
+        let (outgoing, is_here) = {
             let mut current = self.inner();
             let outgoing = std::mem::replace(&mut *current, inner);
             // The same song read again: what was done in it while it was
@@ -1666,16 +1683,19 @@ impl SessionHistory {
                     tracing::warn!("what was done while the song was read again couldn't be taken in");
                 }
             }
-            (outgoing, reopened)
+            (outgoing, is_here)
         };
         // Its writes finished with nothing locked.
-        if reopened {
+        if is_here {
             // And its history file let go of, before this one's writes to it.
+            // Nothing is in it alone: that was taken in, or kept beside.
             drop(outgoing);
             self.inner().keep();
         } else {
             self.hold_unwritten(outgoing);
+            self.let_go_by_old_name();
         }
+        drop(leaving);
         drop(reading);
         self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.changed();
@@ -1710,24 +1730,31 @@ impl SessionHistory {
     /// Leave what's open for an empty document of its own with no folder:
     /// the song it was is whole in its folder, or kept here till it is.
     pub fn blank(&self) {
-        // An edit on its way to it waits till it's whole, then finds it there.
-        let _reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
-        self.write_all();
-        let outgoing = {
-            let mut blank = Inner::empty(fresh_peer());
-            let mut open = self.inner();
-            blank.kept.reopened(&open.kept.files);
-            std::mem::replace(&mut *open, blank)
-        };
-        // Its writes finished with nothing locked.
-        self.hold_unwritten(outgoing);
+        let mut blank = Inner::empty(fresh_peer());
+        blank.kept.reopened(&self.inner().kept.files);
+        self.leave_for(blank);
         self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.changed();
     }
 
-    /// Every song edited here whole on disk: the one open, and those kept
-    /// ready beside it.
+    /// `next`, with no folder, in place of what's open: the song it was is
+    /// whole in its folder, or kept here till it is.
+    fn leave_for(&self, next: Inner) {
+        // An edit on its way to it waits till it's whole, then finds it there.
+        let _reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
+        self.write_all();
+        let _leaving = self.shared.leaving.lock().unwrap_or_else(PoisonError::into_inner);
+        let outgoing = std::mem::replace(&mut *self.inner(), next);
+        // Its writes finished with nothing locked.
+        self.hold_unwritten(outgoing);
+    }
+
+    /// Every song edited here whole on disk: the one open, those kept ready
+    /// beside it, and one that's being left for another, waited for.
     pub fn finish(&self) {
+        // Nothing changes place while these are held: each is in one of them.
+        let _switching = self.shared.switching.lock().unwrap_or_else(PoisonError::into_inner);
+        let _leaving = self.shared.leaving.lock().unwrap_or_else(PoisonError::into_inner);
         let beside: Vec<SessionHistory> = self.prepared().values().map(|song| song.doc.clone()).collect();
         for song in std::iter::once(self).chain(&beside) {
             song.write_all();
@@ -1737,31 +1764,46 @@ impl SessionHistory {
     /// Everything the history file lacks written, what a write before was
     /// refused included, and waited for.
     fn write_all(&self) {
-        self.inner().keep();
-        self.flush();
+        let mut inner = self.inner();
+        let Inner { doc, folder, .. } = &mut *inner;
+        if let Some(folder) = folder {
+            folder.write_all(doc);
+        }
     }
 
-    /// A song just left, let go once it's whole in its history file. One
-    /// that can't be written (a full disk) is kept beside the song open, as
-    /// one being edited: its edits are only here, and they're written when
-    /// they can be ([`trouble`](Self::trouble)).
-    fn hold_unwritten(&self, left: Inner) {
-        if let Some(folder) = &left.folder {
-            folder.store.flush();
-        }
-        let Some(key) = left
-            .folder
-            .as_ref()
-            .filter(|folder| folder.store.failed().is_some())
-            .map(|folder| Self::key(&folder.path))
+    /// A song just left, let go once it's whole in its place on disk. One
+    /// that isn't (a full disk, its drive gone) is kept beside the song open,
+    /// as one being edited: its edits are only here, and they're written when
+    /// they can be ([`trouble`](Self::trouble)). With `leaving` held.
+    fn hold_unwritten(&self, mut left: Inner) {
+        let Inner {
+            doc, folder: Some(folder), ..
+        } = &mut left
         else {
             return;
         };
-        tracing::warn!(folder = %key.display(), "a song left with edits its disk refused: kept until they're written");
+        folder.write_all(doc);
+        if folder.is_whole(doc) {
+            return;
+        }
+        let key = Self::key(&folder.path);
+        tracing::warn!(folder = %key.display(), "a song left with edits that aren't in its place on disk: kept until they are");
         let state = left.doc.state();
         let mut ready = Prepared::new(left, state);
         ready.pinned = true;
         self.prepared().insert(key, ready);
+    }
+
+    /// The song open now, kept here too by the name its folder had before
+    /// ([`hold_unwritten`](Self::hold_unwritten)), let go by that one: what
+    /// was done in it is in the file it's open from.
+    fn let_go_by_old_name(&self) {
+        let Some(open) = self.inner().folder.as_ref().and_then(|folder| folder.file) else { return };
+        self.prepared().retain(|_, song| {
+            let song = song.doc.inner();
+            let is_it = |folder: &Folder| folder.file == Some(open) && folder.is_written(&song.doc);
+            !song.folder.as_ref().is_some_and(is_it)
+        });
     }
 
     /// Why the changes of the song open, or of one kept beside it, aren't
@@ -1818,10 +1860,9 @@ impl SessionHistory {
             return std::task::Poll::Pending;
         };
         if let Some(folder) = &mut inner.folder
-            && let Some(file) = folder.opened_again()
+            && folder.opened_again()
         {
-            folder.file = Some(file);
-            self.shared.which.lock().unwrap_or_else(PoisonError::into_inner).file = Some(file);
+            self.shared.which.lock().unwrap_or_else(PoisonError::into_inner).file = folder.file;
             // What it lacks.
             inner.keep();
         }
@@ -2410,6 +2451,32 @@ impl Folder {
             }
             Ok(())
         });
+    }
+
+    /// All of `doc` written, and waited for, as far as it can be. What's
+    /// queued may be done just as the file is opened again ([`returned`]), or
+    /// be refused: what the file is then found to lack is written after it.
+    fn write_all(&mut self, doc: &LoroProject) {
+        for _ in 0..2 {
+            // Another file now or not, `keep` queues what it's known to lack.
+            self.opened_again();
+            self.keep(doc);
+            self.store.flush();
+        }
+    }
+
+    /// Whether the history file has all of `doc`, by what's known of it:
+    /// nothing is waited for, and still being written is not yet.
+    fn is_written(&self, doc: &LoroProject) -> bool {
+        self.confirmed.try_lock().is_ok_and(|upto| doc.is_at(&upto.version))
+            && self.store.failed().is_none()
+            && self.waiting.age().is_none()
+    }
+
+    /// Whether the song, as it is in its place on disk, has all of `doc`.
+    fn is_whole(&self, doc: &LoroProject) -> bool {
+        // Written, but where the song was: not in what's there now.
+        self.is_written(doc) && !self.away.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Whether everything is in the history file: every queued write done,

@@ -116,6 +116,67 @@ fn edits_made_while_its_drive_is_gone_are_written_once_its_back() {
     assert_eq!(read(&drive.song()), ["Drums", "Bass", "Keys", "Voice"]);
 }
 
+/// Another song beside `drive`'s, opened as soon as the drive with the one
+/// open is back: it's found again only as that one is left.
+#[test]
+fn edits_made_while_its_drive_was_gone_are_written_as_the_song_is_left() {
+    let (drive, session) = Drive::with_a_song();
+    let shore = drive.0.path().join("Shore");
+    drive.goes();
+    add(&session, 2, "Bass");
+    assert!(asked(&session).is_some());
+    drive.comes_back();
+    let (release, busy) = std::sync::mpsc::channel::<()>();
+    session.inner().folder.as_ref().unwrap().store.after(move || {
+        // Told, or the test is over: either way it goes on.
+        let _ = busy.recv();
+    });
+    assert!(matches!(session.trouble(), Poll::Ready(Some(_))), "looked for from here on");
+    let opening = {
+        let (session, shore) = (session.clone(), shore.clone());
+        std::thread::spawn(move || session.create(&shore).map(drop))
+    };
+    while session.folder().as_deref() != Some(&shore) {
+        std::thread::yield_now();
+    }
+    release.send(()).unwrap();
+    opening.join().unwrap().unwrap();
+    assert_eq!(read(&drive.song()), ["Drums", "Bass"]);
+    assert_eq!(asked(&session), None);
+}
+
+#[test]
+fn a_song_left_while_its_drive_is_gone_is_kept_until_its_back() {
+    let (drive, session) = Drive::with_a_song();
+    let shore = drive.0.path().join("Shore");
+    drive.goes();
+    add(&session, 2, "Bass");
+    session.create(&shore).unwrap();
+    assert!(asked(&session).is_some_and(|why| why.starts_with("River: ")));
+    assert!(!session.safe_to_close());
+
+    drive.comes_back();
+    assert_eq!(asked(&session), None);
+    assert!(session.safe_to_close());
+    assert_eq!(read(&drive.song()), ["Drums", "Bass"]);
+    session.open(&drive.song()).unwrap();
+    assert_eq!(names(&session.state()), ["Drums", "Bass"]);
+}
+
+/// Its folder renamed, the song is whole by its new name: nothing is waited
+/// for once that's open.
+#[test]
+fn a_song_left_after_its_folder_was_renamed_is_let_go_once_its_open_by_that_name() {
+    let (drive, session) = Drive::with_a_song();
+    fs::rename(drive.song(), drive.unplugged()).unwrap();
+    add(&session, 2, "Bass");
+    session.create(&drive.0.path().join("Shore")).unwrap();
+    assert!(asked(&session).is_some(), "it isn't where it was");
+    session.open(&drive.unplugged()).unwrap();
+    assert_eq!(names(&session.state()), ["Drums", "Bass"]);
+    assert_eq!(asked(&session), None);
+}
+
 /// The file has the number it had, and what was open of it is dead all the
 /// same.
 #[test]
