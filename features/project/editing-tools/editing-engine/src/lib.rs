@@ -509,7 +509,9 @@ impl EditingEngine {
                 editing_only(vec![EditingAction::AddEvent { id: group.id, event }])
             }
             EditRequest::MoveMarker { id, to, snap, .. } => {
-                let was = group.event(id).ok_or_else(|| editing::EditingError::NoSuchEvent { id: id.clone() })?;
+                let was = group
+                    .event(id)
+                    .ok_or_else(|| editing::EditingError::NoSuchEvent { id: id.clone() })?;
                 let heard = comps::as_cut(song, &group);
                 // Its own mark isn't one to stay clear of.
                 let mut others = heard.group(group.id)?.clone();

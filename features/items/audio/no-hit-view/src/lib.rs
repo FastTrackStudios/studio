@@ -153,7 +153,13 @@ pub fn WithoutAHit(
 }
 
 #[component]
-fn MarkerRow(group: EditGroupId, marker: NoHit, here: bool, go: EventHandler<(EditGroupId, NoHit)>, change: EventHandler<Change>) -> Element {
+fn MarkerRow(
+    group: EditGroupId,
+    marker: NoHit,
+    here: bool,
+    go: EventHandler<(EditGroupId, NoHit)>,
+    change: EventHandler<Change>,
+) -> Element {
     let look = theme::current::use_look();
     let chrome = &look.chrome;
     let ground = if here { chrome.selected.css() } else { "transparent".to_owned() };
@@ -241,7 +247,10 @@ mod tests {
                 event: id("a"),
                 to: Shift::By { ms: 12.0 },
             },
-            EditingAction::RemoveEditEvents { id: KIT, ids: vec![id("b")] },
+            EditingAction::RemoveEditEvents {
+                id: KIT,
+                ids: vec![id("b")],
+            },
             EditingAction::MarkEvents {
                 id: KIT,
                 ids: vec![id("c")],

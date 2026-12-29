@@ -3513,7 +3513,12 @@ impl Screen {
         let mut said = self.no_hit_said;
         let mut said = said.write();
         let kits = self.project.peek().editing.clone();
-        let mut heard: Vec<_> = said.heard.iter().filter(|(id, _)| *id != kit && kits.group(*id).is_some()).cloned().collect();
+        let mut heard: Vec<_> = said
+            .heard
+            .iter()
+            .filter(|(id, _)| *id != kit && kits.group(*id).is_some())
+            .cloned()
+            .collect();
         if let Some(editing::EditAnswer::NoHit(found)) = answered(answer) {
             heard.push((kit, found));
         }

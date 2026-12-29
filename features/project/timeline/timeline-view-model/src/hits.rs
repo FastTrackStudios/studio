@@ -478,14 +478,10 @@ impl Drag {
                 ids.into_iter()
                     .map(|event| EngineAsk::Editing(EditingAction::MoveEvent { id: group, event, to })),
             ),
-            Handle::ToAHit => asks.extend(ids.into_iter().map(|id| {
-                EngineAsk::Edit(EditRequest::MoveMarker {
-                    group,
-                    id,
-                    to,
-                    snap: true,
-                })
-            })),
+            Handle::ToAHit => asks.extend(
+                ids.into_iter()
+                    .map(|id| EngineAsk::Edit(EditRequest::MoveMarker { group, id, to, snap: true })),
+            ),
             Handle::Flag | Handle::Foot => {
                 asks.push(EngineAsk::Edit(EditRequest::SetUpLanes { group, reset: false }));
                 if self.handle == Handle::Flag {

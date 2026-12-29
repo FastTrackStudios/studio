@@ -35,7 +35,9 @@ fn kick(path: &Path) {
     for n in 0..144_000 {
         let t = f64::from(n) / 48_000.0;
         let since = STRUCK.iter().map(|at| t - at).rfind(|since| *since >= 0.0);
-        let sounds = since.map_or(0.0, |since| 0.8 * (-18.0 * since).exp() * (since * 70.0 * std::f64::consts::TAU).cos());
+        let sounds = since.map_or(0.0, |since| {
+            0.8 * (-18.0 * since).exp() * (since * 70.0 * std::f64::consts::TAU).cos()
+        });
         writer.write_sample(sounds as f32).unwrap();
     }
     writer.finalize().unwrap();
@@ -59,7 +61,13 @@ fn markers_with_no_hit_are_listed_gone_to_put_right_and_dragged_in_the_arrangeme
         .iter()
         .map(|(id, at)| Event::new(EventId::new(*id), ClassLabel::new("Kick"), *at))
         .collect();
-    run(&studio, TrackAction::AddTrack { track: Track::new(KICK, "Kick In") }).unwrap();
+    run(
+        &studio,
+        TrackAction::AddTrack {
+            track: Track::new(KICK, "Kick In"),
+        },
+    )
+    .unwrap();
     let item = audio_item::AudioItem::new(&*wav.to_string_lossy()).item(ItemId(1), KICK, 0.0, 3.0);
     run(&studio, ItemAction::AddItem { item }).unwrap();
     run(&studio, EditingAction::AddEditGroup { group: kit }).unwrap();
@@ -71,7 +79,11 @@ fn markers_with_no_hit_are_listed_gone_to_put_right_and_dragged_in_the_arrangeme
         let begun = Instant::now();
         let mut after = 30;
         while after > 0 {
-            assert!(begun.elapsed() < Duration::from_secs(20), "{what}: {:?}", screen.refused.peek().clone());
+            assert!(
+                begun.elapsed() < Duration::from_secs(20),
+                "{what}: {:?}",
+                screen.refused.peek().clone()
+            );
             at_ms += 16.7;
             advance(16.7);
             window.in_runtime(|| screen.tick());
@@ -84,7 +96,16 @@ fn markers_with_no_hit_are_listed_gone_to_put_right_and_dragged_in_the_arrangeme
         let _ = window.pixels();
         at_ms
     };
-    let event = |id: &str| studio.borrow().state().editing.group(KIT).unwrap().event(&EventId::new(id)).cloned();
+    let event = |id: &str| {
+        studio
+            .borrow()
+            .state()
+            .editing
+            .group(KIT)
+            .unwrap()
+            .event(&EventId::new(id))
+            .cloned()
+    };
     let listed = |window: &headless_window::Headless, count: usize| window.find(&format!("[data-no-hit=\"{count}\"]")).is_some();
     let picture = |window: &mut headless_window::Headless, name: &str| {
         let out = Path::new(crate::tests::target_tmpdir()).join("no-hit-markers");
@@ -99,7 +120,9 @@ fn markers_with_no_hit_are_listed_gone_to_put_right_and_dragged_in_the_arrangeme
     window.in_runtime(|| screen.run_named("command.toggle_no_hit_markers"));
     let at = until(&mut window, "listed", &|window| listed(window, 2));
     click(&mut window, "[data-no-hit-row=\"late\"]", at);
-    let at = until(&mut window, "gone to", &|_| screen.hit_selection.peek().ids == [EventId::new("late")]);
+    let at = until(&mut window, "gone to", &|_| {
+        screen.hit_selection.peek().ids == [EventId::new("late")]
+    });
     assert!(screen.timeline.peek().view.zoom >= 400.0, "near enough to see it off");
     picture(&mut window, "listed.png");
 
@@ -127,7 +150,10 @@ fn markers_with_no_hit_are_listed_gone_to_put_right_and_dragged_in_the_arrangeme
             to: to(1.505),
             held: Held::NONE,
         },
-        PointerInput::Release { at: None, held: Held::NONE },
+        PointerInput::Release {
+            at: None,
+            held: Held::NONE,
+        },
     ] {
         at += 20.0;
         step(&mut window, &screen, input, at);

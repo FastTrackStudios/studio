@@ -49,9 +49,9 @@ fn what_was_detected_has_its_hits_and_a_marker_on_nothing_is_listed() {
     assert!((one.at - nothing).abs() < 1e-9 && (one.plays - nothing).abs() < 0.05, "{one:?}");
 
     // Listened to and right: it isn't said again.
-    let approve = EditingAction::MarkEvent {
+    let approve = EditingAction::MarkEvents {
         id: GROUP,
-        event: id,
+        ids: vec![id],
         mark: EventMark {
             approve: Some(true),
             ..EventMark::default()
@@ -146,10 +146,7 @@ fn only_the_stretch_and_the_number_asked_for_are_listed() {
     };
     assert_eq!(ask(None, None), (3, 3));
     assert_eq!(ask(None, Some(1)), (1, 3));
-    let first = editing::Span {
-        start: 0.0,
-        end: kick[1].1,
-    };
+    let first = editing::Span { from: 0.0, to: kick[1].1 };
     assert_eq!(ask(Some(first), None), (1, 1));
 }
 
@@ -176,7 +173,12 @@ fn a_marker_moved_near_its_hit_lands_on_it_and_is_as_loud() {
     assert!(outcome.items.is_empty(), "nothing heard moves");
     let there = group(&moved).event(&first.id).unwrap().clone();
     assert!((there.at - kick[0].1).abs() < 0.001, "{} for {}", there.at, kick[0].1);
-    assert!((there.peak_db - first.peak_db).abs() < 1.5, "{} for {}", there.peak_db, first.peak_db);
+    assert!(
+        (there.peak_db - first.peak_db).abs() < 1.5,
+        "{} for {}",
+        there.peak_db,
+        first.peak_db
+    );
     assert_eq!(there.origin, editing::Origin::Manual);
     assert_eq!(no_hit(&engine, &moved).markers, []);
     // Just where it was put, when that's asked.
