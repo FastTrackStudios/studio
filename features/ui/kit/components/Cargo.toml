@@ -12,6 +12,7 @@ kind = "ui"
 [dependencies]
 dioxus.workspace = true
 dioxus-primitives.workspace = true
+keyboard-focus.workspace = true
 lucide-dioxus.workspace = true
 # The class merger (`cn`) they style with.
 theme.workspace = true

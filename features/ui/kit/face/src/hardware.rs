@@ -18,6 +18,7 @@
 use dioxus::prelude::*;
 use face_form::FormFactor;
 use parameters::{Normalized, Parameter, ParameterId, Unit};
+use std::{cell::Cell, rc::Rc};
 
 use crate::registry::FaceProps;
 
@@ -415,6 +416,29 @@ fn Knob(
     }
 }
 
+/// Where a knob stands: as it was last drawn, and what the wheel and the
+/// arrow keys turned it since. Several notches can come between two
+/// pictures, and each goes on from the one before it, not from the value
+/// still on screen.
+#[derive(Clone, Default)]
+struct Stands(Rc<Cell<Normalized>>);
+
+impl Stands {
+    fn drawn(&self, at: Normalized) {
+        self.0.set(at);
+    }
+
+    /// Turned by one notch or key press, a hundredth of its way or one of
+    /// its steps: the plain value to set.
+    fn nudged(&self, parameter: &Parameter, up: bool, fine: bool) -> f64 {
+        let by = parameter
+            .step_count()
+            .map_or(if fine { 0.001 } else { 0.01 }, |n| 1. / f64::from(n.saturating_sub(1).max(1)));
+        self.0.set(Normalized::new(self.0.get().get() + if up { by } else { -by }));
+        parameter.plain(self.0.get())
+    }
+}
+
 /// The interaction shared by a hardware knob and custom panel artwork.
 /// The face supplies the dial and formatted readout. The kit owns the
 /// gesture, accessible title, reset and text editor.
@@ -439,6 +463,8 @@ pub fn KnobControl(
     let mut editing = use_signal(|| false);
     let mut draft = use_signal(String::new);
     let position = parameter.normalize(plain);
+    let stands = use_hook(Stands::default);
+    stands.drawn(position);
     let key = id_text(&parameter.id);
     let id_dbl = parameter.id.clone();
     let id_commit = parameter.id.clone();
@@ -451,11 +477,7 @@ pub fn KnobControl(
     let is_editing = *editing.read();
     let param_step = parameter.clone();
     let nudge = move |up: bool, fine: bool| {
-        let by = param_step
-            .step_count()
-            .map_or(if fine { 0.001 } else { 0.01 }, |n| 1. / f64::from(n.saturating_sub(1).max(1)));
-        let to = Normalized::new((position.get() + if up { by } else { -by }).clamp(0., 1.));
-        on_change.call((param_step.id.clone(), param_step.plain(to)));
+        on_change.call((param_step.id.clone(), stands.nudged(&param_step, up, fine)));
     };
     let wheel = nudge.clone();
     rsx! {
@@ -605,6 +627,27 @@ mod tests {
         assert_eq!(turned(&gain, middle, -DRAG / 4.0), -6.0);
         assert_eq!(turned(&gain, middle, DRAG * 3.0), 12.0, "kept in range");
         assert_eq!(turned(&gain, middle, 0.0), 0.0);
+    }
+
+    #[test]
+    fn every_notch_counts_however_many_come_between_two_pictures() {
+        let gain = gain();
+        let near = |plain: f64, to: f64| assert!((plain - to).abs() < 1e-9, "{plain}, not {to}");
+        let stands = Stands::default();
+        stands.drawn(gain.normalize(0.0));
+        near(stands.nudged(&gain, true, false), 0.24);
+        for _ in 0..3 {
+            stands.nudged(&gain, true, false);
+        }
+        near(stands.nudged(&gain, true, false), 1.2);
+        near(stands.nudged(&gain, false, true), 1.176);
+        // Drawn again, it stands where the song has it, whoever put it there.
+        stands.drawn(gain.normalize(-6.0));
+        near(stands.nudged(&gain, false, false), -6.24);
+        for _ in 0..100 {
+            stands.nudged(&gain, false, false);
+        }
+        near(stands.nudged(&gain, true, false), -11.76);
     }
 
     #[test]

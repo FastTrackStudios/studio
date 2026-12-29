@@ -23,6 +23,7 @@ pub fn written(guid: &str, what: Held, value: f64) -> Option<Edit> {
         Held::Pan => Drag::Pan,
         Held::Width => Drag::Width,
         Held::Trim => Drag::Trim,
+        Held::Send(id) => Drag::Send(id),
     };
     gesture::set(drag, id_of(guid)?, value)
 }

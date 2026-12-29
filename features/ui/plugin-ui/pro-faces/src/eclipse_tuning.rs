@@ -121,7 +121,8 @@ fn build(b: &mut Builder<'_>, mut g: Room, root: NodeId, sheet: &mut Sheet) {
     keys.caps(b, &mut deck, root);
     controls(b, &mut deck, root);
     LOOK.header(b, root, g.on, "Tuning", POWER);
-    LOOK.window(b, root, g.on, "Tuning");
+    let heading = LOOK.window(b, root, g.on, "Tuning");
+    LOOK.rest(b, heading, g.on);
     footer(b, &mut deck, root);
     finish(b, g, root, above);
 }

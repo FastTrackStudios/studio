@@ -49,6 +49,8 @@ pub fn Hosted(props: HostedProps) -> Element {
         screen.in_title_bar.set(true);
         screen
     });
+    // What opens over the window, from its bars too, has the editing keys.
+    use_context_provider(|| screen.over.clone());
     // The song tabs belong to the window that plays the arrangement; a
     // stage window beside it (the chart, the lights, the mixer alone) shows
     // the song it's on without them.

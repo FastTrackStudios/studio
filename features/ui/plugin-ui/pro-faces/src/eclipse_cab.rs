@@ -158,7 +158,8 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     );
     b.controls.get_mut(&knob).expect("a knob").arc_from = Some(0.0);
     LOOK.header(b, root, g.on, "Cabinet", POWER);
-    LOOK.window(b, root, g.on, "Cabinet");
+    let heading = LOOK.window(b, root, g.on, "Cabinet");
+    LOOK.rest(b, heading, g.on);
     LOOK.footer(b, root, g.on);
     finish(b, g, root, above);
 }

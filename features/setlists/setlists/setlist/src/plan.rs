@@ -388,5 +388,19 @@ fn not_here(piece: &Piece, library: &Library) -> Option<NotHere> {
     }
 }
 
+/// A song's own name out of its title in a set: without the folder its mix
+/// is in, which a title says where two song files have one name
+/// (`Shore · Mix`), as a screen and a finished file name it.
+#[must_use]
+pub fn song_name(title: &str) -> String {
+    let clean = title.replace('_', " ");
+    clean
+        .strip_suffix(" Mix")
+        .map(|name| name.trim_end_matches([' ', '·']))
+        .filter(|name| !name.is_empty())
+        .unwrap_or(&clean)
+        .into()
+}
+
 #[cfg(test)]
 mod tests;
