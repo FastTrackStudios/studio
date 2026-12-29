@@ -197,7 +197,8 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     circuits::button(b, g, root);
     meters(b, g, root);
     LOOK.header(b, root, g.on, "Modulation", POWER);
-    LOOK.window(b, root, g.on, "Modulation");
+    let heading = LOOK.window(b, root, g.on, "Modulation");
+    LOOK.rest(b, heading, g.on);
     circuits::footer(b, g, sheet, root);
     circuits::list(b, g, above);
     // Menus and drawers stand over everything.
