@@ -12,6 +12,7 @@ use comping::{BestCompChoice, CompAnalysisAnswer, CompId, CompingAction, Lane, L
 use dioxus::prelude::ReadableExt as _;
 use item::{ItemAction, ItemId};
 use item_editing::{ArrangeRequest, On};
+use jobs::Jobs as _;
 use mixer::{MixerAction, StripId};
 use project::{HistoryAction, Project as _, ProjectAction, ProjectState, lanes::LaneAction, lanes::Owner};
 use project_file::ProjectFileAction;
@@ -19,6 +20,7 @@ use studio_engine::{Engine, Stop};
 use track::{Track, TrackAction, TrackId};
 
 use super::common::{Room, Window, engine};
+use crate::screen::Screen;
 use crate::studio::{Recording, Studio};
 
 const LONG: Duration = Duration::from_secs(60);
@@ -347,7 +349,7 @@ fn a_song_is_edited_undone_saved_and_shut_while_its_best_comp_is_worked_out() {
     // It lands as one step.
     song.go_on();
     song.until("the comp", |song| comps(&song.song()).0 == 2);
-    assert_eq!(comps(&song.song()).1, [(0.0, 8.0)]);
+    assert_eq!(comps(&song.song()).1, [(0.0, 4.0), (4.0, 8.0)]);
     assert_eq!((song.working(), song.refused()), (0, None));
     let last = song.studio.borrow().steps().last().map(|step| step.words.clone());
     assert_eq!(last.as_deref(), Some("Best comp, Bass"));
@@ -450,7 +452,14 @@ fn a_save_right_after_one_that_is_nearly_done_has_it_in_it() {
     song.window
         .does(|screen| screen.run_action(ProjectFileAction::SaveSession { to: None }.into()));
     song.go_on();
-    song.until("the comp", |song| comps(&song.song()).0 == 2);
+    let begun = Instant::now();
+    while comps(&song.song()).0 != 2 {
+        assert!(begun.elapsed() < LONG, "never the comp: {:?}", song.refused());
+        // However busy this computer is, no time passes for the window.
+        song.window.does(Screen::tick);
+        song.room.pump();
+        std::thread::park_timeout(Duration::from_millis(1));
+    }
     song.until("saved with it", |song| comps(&song.in_its_file()).0 == 2);
 }
 

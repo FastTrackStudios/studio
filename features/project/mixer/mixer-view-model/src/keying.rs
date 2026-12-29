@@ -42,30 +42,51 @@ fn takes_a_key(block: &Block) -> bool {
     id.format != Format::BuiltIn || OURS.contains(&id.id.as_str())
 }
 
-/// The parameters of ours that say what it listens to, 1 its key and 0
-/// itself. The saturator has none: its key is one of the things its
-/// modulation follows.
-fn switches(block: &Block) -> Vec<String> {
-    let bands = |id: &'static str, count: usize| (1..=count).map(move |band| format!("{id}_{band}"));
-    let id = block.kind.processor();
-    match id.id.as_str() {
-        _ if id.format != Format::BuiltIn => Vec::new(),
-        "comp" => std::iter::once("scsrc".to_owned()).chain(bands("mb_scsrc", 6)).collect(),
-        "gate" => vec!["key".into(), "sidechain".into()],
-        "de-esser" => vec!["key".into()],
-        "eq" => bands("dynkey", 24).collect(),
-        _ => Vec::new(),
+/// A parameter that says what its effect listens to, 1 its key and 0 itself:
+/// its name, and its place in the effect's list.
+struct Switch {
+    name: String,
+    place: usize,
+}
+
+impl Switch {
+    fn new(name: impl Into<String>, place: usize) -> Self {
+        Self { name: name.into(), place }
+    }
+
+    /// Whether `block` has it on. A song from before effects kept names has
+    /// it under its place, which counts while nothing is said under its name
+    /// (as in [`Block::held`]; from 0 to 1, a switch is the same there).
+    fn is_on(&self, block: &Block) -> bool {
+        let value = block.params.get(&self.name).or_else(|| block.params.get(&self.place.to_string()));
+        value.is_some_and(|value| *value >= 0.5)
     }
 }
 
-fn is_on(block: &Block, switch: &str) -> bool {
-    block.params.get(switch).is_some_and(|value| *value >= 0.5)
+/// The switches of ours. The saturator has none: its key is one of the
+/// things its modulation follows. The places stay: the effects' lists only
+/// grow at their ends.
+fn switches(block: &Block) -> Vec<Switch> {
+    let bands = |id: &'static str, count: usize, first: usize, apart: usize| {
+        (0..count).map(move |band| Switch::new(format!("{id}_{}", band + 1), first + band * apart))
+    };
+    let id = block.kind.processor();
+    match id.id.as_str() {
+        _ if id.format != Format::BuiltIn => Vec::new(),
+        "comp" => std::iter::once(Switch::new("scsrc", 64))
+            .chain(bands("mb_scsrc", 6, 86, 15))
+            .collect(),
+        "gate" => vec![Switch::new("key", 8), Switch::new("sidechain", 14)],
+        "de-esser" => vec![Switch::new("key", 10)],
+        "eq" => bands("dynkey", 24, 73, 21).collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// Whether `block` listens to its key, should it have one.
 fn listens(block: &Block) -> bool {
     let switches = switches(block);
-    switches.is_empty() || switches.iter().any(|switch| is_on(block, switch))
+    switches.is_empty() || switches.iter().any(|switch| switch.is_on(block))
 }
 
 /// The channels `block`'s key names (`sidechain:5-6`), if it names any.
@@ -162,7 +183,7 @@ fn told(owner: Owner, layer: &str, block: &Block) -> Option<ProjectAction> {
             ChainAction::EditBlock {
                 layer: layer.to_owned(),
                 block: block.id.clone(),
-                changes: switches(block).into_iter().map(|switch| (switch, 1.0)).collect(),
+                changes: switches(block).into_iter().map(|switch| (switch.name, 1.0)).collect(),
                 editor: None,
             },
         )
@@ -171,18 +192,31 @@ fn told(owner: Owner, layer: &str, block: &Block) -> Option<ProjectAction> {
 
 /// `block` with no key, listening to itself.
 fn left_alone(owner: Owner, layer: &str, block: &Block) -> Vec<ProjectAction> {
-    let reset = |parameter: String| ChainAction::ResetBlockParameter {
-        layer: layer.to_owned(),
-        block: block.id.clone(),
-        parameter,
+    let off = |switch: Switch| {
+        let (layer, id) = (layer.to_owned(), block.id.clone());
+        // Its name taken away would let what's kept under its place through.
+        if block.params.contains_key(&switch.place.to_string()) {
+            ChainAction::EditBlock {
+                layer,
+                block: id,
+                changes: [(switch.name, 0.0)].into(),
+                editor: None,
+            }
+        } else {
+            ChainAction::ResetBlockParameter {
+                layer,
+                block: id,
+                parameter: switch.name,
+            }
+        }
     };
-    let on = switches(block).into_iter().filter(|switch| is_on(block, switch));
+    let on = switches(block).into_iter().filter(|switch| switch.is_on(block));
     let key = block.key.is_some().then(|| ChainAction::SetBlockKey {
         layer: layer.to_owned(),
         block: block.id.clone(),
         key: None,
     });
-    let actions = key.into_iter().chain(on.map(reset));
+    let actions = key.into_iter().chain(on.map(off));
     actions.map(|action| crate::inserts::effects(owner, action)).collect()
 }
 

@@ -190,6 +190,38 @@ fn a_render_elsewhere_leaves_its_report_with_the_song() {
     assert!(!opened.files[0].series.peaks.is_empty());
 }
 
+/// A passage is named as the whole song unless a name is typed, and so is the
+/// next mix: neither takes the place of the one before in the song's own
+/// `Renders`, and Past renders lists each with a file that's there.
+#[test]
+fn a_render_never_takes_the_place_of_the_one_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = RenderEngine::new(song(dir.path()));
+    let render = |range: Range| {
+        let started = engine
+            .start_render(mix(RenderRequest {
+                range,
+                ..RenderRequest::default()
+            }))
+            .unwrap();
+        engine.wait_render(started.id);
+        let done = engine.read_render(Some(started.id), false, None).unwrap();
+        assert_eq!(done.phase, Phase::Finished);
+        done.files[0].path.clone()
+    };
+    let bytes = |path: &str| std::fs::read(dir.path().join(path)).unwrap();
+    assert_eq!(render(Range::WholeSong), "Renders/Song.wav");
+    let whole = bytes("Renders/Song.wav");
+    assert_eq!(render(Range::Span { from: 1.0, to: 2.0 }), "Renders/Song (2).wav");
+    assert_eq!(render(Range::WholeSong), "Renders/Song (3).wav");
+    assert!(bytes("Renders/Song.wav") == whole, "the first is as it was");
+    assert!(bytes("Renders/Song (2).wav").len() < whole.len());
+    let past = RenderEngine::new(song(dir.path())).list_renders();
+    let mut listed: Vec<_> = past.iter().map(|report| report.files[0].path.as_str()).collect();
+    listed.sort_unstable();
+    assert_eq!(listed, ["Renders/Song (2).wav", "Renders/Song (3).wav", "Renders/Song.wav"]);
+}
+
 /// Outside the song's folder a file of that name is somebody's: it's kept,
 /// and every file of the new render has the same number.
 #[test]

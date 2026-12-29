@@ -21,6 +21,16 @@ impl Engine {
         use actions::{Action, Refusal, read::ReadAction};
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         match action {
+            // A snapshot put back says what it has that the song no longer
+            // does (gone, or its number another's now), which was left alone,
+            // and the effects added since, which it switched off. A track
+            // added beside one of its name says what it's called.
+            Action::MixSnapshot(_) | Action::Track(track::TrackAction::AddTrack { .. }) => {
+                let project = action.project().expect("each of these is a project action");
+                let report = edit_report(&self.project.state(), &project);
+                self.execute(EngineAction::Project(project))?;
+                Ok(report)
+            }
             Action::Track(_)
             | Action::Item(_)
             | Action::Tempo(_)
@@ -58,14 +68,6 @@ impl Engine {
                 let project = action.project().expect("each of these is a project action");
                 // Through `execute`, so an item linked to another takes it along.
                 self.execute(EngineAction::Project(project)).map(|()| None).map_err(Refusal::from)
-            }
-            // A snapshot put back says what it has that the song no longer
-            // does (gone, or its number another's now), which was left alone,
-            // and the effects added since, which it switched off.
-            Action::MixSnapshot(snapshot) => {
-                let report = snapshot_report(&self.project.state(), snapshot);
-                self.execute(EngineAction::Project(ProjectAction::Snapshot(snapshot.clone())))?;
-                Ok(report)
             }
             Action::AudioItem(action) => self
                 .execute(EngineAction::AudioItem(action.clone()))
@@ -495,11 +497,6 @@ impl Engine {
         let answered = self.editor.read(song_of(project), query.clone()).map_err(actions::Refusal::Edit)?;
         Ok(serde_json::to_value(answered).expect("our own values serialize"))
     }
-
-    /// The song as the editor reads it, of the project as it is now.
-    pub(crate) fn song(&self) -> editing::Song {
-        song_of(self.project.state())
-    }
 }
 
 /// A computed edit, worked out and not made: the document actions it is,
@@ -660,12 +657,30 @@ pub(crate) fn outcome_actions(outcome: &EditOutcome) -> Vec<ProjectAction> {
     comping.chain(items).chain(editing).collect()
 }
 
+/// What whoever asks for `action` is told of it, when it does otherwise
+/// than it says: a snapshot's ([`snapshot_report`]), and the name a track
+/// took when its folder has one of the name it was added with.
+#[must_use]
+pub fn edit_report(state: &ProjectState, action: &ProjectAction) -> Option<serde_json::Value> {
+    match action {
+        ProjectAction::Snapshot(snapshot) => snapshot_report(state, snapshot),
+        ProjectAction::Track(track::TrackAction::AddTrack { track: asked }) => {
+            let mut numbered = [action.clone()];
+            state.number_new_tracks(&mut numbered);
+            let [ProjectAction::Track(track::TrackAction::AddTrack { track })] = &numbered else {
+                return None;
+            };
+            (track.name != asked.name).then(|| serde_json::json!({ "id": track.id, "name": track.name }))
+        }
+        _ => None,
+    }
+}
+
 /// What a snapshot `action` leaves otherwise than its mix alone would say:
 /// what it has that `state` doesn't (`missing`), and each effect added since,
 /// which it switches off (`switched_off`). Nothing when there's neither, when
 /// it's refused, or puts nothing back.
-#[must_use]
-pub fn snapshot_report(state: &ProjectState, action: &mix_snapshot::SnapshotAction) -> Option<serde_json::Value> {
+fn snapshot_report(state: &ProjectState, action: &mix_snapshot::SnapshotAction) -> Option<serde_json::Value> {
     if !matches!(
         action,
         mix_snapshot::SnapshotAction::RecallSnapshot { .. } | mix_snapshot::SnapshotAction::CompareSnapshot { .. }
@@ -771,9 +786,11 @@ fn changes_places(state: &ProjectState, action: &ProjectAction) -> bool {
 }
 
 /// Changes that must follow the edit in the same undo step on any copy.
-/// Track colours follow names and written notes follow the kit's hits.
+/// Track colours follow names and written notes follow the kit's hits, and a
+/// track added beside one of the same name is numbered.
 #[must_use]
 pub fn with_following_edits(state: &ProjectState, mut actions: Vec<ProjectAction>) -> Vec<ProjectAction> {
+    state.number_new_tracks(&mut actions);
     item_editing::carry_plain_moves(state, &mut actions);
     track_colours::follow_renames(state, &mut actions);
     let moves_hits = |action: &ProjectAction| changes_places(state, action);

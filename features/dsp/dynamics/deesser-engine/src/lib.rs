@@ -4,7 +4,6 @@ use deesser_dsp::{Band, Config, Mode, Monitor};
 use dsp_core::audio::spectrum::{self, Levels, Ring};
 use dynamics_dsp::comp::{OversampleFactor, StereoLinkMode};
 use dynamics_dsp::history::{History, Pace, Point};
-pub use dynamics_dsp::panel::Reader;
 use dynamics_dsp::panel::{self, Tap};
 use parameters::{Automated, Normalized, Parameter};
 use processor::{Inputs, Outputs, Port, Processor};
@@ -89,11 +88,14 @@ impl Meters {
             },
         );
     }
+    fn spectrum(&self) -> Vec<f32> {
+        self.levels.of(&self.key, 256)
+    }
     pub fn readings(&self) -> comp::MeterReadings {
         let [il, ir, ol, or, gr_db] = self.now.each_ref().map(|a| f32::from_bits(a.load(Ordering::Relaxed)));
         comp::MeterReadings {
             band_gr_db: [0.; 6],
-            spectrum_db: self.levels.of(&self.key, 256),
+            spectrum_db: self.spectrum(),
             input_peak_db: [il, ir],
             output_peak_db: [ol, or],
             gr_db,
@@ -110,6 +112,25 @@ impl Meters {
         }
     }
 }
+
+/// Reads the de-esser for its panel, off the audio thread.
+pub struct Reader {
+    shown: panel::Reader,
+    meters: Arc<Meters>,
+}
+
+impl Reader {
+    /// What the panel's meters bind, by their feeds' names: what it holds
+    /// down, and the spectrum it listens to.
+    #[must_use]
+    pub fn feeds(&self) -> Vec<(String, Vec<f64>)> {
+        let mut feeds = self.shown.feeds();
+        let spectrum = self.meters.spectrum().into_iter().map(f64::from).collect();
+        feeds.push(("spectrum".into(), spectrum));
+        feeds
+    }
+}
+
 #[architect::processor(name = "de-esser")]
 pub struct Deesser {
     #[value]
@@ -134,7 +155,7 @@ pub struct Deesser {
     /// What its panel draws of the sound it listens for, while one is open:
     /// how loud that is, and how loud what it takes away leaves it.
     #[control]
-    shown: Reader,
+    shown: panel::Reader,
     tap: Tap,
 }
 
@@ -197,7 +218,10 @@ impl DeesserController {
     }
     /// What its panel reads while it is open.
     pub fn reader(&self) -> Reader {
-        self.shown.lock().clone()
+        Reader {
+            shown: self.shown.lock().clone(),
+            meters: self.meters(),
+        }
     }
 }
 impl DeesserProcessor {

@@ -65,6 +65,11 @@ pub struct CompMeters {
     trace: trace::Trace,
 }
 
+/// The larger of two sides' gain reductions, with its sign.
+fn larger([left, right]: [f64; 2]) -> f32 {
+    if left.abs() >= right.abs() { left as f32 } else { right as f32 }
+}
+
 impl Default for CompMeters {
     fn default() -> Self {
         Self::new()
@@ -129,13 +134,12 @@ impl CompMeters {
     #[must_use]
     pub fn readings(&self) -> comp::MeterReadings {
         let snap = self.snapshot();
-        let [left, right] = snap.reduction_db;
         comp::MeterReadings {
             band_gr_db: self.bands.reductions(),
             spectrum_db: self.bands.spectrum(),
             input_peak_db: snap.input_db.map(|v| v as f32),
             output_peak_db: snap.output_db.map(|v| v as f32),
-            gr_db: if left.abs() >= right.abs() { left } else { right } as f32,
+            gr_db: larger(snap.reduction_db),
             history: self
                 .history
                 .read()

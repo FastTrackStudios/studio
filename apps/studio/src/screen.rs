@@ -3236,6 +3236,7 @@ impl Screen {
             }
         }
         let action = match edit {
+            Edit::Project(action) if self.rides_a_send(&action) => return,
             Edit::Project(action) => match named(action) {
                 Some(action) => action,
                 None => {
@@ -4642,6 +4643,21 @@ impl Screen {
         }
         let mut beat = self.live_beat;
         beat += 1;
+    }
+
+    /// A send's level or pan picked or typed while the song plays: on its
+    /// envelope when its track writes, as a wheel's or a key's is. False
+    /// for a change like any other, and with no engine here.
+    pub(crate) fn rides_a_send(&self, action: &project::ProjectAction) -> bool {
+        if !self.transport.peek().playing {
+            return false;
+        }
+        let at = f64::from(*self.playhead.peek());
+        let ride = mixer_view_model::sends::ridden(&self.project.peek(), action, at);
+        ride.is_some_and(|(address, value)| {
+            let ride = WritingAction::UntouchedValue { address, value, at: None };
+            self.run_on_engine(Action::AutomationWriting(ride)).is_ok()
+        })
     }
 
     /// `action` run by the engine (its own span, with where it came from):
