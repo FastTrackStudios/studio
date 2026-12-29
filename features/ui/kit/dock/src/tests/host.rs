@@ -2,7 +2,7 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use crate::host::{inside, use_dock_provider, Catalog, Dock};
+use crate::host::{Catalog, Dock, inside, use_dock_provider};
 use dioxus::prelude::*;
 use dock_model::dockspace::Rect;
 use dock_model::screenset::{FormClass, Screensets};
