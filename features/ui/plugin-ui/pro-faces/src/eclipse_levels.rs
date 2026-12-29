@@ -174,6 +174,28 @@ impl Levels {
         b.controls.insert(plot, control);
     }
 
+    /// The gain as it was, added above a line and taken away under it: a
+    /// lane with its `middle` that far under the header, `half` high either
+    /// side for `most` dB.
+    pub fn lane(&self, b: &mut Builder<'_>, window: NodeId, from: f64, (middle, half): (f64, f64), most: f64) {
+        let size = (self.room.right + 2.0, half * 2.0);
+        let mut plot = draw::frame("gain", -from, middle - half, size.0, size.1);
+        plot.clips_content = false;
+        let plot = b.add(window, plot);
+        b.add(plot, draw::rect("line", 0.0, half - 0.5, size.0, 1.0, hair(0.14)));
+        let body = eclipse::trace(b, plot, size, Some(draw::solid(&at(self.look.light, 0.3))), None);
+        let glow = eclipse::lit_traces(b, plot, size, (4.2, 2.5, 0.8), 1.5, |alpha| {
+            draw::solid(&at(self.look.light, alpha))
+        });
+        let core = eclipse::trace(b, plot, size, None, Some((draw::solid(self.look.pale), 1.7)));
+        let mut control = self.series("reduction", 0.0, &[(SlotRole::Area, body)]);
+        if let ControlKind::Curve { y, .. } = &mut control.kind {
+            *y = PlotRange::linear(-most, most);
+        }
+        let control = glow.into_iter().chain([core]).fold(control, |c, id| c.slot(SlotRole::Trace, id.0));
+        b.controls.insert(plot, control);
+    }
+
     /// The scale's words at `marks` dB, or for each span its own.
     pub fn scale(&self, b: &mut Builder<'_>, root: NodeId, marks: &[f64]) {
         let on = self.room.on;

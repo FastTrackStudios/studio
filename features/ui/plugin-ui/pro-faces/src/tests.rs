@@ -275,7 +275,7 @@ fn the_delay_and_reverb_pictures_follow_the_hosts_tempo() {
 /// strip: the same controls, so what is a parameter at the desk is one there.
 #[test]
 fn a_drawing_for_each_place_checks_as_its_own_face() {
-    for pro in [eq(), comp(), delay(), gate(), limiter(), deesser()] {
+    for pro in [eq(), comp(), delay(), gate(), limiter(), master_limiter(), deesser(), transient()] {
         let schema = effect_schemas::all()
             .into_iter()
             .find(|s| s.effect == pro.effect)

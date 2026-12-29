@@ -80,6 +80,13 @@ fn main() {
                 let level = hits.max(-7.0 + 2.4 * (s * 7.0).sin() + 1.6 * (s * 31.0).sin()) + kept("in_gain", 0.0);
                 (level, -(level - kept("ceiling", -0.3)).max(0.0))
             }
+            // Hits, each more at its front and less after it.
+            Some("transient") => {
+                let since = s.rem_euclid(0.5).min((s - 0.25).rem_euclid(1.0));
+                let front = kept("attack", 0.0) * (-since / 0.02).exp();
+                let rest = kept("sustain", 0.0) * (1.0 - (-since / 0.05).exp()) * (-since / 0.4).exp();
+                (hits.max(sung - 14.0), front + rest)
+            }
             // What it listens for: four esses a phrase over a quiet rest.
             Some("de-esser") => {
                 let ess = [(0.42, 0.17, 1.0), (1.02, 0.1, 0.72), (1.55, 0.22, 0.95), (2.2, 0.08, 0.6)];

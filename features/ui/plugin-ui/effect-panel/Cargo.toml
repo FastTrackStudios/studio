@@ -15,6 +15,8 @@ window = ["dep:fts-audio-ui", "dep:dioxus", "dep:blitz-dom", "dep:blitz-traits",
 
 [dependencies]
 delay.workspace = true
+# One hit as the transient designer itself shapes it (`levels`).
+transient-dsp.workspace = true
 fts-audio-ui = {workspace = true, optional = true}
 dioxus = { workspace = true, optional = true }
 blitz-dom = { workspace = true, optional = true }

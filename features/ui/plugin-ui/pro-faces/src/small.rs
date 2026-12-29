@@ -1,6 +1,5 @@
-//! The Pros of the effects with a handful of controls: the transient
-//! designer, the amp simulator, the capture player and the
-//! cabinet. Each is its knobs, large, with the block's levels in and out
+//! The Pros of the effects with a handful of controls: the amp simulator,
+//! the capture player and the cabinet. Each is its knobs, large, with the block's levels in and out
 //! (the chain's taps either side of it: none of these engines meters
 //! itself).
 
@@ -119,35 +118,6 @@ fn pro(
             .collect(),
         power: Some(format!("{}/on", layout.ns)),
     }
-}
-
-/// The transient designer's Pro.
-#[must_use]
-pub fn transient() -> Pro {
-    let layout = Layout {
-        ns: "transient",
-        title: "TRANSIENT",
-        section: "Attack · sustain",
-        knobs: &[
-            (transient::id::ATTACK, "Attack"),
-            (transient::id::ATTACK_TIME, "Attack time"),
-            (transient::id::SUSTAIN, "Sustain"),
-            (transient::id::SUSTAIN_TIME, "Sustain time"),
-            (transient::id::KEY_WINDOW, "Key window"),
-            (transient::id::OUTPUT, "Output"),
-        ],
-        toggles: &[],
-        note: "",
-        files: &[],
-    };
-    pro(
-        "transient",
-        "Transient",
-        "Every part of the transient designer: the attack's and the sustain's gain and time, the keyed window, the output.",
-        effect_schemas::TRANSIENT_VERSION,
-        &layout,
-        transient::parameters(),
-    )
 }
 
 /// The amp simulator's Pro: its capture's trims.

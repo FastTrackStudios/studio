@@ -6,14 +6,17 @@
 //! | [`GATE_SHAPE`] | `attack`, `hold`, `release` (ms), `range` (dB), `drum` (0 or 1: `release` is its length), `shift` (ms, where the axis has 0) | `shape` |
 //! | [`GATE_HISTORY`] | feed `reduction`, `range`; `threshold`, `hysteresis` | `open` (0 shut to 1), `opens` and `closes` (dB) |
 //! | [`LIMITER_CURVE`] | `ceiling` (dB), `character`; `level` | `curve`, `unity`, `lit`, `now` |
-//! | [`DEESSER_CUT`] | `range` (dB), `split` (Hz), `band` (0 all, 1 over the split), `from`, `to` (Hz); `reduction` (≤ 0), feed `spectrum` | `most`, `now`, `heard`, `caught`, `listens` |
+//! | [`TRANSIENT_HIT`] | `attack`, `sustain` (dB), `attack_time`, `sustain_time` (ms), `shift` (ms, where the axis has the hit) | `gain`, `before`, `after` (dB) |
+//! | [`DEESSER_CUT`] | `range` (dB), `split` (Hz), `band` (0 all, 1 over the split), `from`, `to` (Hz); `reduction` (≤ 0), feed `spectrum` | `most`, `now`, `heard`, `caught`, `listens`, `edges` |
 
 use frame::surface::runtime::{CurveInputs, Series};
+use transient_dsp::{Settings, TransientDesigner};
 
 pub const GATE_SHAPE: &str = "gate.shape";
 pub const GATE_HISTORY: &str = "gate.history";
 pub const LIMITER_CURVE: &str = "limiter.curve";
 pub const DEESSER_CUT: &str = "deesser.cut";
+pub const TRANSIENT_HIT: &str = "transient.hit";
 
 /// How long a drum gate stays open before it closes, ms.
 const DRUM_HOLD: f64 = 50.0;
@@ -140,11 +143,47 @@ pub fn deesser_cut(inputs: &CurveInputs) -> Vec<Series> {
     series
 }
 
+/// One drum in a room through the transient designer itself: what it adds
+/// and takes, and how loud the hit was before and is after.
+pub fn transient_hit(inputs: &CurveInputs) -> Vec<Series> {
+    /// Fine enough for the shortest attack, 1 ms.
+    const RATE: f64 = 8000.0;
+    let mut shaper = TransientDesigner::new(RATE);
+    shaper.set_settings(Settings {
+        attack_db: inputs.or("attack", 0.0),
+        sustain_db: inputs.or("sustain", 0.0),
+        attack_ms: inputs.or("attack_time", 10.0),
+        sustain_ms: inputs.or("sustain_time", 150.0),
+        ..Settings::default()
+    });
+    let begins = inputs.or("shift", 0.0);
+    let hit = |ms: f64| 0.95 * (-ms / 45.0).exp() + 0.05 * (-ms / 420.0).exp();
+    let (mut gain, mut before, mut after) = (vec![(begins, 0.0)], vec![(begins, -FAR)], vec![(begins, -FAR)]);
+    let mut tick = 0_u32;
+    for x in inputs.xs().into_iter().filter(|x| *x > begins) {
+        let mut ms = f64::from(tick) * 1000.0 / RATE;
+        while ms < x - begins {
+            shaper.tick(hit(ms), hit(ms));
+            tick += 1;
+            ms = f64::from(tick) * 1000.0 / RATE;
+        }
+        let (level, by) = (db(hit(x - begins)), shaper.gain_db());
+        gain.push((x, by));
+        before.push((x, level));
+        after.push((x, level + by));
+    }
+    vec![
+        Series::new("gain", gain),
+        Series::new("before", before),
+        Series::new("after", after),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use dynamics_dsp::gate::classic::{Gate, GateConfig};
-    use dynamics_dsp::gate::{DrumGate, Settings};
+    use dynamics_dsp::gate::{DrumGate, Settings as Drum};
     use dynamics_dsp::limiter::{Limiter, Settings as Limits};
     use frame::surface::proto::Axis;
 
@@ -209,10 +248,10 @@ mod tests {
     #[test]
     fn a_drum_gate_closes_as_it_is_drawn() {
         const RATE: f64 = 48_000.0;
-        let settings = Settings {
+        let settings = Drum {
             length_ms: 300.0,
             reduction_db: -60.0,
-            ..Settings::default()
+            ..Drum::default()
         };
         let drawn = times().with("drum", 1.0).with("release", 300.0).with("range", 60.0);
         let line = series(gate_shape(&drawn), "shape");
@@ -292,5 +331,21 @@ mod tests {
         assert!(whole.iter().all(|p| (p.1 + 8.0).abs() < 1e-9));
         let still = series(deesser_cut(&hz()), "now");
         assert!(still.iter().all(|p| p.1.abs() < 1e-9), "nothing is taken while nothing plays");
+    }
+
+    #[test]
+    fn a_hit_stands_out_and_what_is_left_of_it_goes() {
+        let times = CurveInputs::new(Axis::Log { f_min: 1.0, f_max: 2000.0 })
+            .with("shift", 1.5)
+            .with("attack", 9.0)
+            .with("sustain", -12.0);
+        let all = transient_hit(&times);
+        let gain = series(all.clone(), "gain");
+        assert!(at(&gain, 2.5) > 5.0, "the hit: {}", at(&gain, 2.5));
+        assert!(at(&gain, 400.0) < -9.0, "what is left of it: {}", at(&gain, 400.0));
+        let (before, after) = (series(all.clone(), "before"), series(all, "after"));
+        assert!((at(&after, 60.0) - at(&before, 60.0) - at(&gain, 60.0)).abs() < 0.01);
+        let still = CurveInputs::new(Axis::Log { f_min: 1.0, f_max: 2000.0 });
+        assert!(series(transient_hit(&still), "gain").iter().all(|p| p.1 == 0.0));
     }
 }

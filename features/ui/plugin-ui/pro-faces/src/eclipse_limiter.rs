@@ -20,54 +20,95 @@ use crate::{Drawn, Pro};
 
 pub(crate) const LOOK: Theme = Theme::YELLOW;
 
-const NS: &str = "limiter";
-const POWER: &str = "limiter/on";
-const PANE: &str = "limiter/pane";
 /// The scale's top and the pane's left, dB; how far down the window goes.
 const TOP: f64 = 12.0;
 const QUIET: f64 = -30.0;
 const SPAN: f64 = 36.0;
 
+/// Which of the two limiters is drawn.
+#[derive(Clone, Copy)]
+struct Kind {
+    effect: &'static str,
+    ns: &'static str,
+    name: &'static str,
+    description: &'static str,
+    schema: u32,
+    parameters: fn() -> Vec<Parameter>,
+    /// The last one of a mix: always held between the samples too, with how
+    /// wide it plays and what it plays in mono.
+    master: bool,
+}
+
 /// The limiter's own look.
-///
-/// # Panics
-/// If it draws a parameter twice or one the contract lacks (a literal).
 #[must_use]
 pub fn limiter() -> Pro {
-    let on = |screen: Screen| {
-        let mut sheet = Sheet::new(NS, limiter::parameters());
-        let mut scene = plugin_faces::face::canvas("Limiter", |b, root| build(b, one_row(Room::new(screen)), root, &mut sheet));
-        eclipse::carry_font(&mut scene);
-        (plugin_faces::face::stable_ids(scene, "fts.limiter.pro"), sheet)
-    };
-    let (scene, sheet) = on(Screen::DESK);
-    Pro {
+    face(Kind {
         effect: "limiter",
+        ns: "limiter",
         name: "Limiter",
         description: "Every part of the limiter: how hard the sound is driven into the ceiling and what the ceiling took from it as it was just played, how a peak comes out, and how high a converter draws it.",
         schema: effect_schemas::LIMITER_VERSION,
+        parameters: limiter::parameters,
+        master: false,
+    })
+}
+
+/// The true peak limiter's, the last of a mix.
+#[must_use]
+pub fn master_limiter() -> Pro {
+    face(Kind {
+        effect: "master-limiter",
+        ns: "master_limiter",
+        name: "True peak limiter",
+        description: "Every part of the true peak limiter: how hard the mix is driven into the ceiling and what the ceiling took from it, how high a converter draws it, how wide it plays and what it plays in mono.",
+        schema: effect_schemas::MASTER_LIMITER_VERSION,
+        parameters: limiter::master_parameters,
+        master: true,
+    })
+}
+
+/// # Panics
+/// If it draws a parameter twice or one the contract lacks (a literal).
+fn face(kind: Kind) -> Pro {
+    let id = format!("fts.{}.pro", kind.effect);
+    let on = |screen: Screen| {
+        let mut sheet = Sheet::new(kind.ns, (kind.parameters)());
+        let mut scene = plugin_faces::face::canvas(kind.name, |b, root| build(b, one_row(Room::new(screen)), root, &mut sheet, kind));
+        eclipse::carry_font(&mut scene);
+        (plugin_faces::face::stable_ids(scene, &id), sheet)
+    };
+    let (scene, sheet) = on(Screen::DESK);
+    Pro {
+        effect: kind.effect,
+        name: kind.name,
+        description: kind.description,
+        schema: kind.schema,
         scene,
         size: (Screen::DESK.w, Screen::DESK.h),
-        sizes: vec![Drawn::tablet(on(Screen::TABLET).0), crate::eclipse_strip::limiter()],
+        sizes: vec![
+            Drawn::tablet(on(Screen::TABLET).0),
+            crate::eclipse_strip::limiter(&format!("{id} strip"), kind.ns),
+        ],
         controls: sheet.controls,
         views: sheet.views,
         meters: TRACES
             .into_iter()
             .chain([("in", "input"), ("out", "output"), ("peak", "output_true_peak")])
-            .map(|(address, feed)| (format!("{NS}/{address}"), feed.to_string()))
+            .map(|(address, feed)| (format!("{}/{address}", kind.ns), feed.to_string()))
             .collect(),
         files: Vec::new(),
-        power: Some(POWER.into()),
+        power: Some(format!("{}/on", kind.ns)),
     }
 }
 
-fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
+fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet, kind: Kind) {
     sheet.local_as("pane", Parameter::toggle(ParameterId::name("pane"), "Curve", true));
+    let shown = format!("{}/pane", kind.ns);
     let top = g.head + 20.0;
     let zero = top + (g.bottom - top) * TOP / (TOP + SPAN);
     let levels = Levels {
         look: LOOK,
-        ns: NS,
+        ns: kind.ns,
         room: g,
         zero,
         tall: g.bottom - zero,
@@ -77,25 +118,24 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     ground(b, LOOK, g, root);
     let marks: Vec<f64> = (0..8).map(|i| TOP - 6.0 * f64::from(i)).collect();
     levels.lines(b, root, &marks);
-    let shape = Shape::new(&levels);
-    let pane = shown_while(b, g, root, "pane", Condition::on(PANE));
+    let shape = Shape::new(&levels, kind);
+    let pane = shown_while(b, g, root, "pane", Condition::on(shown.as_str()));
     shape.still(b, pane);
     levels.scale(b, root, &marks);
 
     // What moves.
-    levels.beside_the_pane(b, root, PANE, |b, holder, from| {
+    levels.beside_the_pane(b, root, &shown, |b, holder, from| {
         let window = levels.window(b, holder, from, g.bottom);
         levels.played(b, window, from);
         levels.curtain(b, window, from, top);
     });
-    let now = shown_while(b, g, root, "now", Condition::on(PANE));
+    let now = shown_while(b, g, root, "now", Condition::on(shown.as_str()));
     shape.now(b, now);
     levels.meters(b, root, top, ("out", "peak"));
     let above = Above {
         root: b.add(root, draw::frame("floating", 0.0, 0.0, g.w, g.on.h)),
         on: g.on,
     };
-    let columns = [0.17, 0.39, 0.61, 0.83].map(|at| at * g.right);
     let mut deck = Deck {
         look: LOOK,
         room: g,
@@ -103,24 +143,38 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
         above,
     };
     deck.dark(b, root);
-    levels.around(b, root, columns[0], (-48.0, TOP));
+    let columns: &[f64] = if kind.master {
+        &[0.142, 0.314, 0.486, 0.686, 0.858]
+    } else {
+        &[0.17, 0.39, 0.61, 0.83]
+    };
+    levels.around(b, root, columns[0] * g.right, (-48.0, TOP));
 
     // And what stands still over it.
-    levels.beside_the_pane(b, root, PANE, |b, holder, from| {
+    levels.beside_the_pane(b, root, &shown, |b, holder, from| {
         levels.threshold(b, holder, (id::CEILING, "Ceiling"), from);
     });
-    levels.pane_switch(b, root, "Curve", PANE);
-    let big = |column: usize| ((columns[column], g.row), g.big);
+    levels.pane_switch(b, root, "Curve", &shown);
+    let big = |column: usize| ((columns[column] * g.right, g.row), g.big);
     deck.knob(b, root, (id::INPUT, "Input", "dB"), big(0), number(1, true));
     deck.knob(b, root, (id::CEILING, "Ceiling", "dB"), big(1), number(1, false));
     deck.knob(b, root, (id::RELEASE, "Release", "ms"), big(2), whole());
-    deck.knob(b, root, (id::CHARACTER, "Character", "%"), big(3), whole());
-    // Clear of the knob it belongs to, and of its light.
-    let (w, h) = (74.0 * g.on.pick(1.0, 1.2), 22.0 * g.on.pick(1.0, 1.3));
-    let place = (columns[1] + g.big * 0.72 + 16.0, g.row - g.big - h * 0.55, w, h);
-    deck.word(b, root, (id::TRUE_PEAK, "True peak"), place);
-    LOOK.header(b, root, g.on, "Limiter", POWER);
-    LOOK.window(b, root, g.on, "Limiter");
+    // A word at a knob's shoulder, clear of the knob and of its light.
+    let at_shoulder = |column: usize, w: f64| {
+        let (w, h) = (w * g.on.pick(1.0, 1.2), 22.0 * g.on.pick(1.0, 1.3));
+        let x = columns[column] * g.right + g.big * 0.72 + 16.0;
+        (x, g.row - g.big - h * 0.55, w, h)
+    };
+    if kind.master {
+        deck.knob(b, root, ("width", "Width", "%"), big(3), whole());
+        deck.knob(b, root, ("mono_bass", "Mono bass", "Hz"), big(4), whole().mark(0.0, "Off"));
+        deck.word(b, root, ("match", "Match"), at_shoulder(0, 54.0));
+    } else {
+        deck.knob(b, root, (id::CHARACTER, "Character", "%"), big(3), whole());
+        deck.word(b, root, (id::TRUE_PEAK, "True peak"), at_shoulder(1, 74.0));
+    }
+    LOOK.header(b, root, g.on, kind.name, &format!("{}/on", kind.ns));
+    LOOK.window(b, root, g.on, kind.name);
     LOOK.footer(b, root, g.on);
     finish(b, g, root, above);
 }
@@ -128,22 +182,27 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
 /// How a peak comes out, on the levels' own scale.
 struct Shape<'a> {
     levels: &'a Levels,
+    kind: Kind,
     size: (f64, f64),
 }
 
 impl<'a> Shape<'a> {
-    fn new(levels: &'a Levels) -> Self {
+    fn new(levels: &'a Levels, kind: Kind) -> Self {
         Self {
             levels,
+            kind,
             size: (levels.room.pane - 1.0, levels.tall * 2.0),
         }
     }
 
     fn drawing(&self, live: bool) -> Drawing {
-        let mut inputs = vec![
-            self.levels.param("ceiling", id::CEILING),
-            self.levels.param("character", id::CHARACTER),
-        ];
+        let character = if self.kind.master {
+            // It turns down ahead of a peak and rounds nothing off.
+            CurveInput::constant("character", 0.0)
+        } else {
+            self.levels.param("character", id::CHARACTER)
+        };
+        let mut inputs = vec![self.levels.param("ceiling", id::CEILING), character];
         if live {
             let level = |name: &str| CurveInput::stream(name, self.levels.address("held"));
             inputs.extend([level("level"), level("marker")]);

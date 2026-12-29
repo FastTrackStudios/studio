@@ -213,10 +213,26 @@ pub fn limiter() -> Schema {
     }
 }
 
+/// The true peak limiter's schema version.
+pub const MASTER_LIMITER_VERSION: u32 = 1;
+
+/// The true peak limiter a mix ends with (`master-limiter`), its feeds the
+/// limiter's.
+#[must_use]
+pub fn master_limiter() -> Schema {
+    Schema {
+        effect: "master-limiter".into(),
+        version: MASTER_LIMITER_VERSION,
+        parameters: limiter::master_parameters(),
+        ..limiter()
+    }
+}
+
 /// The transient designer's schema version.
 pub const TRANSIENT_VERSION: u32 = 1;
 
-/// The transient designer (`transient`).
+/// The transient designer (`transient`): its levels, the traces, and what it
+/// adds (over 0 dB) or takes.
 #[must_use]
 pub fn transient() -> Schema {
     Schema {
@@ -224,7 +240,7 @@ pub fn transient() -> Schema {
         version: TRANSIENT_VERSION,
         parameters: transient::parameters(),
         algorithm: None,
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[LEVEL_FEEDS, PANEL_FEEDS, &["gain_reduction"]]),
     }
 }
 
@@ -473,6 +489,7 @@ pub fn all() -> Vec<Schema> {
         deesser(),
         eq(),
         limiter(),
+        master_limiter(),
         transient(),
         bass_enhancer(),
         saturation(),
@@ -565,7 +582,7 @@ mod tests {
 
     #[test]
     fn what_holds_a_level_shows_what_it_was_and_what_it_is_now() {
-        for schema in [gate(), deesser(), limiter(), comp()] {
+        for schema in [gate(), deesser(), limiter(), master_limiter(), transient(), comp()] {
             for feed in PANEL_FEEDS.iter().chain(&["gain_reduction", "input", "output"]) {
                 assert_eq!(schema.feeds.iter().filter(|f| f == feed).count(), 1, "{}: {feed}", schema.effect);
             }

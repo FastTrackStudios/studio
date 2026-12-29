@@ -838,7 +838,11 @@ fn built_in(
         "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),
         "unison" => made!(unison_engine::Unison::new(making.rate, making.max_frames), latency),
         "pitch-correction" => Ok(pitch_correction_made(making)),
-        "transient" => made!(transient_engine::Transient::new(making.rate)),
+        "transient" => {
+            let (controller, processor) = transient_engine::Transient::new(making.rate);
+            let feeds = read_by_panel(controller.reader(), transient_engine::Reader::feeds);
+            made!((controller, processor), fed_by feeds)
+        }
         "bass-enhancer" => made!(
             bass_enhancer_engine::BassEnhancer::new(making.rate),
             latency,

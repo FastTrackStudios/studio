@@ -82,6 +82,7 @@ impl PanelSurface {
         embed.register_curve(crate::levels::GATE_HISTORY, crate::levels::gate_history);
         embed.register_curve(crate::levels::LIMITER_CURVE, crate::levels::limiter_curve);
         embed.register_curve(crate::levels::DEESSER_CUT, crate::levels::deesser_cut);
+        embed.register_curve(crate::levels::TRANSIENT_HIT, crate::levels::transient_hit);
         let (w, h) = package.face.size();
         embed.set_size(w, h);
         embed.register_curve(crate::repeats::NAME, crate::repeats::repeats);
