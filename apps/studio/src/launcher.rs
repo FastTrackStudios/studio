@@ -1317,7 +1317,7 @@ pub fn LauncherPanel() -> Element {
         // What the stage is, in words: the paired venue's name.
         let venue = id.is_some().then(|| realtime_venue_name(&project));
         let no_set = song.is_none().then(|| rsx! { launcher_view::NoSetPanel {} });
-        let unlit = song.is_some() && !crate::lights_busk::has_lights(&project);
+        let lacks = song.as_ref().and_then(|_| crate::lights_busk::Lacks::of(&project));
         rsx! {
             if here && makes_its_own_show(at.read().app, shown.as_ref(), song.is_some()) {
                 RealtimeDefaults {}
@@ -1330,13 +1330,13 @@ pub fn LauncherPanel() -> Element {
                         div { "data-home-stage": "realtime", style: "position:absolute; inset:0;",
                             crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
                         }
-                    } else if let Some(id) = id.filter(|_| !unlit) {
+                    } else if let Some(id) = id.filter(|_| lacks.is_none()) {
                         StageMissing { id, name: realtime_venue_name(&project) }
-                    } else if !unlit {
-                        div { class: "gn-no-stage", "data-home-stage": "none", "No venue" }
+                    } else if lacks.is_none() {
+                        div { class: "gn-no-stage", "data-home-stage": "none", "{NO_VENUE_OF_ITS_RIG}" }
                     }
-                    if unlit {
-                        crate::lights_busk::AddLights {}
+                    if let Some(lacks) = lacks {
+                        crate::lights_busk::AddLights { lacks }
                     }
                 },
                 venue,
@@ -1375,6 +1375,48 @@ fn RealtimeDefaults() -> Element {
     let busk = use_context::<launcher_view::BuskShared>().0;
     use_hook(move || crate::lights_busk::realtime_defaults(&screen, busk));
     rsx! {}
+}
+
+/// What the stage says of a song that brings a rig of its own and no venue
+/// it hangs in: its lights play, and there's nowhere to draw them.
+const NO_VENUE_OF_ITS_RIG: &str = "This song's lights run on a rig of its own, with no venue to show it in.";
+
+/// The stage of a set's song whose file names no venue. Open here (`live`),
+/// it's as it is now: the venue it was given since, or the way to give it
+/// one; only looked at, how to come to that.
+#[component]
+fn SongStage(loading: bool, live: bool) -> Element {
+    let screen = try_use_context::<Screen>().filter(|_| live && !loading);
+    let Some(screen) = screen else {
+        let says = if loading {
+            "Loading…"
+        } else {
+            "This song has no venue. Stop what plays and open it here to give it one."
+        };
+        return rsx! {
+            div { class: "gn-no-stage", "data-home-stage": "none", "{says}" }
+        };
+    };
+    let project = screen.project.read();
+    let id = show_import::pairing::venue_of(&project);
+    if let Some((venue, universes)) = id.as_deref().and_then(crate::stage_pane::venue_named) {
+        return rsx! {
+            div { "data-home-stage": "", style: "position:absolute; inset:0;",
+                crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
+            }
+        };
+    }
+    match (crate::lights_busk::Lacks::of(&project), id) {
+        (Some(lacks), _) => rsx! {
+            crate::lights_busk::AddLights { lacks }
+        },
+        (None, Some(id)) => rsx! {
+            StageMissing { id, name: realtime_venue_name(&project) }
+        },
+        (None, None) => rsx! {
+            div { class: "gn-no-stage", "data-home-stage": "none", "{NO_VENUE_OF_ITS_RIG}" }
+        },
+    }
 }
 
 /// Realtime's stage when its venue can't be read: why, where the stage
@@ -1623,7 +1665,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, window: f64, live: bool
                     tab,
                     shows: read.shows.clone(),
                     feed: rsx! {
-                        div { class: "gn-no-stage", "data-home-stage": "none", if read.loading { "Loading…" } else { "No venue" } }
+                        SongStage { loading: read.loading, live }
                     },
                     wide,
                 }
