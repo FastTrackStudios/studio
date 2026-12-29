@@ -275,13 +275,20 @@ impl RenderEngine {
 
     /// The render on its own thread, its report told as it goes; kept
     /// beside its files once finished.
-    fn run_render(&self, id: render::RenderId, request: render::RenderMix, stop: Arc<std::sync::atomic::AtomicBool>, total: u64) {
+    fn run_render(
+        &self,
+        id: render::RenderId,
+        request: render::RenderMix,
+        (song, planned): (render::SongNow, Vec<render::PlannedFile>),
+        stop: Arc<std::sync::atomic::AtomicBool>,
+        total: u64,
+    ) {
         let (mix, jobs, renders) = (self.mix.clone(), self.jobs.clone(), self.renders.clone());
         let started = std::thread::Builder::new().name(format!("render-{id}")).spawn(move || {
             let mut watcher = live::Watcher::new(renders.clone(), id, mix.rate(), total);
             let done = {
                 let mut work = Work::start(jobs.as_ref(), "Rendering".into()).watched(&mut watcher, stop);
-                files::render(&*mix, &request.request, &mut work)
+                files::render_planned(&*mix, &request.request, &song, &planned, &mut work)
             };
             let (elapsed_s, rendered_s) = (watcher.elapsed_s(), watcher.rendered_s());
             let mut renders = renders.lock().unwrap_or_else(PoisonError::into_inner);
@@ -292,6 +299,8 @@ impl RenderEngine {
             report.phase = match done {
                 Ok(_) => render::Phase::Finished,
                 Err(ListenError::Cancelled) => render::Phase::Cancelled,
+                // The status says that it failed.
+                Err(ListenError::Failed { why }) => render::Phase::Failed { why },
                 Err(why) => render::Phase::Failed { why: why.to_string() },
             };
             if report.phase == render::Phase::Finished {
@@ -761,7 +770,7 @@ impl Listening for RenderEngine {
             });
         }
         let song = self.mix.song();
-        let files = render::plan(&request.request, song.song()).map_err(ListenError::Render)?;
+        let files = files::planned(&song, &request.request)?;
         files::places(&song, &request.request, &files)?;
         let total = files.iter().map(|file| file.frames(self.mix.rate())).sum();
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -775,7 +784,7 @@ impl Listening for RenderEngine {
             renders.keep(report.clone(), stop.clone());
             report
         };
-        self.run_render(report.id, request, stop, total);
+        self.run_render(report.id, request, (song, files), stop, total);
         Ok(report.without_series())
     }
 

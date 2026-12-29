@@ -137,12 +137,23 @@ pub fn on_disk(folder: &str, path: &str) -> PathBuf {
 ///
 /// The folder or file couldn't be made, or a file type not written yet.
 pub fn write(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenError> {
+    make_folder(path)?;
     write_audio(path, samples, format, true, false)
 }
 
 /// Publish a bounce only if nobody else took this name while it rendered.
 pub(crate) fn write_new(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenError> {
+    make_folder(path)?;
     write_audio(path, samples, format, false, false)
+}
+
+/// The folder `path` goes in, made where there's none.
+fn make_folder(path: &Path) -> Result<(), ListenError> {
+    path.parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .map_err(|why| ListenError::Failed {
+            why: format!("{}: {why}", path.display()),
+        })
 }
 
 fn supported(format: Format) -> bool {
@@ -186,6 +197,9 @@ fn aiff(mut out: impl std::io::Write, spec: hound::WavSpec, samples: &[f32], qua
     out.flush()
 }
 
+/// `samples` as `path`, in a folder that's there: written beside it under a
+/// name of its own and on the disk before it takes `path`'s, so a disk that
+/// fills up or goes leaves no half file of that name.
 fn write_audio(path: &Path, samples: &[f32], format: Format, replace: bool, dither: bool) -> Result<(), ListenError> {
     let failed = |why: String| ListenError::Failed {
         why: format!("{}: {why}", path.display()),
@@ -194,9 +208,6 @@ fn write_audio(path: &Path, samples: &[f32], format: Format, replace: bool, dith
         return Err(ListenError::NotYet {
             why: "Choose WAV or integer AIFF".into(),
         });
-    }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|why| failed(why.to_string()))?;
     }
     let mut part = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new("."))).map_err(|why| failed(why.to_string()))?;
     let (bits, float) = match format.sample {
@@ -249,13 +260,27 @@ fn write_audio(path: &Path, samples: &[f32], format: Format, replace: bool, dith
         })();
         written.map_err(|why| failed(why.to_string()))?;
     }
-    if replace {
-        part.persist(path)
-    } else {
-        part.persist_noclobber(path)
-    }
-    .map(drop)
-    .map_err(|why| failed(why.error.to_string()))
+    on_the_disk(part.as_file()).map_err(|why| failed(why.to_string()))?;
+    let named = if replace { part.persist(path) } else { named_new(part, path) };
+    named.map(drop).map_err(|why| failed(why.error.to_string()))
+}
+
+/// All of `file` on its disk; a share that can't be asked for that (`EINVAL`,
+/// or `ENOTSUP`: 45 on macOS, 95 on Linux) keeps it as it keeps any file.
+fn on_the_disk(file: &std::fs::File) -> std::io::Result<()> {
+    file.sync_all().or_else(|why| {
+        let cant_be_asked = cfg!(unix) && matches!(why.raw_os_error(), Some(22 | 45 | 95));
+        if cant_be_asked { Ok(()) } else { Err(why) }
+    })
+}
+
+/// `part` as `path`, which nobody has. A stick's file system may not know
+/// how to refuse a name that's taken: then it's looked for.
+fn named_new(part: tempfile::NamedTempFile, path: &Path) -> Result<std::fs::File, tempfile::PersistError> {
+    part.persist_noclobber(path).or_else(|refused| {
+        let taken = refused.error.kind() == std::io::ErrorKind::AlreadyExists || path.symlink_metadata().is_ok();
+        if taken { Err(refused) } else { refused.file.persist(path) }
+    })
 }
 
 /// A 32-bit float WAV file's samples, interleaved, as [`tapped`] wrote it.
@@ -393,6 +418,37 @@ pub(crate) fn over_no_media<'a>(song: &render::SongNow, paths: impl IntoIterator
     }
 }
 
+/// The files `request` makes of `song`, each under the name it gets. In the
+/// song's folder a render made before is made again; anywhere else what's
+/// there is somebody's, and the new ones are `Name (2)`, all with one number.
+///
+/// # Errors
+///
+/// The plan's refusals.
+pub(crate) fn planned(song: &render::SongNow, request: &RenderRequest) -> Result<Vec<render::PlannedFile>, ListenError> {
+    let mut files = render::plan(request, song.song()).map_err(ListenError::Render)?;
+    if render::is_whole(&request.naming.folder) {
+        let free = |n: &u32| {
+            files
+                .iter()
+                .all(|file| Path::new(&numbered(&file.path, *n)).symlink_metadata().is_err())
+        };
+        let n = (1..).find(free).expect("some number is free");
+        for file in &mut files {
+            file.path = numbered(&file.path, n);
+        }
+    }
+    Ok(files)
+}
+
+/// `path` as the `n`th of its name: `Mix.wav`, `Mix (2).wav`.
+fn numbered(path: &str, n: u32) -> String {
+    match path.rsplit_once('.') {
+        Some((name, extension)) if n > 1 => format!("{name} ({n}).{extension}"),
+        _ => path.to_owned(),
+    }
+}
+
 /// The folders `files` go in made ready: there, writable, with the room.
 /// Asked before a render starts, so what's in the way is said at once and
 /// not once the song has been heard to its end.
@@ -426,6 +482,19 @@ pub(crate) fn places(song: &render::SongNow, request: &RenderRequest, files: &[r
     Ok(())
 }
 
+/// What to say when something wasn't written in `folder`, which took files
+/// before: `why`, unless it has gone or takes none any more, its drive
+/// unplugged. Nothing is made in its place.
+pub(crate) fn unwritten(folder: &Path, why: ListenError) -> ListenError {
+    if why == ListenError::Cancelled || takes_files(folder).is_ok() {
+        return why;
+    }
+    let what = if folder.is_dir() { "can't be written to" } else { "isn't there" };
+    ListenError::Failed {
+        why: format!("{} {what} any more. Is its drive still connected?", folder.display()),
+    }
+}
+
 /// Whether a file can be made in `folder`, found out by making one.
 fn takes_files(folder: &Path) -> std::io::Result<()> {
     let trial = folder.join(format!(".render-{}", std::process::id()));
@@ -437,17 +506,32 @@ fn takes_files(folder: &Path) -> std::io::Result<()> {
 ///
 /// # Errors
 ///
-/// The plan's refusals; a file the song plays in the way; a file type not
-/// written yet; the mix or the disk
-/// failing; [`ListenError::Cancelled`] when the job was asked to stop (the
-/// file being written is left unwritten).
+/// The plan's refusals, and as [`render_planned`].
 pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -> Result<Vec<RenderedFile>, ListenError> {
     let song = mix.song();
-    let files = render::plan(request, song.song()).map_err(ListenError::Render)?;
+    let files = planned(&song, request)?;
+    render_planned(mix, request, &song, &files, work)
+}
+
+/// `files`, the ones [`planned`] for `request` of `song`, in order.
+///
+/// # Errors
+///
+/// A file the song plays in the way; a file type not written yet; the mix
+/// or the disk failing, or gone; [`ListenError::Cancelled`] when the job was
+/// asked to stop (the file being written is left unwritten).
+pub(crate) fn render_planned(
+    mix: &dyn Mixdown,
+    request: &RenderRequest,
+    song: &render::SongNow,
+    files: &[render::PlannedFile],
+    work: &mut Work<'_>,
+) -> Result<Vec<RenderedFile>, ListenError> {
     if !supported(request.format) {
-        return write(Path::new(""), &[], request.format).map(|()| Vec::new());
+        return write_audio(Path::new(""), &[], request.format, true, false).map(|()| Vec::new());
     }
-    places(&song, request, &files)?;
+    places(song, request, files)?;
+    let replaces = !render::is_whole(&request.naming.folder);
     work.total(files.iter().map(|file| file.frames(mix.rate())).sum());
     let tail_s = f64::from(request.tail_ms) / 1000.0;
     let mut done = Vec::new();
@@ -470,7 +554,8 @@ pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -
         }
         let path = on_disk(&song.folder, &file.path);
         let written = channels(stereo, request.format);
-        write_audio(&path, &written, request.format, true, request.dither)?;
+        write_audio(&path, &written, request.format, replaces, request.dither)
+            .map_err(|why| unwritten(path.parent().unwrap_or(Path::new("")), why))?;
         let count = match request.format.channels {
             render::Channels::Mono => 1,
             render::Channels::Stereo => 2,
