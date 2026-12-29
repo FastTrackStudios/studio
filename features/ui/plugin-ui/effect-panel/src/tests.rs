@@ -21,7 +21,7 @@ mod views;
 
 const LA2A: &str = "fts.comp.la2a-gray";
 
-fn library() -> Library {
+pub(crate) fn library() -> Library {
     let factory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../face-library/factory");
     let library = Library::open(vec![(factory, Origin::Factory)], effect_schemas::all());
     assert!(library.refused().is_empty(), "{:#?}", library.refused());
