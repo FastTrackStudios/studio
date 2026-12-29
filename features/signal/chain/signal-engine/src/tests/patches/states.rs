@@ -205,7 +205,10 @@ fn those_at_rest_take_their_turns_unheard() {
     );
 
     assert!(played.control.bypass("a", "a", true));
-    played.later();
+    // It rings on until it has been quiet for a while.
+    for _ in 0..1_000 {
+        played.hear(&[]);
+    }
     given.runs();
     assert_eq!(played.hear(&[down(60)]), 0.0);
     for _ in 0..7 {
