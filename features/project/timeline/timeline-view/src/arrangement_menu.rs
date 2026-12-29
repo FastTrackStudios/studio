@@ -11,24 +11,27 @@ pub struct Menu {
     pub target: Target,
     pub at: tool::Point,
     pub rename: bool,
+    /// A finger opened it: its rows are tall enough for one.
+    pub finger: bool,
 }
 
 /// A choice in the menu, as a row of the kit's own menu.
 const BUTTON: &str = "flex-shrink:0;border:0;border-radius:5px;text-align:left;padding:4px 10px;font:inherit;cursor:default;";
 /// The same as a finger's target.
-const FINGER_BUTTON: &str = "flex-shrink:0;border:0;border-radius:8px;text-align:left;height:44px;padding:0 14px;font:inherit;font-size:16px;cursor:default;";
+const FINGER_BUTTON: &str =
+    "flex-shrink:0;border:0;border-radius:8px;text-align:left;height:44px;padding:0 14px;font:inherit;font-size:16px;cursor:default;";
 /// Lit under the pointer, as the kit's menu is.
 const LIT: &str = ".fts-track-menu-item { background: transparent; color: inherit; }
-.fts-track-menu-item:hover { background: #2f6fea; color: #ffffff; }";
+.fts-track-menu-item:hover { background: #2f6fea; color: #ffffff; }
+.fts-menu-by-finger button { box-sizing: border-box; min-height: 44px; }";
 
 /// The menu `open`, at its point from `origin` in a layer of `size`: the
 /// `whole` window, or the arrangement's box where the window doesn't say how
-/// big it is. `finger`: as big as a finger needs it.
+/// big it is.
 pub fn show(
     mut open: Signal<Option<Menu>>,
     curve: Signal<CurveMenu>,
     (song, timeline): (&ProjectState, &timeline::Timeline),
-    finger: bool,
     (origin, size, whole): ((f32, f32), (f32, f32), bool),
     run: impl Fn(Option<Edit>) + Copy + 'static,
 ) -> Element {
@@ -50,18 +53,16 @@ pub fn show(
         410.
     } else if manager {
         324.
-    } else if finger {
+    } else if menu.finger {
         264.
     } else {
         184.
     };
     let left = (origin.0 + menu.at.x as f32).clamp(0., (size.0 - width - 10.).max(0.));
-    let needs = if manager || matches!(target, Target::Point(..)) {
+    let needs = if !offered.is_empty() {
+        offered.len() as f32 * if menu.finger { 44. } else { 27. } + 22.
+    } else if menu.finger || manager || matches!(target, Target::Point(..)) {
         height + 10.
-    } else if !offered.is_empty() {
-        offered.len() as f32 * if finger { 44. } else { 27. } + 22.
-    } else if finger {
-        260.
     } else {
         174.
     };
@@ -70,8 +71,8 @@ pub fn show(
         open.set(None);
         run(Some(edit))
     };
-    let button = if finger { FINGER_BUTTON } else { BUTTON };
-    let swatch = if finger { 35 } else { 21 };
+    let button = if menu.finger { FINGER_BUTTON } else { BUTTON };
+    let swatch = if menu.finger { 35 } else { 21 };
     let contents = match target {
         Target::Curve(envelope, seconds) => {
             let (buttons, sections) = curve.read().buttons(song, presence, envelope, seconds);
@@ -437,11 +438,11 @@ pub fn show(
     rsx! {
         div {style:"{layer};inset:0;z-index:200;",
             onmousedown:move |_|open.set(None),
-            // A finger beside it: a click, and no press of a button.
+            // A finger's tap sends no press, only the click.
             onclick:move |_|open.set(None),
             onkeydown:move |e|{if !matches!(target,Target::Curve(..)){e.stop_propagation();if e.key().to_string()=="Escape"{open.set(None)}}},
             components::OnTop {on_close:move |()|open.set(None)}
-            div {style:"position:absolute;left:{left}px;{edge}:{away}px;width:{width}px;max-height:{height}px;overflow-y:auto;display:flex;flex-direction:column;padding:5px;background:#1d1e22;color:#e5e7eb;border:1px solid #34363c;border-radius:9px;box-shadow:0 10px 28px rgba(0,0,0,0.45);font-size:13px;",
+            div {class:if menu.finger {"fts-menu-by-finger"},style:"position:absolute;left:{left}px;{edge}:{away}px;width:{width}px;max-height:{height}px;overflow-y:auto;display:flex;flex-direction:column;padding:5px;background:#1d1e22;color:#e5e7eb;border:1px solid #34363c;border-radius:9px;box-shadow:0 10px 28px rgba(0,0,0,0.45);font-size:13px;",
                 onmousedown:move |e|e.stop_propagation(),
                 onclick:move |e|e.stop_propagation(),
                 style { {LIT} }

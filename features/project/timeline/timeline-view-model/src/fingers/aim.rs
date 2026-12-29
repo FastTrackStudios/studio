@@ -86,18 +86,120 @@ fn body(geometry: &Geometry, item: &Anchor, at: Point) -> Point {
         .unwrap_or(at)
 }
 
+/// The knobs of the track panel's row: turned by a drag, never by a tap.
+const KNOBS: [&str; 2] = ["tcp-row@volume", "tcp-row@pan"];
+/// How many times longer than thick a volume is to be a line across its
+/// row, slid along; else it's a knob, turned up and down.
+const LINE: f64 = 2.0;
+
+/// The track panel's row at `at`, and which of its parts are there.
+fn on_row(geometry: &Geometry, at: Point) -> Option<(&Anchor, Vec<&Anchor>)> {
+    let under = geometry.at(at);
+    let row = under.iter().find(|anchor| anchor.kind == "tcp-row").copied()?;
+    let parts = under.into_iter().filter(|part| part.kind.starts_with("tcp-row@")).collect();
+    Some((row, parts))
+}
+
+/// `row`'s part `kind`, where it is.
+fn part(geometry: &Geometry, row: &Anchor, kind: &str) -> Option<Rect> {
+    geometry.children(&row.id).find(|part| part.kind == kind).map(|part| part.rect)
+}
+
+/// Where a finger at `at` takes hold of a knob of the track panel's row:
+/// where it is, when it's on one.
+#[must_use]
+pub fn knob(geometry: &Geometry, at: Point) -> Option<Point> {
+    let (_, parts) = on_row(geometry, at)?;
+    let on = parts.iter().any(|part| KNOBS.contains(&&*part.kind));
+    (on && level(geometry, at).is_none()).then_some(at)
+}
+
+/// A track's volume as a line across its row, under its name.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Level {
+    /// Where a mouse would press for it.
+    pub on: Point,
+    /// How long the line is, pixels.
+    pub long: f64,
+}
+
+impl Level {
+    /// How far up a mouse would drag the volume for a finger that went
+    /// `along` the line, pixels: from end to end of it is from silence to
+    /// the top, so the mark keeps to the finger.
+    #[must_use]
+    pub fn turned(self, along: f64) -> f64 {
+        along * f64::from(mixer_view_model::gesture::Feel::DEFAULT.normal_pixels) / self.long.max(1.0)
+    }
+}
+
+/// The volume a finger at `at` can slide: on its line, or on the name over
+/// it, which are one to a finger. None where it's a knob.
+#[must_use]
+pub fn level(geometry: &Geometry, at: Point) -> Option<Level> {
+    let (row, _) = on_row(geometry, at)?;
+    let line = part(geometry, row, "tcp-row@volume").filter(|line| line.w > line.h * LINE)?;
+    let name = part(geometry, row, "tcp-row@name")?;
+    (line.x.min(name.x)..line.x + line.w).contains(&at.x).then(|| Level {
+        on: centre(line),
+        long: line.w,
+    })
+}
+
+/// Where the right button is pressed for a finger resting at `at`: on a
+/// track's level the name over it, for the track's own menu; else there.
+#[must_use]
+pub fn rested(geometry: &Geometry, at: Point) -> Point {
+    let name = level(geometry, at)
+        .and_then(|_| on_row(geometry, at))
+        .and_then(|(row, _)| part(geometry, row, "tcp-row@name"));
+    name.map_or(at, |name| Point {
+        x: at.x.min(name.x + name.w - 1.0).max(name.x),
+        y: centre(name).y,
+    })
+}
+
+/// How a row of the track panel is taken, to drag its track.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Grip {
+    /// Where a mouse would press: on its name.
+    pub on: Point,
+    /// The row's left edge. How far across the panel a drag is says how deep
+    /// in folders the track lands: from here, straight up and down puts it
+    /// in none it wasn't dropped into.
+    pub left: f64,
+}
+
+/// How a mouse would take the row a finger at `at` is on, whatever button
+/// the finger is over.
+#[must_use]
+pub fn grip(geometry: &Geometry, at: Point) -> Option<Grip> {
+    let (row, _) = on_row(geometry, at)?;
+    Some(Grip {
+        on: centre(part(geometry, row, "tcp-row@name")?),
+        left: row.rect.x,
+    })
+}
+
 /// The button of the track panel's row a finger at `at` means: the one
 /// under it, else the nearest in the row a finger reaches. Where it is
-/// itself, when there's none.
+/// itself, when there's none; on the number, which only drags, and on a
+/// level the row's name. None on a knob: a tap turns nothing.
 #[must_use]
-pub fn control(geometry: &Geometry, at: Point) -> Point {
-    let Some(row) = geometry.at(at).into_iter().find(|anchor| anchor.kind == "tcp-row") else {
-        return at;
+pub fn control(geometry: &Geometry, at: Point) -> Option<Point> {
+    let Some((row, parts)) = on_row(geometry, at) else {
+        return Some(at);
     };
+    if knob(geometry, at).is_some() {
+        return None;
+    }
+    if level(geometry, at).is_some() || parts.iter().any(|part| part.kind == "tcp-row@number") {
+        return Some(grip(geometry, at).map_or(at, |grip| grip.on));
+    }
     let nearest = geometry
         .children(&row.id)
         // What's only to be dragged isn't what a tap means.
-        .filter(|part| part.kind.starts_with("tcp-row@") && !matches!(&*part.kind, "tcp-row@volume" | "tcp-row@pan"))
+        .filter(|part| part.kind.starts_with("tcp-row@") && part.kind != "tcp-row@number" && !KNOBS.contains(&&*part.kind))
         .map(|part| {
             let (across, down) = beside(part.rect, at);
             (part, across.hypot(down))
@@ -105,7 +207,7 @@ pub fn control(geometry: &Geometry, at: Point) -> Point {
         .filter(|(_, far)| *far <= REACH)
         // Under a finger that's on two, the smaller: a button on the name.
         .min_by(|(a, near), (b, nearer)| near.total_cmp(nearer).then((a.rect.w * a.rect.h).total_cmp(&(b.rect.w * b.rect.h))));
-    nearest.map_or(at, |(part, far)| if far == 0.0 { at } else { centre(part.rect) })
+    Some(nearest.map_or(at, |(part, far)| if far == 0.0 { at } else { centre(part.rect) }))
 }
 
 /// The time a finger at `at` means, seconds: on the sections and markers
@@ -152,7 +254,8 @@ mod tests {
     /// A lane with a selected item 200 px wide (its edges, a fade handle and
     /// its level line as the view publishes them) and one beside it that isn't.
     fn lanes() -> Geometry {
-        let item = |id: &str, x: f64, selected: bool| Anchor::new(id, "item", rect(x, 100.0, 200.0, 60.0)).with("selected", Value::Flag(selected));
+        let item =
+            |id: &str, x: f64, selected: bool| Anchor::new(id, "item", rect(x, 100.0, 200.0, 60.0)).with("selected", Value::Flag(selected));
         let part = |id: &str, kind: &str, at: Rect| Anchor::new(format!("{id}@{kind}"), format!("item@{kind}"), at).inside(id);
         let row = |kind: &str, at: Rect| Anchor::new(format!("tcp:1@{kind}"), format!("tcp-row@{kind}"), at).inside("tcp:1");
         Geometry {
@@ -175,6 +278,7 @@ mod tests {
                 row("mute", rect(-60.0, 130.0, 20.0, 18.0)),
                 row("solo", rect(-34.0, 130.0, 20.0, 18.0)),
                 row("volume", rect(-100.0, 130.0, 20.0, 20.0)),
+                row("number", rect(-110.0, 104.0, 10.0, 20.0)),
             ],
             axes: vec![Axis {
                 along: Along::X,
@@ -196,7 +300,11 @@ mod tests {
     #[test]
     fn a_finger_near_a_fades_handle_takes_the_handle() {
         assert_eq!(held(&lanes(), p(150.0, 112.0)), Some(p(144.0, 104.0)));
-        assert_eq!(held(&lanes(), p(150.0, 150.0)), Some(p(150.0, 150.0)), "low on the item, it's the item");
+        assert_eq!(
+            held(&lanes(), p(150.0, 150.0)),
+            Some(p(150.0, 150.0)),
+            "low on the item, it's the item"
+        );
     }
 
     #[test]
@@ -216,11 +324,91 @@ mod tests {
     #[test]
     fn a_tap_between_two_buttons_presses_the_nearer_and_one_on_the_name_the_name() {
         let lanes = lanes();
-        assert_eq!(control(&lanes, p(-36.0, 152.0)), p(-24.0, 139.0), "solo");
-        assert_eq!(control(&lanes, p(-55.0, 156.0)), p(-50.0, 139.0), "mute");
-        assert_eq!(control(&lanes, p(-50.0, 110.0)), p(-50.0, 110.0), "the name, where it was touched");
-        assert_eq!(control(&lanes, p(-90.0, 158.0)), p(-90.0, 158.0), "a knob isn't tapped");
-        assert_eq!(control(&lanes, p(200.0, 130.0)), p(200.0, 130.0), "off the panel");
+        assert_eq!(control(&lanes, p(-36.0, 152.0)), Some(p(-24.0, 139.0)), "solo");
+        assert_eq!(control(&lanes, p(-55.0, 156.0)), Some(p(-50.0, 139.0)), "mute");
+        assert_eq!(
+            control(&lanes, p(-50.0, 110.0)),
+            Some(p(-50.0, 110.0)),
+            "the name, where it was touched"
+        );
+        assert_eq!(
+            control(&lanes, p(-90.0, 158.0)),
+            Some(p(-90.0, 158.0)),
+            "beside a knob, not the knob"
+        );
+        assert_eq!(control(&lanes, p(200.0, 130.0)), Some(p(200.0, 130.0)), "off the panel");
+    }
+
+    #[test]
+    fn a_tap_on_a_knob_means_nothing_and_one_on_the_number_the_track() {
+        let lanes = lanes();
+        assert_eq!(control(&lanes, p(-90.0, 140.0)), None);
+        assert_eq!(control(&lanes, p(-105.0, 110.0)), Some(p(-55.0, 114.0)), "its name");
+    }
+
+    #[test]
+    fn a_finger_holds_a_knob_only_on_it_and_a_row_by_its_name() {
+        let lanes = lanes();
+        assert_eq!(knob(&lanes, p(-90.0, 140.0)), Some(p(-90.0, 140.0)));
+        assert_eq!(knob(&lanes, p(-50.0, 139.0)), None, "mute");
+        assert_eq!(knob(&lanes, p(200.0, 130.0)), None, "off the panel");
+        let by_name = Some(Grip {
+            on: p(-55.0, 114.0),
+            left: -110.0,
+        });
+        assert_eq!(grip(&lanes, p(-50.0, 139.0)), by_name, "from mute");
+        assert_eq!(grip(&lanes, p(-105.0, 158.0)), by_name, "from beside everything");
+        assert_eq!(grip(&lanes, p(-50.0, 300.0)), None, "no row there");
+    }
+
+    /// A phone's row: the name over its level, then mute.
+    fn phone() -> Geometry {
+        let row = |kind: &str, at: Rect| Anchor::new(format!("tcp:1@{kind}"), format!("tcp-row@{kind}"), at).inside("tcp:1");
+        let anchors = vec![
+            Anchor::new("tcp:1", "tcp-row", rect(-400.0, 100.0, 400.0, 60.0)),
+            row("name", rect(-380.0, 100.0, 200.0, 36.0)),
+            row("volume", rect(-380.0, 136.0, 250.0, 24.0)),
+            row("mute", rect(-88.0, 100.0, 44.0, 60.0)),
+        ];
+        Geometry { anchors, ..lanes() }
+    }
+
+    #[test]
+    fn a_name_and_the_level_under_it_are_one_to_a_finger() {
+        let phone = phone();
+        let whole = Some(Level {
+            on: p(-255.0, 148.0),
+            long: 250.0,
+        });
+        for at in [p(-370.0, 110.0), p(-150.0, 110.0), p(-140.0, 150.0)] {
+            assert_eq!(level(&phone, at), whole, "{at:?}");
+            assert_eq!(knob(&phone, at), None, "{at:?}: no knob to hold");
+            assert_eq!(control(&phone, at), Some(p(-280.0, 118.0)), "{at:?}: a tap is the name's");
+            let menu = rested(&phone, at);
+            assert!(phone.at(menu).iter().any(|part| part.kind == "tcp-row@name"), "{at:?}: {menu:?}");
+        }
+        assert_eq!(rested(&phone, p(-370.0, 150.0)), p(-370.0, 118.0), "the menu by the finger");
+        let mute = p(-70.0, 130.0);
+        assert_eq!(
+            (level(&phone, mute), control(&phone, mute), rested(&phone, mute)),
+            (None, Some(mute), mute)
+        );
+        assert_eq!(level(&lanes(), p(-90.0, 140.0)), None, "a knob is no line");
+    }
+
+    #[test]
+    fn a_level_s_mark_goes_as_far_as_the_finger() {
+        use mixer_view_model::{
+            fader::fader_position,
+            gesture::{Feel, drag_gain},
+        };
+        let level = level(&phone(), p(-300.0, 110.0)).expect("on the name");
+        for (gain, along) in [(1.0, -50.0), (0.25, 50.0)] {
+            let up = level.turned(along) as f32;
+            let now = drag_gain(gain, 0.0, -up, false, Feel::DEFAULT);
+            let went = (fader_position(now) - fader_position(gain)) * level.long;
+            assert!((went - along).abs() < 0.01, "{went} of {along}");
+        }
     }
 
     #[test]
