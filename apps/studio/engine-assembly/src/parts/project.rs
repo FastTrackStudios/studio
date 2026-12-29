@@ -703,7 +703,15 @@ fn snapshot_report(state: &ProjectState, action: &mix_snapshot::SnapshotAction) 
     };
     if !recall.newer.is_empty() {
         let tracks = recall.newer.tracks.iter().filter_map(|id| state.tracks.get(*id));
-        let sends = recall.newer.sends.iter().filter_map(|id| state.routing.send(*id));
+        // While comparing, one isn't in the mix that's heard: it's put back.
+        let put_back = |id: routing::SendId| {
+            recall.changes.iter().find_map(|change| match change {
+                mix_snapshot::Change::Routing(routing::RoutingAction::AddSend { send }) if send.id == id => Some(send),
+                _ => None,
+            })
+        };
+        let sends = recall.newer.sends.iter();
+        let sends = sends.filter_map(|id| state.routing.send(*id).or_else(|| put_back(*id)));
         report.insert(
             "newer".into(),
             serde_json::json!({
