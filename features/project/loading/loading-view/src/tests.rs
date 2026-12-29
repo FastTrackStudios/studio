@@ -174,7 +174,7 @@ fn a_song_another_computer_opens_says_who_does_and_no_number() {
     let drawn = drawn(Some(progress));
     let (_, drawn) = drawn.split_once("</style>").expect("the card, after its style");
     assert!(
-        drawn.contains("Studio") && !drawn.contains('%') && !drawn.contains("Loading audio"),
+        drawn.contains("Studio") && !drawn.contains('%') && !drawn.contains("stages"),
         "{drawn}"
     );
 }

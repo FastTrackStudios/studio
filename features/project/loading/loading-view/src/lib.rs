@@ -22,6 +22,10 @@ pub const WINDOW: (f64, f64) = (560.0, 540.0);
 /// The brief card's size over a window.
 const BRIEF: (f64, f64) = (420.0, 112.0);
 
+/// The card's size over a window while another computer opens the song:
+/// there's a name and a line to say.
+const ELSEWHERE: (f64, f64) = (560.0, 200.0);
+
 /// The problems the splash has room for, the newest.
 pub const PROBLEMS_SHOWN: usize = 4;
 
@@ -215,12 +219,14 @@ pub fn LoadingView(
                     span { class: "percent", "{percent}%" }
                 }
             }
-            div { class: "stages",
-                for row in card.rows.iter() {
-                    div { class: "row {row.state}",
-                        span { class: "dot" }
-                        span { class: "label", "{row.label}" }
-                        span { class: "counts", "{row.counts}" }
+            if !card.rows.is_empty() {
+                div { class: "stages",
+                    for row in card.rows.iter() {
+                        div { class: "row {row.state}",
+                            span { class: "dot" }
+                            span { class: "label", "{row.label}" }
+                            span { class: "counts", "{row.counts}" }
+                        }
                     }
                 }
             }
@@ -252,10 +258,12 @@ pub fn LoadingOver(
     #[props(default = "Studio")] app: &'static str,
     #[props(default)] brief: bool,
 ) -> Element {
-    if progress.read().is_none() {
-        return rsx! {};
-    }
-    let (w, h) = if brief { BRIEF } else { WINDOW };
+    let (w, h) = match &*progress.read() {
+        None => return rsx! {},
+        Some(_) if brief => BRIEF,
+        Some(progress) if progress.opening == Opening::Elsewhere && progress.problems.is_empty() => ELSEWHERE,
+        Some(_) => WINDOW,
+    };
     rsx! {
         div { class: "loading-over", "data-loading-over": "true",
             div { class: "card", style: "width:min({w}px, calc(100% - 32px)); height:min({h}px, calc(100% - 32px));",
