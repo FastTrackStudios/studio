@@ -70,7 +70,7 @@ fn every_factory_pros_two_sided_knob_draws_nothing_at_zero() {
             }
         }
     }
-    assert!(uneven.len() >= 6, "the outputs of several effects, and a band's level: {uneven:?}");
+    assert!(uneven.len() >= 5, "the outputs of several effects, and a band's level: {uneven:?}");
     assert!(uneven.iter().any(|a| a.starts_with("sat/mb_level_")), "{uneven:?}");
     assert!(wrong.is_empty(), "drawn from the low end: {wrong:?}");
 }

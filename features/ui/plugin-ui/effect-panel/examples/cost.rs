@@ -24,6 +24,7 @@ fn main() {
             .map(|i| -40.0 + (i as f64 * 0.3 + k as f64 * 0.05).sin() * 12.0 - i as f64 * 0.05)
             .collect::<Vec<f64>>()
     };
+    let slow_moves = std::env::var_os("SLOW").is_some();
     let mut each = Vec::new();
     let (mut fed, mut painted, mut commands, mut asked) = (0.0, 0.0, 0, 0);
     for k in 0..frames {
@@ -63,6 +64,23 @@ fn main() {
             panel.feed(&format!("band_input_{n}"), &[-20.0 + 8.0 * sways(6.0, n)], t);
             panel.feed(&format!("band_drive_{n}"), &[0.6], t);
         }
+        // A modulation's: a light going round once in two seconds, and its
+        // slow movement (`SLOW`) in 128 steps of ten.
+        let phase = (t / 2000.0).fract();
+        let lines: Vec<f64> = (0..8)
+            .map(|line| ((phase + f64::from(line) / 8.0) * std::f64::consts::TAU).sin() * 0.2 + 0.6)
+            .collect();
+        panel.feed("motion_light", &[phase, 1.0, 0.0, 0.0], t);
+        panel.feed("motion_now", &lines, t);
+        let slow = if slow_moves {
+            (t / 10_000.0 * 128.0).floor() / 128.0 % 1.0
+        } else {
+            0.0
+        };
+        panel.feed("motion_moment", &[phase, slow, phase], t);
+        panel.feed("motion_slow", &[slow], t);
+        let heard: Vec<f64> = (0..240).map(|i| 0.5 + ((i + k) as f64 * 0.1).sin() * 0.2).collect();
+        panel.feed("motion_heard", &heard, t);
         panel.poll(t);
         let mid = Instant::now();
         let mut scene = anyrender::Scene::new();
