@@ -826,7 +826,11 @@ mod tests {
                 .flag("track.folder", !armed)
                 .flag("track.hits", hits)
                 .flag("track.takes", takes);
-            let places = pages.places("tcp.row", (343., 70.), &fields.flag("track.armed", armed).num("row.lead", 80.));
+            let places = pages.places(
+                "tcp.row",
+                (343., 70.),
+                &fields.flag("track.armed", armed).num("row.lead", 80.).num("row.less", 0.),
+            );
             ["hits", "best-comp"].map(|tool| places.target(tool).map(|place| place.x0))
         };
         assert_eq!(shown(false, false, false), [None, None]);
