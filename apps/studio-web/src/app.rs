@@ -512,7 +512,7 @@ pub fn Studio(ready: Ready) -> Element {
             }
             either.go_there();
             order.set(None);
-            let set = launcher_model::navigation::Opened::Setlist(setlist::SetlistId(crate::elsewhere::SET.into()));
+            let set = launcher_model::navigation::Opened::Setlist(setlist::SetlistId(elsewhere_view::SET.into()));
             let next = Where::at(launcher_model::navigation::Place::Home).within(crate::product::get().app);
             gone_there.clone()(next.push(set).show_tab(Tab::Session));
         });
@@ -1109,6 +1109,10 @@ pub fn Studio(ready: Ready) -> Element {
     #[cfg(not(feature = "session-pages"))]
     let away_notice = rsx! {};
     let note_passes = session_touched(width());
+    // A song elsewhere has its own strip there on a wide page, which says
+    // whose it is.
+    #[cfg(feature = "session-pages")]
+    let note = note.filter(|_| note_passes || !library::setlist_of(&at.read().stack).is_some_and(|id| crate::elsewhere::is(&id.0)));
     rsx! {
         div {
             "data-studio-web": "",

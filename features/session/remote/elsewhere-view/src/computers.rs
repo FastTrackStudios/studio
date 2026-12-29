@@ -36,7 +36,8 @@ pub enum Do {
 }
 
 /// How a pairing goes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Pairing {
     Trying,
     Paired(String),

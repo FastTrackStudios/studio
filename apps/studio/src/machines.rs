@@ -14,7 +14,7 @@
 mod here;
 mod shown;
 
-pub(crate) use shown::{EngineChip, use_shown};
+pub(crate) use shown::{Computers, Elsewhere, EngineChip, as_a_set, use_known, use_shown};
 
 use std::{
     path::{Path, PathBuf},
@@ -27,6 +27,7 @@ use std::{
 };
 
 use carrier::{ConnectionAction, Invite, Network, PeerId};
+pub(crate) use elsewhere_view::Pairing;
 use elsewhere_view::{Line, There};
 use home_machine::desk::{News, Offered, Open, Say};
 use media::{MediaId, MediaPeaks};
@@ -69,15 +70,6 @@ struct Now {
     looked: Option<Instant>,
     /// The song that was open here before.
     before: Option<PathBuf>,
-}
-
-/// How a pairing goes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Pairing {
-    Trying,
-    Paired(String),
-    Failed(String),
 }
 
 /// What the windows are to do.
@@ -146,6 +138,8 @@ struct Visit {
     journey: Arc<Journey>,
     arrives: Arc<Arriving>,
     projects: Mutex<Vec<Offered>>,
+    /// The song on its way into this window, until it shows.
+    coming: Mutex<Option<String>>,
     /// Numbers told last.
     told: Mutex<(Option<Instant>, Counts)>,
 }
@@ -359,6 +353,7 @@ impl Machines {
                     journey: Arc::new(journey),
                     arrives,
                     projects: Mutex::default(),
+                    coming: Mutex::default(),
                     told: Mutex::default(),
                 });
                 self.now().visit = Some(Arc::clone(&visit));
@@ -501,6 +496,10 @@ fn size_of(engine: &Engine) -> (u32, u32) {
 }
 
 impl Visit {
+    fn coming(&self) -> MutexGuard<'_, Option<String>> {
+        self.coming.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn shown(&self, listens: Listens) -> There {
         let told = self.journey.told();
         let sound = told.sound;
@@ -517,7 +516,7 @@ impl Visit {
             },
             open_id: open.project.as_ref().map(|(id, _)| *id),
             open: open.project.map(|(_, name)| name),
-            opening: open.opening,
+            opening: open.opening.or_else(|| self.coming().clone()),
             projects: self.projects.lock().unwrap_or_else(PoisonError::into_inner).clone(),
             inside: self.arrives.is_inside(),
             closely: listens == Listens::Closely,
@@ -527,6 +526,7 @@ impl Visit {
             round_trip_ms: ms(sound.round_trip),
             breaks: sound.counts.breaks,
             rates_differ: sound.cannot.then_some((sound.rate, self.rate)),
+            converted: (sound.rate != 0 && sound.rate != self.rate).then_some((sound.rate, self.rate)),
         }
     }
 
@@ -615,15 +615,21 @@ fn go(machines: &Arc<Machines>, hub: &mut Hub, project: Option<(u64, bool)>, now
     crate::launcher::leave_setlist(hub, now_ms);
     let was_inside = visit.arrives.is_inside();
     let (entering, there) = (Arc::clone(machines), Arc::clone(&visit));
-    hub.open_apart(
+    *visit.coming() = Some(name.clone());
+    let asked = Arc::clone(&visit);
+    let began = hub.open_apart(
         &name,
         loading::Opening::Session,
         move |_| {
             let entered = entering.enter(&there, project);
             entering.say(entered.clone());
+            if entered.is_err() {
+                *there.coming() = None;
+            }
             entered
         },
         Box::new(move |hub, now_ms| {
+            *visit.coming() = None;
             if was_inside {
                 hub.follow(now_ms);
             } else {
@@ -631,7 +637,11 @@ fn go(machines: &Arc<Machines>, hub: &mut Hub, project: Option<(u64, bool)>, now
             }
             Ok(())
         }),
-    )
+    );
+    if began.is_err() {
+        *asked.coming() = None;
+    }
+    began
 }
 
 /// The song that was open here before, else the last one, else a new one.

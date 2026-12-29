@@ -1,0 +1,132 @@
+//! A song on another of the person's computers, on the phone's own pages:
+//! paired with, opened, heard, mixed and left as a thumb does it. It needs a
+//! Session that offers its projects: `STUDIO_HOME_CODE` is the code that one
+//! shows, `STUDIO_HOME_SONG` the song to open and mute a track of (one word)
+//! and `STUDIO_SHOTS`, if set, the folder for its pictures.
+
+use mixer::StripId;
+
+use super::*;
+
+/// A finger's journey there and back.
+struct There {
+    run: Run,
+    shots: Option<PathBuf>,
+}
+
+impl There {
+    fn shot(&mut self, name: &str) {
+        if let Some(folder) = &self.shots {
+            let to = folder.join(format!("{name}.png"));
+            self.run.harness.shot("Phone", &to).expect("a picture");
+        }
+    }
+
+    fn words(&self) -> String {
+        self.run.window().tree().snapshot()
+    }
+
+    fn heard(&self) -> bool {
+        self.words().contains(" ms")
+    }
+}
+
+#[test]
+#[ignore = "needs a Session that offers its projects (STUDIO_HOME_CODE)"]
+fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
+    let code = std::env::var("STUDIO_HOME_CODE").expect("STUDIO_HOME_CODE: the code the other computer shows");
+    let song = std::env::var("STUDIO_HOME_SONG").expect("STUDIO_HOME_SONG: the song to open there");
+    let shots = std::env::var_os("STUDIO_SHOTS").map(PathBuf::from);
+    let root = tempfile::tempdir().expect("a folder");
+    let (folders, setlist) = library(root.path(), None);
+    let run = Run::open(root.path(), &folders, &setlist);
+    let engine = run.harness.engine.clone();
+    let network = studio_assembly::network();
+    engine.set_session_network(network.clone());
+    let places = launcher_home::Places {
+        songs: folders.songs.clone(),
+        setlists: folders.setlists.clone(),
+        recent_file: None,
+        presets: root.path().join("Presets"),
+        person: None,
+    };
+    crate::machines::start(&engine, &network, &carrier::Invite("127.0.0.1:1".into()), places, root.path().join("studio"));
+    let mut there = There { run, shots };
+
+    there.run.step = "Home";
+    there.run.go("place=home");
+    there.run.until("the computers", Duration::from_secs(10), |run| run.has("[data-pair]"));
+    there.run.tap("[data-pair]");
+    there.run.until("the code's field", Duration::from_secs(5), |run| run.has("[data-pair-code]"));
+    there.run.tap("[data-pair-code]");
+    for letter in code.trim().chars() {
+        let none = blitz_traits::events::Modifiers::empty();
+        there.run.harness.key("Phone", &letter.to_string(), none).expect("a key");
+    }
+    there.run.run_for(Duration::from_millis(300));
+    there.shot("1-pairing");
+
+    there.run.step = "pairing";
+    there.run.tap("[data-pair-go]");
+    there.run.until("the computer", Duration::from_secs(30), |run| run.has("[data-computer]"));
+    there.run.step = "looking at what it has";
+    there.run.tap("[data-computer]");
+    let row = format!("[data-there-song={song}]");
+    there.run.until("its songs", Duration::from_secs(30), |run| run.has(&row));
+    there.run.run_for(Duration::from_millis(500));
+    there.shot("2-its-songs");
+
+    there.run.step = "opening it";
+    let asked = Instant::now();
+    there.run.tap(&format!("{row} [data-open]"));
+    there.run.run_for(Duration::from_millis(600));
+    there.shot("3-opening");
+    there.run.until("the song's pages", Duration::from_secs(120), |run| {
+        run.has("[data-session-touch=Play] [data-song-line]")
+    });
+    eprintln!("on its pages after {:.1} s", asked.elapsed().as_secs_f64());
+    assert!(engine.is_elsewhere());
+
+    there.run.step = "playing it";
+    there.run.tap("[data-touch=play]");
+    let until = Instant::now() + Duration::from_secs(20);
+    while !(there.heard() && there.run.playing()) {
+        there.run.frame();
+        assert!(Instant::now() < until, "nothing is heard of it:\n{}", there.words());
+    }
+    let from = engine.transport.state().position;
+    there.run.run_for(Duration::from_secs(5));
+    assert!(engine.transport.state().position > from, "the playhead moves");
+    there.shot("4-playing");
+
+    there.run.step = "its mixer";
+    let set = format!("setlist={}", elsewhere_view::SET);
+    there.run.go(&format!("{set},set=session,tab=mixer,song=0"));
+    there.run.until("the strips", Duration::from_secs(10), |run| run.has("[data-touch-strip]"));
+    // In the engine's copy: the window's edit went by its session, home's.
+    let mutes = |run: &Run| {
+        let song = run.harness.engine.project.state();
+        let muted = song.tracks.iter().filter(|track| song.mixer.strip(StripId::Track(track.id)).muted);
+        muted.count()
+    };
+    let before = mutes(&there.run);
+    there.run.tap("[data-touch=mute]");
+    there.run.until("the mute", Duration::from_secs(10), |run| mutes(run) != before);
+    there.run.run_for(Duration::from_secs(1));
+    there.shot("5-mixer");
+    there.run.go(&format!("{set},set=session,tab=editor,song=0"));
+    there.run.run_for(Duration::from_secs(2));
+    there.shot("6-arrangement");
+    there.run.go(&format!("{set},set=session,tab=session,song=0"));
+
+    there.run.step = "leaving it";
+    there.run.tap("[data-touch=play]");
+    there.run.run_for(Duration::from_secs(1));
+    there.run.tap("[data-leave]");
+    there.run.until("Home again", Duration::from_secs(30), |run| {
+        run.has("[data-computers]") && !run.has("[data-session-touch]")
+    });
+    there.run.run_for(Duration::from_secs(2));
+    assert!(!engine.is_elsewhere());
+    there.shot("7-home-again");
+}

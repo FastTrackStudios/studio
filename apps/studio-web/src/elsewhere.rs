@@ -1,6 +1,6 @@
 //! A song on another of the person's computers, in this page
 //! (`docs/devices-and-modes.md`, "The engine on another computer"): it opens
-//! like a set of one song ([`SET`]), so Chart, Lyrics, Mixer, the arrangement
+//! like a set of one song ([`elsewhere_view::SET`]), so Chart, Lyrics, Mixer, the arrangement
 //! and the transport are the ones every song has. Its copy and its line are
 //! `elsewhere-view`'s and `studio-web-assembly`'s; this has them take turns
 //! with the page.
@@ -10,16 +10,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use elsewhere_view::{Do, Known, Shapes, Song};
-use launcher_model::{Row, RowKind, RunningOrder};
+use elsewhere_view::{Do, Known, SET, Shapes, Song};
+use launcher_model::RunningOrder;
 use show_position::{ShowAction, ShowError, ShowPlayer, ShowPosition, SongOf};
 use view_shell::Source as _;
 
 use crate::library::SongRead;
-
-/// The set a song elsewhere is in: a word that says nothing about it, for the
-/// address bar has it.
-pub const SET: &str = "another-computer";
 
 /// Whether `set` is the one on another computer.
 pub fn is(set: &str) -> bool {
@@ -160,34 +156,7 @@ impl Away {
         let known = self.known.peek();
         let there = known.there.as_ref().filter(|there| there.inside)?;
         let title = there.open.clone()?;
-        Some(RunningOrder {
-            id: setlist::SetlistId(SET.into()),
-            name: there.name.clone(),
-            rows: vec![Row {
-                entry: setlist::EntryId(0),
-                what: RowKind::Song {
-                    number: 1,
-                    artist: None,
-                    key: None,
-                    tempo: None,
-                    // Not said: the set doesn't end it, that computer does.
-                    length: None,
-                    folder: None,
-                },
-                title,
-                notes: String::new(),
-                segue: false,
-                art: None,
-            }],
-            detail: String::new(),
-            venue: String::new(),
-            notes: String::new(),
-            cued: false,
-            facts: launcher_model::SetFacts::default(),
-            teams: Vec::new(),
-            lights: Vec::new(),
-            rigs: Vec::new(),
-        })
+        Some(RunningOrder::of_one(setlist::SetlistId(SET.into()), there.name.clone(), title))
     }
 }
 

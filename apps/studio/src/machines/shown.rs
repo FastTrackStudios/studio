@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use dioxus::prelude::*;
-use elsewhere_view::{Line, There, line};
+use elsewhere_view::{Known, Line, There, line};
+use launcher_model::RunningOrder;
+use setlist::SetlistId;
 
 use super::{Do, Shown, machines};
 use crate::screen::Screen;
@@ -31,6 +33,64 @@ fn label(shown: &Shown) -> String {
     match shown.there.as_ref().filter(|there| there.inside) {
         Some(there) => format!("Engine: {}   ·   {}", there.name, line(there)),
         None => "Engine: This computer".into(),
+    }
+}
+
+/// The person's other computers as `elsewhere-view` shows them, on a phone's
+/// pages.
+pub(crate) fn use_known() -> Memo<Known> {
+    let shown = use_shown();
+    use_memo(move || {
+        let Some(shown) = &*shown.read() else { return Known::default() };
+        Known {
+            computers: shown.home.known.clone(),
+            pairing: shown.pairing.clone(),
+            problem: shown.problem.clone().or_else(|| shown.home.problem.clone()),
+            there: shown.there.clone(),
+        }
+    })
+}
+
+/// The set of one song that a song elsewhere is on a phone's pages; none
+/// while the one here is this device's, or its own isn't here yet.
+pub(crate) fn as_a_set(known: &Known) -> Option<RunningOrder> {
+    let there = known.there.as_ref().filter(|there| there.inside && there.opening.is_none())?;
+    let id = SetlistId(elsewhere_view::SET.into());
+    Some(RunningOrder::of_one(id, there.name.clone(), there.open.clone()?))
+}
+
+/// What's pressed there, done.
+pub(crate) fn pressed(asked: elsewhere_view::Do) {
+    use elsewhere_view::Do as Asked;
+    act(match asked {
+        Asked::Pair { code } => Do::Pair { code },
+        Asked::Forget { key } => Do::Forget { key },
+        Asked::Look { key } => Do::Look { key },
+        Asked::Open { project, copy } => Do::Open { project, copy },
+        Asked::Join => Do::Join,
+        Asked::Back => Do::Back,
+        Asked::Listen { closely } => Do::Listen { closely },
+    });
+}
+
+/// The list of them on a phone's Home.
+#[component]
+pub(crate) fn Computers() -> Element {
+    let known = use_known();
+    rsx! { elsewhere_view::Computers { known, on: pressed } }
+}
+
+/// The song's line to its computer, under its name on a phone: `always`, or
+/// while it isn't heard. Nothing for a song that's here.
+#[component]
+pub(crate) fn Elsewhere(always: bool) -> Element {
+    let known = use_known();
+    let known = known.read();
+    let Some(there) = known.there.clone().filter(|there| there.inside && (always || !there.is_heard())) else {
+        return rsx! {};
+    };
+    rsx! {
+        div { style: "padding:0 12px 4px", elsewhere_view::SongLine { there, on: pressed } }
     }
 }
 

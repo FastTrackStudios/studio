@@ -156,7 +156,8 @@ impl<T: transport::Transport> Transport<T> {
     fn heard(&self, of: impl FnOnce(&Far, Option<Moment>, u64, SampleRate) -> TransportState) -> Option<TransportState> {
         self.elsewhere.with(|now| {
             let moment = now.hearing.as_ref().and_then(Hearing::moment);
-            of(&now.far, moment, self.here.now(), self.here.state().rate)
+            let rate = self.here.state().rate;
+            of(&now.far, moment, now.far.clock(self.here.now(), rate), rate)
         })
     }
 }
@@ -179,7 +180,10 @@ impl<T: transport::Transport> transport::Transport for Transport<T> {
     }
 
     fn now(&self) -> u64 {
-        self.here.now()
+        let there = self
+            .elsewhere
+            .with(|now| now.far.clock(self.here.now(), self.here.state().rate));
+        there.unwrap_or_else(|| self.here.now())
     }
 
     fn states(&self) -> architect::Subscription<TransportState> {

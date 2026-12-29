@@ -22,3 +22,7 @@ pub use computers::{Computers, Do, Known, Pairing, SongLine};
 pub use shapes::Shapes;
 pub use song::{Song, Way};
 pub use there::{Line, There, line};
+
+/// The set a song elsewhere is in on a phone's or a browser's pages: a word
+/// that says nothing about it, for an address bar has it.
+pub const SET: &str = "another-computer";

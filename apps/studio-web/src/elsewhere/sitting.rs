@@ -567,6 +567,7 @@ impl Computer {
             round_trip_ms: ms(sound.round_trip),
             breaks: sound.counts.breaks,
             rates_differ: sound.cannot.then_some((sound.rate, 0)),
+            converted: None,
         }
     }
 }

@@ -11,7 +11,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering, fence},
 };
 
-use crate::{Buffer, Packet, Playout, playout::Counts};
+use crate::{Buffer, Packet, Played, Playout, convert::Convert, playout::Counts};
 
 /// Packets on their way in, and out again.
 const WAITING: usize = 4_096;
@@ -24,7 +24,7 @@ enum Word {
 /// What is heard at one frame of the listener's own device.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Moment {
-    /// The listener's device's frame.
+    /// The listener's device's frame, counted at home's rate.
     pub here: u64,
     /// Home's frame that's heard on it.
     pub clock: u64,
@@ -93,6 +93,7 @@ pub struct Speaker {
     words: rtrb::Consumer<Word>,
     spent: rtrb::Producer<Packet>,
     playout: Playout,
+    convert: Option<Convert>,
     shared: Arc<Shared>,
 }
 
@@ -103,6 +104,13 @@ pub struct Hearing(Arc<Shared>);
 /// A speaker for sound at `rate` frames a second. The queues are made here.
 #[must_use]
 pub fn speaker(rate: u32, buffer: Buffer) -> (Feed, Speaker, Hearing) {
+    speaker_at(rate, rate, buffer)
+}
+
+/// The same, on a device that plays `here` frames a second and can't play
+/// `rate`: converted, unless they're the same.
+#[must_use]
+pub fn speaker_at(rate: u32, here: u32, buffer: Buffer) -> (Feed, Speaker, Hearing) {
     let (words, heard) = rtrb::RingBuffer::new(WAITING);
     let (done, spent) = rtrb::RingBuffer::new(WAITING * 2);
     let shared = Arc::new(Shared {
@@ -113,6 +121,7 @@ pub fn speaker(rate: u32, buffer: Buffer) -> (Feed, Speaker, Hearing) {
         words: heard,
         spent: done,
         playout: Playout::new(rate, buffer),
+        convert: Convert::between(rate, here),
         shared: Arc::clone(&shared),
     };
     (Feed { words, spent }, speaker, Hearing(shared))
@@ -137,20 +146,48 @@ impl Speaker {
     /// The next frames for the device, interleaved stereo; the first is its
     /// frame `here`. Real-time safe.
     pub fn fill(&mut self, here: u64, out: &mut [f32]) {
+        let mut came = 0;
         while let Ok(word) = self.words.pop() {
             match word {
-                Word::Sound(packet) => self.playout.arrive(packet),
+                Word::Sound(packet) => {
+                    came += packet.frames();
+                    self.playout.arrive(packet);
+                }
                 Word::Buffer(buffer) => self.playout.set_buffer(buffer),
             }
         }
-        let played = self.playout.fill(out);
-        // The feed empties its queue at every packet: it's never full.
-        for packet in self.playout.spent() {
-            let _: Result<(), _> = self.spent.push(packet);
-        }
+        self.playout.asked_after(came);
+        let Speaker {
+            playout, spent, convert, ..
+        } = self;
+        let mut played = Played::default();
+        let mut more = |out: &mut [f32]| {
+            let these = playout.fill(out);
+            if these.clock.is_some() {
+                played = these;
+            }
+            // The feed empties its queue at every packet: it's never full.
+            for packet in playout.spent() {
+                let _: Result<(), _> = spent.push(packet);
+            }
+        };
+        let (behind, ratio) = match convert {
+            Some(convert) => {
+                convert.fill(out, more);
+                (convert.behind(), convert.ratio())
+            }
+            None => {
+                more(out);
+                (0, 1.0)
+            }
+        };
+        let at_homes = |frame: u64| if ratio == 1.0 { frame } else { (frame as f64 * ratio).round() as u64 };
         if let Some(clock) = played.clock {
-            let place = played.place.map_or((0.0, 0.0), |place| (place.position, place.rate));
-            let last = here + (out.len() / 2).saturating_sub(1) as u64;
+            let clock = clock.saturating_sub(behind as u64);
+            let place = played
+                .place
+                .map_or((0.0, 0.0), |place| (place.position - behind as f64 * place.rate, place.rate));
+            let last = at_homes(here + (out.len() / 2).saturating_sub(1) as u64);
             self.shared.moment.tell([last, clock, place.0.to_bits(), place.1.to_bits()]);
         }
         let counts = self.playout.counts();
@@ -164,7 +201,7 @@ impl Speaker {
             counts.repeated,
             counts.skipped,
             counts.lost,
-            here,
+            at_homes(here),
         ]);
     }
 }
@@ -198,7 +235,7 @@ impl Hearing {
         (counts, held as usize)
     }
 
-    /// The device's frame it last played at.
+    /// The device's frame it last played at, counted at home's rate.
     #[must_use]
     pub fn now(&self) -> u64 {
         self.0.counts.hear().map_or(0, |told| told[9])
