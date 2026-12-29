@@ -735,6 +735,24 @@ fn the_status_bars_readings_stay_put() {
     assert_eq!(at(&mut window), before);
 }
 
+/// "Ready" beside long notices was cut down to a part of its first letter.
+#[test]
+fn ready_is_shown_whole_or_not_at_all() {
+    let (_room, person) = person();
+    let (mut window, screen) = drawn(person, "Edit");
+    settle_layout(&mut window, 100.);
+    let bar = window.find("[data-testid=status-bar]").expect("the bar");
+    let ready = |window: &headless_window::Headless| window.find("[data-testid=status-ready]").expect("it's ready");
+    let (_, y, _, h) = ready(&window);
+    assert!(y >= bar.1 && y + h <= bar.1 + bar.3 + 1.0, "in the bar: {y} {h} {bar:?}");
+    window.in_runtime(|| {
+        let mut told = screen.told;
+        told.set(Some("Song saved ".repeat(60)));
+    });
+    settle_layout(&mut window, 200.);
+    assert!(ready(&window).1 >= bar.1 + 18.0, "under the bar's edge: {:?} {bar:?}", ready(&window));
+}
+
 #[cfg(feature = "phone")]
 #[test]
 fn a_phone_shows_no_status_bar_until_something_is_refused() {

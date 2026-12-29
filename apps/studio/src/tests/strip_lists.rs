@@ -267,9 +267,11 @@ fn a_new_sends_level_is_set_on_its_strip() {
     settle(&mut window, 520.0);
     assert!(gain() < 0.9, "turned down: {}", gain());
     assert!(window.find("[data-menu]").is_none(), "no list opened over it");
+    // Clear of the first press's spot, which the test window would move it from.
+    let beside = (x - 8.0, y);
     for at in [900.0, 900.0] {
-        window.down((x, y), at);
-        window.up((x, y), at);
+        window.down(beside, at);
+        window.up(beside, at);
     }
     settle(&mut window, 1_000.0);
     assert_eq!(gain(), 1.0, "a double click is 0 dB");

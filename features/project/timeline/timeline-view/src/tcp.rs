@@ -281,6 +281,7 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
 /// The lowest folder's row with room for its number under the mark that
 /// folds it (which ends 14 px down), and where the number stands then.
 const FOLDER_NUMBER_FROM: f32 = 24.0;
+const FOLDER_NUMBER_AT: f32 = 23.0;
 
 /// What a row's number, icon and name's start stand by besides its height:
 /// the rows' zoom changes that with nothing else of the track.
@@ -327,7 +328,7 @@ impl ByHeight {
     fn number_baseline(self, height: f32) -> f32 {
         let middle = height / 2.0 + 4.0;
         if self.folder {
-            middle.max((height - 2.0).min(FOLDER_NUMBER_FROM))
+            middle.max((height - 2.0).min(FOLDER_NUMBER_AT))
         } else {
             middle
         }
