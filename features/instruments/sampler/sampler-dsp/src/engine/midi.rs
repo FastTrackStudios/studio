@@ -1453,10 +1453,7 @@ impl SampleEngine {
             *c = c.wrapping_add(1);
             rr
         } else {
-            let alternates = self.patch.spec.articulation(&artic).map_or(0, |a| a.rr);
-            let rr = self
-                .short_turn(&artic, velocity, alternates)
-                .unwrap_or_else(|| self.forced_rr.map_or(self.zone_rr_counter, |f| f as usize));
+            let rr = self.forced_rr.map_or(self.zone_rr_counter, |f| f as usize);
             self.zone_rr_counter = self.zone_rr_counter.wrapping_add(1);
             rr
         };
@@ -2684,6 +2681,7 @@ impl SampleEngine {
         // scan); a key covered by no band for this velocity sounds the
         // nearest band rather than nothing.
         let mut in_band = 0usize;
+        let mut band = 0..=127;
         let mut nearest_band: Option<(i32, usize)> = None;
         for &i in cands {
             let z = &zones[i as usize];
@@ -2691,6 +2689,9 @@ impl SampleEngine {
                 continue;
             }
             if velocity >= z.vel_min && velocity <= z.vel_max {
+                if in_band == 0 {
+                    band = z.vel_min..=z.vel_max;
+                }
                 in_band += 1;
             } else {
                 let lo = z.vel_min as i32 - velocity as i32;
@@ -2702,7 +2703,7 @@ impl SampleEngine {
             }
         }
         if in_band > 0 {
-            let mut want = rr % in_band;
+            let mut want = self.layer_turn(artic, rr, &band, in_band).unwrap_or(rr % in_band);
             for &i in cands {
                 let z = &zones[i as usize];
                 if passes(z) && velocity >= z.vel_min && velocity <= z.vel_max {

@@ -26,7 +26,8 @@ pub const RIM: u8 = 40;
 /// - `tone`: one recording under all the keys, held while the key is, no
 ///   mics named.
 /// - `rounds`: a drum on 38 with alternates, three for a soft hit and four
-///   for a hard one, each a steady level of its own.
+///   for a hard one, each a steady level of its own. `zones`: the same,
+///   its articulation not described, which the sampler plays another way.
 pub struct Packs {
     _dir: tempfile::TempDir,
     root: PathBuf,
@@ -42,7 +43,8 @@ impl Packs {
         drum(&root, "halves", 90.0, [(HEAD, "Half"), (RIM, "Edge")]);
         drum(&root, "both", 90.0, [(HEAD, "Open"), (HEAD, "Shut")]);
         tone(&root);
-        rounds(&root);
+        rounds(&root, "rounds", "articulations (\n    { id Hit, label Hit, kind @OneShot, rr 4 }\n)\n");
+        rounds(&root, "zones", "");
         Packs { _dir: dir, root }
     }
 
@@ -92,12 +94,12 @@ fn tone(root: &Path) {
     pack(root, "tone", spec, &[file]);
 }
 
-fn rounds(root: &Path) {
+fn rounds(root: &Path, name: &str, articulations: &str) {
     let mut files = Vec::new();
     let mut zones = String::new();
     for (strength, low, high, alternates) in [("soft", 0, 63, 3), ("hard", 64, 127, 4)] {
         for n in 0..alternates {
-            let file = format!("rounds-{strength}-{n}.wav");
+            let file = format!("{name}-{strength}-{n}.wav");
             let level = f64::from(low / 8 + n + 1) * 0.02;
             wave(&root.join(&file), 1_000, |_| level);
             zones += &format!(
@@ -106,8 +108,8 @@ fn rounds(root: &Path) {
             files.push(root.join(file));
         }
     }
-    let spec = format!("name rounds\narticulations (\n    {{ id Hit, label Hit, kind @OneShot, rr 4 }}\n)\nzones (\n{zones})\n");
-    pack(root, "rounds", &spec, &files);
+    let spec = format!("name {name}\n{articulations}zones (\n{zones})\n");
+    pack(root, name, &spec, &files);
 }
 
 fn wave(path: &Path, frames: usize, at: impl Fn(f64) -> f64) {

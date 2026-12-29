@@ -39,7 +39,7 @@ fn heard(packs: &Packs, instrument: &sound_layers::Instrument, hits: &[MidiEvent
 #[test]
 fn a_passage_plays_the_alternates_it_plays_in_the_whole_song() {
     let packs = Packs::new();
-    let drum = drum_of(&["rounds", "rounds"]);
+    let drum = drum_of(&["rounds", "zones"]);
     let whole = heard(&packs, &drum, &hits(0, 40));
     assert!(whole.iter().all(|level| *level > 0.0), "{whole:?}");
     for from in [1, 6, 23, 30] {
@@ -50,14 +50,14 @@ fn a_passage_plays_the_alternates_it_plays_in_the_whole_song() {
 #[test]
 fn hard_and_soft_hits_each_go_round_all_of_theirs() {
     let packs = Packs::new();
-    let whole = heard(&packs, &drum_of(&["rounds"]), &hits(0, 24));
-    let (hard, soft): (Vec<_>, Vec<_>) = whole.iter().enumerate().partition(|(n, _)| n % 4 == 0);
-    for (hits, of) in [(hard, 4), (soft, 3)] {
-        let levels: Vec<f32> = hits.iter().map(|(_, level)| **level).collect();
+    for (pack, loud, of) in [("rounds", true, 4), ("rounds", false, 3), ("zones", true, 4), ("zones", false, 3)] {
+        let whole = heard(&packs, &drum_of(&[pack]), &hits(0, 24));
+        let of_strength = whole.iter().enumerate().filter(|(n, _)| n.is_multiple_of(4) == loud);
+        let levels: Vec<f32> = of_strength.map(|(_, level)| *level).collect();
         let mut one_round = levels[..of].to_vec();
         one_round.sort_by(f32::total_cmp);
         one_round.dedup();
-        assert_eq!(one_round.len(), of, "{levels:?}");
+        assert_eq!(one_round.len(), of, "{pack}: {levels:?}");
         assert!(levels.iter().zip(&levels[of..]).all(|(a, b)| a == b), "{levels:?}");
     }
 }
