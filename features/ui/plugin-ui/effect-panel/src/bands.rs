@@ -17,7 +17,7 @@
 //! And [`BASS`], the band a bass enhancer makes its harmonics from: `key`
 //! (0: from `focus`, Hz; 1: from `note`, semitones over A0; 2: from the note
 //! played, which nobody knows here) and `octaves` to `band` and `edges`.
-
+//!
 //! And [`REGION`], a stretch of an equaliser's frequencies from `low` to
 //! `high`: `range` and, over it, `edge`; both a hair short of its ends, so
 //! that two beside each other are two.
