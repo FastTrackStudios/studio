@@ -220,11 +220,13 @@ impl PanelSurface {
 
     /// The handle of an equaliser's band `band`.
     pub(crate) fn handle(&self, band: usize) -> Option<NodeId> {
-        let address = format!("eq/{}", eq::band_id(eq::id::BAND_FREQ, band));
+        let frequency = eq::band_id(eq::id::BAND_FREQ, band);
+        let writes = |control: &&effect_face::Control| control.writes.iter().any(|(parameter, _)| *parameter == frequency);
+        let address = &self.package.face.controls().iter().find(writes)?.address;
         let mut controls = self.embed.runtime().surface().controls.iter();
         let is_it = |control: &Control| match &control.kind {
             ControlKind::Handle { x: Some(x), .. } => {
-                matches!(&x.source, Source::Param { addr } if addr.0 == address) && control.interact.as_ref().is_some_and(|i| i.selectable)
+                matches!(&x.source, Source::Param { addr } if addr.0 == *address) && control.interact.as_ref().is_some_and(|i| i.selectable)
             }
             _ => false,
         };
@@ -808,10 +810,10 @@ impl PanelSurface {
             if let Some(named) = &mut self.named {
                 let band = named.band_of(&addr.0, &self.held);
                 if let Some(changes) = named.moved(&addr.0, real, &self.held) {
-                    out.extend(changes);
-                    if let Some(Band::Existing(band) | Band::Free(band)) = band {
+                    if let Some(Band::Existing(band) | Band::Free(band)) = band.filter(|_| !changes.is_empty()) {
                         self.picks = Some(band);
                     }
+                    out.extend(changes);
                     continue;
                 }
             }

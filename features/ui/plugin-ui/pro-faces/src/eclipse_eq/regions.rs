@@ -36,7 +36,7 @@ pub(super) fn ranges(b: &mut Builder<'_>, g: Graph, root: NodeId) {
     let size = (g.right, g.bottom - top);
     let each = b.add(root, draw::frame("region {n}", 0.0, top, size.0, size.1));
     b.controls.insert(each, repeated());
-    let light = draw::linear(180.0, &[(0.0, "#ffffff1c"), (0.35, "#ffffff0b"), (0.8, "#ffffff00")]);
+    let light = draw::linear(180.0, &[(0.0, "#ffffff17"), (0.35, "#ffffff09"), (0.8, "#ffffff00")]);
     let line = (draw::solid("#ffffff6b"), 1.2);
     let input = |name: &str, of| CurveInput::param(name, named::region("{n}", of));
     for (role, fill, stroke, series) in [

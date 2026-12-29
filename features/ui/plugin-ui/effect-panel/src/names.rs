@@ -208,7 +208,16 @@ impl Named {
         let Some(region) = self.profile.regions.get(n) else {
             return Vec::new();
         };
-        let values = self.bands(held).turned(region, gain);
+        let bands = self.bands(held);
+        let now = match bands.of(region) {
+            Some(Band::Existing(band)) => held.get(&eq::band_id(eq::id::BAND_GAIN, band)).copied(),
+            Some(Band::Free(_)) | None => None,
+        };
+        // Pressed and not moved: that makes no band, and no step to undo.
+        if (gain - now.unwrap_or(0.0)).abs() < 1e-6 {
+            return Vec::new();
+        }
+        let values = bands.turned(region, gain);
         values.into_iter().map(|(id, value)| Change::Parameter { id, value }).collect()
     }
 
