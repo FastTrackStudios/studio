@@ -586,7 +586,13 @@ impl PanelSurface {
     /// one.
     #[must_use]
     pub fn parameter_at(&self, x: f64, y: f64) -> Option<String> {
-        self.control_at(x, y).filter(|address| self.package.face.control(address).is_some())
+        // What reads a length in a knob's face is the knob's own.
+        let address = self
+            .addresses_at(x, y)
+            .find(|address| self.package.face.control(address).is_some())?;
+        // A place on a reverb's axis stands for what it writes.
+        let of = self.tail.as_ref().and_then(|(tail, _)| tail.parameter(&address, &self.held));
+        Some(of.unwrap_or(address)).filter(|address| self.package.face.control(address).is_some())
     }
 
     /// Whether a double-click at `(x, y)` means something to the face
@@ -610,17 +616,17 @@ impl PanelSurface {
     /// The address of the control at `(x, y)` (designed coordinates).
     #[must_use]
     pub fn control_at(&self, x: f64, y: f64) -> Option<String> {
-        let mut node = self.embed.hit(x, y)?;
-        let scene = &self.embed.runtime().surface().scene;
-        loop {
-            if let Some(control) = self.embed.runtime().surface().controls.get(&node)
-                && let Some(binding) = &control.binding
-                && let Source::Param { addr } = &binding.source
-            {
-                return Some(addr.0.clone());
-            }
-            node = scene.node(node)?.parent?;
-        }
+        self.addresses_at(x, y).next()
+    }
+
+    /// The addresses of the controls at `(x, y)`, the innermost first.
+    fn addresses_at(&self, x: f64, y: f64) -> impl Iterator<Item = String> + '_ {
+        let surface = self.embed.runtime().surface();
+        let nodes = std::iter::successors(self.embed.hit(x, y), |node| surface.scene.node(*node)?.parent);
+        nodes.filter_map(|node| match &surface.controls.get(&node)?.binding.as_ref()?.source {
+            Source::Param { addr } => Some(addr.0.clone()),
+            _ => None,
+        })
     }
 
     /// Control `address` reset to the face's default.

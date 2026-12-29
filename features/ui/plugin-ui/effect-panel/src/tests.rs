@@ -16,6 +16,7 @@ mod arcs;
 mod feeds;
 mod hand;
 mod rest;
+mod reverb_axis;
 mod small;
 mod views;
 
@@ -739,22 +740,6 @@ fn the_reverbs_decay_mode_shows_its_control() {
         Some("reverb/decay"),
         "the % knob in its place"
     );
-}
-
-#[test]
-fn the_reverbs_eq_page_turns() {
-    let library = library();
-    let package = view::shown(&library, "reverb", None).expect("a Pro");
-    let mut pro = PanelSurface::new(Arc::clone(package));
-    pro.show(&Held::new());
-    let tab = pro.centre_of("reverb/eq_page").expect("the EQ's page");
-    // The segment row's second half: After the Tail.
-    let changes = pro.click((tab.0 + 60.0, tab.1), 0.0);
-    assert!(changes.is_empty(), "the page is the face's own: {changes:?}");
-    pro.show(&Held::new());
-    let band = pro.centre_of("reverb/pgain_6").expect("band 6's gain");
-    assert_eq!(pro.control_at(band.0, band.1).as_deref(), Some("reverb/pgain_6"));
-    shot(&mut pro, "reverb-pro-after-the-tail.png");
 }
 
 #[test]

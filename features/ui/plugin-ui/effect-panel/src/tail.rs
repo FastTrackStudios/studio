@@ -164,6 +164,19 @@ impl Tail {
             .collect()
     }
 
+    /// The parameter [`RING`] or [`WAIT`] is the place of, by its address:
+    /// what a value typed there is.
+    pub fn parameter(&self, address: &str, held: &Held) -> Option<String> {
+        let v = self.values(held);
+        let id = match address {
+            RING => [id::DECAY, id::DECAY_TIME, id::DECAY_NOTE][v.get(id::DECAY_MODE).round().clamp(0.0, 2.0) as usize],
+            WAIT if v.on(id::PREDELAY_SYNC) => id::PREDELAY_NOTE,
+            WAIT => id::PREDELAY,
+            _ => return None,
+        };
+        Some(format!("reverb/{id}"))
+    }
+
     /// The edits for [`RING`] or [`WAIT`] moved to `to`: of what is playing,
     /// a share, a time or the nearest note.
     pub fn moved(&self, address: &str, to: f64, held: &Held, shown: f64) -> Option<Vec<Edit>> {
@@ -393,6 +406,27 @@ mod tests {
             tail.moved(RING, RESET, &Held::new(), 1.0).unwrap(),
             [(id::DECAY.to_string(), first)]
         );
+    }
+
+    #[test]
+    fn a_place_is_named_after_what_it_writes() {
+        let tail = Tail::new();
+        let library = crate::tests::library();
+        let face = &library.pro("reverb").expect("the reverb's Pro").face;
+        for (address, now) in [
+            (RING, vec![]),
+            (RING, vec![(id::DECAY_MODE, 1.0)]),
+            (RING, vec![(id::DECAY_MODE, 2.0)]),
+            (WAIT, vec![]),
+            (WAIT, vec![(id::PREDELAY_SYNC, 1.0)]),
+        ] {
+            let now = held(&now);
+            let named = tail.parameter(address, &now).unwrap();
+            let writes = tail.moved(address, 0.5, &now, 1.0).unwrap().remove(0).0;
+            assert_eq!(named, format!("reverb/{writes}"));
+            assert!(face.control(&named).is_some(), "{named} can be typed into");
+        }
+        assert_eq!(tail.parameter(SHOWN, &Held::new()), None);
     }
 
     #[test]
