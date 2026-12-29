@@ -226,6 +226,11 @@ impl Run {
         self.harness.engine.transport.state().playing
     }
 
+    /// The set's song the engine is on.
+    fn song(&self) -> Option<setlist::EntryId> {
+        dioxus::prelude::ReadableExt::peek(&self.harness.people[0].screen.set).current
+    }
+
     fn has(&self, selector: &str) -> bool {
         self.window().find(selector).is_some()
     }
@@ -267,6 +272,24 @@ fn over_the_foot(run: &mut Run) {
         run.tap("[data-touch=position]");
         run.run_for(Duration::from_millis(200));
         assert_eq!(run.has("[data-touch=play]"), shown, "the transport");
+    }
+}
+
+/// Another of the set's songs picked from the frame's own list, which the
+/// next presses in the foot stay on.
+fn another_song(run: &mut Run) {
+    run.tap("[data-touch=songs]");
+    run.until("the songs", Duration::from_secs(5), |run| run.has("[data-session-touch=Songs]"));
+    let was = run.song();
+    run.tap("[data-touch-song][aria-current=false]");
+    run.until("the song picked", Duration::from_secs(20), |run| run.song() != was);
+    run.run_for(Duration::from_millis(500));
+    let picked = run.song();
+    for page in ["Mix", "Play"] {
+        run.tap(&format!("[data-touch-tab={page}]"));
+        run.run_for(Duration::from_millis(1_000));
+        assert!(run.has(&format!("[data-session-touch={page}]")), "{page}");
+        assert_eq!(run.song(), picked, "{page} is the picked song's");
     }
 }
 
@@ -346,6 +369,8 @@ fn drive(root: &Path, folders: &library_bundle::Folders, setlist: &str) {
     run.step = "the next song on the Session tab";
     run.go(&format!("setlist={setlist},set=session,tab=session,song=1"));
     run.run_for(Duration::from_millis(1500));
+    run.step = "a song picked from the frame's list";
+    another_song(&mut run);
 
     run.step = "Play the set from the Overview";
     run.go(&at("overview", 0));

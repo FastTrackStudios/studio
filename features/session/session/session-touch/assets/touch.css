@@ -1,6 +1,7 @@
 /* Session under a thumb: a phone's pages and a tablet's, and the bars round
    them. On the launcher's tokens (theme.rs). --st-home: the home indicator's
-   band, which the foot reaches into. */
+   band, which the foot reaches into. The launcher's sheet is round these
+   pages: a name it has by itself (.bar, .chip, .level, .keys) isn't ours. */
 .st { --st-home: var(--ln-home, env(safe-area-inset-bottom, 0px)); position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--desk); color: var(--ink); font: 500 15px/1.25 var(--font); box-sizing: border-box; overflow: hidden; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .st * { box-sizing: border-box; }
 .st button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; touch-action: manipulation; }
@@ -14,8 +15,8 @@
 .st .st-topbar .leave { flex: none; width: 44px; height: 48px; display: flex; align-items: center; justify-content: center; }
 .st .st-topbar .title { flex: 1 1 0; min-width: 0; height: 48px; font-size: 16px; font-weight: 650; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* More of it to press than is seen: as much as a finger needs. */
-.st .st-topbar .chip { flex: none; height: 48px; display: flex; align-items: center; font-size: 13px; font-weight: 600; }
-.st-topbar .chip span { flex: 1 1 auto; height: 34px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 10px; border-radius: 17px; background: var(--surface-2); }
+.st .st-topbar .st-chip { flex: none; height: 48px; display: flex; align-items: center; font-size: 13px; font-weight: 600; }
+.st-topbar .st-chip span { flex: 1 1 auto; height: 34px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 10px; border-radius: 17px; background: var(--surface-2); }
 .st .st-topbar .at { min-width: 80px; font-size: 15px; }
 .st-topbar .at[aria-pressed=true] span { background: var(--accent-soft); color: var(--accent-hover); }
 .st .st-topbar .sign { flex: none; width: 44px; height: 48px; display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
@@ -29,13 +30,13 @@
 
 /* Under every page: the song's sections, the transport, the pages. */
 .st-bars { flex: none; }
-.st-progress { height: 40px; padding: 6px 10px; }
-.st-progress .bar { position: relative; height: 28px; touch-action: none; cursor: ew-resize; }
-.st-progress .bar > * { pointer-events: none; }
-.st-progress .bar i { position: absolute; top: 3px; bottom: 3px; padding-left: 6px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--c) 56%, var(--desk)); color: rgba(255,255,255,.82); font: 600 11px/22px var(--font); white-space: nowrap; }
-.st-progress .bar i.on { background: color-mix(in srgb, var(--c) 82%, var(--desk)); color: #fff; }
-.st-progress .bar i.none { background: var(--surface-2); }
-.st-progress .bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: #fff; }
+.st-progress { height: 44px; padding: 8px 10px; touch-action: none; cursor: ew-resize; }
+.st-progress .st-parts { position: relative; height: 28px; pointer-events: none; }
+.st-progress .st-parts i { position: absolute; top: 3px; bottom: 3px; padding-left: 6px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--c) 56%, var(--desk)); color: rgba(255,255,255,.82); font: 600 11px/22px var(--font); white-space: nowrap; }
+.st-progress .st-parts i.on { background: color-mix(in srgb, var(--c) 82%, var(--desk)); color: #fff; }
+.st-progress .st-parts i.on.light { color: #10141b; text-shadow: none; }
+.st-progress .st-parts i.none { background: var(--surface-2); }
+.st-progress .st-parts b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: #fff; }
 .st-over { position: absolute; inset: 0; z-index: 7; touch-action: none; }
 .st-transport { display: flex; gap: 6px; padding: 0 10px 8px; }
 .st .st-transport button { flex: 1 1 0; min-width: 0; height: 50px; border-radius: 14px; background: var(--surface-2); display: flex; align-items: center; justify-content: center; }
@@ -83,7 +84,7 @@
 .st .st-heard button { flex: 1 1 0; height: 38px; padding: 0 12px; border-radius: 10px; font-size: 14px; font-weight: 650; color: var(--ink-2); }
 .st .st-heard button.on { background: var(--accent); color: var(--accent-ink); }
 /* By the reference: the tracks and the effects are out of play. The master still turns it up and down. */
-.st.by-reference .st-rows, .st.by-reference .st-in > .st-scroll { opacity: .45; }
+.st.by-reference .st-rows, .st.by-reference .st-mix .strips, .st.by-reference .st-in > .st-scroll { opacity: .45; }
 
 /* Now: the section playing, filling as it goes, in its colour. */
 .st-now { flex: none; position: relative; margin: 0 12px; height: 168px; border-radius: 18px; overflow: hidden; background: color-mix(in srgb, var(--c) 30%, var(--desk)); }
@@ -172,7 +173,7 @@
 .st-mix .strip { flex: none; width: 68px; display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 0 6px 8px; border-top: 4px solid var(--c); border-right: 1px solid var(--rule-soft); background: color-mix(in srgb, var(--c) 9%, var(--desk)); }
 .st-mix .strip.in { background: color-mix(in srgb, var(--c) 4%, var(--desk)); border-top-width: 2px; padding-top: 2px; }
 .st-mix .strip.open { background: color-mix(in srgb, var(--c) 18%, var(--desk)); }
-.st-mix .name { flex: none; height: 40px; display: flex; align-items: center; justify-content: center; gap: 2px; margin: 0 -4px; font-size: 12px; line-height: 14px; font-weight: 650; text-align: center; }
+.st-mix .name { flex: none; height: 44px; display: flex; align-items: center; justify-content: center; gap: 2px; margin: 0 -4px; font-size: 12px; line-height: 14px; font-weight: 650; text-align: center; }
 .st-mix .name span { flex: 0 1 auto; min-width: 0; max-height: 28px; overflow: hidden; overflow-wrap: anywhere; }
 .st-mix .name svg { flex: none; color: var(--ink-3); }
 .st .st-mix .st-key { flex: none; height: 44px; border-radius: 12px; background: var(--surface-2); font-size: 15px; display: flex; align-items: center; justify-content: center; }
@@ -183,9 +184,9 @@
 /* Along the scroller with a finger sideways; up and down it is the fader's. */
 .st-mix .slot { flex: 1 1 0; min-height: 60px; position: relative; touch-action: pan-x; cursor: ns-resize; }
 .st-mix .slot > * { pointer-events: none; }
-.st-mix .level { position: absolute; left: 4px; top: 0; bottom: 0; width: 8px; border-radius: 4px; overflow: hidden; background: var(--surface-2); }
-.st-mix .level i { position: absolute; inset: 0; transform-origin: 50% 100%; background: var(--ok); }
-.st-mix .level i.hot { background: var(--err-strong); }
+.st-mix .st-meter { position: absolute; left: 4px; top: 0; bottom: 0; width: 8px; border-radius: 4px; overflow: hidden; background: var(--surface-2); }
+.st-mix .st-meter i { position: absolute; inset: 0; transform-origin: 50% 100%; background: var(--ok); }
+.st-mix .st-meter i.hot { background: var(--err-strong); }
 /* The way the cap's middle goes. */
 .st-mix .way { position: absolute; left: 18px; right: 2px; top: 13px; bottom: 13px; }
 .st-mix .way::before { content: ""; position: absolute; left: 50%; top: -9px; bottom: -9px; width: 4px; margin-left: -2px; border-radius: 2px; background: var(--rule); }
@@ -194,7 +195,7 @@
 .st-mix .way b::after { content: ""; position: absolute; left: 5px; right: 5px; top: 12px; height: 2px; border-radius: 1px; background: rgba(0,0,0,.6); }
 .st-mix .off .slot, .st-mix .off .db { opacity: .45; }
 .st-mix .db { flex: none; text-align: center; font-size: 13px; font-weight: 600; color: var(--ink-2); }
-.st-mix .keys { flex: none; display: flex; flex-direction: column; gap: 6px; min-height: 94px; }
+.st-mix .st-keys { flex: none; display: flex; flex-direction: column; gap: 6px; min-height: 94px; }
 
 /* One strip, and one effect: a page over the mixer, a row a control. */
 .st-in { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
@@ -205,7 +206,7 @@
 .st-in-head .st-up span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st .st-in-head .st-step { flex: none; width: 44px; height: 48px; display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
 .st-in-head .st-whose { flex: 1 1 0; min-width: 0; text-align: center; font-size: 18px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.st .st-in-head .st-up.plain { padding-left: 16px; color: var(--ink); }
+.st .st-in-head .st-up.framed { padding-left: 16px; color: var(--ink); }
 .st-in-head .st-up .of { font-size: 15px; font-weight: 600; color: var(--ink-3); }
 .st .st-in-head .st-key { flex: none; width: 52px; height: 48px; }
 .st-slides { display: grid; gap: 8px; padding: 0 12px 8px; align-content: start; }
@@ -302,8 +303,8 @@
 /* A tablet: two panes. */
 .st.wide .st-topbar { height: 60px; gap: 8px; padding: 0 14px 0 8px; }
 .st.wide .st-topbar .title { font-size: 20px; }
-.st.wide .st-topbar .chip { font-size: 15px; }
-.st.wide .st-topbar .chip span { height: 38px; border-radius: 19px; }
+.st.wide .st-topbar .st-chip { font-size: 15px; }
+.st.wide .st-topbar .st-chip span { height: 38px; border-radius: 19px; }
 .st.wide .st-topbar .at { min-width: 96px; font-size: 17px; }
 .st.wide .st-bars.beside { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: center; }
 .st.wide .beside .st-progress { grid-column: 1 / 3; }
@@ -337,10 +338,10 @@
    sections beside the section now. */
 @media (max-height: 520px) {
   .st .st-topbar, .st.wide .st-topbar { height: 44px; }
-  .st .st-topbar .leave, .st .st-topbar .title, .st .st-topbar .chip, .st .st-topbar .sign { height: 44px; }
-  .st .st-topbar .chip span, .st.wide .st-topbar .chip span { height: 32px; }
+  .st .st-topbar .leave, .st .st-topbar .title, .st .st-topbar .st-chip, .st .st-topbar .sign { height: 44px; }
+  .st .st-topbar .st-chip span, .st.wide .st-topbar .st-chip span { height: 32px; }
   .st .st-bars.beside { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: center; }
-  .st .st-progress { height: 32px; padding: 2px 10px; }
+  .st .st-progress { height: 36px; padding: 4px 10px; }
   .st .beside .st-progress { grid-column: 1 / 3; }
   .st .st-transport, .st.wide .st-transport { padding: 2px 4px 2px 10px; }
   .st .st-transport button { height: 44px; }
@@ -358,11 +359,13 @@
   .st .st-sections, .st.wide .st-sections { padding: 0 12px 8px; grid-auto-rows: 50px; }
   .st .st-row, .st.wide .st-row { height: 56px; grid-template-columns: minmax(0,1fr) 48px 48px 48px; }
   .st-in-head { height: 48px; padding-bottom: 2px; }
-  .st .st-mix .strip { width: 88px; gap: 4px; padding: 0 4px 4px; }
-  .st-mix .name { height: 32px; }
-  .st .st-mix .st-key { flex: 1 1 0; height: 40px; }
-  .st .st-mix .st-key.fx { flex: none; height: 34px; }
-  .st-mix .keys { flex-direction: row; gap: 4px; min-height: 0; }
+  /* The fader beside its keys: as much of the height as there is. */
+  .st .st-mix .strip, .st.wide .st-mix .strip { width: 104px; display: grid; grid-template-columns: minmax(0,1fr) 46px; grid-template-rows: 44px 44px minmax(0,1fr) 18px; gap: 4px; padding: 0 4px 4px; }
+  .st-mix .name { grid-column: 1 / 3; grid-row: 1; }
+  .st-mix .slot { grid-column: 1; grid-row: 2 / 4; }
+  .st-mix .db { grid-column: 1; grid-row: 4; }
+  .st .st-mix .st-key.fx { grid-column: 2; grid-row: 2; }
+  .st-mix .st-keys { grid-column: 2; grid-row: 3 / 5; min-height: 0; gap: 4px; }
   .st-cut { flex-direction: row; align-items: baseline; gap: 12px; padding: 8px 16px; }
   .st-sheet { max-height: 88%; left: 50%; transform: translateX(-50%); width: 480px; }
 }

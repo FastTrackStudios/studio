@@ -15,7 +15,9 @@ use track::TrackId;
 use crate::Touch;
 use crate::frame::Frame;
 use crate::icon::{I, Icon};
-use crate::mix::{Goes, Into, Row, TWICE_MS, asks_mute, asks_solo, buses, dragged, goes, meter, row_of, rows, set_gain, track_of};
+use crate::mix::{
+    Goes, Into, Opened, Row, TWICE_MS, asks_mute, asks_solo, buses, dragged, goes, leaves, meter, row_of, rows, set_gain, track_of,
+};
 use crate::sheet::Showing;
 use crate::strip::effect_count;
 
@@ -65,8 +67,10 @@ struct Hand {
 }
 
 impl Hand {
-    fn take(mut self, held: Held) {
-        if self.held.peek().is_some() {
+    /// A second finger takes nothing; the first of a touch does, whatever
+    /// was held before it.
+    fn take(mut self, held: Held, first: bool) {
+        if self.held.peek().is_some() && !first {
             return;
         }
         self.held.set(Some(held));
@@ -85,7 +89,7 @@ impl Hand {
 pub fn MixPage() -> Element {
     let touch = use_context::<Touch>();
     let Into(bus) = use_context();
-    let mut open = use_signal(BTreeSet::<TrackId>::new);
+    let Opened { strips: mut open, .. } = use_context();
     let hand = Hand {
         held: use_signal(|| None),
         tapped: use_signal(|| None),
@@ -113,7 +117,11 @@ pub fn MixPage() -> Element {
             }),
         }
     });
-    let mut let_go = move |up: bool| {
+    let mut let_go = move |event: &PointerEvent, up: bool| {
+        // Another finger's: this one is still on it.
+        if held.peek().as_ref().is_none_or(|now| now.pointer != event.pointer_id()) {
+            return;
+        }
         let Some(now) = held.write().take() else { return };
         if now.moving {
             touch.held.call(false);
@@ -159,16 +167,19 @@ pub fn MixPage() -> Element {
                     now.y = at.y;
                     held.set(Some(now));
                     touch.held.call(true);
+                    event.prevent_default();
                     return;
                 }
+                // The finger is the fader's: the strips don't scroll.
+                event.prevent_default();
                 let gain = fader::gain(dragged(now.from, now.y - at.y, *way.peek()));
                 let project = touch.project.peek().clone();
                 let to = into.peek().filter(|bus| StripId::Track(*bus) != now.row.id);
                 touch.run.call(set_gain(&project, &sent(&project, &now.row, to), to, gain).into());
             },
-            onpointerup: move |_| let_go(true),
-            onpointercancel: move |_| let_go(false),
-            onpointerleave: move |_| let_go(false),
+            onpointerup: move |event| let_go(&event, true),
+            onpointercancel: move |event| let_go(&event, false),
+            onpointerleave: move |event| if leaves(&event) { let_go(&event, false) },
             div { class: "strips",
                 for Column { row, depth } in shown() {
                     Upright {
@@ -251,16 +262,16 @@ fn Upright(
                 "FX"
                 if effects() > 0 { i { class: "num", "{effects}" } }
             }
-            div { class: "slot", "data-touch-fader": "{db_label(row.gain)}", role: "slider", aria_label: "{row.name}", aria_orientation: "vertical", aria_valuetext: "{db_label(row.gain)} dB",
+            div { class: "slot", "data-touch-fader": "{db_label(row.gain)}", "data-pointer-capture": "", role: "slider", aria_label: "{row.name}", aria_orientation: "vertical", aria_valuetext: "{db_label(row.gain)} dB",
                 onmounted: move |event| if own { slot.set(Some(event.data())) },
                 onpointerdown: {
                     let row = row.clone();
                     move |event: PointerEvent| {
                         let down = event.client_coordinates();
-                        hand.take(Held { pointer: event.pointer_id(), row: row.clone(), from: at, x: down.x, y: down.y, moving: false });
+                        hand.take(Held { pointer: event.pointer_id(), row: row.clone(), from: at, x: down.x, y: down.y, moving: false }, event.is_primary());
                     }
                 },
-                div { class: "level",
+                div { class: "st-meter",
                     if let Some((through, hot)) = level() { i { class: if hot { "hot" }, style: "transform:scaleY({through})" } }
                 }
                 div { class: "way",
@@ -269,18 +280,18 @@ fn Upright(
                 }
             }
             span { class: "db num", "{db_label(row.gain)}" }
-            div { class: "keys",
+            div { class: "st-keys",
                 button { class: "st-key m", "data-touch": "mute", aria_label: "Mute {row.name}", aria_pressed: "{muted}",
                     onclick: { let row = row.clone(); move |_| asked(asks_mute(&row, into.is_some())) },
                     "M"
                 }
-                if track_of(id).is_some() {
+                if chooses() {
+                    button { class: "st-key", "data-touch": "buses", aria_label: "What the levels go into", onclick: move |_| shows.set(Some(Showing::Buses)), Icon { name: I::Buses, size: 20 } }
+                } else if track_of(id).is_some() {
                     button { class: "st-key s", "data-touch": "solo", aria_label: "Solo {row.name}", aria_pressed: "{soloed}",
                         onclick: { let row = row.clone(); move |_| asked(asks_solo(&row)) },
                         "S"
                     }
-                } else if chooses() {
-                    button { class: "st-key", "data-touch": "buses", aria_label: "What the levels go into", onclick: move |_| shows.set(Some(Showing::Buses)), Icon { name: I::Buses, size: 20 } }
                 }
             }
         }

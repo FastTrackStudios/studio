@@ -37,7 +37,8 @@ use timeline_view_model::Edit;
 pub use arrange::Shapes;
 pub use effect::Effects;
 pub use far::{Closed, Far};
-pub use frame::{Frame, FxDepth, FxPlace, Kept, Mode, Page, Slots};
+use frame::Left;
+pub use frame::{Frame, FxDepth, FxPlace, Kept, Mode, Page, Slots, Stay};
 pub use heard::Heard;
 use icon::{I, Icon};
 pub use live::{Feeds, Live};
@@ -128,15 +129,39 @@ pub fn TouchSession(
 ) -> Element {
     let host = use_context::<Touch>();
     let records = host.record.is_some();
+    let stay = try_use_context::<Stay>();
+    let song = host.song;
+    let left = use_hook(|| {
+        let left = stay.and_then(|stay| stay.0.peek().clone())?;
+        (left.asked == page).then(|| Left {
+            fx: if left.song == *song.peek() { left.fx } else { FxPlace::default() },
+            ..left
+        })
+    });
+    let Left {
+        page: first,
+        behind,
+        kept,
+        fx: place,
+        ..
+    } = left.unwrap_or(Left {
+        song: *song.peek(),
+        asked: page,
+        page,
+        behind: Vec::new(),
+        kept,
+        fx: FxPlace::default(),
+    });
     let frame = Frame {
-        page: use_signal(|| page),
-        behind: use_signal(|| None),
+        page: use_signal(|| first),
+        behind: use_signal(|| behind),
         foot: use_signal(|| slots.foot(kept.mode, records)),
         kept: use_signal(|| kept),
         shows: use_signal(|| None),
         scrub: use_signal(|| None),
-        fx: use_signal(FxPlace::default),
+        fx: use_signal(|| place),
         compared: use_signal(|| false),
+        stay,
         on_page,
         on_kept,
     };
@@ -144,6 +169,8 @@ pub fn TouchSession(
     use_context_provider(|| Fx(frame.fx));
     let bus = use_signal(|| None);
     use_context_provider(|| mix::Into(bus));
+    let opened = mix::use_opened();
+    use_context_provider(|| opened);
     let arranged = arrange::use_kept();
     use_context_provider(|| arranged);
     let down = far::use_gate();
@@ -172,6 +199,29 @@ pub fn TouchSession(
             frame.go(Page::Play);
         }
     }
+    // Another song's tracks are others, whatever their numbers.
+    let mut of = use_signal(|| *song.peek());
+    use_effect(move || {
+        let now = song();
+        if *of.peek() != now {
+            of.set(now);
+            let (mut fx, mut bus) = (frame.fx, bus);
+            fx.set(FxPlace::default());
+            bus.set(None);
+            opened.shut();
+        }
+    });
+    use_effect(move || {
+        let Some(Stay(mut stay)) = stay else { return };
+        stay.set(Some(Left {
+            song: song(),
+            asked: asked(),
+            page: frame.page(),
+            behind: (frame.behind)(),
+            kept: (frame.kept)(),
+            fx: (frame.fx)(),
+        }));
+    });
     // The strip whose effects are shown may be taken away.
     use_effect(move || {
         let mut fx = frame.fx;

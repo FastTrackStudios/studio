@@ -17,7 +17,7 @@ use track::{Track, TrackAction, TrackId};
 use transport::TransportAction;
 
 use crate::arrange::{Block, Pinch, flags, in_sight, is_tap, lanes, shape, ticks, zoomed};
-use crate::bars::{landing, names, position};
+use crate::bars::{is_light, landing, names, position};
 use crate::effect::{Graph, Shown};
 use crate::far::{Far, is_down};
 use crate::frame::{FxDepth, Kept, Mode, Page, Slots, beside, standing};
@@ -84,6 +84,16 @@ fn a_song() -> ProjectState {
 }
 
 #[test]
+fn letters_on_a_light_section_are_dark() {
+    for light in ["#facc15", "#ffffff", "#7fe0c0"] {
+        assert!(is_light(light), "{light}");
+    }
+    for dark in ["#2f9e6e", "#2f6fee", "#9b59e0", "#4f7fa8", "#ef4444", "no colour"] {
+        assert!(!is_light(dark), "{dark}");
+    }
+}
+
+#[test]
 fn the_section_now_and_the_bars_left_in_it() {
     let project = a_song();
     let song = song(&project);
@@ -146,7 +156,8 @@ fn what_a_device_remembers_is_read_as_it_was_written() {
             assert_eq!(Kept::read(&kept.written()), kept);
         }
     }
-    assert_eq!(Kept::read("Edit transport").mode, Mode::Mix, "a mode of a later app");
+    assert_eq!(Kept::read("Edit"), Kept::default(), "a mode of a later app");
+    assert_eq!(Kept::read(""), Kept::default(), "cut off as it was written");
 }
 
 #[test]
