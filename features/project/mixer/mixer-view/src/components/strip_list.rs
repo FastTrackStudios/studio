@@ -37,10 +37,14 @@ pub fn AskList(
     top: f64,
     room: (f64, f64),
     #[props(default)] aside: f64,
+    /// More choices, under headings, for typing to find.
+    #[props(default)]
+    finds: Vec<Row<Ask>>,
     onpick: EventHandler<Ask>,
     onchosen: EventHandler<()>,
 ) -> Element {
     let drawn = menu_rows(&rows);
+    let found = menu_rows(&finds);
     rsx! {
         div { "data-strip-list": named, style: "position:absolute; left:{-aside}px; top:0; right:0; bottom:0;",
             ::components::Menu {
@@ -49,8 +53,11 @@ pub fn AskList(
                 top,
                 width: 280.0,
                 room: (room.0 + aside, room.1),
+                finds: found,
+                find_hint: "Type a track's name",
                 on_pick: move |n: usize| {
-                    if let Some(Some(ask)) = edits(&rows).get(n) {
+                    // What typing finds is numbered on from the list's own.
+                    if let Some(Some(ask)) = edits(&rows).into_iter().chain(edits(&finds)).nth(n) {
                         onpick.call((*ask).clone());
                     }
                 },

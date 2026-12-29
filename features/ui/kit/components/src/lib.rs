@@ -9,6 +9,7 @@
 mod button;
 mod card;
 mod menu;
+mod menu_find;
 mod segmented_control;
 mod select;
 mod switch;

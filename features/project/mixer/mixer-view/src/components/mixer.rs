@@ -890,6 +890,7 @@ pub fn MixerPanel(
                     super::strip_list::AskList {
                         named: which.name(),
                         rows: rows_of(which, &project, strip, &selected, sends_to, inserts_host),
+                        finds: finds_of(which, &project, strip, &selected),
                         left,
                         top,
                         room: (view_w.get(), f64::from(strip_h)),
@@ -1048,6 +1049,27 @@ fn owner_of(id: StripId) -> effect_chains::Owner {
         StripId::Track(track) => effect_chains::Owner::Track(track),
         StripId::Master(_) => effect_chains::Owner::Master,
     }
+}
+
+/// What typing finds in list `which` of `strip`: where it could be sent, and
+/// where it could go.
+fn finds_of(which: hit::Menu, project: &ProjectState, strip: StripId, picked: &[track::TrackId]) -> Vec<Row<Ask>> {
+    use mixer_view_model::{output, sends};
+    let StripId::Track(track) = strip else { return Vec::new() };
+    let (to_send, to_go) = match which {
+        hit::Menu::Routing => (true, true),
+        hit::Menu::Sends => (true, false),
+        hit::Menu::Output => (false, true),
+        _ => return Vec::new(),
+    };
+    let mut rows = Vec::new();
+    if to_send {
+        rows.extend(sends::finds(project, track, picked));
+    }
+    if to_go {
+        rows.extend(output::finds(project, track, picked));
+    }
+    rows.into_iter().map(|row| row.map(&Ask::Edit)).collect()
 }
 
 /// The list button `which` of `strip` opens.

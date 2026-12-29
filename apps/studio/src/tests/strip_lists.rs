@@ -121,11 +121,40 @@ fn the_routing_bars_open_a_list_and_change_nothing() {
     let (_room, cody, mut window, screen) = mixing();
     let before = cody.borrow().project().routing.clone();
     press(&mut window, &screen, "mixer.routing[track=Kick]", 200.0);
-    assert!(window.find("[data-menu-item=Master]").is_some(), "where it goes");
+    assert!(window.find("[data-menu-item=Drums]").is_some(), "where it goes");
     assert_eq!(cody.borrow().project().routing, before, "nothing is picked yet");
     hover(&mut window, "Sends and receives", 300.0);
     picture(&mut window, "routing.png");
     assert_eq!(cody.borrow().project().routing, before);
+}
+
+/// `ver` typed over the routing list, then Enter: sent to the reverb, and
+/// still going where it went. Escape takes what's typed back first.
+#[test]
+fn a_track_is_found_in_the_routing_list_by_typing() {
+    let (_room, cody, mut window, screen) = mixing();
+    press(&mut window, &screen, "mixer.routing[track=Kick]", 200.0);
+    let typed = |window: &mut Headless, keys: &[&str], from_ms: f64| {
+        for (n, key) in keys.iter().enumerate() {
+            let at = from_ms + 60.0 * n as f64;
+            window.key(key, at);
+            settle(window, at + 5.0);
+        }
+    };
+    typed(&mut window, &["s", "n"], 300.0);
+    assert!(window.find("[data-menu-item=Snare]").is_some(), "found inside its folder");
+    assert!(window.find("[data-menu-item=Verb]").is_none(), "and nothing else");
+    typed(&mut window, &["Escape"], 500.0);
+    assert!(window.find("[data-menu-submenu=Sound\u{a0}card]").is_some(), "the whole list again");
+    typed(&mut window, &["v", "e", "r"], 600.0);
+    picture(&mut window, "routing-found.png");
+    assert!(cody.borrow().project().routing.sends().is_empty(), "nothing is picked yet");
+    typed(&mut window, &["Enter"], 900.0);
+    let project = cody.borrow().project().clone();
+    let sends: Vec<_> = project.routing.sends().iter().map(|send| (send.from, send.to_track_id())).collect();
+    assert_eq!(sends, [(KICK, Some(VERB))]);
+    assert!(project.routing.parent_send(KICK), "beside where it goes");
+    assert!(window.find("[data-menu]").is_none(), "picked: the list shut");
 }
 
 #[test]
