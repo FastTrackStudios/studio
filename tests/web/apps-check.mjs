@@ -656,6 +656,9 @@ async function run() {
     const bar = () => js(`document.querySelector("[data-touch-bar]")?.textContent`);
     const tap = (what) => js(`document.querySelector(${JSON.stringify(what)})?.click()`);
     await go("Play", "[data-session-touch=Play] [data-touch-section]");
+    await go("Review", "[data-review] input");
+    await shot(`${app.name}-${label}-review`);
+    await go("Play", "[data-session-touch=Play] [data-touch-section]");
     const names = await js(`[...document.querySelectorAll("[data-touch-section]")].map((b) => b.dataset.touchSection)`);
     const last = await js(`(() => { const all = [...document.querySelectorAll("[data-touch-section]")]; const b = all[Math.min(2, all.length - 1)]; b.click(); return b.dataset.touchSection; })()`);
     check(`${tag}: a section pressed is the one now`, (await until(`document.querySelector("[data-touch-now]")?.dataset.touchNow === ${JSON.stringify(last)}`, 5000)) === true, names.join(" · "));

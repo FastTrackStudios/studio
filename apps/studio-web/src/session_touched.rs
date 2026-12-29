@@ -475,6 +475,20 @@ pub fn TouchedSession(
         live,
         now_ms,
     });
+    let guest = use_hook(|| {
+        const KEY: &str = "session-review-writer";
+        let id = crate::browser::stored(KEY).unwrap_or_else(|| {
+            let id = web_time::SystemTime::now()
+                .duration_since(web_time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+                .to_string();
+            crate::browser::store(KEY, &id);
+            id
+        });
+        comment::Writer::signed_out(&id, "Browser")
+    });
+    let me = use_memo(move || line.and_then(|(known, _)| known.read().me.clone()).unwrap_or_else(|| guest.clone()));
     let extra = match line {
         Some((known, on)) => rsx! { Elsewhere { known, on, always: true } },
         None => rsx! { launcher_view::ModeSwitch { mode, on_mode } },
@@ -487,7 +501,7 @@ pub fn TouchedSession(
     rsx! {
         TouchSession {
             page: page_of(tab), width, wide: width > WIDE,
-            slots: slots(&read, width), also, extra, under,
+            slots: Slots { review: Some(rsx! { session_touch::review::ReviewHere { width, me } }), ..slots(&read, width) }, also, extra, under,
             kept: use_hook(kept),
             on_kept: |kept: Kept| crate::browser::store(FRAME, &kept.written()),
             on_page: move |page| if let Some(tab) = tab_of(page) { press.call(Press::Tab(tab)) },

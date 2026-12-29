@@ -35,6 +35,8 @@ hub-pages = ["chart-pages", "dep:setlist-planner", "dep:setlist-send", "dep:song
 split = ["dioxus/wasm-split", "chart-pages", "session-pages", "signal-pages", "lights-pages"]
 
 [dependencies]
+comment.workspace = true
+account.workspace = true
 # Home: what it shows and what a press does, and its page.
 launcher-model.workspace = true
 # What Home lists and a song as Chart reads it, as desktop and phone read them.

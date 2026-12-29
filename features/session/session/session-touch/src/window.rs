@@ -105,7 +105,20 @@ fn Held(
     #[props(default)]
     notch: f64,
 ) -> Element {
-    let mut project = use_signal(with_effects);
+    let me = use_signal(|| comment::Writer::person(1, "Ada"));
+    let mut project = use_signal(|| {
+        let mut project = with_effects();
+        if page == Page::Review {
+            use comment::{Comment, Comments, Moment, Writer};
+            let one = Comment::new(me(), 1, Moment::at(4.0), "Snare gets lost when the guitars come in");
+            let reply = one.reply(Writer::agent("Studio"), 2, "Snare up 1.5 dB. Listen again?");
+            let two = Comment::new(Writer::person(2, "Cleo"), 3, Moment::at(9.0), "Kick is too clicky here").through(Moment::at(13.0));
+            let mut three = Comment::new(me(), 4, Moment::at(17.0), "Keep this fill");
+            three.done = true;
+            project.comments = Comments::from_parts([one, reply, two, three]);
+        }
+        project
+    });
     let mut playhead = use_signal(|| 5.0_f64);
     let playing = use_signal(|| true);
     let off = use_signal(|| false);
@@ -227,6 +240,10 @@ fn Held(
                     TouchSession {
                         key: "{n}",
                         page, width, wide,
+                        slots: crate::Slots {
+                            review: (page == Page::Review).then(|| rsx! { crate::review::ReviewHere { width, me } }),
+                            ..crate::Slots::default()
+                        },
                         on_back: move |()| LEFT.set(LEFT.get() + 1),
                         on_kept: move |kept: crate::Kept| KEPT.set(kept.written()),
                     }
@@ -1090,4 +1107,24 @@ fn a_phone_on_its_side_has_an_effects_picture_beside_its_controls() {
         let (x, y, ..) = window.find(control).expect("its first control");
         assert!(left + wide <= x && (top - y).abs() < 60.0, "{effect}: {left} {top} {wide}, {x} {y}");
     }
+}
+
+#[test]
+fn review_shares_the_section_bar_and_transport() {
+    let mut window = opened(Page::Review, false);
+    for selector in [
+        "[data-review-write]",
+        "[data-review-reply]",
+        "[data-review-pin]",
+        "[data-touch-section]",
+        "[data-touch=play]",
+    ] {
+        assert!(window.find(selector).is_some(), "missing {selector}");
+    }
+    tap(&mut window, "[data-review-go]", 100.0);
+    assert!(NOW.with_borrow(|now| {
+        now.1
+            .iter()
+            .any(|edit| matches!(edit, Edit::Transport(TransportAction::Seek { seconds }) if *seconds == 4.0))
+    }));
 }
