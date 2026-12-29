@@ -364,6 +364,15 @@ fn extra_actions() -> Vec<ProjectAction> {
             sharps: false,
         },
     };
+    // Two lines, a range, on the kick; and an agent's answer.
+    let said = comment::Comment::new(
+        comment::Writer::person(u64::MAX, "Ana"),
+        1_767_000_000_000,
+        comment::Moment::at(6.1),
+        "Kick is too clicky\nthrough this part",
+    )
+    .through(comment::Moment::at(9.3))
+    .about(Some(TrackId(2)));
     let ride = Stages {
         ride: vec![
             StagePoint {
@@ -401,6 +410,11 @@ fn extra_actions() -> Vec<ProjectAction> {
                 at: 3.5,
                 name: "flam".into(),
             },
+        }
+        .into(),
+        comment::CommentAction::AddComment { comment: said.clone() }.into(),
+        comment::CommentAction::AddComment {
+            comment: said.reply(comment::Writer::agent("Claude"), 1_767_000_060_000, "Up 1.5 dB in the \"Chorus\""),
         }
         .into(),
         P::AddPointOfInterest {
@@ -504,7 +518,7 @@ type ExtraSeed = (u8, u8, u8, u8, f64, String);
 fn extra_seeds() -> impl Strategy<Value = Vec<ExtraSeed>> {
     proptest::collection::vec(
         (
-            0u8..32,
+            0u8..37,
             0u8..8,
             0u8..8,
             0u8..8,
@@ -698,6 +712,35 @@ fn extra_action(project: &ProjectState, (op, a, b, c, x, text): ExtraSeed) -> Op
             id: AutomationItemId(u64::from(c % 3) + 1),
         }
         .into(),
+        32..=36 => {
+            use comment::{Comment, CommentAction, Moment, Writer};
+            let by = [Writer::person(7, "Ana"), Writer::agent("Claude")][usize::from(a % 2)].clone();
+            let said = project.comments.all();
+            let one = said.get(usize::from(b) % said.len().max(1));
+            let words = format!("{text} {c}");
+            match (op, one) {
+                (32, _) | (_, None) => {
+                    let comment = Comment::new(by, u64::from(b), Moment::at(at), &words).about(track.filter(|_| c % 2 == 0));
+                    let comment = if c % 3 == 0 { comment.through(Moment::at(x)) } else { comment };
+                    CommentAction::AddComment { comment }
+                }
+                (33, Some(one)) => CommentAction::AddComment {
+                    comment: one.reply(by, u64::from(c), &words),
+                },
+                (34, Some(one)) => CommentAction::EditComment {
+                    id: one.id.clone(),
+                    text: words,
+                    by,
+                },
+                (35, Some(one)) => CommentAction::RemoveComment { id: one.id.clone(), by },
+                (_, Some(one)) => CommentAction::SetCommentDone {
+                    id: one.id.clone(),
+                    done: c % 2 == 0,
+                    by,
+                },
+            }
+            .into()
+        }
         23 => render_ahead::LiveTrackAction::SetTrackRenderLive {
             track: track?,
             live: b % 2 == 0,
@@ -1621,6 +1664,7 @@ fn the_view_isnt_written() {
             "track-regions",
             "track-markers",
             "points-of-interest",
+            "comments",
             "mix-variants",
             "comp-holds",
             "key-changes",
@@ -1635,6 +1679,18 @@ fn the_view_isnt_written() {
     for view in ["playhead", "selection", "zoom", "scroll"] {
         assert!(!text.contains(view));
     }
+}
+
+#[test]
+fn a_song_without_comments_has_no_comments_section() {
+    let has = |song: &ProjectState| to_text(song).lines().any(|line| line.starts_with("comments"));
+    let mut song = song();
+    song.comments = comment::Comments::default();
+    assert!(!has(&song), "an older Session refuses a section it doesn't know");
+    assert_eq!(from_text(&to_text(&song)).unwrap().comments, song.comments);
+    let said = comment::Comment::new(comment::Writer::person(1, "Ana"), 1, comment::Moment::at(1.0), "Louder");
+    song.comments = comment::Comments::from_parts([said]);
+    assert!(has(&song));
 }
 
 #[test]
@@ -1961,7 +2017,7 @@ fn bad_text_is_refused_with_where() {
         + 1;
     let error = refusal(&good.replace("{id 1, name One}", "{id 1, name One, colour red}"));
     assert_eq!((error.line, error.column), (track_line, 22), "{error}");
-    assert_eq!(error.problem, Problem::UnknownField { name: "colour".into() });
+    assert!(matches!(&error.problem, Problem::Newer { what } if what.contains("colour")));
 
     let error = refusal(&good.replace("{id 1, name One}", "{id 1, name One, gain loud}"));
     assert!(matches!(error.problem, Problem::Expected { .. }), "{error}");
@@ -3656,7 +3712,7 @@ fn an_envelopes_target_reads_from_its_tag_or_its_address() {
     assert!(matches!(
         from_text(&nowhere),
         Err(TextError {
-            problem: Problem::NotKept { what: "envelope", .. },
+            problem: Problem::Newer { .. },
             ..
         })
     ));

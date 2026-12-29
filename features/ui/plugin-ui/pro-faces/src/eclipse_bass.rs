@@ -17,6 +17,8 @@ use crate::eclipse_sound::{DEEP, MARKS, Sound};
 use crate::kit::Sheet;
 use crate::{Drawn, Pro};
 
+mod phone;
+
 /// Bass effects and amps: a warm orange.
 pub(crate) const LOOK: Theme = Theme {
     light: "#ff9440",
@@ -56,7 +58,7 @@ const LOWEST_NOTE: f64 = 27.5;
 pub fn enhancer() -> Pro {
     let on = |screen: Screen| {
         let mut sheet = Sheet::new(NS, bass_enhancer::parameters());
-        let mut scene = plugin_faces::face::canvas("Bass Enhancer", |b, root| build(b, Room::new(screen), root, &mut sheet));
+        let mut scene = plugin_faces::face::canvas("Bass enhancer", |b, root| build(b, Room::new(screen), root, &mut sheet));
         eclipse::carry_font(&mut scene);
         (plugin_faces::face::stable_ids(scene, "fts.bass-enhancer.pro"), sheet)
     };
@@ -72,6 +74,7 @@ pub fn enhancer() -> Pro {
             Drawn::tablet(on(Screen::TABLET).0),
             crate::eclipse_strip::sound("fts.bass-enhancer.pro strip", NS, LOOK, HIGH),
         ],
+        phone: Some((phone::drawn(), phone::controls())),
         controls: sheet.controls,
         views: sheet.views,
         meters: [("before", "spectrum_input"), ("after", "spectrum_wet"), ("out", "output")]

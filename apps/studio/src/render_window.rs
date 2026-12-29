@@ -575,11 +575,11 @@ pub fn RenderHere() -> Element {
     rsx! {
         // Centred by the backdrop's flex, not a transform: what finds an
         // element to point at places it where it's drawn.
-        div { style: "position:absolute; inset:0 0 22px; z-index:60; background:rgba(0,0,0,0.45); display:flex; align-items:center; justify-content:center;",
+        div { style: "position:absolute; inset:0 0 22px; z-index:60; background:rgba(6,7,9,0.62); display:flex; align-items:center; justify-content:center;",
             if now.page!=Page::Album {crate::dialogs::Escape{close:move |_|sheet.write().open=false}}
             div {
                 "data-render-sheet": "",
-                style: if now.page==Page::Album {"width:100%;height:100%;overflow:hidden;"}else{"width:min(1240px, calc(100% - 32px)); height:min(810px, calc(100% - 32px)); border:1px solid #2e2e33; border-radius:10px; overflow:hidden; box-shadow:0 18px 60px rgba(0,0,0,0.6);"},
+                style: if now.page==Page::Album {"width:100%;height:100%;overflow:hidden;"}else{"width:min(1240px, calc(100% - 32px)); height:min(810px, calc(100% - 32px)); border:1px solid {window_parts::look::LINE}; border-radius:10px; overflow:hidden; box-shadow:0 14px 44px rgba(0,0,0,0.55);"},
                 if now.page == Page::Album {
                     album::AlbumPage { on,bounce:bounce() }
                 } else {

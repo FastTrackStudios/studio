@@ -58,7 +58,53 @@ pub(crate) struct OnDisk {
     song_hash: String,
 }
 
+fn damaged(file: &Path, why: &str) -> SessionError {
+    file_error(file)(std::io::Error::new(std::io::ErrorKind::InvalidData, why))
+}
+
 impl OnDisk {
+    pub(super) fn check_text(&self, folder: &Path, file: &Path) -> Result<(), SessionError> {
+        let joined;
+        let text = if self.show.is_some() {
+            joined = self.joined(folder, &ProjectState::default())?;
+            &joined
+        } else {
+            &self.song
+        };
+        session_text::from_text(text)
+            .map(drop)
+            .map_err(|error| SessionError::Text { path: shown(file), error })
+    }
+
+    /// Keep proof of a successful read on this computer, outside the
+    /// song. A newer computer's history cannot vouch for our reader.
+    fn check_saved(&self, folder: &Path, file: &Path) -> Result<(), SessionError> {
+        if self.show.is_some() || self.song.len() < 64 * 1024 {
+            return self.check_text(folder, file);
+        }
+        let Some(path) = crate::read_cache::location(folder) else {
+            return self.check_text(folder, file);
+        };
+        let Ok(binary) = std::env::current_exe() else {
+            return self.check_text(folder, file);
+        };
+        let Some((size, built)) = stamp(&binary) else {
+            return self.check_text(folder, file);
+        };
+        let path = path.with_extension("text");
+        let key = hash_of(&format!("{binary:?} {size} {built:?} {}", self.song_hash));
+        if fs::read_to_string(&path).is_ok_and(|hash| hash == key) {
+            return Ok(());
+        }
+        self.check_text(folder, file)?;
+        if let Some(parent) = path.parent()
+            && fs::create_dir_all(parent).is_ok()
+        {
+            let _ = fs::write(path, key);
+        }
+        Ok(())
+    }
+
     /// A file cut at a complete line can still parse. Treat a strict
     /// prefix of a known save as damage, never a mass deletion.
     pub(super) fn truncated(&self, saved: &[(i64, Written)]) -> bool {
@@ -74,8 +120,7 @@ impl OnDisk {
     }
 
     /// The folder's text files and their stamps from just before they were
-    /// read, or `None` with no text. An empty file is none too: a write cut
-    /// short by the machine going down, never a song.
+    /// read, or `None` only when there is no file.
     pub fn read(folder: &Path, text_file: &Path) -> Result<(Stamps, Option<OnDisk>), SessionError> {
         let song = stamp(text_file);
         let none = Stamps { song, show: None };
@@ -83,8 +128,11 @@ impl OnDisk {
             return Ok((none, None));
         };
         if raw.trim_matches(['\0', ' ', '\n', '\r', '\t']).is_empty() {
-            tracing::warn!(file = %text_file.display(), "the song's text is empty: read as not there");
-            return Ok((none, None));
+            return Err(damaged(text_file, "The song file is empty."));
+        }
+        #[cfg(test)]
+        if let Some(reading) = READING_SONG.take() {
+            reading();
         }
         let (name, text) = light_show::chosen(&raw);
         let (show, show_stamp) = match name {
@@ -145,6 +193,14 @@ impl OnDisk {
         })
     }
 
+    /// Whether they are, byte for byte, what the last of `saved` wrote.
+    pub fn is_last_of(&self, saved: &[(i64, Written)]) -> bool {
+        saved
+            .iter()
+            .max_by_key(|(seq, _)| *seq)
+            .is_some_and(|(_, written)| written.song == self.song_hash && written.show == self.show_hash())
+    }
+
     /// The files' hashes, noted as saying `text` between them.
     pub fn written(&self, text: &str) -> Written {
         Written {
@@ -158,6 +214,7 @@ impl OnDisk {
 
 #[cfg(test)]
 thread_local! {
+    pub(super) static READING_SONG: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     pub(super) static SAVED_TEXT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -261,32 +318,19 @@ pub(super) fn take_in(
     writes: &[(i64, Written)],
 ) -> Result<Option<usize>, SessionError> {
     let history = folder.path.join(crate::HISTORY);
+    if disk.truncated(writes) {
+        return Err(damaged(&folder.text_file(), "The song file ends partway through a previous save."));
+    }
     if !writes.iter().any(|(_, written)| written.song == disk.song_hash) {
         // Somebody else says which show it plays. (Else one chosen here and
         // not saved yet stands.)
         folder.show = disk.show_name().map(str::to_owned);
     }
     if let Some((seq, written)) = writes.iter().rev().find(|(_, written)| disk.is(written)) {
-        // A newer version's save: what this one doesn't know in it is said
-        // here, never dropped at the next save.
-        let saved_by = folder.store.store().saved_by().map_err(history_error(&history))?;
-        if saved_by.is_some_and(|version| crate::newer(&version, crate::VERSION)) {
-            use session_text::Problem::{EffectsTwice, NotKept, OutOfRange, Refused, Repeated};
-            match session_text::import(&written.text, &doc.state()) {
-                // Words this version has too, about things that are gone.
-                Ok(_)
-                | Err(session_text::TextError {
-                    problem: NotKept { .. } | OutOfRange { .. } | EffectsTwice { .. } | Refused { .. } | Repeated { .. },
-                    ..
-                }) => {}
-                Err(error) => {
-                    return Err(SessionError::Text {
-                        path: shown(&folder.text_file()),
-                        error,
-                    });
-                }
-            }
-        }
+        // Builds with different vocabularies can have the same release
+        // number. Trust only text already read by this reader, identified
+        // by its content, never by the presence of an older history.
+        disk.check_saved(&folder.path, &folder.text_file())?;
         // Whole as that write left them: the last that finished, whether or
         // not that was noted, and any after it never began.
         if writes.len() > 1 {
@@ -296,6 +340,7 @@ pub(super) fn take_in(
         return Ok(None);
     }
     if disk.ours(writes) {
+        disk.check_text(&folder.path, &folder.text_file())?;
         return Ok(None);
     }
     let now = doc.state();
@@ -303,6 +348,10 @@ pub(super) fn take_in(
     let text = disk.joined(&folder.path, base.as_ref().unwrap_or(&now))?;
     let last_save = folder.store.store().last_save().map_err(history_error(&history))?;
     if last_save.is_some_and(|save| save.hash == hash_of(&text)) {
+        session_text::from_text(&text).map_err(|error| SessionError::Text {
+            path: shown(&folder.text_file()),
+            error,
+        })?;
         // Saved by a build that kept only the joined text's hash: noted as
         // this one does.
         folder.note_written(&disk.written(&text))?;

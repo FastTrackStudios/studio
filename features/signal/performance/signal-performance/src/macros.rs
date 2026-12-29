@@ -144,6 +144,7 @@ fn aim(block: &Block, param: &str, how: Move) -> Option<MacroTarget> {
         mode: MacroMode::Set,
         min,
         max,
+        ..Default::default()
     })
 }
 
@@ -189,6 +190,7 @@ pub fn old_macros(blocks: &[Block]) -> Vec<Macro> {
                 name: name.into(),
                 targets,
                 value: parameters::Normalized::new(rest),
+                ..Default::default()
             }
         })
         .collect()

@@ -19,6 +19,8 @@ use crate::eclipse_sound::Sound;
 use crate::kit::Sheet;
 use crate::{Drawn, Pro};
 
+mod phone;
+
 const LOOK: Theme = Theme::YELLOW;
 const NS: &str = "trigger";
 const POWER: &str = "trigger/on";
@@ -72,6 +74,7 @@ pub fn drum_trigger() -> Pro {
         scene,
         size: (Screen::DESK.w, Screen::DESK.h),
         sizes: vec![Drawn::tablet(on(Screen::TABLET).0), strip()],
+        phone: Some((phone::drawn(), phone::controls())),
         controls: sheet.controls,
         views: sheet.views,
         meters: FEEDS.map(|(address, feed)| (format!("{NS}/{address}"), feed.to_string())).into(),
@@ -170,8 +173,8 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     });
     levels.pane_switch(b, root, "Notes", PANE);
     controls(b, &mut deck, root);
-    LOOK.header(b, root, g.on, "Trigger", POWER);
-    let heading = LOOK.window(b, root, g.on, "Trigger");
+    LOOK.header(b, root, g.on, "Drum trigger", POWER);
+    let heading = LOOK.window(b, root, g.on, "Drum trigger");
     LOOK.rest(b, heading, g.on);
     let bar = LOOK.footer(b, root, g.on);
     deck.foot_word(b, bar, (id::LISTEN, "Listen to the hits"), 14.0);

@@ -977,3 +977,270 @@ fn volume_lock_reaches_another_person_and_undo_is_one_step() {
     run(&mut pair[1], &[change]);
     assert_eq!(meet(&mut pair).mixer.strip(TrackId(1)).gain, 0.2);
 }
+
+/// What Ana (copy 0) and Ben (copy 1) say about the mix, and an agent in
+/// Ana's window.
+mod comments {
+    use comment::{Comment, CommentAction, Moment, Writer};
+    use tempo_map::TempoAction;
+
+    use super::*;
+
+    fn ana() -> Writer {
+        Writer::person(1, "Ana")
+    }
+
+    fn ben() -> Writer {
+        Writer::person(2, "Ben")
+    }
+
+    fn claude() -> Writer {
+        Writer::agent("Claude")
+    }
+
+    fn undo(copy: &mut LoroProject) {
+        run(copy, &[ProjectAction::History(HistoryAction::Undo)]);
+    }
+
+    fn say(copy: &mut LoroProject, comment: &Comment) {
+        run(copy, &[CommentAction::AddComment { comment: comment.clone() }.into()]);
+    }
+
+    fn said(state: &ProjectState) -> Vec<&str> {
+        state.comments.all().iter().map(|comment| comment.text.as_str()).collect()
+    }
+
+    fn at(seconds: f64) -> Moment {
+        Moment::at(seconds)
+    }
+
+    #[test]
+    fn a_comment_left_on_the_phone_is_at_the_desk_and_its_answer_comes_back() {
+        let mut pair = copies::<2>(&[track(1, "Snare")]);
+        let lost = Comment::new(ana(), 1, at(9.2), "Snare gets lost").about(Some(TrackId(1)));
+        say(&mut pair[0], &lost);
+        assert_eq!(said(&meet(&mut pair)), ["Snare gets lost"]);
+        // Both at once: he answers and ticks it, she says it better.
+        run(
+            &mut pair[1],
+            &[
+                CommentAction::AddComment {
+                    comment: lost.reply(ben(), 2, "Up 1.5 dB"),
+                }
+                .into(),
+                CommentAction::SetCommentDone {
+                    id: lost.id.clone(),
+                    done: true,
+                    by: ben(),
+                }
+                .into(),
+            ],
+        );
+        run(
+            &mut pair[0],
+            &[CommentAction::EditComment {
+                id: lost.id.clone(),
+                text: "Snare gets lost in the chorus".into(),
+                by: ana(),
+            }
+            .into()],
+        );
+        let state = meet(&mut pair);
+        assert_eq!(said(&state), ["Snare gets lost in the chorus", "Up 1.5 dB"]);
+        let thread = state.comments.thread(&lost.id).unwrap();
+        assert!(thread.comment.done);
+        assert_eq!((thread.last().by.name.as_str(), thread.comment.track), ("Ben", Some(TrackId(1))));
+    }
+
+    #[test]
+    fn many_people_at_the_same_place_at_once_all_stay() {
+        let mut room = copies::<4>(&[track(1, "Drums")]);
+        for round in 0..5 {
+            for (n, copy) in room.iter_mut().enumerate() {
+                let who = Writer::person(n as u64 + 1, "Someone");
+                say(copy, &Comment::new(who, round, at(3.0), "Louder"));
+            }
+        }
+        assert_eq!(meet(&mut room).comments.threads().count(), 20);
+    }
+
+    #[test]
+    fn an_undo_takes_back_ones_own_words_and_nobody_elses() {
+        let mut pair = copies::<2>(&[track(1, "Drums")]);
+        let hers = Comment::new(ana(), 1, at(4.0), "Kick is clicky");
+        say(&mut pair[0], &hers);
+        meet(&mut pair);
+        say(&mut pair[1], &hers.reply(ben(), 2, "Which one?"));
+        say(&mut pair[1], &Comment::new(ben(), 3, at(8.0), "Love this fill"));
+        meet(&mut pair);
+        undo(&mut pair[0]);
+        // What he answered stands on its own, where hers was.
+        let state = meet(&mut pair);
+        assert_eq!(said(&state), ["Which one?", "Love this fill"]);
+        assert_eq!(state.comments.all()[0].at.seconds, 4.0);
+        assert!(
+            pair[0].execute_all(&[ProjectAction::History(HistoryAction::Undo)]).is_err(),
+            "nothing more of hers"
+        );
+        run(&mut pair[0], &[ProjectAction::History(HistoryAction::Redo)]);
+        let state = meet(&mut pair);
+        assert_eq!(said(&state), ["Kick is clicky", "Which one?", "Love this fill"]);
+        assert_eq!(state.comments.threads().count(), 2, "his answer answers it again");
+    }
+
+    #[test]
+    fn a_persons_undo_leaves_what_an_agent_wrote_in_their_window() {
+        let mut pair = copies::<2>(&[track(1, "Drums")]);
+        let hers = Comment::new(ana(), 1, at(4.0), "Drums are quiet");
+        say(&mut pair[0], &hers);
+        let louder = |gain| {
+            MixerAction::SetVolume {
+                id: TrackId(1).into(),
+                gain,
+            }
+            .into()
+        };
+        // On its own: no step, so her undo is the one before it.
+        run(&mut pair[0], &[louder(0.5)]);
+        say(&mut pair[0], &hers.reply(claude(), 2, "Up a little"));
+        undo(&mut pair[0]);
+        let state = meet(&mut pair);
+        assert_eq!(state.mixer.strip(TrackId(1)).gain, 1.0);
+        assert_eq!(said(&state), ["Drums are quiet", "Up a little"]);
+        // In a batch with what it changed: the change goes back, its words stay.
+        let more = CommentAction::AddComment {
+            comment: hers.reply(claude(), 3, "Up a lot"),
+        };
+        run(&mut pair[0], &[louder(0.9), more.into()]);
+        undo(&mut pair[0]);
+        let state = meet(&mut pair);
+        assert_eq!(state.mixer.strip(TrackId(1)).gain, 1.0);
+        assert_eq!(said(&state), ["Drums are quiet", "Up a little", "Up a lot"]);
+        run(&mut pair[0], &[ProjectAction::History(HistoryAction::Redo)]);
+        let state = meet(&mut pair);
+        assert_eq!((state.mixer.strip(TrackId(1)).gain, state.comments.all().len()), (0.9, 3));
+        // And her own undo further back takes her words, not the agent's.
+        undo(&mut pair[0]);
+        undo(&mut pair[0]);
+        assert_eq!(said(&meet(&mut pair)), ["Up a little", "Up a lot"]);
+    }
+
+    fn redo(copy: &mut LoroProject) {
+        run(copy, &[ProjectAction::History(HistoryAction::Redo)]);
+    }
+
+    /// Only an agent's words are out of a person's undo: what the person did
+    /// to its comment goes back, and where it is follows the song.
+    #[test]
+    fn a_persons_undo_takes_back_what_they_did_to_an_agents_comment() {
+        let mut pair = copies::<2>(&[
+            track(1, "Drums"),
+            track(2, "Bass"),
+            timebase::TimebaseAction::SetProjectTimebase {
+                timebase: timebase::Timebase::Beats,
+            }
+            .into(),
+        ]);
+        let theirs = Comment::new(claude(), 1, at(4.0), "Is this the take?").about(Some(TrackId(2)));
+        say(&mut pair[0], &theirs);
+        let now = |copy: &LoroProject| copy.state().comments.get(&theirs.id).cloned().expect("still there");
+
+        let tick = CommentAction::SetCommentDone {
+            id: theirs.id.clone(),
+            done: true,
+            by: ana(),
+        };
+        run(&mut pair[0], &[tick.into()]);
+        undo(&mut pair[0]);
+        assert!(!now(&pair[0]).done, "her tick is hers to take back");
+
+        run(&mut pair[0], &[TrackAction::RemoveTrack { id: TrackId(2) }.into()]);
+        assert_eq!(now(&pair[0]).track, None);
+        undo(&mut pair[0]);
+        assert_eq!(now(&pair[0]).track, Some(TrackId(2)));
+
+        run(&mut pair[0], &[TempoAction::SetSongTempo { bpm: 60.0 }.into()]);
+        assert_eq!((now(&pair[0]).at.seconds, now(&pair[0]).at.beat), (8.0, Some(8.0)));
+        undo(&mut pair[0]);
+        assert_eq!((now(&pair[0]).at.seconds, now(&pair[0]).at.beat), (4.0, Some(8.0)));
+        assert_eq!(said(&meet(&mut pair)), ["Is this the take?"]);
+    }
+
+    #[test]
+    fn an_agents_answer_answers_again_once_the_comment_is_done_again() {
+        let mut pair = copies::<2>(&[track(1, "Drums")]);
+        let hers = Comment::new(ana(), 1, at(4.0), "Drums are quiet");
+        say(&mut pair[0], &hers);
+        say(&mut pair[0], &hers.reply(claude(), 2, "Up a little"));
+        undo(&mut pair[0]);
+        assert_eq!(said(&meet(&mut pair)), ["Up a little"]);
+        redo(&mut pair[0]);
+        let state = meet(&mut pair);
+        assert_eq!(said(&state), ["Drums are quiet", "Up a little"]);
+        assert_eq!(state.comments.threads().count(), 1, "one comment and its answer");
+    }
+
+    /// An agent's script is a group: with nothing but words in it there's no
+    /// step, so her undo is still the one before it.
+    #[test]
+    fn an_agents_words_in_a_group_are_no_step() {
+        let mut pair = copies::<2>(&[track(1, "Drums")]);
+        let volume = |gain| {
+            let id = TrackId(1).into();
+            MixerAction::SetVolume { id, gain }.into()
+        };
+        run(&mut pair[0], &[volume(0.5)]);
+        let steps = pair[0].undo_count();
+        pair[0].begin_group();
+        say(&mut pair[0], &Comment::new(claude(), 1, at(1.0), "One"));
+        say(&mut pair[0], &Comment::new(claude(), 2, at(2.0), "Two"));
+        pair[0].end_group();
+        assert_eq!(pair[0].undo_count(), steps);
+        // With a change after its words, the change alone is the step.
+        pair[0].begin_group();
+        say(&mut pair[0], &Comment::new(claude(), 3, at(3.0), "Three"));
+        run(&mut pair[0], &[volume(0.6)]);
+        run(&mut pair[0], &[volume(0.7)]);
+        say(&mut pair[0], &Comment::new(claude(), 4, at(4.0), "Four"));
+        pair[0].end_group();
+        assert_eq!(pair[0].undo_count(), steps + 1);
+        let gain = |copy: &LoroProject| copy.state().mixer.strip(TrackId(1)).gain;
+        undo(&mut pair[0]);
+        assert_eq!(gain(&pair[0]), 0.5);
+        undo(&mut pair[0]);
+        assert_eq!(gain(&pair[0]), 1.0);
+        assert_eq!(said(&meet(&mut pair)), ["One", "Two", "Three", "Four"]);
+    }
+
+    #[test]
+    fn a_tempo_changed_by_one_while_another_comments_leaves_the_comment_on_its_beat() {
+        let mut pair = copies::<2>(&[
+            track(1, "Drums"),
+            timebase::TimebaseAction::SetProjectTimebase {
+                timebase: timebase::Timebase::Beats,
+            }
+            .into(),
+        ]);
+        run(&mut pair[0], &[TempoAction::SetSongTempo { bpm: 60.0 }.into()]);
+        say(&mut pair[1], &Comment::new(ben(), 1, at(4.0), "Here"));
+        let was = pair[1].state().comments.all()[0].at;
+        assert_eq!(was.beat, Some(8.0), "120 when he said it");
+        let state = meet(&mut pair);
+        assert_eq!(
+            (state.comments.all()[0].at.seconds, state.comments.all()[0].at.beat),
+            (8.0, Some(8.0))
+        );
+    }
+
+    #[test]
+    fn a_comment_about_a_track_that_goes_stays_about_none() {
+        let mut pair = copies::<2>(&[track(1, "Drums"), track(2, "Bass")]);
+        say(&mut pair[0], &Comment::new(ana(), 1, at(4.0), "Too loud").about(Some(TrackId(2))));
+        meet(&mut pair);
+        run(&mut pair[1], &[TrackAction::RemoveTrack { id: TrackId(2) }.into()]);
+        let state = meet(&mut pair);
+        assert_eq!((said(&state), state.comments.all()[0].track), (vec!["Too loud"], None));
+        undo(&mut pair[1]);
+        assert_eq!(meet(&mut pair).comments.all()[0].track, Some(TrackId(2)));
+    }
+}

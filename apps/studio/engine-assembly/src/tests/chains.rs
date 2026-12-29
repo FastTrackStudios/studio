@@ -95,3 +95,27 @@ fn a_reverb_added_and_bypassed_as_a_chain_is_heard_and_then_not() {
         "bypassed, dry again"
     );
 }
+
+/// An agent that reads an equaliser is told what each band is for.
+#[test]
+fn a_block_that_is_an_equaliser_is_read_with_its_bands_in_words() {
+    let engine = engine();
+    let track = Track::new(TrackId(1), "Kick");
+    engine.project.execute_all(vec![TrackAction::AddTrack { track }.into()]).unwrap();
+    let on = |mut action: serde_json::Value| {
+        action["owner"] = serde_json::json!({"track": 1});
+        action["layer"] = "Main".into();
+        let body: action_call::Value = serde_json::from_value(action).expect("a body");
+        engine.run(actions::Request::from_value(body).expect("a request")).expect("allowed")
+    };
+    let params = serde_json::json!({"on_1": 0.0, "on_2": 0.0, "on_5": 1.0, "type_5": 0.0, "freq_5": 280.0, "gain_5": -3.0});
+    for (id, block) in [
+        ("10", serde_json::json!({"id": "10", "kind": {"signal": "eq"}, "params": params})),
+        ("11", serde_json::json!({"id": "11", "kind": {"signal": "reverb"}})),
+    ] {
+        on(serde_json::json!({"action": "add_block", "block": block}));
+        let read = on(serde_json::json!({"action": "get_block", "block": id})).expect("the block");
+        let said = (id == "10").then(|| serde_json::json!(["Mud -3 dB at 280 Hz"]));
+        assert_eq!(read.get("bands").cloned(), said, "{read}");
+    }
+}

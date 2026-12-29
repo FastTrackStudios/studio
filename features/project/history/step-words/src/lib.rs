@@ -17,7 +17,7 @@ mod tests;
 use std::collections::BTreeSet;
 
 use history::ChangeKind;
-use mix_snapshot::SnapshotAction;
+use mix_snapshot::{Snapshot, SnapshotAction};
 use project::{ProjectState, lanes::Owner};
 use track::{TrackId, Tracks};
 
@@ -96,9 +96,10 @@ pub fn said(before: &ProjectState, after: &ProjectState) -> Option<Said> {
     })
 }
 
-/// A mix gone back to by `recall`, in `after`, the song it left: its name, and
-/// how much newer than it there is, left as it was: "Back to “Mix 1”, 2 newer
-/// tracks and 1 newer effect left as they are". None for another action.
+/// A mix gone back to by `recall`, in `after`, the song it left: its name,
+/// how much newer than it there is, left as it was, and how much of it the
+/// song no longer has: "Back to “Mix 1”, 2 newer tracks and 1 newer effect
+/// left as they are, 1 thing missing". None for another action.
 #[must_use]
 pub fn went_back(after: &ProjectState, recall: &SnapshotAction) -> Option<String> {
     let SnapshotAction::RecallSnapshot { id, scope, only } = recall else {
@@ -107,12 +108,13 @@ pub fn went_back(after: &ProjectState, recall: &SnapshotAction) -> Option<String
     let snapshot = after.snapshots.get(*id)?;
     let whole = scope.is_none() && only.as_ref().is_none_or(|only| only.is_empty() || only.is_superset(&snapshot.only));
     let name = quoted(&snapshot.name);
-    let back = if whole {
+    let mut said = if whole {
         format!("Back to {name}")
     } else {
         format!("Part of {name} put back")
     };
-    let newer = mix_snapshot::newer(snapshot, scope.as_ref(), only.as_ref(), after.mix());
+    let left = mix_snapshot::go_back(snapshot, scope.as_ref(), only.as_ref(), after.mix());
+    let newer = left.newer;
     let counted = [
         (newer.tracks.len(), "newer track"),
         (newer.sends.len(), "newer send"),
@@ -124,12 +126,20 @@ pub fn went_back(after: &ProjectState, recall: &SnapshotAction) -> Option<String
         .map(|(count, what)| format!("{count} {what}{}", if count == 1 { "" } else { "s" }))
         .collect();
     let list = match counted.as_slice() {
-        [] => return Some(back),
+        [] => String::new(),
         [one] => one.clone(),
         [first @ .., last] => format!("{} and {last}", first.join(", ")),
     };
-    let left = if newer.len() == 1 { "left as it is" } else { "left as they are" };
-    Some(format!("{back}, {list} {left}"))
+    if !list.is_empty() {
+        let as_is = if newer.len() == 1 { "left as it is" } else { "left as they are" };
+        said.push_str(&format!(", {list} {as_is}"));
+    }
+    match left.missing.len() {
+        0 => {}
+        1 => said.push_str(", 1 thing missing"),
+        many => said.push_str(&format!(", {many} things missing")),
+    }
+    Some(said)
 }
 
 /// Tracks made, taken away, renamed and moved.
@@ -165,6 +175,7 @@ fn tracks(before: &Tracks, after: &Tracks) -> Vec<Change> {
 fn rest(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
     envelopes(before, after, changes);
     comps(before, after, changes);
+    comments(before, after, changes);
     snapshots(before, after, changes);
     let mut song = |changed: bool, kind, what: &str| {
         if changed {
@@ -188,27 +199,69 @@ fn rest(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) 
     }
 }
 
-/// Mixes kept, kept again under the same name, renamed and taken away.
+/// What a person said about the mix, or took back. (An agent's comments are
+/// no step.)
+fn comments(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
+    let mut say = |what: &str| changes.push(Change::song(ChangeKind::Song, what));
+    for comment in after.comments.all().iter().filter(|comment| !comment.by.agent) {
+        match before.comments.get(&comment.id) {
+            None if comment.is_reply() => say("comment answered"),
+            None => say("comment added"),
+            Some(was) if was.text != comment.text => say("comment changed"),
+            Some(_) => {}
+        }
+    }
+    let gone = |comment: &&comment::Comment| !comment.by.agent && after.comments.get(&comment.id).is_none();
+    if before.comments.all().iter().any(|comment| gone(&comment)) {
+        say("comment removed");
+    }
+    for thread in after.comments.threads() {
+        match before.comments.get(&thread.comment.id) {
+            Some(was) if !was.done && thread.comment.done => say("comment done"),
+            Some(was) if was.done && !thread.comment.done => say("comment opened again"),
+            _ => {}
+        }
+    }
+}
+
+/// Mixes taken away, kept, kept again under the same name and renamed.
 fn snapshots(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
     if before.snapshots == after.snapshots {
         return;
     }
-    let mut named = Vec::new();
+    let only_in = |song: &ProjectState, other: &ProjectState| -> Vec<String> {
+        let its = song.snapshots.all().filter(|(id, _)| other.snapshots.get(*id).is_none());
+        its.map(|(_, snapshot)| snapshot.name.clone()).collect()
+    };
+    let (gone, new) = (only_in(before, after), only_in(after, before));
+    // One replaced by a new one of its name is stored again, not deleted.
+    let deleted = gone.iter().filter(|name| !new.contains(name));
+    let mut named: Vec<String> = deleted.map(|name| format!("snapshot {} deleted", quoted(name))).collect();
     for (id, kept) in after.snapshots.all() {
         let how = match before.snapshots.get(id) {
+            None if gone.contains(&kept.name) => "stored again",
             None => "stored",
             Some(was) if was.name != kept.name => "renamed",
-            Some(was) if was != kept => "stored again",
-            Some(_) => continue,
+            Some(was) if same_mix(was, kept) => continue,
+            Some(_) => "stored again",
         };
         named.push(format!("snapshot {} {how}", quoted(&kept.name)));
     }
-    let gone = before.snapshots.all().filter(|(id, _)| after.snapshots.get(*id).is_none());
-    named.extend(gone.map(|(_, was)| format!("snapshot {} deleted", quoted(&was.name))));
     if named.is_empty() {
         named.push("snapshots changed".to_owned());
     }
     changes.extend(named.into_iter().map(|what| Change::song(ChangeKind::Mix, what)));
+}
+
+/// Whether two hold the same mix, whichever each was taken from: one whose
+/// parent is deleted has none from then on.
+fn same_mix(was: &Snapshot, now: &Snapshot) -> bool {
+    was == now
+        || *was
+            == Snapshot {
+                parent: was.parent,
+                ..now.clone()
+            }
 }
 
 /// A take swiped in, a comp made or chosen: on the track it's on.

@@ -315,3 +315,117 @@ mod lyrics_fill {
         }
     }
 }
+
+#[cfg(test)]
+mod devices {
+    use dioxus::prelude::*;
+    use launcher_model::{OnDevice, SessionCard};
+
+    #[component]
+    fn List(phone: bool) -> Element {
+        let form = if phone { "phone" } else { "desktop" };
+        let sessions: Vec<_> = [
+            "Paper Boats",
+            "Blue Hour",
+            "Glass Garden",
+            "Overland",
+            "Quiet Morning",
+            "Harbour Lights",
+            "Summer Rain",
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, title)| SessionCard {
+            path: format!("song-{i}"),
+            title: title.into(),
+            artist: Some(["Mira Lane", "River Trio", "Northbound"][i % 3].into()),
+            length: Some(165.0 + i as f64 * 11.0),
+            saved: 100 - i as i64,
+            device: (i % 3 != 0).then(|| OnDevice {
+                name: if i % 3 == 1 { "Studio Mac" } else { "Laptop" }.into(),
+                key: format!("device-{i}"),
+                project: i as u64,
+                online: i % 3 == 1,
+                opening: false,
+                open: false,
+            }),
+            ..Default::default()
+        })
+        .collect();
+        let theme = crate::theme::css(launcher_model::navigation::App::Session);
+        rsx! {
+            style { {crate::STYLE} }
+            style { {crate::APP_STYLE} }
+            style { {crate::HOME_STYLE} }
+            style { {crate::LAUNCHER_STYLE} }
+            style { {crate::SESSIONS_STYLE} }
+            style { "{theme}" }
+            style { "*, *::before, *::after {{ animation: none !important; transition: none !important; }}" }
+            div { class: "ln", style: "position:absolute; inset:0;",
+                div { class: "ln-main", style: "position:absolute; inset:0;",
+                    div { class: "content", "data-form": form,
+                        crate::pages::sessions::SessionsView { sessions, records: vec![], phone, folder: "Songs".to_string(), today: None, on_press: move |_| {} }
+                    }
+                }
+            }
+        }
+    }
+
+    #[component]
+    fn SignedOut(phone: bool) -> Element {
+        use_context_provider(|| crate::editing::SignIn(Callback::new(|()| {})));
+        let theme = crate::theme::css(launcher_model::navigation::App::Session);
+        rsx! {
+            style { {crate::STYLE} }
+            style { {crate::APP_STYLE} }
+            style { {crate::HOME_STYLE} }
+            style { {crate::LAUNCHER_STYLE} }
+            style { {crate::SESSIONS_STYLE} }
+            style { "{theme}" }
+            div { class: "ln", style: "position:absolute; inset:0;",
+                div { class: "ln-main", style: "position:absolute; inset:0;",
+                    div { class: "content", "data-form": if phone { "phone" } else { "desktop" },
+                        crate::pages::sessions::SessionsView { sessions: vec![], records: vec![], phone, folder: "Songs".to_string(), today: None, on_press: move |_| {} }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_signed_out_list_asks_to_sign_in() {
+        for (phone, size) in [(true, (402, 874)), (false, (1100, 720))] {
+            let mut window = headless_window::Headless::new(VirtualDom::new_with_props(SignedOut, SignedOutProps { phone }), size, 0.0);
+            window.settle(500.0);
+            if let Some(folder) = std::env::var_os("SESSION_PICTURES") {
+                let name = if phone { "signed-out-phone.png" } else { "signed-out-desktop.png" };
+                headless_window::write_png(&std::path::Path::new(&folder).join(name), &window.pixels()).unwrap();
+            }
+            assert!(window.middle("[data-sign-in] button").is_some(), "a way to sign in");
+        }
+    }
+
+    #[test]
+    fn sessions_on_other_devices_are_in_the_same_list() {
+        for (phone, size) in [(true, (402, 874)), (false, (1100, 720))] {
+            let vdom = VirtualDom::new_with_props(List, ListProps { phone });
+            let mut window = headless_window::Headless::new(vdom, size, 0.0);
+            window.settle(0.0);
+            window.settle(500.0);
+            if let Some(folder) = std::env::var_os("SESSION_PICTURES") {
+                let name = if phone { "phone.png" } else { "desktop.png" };
+                headless_window::write_png(&std::path::Path::new(&folder).join(name), &window.pixels()).unwrap();
+            }
+            let icon = window.middle(".ss-device").expect("a computer beside a remote song");
+            window.by_finger(phone);
+            window.down(icon, 510.0);
+            window.up(icon, 520.0);
+            window.settle(550.0);
+            assert!(
+                window.find(".ss-location").is_some(),
+                "the icon names the computer without opening the song"
+            );
+            assert!(window.find("[data-offline=true]").is_some());
+        }
+    }
+}

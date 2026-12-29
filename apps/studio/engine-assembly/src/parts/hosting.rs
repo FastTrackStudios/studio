@@ -7,14 +7,19 @@
 use crate::*;
 #[allow(unused_imports)]
 use account::Accounts as _;
+use effect_chains::{EffectsAnswer, EffectsQuery, Owner};
+use eq_regions::{Bands, Profiles};
 #[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
+use std::sync::LazyLock;
 
-/// One budget for all the editors asked during a save.
+/// Normal editor captures stay short. A save shares the full sandbox
+/// deadline across all the editors it asks.
+const SAVE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 const WINDOW_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 type EffectFeeds = Vec<(String, Vec<f64>)>;
@@ -56,7 +61,40 @@ fn slots(off: impl IntoIterator<Item = EffectOff>) -> Vec<(u64, String)> {
     off.into_iter().filter_map(|one| Some((one.slot()?, one.why))).collect()
 }
 
+/// What the bands of `block`, an equaliser on `owner`, are called and do;
+/// nothing for any other block. (A person's own instruments are on their
+/// screen: here a track is one of those that come with the equaliser.)
+fn bands_in_words(song: &project::ProjectState, owner: Owner, block: &signal::Block) -> Vec<String> {
+    static PROFILES: LazyLock<Profiles> = LazyLock::new(Profiles::factory);
+    if !matches!(&block.kind, signal::BlockKind::Signal(kind) if kind == "eq") {
+        return Vec::new();
+    }
+    let tracks = match owner {
+        Owner::Track(track) | Owner::Input(track) => song.tracks.names(track),
+        Owner::Item(item) => song.items.get(item).map(|item| song.tracks.names(item.track)).unwrap_or_default(),
+        Owner::Master | Owner::Monitoring => Vec::new(),
+    };
+    let chosen = block.texts.get(eq_regions::PROFILE).map(String::as_str);
+    let bands = Bands {
+        values: &block.params,
+        texts: &block.texts,
+        profile: PROFILES.choose(chosen, tracks),
+    };
+    bands.in_words()
+}
+
 impl Engine {
+    /// Phase runs by last block, with input and output RMS in dBFS.
+    pub fn phase_levels(&self) -> Vec<(u64, signal::Phase, [f64; 2])> {
+        self.mix
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .phases
+            .iter()
+            .map(|(run, c)| (run.last, run.phase, c.levels()))
+            .collect()
+    }
+
     /// [`run`](Self::run)'s hosting actions (its arms, as they were).
     pub(crate) fn run_hosting(&self, action: &actions::Action, request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
         use actions::{Action, ActionError, Refusal};
@@ -69,7 +107,11 @@ impl Engine {
         match action {
             // The project's effects, its signal chains as they are.
             Action::EffectsRead(query) => {
-                let answered = query.answer(&self.project.state().effects).map_err(Refusal::Effects)?;
+                let state = self.project.state();
+                let mut answered = query.answer(&state.effects).map_err(Refusal::Effects)?;
+                if let (EffectsQuery::GetBlock { owner, .. }, EffectsAnswer::Block { block, bands }) = (query, &mut answered) {
+                    *bands = bands_in_words(&state, *owner, block);
+                }
                 Ok(answer(serde_json::to_value(answered)))
             }
             // A hosted plug-in's lifecycle, through the host (refused as not
@@ -379,7 +421,7 @@ impl Engine {
             // has no slots to list.
             PluginQuery::ListEffects { track } => {
                 let chain = state.effects.chain(effect_chains::Owner::Track(TrackId(*track)));
-                let plain = chain.and_then(|chain| Some((chain, project_graph::effects::plain(chain)?)));
+                let plain = chain.and_then(|chain| Some((chain, effect_chains::plain(chain)?)));
                 let blocks = plain
                     .iter()
                     .flat_map(|(chain, layer)| layer.blocks.iter().map(move |block| (chain, layer, block)));
@@ -545,7 +587,7 @@ impl Engine {
             .copied()
             .partition(|block| self.writing.handed_state(*block, written(&state, *block).flatten()).is_some());
         waited.into_iter().for_each(|block| self.writing.ask_again(block));
-        let states = self.writing.plugin_states(&self.project, &self.mix, &blocks);
+        let (states, _) = self.writing.plugin_states(document, &self.project, &self.mix, &blocks, WINDOW_WAIT);
         self.deliver_window_edits(document, states);
     }
 
@@ -567,11 +609,11 @@ impl Engine {
     /// the document's (one never saved, a plug-in that writes it anew).
     fn note_opened_window(&self, block: u64, host: &plugin_host::PluginHostRef, instance: InstanceId) {
         use base64::Engine as _;
-        let Some(saved) = self
-            .writing
-            .read_window(host, instance)
-            .until(std::time::Instant::now() + WINDOW_WAIT)
-        else {
+        // A baseline taken before opening the editor can never be an
+        // answer to a subsequent request for what a person changed.
+        use plugin_host::PluginHost as _;
+        let host = Arc::clone(host);
+        let Some(saved) = WindowRead::start(move || host.save_state(instance).ok()).until(std::time::Instant::now() + WINDOW_WAIT) else {
             return;
         };
         let holds = base64::engine::general_purpose::STANDARD.encode(saved.0);
@@ -998,14 +1040,41 @@ fn written(state: &project::ProjectState, block: u64) -> Option<Option<&str>> {
     Some(block.state.as_deref())
 }
 
-pub(crate) struct WindowRead(std::sync::mpsc::Receiver<Option<plugin_host::State>>);
+/// One result for every waiter, including a save that arrives after a
+/// control tick gave up. The worker never holds the graph or document.
+#[derive(Default)]
+pub(crate) struct WindowRead {
+    answer: Mutex<Option<Option<plugin_host::State>>>,
+    arrived: std::sync::Condvar,
+}
 
 impl WindowRead {
+    fn start(read: impl FnOnce() -> Option<plugin_host::State> + Send + 'static) -> Arc<Self> {
+        let reply = Arc::new(Self::default());
+        let worker = Arc::clone(&reply);
+        if std::thread::Builder::new()
+            .name("editor state".into())
+            .spawn(move || {
+                let state = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)).ok().flatten();
+                *worker.answer.lock().unwrap_or_else(PoisonError::into_inner) = Some(state);
+                worker.arrived.notify_all();
+            })
+            .is_err()
+        {
+            *reply.answer.lock().unwrap_or_else(PoisonError::into_inner) = Some(None);
+        }
+        reply
+    }
+
     pub(crate) fn until(&self, deadline: std::time::Instant) -> Option<plugin_host::State> {
-        self.0
-            .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
-            .ok()
-            .flatten()
+        let answer = self.answer.lock().unwrap_or_else(PoisonError::into_inner);
+        let (answer, _) = self
+            .arrived
+            .wait_timeout_while(answer, deadline.saturating_duration_since(std::time::Instant::now()), |a| {
+                a.is_none()
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        answer.clone().flatten()
     }
 }
 
@@ -1025,69 +1094,63 @@ impl super::writing::Writing {
 
     /// What was done in the windows of `blocks`' plug-ins, and in any other's
     /// that isn't kept yet, kept in the document here.
-    pub(crate) fn keep_changes(&self, session: &SessionHistory, project: &ProjectRef, mix: &Mutex<Mix>, mut blocks: Vec<u64>) {
+    pub(crate) fn keep_changes(
+        &self,
+        session: &SessionHistory,
+        project: &ProjectRef,
+        mix: &Mutex<Mix>,
+        mut blocks: Vec<u64>,
+    ) -> Result<(), String> {
         let document = session.document();
         blocks.extend(self.take_unkept());
         blocks.extend(self.take_window_edits(None));
         blocks.sort_unstable();
         blocks.dedup();
-        if blocks.is_empty() {
-            return;
-        }
-        let steps: Vec<ProjectAction> = self
-            .plugin_states(project, mix, &blocks)
-            .into_iter()
-            .map(|held| held.step)
-            .collect();
+        let (states, missing) = self.plugin_states(document, project, mix, &blocks, SAVE_WAIT);
+        let steps: Vec<_> = states.into_iter().map(|held| held.step).collect();
         if !steps.is_empty()
             && let Err(why) = session.execute_in(document, &steps)
         {
-            tracing::warn!(?why, "a plug-in's state not kept");
+            for block in blocks {
+                self.ask_again(block);
+            }
+            return Err(format!("Could not keep plug-in changes ({why:?})."));
         }
+        missing.map_or(Ok(()), Err)
     }
 
-    fn read_window(&self, host: &plugin_host::PluginHostRef, instance: InstanceId) -> WindowRead {
-        use plugin_host::PluginHost as _;
-        let host = Arc::clone(host);
-        self.ask_window(instance, move || host.save_state(instance).ok())
-    }
-
-    /// Only the reply crosses back. A late plug-in cannot write into a
-    /// different song, or hold the mix lock while the device is running.
     pub(crate) fn ask_window(
         &self,
+        document: u64,
         instance: InstanceId,
         read: impl FnOnce() -> Option<plugin_host::State> + Send + 'static,
-    ) -> WindowRead {
-        let reading = Arc::clone(&self.reading_states);
-        let (send, receive) = std::sync::mpsc::sync_channel(1);
-        if reading.lock().unwrap_or_else(PoisonError::into_inner).insert(instance)
-            && std::thread::Builder::new()
-                .name("editor state".into())
-                .spawn(move || {
-                    let result = read();
-                    reading.lock().unwrap_or_else(PoisonError::into_inner).remove(&instance);
-                    let _ = send.send(result);
-                })
-                .is_err()
-        {
-            self.reading_states.lock().unwrap_or_else(PoisonError::into_inner).remove(&instance);
-        }
-        WindowRead(receive)
+    ) -> Arc<WindowRead> {
+        let mut pending = self.reading_states.lock().unwrap_or_else(PoisonError::into_inner);
+        pending.retain(|(song, _), _| *song == document);
+        Arc::clone(pending.entry((document, instance)).or_insert_with(|| WindowRead::start(read)))
     }
 
     /// What keeps each of `blocks`' states that differs from its plug-in's,
     /// each plug-in's node told that it's its own.
-    pub(crate) fn plugin_states(&self, project: &ProjectRef, mix: &Mutex<Mix>, blocks: &[u64]) -> Vec<HeldState> {
+    pub(crate) fn plugin_states(
+        &self,
+        document: u64,
+        project: &ProjectRef,
+        mix: &Mutex<Mix>,
+        blocks: &[u64],
+        wait: std::time::Duration,
+    ) -> (Vec<HeldState>, Option<String>) {
         use base64::Engine as _;
-        let until = std::time::Instant::now() + WINDOW_WAIT;
+        use plugin_host::PluginHost as _;
+        let until = std::time::Instant::now() + wait;
+        let mut missing = None;
         if blocks.is_empty() {
-            return Vec::new();
+            return (Vec::new(), None);
         }
         let read: Vec<_> = {
             let mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
             let Some(hosting) = mix.hosting.as_deref() else {
-                return Vec::new();
+                return (Vec::new(), None);
             };
             let host = Arc::clone(&hosting.host);
             let instances: Vec<(u64, InstanceId)> = blocks
@@ -1099,17 +1162,39 @@ impl super::writing::Writing {
             // prevent the other editors' answers from reaching the song.
             let replies: Vec<_> = instances
                 .into_iter()
-                .map(|(block, instance)| (block, instance, self.read_window(&host, instance)))
+                .map(|(block, instance)| {
+                    let host = Arc::clone(&host);
+                    (
+                        block,
+                        instance,
+                        self.ask_window(document, instance, move || host.save_state(instance).ok()),
+                    )
+                })
                 .collect();
             replies
                 .into_iter()
                 .map(|(block, instance, reply)| {
+                    let saved = reply.until(until);
+                    if saved.is_some()
+                        || reply
+                            .answer
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .as_ref()
+                            .is_some_and(Option::is_none)
+                    {
+                        let mut pending = self.reading_states.lock().unwrap_or_else(PoisonError::into_inner);
+                        if pending
+                            .get(&(document, instance))
+                            .is_some_and(|current| Arc::ptr_eq(current, &reply))
+                        {
+                            pending.remove(&(document, instance));
+                        }
+                    }
                     (
                         block,
                         instance,
-                        reply
-                            .until(until)
-                            .map(|state| base64::engine::general_purpose::STANDARD.encode(state.0)),
+                        saved.map(|state| base64::engine::general_purpose::STANDARD.encode(state.0)),
                     )
                 })
                 .collect()
@@ -1134,7 +1219,9 @@ impl super::writing::Writing {
                 } else {
                     current.name.clone()
                 };
-                let message = format!("{name} did not return its state. Its last change may be missing.");
+                let message = format!("{name} did not return its state. Its last change is still waiting to be saved.");
+                missing.get_or_insert_with(|| message.clone());
+                self.ask_again(block);
                 tracing::warn!("{message}");
                 self.missing_states
                     .lock()
@@ -1143,6 +1230,7 @@ impl super::writing::Writing {
                 self.moved.lock().unwrap_or_else(PoisonError::into_inner).insert(block);
                 continue;
             };
+            self.missing_states.lock().unwrap_or_else(PoisonError::into_inner).remove(&block);
             let was = &current.state;
             if was.as_deref() == Some(text.as_str())
                 || node
@@ -1170,6 +1258,6 @@ impl super::writing::Writing {
                 step: ProjectAction::Effects(keep),
             });
         }
-        held
+        (held, missing)
     }
 }

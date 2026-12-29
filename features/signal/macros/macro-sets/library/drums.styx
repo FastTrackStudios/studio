@@ -1,0 +1,8 @@
+// The whole kit on one fader.
+name Drums
+tracks (drums "drum kit" "drum samples" kit)
+profile general
+own_only true
+own_name true
+regions (Weight Box Presence Air)
+macros (low-cut regions glue thick snap drive duck peaks room width)

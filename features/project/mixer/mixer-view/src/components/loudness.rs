@@ -183,7 +183,7 @@ pub fn MasterLoudness(
             ondoubleclick: move |_| on_reset.call(()),
             {display}
             if let Some(open)=on_history{
-                button{"data-master-history":"open",title:"The song's loudness from start to end · Ctrl+Alt+H",
+                button{"data-master-history":"open",title:"The loudness of the song, or of the selection or loop · Ctrl+Alt+H",
                     style:BUTTON,
                     ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|open.call(()),"Loudness…"}
             }

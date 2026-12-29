@@ -74,6 +74,7 @@ pub fn delay() -> Pro {
         scene,
         size: (Screen::DESK.w, Screen::DESK.h),
         sizes: vec![Drawn::tablet(on(Screen::TABLET).0), crate::eclipse_strip::delay()],
+        phone: None,
         controls: sheet.controls,
         views: sheet.views,
         meters: feeds
@@ -1165,5 +1166,6 @@ fn rest(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
     for (id, name, x) in [(id::BOOST, "Boost", 64.0), (id::DIFFUSION_SIZE, "Smear size", 148.0)] {
         deck.small(b, page, (id, name), ((x, 116.0), 19.0), whole());
     }
+    deck.small(b, page, (id::RIGHT_LATE, "Right late"), ((232.0, 116.0), 19.0), number(1, false));
     menus::window_bar(b, page, (PAGE.0 - 26.0 - 136.0, 104.0, 136.0));
 }

@@ -2,7 +2,7 @@
 //! to open and to switch off.
 
 use dioxus::prelude::*;
-use effect_chains::{BlockId, EffectsAction, Owner};
+use effect_chains::{EffectsAction, Owner};
 use mixer::{MixerAction, StripId};
 use mixer_view_model::{Edit as Asked, FxRow, db_label, fader, fx_rows, gesture, inserts, master, strips};
 use parameters::{Holder, Normalized, Parameter};
@@ -10,20 +10,135 @@ use project::{ProjectAction, ProjectState};
 use routing::{RoutingAction, SendId};
 use signal::ChainAction;
 
+use crate::Touch;
+use crate::effect::EffectPage;
+use crate::frame::{Frame, FxDepth, FxPlace, beside};
 use crate::icon::{I, Icon};
+use crate::macros::{MacrosPage, Side, Sides};
+use crate::sheet::Showing;
 use crate::slide::{Slide, Slides};
-use crate::{NowBar, Touch};
 
-/// What is open over the mixer, if anything.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Inside {
-    Strip(StripId),
-    Effect(StripId, BlockId),
+/// Where the FX page is; an [`crate::EffectWindow`] has one of its own.
+#[derive(Clone, Copy)]
+pub(crate) struct Fx(pub Signal<FxPlace>);
+
+impl Fx {
+    /// To `at` on the same strip, which is worked on then.
+    pub fn go(self, at: FxDepth) {
+        self.uses();
+        let Fx(mut fx) = self;
+        fx.write().at = at;
+    }
+
+    /// To all of `strip`, on the way to another or not; to none, an effect's
+    /// window goes away.
+    pub fn show(self, strip: Option<StripId>) {
+        let Fx(mut fx) = self;
+        let used = fx.peek().used.clone();
+        fx.set(FxPlace {
+            strip,
+            at: FxDepth::All,
+            used,
+        });
+    }
+
+    /// To all of `strip`, chosen.
+    pub fn choose(self, strip: StripId) {
+        let Fx(mut fx) = self;
+        let place = fx.peek().chosen(strip);
+        fx.set(place);
+    }
+
+    /// The strip shown is worked on.
+    pub fn uses(self) {
+        let Fx(mut fx) = self;
+        let strip = fx.peek().strip;
+        if let Some(strip) = strip.filter(|strip| fx.peek().used.first() != Some(strip)) {
+            fx.write().uses(strip);
+        }
+    }
 }
 
-/// Every page's: [`Inside`], or none.
-#[derive(Clone, Copy)]
-pub(crate) struct Within(pub Signal<Option<Inside>>);
+/// A strip's macros or its effects, or one of them.
+#[component]
+pub(crate) fn FxPage(width: f64) -> Element {
+    let Fx(fx) = use_context();
+    let side = use_signal(|| Side::Macros);
+    let framed = try_use_context::<Frame>().is_some();
+    let FxPlace { strip, at, .. } = fx();
+    let Some(id) = strip else { return rsx! {} };
+    let name = match at {
+        FxDepth::Effect { block, .. } => return rsx! { EffectPage { key: "{block.0}", strip: id, id: block, width } },
+        FxDepth::Macro(name) => Some(name),
+        FxDepth::All => None,
+    };
+    // An effect's own window has the effects only.
+    if framed && (name.is_some() || side() == Side::Macros) {
+        return rsx! { MacrosPage { id, width, name, side } };
+    }
+    rsx! { StripPage { key: "{id:?}", id, width, side } }
+}
+
+/// Whose effects these are. In the frame the top's Back leaves, and the
+/// strips are gone through.
+#[component]
+pub(crate) fn Head(id: StripId, strip: Whole, side: Signal<Side>) -> Element {
+    let touch = use_context::<Touch>();
+    let fx = use_context::<Fx>();
+    let frame = try_use_context::<Frame>();
+    let step = move |by: isize| fx.show(Some(beside(&touch.project.peek(), id, by)));
+    rsx! {
+        div { class: "st-in-head", class: if frame.is_some() { "st-track-head" },
+            if let Some(Frame { mut shows, .. }) = frame {
+                button { class: "st-step", "data-touch": "strip-before", aria_label: "The strip before", onclick: move |_| step(-1), Icon { name: I::Out, size: 20 } }
+                button { class: "st-whose", "data-touch": "strips", aria_haspopup: "dialog", onclick: move |_| shows.set(Some(Showing::Strips)), "{strip.name}" }
+                button { class: "st-step", "data-touch": "strip-after", aria_label: "The strip after", onclick: move |_| step(1), Icon { name: I::Into, size: 20 } }
+                Sides { side }
+            } else {
+                button { class: "st-up", "data-touch": "back-out", aria_label: "Back to the mixer", onclick: move |_| fx.show(None), Icon { name: I::Out, size: 24 } span { "{strip.name}" } }
+                Silence { id, muted: strip.muted, soloed: strip.soloed }
+            }
+        }
+    }
+}
+
+/// Its Mute, and its Solo if it has one.
+#[component]
+fn Silence(id: StripId, muted: bool, soloed: Option<bool>) -> Element {
+    let touch = use_context::<Touch>();
+    let asked = move |edit: Asked| touch.run.call(edit.into());
+    rsx! {
+        button { class: "st-key m", "data-touch": "mute", aria_label: "Mute", aria_pressed: "{muted}", onclick: move |_| asked(MixerAction::SetMute { id, muted: !muted }.into()), "M" }
+        if let Some(soloed) = soloed {
+            button { class: "st-key s", "data-touch": "solo", aria_label: "Solo", aria_pressed: "{soloed}", onclick: move |_| asked(solo(id, !soloed)), "S" }
+        }
+    }
+}
+
+/// `effects` in the folders of their phases, in the order they're heard in
+/// each. An unclassified effect alone needs no heading. And whether they are
+/// heard in the folders' order too.
+pub fn by_phase(
+    sets: &macro_sets::Sets,
+    project: &ProjectState,
+    strip: StripId,
+    effects: &[FxRow],
+) -> (Vec<(Option<&'static str>, Vec<FxRow>)>, bool) {
+    let folders = project
+        .effects
+        .chain(owner(strip))
+        .map(|chain| sets.folders(chain))
+        .unwrap_or_default();
+    let is_one = folders.all.len() < 2;
+    let rows = folders.all.iter().map(|folder| {
+        let of = effects.iter().filter(|row| folder.blocks.contains(&row.guid));
+        (
+            (!is_one || folder.phase.is_some()).then(|| macro_page::phase_name(folder.phase)),
+            of.cloned().collect::<Vec<_>>(),
+        )
+    });
+    (rows.filter(|(_, rows)| !rows.is_empty()).collect(), folders.is_in_order || is_one)
+}
 
 /// A level into a bus.
 #[derive(Debug, Clone, PartialEq)]
@@ -142,30 +257,33 @@ pub fn slid(strip: StripId, id: &str, at: Option<f64>) -> Option<Asked> {
 }
 
 #[component]
-pub(crate) fn StripPage(id: StripId, width: f64) -> Element {
+pub(crate) fn StripPage(id: StripId, width: f64, side: Signal<Side>) -> Element {
     let touch = use_context::<Touch>();
-    let Within(mut within) = use_context();
-    let shown = use_memo(use_reactive!(|id| whole(&touch.project.read(), id)));
+    let fx = use_context::<Fx>();
+    let framed = try_use_context::<Frame>().is_some();
+    let sets = macro_page::use_sets();
+    let shown = use_memo(use_reactive!(|id| {
+        let project = touch.project.read();
+        let strip = whole(&project, id)?;
+        let folders = by_phase(&sets, &project, id, &strip.effects);
+        Some((strip, folders))
+    }));
     // Taken away, here or by someone else.
     use_effect(move || {
-        if shown.read().is_none() {
-            within.set(None);
+        if shown.read().is_none() && !framed {
+            fx.show(None);
         }
     });
     let asked = move |edit: Asked| touch.run.call(edit.into());
-    let Some(strip) = shown() else { return rsx! {} };
+    let Some((strip, (folders, is_in_order))) = shown() else {
+        return rsx! {};
+    };
     let row = width - 24.0;
     let pan = pan();
     let count = strip.effects.len();
     rsx! {
         div { class: "st-in", "data-touch-whole": "{strip.name}",
-            div { class: "st-in-head",
-                button { class: "st-up", "data-touch": "back-out", aria_label: "Back to the mixer", onclick: move |_| within.set(None), Icon { name: I::Out, size: 24 } span { "{strip.name}" } }
-                button { class: "st-key m", "data-touch": "mute", aria_label: "Mute", aria_pressed: "{strip.muted}", onclick: move |_| asked(MixerAction::SetMute { id, muted: !strip.muted }.into()), "M" }
-                if let Some(soloed) = strip.soloed {
-                    button { class: "st-key s", "data-touch": "solo", aria_label: "Solo", aria_pressed: "{soloed}", onclick: move |_| asked(solo(id, !soloed)), "S" }
-                }
-            }
+            Head { id, strip: strip.clone(), side }
             div { class: "st-scroll",
                 Slides {
                     on_slide: move |(row, at): (String, f64)| if let Some(edit) = slid(id, &row, Some(at)) { asked(edit) },
@@ -176,28 +294,51 @@ pub(crate) fn StripPage(id: StripId, width: f64) -> Element {
                         Slide { key: "{into.id.0}", id: "send:{into.id.0}", name: "To {into.name}", text: "{db_label(into.gain)} dB", at: fader::position(into.gain), width: row, off: into.muted }
                     }
                 }
+                if framed {
+                    div { class: "st-silence", Silence { id, muted: strip.muted, soloed: strip.soloed } }
+                }
                 div { class: "st-effects", class: if !strip.effects_on { "st-off" }, "data-touch-effects": "{count}",
                     if count > 0 {
                         AllEffects { of: id, on: strip.effects_on }
                     }
-                    for effect in strip.effects {
-                        div { key: "{effect.slot.0}", class: "st-effect", class: if !effect.enabled { "off" },
-                            button { class: "go", "data-touch-effect": "{effect.name}", onclick: move |_| within.set(Some(Inside::Effect(id, effect.slot))),
-                                span { class: "n", "{effect.name}" }
-                                Icon { name: I::Into, size: 20 }
-                            }
-                            Switch { on: effect.enabled, name: "{effect.name}", on_press: move |()| {
-                                let edit = inserts::toggle_bypass(&touch.project.peek(), effect.slot);
-                                if let Some(edit) = edit {
-                                    asked(edit);
-                                }
-                            } }
+                    if !is_in_order {
+                        p { class: "st-order", "Heard in another order than their folders. It stays as it is." }
+                    }
+                    for (phase, rows) in folders {
+                        if let Some(phase) = phase {
+                            div { key: "{phase}", class: "st-folder", "data-touch-folder": "{phase}", "{phase}" }
+                        }
+                        for effect in rows {
+                            EffectRow { key: "{effect.slot.0}", effect }
                         }
                     }
                 }
             }
         }
-        NowBar {}
+    }
+}
+
+/// An effect to open, and its switch.
+#[component]
+fn EffectRow(effect: FxRow) -> Element {
+    let touch = use_context::<Touch>();
+    let fx = use_context::<Fx>();
+    let block = effect.slot;
+    let ink = crate::effect::processor_colour(&effect.plugin_name).unwrap_or("#d5d7dc");
+    rsx! {
+        div { class: "st-effect", style: "--fx-ink:{ink};", class: if !effect.enabled { "off" },
+            button { class: "go", "data-touch-effect": "{effect.name}", onclick: move |_| fx.go(FxDepth::Effect { block, from: None }),
+                span { class: "n", "{effect.name}" }
+            }
+            button { class: "st-power", role: "switch", "data-touch-switch": "{effect.name}", aria_label: "{effect.name}", aria_checked: "{effect.enabled}", onclick: move |_| {
+                let edit = inserts::toggle_bypass(&touch.project.peek(), block);
+                if let Some(edit) = edit {
+                    touch.run.call(edit.into());
+                }
+            },
+                Icon { name: I::Power, size: 18 }
+            }
+        }
     }
 }
 

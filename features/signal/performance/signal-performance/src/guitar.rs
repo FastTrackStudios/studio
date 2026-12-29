@@ -476,5 +476,6 @@ fn chain(name: &str, blocks: Vec<Block>) -> Chain {
         }],
         macros,
         bypass: false,
+        macro_set: Default::default(),
     }
 }

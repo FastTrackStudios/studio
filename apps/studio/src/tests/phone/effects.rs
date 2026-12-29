@@ -37,14 +37,14 @@ pub(super) fn is_seen_at_work(run: &mut Run, setlist: &str) {
     );
     run.tap("[data-touch-hear=Tracks]");
     run.until("the tracks heard", Duration::from_secs(20), |run| {
-        run.has("[data-touch-heard-by=tracks]") && !run.harness.engine.hearing().is_reference()
+        !run.has("[data-touch-heard-by]") && !run.harness.engine.hearing().is_reference()
     });
     // The made-up songs have charts and no sound: a tone from where it stands.
     let file = run.follow.with_file_name("tone.wav");
     tone(&file);
     let phone = &mut run.harness.people[0];
     let screen = phone.screen.clone();
-    phone.window.in_runtime(|| {
+    let block = phone.window.in_runtime(|| {
         let from = f64::from(screen.playhead.peek().floor());
         let sound = audio_item::AudioItem::new(file.display().to_string());
         screen.run_actions(vec![
@@ -66,19 +66,50 @@ pub(super) fn is_seen_at_work(run: &mut Run, setlist: &str) {
         };
         let shown = Shown::of(&screen.project.peek(), id, controls).expect("it's on the master");
         screen.run(shown.set("threshold", -60.0).into());
+        id
     });
     run.tap("[data-touch-master] [data-touch=effects]");
-    run.until("its effects", Duration::from_secs(5), |run| run.has("[data-touch-effect]"));
+    run.until("its macros", Duration::from_secs(5), |run| {
+        run.has("[data-session-touch=Fx] [data-macro-page=master] [data-macro]")
+    });
+    run.tap("[data-touch-side=Effects]");
+    run.until("its effects", Duration::from_secs(5), |run| {
+        run.has("[data-session-touch=Fx] [data-touch-effect]")
+    });
     run.tap("[data-touch-effect]");
     run.until("the compressor's picture", Duration::from_secs(5), |run| {
-        run.has("[data-touch-turned]")
+        run.has("[data-phone-picture]") && run.has("[data-phone-knob=comp/threshold]") || run.has("[data-touch-turned]")
     });
+    let before = picture(run);
     if !run.playing() {
         run.tap("[data-touch=play]");
     }
     run.until("how far it turns the song down", Duration::from_secs(20), |run| {
+        // The factory face paints the trace into a widget. Check the trace
+        // it receives and that the picture itself changes during playback.
+        if let Some(before) = &before {
+            let Ok(Some(feeds)) = run.harness.engine.effect_feeds(block.0) else {
+                return false;
+            };
+            return session_touch::live::Turned::of(&feeds).is_some_and(|levels| levels.now < -0.05)
+                && picture(run).is_some_and(|now| &now != before);
+        }
         let shown = run.window().tree();
         let figure = headless_window::find_in(&shown, "[data-touch-turned-by]", SCREEN);
         figure.is_some_and(|figure| figure.text.starts_with('-'))
     });
+}
+
+/// Just the graph, without the changing transport or the knobs.
+fn picture(run: &mut Run) -> Option<Vec<u8>> {
+    let (x, y, w, h) = run.window().find("[data-phone-picture]")?;
+    let image = run.harness.people[0].window.pixels();
+    let left = x.max(0.) as usize;
+    let right = ((x + w) as usize).min(image.width as usize);
+    let rows = image.rgba.chunks_exact(image.width as usize * 4);
+    let pixels = rows
+        .skip(y.max(0.) as usize)
+        .take(h as usize)
+        .flat_map(|row| &row[left * 4..right * 4]);
+    Some(pixels.copied().collect())
 }

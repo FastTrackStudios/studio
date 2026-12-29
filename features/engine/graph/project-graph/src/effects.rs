@@ -1,8 +1,8 @@
 //! Which effect nodes a project's chains are (`ProjectState::effects`, a
 //! `signal::Chain` per owner), read from the chains alone.
 //!
-//! - **A plain chain** (one layer, nothing but blocks in order: no macros,
-//!   routing, hit detection, modules, mix phases, layer gain or mute, and
+//! - **A plain chain** (one layer, macros already applied to block values
+//!   or no macros, no routing, hit detection, layer gain or mute, and
 //!   every block id a slot's number) is one node per block, keyed by the
 //!   block's id ([`Effect::Block`]), as a track's effects always were: a
 //!   hosted plug-in, an instrument at the head, a gate with a key, each
@@ -62,15 +62,12 @@ fn block_number(block: &Block) -> Option<u64> {
 /// The layer of `chain` when it is plain: its blocks are nodes of their own.
 pub fn plain(chain: &Chain) -> Option<&Layer> {
     let [layer] = chain.lanes.as_slice() else { return None };
-    let plain = chain.macros.is_empty()
+    let plain = chain.macros_are_in_the_values()
         && layer.to.is_none()
         && layer.sends.is_empty()
         && layer.trigger.is_none()
         && layer.midi_hits.is_empty()
         && layer.notes.is_all()
-        && layer.modules.is_empty()
-        && layer.trims.is_empty()
-        && layer.bypass_phases.is_empty()
         && layer.gain_db == 0.0
         && !layer.mute
         && layer.blocks.iter().all(|block| block_number(block).is_some());
@@ -89,15 +86,23 @@ fn block_run<'s>(owner: Owner, chain: &Chain, layer: &Layer, block: &'s Block) -
     Run {
         owner,
         block: Cow::Borrowed(block),
-        on: !chain.is_block_off(layer, block),
+        // The whole phase fades once, after its last insert. The
+        // processors in it keep running at their compensated delays.
+        on: !chain.bypass
+            && !block.is_off()
+            && !block
+                .module
+                .as_deref()
+                .is_some_and(|id| layer.module(id).is_some_and(|module| module.bypass)),
         wet: block.wet,
     }
 }
 
 /// The whole of `chain` as one node. What its blocks are shown through is
-/// left out: another view picked is no other chain to run.
+/// left out: another view picked is no other chain to run. So are the
+/// macros whose values are in its blocks.
 fn chain_run(owner: Owner, chain: &Chain) -> Run<'static> {
-    let mut running = chain.clone().without_views();
+    let mut running = chain.clone().without_views().with_running_macros();
     running.bypass = false;
     Run {
         owner,
@@ -120,6 +125,21 @@ pub fn of(chain: &Chain, owner: Owner) -> Vec<(Effect, Run<'_>)> {
             .collect(),
         None if chain.lanes.is_empty() => Vec::new(),
         None => vec![(Effect::Chain(owner), chain_run(owner, chain))],
+    }
+}
+
+/// The owner's chain as a person counts it, first place first: each block's
+/// effect node, none for one that is unloaded (or has no number), whose
+/// place stays its own. A chain that isn't plain is one place.
+pub fn places(chain: &Chain, owner: Owner) -> Vec<Option<Effect>> {
+    match plain(chain) {
+        Some(layer) => layer
+            .blocks
+            .iter()
+            .map(|block| block_number(block).filter(|_| !block.unloaded).map(Effect::Block))
+            .collect(),
+        None if chain.lanes.is_empty() => Vec::new(),
+        None => vec![Some(Effect::Chain(owner))],
     }
 }
 

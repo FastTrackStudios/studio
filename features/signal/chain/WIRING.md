@@ -337,7 +337,8 @@ In `features/project/automation/automation/src/lib.rs`:
   - blocks: `add_block`, `remove_block`, `move_block`, `replace_block`,
     `rename_block`, `bypass_block`, `set_block_unloaded`, `set_block_wet`,
     `set_block_algorithm`, `set_block_parameter`, `reset_block_parameter`,
-    `set_block_state`, `set_block_key`, `set_block_asset`, `set_block_phase`,
+    `set_block_state`, `set_block_key`, `set_block_asset`, `set_block_text`,
+    `set_block_phase`,
     `set_block_analysis`, `mark_analysis_stale`;
   - modules: `create_module`, `set_block_module`, `ungroup_module`,
     `remove_module`, `rename_module`, `bypass_module`, `move_module`;
@@ -347,7 +348,7 @@ In `features/project/automation/automation/src/lib.rs`:
   - phases: `bypass_phase`, `set_phase_makeup`;
   - the chain: `bypass_chain`, `rename_chain`, `replace_chain`;
   - macros: `add_macro`, `remove_macro`, `rename_macro`, `assign_macro`,
-    `unassign_macro`, `set_macro`.
+    `unassign_macro`, `set_macro`, `put_macro`, `move_macro`.
 - **Presets** (`signal::PresetAction`): `save_block_preset`,
   `save_module_preset`, `save_layer_preset`, `save_chain_preset`,
   `load_block_preset`, `load_module_preset`, `load_layer_preset`,

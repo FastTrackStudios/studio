@@ -16,7 +16,22 @@ size (1040 660)
 sizes (
     {place tablet, document tablet.frame, size (1180 820)}
     {place strip, document strip.frame, size (94 96)}
+    {place phone, document phone.frame, size (402 240)}
 )
+
+// The controls under its picture on a phone, in pages: four in a row.
+phone {
+    light "#46e07c"
+    pages (
+        {name "Main", cells (
+            {at "pitch/semitones", name "Semitones"}
+            {at "pitch/cents", name "Fine"}
+            {at "pitch/mix", name "Mix"}
+            {at "pitch/output", name "Output"}
+            {at "pitch/algo", name "Made for", says ("One voice" "Any sound" "Grain" "Chords" "Octaves" "Octaves down, divider" "Octaves down, sub")}
+        )}
+    )
+}
 
 controls {
     "pitch/on" {

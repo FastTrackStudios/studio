@@ -28,6 +28,18 @@ fn ids(tracks: &Tracks) -> Vec<u64> {
 }
 
 #[test]
+fn a_track_is_named_with_the_folders_it_is_in() {
+    let named = |n, parent: Option<u64>, name: &str| Track {
+        parent: parent.map(id),
+        ..Track::new(id(n), name)
+    };
+    let tracks = Tracks::from_tracks([named(1, None, "Drums"), named(2, Some(1), "Kick"), named(3, Some(2), "In")]);
+    assert_eq!(tracks.names(id(3)), ["In", "Kick", "Drums"]);
+    assert_eq!(tracks.names(id(1)), ["Drums"]);
+    assert!(tracks.names(id(9)).is_empty());
+}
+
+#[test]
 fn add_puts_a_track_at_the_bottom() {
     let added = band().apply(&AddTrack { track: in_folder(5, 1) }).unwrap();
     assert_eq!(ids(&added), [1, 2, 3, 4, 5]);

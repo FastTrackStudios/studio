@@ -8,16 +8,17 @@ use dioxus::prelude::*;
 use effect_chains::{BlockId, EffectsAction, Owner};
 use mixer::StripId;
 use mixer_view_model::inserts;
-use parameters::{Normalized, Parameter, ParameterId, Unit};
+use parameters::{Normalized, Parameter, Unit};
 use project::{ProjectAction, ProjectState};
 use signal::{Block, ChainAction, parameter_key};
 
+use crate::Touch;
+use crate::frame::{Frame, FxDepth};
 use crate::icon::{I, Icon};
 use crate::live::{self, Reduction, Spectrum, turns_down};
-use crate::mix::TWICE_MS;
+use crate::mix::{TWICE_MS, use_hold};
 use crate::slide::{Slide, Slides};
-use crate::strip::{AllEffects, Inside, Switch, Within, whole};
-use crate::{NowBar, Touch};
+use crate::strip::{AllEffects, Fx, Switch, whole};
 
 /// What the effects are: the host's, which knows them all.
 #[derive(Clone, Copy)]
@@ -163,6 +164,10 @@ pub struct Shown {
     pub parameters: Vec<Parameter>,
 }
 
+pub(crate) fn processor_colour(processor: &str) -> Option<&'static str> {
+    COLOURS.iter().find(|(id, _)| *id == processor).map(|(_, colour)| *colour)
+}
+
 impl Shown {
     pub fn of(project: &ProjectState, id: BlockId, parameters: impl Fn(&str) -> Vec<Parameter>) -> Option<Shown> {
         let (owner, layer, block) = project.effects.block(id.0)?;
@@ -180,8 +185,7 @@ impl Shown {
 
     /// Its kind's colour, if it has one.
     pub(crate) fn colour(&self) -> Option<&'static str> {
-        let processor = self.block.kind.processor().to_string();
-        COLOURS.iter().find(|(id, _)| *id == processor).map(|(_, colour)| *colour)
+        processor_colour(&self.block.kind.processor().to_string())
     }
 
     /// Control `key`'s own colour: a band's.
@@ -208,7 +212,7 @@ impl Shown {
         self.block.held(&self.parameters, at).unwrap_or(self.parameters[at].default)
     }
 
-    fn act(&self, action: ChainAction) -> ProjectAction {
+    pub(crate) fn act(&self, action: ChainAction) -> ProjectAction {
         ProjectAction::Effects(EffectsAction { owner: self.owner, action })
     }
 
@@ -222,13 +226,11 @@ impl Shown {
         })
     }
 
-    /// Control `key` put back to where it starts, if it was moved. An older
-    /// song's value under its place would show through once the key's is let
-    /// go of, so that one is set.
+    /// Control `key` put back to where it starts, if it isn't there. One that
+    /// is known is set to that, not let go of: an older song's value under its
+    /// place would show through, and a macro would take it for untouched.
     pub fn reset(&self, key: &str) -> Option<ProjectAction> {
-        let older = self.place(key).filter(|at| self.block.params.contains_key(&at.to_string()));
-        let older = older.map(|at| &self.parameters[at]);
-        if let Some(control) = older.filter(|control| matches!(control.id, ParameterId::Name(_))) {
+        if let Some(control) = self.control(key) {
             return (self.value(key, control.default) != control.default).then(|| self.set(key, control.default));
         }
         self.block.params.contains_key(key).then(|| {
@@ -400,7 +402,8 @@ impl Graph {
 #[component]
 pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
     let touch = use_context::<Touch>();
-    let Within(mut within) = use_context();
+    let fx = use_context::<Fx>();
+    let framed = try_use_context::<Frame>().is_some();
     let shown = use_memo(use_reactive!(|id| Shown::of(&touch.project.read(), id, touch.effects.parameters)));
     let facts = use_memo(use_reactive!(|(strip, id)| {
         let strip = whole(&touch.project.read(), strip)?;
@@ -411,8 +414,8 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
     let mut all = use_signal(|| false);
     // Taken off, here or by someone else.
     use_effect(move || {
-        if shown.read().is_none() {
-            within.set(Some(Inside::Strip(strip)));
+        if shown.read().is_none() || facts.read().is_none() {
+            fx.go(FxDepth::All);
         }
     });
     // The band looked at: the one chosen, else the first there is.
@@ -431,9 +434,23 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
             .map_or_else(|| "a computer".to_owned(), |far| far.name.clone())
     });
     let run = move |action: ProjectAction| touch.run.call(action.into());
+    let drawn = crate::face::use_has_face(shown.read().as_ref());
     let Some((effect, (whose, name, enabled, together))) = shown().zip(facts()) else {
         return rsx! {};
     };
+    if drawn != Some(false) {
+        let back = rsx! {
+            button { class: "st-out", "data-touch": "back-out", aria_label: "Back to {whose}", onclick: move |_| fx.go(FxDepth::All), Icon { name: I::Out, size: 24 } }
+        };
+        return rsx! {
+            div { class: "st-in", "data-touch-effect-page": "{name}",
+                if !together {
+                    AllEffects { of: strip, on: false }
+                }
+                div { class: "st-face", crate::face::BlockFace { id, before: (!framed).then_some(back) } }
+            }
+        };
+    }
     let colour = effect.colour();
     let curve = effect.is_eq() && effect.model() == 0;
     let turns_down = touch.live.is_some() && turns_down(&effect).is_some();
@@ -443,7 +460,8 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
     rsx! {
         div { class: "st-in", class: if colour.is_some() { "st-tint" }, style: "--fx:{colour.unwrap_or_default()}", "data-touch-effect-page": "{name}",
             div { class: "st-in-head",
-                button { class: "st-up", "data-touch": "back-out", aria_label: "Back to {whose}", onclick: move |_| within.set(Some(Inside::Strip(strip))), Icon { name: I::Out, size: 24 }
+                button { class: "st-up", class: if framed { "framed" }, "data-touch": "back-out", aria_label: "Back to {whose}", onclick: move |_| fx.go(FxDepth::All),
+                    if !framed { Icon { name: I::Out, size: 24 } }
                     span { "{name}" }
                     span { class: "of", "{whose}" }
                 }
@@ -494,8 +512,19 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
                 }
             }
         }
-        NowBar {}
     }
+}
+
+/// What `effect` shows of itself, `width` logical px wide: an EQ's curve,
+/// its dots to move and `band` marked, or how far it turns the sound down.
+/// `None` for one that has no picture.
+pub(crate) fn picture_of(touch: Touch, effect: Shown, id: BlockId, band: Option<usize>, width: f64) -> Option<Element> {
+    let width = width - 24.0;
+    if effect.is_eq() && effect.model() == 0 {
+        return Some(rsx! { Curve { effect, id, band, width, on_band: move |_| {} } });
+    }
+    let turns_down = touch.live.is_some() && turns_down(&effect).is_some();
+    turns_down.then(|| rsx! { Reduction { effect, id, width, tall: TALL } })
 }
 
 /// The control's own name, without its band's (`B3 Freq`): the page says that.
@@ -604,12 +633,14 @@ fn Curve(effect: Shown, id: BlockId, band: Option<usize>, width: f64, on_band: E
     let line = graph.path(&levels);
     let middle = TALL / 2.0;
     let run = move |action: ProjectAction| touch.run.call(action.into());
-    let mut let_go = move || {
-        let was = grab.write().take();
-        if was.is_some_and(|was| was.moving) {
-            touch.held.call(false);
+    let hold = use_hold();
+    let mut let_go = move |event: &PointerEvent| {
+        // Another finger's: this one is still on it.
+        if grab.peek().is_none_or(|now| now.pointer != event.pointer_id()) {
+            return None;
         }
-        was
+        hold.ends();
+        grab.write().take()
     };
     let at_dot = bands.clone();
     let moved = effect.clone();
@@ -643,7 +674,7 @@ fn Curve(effect: Shown, id: BlockId, band: Option<usize>, width: f64, on_band: E
                     now.moving = true;
                     grab.set(Some(now));
                     tapped.set(None);
-                    touch.held.call(true);
+                    hold.begins();
                 }
                 let n = now.band.n;
                 run(moved.set(&format!("freq_{n}"), graph.hz(now.dot.0 + x)));
@@ -651,8 +682,8 @@ fn Curve(effect: Shown, id: BlockId, band: Option<usize>, width: f64, on_band: E
                     run(moved.set(&format!("gain_{n}"), graph.db(now.dot.1 + y)));
                 }
             },
-            onpointerup: move |_| {
-                let Some(was) = let_go().filter(|was| !was.moving) else { return };
+            onpointerup: move |event| {
+                let Some(was) = let_go(&event).filter(|was| !was.moving) else { return };
                 let (at, n) = ((touch.now_ms)(), was.band.n);
                 let twice = tapped.peek().is_some_and(|(then, on)| on == n && at - then < TWICE_MS);
                 tapped.set((!twice).then_some((at, n)));
@@ -660,7 +691,7 @@ fn Curve(effect: Shown, id: BlockId, band: Option<usize>, width: f64, on_band: E
                     run(action);
                 }
             },
-            onpointercancel: move |_| { let_go(); },
+            onpointercancel: move |event| { let_go(&event); },
             Spectrum { id, width, tall: TALL }
             svg { width: "{width}", height: "{TALL}", view_box: "0 0 {width} {TALL}",
                 for hz in [100.0, 1_000.0, 10_000.0] {

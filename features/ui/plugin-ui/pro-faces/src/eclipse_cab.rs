@@ -55,6 +55,7 @@ pub fn cab() -> Pro {
         scene,
         size: (Screen::DESK.w, Screen::DESK.h),
         sizes: vec![Drawn::tablet(on(Screen::TABLET).0), crate::eclipse_strip::response(LOOK)],
+        phone: None,
         controls: sheet.controls,
         views: sheet.views,
         meters: [("response", "spectrum_response"), ("out", "output")]

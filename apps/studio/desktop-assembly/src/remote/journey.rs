@@ -9,7 +9,7 @@ use std::{
 use home_link::desk::{self as line, Desk, Heard};
 use home_machine::{
     desk::{Answer, Ask, News, Offered, Open, Say},
-    effects::Reading,
+    effects::{Question, Reading},
 };
 use iroh::{Endpoint, EndpointAddr, EndpointId};
 use iroh_carrier::{Traffic, Tunnels};
@@ -34,8 +34,9 @@ pub trait Arrives: Send + Sync + 'static {
     fn sounds(&self, speaker: Speaker, hearing: Hearing);
     /// What a recording asked for looks like; none when home can't say yet.
     fn shows(&self, media: MediaId, peaks: Option<MediaPeaks>);
-    /// What the effects asked about show; none when home doesn't say.
-    fn shows_effects(&self, reading: Option<Reading>);
+    /// What the effects asked about in question `number` show; none when home
+    /// doesn't say.
+    fn shows_effects(&self, number: u64, reading: Option<Reading>);
 }
 
 /// How the desk's line is.
@@ -133,7 +134,7 @@ impl Remote {
             })
         };
         let journey = Journey {
-            desk: Arc::new(Desk::open(endpoint.clone(), home.clone(), hear)),
+            desk: Arc::new(Desk::open(endpoint.clone(), home.clone(), self.0.name.clone(), hear)),
             tunnels: Tunnels::new(endpoint.clone(), home.clone(), Traffic::default()),
             endpoint,
             home,
@@ -197,16 +198,15 @@ impl Journey {
         });
     }
 
-    /// Ask what the effects of `slots` show: told to
-    /// [`Arrives::shows_effects`].
-    pub fn look_into(&self, slots: Vec<u64>) {
+    /// Ask what effects show: told to [`Arrives::shows_effects`].
+    pub fn look_into(&self, Question { number, slots }: Question) {
         let (desk, arrives) = (Arc::clone(&self.desk), Arc::clone(&self.arrives));
         self.runtime.spawn(async move {
             let reading = match desk.ask(Ask::Effects { slots }).await {
                 Ok(Answer::Effects(reading)) => Some(reading),
                 _ => None,
             };
-            arrives.shows_effects(reading);
+            arrives.shows_effects(number, reading);
         });
     }
 
@@ -230,7 +230,21 @@ impl Journey {
     ///
     /// Why not, in words.
     pub fn open(&self, project: u64, copy: bool) -> Result<Open, String> {
-        match self.runtime.block_on(self.desk.ask(Ask::Open { project, copy })) {
+        self.opened(Ask::Open { project, copy })
+    }
+
+    /// Have it make a new song, called `name` if that says anything, and
+    /// open it.
+    ///
+    /// # Errors
+    ///
+    /// Why not, in words.
+    pub fn new_song(&self, name: String, bpm: Option<f64>) -> Result<Open, String> {
+        self.opened(Ask::New { name, bpm })
+    }
+
+    fn opened(&self, ask: Ask) -> Result<Open, String> {
+        match self.runtime.block_on(self.desk.ask(ask)) {
             Ok(Answer::Opened(open)) => Ok(open),
             Ok(_) => Err(home_machine::desk::Unknown.to_string()),
             Err(why) => Err(why.to_string()),

@@ -187,6 +187,11 @@ pub struct Headless {
     repeating: bool,
     /// Presses are a finger's ([`Headless::by_finger`]).
     finger: bool,
+    /// The fingers on the screen, in the order they came down
+    /// ([`Headless::finger_down`]).
+    fingers: Vec<(u64, At)>,
+    /// They are another finger's, the first still down.
+    second: bool,
 }
 
 /// How far, in pixels, Blitz lets two presses be apart and still count as
@@ -233,6 +238,8 @@ impl Headless {
             ran: false,
             repeating: false,
             finger: false,
+            fingers: Vec::new(),
+            second: false,
         };
         headless.settle(now_ms);
         headless
@@ -245,6 +252,12 @@ impl Headless {
     /// The presses after are a finger's on a touch screen, or (false) the mouse's.
     pub fn by_finger(&mut self, finger: bool) {
         self.finger = finger;
+    }
+
+    /// The presses after are a second finger's, the first one's still down,
+    /// or (false) the first's again.
+    pub fn by_second_finger(&mut self, second: bool) {
+        self.second = second;
     }
 
     /// The window made `size` layout pixels, and laid out again.
@@ -335,11 +348,11 @@ impl Headless {
     fn pointer_event_of(&self, at: At, button: MouseEventButton, buttons: MouseEventButtons) -> BlitzPointerEvent {
         BlitzPointerEvent {
             id: if self.finger {
-                BlitzPointerId::Finger(1)
+                BlitzPointerId::Finger(if self.second { 2 } else { 1 })
             } else {
                 BlitzPointerId::Mouse
             },
-            is_primary: true,
+            is_primary: !self.second,
             coords: PointerCoords {
                 page_x: at.0,
                 page_y: at.1,
@@ -408,6 +421,60 @@ impl Headless {
         self.nudged = (0.0, 0.0);
         self.pointer = Some(at);
         self.send(UiEvent::PointerUp(self.pointer_event(at, MouseEventButtons::None)), now_ms);
+    }
+
+    /// Finger `id` put on the screen at `at`, beside those already there:
+    /// the page is told of them all, as a real screen's window tells it
+    /// (a pinch is two of these).
+    pub fn finger_down(&mut self, id: u64, at: At, now_ms: f64) {
+        self.fingers.retain(|(other, _)| *other != id);
+        self.fingers.push((id, at));
+        let event = self.finger_event(id, at, MouseEventButtons::Primary);
+        self.send(UiEvent::PointerDown(event), now_ms);
+    }
+
+    /// Finger `id`, on the screen, moved to `at`.
+    pub fn finger_moved(&mut self, id: u64, at: At, now_ms: f64) {
+        if let Some(finger) = self.fingers.iter_mut().find(|(other, _)| *other == id) {
+            finger.1 = at;
+            let event = self.finger_event(id, at, MouseEventButtons::Primary);
+            self.send(UiEvent::PointerMove(event), now_ms);
+        }
+    }
+
+    /// Finger `id` lifted where it was: the page is told of those left.
+    pub fn finger_up(&mut self, id: u64, now_ms: f64) {
+        if let Some(at) = self.lifted(id) {
+            let event = self.finger_event(id, at, MouseEventButtons::None);
+            self.send(UiEvent::PointerUp(event), now_ms);
+        }
+    }
+
+    /// Finger `id` taken by the system (a call, a swipe home): cancelled.
+    pub fn finger_cancelled(&mut self, id: u64, now_ms: f64) {
+        if let Some(at) = self.lifted(id) {
+            let event = self.finger_event(id, at, MouseEventButtons::None);
+            self.send(UiEvent::PointerCancel(event), now_ms);
+        }
+    }
+
+    /// Finger `id` off the screen: where it was, if it was there.
+    fn lifted(&mut self, id: u64) -> Option<At> {
+        let index = self.fingers.iter().position(|(other, _)| *other == id)?;
+        Some(self.fingers.remove(index).1)
+    }
+
+    /// What finger `id` did at `at`, with every finger on the screen.
+    fn finger_event(&self, id: u64, at: At, buttons: MouseEventButtons) -> BlitzPointerEvent {
+        let one = |id: u64, at: At, buttons| BlitzPointerEvent {
+            id: BlitzPointerId::Finger(id),
+            is_primary: self.fingers.first().is_none_or(|(first, _)| *first == id),
+            ..self.pointer_event(at, buttons)
+        };
+        let event = one(id, at, buttons);
+        let down = self.fingers.iter().map(|(id, at)| one(*id, *at, MouseEventButtons::Primary));
+        event.active_pointers.borrow_mut().extend(down);
+        event
     }
 
     /// The middle button pressed at `at` (a pan, as a person drags one).
@@ -921,6 +988,23 @@ mod tests {
         }
     }
 
+    /// Two buttons counting their presses, the second switched off, in a row
+    /// that counts what is passed on to it.
+    #[allow(non_snake_case)]
+    fn Buttons() -> dioxus::prelude::Element {
+        let mut on = use_signal(|| 0);
+        let mut off = use_signal(|| 0);
+        let mut row = use_signal(|| 0);
+        rsx! {
+            div { "data-row": "{row}", onclick: move |_| row += 1,
+                button { "data-on": "{on}", style: "width:120px; height:40px;", onclick: move |_| on += 1,
+                    span { "Monitor" }
+                }
+                button { "data-off": "{off}", disabled: true, style: "width:120px; height:40px;", onclick: move |_| off += 1, "Render" }
+            }
+        }
+    }
+
     /// A button counting its clicks and double clicks.
     #[allow(non_snake_case)]
     fn Clicks() -> dioxus::prelude::Element {
@@ -1030,6 +1114,69 @@ mod tests {
         click(&mut screen, 1000.0);
         click(&mut screen, 1000.0);
         assert_eq!(counts(&screen).1, "1");
+    }
+
+    /// Blitz took a press that moved more than 2 px over a button's words for
+    /// a selection, and pressed a button that is switched off.
+    #[test]
+    fn a_button_is_pressed_when_the_hand_slips_and_not_when_it_is_switched_off() {
+        let mut screen = Headless::new(VirtualDom::new(Buttons), (400, 100), 0.0);
+        let mut press = |button: &str, now_ms: f64| {
+            let (x, y) = screen.middle(button).expect("drawn");
+            screen.down((x, y), now_ms);
+            screen.move_to((x + 6.0, y + 3.0), true, now_ms + 10.0);
+            screen.up((x + 6.0, y + 3.0), now_ms + 20.0);
+            screen.settle(now_ms + 30.0);
+            let tree = screen.tree();
+            ["data-on", "data-off", "data-row"].map(|name| {
+                let count = tree.elements.iter().find_map(|e| e.attr(name));
+                count.expect(name).parse::<u32>().expect("a count")
+            })
+        };
+        assert_eq!(press("[data-on]", 100.0), [1, 0, 1]);
+        assert_eq!(press("[data-off]", 1_000.0), [1, 0, 1], "nor what is round it");
+        assert_eq!(press("[data-on]", 2_000.0), [2, 0, 2]);
+    }
+
+    /// A list of buttons longer than its room.
+    #[allow(non_snake_case)]
+    fn Rows() -> dioxus::prelude::Element {
+        let mut pressed = use_signal(|| 0);
+        rsx! {
+            div { "data-pressed": "{pressed}", style: "width:200px; height:100px; overflow-y:scroll;",
+                for row in 0..12 {
+                    button { "data-row": "{row}", style: "display:block; width:180px; height:40px;", onclick: move |_| pressed += 1, "Row" }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_tap_that_slips_a_little_is_a_tap_and_a_drag_over_a_button_scrolls_its_list() {
+        let mut screen = Headless::new(VirtualDom::new(Rows), (300, 200), 0.0);
+        screen.by_finger(true);
+        let pressed = |screen: &Headless| {
+            let tree = screen.tree();
+            let count = tree.elements.iter().find_map(|e| e.attr("data-pressed"));
+            count.expect("the list").to_owned()
+        };
+        let swipe = |screen: &mut Headless, by: f32, now_ms: f64| {
+            let (x, y) = screen.middle("[data-row=1]").expect("drawn");
+            screen.down((x, y), now_ms);
+            screen.move_to((x, y - by / 2.0), true, now_ms + 10.0);
+            screen.move_to((x, y - by), true, now_ms + 20.0);
+            screen.up((x, y - by), now_ms + 30.0);
+            screen.settle(now_ms + 40.0);
+        };
+        let top = screen.find("[data-row=1]").expect("drawn").1;
+        swipe(&mut screen, 6.0, 100.0);
+        assert_eq!(pressed(&screen), "1", "6 points of slip");
+        assert_eq!(screen.find("[data-row=1]").expect("drawn").1, top);
+        swipe(&mut screen, 40.0, 1_000.0);
+        assert_eq!(pressed(&screen), "1", "a drag is no tap");
+        // The first move crosses the tap threshold and starts the pan.
+        // The second moves the list by the remaining 20 points.
+        assert_eq!(screen.find("[data-row=1]").expect("still visible").1, top - 20.0);
     }
 
     #[test]

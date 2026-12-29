@@ -11,6 +11,7 @@ kind = "impl"
 
 [dependencies]
 curve.workspace = true
+libm = "0.2"
 processor.workspace = true
 # Automation: an effect's envelopes, played at the transport's place.
 automation.workspace = true

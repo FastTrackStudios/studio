@@ -16,6 +16,8 @@ home-machine.workspace = true
 sound-stream.workspace = true
 # Its song: a copy among that session's, and who else is in it.
 carrier.workspace = true
+# Who a comment on a song is by, on this device.
+comment.workspace = true
 session.workspace = true
 session-link.workspace = true
 session-people.workspace = true
@@ -32,3 +34,5 @@ time.workspace = true
 view-shell.workspace = true
 serde = { workspace = true, features = ["derive"] }
 
+launcher-model.workspace = true
+launcher-view.workspace = true

@@ -35,6 +35,9 @@ pub const INSPECTOR: &str = "inspector";
 /// [`Command::ToggleEffectChain`] shows or hides: its layers, macros and
 /// modules, and the level between two effects.
 pub const EFFECT_CHAIN: &str = "fx-row";
+/// The panel with the comments on the mix, which [`Command::ToggleReview`]
+/// shows or hides.
+pub const REVIEW: &str = "review";
 
 /// The Project Media Bay's, the FX Bay's, the Track Manager's and the
 /// routing matrix's panel kinds, which [`Command::ToggleMediaBay`],
@@ -49,6 +52,10 @@ pub const ROUTING_MATRIX: &str = "routing matrix";
 
 /// The Clean Up window's panel kind, which [`Command::ToggleCleanUp`] shows or hides.
 pub const CLEAN_UP: &str = "clean up";
+
+/// The list of drum markers with no hit under them, which
+/// [`Command::ToggleNoHitMarkers`] shows or hides.
+pub const NO_HIT_MARKERS: &str = "no hit markers";
 
 /// The Action List's panel kind, which [`Command::ToggleActionList`] shows
 /// or hides (REAPER's Actions window, with its Mouse Modifiers).
@@ -346,6 +353,8 @@ pub enum Command {
     ToggleFxBay,
     /// The picked track's whole effect chain: its layers, macros and modules.
     ToggleEffectChain,
+    /// What everyone says about the mix, each at its moment in the song.
+    ToggleReview,
     /// The Track Manager: every track as a row of a table (REAPER's).
     ToggleTrackManager,
     /// The envelope manager: everything the song can automate, by track, send
@@ -353,6 +362,9 @@ pub enum Command {
     ToggleEnvelopeManager,
     /// Clean Up: silence, breaths, timing and levels of the selected parts (E).
     ToggleCleanUp,
+    /// The drum markers with no hit under them, listed: each put on its hit,
+    /// taken out or kept.
+    ToggleNoHitMarkers,
     /// The routing matrix: every track against where its sound goes (REAPER's).
     ToggleRoutingMatrix,
     /// A kind of instrument's tracks added at the selection, its folder and
@@ -693,9 +705,11 @@ impl Command {
             Command::ToggleMediaBay => "command.toggle_media_bay",
             Command::ToggleFxBay => "command.toggle_fx_bay",
             Command::ToggleEffectChain => "command.toggle_effect_chain",
+            Command::ToggleReview => "command.toggle_review",
             Command::ToggleTrackManager => "command.toggle_track_manager",
             Command::ToggleEnvelopeManager => "command.toggle_envelope_manager",
             Command::ToggleCleanUp => "command.toggle_clean_up",
+            Command::ToggleNoHitMarkers => "command.toggle_no_hit_markers",
             Command::ToggleRoutingMatrix => "command.toggle_routing_matrix",
             Command::OpenSettings => "command.open_settings",
             Command::OpenAudioSettings => "command.open_audio_settings",
@@ -867,9 +881,11 @@ impl Command {
             | Command::ToggleMediaBay
             | Command::ToggleFxBay
             | Command::ToggleEffectChain
+            | Command::ToggleReview
             | Command::ToggleTrackManager
             | Command::ToggleEnvelopeManager
             | Command::ToggleCleanUp
+            | Command::ToggleNoHitMarkers
             | Command::ToggleRoutingMatrix
             | Command::OpenSettings
             | Command::OpenAudioSettings
@@ -932,9 +948,11 @@ impl Command {
             Command::ToggleMediaBay => Some(MEDIA_BAY),
             Command::ToggleFxBay => Some(FX_BAY),
             Command::ToggleEffectChain => Some(EFFECT_CHAIN),
+            Command::ToggleReview => Some(REVIEW),
             Command::ToggleTrackManager => Some(TRACK_MANAGER),
             Command::ToggleEnvelopeManager => Some(ENVELOPE_MANAGER),
             Command::ToggleCleanUp => Some(CLEAN_UP),
+            Command::ToggleNoHitMarkers => Some(NO_HIT_MARKERS),
             Command::ToggleRoutingMatrix => Some(ROUTING_MATRIX),
             Command::ToggleActionList => Some(ACTION_LIST),
             _ => None,

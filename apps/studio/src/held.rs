@@ -26,6 +26,12 @@ impl Held {
         self.from.is_some() && self.from.as_deref() == here
     }
 
+    /// How many tracks they're from.
+    pub(crate) fn tracks(&self) -> usize {
+        let tracks: std::collections::BTreeSet<_> = self.items.iter().map(|item| item.track).collect();
+        tracks.len()
+    }
+
     /// The items, to be put in a song whose media is named from `here`.
     pub(crate) fn items_in(&self, here: Option<&Path>) -> Vec<Item> {
         let mut items = self.items.clone();

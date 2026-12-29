@@ -161,7 +161,7 @@ fn comparison(native: &str, block: &Block, partial: bool) -> &'static str {
         "mic-modeling" if block.params.contains_key("type1") && block.params.get("mix") == Some(&0.) => {
             "Close in tests · level and octave bands matched with the first mic model installed"
         }
-        "pitch-correction" => "Close in one level test (0.3 dB) · listen for pitch and timing changes",
+        "pitch-correction" => "Differs, listen · pitch, timing and level can change",
         "comp" => "Differs, listen · peak and automatic gain can change",
         "eq" => "Differs, listen · dynamic and spectral bands respond differently",
         "gate" => "Differs, listen · closed level tested without an external key",
@@ -436,6 +436,27 @@ fn preview_running(
                             details
                         }
                     };
+                    // The transparent chromatic tuner leaves a stereo tail even at
+                    // minimum reverb. Only a fully wet slot can take two blocks.
+                    if natives[0] == "pitch-correction"
+                        && old.wet == 1.
+                        && old.pins.is_none()
+                        && old.phase.is_none()
+                        && old.key.is_none()
+                        && blocks[0].params.contains_key("scale")
+                    {
+                        let mut tail = stand_in(old, "reverb", number);
+                        number += 1;
+                        tail.params.extend([
+                            ("mix".into(), 0.03),
+                            ("decay_mode".into(), 1.),
+                            ("decay_time".into(), 2.5),
+                            ("predelay".into(), 5.),
+                            ("diffusion".into(), 1.),
+                        ]);
+                        blocks.push(tail);
+                        details.push_str(" · stereo tail approximated at 3% with a 2.5 s decay");
+                    }
                     for ride in song.automation.envelopes().iter().filter(|e| e.target.holder == Holder::Slot(id)) {
                         let result = if counterpart(old, ride).is_some() {
                             "copied"
@@ -802,6 +823,52 @@ mod tests {
         let again = preview(&after, &[], &every).unwrap();
         assert!(again.actions.is_empty());
         assert!(again.lines[0].contains("no equivalent"), "{:?}", again.lines);
+    }
+    #[test]
+    fn the_chromatic_tuners_stereo_tail_restores_with_it_and_skips_parallel_slots() {
+        let id = "ABCDEF019182FAEB5346504456787475";
+        let xml = br#"<Properties Map="4095"><PARAM id="Scale" value="0"/><PARAM id="Transparent" value="1"/><PARAM id="Modern" value="0"/><PARAM id="Amount" value=".27"/><PARAM id="Formant" value=".5"/><PARAM id="Tune" value=".4"/><PARAM id="Input" value=".5"/></Properties>"#;
+        let mut chunk = b"VC2!".to_vec();
+        chunk.extend((xml.len() as u32).to_le_bytes());
+        chunk.extend(xml);
+        let mut data = (chunk.len() as u32).to_le_bytes().to_vec();
+        data.extend(chunk);
+        for wet in [1., 0.5] {
+            let mut block = Block::new("1", signal::BlockKind::from_processor(&PluginId::new(Format::Vst3, id), id));
+            block.wet = wet;
+            block.state = Some(base64::engine::general_purpose::STANDARD.encode(&data));
+            let song = ProjectState::from_parts([Track::new(TrackId(1), "Vocal")], [])
+                .apply_all(&[change(
+                    Owner::Track(TrackId(1)),
+                    ChainAction::AddBlock {
+                        layer: signal::MAIN.into(),
+                        block,
+                        at: None,
+                    },
+                )])
+                .unwrap();
+            let plan = preview(
+                &song,
+                &[],
+                &Choice {
+                    every: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert_eq!(plan.lines[0].contains("stereo tail"), wet == 1.);
+            let after = apply(&song, plan);
+            assert_eq!(after.effects.block(2).unwrap().2.kind.processor().id, "pitch-correction");
+            if wet == 1. {
+                let tail = after.effects.block(3).unwrap().2;
+                assert_eq!(tail.kind.processor().id, "reverb");
+                assert_eq!((tail.params["mix"], tail.params["decay_time"]), (0.03, 2.5));
+                let restore = Choice::for_insert(&after, Some(BlockId(3)));
+                assert_eq!(apply(&after, preview(&after, &[], &restore).unwrap()).effects, song.effects);
+            } else {
+                assert!(after.effects.block(3).is_none());
+            }
+        }
     }
     #[test]
     fn one_that_saves_its_settings_packed_is_replaced_by_what_it_shows_running() {

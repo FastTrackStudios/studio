@@ -3,9 +3,9 @@ use crate::{
     Edit,
     list::{MOST, Row, folded},
 };
-use automation::{AutomationAction as Action, Convert, Envelope, EnvelopeId, EnvelopeTime, PointSet, Span};
-use parameters::{Address, Holder, strip};
-use project::ProjectState;
+use automation::{AutomationAction as Action, Convert, Envelope, EnvelopeId, EnvelopeTime, Mode, ModeOwner, PointSet, Span};
+use parameters::{Address, Holder, Parameter, strip};
+use project::{ProjectAction, ProjectState, Unwritten};
 use timeline::Presence;
 use track::TrackId;
 
@@ -42,20 +42,36 @@ pub fn control_rows(song: &ProjectState, id: mixer::StripId, control: crate::hit
         (mixer::StripId::Track(track), _) => Holder::Track(track.0),
         _ => Holder::Master,
     };
-    envelope_rows(song, Address::new(holder, name))
+    envelope_rows(song, Address::new(holder, name), None)
 }
 
-/// The rows of one parameter's envelope. One that has none is automated in
-/// one press: its lane made, shown and armed as one step, so the next move
-/// of the control while the song plays is written.
-pub fn envelope_rows(song: &ProjectState, address: Address) -> Vec<Row> {
+/// What a menu says where an effect's parameters can't be automated.
+pub const PLAYS_AS_ONE: &str = "Can't be automated: its chain plays as one (layers, macros, a group)";
+
+/// The rows of one parameter's envelope (`parameter`: what an effect says of
+/// it). One that has none is automated in one press: its lane made, shown
+/// and armed, its track in a mode that writes, as one step, so the next move
+/// of the control while the song plays is written. One whose moves aren't
+/// written ([`ProjectState::unwritten`]) gets its lane to draw on.
+pub fn envelope_rows(song: &ProjectState, address: Address, parameter: Option<&Parameter>) -> Vec<Row> {
+    let unwritten = song.unwritten(&address, parameter);
     let Some(lane) = song.automation.on(&address) else {
-        let new_id = free(song);
-        return vec![pick("Automate".into(), Action::Automate { address, new_id })];
+        return match unwritten {
+            None => vec![automate(song, address)],
+            Some(Unwritten::SetOnly) => vec![Row::Pick {
+                label: "Show envelope".into(),
+                checked: false,
+                edit: toggle(song, address),
+            }],
+            Some(Unwritten::Locked) => vec![Row::Dim("Unlock the fader to automate it".into())],
+            Some(Unwritten::InChain) => vec![Row::Dim(PLAYS_AS_ONE.into())],
+        };
     };
     let id = lane.id;
     let mut rows = vec![Row::Heading("Automation".into())];
-    if song.mode_for(&address) == automation::Mode::Read && song.plays(lane) {
+    if unwritten == Some(Unwritten::InChain) {
+        rows.push(Row::Dim(PLAYS_AS_ONE.into()));
+    } else if song.mode_for(&address) == Mode::Read && song.plays(lane) {
         rows.push(Row::Dim("Read · returns to the curve".into()));
     }
     for (label, checked, action) in [
@@ -78,6 +94,10 @@ pub fn envelope_rows(song: &ProjectState, address: Address) -> Vec<Row> {
         ),
         ("Remove envelope", false, Action::RemoveEnvelope { id }),
     ] {
+        // Nothing to arm where no move is written.
+        if label == "Arm" && unwritten.is_some() && !lane.armed {
+            continue;
+        }
         rows.push(Row::Pick {
             label: label.into(),
             checked,
@@ -85,6 +105,29 @@ pub fn envelope_rows(song: &ProjectState, address: Address) -> Vec<Row> {
         });
     }
     rows
+}
+
+/// "Automate" on `address`, and Touch for its track (or the master) with it
+/// where its mode writes nothing: said so in the row.
+fn automate(song: &ProjectState, address: Address) -> Row {
+    let writes = crate::modes::writes(song.mode_for(&address));
+    let owner = song.mode_owner(&address).filter(|_| !writes);
+    let new_id = free(song);
+    let lane = Action::Automate { address, new_id };
+    let Some(owner) = owner else {
+        return pick("Automate".into(), lane);
+    };
+    let whose = match owner {
+        ModeOwner::Track(_) => "track",
+        ModeOwner::Master => "master",
+    };
+    let mode = Mode::Touch;
+    let step = Edit::Together(vec![lane.into(), Action::SetTrackMode { owner, mode }.into()]);
+    Row::Pick {
+        label: format!("Automate ({whose} to Touch)"),
+        checked: false,
+        edit: crate::modes::armed(song, step),
+    }
 }
 
 /// The first number no envelope has.
@@ -124,9 +167,21 @@ pub fn shortcut(song: &ProjectState, track: TrackId, key: &str, shift: bool) -> 
     Some(toggle(song, address(track, name)))
 }
 
+/// What `edit` does to one lane: on its own, or with the mode it's written in.
+fn on_a_lane(edit: &Edit) -> Option<&Action> {
+    match edit {
+        Edit::Project(ProjectAction::Automation(action)) => Some(action),
+        Edit::Together(actions) => actions.iter().find_map(|action| match action {
+            ProjectAction::Automation(action @ Action::Automate { .. }) => Some(action),
+            _ => None,
+        }),
+        _ => None,
+    }
+}
+
 /// A strip or plug-in menu can expose a master lane while the track is hidden.
 pub fn on_master(song: &ProjectState, edit: &Edit) -> bool {
-    let Edit::Project(project::ProjectAction::Automation(action)) = edit else {
+    let Some(action) = on_a_lane(edit) else {
         return false;
     };
     let target = match action {
@@ -135,16 +190,16 @@ pub fn on_master(song: &ProjectState, edit: &Edit) -> bool {
         Action::Automate { address, .. } => Some(address),
         _ => None,
     };
-    target.and_then(|address| song.mode_owner(address)) == Some(automation::ModeOwner::Master)
+    target.and_then(|address| song.mode_owner(address)) == Some(ModeOwner::Master)
 }
 
 /// A lane stored as visible can still be hidden by the window's automation switch.
 /// In that case the first toggle reveals it rather than clearing its saved flag.
 pub fn reveal(edit: &Edit) -> Option<bool> {
-    match edit {
-        Edit::Project(project::ProjectAction::Automation(Action::ShowEnvelope { visible, .. })) => Some(*visible),
-        Edit::Project(project::ProjectAction::Automation(Action::AddEnvelope { envelope })) if envelope.visible => Some(true),
-        Edit::Project(project::ProjectAction::Automation(Action::Automate { .. })) => Some(true),
+    match on_a_lane(edit)? {
+        Action::ShowEnvelope { visible, .. } => Some(*visible),
+        Action::AddEnvelope { envelope } if envelope.visible => Some(true),
+        Action::Automate { .. } => Some(true),
         _ => None,
     }
 }
@@ -251,8 +306,18 @@ mod tests {
     use super::*;
     const VOX: TrackId = TrackId(1);
     fn apply(song: &ProjectState, edit: Edit) -> ProjectState {
-        let Edit::Project(action) = edit else { panic!("one document edit") };
-        song.apply_all(&[action]).unwrap()
+        let step = match edit {
+            Edit::Project(action) => vec![action],
+            Edit::Together(actions) => actions,
+            other => panic!("one step of the document: {other:?}"),
+        };
+        song.apply_all(&step).unwrap()
+    }
+    fn labels(rows: &[Row]) -> Vec<&str> {
+        rows.iter().map(Row::label).collect()
+    }
+    fn in_mode(song: &ProjectState, owner: ModeOwner, mode: Mode) -> ProjectState {
+        song.apply(&Action::SetTrackMode { owner, mode }.into()).unwrap()
     }
     fn choose(song: &ProjectState, labels: &[&str]) -> ProjectState {
         let here = Presence {
@@ -275,7 +340,7 @@ mod tests {
         use crate::hit::Control;
         let mut song = ProjectState::from_parts([track::Track::new(VOX, "Vox")], []);
         let pan = address(VOX, strip::PAN);
-        for name in ["Automate", "Arm", "Bypass", "Remove envelope"] {
+        for name in ["Automate (track to Touch)", "Arm", "Bypass", "Remove envelope"] {
             let edit = control_rows(&song, VOX.into(), Control::Pan, None)
                 .into_iter()
                 .find_map(|row| match row {
@@ -289,20 +354,140 @@ mod tests {
         }
     }
 
+    /// The next move while the song plays is written: a track that only reads
+    /// is put in Touch in the same step, and one that writes stays as it is.
     #[test]
-    fn a_control_is_automated_in_one_press_and_its_lane_comes_up() {
+    fn a_control_is_automated_in_one_press_and_its_next_move_is_written() {
+        let new = ProjectState::from_parts([track::Track::new(VOX, "Vox")], []);
+        for (id, owner, label) in [
+            (VOX.into(), ModeOwner::Track(VOX), "Automate (track to Touch)"),
+            (mixer::StripId::MASTER, ModeOwner::Master, "Automate (master to Touch)"),
+        ] {
+            for (mode, label, then) in [
+                (Mode::TrimRead, label, Mode::Touch),
+                (Mode::Read, label, Mode::Touch),
+                (Mode::Off, label, Mode::Touch),
+                (Mode::Touch, "Automate", Mode::Touch),
+                (Mode::Latch, "Automate", Mode::Latch),
+                (Mode::Write, "Automate", Mode::Write),
+            ] {
+                let song = in_mode(&new, owner, mode);
+                let rows = control_rows(&song, id, crate::hit::Control::Fader, None);
+                let [Row::Pick { label: said, edit, .. }] = &rows[..] else {
+                    panic!("one row: {rows:?}")
+                };
+                assert_eq!(said, label, "{mode:?}");
+                assert_eq!((reveal(edit), on_master(&song, edit)), (Some(true), owner == ModeOwner::Master));
+                let after = apply(&song, edit.clone());
+                let lane = &after.automation.envelopes()[0];
+                assert!(lane.visible && lane.armed && lane.points.is_empty());
+                assert_eq!(after.automation.mode_of(owner), then, "{mode:?}");
+                assert!(crate::modes::is_written(&after, &lane.target), "{mode:?}");
+            }
+        }
+    }
+
+    /// The track's other faders are written with it, as when its mode is
+    /// picked; asked twice (the mixer does) they're armed once.
+    #[test]
+    fn a_track_put_in_touch_by_automate_has_its_other_faders_armed_once() {
         let song = ProjectState::from_parts([track::Track::new(VOX, "Vox")], []);
-        for (id, master) in [(VOX.into(), false), (mixer::StripId::MASTER, true)] {
-            let rows = control_rows(&song, id, crate::hit::Control::Fader, None);
+        let envelope = Envelope {
+            points: vec![curve::Point::new(0., 1.)],
+            ..Envelope::new(EnvelopeId(1), address(VOX, strip::VOLUME))
+        };
+        let song = song.apply(&Action::AddEnvelope { envelope }.into()).unwrap();
+        let rows = control_rows(&song, VOX.into(), crate::hit::Control::Pan, None);
+        let [Row::Pick { edit, .. }] = &rows[..] else {
+            panic!("one row: {rows:?}")
+        };
+        assert_eq!(crate::modes::armed(&song, edit.clone()), *edit);
+        let after = apply(&song, edit.clone());
+        assert!(after.automation.envelopes().iter().all(|lane| lane.armed));
+        assert_eq!(after.automation.envelopes().len(), 2);
+    }
+
+    /// A width, a trim and a mute are only set by a hand:
+    /// their lane is shown to draw on, not armed, and the track's mode stays.
+    #[test]
+    fn a_control_whose_moves_are_not_written_only_gets_its_lane() {
+        use crate::hit::Control;
+        let song = ProjectState::from_parts([track::Track::new(VOX, "Vox")], []);
+        let lock = mixer::MixerAction::SetVolumeLocked {
+            id: VOX.into(),
+            locked: true,
+        };
+        let locked = song.apply(&lock.into()).unwrap();
+        assert!(matches!(&control_rows(&locked, VOX.into(), Control::Fader, None)[..], [Row::Dim(why)] if why.contains("Unlock")));
+        for (song, control) in [(&song, Control::Width), (&song, Control::Trim), (&song, Control::Mute)] {
+            let rows = control_rows(song, VOX.into(), control, None);
             let [Row::Pick { label, edit, .. }] = &rows[..] else {
                 panic!("one row: {rows:?}")
             };
-            assert_eq!(label, "Automate");
-            assert_eq!((reveal(edit), on_master(&song, edit)), (Some(true), master));
-            let after = apply(&song, edit.clone());
+            assert_eq!((label.as_str(), reveal(edit)), ("Show envelope", Some(true)), "{control:?}");
+            let after = apply(song, edit.clone());
             let lane = &after.automation.envelopes()[0];
-            assert!(lane.visible && lane.armed && lane.points.is_empty());
+            assert!(lane.visible && !lane.armed, "{control:?}");
+            assert_eq!(after.automation.mode_of(ModeOwner::Track(VOX)), Mode::TrimRead);
+            let rows = control_rows(&after, VOX.into(), control, None);
+            assert_eq!(
+                labels(&rows),
+                ["Automation", "Show envelope", "Bypass", "Remove envelope"],
+                "{control:?}"
+            );
         }
+    }
+
+    /// In an effect's window: a knob is automated, a switch and a lookahead
+    /// get a lane to draw on, and in a chain with two layers, where no curve is
+    /// played, the menu says why there's nothing to pick.
+    #[test]
+    fn an_effects_control_is_automated_where_its_moves_are_written() {
+        use parameters::Unit;
+        let add = |action| -> ProjectAction {
+            effect_chains::EffectsAction {
+                owner: effect_chains::Owner::Track(VOX),
+                action,
+            }
+            .into()
+        };
+        let block = signal::ChainAction::AddBlock {
+            layer: signal::MAIN.into(),
+            block: signal::Block::signal("7", "comp"),
+            at: None,
+        };
+        let song = ProjectState::from_parts([track::Track::new(VOX, "Vox")], [])
+            .apply(&add(block))
+            .unwrap();
+        let knob = Parameter::new("threshold", "Threshold", Unit::Decibels, -60., 0., 0.);
+        let lookahead = Parameter::new("lookahead", "Lookahead", Unit::Milliseconds, 0., 20., 0.);
+        let switch = Parameter::toggle("listen", "Listen", false);
+        let rows = |song: &ProjectState, parameter: &Parameter| {
+            envelope_rows(song, Address::new(Holder::Slot(7), parameter.id.clone()), Some(parameter))
+        };
+        assert_eq!(labels(&rows(&song, &knob)), ["Automate (track to Touch)"]);
+        assert_eq!(labels(&rows(&song, &lookahead)), ["Show envelope"]);
+        assert_eq!(labels(&rows(&song, &switch)), ["Show envelope"]);
+        let with_another_layer = add(signal::ChainAction::AddLayer {
+            layer: signal::Layer {
+                name: "Parallel".into(),
+                ..Default::default()
+            },
+            at: None,
+        });
+        let as_one = song.apply(&with_another_layer).unwrap();
+        for parameter in [&knob, &lookahead, &switch] {
+            assert_eq!(rows(&as_one, parameter), [Row::Dim(PLAYS_AS_ONE.into())]);
+        }
+        // One automated before: said there too, with nothing to arm.
+        let Row::Pick { edit, .. } = rows(&song, &switch).remove(0) else {
+            panic!("a lane to show")
+        };
+        let as_one = apply(&song, edit).apply(&with_another_layer).unwrap();
+        assert_eq!(
+            labels(&rows(&as_one, &switch)),
+            ["Automation", PLAYS_AS_ONE, "Show envelope", "Bypass", "Remove envelope"]
+        );
     }
 
     #[test]

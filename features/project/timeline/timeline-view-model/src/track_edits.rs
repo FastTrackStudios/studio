@@ -20,7 +20,7 @@ pub fn plan(song: &ProjectState, selected: &[TrackId], command: Command) -> Vec<
     let Some(&first) = roots.first() else { return vec![] };
     let all = song.tracks.all();
     let inside = |t: &&Track| roots.iter().any(|root| song.tracks.is_within(t.id, *root));
-    let mut next = all.iter().map(|t| t.id.0).max().unwrap_or(0);
+    let mut next = song.next_track().0 - 1;
     let mut out = Vec::new();
     match command {
         Command::WrapTracks => {
@@ -269,7 +269,7 @@ impl Copies {
             );
             lanes(song, Owner::Item(original.id), Owner::Item(id), out);
         }
-        let mut number = song.routing.sends().iter().map(|s| s.id.0).max().unwrap_or(0);
+        let mut number = song.next_send().0 - 1;
         for original in song.routing.sends() {
             let Some(&from) = self.tracks.get(&original.from) else { continue };
             number += 1;
@@ -285,14 +285,9 @@ impl Copies {
             out.push(R::AddSend { send }.into());
         }
         let mut next = song.next_block();
+        let mut made = Vec::new();
         for owned in song.effects.chains() {
-            let owner = match owned.owner {
-                Fx::Track(t) => self.tracks.get(&t).copied().map(Fx::Track),
-                Fx::Input(t) => self.tracks.get(&t).copied().map(Fx::Input),
-                Fx::Item(i) => self.items.get(&i).copied().map(Fx::Item),
-                Fx::Master | Fx::Monitoring => None,
-            };
-            let Some(owner) = owner else { continue };
+            let Some(owner) = self.owner(owned.owner) else { continue };
             let mut chain = owned.chain.clone();
             chain.name = effect_chains::owner_name(owner);
             let mut names = BTreeMap::new();
@@ -304,16 +299,20 @@ impl Copies {
                 block.id = next.to_string();
                 next += 1;
             }
-            for target in chain.macros.iter_mut().flat_map(|m| &mut m.targets) {
-                if let Some(id) = names.get(&target.block) {
-                    target.block.clone_from(id)
-                }
-            }
             for port in chain.lanes.iter_mut().flat_map(|l| &mut l.sends).filter_map(|s| s.port.as_mut()) {
                 if let Some(id) = names.get(&port.block) {
                     port.block.clone_from(id)
                 }
             }
+            made.push((owner, chain));
+        }
+        // A folder's macro moves effects and faders of the tracks in it: the
+        // copy's moves the copies.
+        for (owner, mut chain) in made {
+            chain.follow_copies(
+                |block| self.slots.get(&block.parse().ok()?).map(u64::to_string),
+                |on| self.owner(on.into()).map(Into::into),
+            );
             out.push(
                 EffectsAction {
                     owner,
@@ -323,6 +322,16 @@ impl Copies {
             );
         }
         self.automation(song, out);
+    }
+
+    /// The copy of what `owner`'s chain is on, if it was copied.
+    fn owner(&self, owner: Fx) -> Option<Fx> {
+        match owner {
+            Fx::Track(t) => self.tracks.get(&t).copied().map(Fx::Track),
+            Fx::Input(t) => self.tracks.get(&t).copied().map(Fx::Input),
+            Fx::Item(i) => self.items.get(&i).copied().map(Fx::Item),
+            Fx::Master | Fx::Monitoring => None,
+        }
     }
 
     fn holder(&self, h: Holder) -> Option<Holder> {

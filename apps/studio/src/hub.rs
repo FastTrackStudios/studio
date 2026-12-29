@@ -9,7 +9,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 
 use setlist::{EntryId, PerformAction, SetlistId};
 
@@ -76,6 +76,11 @@ pub struct Hub {
     /// A session or song opening inside the running windows, apart from
     /// their frames ([`Hub::open_apart`]).
     opening: Option<crate::opening::InWindow>,
+    /// The song this app joined, open in another one.
+    joined: Option<crate::closed_there::Joined>,
+    /// Who waits for it to be over ([`Hub::when_opened`]).
+    told: Vec<mpsc::Sender<Result<(), String>>>,
+    refused_song: Option<std::sync::mpsc::Receiver<crate::came_back::Unreadable>>,
 }
 
 /// How a window gets back into the session: a carrier of its own as
@@ -215,8 +220,22 @@ impl Hub {
             stages: BTreeMap::new(),
             routed: Vec::new(),
             opening: None,
+            joined: None,
+            told: Vec::new(),
+            refused_song: None,
             listening: false,
         }
+    }
+
+    /// Its song is `joined` from another app, which may close it.
+    pub fn joins(&mut self, joined: crate::closed_there::Joined) {
+        self.joined = Some(joined);
+    }
+
+    /// The song joined from another app, if this one is.
+    #[must_use]
+    pub fn joined(&self) -> Option<&crate::closed_there::Joined> {
+        self.joined.as_ref()
     }
 
     /// Open something as a load of `name` without holding the windows:
@@ -273,10 +292,23 @@ impl Hub {
             return Err(format!("{} is still opening", going.name()));
         }
         let (handing, coming) = self.handing(true);
+        let (send, receive) = std::sync::mpsc::channel();
+        self.refused_song = Some(receive);
         let host = self.host.clone();
         let work = move |engine: &Arc<Engine>| {
             let open = || {
                 let opened = engine.open_song_in_window(&path, handing(engine));
+                if let Err(why) = &opened
+                    && let Some((reason, history)) = why.refused_song(&path)
+                {
+                    let folder = if path.is_file() { path.parent().unwrap_or(&path) } else { &path };
+                    // A closed window no longer needs the choice.
+                    let _ = send.send(crate::came_back::Unreadable {
+                        folder: folder.to_path_buf(),
+                        reason,
+                        history: history.map(Arc::new),
+                    });
+                }
                 host.announce();
                 opened.map(drop).map_err(|why| why.to_string())
             };
@@ -337,6 +369,20 @@ impl Hub {
     /// The open going on, one step on (called first in each frame): `Some`
     /// once it's over, with why it failed if it did.
     pub fn step_opening(&mut self, now_ms: f64) -> Option<Result<(), String>> {
+        let over = self.stepped_opening(now_ms)?;
+        // Whoever asked may have stopped listening.
+        self.told.drain(..).for_each(|told| drop(told.send(over.clone())));
+        Some(over)
+    }
+
+    /// What becomes of the open going on, once it's over.
+    pub(crate) fn when_opened(&mut self) -> mpsc::Receiver<Result<(), String>> {
+        let (tell, told) = mpsc::channel();
+        self.told.push(tell);
+        told
+    }
+
+    fn stepped_opening(&mut self, now_ms: f64) -> Option<Result<(), String>> {
         match self.opening.take()?.step(self, now_ms) {
             crate::opening::Step::Going(going) => {
                 self.opening = Some(going);
@@ -346,9 +392,18 @@ impl Hub {
         }
     }
 
+    pub(crate) fn refused_song(&mut self) -> Option<crate::came_back::Unreadable> {
+        self.refused_song.take()?.try_recv().ok()
+    }
+
     /// Whether something is opening inside the windows now.
     pub fn opening_in_window(&self) -> bool {
         self.opening.is_some()
+    }
+
+    /// What's opening inside the windows now; empty with nothing.
+    pub(crate) fn opening_name(&self) -> &str {
+        self.opening.as_ref().map_or("", crate::opening::InWindow::name)
     }
 
     /// Whether the windows still wait for what's opening: the load is laid

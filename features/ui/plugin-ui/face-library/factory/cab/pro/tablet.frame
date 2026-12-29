@@ -84,8 +84,8 @@
           <Rectangle name="peak" id="d9e6647c-008a-5f1a-b924-597690a63145" x=17 w=6 h=1.5 fill="#ffffff" />
         </Frame>
       </Frame>
-      <Frame name="peak" id="e39fd1fa-8de1-5417-9d78-f75a51c4f2da" x=1105.68 y=56 w=40 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"cab/out"}}},"format":{"decimals":1,"minus":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":3000.0,"lowest":false},"kind":"Readout","slots":[{"node":"47eca57e-16ea-5b03-9ff3-9cb1608561f5","role":"Value"}],"tint_shades":false,"to_edges":false}}>
-        <Text name="value" id="47eca57e-16ea-5b03-9ff3-9cb1608561f5" x=-2 y=0.23500000000000032 w=42 h=15 fill="#e4e4e4" font="Instrument Sans" size=11 weight=450 letter-spacing=0.6599999999999999 text-align="center" />
+      <Frame name="peak" id="e39fd1fa-8de1-5417-9d78-f75a51c4f2da" x=1105.68 y=56 w=40 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"cab/out"}}},"format":{"decimals":1,"marks":[{"at":-120.0,"label":"−∞"}],"minus":true,"sign":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":3000.0,"lowest":false},"kind":"Readout","slots":[{"node":"47eca57e-16ea-5b03-9ff3-9cb1608561f5","role":"Value"}],"tint_shades":false,"to_edges":false}}>
+        <Text name="value" id="47eca57e-16ea-5b03-9ff3-9cb1608561f5" x=-2 y=0.23500000000000032 w=42 h=15 fill="#e4e4e4" font="Instrument Sans" size=11 weight=450 letter-spacing=0.6599999999999999 text-align="center" motion={[{"input":"or(param(cab/out/over),0)","target":{"fill":{"colors":["#e4e4e4","#ffbc71"]}}}]} />
       </Frame>
       <Rectangle name="deck" id="3ea56764-f52d-5d16-8f2f-cced5ed2b2b8" y=548.08 w=1056.56 h=223.91999999999996 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#0a0a0a00","position":0.0},{"color":"#0a0a0ab8","position":0.16},{"color":"#0a0a0aed","position":0.4},{"color":"#0a0a0af7","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} />
       <Frame name="levels" id="31579cdf-6b04-5e25-89a3-02b30d63d07d" y=56 w=1064.56 h=716 clip=true>

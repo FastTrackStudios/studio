@@ -16,15 +16,24 @@ use crate::status_icons::{AudioChange, Reading};
 #[derive(Clone)]
 struct Asked(Rc<RefCell<Vec<AudioChange>>>);
 
+/// The output and the input that are open.
+#[derive(Clone, Copy, Default)]
+struct Open(Option<&'static str>, Option<&'static str>);
+
 #[component]
 fn Page() -> Element {
     let asked = use_context::<Asked>();
-    let read = use_callback(|()| Reading {
+    let open = try_consume_context::<Open>().unwrap_or_default();
+    let read = use_callback(move |()| Reading {
         device: "null".into(),
         rate: Some(48_000),
         block: Some(256),
-        outputs: vec!["Speakers".into(), "Headphones".into()],
-        inputs: vec![("Microphone".into(), false)],
+        outputs: ["System default", "Speakers", "Headphones"]
+            .map(|name| (name.into(), Some(name) == open.0))
+            .to_vec(),
+        inputs: ["System default", "Microphone"]
+            .map(|name| (name.into(), Some(name) == open.1))
+            .to_vec(),
         ..Reading::default()
     });
     let view = View {
@@ -156,11 +165,23 @@ fn settings_reach_the_arrangement_new_tracks_and_render_setup() {
     assert_eq!(view.fades.split_ms, 5);
     window.does(|screen| screen.open_editor(timeline_view_model::tools::Opens::Item(item::ItemId(1))));
     assert_eq!(user.borrow().timeline().presence.items, [item::ItemId(1)]);
-    let add = timeline_view_model::gesture::add_track(&user.borrow().project());
-    window.does(|screen| screen.run(add));
+    let new = timeline_view_model::gesture::add_track(&user.borrow().project());
+    window.does(|screen| screen.run_new_track(new));
     let state = user.borrow().project();
     assert_eq!(state.mixer.strip(TrackId(1)).monitoring, mixer::Monitoring::Off);
     assert_eq!(state.mixer.strip(TrackId(2)).monitoring, mixer::Monitoring::Auto);
+    // One put in under the selected track, too.
+    window.does(|screen| {
+        screen.run(timeline_view_model::Edit::Timeline(timeline::TimelineAction::SelectTracks {
+            tracks: vec![TrackId(1)],
+            how: timeline::Pick::Only,
+        }));
+        screen.run_named("command.insert_track");
+    });
+    let state = user.borrow().project();
+    let order: Vec<_> = state.tracks.all().iter().map(|track| track.id.0).collect();
+    assert_eq!(order, [1, 3, 2], "right under the selected one");
+    assert_eq!(state.mixer.strip(TrackId(3)).monitoring, mixer::Monitoring::Auto);
     let setup = crate::render_window::defaults(&window.screen);
     assert_eq!((&*setup.folder, &*setup.pattern), ("Exports", "Mix"));
     let request = setup.request(&[]);
@@ -268,4 +289,28 @@ fn a_sample_rate_is_picked_from_its_list() {
     press(&mut window, "[data-settings-pick=rate-44100]", 200.);
     assert!(window.find("[data-settings-pick=rate-44100]").is_none(), "shut");
     assert_eq!(*asked.0.borrow(), [AudioChange::Rate(44_100)]);
+}
+
+/// Each field says the device that's open, as its list names it: nothing is
+/// guessed from what was chosen (the interface may be off).
+#[test]
+fn a_device_field_says_the_one_that_is_open() {
+    for (open, said) in [
+        (Open(Some("System default"), Some("Microphone")), ["System default", "Microphone"]),
+        (Open(Some("Headphones"), Some("System default")), ["Headphones", "System default"]),
+        (Open(None, None), ["None", "None"]),
+    ] {
+        let vdom = VirtualDom::new(Page)
+            .with_root_context(Asked(Rc::default()))
+            .with_root_context(open);
+        let mut window = headless_window::Headless::new(vdom, (900, 1300), 0.);
+        window.settle(16.);
+        let tree = window.tree();
+        let fields = ["output", "input"].map(|field| {
+            let words = format!("[data-settings-device={field}] span");
+            let at = headless_window::find_matching(&tree, &words, None).expect("its field");
+            tree.elements[at].text.clone()
+        });
+        assert_eq!(fields, said);
+    }
 }

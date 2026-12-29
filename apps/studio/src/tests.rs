@@ -4,8 +4,11 @@ mod another_song;
 mod app;
 mod audio_editor;
 mod bays;
+mod browsing;
 mod came_back;
 mod chart_keys;
+#[cfg(feature = "showcase")]
+mod closed_there;
 pub(crate) mod common;
 mod dock_actions;
 mod drawn_copy;
@@ -19,9 +22,9 @@ mod ignition_alone;
 #[cfg(feature = "window")]
 mod kept_view;
 mod keys;
+mod laptop;
 mod late_parts;
 mod launcher;
-mod laptop;
 mod layout;
 mod library;
 #[cfg(feature = "showcase")]
@@ -34,6 +37,7 @@ mod midi_point;
 mod missing_media;
 mod mixer_point;
 mod moved_song;
+mod no_hit_markers;
 mod old_live_doc;
 mod old_session_sync;
 mod open_over;
@@ -45,6 +49,7 @@ mod progress;
 mod recording_together;
 mod render_window;
 mod rerenders;
+mod review;
 mod seeing;
 #[cfg(feature = "showcase")]
 mod setlist_everywhere;
@@ -59,6 +64,8 @@ mod socket_session;
 mod songs_drive;
 mod stage_keys;
 mod staging;
+#[cfg(not(feature = "phone"))]
+mod status_bar;
 mod strip_lists;
 #[cfg(feature = "showcase")]
 mod threads;
@@ -66,6 +73,7 @@ mod together;
 mod toolbars;
 mod tuning_editor;
 mod two_studios;
+mod typed_words;
 mod unwritten;
 pub(crate) mod window_point;
 mod your_tools;

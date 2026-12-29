@@ -26,6 +26,8 @@ futures-timer.workspace = true
 web-time.workspace = true
 dioxus.workspace = true
 serde_json.workspace = true
+# The macro bar's cells.
+macro-cells.workspace = true
 # The macro bar's drags (old Signal's): the root forwards each move.
 signal-widgets.workspace = true
 # Signal's keys, as Studio's key bindings hold keys (a binding runs a call).

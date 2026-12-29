@@ -19,10 +19,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::SEPARATOR;
 use crate::block::{AssetRef, Block, BlockKind};
-use crate::chain::{Chain, Layer, LayerSend, Macro, MacroMode, MacroTarget, Module, Phase, PhaseTrim, Trigger};
+use crate::chain::{Chain, Layer, LayerSend, Module, Phase, PhaseTrim, Trigger};
 use crate::delay_times::Since;
+use crate::macros::{Macro, MacroSet, MacroTarget};
 use crate::notes::Notes;
 use crate::offline::{Analysis, Range};
+use crate::preset::Owner;
 
 /// Everything anyone can do to a chain. As JSON an action is
 /// `{"action": "bypass_block", "layer": "Main", "block": "rescue.gate", "bypass": true}`.
@@ -112,6 +114,17 @@ pub enum ChainAction {
     },
     /// Let go of the value set on a parameter: its default applies again.
     ResetBlockParameter { layer: String, block: String, parameter: String },
+    /// One of the words a block keeps: what band 3 of an EQ is called
+    /// (`name_3`), the instrument its regions are named for (`profile`:
+    /// `kick`, `lead-vocal`). `None`, or nothing in it: taken away, and the
+    /// effect says its own again.
+    SetBlockText {
+        layer: String,
+        block: String,
+        key: String,
+        #[serde(default)]
+        text: Option<String>,
+    },
     /// Load a state into a block (a hosted plug-in's own): the values set
     /// over the old one go.
     SetBlockState {
@@ -269,9 +282,24 @@ pub enum ChainAction {
         lane: String,
         block: String,
         param: String,
+        /// Whose, when it isn't this chain's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on: Option<Owner>,
     },
     /// Turn a macro: each target it sets follows.
     SetMacro { name: String, value: Normalized },
+    /// Put a macro in whole, with what it moves: in the place of the one of
+    /// that name, or as a new one at `at` (the end when not given). It
+    /// changes no parameter: only turning it does.
+    PutMacro {
+        knob: Macro,
+        #[serde(default)]
+        at: Option<u32>,
+    },
+    /// Move a macro to place `to` (0 is first).
+    MoveMacro { name: String, to: u32 },
+    /// Choose which macros the chain is offered beside its own.
+    SetMacroSet { set: MacroSet },
 }
 
 /// Why an action on a chain or a preset was refused.
@@ -496,11 +524,15 @@ impl Chain {
         self.macros.iter_mut().find(|m| m.name == name).ok_or_else(|| no_macro(name))
     }
 
-    /// Drop the macro targets on `layer` (and on `block` of it, if given).
+    /// Drop the macro targets on `layer` (and on `block` of it, if given). One
+    /// of a starting set goes with its last: it is offered again.
     pub(crate) fn drop_targets(&mut self, layer: &str, block: Option<&str>) {
-        for m in &mut self.macros {
-            m.targets.retain(|t| !(t.lane == layer && block.is_none_or(|b| t.block == b)));
-        }
+        self.macros.retain_mut(|m| {
+            let had = !m.targets.is_empty();
+            m.targets
+                .retain(|t| t.is_outside() || !(t.lane == layer && block.is_none_or(|b| t.block == b)));
+            !had || !m.targets.is_empty() || m.origin.is_empty()
+        });
     }
 
     /// Who feeds layer `name` (routes into it or sends to it), if anyone
@@ -591,11 +623,20 @@ impl Chain {
     }
 
     fn check_target(&self, target: &MacroTarget) -> Result<(), SignalError> {
-        let layer = self.layer(&target.lane).ok_or_else(|| no_layer(&target.lane))?;
-        layer.block(&target.block).ok_or_else(|| no_block(&target.lane, &target.block))?;
         check_name(&target.param)?;
         check_finite(f64::from(target.min))?;
-        check_finite(f64::from(target.max))
+        check_finite(f64::from(target.max))?;
+        if let Some(middle) = target.middle {
+            check_finite(middle.value)?;
+        }
+        // Another's block, or a fader: whether it's there is for who holds
+        // them all to say.
+        if target.is_outside() {
+            return Ok(());
+        }
+        let layer = self.layer(&target.lane).ok_or_else(|| no_layer(&target.lane))?;
+        layer.block(&target.block).ok_or_else(|| no_block(&target.lane, &target.block))?;
+        Ok(())
     }
 
     /// The chain after `action`, or why it's refused.
@@ -663,7 +704,11 @@ impl Chain {
                 let at = place(Some(*to), target.blocks.len())?;
                 target.blocks.insert(at, moving);
                 for m in &mut next.macros {
-                    for t in m.targets.iter_mut().filter(|t| t.lane == *layer && t.block == *block) {
+                    for t in m
+                        .targets
+                        .iter_mut()
+                        .filter(|t| !t.is_outside() && t.lane == *layer && t.block == *block)
+                    {
                         t.lane = into.to_string();
                     }
                 }
@@ -681,6 +726,7 @@ impl Chain {
                 target.state.clone_from(state);
                 target.algorithm = None;
                 target.params.clear();
+                target.texts.clear();
                 target.analysis = None;
                 target.asset = None;
                 target.fallback = None;
@@ -736,6 +782,18 @@ impl Chain {
                         block: block.clone(),
                         parameter: parameter.clone(),
                     });
+                }
+            }
+            ChainAction::SetBlockText { layer, block, key, text } => {
+                check_name(key)?;
+                let texts = &mut next.block_mut(layer, block)?.texts;
+                match text.as_deref().map(str::trim).filter(|text| !text.is_empty()) {
+                    Some(text) => {
+                        texts.insert(key.clone(), text.into());
+                    }
+                    None => {
+                        texts.remove(key);
+                    }
                 }
             }
             ChainAction::SetBlockState { layer, block, state } => {
@@ -982,8 +1040,7 @@ impl Chain {
                 }
                 next.macros.push(Macro {
                     name: name.clone(),
-                    targets: Vec::new(),
-                    value: Normalized::MIN,
+                    ..Macro::default()
                 });
             }
             ChainAction::RemoveMacro { name } => {
@@ -1000,20 +1057,23 @@ impl Chain {
             ChainAction::AssignMacro { name, target } => {
                 next.check_target(target)?;
                 let m = next.macro_mut(name)?;
-                if m.targets
-                    .iter()
-                    .any(|t| t.lane == target.lane && t.block == target.block && t.param == target.param)
-                {
+                if m.targets.iter().any(|t| t.moves_the_same(target)) {
                     return Err(SignalError::TargetExists { name: name.clone() });
                 }
                 m.targets.push(target.clone());
             }
-            ChainAction::UnassignMacro { name, lane, block, param } => {
+            ChainAction::UnassignMacro {
+                name,
+                lane,
+                block,
+                param,
+                on,
+            } => {
                 let m = next.macro_mut(name)?;
                 let at = m
                     .targets
                     .iter()
-                    .position(|t| t.lane == *lane && t.block == *block && t.param == *param)
+                    .position(|t| t.on == *on && t.lane == *lane && t.block == *block && t.param == *param)
                     .ok_or_else(|| SignalError::NoSuchTarget {
                         name: name.clone(),
                         lane: lane.clone(),
@@ -1022,18 +1082,37 @@ impl Chain {
                     })?;
                 m.targets.remove(at);
             }
-            ChainAction::SetMacro { name, value } => {
-                let m = next.macro_mut(name)?;
-                m.value = *value;
-                let sets: Vec<(String, String, String, f64)> = m
-                    .targets
-                    .iter()
-                    .filter(|t| t.mode == MacroMode::Set)
-                    .map(|t| (t.lane.clone(), t.block.clone(), t.param.clone(), f64::from(t.at(*value))))
-                    .collect();
-                for (lane, block, param, plain) in sets {
-                    next.block_mut(&lane, &block)?.params.insert(param, plain);
+            // What it moves outside this chain is for who holds both.
+            ChainAction::SetMacro { name, value } => next = self.turned(name, *value, |_| None)?.chain,
+            ChainAction::PutMacro { knob, at } => {
+                check_name(&knob.name)?;
+                for (n, target) in knob.targets.iter().enumerate() {
+                    next.check_target(target)?;
+                    if knob.targets[..n].iter().any(|other| other.moves_the_same(target)) {
+                        return Err(SignalError::TargetExists { name: knob.name.clone() });
+                    }
                 }
+                let there = next.macros.iter().position(|m| m.name == knob.name);
+                if let Some(there) = there {
+                    next.macros.remove(there);
+                }
+                let to = match at {
+                    Some(_) => place(*at, next.macros.len())?,
+                    None => there.unwrap_or(next.macros.len()),
+                };
+                next.macros.insert(to, knob.clone());
+            }
+            ChainAction::MoveMacro { name, to } => {
+                let from = next.macros.iter().position(|m| m.name == *name).ok_or_else(|| no_macro(name))?;
+                let knob = next.macros.remove(from);
+                let to = place(Some(*to), next.macros.len())?;
+                next.macros.insert(to, knob);
+            }
+            ChainAction::SetMacroSet { set } => {
+                if let Some(id) = &set.id {
+                    check_name(id)?;
+                }
+                next.macro_set.clone_from(set);
             }
         }
         // A delay always says how it is timed, whatever put it here or took
@@ -1068,7 +1147,7 @@ impl Chain {
             }
         }
         for m in &mut self.macros {
-            for t in &mut m.targets {
+            for t in m.targets.iter_mut().filter(|t| !t.is_outside()) {
                 rename(&mut t.lane);
             }
         }

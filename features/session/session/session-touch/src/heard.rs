@@ -14,18 +14,10 @@ pub struct Heard {
     pub hear: Callback<bool>,
 }
 
-/// The reference or the tracks, pressed to hear it. There once the reference
-/// is heard, and from then on: the two are compared by going back and forth.
+/// The reference or the tracks, pressed to hear it.
 #[component]
 pub fn Switch(heard: Heard) -> Element {
     let reference = (heard.by_reference)();
-    let mut offered = use_signal(|| reference);
-    if reference && !*offered.peek() {
-        offered.set(true);
-    }
-    if !offered() {
-        return rsx! {};
-    }
     rsx! {
         div { class: "st-heard", role: "radiogroup", aria_label: "What you hear", "data-touch-heard-by": if reference { "reference" } else { "tracks" },
             for (says, by) in [("Reference", true), ("Tracks", false)] {

@@ -121,6 +121,19 @@ pub fn set_asset(owner: Owner, layer: &str, block: &str, path: Option<String>) -
     )
 }
 
+/// What the block keeps in words under `key` (a band's name), or nothing.
+pub fn set_text(owner: Owner, layer: &str, block: &str, key: String, text: Option<String>) -> SignalEdit {
+    effects(
+        owner,
+        ChainAction::SetBlockText {
+            layer: layer.into(),
+            block: block.into(),
+            key,
+            text,
+        },
+    )
+}
+
 /// The block's state (an amp simulator's files, as JSON).
 pub fn set_state(owner: Owner, layer: &str, block: &str, state: Option<String>) -> SignalEdit {
     effects(
@@ -233,6 +246,7 @@ pub fn assign_macro(owner: Owner, name: &str, layer: &str, block: &str, paramete
         mode: MacroMode::Set,
         min: min as f32,
         max: max as f32,
+        ..MacroTarget::default()
     };
     effects(owner, ChainAction::AssignMacro { name: name.into(), target })
 }
@@ -299,7 +313,7 @@ pub fn load_preset(owner: Owner, level: PresetLevel, id: &str) -> SignalEdit {
 
 /// Block `now` made to sound as `then`, an earlier or another setting of
 /// the same effect (the other side of an A/B), as one step: its state, its
-/// values, its face, its file and its algorithm, how much of it is heard. `None` when it already does.
+/// values, its words, its face, its file and its algorithm, how much of it is heard. `None` when it already does.
 pub fn restore(owner: Owner, layer: &str, now: &Block, then: &Block) -> Option<SignalEdit> {
     let action = |action: ChainAction| EffectsAction { owner, action };
     let (layer, block) = (|| layer.to_owned(), || now.id.clone());
@@ -338,6 +352,17 @@ pub fn restore(owner: Owner, layer: &str, now: &Block, then: &Block) -> Option<S
             })
         }));
     }
+    let words = then.texts.iter().map(|(key, text)| (key, Some(text)));
+    let gone = now.texts.keys().filter(|key| !then.texts.contains_key(*key)).map(|key| (key, None));
+    let changed = words.chain(gone).filter(|(key, text)| now.texts.get(*key) != *text);
+    actions.extend(changed.map(|(key, text)| {
+        action(ChainAction::SetBlockText {
+            layer: layer(),
+            block: block(),
+            key: key.clone(),
+            text: text.cloned(),
+        })
+    }));
     if now.face != then.face {
         actions.push(action(ChainAction::SetBlockFace {
             layer: layer(),

@@ -112,7 +112,7 @@ pub(crate) fn draw_with_home(
 }
 
 /// A place as `session point` reads it.
-fn place(words: &str) -> Target {
+pub(crate) fn place(words: &str) -> Target {
     crate::window_pointer::element_target(words).unwrap_or_else(|| Target::parse(words).expect("a place"))
 }
 
@@ -141,7 +141,7 @@ fn release() -> PointerInput {
 
 /// One step of a pointing, as the window takes it in on a frame, the frame
 /// after drawn.
-fn step(window: &mut headless_window::Headless, screen: &Screen, input: PointerInput, at_ms: f64) -> Value {
+pub(crate) fn step(window: &mut headless_window::Headless, screen: &Screen, input: PointerInput, at_ms: f64) -> Value {
     let pointed = window.in_runtime(|| screen.from(Source::AgentPointer, || crate::control::point_in(screen, input)));
     window.settle(at_ms);
     pointed.unwrap_or_else(|why| panic!("the step was refused: {why}"))
@@ -864,6 +864,136 @@ fn track_and_ruler_menus_accept_pointer_edits_and_undo() {
     }
     window.settle(950.);
     assert_eq!(region().unwrap().name, "hook");
+}
+
+/// A copy of a track isn't a new one: its input is heard as the track's it's
+/// a copy of, the selection stays, and no name field takes the keys.
+#[test]
+fn a_track_duplicated_from_its_menu_is_only_a_copy() {
+    let (room, studio) = person();
+    // New tracks are heard as the settings say.
+    crate::settings::serve(&room.engine, &serde_json::json!({"recording": {"monitor": 1}})).unwrap();
+    let (mut window, screen) = draw_with_hub(studio.clone(), "Edit", Some(room.hub.clone()));
+    let picked = || studio.borrow().timeline().presence.tracks.clone();
+    let heard = |id| studio.borrow().project().mixer.strip(TrackId(id)).monitoring;
+    let right = PointerInput::Press {
+        at: place("tcp:1@name"),
+        held: Held::NONE,
+        button: Button::Right,
+        clicks: 1,
+    };
+    gesture(&mut window, &screen, vec![right, release()]);
+    let before = picked();
+    let duplicate = window
+        .middle("[data-track-command=command.duplicate_tracks]")
+        .expect("the track's menu is open");
+    click_pixel(&mut window, duplicate, 240.);
+    settle_layout(&mut window, 300.);
+    assert_eq!(studio.borrow().project().tracks.all().len(), 3, "copied");
+    assert_eq!(heard(3), mixer::Monitoring::Off);
+    assert_eq!(picked(), before);
+    assert!(window.find("[data-track-rename]").is_none());
+    // A new one is heard as set, selected, and its name ready to type.
+    window.in_runtime(|| screen.run_named("command.insert_track"));
+    settle_layout(&mut window, 400.);
+    assert_eq!(heard(4), mixer::Monitoring::Auto);
+    assert_eq!(picked(), [TrackId(4)]);
+    assert!(window.find("[data-track-rename=4]").is_some());
+}
+
+/// The track panel's empty space pressed twice makes a new track as the key
+/// does: selected, its name ready to type.
+#[test]
+fn a_double_press_under_the_last_track_makes_one_and_opens_its_name() {
+    let (_room, studio) = person();
+    let (mut window, screen) = drawn(studio.clone(), "Edit");
+    gesture(&mut window, &screen, vec![press("tcp-empty", 2)]);
+    settle_layout(&mut window, 200.);
+    assert_eq!(studio.borrow().project().tracks.all().len(), 3);
+    assert_eq!(studio.borrow().timeline().presence.tracks, [TrackId(3)]);
+    assert!(window.find("[data-track-rename=3]").is_some());
+}
+
+/// A right click on a clip opens its menu there, each row with its key:
+/// what it does is done where the click was, and the edit cursor stays.
+#[cfg(not(feature = "phone"))]
+#[test]
+fn a_right_click_on_a_clip_or_an_empty_lane_opens_a_menu_that_works_where_it_was() {
+    use item::{Item, ItemId};
+    let engine = engine();
+    let song = ProjectState::from_parts(
+        [Track::new(TrackId(1), "Drums"), Track::new(TrackId(2), "Bass")],
+        [Item::new(ItemId(10), TrackId(1), "audio", 1., 2.)],
+    );
+    engine.project.execute_all(song.building_actions()).unwrap();
+    let mut room = Room::new(engine, 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    super::common::run(&cody, timeline::TimelineAction::SetSnap { on: false }).unwrap();
+    super::common::run(&cody, timeline::TimelineAction::SetEditCursor { at: 1.25 }).unwrap();
+    let (mut window, screen) = drawn(cody.clone(), "Edit");
+    let right = |name: &str| PointerInput::Press {
+        at: place(name),
+        held: Held::NONE,
+        button: Button::Right,
+        clicks: 1,
+    };
+    let pick = |w: &mut headless_window::Headless, command: &str, time| {
+        let selector = format!("[data-clip-command={command}]");
+        let at = w.middle(&selector).unwrap_or_else(|| panic!("missing {selector}"));
+        click_pixel(w, at, time);
+    };
+    let clips = || {
+        let studio = cody.borrow();
+        let project = studio.project();
+        let mut clips: Vec<(u64, f64, bool)> = project.items.all().iter().map(|i| (i.track.0, i.position, i.muted)).collect();
+        clips.sort_by(|a, b| (a.0, a.1).partial_cmp(&(b.0, b.1)).unwrap());
+        clips
+    };
+
+    gesture(&mut window, &screen, vec![right("t=2,track=1"), release()]);
+    assert_eq!(cody.borrow().timeline().presence.items, [ItemId(10)], "selected by it");
+    let shown = window.tree();
+    let rows = shown.elements.iter().filter(|e| e.attr("data-clip-command").is_some());
+    let cut: Vec<_> = rows.filter(|e| e.shown != e.rect).collect();
+    assert!(cut.is_empty(), "whole, inside the arrangement: {cut:?}");
+    let key = |command| {
+        let mut keys = shown.elements.iter();
+        let key = keys.find(|e| e.attr("data-clip-key") == Some(command));
+        key.map(|e| e.text.clone()).unwrap_or_default()
+    };
+    assert_eq!(
+        (key("command.split_at_cursor").as_str(), key("command.duplicate_items").as_str()),
+        ("S", "Ctrl+D")
+    );
+    pick(&mut window, "command.split_at_cursor", 240.);
+    assert_eq!(clips(), [(1, 1., false), (1, 2., false)]);
+    assert!(window.find("[data-clip-menu=heading]").is_none(), "picked: shut");
+    assert_eq!(cody.borrow().timeline().presence.edit_cursor, 1.25);
+    super::common::run(&cody, project::HistoryAction::Undo).unwrap();
+    window.in_runtime(|| screen.redraw());
+    window.settle(300.);
+    assert_eq!(clips(), [(1, 1., false)], "one step");
+
+    gesture(&mut window, &screen, vec![right("t=2,track=1"), release()]);
+    let at = window.middle("[data-clip-colour=d66666]").expect("its colours");
+    click_pixel(&mut window, at, 440.);
+    assert_eq!(cody.borrow().project().items.get(ItemId(10)).unwrap().color, Some(0xd66666));
+    gesture(&mut window, &screen, vec![right("t=2,track=1"), release()]);
+    pick(&mut window, "command.mute_selected_items", 540.);
+    assert_eq!(clips(), [(1, 1., true)]);
+    gesture(&mut window, &screen, vec![right("t=2,track=1"), release()]);
+    pick(&mut window, "command.cut_items", 640.);
+    assert_eq!(clips(), []);
+
+    gesture(&mut window, &screen, vec![right("t=4,track=2"), release()]);
+    pick(&mut window, "command.paste_items", 740.);
+    // What isn't an edit of the song is run on the frames after.
+    window.in_runtime(|| (0..4).for_each(|_| screen.tick()));
+    assert_eq!(clips(), [(2, 4., true)], "on the lane clicked, where it was");
+    let presence = cody.borrow().timeline().presence.clone();
+    assert_eq!(presence.edit_cursor, 1.25);
+    assert_eq!(presence.items.len(), 1, "what was put down is selected");
 }
 
 #[test]

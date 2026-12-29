@@ -1,0 +1,5 @@
+// Harmonies, doubles, a choir.
+name "Backing vocal"
+profiles (backing-vocal)
+tracks (choir)
+macros (low-cut regions even punch thick drive de-ess duck peaks reverb echo motion width)

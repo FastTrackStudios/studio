@@ -10,6 +10,8 @@ use frame::embed::{Button, Modifiers, Pointer};
 /// Two presses this close in time and place are a double-click.
 const DOUBLE_MS: f64 = 320.0;
 const DOUBLE_PX: f64 = 5.0;
+/// A finger comes down less exactly.
+const DOUBLE_FINGER_PX: f64 = 26.0;
 
 /// What a hand did, for the panel around the face to hand on.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -74,6 +76,8 @@ pub struct Hand {
     last: Option<(f64, (f64, f64))>,
     /// The left button is down on the face.
     holds: bool,
+    /// It is a finger.
+    finger: bool,
     /// The control whose value is typed once the button comes up. Not
     /// before: the click gives the panel the keyboard as it ends, and would
     /// take it from a field already open.
@@ -87,6 +91,16 @@ pub struct Hand {
 }
 
 impl Hand {
+    /// It is a finger from now on.
+    pub fn by_finger(&mut self) {
+        self.finger = true;
+    }
+
+    /// A press owned by the surrounding page cannot also reset a knob.
+    pub(crate) fn forget_press(&mut self) {
+        self.last = None;
+    }
+
     /// A button went down.
     pub fn press(&mut self, panel: &mut PanelSurface, press: Press, t: f64) -> Heard {
         let (x, y) = press.at;
@@ -99,9 +113,10 @@ impl Hand {
         }
         self.types = None;
         self.picks = None;
+        let near = if self.finger { DOUBLE_FINGER_PX } else { DOUBLE_PX };
         let double = self
             .last
-            .is_some_and(|(at, (lx, ly))| t - at <= DOUBLE_MS && (x - lx).hypot(y - ly) <= DOUBLE_PX);
+            .is_some_and(|(at, (lx, ly))| t - at <= DOUBLE_MS && (x - lx).hypot(y - ly) <= near);
         self.last = (!double).then_some((t, press.at));
         let parameter = panel.parameter_at(x, y);
         let mut heard = Heard {

@@ -370,7 +370,10 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
                 next,
                 column,
                 flash(effect, false),
-                &state.params,
+                &Params {
+                    level: state.released_level(effect).min(state.params.level),
+                    ..state.params
+                },
                 &live.masters,
                 (beat(*at), RELEASED_BEATS),
                 0.0,

@@ -1,7 +1,54 @@
-//! Recover one damaged representation only when the other is readable.
+//! Recover a damaged history from readable text. Never replace unreadable text.
 use super::*;
 
+/// What the window can offer after a refused read. The error itself
+/// names the file, line and part that could not be understood.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadFailure {
+    Newer,
+    Damaged,
+    Drive,
+}
+
+impl SessionError {
+    pub fn read_failure(&self) -> Option<ReadFailure> {
+        use session_text::Problem;
+        match self {
+            Self::Text { error, .. } if matches!(error.problem, Problem::Newer { .. } | Problem::Version { .. }) => {
+                Some(ReadFailure::Newer)
+            }
+            Self::File { why, .. } if why.kind() == std::io::ErrorKind::InvalidData => Some(ReadFailure::Damaged),
+            Self::File { .. } | Self::History { .. } => Some(ReadFailure::Drive),
+            Self::Text { .. } | Self::Refused { .. } | Self::NotAHistory { .. } => Some(ReadFailure::Damaged),
+            Self::AlreadyASession { .. }
+            | Self::NoFolder
+            | Self::OldStudio { .. }
+            | Self::InAnotherSongsFolder { .. }
+            | Self::ShowName { .. } => None,
+        }
+    }
+}
+
 impl SessionHistory {
+    /// Whether a separate copy can be offered, without importing the
+    /// refused text or creating a new history. Called off the UI thread.
+    pub fn has_readable_history(path: &Path) -> bool {
+        Self::readable_history(path).is_some()
+    }
+
+    /// Read just the history for a separate copy. Never apply the refused text.
+    pub fn readable_history(path: &Path) -> Option<ProjectState> {
+        let history = own_file::of_path(path).0.join(HISTORY);
+        if !history.is_file() {
+            return None;
+        }
+        let all = Store::open(&history).ok()?.load().ok()?.all();
+        if all.is_empty() {
+            return None;
+        }
+        Some(LoroProject::restore(fresh_peer(), &all).ok()?.state())
+    }
+
     /// What this opening recovered, for the window to say once.
     pub fn take_recovery(&self) -> Option<String> {
         self.shared.inner.try_lock().ok()?.folder.as_mut()?.recovery.take()
@@ -45,10 +92,7 @@ impl SessionHistory {
         let (_, Some(disk)) = OnDisk::read(folder, &file)? else {
             return result;
         };
-        let text = disk.joined(folder, &ProjectState::default())?;
-        if session_text::from_text(&text).is_err() {
-            return result;
-        }
+        disk.check_text(folder, &file)?;
         disk::keep_aside([
             history,
             folder.join(format!("{HISTORY}-wal")),
@@ -71,81 +115,33 @@ impl Folder {
         self.recovery = Some(message);
     }
 
-    pub(super) fn read_song(&mut self, doc: &mut LoroProject, had_history: bool, has_updates: bool) -> Result<Opened, SessionError> {
+    pub(super) fn read_song(&mut self, doc: &mut LoroProject, had_history: bool) -> Result<Opened, SessionError> {
         let own = self.text_file();
-        let read = OnDisk::read(&self.path, &own);
-        let recover = has_updates
-            && !self
-                .store
-                .store()
-                .saved_by()
-                .map_err(history_error(&self.path.join(HISTORY)))?
-                .is_some_and(|version| newer(&version, VERSION));
-        let opened = (|| {
-            let (stamps, disk) = read?;
-            self.seen = stamps;
-            let Some(disk) = disk else {
-                if recover && stamps.song.is_some() {
-                    return self.recover_text(&own, None);
-                }
-                return Ok(if had_history { Opened::History } else { Opened::New });
-            };
-            self.show = disk.show_name().map(str::to_owned);
-            if let Some(beside) = self.saved_beside() {
-                // Taken in, what it says would undo all that was saved since.
-                self.show = OnDisk::read(&self.path, beside)?
-                    .1
-                    .and_then(|disk| disk.show_name().map(str::to_owned));
-                self.seen = Stamps::of(self);
-                self.is_not_the_file();
-                return Ok(Opened::History);
+        let (stamps, disk) = OnDisk::read(&self.path, &own)?;
+        self.seen = stamps;
+        let Some(disk) = disk else {
+            return Ok(if had_history { Opened::History } else { Opened::New });
+        };
+        self.show = disk.show_name().map(str::to_owned);
+        if let Some(beside) = self.saved_beside() {
+            // Taken in, what it says would undo all that was saved since.
+            disk.check_text(&self.path, &own)?;
+            let other = OnDisk::read(&self.path, beside)?.1;
+            if let Some(other) = &other {
+                other.check_text(&self.path, beside)?;
             }
-            // Check damage and import against the same saved text. Loading
-            // it again copies the entire song out of the history a second time.
-            let saved = disk::writes(self)?;
-            if recover && disk.truncated(&saved) {
-                return self.recover_text(&own, None);
-            }
-            let taken = disk::take_in(doc, self, &disk, &saved)?;
-            Ok(match (had_history, taken) {
-                (_, None) => Opened::History,
-                (true, Some(actions)) => Opened::HistoryAndText { actions },
-                (false, Some(_)) => Opened::Text,
-            })
-        })();
-        match opened {
-            Err(SessionError::Text { path, error })
-                if recover && path == shown(&own) && !matches!(error.problem, session_text::Problem::Version { .. }) =>
-            {
-                self.recover_text(&own, Some(&error))
-            }
-            // InvalidData also reports an unsafe show path. A malformed
-            // encoding is recoverable, a path violation remains a refusal.
-            Err(SessionError::File { path, why })
-                if recover
-                    && path == shown(&own)
-                    && why.kind() == std::io::ErrorKind::InvalidData
-                    && fs::read(&own).is_ok_and(|bytes| std::str::from_utf8(&bytes).is_err()) =>
-            {
-                self.recover_text(&own, None)
-            }
-            other => other,
+            self.show = other.and_then(|disk| disk.show_name().map(str::to_owned));
+            self.seen = Stamps::of(self);
+            self.is_not_the_file();
+            return Ok(Opened::History);
         }
-    }
-
-    /// Open the history in place of the song's text, which is kept beside
-    /// it. `refused`: what in the text didn't read, when it's that.
-    fn recover_text(&mut self, file: &Path, refused: Option<&session_text::TextError>) -> Result<Opened, SessionError> {
-        disk::keep_aside([file.to_path_buf()])?;
-        self.seen = Stamps::of(self);
-        let name = &self.name;
-        self.recovered(match refused {
-            Some(why) => format!(
-                "Recovered {name} from its history, because its file was refused at {why}. What you hear is not that file. It was kept beside the song, ending in .changed-outside."
-            ),
-            None => format!("Recovered {name} from history. The damaged song text was kept beside it."),
-        });
-        Ok(Opened::History)
+        let saved = disk::writes(self)?;
+        let taken = disk::take_in(doc, self, &disk, &saved)?;
+        Ok(match (had_history, taken) {
+            (_, None) => Opened::History,
+            (true, Some(actions)) => Opened::HistoryAndText { actions },
+            (false, Some(_)) => Opened::Text,
+        })
     }
 }
 

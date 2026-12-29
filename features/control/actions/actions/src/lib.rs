@@ -376,6 +376,7 @@ impl Action {
             Action::EffectsMove(action) => P::EffectsMove(action.clone()),
             Action::TrackMarks(action) => P::TrackMarks(action.clone()),
             Action::PointsOfInterest(action) => P::PointsOfInterest(action.clone()),
+            Action::Comments(action) => P::Comments(action.clone()),
             Action::MixVariants(action) => P::MixVariants(action.clone()),
             Action::CompHolds(action) => P::CompHolds(action.clone()),
             Action::SongKey(action) => P::SongKey(action.clone()),
@@ -449,6 +450,8 @@ impl Action {
             | Action::Reference(_)
             | Action::GainStaging(_)
             | Action::MixRead(_)
+            | Action::Review(_)
+            | Action::ReviewRead(_)
             | Action::Edit(_)
             | Action::EditRead(_)
             | Action::Arrange(_)
@@ -711,6 +714,10 @@ pub enum Refusal {
     TrackMarks(marker::TrackMarkError),
     #[error(transparent)]
     PointsOfInterest(marker::PointOfInterestError),
+    /// A comment's on the mix: no such comment, somebody else's words, no
+    /// such place.
+    #[error(transparent)]
+    Comments(comment::CommentError),
     #[error(transparent)]
     MixVariants(mix_variants::MixVariantError),
     #[error(transparent)]
@@ -815,6 +822,20 @@ pub enum Refusal {
     Action(ActionError),
 }
 
+impl Refusal {
+    /// Whether nothing went wrong: it was stopped part way, as asked.
+    #[must_use]
+    pub fn is_a_stop(&self) -> bool {
+        matches!(
+            self,
+            Refusal::Edit(editing::RequestError::Cancelled)
+                | Refusal::Arrange(item_editing::ArrangeError::Stopped)
+                | Refusal::Listen(render::ListenError::Cancelled)
+                | Refusal::GainStaging(gain_staging::Refused::Stopped)
+        )
+    }
+}
+
 impl From<project::ProjectError> for Refusal {
     fn from(why: project::ProjectError) -> Refusal {
         use project::ProjectError as E;
@@ -838,6 +859,7 @@ impl From<project::ProjectError> for Refusal {
             E::Show(why) => Refusal::Show(why),
             E::TrackMarks(why) => Refusal::TrackMarks(why),
             E::PointsOfInterest(why) => Refusal::PointsOfInterest(why),
+            E::Comments(why) => Refusal::Comments(why),
             E::MixVariants(why) => Refusal::MixVariants(why),
             E::CompHolds(why) => Refusal::CompHolds(why),
             E::SongKey(why) => Refusal::SongKey(why),
@@ -898,6 +920,7 @@ from_errors!(
     DmxOutput(dmx_out::OutputError),
     Palette(palette::PaletteError),
     Playback(playback::PlaybackError),
+    Comments(comment::CommentError),
     PatchImport(patch::PatchImportError),
     LightsRead(lights::LightsReadError),
     Hand(show::HandError),
@@ -1048,6 +1071,8 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "analysis",
         "track_marks",
         "points_of_interest",
+        "comments",
+        "review",
         "mix_variants",
         "comp_holds",
         "song_key",
@@ -1240,9 +1265,11 @@ actions! {
         ToggleMediaBay "toggle_media_bay" Changes,
         ToggleFxBay "toggle_fx_bay" Changes,
         ToggleEffectChain "toggle_effect_chain" Changes,
+        ToggleReview "toggle_review" Changes,
         ToggleTrackManager "toggle_track_manager" Changes,
         ToggleEnvelopeManager "toggle_envelope_manager" Changes,
         ToggleCleanUp "toggle_clean_up" Changes,
+        ToggleNoHitMarkers "toggle_no_hit_markers" Changes,
         ToggleRoutingMatrix "toggle_routing_matrix" Changes,
         OpenSettings "open_settings" Changes,
         OpenAudioSettings "open_audio_settings" Changes,
@@ -1630,6 +1657,7 @@ actions! {
         MarkKinds "mark_kinds" Changes,
         Detect "detect" Changes,
         AddSnappedEvent "add_snapped_event" Changes,
+        MoveMarker "move_marker" Changes,
         Apply "apply" Changes,
         Fix "fix" Changes,
         Plan "plan" Changes,
@@ -1698,6 +1726,7 @@ actions! {
         Scope "scope" Reads,
         WrittenNotes "written_notes" Reads,
         Judge "judge" Reads,
+        NoHit "no_hit" Reads,
         Preview "preview" Reads,
     }
     History("history", project::HistoryAction, project::HistoryAction) {
@@ -2155,6 +2184,13 @@ actions! {
         RemovePointsOfInterest "remove_points_of_interest" Destroys,
         RemoveDonePointsOfInterest "remove_done_points_of_interest" Destroys,
     }
+    // The comments on the mix, as the song keeps them; an agent uses `review`.
+    Comments("comments", comment::CommentAction, comment::CommentAction) {
+        AddComment "add_comment" Changes,
+        EditComment "edit_comment" Changes,
+        SetCommentDone "set_comment_done" Changes,
+        RemoveComment "remove_comment" Destroys,
+    }
     MixVariants("mix_variants", mix_variants::MixVariantAction, mix_variants::MixVariantAction) {
         CreateMixVariantGroup "create_mix_variant_group" Changes,
         AddMixVariant "add_mix_variant" Changes,
@@ -2295,6 +2331,7 @@ actions! {
         EditBlock "edit_block" Changes,
         SetBlockKey "set_block_key" Changes,
         SetBlockAsset "set_block_asset" Changes,
+        SetBlockText "set_block_text" Changes,
         SetBlockPhase "set_block_phase" Changes,
         SetBlockAnalysis "set_block_analysis" Changes,
         MarkAnalysisStale "mark_analysis_stale" Changes,
@@ -2328,6 +2365,9 @@ actions! {
         AssignMacro "assign_macro" Changes,
         UnassignMacro "unassign_macro" Changes,
         SetMacro "set_macro" Changes,
+        PutMacro "put_macro" Changes,
+        MoveMacro "move_macro" Changes,
+        SetMacroSet "set_macro_set" Changes,
     }
     EffectsMove("effects_move", effect_chains::EffectsMove, effect_chains::EffectsMove) {
         MoveBlockToChain "move_block_to_chain" Changes,
@@ -2678,6 +2718,18 @@ actions! {
     }
     MixRead("mix_read", mix_variants::MixReadAction, mix_variants::MixReadAction) {
         CompareMixes "compare_mixes" Reads,
+    }
+    // The comments on the mix as an agent leaves and reads them.
+    Review("review", comment::ReviewAction, comment::ReviewAction) {
+        Comment "comment" Changes,
+        Reply "reply" Changes,
+        MarkDone "mark_done" Changes,
+        Rewrite "rewrite" Changes,
+        TakeAway "take_away" Destroys,
+    }
+    ReviewRead("review_read", comment::ReviewQuery, comment::ReviewQuery) {
+        ListComments "list_comments" Reads,
+        WaitForComments "wait_for_comments" Reads,
     }
     Watch("watch", changes::WatchQuery, changes::WatchQuery) {
         ChangesSince "changes_since" Reads,

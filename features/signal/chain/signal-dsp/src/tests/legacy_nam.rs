@@ -65,6 +65,7 @@ fn render_seen(block: BlockSpec, look: bool) -> (Vec<f32>, Vec<(String, Vec<f64>
         }],
         macros: Vec::new(),
         bypass: false,
+        macro_set: Default::default(),
     };
     let host = MemoryHost::default().with("amp.nam", capture());
     let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];

@@ -85,8 +85,14 @@ lighting-item.workspace = true
 loading.workspace = true
 # The project's effects read as signal chains.
 effect-chains.workspace = true
+# What an equaliser's bands are called, where one is read.
+eq-regions.workspace = true
 # Whoever follows the document: the engine's change log, and batches.
 changes.workspace = true
+# The comments on the mix, as an agent works through them (src/parts/review.rs).
+comment.workspace = true
+mix-review.workspace = true
+song-place.workspace = true
 mix-snapshot.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 tokio-stream.workspace = true
