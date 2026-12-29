@@ -43,6 +43,12 @@ pub struct Ride {
     pub first: bool,
 }
 
+/// Whether an envelope of what `drag` holds is played times its own level (a
+/// fader's, a send's), not in its place (a pan's).
+pub(crate) fn times(drag: Drag) -> bool {
+    matches!(drag, Drag::Volume | Drag::Send(_))
+}
+
 pub(crate) fn riding(rides: &[Ride], id: StripId, drag: Drag) -> Option<f64> {
     rides
         .iter()
@@ -57,12 +63,28 @@ pub(crate) fn riding(rides: &[Ride], id: StripId, drag: Drag) -> Option<f64> {
 pub fn own(rides: &[Ride], id: StripId, drag: Drag, seen: f64) -> Option<f64> {
     match (riding(rides, id, drag), drag) {
         (None, _) => Some(seen),
-        (Some(envelope), Drag::Volume) => (envelope > 0.0).then(|| seen / envelope),
+        (Some(envelope), drag) if times(drag) => (envelope > 0.0).then(|| seen / envelope),
         (Some(_), _) => None,
     }
 }
 
-/// A level typed on a fader, as its strip's own that shows it.
+/// `project` with its sends at the levels `rides` play them to: what a list
+/// of them and the matrix show.
+#[must_use]
+pub fn sends_heard(project: &ProjectState, rides: &[Ride]) -> ProjectState {
+    let mut heard = project.clone();
+    for ride in rides {
+        let (_, Drag::Send(id)) = ride.on else { continue };
+        let gain = ride.value.clamp(0.0, routing::MAX_GAIN);
+        let set = routing::RoutingAction::SetSendLevel { id, gain };
+        if let Ok(routing) = heard.routing.apply(&heard.tracks, &set) {
+            heard.routing = routing;
+        }
+    }
+    heard
+}
+
+/// A level typed on a fader or picked for a send, as its own that shows it.
 #[must_use]
 pub fn typed(rides: &[Ride], edit: crate::Edit) -> crate::Edit {
     use mixer::MixerAction;
@@ -71,6 +93,11 @@ pub fn typed(rides: &[Ride], edit: crate::Edit) -> crate::Edit {
         crate::Edit::Project(ProjectAction::Mixer(MixerAction::SetVolume { id, gain })) => {
             let gain = own(rides, id, Drag::Volume, gain).unwrap_or(gain).min(mixer::MAX_GAIN);
             MixerAction::SetVolume { id, gain }.into()
+        }
+        crate::Edit::Project(ProjectAction::Routing(routing::RoutingAction::SetSendLevel { id, gain })) => {
+            let on = rides.iter().find(|ride| ride.on.1 == Drag::Send(id)).map(|ride| ride.on);
+            let own = on.and_then(|(strip, drag)| own(rides, strip, drag, gain));
+            crate::sends::set_level(id, own.unwrap_or(gain).min(routing::MAX_GAIN))
         }
         other => other,
     }
@@ -83,14 +110,26 @@ pub fn shown(rides: &[Ride], id: StripId, drag: Drag, own: f64) -> f64 {
         return ride.value;
     }
     match (riding(rides, id, drag), drag) {
-        (Some(envelope), Drag::Volume) => own * envelope,
+        (Some(envelope), drag) if times(drag) => own * envelope,
         (Some(envelope), _) => envelope,
         (None, _) => own,
     }
 }
 
+/// The controls that show `address`, each with its own level: the one on the
+/// faders `to` says ([`crate::faders`]), and for a send's level the send's,
+/// which its strip, its list and the matrix show.
+fn shown_on(project: &ProjectState, to: Option<track::TrackId>, address: &Address) -> Vec<((StripId, Drag), f64)> {
+    let beside = match address.holder {
+        Holder::Send(send) if address.parameter == strip::VOLUME.into() => project.routing.send(routing::SendId(send)),
+        _ => None,
+    };
+    let beside = beside.map(|send| ((send.from.into(), Drag::Send(send.id)), send.gain));
+    on_faders(project, to, address).into_iter().chain(beside).collect()
+}
+
 /// The control `address` is on the faders `to` says ([`crate::faders`]).
-fn shown_on(project: &ProjectState, to: Option<track::TrackId>, address: &Address) -> Option<((StripId, Drag), f64)> {
+fn on_faders(project: &ProjectState, to: Option<track::TrackId>, address: &Address) -> Option<((StripId, Drag), f64)> {
     let own = |(id, drag): (StripId, Drag)| {
         let level = match id {
             StripId::Track(track) => project.mixer.strip(track).gain,
@@ -143,18 +182,22 @@ impl Rides {
             .envelopes()
             .iter()
             .filter(|envelope| project.plays(envelope) && project.mode_for(&envelope.target) != Mode::TrimRead);
-        let lanes = moves.filter_map(|envelope| {
-            let (on, level) = shown_on(project, to, &envelope.target)?;
+        let lanes = moves.flat_map(|envelope| {
+            let on = shown_on(project, to, &envelope.target);
+            if on.is_empty() {
+                return Vec::new();
+            }
             let mut points = automation::flatten_in_seconds(envelope, &project.automation_items, &project.tempo);
             for point in &mut points {
                 point.value = envelope.scaling.to_curve(point.value);
             }
-            Some(Lane {
+            let lane = |(on, level)| Lane {
                 on,
-                points,
+                points: points.clone(),
                 scaling: envelope.scaling,
                 level,
-            })
+            };
+            on.into_iter().map(lane).collect()
         });
         Rides(lanes.collect())
     }
@@ -168,11 +211,7 @@ impl Rides {
                 let envelope = lane.scaling.gain(curve::value_at(&lane.points, seconds)?);
                 Some(Ride {
                     on: lane.on,
-                    value: if lane.on.1 == Drag::Volume {
-                        envelope * lane.level
-                    } else {
-                        envelope
-                    },
+                    value: if times(lane.on.1) { envelope * lane.level } else { envelope },
                     envelope,
                     first: false,
                 })
@@ -188,17 +227,16 @@ impl Rides {
 pub fn held(mut rides: Vec<Ride>, project: &ProjectState, to: Option<track::TrackId>, under_way: &[UnderWay]) -> Vec<Ride> {
     for one in under_way {
         let Some(value) = one.held else { continue };
-        let Some((on, level)) = shown_on(project, to, &one.address) else {
-            continue;
-        };
         let first = !project.automation.on(&one.address).is_some_and(|envelope| project.plays(envelope));
-        rides.retain(|ride| ride.on != on);
-        rides.push(Ride {
-            on,
-            value: if first || on.1 != Drag::Volume { value } else { value * level },
-            envelope: value,
-            first,
-        });
+        for (on, level) in shown_on(project, to, &one.address) {
+            rides.retain(|ride| ride.on != on);
+            rides.push(Ride {
+                on,
+                value: if first || !times(on.1) { value } else { value * level },
+                envelope: value,
+                first,
+            });
+        }
     }
     rides
 }
@@ -263,7 +301,7 @@ mod tests {
     }
 
     /// With the sends to the reverb on the faders, a send's envelope moves
-    /// them and the track's own doesn't.
+    /// them and the track's own doesn't; the send on the strip moves always.
     #[test]
     fn a_send_on_a_fader_is_where_its_envelope_plays_it() {
         let verb = TrackId(2);
@@ -293,8 +331,15 @@ mod tests {
             envelope: 0.5,
             first: false,
         };
-        assert_eq!(at, [half]);
-        assert_eq!(Rides::of(&song).at(2.0).len(), 1, "the track's own");
+        // Its strip has it too, whatever the faders are.
+        let its_own = Ride {
+            on: (KICK.into(), Drag::Send(routing::SendId(9))),
+            ..half
+        };
+        assert_eq!(at, [half, its_own]);
+        let own = Rides::of(&song).at(2.0);
+        assert_eq!(own.len(), 2, "the track's own, and the send's on its strip");
+        assert!(own.contains(&its_own), "{own:?}");
     }
 
     #[test]

@@ -249,10 +249,9 @@ pub fn press(control: Control, strip: &Strip) -> Press {
         Control::Routing => Press::Nothing,
         Control::Fx => Press::Open(Menu::Fx),
         Control::Sends => Press::Open(Menu::Sends),
-        // One an envelope plays is set in the list, where the envelope is.
         Control::SendLevel => match &strip.send {
-            Some(send) if !send.rides => Press::Hold(Drag::Send(send.id)),
-            _ => Press::Open(Menu::Sends),
+            Some(send) => Press::Hold(Drag::Send(send.id)),
+            None => Press::Open(Menu::Sends),
         },
         Control::Input if strip.is_track() => Press::Open(Menu::Input),
         Control::Input => Press::Nothing,
