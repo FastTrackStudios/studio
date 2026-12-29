@@ -341,7 +341,8 @@ const fn unit(name: &'static str, index: usize, file: &'static str, curve: fn(f6
 /// The saturation contract's profiles, in its order, each its transfer
 /// curve: the tubes' soft asymmetric knee, tape's gentle one, the
 /// transformer's slight one, the transistor's and the clip's hard ones,
-/// the fuzz's square, the crusher's steps, the Bluebox's octave fold.
+/// the fuzz's square, the crusher's steps, the Bluebox's octave fold, and
+/// the parallel Deluxe's crushed sound beside the dry one.
 pub const SATURATIONS: &[Unit] = &[
     unit("Triode", 0, "110-sat-triode", |x| soft(x + 0.15 * x * x, 2.2), &[]),
     unit("Pentode", 1, "111-sat-pentode", |x| soft(x + 0.25 * x * x, 3.2), &[]),
@@ -381,6 +382,13 @@ pub const SATURATIONS: &[Unit] = &[
         15,
         "125-sat-bluebox-alt-high",
         |x| -(std::f64::consts::PI * x).cos() * 0.7 + 0.3 * x,
+        &[],
+    ),
+    unit(
+        "Deluxe Parallel",
+        16,
+        "136-sat-deluxe-parallel",
+        |x| 0.45 * x + 0.55 * soft(x + 0.1 * x * x, 6.0),
         &[],
     ),
 ];
@@ -504,7 +512,7 @@ mod tests {
             assert!(face.params.iter().any(|p| p.addr.0.ends_with("/on")), "{}", face.file);
         }
         let entries = manifest();
-        assert_eq!(entries["saturation"].as_array().map(Vec::len), Some(16));
+        assert_eq!(entries["saturation"].as_array().map(Vec::len), Some(17));
         assert_eq!(entries["drum-trigger"][2]["match"][0], "2");
     }
 
