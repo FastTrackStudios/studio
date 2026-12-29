@@ -10,6 +10,9 @@ description = "Session under a thumb, on a phone and a tablet: Play (the section
 kind = "ui"
 
 [dependencies]
+comment.workspace = true
+review-view.workspace = true
+web-time.workspace = true
 dioxus.workspace = true
 # What the pages draw, and the edits they ask for.
 project.workspace = true
@@ -31,8 +34,10 @@ media.workspace = true
 audio-item.workspace = true
 timeline-lanes.workspace = true
 transport.workspace = true
-# A strip's effects and their controls.
+# A strip's effects and their controls, and what they come to as macros.
 effect-chains.workspace = true
+macro-page.workspace = true
+macro-sets.workspace = true
 signal.workspace = true
 parameters.workspace = true
 

@@ -719,6 +719,24 @@ fn a_lanes_drag_let_go_over_the_ruler_is_dropped() {
     );
 }
 
+#[test]
+fn a_click_on_a_comments_pin_in_the_ruler_goes_exactly_there() {
+    let scene = scene();
+    let by = comment::Writer::person(1, "Ada");
+    let said = comment::Comment::new(by, 5, comment::Moment::at(3.0), "a little louder");
+    scene.borrow_mut().project.comments = comment::Comments::from_parts([said]);
+    let mut ruler = Ruler::new(scene);
+    let mut clicked = |x: f64| {
+        let (at, held) = (Point { x, y: -110.0 }, tool::Held::default());
+        ruler.input(&geometry(), &press(at, held));
+        ruler.input(&geometry(), &Input::Release { at, held })
+    };
+    let to = |x: f64| Out::Commit(acts(crate::gesture::seek(x, PPS)));
+    let pin = 3.0 * PPS;
+    assert_eq!(clicked(pin + 5.0), to(pin));
+    assert_eq!(clicked(pin + 9.0), to(pin + 9.0), "beside it, where it is");
+}
+
 struct RulerRig(Ruler);
 
 impl tool_conformance::Rig for RulerRig {
@@ -1508,7 +1526,7 @@ fn a_double_click_under_the_last_track_adds_one_and_a_single_press_there_does_no
     );
     assert_eq!(
         panel.input(&panel_geometry(), &press_n(Point { x: -100.0, y: 300.0 }, none, 2)),
-        Out::Commit(vec![Act::Edit(crate::gesture::add_track(&scene.borrow().project))])
+        Out::Commit(vec![Act::NewTrack(crate::gesture::add_track(&scene.borrow().project))])
     );
 }
 

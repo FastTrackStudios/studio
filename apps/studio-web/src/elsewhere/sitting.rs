@@ -684,12 +684,25 @@ impl Sitting {
         }
     }
 
+    /// Who a comment is by here: the person whose account this browser is
+    /// on, the same on each of their devices, or the browser itself; none
+    /// before it's known at all.
+    fn writer(&self) -> Option<comment::Writer> {
+        if let Some((account, name)) = self.here.signed().me {
+            let person = account::person_of(&account);
+            return Some(comment::Writer::person(person.0, &name.unwrap_or_else(|| self.here.name())));
+        }
+        let number = self.here.number()?;
+        Some(comment::Writer::signed_out(&number.to_string(), &self.here.name()))
+    }
+
     /// The signals set to how things are.
     fn tell(&self) {
         let now = self.now.borrow();
         let signing_in = now.signing_in.is_some_and(|since| crate::show::now_ms() - since < GOES_MS);
         let next = Known {
             account: self.account.as_ref().map(|_| shown(self.here.signed(), signing_in)),
+            me: self.writer(),
             computers: self.here.known(),
             pairing: now.pairing.clone(),
             problem: now.problem.clone(),

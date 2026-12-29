@@ -57,6 +57,8 @@ pub enum Act {
     RowsTo(f32),
     /// An envelope lane as the drag on it would leave it, drawn live.
     Draft(Box<crate::envelope::Draft>),
+    /// A new track made in the panel: the window's, which selects it.
+    NewTrack(crate::gesture::NewTrack),
     /// Start typing this track's name (the view's own, never sent).
     Rename(TrackId),
     /// Start typing on a band under the ruler (a tempo, a meter, a key, a
@@ -1143,10 +1145,25 @@ fn clicked(scene: &Scene, guid: Option<&str>, add: bool) -> Edit {
     crate::gesture::select_item(item, add && item.is_some())
 }
 
+/// Where a click at `x` on the ruler goes: the comment on the mix whose pin
+/// is under it, else where it is.
+fn pin_under(scene: &Scene, x: f64) -> f64 {
+    /// As near a pin's middle as this is on it, px.
+    const ON: f64 = 6.0;
+    let pins = scene
+        .project
+        .comments
+        .threads()
+        .map(|thread| thread.comment.at.seconds * scene.pixels_per_second);
+    let near = pins.filter(|pin| (pin - x).abs() <= ON);
+    near.min_by(|a, b| (a - x).abs().total_cmp(&(b - x).abs())).unwrap_or(x)
+}
+
 /// The ruler's id.
 pub const RULER: &str = "fts.ruler";
 
-/// The ruler: a click seeks there (REAPER's `MM_CTX_RULER_CLK` default),
+/// The ruler: a click seeks there (REAPER's `MM_CTX_RULER_CLK` default), or
+/// exactly to the comment whose pin it's on,
 /// a drag across it marks the loop range and selects that time with it,
 /// snapped to the beats when snapping's on (Logic's bar ruler,
 /// [`crate::gesture::loop_drag`]): shown as it's dragged, and never a seek.
@@ -1210,7 +1227,8 @@ impl Tool for Ruler {
                 // A drag selects that time; a click (no drag) seeks.
                 let mut edits: Vec<Edit> = self.selects(at.x);
                 if edits.is_empty() {
-                    edits = crate::gesture::seek(at.x, self.scene.borrow().pixels_per_second);
+                    let scene = self.scene.borrow();
+                    edits = crate::gesture::seek(pin_under(&scene, at.x), scene.pixels_per_second);
                 }
                 self.from = None;
                 if edits.is_empty() { Out::Nothing } else { Out::Commit(acts(edits)) }
@@ -2425,7 +2443,7 @@ impl Panel {
         let under = geometry.at(at);
         if under.iter().any(|anchor| anchor.kind == "tcp-empty") {
             return if clicks >= 2 {
-                Out::Commit(vec![Act::Edit(crate::gesture::add_track(&self.scene.borrow().project))])
+                Out::Commit(vec![Act::NewTrack(crate::gesture::add_track(&self.scene.borrow().project))])
             } else {
                 Out::Nothing
             };

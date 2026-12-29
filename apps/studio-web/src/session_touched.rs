@@ -494,7 +494,26 @@ pub fn TouchedSession(
         live,
         now_ms,
     });
+    let guest = use_hook(|| {
+        const KEY: &str = "session-review-writer";
+        let id = crate::browser::stored(KEY).unwrap_or_else(|| {
+            let id = web_time::SystemTime::now()
+                .duration_since(web_time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+                .to_string();
+            crate::browser::store(KEY, &id);
+            id
+        });
+        comment::Writer::signed_out(&id, "Browser")
+    });
+    let me = use_memo(move || line.and_then(|(known, _)| known.read().me.clone()).unwrap_or_else(|| guest.clone()));
+    let shapes = session_touch::review::use_shapes(
+        there.as_ref().map(|there| there.shapes.clone() as media::PeakStoreRef),
+        known_shapes.into(),
+    );
     let mut pages = slots(&read, width);
+    pages.review = Some(rsx! { session_touch::review::ReviewHere { width, me, shapes } });
     pages.arrange = Some(rsx! { timeline_view::PhoneLook { SongPanel { timeline, execute, tracks: false } } });
     pages.tracks = Some(rsx! { SongPanel { timeline, execute, tracks: true } });
     let extra = match line {

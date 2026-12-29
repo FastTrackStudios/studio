@@ -17,6 +17,8 @@ fake = ["architect/fake"]
 track.workspace = true
 item.workspace = true
 comping.workspace = true
+# Comments on the mix (`comments.*`).
+comment.workspace = true
 tempo-map.workspace = true
 time.workspace = true
 timebase.workspace = true

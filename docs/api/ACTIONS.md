@@ -135,9 +135,11 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_media_bay` | The Project Media Bay: every media file the session uses (REAPER's Project Bay, media tab). | changes |  | 1.0 |
 | `toggle_fx_bay` | The FX Bay: every effect in the project (REAPER's Project Bay, FX tab). | changes |  | 1.0 |
 | `toggle_effect_chain` | The picked track's whole effect chain: its layers, macros and modules. | changes |  | 1.0 |
+| `toggle_review` | What everyone says about the mix, each at its moment in the song. | changes |  | 1.26 |
 | `toggle_track_manager` | The Track Manager: every track as a row of a table (REAPER's). | changes |  | 1.0 |
 | `toggle_envelope_manager` | The envelope manager: everything the song can automate, by track, send and effect (REAPER's). | changes |  | 1.25 |
 | `toggle_clean_up` | Clean Up: silence, breaths, timing and levels of the selected parts (E). | changes |  | 1.0 |
+| `toggle_no_hit_markers` | The drum markers with no hit under them, listed: each put on its hit, taken out or kept. | changes |  | 1.0 |
 | `toggle_routing_matrix` | The routing matrix: every track against where its sound goes (REAPER's). | changes |  | 1.0 |
 | `open_settings` | Settings, on the page it last showed (⌘,; REAPER's Preferences, 40016). | changes |  | 1.0 |
 | `open_audio_settings` | Settings on its Audio page (⌘⇧,; REAPER's audio device settings). | changes |  | 1.0 |
@@ -588,6 +590,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `mark_kinds` | Mark every track of the group with its kind in the kit, by the template's naming (`kit_kind_of`): one `set_track_kind` each, one undo step. | changes | `group` | 1.0 |
 | `detect` | Find every event once, as one id across the group's tracks. | changes | `all_takes`?, `classes`?, `group`, `settings`?, `span`? | 1.0 |
 | `add_snapped_event` | Place an event by hand where `at` is recorded (or, `now`, where it plays), snapped to the attack on its first source unless not. | changes | `at`, `class`, `group`, `note`?, `now`?, `snap`? | 1.0 |
+| `move_marker` | Move an event's marker and nothing of what's heard: to the attack near where it's put on its first source, unless not. | changes | `group`, `id`, `snap`?, `to` | 1.0 |
 | `apply` | Write a whole edit in one step, solved at once. | changes | `decisions`?, `group`, `list`? | 1.0 |
 | `fix` | Corrections by bar and beat, as one apply. | changes | `fixes`, `group` | 1.0 |
 | `plan` | Plan where every event goes (and, `apply`, apply it). | changes | `apply`?, `group`, `settings`?, `where`? | 1.0 |
@@ -665,6 +668,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `scope` | What an edit would act on (old `EDIT_SCOPE`). | reads | `scope` | 1.0 |
 | `written_notes` | The part as written (the song's drum MIDI): each note of a class, through the group's note map, or of a note number; its time, bar, beat and velocity, a page at a time (old `DRUMS_REFERENCE`). | reads | `group`, `page`?, `span`?, `written` | 1.0 |
 | `judge` | How the edit stands: how far every event plays from its line, and the places worth a listen, worst first. | reads | `group`, `kinds`?, `limit`?, `settings`?, `where`? | 1.0 |
+| `no_hit` | The markers with no hit under them: where none of its class's mics hears a stroke begin. | reads | `group`, `limit`?, `span`? | 1.0 |
 | `preview` | What a request would come to, with nothing changed: every event's move, the timing before and after, the places to listen to after. | reads | `items`?, `limit`?, `moves`?, `request` | 1.0 |
 
 ## history
@@ -1207,6 +1211,15 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `remove_points_of_interest` | Take points off the list (old `POI_REMOVE` with `ids`). | destroys | `ids` | 1.0 |
 | `remove_done_points_of_interest` | Take every done point off the list (old `POI_REMOVE` with `done`). | destroys |  | 1.0 |
 
+## comments
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_comment` | Say something about a place in the song, or answer someone (`to`). | changes | `comment` | 1.26 |
+| `edit_comment` | Change the words of a comment or reply of one's own. | changes | `by`, `id`, `text` | 1.26 |
+| `set_comment_done` | Tick a comment off, or open it again. | changes | `by`, `done`, `id` | 1.26 |
+| `remove_comment` | Remove one's own comment or reply. | destroys | `by`, `id` | 1.26 |
+
 ## mix_variants
 
 | action | does | effect | takes | since |
@@ -1421,8 +1434,11 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `remove_macro` | Take a macro away; what it moved stays where it is. | destroys | `name`, `owner` | 1.0 |
 | `rename_macro` | Rename a macro. | changes | `name`, `owner`, `to` | 1.0 |
 | `assign_macro` | Let a macro move a block's parameter. | changes | `name`, `owner`, `target` | 1.0 |
-| `unassign_macro` | Stop a macro moving a parameter. | changes | `block`, `lane`, `name`, `owner`, `param` | 1.0 |
+| `unassign_macro` | Stop a macro moving a parameter. | changes | `block`, `lane`, `name`, `on`?, `owner`, `param` | 1.0 |
 | `set_macro` | Turn a macro: each target it sets follows. | changes | `name`, `owner`, `value` | 1.0 |
+| `put_macro` | Put a macro in whole, with what it moves: in the place of the one of that name, or as a new one at `at` (the end when not given). | changes | `at`?, `knob`, `owner` | 1.26 |
+| `move_macro` | Move a macro to place `to` (0 is first). | changes | `name`, `owner`, `to` | 1.26 |
+| `set_macro_set` | Choose which macros the chain is offered beside its own. | changes | `owner`, `set` | 1.26 |
 
 ## effects_move
 
@@ -1889,6 +1905,23 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `compare_mixes` | What differs from `a` to `b` (the mix as it stands unless given), in the categories both keep, narrowed by `only`. | reads | `a`, `b`?, `only`? | 1.0 |
+
+## review
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `comment` | Leave a comment on the mix at a place, or through a range (`until`), about one `track` or about the whole mix. | changes | `at`, `name`?, `text`, `track`?, `until`? | 1.26 |
+| `reply` | Answer a comment: say what you changed. | changes | `done`?, `name`?, `text`, `to` | 1.26 |
+| `mark_done` | Tick a comment off, or with `done: false` open it again. | changes | `done`?, `id`, `name`? | 1.26 |
+| `rewrite` | Change the words of a comment or reply of your own. | changes | `id`, `name`?, `text` | 1.26 |
+| `take_away` | Take a comment or reply of your own away. | destroys | `id`, `name`? | 1.26 |
+
+## review_read
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `list_comments` | The comments on the mix still open, in song order. | reads | `brief`?, `done`? | 1.26 |
+| `wait_for_comments` | Wait until somebody else says something new about the mix: a comment, a reply, changed words, one opened again. | reads | `name`?, `next`?, `within`? | 1.26 |
 
 ## watch
 

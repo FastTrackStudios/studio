@@ -283,11 +283,16 @@ enum Handle {
     Flag,
     Foot,
     Marker,
+    /// The marker alone, onto the hit near where it's let go.
+    ToAHit,
     Marquee,
 }
 
+pub type Marker = (EditGroupId, EventId);
+
 #[derive(Clone, Debug)]
 pub struct Drag {
+    event: Option<EventId>,
     start: Point,
     seconds: f64,
     group: EditGroupId,
@@ -362,6 +367,7 @@ pub fn press(
             start: at,
             seconds,
             group: first.group,
+            event: None,
             handle: Handle::Marquee,
             hit: seconds,
             snap,
@@ -399,6 +405,7 @@ pub fn press(
         start: at,
         seconds,
         group: mark.group,
+        event: Some(mark.id.clone()),
         handle,
         hit: mark.at,
         snap,
@@ -406,11 +413,25 @@ pub fn press(
 }
 
 impl Drag {
+    /// Of a marker with no hit under it (at one of `lone`, where they play)
+    /// only the marker moves: there's nothing heard that is its.
+    #[must_use]
+    pub fn alone_at(mut self, lone: &[Marker]) -> Drag {
+        if self.handle == Handle::Flag
+            && lone
+                .iter()
+                .any(|(group, id)| *group == self.group && self.event.as_ref() == Some(id))
+        {
+            self.handle = Handle::ToAHit;
+        }
+        self
+    }
+
     pub fn target(&self, geometry: &Geometry, at: Point) -> Option<f64> {
         let to = self.hit + geometry.to_unit(Along::X, "seconds", at.x)? - self.seconds;
         Some(match self.handle {
             Handle::Flag | Handle::Foot => self.snap.place(self.hit, to),
-            Handle::Marker | Handle::Marquee => to.max(0.),
+            Handle::Marker | Handle::ToAHit | Handle::Marquee => to.max(0.),
         })
     }
 
@@ -466,6 +487,12 @@ impl Drag {
                 ids.into_iter()
                     .map(|event| EngineAsk::Editing(EditingAction::MoveEvent { id: group, event, to })),
             ),
+            Handle::ToAHit => asks.push(EngineAsk::Edit(EditRequest::MoveMarker {
+                group,
+                id: self.event.clone()?,
+                to,
+                snap: true,
+            })),
             Handle::Flag | Handle::Foot => {
                 asks.push(EngineAsk::Edit(EditRequest::SetUpLanes { group, reset: false }));
                 if self.handle == Handle::Flag {
@@ -569,6 +596,26 @@ mod gestures {
                 EngineAsk::Editing(EditingAction::MoveEvent { .. })
             ]
         ));
+        // One with no hit under it takes nothing heard with it, and lands
+        // on the hit near where it's let go.
+        let mut one = Selection::default();
+        let start = drag(get(100., 3., plain, &mut one));
+        one.ids.push(EventId::new("b"));
+        assert!(matches!(
+            start
+                .clone()
+                .alone_at(&[(EditGroupId(2), EventId::new("a")), (group, EventId::new("b"))])
+                .handle,
+            Handle::Flag
+        ));
+        let alone = start.alone_at(&[(group, EventId::new("a"))]);
+        let Some(Edit::Engine(asks)) = alone.release(&marks, &geometry, point(125., 3.), &mut one) else {
+            panic!("expected engine edit")
+        };
+        assert!(
+            matches!(asks.as_slice(),[EngineAsk::Edit(EditRequest::MoveMarker{id,to:Shift::By{ms:250.},snap:true,..})] if id.0=="a"),
+            "{asks:?}"
+        );
         assert!(
             matches!(get(100.,3.,Held{shift:true,..plain},&mut selected),Press::Edit(Edit::Engine(a)) if matches!(a.as_slice(),[EngineAsk::Editing(EditingAction::MarkEvents{..})]))
         );

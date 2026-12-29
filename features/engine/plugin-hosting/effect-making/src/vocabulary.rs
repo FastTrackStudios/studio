@@ -108,7 +108,8 @@ impl Vocabulary<'_> {
                 }
             }
             ChainAction::AssignMacro { target, .. } => {
-                if let Some(block) = there(&target.lane, &target.block) {
+                // (Its switch is one of every effect.)
+                if let Some(block) = there(&target.lane, &target.block).filter(|_| target.param != signal::BYPASS) {
                     self.parameter(block, &target.param, "")?;
                 }
             }
@@ -161,7 +162,7 @@ impl Vocabulary<'_> {
                         .flat_map(|knob| &knob.targets)
                         .any(|old| (&old.lane, &old.block, &old.param) == (&target.lane, &target.block, &target.param))
                 });
-            if !kept {
+            if !kept && target.param != signal::BYPASS {
                 self.parameter(block, &target.param, inside)?;
             }
         }

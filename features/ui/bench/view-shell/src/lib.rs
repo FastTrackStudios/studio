@@ -902,8 +902,8 @@ fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
     let published = bench.geometry.clone();
     let (barred, adding) = (bench.host.window_bar, bench.clone());
     let add_track = use_callback(move |()| {
-        let edit = timeline_view_model::gesture::add_track(&adding.project.peek());
-        let _ = adding.run(edit);
+        let new = timeline_view_model::gesture::add_track(&adding.project.peek());
+        let _ = adding.run(new.edit);
     });
     rsx! {
         div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",

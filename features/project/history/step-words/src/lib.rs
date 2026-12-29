@@ -175,6 +175,7 @@ fn tracks(before: &Tracks, after: &Tracks) -> Vec<Change> {
 fn rest(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
     envelopes(before, after, changes);
     comps(before, after, changes);
+    comments(before, after, changes);
     snapshots(before, after, changes);
     let mut song = |changed: bool, kind, what: &str| {
         if changed {
@@ -195,6 +196,31 @@ fn rest(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) 
     // by what's in it, once nothing else was found.
     if changes.is_empty() && !after.same_as(before) && after != before {
         changes.push(Change::song(ChangeKind::Song, "song settings changed"));
+    }
+}
+
+/// What a person said about the mix, or took back. (An agent's comments are
+/// no step.)
+fn comments(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
+    let mut say = |what: &str| changes.push(Change::song(ChangeKind::Song, what));
+    for comment in after.comments.all().iter().filter(|comment| !comment.by.agent) {
+        match before.comments.get(&comment.id) {
+            None if comment.is_reply() => say("comment answered"),
+            None => say("comment added"),
+            Some(was) if was.text != comment.text => say("comment changed"),
+            Some(_) => {}
+        }
+    }
+    let gone = |comment: &&comment::Comment| !comment.by.agent && after.comments.get(&comment.id).is_none();
+    if before.comments.all().iter().any(|comment| gone(&comment)) {
+        say("comment removed");
+    }
+    for thread in after.comments.threads() {
+        match before.comments.get(&thread.comment.id) {
+            Some(was) if !was.done && thread.comment.done => say("comment done"),
+            Some(was) if was.done && !thread.comment.done => say("comment opened again"),
+            _ => {}
+        }
     }
 }
 

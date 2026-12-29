@@ -222,6 +222,7 @@ fn an_unknown_parameter_is_refused_naming_the_ones_there_are() {
             mode: MacroMode::Set,
             min: 0.0,
             max: 1.0,
+            ..Default::default()
         },
     };
     assert_eq!(check(&chains, knob("decay")), Ok(()));
@@ -406,8 +407,9 @@ fn a_macros_target_is_asked_again_when_another_block_is_in_its_place() {
                 mode: MacroMode::Set,
                 min: 0.0,
                 max: 1.0,
+                ..Default::default()
             }],
-            value: parameters::Normalized::MIN,
+            ..Default::default()
         });
         chain
     };

@@ -1162,7 +1162,8 @@ const VENUE_STEPS: usize = 256;
 
 impl VenueSteps {
     /// A document step taken (`action`, run): an undo or redo of the
-    /// document's moves its step across, anything else is new.
+    /// document's moves its step across, anything else is new but what's no
+    /// step of anybody's undo.
     pub(crate) fn project(&mut self, action: &actions::Action) {
         use project::HistoryAction;
         match action {
@@ -1178,6 +1179,7 @@ impl VenueSteps {
                 }
                 self.push(Step::Project);
             }
+            _ if action.project().is_some_and(|action| action.undo() == project::Undo::Unstepped) => {}
             _ => {
                 self.redo.clear();
                 self.push(Step::Project);

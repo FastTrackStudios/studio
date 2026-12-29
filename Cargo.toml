@@ -117,6 +117,7 @@ home-machine = { path = "features/session/remote/home-machine" }
 ignition-desk = { path = "features/lighting/ignition/ignition-desk" }
 ignition-pages = { path = "features/lighting/ignition/ignition-pages" }
 clean-up-view = { path = "features/items/audio/clean-up-view" }
+no-hit-view = { path = "features/items/audio/no-hit-view" }
 held-notes = { path = "features/items/midi/held-notes" }
 item-editing = { path = "features/project/editing-tools/item-editing" }
 kept-drive-access = { path = "features/session/drive/kept-drive-access" }
@@ -141,6 +142,7 @@ clap-host = { path = "features/engine/plugin-hosting/clap-host" }
 click-instrument = { path = "features/items/midi/click-instrument" }
 color-palette = { path = "features/music/shared/color-palette" }
 comp = { path = "features/dsp/dynamics/comp" }
+comment = { path = "features/project/comments/comment" }
 comp-engine = { path = "features/dsp/dynamics/comp-engine" }
 comping = { path = "features/project/comping/comping" }
 comping-dsp = { path = "features/project/comping/comping-dsp" }
@@ -363,7 +365,10 @@ lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
 lyrics-view = { path = "features/music/lyrics/lyrics-view" }
 mackie-control = { path = "features/control/control-surfaces/mackie-control" }
+macro-cells = { path = "features/signal/macros/macro-cells" }
 macro-modulation = { path = "features/signal/macros/macro-modulation" }
+macro-page = { path = "features/signal/macros/macro-page" }
+macro-sets = { path = "features/signal/macros/macro-sets" }
 marker = { path = "features/project/markers/marker" }
 media = { path = "features/project/media/media" }
 media-conformance = { path = "features/project/media/media-conformance" }
@@ -392,6 +397,7 @@ midi-item-player = { path = "features/items/midi/midi-item-player" }
 midi-ports = { path = "features/engine/devices/midi-ports" }
 midi-selection = { path = "features/items/midi/midi-selection" }
 midi-sync = { path = "features/session/transport-link/midi-sync" }
+mix-review = { path = "features/project/comments/mix-review" }
 mix-snapshot = { path = "features/project/mix-snapshots/mix-snapshot" }
 mix-variants = { path = "features/project/mix-snapshots/mix-variants" }
 mix-wave = { path = "features/project/transport/mix-wave" }
@@ -483,6 +489,7 @@ reverb = { path = "features/dsp/reverb/reverb" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 reverb-engine = { path = "features/dsp/reverb/reverb-engine" }
 reverb-view = { path = "features/dsp/reverb/reverb-view" }
+review-view = { path = "features/project/comments/review-view" }
 room = { path = "features/session/rooms/room" }
 room-conformance = { path = "features/session/rooms/room-conformance" }
 room-fake = { path = "features/session/rooms/room-fake" }
