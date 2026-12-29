@@ -187,7 +187,17 @@ fn a_double_click_resets_and_the_mouse_map_decides_it() {
         id: StripId::Track(TrackId(1)),
         pan: 0.0,
     });
-    assert_eq!(reset, Out::Commit(vec![Act::Edit(centre)]));
+    let put_back = Act::Reset {
+        guid: "1".into(),
+        drag: Drag::Pan,
+        edit: centre,
+    };
+    assert_eq!(reset, Out::Commit(vec![put_back]));
+    assert_eq!(
+        press(&mut tool, "clip", 0.0, Held::NONE, 1),
+        Out::Commit(vec![Act::ClearClips]),
+        "the clip lamps are put out"
+    );
     // Unbound by a person: nothing.
     let unbind = key_bindings::MouseBinding {
         place: "mixer.pan.double_click".into(),
@@ -227,7 +237,7 @@ fn a_value_is_typed_by_alt_double_click_the_readout_or_enter() {
     assert_eq!(press(&mut tool, "pan", 10.0, alt, 2), typed(Entry::Pan));
     assert_eq!(press(&mut tool, "readout", 10.0, Held::NONE, 1), typed(Entry::Volume));
     assert!(
-        matches!(press(&mut tool, "fader", 50.0, Held::NONE, 2), Out::Commit(ref acts) if matches!(acts.as_slice(), [Act::Edit(_)])),
+        matches!(press(&mut tool, "fader", 50.0, Held::NONE, 2), Out::Commit(ref acts) if matches!(acts.as_slice(), [Act::Reset { .. }])),
         "a plain double click resets"
     );
     let enter = |tool: &mut MixerTool| {

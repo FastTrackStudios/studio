@@ -68,11 +68,11 @@ fn decode(bytes: &[u8]) -> Option<BTreeMap<String, f64>> {
 
 pub(super) fn carry(component: &[u8], new: &mut signal::Block) -> String {
     let Some(values) = decode(component) else {
-        return "Bass Enhancer defaults · incomplete or unsupported saved state".into();
+        return "Bass enhancer defaults · incomplete or unsupported saved state".into();
     };
     let count = values.len();
     new.params.extend(values);
-    format!("{count} Bass Enhancer settings carried")
+    format!("{count} Bass enhancer settings carried")
 }
 
 #[cfg(test)]
@@ -128,7 +128,7 @@ mod tests {
             old.state = Some(base64::engine::general_purpose::STANDARD.encode(bytes));
             let native = super::super::substitute(&old.kind.processor().id).unwrap();
             let mut new = signal::Block::signal("2", native);
-            assert!(super::super::settings(&old, &mut new).contains("15 Bass Enhancer settings carried"));
+            assert!(super::super::settings(&old, &mut new).contains("15 Bass enhancer settings carried"));
             assert_eq!(new.params, values);
         }
     }

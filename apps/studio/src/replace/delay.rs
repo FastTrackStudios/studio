@@ -2,6 +2,9 @@
 //! segments. Breakpoints read from the host's parameter display, in ms.
 use signal::Block;
 
+/// How late our right side plays, ms.
+const SIDE_OFFSET_MS: f64 = 8.;
+
 fn milliseconds(x: f64) -> f64 {
     let mut left = (0., 5.);
     for right in [(0.1, 14.99), (0.25, 254.75), (0.5, 804.2), (0.7, 1803.), (0.9, 4550.), (1., 5000.)] {
@@ -11,6 +14,40 @@ fn milliseconds(x: f64) -> f64 {
         left = right;
     }
     5000.
+}
+
+/// The Q our delay needs for a filter of its, and the slope's number (6, 12,
+/// 24 or 48 dB an octave), from noise through every style of both. The styles
+/// differ in how the resonance grows; without it only the clean one does.
+fn filter_shape(cut: bool, slope: f64, peak: f64, style: f64) -> Option<(f64, f64)> {
+    const CLEAN: f64 = 10.;
+    let (ours, steps) = match slope {
+        0. => (0., 1.),
+        1. => (1., 1.),
+        2. => (3., 2.),
+        3. => (5., 3.3),
+        _ => return None,
+    };
+    let peak = peak.clamp(0., 1.);
+    let damping: f64 = if style == CLEAN { 1.64 - 2.5 * peak } else { 2.44 - 8. * peak };
+    // Our steep cuts turn only their sharpest section by the Q.
+    let q = if cut { damping.max(0.1).recip().powf(steps) } else { 0.4 };
+    Some((ours, q.clamp(0.1, 24.)))
+}
+
+/// How loud the first repeat comes back, from its input and output levels.
+/// An envelope that turns either down while something plays becomes what it
+/// takes off on average: ours cannot follow a sound that quiet.
+fn main_level(value: impl Fn(usize) -> f64) -> f64 {
+    const ENVELOPES: [f64; 2] = [25., 26.];
+    const LEVELS: [f64; 2] = [85., 88.];
+    let ducked: f64 = (0..value(756).clamp(0., 40.) as usize)
+        .map(|slot| 757 + 5 * slot)
+        .filter(|at| ENVELOPES.contains(&value(*at)) && value(at + 3) == 1. && LEVELS.contains(&value(at + 4)))
+        .map(|at| value(at + 1).clamp(0., 1.).powf(2.6))
+        .sum();
+    let level = value(83) * 10_f64.powf((value(747) + value(749) - 15. * ducked) / 20.);
+    if level.is_finite() { level.clamp(0., 1.) } else { 1. }
 }
 
 fn decode(data: &[u8]) -> Option<(f64, f64, f64, Option<f64>)> {
@@ -35,7 +72,7 @@ pub(super) fn carry(bytes: &[u8], new: &mut Block) -> String {
         return "Delay defaults · offset sync, unknown or incomplete program".into();
     };
     // FFBS stores the six filters in nine-word records. Carry the
-    // comparable shapes; resonance and drive styles have different scales.
+    // comparable shapes; what a style does to a loud sound stays behind.
     let value = |i: usize| f32::from_le_bytes(bytes[12 + i * 4..][..4].try_into().unwrap()) as f64;
     let mut filters = 0;
     for i in 0..6 {
@@ -54,16 +91,23 @@ pub(super) fn carry(bytes: &[u8], new: &mut Block) -> String {
             _ => continue,
         };
         let freq = value(offset).exp2();
-        let gain = value(offset + 1);
-        if !freq.is_finite() || !gain.is_finite() {
+        let (gain, pan) = (value(offset + 1), value(offset + 2));
+        if !freq.is_finite() || !gain.is_finite() || !pan.is_finite() {
             continue;
         }
+        let (slope, peak, style) = (value(offset + 6), value(offset + 3), value(offset + 4));
+        let Some((slope, q)) = filter_shape(matches!(value(offset + 5), 0. | 1.), slope, peak, style) else {
+            continue;
+        };
         filters += 1;
         for (key, v) in [
             ("on", 1.),
             ("shape", shape),
             ("freq", freq.clamp(20., 20000.)),
             ("gain", gain.clamp(-24., 24.)),
+            ("slope", slope),
+            ("q", q),
+            ("pan", pan.clamp(-1., 1.)),
         ] {
             new.params.insert(format!("fb_{key}_{}", i + 1), v);
         }
@@ -74,18 +118,19 @@ pub(super) fn carry(bytes: &[u8], new: &mut Block) -> String {
             new.params.insert(key.into(), x);
         }
     }
-    // At full wet a unity tap overstates the reference return by
-    // roughly 12 dB before the first repeat.
-    if value(83) == 1. {
+    if value(82) == 1. {
         new.params.insert("taps".into(), 1.);
-        new.params.insert("main_level".into(), 0.25);
+        new.params.insert("main_level".into(), main_level(value));
     }
     let time = ms.min(4000.);
     let feedback = fb.min(1.1);
     new.params.extend(
         [
             ("time_l", time),
-            ("time_r", time),
+            // Ours plays the right side late, to spread a linked pair; its
+            // two sides come back together.
+            ("time_r", (time - SIDE_OFFSET_MS).max(1.)),
+            ("link", f64::from(note.is_some())),
             ("time_sync", f64::from(note.is_some())),
             ("feedback", feedback),
             ("mix", mix),
@@ -101,7 +146,7 @@ pub(super) fn carry(bytes: &[u8], new: &mut Block) -> String {
         format!("Free time {time:.1} ms")
     };
     format!(
-        "{timing}, feedback {:.1}%, mix {:.1}% (unity at center), {filters} loop filters, crossfeed, polarity and calibrated main tap · original only: time and feedback pan, offset, read mode, additional taps, filter styles, slopes, Q and pan, effects, levels, ducking, modulation, MIDI and routing",
+        "{timing}, feedback {:.1}%, mix {:.1}% (unity at center), {filters} loop filters with slope, resonance and pan, crossfeed, polarity and level · original only: time and feedback pan, offset, read mode, additional taps, filter styles, effects, ducking (its average is in the level), modulation, MIDI and routing",
         feedback * 100.,
         mix * 100.
     )
@@ -110,6 +155,84 @@ pub(super) fn carry(bytes: &[u8], new: &mut Block) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn carried(edit: &[(usize, f32)]) -> Block {
+        let mut v = [0_f32; 1007];
+        // 200 ms, the first repeat on and as loud as it went in.
+        for (i, x) in [(0, 0.2157), (82, 1.), (83, 1.)].iter().chain(edit) {
+            v[*i] = *x;
+        }
+        let mut data = b"FFBS\x01\0\0\0\xef\x03\0\0".to_vec();
+        data.extend(v.into_iter().flat_map(f32::to_le_bytes));
+        let mut block = Block::signal("1", "delay");
+        carry(&data, &mut block);
+        block
+    }
+
+    #[test]
+    fn its_filters_keep_their_slope_and_resonance() {
+        let filter = |style: f32, shape: f32, slope: f32, peak: f32| {
+            let edit = [
+                (90, 8.6),
+                (92, 0.25),
+                (93, peak),
+                (94, style),
+                (95, shape),
+                (96, slope),
+                (97, 1.),
+                (98, 1.),
+            ];
+            let p = carried(&edit).params;
+            assert_eq!(p["fb_pan_1"], 0.25);
+            (p["fb_slope_1"], p["fb_q_1"])
+        };
+        // What the noise showed at the corner: -7.8, -4.1, -14.3 and -26.7 dB.
+        // Ours goes down to -20, the lowest Q there is.
+        for (style, slope, ours, db) in [(3., 1., 1., -7.8), (10., 1., 1., -4.1), (3., 2., 3., -14.3), (3., 3., 5., -20.)] {
+            let (number, q) = filter(style, 1., slope, 0.);
+            assert_eq!(number, ours);
+            assert!((20. * q.log10() - db).abs() < 1.3, "style {style}, slope {slope}: {q}");
+        }
+        assert!(filter(10., 1., 1., 0.6).1 > 5., "a resonance is heard");
+        assert_eq!(filter(10., 4., 1., -0.35).1, 0.4);
+        assert!(!carried(&[(90, 8.6), (96, 9.), (97, 1.), (98, 1.)]).params.contains_key("fb_on_1"));
+    }
+
+    #[test]
+    fn a_repeat_is_as_loud_as_its_levels_and_its_ducking_leave_it() {
+        let level = |edit: &[(usize, f32)]| carried(edit).params["main_level"];
+        assert_eq!(level(&[]), 1.);
+        assert!((level(&[(747, -6.), (749, 2.)]) - 0.631).abs() < 0.001);
+        assert_eq!(level(&[(749, 4.)]), 1., "never louder than ours goes");
+        // Two envelopes, one on the input and one on the repeats: 11 dB.
+        let ducked = [
+            (749, 2.),
+            (756, 2.),
+            (757, 25.),
+            (758, 0.6105),
+            (760, 1.),
+            (761, 88.),
+            (762, 25.),
+            (763, 0.7344),
+            (765, 1.),
+            (766, 85.),
+        ];
+        assert!((level(&ducked) - 0.36).abs() < 0.005);
+        let mut upward = ducked;
+        upward[4].1 = 0.;
+        upward[8].1 = 0.;
+        assert_eq!(level(&upward), 1.);
+        assert!(!carried(&[(82, 0.)]).params.contains_key("main_level"));
+    }
+
+    #[test]
+    fn its_sides_come_back_together() {
+        let p = carried(&[]).params;
+        assert!((p["time_l"] - p["time_r"] - SIDE_OFFSET_MS).abs() < 1e-9);
+        assert_eq!(p["link"], 0.);
+        assert_eq!(carried(&[(3, 3.)]).params["link"], 1.);
+    }
+
     #[test]
     fn free_delay_and_bipolar_mix() {
         let mut data = b"FFBS\x01\0\0\0\xef\x03\0\0".to_vec();

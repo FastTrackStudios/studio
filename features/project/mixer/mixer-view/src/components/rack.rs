@@ -20,6 +20,8 @@ use track::TrackId;
 pub struct InsertsHost {
     pub refused: Signal<Option<String>>,
     pub unavailable: ReadSignal<Vec<u64>>,
+    /// Why one of those isn't running, in words.
+    pub why_not: Option<Callback<BlockId, Option<String>>>,
     pub song: ReadSignal<ProjectState>,
     pub timeline: ReadSignal<timeline::Timeline>,
     pub replace: Callback<Option<BlockId>>,
@@ -158,16 +160,38 @@ const STRIP: f64 = 292.0;
 /// under them are the view model's, a little wider.)
 const LAMP_W: f64 = 15.0;
 const MORE_W: f64 = 12.0;
+/// The "+" over a strip when something stands beside it, px.
+const ADD_W: f64 = 26.0;
 
 /// An effect's name as its row has room for it, and at what size: whole, or
 /// smaller, or with its middle left out. Never cut through a letter.
 fn row_name(name: &str, width: f64) -> (std::borrow::Cow<'_, str>, f64) {
     let name = match name {
-        "Mic modelling" => "Mic model",
+        "Microphone" => "Mic",
         "Compressor" => "Comp",
         name => name,
     };
     ::theme::pages::fit_label(name, width - LAMP_W - MORE_W - 2.0, 11.0, 9.5, 0.0)
+}
+
+/// What the pointer resting on `spot` is told: the whole name where the row
+/// had to cut it, why an effect isn't running, and what a sign does.
+fn spot_says(column: &Column, spot: Spot, width: f64, not_running: impl Fn(BlockId) -> Option<String>) -> Option<String> {
+    let row = |insert: BlockId| column.rows.iter().find(|row| row.slot == insert);
+    match spot {
+        Spot::Lamp(insert) | Spot::Name(insert) if let Some(why) = not_running(insert) => Some(format!("{}: {why}", row(insert)?.name)),
+        Spot::Lamp(insert) => {
+            let row = row(insert)?;
+            Some(format!("Turn {} {}", row.name, if row.enabled { "off" } else { "on" }))
+        }
+        Spot::Name(insert) => {
+            let name = &row(insert)?.name;
+            (row_name(name, width).0 != name.as_str()).then(|| name.clone())
+        }
+        Spot::More(insert) => Some(format!("{}: presets, replace, delete…", row(insert)?.name)),
+        Spot::Originals(_) => Some("The plug-ins ours took the place of: bring them back, or delete them".into()),
+        Spot::Add(_) => None,
+    }
 }
 
 /// How tall the rack is in a mixer `room` tall, its rows `height`: under half
@@ -227,6 +251,33 @@ pub(super) fn InsertRack(
     let (ink, faint, accent) = (look.chrome.text.css(), look.chrome.text_faint.css(), look.chrome.accent.css());
     let rule = "rgba(255,255,255,0.06)";
     let missing = host.map(|h| h.unavailable.read().clone()).unwrap_or_default();
+    // What the row under the pointer says ([`spot_says`]), and its box;
+    // nothing once it's pressed, until the pointer has left it.
+    let mut tip = use_signal(|| None::<components::ToldWords>);
+    let mut pressed = use_signal(|| None::<Spot>);
+    let rack_tip = rack.clone();
+    let mut say = move |x: f64, y: f64| {
+        let why = |insert: BlockId| {
+            let host = host.filter(|host| host.unavailable.peek().contains(&insert.0))?;
+            Some(
+                host.why_not
+                    .and_then(|why| why.call(insert))
+                    .unwrap_or_else(|| "it's missing".into()),
+            )
+        };
+        let under = rack_tip.at(x, y);
+        if pressed.peek().is_some_and(|pressed| under != Some(pressed)) {
+            pressed.set(None);
+        }
+        let quiet = pressed.peek().is_some();
+        let now = under.filter(|_| !quiet).zip(rack_tip.row_at(x, y)).and_then(|(spot, on)| {
+            let column = rack_tip.columns.get((on[0] / rack_tip.width).round() as usize)?;
+            Some((spot_says(column, spot, rack_tip.width, why)?, on))
+        });
+        if *tip.peek() != now {
+            tip.set(now);
+        }
+    };
 
     // Where a dragged row would land: a line in the gap.
     let landing = held().filter(|held| held.dragging).and_then(|held| {
@@ -267,18 +318,28 @@ pub(super) fn InsertRack(
                         let left=index as f64*width-at;
                         let count=column.rows.len();
                         let overflow=(count+1) as f64*ROW>tall;
-                        let label=if mastering{"+  Add effect".to_owned()}else if overflow {format!("+   {count} FX ↕")}else{"+".to_owned()};
-                        let print=if let Owner::Track(id)=owner{project.items.on(id).find(|i|project::prints::printed(i))}else{None};
-                        let label=match print{
-                            Some(i) if i.muted=>"+  Live".into(),
-                            Some(i) if project::prints::stale(i)=>"+  Stale".into(),
-                            Some(_)=>"+  Print".into(),
-                            None=>label,
+                        let print = inserts::Print::of(&project, owner);
+                        // Beside the "+": how many there are when they don't
+                        // all show, or that the track plays its print.
+                        let side = match print {
+                            Some(print) if print != inserts::Print::Off => Some(print.says().to_owned()),
+                            _ => (overflow && !mastering).then(|| format!("{count} FX ▾")),
                         };
-                        let label=if print.is_some() && overflow {format!("{label} ↕")}else{label};
-                        let names=column.rows.iter().map(|row|row.name.as_str()).collect::<Vec<_>>().join(" · ");
-                        rsx!{button{key:"{owner:?}", "data-fx-add":"{owner:?}",title:"Add effect  {names}",style:"position:absolute; left:{left}px; top:0; width:{width}px; height:{ROW}px; background:transparent; border:0; border-right:1px solid {rule}; color:{ink}; font-size:12px;",
-                            onclick:move |_|list.set(Some((Listed::Add(owner),left,ROW))),"{label}"}}
+                        let names = column.rows.iter().map(|row| row.name.as_str()).collect::<Vec<_>>().join(" · ");
+                        let add = if side.is_some() { ADD_W } else { width };
+                        let button = format!("position:absolute; top:0; height:{ROW}px; background:transparent; border:0; color:{ink}; font-size:12px; white-space:nowrap;");
+                        rsx! {
+                            button { key: "{owner:?}", "data-fx-add": "{owner:?}", title: "Add an effect", style: "{button} left:{left}px; width:{add}px; border-right:1px solid {rule};",
+                                onclick: move |_| list.set(Some((Listed::Add(owner), left, ROW))),
+                                if mastering { "+  Add effect" } else { "+" }
+                            }
+                            if let Some(side) = side {
+                                button { key: "side{owner:?}", "data-fx-all": "{owner:?}", title: "{names}", style: "{button} left:{left + ADD_W}px; width:{width - ADD_W}px; border-right:1px solid {rule};",
+                                    onclick: move |_| list.set(Some((Listed::Chain(owner), left, ROW))),
+                                    "{side}"
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -318,7 +379,7 @@ pub(super) fn InsertRack(
                                         div {
                                             "data-fx-originals": "{column.originals}",
                                             style: "position:absolute; left:0; right:0; top:{tops[column.rows.len()]}px; height:{ROW}px; padding-left:18px; box-sizing:border-box; line-height:{ROW}px; border-bottom:1px solid {rule}; font-size:11px; color:{faint}; overflow:hidden; white-space:nowrap;",
-                                            {mixer_view_model::originals::count_words(column.originals)}
+                                            "{column.originals} replaced"
                                         }
                                     }
                                 }
@@ -331,11 +392,14 @@ pub(super) fn InsertRack(
                     // The surface: every press on a row lands here.
                     div {
                         "data-insert-surface": "",
+                        "data-tips": "",
                         style: "position:absolute; inset:0; cursor:{cursor};",
                         onmousedown: move |evt: MouseEvent| {
                             evt.stop_propagation();
                             let on = evt.element_coordinates();
                             let Some(spot) = rack_down.at(on.x, on.y) else { return };
+                            pressed.set(Some(spot));
+                            tip.set(None);
                             if evt.trigger_button() == Some(dioxus::html::input_data::MouseButton::Secondary) {
                                 return;
                             }
@@ -355,9 +419,12 @@ pub(super) fn InsertRack(
                             }
                         },
                         onmousemove: move |evt: MouseEvent| {
-                            let Some(now) = *held.peek() else { return };
-                            evt.stop_propagation();
                             let on = evt.element_coordinates();
+                            let Some(now) = *held.peek() else {
+                                say(on.x, on.y);
+                                return;
+                            };
+                            evt.stop_propagation();
                             let moved = now.moved((on.x, on.y));
                             if moved != now {
                                 held.set(Some(moved));
@@ -376,6 +443,7 @@ pub(super) fn InsertRack(
                                 held.set(None);
                             }
                         },
+                        components::Told { words: tip }
                     }
                     // An insert's own controls, under its row: over the
                     // surface, since their presses are theirs.
@@ -400,6 +468,7 @@ pub(super) fn InsertRack(
                         .filter(|(id,_)|*id!="fts:master-limiter" || !project.effects.chain(owner).is_some_and(|c|c.lanes.iter().flat_map(|l|&l.blocks).any(|b|b.kind.processor().id=="master-limiter")))
                         .filter_map(|(kind,label)|inserts::add(&project,owner,kind).map(|(block,edit)|Row::Pick{label:(*label).into(),checked:false,edit:Ask::Added(block,edit)})).collect(),
                         Listed::Add(owner) => inserts::add_menu(&project, owner, &kept),
+                        Listed::Chain(owner) => inserts::effects_menu(&project, owner),
                         Listed::Originals(owner) => mixer_view_model::originals::menu(&project, owner),
                     };
                     rsx! {
@@ -432,6 +501,8 @@ pub(super) fn InsertRack(
 enum Listed {
     Insert(BlockId),
     Add(Owner),
+    /// Every effect of the chain.
+    Chain(Owner),
     /// What ours took the place of.
     Originals(Owner),
 }
@@ -440,7 +511,7 @@ impl Listed {
     fn owner(self, project: &ProjectState) -> Option<Owner> {
         match self {
             Listed::Insert(insert) => project.effects.block(insert.0).map(|(owner, ..)| owner),
-            Listed::Add(owner) | Listed::Originals(owner) => Some(owner),
+            Listed::Add(owner) | Listed::Chain(owner) | Listed::Originals(owner) => Some(owner),
         }
     }
 }
@@ -496,10 +567,34 @@ mod tests {
         assert_eq!(rack_height(900.0, 1000.0), 440.0);
     }
 
+    /// A cut name is said whole, an effect that isn't running says why, and
+    /// a name that shows whole says nothing more.
+    #[test]
+    fn a_row_says_what_it_has_no_room_for() {
+        let on = Owner::Track(TrackId(1));
+        let mut song = ProjectState::from_parts([track::Track::new(TrackId(1), "Bass")], []);
+        for effect in ["fts:eq", "fts:master-limiter"] {
+            let Some((_, mixer_view_model::Edit::Project(add))) = inserts::add(&song, on, effect) else {
+                panic!("added")
+            };
+            song = song.apply(&add).expect("allowed");
+        }
+        let column = Column::of(&song, on);
+        let [eq, limiter] = [0, 1].map(|row| column.rows[row].slot);
+        let says = |spot, why: Option<&str>| spot_says(&column, spot, 86.0, |_| why.map(str::to_owned));
+        assert_eq!(says(Spot::Name(eq), None), None);
+        assert_eq!(says(Spot::Name(limiter), None).as_deref(), Some("True peak limiter"));
+        assert_eq!(says(Spot::Lamp(eq), None).as_deref(), Some("Turn EQ off"));
+        let missing = Some("EQ: not on this computer");
+        assert_eq!(says(Spot::Lamp(eq), Some("not on this computer")).as_deref(), missing);
+        assert_eq!(says(Spot::Name(eq), Some("not on this computer")).as_deref(), missing);
+    }
+
     #[test]
     fn an_effects_name_is_whole_or_says_something_is_left_out() {
         assert_eq!(row_name("Reverb", 86.0), ("Reverb".into(), 11.0));
         assert_eq!(row_name("Compressor", 86.0).0, "Comp");
+        assert_eq!(row_name("Microphone", 86.0).0, "Mic");
         let (long, size) = row_name("Hall for the lead vocal", 86.0);
         assert!(long.contains('…') && size < 11.0, "{long} at {size}");
         assert_eq!(

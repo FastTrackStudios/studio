@@ -555,15 +555,15 @@ can work between compatible settings and stay put at other settings.
 | Built-in effect | Settings that can require a new graph or loaded model |
 |---|---|
 | Bass Channel | Transpose |
-| Bass Enhancer | Oversampling |
+| Bass enhancer | Oversampling |
 | Compressor | Lookahead, oversampling |
 | De-esser | Lookahead |
 | Delay, reverb | Profile, including changes to the convolution source |
 | EQ | Model, character, phase mode |
 | Gate | Style |
-| Mic modeling | Source, models, dual and stereo routing |
+| Microphone | Source, models, dual and stereo routing |
 | Modulation | Circuit |
-| Pitch correction | Voice and latency |
+| Tuning | Voice and latency |
 | Pitch | Algorithm |
 | Saturation | Profile, multiband mode and band layout |
 
@@ -600,6 +600,16 @@ or Selected, choose the settings, and name the mix. Recall uses the same
 controls to narrow a saved version. A selected folder includes its children.
 Automation includes the strips’ envelopes, pooled curves and placements.
 Recalling part of a shared curve leaves the other tracks playing their edit.
+
+A recall leaves what was made since the snapshot as it is: its tracks, sends
+and effects, and their automation. The bottom line and the list of steps say
+how many: "Back to “Mix 1”, 2 newer tracks left as they are". An agent's
+answer names them in `newer` (`tracks`, `sends`, `effects`), and in `missing`
+what the snapshot has and the song no longer does. A track's output is one of
+its settings and is put back, unless it goes to a track made since. Compare
+and Match A/B play the mix as it was: effects and sends made since are off for
+that long, and `switched_off` names the effects. A track made since goes on
+playing.
 
 `mix_snapshot.take_snapshot` takes an id, name, optional scope (track ids)
 and optional only (categories). For example, recall the level and envelopes

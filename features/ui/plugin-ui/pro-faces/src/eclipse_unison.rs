@@ -142,7 +142,7 @@ fn build(b: &mut Builder<'_>, on: Screen, root: NodeId, sheet: &mut Sheet) {
     let kind = (middle - 64.0 * k, g.row - 18.0 * k, 128.0 * k, 36.0 * k);
     deck.choice(b, root, (id::ENGINE, "Made for"), kind, Face::Main, &ENGINES, &[], false);
     deck.beside(b, root, (id::DRY, "Dry"), 3, measured(0, false));
-    deck.beside(b, root, (id::WET, "Voices"), 4, measured(0, false));
+    deck.beside(b, root, (id::WET, "Voice level"), 4, measured(0, false));
     let place = ((side + 8.0, g.row - 14.0 * k), 26.0 * k);
     deck.knob(b, root, (id::OUTPUT, "Output", "dB"), place, number(1, true));
     LOOK.header(b, root, on, "Unison", POWER);

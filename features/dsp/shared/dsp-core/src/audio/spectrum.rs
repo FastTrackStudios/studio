@@ -11,28 +11,59 @@ use realfft::{RealFftPlanner, RealToComplex};
 pub const SILENT_DB: f32 = -120.0;
 
 /// `db` at `hz` (rising) as `points` levels from 20 Hz to 20 kHz, even in
-/// octaves: the loudest of the bins a point covers, or between its two
-/// neighbours where the bins are wider than the points.
+/// octaves: the loudest of the bins a point covers, or, where the bins are
+/// wider than the points, what a smooth line through them ([`between`]) reads
+/// there.
 #[must_use]
 pub fn spread(hz: &[f32], db: &[f32], points: usize) -> Vec<f32> {
     let step = 1000_f32.powf(1.0 / points.saturating_sub(1).max(1) as f32);
     let half = step.sqrt();
+    // A bin on the way from one neighbour to the other.
+    let on_a_slope = |bin: usize| bin > 0 && bin + 1 < db.len() && (db[bin] - db[bin - 1]) * (db[bin + 1] - db[bin]) > 0.0;
     (0..points)
         .map(|point| {
             let at = 20.0 * step.powi(point as i32);
             let from = hz.partition_point(|f| *f < at / half);
             let to = hz.partition_point(|f| *f < at * half).min(db.len());
-            let covered = db.get(from..to).unwrap_or(&[]);
-            if !covered.is_empty() {
-                return covered.iter().copied().fold(SILENT_DB, f32::max);
+            match db.get(from..to).unwrap_or(&[]) {
+                [] => between(hz, db, at).unwrap_or(SILENT_DB).max(SILENT_DB),
+                [_] if on_a_slope(from) => between(hz, db, at).unwrap_or(db[from]).max(SILENT_DB),
+                covered => covered.iter().copied().fold(SILENT_DB, f32::max),
             }
-            let (Some(low), Some(high)) = (from.checked_sub(1), db.get(from)) else {
-                return SILENT_DB;
-            };
-            let t = (at - hz[low]) / (hz[from] - hz[low]);
-            (db[low] + t * (high - db[low])).max(SILENT_DB)
         })
         .collect()
+}
+
+/// The level at `at` on a line through every bin that has no corner. It rises
+/// and falls only where the bins do, so it is never louder than the bins it
+/// is between (Fritsch and Carlson's monotone cubic, with Butland's slopes).
+/// `None` outside the bins.
+fn between(hz: &[f32], db: &[f32], at: f32) -> Option<f32> {
+    let high = hz.partition_point(|f| *f <= at);
+    let low = high.checked_sub(1).filter(|_| high < db.len())?;
+    let rise = |bin: usize| (db[bin + 1] - db[bin]) / (hz[bin + 1] - hz[bin]);
+    let slope = |bin: usize| {
+        if bin == 0 || bin + 1 == db.len() {
+            return rise(bin.min(db.len() - 2));
+        }
+        let (before, after) = (rise(bin - 1), rise(bin));
+        if before * after <= 0.0 {
+            // A peak or a dip: level there.
+            return 0.0;
+        }
+        let (left, right) = (hz[bin] - hz[bin - 1], hz[bin + 1] - hz[bin]);
+        let (a, b) = (left + 2.0 * right, 2.0 * left + right);
+        (a + b) / (a / before + b / after)
+    };
+    let wide = hz[high] - hz[low];
+    let t = (at - hz[low]) / wide;
+    let back = 1.0 - t;
+    let from = db[low] * (1.0 + 2.0 * t) + slope(low) * wide * t;
+    let to = db[high] * (1.0 + 2.0 * back) - slope(high) * wide * back;
+    // Rounding too is kept between them: silence is silent. (Not `clamp`,
+    // which panics on levels that are no number.)
+    let (least, most) = (db[low].min(db[high]), db[low].max(db[high]));
+    Some((from * back * back + to * t * t).max(least).min(most))
 }
 
 /// How many samples a spectrum is measured over at `rate`: about 40 ms, so
@@ -146,6 +177,43 @@ mod tests {
         assert!((at / hz[43] - 1.0).abs() < 0.06, "{at} Hz");
         assert!((points[loudest] + 6.0).abs() < 1e-3);
         assert!(spread(&[], &[], POINTS).iter().all(|v| *v == SILENT_DB));
+    }
+
+    #[test]
+    fn a_low_end_is_a_smooth_line_through_its_bins() {
+        let hz: Vec<f32> = (0..1025).map(|i| i as f32 * 48_000.0 / 2048.0).collect();
+        let low = [-60.0, -31.0, -12.0, -30.0, -34.0, -20.0, -20.0, -47.0, -120.0, -44.0, -40.0];
+        let db: Vec<f32> = (0..hz.len()).map(|bin| low.get(bin).copied().unwrap_or(-40.0)).collect();
+        // Bin `bin`, and `hundredth`s of the way to the next.
+        let line = |bin: usize, hundredth: f32| {
+            let at = hz[bin] + (hz[bin + 1] - hz[bin]) * hundredth / 100.0;
+            between(&hz, &db, at).expect("between two bins")
+        };
+        for bin in 1..9 {
+            assert!((line(bin, 0.0) - db[bin]).abs() < 1e-3, "through bin {bin}");
+            let (least, most) = (db[bin].min(db[bin + 1]), db[bin].max(db[bin + 1]));
+            let up = if db[bin + 1] >= db[bin] { 1.0 } else { -1.0 };
+            for i in 0..100 {
+                let (now, next) = (line(bin, i as f32), line(bin, i as f32 + 0.99));
+                assert!((least..=most).contains(&now), "not louder than its bins, nor softer");
+                assert!((next - now) * up >= -1e-3, "one way");
+            }
+            // As steep before the bin as after it. (A straight line turns by
+            // up to 1.5 dB in the same hundredth.)
+            let (before, after) = (db[bin + 1] - line(bin, 99.0), line(bin + 1, 1.0) - db[bin + 1]);
+            assert!((before - after).abs() < 0.1, "no corner at bin {}: {before} and {after}", bin + 1);
+        }
+        // Silence is silence all along, not a rounding above it.
+        assert!(spread(&hz, &vec![SILENT_DB; hz.len()], 480).iter().all(|level| *level <= SILENT_DB));
+        assert!(spread(&hz, &vec![f32::NAN; hz.len()], 480).iter().all(|level| *level <= SILENT_DB));
+        // Drawn finer than the bins are, the loudest is the loudest bin.
+        let points = spread(&hz, &db, 480);
+        let loudest = points.iter().copied().fold(SILENT_DB, f32::max);
+        assert!((loudest + 12.0).abs() < 1e-3, "{loudest}");
+        // And nowhere does it jump more than the line's steepest: a bin's
+        // whole fall, in the four points between 164 and 188 Hz.
+        let jump = points.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        assert!(jump < 25.0, "{jump}");
     }
 
     #[test]
