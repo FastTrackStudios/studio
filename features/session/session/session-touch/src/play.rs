@@ -315,9 +315,10 @@ fn Transport() -> Element {
     let place = use_context::<Place>();
     let playing = (touch.playing)();
     let looping = (touch.looping)();
-    let last = (touch.song)() + 1 >= touch.songs.read().len();
+    let songs = touch.songs.read().len();
+    let last = (touch.song)() + 1 >= songs;
     rsx! {
-        div { class: "st-transport",
+        div { class: "st-transport", class: if songs > 1 { "six" },
             button { "data-touch": "loop", aria_label: "Loop this section", aria_pressed: "{looping}",
                 onclick: move |_| {
                     for action in loop_press(&place.song.peek(), *touch.playhead.peek(), looping) {
@@ -344,10 +345,11 @@ fn Transport() -> Element {
                 },
                 Icon { name: I::Forward, size: 26 }
             }
-            button { "data-touch": "next-song", aria_label: "The song after", disabled: last,
+            crate::places::Flag {}
+            if songs > 1 { button { "data-touch": "next-song", aria_label: "The song after", disabled: last,
                 onclick: move |_| touch.open.call(*touch.song.peek() + 1),
                 Icon { name: I::NextSong, size: 26 }
-            }
+            } }
         }
     }
 }

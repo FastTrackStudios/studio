@@ -616,20 +616,27 @@ chip at the right of the status bar.
 |---|---|---|
 | `fts/session/sound/1` | the finished mix, lossless, each frame with home's clock and its place in the song | `sound-stream`, `sound-link` |
 | `fts/session/document/1` | the session itself, as any window's | `iroh-carrier` |
-| `fts/session/desk/1` | the transport's moves, a control while a hand holds it, what home's transport and meters are, its projects, waveforms | `home-machine`, `home-link` |
+| `fts/session/desk/1` | the transport's moves, a control while a hand holds it, what home's transport and meters are, its projects, waveforms, what an effect shows of itself | `home-machine`, `home-link` |
 | `fts/session/pairing/1` | the code, once | `home-link` |
 
 - **The window asks its own engine as ever**, and that answers with what's
   **heard** here: the playhead, the meters and a ride's place are those of the
   frame leaving this computer's speakers, not of the one home is making
   (`apps/studio/engine-assembly/src/elsewhere.rs`). Its own mix is let go of.
+- **An effect's window shows the effect at home**: its spectrum, its gain
+  reduction, its tail. They're asked for only while a window is open, all in one
+  question, at most twenty times a second and never before the last answer is
+  in (`home_machine::effects`). An older home doesn't answer, and the window
+  stands still as it did.
 - **When the line drops** home goes on and keeps the song. The window says
   "Connection lost" and joins again by itself. A move of the transport made
   meanwhile is refused, never kept for later; an edit goes there once it's back.
 - **A song takes nothing but changes to itself.** Home looks at what a copy says
   it holds and at what it sends before any of it goes on (`session_link::door`),
   and its history looks again (`SessionHistory`), whatever song it's said to be
-  for and however old the device's Session is. A copy that holds another song is
+  for and however old the device's Session is. A song is only begun by whoever
+  does it in the copy it comes from, which says who they are: what others began
+  is another song, however small. A copy that holds another song is
   told so: it's kept beside, in a project called "Not taken in", its person is
   told where, and the song is fetched again. A page in a browser has nowhere to
   keep one and says that its last changes are gone.
@@ -696,6 +703,11 @@ there is a set of one, on the Session tabs, with the line under its name.
   song plays on at home, where others may hear it, and is heard again where it
   is by then (`devices/sound_taken.rs`). A song of the phone's own waits for
   Play after five seconds.
+- **The line down** is on every page: the mark beside the song's name, and a red
+  band over the page, which is dimmed. A press then changes nothing here or
+  there, and the band says so (`session-touch`'s `far.rs`). The first sign is
+  the sound: 1.5 s without any counts as down, before the line itself is known
+  to be, and it counts as down until the sound is back.
 - **The phone plays one rate** (48 kHz). A song at another is converted to it,
   and the line says so ("44.1 → 48 kHz"): `sound-stream`'s `convert.rs`, a
   windowed sinc of 128 frames, flat to 20 kHz. So does a computer whose sound

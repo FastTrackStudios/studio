@@ -10,11 +10,15 @@ use routing::{RoutingAction, Send, SendId};
 use track::TrackId;
 
 use crate::icon::{I, Icon};
-use crate::{Strip, Touch};
+use crate::sheet::{Sheet, Showing, Shows};
+use crate::{NowBar, Touch};
 
-/// Sideways this far before a press is a drag: less is a scroll's or a tap's.
-const SLOP: f64 = 8.0;
-/// Two presses within this reset the fader.
+/// A finger that went less far than this hasn't said what it does.
+const SLOP: f64 = 10.0;
+/// It goes along the fader when it goes this many times further across than
+/// up or down; anything else scrolls the list, however long it goes on.
+const ALONG: f64 = 1.7;
+/// Two taps within this reset the fader.
 const TWICE_MS: f64 = 320.0;
 /// The foot of a meter, dB.
 const METER_FLOOR: f64 = -60.0;
@@ -147,6 +151,24 @@ pub fn dragged(from: f64, by: f64, width: f64) -> f64 {
     (from + by / width.max(1.0)).clamp(0.0, 1.0)
 }
 
+/// What a finger that went `x` and `y` px from where it came down does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Goes {
+    /// Nothing yet: it may be a tap.
+    Nowhere,
+    Along,
+    /// It scrolls: this finger moves no fader any more.
+    Elsewhere,
+}
+
+pub fn goes(x: f64, y: f64) -> Goes {
+    match (x.abs(), y.abs()) {
+        (x, y) if x.hypot(y) < SLOP => Goes::Nowhere,
+        (x, y) if x > ALONG * y => Goes::Along,
+        _ => Goes::Elsewhere,
+    }
+}
+
 /// How far along its row a meter reaches, 0 to 1.
 pub fn meter(levels: &Levels) -> f64 {
     let peak = f64::from(levels.hold_left.max(levels.hold_right));
@@ -164,6 +186,7 @@ struct Held {
     row: Row,
     from: f64,
     x: f64,
+    y: f64,
     width: f64,
     moving: bool,
 }
@@ -172,10 +195,13 @@ struct Held {
 #[derive(Clone, Copy, PartialEq)]
 struct Hand {
     held: Signal<Option<Held>>,
-    /// When, and on which strip, a fader was last pressed.
-    pressed: Signal<Option<(f64, StripId)>>,
-    bus: Signal<Option<TrackId>>,
+    /// When, and on which strip, a fader was last tapped.
+    tapped: Signal<Option<(f64, StripId)>>,
 }
+
+/// The bus the levels go into, none for the mix: the pages' and its sheet's.
+#[derive(Clone, Copy)]
+pub(crate) struct Into(pub Signal<Option<TrackId>>);
 
 #[component]
 pub fn MixerPage(width: f64, wide: bool) -> Element {
@@ -183,12 +209,11 @@ pub fn MixerPage(width: f64, wide: bool) -> Element {
     let mut group = use_signal(|| None::<TrackId>);
     let hand = Hand {
         held: use_signal(|| None),
-        pressed: use_signal(|| None),
-        bus: use_signal(|| None),
+        tapped: use_signal(|| None),
     };
     use_context_provider(|| hand);
-    let Hand { mut held, mut bus, .. } = hand;
-    let listed = use_memo(move || buses(&touch.project.read()));
+    let Hand { mut held, mut tapped } = hand;
+    let Into(bus) = use_context();
     // A bus or a group taken away (undone, or by someone else) is left. Two
     // panes open on the first group, not on nothing.
     let here = use_memo(use_reactive!(|wide| {
@@ -232,9 +257,21 @@ pub fn MixerPage(width: f64, wide: bool) -> Element {
     let fader = move |room: f64| room - 2.0 * (keys + 6.0);
     let whole = width - 24.0;
     let pane = |share: f64| (whole - 12.0) * share;
-    let mut let_go = move || {
-        if held.write().take().is_some_and(|held| held.moving) {
+    // The finger lifted (`up`), or taken away: a tap is only the first.
+    let mut let_go = move |up: bool| {
+        let Some(now) = held.write().take() else { return };
+        if now.moving {
             touch.held.call(false);
+            return;
+        }
+        let at = (touch.now_ms)();
+        let id = now.row.id;
+        let twice = tapped.peek().is_some_and(|(then, on)| on == id && at - then < TWICE_MS);
+        tapped.set((up && !twice).then_some((at, id)));
+        if up && twice {
+            let to = here.peek().1.filter(|bus| StripId::Track(*bus) != id);
+            let edit = set_gain(&touch.project.peek(), &now.row, to, 1.0);
+            touch.run.call(edit.into());
         }
     };
     rsx! {
@@ -247,9 +284,16 @@ pub fn MixerPage(width: f64, wide: bool) -> Element {
                 }
                 let by = event.client_coordinates().x - now.x;
                 if !now.moving {
-                    if by.abs() < SLOP {
-                        return;
+                    match goes(by, event.client_coordinates().y - now.y) {
+                        Goes::Nowhere => return,
+                        Goes::Elsewhere => {
+                            held.set(None);
+                            tapped.set(None);
+                            return;
+                        }
+                        Goes::Along => {}
                     }
+                    tapped.set(None);
                     // From here, so the level doesn't jump by the slop.
                     now.moving = true;
                     now.x = event.client_coordinates().x;
@@ -268,18 +312,9 @@ pub fn MixerPage(width: f64, wide: bool) -> Element {
                 }).unwrap_or_else(|| now.row.clone());
                 touch.run.call(set_gain(&project, &row, to, gain).into());
             },
-            onpointerup: move |_| let_go(),
-            onpointercancel: move |_| let_go(),
-            onpointerleave: move |_| let_go(),
-            Strip {}
-            if !listed.read().is_empty() {
-                div { class: "st-pick",
-                    button { "data-touch-bus": "", aria_pressed: "{here().1.is_none()}", onclick: move |_| bus.set(None), "Mix" }
-                    for (id, name) in listed() {
-                        button { key: "{id.0}", "data-touch-bus": "{name}", aria_pressed: "{here().1 == Some(id)}", onclick: move |_| bus.set(Some(id)), "{name}" }
-                    }
-                }
-            }
+            onpointerup: move |_| let_go(true),
+            onpointercancel: move |_| let_go(false),
+            onpointerleave: move |_| let_go(false),
             if wide && here().0.is_some() {
                 div { class: "st-two even",
                     div { class: "st-pane", div { class: "st-scroll",
@@ -301,6 +336,29 @@ pub fn MixerPage(width: f64, wide: bool) -> Element {
             }
             if let Some(row) = foot() {
                 div { class: "st-master", "data-touch-master": "", FaderRow { row, width: fader(whole), own: true } }
+            }
+        }
+        NowBar {}
+    }
+}
+
+/// What the levels go into: the mix, or a bus others send to (a monitor).
+#[component]
+pub(crate) fn BusSheet() -> Element {
+    let touch = use_context::<Touch>();
+    let Shows(mut shows) = use_context();
+    let Into(mut bus) = use_context();
+    let mut to = move |id: Option<TrackId>| {
+        bus.set(id);
+        shows.set(None);
+    };
+    rsx! {
+        Sheet { name: "Levels into",
+            div { class: "st-sections",
+                button { class: "st-song", "data-touch-bus": "", aria_current: "{bus().is_none()}", onclick: move |_| to(None), span { class: "n", "Mix" } }
+                for (id, name) in buses(&touch.project.read()) {
+                    button { key: "{id.0}", class: "st-song", "data-touch-bus": "{name}", aria_current: "{bus() == Some(id)}", onclick: move |_| to(Some(id)), span { class: "n", "{name}" } }
+                }
             }
         }
     }
@@ -335,11 +393,9 @@ fn FaderRow(
     #[props(default)] on_into: Option<EventHandler<TrackId>>,
 ) -> Element {
     let touch = use_context::<Touch>();
-    let Hand {
-        mut held,
-        mut pressed,
-        bus,
-    } = use_context();
+    let Hand { mut held, .. } = use_context();
+    let Into(bus) = use_context();
+    let Shows(mut shows) = use_context();
     let into = if own { None } else { bus() };
     let at = fader::position(row.gain);
     let id = row.id;
@@ -351,6 +407,9 @@ fn FaderRow(
             .map(|(_, levels)| ((meter(levels) * 200.0).round() / 200.0, levels.clipped()))
     }));
     let enter = on_into.filter(|_| row.folder).zip(track_of(id));
+    // The foot's says what the levels go into, where there's a choice.
+    let chooses = use_memo(move || own && !buses(&touch.project.read()).is_empty());
+    let leads = enter.is_some() || chooses();
     let asked = move |edit: Option<Asked>| {
         if let Some(edit) = edit {
             touch.run.call(edit.into());
@@ -360,7 +419,9 @@ fn FaderRow(
     rsx! {
         div { class: if open { "st-row sel" } else { "st-row" }, "data-touch-strip": "{row.name}",
             div {
-                class: if enter.is_some() && (row.muted || !row.heard) { "st-fader st-group off" } else if enter.is_some() { "st-fader st-group" } else if row.muted || !row.heard { "st-fader off" } else { "st-fader" },
+                class: "st-fader",
+                class: if leads { "st-group" },
+                class: if row.muted || !row.heard { "off" },
                 style: "--c:{row.colour}",
                 "data-touch-fader": "{db_label(row.gain)}",
                 role: "slider",
@@ -372,14 +433,8 @@ fn FaderRow(
                         if held.peek().is_some() {
                             return;
                         }
-                        let now = (touch.now_ms)();
-                        if pressed.replace(Some((now, id))).is_some_and(|(then, on)| on == id && now - then < TWICE_MS) {
-                            pressed.set(None);
-                            let edit = set_gain(&touch.project.peek(), &row, into, 1.0);
-                            touch.run.call(edit.into());
-                            return;
-                        }
-                        held.set(Some(Held { pointer: event.pointer_id(), row: row.clone(), from: at, x: event.client_coordinates().x, width, moving: false }));
+                        let from = event.client_coordinates();
+                        held.set(Some(Held { pointer: event.pointer_id(), row: row.clone(), from: at, x: from.x, y: from.y, width, moving: false }));
                     }
                 },
                 div { class: "st-level", style: "transform:scaleX({at})" }
@@ -391,6 +446,10 @@ fn FaderRow(
                 if let Some((into, track)) = enter {
                     button { class: "st-into", "data-touch-into": "", aria_label: "The tracks in {row.name}", onpointerdown: move |event| event.stop_propagation(), onclick: move |_| into.call(track),
                         Icon { name: I::Into, size: 24 }
+                    }
+                } else if chooses() {
+                    button { class: "st-into", "data-touch": "buses", aria_label: "What the levels go into", onpointerdown: move |event| event.stop_propagation(), onclick: move |_| shows.set(Some(Showing::Buses)),
+                        Icon { name: I::Buses, size: 22 }
                     }
                 }
                 div { class: "words",
