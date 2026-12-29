@@ -83,6 +83,7 @@ fn sample(name: &str, dir: &Path) -> Option<Value> {
             json!({"to": dir.join("Another").display().to_string(), "tempo": 100.0, "form": ["Intro", "Verse 8"]})
         }
         "project_file.open_session" => json!({"path": saved}),
+        "project_file.open_as_its_own_song" => json!({"path": dir.join("Song/Copy.session")}),
         "project_file.save_session" => json!({}),
         "project_file.checkpoint_session" => json!({"name": "Mix A"}),
         "project_file.backup_session" => json!({"to": backups}),
@@ -118,7 +119,7 @@ fn every_history_file_and_comp_analysis_name_is_served() {
         })
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 24, "{names:?}");
+    assert_eq!(names.len(), 25, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let dir = tempfile::tempdir().unwrap();
@@ -131,6 +132,9 @@ fn every_history_file_and_comp_analysis_name_is_served() {
         }
         if name == "project_history.remove_history_mark" {
             run(&engine, "project_history.mark_history", json!({"name": "Here"}), 5).unwrap();
+        }
+        if name == "project_file.open_as_its_own_song" {
+            std::fs::copy(engine.save().unwrap(), dir.path().join("Song/Copy.session")).unwrap();
         }
         if name == "project_file.import_old_session" {
             // A song old Studio saved (tests/old_sessions.rs has the rest).
