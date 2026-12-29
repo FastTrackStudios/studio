@@ -383,6 +383,8 @@ signal-performance-conformance.workspace = true
 golden-session.workspace = true
 # A track kept live by the song (tests/old_ahead.rs).
 render-ahead.workspace = true
+# The assembly's `signal.rs`, included by the tests: the Signal home.
+studio-utils.workspace = true
 # The live fixture: a riff, a capture and a cabinet made up (tests/signal_live.rs).
 view-fixtures.workspace = true
 # The chain editor's edits, run by name (tests/signal_view.rs).

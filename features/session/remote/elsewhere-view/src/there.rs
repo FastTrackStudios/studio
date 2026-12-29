@@ -55,6 +55,14 @@ impl There {
         self.line == Line::Up && self.inside && !self.sounds && self.delay_ms.is_some() && self.rates_differ.is_none()
     }
 
+    /// Whether [`line`] is worth a row of the song's page. A gap in the sound
+    /// isn't: the mark says it, and a row that comes for a second moves what
+    /// a thumb was about to press.
+    #[must_use]
+    pub fn wants_a_row(&self) -> bool {
+        !self.is_heard() && !self.is_late()
+    }
+
     /// The song to ask that computer to open again: it closed it, and
     /// listens.
     #[must_use]
@@ -68,7 +76,7 @@ impl There {
         match self.delay_ms {
             _ if self.to_open_again().is_some() => "Closed".into(),
             _ if self.is_cut_off() => "Lost".into(),
-            _ if self.is_late() => "Sound is late".into(),
+            _ if self.is_late() => "No sound".into(),
             Some(ms) if self.sounds => format!("{ms} ms"),
             _ => self.name.clone(),
         }
@@ -132,9 +140,6 @@ pub fn line(there: &There) -> String {
                 (_, Some(name)) => return format!("Opening {name}…"),
                 (None, None) => return "No song open there".into(),
                 (Some(_), None) => {}
-            }
-            if there.is_late() {
-                return "Sound is late".into();
             }
             if !there.sounds {
                 return "Waiting for sound…".into();
@@ -208,13 +213,15 @@ pub(crate) mod tests {
         assert_eq!(line(&silent), "Waiting for sound…");
         assert!(!silent.is_cut_off() && !silent.is_late(), "it hasn't come yet");
         let late = There { sounds: false, ..there() };
-        assert_eq!((line(&late).as_str(), late.mark().as_str()), ("Sound is late", "Sound is late"));
+        assert_eq!((line(&late).as_str(), late.mark().as_str()), ("Waiting for sound…", "No sound"));
         assert!(!late.is_cut_off() && !late.is_heard(), "every press gets there");
+        assert!(!late.wants_a_row() && silent.wants_a_row(), "the page stays where it is in a gap");
         let late_and_gone = There {
             line: Line::Dropped,
             ..late
         };
         assert_eq!((late_and_gone.is_cut_off(), late_and_gone.mark().as_str()), (true, "Lost"));
+        assert!(late_and_gone.wants_a_row());
         assert_eq!((there().is_cut_off(), there().mark().as_str()), (false, "62 ms"));
         let closed = There {
             open: None,
