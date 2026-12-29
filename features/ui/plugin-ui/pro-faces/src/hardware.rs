@@ -811,7 +811,7 @@ pub const HARDWARE: &[Hardware] = &[
         "103-mod-phaser",
         FLANGER,
         ENGINE,
-        "The phaser face. The engine has no phaser: it plays the flanger, the nearest (a swept comb with feedback rather than allpass notches).",
+        "The phaser face as songs have it: on the flanger, the nearest there was when it was drawn (a swept comb with feedback rather than allpass notches). The phasers themselves are among the circuits of the Pro.",
     ),
     rig(
         "tremolo",

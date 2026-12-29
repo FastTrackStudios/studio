@@ -127,11 +127,12 @@ impl Card {
     pub fn of(progress: &Progress, room: usize) -> Card {
         let stage = progress.stage(progress.current_stage());
         let count = progress.problem_count();
-        let here = progress.opening != Opening::Elsewhere;
+        let here = progress.opening.is_measured();
         Card {
             name: progress.name.clone(),
             stage: match stage.stage {
                 _ if progress.finished() => "Ready",
+                Stage::Reading if progress.opening == Opening::Waiting => "Waiting for the other Session to close",
                 Stage::Reading if !here => "Opened by your other computer",
                 stage => stage.label(),
             },

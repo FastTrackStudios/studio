@@ -405,19 +405,7 @@ impl Engine {
                             .enumerate()
                             .filter(|(_, parameter)| keeps(filter.as_deref(), &parameter.name))
                             .map(|(index, parameter)| {
-                                // By its number (normalized), or by its id (plain).
-                                let by_name = || {
-                                    block
-                                        .params
-                                        .get(&signal::parameter_key(&parameter.id))
-                                        .map(|plain| parameter.normalize(*plain).get())
-                                };
-                                let value = block
-                                    .params
-                                    .get(&index.to_string())
-                                    .copied()
-                                    .or_else(by_name)
-                                    .map_or_else(|| parameter.normalize(parameter.default), parameters::Normalized::new);
+                                let value = parameter.normalize(block.held(&contract, index).unwrap_or(parameter.default));
                                 let text = parameter.text(parameter.plain(value));
                                 ParameterListing::of(index as u32, parameter, value, text, *choices)
                             })
@@ -638,11 +626,20 @@ impl Engine {
             return Ok(there);
         }
         let mix = self.settled_mix()?;
+        let id = slot.to_string();
+        let own = effect_making::block_feed(&id, "");
         if let Some(node) = mix.effects.get(&Effect::Block(slot)) {
             let (read, controller) = (node.feeds.clone().filter(|_| node.on), node.controller.clone());
             drop(mix);
             let Some(controller) = controller else { return Ok(None) };
             let mut feeds = read.map(|read| read()).unwrap_or_default();
+            // One run as a chain of itself alone (a block with a file, or an
+            // algorithm) has them under its name.
+            for (name, _) in &mut feeds {
+                if let Some(plain) = name.strip_prefix(&own) {
+                    *name = plain.to_owned();
+                }
+            }
             for (name, db) in ["input", "output"].into_iter().zip(controller.levels()) {
                 if !feeds.iter().any(|(fed, _)| fed == name) {
                     feeds.push((name.into(), db.map(f64::from).to_vec()));
@@ -651,13 +648,11 @@ impl Engine {
             return Ok(Some(feeds));
         }
         // In a chain the engine runs whole: its feeds, by the block's name.
-        let id = slot.to_string();
         let read = mix.effects.values().find_map(|node| {
             let runs = node.blocks.iter().any(|block| *block == id);
             runs.then(|| node.feeds.clone()).flatten()
         });
         drop(mix);
-        let own = effect_making::block_feed(&id, "");
         Ok(read.map(|read| {
             let feeds = read().into_iter();
             feeds
@@ -696,6 +691,32 @@ impl Engine {
     /// window asks again rather than wait on them.
     pub fn not_running(&self) -> Option<Vec<(u64, String)>> {
         self.slot_problems(false)
+    }
+
+    /// What each of `slots`' plug-ins shows for its parameters, in the
+    /// plug-in's own order. One that isn't running, or doesn't answer,
+    /// isn't in it; nothing is while the engine is making effects.
+    pub fn shown_values(&self, slots: &[u64]) -> BTreeMap<u64, Vec<String>> {
+        let (host, instances) = {
+            let Ok(mix) = self.settled_mix() else { return BTreeMap::new() };
+            let Some(hosting) = mix.hosting.as_ref() else {
+                return BTreeMap::new();
+            };
+            let instances: Vec<(u64, InstanceId)> = slots
+                .iter()
+                .filter_map(|slot| Some((*slot, mix.effects.get(&Effect::Block(*slot))?.instance?)))
+                .collect();
+            (Arc::clone(&hosting.host), instances)
+        };
+        let texts = |instance: InstanceId| {
+            let parameters = host.parameters(instance)?;
+            let text = |p: &parameters::Parameter| host.value_text(instance, p.id.clone(), host.value(instance, p.id.clone())?);
+            parameters.iter().map(text).collect::<Result<Vec<_>, _>>()
+        };
+        instances
+            .into_iter()
+            .filter_map(|(slot, instance)| Some((slot, texts(instance).ok()?)))
+            .collect()
     }
 
     /// Include pending inserts for the window only. Replacement tools

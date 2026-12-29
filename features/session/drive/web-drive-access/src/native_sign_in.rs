@@ -193,7 +193,7 @@ where
     F: Future<Output = Result<String, String>>,
 {
     let attempt = Attempt::new(random).ok_or("this device gave no randomness to sign in with")?;
-    let ended = show(super::authorize_url(issuer, redirect, &attempt, login)).await?;
+    let ended = show(super::authorize_url(issuer, redirect, &attempt, login, super::SCOPE)).await?;
     let query = ended.split_once('?').map_or("", |(_, query)| query);
     let query = query.split('#').next().unwrap_or_default();
     let code = super::parse_callback(query, Some(&attempt.state))?;
@@ -207,7 +207,7 @@ async fn browser(issuer: &SignIn, back: Duration, login: Login, open: impl FnOnc
     listener.set_nonblocking(true).map_err(waiting)?;
     let port = listener.local_addr().map_err(waiting)?.port();
     let redirect = format!("http://{}:{port}{CALLBACK}", Ipv4Addr::LOCALHOST);
-    open(&super::authorize_url(issuer, &redirect, &attempt, login))?;
+    open(&super::authorize_url(issuer, &redirect, &attempt, login, super::SCOPE))?;
     let state = attempt.state.clone();
     let caught = drive_client::on_runtime(async move {
         let listener = TcpListener::from_std(listener).map_err(waiting)?;

@@ -82,7 +82,7 @@ claude mcp add signal -- signal mcp --start
 
 | Set | Holds | Offered at the start |
 |---|---|---|
-| `signal_live` | the window, live: `signal_live_get_state`, `_get_profile`, `_get_cues`, `_choose_song`, `_step_section`, `_go_to_section`, `_play_patch`, `_load_rig`, `_unload_rig`, `_edit_cues`, `_set_song_cues`, `_get_macros`, `_set_macro` | yes, attached to the window (alone); no, attached to a headless Signal |
+| `signal_live` | the window, live: `signal_live_get_state`, `_get_profile`, `_get_cues`, `_choose_song`, `_step_section`, `_go_to_section`, `_play_patch`, `_load_rig`, `_unload_rig`, `_play_from`, `_edit_cues`, `_set_song_cues`, `_get_macros`, `_set_macro` | yes, attached to the window (alone); no, attached to a headless Signal |
 | `signal` | `studio_use_song`; **the lens**: `signal_song`, `signal_rigs`, `signal_set_rig`, `signal_changes`, `signal_change`, `signal_clear`, `signal_check`; **notes**: `song_notes_read`, `song_notes_write`; `read_get_rigs`; the transport (`transport_play`, `_stop`, `_seek`); the set, project and chart reads; `effects_read_*`; a block's common edits (`effects_add_block`, `_remove_block`, `_move_block`, `_bypass_block`, `_set_block_wet`, `_set_block_parameter`, `_set_block_unloaded`); chain and block presets (`presets_*`); the scenes (`mix_snapshot_*`); `routing_set_send_level`; undo, redo, save | yes |
 | `signal_chain` | replacing a chain (`effects_replace_chain`) or a block whole, renaming, resetting, macros, `effects_move_block_to_chain`, analysis, module and layer presets | no: `tools {sets: ["signal_chain"]}` adds it |
 | `signal_layers` | layers, modules, mix phases, layer sends and trigger | no |
@@ -258,6 +258,7 @@ screen and the pedal do it:
 | `go_to_section {song?, section, nth?}` | to a section by number or name (`nth` of that name) | no such section (its sections named), a song with no cues |
 | `play_patch {patch}` | that patch now, by name or id | no rig, a patch the profile lacks (its patches named) |
 | `load_rig` / `unload_rig` | Load and Unload | loaded already / nothing loaded; `rig_failed` with why |
+| `play_from {port, on}` | that MIDI input of this computer played from, or not (`keyboards` in the state has them all); kept in the setup | no rig, no such input (those there are named) |
 | `edit_cues {song, edit}` | one section: `set_patch`, `rename`, `add`, `delete`, `move` (sections numbered from 1) | no such section, a place past the end, a patch the profile lacks, a blank name |
 | `set_song_cues {song, cues}` | a song's cues whole (one with none yet) | as above; more than 64 |
 | `get_macros` | the playing patch's macros in the bar's order: each one's name, `value` (0–1) and what it `moves` (block, parameter, the value at 0, at 1, and now) | |

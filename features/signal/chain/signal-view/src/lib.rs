@@ -616,6 +616,11 @@ fn Block(
 #[derive(Clone, Copy)]
 pub struct Holding(pub Callback<bool>);
 
+/// The effects a window draws with controls of its own instead of the
+/// panel of the faces library: what the window gives its faces.
+#[derive(Clone, Copy)]
+pub struct OwnControls(pub &'static [&'static str]);
+
 /// A block's face in `form`: a control moved sends the parameter by its
 /// id, and is remembered as the last touched (for a macro's "assign").
 #[component]
@@ -750,7 +755,9 @@ fn BlockFace(
     // A built-in effect with a Pro in the faces library: its panel is the
     // Pro or the face the block chose, drawn by frame.
     let faces = try_use_context::<effect_panel::window::Faces>();
-    let effect = block.processor.strip_prefix("fts:").map(str::to_string);
+    let own = try_use_context::<OwnControls>().map_or(&[][..], |own| own.0);
+    let effect = block.processor.strip_prefix("fts:").filter(|effect| !own.contains(effect));
+    let effect = effect.map(str::to_string);
     // Drawn again once the library is read: the first panel starts that.
     let _ = faces.as_ref().map(|faces| *faces.generation.read());
     if form == FormFactor::Panel

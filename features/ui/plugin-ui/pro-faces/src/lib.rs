@@ -8,26 +8,32 @@
 //! replaces it. Regenerate after a contract adds a parameter (the
 //! library refuses a Pro that leaves one out).
 
-mod deesser;
 mod eclipse;
+mod eclipse_amp;
+mod eclipse_bass;
+mod eclipse_cab;
 mod eclipse_comp;
 mod eclipse_deck;
+mod eclipse_deesser;
 mod eclipse_delay;
 mod eclipse_eq;
+mod eclipse_gate;
 mod eclipse_heat;
+mod eclipse_levels;
+mod eclipse_limiter;
 mod eclipse_menu;
+mod eclipse_mic;
 mod eclipse_modulation;
+mod eclipse_pitch;
 mod eclipse_reverb;
 mod eclipse_saturation;
+mod eclipse_sound;
 mod eclipse_strip;
-mod enhancer;
-mod gate;
+mod eclipse_transient;
+mod eclipse_tuning;
+mod eclipse_unison;
 pub mod hardware;
 mod kit;
-mod pitch;
-mod pitch_correction;
-mod small;
-mod unison;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -35,18 +41,23 @@ use std::path::Path;
 use frame::document::proto::Scene;
 use parameters::{Parameter, ParameterId, Taper, Unit};
 
-pub use self::deesser::deesser;
+pub use self::eclipse_amp::{amp_sim, nam};
+pub use self::eclipse_bass::enhancer;
+pub use self::eclipse_cab::cab;
 pub use self::eclipse_comp::comp;
+pub use self::eclipse_deesser::deesser;
 pub use self::eclipse_delay::delay;
 pub use self::eclipse_eq::eq;
+pub use self::eclipse_gate::gate;
+pub use self::eclipse_limiter::{limiter, master_limiter};
+pub use self::eclipse_mic::mic_modeling;
 pub use self::eclipse_modulation::modulation;
+pub use self::eclipse_pitch::pitch;
 pub use self::eclipse_reverb::reverb;
 pub use self::eclipse_saturation::saturation;
-pub use self::gate::gate;
-pub use self::pitch::pitch;
-pub use self::pitch_correction::pitch_correction;
-pub use self::small::{amp_sim, cab, limiter, nam, transient};
-pub use self::unison::unison;
+pub use self::eclipse_transient::transient;
+pub use self::eclipse_tuning::pitch_correction;
+pub use self::eclipse_unison::unison;
 
 /// Every effect's Pro.
 #[must_use]
@@ -55,9 +66,10 @@ pub fn all() -> Vec<Pro> {
         comp(),
         gate(),
         deesser(),
-        enhancer::enhancer(),
+        enhancer(),
         eq(),
         limiter(),
+        master_limiter(),
         transient(),
         saturation(),
         delay(),
@@ -69,6 +81,7 @@ pub fn all() -> Vec<Pro> {
         amp_sim(),
         nam(),
         cab(),
+        mic_modeling(),
     ]
 }
 

@@ -13,6 +13,8 @@ pub mod comp;
 pub mod gate;
 pub mod history;
 pub mod limiter;
+pub mod panel;
+pub mod trace;
 
 #[cfg(test)]
 mod tests;

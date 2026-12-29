@@ -22,6 +22,7 @@ fn schema() -> Schema {
         algorithm: Some(Algorithms {
             param: "profile".into(),
             values: vec![("control".into(), 0.0), ("urei_1176".into(), 1.0), ("la2a".into(), 2.0)],
+            added: None,
         }),
         feeds: vec!["gain_reduction".into(), "input".into(), "output".into()],
     }
@@ -197,6 +198,41 @@ fn face_to_pro_and_back_keeps_everything() {
 fn a_face_on_another_algorithm_doesnt_show_it() {
     let face = la2a();
     assert!(!face.shows(&held(&[("profile", 1.0)])));
+}
+
+/// An algorithm the effect got later plays whatever the list says: opening a
+/// face puts it back to none, or the face would show one and another plays.
+#[test]
+fn a_face_opened_over_an_added_algorithm_plays_its_own() {
+    let mut schema = schema();
+    schema
+        .parameters
+        .push(Parameter::new("later", "Later", Unit::Number { decimals: 0 }, 0.0, 15.0, 0.0));
+    let algorithms = schema.algorithm.as_mut().expect("it has a list");
+    algorithms.added = Some(Added {
+        param: "later".into(),
+        algorithms: vec![("tube".into(), "Tube".into())],
+    });
+    let face = load(LA2A, &schema, "la2a").expect("it checks");
+    let mut state = held(&[("profile", 2.0), ("later", 1.0)]);
+    assert!(!face.shows(&state));
+    assert_eq!(schema.selected_algorithm(&state), Some("tube"));
+    assert_eq!(schema.algorithm_value("tube"), Some(("later", 1.0)));
+    assert!(
+        face.pro_settings(&state).is_empty(),
+        "another algorithm is no setting of the face's"
+    );
+    assert_eq!(face.enter(&state), [("later".to_string(), 0.0)]);
+    let edits = face.enter(&state);
+    apply(&mut state, edits);
+    assert!(face.shows(&state) && face.enter(&state).is_empty());
+    assert_eq!(schema.selected_algorithm(&state), Some("la2a"));
+
+    let tube = load(&LA2A.replace("algorithm la2a", "algorithm tube"), &schema, "tube").expect("it checks");
+    assert_eq!(tube.enter(&state), [("later".to_string(), 1.0)], "what the list says is left");
+    let edits = tube.enter(&state);
+    apply(&mut state, edits);
+    assert!(tube.shows(&state) && !face.shows(&state));
 }
 
 #[test]
@@ -384,6 +420,30 @@ fn a_file_picker_writes_the_blocks_asset_or_its_state() {
         face.choose("nam/choose", "c.nam", &held),
         Some(FileEdit::Asset(Some("c.nam".into())))
     );
+}
+
+/// A capture player's capture may be its asset or, as the presets have it,
+/// its whole state: shown and chosen where it is.
+#[test]
+fn a_picker_of_the_blocks_file_finds_it_in_its_state_too() {
+    let face = files_face();
+    let files = |asset: Option<&str>, state: Option<&str>| Files {
+        asset: asset.map(str::to_string),
+        state: state.map(str::to_string),
+    };
+    let state = |path: &str| Some(FileEdit::State(Some(path.into())));
+    let asset = |path: &str| Some(FileEdit::Asset(Some(path.into())));
+    for (held, shown, chosen) in [
+        (files(None, Some("/amps/a.nam")), Some("/amps/a.nam"), state("b.nam")),
+        (files(Some("c.nam"), Some("/amps/a.nam")), Some("c.nam"), asset("b.nam")),
+        (files(Some("c.nam"), None), Some("c.nam"), asset("b.nam")),
+        (files(None, None), None, asset("b.nam")),
+        (files(None, Some("")), None, asset("b.nam")),
+        (files(None, Some("{}")), None, asset("b.nam")),
+    ] {
+        assert_eq!(face.file("nam/choose", &held).as_deref(), shown, "{held:?}");
+        assert_eq!(face.choose("nam/choose", "b.nam", &held), chosen, "{held:?}");
+    }
 }
 
 #[test]

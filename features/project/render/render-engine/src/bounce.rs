@@ -414,7 +414,7 @@ impl Run {
             let result = self.pass(&mut heard, &paths, length, rate);
             self.plugin_stopped_export = result.is_err() && !playing.losses().is_empty();
             let mut passed = result?;
-            passed.losses = playing.losses().to_vec();
+            passed.losses = files::said(&*playing);
             passed.peaks.remove(0);
             return Ok(passed);
         }
@@ -429,7 +429,7 @@ impl Run {
             let result = run.pass(&mut heard, &[path], length, rate);
             run.plugin_stopped_export = result.is_err() && !playing.losses().is_empty();
             let mut passed = result?;
-            passed.losses = playing.losses().to_vec();
+            passed.losses = files::said(&*playing);
             Ok::<_, ListenError>(passed)
         };
         // The master's tail says how long they all are.

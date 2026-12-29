@@ -3,6 +3,7 @@
 //! promises.
 
 mod conformance;
+mod instruments;
 mod lined_up;
 mod notes;
 mod switching;

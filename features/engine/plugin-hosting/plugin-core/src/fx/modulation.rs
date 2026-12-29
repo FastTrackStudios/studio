@@ -96,6 +96,11 @@ pub struct ModParams {
     #[id = "rate_div"]
     pub rate_div: IntParam,
 
+    /// Which of the circuits added since the list was closed plays instead of
+    /// [`Self::profile`]'s ([`modulation::profiles::ADDED`], from 1); 0: none.
+    #[id = "circuit_added"]
+    pub circuit_added: IntParam,
+
     /// What a session restores from.
     ///
     /// The index is not stable: adding a family renumbers everything after
@@ -159,6 +164,15 @@ impl Default for ModParams {
             rate_div: crate::time_params::division_param(
                 "Rate Div",
                 dsp_core::time::MusicalTime::new(dsp_core::time::NoteValue::Quarter, dsp_core::time::Flavour::Straight),
+            ),
+
+            circuit_added: IntParam::new(
+                "Added Circuit",
+                0,
+                IntRange::Linear {
+                    min: 0,
+                    max: modulation::profiles::ADDED_PLACES as i32 - 1,
+                },
             ),
 
             profile_id: parking_lot::RwLock::new(String::new()),

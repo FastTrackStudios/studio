@@ -19,6 +19,7 @@ use modulation::{EffectType, TremMode, WahSource};
 pub use self::voice::Voice;
 pub use self::window::{Scale, Window};
 pub use crate::chorus::engine::Moment;
+use crate::phaser;
 use crate::profiles::{Controls, Settings};
 use crate::trem::chain::{FEEL_SECONDS, accent_scale};
 use crate::wah::filter::WahFilter;
@@ -107,6 +108,13 @@ impl Picture {
                 }
             }
             Circuit::Wah { .. } => lines[0] = Some(Side::First),
+            Circuit::Phaser => {
+                let notches = self.notches();
+                lines[..notches].fill(Some(Side::First));
+                if self.settings.width > 0.01 {
+                    lines[LINES / 2..][..notches].fill(Some(Side::Second));
+                }
+            }
         }
         lines
     }
@@ -147,7 +155,8 @@ impl Picture {
     /// Line `line`, in the scale's units, `cycles` into the movement and (when
     /// a note value times it) that far into the song's first bars.
     ///
-    /// A flanger's line is its comb's first tooth ([`Voice::tooth`]).
+    /// A flanger's line is its comb's first tooth ([`Voice::tooth`]), and
+    /// each of a phaser's is one of its notches, the lowest first.
     #[must_use]
     pub fn value(&self, line: usize, cycles: f64, slow: f64) -> Option<f64> {
         let moment = Moment { phase: cycles, slow };
@@ -169,7 +178,28 @@ impl Picture {
                 }
             }
             Circuit::Wah { .. } => (line == 0).then(|| WahFilter::frequency(self.wah_position(cycles))),
+            Circuit::Phaser => self.lines().get(line).copied().flatten().map(|side| {
+                let filters = self.filters_hz(side, cycles);
+                phaser::notch(line % (LINES / 2), self.notches(), filters, response::RATE)
+            }),
         }
+    }
+
+    /// How many notches a phaser has a side.
+    #[must_use]
+    pub fn notches(&self) -> usize {
+        self.settings.stages.clamp(1, phaser::NOTCHES)
+    }
+
+    /// Where one side of a phaser's filters stand `cycles` in, Hz.
+    #[must_use]
+    pub fn filters_hz(&self, side: Side, cycles: f64) -> f64 {
+        let s = &self.settings;
+        let ahead = match side {
+            Side::First => 0.0,
+            Side::Second => phaser::apart(s.width),
+        };
+        phaser::swept(s.centre_hz, s.depth, cycles + ahead)
     }
 
     /// A tremolo's gain `cycles` in: left and right, or lows and highs.
@@ -187,7 +217,7 @@ impl Picture {
         match s.circuit {
             Circuit::Tremolo { mode: TremMode::Stereo } => [gain(first), gain(modulator(0.25))],
             Circuit::Tremolo { mode: TremMode::Harmonic } => [gain(first), gain(1.0 - first)],
-            Circuit::Tremolo { mode: TremMode::Mono } | Circuit::Delay { .. } | Circuit::Wah { .. } => [gain(first); 2],
+            Circuit::Tremolo { mode: TremMode::Mono } | Circuit::Delay { .. } | Circuit::Wah { .. } | Circuit::Phaser => [gain(first); 2],
         }
     }
 

@@ -93,6 +93,16 @@ pub struct Files {
     pub state: Option<String>,
 }
 
+impl Files {
+    /// The path a block's whole state is (a capture player's capture), when
+    /// it is one and not values as JSON.
+    fn path_in_state(&self) -> Option<&str> {
+        let state = self.state.as_deref()?;
+        let path = !state.trim().is_empty() && serde_json::from_str::<serde_json::Value>(state).is_err();
+        path.then_some(state)
+    }
+}
+
 /// A file chosen, as the block's change: its new asset, or its new state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileEdit {
@@ -330,7 +340,8 @@ impl Face {
     pub fn file(&self, key: &str, files: &Files) -> Option<String> {
         let spec = self.manifest.files.get(key)?;
         if spec.asset {
-            return files.asset.clone().filter(|p| !p.is_empty());
+            let own = files.asset.clone().filter(|p| !p.is_empty());
+            return own.or_else(|| files.path_in_state().map(str::to_string));
         }
         let field = spec.state.as_ref()?;
         let state: serde_json::Value = serde_json::from_str(files.state.as_deref()?).ok()?;
@@ -344,7 +355,10 @@ impl Face {
     pub fn choose(&self, key: &str, path: &str, files: &Files) -> Option<FileEdit> {
         let spec = self.manifest.files.get(key)?;
         if spec.asset {
-            return Some(FileEdit::Asset(Some(path.to_string())));
+            // Where the block keeps it, so it never holds two.
+            let in_state = files.asset.as_deref().is_none_or(str::is_empty) && files.path_in_state().is_some();
+            let path = Some(path.to_string());
+            return Some(if in_state { FileEdit::State(path) } else { FileEdit::Asset(path) });
         }
         let field = spec.state.as_ref()?;
         let mut state: serde_json::Value = files
@@ -475,10 +489,25 @@ impl Face {
     /// is kept.
     #[must_use]
     pub fn enter(&self, held: &Held) -> Vec<Edit> {
-        match &self.selects {
-            Some((param, value)) if (self.schema.value(held, param) - value).abs() >= 0.5 => vec![(param.clone(), *value)],
-            _ => Vec::new(),
+        let Some((param, value)) = &self.selects else {
+            return Vec::new();
+        };
+        let mut edits = Vec::new();
+        if (self.schema.value(held, param) - value).abs() >= 0.5 {
+            edits.push((param.clone(), *value));
         }
+        if let Some(added) = self.under_an_added(held) {
+            edits.push((added.to_owned(), 0.0));
+        }
+        edits
+    }
+
+    /// The parameter that has another algorithm play than this face's,
+    /// whatever its own says.
+    fn under_an_added(&self, held: &Held) -> Option<&str> {
+        let own = self.selects.as_ref().map(|(param, _)| param.as_str())?;
+        let added = self.schema.added_param().filter(|added| *added != own)?;
+        self.schema.added_algorithm(held).map(|_| added)
     }
 
     /// Whether this face shows the algorithm `held` runs (a Pro shows any).
@@ -486,7 +515,7 @@ impl Face {
     pub fn shows(&self, held: &Held) -> bool {
         self.selects
             .as_ref()
-            .is_none_or(|(param, value)| (self.schema.value(held, param) - value).abs() < 0.5)
+            .is_none_or(|(param, value)| (self.schema.value(held, param) - value).abs() < 0.5 && self.under_an_added(held).is_none())
     }
 
     /// The parameters this face has no control for and doesn't ignore: none,

@@ -89,6 +89,16 @@ impl SongViews {
         }
     }
 
+    /// Another song came into the window. One opened on its own has no key
+    /// but none, as the one before it: that one's view isn't this one's.
+    pub fn another_song(&mut self) {
+        self.kept.remove(&None);
+        if self.shown == Some(None) {
+            self.put = None;
+            self.settling = Some(0);
+        }
+    }
+
     /// What a fitted view does as the song grows, from now on.
     pub fn grow(&mut self, growing: Growing) {
         self.growing = growing;
@@ -263,6 +273,18 @@ mod tests {
         settle(&mut views, ONE, (0.0, 200.0), fresh());
         views.remember(view(500.0, 10.0));
         let two = settle(&mut views, TWO, (0.0, 120.0), view(500.0, 10.0));
+        assert!((two.zoom * 120.0 - 1000.0).abs() < 1.0 && two.scroll == 0.0, "{two:?}");
+    }
+
+    #[test]
+    fn a_song_opened_after_another_fits_though_that_one_was_zoomed() {
+        let mut views = SongViews::default();
+        settle(&mut views, None, (0.0, 200.0), fresh());
+        let hand = view(240.0, 31.5);
+        views.remember(hand);
+        // Ctrl+O: the window's view stays as it was when the song is swapped.
+        views.another_song();
+        let two = settle(&mut views, None, (0.0, 120.0), hand);
         assert!((two.zoom * 120.0 - 1000.0).abs() < 1.0 && two.scroll == 0.0, "{two:?}");
     }
 

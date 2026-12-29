@@ -8,6 +8,7 @@ use elsewhere_view::{Known, Line, There, line};
 use launcher_model::RunningOrder;
 use setlist::SetlistId;
 
+use super::account::Ask;
 use super::{Do, Shown, machines};
 use crate::screen::Screen;
 
@@ -42,10 +43,13 @@ pub(crate) fn use_known() -> Memo<Known> {
     let shown = use_shown();
     use_memo(move || {
         let Some(shown) = &*shown.read() else { return Known::default() };
+        let account = shown.home.account.as_ref();
+        let by_code_only = || account.and_then(super::account::by_code_only);
         Known {
+            account: account.and_then(super::account::listed),
             computers: shown.home.known.clone(),
             pairing: shown.pairing.clone(),
-            problem: shown.problem.clone().or_else(|| shown.home.problem.clone()),
+            problem: shown.problem.clone().or_else(|| shown.home.problem.clone()).or_else(by_code_only),
             there: shown.there.clone(),
         }
     })
@@ -63,7 +67,12 @@ pub(crate) fn as_a_set(known: &Known) -> Option<RunningOrder> {
 /// What's pressed there, done.
 pub(crate) fn pressed(asked: elsewhere_view::Do) {
     use elsewhere_view::Do as Asked;
+    // A phone's songs are its own: the account's others don't open them.
+    let account = |ask| Do::Account { ask };
     act(match asked {
+        Asked::SignIn => account(Ask::SignIn { offer: false }),
+        Asked::Confirm => account(Ask::Confirm),
+        Asked::SignOut => account(Ask::SignOut),
         Asked::Pair { code } => Do::Pair { code },
         Asked::Forget { key } => Do::Forget { key },
         Asked::Look { key } => Do::Look { key },
@@ -83,6 +92,7 @@ pub(crate) fn use_far() -> Memo<Option<session_touch::Far>> {
         Some(session_touch::Far {
             name: there.name.clone(),
             says: there.mark(),
+            asks: there.asks_for_a_tap(),
             cut: there.is_cut_off(),
             heard: there.is_heard(),
             closed: there.to_open_again().map(|(_, song)| session_touch::Closed {
@@ -159,6 +169,8 @@ pub(crate) fn EngineChip() -> Element {
             aria_expanded: open(),
             style: "flex:none; padding:0 12px; font-size:12px; white-space:nowrap; color:{ink}; background:transparent; \
                     border-left:1px solid {chrome.border.css()}; cursor:pointer;",
+            // The press is the chip's: the list shuts on any other.
+            onmousedown: move |e| e.stop_propagation(),
             onclick: move |_| open.toggle(),
             "{words} ▾"
         }
@@ -176,17 +188,27 @@ fn EngineList(shown: Signal<Option<Shown>>, open: Signal<bool>) -> Element {
     let screen: Screen = use_context();
     let settings = crate::screen::use_open_settings_on(&screen);
     super::account::use_looking();
+    // Shut by a press anywhere else in the window, as the kit's menus.
+    let presses = try_use_context::<components::WindowPresses>();
+    let opened = use_hook(|| presses.map(|presses| *presses.0.peek()));
+    use_effect(move || {
+        if presses.map(|presses| (presses.0)()) != opened {
+            open.set(false);
+        }
+    });
     let Some(now) = shown() else { return rsx! {} };
     let signs_in = now.home.account.as_ref().is_some_and(|account| !account.signed_in);
     let away = now.there.as_ref().is_some_and(|there| there.inside);
     let offers: Vec<_> = now.home.known.iter().filter(|machine| machine.offers).cloned().collect();
     let (dim, rule) = (chrome.text_dim.css(), chrome.border.css());
     rsx! {
+        crate::dialogs::Escape { close: move |_| open.set(false) }
         div {
             "data-testid": "engine-list",
-            style: "position:absolute; bottom:22px; right:0; width:380px; max-height:70%; overflow-y:auto; z-index:67; display:flex; \
-                    flex-direction:column; background:{chrome.surface_raised.css()}; color:{chrome.text.css()}; \
-                    border:1px solid {rule}; font-size:13px; padding:6px 0;",
+            style: "position:absolute; bottom:26px; right:6px; width:380px; max-height:70%; overflow-y:auto; z-index:67; display:flex; \
+                    flex-direction:column; background:#1d1e22; color:{chrome.text.css()}; border:1px solid #34363c; border-radius:9px; \
+                    box-shadow:0 10px 28px rgba(0,0,0,0.45); font-size:13px; padding:5px 0;",
+            onmousedown: move |e| e.stop_propagation(),
             onclick: move |e| e.stop_propagation(),
             Computer {
                 name: "This computer", on: !away, says: "",

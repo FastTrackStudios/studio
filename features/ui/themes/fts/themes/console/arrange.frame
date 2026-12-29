@@ -53,8 +53,8 @@
         <Text name="Says" y=28 w=160 h=12 size=10 text-align="center" bind:w="w" bind:y="h / 2 - 6" bind:fill="mix(item.color, #000000, 0.6)">Offline</Text>
       </Frame>
       <Text name="Name" x=4 y=1 w=152 h=11 size=9 bind:w="max(w - 8, 0)" bind:text="item.name" bind:visible="item.labelled" bind:fill="$text.bright">Item</Text>
-      <Rectangle name="Handle in" w=8 h=6 radius=2 bind:x="max(item.fade_in - 4, 0)" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_in > 0" />
-      <Rectangle name="Handle out" w=8 h=6 radius=2 bind:x="w - max(item.fade_out - 4, 0) - 8" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_out > 0" />
+      <Rectangle name="Handle in" w=8 h=3 radius=1 bind:x="max(item.fade_in - 4, 0)" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_in > 0" />
+      <Rectangle name="Handle out" w=8 h=3 radius=1 bind:x="w - max(item.fade_out - 4, 0) - 8" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_out > 0" />
       <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : alpha(item.color, 0.3)" />
       <Frame name="@start" x=-6 w=12 h=67 bind:h="h" />
       <Frame name="@end" w=12 h=67 bind:x="w - 6" bind:h="h" />
@@ -69,8 +69,8 @@
       <Vector name="Fade out" w=10 h=67 geometry="M0,0 L10,0 L10,67 Z" bind:geometry="\"M\" + fmt(w - item.fade_out, 2) + \",0 L\" + fmt(w, 2) + \",0 L\" + fmt(w, 2) + \",\" + fmt(h, 2) + \" Z\"" bind:fill="alpha($item.fade, 0.38)" bind:visible="item.fade_out > 0" />
       <Rectangle name="%notes" y=12 w=160 h=53 bind:y="item.labelled ? 12 : 2" bind:w="w" bind:h="max(h - (item.labelled ? 12 : 2) - 2, 0)" arg:ink="item.color" bind:visible="h > 16" />
       <Text name="Name" x=4 y=1 w=152 h=11 size=9 bind:w="max(w - 8, 0)" bind:text="item.name" bind:visible="item.labelled" bind:fill="$text.bright">Item</Text>
-      <Rectangle name="Handle in" w=8 h=6 radius=2 bind:x="max(item.fade_in - 4, 0)" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_in > 0" />
-      <Rectangle name="Handle out" w=8 h=6 radius=2 bind:x="w - max(item.fade_out - 4, 0) - 8" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_out > 0" />
+      <Rectangle name="Handle in" w=8 h=3 radius=1 bind:x="max(item.fade_in - 4, 0)" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_in > 0" />
+      <Rectangle name="Handle out" w=8 h=3 radius=1 bind:x="w - max(item.fade_out - 4, 0) - 8" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_out > 0" />
       <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : alpha(item.color, 0.3)" />
       <Frame name="@start" x=-6 w=12 h=67 bind:h="h" />
       <Frame name="@end" w=12 h=67 bind:x="w - 6" bind:h="h" />
@@ -92,8 +92,8 @@
       <Rectangle name="Tint" w=160 h=67 radius=2 bind:w="w" bind:h="h" bind:fill="alpha(item.color, 0.07)" />
       <Rectangle name="%staff" w=160 h=67 bind:w="w" bind:h="h" arg:ink="item.color" />
       <Text name="Name" x=4 y=3 w=152 h=11 size=9 bind:w="max(w - 8, 0)" bind:text="item.name" bind:visible="item.labelled && h < 40" bind:fill="$text.bright">Item</Text>
-      <Rectangle name="Handle in" w=8 h=6 radius=2 bind:x="max(item.fade_in - 4, 0)" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_in > 0" />
-      <Rectangle name="Handle out" w=8 h=6 radius=2 bind:x="w - max(item.fade_out - 4, 0) - 8" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_out > 0" />
+      <Rectangle name="Handle in" w=8 h=3 radius=1 bind:x="max(item.fade_in - 4, 0)" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_in > 0" />
+      <Rectangle name="Handle out" w=8 h=3 radius=1 bind:x="w - max(item.fade_out - 4, 0) - 8" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_out > 0" />
       <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=2 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : alpha(item.color, 0.08)" />
       <Frame name="@start" x=-6 w=12 h=67 bind:h="h" />
       <Frame name="@end" w=12 h=67 bind:x="w - 6" bind:h="h" />
@@ -115,8 +115,8 @@
       <Vector name="Fade out" w=10 h=67 geometry="M0,0 L10,0 L10,67 Z" bind:geometry="\"M\" + fmt(w - item.fade_out, 2) + \",0 L\" + fmt(w, 2) + \",0 L\" + fmt(w, 2) + \",\" + fmt(h, 2) + \" Z\"" bind:fill="alpha($item.fade, 0.38)" bind:visible="item.fade_out > 0" />
       <Rectangle name="%swatches" y=12 w=160 h=53 bind:y="item.labelled ? 12 : 2" bind:w="w" bind:h="max(h - (item.labelled ? 12 : 2) - 2, 0)" arg:ink="item.color" bind:visible="h > 16" />
       <Text name="Name" x=4 y=1 w=152 h=11 size=9 bind:w="max(w - 8, 0)" bind:text="item.name" bind:visible="item.labelled" bind:fill="$text.bright">Item</Text>
-      <Rectangle name="Handle in" w=8 h=6 radius=2 bind:x="max(item.fade_in - 4, 0)" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_in > 0" />
-      <Rectangle name="Handle out" w=8 h=6 radius=2 bind:x="w - max(item.fade_out - 4, 0) - 8" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_out > 0" />
+      <Rectangle name="Handle in" w=8 h=3 radius=1 bind:x="max(item.fade_in - 4, 0)" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_in > 0" />
+      <Rectangle name="Handle out" w=8 h=3 radius=1 bind:x="w - max(item.fade_out - 4, 0) - 8" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_out > 0" />
       <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : alpha(item.color, 0.3)" />
       <Frame name="@start" x=-6 w=12 h=67 bind:h="h" />
       <Frame name="@end" w=12 h=67 bind:x="w - 6" bind:h="h" />
@@ -142,8 +142,8 @@
       <Vector name="Fade in" w=10 h=67 geometry="M0,0 L10,0 L0,67 Z" bind:geometry="\"M0,0 L\" + fmt(item.fade_in, 2) + \",0 L0,\" + fmt(h, 2) + \" Z\"" bind:fill="alpha($item.fade, 0.38)" bind:visible="item.fade_in > 0" />
       <Vector name="Fade out" w=10 h=67 geometry="M0,0 L10,0 L10,67 Z" bind:geometry="\"M\" + fmt(w - item.fade_out, 2) + \",0 L\" + fmt(w, 2) + \",0 L\" + fmt(w, 2) + \",\" + fmt(h, 2) + \" Z\"" bind:fill="alpha($item.fade, 0.38)" bind:visible="item.fade_out > 0" />
       <Text name="Name" x=4 y=1 w=152 h=11 size=9 bind:w="max(w - 8, 0)" bind:text="item.name" bind:visible="item.labelled" bind:fill="$text.bright">Item</Text>
-      <Rectangle name="Handle in" w=8 h=6 radius=2 bind:x="max(item.fade_in - 4, 0)" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_in > 0" />
-      <Rectangle name="Handle out" w=8 h=6 radius=2 bind:x="w - max(item.fade_out - 4, 0) - 8" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_out > 0" />
+      <Rectangle name="Handle in" w=8 h=3 radius=1 bind:x="max(item.fade_in - 4, 0)" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_in > 0" />
+      <Rectangle name="Handle out" w=8 h=3 radius=1 bind:x="w - max(item.fade_out - 4, 0) - 8" bind:fill="$text.bright" bind:opacity="0.7" bind:visible="item.handles || item.fade_out > 0" />
       <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : alpha(item.color, 0.3)" />
       <Frame name="@start" x=-6 w=12 h=67 bind:h="h" />
       <Frame name="@end" w=12 h=67 bind:x="w - 6" bind:h="h" />
@@ -283,7 +283,7 @@
       <Rectangle name="Wash" w=120 h=16 bind:w="w" bind:h="h" bind:fill="alpha(marker.has_color ? marker.color : $accent, 0.45)" />
       <Rectangle name="Edge" w=2 h=16 bind:w="min(2, w)" bind:h="h" bind:fill="marker.has_color ? marker.color : $accent" />
       <!-- Named across the middle. -->
-      <Text name="Name" x=5 y=2 w=112 h=10 size=8 truncate="end" bind:y="(h - 10) / 2" bind:w="max(w - 8, 0)" bind:visible="w > 24" bind:text="marker.label" bind:fill="$text">Region</Text>
+      <Text name="Name" x=6 y=1 w=110 h=13 size=10 weight=600 truncate="end" bind:y="(h - 13) / 2" bind:w="max(w - 9, 0)" bind:visible="w > 24" bind:text="marker.label" bind:fill="$text.bright">Region</Text>
     </Frame>
   </Page>
   <Page name="band.marker">
@@ -294,7 +294,7 @@
     <Frame name="Marker" w=80 h=16 bind:w="w" bind:h="h" clip=true>
       <Rectangle name="Pole" w=2 h=16 bind:h="h" bind:fill="marker.has_color ? marker.color : $ruler.ink" />
       <Rectangle name="Flag" w=8 h=4 bind:fill="marker.has_color ? marker.color : $ruler.ink" />
-      <Text name="Name" x=5 y=3 w=72 h=10 size=8 truncate="end" bind:w="max(w - 6, 0)" bind:y="(h - 10) / 2" bind:visible="!marker.hangs" bind:text="marker.label" bind:fill="$text">Marker</Text>
+      <Text name="Name" x=5 y=1 w=72 h=13 size=10 truncate="end" bind:w="max(w - 6, 0)" bind:y="(h - 13) / 2" bind:visible="!marker.hangs" bind:text="marker.label" bind:fill="$text.bright">Marker</Text>
     </Frame>
   </Page>
   <Page name="band.tag">
@@ -305,7 +305,7 @@
     <Frame name="Tag" w=60 h=14 bind:w="w" bind:h="h" clip=true>
       <Rectangle name="Tab" w=60 h=14 radius=3 bind:w="min(tag.width, w)" bind:h="h" bind:fill="alpha(marker.has_color ? marker.color : $ruler.marker, 0.9)" />
       <Rectangle name="Square" w=60 h=4 bind:w="min(tag.width, w)" bind:fill="alpha(marker.has_color ? marker.color : $ruler.marker, 0.9)" />
-      <Text name="Name" x=5 y=2 w=56 h=10 size=8 weight=600 truncate="end" bind:w="max(min(tag.width, w) - 8, 0)" bind:text="marker.label" bind:fill="ink(marker.has_color ? marker.color : $ruler.marker, #000000, #ffffff)">Marker</Text>
+      <Text name="Name" x=5 y=1 w=56 h=12 size=9 weight=600 truncate="end" bind:w="max(min(tag.width, w) - 8, 0)" bind:text="marker.label" bind:fill="ink(marker.has_color ? marker.color : $ruler.marker, #000000, #ffffff)">Marker</Text>
     </Frame>
   </Page>
   <Page name="band.tempo">

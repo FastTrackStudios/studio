@@ -20,7 +20,8 @@
     <Var name="surface" value="#09090b" />
     <Var name="surface.sunken" value="#0a0a0c" />
     <Var name="border" value="#27272a" />
-    <Var name="plate" value="#00000059" />
+    <Var name="plate" value="#0a0a0cb8" />
+    <Var name="local.plate.hover" value="#26262bd0" />
     <Var name="sheen" value="#ffffff12" />
     <Var name="pan" value="#eab308" />
     <Var name="route.out" value="$accent" />
@@ -93,7 +94,7 @@
     <Var name="track.none" value="#52525b" />
     <Var name="track.dim" value="0.25" />
     <Var name="track.snap" value="false" />
-    <Var name="tint.strength" value="0.18" />
+    <Var name="tint.strength" value="0.27" />
     <Var name="clip.0" value="#ef4444" />
     <Var name="clip.1" value="#f97316" />
     <Var name="clip.2" value="#f59e0b" />

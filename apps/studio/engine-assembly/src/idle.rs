@@ -2,6 +2,7 @@
 use audio::AudioBuffer;
 use graph::NodeId;
 use graph_engine::{GraphProcessor, Pumped};
+use processor::sleep::SILENCE;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -16,6 +17,9 @@ pub(crate) struct Wake {
     changed: AtomicBool,
     pub(crate) monitoring: AtomicBool,
     pub(crate) tapped: AtomicBool,
+    /// Blocks the mix rested through.
+    #[cfg(test)]
+    pub(crate) rested: std::sync::atomic::AtomicU64,
 }
 
 impl Wake {
@@ -89,18 +93,27 @@ impl Idle {
         if !self.asleep {
             return Pumped::Nothing;
         }
-        graph.pump::<Timeline>(block, self.clock, self.capture, |events| {
+        let ran = graph.pump::<Timeline>(block, self.clock, self.capture, |events| {
             events.iter().next().copied() == self.stopped
-        })
+        });
+        #[cfg(test)]
+        if ran == Pumped::Clock {
+            self.wake.rested.fetch_add(1, Ordering::Relaxed);
+        }
+        ran
     }
 
-    pub(crate) fn heard(&mut self, graph: &GraphProcessor, block: &Block) {
+    /// After a block that ran whole: `out` is what the device was given.
+    pub(crate) fn heard(&mut self, graph: &GraphProcessor, block: &Block, out: &AudioBuffer) {
         self.asleep = false;
         let event = graph
             .output::<Timeline>(self.clock, 0)
             .and_then(|events| events.iter().next().copied());
         self.stopped = event.filter(|e| !e.playing);
-        if self.stopped.is_none() || !graph.holds_everything() {
+        let quiet = out
+            .iter_channels()
+            .all(|c| c[..block.frames as usize].iter().all(|s| s.abs() <= SILENCE));
+        if self.stopped.is_none() || !quiet || !graph.holds_everything() {
             self.draining = true;
             self.quiet = 0;
             return;
@@ -152,7 +165,7 @@ mod tests {
                 player.process(&block).unwrap();
             }
             if ran != Pumped::Clock {
-                idle.heard(&player, &block);
+                idle.heard(&player, &block, &input);
             }
             block = block.next();
             ran
@@ -175,6 +188,63 @@ mod tests {
             }
             assert_eq!(step(), Pumped::Nothing);
             wake.tapped.store(false, Ordering::Release);
+        }
+    }
+
+    /// An amp model's bias inside the mix lets it rest; one the device hears
+    /// doesn't.
+    #[test]
+    fn a_bias_keeps_the_mix_awake_only_where_it_is_heard() {
+        struct Adds(f32);
+        impl processor::Processor for Adds {
+            fn name(&self) -> &'static str {
+                "adds"
+            }
+            fn ports(&self) -> &[processor::Port] {
+                const PORTS: &[processor::Port] = &[
+                    processor::Port::input::<audio::Audio>("in"),
+                    processor::Port::output::<audio::Audio>("out"),
+                ];
+                PORTS
+            }
+            fn process(&mut self, block: &Block, inputs: &processor::Inputs<'_>, outputs: &mut processor::Outputs<'_>) {
+                let sound = outputs.get_mut::<audio::Audio>(0).unwrap().channel_mut(0);
+                sound[..block.frames as usize].fill(self.0);
+                if let Some(input) = inputs.get::<audio::Audio>(0) {
+                    sound.iter_mut().zip(input.channel(0)).for_each(|(sample, heard)| *sample += heard);
+                }
+            }
+        }
+        let rate = SampleRate::constant(48_000);
+        let format = processor::Format {
+            max_frames: 1024,
+            channels: 2,
+            events: 8,
+        };
+        for (after, rests) in [(-0.01, true), (0., false)] {
+            let (mut graph, mut player) = graph_engine::graph_with_workers(format, 8, 0);
+            let (_control, processor) = transport_engine::transport(TransportState::new(rate, 120.0));
+            let clock = graph.add(processor).unwrap();
+            let follower = graph.add_outlet::<Timeline>().unwrap();
+            graph.connect(clock, "timeline", follower, "in").unwrap();
+            let (amp, eq) = (graph.add(Adds(0.01)).unwrap(), graph.add(Adds(after)).unwrap());
+            let device = graph.add_outlet::<audio::Audio>().unwrap();
+            graph.connect(amp, "out", eq, "in").unwrap();
+            graph.connect(eq, "out", device, "in").unwrap();
+            graph.commit().unwrap();
+            let mut idle = Idle::new(clock, follower, Arc::default(), Meters::default());
+            let (input, mut out) = (AudioBuffer::new(2, 1024), AudioBuffer::new(2, 1024));
+            let mut block = Block::new(0, 1024, rate);
+            let mut last = Pumped::Nothing;
+            for _ in 0..200 {
+                last = idle.pump(&mut player, &block, &input, false, None);
+                if last == Pumped::Nothing {
+                    player.process_into::<audio::Audio>(&block, device, &mut out).unwrap();
+                    idle.heard(&player, &block, &out);
+                }
+                block = block.next();
+            }
+            assert_eq!(last == Pumped::Clock, rests, "the device hears {}", 0.01 + after);
         }
     }
 }

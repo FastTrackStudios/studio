@@ -590,6 +590,7 @@ impl Visit {
             inside: self.arrives.is_inside(),
             closely: listens == Listens::Closely,
             sounds: sound.sounds,
+            waits_for_a_tap: false,
             direct: sound.direct,
             delay_ms: ms(sound.delay),
             round_trip_ms: ms(sound.round_trip),

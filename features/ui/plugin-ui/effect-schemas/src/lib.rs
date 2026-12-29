@@ -9,7 +9,7 @@
 //! parameter needs no new version (an old face just doesn't show it; an old
 //! Pro is refused for leaving it out, which is the truth).
 
-use effect_face::{Algorithms, Schema};
+use effect_face::{Added, Algorithms, Schema};
 
 /// The compressor's schema version.
 pub const COMP_VERSION: u32 = 1;
@@ -33,6 +33,16 @@ const DYNAMICS_FEEDS: &[&str] = &[
     "output_history",
 ];
 
+/// What an effect that holds a level measures for its own panel
+/// (`dynamics_dsp::panel`): the level it hears now, and the fine traces a
+/// whole window draws.
+const PANEL_FEEDS: &[&str] = &["sidechain", "input_trace", "output_trace", "gain_reduction_trace", "beat_trace"];
+
+/// `feeds`, one list after another.
+fn listed(feeds: &[&[&str]]) -> Vec<String> {
+    feeds.iter().copied().flatten().map(|f| (*f).to_string()).collect()
+}
+
 /// The compressor (`comp`): one stage's parameters, its profiles as its
 /// algorithms.
 #[must_use]
@@ -48,6 +58,7 @@ pub fn comp() -> Schema {
                 .enumerate()
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: comp_feeds(),
     }
@@ -131,8 +142,9 @@ pub fn gate() -> Schema {
                 .enumerate()
                 .map(|(at, name)| (name.to_lowercase(), at as f64))
                 .collect(),
+            added: None,
         }),
-        feeds: DYNAMICS_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[DYNAMICS_FEEDS, PANEL_FEEDS]),
     }
 }
 
@@ -148,11 +160,7 @@ pub fn deesser() -> Schema {
         version: DEESSER_VERSION,
         parameters: deesser::parameters(),
         algorithm: None,
-        feeds: DYNAMICS_FEEDS
-            .iter()
-            .map(|f| (*f).to_string())
-            .chain(["spectrum".to_string()])
-            .collect(),
+        feeds: listed(&[DYNAMICS_FEEDS, PANEL_FEEDS, &["spectrum"]]),
     }
 }
 
@@ -166,6 +174,7 @@ pub fn eq() -> Schema {
         algorithm: Some(Algorithms {
             param: eq::id::MODEL.into(),
             values: eq::MODELS.iter().enumerate().map(|(at, m)| (m.id.to_string(), at as f64)).collect(),
+            added: None,
         }),
         feeds: eq_feeds(),
     }
@@ -181,6 +190,10 @@ fn eq_feeds() -> Vec<String> {
 /// The levels into and out of a block: the chain's taps either side of it,
 /// which the host feeds for any effect.
 const LEVEL_FEEDS: &[&str] = &["input", "output"];
+
+/// What an effect that colours a sound shows of it: its spectrum before
+/// and after.
+const SIDES_FEEDS: &[&str] = &["spectrum_input", "spectrum"];
 
 /// The reverb's: the spectrum of what comes out, of what goes in and of the
 /// reverb alone (`reverb-engine`'s `ReverbController::spectra`), how long
@@ -205,7 +218,8 @@ const REVERB_FEEDS: &[&str] = &[
 /// The limiter's schema version.
 pub const LIMITER_VERSION: u32 = 1;
 
-/// The limiter (`limiter`).
+/// The limiter (`limiter`): its levels, the traces, and how high a converter
+/// draws what comes out.
 #[must_use]
 pub fn limiter() -> Schema {
     Schema {
@@ -213,14 +227,30 @@ pub fn limiter() -> Schema {
         version: LIMITER_VERSION,
         parameters: limiter::parameters(),
         algorithm: None,
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[LEVEL_FEEDS, PANEL_FEEDS, &["gain_reduction", "output_true_peak"]]),
+    }
+}
+
+/// The true peak limiter's schema version.
+pub const MASTER_LIMITER_VERSION: u32 = 1;
+
+/// The true peak limiter a mix ends with (`master-limiter`), its feeds the
+/// limiter's.
+#[must_use]
+pub fn master_limiter() -> Schema {
+    Schema {
+        effect: "master-limiter".into(),
+        version: MASTER_LIMITER_VERSION,
+        parameters: limiter::master_parameters(),
+        ..limiter()
     }
 }
 
 /// The transient designer's schema version.
 pub const TRANSIENT_VERSION: u32 = 1;
 
-/// The transient designer (`transient`).
+/// The transient designer (`transient`): its levels, the traces, and what it
+/// adds (over 0 dB) or takes.
 #[must_use]
 pub fn transient() -> Schema {
     Schema {
@@ -228,7 +258,7 @@ pub fn transient() -> Schema {
         version: TRANSIENT_VERSION,
         parameters: transient::parameters(),
         algorithm: None,
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[LEVEL_FEEDS, PANEL_FEEDS, &["gain_reduction"]]),
     }
 }
 
@@ -252,6 +282,7 @@ pub fn saturation() -> Schema {
                 .enumerate()
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: saturation_feeds(),
     }
@@ -286,6 +317,7 @@ pub fn delay() -> Schema {
                 .enumerate()
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: DELAY_FEEDS.iter().map(|f| (*f).to_string()).collect(),
     }
@@ -311,6 +343,7 @@ pub fn reverb() -> Schema {
                 .enumerate()
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
         feeds: REVERB_FEEDS.iter().map(|f| (*f).to_string()).collect(),
     }
@@ -320,8 +353,8 @@ pub fn reverb() -> Schema {
 pub const MODULATION_VERSION: u32 = 1;
 
 /// The modulation effect (`modulation`): its circuits (eleven choruses,
-/// two flangers, three vibratos, three tremolos, three wahs) as its
-/// algorithms, by their persisted ids. No analysis of its own; the levels
+/// two flangers, three vibratos, three tremolos, three wahs, and the two
+/// phasers added since) as its algorithms, by their persisted ids. No analysis of its own; the levels
 /// in and out are the chain's.
 #[must_use]
 pub fn modulation() -> Schema {
@@ -336,6 +369,13 @@ pub fn modulation() -> Schema {
                 .enumerate()
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
+            added: Some(Added {
+                param: modulation::id::ADDED.into(),
+                algorithms: modulation::profiles::ADDED
+                    .iter()
+                    .map(|p| (p.id.to_string(), p.name.to_string()))
+                    .collect(),
+            }),
         }),
         feeds: LEVEL_FEEDS.iter().chain(&MOTION_FEEDS).map(|f| (*f).to_string()).collect(),
     }
@@ -368,7 +408,6 @@ pub const PITCH_ENGINE_IDS: [&str; 7] = ["psola", "wsola", "granular", "spectral
 
 /// The pitch shifter (`pitch`): its engines (`algo`: PSOLA, WSOLA,
 /// Granular, Spectral and the three octave-only ones) as its algorithms.
-/// No analysis of its own; the levels in and out are the chain's.
 #[must_use]
 pub fn pitch() -> Schema {
     Schema {
@@ -382,8 +421,9 @@ pub fn pitch() -> Schema {
                 .enumerate()
                 .map(|(at, id)| ((*id).to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[LEVEL_FEEDS, SIDES_FEEDS]),
     }
 }
 
@@ -392,7 +432,7 @@ pub const UNISON_VERSION: u32 = 1;
 
 /// The unison (`unison`): the engine its voices shift with (`algo`:
 /// PSOLA, WSOLA, Granular, the pitch shifter's first three, by the same
-/// ids) as its algorithms. No analysis of its own.
+/// ids) as its algorithms.
 #[must_use]
 pub fn unison() -> Schema {
     Schema {
@@ -406,8 +446,9 @@ pub fn unison() -> Schema {
                 .enumerate()
                 .map(|(at, id)| ((*id).to_string(), at as f64))
                 .collect(),
+            added: None,
         }),
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[LEVEL_FEEDS, SIDES_FEEDS]),
     }
 }
 
@@ -416,7 +457,7 @@ pub const AMP_SIM_VERSION: u32 = 1;
 
 /// The amp simulator (`amp-sim`): its amp capture's trims. No algorithm:
 /// the amp and its cabinet are files the block's state names
-/// (`amp_sim::Rig`), not a parameter. No analysis of its own.
+/// (`amp_sim::Rig`), not a parameter.
 #[must_use]
 pub fn amp_sim() -> Schema {
     Schema {
@@ -424,7 +465,7 @@ pub fn amp_sim() -> Schema {
         version: AMP_SIM_VERSION,
         parameters: amp_sim::parameters(),
         algorithm: None,
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[LEVEL_FEEDS, SIDES_FEEDS]),
     }
 }
 
@@ -432,7 +473,7 @@ pub fn amp_sim() -> Schema {
 pub const NAM_VERSION: u32 = 1;
 
 /// The capture player (`nam`): a NAM capture's trims, the capture a file
-/// its block names. No algorithm, no analysis of its own.
+/// its block names. No algorithm.
 #[must_use]
 pub fn nam() -> Schema {
     Schema {
@@ -440,7 +481,7 @@ pub fn nam() -> Schema {
         version: NAM_VERSION,
         parameters: nam::parameters(),
         algorithm: None,
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[LEVEL_FEEDS, SIDES_FEEDS]),
     }
 }
 
@@ -448,8 +489,8 @@ pub fn nam() -> Schema {
 pub const CAB_VERSION: u32 = 1;
 
 /// The cabinet on its own (`cab`, `amp_sim::cab`): its level after the
-/// impulse response, the response a file its block names. No algorithm,
-/// no analysis of its own.
+/// impulse response, the response a file its block names. No algorithm; it
+/// shows what the response does to every frequency.
 #[must_use]
 pub fn cab() -> Schema {
     Schema {
@@ -457,7 +498,23 @@ pub fn cab() -> Schema {
         version: CAB_VERSION,
         parameters: amp_sim::cab::parameters(),
         algorithm: None,
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[LEVEL_FEEDS, &["spectrum_response"]]),
+    }
+}
+
+/// The microphones' schema version.
+pub const MIC_MODELING_VERSION: u32 = 1;
+
+/// The microphones (`mic-modeling`): which are modelled, how each is turned
+/// and how the two are heard together. No algorithm of its own.
+#[must_use]
+pub fn mic_modeling() -> Schema {
+    Schema {
+        effect: "mic-modeling".into(),
+        version: MIC_MODELING_VERSION,
+        parameters: mic_modeling::parameters(),
+        algorithm: None,
+        feeds: listed(&[LEVEL_FEEDS]),
     }
 }
 
@@ -493,6 +550,7 @@ pub fn all() -> Vec<Schema> {
         deesser(),
         eq(),
         limiter(),
+        master_limiter(),
         transient(),
         bass_enhancer(),
         saturation(),
@@ -505,6 +563,7 @@ pub fn all() -> Vec<Schema> {
         amp_sim(),
         nam(),
         cab(),
+        mic_modeling(),
     ]
 }
 
@@ -517,7 +576,7 @@ pub fn bass_enhancer() -> Schema {
         version: BASS_ENHANCER_VERSION,
         parameters: bass_enhancer::parameters(),
         algorithm: None,
-        feeds: vec!["spectrum_input".into(), "spectrum_wet".into()],
+        feeds: listed(&[LEVEL_FEEDS, &["spectrum_input", "spectrum_wet"]]),
     }
 }
 
@@ -561,6 +620,7 @@ mod tests {
         assert_eq!(reverb().parameters.len(), ::reverb::PARAMETER_COUNT);
         assert!(reverb().parameter("drate_8").is_some());
         assert_eq!(modulation().algorithm_value("flanger"), Some(("profile", 11.0)));
+        assert_eq!(modulation().algorithm_value("phaser"), Some(("circuit_added", 1.0)));
         assert_eq!(modulation().parameters.len(), ::modulation::PARAMETER_COUNT);
         assert_eq!(reverb().feeds, REVERB_FEEDS);
         assert_eq!(delay().feeds, DELAY_FEEDS);
@@ -594,10 +654,20 @@ mod tests {
     }
 
     #[test]
+    fn what_holds_a_level_shows_what_it_was_and_what_it_is_now() {
+        for schema in [gate(), deesser(), limiter(), master_limiter(), transient(), comp()] {
+            for feed in PANEL_FEEDS.iter().chain(&["gain_reduction", "input", "output"]) {
+                assert_eq!(schema.feeds.iter().filter(|f| f == feed).count(), 1, "{}: {feed}", schema.effect);
+            }
+        }
+        assert!(limiter().feeds.iter().any(|f| f == "output_true_peak"));
+    }
+
+    #[test]
     fn the_amp_the_capture_and_the_cabinet_are_their_trims() {
         for schema in [amp_sim(), nam(), cab()] {
             assert!(schema.algorithm.is_none(), "{}: its model is a file", schema.effect);
-            assert_eq!(schema.feeds, ["input", "output"]);
+            assert!(schema.feeds.starts_with(&["input".into(), "output".into()]), "{}", schema.effect);
         }
         assert!(amp_sim().parameter("input_db").is_some());
         assert_eq!(nam().parameters.len(), ::nam::PARAMETER_COUNT);

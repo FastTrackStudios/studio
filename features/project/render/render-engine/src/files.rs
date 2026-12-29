@@ -11,7 +11,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use render::{Channels, FileType, Format, Hears, ListenError, Mixdown, PlannedFile, RenderRequest, RenderedFile, Sample, TAIL_QUIET_MS};
+use render::{
+    Channels, FileType, Format, Hears, ListenError, Mixdown, Mixing, PlannedFile, RenderRequest, RenderedFile, Sample, TAIL_QUIET_MS,
+};
 
 use crate::{Work, measure};
 
@@ -102,8 +104,16 @@ pub fn rendered(
             }
         }
     }
-    work.losses = mixing.losses().to_vec();
+    work.losses = said(&*mixing);
     Ok(samples)
+}
+
+/// What a render's report says of `mixing`: what stopped, and what it
+/// played without.
+pub(crate) fn said(mixing: &(impl Mixing + ?Sized)) -> Vec<String> {
+    let mut said = mixing.losses().to_vec();
+    said.extend(mixing.warnings());
+    said
 }
 
 /// Stereo as the format's channels.

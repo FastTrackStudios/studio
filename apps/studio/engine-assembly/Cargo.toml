@@ -18,6 +18,8 @@ comp.workspace = true
 engine-part.workspace = true
 # What the engine asks of the app's built-in effects and plug-in host (`built-in-effects` answers for Studio).
 effect-making.workspace = true
+# Whether the microphone pack an amp names is on this computer, for an export's report.
+bass-channel-dsp.workspace = true
 effect-library.workspace = true
 effect-library-folder.workspace = true
 light-effect-library.workspace = true
@@ -262,6 +264,8 @@ thiserror = { workspace = true, features = ["std"] }
 audio-files = { path = "../../../features/project/media/audio-files", default-features = false, features = ["write"] }
 hound.workspace = true
 tracing.workspace = true
+# What the song in a folder is called.
+launcher-home.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["fs"] }
@@ -379,6 +383,8 @@ signal-performance-conformance.workspace = true
 golden-session.workspace = true
 # A track kept live by the song (tests/old_ahead.rs).
 render-ahead.workspace = true
+# The assembly's `signal.rs`, included by the tests: the Signal home.
+studio-utils.workspace = true
 # The live fixture: a riff, a capture and a cabinet made up (tests/signal_live.rs).
 view-fixtures.workspace = true
 # The chain editor's edits, run by name (tests/signal_view.rs).

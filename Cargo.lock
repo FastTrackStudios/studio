@@ -232,6 +232,7 @@ dependencies = [
  "key-bindings",
  "keyboard-focus",
  "serde_json",
+ "window-parts",
 ]
 
 [[package]]
@@ -8378,6 +8379,7 @@ dependencies = [
  "delay",
  "dioxus",
  "dioxus-native-dom",
+ "dynamics-dsp",
  "effect-face",
  "effect-schemas",
  "face-library",
@@ -8391,11 +8393,13 @@ dependencies = [
  "modulation",
  "modulation-dsp",
  "parameters",
+ "pitch",
  "plugin-input",
  "reverb",
  "serde_json",
  "studio-utils",
  "tracing",
+ "transient-dsp",
  "uuid",
  "web-time",
 ]
@@ -8413,6 +8417,7 @@ dependencies = [
  "eq",
  "gate",
  "limiter",
+ "mic-modeling",
  "modulation",
  "nam",
  "pitch",
@@ -13260,6 +13265,7 @@ dependencies = [
  "song",
  "song-base",
  "studio-config",
+ "tempfile",
  "tracing",
  "web-time",
 ]
@@ -13918,6 +13924,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "dynamics-dsp",
  "limiter",
  "parameters",
@@ -18944,6 +18951,7 @@ dependencies = [
  "frame",
  "gate",
  "limiter",
+ "mic-modeling",
  "modulation",
  "modulation-dsp",
  "nam",
@@ -21704,6 +21712,7 @@ dependencies = [
  "audio-item",
  "comp",
  "comping",
+ "delay",
  "dioxus",
  "effect-chains",
  "eq",
@@ -21716,6 +21725,7 @@ dependencies = [
  "parameters",
  "progress-view-model",
  "project",
+ "reverb",
  "routing",
  "signal",
  "song-key",
@@ -22368,6 +22378,7 @@ dependencies = [
  "launcher-model",
  "limiter-engine",
  "media",
+ "midi",
  "midi-device",
  "midi-ports",
  "modulation-engine",
@@ -22405,6 +22416,8 @@ dependencies = [
  "song-base-project",
  "song-key",
  "sound-card",
+ "synth-dsp",
+ "synth-engine",
  "tempfile",
  "tempo-map",
  "time 26.12.3",
@@ -22481,6 +22494,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "held-notes",
  "midi",
  "note-range",
  "parameters",
@@ -22728,6 +22742,7 @@ dependencies = [
  "signal-performance",
  "signal-performance-conformance",
  "signal-performance-fake",
+ "synth",
  "transient",
  "unison",
 ]
@@ -22833,6 +22848,7 @@ dependencies = [
  "eq-engine",
  "gate-engine",
  "limiter-engine",
+ "midi",
  "modulation-engine",
  "nam-engine",
  "parameters",
@@ -22849,6 +22865,8 @@ dependencies = [
  "signal-engine",
  "signal-performance",
  "signal-rig-link",
+ "synth-dsp",
+ "synth-engine",
  "time 26.12.3",
  "transient-engine",
  "unison-engine",
@@ -23751,6 +23769,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
+name = "step-words"
+version = "26.12.3"
+dependencies = [
+ "automation",
+ "comping",
+ "effect-chains",
+ "history",
+ "item",
+ "mixer",
+ "mixer-view-model",
+ "project",
+ "routing",
+ "signal",
+ "timeline-view-model",
+ "track",
+]
+
+[[package]]
 name = "str_indices"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -23996,6 +24032,7 @@ dependencies = [
  "blitz-dom",
  "blitz-shell",
  "blitz-traits",
+ "block2 0.6.2",
  "browser",
  "carrier",
  "carrier-fake",
@@ -24016,6 +24053,7 @@ dependencies = [
  "dioxus-native-dom",
  "dioxus-ssr",
  "dirs",
+ "dispatch2",
  "dmx-out",
  "dock",
  "dock-model",
@@ -24062,6 +24100,7 @@ dependencies = [
  "item-editing",
  "jiff 0.2.46",
  "jobs",
+ "jobs-fake",
  "key-bindings",
  "key-sequence",
  "keyboard-focus",
@@ -24171,6 +24210,7 @@ dependencies = [
  "stage-link",
  "stage-picture",
  "stage-view",
+ "step-words",
  "studio-assembly",
  "studio-config",
  "studio-engine",
@@ -24214,6 +24254,7 @@ dependencies = [
  "wgpu 30.0.2",
  "wgpu_context",
  "which-key",
+ "window-parts",
  "workspace",
 ]
 
@@ -24321,6 +24362,7 @@ dependencies = [
  "sound-layers-engine",
  "sound-link",
  "sound-stream",
+ "studio-utils",
  "sync",
  "synth",
  "synth-dsp",
@@ -24392,6 +24434,7 @@ dependencies = [
  "automation-writing",
  "base64 0.22.1",
  "bass-channel",
+ "bass-channel-dsp",
  "bass-channel-engine",
  "bass-enhancer",
  "bass-enhancer-engine",
@@ -24466,6 +24509,7 @@ dependencies = [
  "jobs",
  "jsfx-host",
  "key-bindings",
+ "launcher-home",
  "launcher-model",
  "libc",
  "light-effect-library",
@@ -24605,6 +24649,7 @@ dependencies = [
  "strip-meter",
  "studio-config",
  "studio-mcp",
+ "studio-utils",
  "surface-host",
  "sync",
  "synth",
@@ -24798,6 +24843,7 @@ dependencies = [
 name = "studio-web-assembly"
 version = "26.12.3"
 dependencies = [
+ "account-devices",
  "architect",
  "carrier",
  "drive-access",
@@ -27043,6 +27089,7 @@ dependencies = [
  "architect",
  "audio",
  "dsp-core",
+ "dynamics-dsp",
  "parameters",
  "processor",
  "processor-conformance",
@@ -29944,6 +29991,15 @@ name = "winapi-x86_64-pc-windows-gnu"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
+
+[[package]]
+name = "window-parts"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "dioxus-ssr",
+ "keyboard-focus",
+]
 
 [[package]]
 name = "windows"

@@ -1,0 +1,26 @@
+<Document id="42e7273f-9991-5985-b660-554e604f1fd1">
+  <Page name="Surface" id="2e2fb12f-0832-558d-b0c1-ccfea0750ba8">
+    <Frame name="Limiter in a strip" id="cdf415ab-0e74-58df-9be3-f1a8deb26c8c" w=94 h=96>
+      <Frame name="picture" id="98f5e5da-8011-5650-8a8f-fc360d54e7d4" x=6 y=4 w=81 h=70 radius=9 clip=true fill="#111111">
+        <Frame name="going in" id="ecef886a-0bf5-546d-aa24-2e4a703d2898" x=-243 w=324 h=70 control={{"between":{"series":"output"},"kind":{"Curve":{"inputs":[{"name":"input","source":{"Feed":{"id":"master_limiter/in_trace"}}},{"name":"output","source":{"Feed":{"id":"master_limiter/out_trace"}}},{"name":"reduction","source":{"Feed":{"id":"master_limiter/gr_trace"}}}],"provider":"dynamics.history","series":"input","style":{"Area":{"baseline":-1000.0}},"x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":2.0,"min":-44.0}}},"slots":[{"node":"aff12ae8-596a-5964-bd6d-85d4f0d679ef","role":"Area"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="area" id="aff12ae8-596a-5964-bd6d-85d4f0d679ef" w=324 h=70 fill="#ffc92880" />
+        </Frame>
+        <Frame name="coming out" id="b7fcadba-8c22-57b3-ad09-1118f1624a9d" x=-243 w=324 h=70 control={{"kind":{"Curve":{"inputs":[{"name":"input","source":{"Feed":{"id":"master_limiter/in_trace"}}},{"name":"output","source":{"Feed":{"id":"master_limiter/out_trace"}}},{"name":"reduction","source":{"Feed":{"id":"master_limiter/gr_trace"}}}],"provider":"dynamics.history","series":"output","style":{"Area":{"baseline":-1000.0}},"x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":2.0,"min":-44.0}}},"slots":[{"node":"37f256d5-9848-5693-b69f-0cb7d86b687c","role":"Area"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="area" id="37f256d5-9848-5693-b69f-0cb7d86b687c" w=324 h=70 fill="#3a3a3a" />
+        </Frame>
+        <Frame name="reduction" id="2af9e810-1759-54a1-9211-cde52a70637c" x=-243 w=324 h=70 control={{"kind":{"Curve":{"inputs":[{"name":"input","source":{"Feed":{"id":"master_limiter/in_trace"}}},{"name":"output","source":{"Feed":{"id":"master_limiter/out_trace"}}},{"name":"reduction","source":{"Feed":{"id":"master_limiter/gr_trace"}}}],"provider":"dynamics.history","series":"reduction","style":{"Area":{"baseline":1000.0}},"x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":0.0,"min":-16.0}}},"slots":[{"node":"08251a3a-79ff-5ca6-a615-889a2b41dd17","role":"Trace"},{"node":"6797f16f-ad02-58e1-8602-608e41eaf76b","role":"Trace"},{"node":"620ec8f5-ba0a-5ea4-8099-0a4aab8d9b5a","role":"Trace"},{"node":"b46183a1-7cb3-5816-9daf-30ea6686c8e7","role":"Trace"},{"node":"0aa46bf2-1894-540d-a4a4-9c8e101df557","role":"Trace"},{"node":"d863b937-333a-5a61-b42a-196b814569f3","role":"Trace"},{"node":"4043d3a8-3028-5f37-9550-85aa628bc3cf","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="line" id="08251a3a-79ff-5ca6-a615-889a2b41dd17" w=324 h=70 stroke="#ffc92807" stroke-weight=9.600000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="6797f16f-ad02-58e1-8602-608e41eaf76b" w=324 h=70 stroke="#ffc9280e" stroke-weight=8.000000000000002 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="620ec8f5-ba0a-5ea4-8099-0a4aab8d9b5a" w=324 h=70 stroke="#ffc9281f" stroke-weight=6.400000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="b46183a1-7cb3-5816-9daf-30ea6686c8e7" w=324 h=70 stroke="#ffc92835" stroke-weight=4.800000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="0aa46bf2-1894-540d-a4a4-9c8e101df557" w=324 h=70 stroke="#ffc92849" stroke-weight=3.200000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="d863b937-333a-5a61-b42a-196b814569f3" w=324 h=70 stroke="#ffc92844" stroke-weight=1.6000000000000014 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="4043d3a8-3028-5f37-9550-85aa628bc3cf" w=324 h=70 stroke="#fff0c2" stroke-weight=1.2 stroke-cap="round" stroke-join="round" />
+        </Frame>
+      </Frame>
+      <Frame name="reduction" id="be8265cc-be4b-5a00-83d0-80673bbc1e2e" x=6 y=78 w=79 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"master_limiter/gr"}}},"format":{"decimals":1,"minus":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":1000.0,"lowest":true},"kind":"Readout","slots":[{"node":"95242c59-afa4-5f3e-b56b-ed51e1a2c072","role":"Value"}],"tint_shades":false,"to_edges":false}}>
+        <Text name="value" id="95242c59-afa4-5f3e-b56b-ed51e1a2c072" x=17 y=0.8499999999999996 w=62 h=14 fill="#ffc928" font="Instrument Sans" size=10 weight=450 letter-spacing=0.6 text-align="right" />
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

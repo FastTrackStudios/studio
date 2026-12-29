@@ -18,8 +18,8 @@ const FORMAT: Format = Format {
 };
 
 /// A rig being played, a block at a time.
-struct Played {
-    control: std::sync::Arc<PatchesControl>,
+pub(super) struct Played {
+    pub control: std::sync::Arc<PatchesControl>,
     rig: PatchesProcessor,
     buffers: Rig,
     block: u64,
@@ -28,10 +28,13 @@ struct Played {
 impl Played {
     /// Patches of layers, each a piano: `(name, notes)`. The first plays.
     fn new(patches: &[(&str, &[(&str, Notes)])]) -> Played {
-        let patches = Patches {
-            patches: patches.iter().map(|(id, layers)| ((*id).to_owned(), pianos(layers))).collect(),
-            playing: patches[0].0.to_owned(),
-        };
+        Played::of(patches.iter().map(|(id, layers)| ((*id).to_owned(), pianos(layers))).collect())
+    }
+
+    /// These patches. The first plays.
+    pub fn of(patches: Vec<(String, Chain)>) -> Played {
+        let playing = patches[0].0.clone();
+        let patches = Patches { patches, playing };
         let (control, rig) = build(&patches, making(), make()).expect("the rig builds");
         let buffers = Rig::new(&rig, &FORMAT);
         Played {
@@ -52,7 +55,7 @@ impl Played {
     }
 
     /// A block with these messages at its start: what sounds at its end.
-    fn hear(&mut self, messages: &[[u8; 3]]) -> f32 {
+    pub fn hear(&mut self, messages: &[[u8; 3]]) -> f32 {
         let midi = self.buffers.input::<Midi>(1).expect("the rig takes MIDI");
         midi.clear();
         for bytes in messages {
@@ -63,8 +66,15 @@ impl Played {
         self.buffers.output::<Audio>(0).expect("an output").channel(0)[127]
     }
 
+    /// The sound card's input is `level` from here on.
+    pub fn feed(&mut self, level: f32) {
+        for channel in self.buffers.input::<Audio>(0).expect("the rig takes sound").channels_mut() {
+            channel.fill(level);
+        }
+    }
+
     /// Some blocks later, with nothing played: a switch's fade is over.
-    fn later(&mut self) -> f32 {
+    pub fn later(&mut self) -> f32 {
         (0..20).map(|_| self.hear(&[])).last().expect("blocks")
     }
 }
@@ -89,16 +99,16 @@ fn keys(low: u8, high: u8) -> Notes {
     }
 }
 
-const fn down(key: u8) -> [u8; 3] {
+pub(super) const fn down(key: u8) -> [u8; 3] {
     [0x90, key, 100]
 }
 
-const fn up(key: u8) -> [u8; 3] {
+pub(super) const fn up(key: u8) -> [u8; 3] {
     [0x80, key, 0]
 }
 
-const PEDAL_DOWN: [u8; 3] = [0xb0, 64, 127];
-const PEDAL_UP: [u8; 3] = [0xb0, 64, 0];
+pub(super) const PEDAL_DOWN: [u8; 3] = [0xb0, 64, 127];
+pub(super) const PEDAL_UP: [u8; 3] = [0xb0, 64, 0];
 
 /// The keys, the octave or the channel change under a held note: it goes on
 /// as it started, its release ends that pitch, and the next note is played

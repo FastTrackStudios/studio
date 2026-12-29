@@ -5,7 +5,7 @@
   28 account
    0 account-auth
    3 account-conformance
-   9 account-devices
+  13 account-devices
    0 account-fake
    7 account-local
   92 action-call
@@ -185,7 +185,7 @@
   28 guide
    8 guide-instrument
   20 headless-window
-  13 held-notes
+  17 held-notes
   26 history
    2 history-conformance
    0 history-fake
@@ -264,7 +264,7 @@
   45 lyrics
    6 lyrics-view
    8 mackie-control
-  21 macro-modulation
+  24 macro-modulation
  134 marker
    3 mcp-client
   88 media
@@ -408,7 +408,7 @@
   24 sample-stream
   22 sampler
   14 sampler-bank
-  17 sampler-dsp
+  19 sampler-dsp
   11 sampler-engine
    0 sampler-pack-builder
    0 sandboxed-plugin
@@ -466,7 +466,7 @@
    5 signal-lens
   23 signal-live
    9 signal-live-view
-  20 signal-model
+  23 signal-model
    2 signal-pages
   44 signal-performance
    6 signal-performance-conformance
@@ -501,7 +501,7 @@
   13 sound-link
    1 sound-space
   19 sound-stream
-  29 sound-tags
+  30 sound-tags
  164 spelling
    8 stage-3d
    4 stage-feed-inprocess
@@ -531,9 +531,9 @@
   48 sync
    3 sync-conformance
    3 sync-fake
-  21 synth
-   9 synth-dsp
-   8 synth-engine
+  30 synth
+  14 synth-dsp
+  13 synth-engine
    7 system-clock
    8 system-video-decoder
    8 system-video-writer
@@ -612,5 +612,6 @@
   14 web-drive-access
    7 web-page
    4 which-key
+  32 window-parts
   23 workspace
    0 xtask

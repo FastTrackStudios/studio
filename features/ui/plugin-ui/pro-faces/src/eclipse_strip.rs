@@ -106,11 +106,37 @@ pub fn eq(curve: Vec<CurveInput>) -> Drawn {
     )
 }
 
-/// The compressor's: 44 dB of level, 16 dB of reduction, and how much it is.
+/// The compressor's: 16 dB of reduction.
 pub fn comp() -> Drawn {
+    holds("Compressor in a strip", "fts.comp.pro strip", "comp", (-16.0, 0.0))
+}
+
+/// The gate's: 60 dB.
+pub fn gate() -> Drawn {
+    holds("Gate in a strip", "fts.gate.pro strip", "gate", (-60.0, 0.0))
+}
+
+/// A limiter's, its addresses under `ns`.
+pub fn limiter(id: &str, ns: &str) -> Drawn {
+    holds("Limiter in a strip", id, ns, (-16.0, 0.0))
+}
+
+pub fn deesser() -> Drawn {
+    holds("De-esser in a strip", "fts.de-esser.pro strip", "deesser", (-16.0, 0.0))
+}
+
+/// The transient designer's: 24 dB either way.
+pub fn transient() -> Drawn {
+    holds("Transient in a strip", "fts.transient.pro strip", "transient", (-24.0, 24.0))
+}
+
+/// An effect that holds a level, its addresses under `ns`: 44 dB of level,
+/// what it takes away in a line of light on a scale of `gain` dB, and how
+/// much that is.
+fn holds(name: &str, id: &str, ns: &str, gain: (f64, f64)) -> Drawn {
     small(
-        "Compressor in a strip",
-        "fts.comp.pro strip",
+        name,
+        id,
         70.0,
         |b, window, size| {
             let of = |series: &str, (low, high): (f64, f64), baseline: f64, slots: &[(SlotRole, NodeId)]| {
@@ -121,7 +147,7 @@ pub fn comp() -> Drawn {
                         .map(|(name, id)| CurveInput {
                             name: name.into(),
                             source: InputSource::Feed {
-                                id: EntryId::new(format!("comp/{id}")),
+                                id: EntryId::new(format!("{ns}/{id}")),
                             },
                         })
                         .into(),
@@ -151,7 +177,7 @@ pub fn comp() -> Drawn {
             let light = eclipse::lit_traces(b, holder, size, (3.0, 1.5, 1.0), 0.8, |alpha| draw::solid(&at(LOOK.light, alpha)));
             let core = eclipse::trace(b, holder, size, None, Some((draw::solid(LOOK.pale), 1.2)));
             let slots: Vec<_> = light.into_iter().chain([core]).map(|id| (SlotRole::Trace, id)).collect();
-            b.controls.insert(holder, of("reduction", (-16.0, 0.0), 1000.0, &slots));
+            b.controls.insert(holder, of("reduction", gain, 1000.0, &slots));
         },
         |b, root| {
             let holder = b.add(root, draw::frame("reduction", 6.0, 78.0, W - 15.0, 16.0));
@@ -168,7 +194,7 @@ pub fn comp() -> Drawn {
                 },
             );
             let mut control = Control::new(ControlKind::Readout)
-                .bound(Binding::stream("comp/gr"))
+                .bound(Binding::stream(format!("{ns}/gr")))
                 .formatted(number(1, false))
                 .slot(SlotRole::Value, value.0);
             control.hold = Some(frame::surface::proto::Hold {
@@ -287,5 +313,82 @@ pub fn reverb() -> Drawn {
                 .slot(SlotRole::Value, value.0);
             b.controls.insert(holder, control);
         },
+    )
+}
+
+/// A sound's: what goes in in grey, up to `high` Hz, and what comes out of
+/// it over it in `look`.
+pub fn sound(id: &str, ns: &str, look: eclipse::Theme, high: f64) -> Drawn {
+    small(
+        "The sound in a strip",
+        id,
+        84.0,
+        |b, window, size| {
+            // A px a dB. A little taller than the window: what fits in it is
+            // not cut to its round corners, and a spectrum goes on past them.
+            let size = (size.0, size.1 + 4.0);
+            for (name, body, line) in [
+                ("before", at("#9c9c9c", 0.3), None),
+                ("after", at(look.light, 0.4), Some(look.pale)),
+            ] {
+                let heard = b.add(window, draw::frame(name, 0.0, -2.0, size.0, size.1));
+                let area = eclipse::trace(b, heard, size, Some(draw::solid(&body)), None);
+                let mut control = Control::new(ControlKind::Plot {
+                    style: PlotStyle::Line,
+                    x: Axis::Log { f_min: LOW, f_max: high },
+                    y: PlotRange::linear(-86.0, 2.0),
+                })
+                .bound(Binding::stream(format!("{ns}/{name}")))
+                .slot(SlotRole::Area, area.0);
+                if let Some(line) = line {
+                    let line = eclipse::trace(b, heard, size, None, Some((draw::solid(line), 1.4)));
+                    control = control.slot(SlotRole::Trace, line.0);
+                }
+                control.to_edges = true;
+                b.controls.insert(heard, control);
+            }
+        },
+        |_, _| {},
+    )
+}
+
+/// A cabinet's: what it does to every frequency, in `look`.
+pub fn response(look: eclipse::Theme) -> Drawn {
+    small(
+        "A response in a strip",
+        "fts.cab.pro strip",
+        84.0,
+        |b, window, size| {
+            // 24 dB over 0 to 48 under it.
+            let size = (size.0, size.1 * 96.0 / 72.0);
+            let plot = b.add(window, draw::frame("response", 0.0, -size.1 / 4.0, size.0, size.1));
+            let drawing = crate::eclipse_cab::drawing(size);
+            drawing.body(b, plot, "response", -1000.0, draw::solid(&at(look.light, 0.4)));
+            drawing.line(b, plot, "response", (draw::solid(look.pale), 1.4), None);
+        },
+        |_, _| {},
+    )
+}
+
+/// Pitch correction's: the pitch sung in grey, and the pitch played in
+/// `look`, round the note.
+pub fn tuning([sung, played]: [&str; 2], look: eclipse::Theme) -> Drawn {
+    small(
+        "Tuning in a strip",
+        "fts.pitch-correction.pro strip",
+        84.0,
+        |b, window, size| {
+            let line = draw::rect("note", 0.0, size.1 / 2.0 - 0.3, size.0, 0.6, draw::solid(&at(eclipse::RIM, 0.2)));
+            b.add(window, line);
+            // The last of the history, a third of it.
+            let wide = (size.0 * 3.0, size.1);
+            for (stream, paint, pen) in [(sung, at("#c8c8c8", 0.6), 1.0), (played, look.light.to_string(), 1.6)] {
+                let holder = b.add(window, draw::frame(stream, size.0 - wide.0, 0.0, wide.0, wide.1));
+                let line = eclipse::trace(b, holder, wide, None, Some((draw::solid(&paint), pen)));
+                b.controls
+                    .insert(holder, crate::eclipse_tuning::pitch_plot(stream).slot(SlotRole::Trace, line.0));
+            }
+        },
+        |_, _| {},
     )
 }

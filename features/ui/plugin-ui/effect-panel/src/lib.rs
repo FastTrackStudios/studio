@@ -17,6 +17,8 @@ mod bands;
 mod bend;
 pub mod files;
 pub mod hand;
+pub mod levels;
+mod microphones;
 pub mod modulation;
 pub mod repeats;
 mod rest;
@@ -25,6 +27,7 @@ mod sync;
 pub mod tail;
 mod turning;
 pub mod view;
+mod voices;
 #[cfg(feature = "window")]
 pub mod window;
 

@@ -334,6 +334,40 @@ fn two_studios_started_on_one_folder_at_once_leave_one_host_and_one_joined() {
     }
 }
 
+/// Quit, and started again at once: the new one waits for the old one and
+/// has the song to itself, every time.
+#[test]
+#[ignore = "integration: two real Studio processes (the studio binary), one hosting the session and one joining over a socket"]
+fn a_studio_started_while_the_last_one_closes_opens_the_song_itself() {
+    let root = tempfile::tempdir().expect("a folder");
+    let places = Places::under(root.path());
+    let song = root.path().join("Song");
+    r1_session(&song);
+    let mut last = Studio::start("the first", &song, &places, &["--null"]);
+    for round in 0..8 {
+        let said = root.path().join(format!("said {round}.txt"));
+        assert_eq!(last.ask(json!({ "cmd": "quit" }))["ok"], true);
+        let next = spawn(&song, &places, &said);
+        let mut next = Studio::driving("the next", next, &[said.clone()]);
+        let words = std::fs::read_to_string(&said).unwrap_or_default();
+        next.shows(json!({ "tracks": ["Click", "Bass", "Keys"] }));
+        assert_eq!(
+            next.ask(json!({ "cmd": "status" }))["device"],
+            "null",
+            "round {round}: it hosts (and plays), it didn't join the one closing:\n{words}"
+        );
+        assert!(last.ends().success(), "round {round}: the last one ends as ever");
+        let lock = std::fs::read_to_string(song.join(".session-host")).expect("the lock");
+        assert!(
+            lock.contains(&format!("pid {}", next.child.id())) && !lock.contains("closing"),
+            "round {round}: the lock is the new one's: {lock}"
+        );
+        last = next;
+    }
+    assert_eq!(last.ask(json!({ "cmd": "quit" }))["ok"], true);
+    assert!(last.ends().success());
+}
+
 #[test]
 #[ignore = "integration: two real Studio processes (the studio binary), one hosting the session and one joining over a socket"]
 fn two_studio_processes_open_r1_play_it_edit_together_and_close_cleanly() {

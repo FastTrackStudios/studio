@@ -2352,6 +2352,7 @@ actions! {
         PlayPatch "play_patch" Changes,
         LoadRig "load_rig" Changes,
         UnloadRig "unload_rig" Changes,
+        PlayFrom "play_from" Changes,
         EditCues "edit_cues" Changes,
         SetSongCues "set_song_cues" Changes,
         AutoPatches "auto_patches" Changes,

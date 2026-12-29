@@ -6,12 +6,17 @@ name "Pitch Correction"
 version 1.0.0
 author FastTrackStudios
 license CC-BY-4.0
-description "Every part of live pitch correction: who sings, the key and scale, how fast and how much a note is brought in, the voice's colour and the delay, with the pitch sung and the pitch played live."
+description "Every part of live pitch correction: the pitch sung and the pitch played over the last seconds, the note it is brought to, the notes it may go to, and how fast and how much of the way it is brought there."
 kind pro
 effect pitch-correction
 schema 1
 document face.frame
-size (1000 630)
+size (1040 660)
+
+sizes (
+    {place tablet, document tablet.frame, size (1180 820)}
+    {place strip, document strip.frame, size (94 96)}
+)
 
 controls {
     "tune/on" {
@@ -19,41 +24,6 @@ controls {
         range (0 1)
         default 1
         bypass true
-    }
-    "tune/voice" {
-        label "Voice"
-        range (0 3)
-        default 0
-        labels ("Alto, tenor" "Soprano" "Low male" "Instrument")
-        writes ({param voice})
-    }
-    "tune/latency" {
-        label "Mode"
-        range (0 1)
-        default 0
-        labels ("Playback" "Live")
-        writes ({param latency})
-    }
-    "tune/target" {
-        label "Notes from"
-        range (0 2)
-        default 0
-        labels ("Key" "MIDI" "Chords")
-        writes ({param target})
-    }
-    "tune/key" {
-        label "Key"
-        range (0 11)
-        default 0
-        labels ("C" "C#" "D" "Eb" "E" "F" "F#" "G" "Ab" "A" "Bb" "B")
-        writes ({param key})
-    }
-    "tune/scale" {
-        label "Scale"
-        range (0 12)
-        default 0
-        labels ("Chromatic" "Major" "Minor" "Harmonic minor" "Melodic minor" "Major pentatonic" "Minor pentatonic" "Blues" "Dorian" "Phrygian" "Lydian" "Mixolydian" "Locrian")
-        writes ({param scale})
     }
     "tune/note-c" {
         label "C"
@@ -146,6 +116,13 @@ controls {
         unit "ms"
         writes ({param speed})
     }
+    "tune/amount" {
+        label "Amount"
+        range (0 100)
+        default 100
+        unit "%"
+        writes ({param amount, law @linear{slope 0.01, at 0}})
+    }
     "tune/humanise" {
         label "Humanise"
         range (0 100)
@@ -160,12 +137,26 @@ controls {
         unit "%"
         writes ({param vibrato, law @linear{slope 0.01, at 0}})
     }
-    "tune/amount" {
-        label "Amount"
-        range (0 100)
-        default 100
-        unit "%"
-        writes ({param amount, law @linear{slope 0.01, at 0}})
+    "tune/output" {
+        label "Output"
+        range (-24 24)
+        default 0
+        unit "dB"
+        writes ({param output})
+    }
+    "tune/key" {
+        label "Key"
+        range (0 11)
+        default 0
+        labels ("C" "C#" "D" "Eb" "E" "F" "F#" "G" "Ab" "A" "Bb" "B")
+        writes ({param key})
+    }
+    "tune/scale" {
+        label "Scale"
+        range (0 12)
+        default 0
+        labels ("Chromatic" "Major" "Minor" "Harmonic minor" "Melodic minor" "Major pentatonic" "Minor pentatonic" "Blues" "Dorian" "Phrygian" "Lydian" "Mixolydian" "Locrian")
+        writes ({param scale})
     }
     "tune/formant" {
         label "Formant"
@@ -174,13 +165,6 @@ controls {
         unit "st"
         writes ({param formant})
     }
-    "tune/reference" {
-        label "Reference"
-        range (415 466)
-        default 440
-        unit "Hz"
-        writes ({param reference})
-    }
     "tune/mix" {
         label "Mix"
         range (0 100)
@@ -188,22 +172,41 @@ controls {
         unit "%"
         writes ({param mix, law @linear{slope 0.01, at 0}})
     }
-    "tune/output" {
-        label "Output"
-        range (-24 24)
+    "tune/voice" {
+        label "Voice"
+        range (0 3)
         default 0
-        unit "dB"
-        writes ({param output})
+        labels ("Alto, tenor" "Soprano" "Low male" "Instrument")
+        writes ({param voice})
+    }
+    "tune/target" {
+        label "Notes from"
+        range (0 2)
+        default 0
+        labels ("Key" "MIDI" "Chords")
+        writes ({param target})
+    }
+    "tune/latency" {
+        label "Mode"
+        range (0 1)
+        default 0
+        labels ("Playback" "Live")
+        writes ({param latency})
+    }
+    "tune/reference" {
+        label "Reference"
+        range (415 466)
+        default 440
+        unit "Hz"
+        writes ({param reference})
     }
 }
 
 meters {
     "tune/sung" pitch_sung
     "tune/played" pitch_played
-    "tune/sung-note" note_sung
     "tune/aimed-note" note_aimed
     "tune/pull" pitch_pull
-    "tune/in" input
     "tune/out" output
     "tune/key-0" pitch_key_0
     "tune/key-1" pitch_key_1

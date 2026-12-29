@@ -2,9 +2,10 @@
 //! engine's own picture of a circuit ([`Picture`]) as lines in a plot whose
 //! width and height are 0 to 1.
 //!
-//! Both read the effect as it is set: `profile`, `rate`, `depth`, `mix`, the
-//! knobs `a` to `d`, `sync`, `note` and the song's `tempo`; and `pane`, how
-//! wide the pane beside the plot is, in points.
+//! Both read the effect as it is set: `profile` and `added` (which together
+//! pick the circuit), `rate`, `depth`, `mix`, the knobs `a` to `d`, `sync`,
+//! `note` and the song's `tempo`; and `pane`, how wide the pane beside the
+//! plot is, in points.
 //!
 //! `modulation.motion`, the movement over the window, drawn anew when a
 //! control moves (or the circuit's slow second movement, `slow`, does):
@@ -14,7 +15,7 @@
 //! | `line_1` … `line_8` | each of the picture's lines |
 //! | `teeth_1` … | a flanger's: the comb's second and third tooth over the first, which is its line |
 //! | `high_1` … | and the six over those |
-//! | `veil_1` … `veil_4` | a chorus's: between a voice and the one across from it, closed |
+//! | `veil_1` … `veil_4` | a chorus's: between a voice and the one across from it, closed; a phaser's, between a notch on the left and on the right |
 //! | `under_1`, `under_2` | closed down to where nothing happens: silence, the note itself, the filter's foot |
 //! | `band` | a wah's: as wide as its filter rings, closed |
 //! | `reach_1` … | how far a line goes up and down, where it stands in the pane |
@@ -27,12 +28,12 @@
 //! |---|---|
 //! | `tail_1_1` … `tail_2_8` | behind light 1 or 2, line 1 to 8 as it just was, across a box `tail` of the window wide that ends at the light |
 //! | `heard`, `heard_band`, `heard_under` | what a wah that follows the playing just did, the newest at `edge` of the window |
-//! | `first`, `second` | what a flanger or a wah does to each frequency now, across the pane; the right side, where it differs |
+//! | `first`, `second` | what a flanger, a phaser or a wah does to each frequency now, across the pane; the right side, where it differs |
 //! | `body`, `crowd` | the first closed to the pane's left, and where its teeth stand too close to draw |
 
 use effect_face::{Held, Schema, tempo};
 use frame::surface::runtime::{CurveInputs, Series};
-use modulation::profiles::{Circuit, PROFILES};
+use modulation::profiles::{self, Circuit};
 use modulation::{EffectType, id};
 use modulation_dsp::picture::{LINES, Moment, Picture, Scale, Side};
 use modulation_dsp::profiles::{Clock, Controls};
@@ -50,7 +51,6 @@ const TEMPO: f64 = 120.0;
 
 fn picture(inputs: &CurveInputs) -> Picture {
     let value = |id: &str| match id {
-        id::PROFILE => inputs.or(id, 0.0),
         id::RATE_NOTE => inputs.or("note", 0.0),
         id::KNOB_A => inputs.or("a", 0.5),
         id::KNOB_B => inputs.or("b", 0.5),
@@ -58,13 +58,12 @@ fn picture(inputs: &CurveInputs) -> Picture {
         id::KNOB_D => inputs.or("d", 0.5),
         id => inputs.or(id, 0.5),
     };
-    pictured(value, inputs.or("sync", 0.0) >= 0.5, inputs.or("tempo", TEMPO))
+    let circuit = profiles::picked(inputs.or(id::PROFILE, 0.0), inputs.or("added", 0.0));
+    pictured(circuit, value, inputs.or("sync", 0.0) >= 0.5, inputs.or("tempo", TEMPO))
 }
 
-/// The picture with the parameters at `value`, on the song's beat if `synced`.
-fn pictured(value: impl Fn(&str) -> f64, synced: bool, tempo: f64) -> Picture {
-    let at = value(id::PROFILE).round().max(0.0) as usize;
-    let profile = &PROFILES[at.min(PROFILES.len() - 1)];
+/// The picture of circuit number `circuit` with its parameters at `value`, on the song's beat if `synced`.
+fn pictured(circuit: usize, value: impl Fn(&str) -> f64, synced: bool, tempo: f64) -> Picture {
     let of = |id: &str| value(id) as f32;
     let controls = Controls {
         rate: of(id::RATE),
@@ -77,7 +76,7 @@ fn pictured(value: impl Fn(&str) -> f64, synced: bool, tempo: f64) -> Picture {
             Clock::Free
         },
     };
-    Picture::of(profile, &controls, tempo)
+    Picture::of(profiles::circuit(circuit), &controls, tempo)
 }
 
 /// Points of a line, and back along another: what is between them.
@@ -87,9 +86,14 @@ fn closed(there: &[(f64, f64)], back: impl DoubleEndedIterator<Item = (f64, f64)
     all
 }
 
+/// The two ends of `line`: all that a straight edge back along it needs.
+fn ends(line: &[(f64, f64)]) -> impl DoubleEndedIterator<Item = (f64, f64)> {
+    line.first().into_iter().chain(line.last()).copied()
+}
+
 /// Closed to the height `floor`.
 fn down_to(line: &[(f64, f64)], floor: f64) -> Points {
-    closed(line, line.iter().map(|(x, _)| (*x, floor)))
+    closed(line, ends(line).map(|(x, _)| (x, floor)))
 }
 
 /// How far over and under its middle a filter rings, as a ratio.
@@ -112,7 +116,16 @@ pub fn motion(inputs: &CurveInputs) -> Vec<Series> {
     let still = matches!(circuit, Circuit::Wah { .. }) && !picture.moves();
     let steps = (window.cycles * 70.0).clamp(280.0, 900.0).round();
     let xs = || (0..=steps as u32).map(|i| f64::from(i) / steps);
-    let height = |line: usize, x: f64| picture.value(line, window.cycles_at(x), slow).map_or(f64::NAN, |v| scale.height(v));
+    let phaser = circuit == Circuit::Phaser;
+    let height = |line: usize, x: f64| {
+        let height = picture.value(line, window.cycles_at(x), slow).map_or(f64::NAN, |v| scale.height(v));
+        // A phaser's notches may leave the picture: the pen lifts there.
+        if phaser && !(0.0..=1.0).contains(&height) {
+            f64::NAN
+        } else {
+            height
+        }
+    };
     let lines: [Option<Points>; LINES] = std::array::from_fn(|line| {
         picture.lines()[line]
             .filter(|_| !still)
@@ -146,20 +159,28 @@ pub fn motion(inputs: &CurveInputs) -> Vec<Series> {
         }
     }
 
-    let foot = match circuit {
-        Circuit::Delay { effect, .. } => {
-            if effect == EffectType::Chorus {
-                let (left, right) = lines.split_at(LINES / 2);
-                let [left, right] = [left, right].map(|side| side.iter().flatten().collect::<Vec<_>>());
-                if !left.is_empty() && !right.is_empty() {
-                    for i in 0..left.len().max(right.len()) {
-                        let (a, b) = (left[i % left.len()], right[i % right.len()]);
-                        say(format!("veil_{}", i + 1), closed(a, b.iter().copied()));
-                    }
-                }
-            }
-            (effect == EffectType::Vibrato).then(|| scale.height(0.0))
+    let chorus = matches!(
+        circuit,
+        Circuit::Delay {
+            effect: EffectType::Chorus,
+            ..
         }
+    );
+    if chorus || phaser {
+        let (left, right) = lines.split_at(LINES / 2);
+        let [left, right] = [left, right].map(|side| side.iter().flatten().collect::<Vec<_>>());
+        if !left.is_empty() && !right.is_empty() {
+            for i in 0..left.len().max(right.len()) {
+                let (a, b) = (left[i % left.len()], right[i % right.len()]);
+                // Where both are on the picture: a closed shape has no gaps.
+                let (a, b): (Points, Points) = a.iter().zip(b).filter(|(a, b)| a.1.is_finite() && b.1.is_finite()).unzip();
+                say(format!("veil_{}", i + 1), closed(&a, b.into_iter()));
+            }
+        }
+    }
+    let foot = match circuit {
+        Circuit::Delay { effect, .. } => (effect == EffectType::Vibrato).then(|| scale.height(0.0)),
+        Circuit::Phaser => None,
         Circuit::Tremolo { .. } | Circuit::Wah { .. } => Some(0.0),
     };
     if let Some(foot) = foot {
@@ -230,7 +251,7 @@ impl Ring {
             (Self::Rest, _) => id::KNOB_A,
             // Its pattern's.
             (Self::Crest, Circuit::Wah { .. }) => id::KNOB_C,
-            (Self::Crest, Circuit::Delay { .. } | Circuit::Tremolo { .. }) => id::DEPTH,
+            (Self::Crest, Circuit::Delay { .. } | Circuit::Tremolo { .. } | Circuit::Phaser) => id::DEPTH,
         }
     }
 
@@ -299,8 +320,27 @@ impl Set<'_> {
             Some((other, value)) if other == id => value,
             _ => self.schema.value(self.held, id),
         };
-        pictured(value, value(id::RATE_SYNC) >= 0.5, tempo(self.held))
+        pictured(self.circuit(), value, value(id::RATE_SYNC) >= 0.5, tempo(self.held))
     }
+
+    /// The number of the circuit that plays, among every one there is.
+    #[must_use]
+    pub fn circuit(self) -> usize {
+        let value = |id: &str| self.schema.value(self.held, id);
+        profiles::picked(value(id::PROFILE), value(id::ADDED))
+    }
+}
+
+/// The window's own control that has the circuit's number. Two parameters say
+/// it, since songs hold the first to the 22 it began with.
+pub const CIRCUIT: &str = "modulation/circuit";
+
+/// What picking circuit number `circuit` writes.
+#[must_use]
+pub fn picking(circuit: f64) -> Vec<(String, f64)> {
+    let (of_the_list, added) = profiles::picking(circuit.round().max(0.0) as usize);
+    let of_the_list = of_the_list.map(|at| (id::PROFILE.to_owned(), at));
+    of_the_list.into_iter().chain([(id::ADDED.to_owned(), added)]).collect()
 }
 
 /// The same height everywhere, and past both ends.
@@ -378,6 +418,7 @@ pub fn now(inputs: &CurveInputs) -> Vec<Series> {
             heard(&picture, feed("heard"), inputs.or("edge", 1.0), &mut out);
             wah(&picture, of(2), &Pane::new(inputs), &mut out);
         }
+        Circuit::Phaser => notches(&picture, of(0), &Pane::new(inputs), &mut out),
         Circuit::Delay { .. } | Circuit::Tremolo { .. } => {}
     }
     out
@@ -400,7 +441,9 @@ fn tails(picture: &Picture, light: &[f64], slow: f64, wide: f64, out: &mut Vec<S
                 let u = (1.0 - from).mul_add(f64::from(i) / f64::from(STEPS), from);
                 let place = wide.mul_add(u - 1.0, x);
                 let value = picture.value(line, window.cycles_at(place), slow);
-                (u, value.map_or(f64::NAN, |v| picture.scale.height(v)))
+                let height = value.map_or(f64::NAN, |v| picture.scale.height(v));
+                let gone = picture.settings.circuit == Circuit::Phaser && !(0.0..=1.0).contains(&height);
+                (u, if gone { f64::NAN } else { height })
             });
             out.push(Series::new(format!("tail_{}_{}", n + 1, line + 1), points.collect()));
         }
@@ -428,7 +471,7 @@ fn heard(picture: &Picture, heights: &[f64], edge: f64, out: &mut Vec<Series>) {
 
 /// Closed to the pane's left edge.
 fn to_the_left(line: &[(f64, f64)]) -> Points {
-    closed(line, line.iter().map(|(_, y)| (0.0, *y)))
+    closed(line, ends(line).map(|(_, y)| (0.0, y)))
 }
 
 fn wah(picture: &Picture, position: f64, pane: &Pane, out: &mut Vec<Series>) {
@@ -441,6 +484,28 @@ fn wah(picture: &Picture, position: f64, pane: &Pane, out: &mut Vec<Series>) {
         .collect();
     out.push(Series::new("body", to_the_left(&line)));
     out.push(Series::new("first", line));
+}
+
+/// What a phaser does, `cycles` into its sweep.
+fn notches(picture: &Picture, cycles: f64, pane: &Pane, out: &mut Vec<Series>) {
+    const STEPS: u32 = 240;
+    let scale = picture.scale;
+    let response = |side: Side, first: usize| -> Points {
+        // Even steps, and each notch where it is: between two of them its
+        // foot would come and go as it moves.
+        let mut heights: Vec<f64> = (0..=STEPS).map(|i| f64::from(i) / f64::from(STEPS)).collect();
+        let notches = (first..first + picture.notches()).filter_map(|line| picture.value(line, cycles, 0.0));
+        heights.extend(notches.map(|hz| scale.height(hz)).filter(|y| (0.0..=1.0).contains(y)));
+        heights.sort_by(f64::total_cmp);
+        let at = |y: f64| (pane.db(picture.phaser_db(side, scale.at(y), cycles), COMB_DB), y);
+        heights.into_iter().map(at).collect()
+    };
+    let first = response(Side::First, 0);
+    out.push(Series::new("body", to_the_left(&first)));
+    if picture.lines()[LINES / 2].is_some() {
+        out.push(Series::new("second", response(Side::Second, LINES / 2)));
+    }
+    out.push(Series::new("first", first));
 }
 
 fn comb(picture: &Picture, at: Moment, pane: &Pane, out: &mut Vec<Series>) {
@@ -496,9 +561,10 @@ mod tests {
     use std::sync::Arc;
 
     fn set(profile: &str) -> CurveInputs {
-        let at = modulation::profiles::profile_index(profile).expect("a circuit");
+        let (of_the_list, added) = profiles::picking(profiles::circuit_index(profile).expect("a circuit"));
         CurveInputs::new(Axis::Linear { min: 0.0, max: 1.0 })
-            .with("profile", at as f64)
+            .with("profile", of_the_list.unwrap_or_default())
+            .with("added", added)
             .with("rate", 0.4)
             .with("depth", 0.6)
             .with("mix", 0.5)
@@ -542,6 +608,44 @@ mod tests {
         let (one, two) = (scale.at(first[10].1), scale.at(higher[10].1));
         assert!((two / one - 2.0).abs() < 1.0e-6, "{one} and {two}");
         assert!(higher.iter().any(|p| p.1.is_nan()), "the pen lifts between them");
+    }
+
+    /// Each line of a phaser is one notch: its pane is silent there, or half
+    /// as loud with half of it mixed in.
+    #[test]
+    fn a_phasers_lines_are_the_notches_of_its_pane() {
+        for (mix, db) in [(1.0, -90.0), (0.5, 0.5f64.log10() * 20.0)] {
+            notches_reach(db, &set("phaser_deep").with("mix", mix));
+        }
+    }
+
+    fn notches_reach(db: f64, inputs: &CurveInputs) {
+        let inputs = fed(inputs.clone(), "moment", &[0.2, 0.0, 0.0]);
+        let (still, moving) = (motion(&inputs), now(&inputs));
+        let picture = picture(&inputs);
+        assert!((1..=4).all(|n| !series(&still, &format!("line_{n}")).is_empty()));
+        assert!(!series(&still, "veil_1").is_empty(), "as far apart as its sides");
+        let first = series(&moving, "first");
+        let foot = Pane::new(&inputs).db(db, COMB_DB);
+        let heights: Vec<f64> = (0..4)
+            .map(|line| picture.scale.height(picture.value(line, 0.2, 0.0).expect("a notch")))
+            .filter(|height| (0.0..=1.0).contains(height))
+            .collect();
+        assert!(heights.len() >= 3, "{heights:?}");
+        for height in heights {
+            let there = first.iter().find(|(_, y)| *y == height).expect("the notch itself");
+            assert!((there.0 - foot).abs() < 1.0e-3, "{there:?}, and {db:.0} dB is at {foot}");
+        }
+        assert!(!series(&moving, "second").is_empty());
+    }
+
+    /// A frame costs by its points: a fill's straight edge is two.
+    #[test]
+    fn a_fills_straight_edge_is_two_points() {
+        let line = [(0.0, 0.4), (0.5, 0.9), (1.0, 0.2)];
+        assert_eq!(down_to(&line, 0.1)[3..], [(1.0, 0.1), (0.0, 0.1), (0.0, 0.4)]);
+        assert_eq!(to_the_left(&line)[3..], [(0.0, 0.2), (0.0, 0.4), (0.0, 0.4)]);
+        assert!(down_to(&[], 0.1).is_empty());
     }
 
     #[test]

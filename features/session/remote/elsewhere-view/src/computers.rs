@@ -9,6 +9,13 @@ use crate::there::{Line, There, line};
 /// What a person asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Do {
+    /// Sign in with the person's account, or go on with it once its address
+    /// is confirmed.
+    SignIn,
+    /// Open the page the address is confirmed on.
+    Confirm,
+    /// Off the account, or no sign-in after all.
+    SignOut,
     /// The code another computer shows.
     Pair {
         code: String,
@@ -44,20 +51,52 @@ pub enum Pairing {
     Failed(String),
 }
 
+/// The person's account here.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Account {
+    /// Whose this device is signed in as; none: nobody's.
+    pub signed_in: Option<String>,
+    /// The page to sign in on is open.
+    pub signing_in: bool,
+    /// The account takes no devices until its mail address is confirmed.
+    pub unconfirmed: bool,
+    /// How it goes; empty when there's nothing to say.
+    pub says: String,
+}
+
+/// `words`, a reason as it's told between programs, as a sentence.
+#[must_use]
+pub fn sentence(words: &str) -> String {
+    let mut letters = words.chars();
+    let first = letters.next().map(|letter| letter.to_uppercase().to_string());
+    format!("{}{}.", first.unwrap_or_default(), letters.as_str())
+}
+
 /// What this device knows of the others.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Known {
+    /// None where nobody can sign in.
+    pub account: Option<Account>,
     pub computers: Vec<Machine>,
     pub pairing: Option<Pairing>,
     pub problem: Option<String>,
     pub there: Option<There>,
 }
 
+impl Known {
+    /// Whether nobody has signed in or paired a computer here yet.
+    #[must_use]
+    pub fn is_new_here(&self) -> bool {
+        !self.computers.iter().any(|machine| machine.offers) && self.account.as_ref().is_none_or(|account| account.signed_in.is_none())
+    }
+}
+
 const STYLE: &str = include_str!("../assets/computers.css");
 
-/// Them all, and the way to pair another.
+/// Them all, and the way to pair another. `apart`: on a Home Screen that
+/// keeps what the browser knows from it.
 #[component]
-pub fn Computers(known: ReadSignal<Known>, on: EventHandler<Do>) -> Element {
+pub fn Computers(known: ReadSignal<Known>, #[props(default)] apart: bool, on: EventHandler<Do>) -> Element {
     let now = known.read();
     let mut pairs = use_signal(|| false);
     // Once it's paired its row says the rest, and the used code goes.
@@ -71,6 +110,12 @@ pub fn Computers(known: ReadSignal<Known>, on: EventHandler<Do>) -> Element {
     rsx! {
         style { {STYLE} }
         div { class: "ew-list", "data-computers": "",
+            if apart && now.is_new_here() {
+                p { class: "ew-says ew-apart", "data-apart": "", "On the Home Screen, Session is separate from your browser: connect once more here." }
+            }
+            if let Some(account) = now.account.clone() {
+                SignedIn { account, on }
+            }
             for machine in paired {
                 {
                     let there = now.there.clone().filter(|there| there.key == machine.key);
@@ -103,6 +148,60 @@ pub fn Computers(known: ReadSignal<Known>, on: EventHandler<Do>) -> Element {
             }
             if let Some(problem) = &now.problem {
                 p { class: "ew-problem", role: "alert", "{problem}" }
+            }
+        }
+    }
+}
+
+/// Signed in with the account, or the way to; and what's in the way.
+#[component]
+fn SignedIn(account: Account, on: EventHandler<Do>) -> Element {
+    let says = (!account.says.is_empty()).then(|| account.says.clone());
+    if account.unconfirmed {
+        return rsx! {
+            div { class: "ew-account", "data-unconfirmed": "",
+                p { class: "ew-warn", role: "alert", {says} }
+                p { class: "ew-says", "Open your account page, press Send a code and type in the code from the mail. Then come back and connect." }
+                div { class: "ew-buttons",
+                    button { class: "ew-do main", "data-confirm": "", onclick: move |_| on.call(Do::Confirm), "Confirm my address" }
+                    button { class: "ew-do", "data-confirmed": "", onclick: move |_| on.call(Do::SignIn), "Done: connect" }
+                    button { class: "ew-do", onclick: move |_| on.call(Do::SignOut), "Cancel" }
+                }
+            }
+        };
+    }
+    if let Some(whose) = account.signed_in {
+        return rsx! {
+            div { class: "ew-row ew-computer", "data-signed-in": "",
+                Person {}
+                span { class: "ew-mid",
+                    span { class: "ew-name", "{whose}" }
+                    span { class: "ew-says", {says.unwrap_or_else(|| "Your computers are here by themselves".into())} }
+                }
+                button { class: "ew-do", "data-sign-out": "", onclick: move |_| on.call(Do::SignOut), "Sign out" }
+            }
+        };
+    }
+    rsx! {
+        button { class: "ew-row ew-computer", "data-sign-in": "", disabled: account.signing_in, onclick: move |_| on.call(Do::SignIn),
+            Person {}
+            span { class: "ew-mid",
+                span { class: "ew-name", if account.signing_in { "Signing in…" } else { "Connect your computers" } }
+                span { class: "ew-says ew-wraps", role: "status",
+                    {says.unwrap_or_else(|| "Sign in with your FastTrackStudio account, and they're here by themselves. Whoever uses this device can then open and change their songs.".into())}
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn Person() -> Element {
+    rsx! {
+        span { class: "ew-tile",
+            svg { width: "20", height: "20", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round",
+                circle { cx: "12", cy: "8", r: "4" }
+                path { d: "M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6" }
             }
         }
     }
@@ -240,7 +339,7 @@ pub fn SongLine(there: There, on: EventHandler<Do>) -> Element {
         div { class: "ew-line", "data-song-line": "",
             span { class: "ew-mid",
                 span { class: "ew-name", "{there.name}" }
-                span { class: "ew-says", "data-line": "", "{says}" }
+                span { class: if there.asks_for_a_tap() { "ew-says asks" } else { "ew-says" }, "data-line": "", "{says}" }
             }
             if let Some((project, _)) = there.to_open_again().cloned() {
                 button { class: "ew-do main", "data-again": "", disabled: there.opening.is_some(),

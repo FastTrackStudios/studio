@@ -221,13 +221,8 @@ pub fn chain_view(
                 let parameters = catalog.get(&processor).map(|known| known.parameters.clone()).unwrap_or_default();
                 let values = parameters
                     .iter()
-                    .map(|parameter| {
-                        block
-                            .params
-                            .get(&signal::parameter_key(&parameter.id))
-                            .copied()
-                            .unwrap_or(parameter.default)
-                    })
+                    .enumerate()
+                    .map(|(at, parameter)| block.held(&parameters, at).unwrap_or(parameter.default))
                     .collect();
                 let face = if own_face(&processor, block.shown_name(), shown) {
                     FaceChoice::Own

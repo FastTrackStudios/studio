@@ -29,6 +29,11 @@ fn main() {
         }
     }
     panel.show(&held);
+    // The files it holds: `ASSET=<path>`, `STATE=<json>`.
+    panel.show_files(&effect_face::Files {
+        asset: std::env::var("ASSET").ok(),
+        state: std::env::var("STATE").ok(),
+    });
     if let Ok(text) = std::env::var("HOST") {
         let (track, preset) = text.split_once('|').unwrap();
         panel.show_host(Some(&effect_panel::HostBar {
@@ -37,11 +42,12 @@ fn main() {
             on_b: false,
         }));
     }
-    // A chord's harmonics over a falling floor, as fine as the EQ's feed.
-    let spectrum = |lift: f64| {
+    // A chord's harmonics over a falling floor, as fine as the EQ's feed,
+    // `by` semitones higher.
+    let shifted = |lift: f64, by: f64| {
         (0..480)
             .map(|i| {
-                let hz = 20.0 * 1000f64.powf(i as f64 / 479.0);
+                let hz = 20.0 * 1000f64.powf(i as f64 / 479.0) * (-by / 12.0).exp2();
                 let floor = -46.0 - 9.0 * (hz / 200.0).log2().max(0.0) - 10.0 * (90.0 / hz).log2().max(0.0)
                     + (i as f64 * 1.7).sin() * 1.6
                     + (i as f64 * 0.61).sin() * 2.2;
@@ -55,16 +61,90 @@ fn main() {
             })
             .collect::<Vec<f64>>()
     };
+    let spectrum = |lift: f64| shifted(lift, 0.0);
     // A groove, as the compressor traces it: a hit every half beat over a
-    // sung line, 6 dB taken from what is over the threshold.
+    // sung line, 6 dB taken from what is over the threshold. What another
+    // effect does to its own sound, by the folder its package is in.
+    let effect = std::path::Path::new(&args[1])
+        .parent()
+        .and_then(|p| p.file_name())
+        .unwrap_or_default();
+    let kept = |id: &str, default: f64| held.get(id).copied().unwrap_or(default);
     let point = |i: usize| {
         let s = i as f64 * 7.2 / 480.0;
         let hit = |every: f64, off: f64, peak: f64, fall: f64| peak - (s + every - off).rem_euclid(every) * fall;
-        let level = hit(0.5, 0.0, -5.0, 90.0)
-            .max(hit(1.0, 0.25, -9.0, 60.0))
-            .max(-24.0 + 5.0 * (s * 2.1).sin() + 2.0 * (s * 31.0).sin() * (s * 7.0).cos());
-        let over = (level + 24.0).max(0.0);
-        (level, -over * 0.55)
+        let sung = -24.0 + 5.0 * (s * 2.1).sin() + 2.0 * (s * 31.0).sin() * (s * 7.0).cos();
+        let hits = hit(0.5, 0.0, -5.0, 90.0).max(hit(1.0, 0.25, -9.0, 60.0));
+        match effect.to_str() {
+            // A tom with the kit in its microphone: shut between its hits.
+            Some("gate") => {
+                let tom = hit(1.0, 0.1, -4.0, 55.0).max(hit(2.0, 1.55, -9.0, 60.0));
+                let since = (s + 0.9).rem_euclid(1.0).min((s + 0.45).rem_euclid(2.0));
+                let shut = -((since - 0.24).max(0.0) * 260.0).min(kept("range", 90.0).min(-kept("reduction", -90.0)));
+                (tom.max(sung - 9.0), shut)
+            }
+            Some("limiter" | "master-limiter") => {
+                let level = hits.max(-7.0 + 2.4 * (s * 7.0).sin() + 1.6 * (s * 31.0).sin()) + kept("in_gain", 0.0);
+                (level, -(level - kept("ceiling", -0.3)).max(0.0))
+            }
+            // Hits, each more at its front and less after it.
+            Some("transient") => {
+                let since = s.rem_euclid(0.5).min((s - 0.25).rem_euclid(1.0));
+                let front = kept("attack", 0.0) * (-since / 0.02).exp();
+                let rest = kept("sustain", 0.0) * (1.0 - (-since / 0.05).exp()) * (-since / 0.4).exp();
+                (hits.max(sung - 14.0), front + rest)
+            }
+            // What it listens for: four esses a phrase over a quiet rest.
+            Some("de-esser") => {
+                let ess = [(0.42, 0.17, 1.0), (1.02, 0.1, 0.72), (1.55, 0.22, 0.95), (2.2, 0.08, 0.6)];
+                // It ends in the middle of one.
+                let phrase = (s + 2.115).rem_euclid(2.6);
+                let loud = ess
+                    .iter()
+                    .map(|(at, w, g)| g * (-2.2 * ((phrase - at) / w).powi(2)).exp())
+                    .fold(0.0, f64::max);
+                let level = -52.0 + 40.0 * loud + 3.0 * (s * 40.0).sin();
+                (level, -((level - kept("threshold", -30.0)) * 0.9).clamp(0.0, kept("range", 6.0)))
+            }
+            _ => {
+                let level = hits.max(sung);
+                (level, -(level + 24.0).max(0.0) * 0.55)
+            }
+        }
+    };
+    // What one that changes a sound's colour or pitch makes of the chord, and
+    // the harmonics of a low bass note.
+    let made: Vec<f64> = match effect.to_str() {
+        Some("pitch") => shifted(-3.0, kept("semitones", 0.0) + kept("cents", 0.0) / 100.0),
+        Some("unison") => {
+            let sides = [-0.3, 0.3].map(|by| shifted(2.0, by * kept("detune", 12.0) / 12.0));
+            sides[0].iter().zip(&sides[1]).map(|(a, b)| a.max(*b)).collect()
+        }
+        Some("amp-sim" | "nam") => spectrum(16.0)
+            .iter()
+            .enumerate()
+            .map(|(i, db)| {
+                let hz = 20.0 * 1000f64.powf(i as f64 / 479.0);
+                db + 5.0 - 10.0 * (1.0 + (hz / 5200.0).powi(8)).log10() - 10.0 * (1.0 + (75.0 / hz).powi(4)).log10()
+            })
+            .collect(),
+        _ => spectrum(6.0),
+    };
+    let low = |harmonics: std::ops::Range<i32>, by: f64| {
+        (0..480)
+            .map(|i| {
+                let hz = 20.0 * 1000f64.powf(f64::from(i) / 479.0);
+                let of = |h: i32| by - 7.0 * f64::from(h).log2() - ((hz / (55.0 * f64::from(h))).log2() * 16.0).powi(2);
+                harmonics.clone().map(of).fold(-78.0 + 3.0 * (f64::from(i) * 0.7).sin(), f64::max)
+            })
+            .collect::<Vec<f64>>()
+    };
+    let bass = effect == "bass-enhancer";
+    // A sung line that comes in under its notes, and is brought to them.
+    let sung = |i: usize| {
+        let s = i as f64 / 240.0 * 5.0;
+        let into = (s + 0.4).rem_euclid(1.3);
+        -46.0 * (-into / 0.16).exp() + 17.0 * (s * 33.0).sin() * (into - 0.35).clamp(0.0, 0.6) - 9.0
     };
     let of = |f: fn((f64, f64)) -> f64| (0..480).map(|i| f(point(i))).collect::<Vec<f64>>();
     let beats: Vec<f64> = (0..480)
@@ -160,8 +240,34 @@ fn main() {
                 panel.feed("wet", &[-15.0, -17.0], now);
                 panel.feed("spectrum_wet", &wet, now);
             }
-            panel.feed("spectrum", &spectrum(6.0), now);
-            panel.feed("spectrum_input", &spectrum(0.0), now);
+            panel.feed("spectrum", &made, now);
+            panel.feed("spectrum_input", &if bass { low(1..4, -12.0) } else { spectrum(0.0) }, now);
+            if bass {
+                panel.feed("spectrum_wet", &low(2..9, -14.0), now);
+            }
+            if effect == "cab" {
+                // A twelve-inch speaker: a low bump, a rise at 3 kHz, then down.
+                let response = |i: u32| {
+                    let hz = 20.0 * 1000f64.powf((f64::from(i) + 0.5) / 128.0);
+                    let hump = |at: f64, wide: f64, high: f64| high * (-((hz / at).log2() / wide).powi(2)).exp();
+                    let low = -10.0 * (1.0 + (78.0 / hz).powi(4)).log10();
+                    let high = -10.0 * (1.0 + (hz / 4300.0).powi(6)).log10();
+                    let rough = (f64::from(i) * 0.9).sin() * 0.7 + (f64::from(i) * 2.3).sin() * 0.5;
+                    low + high + hump(120.0, 0.6, 5.0) + hump(2900.0, 0.55, 7.0) - hump(480.0, 0.8, 4.0) + rough - 7.0
+                };
+                panel.feed("spectrum_response", &(0..128).map(response).collect::<Vec<_>>(), now);
+            }
+            if effect == "pitch-correction" {
+                let line: Vec<f64> = (0..240).map(sung).collect();
+                let played: Vec<f64> = line.iter().map(|cents| cents * 0.16).collect();
+                panel.feed("pitch_sung", &line, now);
+                panel.feed("pitch_played", &played, now);
+                panel.feed("note_aimed", &[57.0], now);
+                panel.feed("pitch_pull", &[-line[239].round()], now);
+                for (key, lit) in [0.4, 0.0, 0.4, 0.0, 0.4, 0.4, 0.0, 0.4, 0.0, 1.0, 0.0, 0.4].iter().enumerate() {
+                    panel.feed(&format!("pitch_key_{key}"), &[*lit], now);
+                }
+            }
             panel.feed("output", &[-12.0, -13.5], now);
             panel.feed("input_trace", &of(|p| p.0), now);
             panel.feed("output_trace", &of(|p| p.0 + p.1), now);
@@ -175,7 +281,11 @@ fn main() {
                 panel.feed("wet", &[-15.0, -17.0], now);
                 panel.feed("spectrum_wet", &spectrum(-4.0), now);
             }
-            panel.feed("gain_reduction", &[-4.7], now);
+            let last = point(479);
+            let reduced = if effect == "comp" { -4.7 } else { last.1 };
+            panel.feed("gain_reduction", &[reduced], now);
+            panel.feed("sidechain", &[last.0], now);
+            panel.feed("output_true_peak", &[last.0 + last.1, last.0 + last.1 - 0.8], now);
             panel.feed("spectrum_sidechain", &spectrum(3.0), now);
             for n in 1..=6 {
                 panel.feed(&format!("band_reduction_{n}"), &[-f64::from(n) * 2.0], now);

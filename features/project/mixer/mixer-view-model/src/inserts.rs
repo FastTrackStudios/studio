@@ -216,6 +216,26 @@ pub fn toggle_bypass(project: &ProjectState, id: BlockId) -> Option<Edit> {
     )))
 }
 
+/// Where block `id` goes when it's let go in the gap before `onto`'s listed
+/// insert `row`: its place in the layer it lands in ([`dropped`]), its own or
+/// another chain's first. A gap past that layer's last is its end, though
+/// another layer's rows follow. A layer holds more than is listed: what ours
+/// took the place of ([`crate::originals`]).
+#[must_use]
+pub fn place_of(project: &ProjectState, id: BlockId, onto: Owner, row: usize) -> usize {
+    let layer = match project.effects.block(id.0) {
+        Some((owner, layer, _)) if owner == onto => layer.to_owned(),
+        _ => first_layer(project, onto),
+    };
+    let lanes = project.effects.chain(onto).map(|chain| &chain.lanes);
+    let Some(layer) = lanes.and_then(|lanes| lanes.iter().find(|each| each.name == layer)) else {
+        return 0;
+    };
+    let after = crate::fx_rows(project, onto).into_iter().skip(row);
+    let mut places = after.filter_map(|next| layer.blocks.iter().position(|block| block.id == next.guid));
+    places.next().unwrap_or(layer.blocks.len())
+}
+
 /// The block let go at place `to` of `onto`'s chain (its last when there's
 /// none so far): moved there, or a copy of it with its settings and its
 /// automation.
@@ -266,7 +286,7 @@ pub fn dropped(project: &ProjectState, id: BlockId, onto: Owner, to: usize, copy
 }
 
 /// `actions` as one step, the one alone as itself.
-fn step(mut actions: Vec<ProjectAction>) -> Edit {
+pub(crate) fn step(mut actions: Vec<ProjectAction>) -> Edit {
     match actions.len() {
         1 => Edit::Project(actions.remove(0)),
         _ => Edit::Together(actions),
@@ -378,7 +398,7 @@ pub fn copied(project: &ProjectState, blocks: &[BlockId], onto: &[Owner]) -> Edi
 }
 
 /// `blocks` taken off `owner`'s chain, with the sends that keyed only them.
-fn removed(project: &ProjectState, owner: Owner, blocks: &[(String, Block)]) -> Vec<ProjectAction> {
+pub(crate) fn removed(project: &ProjectState, owner: Owner, blocks: &[(String, Block)]) -> Vec<ProjectAction> {
     let going: Vec<&Block> = blocks.iter().map(|(_, block)| block).collect();
     let mut actions = crate::keying::sends_gone(project, owner, &going);
     actions.extend(blocks.iter().map(|(layer, block)| {
@@ -537,28 +557,25 @@ const MIXES: [f64; 6] = [100.0, 75.0, 50.0, 35.0, 20.0, 10.0];
 /// The list insert `id` opens, its controls `shown` in the strip or not.
 #[must_use]
 pub fn menu(project: &ProjectState, id: BlockId, shown: bool, picked: &[TrackId], presets: &Presets) -> Vec<Row<Ask>> {
-    let Some((owner, layer, at, block)) = found(project, id) else {
+    let Some((owner, layer, _, block)) = found(project, id) else {
         return Vec::new();
     };
-    let last = project
-        .effects
-        .chain(owner)
-        .and_then(|chain| chain.lanes.iter().find(|each| each.name == layer))
-        .map_or(0, |layer| layer.blocks.len())
-        - 1;
+    let listed = crate::fx_rows(project, owner);
+    let (at, count) = (listed.iter().position(|row| row.slot == id).unwrap_or_default(), listed.len());
     let pick = |label: &str, checked: bool, action: ChainAction| Row::Pick {
         label: label.into(),
         checked,
         edit: Ask::Edit(Edit::Project(effects(owner, action))),
     };
-    let moved = |label: &str, to: Option<usize>| match to.and_then(|to| dropped(project, id, owner, to, false)) {
-        Some(edit) => Row::Pick {
-            label: label.into(),
-            checked: false,
-            edit: Ask::Edit(edit),
-        },
-        None => Row::Dim(label.into()),
-    };
+    let moved =
+        |label: &str, to: Option<usize>| match to.and_then(|to| dropped(project, id, owner, place_of(project, id, owner, to), false)) {
+            Some(edit) => Row::Pick {
+                label: label.into(),
+                checked: false,
+                edit: Ask::Edit(edit),
+            },
+            None => Row::Dim(label.into()),
+        };
     let named = |processor: &str, name: &str| {
         let kind = BlockKind::from_processor(&PluginId::parse(processor).ok()?, name);
         let same = kind.processor() == block.kind.processor();
@@ -585,7 +602,7 @@ pub fn menu(project: &ProjectState, id: BlockId, shown: bool, picked: &[TrackId]
     };
     let mut rows = vec![
         Row::Pick {
-            label: if block.replaces.is_some() {
+            label: if crate::originals::of(project, id).is_some() {
                 "Restore original".into()
             } else {
                 "Replace with ours…".into()
@@ -620,7 +637,7 @@ pub fn menu(project: &ProjectState, id: BlockId, shown: bool, picked: &[TrackId]
         Row::Sub(format!("Mix: {:.0} %", block.wet * 100.0), MIXES.map(mix).to_vec()),
         Row::Separator,
         moved("Move up", at.checked_sub(1)),
-        moved("Move down", (at < last).then_some(at + 2)),
+        moved("Move down", (at + 1 < count).then_some(at + 2)),
         Row::Sub("Copy to".into(), copy_rows(project, owner, &[id], picked)),
         Row::Sub(
             "Replace with".into(),
@@ -656,6 +673,10 @@ pub fn chain_menu(project: &ProjectState, owner: Owner, picked: &[TrackId], pres
         .flat_map(|layer| layer.blocks.iter().map(|block| (layer.name.clone(), block.clone())))
         .collect();
     let mut rows = vec![Row::Sub("Add".into(), add_menu(project, owner, presets))];
+    let kept = crate::originals::menu(project, owner);
+    if !kept.is_empty() {
+        rows.push(Row::Sub("Originals".into(), kept));
+    }
     rows.push(Row::Pick {
         label: "Review missing effects in song…".into(),
         checked: false,

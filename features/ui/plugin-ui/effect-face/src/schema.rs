@@ -29,6 +29,19 @@ pub struct Algorithms {
     pub param: String,
     /// Each algorithm's id (`la2a`) and the parameter's value for it.
     pub values: Vec<(String, f64)>,
+    /// Those the effect got later, where `param`'s list couldn't grow.
+    pub added: Option<Added>,
+}
+
+/// Algorithms with a parameter of their own, which goes before the first:
+/// songs have a choice saved as its share of the list, so a longer list
+/// would open them on others.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Added {
+    /// The parameter's id. At 0 it picks none.
+    pub param: String,
+    /// Each one's id and its name, the first at 1.
+    pub algorithms: Vec<(String, String)>,
 }
 
 impl Schema {
@@ -44,16 +57,36 @@ impl Schema {
     #[must_use]
     pub fn algorithm_value(&self, id: &str) -> Option<(&str, f64)> {
         let algorithms = self.algorithm.as_ref()?;
-        algorithms
-            .values
-            .iter()
-            .find(|(name, _)| name == id)
-            .map(|(_, value)| (algorithms.param.as_str(), *value))
+        let listed = algorithms.values.iter().find(|(name, _)| name == id);
+        listed.map(|(_, value)| (algorithms.param.as_str(), *value)).or_else(|| {
+            let added = algorithms.added.as_ref()?;
+            let at = added.algorithms.iter().position(|(name, _)| name == id)?;
+            Some((added.param.as_str(), (at + 1) as f64))
+        })
+    }
+
+    /// The parameter of the algorithms the effect got later.
+    #[must_use]
+    pub fn added_param(&self) -> Option<&str> {
+        Some(&self.algorithm.as_ref()?.added.as_ref()?.param)
+    }
+
+    /// The one of those `held` selects: its id and its name.
+    #[must_use]
+    pub fn added_algorithm(&self, held: &BTreeMap<String, f64>) -> Option<&(String, String)> {
+        let added = self.algorithm.as_ref()?.added.as_ref()?;
+        let at = self.value(held, &added.param).round();
+        // A song from a newer build may have one this build hasn't: its last.
+        let n = (at as usize).min(added.algorithms.len());
+        added.algorithms.get(n.checked_sub(1)?)
     }
 
     /// The algorithm `held` selects, by id.
     #[must_use]
     pub fn selected_algorithm(&self, held: &BTreeMap<String, f64>) -> Option<&str> {
+        if let Some((id, _)) = self.added_algorithm(held) {
+            return Some(id);
+        }
         let algorithms = self.algorithm.as_ref()?;
         let value = self.value(held, &algorithms.param);
         algorithms
