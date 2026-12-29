@@ -218,6 +218,13 @@ pub(crate) fn name_start(height: f32, depth: u32, look: &Look, track: &Track) ->
     line_lead(track_icon(track, height, indent, panel_width(look)), indent)
 }
 
+/// What's behind a row's words: the panel's ground, tinted by the track's
+/// own colour, if it has one.
+fn row_tint(look: &Look, own: Option<Color>) -> Color {
+    let ground = look.tcp.ground;
+    own.map_or(ground, |_| ground.mix(look.track(own), look.tracks.tint))
+}
+
 /// `track`'s fields for `tcp.row`: what the spec lists for it.
 pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
     let own = track.color.map(painted::rgb);
@@ -242,7 +249,7 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .flag("track.folder", track.is_folder)
         .flag("track.collapsed", at.collapsed)
         .num("track.depth", f64::from(at.depth))
-        .color("track.tint", own.map_or(look.tcp.ground, |_| colour.mix(Color::rgb(0, 0, 0), 0.3)))
+        .color("track.tint", row_tint(look, own))
         .color("track.band", own.map_or(look.tcp.rail, |_| colour))
         .flag("track.parent_send", track.parent_send)
         .flag("track.mute", track.muted)
@@ -725,6 +732,16 @@ mod tests {
             "its own icon's name"
         );
         assert_eq!(icon_said(false, "", "Room", false), IconKind::Audio);
+    }
+
+    #[test]
+    fn white_words_read_on_the_lightest_and_the_darkest_tracks_row() {
+        let look = Look::fts();
+        for own in [0xffffff, 0xfacc15, 0x22d3ee, 0x0b0b0d] {
+            let behind = row_tint(&look, Some(painted::rgb(own))).luminance();
+            let contrast = 1.05 / (behind + 0.05);
+            assert!(contrast > 7.0, "{own:06x}: {contrast}");
+        }
     }
 
     #[test]

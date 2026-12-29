@@ -94,7 +94,9 @@ fn under_the_pointer(doc: &BaseDocument) -> Option<(Named, bool)> {
     })?;
     let found = doc.get_node(node)?;
     let (at, size) = (found.absolute_position(0.0, 0.0), found.final_layout().size);
-    let pressed = doc.get_mousedown_node_id().is_some_and(|press| doc.node_chain(press).contains(&node));
+    let pressed = doc
+        .get_mousedown_node_id()
+        .is_some_and(|press| doc.node_chain(press).contains(&node));
     let at = [at.x, at.y, size.width, size.height];
     Some((Named { node, says, at }, pressed))
 }
@@ -118,7 +120,8 @@ pub fn Tips() -> Element {
                     Some((now, pressed)) => (Some(now), pressed),
                     None => (None, false),
                 };
-                rest.look(now, pressed).map(|named| (named.says.clone(), place(named.at, doc.viewport().logical_size())))
+                rest.look(now, pressed)
+                    .map(|named| (named.says.clone(), place(named.at, doc.viewport().logical_size())))
             };
             if *tip.peek() != next {
                 tip.set(next);
@@ -149,7 +152,11 @@ mod tests {
 
     fn named(node: u64) -> Option<Named> {
         let says = format!("Button {node}");
-        Some(Named { node: NodeId::from_u64(node), says, at: [10.0, 10.0, 20.0, 20.0] })
+        Some(Named {
+            node: NodeId::from_u64(node),
+            says,
+            at: [10.0, 10.0, 20.0, 20.0],
+        })
     }
 
     /// Looks as many times as the pointer rests before a tip.
@@ -182,7 +189,10 @@ mod tests {
         rest_on(&mut rest, 1);
         assert_eq!(rest.look(named(1), true), None, "its menu may be there");
         rest_on(&mut rest, 1);
-        let scrolled = named(1).map(|is| Named { at: [10.0, 40.0, 20.0, 20.0], ..is });
+        let scrolled = named(1).map(|is| Named {
+            at: [10.0, 40.0, 20.0, 20.0],
+            ..is
+        });
         assert_eq!(rest.look(scrolled, false), None);
     }
 
@@ -190,7 +200,15 @@ mod tests {
     fn a_tip_stays_in_its_window() {
         let window = (1440.0, 900.0);
         assert_eq!(place([20.0, 30.0, 36.0, 26.0], window), "left:20px;top:62px;");
-        assert_eq!(place([1400.0, 30.0, 36.0, 26.0], window), "right:4px;top:62px;", "to its button's right edge");
-        assert_eq!(place([20.0, 880.0, 36.0, 16.0], window), "left:20px;bottom:26px;", "over a button at the foot");
+        assert_eq!(
+            place([1400.0, 30.0, 36.0, 26.0], window),
+            "right:4px;top:62px;",
+            "to its button's right edge"
+        );
+        assert_eq!(
+            place([20.0, 880.0, 36.0, 16.0], window),
+            "left:20px;bottom:26px;",
+            "over a button at the foot"
+        );
     }
 }

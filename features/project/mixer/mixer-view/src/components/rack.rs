@@ -496,7 +496,11 @@ mod tests {
         assert_eq!(row_name("Compressor", 86.0).0, "Comp");
         let (long, size) = row_name("Hall for the lead vocal", 86.0);
         assert!(long.contains('…') && size < 11.0, "{long} at {size}");
-        assert_eq!(row_name("Hall for the lead vocal", 236.0).0, "Hall for the lead vocal", "the master's wide row");
+        assert_eq!(
+            row_name("Hall for the lead vocal", 236.0).0,
+            "Hall for the lead vocal",
+            "the master's wide row"
+        );
     }
 }
 

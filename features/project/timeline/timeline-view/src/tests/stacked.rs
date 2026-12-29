@@ -103,6 +103,22 @@ fn a_muted_print_is_drawn_under_the_clips_heard_with_it() {
     }
 }
 
+#[test]
+fn a_print_on_no_lane_stays_over_the_open_lanes() {
+    let project = ProjectState::default().apply_all(&printed(Some(LaneId(2)), 0.0)).expect("the song");
+    let peaks: media::PeakStoreRef = std::sync::Arc::new(media::FakePeakStore::new());
+    let lanes = crate::lanes_for(&project, &theme::Look::fts(), &peaks, false, (&[], &[BASS]));
+    let lane_top = lanes.rows[0].layers[0].top;
+    let print = timeline_view_model::item_guid(PRINT);
+    let (top, height) = lanes
+        .items
+        .iter()
+        .find(|item| *item.id == *print)
+        .and_then(|item| item.band)
+        .expect("the print's band");
+    assert!(top + height <= lane_top, "the print to {}, the lanes from {lane_top}", top + height);
+}
+
 /// Two takes of twelve seconds, the comp taking the first, the second from
 /// 4 to 8 s, and the first again.
 fn comped() -> Vec<ProjectAction> {

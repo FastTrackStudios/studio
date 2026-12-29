@@ -555,8 +555,9 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 None => {}
             }
         }
-        if span.is_some()
-            && item.lane.is_none()
+        // What's on no lane (a print, a folder's row) is in the head: the
+        // lanes under it are the takes' own.
+        if item.lane.is_none()
             && let Some((head, _)) = lane_height.get(&row)
         {
             band = Some((1.0, (head - 3.0).max(1.0)));

@@ -743,7 +743,7 @@ fn track_and_ruler_menus_accept_pointer_edits_and_undo() {
         let at = w.middle(selector).unwrap_or_else(|| panic!("missing {selector}"));
         click_pixel(w, at, time);
     };
-    gesture(&mut window, &screen, vec![right("tcp:1"), release()]);
+    gesture(&mut window, &screen, vec![right("tcp:1@name"), release()]);
     click(&mut window, "[data-track-command=command.duplicate_tracks]", 240.);
     assert_eq!(studio.borrow().project().tracks.all().len(), 3);
     super::common::run(&studio, project::HistoryAction::Undo).unwrap();
