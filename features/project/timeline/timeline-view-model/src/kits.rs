@@ -220,22 +220,12 @@ pub fn template(golden: &TrackTemplate, kit: &Kit, skip: usize, name: &str) -> R
 }
 
 /// The name a new folder `name` takes in `parent`: itself, or numbered past
-/// what's there (`Drum Kit 2`).
+/// what's there (`Drum Kit 2`), however that's capitalised.
 fn free_name(project: &ProjectState, parent: Option<TrackId>, name: &str) -> String {
-    let taken = |candidate: &str| {
-        project
-            .tracks
-            .all()
-            .iter()
-            .any(|track| track.parent == parent && track.name.eq_ignore_ascii_case(candidate))
-    };
-    if !taken(name) {
-        return name.to_owned();
-    }
-    (2..)
-        .map(|n| format!("{name} {n}"))
-        .find(|candidate| !taken(candidate))
-        .expect("some number is free")
+    let beside = project.tracks.all().iter().filter(|track| track.parent == parent);
+    track::free_name(name, |candidate| {
+        beside.clone().any(|track| track.name.eq_ignore_ascii_case(candidate))
+    })
 }
 
 /// Where after the last track inside `folder` (or `folder` itself): the

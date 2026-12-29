@@ -263,7 +263,8 @@ pub struct Readings {
     pub output_mean: Vec<f32>,
     /// Each band's gain reduction (positive: turned down), 0 for one unused.
     pub band_reduction: [f32; 6],
-    /// The panel's trace, by its feeds' names.
+    /// The panel's trace and how far it's turned down now, by their feeds'
+    /// names.
     pub trace: Vec<(String, Vec<f64>)>,
 }
 
@@ -328,7 +329,9 @@ impl Reader {
     pub fn read(&self) -> Readings {
         let live = &self.meters.live;
         live.watched.look(look_frames(self.rate));
-        let trace = self.meters.trace.feeds();
+        let mut trace = self.meters.trace.feeds();
+        let now = super::larger(self.meters.snapshot().reduction_db);
+        trace.push(("gain_reduction".into(), vec![-f64::from(now.max(0.0))]));
         if !live.current.load(Ordering::Acquire) {
             return Readings::nothing((self.values)().0[super::THRESHOLD] as f32, trace);
         }

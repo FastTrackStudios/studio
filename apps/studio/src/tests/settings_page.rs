@@ -23,6 +23,8 @@ fn Page() -> Element {
         device: "null".into(),
         rate: Some(48_000),
         block: Some(256),
+        outputs: vec!["Speakers".into(), "Headphones".into()],
+        inputs: vec![("Microphone".into(), false)],
         ..Reading::default()
     });
     let view = View {
@@ -34,7 +36,8 @@ fn Page() -> Element {
         meter_hz: Rc::new(Cell::new(30)),
     };
     rsx! {
-        div { style: "position:absolute; inset:0; display:flex; background:#111214;",
+        // Under a title strip, as in its own window.
+        div { style: "position:absolute; inset:0; padding-top:42px; display:flex; background:#111214;",
             Settings { read, on_audio: move |change| asked.0.borrow_mut().push(change), section: try_consume_context::<Section>().unwrap_or(Section::Audio), view }
         }
     }
@@ -197,4 +200,72 @@ fn settings_pages_share_the_first_group_and_control_column() {
             }
         }
     }
+}
+
+#[test]
+fn a_device_list_opens_under_its_field_as_wide_as_it_and_a_row_is_picked() {
+    let asked = Asked(Rc::default());
+    let vdom = VirtualDom::new(Page).with_root_context(asked.clone());
+    let mut window = headless_window::Headless::new(vdom, (900, 1300), 0.);
+    window.settle(16.);
+    let out = std::path::Path::new(crate::tests::target_tmpdir()).join("settings");
+    std::fs::create_dir_all(&out).unwrap();
+    let mut now = 100.;
+    for (field, row) in [("output", "Headphones"), ("input", "Microphone")] {
+        // On its words, on its chevron and by its key: the same place.
+        for way in ["words", "chevron", "Enter"] {
+            let face = format!("[data-settings-device={field}]");
+            let (x, y, w, h) = window.find(&face).unwrap();
+            let middle = window.middle(&face).unwrap();
+            let at = match way {
+                "words" => (x + 14., middle.1),
+                _ => (x + w - 14., middle.1),
+            };
+            window.down(at, now);
+            window.settle(now + 10.);
+            assert!(window.find("[data-menu]").is_none(), "{field}: nothing on the press");
+            if way == "Enter" {
+                // Let go beside it: nothing opens, and it has the keys.
+                let beside = (x + w + 60., at.1);
+                window.move_to(beside, true, now + 20.);
+                window.up(beside, now + 30.);
+                window.settle(now + 40.);
+                assert!(window.find("[data-menu]").is_none(), "{field}: let go beside it");
+                window.key("Enter", now + 50.);
+            } else {
+                window.up(at, now + 30.);
+            }
+            window.settle(now + 80.);
+            headless_window::write_png(&out.join(format!("{field}-{way}.png")), &window.pixels()).unwrap();
+            let (left, top, wide, _) = window.find("[data-menu]").unwrap_or_else(|| panic!("{field}: its list, by {way}"));
+            assert!(
+                (left - x).abs() < 1. && (top - (y + h)).abs() < 3. && (wide - w).abs() < 1.,
+                "{field} by {way}: the list at {left},{top}, {wide} wide; the field at {x},{y}, {w} by {h}"
+            );
+            if way == "Enter" {
+                press(&mut window, &format!("[data-menu-item={row}]"), now + 100.);
+            } else {
+                window.key("Escape", now + 100.);
+                window.settle(now + 130.);
+            }
+            assert!(window.find("[data-menu]").is_none(), "{field}: shut");
+            now += 300.;
+        }
+    }
+    assert_eq!(
+        *asked.0.borrow(),
+        [AudioChange::Output("Headphones".into()), AudioChange::Input("Microphone".into())]
+    );
+}
+
+#[test]
+fn a_sample_rate_is_picked_from_its_list() {
+    let asked = Asked(Rc::default());
+    let vdom = VirtualDom::new(Page).with_root_context(asked.clone());
+    let mut window = headless_window::Headless::new(vdom, (900, 1300), 0.);
+    window.settle(16.);
+    press(&mut window, "[data-settings-rate-list]", 100.);
+    press(&mut window, "[data-settings-pick=rate-44100]", 200.);
+    assert!(window.find("[data-settings-pick=rate-44100]").is_none(), "shut");
+    assert_eq!(*asked.0.borrow(), [AudioChange::Rate(44_100)]);
 }
