@@ -1250,6 +1250,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 kind: if options.headless { "headless" } else { "desktop" },
                 studio: {
                     let mut studio = Studio::new(who, parts, now_ms());
+                    // The first window is me; the others stand in.
+                    studio.signed_in = (n == 0 && me.signed_in).then(|| comment::Writer::person(me.me.person.0, &me.me.name));
                     // The record button records through this process's engine.
                     studio.set_recorder(engine.clone());
                     Rc::new(RefCell::new(studio))

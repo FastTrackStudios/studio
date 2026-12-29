@@ -489,6 +489,7 @@ reverb = { path = "features/dsp/reverb/reverb" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 reverb-engine = { path = "features/dsp/reverb/reverb-engine" }
 reverb-view = { path = "features/dsp/reverb/reverb-view" }
+review-view = { path = "features/project/comments/review-view" }
 room = { path = "features/session/rooms/room" }
 room-conformance = { path = "features/session/rooms/room-conformance" }
 room-fake = { path = "features/session/rooms/room-fake" }

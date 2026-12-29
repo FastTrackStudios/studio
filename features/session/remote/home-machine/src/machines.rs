@@ -84,6 +84,9 @@ pub struct Account {
     /// The address it's shown by. Kept on this machine only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// The person's own name: whoever is in a song with them sees it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// How long the account's machines are let in after the server's last answer.
@@ -206,6 +209,7 @@ impl Machines {
             id: account.into(),
             heard: before.as_ref().map_or(now, |before| before.heard.max(now)),
             lapsed: false,
+            name: before.as_ref().and_then(|before| before.name.clone()),
             address: before.and_then(|before| before.address),
         });
         came

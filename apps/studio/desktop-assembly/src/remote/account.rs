@@ -55,6 +55,9 @@ pub struct Signed {
     /// Whose it is, for this device's own screen and nothing else.
     #[serde(skip)]
     pub address: Option<String>,
+    /// The account server's name for whose it is, and their own.
+    #[serde(skip)]
+    pub me: Option<(String, Option<String>)>,
     /// The browser is open for it.
     pub signing_in: bool,
     /// The page to confirm the account's mail address on. Until that's done
@@ -142,6 +145,7 @@ impl Remote {
         Some(Signed {
             signed_in: account.is_some(),
             address: account.and_then(|account| account.address.clone()),
+            me: account.map(|account| (account.id.clone(), account.name.clone())),
             signing_in,
             confirm_at,
             lapsed: account.is_some_and(|account| account.lapsed),
@@ -229,7 +233,7 @@ impl Remote {
 
     async fn introduce(&self) -> Result<(), Refused> {
         let token = sign_in::fresh_token(0.0).await.ok_or(Refused::LogInAgain)?;
-        let address = sign_in::email().await;
+        let (address, name) = (sign_in::email().await, sign_in::name().await);
         self.apply(|machines| machines.leaving = false);
         self.ask(Some(token), |me, sign, at| me.introduce(sign, at))
             .await
@@ -237,6 +241,7 @@ impl Remote {
         self.apply(|machines| {
             if let Some(account) = &mut machines.account {
                 account.address = address;
+                account.name = name;
             }
         });
         Ok(())
