@@ -285,7 +285,7 @@ impl Inner {
     /// Bring the document to `target` as one step (nothing when it's
     /// there already). Whether it changed.
     fn bring_to(&mut self, target: &str) -> Result<bool, String> {
-        let actions = session_text::import(target, &self.doc.state()).map_err(|why| why.to_string())?;
+        let actions = but_not_said(session_text::import(target, &self.doc.state()).map_err(|why| why.to_string())?);
         if actions.is_empty() {
             return Ok(false);
         }
@@ -466,7 +466,7 @@ impl Inner {
         let as_opened = versions
             .iter()
             .find(|version| version.name == open)
-            .is_some_and(|version| matches!(session_text::import(&version.text, &state), Ok(actions) if actions.is_empty()));
+            .is_some_and(|version| session_text::import(&version.text, &state).is_ok_and(|actions| but_not_said(actions).is_empty()));
         if as_opened {
             return Ok(open);
         }
@@ -517,6 +517,14 @@ impl Inner {
     }
 }
 
+/// What brings the song back to how it was, without what was said about it:
+/// comments are on the song, whichever version is open, and going back to an
+/// older mix is often the answer to one.
+fn but_not_said(mut actions: Vec<ProjectAction>) -> Vec<ProjectAction> {
+    actions.retain(|action| !matches!(action, ProjectAction::Comments(_)));
+    actions
+}
+
 impl SessionHistory {
     /// Apply a restore on the copy that requested it. Keep the revision
     /// against that copy's update so history, peers and the next undo all
@@ -548,7 +556,7 @@ impl SessionHistory {
                 return Err(refused());
             }
             let (target, version, file) = inner.aim(&to)?;
-            let actions = session_text::import(&target, &current).map_err(|_| refused())?;
+            let actions = but_not_said(session_text::import(&target, &current).map_err(|_| refused())?);
             let open = inner.version_open();
             if version != open {
                 // Stash the old version before the switch. Never overwrite

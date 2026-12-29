@@ -162,6 +162,8 @@ const CHART_CONTENTS: &str = "chart-contents";
 const SAFETY: &str = "light-safety";
 /// The lighting check's declared findings (`lighting_declared.*`), one value.
 const DECLARED: &str = "lighting-declared";
+/// Comments on the mix and their replies, a record each by its id.
+const COMMENTS: &str = "comments";
 /// The seek pre-roll (`seek_preroll.*`), one value.
 const SEEK_PREROLL: &str = "seek-preroll";
 /// The show's typed palettes and schemes (`palette.*`), one value.
@@ -1783,6 +1785,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         live_tracks: song_value(doc, LIVE_TRACKS).unwrap_or_default(),
         declared: song_value(doc, DECLARED).unwrap_or_default(),
         seek_preroll: song_value(doc, SEEK_PREROLL).unwrap_or_default(),
+        comments: read_comments(doc),
     }
 }
 
@@ -1940,6 +1943,23 @@ fn read_track_marks(doc: &LoroDoc) -> marker::TrackMarks {
 }
 
 /// The variant groups, each a record (its variants with it), in order.
+fn read_comments(doc: &LoroDoc) -> comment::Comments {
+    comment::Comments::from_parts(
+        read_records::<comment::Comment>(doc, COMMENTS)
+            .into_iter()
+            .map(|(_, comment)| comment),
+    )
+}
+
+fn comment_records<'a>(comments: impl IntoIterator<Item = &'a comment::Comment>) -> BTreeMap<String, Fields> {
+    named(comments.into_iter().map(|comment| (comment.id.0.as_str(), comment)))
+}
+
+/// What agents said, as it's stored.
+fn agents_comments(doc: &LoroDoc) -> BTreeMap<String, Fields> {
+    comment_records(read_comments(doc).all().iter().filter(|comment| comment.by.agent))
+}
+
 fn read_mix_variants(doc: &LoroDoc) -> mix_variants::MixVariants {
     let groups: Vec<(String, (mix_variants::VariantGroupId, mix_variants::VariantGroup))> =
         read_records::<mix_variants::VariantGroup>(doc, VARIANT_GROUPS)
@@ -2284,6 +2304,13 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
     if before.points_of_interest != after.points_of_interest {
         let points = |project: &ProjectState| keyed(project.points_of_interest.points().iter().map(|p| (p.id.0, p)));
         write_records(&doc.get_map(POINTS), &points(before), &points(after))?;
+    }
+    if before.comments != after.comments {
+        write_records(
+            &doc.get_map(COMMENTS),
+            &comment_records(before.comments.all()),
+            &comment_records(after.comments.all()),
+        )?;
     }
     if before.mix_variants != after.mix_variants {
         let groups = |project: &ProjectState| keyed(project.mix_variants.all().map(|(id, group)| (id.0, group)));

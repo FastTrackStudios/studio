@@ -16,6 +16,7 @@ track.workspace = true
 item.workspace = true
 midi-conventions.workspace = true
 comping.workspace = true
+comment.workspace = true
 recording.workspace = true
 timebase.workspace = true
 editing.workspace = true

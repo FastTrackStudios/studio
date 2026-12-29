@@ -88,6 +88,8 @@ pub struct Parts {
     pub declared: show::Declarations,
     #[serde(default)]
     pub seek_preroll: crate::SeekPreroll,
+    #[serde(default)]
+    pub comments: Comments,
     /// The items' timebase where neither they nor their track say.
     #[serde(default)]
     pub timebase: Timebase,
@@ -215,6 +217,7 @@ impl ProjectState {
             live_tracks: LiveTracks::from_tracks(parts.live_tracks.tracks()),
             declared: parts.declared,
             seek_preroll: parts.seek_preroll,
+            comments: Comments::from_parts(parts.comments.all().iter().cloned()),
         };
         for owned in parts.compings {
             if project.has_owner(owned.owner) && project.compings.get(owned.owner).is_none() {
@@ -257,6 +260,8 @@ impl ProjectState {
         // people come out where both say.
         let tempo = project.tempo.clone();
         project.pin_items(Some(&tempo));
+        // And so is a comment's place.
+        project.pin_comments(true);
         project
     }
 }
@@ -325,6 +330,7 @@ impl From<ProjectState> for Parts {
             live_tracks: project.live_tracks,
             declared: project.declared,
             seek_preroll: project.seek_preroll,
+            comments: project.comments,
         }
     }
 }

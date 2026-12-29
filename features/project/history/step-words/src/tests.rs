@@ -248,3 +248,17 @@ fn a_track_deleted_is_one_change_with_its_clips_and_sends() {
     };
     assert_eq!(words(&song, &[named.into()]), "Snare Top: renamed from \u{201c}Snare\u{201d}");
 }
+
+#[test]
+fn a_comment_on_the_mix_is_named_and_an_agents_beside_it_isnt() {
+    use comment::{Comment, CommentAction, Moment, Writer};
+    let ada = Writer::person(7, "Ada");
+    let added = Comment::new(ada.clone(), 5, Moment::at(1.0), "too loud");
+    let (id, reply) = (added.id.clone(), added.reply(Writer::agent("Mixer"), 6, "turned down"));
+    let add = ProjectAction::Comments(CommentAction::AddComment { comment: added });
+    assert_eq!(words(&song(), std::slice::from_ref(&add)), "Comment added");
+    let said_so = song().apply(&add).expect("a comment");
+    let done = CommentAction::SetCommentDone { id, done: true, by: ada };
+    let answer = CommentAction::AddComment { comment: reply };
+    assert_eq!(words(&said_so, &[answer.into(), done.into()]), "Comment done");
+}

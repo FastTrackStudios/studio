@@ -964,7 +964,8 @@ pub fn the_shows_library_and_the_patchs_bindings_are_stored_and_undone<P: Projec
     assert_eq!(project.state(), before, "each undone");
 }
 
-/// Track marks, a point of interest, the key (and a change of it, which
+/// Track marks, a point of interest, a comment on the mix answered and
+/// ticked off, the key (and a change of it, which
 /// pitches the pitched tracks' items), the chart, comp holds, a leveled
 /// item, an automation item on envelope 1, a render-live track, and a group
 /// of mix variants switched, rated and kept. Track 1 goes at the end of
@@ -989,6 +990,10 @@ fn extra_actions() -> Vec<ProjectAction> {
         set: vec![],
     };
     let hold = |action| CompHoldsAction { group: TrackId(2), action };
+    let ben = comment::Writer::person(2, "Ben");
+    let said = comment::Comment::new(comment::Writer::person(1, "Ana"), 1, comment::Moment::at(3.0), "Snare gets lost")
+        .through(comment::Moment::at(5.0))
+        .about(Some(TrackId(1)));
     vec![
         T::AddTrackRegion {
             track: TrackId(2),
@@ -1027,6 +1032,23 @@ fn extra_actions() -> Vec<ProjectAction> {
         }
         .into(),
         P::SetPointOfInterestDone { id: MarkId(1), done: true }.into(),
+        comment::CommentAction::AddComment { comment: said.clone() }.into(),
+        comment::CommentAction::AddComment {
+            comment: said.reply(ben.clone(), 2, "Which mic?"),
+        }
+        .into(),
+        comment::CommentAction::SetCommentDone {
+            id: said.id.clone(),
+            done: true,
+            by: ben,
+        }
+        .into(),
+        comment::CommentAction::EditComment {
+            id: said.id.clone(),
+            text: "Snare gets lost in the chorus".into(),
+            by: said.by.clone(),
+        }
+        .into(),
         K::SetKeyChange {
             change: KeyChange {
                 at: 0.0,

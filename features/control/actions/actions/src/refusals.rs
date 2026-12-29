@@ -183,6 +183,7 @@ contracts! {
     SetPlayback: "read.get_set_performance";
     TrackMarks: "read.get_project";
     PointsOfInterest: "read.get_project";
+    Comments: "review_read.list_comments";
     MixVariants: "read.get_project";
     CompHolds: "read.get_project";
     SongKey: "read.get_project";
@@ -466,6 +467,11 @@ reasons! {
         NotFound: NoSuchPoint;
         Conflict: PointExists;
         Refused: NotATime;
+    }
+    comment::CommentError {
+        NotFound: NoSuchComment;
+        Conflict: CommentExists;
+        Refused: NoWords NotATime NotYours NoSuchPlace NoOneTrack;
     }
     mix_variants::MixVariantError {
         NotFound: NoSuchGroup NoSuchVariant NoSuchLabel NoSuchSnapshot NoSuchTrack NotInVariant;

@@ -28,6 +28,7 @@ pub(crate) mod recording;
 pub(crate) mod reference;
 pub(crate) mod registered;
 pub(crate) mod render;
+pub(crate) mod review;
 pub(crate) mod rides;
 pub(crate) mod session;
 pub(crate) mod setlists;

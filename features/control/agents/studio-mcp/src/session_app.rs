@@ -19,6 +19,7 @@ Workflow for a song: \
 2. Take a way back before you change the sound: `mix_snapshot_take_snapshot {id, name}` for faders, pans, sends and plug-in state (`mix_snapshot_recall_snapshot` puts it back); `project_history_mark_history {name}` for items and edits. \
 3. Measure before and after: `listen_measure_mix {span, tracks}` (loudness and spectrum per track), `listen_listen` (a point of the chain, quicker over a section). A volume is a gain (1 unchanged; 0.5 is -6 dB), a trim is dB. \
 4. Notes on a song (\"Bridge: drums too loud in the monitors\") are `song_notes_write {text, at?: {section, nth} | {bar, beat} | {seconds}, song?}` and `song_notes_read {song?}`: the same two tools in every app. Anchored notes are the session's points of interest, the song's own text is in its song file; `studio_use_song` points them at a song. `project_file_save_session` writes the song; `history_undo` takes a step back. \
+5. People listen to the mix elsewhere and leave comments on it. `review_read_list_comments` is all that are open: what each says, where (bar, section), the track it's about, what was playing there and the replies. Make the change, listen, then `review_reply {to: <id>, text, done?}` says what you did (`review_comment {text, at, until?, track?}` asks something of your own). `review_read_wait_for_comments {next, within: <seconds>}` waits for the next one: `next` is in every answer. \
 A refusal says `class`, `detail` (the contract's own error) and `see` (what to read first).";
 
 /// Session: the multitrack app. Its own start and second sets; the mixer,
@@ -33,6 +34,7 @@ pub const SESSION: Profile = Profile {
         "songs",
         "transport",
         "mix",
+        "review",
         "edit",
         "comp",
         "tuning",
@@ -75,6 +77,17 @@ pub fn prompts() -> Vec<Prompt> {
 6. What you heard and left for later goes in the song's notes: song_notes_write {text, at: {section: \"<section>\"}} (read them first with song_notes_read: they are the owner's and your earlier ones; `id` changes or removes one, `done` ticks it off).\n\
 7. mix_snapshot_compare_snapshot against \"before-mix\", mix_read_compare_mixes for the numbers. Wrong? mix_snapshot_recall_snapshot. Then project_file_save_session. Report what moved, in dB, and what you measured.\n\
 A drum kit is its own job: the mix-drums prompt.".into(),
+        },
+        Prompt {
+            name: "answer-comments".into(),
+            description: "Work through the comments people left on a song's mix: change what each is about, answer it, wait for the next.".into(),
+            arguments: vec![song()],
+            text: "Work through the comments on {{song}}. The song must be the open one.\n\n\
+1. review_read_list_comments: what is open, in song order. Each says who wrote it, where (bar, section, a range when it has `until`), the track it is about when it names one, what was playing there, and the replies. Keep `next`.\n\
+2. A way back: mix_snapshot_take_snapshot {id, name: \"before-comments\"}.\n\
+3. One comment at a time. Measure its range first (listen_measure_mix {span: {from, to}, tracks}), make the smallest change that answers it, measure again. A comment that can be read two ways: answer with a question and leave the mix alone.\n\
+4. review_reply {to: <id>, text}: what you changed, by how much and where, in a musician's words (\"Voice down 1.5 dB in the 2nd chorus\"). Leave the tick to who wrote it, once they have heard it; done: true only when they asked for that.\n\
+5. project_file_save_session. Then review_read_wait_for_comments {next, within: 600} for what they say next, with the `next` of the last answer, and go on from 2.".into(),
         },
         Prompt {
             name: "mix-drums".into(),

@@ -15,6 +15,7 @@ project.workspace = true
 track.workspace = true
 item.workspace = true
 comping.workspace = true
+comment.workspace = true
 editing.workspace = true
 fixture.workspace = true
 patch.workspace = true

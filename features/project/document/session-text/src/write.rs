@@ -1116,6 +1116,7 @@ pub fn to_text(project: &ProjectState) -> String {
         live_tracks,
         declared,
         seek_preroll,
+        comments,
     } = Parts::from(project.in_place().into_owned());
     let mut out = String::new();
     let _ = writeln!(
@@ -1216,6 +1217,11 @@ pub fn to_text(project: &ProjectState) -> String {
         &mut out,
         "points-of-interest",
         points_of_interest.points().iter().map(|p| mirror::json(&mirror::exact_form(p))),
+    );
+    list(
+        &mut out,
+        "comments",
+        comments.all().iter().map(|comment| mirror::json(&mirror::exact_form(comment))),
     );
     list(
         &mut out,

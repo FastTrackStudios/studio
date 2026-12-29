@@ -893,6 +893,7 @@ fn runs_apart(action: &actions::Action) -> bool {
             | Action::EditRead(_)
             | Action::Arrange(_)
             | Action::ArrangeRead(_)
+            | Action::ReviewRead(_)
             | Action::Listen(_)
     )
 }

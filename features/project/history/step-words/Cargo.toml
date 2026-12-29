@@ -11,6 +11,7 @@ kind = "library"
 
 [dependencies]
 automation.workspace = true
+comment.workspace = true
 effect-chains.workspace = true
 history.workspace = true
 item.workspace = true

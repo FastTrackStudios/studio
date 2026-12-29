@@ -268,6 +268,7 @@ dependencies = [
  "changes",
  "chart",
  "chart-document",
+ "comment",
  "comping",
  "control-surface",
  "dmx-out",
@@ -5340,6 +5341,19 @@ checksum = "4356eba6976435498d05a311ee9fc486da3bc81c200d3f0d7dd9703b41913f92"
 dependencies = [
  "bytes",
  "memchr",
+]
+
+[[package]]
+name = "comment"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 26.12.3",
+ "track",
 ]
 
 [[package]]
@@ -14311,6 +14325,7 @@ version = "26.12.3"
 dependencies = [
  "automation",
  "chart-document",
+ "comment",
  "comping",
  "curve",
  "editing",
@@ -19171,6 +19186,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "automation",
+ "comment",
  "comping",
  "curve",
  "editing",
@@ -19211,6 +19227,7 @@ name = "project-conformance"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "comment",
  "comping",
  "curve",
  "editing",
@@ -21702,6 +21719,7 @@ version = "26.12.3"
 dependencies = [
  "automation",
  "chart-document",
+ "comment",
  "comping",
  "curve",
  "editing",

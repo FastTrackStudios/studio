@@ -385,14 +385,37 @@ impl LoroProject {
     pub(crate) fn step(&mut self, history: HistoryAction) -> LoroResult<bool> {
         let theirs = self.made.lock().unwrap_or_else(PoisonError::into_inner).others.clone();
         let before = self.doc.state_frontiers();
+        let said = agents_comments(&self.doc);
         let done = match history {
             HistoryAction::Undo => self.undo.undo(),
             HistoryAction::Redo => self.undo.redo(),
         }?;
         if done {
             self.spare(theirs, &before);
+            self.keep_said(&said);
         }
         Ok(done)
+    }
+
+    /// What agents had `said` before a step was undone or redone is as it
+    /// was: an agent works in this copy, so what it wrote in a batch with
+    /// other edits is part of a step, and it's still not this person's to
+    /// take back.
+    fn keep_said(&mut self, said: &BTreeMap<String, Fields>) {
+        let now = agents_comments(&self.doc);
+        let lost: BTreeMap<String, Fields> = said
+            .iter()
+            .filter(|(id, fields)| now.get(*id) != Some(*fields))
+            .map(|(id, fields)| (id.clone(), fields.clone()))
+            .collect();
+        if lost.is_empty() {
+            return;
+        }
+        let there: BTreeMap<String, Fields> = now.into_iter().filter(|(id, _)| lost.contains_key(id)).collect();
+        write_records(&self.doc.get_map(COMMENTS), &there, &lost).expect("an edit to our own document");
+        self.doc.set_next_commit_origin(UNSTEPPED);
+        self.doc.commit();
+        *self.seen.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
     /// Those of `theirs` (others' records as the document was at `before`)
@@ -1508,6 +1531,17 @@ fn follow_tracks(was: &ProjectState, now: &ProjectState, lost: &Lost, homes: &Ho
         live.insert(homes.track(track).0);
     }
     after.live_tracks = serde_json::from_value(serde_json::json!(live)).unwrap_or_else(|_| now.live_tracks.clone());
+
+    // What was said about a track of ours follows it, when it's the same
+    // comment still about that number.
+    let about = |comment: &comment::Comment| {
+        let then = was.comments.get(&comment.id)?.track?;
+        (comment.track == Some(then)).then(|| homes.track(then))
+    };
+    after.comments = comment::Comments::from_parts(now.comments.all().iter().map(|comment| comment::Comment {
+        track: about(comment).or(comment.track),
+        ..comment.clone()
+    }));
 
     let mut groups = now.editing.groups().to_vec();
     for group in &mut groups {

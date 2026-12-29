@@ -134,6 +134,8 @@ tempo-map.workspace = true
 transport.workspace = true
 # The sections the transport bar's Back and Forward move between (src/presses.rs).
 marker.workspace = true
+# Comments on the mix (src/studio.rs).
+comment.workspace = true
 track.workspace = true
 automation-writing.workspace = true
 reference-compare.workspace = true

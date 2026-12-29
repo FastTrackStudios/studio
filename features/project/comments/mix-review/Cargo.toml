@@ -1,0 +1,25 @@
+[package]
+name = "mix-review"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The comments on a mix as an agent works through them: where each is by section and bar, what was playing there, which are new since it last looked, and its own put where it says"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+comment.workspace = true
+jiff.workspace = true
+marker.workspace = true
+mixer.workspace = true
+project.workspace = true
+serde.workspace = true
+song-place.workspace = true
+tempo-map.workspace = true
+track.workspace = true
+
+[dev-dependencies]
+item.workspace = true
+serde_json.workspace = true

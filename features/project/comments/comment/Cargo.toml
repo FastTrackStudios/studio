@@ -1,0 +1,21 @@
+[package]
+name = "comment"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Comments on a song's mix: a place or a range in it, what was heard there, who wrote it, the replies and whether it's done; and what an agent may ask of them"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+tempo-map.workspace = true
+time.workspace = true
+track.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -59,6 +59,16 @@ fn mean_bpm(from: &TempoPoint, to: &TempoPoint) -> f64 {
 }
 
 impl ProjectState {
+    /// Every comment's place in seconds and on its beat, by the tempo as it
+    /// is: on its beat after an edit when the song's items stay on theirs
+    /// (and the edit moves them, `follows`), else at its second.
+    pub(crate) fn pin_comments(&mut self, follows: bool) {
+        if !self.comments.is_empty() {
+            let on_beats = follows && self.timebases.project.follows_beats();
+            self.comments = core::mem::take(&mut self.comments).pinned(&self.tempo, on_beats);
+        }
+    }
+
     /// The marks and the keys that keep their beats, after a tempo edit
     /// (`was`: the map before it).
     pub(crate) fn keep_on_beats(&mut self, was: &TempoMap) {
