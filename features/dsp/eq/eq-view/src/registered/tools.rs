@@ -155,26 +155,18 @@ pub(super) fn Monitor(
 
     rsx! {
         label { "Monitor "
-            select { onchange: move |e| {
-                source.set(e.value().parse().ok()); editing.set(false); progress.set(0); message.set(String::new()); grabbing.set(false); file.set(None);
+            Instances { none: "Off", of: instances.clone(), at: source(), onpick: move |picked| {
+                source.set(picked); editing.set(false); progress.set(0); message.set(String::new()); grabbing.set(false); file.set(None);
                 reference.set(None);
                 snapshot.set(AnalyzerSnapshot::default());
                 frozen.set(false);
-            },
-                option { value: "", "Off" }
-                for (id, name) in &instances {
-                    option { value: "{id}", selected: source() == Some(*id), "{name}" }
-                }
-            }
+            } }
         }
         if source().is_some() {
             label { "Compare "
-                select { onchange: move |e| { reference.set(e.value().parse().ok()); progress.set(0); message.set(String::new()); file.set(None); frozen.set(false); grabbing.set(false); },
-                    option { value: "", selected: reference().is_none(), "Sidechain" }
-                    for (id, name) in &instances {
-                        if Some(*id) != source() { option { value: "{id}", selected: reference() == Some(*id), "{name}" } }
-                    }
-                }
+                Instances { none: "Sidechain", of: instances.iter().filter(|(id, _)| Some(*id) != source()).cloned().collect::<Vec<_>>(), at: reference(), onpick: move |picked| {
+                    reference.set(picked); progress.set(0); message.set(String::new()); file.set(None); frozen.set(false); grabbing.set(false);
+                } }
             }
             if let Some(instance)=source() && sharing::controls(instance).is_some() {
                 button {onclick:move |_|editing.toggle(),if editing() {"Close instance"} else {"Edit instance / MIDI"}}
@@ -231,6 +223,22 @@ pub(super) fn spectrum(s: &AnalyzerSnapshot) -> Element {
         }
         polyline { points: main, stroke: "#789edf", stroke_width: "1.4", fill: "none" }
         polyline { points: external, stroke: "#eeb066", stroke_width: "1.4", fill: "none" }
+    }
+}
+
+/// The panel's choices, as its buttons are.
+const CHOICE: &str = "display:inline-flex;min-width:120px;color:#dce7f3;background:#263342;border:1px solid #415267;border-radius:4px;font:12px system-ui;padding:4px 8px";
+
+/// One of the EQs `of`, or `none`.
+#[component]
+fn Instances(none: &'static str, of: Vec<(u64, String)>, at: Option<u64>, onpick: EventHandler<Option<u64>>) -> Element {
+    let found = of.iter().position(|(id, _)| Some(*id) == at);
+    let shown = found.map_or(none, |n| &of[n].1).to_owned();
+    let names = std::iter::once(none).chain(of.iter().map(|(_, name)| name.as_str()));
+    let rows = components::choices(names, Some(found.map_or(0, |n| n + 1)));
+    rsx! {
+        components::Dropdown { style: CHOICE, shown, rows,
+            onpick: move |n: usize| onpick.call(n.checked_sub(1).and_then(|n| of.get(n)).map(|(id, _)| *id)) }
     }
 }
 
@@ -294,11 +302,10 @@ fn InstanceEditor(instance: u64, band: usize) -> Element {
                 }
             }
             label { "MIDI target "
-                select { onchange:move |e| if let Ok(i)=e.value().parse(){target.set(i);status.set(String::new());},
-                    for (i,p) in face.parameters.iter().enumerate() {
-                        option { value:"{i}",selected:i==target(),"{p.name}" }
-                    }
-                }
+                components::Dropdown { style:CHOICE, aria_label:"MIDI target",
+                    shown:face.parameters.get(target()).map(|p|p.name.clone()).unwrap_or_default(),
+                    rows:components::choices(face.parameters.iter().map(|p|&p.name),Some(target())),
+                    onpick:move |i| {target.set(i);status.set(String::new());} }
             }
             button {onclick:move |_| {
                 let ok=(learn.learn)((!waiting).then_some(target()));

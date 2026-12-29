@@ -21,6 +21,7 @@ of it. A window writes no colour, radius, button height or font of its own.
 | A window in the middle, the rest shaded | `Dialog` |
 | A panel in the corner, the rest still in use | `Corner` |
 | A menu | the kit's `components::Menu` |
+| One of many, chosen from a list | the kit's `components::Dropdown`, in a `DropdownRoom`. Never the page's `select`: the apps' windows don't draw it |
 | A colour for something a window draws itself | `look::…` |
 
 The window's root mounts `Parts` once.

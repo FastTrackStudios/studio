@@ -226,6 +226,15 @@ pub fn flyout(list: (f64, f64), row_top: f64, (width, height): (f64, f64), room:
     (x - row.0, y - row.1)
 }
 
+/// What keeps a menu of `rows`, `field` px of it over them, in a room `down`
+/// px tall when it's longer: it scrolls. One with a submenu doesn't: that
+/// flies out of its list's box.
+fn scrolls(rows: &[MenuRow], field: f64, down: Option<f64>) -> String {
+    let flat = rows.iter().all(|row| !matches!(row, MenuRow::Submenu { .. }));
+    let short = down.filter(|down| flat && field + list_height(rows) > *down);
+    short.map_or_else(String::new, |down| format!("max-height:{down}px; overflow-y:auto;"))
+}
+
 /// A list's box: the menu's and each submenu's.
 const LIST_STYLE: &str = "box-sizing:border-box; padding:5px; outline:none; border-radius:9px; background:#1d1e22; border:1px solid #34363c; \
                           box-shadow:0 10px 28px rgba(0,0,0,0.45); font-family:-apple-system, 'SF Pro Text', system-ui, sans-serif; font-size:13px;";
@@ -407,6 +416,7 @@ pub fn Menu(
         }
     };
     let pick = EventHandler::new(pick);
+    let long = scrolls(&rows, field, room.map(|(_, down)| down));
     rsx! {
         document::Style {
             r#"
@@ -439,7 +449,7 @@ pub fn Menu(
             },
             onkeydown: keys,
             onmousedown: move |event| event.stop_propagation(),
-            style: "position:absolute; left:{left}px; top:{top}px; z-index:59; width:{width}px; {LIST_STYLE}",
+            style: "position:absolute; left:{left}px; top:{top}px; z-index:59; width:{width}px; {LIST_STYLE} {long}",
             if searches {
                 div {
                     "data-menu-find": "{asked}",
@@ -636,6 +646,17 @@ mod tests {
         assert_eq!(flyout((590.0, 50.0), 30.0, size, None), (186.0, -6.0));
         // Neither side has room: over its own list, whole all the same.
         assert_eq!(flyout((100.0, 50.0), 6.0, size, Some((350.0, 600.0))), (44.0, -6.0));
+    }
+
+    #[test]
+    fn a_list_longer_than_its_room_scrolls_unless_something_flies_out_of_it() {
+        let ten = vec![MenuRow::item("one", false); 10];
+        assert_eq!(scrolls(&ten, 0.0, Some(300.0)), "", "it has room");
+        assert_eq!(scrolls(&ten, 0.0, None), "");
+        assert!(scrolls(&ten, 0.0, Some(200.0)).contains("max-height:200px"));
+        assert!(!scrolls(&ten, FIND, Some(260.0)).is_empty(), "the line to type in takes room too");
+        let flies = [ten.clone(), vec![MenuRow::submenu("more", ten)]].concat();
+        assert_eq!(scrolls(&flies, 0.0, Some(200.0)), "");
     }
 
     /// Low in the window the found rows ran off its foot: the menu was put

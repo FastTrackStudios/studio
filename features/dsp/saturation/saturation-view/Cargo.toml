@@ -16,7 +16,7 @@ kind = "ui"
 default = ["saturate-ui", "saturate-viz"]
 # Its faces in the `face` kit's registry (`registered::FACES`), drawn by the
 # kit's hardware from the contract's parameters.
-faces = ["dep:serde", "dep:serde_json", "dep:futures-timer", "dep:face", "dep:face-form", "dep:dioxus"]
+faces = ["dep:components", "dep:serde", "dep:serde_json", "dep:futures-timer", "dep:face", "dep:face-form", "dep:dioxus"]
 saturate-ui = ["dep:crossbeam-channel", "dep:dioxus", "dep:fts-audio-ui"]
 saturate-viz = []
 saturate-native = ["saturate-ui", "dep:plugin-core", "plugin-core/fx-saturate", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/fx-saturate", "dep:theme", "dep:atomic_float", "dep:eq-view", "eq-view/eq-ui", "eq-view/eq-native", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:parking_lot"]
@@ -42,6 +42,7 @@ anyrender.workspace = true
 kurbo.workspace = true
 peniko.workspace = true
 dioxus = { workspace = true, optional = true }
+components = { workspace = true, optional = true }
 fts-audio-ui = { workspace = true, optional = true }
 theme = { workspace = true, optional = true }
 plugin-core = { workspace = true, optional = true }

@@ -87,6 +87,7 @@ pub fn Masters(
         .enumerate()
         .filter_map(|(i, s)| Some((s.files.into_iter().find(|f| f.holds == render::Holds::Mix)?.path, s.title, i + 1)))
         .collect::<Vec<_>>();
+    let taken = files.iter().position(|(path, _, _)| *path == fields.read()[0]);
     let start = use_callback(move |(): ()| {
         if busy() {
             return;
@@ -190,7 +191,7 @@ pub fn Masters(
             }, "Export masters…"
         }
         if open() {
-            div { style:"position:absolute;inset:0;background:#0009;display:grid;place-items:center;z-index:3",
+            components::DropdownRoom { style:"position:absolute;inset:0;background:#0009;display:grid;place-items:center;z-index:3",
                 onkeydown:move |e| {
                     e.stop_propagation();
                     if e.key().to_string()=="Escape" { open.set(false) }
@@ -206,16 +207,11 @@ pub fn Masters(
                         }
                     }
                     if !sequence() && !files.is_empty() {
-                        select { disabled:busy(), onchange:move |e| {
-                            if let Ok(i)=e.value().parse::<usize>() && let Some((p,t,n))=files.get(i) {
-                                choose(p.clone(),t.clone(),*n)
-                            }
-                        },
-                            option { value:"", "Latest bounce…" }
-                            for (i,(_,title,_)) in files.iter().enumerate() {
-                                option { value:"{i}", "{title}" }
-                            }
-                        }
+                        components::Dropdown { "data-masters-bounce":"", disabled:busy(),
+                            shown:taken.map_or("Latest bounce…",|i|&files[i].1),
+                            style:"color:white;background:#30333b;border:1px solid #474950;border-radius:4px;padding:5px 8px;font:13px sans-serif",
+                            rows:components::choices(files.iter().map(|(_,title,_)|title),taken),
+                            onpick:move |i:usize| if let Some((p,t,n))=files.get(i) { choose(p.clone(),t.clone(),*n) } }
                     }
                     if sequence() && let Some(limit)=album_limit(){
                         div { "Album ceiling {limit:.1} dBTP" }

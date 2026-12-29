@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "The general-purpose components the screens use: button, card, segmented control, select, switch and tabs (from architect-ui, as they were)"
+description = "The general-purpose components the screens use: button, card, dropdown, segmented control, select, switch and tabs (from architect-ui, as they were)"
 
 [package.metadata.style]
 kind = "ui"
@@ -16,3 +16,8 @@ keyboard-focus.workspace = true
 lucide-dioxus.workspace = true
 # The class merger (`cn`) they style with.
 theme.workspace = true
+# When a list was dropped, for a double-click on its field (a browser too).
+web-time.workspace = true
+
+[dev-dependencies]
+headless-window.workspace = true
