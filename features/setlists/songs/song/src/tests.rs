@@ -428,3 +428,24 @@ fn a_part_with_no_seat_or_twice_the_same_is_refused() {
     );
     assert_eq!(song(vec![part("sax", "alto.kf"), part("sax", "tenor.kf")]).check(), Ok(()));
 }
+
+#[test]
+fn a_session_folders_file_is_its_own_or_the_songs_above_or_the_only_one() {
+    let none: [&str; 0] = [];
+    let above = Some("heavy ");
+    // Its file, and what the song is called.
+    for (folder, texts, file, title) in [
+        ("Know Me", &["Know Me"][..], "Know Me", "Know Me"),
+        ("Know Me", &["Copy", "Know Me"], "Know Me", "Know Me"),
+        ("Know Me - JT", &["Know Me"], "Know Me", "Know Me"),
+        ("Mix", &["Copy", "heavy"], "heavy", "heavy"),
+        ("Mix", &["heavy "], "heavy ", "heavy"),
+        ("Mix", &["Mix", "heavy"], "Mix", "heavy"),
+        ("Mix", &["Copy", "Copy 2"], "Mix", "Mix"),
+        ("Mix", &none, "Mix", "Mix"),
+    ] {
+        assert_eq!(session_name(above, folder, texts), file, "{folder}: {texts:?}");
+        assert_eq!(session_title(above, folder, texts), title, "{folder}: {texts:?}");
+    }
+    assert_eq!(session_name(None, "Mix", &["heavy"]), "heavy");
+}
