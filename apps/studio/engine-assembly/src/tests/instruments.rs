@@ -41,7 +41,7 @@ fn notes() -> MidiItem {
 
 /// The same notes as (frame, message), as worked out above; `moved` puts
 /// the E on beat 2.5 (60,000 to 72,000) instead.
-fn by_frame(moved: bool) -> Vec<(u64, MidiEvent)> {
+pub(super) fn by_frame(moved: bool) -> Vec<(u64, MidiEvent)> {
     let e = if moved { 60_000 } else { 72_000 };
     vec![
         (24_000, MidiEvent::note_on(0, 0, 60, 100)),

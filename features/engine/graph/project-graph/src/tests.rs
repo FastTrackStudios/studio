@@ -1549,7 +1549,11 @@ fn monitor_solo_taps_the_strip_without_changing_master_or_offline_graph() {
 
 #[test]
 fn return_pairs_tap_the_sampler_or_the_last_wide_slot() {
-    let mut kit = owned(Chain::Track(TrackId(1)), vec![Block::signal("10", "sampler")]);
+    SAMPLED.into_iter().for_each(return_pairs_tap);
+}
+
+fn return_pairs_tap(instrument: &str) {
+    let mut kit = owned(Chain::Track(TrackId(1)), vec![Block::signal("10", instrument)]);
     kit.chain.inputs = 32;
     let mut wide = owned(Chain::Track(TrackId(2)), vec![slot(20, "clap:eq"), slot(21, "clap:eq")]);
     wide.chain.inputs = 4;
@@ -1574,7 +1578,7 @@ fn return_pairs_tap_the_sampler_or_the_last_wide_slot() {
         &project,
         &Makes {
             effect: &|b| {
-                if effect_of(b) == "fts:sampler" {
+                if sampled(b) {
                     Some(Takes::Midi)
                 } else {
                     takes(b)

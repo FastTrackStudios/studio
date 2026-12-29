@@ -334,6 +334,10 @@ synth-engine.workspace = true
 synth-dsp.workspace = true
 sampler-engine.workspace = true
 sampler-bank.workspace = true
+# A kit of layered sounds, on a pack made here (tests/kit.rs).
+sound-layers.workspace = true
+sound-layers-engine.workspace = true
+sample-stream = { workspace = true, features = ["engine"] }
 nam-engine.workspace = true
 amp-sim-engine.workspace = true
 guide-instrument.workspace = true

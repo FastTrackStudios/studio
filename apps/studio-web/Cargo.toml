@@ -69,6 +69,8 @@ reference-playback.workspace = true
 session-text.workspace = true
 # The made-up songs' tracks and items, and Signal's track in the engine.
 track.workspace = true
+# Which tracks have a kit, which the browser's engine doesn't play.
+effect-chains.workspace = true
 item.workspace = true
 audio-item.workspace = true
 # Their light show.

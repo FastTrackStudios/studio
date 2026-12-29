@@ -27,6 +27,7 @@ mod hosted_latency;
 mod input_monitoring;
 mod instruments;
 mod jsfx;
+mod kit;
 mod leaving;
 mod let_go;
 mod levels;
