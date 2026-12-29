@@ -350,9 +350,9 @@ pub trait RigFiles: Send + Sync {
     /// # Errors
     ///
     /// Files aren't kept here, or it couldn't be copied.
-    fn keep_capture(&self, from: &str) -> Result<String, PresetError> {
+    fn keep_capture(&self, _from: &str) -> Result<String, PresetError> {
         Err(PresetError::Files {
-            why: format!("{from}: no files are kept here"),
+            why: "no files are kept here".into(),
         })
     }
     /// The names of kind `kind`'s block presets, in order.
