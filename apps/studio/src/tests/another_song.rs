@@ -299,16 +299,186 @@ fn a_session_started_again_beside_another_on_this_computer_keeps_its_songs_apart
     home_started_again_and_going_on_to_the_next_song(false);
 }
 
-/// An agent's track on `studio`'s engine: nobody's own first steps.
-fn add_by_agent(studio: &Running, id: u64, name: &str) {
-    let track = Track::new(TrackId(id), name);
-    run_on(&studio.engine, TrackAction::AddTrack { track });
+/// A small other song, a track `name`, sent to whoever is in the session but
+/// wasn't `before`: their copies hold it before home's song reaches them.
+fn mix_into(network: &FakeNetwork, before: &[PeerId], name: &str) {
+    let stranger = network.join(PeerId(78));
+    let song = Frame::Update(small(600, name));
+    for peer in stranger.peers().into_iter().filter(|peer| !before.contains(peer)) {
+        stranger.send(To::Peer(peer), encode_for(&song, None)).unwrap();
+    }
 }
 
-/// What a device had before home's song came isn't of it: home takes none of
-/// it, it's kept on the device and said, and the song comes.
+/// An agent's track on `studio`'s engine.
+fn add_by_agent(studio: &Running, id: u64, name: &str) {
+    add_by_agent_on(&studio.engine, id, name);
+}
+
+fn add_by_agent_on(engine: &studio_engine::Engine, id: u64, name: &str) {
+    let track = Track::new(TrackId(id), name);
+    run_on(engine, TrackAction::AddTrack { track });
+}
+
+/// What an agent does on a device before home's song has come there is in the
+/// song, whether that was made just now or on another day: the device says
+/// that it was done in its copy.
 #[test]
-fn what_was_done_before_the_song_came_is_kept_on_the_device() {
+fn what_an_agent_did_before_the_song_came_is_in_it() {
+    for (is_new, from_elsewhere) in [(false, true), (true, true), (false, false), (true, false)] {
+        let root = tempfile::tempdir().unwrap();
+        let [a, _] = songs(root.path());
+        let network = FakeNetwork::new();
+        let engine = common::engine();
+        if is_new {
+            engine.new_session(&root.path().join("made")).unwrap();
+            add_by_agent_on(&engine, 1, "A1");
+        } else {
+            engine.open(&a).unwrap();
+        }
+        let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
+        settle(&mut [&mut home]);
+        let guest_home = root.path().join("guest");
+        let mut guest = Running::on(lines(&network, &home, from_elsewhere), kept_in(&guest_home), 2, connect());
+        add_by_agent(&guest, 3, "mine");
+        for _ in 0..4 {
+            settle(&mut [&mut home, &mut guest]);
+        }
+        for mut tracks in home.tracks().into_iter().chain(guest.tracks()) {
+            tracks.sort();
+            assert_eq!(tracks, ["A1", "mine"], "new: {is_new}, from elsewhere: {from_elsewhere}");
+        }
+        assert_eq!(kept_and_said(&guest, &guest_home), (0, vec![]));
+    }
+}
+
+/// Home makes a song and nothing is in it yet: a person and an agent on the
+/// device, and home's person, all begin in it before any heard of the others.
+#[test]
+fn everybody_may_begin_in_a_song_just_made() {
+    for from_elsewhere in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let network = FakeNetwork::new();
+        let engine = common::engine();
+        engine.new_session(&root.path().join("made")).unwrap();
+        let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
+        let guest_home = root.path().join("guest");
+        let mut guest = Running::on(lines(&network, &home, from_elsewhere), kept_in(&guest_home), 2, connect());
+        settle(&mut [&mut home, &mut guest]);
+        home.add(1, "1 home");
+        guest.add(2, "2 device");
+        add_by_agent(&guest, 3, "3 its agent");
+        settle(&mut [&mut home, &mut guest]);
+        for mut tracks in home.tracks().into_iter().chain(guest.tracks()) {
+            tracks.sort();
+            assert_eq!(tracks, ["1 home", "2 device", "3 its agent"], "from elsewhere: {from_elsewhere}");
+        }
+        assert_eq!(kept_and_said(&guest, &guest_home), (0, vec![]));
+    }
+}
+
+/// A copy that came in right, and has the song by now, passes on a small
+/// other one: a song made just now takes it no more than an older one does,
+/// nor what's done to it later. A device from before it could say who did
+/// what is refused as well.
+#[test]
+fn a_small_other_song_never_gets_into_one_just_made() {
+    for (from_elsewhere, is_empty) in [(true, false), (false, false), (true, true), (false, true)] {
+        let root = tempfile::tempdir().unwrap();
+        let network = FakeNetwork::new();
+        let engine = common::engine();
+        let made = root.path().join("made");
+        engine.new_session(&made).unwrap();
+        let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
+        if !is_empty {
+            home.add(1, "B1");
+        }
+        settle(&mut [&mut home]);
+        let ways = lines(&network, &home, from_elsewhere);
+        let mut old = Old::on(&ways);
+        settle_with(&mut [&mut home], &mut old);
+        old.goes_wrong = false;
+        let song = small(600, "A1");
+        old.link.shared.receive(vec![song.clone()]).unwrap();
+        old.link.send(To::Everyone, &Frame::Update(song.clone()));
+        settle_with(&mut [&mut home], &mut old);
+        let grown = studio_assembly::copy(601);
+        grown.shared.receive(vec![song]).unwrap();
+        let track = Track::new(TrackId(12), "A2");
+        grown.project.execute(TrackAction::AddTrack { track }.into()).unwrap();
+        let all = grown.shared.updates_since(sync::Version::NOTHING).unwrap().unwrap();
+        old.link.send(To::Everyone, &Frame::Update(all));
+        settle_with(&mut [&mut home], &mut old);
+        let song: &[&str] = if is_empty { &[] } else { &["B1"] };
+        assert_eq!(home.tracks(), [song, song], "from elsewhere: {from_elsewhere}");
+        assert_eq!(on_disk(&home, &made), song);
+    }
+}
+
+/// A person begins in a song just made with a whole template, and home has
+/// gone on to another by the time it comes: it's in the song it was made in,
+/// however much it is.
+#[test]
+fn a_template_on_its_way_as_the_song_is_left_is_in_it() {
+    for from_elsewhere in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let [a, _] = songs(root.path());
+        let network = FakeNetwork::new();
+        let engine = common::engine();
+        let made = root.path().join("made");
+        engine.new_session(&made).unwrap();
+        let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
+        let guest_home = root.path().join("guest");
+        let mut guest = Running::on(lines(&network, &home, from_elsewhere), kept_in(&guest_home), 2, connect());
+        settle(&mut [&mut home, &mut guest]);
+        home.engine.open(&a).unwrap();
+        // One step, of more than a small song has.
+        let template = (100..200).map(|id| {
+            let track = Track::new(TrackId(id), "track");
+            TrackAction::AddTrack { track }.into()
+        });
+        let mut person = guest.person.borrow_mut();
+        let by = person.who().author;
+        person.execute_all(by, template.collect(), 0.0).unwrap();
+        drop(person);
+        settle(&mut [&mut home, &mut guest]);
+        assert_eq!(home.tracks(), [["A1"], ["A1"]], "from elsewhere: {from_elsewhere}");
+        assert_eq!(home.engine.take_told(), None);
+        assert_eq!(on_disk(&home, &made).len(), 100);
+    }
+}
+
+/// A small other song that comes for a song just left isn't taken into it,
+/// and home's person is told, once.
+#[test]
+fn what_isnt_taken_into_a_song_just_left_is_said() {
+    let root = tempfile::tempdir().unwrap();
+    let [a, _] = songs(root.path());
+    let network = FakeNetwork::new();
+    let engine = common::engine();
+    let made = root.path().join("made");
+    engine.new_session(&made).unwrap();
+    let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
+    settle(&mut [&mut home]);
+    let left = home.engine.session_document().1;
+    home.engine.open(&a).unwrap();
+    let old = network.join(PeerId(77));
+    for name in ["small", "again"] {
+        let song = Frame::Update(small(600, name));
+        old.send(To::Everyone, encode_for(&song, left)).unwrap();
+        settle(&mut [&mut home]);
+    }
+    let said: Vec<_> = std::iter::from_fn(|| home.engine.take_told()).collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(crate::status::urgent_message(&said[0]), Some("Changes not taken"));
+    assert!(said[0].contains(&made.display().to_string()));
+    assert!(on_disk(&home, &made).is_empty());
+}
+
+/// What a device had before home's song came and wasn't done in it is
+/// another song's: home takes none of it, it's kept on the device and said,
+/// and the song comes.
+#[test]
+fn another_song_there_before_the_song_came_is_kept_on_the_device() {
     let root = tempfile::tempdir().unwrap();
     let [a, _] = songs(root.path());
     let network = FakeNetwork::new();
@@ -317,8 +487,9 @@ fn what_was_done_before_the_song_came_is_kept_on_the_device() {
     let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
     settle(&mut [&mut home]);
     let guest_home = root.path().join("guest");
+    let before = network.join(PeerId(79)).peers();
     let mut guest = Running::on(lines(&network, &home, true), kept_in(&guest_home), 2, connect());
-    add_by_agent(&guest, 3, "mine");
+    mix_into(&network, &before, "mine");
     for _ in 0..4 {
         settle(&mut [&mut home, &mut guest]);
     }
@@ -455,8 +626,13 @@ fn kept_and_said(studio: &Running, folder: &std::path::Path) -> (usize, Vec<Stri
 
 /// A whole other song.
 fn another() -> sync::Update {
-    let other = studio_assembly::copy(500);
-    let track = Track::new(TrackId(9), "A9");
+    small(500, "A9")
+}
+
+/// One of a single track.
+fn small(author: u64, name: &str) -> sync::Update {
+    let other = studio_assembly::copy(author);
+    let track = Track::new(TrackId(9), name);
     other.project.execute(TrackAction::AddTrack { track }.into()).unwrap();
     other.shared.updates_since(sync::Version::NOTHING).unwrap().unwrap()
 }
@@ -614,8 +790,9 @@ fn a_refused_copy_saved_by_its_person_is_let_go_of() {
         let beside = root.path().join("beside");
         std::fs::write(&beside, "").unwrap();
         guest_engine.keep_refused_in(move |name| beside.join(name));
+        let before = network.join(PeerId(79)).peers();
         let mut guest = Running::on(lines(&network, &home, true), guest_engine, 2, connect());
-        add_by_agent(&guest, 3, "mine");
+        mix_into(&network, &before, "mine");
         as_time_goes_by(&mut [&mut home, &mut guest]);
         assert!(guest.engine.is_refused_there(), "nothing is let go of until it's kept");
         assert!(guest.tracks()[1].contains(&"mine".to_owned()));
@@ -661,8 +838,9 @@ fn a_window_that_only_joins_keeps_what_was_refused() {
         let beside = beside.clone();
         move |name| launcher_home::new_project_folder(&beside, Some(name))
     });
+    let before = network.join(PeerId(79)).peers();
     let mut guest = Running::on(lines(&network, &home, true), guest_engine, 2, connect());
-    add_by_agent(&guest, 3, "mine");
+    mix_into(&network, &before, "mine");
     for _ in 0..4 {
         settle(&mut [&mut home, &mut guest]);
     }

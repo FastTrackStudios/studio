@@ -266,3 +266,52 @@ pub fn delay() -> Drawn {
         },
     )
 }
+
+/// The reverb's: how long each frequency rings, the sound running off under
+/// it, and how long that is altogether.
+pub fn reverb() -> Drawn {
+    use crate::eclipse_reverb as own;
+    small(
+        "Reverb in a strip",
+        "fts.reverb.pro strip",
+        70.0,
+        |b, window, (w, h)| {
+            // Down to 8 s, and a little under the top.
+            let size = (w, h - 8.0);
+            let rings = || own::ringing(CurveInput::constant("show", reverb::live::FIRST_SHOWN as f64));
+            let layer = |b: &mut Builder<'_>, name: &str| b.add(window, draw::frame(name, 0.0, 6.0, size.0, size.1));
+            let look = own::LOOK;
+            let ringing = layer(b, "ringing");
+            let area = eclipse::trace(b, ringing, size, Some(draw::solid(&at(look.light, 0.18))), None);
+            b.controls.insert(ringing, rings().slot(SlotRole::Area, area.0));
+            // Every third of the ridges: as many as this is tall enough for.
+            for k in [9, 6, 3, 0] {
+                let near = 1.0 - k as f64 / reverb::live::RIDGES as f64;
+                let drawn = own::Ridge {
+                    hides: draw::solid(&at("#15101c", 0.5)),
+                    line: (draw::solid(&at(look.pale, 0.2 + 0.6 * near)), 1.0),
+                    glow: None,
+                };
+                own::ridge(b, window, (6.0, size.0, size.1), k, drawn);
+            }
+            let ring = layer(b, "how long it rings");
+            let light = eclipse::lit_traces(b, ring, size, (3.5, 1.5, 1.0), 0.8, |alpha| draw::solid(&at(look.light, alpha)));
+            let core = eclipse::trace(b, ring, size, None, Some((draw::solid(eclipse::BRIGHT), 1.5)));
+            let control = light.into_iter().chain([core]).fold(rings(), |c, id| c.slot(SlotRole::Trace, id.0));
+            b.controls.insert(ring, control);
+        },
+        |b, root| {
+            let holder = b.add(root, draw::frame("seconds", 6.0, 78.0, W - 15.0, 16.0));
+            let light = eclipse::Type {
+                track: eclipse::FIGURES,
+                ..set(10.0, 450.0, own::LOOK.pale, TextAlign::Right)
+            };
+            let value = eclipse::text(b, holder, "value", "", (W - 15.0, 8.0), 60.0, light);
+            let control = Control::new(ControlKind::Readout)
+                .bound(own::overall())
+                .formatted(own::seconds())
+                .slot(SlotRole::Value, value.0);
+            b.controls.insert(holder, control);
+        },
+    )
+}

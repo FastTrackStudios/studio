@@ -18,6 +18,7 @@ use kurbo::Affine;
 
 use crate::rest::{self, Watch};
 use crate::sync;
+use crate::tail::{self, Tail};
 use crate::view::{Change, changes};
 
 /// Later than any edit is held back.
@@ -60,6 +61,9 @@ pub struct PanelSurface {
     /// The longest trace in it: how many times the same reading still
     /// scrolls it.
     longest_trace: u32,
+    /// The tail of a reverb whose face draws it, and the places it was last
+    /// shown at.
+    tail: Option<(Tail, Vec<(String, f64)>)>,
     /// Each feed's last frame, and how many times over it came the same.
     fed: BTreeMap<String, (Vec<f64>, u32)>,
     watch: Watch,
@@ -78,15 +82,18 @@ impl PanelSurface {
         let view = DocumentView::new(Surface::from_scene(package.scene.clone()), package.catalog.clone(), EmbedHost::Mcp);
         let mut embed = Embed::new(view, EmbedHost::Mcp);
         embed.register_curve("comp.bands", crate::bands::curves);
-        embed.register_curve(crate::levels::GATE_SHAPE, crate::levels::gate_shape);
-        embed.register_curve(crate::levels::GATE_HISTORY, crate::levels::gate_history);
-        embed.register_curve(crate::levels::LIMITER_CURVE, crate::levels::limiter_curve);
-        embed.register_curve(crate::levels::DEESSER_CUT, crate::levels::deesser_cut);
-        embed.register_curve(crate::levels::TRANSIENT_HIT, crate::levels::transient_hit);
+        for (name, curve) in crate::levels::CURVES {
+            embed.register_curve(*name, *curve);
+        }
         let (w, h) = package.face.size();
         embed.set_size(w, h);
         embed.register_curve(crate::repeats::NAME, crate::repeats::repeats);
         embed.register_curve(crate::repeats::TAPS, crate::repeats::taps);
+        embed.register_curve(tail::NAME, tail::tail);
+        let tail = package.face.control(tail::RING).map(|_| (Tail::new(), Vec::new()));
+        if let Some((tail, _)) = &tail {
+            embed.register_curve(tail::RING_LINE, tail.line());
+        }
         let local = package
             .face
             .controls()
@@ -113,6 +120,7 @@ impl PanelSurface {
             painted_at: f64::NEG_INFINITY,
             falling_until: 0.0,
             longest_trace,
+            tail,
             fed: BTreeMap::new(),
             watch,
             pressed: false,
@@ -140,6 +148,9 @@ impl PanelSurface {
         held.clone_into(&mut self.held);
         let catalog = &self.package.catalog;
         let mut values: Vec<(String, f64)> = self.package.face.values(held);
+        if self.tail.is_some() {
+            values.retain(|(address, _)| !tail::is_place(address));
+        }
         for (address, value) in &mut values {
             if let Some(local) = self.local.get(address) {
                 *value = *local;
@@ -152,6 +163,36 @@ impl PanelSurface {
         });
         self.embed.apply_values(normalized);
         self.stale = true;
+        if let Some((_, places)) = &mut self.tail {
+            places.clear();
+        }
+        self.show_tail();
+    }
+
+    /// Puts what stands on a reverb's axis of time where its settings and the
+    /// tail it has have it.
+    fn show_tail(&mut self) {
+        let shown = self.shown_of_tail();
+        let Some((tail, places)) = &mut self.tail else { return };
+        let ends = tail.places(&self.held, shown).map(|(address, at)| (address.to_owned(), at));
+        let now: Vec<(String, f64)> = ends.into_iter().chain(tail.bands(&self.held, shown)).collect();
+        if now == *places {
+            return;
+        }
+        let catalog = &self.package.catalog;
+        let values = now.iter().filter_map(|(address, real)| {
+            let addr = ParamAddr::new(address);
+            let value = catalog.param(&addr)?.range.to_normalized(*real);
+            Some(ParamValue { addr, value })
+        });
+        self.embed.apply_values(values.collect::<Vec<_>>());
+        *places = now;
+        self.stale = true;
+    }
+
+    /// Which length of its axis is shown.
+    fn shown_of_tail(&self) -> f64 {
+        self.local.get(tail::SHOWN).copied().unwrap_or(f64::NAN)
     }
 
     /// The block's files now: each picker shows its file's name (or "None").
@@ -204,6 +245,18 @@ impl PanelSurface {
     /// A frame of the effect's analysis feed `feed` (`gain_reduction`…),
     /// to every meter that shows it.
     pub fn feed(&mut self, feed: &str, values: &[f64], t: f64) {
+        let shown = self.shown_of_tail();
+        if let Some((tail, _)) = &mut self.tail {
+            let past = tail.hear(feed, values, t, shown);
+            // What moves with every step of a drag is where the decay is, by
+            // the block's own values; a tail worked out is told seldom.
+            if feed.starts_with("tail_") {
+                self.show_tail();
+            }
+            if let Some(past) = past {
+                self.feed(reverb::live::PAST, &past, t);
+            }
+        }
         let ids: Vec<String> = self
             .package
             .face
@@ -510,8 +563,17 @@ impl PanelSurface {
             let EngineCall::SetParam { addr, value, .. } = call else { continue };
             let Some(info) = self.package.catalog.param(&addr) else { continue };
             let real = info.range.to_real(value);
+            if let Some((tail, _)) = &self.tail
+                && let Some(edits) = tail.moved(&addr.0, real, &self.held, self.shown_of_tail())
+            {
+                out.extend(changes(edits));
+                continue;
+            }
             if let Some(local) = self.local.get_mut(&addr.0) {
                 *local = real;
+                if addr.0 == tail::SHOWN {
+                    self.show_tail();
+                }
                 continue;
             }
             if let Some(edits) = self.package.face.move_view(&addr.0, real, &self.held) {
@@ -530,7 +592,13 @@ impl PanelSurface {
     /// one.
     #[must_use]
     pub fn parameter_at(&self, x: f64, y: f64) -> Option<String> {
-        self.control_at(x, y).filter(|address| self.package.face.control(address).is_some())
+        // What reads a length in a knob's face is the knob's own.
+        let address = self
+            .addresses_at(x, y)
+            .find(|address| self.package.face.control(address).is_some())?;
+        // A place on a reverb's axis stands for what it writes.
+        let of = self.tail.as_ref().and_then(|(tail, _)| tail.parameter(&address, &self.held));
+        Some(of.unwrap_or(address)).filter(|address| self.package.face.control(address).is_some())
     }
 
     /// Whether a double-click at `(x, y)` means something to the face
@@ -554,17 +622,25 @@ impl PanelSurface {
     /// The address of the control at `(x, y)` (designed coordinates).
     #[must_use]
     pub fn control_at(&self, x: f64, y: f64) -> Option<String> {
-        let mut node = self.embed.hit(x, y)?;
-        let scene = &self.embed.runtime().surface().scene;
-        loop {
-            if let Some(control) = self.embed.runtime().surface().controls.get(&node)
-                && let Some(binding) = &control.binding
-                && let Source::Param { addr } = &binding.source
-            {
-                return Some(addr.0.clone());
+        self.addresses_at(x, y).next()
+    }
+
+    /// The addresses of the controls at `(x, y)`, the innermost first.
+    fn addresses_at(&self, x: f64, y: f64) -> impl Iterator<Item = String> + '_ {
+        let surface = self.embed.runtime().surface();
+        let nodes = std::iter::successors(self.embed.hit(x, y), move |node| surface.scene.node(*node)?.parent);
+        nodes.filter_map(move |node| {
+            let control = surface.controls.get(&node)?;
+            let bound = match &control.kind {
+                // A place on an axis of time is held by its handle.
+                ControlKind::Handle { x: None, y: Some(y), .. } if self.tail.is_some() => y,
+                _ => control.binding.as_ref()?,
+            };
+            match &bound.source {
+                Source::Param { addr } => Some(addr.0.clone()),
+                _ => None,
             }
-            node = scene.node(node)?.parent?;
-        }
+        })
     }
 
     /// Control `address` reset to the face's default.
@@ -572,6 +648,11 @@ impl PanelSurface {
     /// # Errors
     /// No such control, or one with nothing to write.
     pub fn reset(&mut self, address: &str) -> Result<Vec<Change>, Refused> {
+        if let Some((tail, _)) = &self.tail
+            && let Some(edits) = tail.moved(address, tail::RESET, &self.held, self.shown_of_tail())
+        {
+            return Ok(changes(edits));
+        }
         if let Some(local) = self.local.get_mut(address) {
             *local = self.package.face.control(address).map_or(0.0, |c| c.default);
             let held = std::mem::take(&mut self.held);

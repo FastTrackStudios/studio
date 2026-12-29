@@ -64,7 +64,7 @@ pub const ENGINES: &[&str] = &[
 ];
 
 /// The instruments: MIDI in.
-pub const INSTRUMENTS: &[&str] = &["synth", "sampler", "guide"];
+pub const INSTRUMENTS: &[&str] = &["synth", "sampler", "layers", "guide"];
 
 /// The built-ins that follow the transport: each has a `timeline` input of
 /// its own (a synced reverb decay or pre-delay, a synced delay time, a
@@ -148,6 +148,8 @@ fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
         "amp-sim" => amp_sim::parameters(),
         "synth" => synth::parameters(),
         "sampler" => sampler::parameters(),
+        // Everything it can be set to is in its state.
+        "layers" => Vec::new(),
         _ => return None,
     })
 }
@@ -168,7 +170,7 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
     }
 
     fn names(&self) -> Vec<&'static str> {
-        ENGINES.iter().chain(&["synth", "sampler"]).copied().collect()
+        ENGINES.iter().chain(&["synth", "sampler", "layers"]).copied().collect()
     }
 
     fn parameters(&self, name: &str) -> Option<Arc<Vec<parameters::Parameter>>> {
@@ -613,6 +615,7 @@ macro_rules! made {
             most_latency,
             collect: Box::new(|| {}),
             chords: None,
+            state: None,
             instance: None,
         });
     }};
@@ -637,6 +640,7 @@ macro_rules! made {
                 kept.collect();
             }),
             chords: None,
+            state: None,
             instance: None,
         });
     }};
@@ -662,6 +666,7 @@ macro_rules! made {
                 kept.collect();
             }),
             chords: None,
+            state: None,
             instance: None,
         });
     }};
@@ -682,6 +687,7 @@ macro_rules! made {
             most_latency,
             collect: Box::new(|| {}),
             chords: None,
+            state: None,
             instance: None,
         });
     }};
@@ -718,8 +724,48 @@ fn pitch_correction_made(making: Making) -> Made {
             kept.collect();
         }),
         chords: Some(Box::new(move |spans| chords.set_chords(spans))),
+        state: None,
         instance: None,
     }
+}
+
+/// A kit, or a keyboard, of layered sounds: the instrument in the block's
+/// state, followed as it is edited.
+fn layers(
+    block: &signal::Block,
+    making: Making,
+    loading: Option<TellLoading>,
+    placement: Option<&Arc<effect_making::SamplerPlacement>>,
+) -> Result<Made, sound_layers_engine::FileError> {
+    let setup = sound_layers_engine::Setup {
+        rate: making.rate.hz(),
+        max_frames: making.max_frames,
+        find: sound_layers_engine::on_this_computer(),
+    };
+    let tell = move |troubles: &[sound_layers_engine::Trouble]| {
+        for trouble in troubles {
+            tracing::warn!(layer = trouble.layer.0, why = %trouble.why, "layers: a layer doesn't sound as it should");
+            if let Some(tell) = &loading {
+                tell(Path::new(trouble.why.pack()), Loading::Failed(trouble.why.to_string()));
+            }
+        }
+    };
+    let offline = making.rendering == effect_making::Rendering::Offline;
+    let (follower, mut processor) = sound_layers_engine::Follower::new(setup, block.state.as_deref(), offline, Box::new(tell))?;
+    processor.follow_partition(placement.map(|placement| placement.ahead.clone()));
+    let follower = Arc::new(follower);
+    let (takes, frees) = (Arc::clone(&follower), Arc::clone(&follower));
+    Ok(Made {
+        compressor_meters: None,
+        feeds: None,
+        processor: Box::new(processor),
+        most_latency: follower.most_latency(),
+        parameters: Box::new(move |_: &Values| Some(follower.latency())),
+        collect: Box::new(move || frees.collect()),
+        chords: None,
+        state: Some(Box::new(move |state| takes.take(state))),
+        instance: None,
+    })
 }
 
 fn built_in(
@@ -896,6 +942,7 @@ fn built_in(
                 most_latency: 0,
                 collect: Box::new(|| {}),
                 chords: None,
+                state: None,
                 instance: None,
             })
         }
@@ -965,6 +1012,7 @@ fn built_in(
             }
             made!((controller, processor), collect)
         }
+        "layers" => layers(block, making, loading.cloned(), placement).map_err(|why| failed(why.to_string())),
         other => Err(Unmade::NoSuchBuiltIn {
             id: format!("fts:{other}"),
         }),

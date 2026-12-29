@@ -18,6 +18,15 @@ pub const LIMITER_CURVE: &str = "limiter.curve";
 pub const DEESSER_CUT: &str = "deesser.cut";
 pub const TRANSIENT_HIT: &str = "transient.hit";
 
+/// Each of them with what draws it.
+pub const CURVES: &[(&str, fn(&CurveInputs) -> Vec<Series>)] = &[
+    (GATE_SHAPE, gate_shape),
+    (GATE_HISTORY, gate_history),
+    (LIMITER_CURVE, limiter_curve),
+    (DEESSER_CUT, deesser_cut),
+    (TRANSIENT_HIT, transient_hit),
+];
+
 /// How long a drum gate stays open before it closes, ms.
 const DRUM_HOLD: f64 = 50.0;
 /// An attack is a time constant: a gate is open after this many (0.2 dB

@@ -868,6 +868,11 @@ impl LoroProject {
                 .all(|(peer, end)| theirs(*peer) || here.get(peer).is_some_and(|known| known >= end))
     }
 
+    /// Who does what's done in this copy.
+    pub fn author(&self) -> u64 {
+        self.doc.peer_id()
+    }
+
     /// Who has done what here, for others' changes to be held to. Taken with
     /// this copy held; the looking, which a large change makes long, isn't.
     pub fn begun(&self) -> Begun {
@@ -1197,8 +1202,8 @@ pub fn merged(base: &ProjectState, ours: &ProjectState, theirs: &ProjectState) -
 }
 
 /// What a document held at one moment, by who did it
-/// ([`LoroProject::begun`]).
-#[derive(Debug, Clone)]
+/// ([`LoroProject::begun`]); nothing by default.
+#[derive(Debug, Clone, Default)]
 pub struct Begun {
     has: VersionVector,
     /// Authors whose beginnings are the document's though they aren't in it.

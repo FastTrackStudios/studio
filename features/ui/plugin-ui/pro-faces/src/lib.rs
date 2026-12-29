@@ -18,16 +18,15 @@ mod eclipse_gate;
 mod eclipse_levels;
 mod eclipse_limiter;
 mod eclipse_menu;
+mod eclipse_reverb;
 mod eclipse_strip;
 mod eclipse_transient;
 mod enhancer;
 pub mod hardware;
 mod kit;
-mod marks;
 mod modulation;
 mod pitch;
 mod pitch_correction;
-mod reverb;
 mod saturation;
 mod small;
 mod unison;
@@ -44,11 +43,11 @@ pub use self::eclipse_delay::delay;
 pub use self::eclipse_eq::eq;
 pub use self::eclipse_gate::gate;
 pub use self::eclipse_limiter::{limiter, master_limiter};
+pub use self::eclipse_reverb::reverb;
 pub use self::eclipse_transient::transient;
 pub use self::modulation::modulation;
 pub use self::pitch::pitch;
 pub use self::pitch_correction::pitch_correction;
-pub use self::reverb::reverb;
 pub use self::saturation::saturation;
 pub use self::small::{amp_sim, cab, nam};
 pub use self::unison::unison;
@@ -144,17 +143,6 @@ pub struct ProView {
     pub beats: bool,
 }
 
-/// The picture family each profile draws as: its category's place in
-/// `families` (the shader's order), by the category's id.
-#[must_use]
-pub fn family_law<'a>(profiles: impl Iterator<Item = &'a str>, categories: &[(&str, &[&str])], families: &[&str]) -> String {
-    let values: Vec<String> = marks::family_of(profiles, categories, families)
-        .iter()
-        .map(ToString::to_string)
-        .collect();
-    format!("@lookup{{values ({})}}", values.join(" "))
-}
-
 /// One file picker: the action its button invokes, its label, the
 /// extensions it offers, and where the file goes (`None` the block's
 /// asset, else that field of its state).
@@ -245,15 +233,19 @@ pub fn write(pro: &Pro, folder: &Path) -> Result<(), String> {
     std::fs::write(folder.join("face.styx"), manifest(pro)).map_err(|e| format!("face.styx: {e}"))
 }
 
-/// Whether a control starting halfway is an amount all the same (a mix at
-/// 50 %, a threshold at -30 dB): its arc is drawn from the low end, where it
-/// would be taken for two-sided. A gain about 0 isn't, nor a scale about
-/// 100 % (0 to 200).
-fn is_an_amount((min, max): (f64, f64), default: f64) -> bool {
+/// Whether a control's arc is drawn from its middle, where its default
+/// alone would tell it wrong. One that starts halfway is taken for
+/// two-sided, and may be an amount all the same (a mix at 50 %, a threshold
+/// at -30 dB); a gain about 0 isn't, nor a scale about 100 % (0 to 200). One
+/// about 0 that starts elsewhere (an interval, an octave up) is two-sided.
+fn two_sided((min, max): (f64, f64), default: f64) -> Option<bool> {
     let halfway = (default - f64::midpoint(min, max)).abs() <= (max - min) * 1e-6;
     let about_zero = min < 0.0 && max > 0.0;
     let about_whole = min == 0.0 && (max == 200.0 || max == 2.0);
-    halfway && !about_zero && !about_whole
+    match halfway {
+        true => (!about_zero && !about_whole).then_some(false),
+        false => (about_zero && min == -max).then_some(true),
+    }
 }
 
 /// `pro`'s manifest text.
@@ -326,8 +318,10 @@ pub fn manifest(pro: &Pro) -> String {
         }
         if c.log() {
             let _ = writeln!(out, "        log true");
-        } else if labels.is_empty() && is_an_amount((min, max), default) {
-            let _ = writeln!(out, "        bipolar false");
+        } else if labels.is_empty()
+            && let Some(two_sided) = two_sided((min, max), default)
+        {
+            let _ = writeln!(out, "        bipolar {two_sided}");
         }
         if !c.unit().is_empty() {
             let _ = writeln!(out, "        unit {}", quoted(c.unit()));
@@ -417,8 +411,10 @@ fn mapped(out: &mut String, c: &ProControl, shown: &Parameter, law: &str) {
     }
     if as_shown.log() {
         let _ = writeln!(out, "        log true");
-    } else if labels.is_empty() && is_an_amount((min, max), shown.default) {
-        let _ = writeln!(out, "        bipolar false");
+    } else if labels.is_empty()
+        && let Some(two_sided) = two_sided((min, max), shown.default)
+    {
+        let _ = writeln!(out, "        bipolar {two_sided}");
     }
     if !as_shown.unit().is_empty() {
         let _ = writeln!(out, "        unit {}", quoted(as_shown.unit()));

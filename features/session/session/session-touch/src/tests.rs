@@ -1,8 +1,11 @@
 //! What the pages decide, as plain values.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
+use item::ItemId;
 use marker::{MarkId, MarkerAction, Region};
+use media::{Decoded, MediaId, MediaPeaks};
 use mixer::{Levels, MixerAction, StripId};
 use mixer_view_model::Edit;
 use progress_view_model::song;
@@ -11,8 +14,10 @@ use routing::{RoutingAction, Send, SendId};
 use track::{Track, TrackAction, TrackId};
 use transport::TransportAction;
 
-use crate::arrange::{Block, in_sight, lanes, ticks, zoomed};
-use crate::mix::{buses, dragged, meter, rows, set_gain};
+use crate::arrange::{Block, in_sight, lanes, shape, ticks, zoomed};
+use crate::far::{Far, is_down};
+use crate::mix::{Goes, buses, dragged, goes, meter, rows, set_gain};
+use crate::places::{Spot, left_at, spots};
 use crate::play::{back, bars_between, bars_left, forward, loop_press, minutes, now};
 use crate::record::armables;
 use crate::undo::History;
@@ -173,6 +178,7 @@ fn only_what_is_in_sight_is_drawn_and_specks_as_one() {
         length,
         colour: String::new(),
         muted: false,
+        waves: Vec::new(),
     };
     let blocks = [block(0.0, 1.0), block(10.0, 0.1), block(10.1, 0.1), block(50.0, 1.0)];
     assert_eq!(in_sight(&blocks, 5.0, 40.0, 10.0).len(), 1);
@@ -243,4 +249,116 @@ fn a_drag_is_one_step_back_and_again() {
     history.step(true);
     let _ = after(project, history.step(true));
     assert!(history.step(true).is_empty());
+}
+
+#[test]
+fn a_shut_groups_waveform_is_the_loudest_of_its_recordings_each_where_it_plays() {
+    let recorded = |loud: f32| {
+        let mono = (0..48_000 * 4).map(|n| if n % 2 == 0 { loud } else { -loud }).collect();
+        Arc::new(MediaPeaks::of(&Decoded::new(48_000, 48_000, vec![mono])))
+    };
+    let known = |media: &MediaId| match media.0.as_str() {
+        "quiet.wav" => Some(recorded(0.25)),
+        "loud.wav" => Some(recorded(0.5)),
+        _ => None,
+    };
+    let add = |id, track, name: &str, at, gain| {
+        let audio = audio_item::AudioItem {
+            gain,
+            ..audio_item::AudioItem::new(name)
+        };
+        let item = audio.item(ItemId(id), track, at, 4.0);
+        item::ItemAction::AddItem { item }.into()
+    };
+    let project = after(
+        a_song(),
+        [
+            add(1, DRUMS, "quiet.wav", 0.0, 1.0),
+            add(2, KICK, "loud.wav", 2.0, 1.0),
+            add(3, KICK, "gone.wav", 0.0, 1.0),
+        ],
+    );
+    let shut = lanes(&project, &BTreeSet::from([DRUMS]));
+    let drawn = in_sight(&shut[0].blocks, 0.0, 10.0, 1.0);
+    assert_eq!((drawn.len(), drawn[0].waves.len()), (1, 3), "one block of three recordings");
+    let loudest = shape(&drawn[0], 0.0, 1.0, 6, known);
+    let near = |found: f32, wanted: f32| (found - wanted).abs() < 0.01;
+    for (found, wanted) in loudest.iter().zip([0.25, 0.25, 0.5, 0.5, 0.5, 0.5]) {
+        assert!(near(*found, wanted), "{loudest:?}");
+    }
+    assert!(
+        shape(&drawn[0], 0.0, 1.0, 6, |_| None).is_empty(),
+        "nothing known: no line that says silence"
+    );
+}
+
+#[test]
+fn a_line_once_down_stays_down_until_all_is_well() {
+    let far = |cut, heard| Far {
+        cut,
+        heard,
+        ..Far::default()
+    };
+    assert!(!is_down(false, Some(&far(false, false))), "being opened: not lost");
+    assert!(is_down(false, Some(&far(true, false))));
+    assert!(is_down(true, Some(&far(false, false))), "joined, and not heard yet");
+    assert!(!is_down(true, Some(&far(false, true))));
+    assert!(!is_down(true, None), "back at this device's own song");
+}
+
+#[test]
+fn a_finger_scrolling_the_mixer_moves_no_fader() {
+    assert_eq!(goes(4.0, -6.0), Goes::Nowhere, "a tap's tremble");
+    assert_eq!(goes(-24.0, 5.0), Goes::Along);
+    assert_eq!(goes(3.0, 40.0), Goes::Elsewhere);
+    assert_eq!(goes(20.0, 16.0), Goes::Elsewhere, "a thumb's scroll is never quite upright");
+}
+
+#[test]
+fn a_marker_is_left_named_and_taken_back() {
+    let song = a_song();
+    let mark = left_at(&song.marks, 5.0);
+    assert_eq!(mark.id, MarkId(3), "after the regions' numbers too");
+    let mut history = History::default();
+    let mut made = song.clone();
+    let steps = [
+        MarkerAction::AddMarker { marker: mark.clone() },
+        MarkerAction::RenameMarker {
+            id: mark.id,
+            name: "Too loud".into(),
+        },
+        MarkerAction::RemoveMarker { id: mark.id },
+    ];
+    let mut seen = vec![made.clone()];
+    for step in steps {
+        let step = ProjectAction::from(step);
+        history.did(&made, &step);
+        made = after(made, [step]);
+        seen.push(made.clone());
+    }
+    let named: Vec<_> = seen[2].marks.markers().iter().map(|mark| mark.name.as_str()).collect();
+    assert_eq!(named, ["Too loud"]);
+    for before in seen.iter().rev().skip(1) {
+        made = after(made, history.step(true));
+        assert_eq!(made.marks, before.marks);
+    }
+}
+
+#[test]
+fn places_are_the_sections_and_markers_as_they_come() {
+    let song_with = after(
+        a_song(),
+        [MarkerAction::AddMarker {
+            marker: marker::Marker::new(MarkId(9), 16.0, "Drop"),
+        }
+        .into()],
+    );
+    let named: Vec<String> = spots(&song(&song_with), &song_with.marks)
+        .into_iter()
+        .map(|spot| match spot {
+            Spot::Section(n) => format!("section {n}"),
+            Spot::Mark(mark) => mark.name,
+        })
+        .collect();
+    assert_eq!(named, ["section 0", "section 1", "Drop"]);
 }

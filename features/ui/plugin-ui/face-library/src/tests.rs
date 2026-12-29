@@ -200,16 +200,21 @@ fn every_factory_file_is_carried_in_the_binary() {
     let mut on_disk = Vec::new();
     walk(&factory(), &factory(), &mut on_disk);
     on_disk.sort();
-    let mut carried: Vec<String> = factory::FILES.iter().map(|(path, _)| (*path).to_string()).collect();
+    let mut carried: Vec<String> = factory::FILES
+        .iter()
+        .copied()
+        .flatten()
+        .map(|(path, _)| (*path).to_string())
+        .collect();
     carried.sort();
-    assert_eq!(carried, on_disk, "list each factory file in src/factory.rs");
+    assert_eq!(carried, on_disk, "list each factory file in src/factory/<effect>.rs");
 }
 
 #[test]
 fn the_carried_factory_unpacks_and_loads() {
     let cache = scratch("unpacked");
     let at = cache.join("faces-factory-test");
-    for (path, bytes) in factory::FILES {
+    for (path, bytes) in factory::FILES.iter().copied().flatten() {
         let file = at.join(path);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, bytes).unwrap();

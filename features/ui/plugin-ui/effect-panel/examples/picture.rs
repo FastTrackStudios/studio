@@ -142,12 +142,46 @@ fn main() {
             -10.0 * (1.0 + (140.0 / hz).powi(4)).log10() - 10.0 * (1.0 + (hz / 5200.0).powi(4)).log10()
         })
         .collect();
+    // A reverb's tail: `TAIL="<s in the lows> <s in the highs>"`, a dip or a
+    // rise wherever a decay band is on, and a sung line it dies after.
+    let tail: Option<(f64, f64)> = std::env::var("TAIL").ok().map(|text| {
+        let (low, high) = text.split_once(' ').unwrap();
+        (low.parse().unwrap(), high.parse().unwrap())
+    });
+    let rings = |bands: bool| -> Vec<f64> {
+        let (low, high) = tail.unwrap_or((2.0, 1.0));
+        let value = |id: &str, n: usize, or: f64| held.get(&reverb::band_id(id, n)).copied().unwrap_or(or);
+        (0..480)
+            .map(|i| {
+                let hz = 20.0 * 1000f64.powf(f64::from(i) / 479.0);
+                let part = 1.0 / (1.0 + (hz / 2600.0).powf(1.4));
+                let plain = high * (low / high).powf(part) * (1.0 - 0.25 / (1.0 + (hz / 70.0).powi(2)));
+                let of = |n: usize| {
+                    let (f, q) = (value(reverb::id::DECAY_FREQ, n, 1000.0), value(reverb::id::DECAY_Q, n, 1.0));
+                    value(reverb::id::DECAY_RATE, n, 0.0) / (1.0 + ((hz / f).log2() * q * 2.0).powi(2))
+                };
+                let gain: f64 = if bands { (0..reverb::DECAY_BANDS).map(of).sum() } else { 0.0 };
+                plain * 10f64.powf(gain / 20.0)
+            })
+            .collect()
+    };
+    let (rings, plain) = (rings(true), rings(false));
     let mut t = 0.0;
     // Before the clicks, and again after them: what a click opens has heard
     // nothing yet.
     let play = |panel: &mut PanelSurface, t: &mut f64| {
-        for _ in 0..30 {
+        for _ in 0..if tail.is_some() { 420 } else { 30 } {
             let now = *t;
+            if let Some((low, high)) = tail {
+                let sung = -16.0 * ((now / 1000.0 * 1.9).sin() * 0.5 + 0.5) - 10.0 * ((now / 1000.0 * 0.7).sin() * 0.5 + 0.5);
+                let wet: Vec<f64> = spectrum(-2.0).iter().map(|db| db + sung - 6.0).collect();
+                panel.feed("tail_span", &[0.3, 12.0], now);
+                panel.feed("tail_plain", &plain, now);
+                panel.feed("tail_curve", &rings, now);
+                panel.feed("tail_seconds", &[(low * high).sqrt()], now);
+                panel.feed("wet", &[-15.0, -17.0], now);
+                panel.feed("spectrum_wet", &wet, now);
+            }
             panel.feed("spectrum", &spectrum(6.0), now);
             panel.feed("spectrum_input", &spectrum(0.0), now);
             panel.feed("output", &[-12.0, -13.5], now);
