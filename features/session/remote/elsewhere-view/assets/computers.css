@@ -11,6 +11,7 @@
 .ew-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ew-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ew-says { font-size: 13px; color: #909099; font-variant-numeric: tabular-nums; }
+.ew-says.asks { color: var(--accent-hover, #55b2ff); font-weight: 600; }
 .ew-calls { display: grid; }
 .ew-calls > span { grid-area: 1 / 1; animation: ew-over 1ms 8s forwards; }
 .ew-calls > :last-child { visibility: hidden; animation-name: ew-late; }

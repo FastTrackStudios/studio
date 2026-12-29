@@ -327,7 +327,7 @@ pub fn SongLine(there: There, on: EventHandler<Do>) -> Element {
         div { class: "ew-line", "data-song-line": "",
             span { class: "ew-mid",
                 span { class: "ew-name", "{there.name}" }
-                span { class: "ew-says", "data-line": "", "{says}" }
+                span { class: if there.asks_for_a_tap() { "ew-says asks" } else { "ew-says" }, "data-line": "", "{says}" }
             }
             if let Some((project, _)) = there.to_open_again().cloned() {
                 button { class: "ew-do main", "data-again": "", disabled: there.opening.is_some(),
