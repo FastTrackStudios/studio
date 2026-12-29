@@ -216,7 +216,7 @@ fn a_meter_moves_with_the_sound() {
 
 /// A page from before it could follow a song opened anew hears of another
 /// project, and what it shows after "Opening" says what to do; a window that
-/// knows the word tells it from an opening.
+/// knows the word hears what's open.
 #[test]
 fn a_page_that_stays_behind_is_led_to_the_song() {
     let open = desk::Open {
@@ -232,17 +232,18 @@ fn a_page_that_stays_behind_is_led_to_the_song() {
             .unwrap()
             .starts_with("A song again: this page is from before an update")
     );
-    let is_known = |open: &desk::Open| {
+    let heard = |open: &desk::Open| {
         let News::Open(heard) = desk::hear_told(&desk::told(&News::Open(open.clone()))).unwrap() else {
             panic!("that's what is open")
         };
-        heard.is_for_one_behind()
+        heard.as_it_is()
     };
-    assert!(is_known(&led));
-    let opening = Some("A song".into());
-    assert!(!is_known(&open) && !is_known(&desk::Open { opening, ..open.clone() }));
-    assert!(
-        !desk::Open::default().for_one_behind().is_for_one_behind(),
-        "nothing is open: nothing to be led to"
-    );
+    assert_eq!(heard(&led), open, "whoever knows the word isn't led anywhere");
+    let opening = desk::Open {
+        opening: Some("A song".into()),
+        ..open.clone()
+    };
+    assert_eq!((heard(&open), heard(&opening)), (open, opening));
+    let nothing = desk::Open::default();
+    assert_eq!(nothing.clone().for_one_behind(), nothing, "nothing is open: nothing to be led to");
 }

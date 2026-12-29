@@ -114,7 +114,8 @@ struct Following {
     /// Windows' copies kept beside, each by its author, as they were: not
     /// kept twice while a window can't come back.
     kept: Vec<(u64, sync::Version)>,
-    /// Whether the song they have is of somebody else's session.
+    /// Whether the song they have is of somebody else's session, though the
+    /// engine has left it since.
     has_joined: bool,
 }
 
@@ -482,7 +483,7 @@ impl Hub {
         };
         let was = self.following.session.replace(now.clone());
         let had_joined = self.following.has_joined;
-        self.following.has_joined = self.engine.has_joined();
+        self.following.has_joined |= self.engine.has_joined();
         if was.as_ref() == Some(&now) {
             return false;
         }
@@ -524,7 +525,7 @@ impl Hub {
         // Another one, or theirs opened anew: what was done in a window
         // while the line was down goes with its copy too.
         if !is_the_same && had_joined && !self.keeps_what_is_lost(now_ms) {
-            (self.following.session, self.following.has_joined) = (Some(was), had_joined);
+            self.following.session = Some(was);
             return false;
         }
         self.following.undone_ms = None;
@@ -565,9 +566,10 @@ impl Hub {
         if followed {
             // Their new copies count on from the same place.
             self.following.kept.clear();
+            self.following.has_joined = self.engine.has_joined();
         } else {
             // Tried again next frame.
-            (self.following.session, self.following.has_joined) = (Some(was), had_joined);
+            self.following.session = Some(was);
         }
         // Whatever the engine had announced was for the old copies.
         self.announce();

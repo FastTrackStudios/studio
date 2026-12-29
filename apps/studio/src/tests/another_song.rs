@@ -1138,6 +1138,84 @@ fn what_is_done_while_home_is_away_is_kept_and_said() {
     }
 }
 
+/// Back to one's own song, or off the session alone, with the line down:
+/// what was done in the window meanwhile is in no copy but the window's, and
+/// is kept as that goes for the next song.
+#[test]
+fn what_is_done_while_the_line_is_down_is_kept_on_the_way_back() {
+    for goes_back in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let [a, own] = songs(root.path());
+        let network = FakeNetwork::new();
+        let far = Far::to(&network);
+        let mut home = home_at(&network, &a);
+        far.comes(&Arc::new(home.engine.door()));
+        let folder = root.path().join("device");
+        let mut guest = Running::on(Arc::new(far.clone()), device(&folder, false), 2, connect());
+        as_time_goes_by(&mut [&mut home, &mut guest]);
+        far.goes();
+        guest.add(3, "mine");
+        as_time_goes_by(&mut [&mut guest]);
+        run_on(&guest.engine, ConnectionAction::Disconnect);
+        if goes_back {
+            let here = FakeNetwork::new();
+            guest.engine.set_session_network(Arc::new(here.clone()));
+            run_on(&guest.engine, ConnectionAction::Share);
+            let rejoin = move |peer| Ok((Arc::new(here.join(PeerId(peer))) as CarrierRef, Invite::loopback(4100)));
+            guest.hub.change_session(Box::new(rejoin), guest.now_ms);
+        }
+        guest.frame();
+        guest.engine.open(&own).unwrap();
+        as_time_goes_by(&mut [&mut guest]);
+        let (kept, said) = kept_and_said(&guest, &folder);
+        assert_eq!((kept, said.len()), (1, 1), "goes back: {goes_back}, {said:?}");
+        let kept = std::fs::read_dir(&folder).unwrap().next().unwrap().unwrap().path();
+        assert_eq!(on_disk(&home, &kept), ["A1", "mine"], "goes back: {goes_back}");
+        assert_eq!(on_disk(&home, &own), ["B1"], "goes back: {goes_back}");
+        if goes_back {
+            assert_eq!(guest.tracks(), [["B1"], ["B1"]]);
+        }
+    }
+}
+
+/// What can't be kept is tried again every few seconds, not at each word
+/// from home, and leaves no empty folders behind.
+#[test]
+fn a_copy_that_cant_be_kept_is_tried_again_after_a_while() {
+    let began = std::time::Instant::now();
+    let root = tempfile::tempdir().unwrap();
+    let [a, _] = songs(root.path());
+    let network = FakeNetwork::new();
+    let far = Far::to(&network);
+    let mut home = home_at(&network, &a);
+    far.comes(&Arc::new(home.engine.door()));
+    let engine = common::engine();
+    let asked = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    // A file where the folder should be.
+    let file = root.path().join("full");
+    std::fs::write(&file, "").unwrap();
+    engine.keep_refused_in({
+        let asked = Arc::clone(&asked);
+        move |name| {
+            asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            file.join(name)
+        }
+    });
+    let mut guest = Running::on(Arc::new(far.clone()), engine, 2, connect());
+    as_time_goes_by(&mut [&mut home, &mut guest]);
+    far.goes();
+    as_time_goes_by(&mut [&mut guest]);
+    add_by_agent(&guest, 3, "mine");
+    as_time_goes_by(&mut [&mut guest]);
+    drop(home);
+    let mut home = home_at(&network, &a);
+    far.comes(&Arc::new(home.engine.door()));
+    as_time_goes_by(&mut [&mut home, &mut guest]);
+    assert_eq!(guest.tracks()[1], ["A1", "mine"], "nothing is let go of");
+    let asked = u64::from(asked.load(std::sync::atomic::Ordering::Relaxed));
+    assert!((1..=1 + began.elapsed().as_secs() / 5).contains(&asked), "asked {asked} times");
+}
+
 /// The line drops and comes back, home staying as it was: what was done
 /// meanwhile gets there, and nothing is said.
 #[test]

@@ -197,8 +197,8 @@ impl Arrives for Arriving {
 
     fn news(&self, news: News) {
         match news {
-            News::Open(open) if open.is_for_one_behind() => {}
             News::Open(open) => {
+                let open = open.as_it_is();
                 let mut now = self.open.lock().unwrap_or_else(PoisonError::into_inner);
                 let another = now.project != open.project;
                 *now = open;
