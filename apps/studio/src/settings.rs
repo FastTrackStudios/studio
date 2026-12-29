@@ -1223,7 +1223,7 @@ fn field_matches(label: &str, query: &str) -> bool {
         "File name" => "pattern",
         "Warn when less than" => "low space",
         "Pass" => "new pass",
-        "All effects" => "look for effects skin interface factory",
+        "All effects" => "look for effects skin interface factory eclipse",
         "While playing back" | "With live input" | "Wait (ms)" => "seek pre-roll",
         "Catalog" => "rescan failed blocked plug-ins clap vst3",
         "Time zooms about" => "edit cursor pointer middle of view",

@@ -184,11 +184,9 @@ pub fn show(
                 ),
                 mixer::StripId::Master(_) => ("MASTER".into(), Control::MasterVolume, Control::MasterPan),
             };
-            let owner = match strip {
-                mixer::StripId::Track(id) => automation::ModeOwner::Track(id),
-                _ => automation::ModeOwner::Master,
-            };
-            let current = song.automation.mode_of(owner);
+            use mixer_view_model::modes;
+            let current = modes::mode_of(song, strip);
+            let choices = modes::MODES.map(|mode| (mode, Edit::from(modes::set_mode(song, strip, selection, mode))));
             let apply = move |action: A| {
                 if matches!(action, A::ShowEnvelope { visible: true, .. } | A::Automate { .. }) {
                     if strip == mixer::StripId::MASTER {
@@ -238,6 +236,19 @@ pub fn show(
             .collect::<Vec<_>>();
             rsx! {
                 div {style:"padding:7px 9px;color:#adc8d6;","Automation · {name}"}
+                div {style:"display:flex;padding:0 6px 6px;gap:2px;",
+                    for (mode,edit) in choices {
+                        button {
+                            "data-automation-mode":modes::mode_name(mode),
+                            "aria-pressed":"{mode==current}",
+                            style:format!("border:0;border-radius:4px;padding:6px 7px;cursor:pointer;white-space:nowrap;color:{};background:{};",
+                                if mode==current {"#0d0f12"} else {modes::mode_colour(mode)},
+                                if mode==current {modes::mode_colour(mode)} else {"#26292e"}),
+                            onclick:move |_|finish(edit.clone()),
+                            {modes::mode_label(mode).unwrap_or("Trim")}
+                        }
+                    }
+                }
                 div {style:"display:flex;",
                     for (label,action) in controls {
                         button {class:"fts-track-menu-item",style:button,onclick:move |_|apply(action.clone()),"+ {label}"}
@@ -247,11 +258,6 @@ pub fn show(
                     }
                     if strip!=mixer::StripId::MASTER {
                         button {class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::Automation(mixer::StripId::MASTER),..menu})),"MASTER"}
-                    }
-                }
-                div {style:"display:flex;",
-                    for mode in [automation::Mode::TrimRead,automation::Mode::Read,automation::Mode::Touch,automation::Mode::Latch,automation::Mode::LatchPreview,automation::Mode::Write] {
-                        button {style:format!("{button}background:transparent;padding:6px;color:{}",if mode==current {"#78d6ef"}else{"#adb1b6"}),onclick:move |_|apply(A::SetTrackMode{owner,mode}),"{mixer_view_model::modes::mode_name(mode)}"}
                     }
                 }
                 if let Some(held)=preview{

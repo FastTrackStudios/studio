@@ -16,6 +16,22 @@ use crate::{Point, Shape};
 /// dropped there, at its time. A tolerance of 0 or less keeps everything.
 #[must_use]
 pub fn thin(points: &[Point], tolerance: f64) -> Vec<bool> {
+    thin_by(points, tolerance, |from, to, point| {
+        let span = to.at - from.at;
+        let line = if span <= 0.0 {
+            to.value
+        } else {
+            from.value + (to.value - from.value) * (point.at - from.at) / span
+        };
+        (point.value - line).abs()
+    })
+}
+
+/// As [`thin`], where the curve isn't straight in the space the tolerance
+/// is in: `off(from, to, point)` says how far `point` is from the curve
+/// that joins `from` and `to`.
+#[must_use]
+pub fn thin_by(points: &[Point], tolerance: f64, off: impl Fn(&Point, &Point, &Point) -> f64) -> Vec<bool> {
     let mut keep = vec![tolerance <= 0.0; points.len()];
     if points.len() <= 2 || tolerance <= 0.0 {
         return vec![true; points.len()];
@@ -37,19 +53,11 @@ pub fn thin(points: &[Point], tolerance: f64) -> Vec<bool> {
             continue;
         }
         let (a, b) = (&points[first], &points[last]);
-        let line = |at: f64| -> f64 {
-            let span = b.at - a.at;
-            if span <= 0.0 {
-                b.value
-            } else {
-                a.value + (b.value - a.value) * (at - a.at) / span
-            }
-        };
         let (mut far, mut distance) = (first, 0.0);
         for (n, point) in points.iter().enumerate().take(last).skip(first + 1) {
-            let off = (point.value - line(point.at)).abs();
-            if off > distance {
-                (far, distance) = (n, off);
+            let away = off(a, b, point);
+            if away > distance {
+                (far, distance) = (n, away);
             }
         }
         if distance > tolerance {
