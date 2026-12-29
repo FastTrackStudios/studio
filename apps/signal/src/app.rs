@@ -501,17 +501,32 @@ fn window(host: HostRef, size: (u32, u32)) {
     );
 }
 
-/// The system's file dialog over the window: `asked` has the file once it's
+/// The system's file dialog over `window`: `asked` has the file once it's
 /// picked.
 #[cfg(not(target_os = "ios"))]
-fn ask_file(asked: signal_live_view::FileAsked) {
-    let dialog = rfd::AsyncFileDialog::new().add_filter(asked.kind, &[asked.kind]).pick_file();
+fn ask_file(window: &dyn dioxus_native::winit::window::Window, asked: signal_live_view::FileAsked) {
+    // Linux's dialog tells `AMP.NAM` from `amp.nam`: both are offered.
+    let ends = [asked.kind.to_owned(), asked.kind.to_uppercase()];
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_parent(window)
+        .add_filter(asked.kind, &ends)
+        .pick_file();
     spawn(async move {
         if let Some(file) = dialog.await {
-            let fits = asked.plays(&file.read().await);
-            (asked.chosen)(fits.map(|()| file.path().to_path_buf()));
+            (asked.chosen)(usable(&asked, file.path()));
         }
     });
+}
+
+/// The file picked at `path`, or what to say about one `asked` can't play
+/// (the dialog's own reading panics at a file that can't be read).
+#[cfg(not(target_os = "ios"))]
+fn usable(asked: &signal_live_view::FileAsked, path: &Path) -> Result<PathBuf, String> {
+    let bytes = std::fs::read(path).map_err(|why| {
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        format!("{} can't be read: {}", name.display(), why.kind())
+    })?;
+    asked.plays(&bytes).map(|()| path.to_owned())
 }
 
 /// The window: Signal at the window's width (its surface over its scale).
@@ -556,7 +571,10 @@ fn Window(host: HostRef, width: f64) -> Element {
     // A file of the player's own for a block whose file is missing (a phone
     // has no dialog here).
     #[cfg(not(target_os = "ios"))]
-    use_context_provider(|| signal_live_view::AskFile(Callback::new(ask_file)));
+    {
+        let window = window.clone();
+        use_context_provider(|| signal_live_view::AskFile(Callback::new(move |asked| ask_file(&*window, asked))));
+    }
     // An effect panel's key held as the window loses the keyboard is let go.
     let mut focus = effect_panel::window::use_window_focus();
     // The panels and the opening screen move less when the system says so.
@@ -663,5 +681,22 @@ mod launch_tests {
         let named = options(&["--profile", "Rock"]).with_launch(&remembered);
         assert_eq!(named.profile, "Rock", "--profile wins");
         assert!(Launch::parse("[").is_err());
+    }
+
+    #[test]
+    #[cfg(not(target_os = "ios"))]
+    fn a_picked_file_that_cant_be_read_or_played_says_so() {
+        let desk = tempfile::tempdir().expect("a folder");
+        let amp = desk.path().join("amp.nam");
+        let asked = signal_live_view::FileAsked {
+            missing: "{captures}/amp.nam".to_owned(),
+            kind: "nam",
+            chosen: Rc::new(|_| {}),
+        };
+        assert_eq!(usable(&asked, &amp), Err("amp.nam can't be read: entity not found".to_owned()));
+        std::fs::write(&amp, "notes").expect("written");
+        assert_eq!(usable(&asked, &amp), Err("that isn't an amp capture (.nam)".to_owned()));
+        std::fs::write(&amp, r#"{"architecture": "LSTM"}"#).expect("written");
+        assert_eq!(usable(&asked, &amp), Ok(amp));
     }
 }
