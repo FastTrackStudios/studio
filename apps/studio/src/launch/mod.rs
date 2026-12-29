@@ -844,7 +844,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         crate::library::platform().data_dir.as_deref(),
         env,
     ));
-    places.asks.set(asks);
+    places.asks.replace(asks);
     if joining.is_none()
         && let Some(folder) = &folder
     {

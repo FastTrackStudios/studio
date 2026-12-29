@@ -27,7 +27,7 @@ pub(super) fn places(root: &std::path::Path) -> Places {
             person: None,
         },
         locks: home::FolderLocks::default(),
-        asks: std::cell::Cell::default(),
+        asks: std::cell::RefCell::default(),
     }
 }
 

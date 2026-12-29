@@ -46,7 +46,7 @@ pub struct Places {
     pub locks: FolderLocks,
     /// The song file Studio was started on that's in another song's folder,
     /// for the first window to ask about (`own_song`).
-    pub asks: std::cell::Cell<Option<PathBuf>>,
+    pub asks: std::cell::RefCell<Option<PathBuf>>,
 }
 
 impl Places {
@@ -55,7 +55,7 @@ impl Places {
         Places {
             home: launcher_home::Places::of(config, data_dir, env),
             locks: FolderLocks::default(),
-            asks: std::cell::Cell::default(),
+            asks: std::cell::RefCell::default(),
         }
     }
 }

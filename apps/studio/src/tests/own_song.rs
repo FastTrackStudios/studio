@@ -153,7 +153,7 @@ fn a_song_file_in_another_songs_folder_opens_as_its_own() {
     opened.until("the folder's song", |opened| opened.tracks() == ["Drums"]);
 
     // Started on such a file, the first window asks.
-    home.asks.set(Some(beside));
+    home.asks.replace(Some(beside));
     opened.frame();
     assert!(opened.asks());
 }
