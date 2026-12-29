@@ -4,6 +4,8 @@ tracks (cymbal overhead "hi hat" hihat hat ride crash oh hh)
 low_cut 150
 regions (
     {name Clank, low 200, high 400, usual cut}
-    {name Harsh, low 2500, high 5000, usual cut}
+    {name Box, low 400, high 900, usual cut}
+    {name Honk, low 900, high 1900, usual cut}
+    {name Harsh, low 2500, high 6000, usual cut}
     {name Air, low 6000, high 15000, usual boost}
 )
