@@ -33,14 +33,20 @@ impl SessionHistory {
     /// Whether a separate copy can be offered, without importing the
     /// refused text or creating a new history. Called off the UI thread.
     pub fn has_readable_history(path: &Path) -> bool {
+        Self::readable_history(path).is_some()
+    }
+
+    /// Read just the history for a separate copy. Never apply the refused text.
+    pub fn readable_history(path: &Path) -> Option<ProjectState> {
         let history = own_file::of_path(path).0.join(HISTORY);
         if !history.is_file() {
-            return false;
+            return None;
         }
-        Store::open(&history).and_then(|store| store.load()).is_ok_and(|stored| {
-            let all = stored.all();
-            !all.is_empty() && LoroProject::restore(fresh_peer(), &all).is_ok()
-        })
+        let all = Store::open(&history).ok()?.load().ok()?.all();
+        if all.is_empty() {
+            return None;
+        }
+        Some(LoroProject::restore(fresh_peer(), &all).ok()?.state())
     }
 
     /// What this opening recovered, for the window to say once.
