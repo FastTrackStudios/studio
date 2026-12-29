@@ -606,7 +606,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                     item.fade_in.to_bits(),
                     (item.level.key(), waves.map_or(0, |w| w.scale.to_bits())),
                     item.lane.map(|lane| lane.0),
-                    item.warp.as_ref().map(|warp| key_of(format!("{warp:?}"))),
+                    (item.looped, item.warp.as_ref().map(|warp| key_of(format!("{warp:?}")))),
                 ),
                 (
                     row,
@@ -698,6 +698,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                         Arc::new(timeline_lanes::waveform::PeaksWave {
                             peaks,
                             warp: item.plays(),
+                            looped: item.looped,
                             length: item.length.as_seconds(),
                         }),
                         timeline_view_model::level::Level {
@@ -1263,6 +1264,7 @@ fn folded_wave(
             Arc::new(timeline_lanes::waveform::PeaksWave {
                 peaks,
                 warp: item.plays(),
+                looped: item.looped,
                 length: item.length.as_seconds(),
             }),
             timeline_view_model::level::Level {

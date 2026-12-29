@@ -116,6 +116,8 @@ pub struct ItemRow {
     /// How its media plays under it when that isn't its offset and rate
     /// alone: stretch markers, backwards.
     pub warp: Option<std::sync::Arc<audio_item::warp::Warp>>,
+    /// Its media plays again past its end.
+    pub looped: bool,
     /// Its fades' lengths, seconds: drawn as shaded corners with a handle
     /// where each ends (an overlap's crossfade is the two drawn together).
     pub fade_in: f64,
@@ -458,6 +460,7 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
                 offset: Seconds(item.offset),
                 rate: item.rate,
                 warp: warp_of(item),
+                looped: item.loop_source,
                 take_marks: take_marks::shown(project, item),
                 fade_in: item.fade_in.seconds,
                 fade_out: item.fade_out.seconds,
@@ -1257,6 +1260,7 @@ impl ItemsMemo {
                     offset: Seconds(item.offset),
                     rate: item.rate,
                     warp: warp_of(item),
+                    looped: item.loop_source,
                     take_marks: take_marks::shown(project, item),
                     fade_in: item.fade_in.seconds,
                     fade_out: item.fade_out.seconds,
