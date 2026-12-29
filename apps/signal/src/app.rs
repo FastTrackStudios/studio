@@ -508,7 +508,8 @@ fn ask_file(asked: signal_live_view::FileAsked) {
     let dialog = rfd::AsyncFileDialog::new().add_filter(asked.kind, &[asked.kind]).pick_file();
     spawn(async move {
         if let Some(file) = dialog.await {
-            (asked.chosen)(Ok(file.path().to_path_buf()));
+            let fits = asked.plays(&file.read().await);
+            (asked.chosen)(fits.map(|()| file.path().to_path_buf()));
         }
     });
 }

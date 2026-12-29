@@ -111,26 +111,6 @@ pub fn source_of(path: &str) -> Source {
     }
 }
 
-/// Whether `bytes` are a file of `kind`, as a block plays one: a cabinet's
-/// sound (`wav`) or an amp's capture (`nam`).
-///
-/// # Errors
-///
-/// They aren't: what to say about it.
-pub fn plays(kind: &str, bytes: &[u8]) -> Result<(), String> {
-    if kind == "wav" {
-        return if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
-            Ok(())
-        } else {
-            Err("that isn't a WAV file".to_owned())
-        };
-    }
-    match serde_json::from_slice::<serde_json::Value>(bytes) {
-        Ok(model) if model.get("architecture").is_some() => Ok(()),
-        _ => Err("that isn't an amp capture (.nam)".to_owned()),
-    }
-}
-
 /// What this browser (its user agent) is known to add, when it's much:
 /// the measured figures in `docs/web.md`.
 pub fn browser_word(agent: &str) -> Option<&'static str> {
@@ -740,7 +720,7 @@ async fn choose(asked: &FileAsked) -> Result<bool, String> {
     let Some(bytes) = web::pick(asked.kind).await else {
         return Ok(false);
     };
-    plays(asked.kind, &bytes)?;
+    asked.plays(&bytes)?;
     if studio_web_assembly::choose_file(&asked.missing, bytes).await {
         Ok(true)
     } else {
@@ -1260,15 +1240,6 @@ mod tests {
             source_of("/captures/Amp/x.nam"),
             Source::Drive("Studio/Signal/captures/Amp/x.nam".into())
         );
-    }
-
-    #[test]
-    fn a_file_chosen_is_one_its_block_plays() {
-        assert_eq!(plays("nam", br#"{"version":"0.5.4","architecture":"WaveNet"}"#), Ok(()));
-        assert_eq!(plays("wav", b"RIFF\x24\0\0\0WAVEfmt "), Ok(()));
-        for (kind, other) in [("nam", &b"RIFF\x24\0\0\0WAVE"[..]), ("nam", b"{}"), ("wav", b"RIFF"), ("wav", b"")] {
-            assert!(plays(kind, other).is_err(), "{kind}: {other:?}");
-        }
     }
 
     #[test]
