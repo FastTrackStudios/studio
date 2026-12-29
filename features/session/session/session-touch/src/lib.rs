@@ -13,8 +13,10 @@ pub mod arrange;
 pub mod far;
 pub mod icon;
 pub mod mix;
+pub mod places;
 pub mod play;
 pub mod record;
+mod sheet;
 pub mod undo;
 
 use dioxus::prelude::*;
@@ -25,6 +27,7 @@ use timeline_view_model::Edit;
 pub use arrange::Shapes;
 pub use far::Far;
 use icon::{I, Icon};
+use sheet::{Sheets, Showing, Shows};
 
 const STYLE: &str = include_str!("../assets/touch.css");
 
@@ -94,6 +97,10 @@ pub fn TouchSession(
 ) -> Element {
     let mut choosing = use_signal(|| false);
     use_context_provider(|| Choosing(choosing));
+    let mut shows = use_signal(|| None);
+    use_context_provider(|| Shows(shows));
+    let bus = use_signal(|| None);
+    use_context_provider(|| mix::Into(bus));
     let down = far::use_gate();
     let place = play::use_place();
     use_context_provider(|| place);
@@ -102,6 +109,7 @@ pub fn TouchSession(
     if *was.peek() != page {
         was.set(page);
         choosing.set(false);
+        shows.set(None);
     }
     rsx! {
         style { {STYLE} }
@@ -113,7 +121,8 @@ pub fn TouchSession(
                     if let Some(extra) = extra { div { class: "st-extra", {extra} } }
                 }
             } else {
-                if let Some(under) = under { div { class: "st-under", {under} } }
+                // The line down says so itself.
+                if let Some(under) = under.filter(|_| !down.cut()) { div { class: "st-under", {under} } }
                 match page {
                     Page::Play => rsx! { play::PlayPage { wide } },
                     Page::Mixer => rsx! { mix::MixerPage { width, wide } },
@@ -121,6 +130,7 @@ pub fn TouchSession(
                     Page::Record => rsx! { record::RecordPage {} },
                 }
             }
+            Sheets {}
         }
     }
 }
@@ -141,7 +151,7 @@ fn Head() -> Element {
     rsx! {
         div { class: "st-head",
             button { class: "title", "data-touch": "songs", aria_expanded: "{choosing}", onclick: move |_| choosing.toggle(),
-                if let Some(far) = &*far { far::Mark { far: far.clone() } } else { span { class: "of num", "{n + 1}/{of}" } }
+                if let Some(far) = &*far { far::Mark { far: far.clone() } } else if of > 1 { span { class: "of num", "{n + 1}/{of}" } }
                 span { class: "name", "{title}" }
             }
             if let Some(key) = key { span { class: "st-fact key", "data-touch-key": "", "{key}" } }
@@ -151,23 +161,38 @@ fn Head() -> Element {
     }
 }
 
-/// What plays now, thin, over every page but Play: press it to stop or go.
+/// What plays now, over the foot of every page without a transport of its
+/// own: undo, the section (press it for the song's places), a marker, and
+/// play, all under the thumb.
 #[component]
-fn Strip() -> Element {
+fn NowBar() -> Element {
     let touch = use_context::<Touch>();
-    let place = use_context::<play::Place>();
-    let now = place.now.read();
-    let through = place.through;
-    let bar = place.bar;
     let playing = (touch.playing)();
     rsx! {
-        div { class: "st-strip", style: "--c:{now.colour}",
-            div { class: "fill", style: "transform:scaleX({through})" }
+        div { class: "st-nowbar",
+            button { "data-touch": "undo", aria_label: "Undo", onclick: move |_| touch.undo.call(true), Icon { name: I::Undo, size: 24 } }
+            Here {}
+            places::Flag {}
+            button { class: "play", "data-touch": "play", aria_label: if playing { "Pause" } else { "Play" }, onclick: move |_| play::toggle(touch),
+                Icon { name: if playing { I::Pause } else { I::Play }, size: 28 }
+            }
+        }
+    }
+}
+
+/// The section now, filling as it goes, and the bar. Pressed, it lists the
+/// song's places.
+#[component]
+fn Here() -> Element {
+    let place = use_context::<play::Place>();
+    let Shows(mut shows) = use_context();
+    let now = place.now.read();
+    let (through, bar) = (place.through, place.bar);
+    rsx! {
+        button { class: "st-here", "data-touch": "places", aria_label: "Go to a place in the song", style: "--c:{now.colour}", onclick: move |_| shows.set(Some(Showing::Places)),
+            span { class: "fill", style: "transform:scaleX({through})" }
             span { class: "name", "{now.name}" }
             span { class: "num", "{bar}" }
-            button { "data-touch": "play", aria_label: if playing { "Pause" } else { "Play" }, onclick: move |_| play::toggle(touch),
-                Icon { name: if playing { I::Pause } else { I::Play }, size: 26 }
-            }
         }
     }
 }

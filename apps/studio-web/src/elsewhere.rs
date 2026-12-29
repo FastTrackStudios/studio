@@ -277,25 +277,33 @@ impl ShowPlayer for Either {
     }
 }
 
-/// How the line is, over the song's pages while it's not as it should be.
+/// How the line is, over the song's pages while it's not as it should be. A
+/// thumb's pages (`touched`) say that themselves, and have their transport
+/// where this stands: there it's under the song's name, and only about the
+/// sound.
 #[component]
-pub fn Notice(known: Signal<Known>, silent: Signal<bool>) -> Element {
+pub fn Notice(known: Signal<Known>, silent: Signal<bool>, touched: ReadSignal<bool>) -> Element {
     let words = use_memo(move || {
         let known = known.read();
         let there = known.there.as_ref().filter(|there| there.inside)?;
         let up = there.line == elsewhere_view::Line::Up && there.rates_differ.is_none() && there.opening.is_none();
         match (up, silent()) {
-            (false, _) => Some(elsewhere_view::line(there)),
+            (false, _) => (!touched()).then(|| elsewhere_view::line(there)),
             (true, true) => Some("Tap to hear it".to_owned()),
             (true, false) => None,
         }
     });
+    let at = if touched() {
+        "top:calc(68px + env(safe-area-inset-top, 0px));"
+    } else {
+        "bottom:calc(152px + env(safe-area-inset-bottom, 0px));"
+    };
     rsx! {
         if let Some(words) = words() {
             div {
                 "data-away-notice": "",
                 role: "status",
-                style: "position:absolute; left:50%; transform:translateX(-50%); bottom:calc(152px + env(safe-area-inset-bottom, 0px)); z-index:30; padding:9px 16px; border-radius:999px; background:#34343c; color:#fff; font:600 13px system-ui, sans-serif; white-space:nowrap; pointer-events:none; box-shadow:0 6px 24px rgba(0,0,0,.45);",
+                style: "position:absolute; left:50%; transform:translateX(-50%); {at} z-index:30; padding:9px 16px; border-radius:999px; background:#34343c; color:#fff; font:600 13px system-ui, sans-serif; white-space:nowrap; pointer-events:none; box-shadow:0 6px 24px rgba(0,0,0,.45);",
                 "{words}"
             }
         }

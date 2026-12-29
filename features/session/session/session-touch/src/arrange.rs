@@ -20,7 +20,7 @@ use track::TrackId;
 use transport::TransportAction;
 
 use crate::icon::{I, Icon};
-use crate::{Strip, Touch, play};
+use crate::{NowBar, Touch, places, play};
 
 /// A lane's height, px.
 const LANE: f64 = 62.0;
@@ -248,10 +248,6 @@ pub fn zoomed(zoom: f64, by: f64, least: f64) -> f64 {
     (zoom * by).clamp(least.max(ZOOM.0).min(ZOOM.1), ZOOM.1)
 }
 
-fn mark_colour(mark: &Marker) -> String {
-    format!("#{:06x}", mark.color.unwrap_or(0xf4_c352) & 0xff_ffff)
-}
-
 fn markers(project: &ProjectState) -> Vec<Marker> {
     project.marks.markers().to_vec()
 }
@@ -320,7 +316,6 @@ pub fn ArrangePage(width: f64) -> Element {
     let tall = RULER + LANE * lanes.len() as f64 + 88.0;
     let across = (end() * z).max(width);
     rsx! {
-        Strip {}
         div {
             class: "st-arr",
             "data-touch-arrangement": "{lanes.len()}",
@@ -377,7 +372,7 @@ pub fn ArrangePage(width: f64) -> Element {
                             key: "m{mark.id.0}",
                             class: "mark",
                             "data-touch-marker": "{mark.name}",
-                            style: "--c:{mark_colour(&mark)}; left:{mark.at * z}px;",
+                            style: "--c:{places::colour(&mark)}; left:{mark.at * z}px;",
                             onclick: move |event| {
                                 event.stop_propagation();
                                 touch.run.call(TransportAction::Seek { seconds: mark.at }.into());
@@ -429,6 +424,7 @@ pub fn ArrangePage(width: f64) -> Element {
             button { "data-touch": "zoom-out", aria_label: "Zoom out", onclick: move |_| set_zoom(1.0 / 1.6), Icon { name: I::Less, size: 22 } }
             button { "data-touch": "zoom-in", aria_label: "Zoom in", onclick: move |_| set_zoom(1.6), Icon { name: I::More, size: 22 } }
         }
+        NowBar {}
     }
 }
 

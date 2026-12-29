@@ -283,7 +283,7 @@ pub fn TouchedSession(
         Some((known, on)) => rsx! { Elsewhere { known, on, always: true } },
         None => rsx! { launcher_view::ModeSwitch { mode, on_mode } },
     };
-    let under = line.map(|(known, on)| rsx! { Elsewhere { known, on, always: tab == Tab::Session } });
+    let under = line.map(|(known, on)| rsx! { Elsewhere { known, on, always: false } });
     rsx! {
         TouchSession { page: page_of(tab), width, wide: width > WIDE, extra, under }
     }

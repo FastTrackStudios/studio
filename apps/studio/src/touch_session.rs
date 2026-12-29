@@ -166,7 +166,8 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         div { "data-home-session": "touch", style: "position:absolute; inset:0;",
             TouchSession {
                 page: page_of(page), width, wide: width > launcher_view::PHONE_WIDTH,
-                under: rsx! { crate::machines::Elsewhere { always: page == SessionPage::Arrangement } },
+                extra: rsx! { crate::machines::Elsewhere { always: true } },
+                under: rsx! { crate::machines::Elsewhere { always: false } },
             }
         }
     }

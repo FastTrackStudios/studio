@@ -124,8 +124,8 @@ pub fn Cut(down: Down) -> Element {
         div { class: "st-cut", role: "alert", "data-touch-cut": "",
             b { "Not connected to {far.name}" }
             span {
-                if (down.refused)() { "That did nothing. " }
-                "Nothing you press changes the song until the line is back. Trying again…"
+                if (down.refused)() { "Nothing was changed. " }
+                "Trying again…"
             }
         }
     }

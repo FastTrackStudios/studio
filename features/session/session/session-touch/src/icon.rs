@@ -18,6 +18,10 @@ pub enum I {
     Follow,
     Less,
     More,
+    Flag,
+    Buses,
+    Pen,
+    Close,
 }
 
 impl I {
@@ -37,6 +41,10 @@ impl I {
             I::Follow => "M12 3v18M7 8l-4 4 4 4M17 8l4 4-4 4",
             I::Less => "M5 12h14",
             I::More => "M5 12h14M12 5v14",
+            I::Flag => "M6 21V4h12l-3 4.5 3 4.5H6",
+            I::Buses => "M4 6h10M18 6h2M4 12h2M10 12h10M4 18h10M18 18h2M14 4v4M6 10v4M14 16v4",
+            I::Pen => "M4 20h4L19 9l-4-4L4 16z",
+            I::Close => "M6 6l12 12M18 6L6 18",
         }
     }
 }

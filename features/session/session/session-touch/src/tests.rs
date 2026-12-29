@@ -16,7 +16,8 @@ use transport::TransportAction;
 
 use crate::arrange::{Block, in_sight, lanes, shape, ticks, zoomed};
 use crate::far::{Far, is_down};
-use crate::mix::{buses, dragged, meter, rows, set_gain};
+use crate::mix::{Goes, buses, dragged, goes, meter, rows, set_gain};
+use crate::places::{Spot, left_at, spots};
 use crate::play::{back, bars_between, bars_left, forward, loop_press, minutes, now};
 use crate::record::armables;
 use crate::undo::History;
@@ -303,4 +304,61 @@ fn a_line_once_down_stays_down_until_all_is_well() {
     assert!(is_down(true, Some(&far(false, false))), "joined, and not heard yet");
     assert!(!is_down(true, Some(&far(false, true))));
     assert!(!is_down(true, None), "back at this device's own song");
+}
+
+#[test]
+fn a_finger_scrolling_the_mixer_moves_no_fader() {
+    assert_eq!(goes(4.0, -6.0), Goes::Nowhere, "a tap's tremble");
+    assert_eq!(goes(-24.0, 5.0), Goes::Along);
+    assert_eq!(goes(3.0, 40.0), Goes::Elsewhere);
+    assert_eq!(goes(20.0, 16.0), Goes::Elsewhere, "a thumb's scroll is never quite upright");
+}
+
+#[test]
+fn a_marker_is_left_named_and_taken_back() {
+    let song = a_song();
+    let mark = left_at(&song.marks, 5.0);
+    assert_eq!(mark.id, MarkId(3), "after the regions' numbers too");
+    let mut history = History::default();
+    let mut made = song.clone();
+    let steps = [
+        MarkerAction::AddMarker { marker: mark.clone() },
+        MarkerAction::RenameMarker {
+            id: mark.id,
+            name: "Too loud".into(),
+        },
+        MarkerAction::RemoveMarker { id: mark.id },
+    ];
+    let mut seen = vec![made.clone()];
+    for step in steps {
+        let step = ProjectAction::from(step);
+        history.did(&made, &step);
+        made = after(made, [step]);
+        seen.push(made.clone());
+    }
+    let named: Vec<_> = seen[2].marks.markers().iter().map(|mark| mark.name.as_str()).collect();
+    assert_eq!(named, ["Too loud"]);
+    for before in seen.iter().rev().skip(1) {
+        made = after(made, history.step(true));
+        assert_eq!(made.marks, before.marks);
+    }
+}
+
+#[test]
+fn places_are_the_sections_and_markers_as_they_come() {
+    let song_with = after(
+        a_song(),
+        [MarkerAction::AddMarker {
+            marker: marker::Marker::new(MarkId(9), 16.0, "Drop"),
+        }
+        .into()],
+    );
+    let named: Vec<String> = spots(&song(&song_with), &song_with.marks)
+        .into_iter()
+        .map(|spot| match spot {
+            Spot::Section(n) => format!("section {n}"),
+            Spot::Mark(mark) => mark.name,
+        })
+        .collect();
+    assert_eq!(named, ["section 0", "section 1", "Drop"]);
 }

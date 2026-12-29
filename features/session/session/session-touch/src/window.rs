@@ -223,3 +223,55 @@ fn the_arrangement_shows_its_recordings() {
     let (_, _, wide, high) = window.find("[data-touch-wave]").expect("a waveform");
     assert!(wide > 20.0 && high > 50.0, "{wide} x {high}");
 }
+
+/// Pressed and let go in the middle of `selector`, at `at` ms.
+fn tap(window: &mut Headless, selector: &str, at: f64) {
+    let middle = window.middle(selector).unwrap_or_else(|| panic!("{selector} is there"));
+    window.down(middle, at);
+    window.up(middle, at + 10.0);
+    window.settle(at + 20.0);
+    window.settle(at + 60.0);
+}
+
+fn keep(window: &mut Headless, name: &str) {
+    if let Some(folder) = std::env::var_os("SESSION_TOUCH_SHOTS") {
+        headless_window::write_png(&std::path::Path::new(&folder).join(name), &window.pixels()).expect("kept");
+    }
+}
+
+#[test]
+fn a_thumbs_way_over_the_mixer_moves_no_fader() {
+    NOW.with_borrow_mut(|now| now.1.clear());
+    let mut window = opened(Page::Mixer, false);
+    let (x, y) = window.middle("[data-touch-fader]").expect("a fader");
+    window.down((x, y), 0.0);
+    // Upwards, and a good deal sideways as a thumb goes.
+    for n in 1..12_u8 {
+        let by = f32::from(n) * 9.0;
+        window.move_to((x + by * 0.7, y - by), true, 10.0);
+    }
+    window.up((x + 70.0, y - 99.0), 20.0);
+    assert_eq!(NOW.with_borrow(|now| now.1.len()), 0);
+}
+
+#[test]
+fn every_page_plays_undoes_and_leaves_a_marker_under_the_thumb() {
+    for page in [Page::Play, Page::Mixer, Page::Arrange] {
+        NOW.with_borrow_mut(|now| now.1.clear());
+        let mut window = opened(page, false);
+        let (_, y, wide, high) = window.find("[data-touch=play]").expect("play");
+        assert!(y > 600.0 && wide >= 52.0 && high >= 52.0, "{page:?}: play in the lower third");
+        tap(&mut window, "[data-touch=marker]", 100.0);
+        let left = NOW.with_borrow(|now| now.0.marks.markers().iter().any(|mark| mark.at == 5.0));
+        assert!(left, "{page:?}: where it plays");
+        let sheet = window.find("[data-touch=marker-name]").expect("its name is asked for");
+        assert!(sheet.1 > 400.0, "{page:?}: from the foot");
+        keep(&mut window, &format!("native-{page:?}-marker-402.png").to_lowercase());
+        tap(&mut window, "[data-touch=marker-done]", 300.0);
+        assert!(window.find("[data-touch-sheet]").is_none(), "{page:?}: away again");
+    }
+    let mut window = opened(Page::Mixer, false);
+    tap(&mut window, "[data-touch=places]", 100.0);
+    assert!(window.find("[data-touch-place=Chorus]").is_some(), "the song's places");
+    keep(&mut window, "native-places-402.png");
+}
