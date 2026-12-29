@@ -4,7 +4,7 @@
 //! shows, `STUDIO_HOME_SONG` the song to open and mute a track of (one word)
 //! and `STUDIO_SHOTS`, if set, the folder for its pictures.
 
-use mixer::StripId;
+use dioxus::prelude::ReadableExt as _;
 
 use super::*;
 
@@ -24,6 +24,13 @@ impl There {
 
     fn words(&self) -> String {
         self.run.window().tree().snapshot()
+    }
+
+    /// Where the window says the song is, seconds.
+    fn playhead(&mut self) -> f32 {
+        let phone = &mut self.run.harness.people[0];
+        let screen = phone.screen.clone();
+        phone.window.in_runtime(|| *screen.playhead.peek())
     }
 
     fn heard(&self) -> bool {
@@ -94,9 +101,10 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
         there.run.frame();
         assert!(Instant::now() < until, "nothing is heard of it:\n{}", there.words());
     }
-    let from = engine.transport.state().position;
+    let from = there.playhead();
     there.run.run_for(Duration::from_secs(5));
-    assert!(engine.transport.state().position > from, "the playhead moves");
+    let moved = there.playhead() - from;
+    assert!((3.0..7.0).contains(&moved), "the playhead moves as it's heard: {moved} s in 5");
     there.shot("4-playing");
 
     there.run.step = "its mixer";
@@ -105,8 +113,8 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
     there.run.until("the strips", Duration::from_secs(10), |run| run.has("[data-touch-strip]"));
     // In the engine's copy: the window's edit went by its session, home's.
     let mutes = |run: &Run| {
-        let song = run.harness.engine.project.state();
-        let muted = song.tracks.iter().filter(|track| song.mixer.strip(StripId::Track(track.id)).muted);
+        let song = project::Project::state(&*run.harness.engine.project);
+        let muted = song.tracks.all().iter().filter(|track| song.mixer.strip(track.id).muted);
         muted.count()
     };
     let before = mutes(&there.run);

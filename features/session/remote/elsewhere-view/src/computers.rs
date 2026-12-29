@@ -133,14 +133,15 @@ fn Pair(pairing: Option<Pairing>, on: EventHandler<Do>) -> Element {
         }
     };
     rsx! {
-        form { class: "ew-pair",
-            onsubmit: move |event| { event.prevent_default(); send(); },
+        // Not a form: Blitz follows one's address, with the code in it.
+        div { class: "ew-pair",
             label { r#for: "ew-code", "On that computer, in Session: Settings, Devices, Show a code. Type it here." }
             div { class: "ew-code",
                 input { id: "ew-code", "data-pair-code": "", value: "{typed}", placeholder: "Code", autocapitalize: "characters", autocomplete: "off", spellcheck: "false", enterkeyhint: "go",
                     oninput: move |event| typed.set(event.value()),
+                    onkeydown: move |event| if event.key() == Key::Enter && !trying { send(); },
                 }
-                button { r#type: "submit", class: "ew-do main", "data-pair-go": "", disabled: trying, if trying { "Pairing…" } else { "Pair" } }
+                button { r#type: "button", class: "ew-do main", "data-pair-go": "", disabled: trying, onclick: move |_| send(), if trying { "Pairing…" } else { "Pair" } }
             }
             match &pairing {
                 Some(Pairing::Failed(why)) => rsx! { p { class: "ew-problem", role: "alert", "{why}" } },
