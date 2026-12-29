@@ -375,6 +375,8 @@ pub struct Engine {
     pub listening: render::ListeningRef,
     /// The live taps (`listen.open_live_tap`), for reading a tap's samples.
     pub live_taps: Arc<dyn render::LiveTapping>,
+    #[cfg(test)]
+    wake: Arc<idle::Wake>,
     /// The finished sound as it leaves, with its place in the song, for
     /// whoever hears it on another machine.
     pub outgoing: live_tap::Outgoing,
@@ -1215,7 +1217,7 @@ fn start_shared(
     let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
     let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
     let live_taps = Arc::new(taps::EngineTaps {
-        wake,
+        wake: wake.clone(),
         mix: Arc::clone(&mix),
         project: Arc::new(Traced(session.clone())),
         rate: config.rate.hz(),
@@ -1300,6 +1302,8 @@ fn start_shared(
                 .with_live_taps(live_taps.clone()),
         )),
         live_taps,
+        #[cfg(test)]
+        wake,
         outgoing,
         history,
         files,

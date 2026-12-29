@@ -30,7 +30,7 @@ const RATE: SampleRate = SampleRate::constant(48_000);
 /// An offline engine with a synth track (track 1, the synth its first
 /// slot), its input a keyboard, monitored as `monitoring` says;
 /// the keyboard to play.
-fn keys(monitoring: Monitoring, clock: &Clock) -> (Engine, Arc<MidiPorts>, Source) {
+pub(super) fn keys(monitoring: Monitoring, clock: &Clock) -> (Engine, Arc<MidiPorts>, Source) {
     keys_guarded(monitoring, clock, None)
 }
 
@@ -134,7 +134,7 @@ fn keys_armed(monitoring: Monitoring, armed: bool, clock: &Clock, guard: Option<
 }
 
 /// One block rendered; its left channel.
-fn block(engine: &Engine) -> Vec<f32> {
+pub(super) fn block(engine: &Engine) -> Vec<f32> {
     let mut samples = Vec::new();
     engine.render_into(u64::from(BLOCK), &mut samples).unwrap();
     samples.into_iter().step_by(2).collect()
@@ -208,7 +208,7 @@ fn play_c(engine: &Engine, ports: &MidiPorts, keyboard: &mut Source, clock: &Clo
 }
 
 /// Block `id` running `effect` (`fts:synth`, `clap:…`), called `name`.
-fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
+pub(super) fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
     let processor = plugin_host::PluginId::parse(effect).expect("format:id");
     let mut block = signal::Block::new(id.to_string(), signal::BlockKind::from_processor(&processor, String::new()));
     block.name = name.into();
@@ -216,7 +216,7 @@ fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
 }
 
 /// `block` added at the end of `owner`'s chain.
-fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
+pub(super) fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
     let action = signal::ChainAction::AddBlock {
         layer: signal::MAIN.into(),
         block,

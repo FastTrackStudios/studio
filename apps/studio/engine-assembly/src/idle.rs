@@ -17,6 +17,9 @@ pub(crate) struct Wake {
     changed: AtomicBool,
     pub(crate) monitoring: AtomicBool,
     pub(crate) tapped: AtomicBool,
+    /// Blocks the mix rested through.
+    #[cfg(test)]
+    pub(crate) rested: std::sync::atomic::AtomicU64,
 }
 
 impl Wake {
@@ -84,9 +87,14 @@ impl Idle {
         if !self.asleep {
             return Pumped::Nothing;
         }
-        graph.pump::<Timeline>(block, self.clock, self.capture, |events| {
+        let ran = graph.pump::<Timeline>(block, self.clock, self.capture, |events| {
             events.iter().next().copied() == self.stopped
-        })
+        });
+        #[cfg(test)]
+        if ran == Pumped::Clock {
+            self.wake.rested.fetch_add(1, Ordering::Relaxed);
+        }
+        ran
     }
 
     /// After a block that ran whole: `out` is what the device was given.
