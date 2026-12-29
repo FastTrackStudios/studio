@@ -313,7 +313,7 @@ impl Readings {
 }
 
 /// Reads the compressor for a panel, off the audio thread. Each look keeps
-/// the audio thread measuring for the next half second or so.
+/// the audio thread measuring for the next few seconds.
 pub struct Reader {
     meters: Arc<CompMeters>,
     values: Box<dyn Fn() -> Values + Send + Sync>,

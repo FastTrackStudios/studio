@@ -9,8 +9,9 @@ use time::{Block, SampleRate};
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 256;
-/// Blocks enough for a look at the readings to have run out.
-const PAST_A_LOOK: u64 = (dsp_core::audio::watched::look_frames(48_000.0) / FRAMES + 1) as u64;
+/// Blocks enough for a look at the readings to have run out, and one more
+/// with nobody looking.
+const PAST_A_LOOK: u64 = (dsp_core::audio::watched::look_frames(48_000.0) / FRAMES + 2) as u64;
 const FORMAT: Format = Format {
     max_frames: FRAMES,
     channels: 2,

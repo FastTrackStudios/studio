@@ -144,7 +144,7 @@ fn picture(values: &Values, bpm: f64) -> Picture {
 }
 
 /// Reads the modulation for a window, off the audio thread. Each look keeps
-/// the audio thread noting for the next half second or so.
+/// the audio thread noting for the next few seconds.
 pub struct Reader {
     controller: Arc<ModulationController>,
     live: Arc<Live>,
