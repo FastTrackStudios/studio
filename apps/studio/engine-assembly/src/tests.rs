@@ -55,6 +55,7 @@ mod old_sessions;
 mod old_sleep;
 mod other_song;
 mod outside;
+mod passages;
 mod peaks;
 mod perf;
 mod pitch_correction;
