@@ -440,3 +440,37 @@ fn a_song_left_ends_every_pass_and_lets_go_of_every_hand() {
     writer.close(4.0);
     assert_eq!(engine(&writer.take()), [Effect::Release]);
 }
+
+/// Asked every frame, a ride adds what's new of it and says nothing when the
+/// hand rests; let go of in Latch it's still held there, and stopped it's gone.
+#[test]
+fn a_ride_under_way_is_told_as_it_grows() {
+    let writer = writer(Mode::Latch, Writing::default());
+    writer.transport(Transport::Play, 0.0);
+    let mut seen = Vec::new();
+    assert!(!writer.under_way(&mut seen), "nobody rides");
+
+    let touch = writer.begin(volume(), 2.0).unwrap();
+    writer.value(touch, 0.8, 2.0).unwrap();
+    assert!(writer.under_way(&mut seen));
+    let first = seen[0].values.len();
+    assert_eq!((seen.len(), &seen[0].address, seen[0].held), (1, &volume(), Some(0.8)));
+    assert!(seen[0].pass.is_some() && first > 0);
+    assert!(!writer.under_way(&mut seen), "nothing moved since");
+
+    writer.value(touch, 0.6, 2.5).unwrap();
+    assert!(writer.under_way(&mut seen));
+    assert!(seen[0].values.len() > first && seen[0].held == Some(0.6), "{seen:?}");
+
+    writer.end(touch, 3.0).unwrap();
+    writer.under_way(&mut seen);
+    assert_eq!(seen[0].held, Some(0.6), "a latch keeps it");
+    let whole = seen[0].clone();
+    let mut late = Vec::new();
+    writer.under_way(&mut late);
+    assert_eq!(late, [whole], "one that asks late has all of it");
+
+    writer.transport(Transport::Stop, 4.0);
+    assert!(writer.under_way(&mut seen));
+    assert_eq!(seen, []);
+}

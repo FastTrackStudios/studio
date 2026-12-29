@@ -19,7 +19,7 @@
 use crate::*;
 
 use automation_writer::{AutomationWriter, Written};
-use automation_writing::{Effect, Transport as Moved, Writer as _, WritingAction};
+use automation_writing::{Effect, Transport as Moved, UnderWay, Writer as _, WritingAction};
 use home_machine::desk::Hand;
 use parameters::{Address, Holder, ParameterId, strip};
 use strip_fader::{Held, Hold};
@@ -1300,6 +1300,17 @@ impl Engine {
             .filter(|(address, _)| address.holder == Holder::Slot(block))
             .map(|(address, value)| (address.parameter.clone(), *value))
             .collect()
+    }
+
+    /// What hands ride now, in `seen` as it was last asked (only what's new of
+    /// each pass is added: asked every frame), and the envelopes made ready
+    /// for those the song has none of. None when nothing changed.
+    pub fn riding(&self, seen: &mut Vec<UnderWay>) -> Option<Vec<automation::Envelope>> {
+        self.writing.writer.under_way(seen).then(|| {
+            let made = self.writing.made.lock().unwrap_or_else(PoisonError::into_inner);
+            let ridden = |envelope: &&automation::Envelope| seen.iter().any(|one| one.pass.is_some() && one.address == envelope.target);
+            made.values().filter(ridden).cloned().collect()
+        })
     }
 
     /// Latch previews that can be punched now, including a first ride

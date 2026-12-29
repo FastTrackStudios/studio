@@ -15347,6 +15347,7 @@ name = "mixer-view-model"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "automation-writing",
  "comp",
  "curve",
  "deesser",
@@ -26133,6 +26134,7 @@ dependencies = [
  "mixer",
  "mixer-store",
  "mixer-view-model",
+ "parameters",
  "peniko 0.6.1",
  "project",
  "rustc-hash 2.1.3",
@@ -26160,6 +26162,7 @@ dependencies = [
  "action-call",
  "audio-item",
  "automation",
+ "automation-writing",
  "chart",
  "chart-apply",
  "chart-editing",

@@ -396,6 +396,44 @@ pub struct Painted {
     pub instanced: (usize, usize),
 }
 
+/// What a hand is writing: the old curve dimmed from where the pass began to
+/// the play cursor, and the hand's own line over it, red as a recording is.
+fn paint_ride(
+    scene: &mut anyrender::Scene,
+    at: Affine,
+    ride: &crate::overlay::Ride,
+    (top, bottom): (f64, f64),
+    play: Option<f64>,
+    camera: &Camera,
+) {
+    const INK: peniko::Color = peniko::Color::from_rgba8(0xff, 0x5c, 0x5c, 0xff);
+    let Some(&(from, first)) = ride.points.first() else { return };
+    let y = |value: f64| top + 2.0 + (1.0 - value.clamp(0.0, 1.0)) * (bottom - top - 4.0).max(0.0);
+    let left = camera.x_of(from);
+    let last = ride.points.last().map_or(left, |point| camera.x_of(point.0));
+    let head = play.unwrap_or(last).max(last);
+    let (a, b) = (left.max(0.0), head.min(camera.width));
+    if b > a {
+        let dim = peniko::Color::from_rgba8(0x0a, 0x0a, 0x0c, 0xc8);
+        scene.fill(peniko::Fill::NonZero, at, dim, None, &Rect::new(a, top, b, bottom));
+    }
+    // What the view has of it, and a value before its left edge.
+    let (seen, _) = camera.seconds();
+    let start = ride.points.partition_point(|point| point.0 < seen).saturating_sub(1);
+    let mut line = kurbo::BezPath::new();
+    line.move_to((
+        camera.x_of(ride.points[start].0),
+        y(ride.points.get(start).map_or(first, |point| point.1)),
+    ));
+    for (seconds, value) in &ride.points[start + 1..] {
+        line.line_to((camera.x_of(*seconds), y(*value)));
+    }
+    line.line_to((last, y(ride.held)));
+    line.line_to((head, y(ride.held)));
+    scene.stroke(&kurbo::Stroke::new(2.0), at, INK, None, &line);
+    scene.fill(peniko::Fill::NonZero, at, INK, None, &kurbo::Circle::new((head, y(ride.held)), 4.0));
+}
+
 impl Painter {
     #[must_use]
     pub fn new() -> Painter {
@@ -1843,6 +1881,15 @@ impl Painter {
                 let recorded = self.recorded(lanes, over.key, over.page, size, &over.values, None, &mut painted);
                 scene.append_shared(&recorded, device * Affine::translate((left.round(), top)));
                 painted.placed += 1;
+            }
+        }
+
+        if let Some(overlay) = &self.overlay {
+            for ride in overlay.rides().iter() {
+                let (top, bottom) = (y0 + plan.y(ride.top), y0 + plan.y(ride.top + ride.height));
+                if top < camera.height && bottom > lanes.top {
+                    paint_ride(scene, device, ride, (top, bottom), play.map(|(at, _)| camera.x_of(at)), camera);
+                }
             }
         }
 

@@ -20,6 +20,8 @@ pub struct Levels {
     by_strip: Rc<RefCell<HashMap<String, (f32, f32)>>>,
     changes: Rc<Cell<u64>>,
     held: Rc<RefCell<HashMap<String, Knob>>>,
+    /// The knobs their envelopes move, where they are now.
+    played: Rc<RefCell<HashMap<String, Vec<Knob>>>>,
     turns: Rc<Cell<u64>>,
 }
 
@@ -58,18 +60,33 @@ impl Levels {
         }
     }
 
+    /// Where envelopes put the strips' knobs now: under a hand's own.
+    pub fn play(&self, positions: HashMap<String, Vec<Knob>>) {
+        if *self.played.borrow() != positions {
+            self.played.replace(positions);
+            self.turns.set(self.turns.get().wrapping_add(1));
+        }
+    }
+
     pub(crate) fn turns(&self) -> u64 {
         self.turns.get()
     }
 
     pub(crate) fn preview(&self, head: &crate::Head) -> Option<crate::Head> {
         use std::hash::{Hash, Hasher};
-        let knob = *self.held.borrow().get(head.strip.as_ref()?)?;
+        let strip = head.strip.as_ref()?;
+        let (held, played) = (self.held.borrow(), self.played.borrow());
+        let knobs: Vec<Knob> = played.get(strip).into_iter().flatten().chain(held.get(strip)).copied().collect();
+        if knobs.is_empty() {
+            return None;
+        }
         let mut preview = head.clone();
-        preview.values = match knob {
-            Knob::Volume { gain, fader } => preview.values.num("track.volume", gain).num("track.fader", fader),
-            Knob::Pan(value) => preview.values.num("track.pan", value),
-        };
+        for knob in knobs {
+            preview.values = match knob {
+                Knob::Volume { gain, fader } => preview.values.num("track.volume", gain).num("track.fader", fader),
+                Knob::Pan(value) => preview.values.num("track.pan", value),
+            };
+        }
         let mut hash = std::collections::hash_map::DefaultHasher::new();
         preview.values.key().hash(&mut hash);
         preview.key = hash.finish();
@@ -125,8 +142,15 @@ fn a_turn_repaints_only_the_held_controls_and_release_reveals_the_original() {
     let pan = levels.preview(&head).unwrap();
     assert_ne!(shown.key, pan.key);
     assert_eq!(pan.values.num_of("track.pan"), Some(-0.7));
+    // The envelopes' own places show under it, and stay once it's let go.
+    levels.play(HashMap::from([("4".into(), vec![gain, Knob::Pan(0.25)])]));
+    let both = levels.preview(&head).unwrap();
+    assert_eq!(both.values.num_of("track.pan"), Some(-0.7), "the hand's");
+    assert_eq!(both.values.num_of("track.volume"), Some(0.5));
     levels.hold(HashMap::new());
+    assert_eq!(levels.preview(&head).unwrap().values.num_of("track.pan"), Some(0.25));
+    levels.play(HashMap::new());
     assert!(levels.preview(&head).is_none());
     assert_eq!(head.values.num_of("track.volume"), Some(1.));
-    assert_eq!(levels.turns(), 3);
+    assert_eq!(levels.turns(), 5);
 }

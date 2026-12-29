@@ -42,6 +42,15 @@ use timeline_view_model::{
 #[derive(Clone)]
 pub struct PeakZoom(pub Signal<i8>);
 
+/// The rides being written, kept by the host from the engine's writer: their
+/// lanes are drawn before the song has them.
+#[derive(Clone, Copy, PartialEq)]
+pub struct RidingHost(pub ReadSignal<timeline_view_model::riding::Riding>);
+
+/// Where the envelopes (and hands) put the tracks' volume and pan now.
+#[derive(Clone, Copy, PartialEq)]
+pub struct PanelRides(pub ReadSignal<Vec<mixer_view_model::rides::Ride>>);
+
 /// Where waveforms come from: the media's peaks, and a count that moves
 /// when new ones are held (the host sets it from `PeakStore::version`).
 /// Provided as context by the host; without it, items draw plain blocks.
@@ -950,8 +959,39 @@ pub fn ArrangementView(
     // `plan_rows` so an envcp lane is exactly as tall on both sides.
     // Automation hidden (the default): no envelope lanes under the tracks.
     let lanes_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::LanesMemo::default())));
+    let riding = try_use_context::<RidingHost>();
+    let ridden = use_memo(move || riding.map(|host| host.0.read().lanes()).unwrap_or_default());
+    // The song with the lanes being ridden: kept, so the lanes are made once.
+    let with_ridden = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(automation::Automation, _, ProjectState)>)));
+    let ridden_song = view
+        .automation
+        .then(|| ridden.read().clone())
+        .filter(|ridden| !ridden.is_empty())
+        .map(|ridden| {
+            let mut kept = with_ridden.borrow_mut();
+            let same = kept
+                .as_ref()
+                .is_some_and(|(was, lanes, _)| *was == project.automation && *lanes == ridden);
+            if !same {
+                let automation = ridden.shown(&project);
+                *kept = Some((
+                    project.automation.clone(),
+                    ridden,
+                    ProjectState {
+                        automation,
+                        ..project.clone()
+                    },
+                ));
+            }
+            let kept = kept.as_ref().map(|(_, _, song)| song.automation.clone()).unwrap_or_default();
+            ProjectState {
+                automation: kept,
+                ..project.clone()
+            }
+        });
     let (mut env_lanes_snapshot, lanes_made) = if view.automation {
-        lanes_memo.borrow_mut().lanes(&project, drafting.read().as_ref())
+        let song = ridden_song.as_ref().unwrap_or(&project);
+        lanes_memo.borrow_mut().lanes(song, drafting.read().as_ref())
     } else {
         Default::default()
     };
@@ -1033,6 +1073,23 @@ pub fn ArrangementView(
     let plan = plan_rows(&tracks, &env_lanes_snapshot, (row_h, view.rows as f32), &take_counts);
     // The canvas's rows, at the look's height: its camera scales them.
     let base_plan = plan_rows(&tracks, &env_lanes_snapshot, (crate::tcp::row_height(&look), 1.0), &take_counts);
+
+    // Where each ridden control's lane is, on the canvas's rows.
+    let ride_rows: Vec<RideRow> = {
+        let song = ridden_song.as_ref().unwrap_or(&project);
+        let ridden = ridden.read();
+        base_plan
+            .iter()
+            .filter(|_| !ridden.is_empty())
+            .filter_map(|(kind, top, height)| {
+                let ArrangeRowKind::EnvelopeLane { track, lane } = kind else {
+                    return None;
+                };
+                let id = env_lanes_snapshot.get(&tracks[*track].guid)?.get(*lane)?.id;
+                Some((song.automation.get(id)?.target.clone(), *top, *height))
+            })
+            .collect()
+    };
 
     let waves: Option<Waves> = try_use_context();
     let pictures: Option<ItemPictures> = try_use_context();
@@ -1343,7 +1400,6 @@ pub fn ArrangementView(
                     folded: &view.folded,
                     renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())),
                     width: row_w,
-                    automation: view.automation,
                 };
                 let below = crate::canvas::Below {
                     takes: &lane_bands,
@@ -1645,7 +1701,7 @@ pub fn ArrangementView(
                                 *i as u32,
                                 row_h.to_bits(),
                                 depths[*i],
-                                (view.is_folded(track), view.automation),
+                                view.is_folded(track),
                                 std::sync::Arc::as_ptr(&look) as usize,
                             );
                             let targets = match memo.remove(&track) {
@@ -1657,7 +1713,7 @@ pub fn ArrangementView(
                                     row_h,
                                     depths[*i],
                                     tracks[*i].selected,
-                                    (view.is_folded(track), view.automation),
+                                    view.is_folded(track),
                                 )),
                             };
                             now.insert(track, (from, targets.clone()));
@@ -1667,15 +1723,7 @@ pub fn ArrangementView(
                             tracks[*i].id,
                             *top,
                             *height,
-                            std::sync::Arc::new(crate::tcp::row_targets(
-                                &look,
-                                &tracks[*i],
-                                *i as u32,
-                                row_h,
-                                0,
-                                false,
-                                (false, view.automation),
-                            )),
+                            std::sync::Arc::new(crate::tcp::row_targets(&look, &tracks[*i], *i as u32, row_h, 0, false, false)),
                         )),
                     },
                     ArrangeRowKind::EnvelopeLane { .. } => None,
@@ -3050,6 +3098,12 @@ pub fn ArrangementView(
                             },
                         }
                     } }
+                if let Some(host) = riding {
+                    RideFeed { riding: host.0, rows: ride_rows, overlay: overlay.clone() }
+                }
+                if let Some(rides) = try_use_context::<PanelRides>() {
+                    KnobFeed { rides: rides.0, levels: levels.clone() }
+                }
                 MeterCopy { levels: levels.clone(), strips: tracks.iter().map(|track| track.guid.clone()).collect::<Vec<_>>() }
                 arrangement_canvas::Canvas {
                     lanes: lanes_signal,
@@ -3738,7 +3792,6 @@ pub fn lanes_for(
         folded: &view.folded,
         renaming: None,
         width: row_w,
-        automation: view.automation,
     };
     let below = crate::canvas::Below {
         takes: &lane_bands,
@@ -4121,6 +4174,52 @@ fn MeterCopy(levels: arrangement_canvas::Levels, strips: Vec<String>) -> Element
         let now = meters.signal(strip)();
         levels.set(strip, (scaled(now.peak_left), scaled(now.peak_right)));
     }
+    rsx! {}
+}
+
+/// A control's address, and its lane's top and height on the canvas.
+type RideRow = (parameters::Address, f32, f32);
+
+/// The rides being written, copied to the canvas over their lanes: a leaf of
+/// its own, so a hand moving renders nothing else.
+#[component]
+fn RideFeed(riding: ReadSignal<timeline_view_model::riding::Riding>, rows: Vec<RideRow>, overlay: arrangement_canvas::Overlay) -> Element {
+    let riding = riding.read();
+    let rides = rows.iter().filter_map(|(address, top, height)| {
+        let (points, held) = riding.line(address)?;
+        Some(arrangement_canvas::Ride {
+            top: f64::from(*top),
+            height: f64::from(*height),
+            points: std::rc::Rc::new(points),
+            held,
+        })
+    });
+    overlay.ride(rides.collect());
+    rsx! {}
+}
+
+/// The track panel's volume and pan where their envelopes play them, copied
+/// to its heads: a leaf of its own. In steps a knob can show, so a slow ride
+/// draws a head again only when it looks different.
+#[component]
+fn KnobFeed(rides: ReadSignal<Vec<mixer_view_model::rides::Ride>>, levels: arrangement_canvas::Levels) -> Element {
+    use arrangement_canvas::Knob;
+    let step = |value: f64| (value * 200.0).round() / 200.0;
+    let mut knobs = HashMap::<String, Vec<Knob>>::new();
+    for ride in rides.read().iter() {
+        let (id, drag) = ride.on;
+        let knob = match drag {
+            mixer_view_model::hit::Drag::Volume => {
+                let fader = step(mixer_view_model::fader::fader_position(ride.value));
+                let gain = mixer_view_model::fader::gain(fader);
+                Knob::Volume { gain, fader }
+            }
+            mixer_view_model::hit::Drag::Pan => Knob::Pan(step(ride.value.clamp(-1.0, 1.0))),
+            _ => continue,
+        };
+        knobs.entry(mixer_view_model::guid_of(id)).or_default().push(knob);
+    }
+    levels.play(knobs);
     rsx! {}
 }
 
