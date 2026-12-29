@@ -51,7 +51,6 @@ struct Prepared {
     on: Option<Vec<ChanId>>,
     /// When it starts, on the show clock: its one-shot effects count from
     /// there. `None` inside a nested item.
-    #[expect(dead_code, reason = "set where a clip is prepared; nothing reads it yet")]
     taken: Option<f32>,
     /// An effect that only moves relatively ([`crate::items::moves_relatively`]):
     /// its pan and tilt are offsets from the rest, added over the frame's.
@@ -61,6 +60,14 @@ struct Prepared {
     /// An effect that plays per frame ([`crate::per_frame`]): what it
     /// lights, played by the stage's runtime instead of `player`.
     per_frame: Option<Arc<PerFrameClip>>,
+}
+
+impl Prepared {
+    /// The clip of `item` it plays, when that's an effect.
+    fn effect_in<'i>(&self, item: &'i LightingItem) -> Option<&'i lighting_item::Clip> {
+        let [id] = self.path[..] else { return None };
+        item.clip(id).filter(|clip| matches!(clip.content, ClipContent::Effect { .. }))
+    }
 }
 
 /// The show-clock time of `seconds`.
@@ -135,6 +142,9 @@ pub struct DeskOverlay {
     resync: f32,
     item: Option<(Item, LightingItem)>,
     clips: Vec<Prepared>,
+    /// How much further each clip's effect is than the show's clock has it at
+    /// its speed, in seconds ([`DeskOverlay::goes_on_from`]).
+    ahead: Vec<f32>,
     triggers: TriggerBus,
     has_triggers: bool,
     per_frame: Option<Playing>,
@@ -147,6 +157,7 @@ impl Default for DeskOverlay {
             resync: 0.0,
             item: None,
             clips: Vec::new(),
+            ahead: Vec::new(),
             triggers: TriggerBus::new(Vec::new()),
             has_triggers: false,
             per_frame: None,
@@ -190,6 +201,7 @@ pub fn prepare_overlay(stage: &Arc<Stage>, lists: &Lists, item: Option<Item>, te
         show: ShowAs::Seen,
         resync: 0.0,
         item: Some(entry),
+        ahead: vec![0.0; clips.len()],
         clips,
         triggers,
         has_triggers: has_one_shot,
@@ -205,6 +217,36 @@ impl DeskOverlay {
         self.show = how;
         self.resync = resync;
         self
+    }
+
+    /// Its effects go on from where `older` had them at `clock`, where only
+    /// their speed is another: a rate moved while an effect runs would have
+    /// it leap about, further the later it is in the song. At a rate in step
+    /// with the beat (as written, halved or doubled) an effect is where the
+    /// beat has it. Allocates nothing.
+    fn goes_on_from(&mut self, older: &DeskOverlay, clock: f32) {
+        let in_step = |speed: f64| (speed.log2() - speed.log2().round()).abs() < 1e-3;
+        // Where the clock alone has it: a per-frame effect counts from its start.
+        let place = |clip: &Prepared, speed: f64| {
+            let start = clip.per_frame.as_ref().and(clip.taken).unwrap_or(0.0);
+            crate::items::running(clock, speed) - start
+        };
+        let (Some((_, now)), Some((_, was))) = (&self.item, &older.item) else {
+            return;
+        };
+        for (clip, ahead) in self.clips.iter().zip(&mut self.ahead) {
+            let Some(new) = clip.effect_in(now).filter(|new| !in_step(new.speed)) else {
+                continue;
+            };
+            let before = older.clips.iter().zip(&older.ahead).find_map(|(clip, ahead)| {
+                let old = clip.effect_in(was)?;
+                let same = old.lane == new.lane && (old.start - new.start).abs() < 1e-6 && old.content == new.content;
+                same.then(|| place(clip, old.speed) + ahead)
+            });
+            if let Some(before) = before {
+                *ahead = before - place(clip, new.speed);
+            }
+        }
     }
 }
 
@@ -410,6 +452,8 @@ enum Source {
 struct Found {
     clip: Source,
     at: f64,
+    /// How fast its content runs ([`ContributionRef::speed`]).
+    speed: f64,
     level: f64,
     /// Its fades alone: how far it has crossfaded from what's under it.
     fade: f64,
@@ -985,6 +1029,7 @@ impl ItemLights {
                     Found {
                         clip,
                         at: c.at,
+                        speed: c.speed,
                         level: c.level,
                         fade: c.fade,
                         blend: c.blend,
@@ -1004,6 +1049,7 @@ impl ItemLights {
                     Found {
                         clip: Source::Overlay(clip),
                         at: c.at,
+                        speed: c.speed,
                         level: c.level,
                         fade: c.fade,
                         blend: c.blend,
@@ -1074,8 +1120,9 @@ impl ItemLights {
                     relative = prepared.relative;
                     modulates = prepared.modulates;
                     from_overlay = true;
+                    let ahead = f64::from(overlay.ahead[clip]);
                     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-                    let elapsed = (found.at * seconds_per_beat) as f32;
+                    let elapsed = (found.at * seconds_per_beat + ahead) as f32;
                     if let (Some(clip), Some(playing)) = (prepared.per_frame.as_deref(), overlay.per_frame.as_mut().or(per_frame.as_mut()))
                     {
                         let Playing {
@@ -1088,7 +1135,7 @@ impl ItemLights {
                         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
                         let at = PerFrameAt {
                             secs: elapsed,
-                            beats: found.at as f32,
+                            beats: (found.at + ahead / seconds_per_beat) as f32,
                             bar_phase,
                             tempo: bpm as f32,
                             music,
@@ -1104,7 +1151,12 @@ impl ItemLights {
                     None => continue,
                 },
             };
-            player.set_clock(clock);
+            // A cue stack runs on the show's own time, a clip at its speed.
+            player.set_clock(match found.clip {
+                Source::Stack(_) => clock,
+                Source::Clip(_) => crate::items::running(clock, found.speed),
+                Source::Overlay(clip) => crate::items::running(clock, found.speed) + overlay.ahead[clip],
+            });
             // An effect plays over what the layers below show: its steps'
             // deltas move their level and colour (#1149: a desk FX column's
             // chase held the wall bars at their level, or dark without one).
@@ -1473,6 +1525,7 @@ impl crate::tick::Evaluate for ItemLights {
                 was.binary_search(byte).ok().and_then(|i| ChanId::try_from(i).ok())
             });
         }
+        self.state.overlay.goes_on_from(&older.state.overlay, older.state.clock());
         // Hidden, held where it was, or crossfading back: as it was.
         self.state.shown = older.state.shown;
         if self.from.numbers == older.from.numbers {
@@ -1503,6 +1556,7 @@ impl crate::tick::Evaluate for ItemLights {
         }
     }
     fn take_hand(&mut self, hand: &mut DeskOverlay) {
+        hand.goes_on_from(&self.state.overlay, self.state.clock());
         std::mem::swap(&mut self.state.overlay, hand);
     }
     fn silent(&self) -> bool {
@@ -1511,6 +1565,11 @@ impl crate::tick::Evaluate for ItemLights {
 }
 
 impl State {
+    /// The show's own time at the frame evaluated last.
+    fn clock(&self) -> f32 {
+        take_time(self.last_at.0 - self.start)
+    }
+
     /// After a jump to frame `k`: the hits as play-through has them
     /// ringing there, the bus replayed from a little before. Allocates
     /// nothing.
@@ -1677,6 +1736,8 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
             )
         };
         read.leaves(&nested, &mut |c: ContributionRef<'_>| {
+            // Taken on the clock it plays on.
+            let taken_at = |clip: &lighting_item::Clip| crate::items::running(taken_at(clip), c.speed * item.rate);
             let own = match c.path {
                 [id] => read.clip(*id),
                 _ => None,
