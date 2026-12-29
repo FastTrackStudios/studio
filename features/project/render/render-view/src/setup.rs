@@ -157,8 +157,8 @@ impl Setup {
         })
     }
 
-    /// The request the form makes, `tracks` its files when it's one a track: a
-    /// track's name gets the track's (`$track`) unless the pattern names it,
+    /// The request the form makes, `tracks` the tracks when it's a file for
+    /// each: its name gets the track's (`$track`) unless the pattern names it,
     /// a region's (`$region`) likewise.
     #[must_use]
     pub fn request(&self, tracks: &[TrackId]) -> RenderRequest {

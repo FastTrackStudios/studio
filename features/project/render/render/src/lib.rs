@@ -454,7 +454,7 @@ pub fn plan(request: &RenderRequest, song: Song) -> Result<Vec<PlannedFile>, Ren
                     point: Point::post_fader(track),
                 }),
                 Source::Stems { .. } => each(|track| Hears::Solo { tracks: [track].into() }),
-                _ => [(Hears::Solo { tracks: tracks.clone() }, None)].to_vec(),
+                Source::Master | Source::Solo { .. } => [(Hears::Solo { tracks: tracks.clone() }, None)].to_vec(),
             }
         }
     };
