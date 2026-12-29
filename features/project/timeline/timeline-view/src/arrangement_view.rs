@@ -1963,6 +1963,7 @@ pub fn ArrangementView(
                     Box::new(timeline_view_model::tools::Panel::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Bands::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Open::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Clips::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Pan::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Zoom::new(scene.clone())),
                 ],
@@ -3112,7 +3113,7 @@ pub fn ArrangementView(
                 // An armed track's input list, under its field: the tools'
                 // coordinates back to this box's (`lanes_at`, the other way).
                 {crate::arrangement_menu::show(menu,curve_menu,&project,&timeline.presence,
-                    if matches!(menu().map(|m|m.target),Some(timeline_view_model::tools::Target::Point(..)|timeline_view_model::tools::Target::Curve(..))){
+                    if matches!(menu().map(|m|m.target),Some(timeline_view_model::tools::Target::Point(..)|timeline_view_model::tools::Target::Curve(..)|timeline_view_model::tools::Target::Clip(..)|timeline_view_model::tools::Target::Lane(..))){
                         (row_w-scrolled.get().0 as f32,RULER_H+band_count*MARKER_BAND_H-scrolled.get().1 as f32)
                     }else
                     if matches!(menu().map(|m|m.target),Some(timeline_view_model::tools::Target::Track(_) | timeline_view_model::tools::Target::Control(..) | timeline_view_model::tools::Target::Automation(_))){

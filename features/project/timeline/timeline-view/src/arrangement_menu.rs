@@ -13,10 +13,11 @@ pub struct Menu {
 }
 
 /// A choice in the menu, as a row of the kit's own menu.
-const BUTTON: &str = "flex-shrink:0;border:0;border-radius:5px;text-align:left;padding:4px 10px;font:inherit;cursor:default;";
+pub(crate) const BUTTON: &str = "flex-shrink:0;border:0;border-radius:5px;text-align:left;padding:4px 10px;font:inherit;cursor:default;";
 /// Lit under the pointer, as the kit's menu is.
 const LIT: &str = ".fts-track-menu-item { background: transparent; color: inherit; }
-.fts-track-menu-item:hover { background: #2f6fea; color: #ffffff; }";
+.fts-track-menu-item:hover { background: #2f6fea; color: #ffffff; }
+.fts-track-menu-off { background: transparent; color: inherit; }";
 
 pub fn show(
     mut open: Signal<Option<Menu>>,
@@ -31,9 +32,12 @@ pub fn show(
     let selection = &presence.tracks;
     let target = menu.target;
     let manager = matches!(target, Target::Automation(_) | Target::Curve(..) | Target::Sends(_));
+    let clips = crate::clip_menu::of(target, song, presence);
     let height = if matches!(target, Target::Curve(..)) { 550. } else { 380. };
     let width = if matches!(target, Target::Automation(_)) {
         410.
+    } else if clips.is_some() {
+        264.
     } else if manager {
         324.
     } else {
@@ -42,6 +46,8 @@ pub fn show(
     let left = (origin.0 + menu.at.x as f32).clamp(0., (size.0 - width - 10.).max(0.));
     let needs = if manager || matches!(target, Target::Point(..)) {
         height + 10.
+    } else if let Some(clips) = &clips {
+        crate::clip_menu::height(clips)
     } else {
         174.
     };
@@ -52,6 +58,10 @@ pub fn show(
     };
     let button = BUTTON;
     let contents = match target {
+        Target::Clip(..) | Target::Lane(..) => {
+            let Some(clips) = clips else { return rsx! {} };
+            crate::clip_menu::show(clips, open, run)
+        }
         Target::Curve(envelope, seconds) => {
             let (buttons, sections) = curve.read().buttons(song, presence, envelope, seconds);
             let pool = timeline_view_model::automation_items::at(song, envelope, seconds).map(|i| i.pool.0);

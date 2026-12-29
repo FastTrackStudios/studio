@@ -13,6 +13,10 @@ pub enum Target {
     Point(automation::EnvelopeId, automation::PointId),
     Marker(MarkId),
     Region(MarkId),
+    /// A clip, and the time it was pressed at (on the grid).
+    Clip(item::ItemId, f64),
+    /// The empty lane of a track, at a time.
+    Lane(TrackId, f64),
 }
 
 #[derive(Clone, Copy)]

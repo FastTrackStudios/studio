@@ -39,6 +39,7 @@ use transport::{TransportAction, TransportError};
 pub mod automation_items;
 pub mod bindings;
 pub mod by_hand;
+pub mod clip_menu;
 pub mod commands;
 pub mod cover;
 pub mod drag;

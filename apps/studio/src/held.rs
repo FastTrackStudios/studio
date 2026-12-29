@@ -26,6 +26,10 @@ impl Held {
         self.from.is_some() && self.from.as_deref() == here
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
     /// The items, to be put in a song whose media is named from `here`.
     pub(crate) fn items_in(&self, here: Option<&Path>) -> Vec<Item> {
         let mut items = self.items.clone();

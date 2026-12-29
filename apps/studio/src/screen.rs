@@ -2780,6 +2780,12 @@ impl Screen {
     /// other is resolved against what's here now and its actions run (one
     /// step where they're the document's).
     pub fn run_command(&self, command: key_bindings::Command) {
+        self.run_command_at(command, None);
+    }
+
+    /// The same, from a menu opened on the lanes: `here` stands in for the
+    /// edit cursor, which stays where it is, and for the playhead.
+    pub fn run_command_at(&self, command: key_bindings::Command, here: Option<timeline_view_model::clip_menu::Here>) {
         self.hear(|| serde_json::json!({ "contract": "command", "command": command.name() }));
         let source = self.platform.studio.borrow().source.get();
         let _span = tracing::info_span!("action.run", action = command.name(), source = source.word()).entered();
@@ -2809,7 +2815,8 @@ impl Screen {
             .flatten();
             let studio = self.platform.studio.borrow();
             let project = studio.project();
-            let timeline = studio.timeline();
+            let placed = here.map(|here| here.placed(studio.timeline()));
+            let timeline = placed.as_ref().unwrap_or_else(|| studio.timeline());
             let shown = *self.transport.peek();
             let state = studio.transport().state();
             let (pasted, held_from) = if matches!(command, PasteItems | PasteInsert) {
@@ -2826,7 +2833,7 @@ impl Screen {
                 }),
                 project: &project,
                 timeline,
-                playing: shown.playing,
+                playing: shown.playing && here.is_none(),
                 looping: shown.looping,
                 metronome: state.metronome,
                 playhead: f64::from(*self.playhead.peek()),
@@ -4708,6 +4715,11 @@ impl Screen {
         line.set(Some(refused));
     }
 
+    /// Whether a paste has something to put down.
+    fn holds_items(&self) -> bool {
+        !self.held_items.borrow().0.is_empty()
+    }
+
     /// Every surface's mouse bindings now, your changes in them.
     pub fn mouse_rows(&self) -> Vec<key_bindings::MouseBinding> {
         crate::keys::mouse_rows(&self.mouse.0.borrow().1, &self.values.0.borrow().1, &self.midi_mouse.0.borrow().1)
@@ -5146,6 +5158,15 @@ pub fn App() -> Element {
     let mut prints = screen.print_path;
     let show = use_callback(move |id| prints.set(Some(id)));
     use_context_provider(|| timeline_view::PrintPath(show));
+    let (runs, bound, held) = (screen.clone(), screen.clone(), screen.clone());
+    let run = use_callback(move |(command, here)| runs.run_command_at(command, here));
+    let keys = use_callback(move |command: key_bindings::Command| {
+        let keymap = bound.keymap();
+        let keys = keymap.keys_for(command.name());
+        keys.first().map(|keys| action_list::key_words(keys))
+    });
+    let holds = use_callback(move |()| held.holds_items());
+    use_context_provider(|| timeline_view::MenuCommands { run, keys, holds });
     let mut picking = screen.picking;
     let open = use_callback(move |chosen| {
         picking.set(Some(crate::folder_pick::Pick {

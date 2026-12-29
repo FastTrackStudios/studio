@@ -40,6 +40,7 @@ pub struct PreviewMenu {
 pub mod arrangement_view;
 pub mod builder;
 mod canvas;
+mod clip_menu;
 mod cut_name;
 mod found;
 mod geometry;
@@ -212,6 +213,17 @@ mod tests;
 
 #[derive(Clone, Copy)]
 pub struct PrintPath(pub dioxus::prelude::Callback<track::TrackId>);
+
+/// The window's commands, for the arrangement's menus: run as their keys run
+/// them, or where the menu was asked for.
+#[derive(Clone, Copy)]
+pub struct MenuCommands {
+    pub run: dioxus::prelude::Callback<(key_bindings::Command, Option<timeline_view_model::clip_menu::Here>)>,
+    /// The keys a command is bound to, as a person says them.
+    pub keys: dioxus::prelude::Callback<key_bindings::Command, Option<String>>,
+    /// Whether something has been copied or cut.
+    pub holds: dioxus::prelude::Callback<(), bool>,
+}
 
 /// A local insertion waiting for the new track's first laid-out row.
 #[derive(Clone, Copy)]
