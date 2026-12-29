@@ -60,7 +60,7 @@ use session_text::TextError;
 use track::{TrackAction, TrackError, Tracks};
 
 use disk::{OnDisk, Stamps, stamp, write_over};
-pub use own_file::{refuse_in_another_songs_folder, song_file};
+pub use own_file::{copy_into, folder_for, refuse_in_another_songs_folder, song_file};
 pub use store::{Checkpoint, SNAPSHOT_EVERY, SavePoint, StoreError, hash_of};
 use store::{Store, Written};
 use sync::{SyncError, Update, Version};
@@ -425,8 +425,8 @@ pub enum SessionError {
     Refused { path: String, why: ProjectError },
     #[error("{path} is a song old Studio saved: import it into a new session folder (it is left as it is)")]
     OldStudio { path: String },
-    #[error("{path} is in another song's folder, and a folder opens as its own song: move it into a folder of its own")]
-    InAnotherSongsFolder { path: String },
+    #[error("{path} is in the folder of the song {song:?}, and a folder opens as its one song: open it as its own song, a copy in a folder of its own")]
+    InAnotherSongsFolder { path: String, song: String },
     #[error("`{name}` can't be a light show's name: give it a name that's a file name")]
     ShowName { name: String },
 }

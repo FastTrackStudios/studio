@@ -2563,6 +2563,7 @@ actions! {
         PruneCheckpoints "prune_checkpoints" Destroys,
         CheckSavedSession "check_saved_session" Reads,
         ImportOldSession "import_old_session" Changes,
+        OpenAsItsOwnSong "open_as_its_own_song" Changes,
         ChooseLightShow "choose_light_show" Changes,
     }
     ProjectFileRead("project_file_read", project_file::ProjectFileQuery, project_file::ProjectFileQuery) {

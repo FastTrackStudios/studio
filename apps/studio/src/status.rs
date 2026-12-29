@@ -17,6 +17,8 @@ pub(crate) struct Status {
     pub saving: Signal<bool>,
     pub save_error: Signal<Option<String>>,
     pub came_back: crate::came_back::Shown,
+    /// A song file asked about: it's in another song's folder.
+    pub another_song: Signal<Option<crate::another_song::Asked>>,
 }
 
 #[derive(Clone, Default, PartialEq, serde::Serialize)]
