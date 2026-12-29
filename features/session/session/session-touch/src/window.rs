@@ -573,9 +573,6 @@ fn an_eqs_bands_are_dots_on_its_curve() {
 
 #[test]
 fn only_a_press_on_the_arrangement_goes_to_a_place() {
-            now.1.iter().filter_map(seek).collect::<Vec<_>>()
-        })
-    };
     NOW.with_borrow_mut(|now| now.1.clear());
     let mut window = opened(Page::Arrange, false);
     window.by_finger(true);
@@ -631,7 +628,9 @@ fn the_bars_stay_round_every_page_and_everything_on_them_is_a_thumbs() {
         for page in PAGES {
             let mut window = at(page, size);
             keep(&mut window, &format!("frame-{page:?}-{}.png", size.0).to_lowercase());
-            for press in ["leave", "songs", "mode", "position", "line", "undo", "loop", "back", "play", "forward", "progress"] {
+            for press in [
+                "leave", "songs", "mode", "position", "line", "undo", "loop", "back", "play", "forward", "progress",
+            ] {
                 let (x, y, wide, high) = window.find(&format!("[data-touch={press}]")).expect(press);
                 let inside = x >= 0.0 && y >= 0.0 && x + wide <= size.0 as f32 + 0.5 && y + high <= size.1 as f32 + 0.5;
                 assert!(inside, "{page:?} at {size:?}: {press} {x} {y} {wide} {high}");
@@ -647,7 +646,12 @@ fn the_bars_stay_round_every_page_and_everything_on_them_is_a_thumbs() {
 #[test]
 fn the_foot_goes_to_its_pages_and_the_mode_decides_which() {
     let mut window = opened(Page::Play, false);
-    for (name, page) in [("TCP", Page::Tracks), ("Arrange", Page::Arrange), ("Mix", Page::Mix), ("FX", Page::Fx)] {
+    for (name, page) in [
+        ("TCP", Page::Tracks),
+        ("Arrange", Page::Arrange),
+        ("Mix", Page::Mix),
+        ("FX", Page::Fx),
+    ] {
         tap(&mut window, &format!("[data-touch-tab={name}]"), 0.0);
         assert!(shown(&window, page), "{name}");
     }
@@ -792,7 +796,10 @@ fn the_strips_scroll_sideways_and_the_master_stays() {
     let columns = |window: &Headless, name: &str| window.find(&format!("[data-touch-strip={name}]")).map(|at| at.0);
     assert!(columns(&window, "Kick").is_none());
     tap(&mut window, "[data-touch-into]", 0.0);
-    let (group, kick) = (columns(&window, "Drums").expect("the group"), columns(&window, "Kick").expect("its first"));
+    let (group, kick) = (
+        columns(&window, "Drums").expect("the group"),
+        columns(&window, "Kick").expect("its first"),
+    );
     assert!(kick > group && kick - group < 90.0, "{group} {kick}");
     keep(&mut window, "mix-open-402.png");
     NOW.with_borrow_mut(|now| now.1.clear());
