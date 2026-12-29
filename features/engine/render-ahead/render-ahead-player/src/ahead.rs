@@ -246,7 +246,7 @@ impl Worker {
                 filled = false;
                 edition = self.control.edition.load(Ordering::Relaxed);
                 print = Some(self.ahead.print());
-                jumps = self.control.jumps.load(Ordering::Acquire);
+                jumps = self.control.restart_jumps.load(Ordering::Relaxed);
                 self.control.jumps_taken.store(jumps, Ordering::Release);
                 jump = None;
                 hidden_until = 0;

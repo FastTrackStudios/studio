@@ -151,6 +151,7 @@ pub(crate) fn EngineChip() -> Element {
         if open() {
             EngineList { shown, open }
         }
+        super::account::Came { shown }
     }
 }
 
@@ -160,9 +161,11 @@ fn EngineList(shown: Signal<Option<Shown>>, open: Signal<bool>) -> Element {
     let mut open = open;
     let screen: Screen = use_context();
     let settings = crate::screen::use_open_settings_on(&screen);
+    super::account::use_looking();
     let Some(now) = shown() else { return rsx! {} };
+    let signs_in = now.home.account.as_ref().is_some_and(|account| !account.signed_in);
     let away = now.there.as_ref().is_some_and(|there| there.inside);
-    let offers: Vec<_> = now.home.known.into_iter().filter(|machine| machine.offers).collect();
+    let offers: Vec<_> = now.home.known.iter().filter(|machine| machine.offers).cloned().collect();
     let (dim, rule) = (chrome.text_dim.css(), chrome.border.css());
     rsx! {
         div {
@@ -178,7 +181,7 @@ fn EngineList(shown: Signal<Option<Shown>>, open: Signal<bool>) -> Element {
             for machine in offers {
                 {
                     let there = now.there.clone().filter(|there| there.key == machine.key);
-                    let says = there.as_ref().map(line).unwrap_or_default();
+                    let says = there.as_ref().map_or_else(|| super::account::there(&now, &machine).to_owned(), line);
                     let key = machine.key.clone();
                     rsx! {
                         Computer {
@@ -199,7 +202,7 @@ fn EngineList(shown: Signal<Option<Shown>>, open: Signal<bool>) -> Element {
                     open.set(false);
                     settings.call(Some(crate::settings::Section::Devices));
                 },
-                "Pair another computer…"
+                if signs_in { "Sign in to find your computers…" } else { "Your computers…" }
             }
         }
     }
