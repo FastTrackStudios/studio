@@ -124,32 +124,32 @@ pub fn audio_notes(running: bool, device: &str, health: &Health) -> (&'static st
 pub fn keys_line(plays: bool, keyboards: Option<&KeyboardsHeard>) -> Option<Note> {
     let keys = keyboards.filter(|_| plays)?;
     if let Some(playing) = &keys.playing {
-        if keys.heard.contains(playing) {
+        if keys.heard().contains(&playing.as_str()) {
             return Some(note("KEYS", playing, false));
         }
         if keys.gone.contains(playing) {
             return Some(note("KEYS", format!("{playing} pulled out"), true));
         }
     }
-    Some(match (keys.heard.as_slice(), keys.gone.last()) {
+    Some(match (keys.heard().as_slice(), keys.gone.last()) {
         ([], Some(gone)) => note("KEYS", format!("{gone} pulled out"), true),
         ([], None) if !keys.wanted.is_empty() => note("KEYS", format!("{} not found", keys.wanted), true),
         ([], None) => note("KEYS", "No keyboard", true),
-        ([one], _) => note("KEYS", one, false),
+        ([one], _) => note("KEYS", *one, false),
         (many, _) => note("KEYS", format!("{} MIDI inputs", many.len()), false),
     })
 }
 
 /// The MIDI light's tone and what its press says: the foot controller's
-/// ([`foot_notes`]), then every keyboard heard and every one pulled out.
+/// ([`foot_notes`]), then every keyboard pulled out, or that there's none;
+/// those there are are in the panel's own rows.
 #[must_use]
 pub fn midi_notes(expected: bool, port: Option<&str>, plays: bool, keyboards: Option<&KeyboardsHeard>) -> (&'static str, Vec<Note>) {
     let (foot, mut notes) = foot_notes(expected, port);
     let line = keys_line(plays, keyboards);
     if let Some(keys) = keyboards {
-        notes.extend(keys.heard.iter().map(|name| note("KEYS", name, false)));
         notes.extend(keys.gone.iter().map(|name| note("KEYS", format!("{name} was pulled out"), plays)));
-        if keys.heard.is_empty() && keys.gone.is_empty() {
+        if keys.heard().is_empty() && keys.gone.is_empty() {
             notes.push(line.clone().unwrap_or_else(|| note("KEYS", "No keyboard", false)));
         }
     }
@@ -207,9 +207,21 @@ fn panel() -> String {
     )
 }
 
-/// Open a status panel of `notes` (and the follow choices, for Engine
-/// Status) under the icon pressed at `e`, its right edge at the icon's.
-fn open_panel(host: Option<PopupHost>, e: &MouseEvent, title: &'static str, notes: Vec<Note>, follow: Option<EngineStatus>) {
+/// What a status panel lets a person choose, under its notes.
+#[derive(Clone, PartialEq)]
+enum Choices {
+    /// What to follow (Engine Status).
+    Follow(EngineStatus),
+    /// Which MIDI inputs the rig is played from.
+    PlayFrom {
+        health: Signal<Health>,
+        on_pick: EventHandler<(String, bool)>,
+    },
+}
+
+/// Open a status panel of `notes` and `choices` under the icon pressed at
+/// `e`, its right edge at the icon's.
+fn open_panel(host: Option<PopupHost>, e: &MouseEvent, title: &'static str, notes: Vec<Note>, choices: Option<Choices>) {
     let Some(host) = host else { return };
     let (c, el) = (e.client_coordinates(), e.element_coordinates());
     let (right, bottom) = (c.x - el.x + 44.0, c.y - el.y + 48.0);
@@ -218,18 +230,17 @@ fn open_panel(host: Option<PopupHost>, e: &MouseEvent, title: &'static str, note
         bottom,
         MENU_W,
         move || {
-            rsx! { StatusPanel { title, notes: notes.clone(), follow: follow.clone() } }
+            rsx! { StatusPanel { title, notes: notes.clone(), choices: choices.clone() } }
         },
         || {},
     );
 }
 
 #[component]
-fn StatusPanel(title: &'static str, notes: Vec<Note>, follow: Option<EngineStatus>) -> Element {
-    let host = PopupHost::try_use();
+fn StatusPanel(title: &'static str, notes: Vec<Note>, choices: Option<Choices>) -> Element {
     rsx! {
         div { "data-signal-status-panel": "{title}", style: "{panel()}",
-            div { style: "padding: 10px 14px 4px; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: {INK_3};", "{title}" }
+            Heading { words: title }
             for (i, n) in notes.iter().enumerate() {
                 div { key: "{i}", "data-signal-status-note": "{n.label}", style: "display: flex; flex-direction: column; gap: 2px; padding: 8px 14px;",
                     if !n.label.is_empty() {
@@ -238,37 +249,84 @@ fn StatusPanel(title: &'static str, notes: Vec<Note>, follow: Option<EngineStatu
                     span { style: "font-size: 15px; font-weight: 560; line-height: 1.35; color: {pick(n.warn, WARN, INK)};", "{n.words}" }
                 }
             }
-            if let Some(status) = follow {
-                div { style: "height: 1px; margin: 4px 6px; background: {RULE};" }
-                div { style: "padding: 10px 14px 4px; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: {INK_3};", "Follow" }
-                for source in status.sources.iter().cloned() {
-                    {
-                        let own = source == OWN;
-                        let on = if own { status.source.is_none() } else { status.source.as_deref() == Some(source.as_str()) };
-                        let pick_it = status.on_follow;
-                        let chosen = (!own).then(|| source.clone());
-                        rsx! {
-                            button {
-                                key: "{source}",
-                                "data-signal-follow": "{source}",
-                                style: "display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 14px; border: none; border-radius: {R}; text-align: left; font-size: 16px; font-weight: 560; font-family: {FONT}; cursor: pointer; background: {CLEAR}; color: {INK};",
-                                onclick: move |_| {
-                                    if let Some(pick_it) = pick_it {
-                                        pick_it.call(chosen.clone());
-                                    }
-                                    if let Some(host) = host {
-                                        spawn(async move { host.close() });
-                                    }
-                                },
-                                span { style: "width: 14px; display: flex; justify-content: center;",
-                                    if on { span { style: "width: 8px; height: 8px; border-radius: 999px; background: {FOCUS_FG};" } }
-                                }
-                                span { style: "flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;", "{source}" }
-                            }
-                        }
-                    }
-                }
+            match choices {
+                Some(Choices::Follow(status)) => rsx! { FollowRows { status } },
+                Some(Choices::PlayFrom { health, on_pick }) => rsx! { PlayFromRows { health, on_pick } },
+                None => rsx! {},
             }
+        }
+    }
+}
+
+#[component]
+fn Heading(words: &'static str) -> Element {
+    rsx! {
+        div { style: "padding: 10px 14px 4px; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: {INK_3};", "{words}" }
+    }
+}
+
+/// What to follow, one of its sources; a press chooses and closes.
+#[component]
+fn FollowRows(status: EngineStatus) -> Element {
+    let host = PopupHost::try_use();
+    let on_follow = status.on_follow;
+    rsx! {
+        div { style: "height: 1px; margin: 4px 6px; background: {RULE};" }
+        Heading { words: "Follow" }
+        for source in status.sources.iter().cloned() {
+            ChoiceRow {
+                key: "{source}",
+                kind: "follow",
+                on: if source == OWN { status.source.is_none() } else { status.source.as_ref() == Some(&source) },
+                name: source,
+                on_press: move |source: String| {
+                    if let Some(on_follow) = on_follow {
+                        on_follow.call((source != OWN).then_some(source));
+                    }
+                    if let Some(host) = host {
+                        spawn(async move { host.close() });
+                    }
+                },
+            }
+        }
+    }
+}
+
+/// Every MIDI input and whether the rig is played from it; a press switches
+/// one and the panel stays, for the next.
+#[component]
+fn PlayFromRows(health: Signal<Health>, on_pick: EventHandler<(String, bool)>) -> Element {
+    let ports = health.read().keyboards.as_ref().map(|keys| keys.ports.clone()).unwrap_or_default();
+    if ports.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        div { style: "height: 1px; margin: 4px 6px; background: {RULE};" }
+        Heading { words: "Play from" }
+        // Seven rows and a half: the half says there are more.
+        div { style: "max-height: 360px; overflow-y: auto;",
+            for (i, (name, on)) in ports.into_iter().enumerate() {
+                ChoiceRow { key: "{i}", kind: "play-from", name, on, on_press: move |name| on_pick.call((name, !on)) }
+            }
+        }
+    }
+}
+
+/// One choice of a panel, a dot before those that are on.
+#[component]
+fn ChoiceRow(kind: &'static str, name: String, on: bool, on_press: EventHandler<String>) -> Element {
+    let pressed = name.clone();
+    rsx! {
+        button {
+            "data-signal-follow": (kind == "follow").then(|| name.clone()),
+            "data-signal-play-from": (kind == "play-from").then(|| name.clone()),
+            "aria-pressed": "{on}",
+            style: "display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 14px; border: none; border-radius: {R}; text-align: left; font-size: 16px; font-weight: 560; font-family: {FONT}; cursor: pointer; background: {CLEAR}; color: {INK};",
+            onclick: move |_| on_press.call(pressed.clone()),
+            span { style: "width: 14px; display: flex; justify-content: center;",
+                if on { span { style: "width: 8px; height: 8px; border-radius: 999px; background: {FOCUS_FG};" } }
+            }
+            span { style: "flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;", "{name}" }
         }
     }
 }
@@ -310,15 +368,21 @@ pub fn MidiLight() -> Element {
     let host = PopupHost::try_use();
     let expected = rig.live.footswitch.is_some();
     let port = rig.live.footswitch.as_ref().and_then(|footswitch| footswitch.connected());
+    let health = rig.health;
     let (tone, notes) = midi_notes(
         expected,
         port.as_deref(),
         rig.profile.read().plays_keys(),
         rig.health.read().keyboards.as_ref(),
     );
+    let on_pick = use_callback(move |(port, on): (String, bool)| {
+        if let Err(why) = rig.live.rig.play_from(&port, on) {
+            rig.say(why.to_string());
+        }
+    });
     rsx! {
         span { "data-signal-icon": "midi", "data-signal-icon-state": "{tone_word(tone)}", style: "align-self: stretch; display: flex;",
-            Indicator { kind: "midi", tone, onclick: move |e: MouseEvent| open_panel(host, &e, "MIDI", notes.clone(), None) }
+            Indicator { kind: "midi", tone, onclick: move |e: MouseEvent| open_panel(host, &e, "MIDI", notes.clone(), Some(Choices::PlayFrom { health, on_pick })) }
         }
     }
 }
@@ -357,7 +421,7 @@ pub fn EngineStatusIcon(status: EngineStatus) -> Element {
             "data-signal-icon": "engine",
             "data-signal-icon-state": if status.lost { "lost" } else if status.source.is_some() { "following" } else { "own" },
             style: "align-self: stretch; min-width: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border: none; background: transparent; cursor: pointer;",
-            onclick: move |e| open_panel(host, &e, "Engine status", status_notes(&status), Some(status.clone())),
+            onclick: move |e| open_panel(host, &e, "Engine status", status_notes(&status), Some(Choices::Follow(status.clone()))),
             svg { key: "{ink}", width: "17", height: "17", view_box: "0 0 16 16",
                 circle { cx: "8", cy: "8", r: "6.2", fill: "none", stroke: ink, stroke_width: "1.4" }
                 path { d: "M5 9.5 7 7.5l1.6 1.6L11.5 6", fill: "none", stroke: ink, stroke_width: "1.4", stroke_linecap: "round", stroke_linejoin: "round" }
@@ -428,7 +492,7 @@ mod tests {
     fn keys(heard: &[&str], gone: &[&str], wanted: &str) -> KeyboardsHeard {
         let named = |names: &[&str]| names.iter().map(|&name| name.to_owned()).collect();
         KeyboardsHeard {
-            heard: named(heard),
+            ports: heard.iter().map(|&name| (name.to_owned(), true)).collect(),
             gone: named(gone),
             wanted: wanted.into(),
             playing: None,
@@ -458,10 +522,9 @@ mod tests {
     }
 
     #[test]
-    fn the_midi_light_is_amber_without_a_keyboard_and_names_every_one() {
+    fn the_midi_light_is_amber_without_a_keyboard_and_names_one_pulled_out() {
         let (tone, notes) = midi_notes(false, None, true, Some(&keys(&["Little"], &["Stage 88"], "")));
         assert_eq!(tone, LIVE, "still played from the other");
-        assert!(notes.iter().any(|n| n.words == "Little" && !n.warn));
         assert!(notes.iter().any(|n| n.words.contains("Stage 88") && n.warn));
         assert_eq!(midi_notes(false, None, true, Some(&keys(&[], &[], ""))).0, WARN);
         assert_eq!(

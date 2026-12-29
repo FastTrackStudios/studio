@@ -11,7 +11,7 @@ use std::{
 use parameters::{Parameter, Unit};
 use signal::{Chain, ChainAction, Notes};
 use signal_performance::{
-    DeviceHealth, FootController, LiveRig, PresetError, Profile, ProfileDocument, RigError, RigFiles,
+    DeviceHealth, FootController, KeyboardsHeard, LiveRig, PresetError, Profile, ProfileDocument, RigError, RigFiles,
     presets::{BlockPreset, ModulePreset},
 };
 
@@ -39,6 +39,8 @@ pub struct Told {
     /// What the instrument "played", for the tuner.
     pub heard: Vec<f32>,
     pub peak: f32,
+    /// The MIDI inputs it could be played from, and which it is.
+    pub inputs: Vec<(String, bool)>,
 }
 
 /// A rig in memory.
@@ -76,6 +78,14 @@ impl FakeRig {
         }
     }
 
+    /// The same rig on a computer with these MIDI inputs, played from those
+    /// that are on.
+    #[must_use]
+    pub fn with_inputs(self, inputs: &[(&str, bool)]) -> FakeRig {
+        lock(&self.told).inputs = inputs.iter().map(|&(name, on)| (name.to_owned(), on)).collect();
+        self
+    }
+
     /// What it has been told so far.
     #[must_use]
     pub fn told(&self) -> Told {
@@ -91,6 +101,21 @@ impl FakeRig {
 }
 
 impl LiveRig for FakeRig {
+    fn keyboards(&self) -> Option<KeyboardsHeard> {
+        let ports = lock(&self.told).inputs.clone();
+        (!ports.is_empty()).then(|| KeyboardsHeard {
+            ports,
+            ..KeyboardsHeard::default()
+        })
+    }
+
+    fn play_from(&self, port: &str, on: bool) -> Result<(), RigError> {
+        let mut told = lock(&self.told);
+        let input = told.inputs.iter_mut().find(|(name, _)| name == port);
+        input.ok_or_else(|| RigError::NoInput { port: port.to_owned() })?.1 = on;
+        Ok(())
+    }
+
     fn patches(&self) -> Vec<String> {
         lock(&self.told).patches.iter().map(|(id, _)| id.clone()).collect()
     }

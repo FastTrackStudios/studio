@@ -113,6 +113,11 @@ pub enum RigError {
     /// or the patch's chain did.
     #[error("the session refused it: {why}")]
     Refused { why: String },
+    #[error("the rig isn't played from MIDI input {port}")]
+    NoInput { port: String },
+    /// It's so until the rig closes.
+    #[error("the choice wasn't saved: {why}")]
+    NotSaved { why: String },
 }
 
 impl From<PatchesError> for RigError {
@@ -157,14 +162,22 @@ pub struct DeviceHealth {
 /// The MIDI keyboards a rig is played from.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeyboardsHeard {
-    /// The ports heard now, by name.
-    pub heard: Vec<String>,
+    /// Every MIDI input there is, by name, and whether it's played from.
+    pub ports: Vec<(String, bool)>,
     /// The one a key was last struck on, pulled out since or not.
     pub playing: Option<String>,
     /// Those pulled out while they were heard, until they're back.
     pub gone: Vec<String>,
     /// Part of the name of the port asked for; empty: every keyboard.
     pub wanted: String,
+}
+
+impl KeyboardsHeard {
+    /// The ports it's played from now, by name.
+    #[must_use]
+    pub fn heard(&self) -> Vec<&str> {
+        self.ports.iter().filter(|(_, on)| *on).map(|(name, _)| name.as_str()).collect()
+    }
 }
 
 /// The rig playing: what the screen, the switches and the macros reach.
@@ -244,6 +257,17 @@ pub trait LiveRig: Send + Sync {
     /// whose keys come another way (a session's track).
     fn keyboards(&self) -> Option<KeyboardsHeard> {
         None
+    }
+    /// Play it from the MIDI input `port` from now on, or not, whatever its
+    /// name says of it; kept with the setup.
+    ///
+    /// # Errors
+    ///
+    /// Its keys come another way, or the choice wasn't saved (it's heeded
+    /// until the rig closes).
+    fn play_from(&self, port: &str, on: bool) -> Result<(), RigError> {
+        let _ = on;
+        Err(RigError::NoInput { port: port.into() })
     }
     /// The rate the rig plays at, Hz.
     fn rate(&self) -> u32;
@@ -479,6 +503,9 @@ impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
     }
     fn keyboards(&self) -> Option<KeyboardsHeard> {
         (**self).keyboards()
+    }
+    fn play_from(&self, port: &str, on: bool) -> Result<(), RigError> {
+        (**self).play_from(port, on)
     }
     fn rate(&self) -> u32 {
         (**self).rate()

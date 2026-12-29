@@ -66,17 +66,17 @@ pub fn setlist_store(songs: &Path, setlists: &Path) -> Box<dyn setlist::SetlistS
 /// Rigs made on this machine's sound card, one card for all of them,
 /// through the interface the setup in Signal's home `home` chooses.
 pub fn sound_card_rig(home: &Path) -> MakeRig {
-    rigs_on(Arc::default(), home)
+    rigs_on(Arc::new(card_in(home)), home)
 }
 
 /// [`sound_card_rig`], and the same card for a song beside the rigs: each
 /// time it opens, `feed` is given the ring its song is put in.
 pub fn sound_card_rig_and_song(home: &Path, feed: impl Fn(Filler) + Send + Sync + 'static) -> (MakeRig, HoldCard) {
-    let card = Arc::new(SharedCard::feeding(feed));
+    let card = Arc::new(card_in(home).feeding(feed));
     let hold = {
         let (card, home) = (card.clone(), home.to_owned());
         Arc::new(move || {
-            card.feet_on(feet_in(&home));
+            card.played_from(keys_in(&home));
             card.hold(&interface_in(&home))
         })
     };
@@ -86,17 +86,30 @@ pub fn sound_card_rig_and_song(home: &Path, feed: impl Fn(Filler) + Send + Sync 
 fn rigs_on(card: Arc<SharedCard>, home: &Path) -> MakeRig {
     let home = home.to_owned();
     Arc::new(move |profile: &signal_performance::Profile| {
-        card.feet_on(feet_in(&home));
+        card.played_from(keys_in(&home));
         card.rig(profile, &interface_in(&home))
     })
 }
 
-/// The ports foot controllers are on, by the cue sheet and the setup in
+/// The sound card, its MIDI inputs switched by hand kept in the setup in
 /// Signal's home `home`.
-fn feet_in(home: &Path) -> Vec<String> {
+fn card_in(home: &Path) -> SharedCard {
+    let setup = signal_performance_store::setup_path_in(home);
+    SharedCard::keeping(Arc::new(move |port, on| {
+        signal_performance_store::play_from(&setup, port, on).map_err(|why| why.to_string())
+    }))
+}
+
+/// What the rigs are played from, by the cue sheet and the setup in
+/// Signal's home `home`: not the ports foot controllers are on.
+fn keys_in(home: &Path) -> keyboards::Choice {
     let setup = signal_performance_store::open_setup(&signal_performance_store::setup_path_in(home));
     let foot = setup.controller.map(|controller| controller.port);
-    foot.into_iter().chain([host::read_sheet(home).pedal]).collect()
+    keyboards::Choice {
+        keyboard: String::new(),
+        feet: foot.into_iter().chain([host::read_sheet(home).pedal]).collect(),
+        by_hand: setup.ports,
+    }
 }
 
 /// The interface the setup in Signal's home `home` chooses.

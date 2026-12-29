@@ -49,9 +49,13 @@ pub struct SharedCard {
     open: Mutex<Weak<OpenCard>>,
     /// Given the ring a song is put in, each time the card opens.
     feed: Option<Box<dyn Fn(Filler) + Send + Sync>>,
-    /// Part of each port's name a foot controller is on: no keyboard.
-    feet: Mutex<Vec<String>>,
+    /// What the rigs are played from, but the keyboard each setup names.
+    keys: Mutex<PlayedFrom>,
+    keep: Option<KeepPort>,
 }
+
+/// Keeps a MIDI input switched by hand, or says why it couldn't.
+pub type KeepPort = Arc<dyn Fn(&str, bool) -> Result<(), String> + Send + Sync>;
 
 /// The card kept open, whether or not a rig is on it, until this is dropped.
 pub struct Held {
@@ -84,19 +88,26 @@ impl Held {
 pub type HoldCard = Arc<dyn Fn() -> Result<Held, RigError> + Send + Sync>;
 
 impl SharedCard {
-    /// A card that a song plays on beside the rigs.
-    pub fn feeding(feed: impl Fn(Filler) + Send + Sync + 'static) -> SharedCard {
+    /// A card whose MIDI inputs, switched by hand, `keep` keeps.
+    pub fn keeping(keep: KeepPort) -> SharedCard {
         SharedCard {
-            open: Mutex::default(),
-            feed: Some(Box::new(feed)),
-            feet: Mutex::default(),
+            keep: Some(keep),
+            ..SharedCard::default()
         }
     }
 
-    /// The ports whose names hold one of `ports` are foot controllers':
-    /// they aren't played from.
-    pub fn feet_on(&self, ports: Vec<String>) {
-        *self.feet.lock().unwrap_or_else(PoisonError::into_inner) = ports;
+    /// The same, that a song plays on beside the rigs.
+    pub fn feeding(self, feed: impl Fn(Filler) + Send + Sync + 'static) -> SharedCard {
+        SharedCard {
+            feed: Some(Box::new(feed)),
+            ..self
+        }
+    }
+
+    /// The rigs are played from what `keys` takes, or from the keyboard
+    /// their setup names.
+    pub fn played_from(&self, keys: PlayedFrom) {
+        *self.keys.lock().unwrap_or_else(PoisonError::into_inner) = keys;
     }
 
     /// The card open for as long as it's held: the one the rigs are on,
@@ -158,7 +169,7 @@ impl SharedCard {
     fn card(&self, setup: &RigSetup) -> Result<Arc<OpenCard>, RigError> {
         let played = PlayedFrom {
             keyboard: setup.keyboard.clone(),
-            feet: self.feet.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            ..self.keys.lock().unwrap_or_else(PoisonError::into_inner).clone()
         };
         // Held while it opens: two rigs made at once share one card.
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
@@ -171,7 +182,7 @@ impl SharedCard {
             }
             card.close();
         }
-        let (card, song) = OpenCard::open(setup, played)?;
+        let (card, song) = OpenCard::open(setup, played, self.keep.clone())?;
         let card = Arc::new(card);
         if let Some(feed) = &self.feed {
             feed(song);
@@ -260,12 +271,13 @@ struct OpenCard {
     setup: RigSetup,
     /// What the rigs are played from; none where MIDI doesn't open.
     keyboards: Option<Keyboards>,
+    keep: Option<KeepPort>,
 }
 
 impl OpenCard {
-    /// Open on `setup`'s interface, played from `keys`, and the end a song
-    /// is put in at.
-    fn open(setup: &RigSetup, keys: PlayedFrom) -> Result<(OpenCard, Filler), RigError> {
+    /// Open on `setup`'s interface, played from `keys` and those switched
+    /// since (`keep` keeps them), and the end a song is put in at.
+    fn open(setup: &RigSetup, keys: PlayedFrom, keep: Option<KeepPort>) -> Result<(OpenCard, Filler), RigError> {
         let not_started = |why: String| RigError::NotStarted { why };
         let (rate, block) = rate_and_block(setup);
         let outputs = Outputs::of(setup);
@@ -323,6 +335,7 @@ impl OpenCard {
             closed: AtomicBool::new(false),
             setup: setup.clone(),
             keyboards,
+            keep,
         };
         Ok((open, song))
     }
@@ -472,6 +485,12 @@ impl LiveRig for CardRig {
     fn keyboards(&self) -> Option<KeyboardsHeard> {
         Some(self.card.keyboards.as_ref().map(Keyboards::heard).unwrap_or_default())
     }
+    fn play_from(&self, port: &str, on: bool) -> Result<(), RigError> {
+        let no_input = || RigError::NoInput { port: port.to_owned() };
+        self.card.keyboards.as_ref().ok_or_else(no_input)?.play_from(port, on);
+        let keep = self.card.keep.as_ref().map_or(Ok(()), |keep| keep(port, on));
+        keep.map_err(|why| RigError::NotSaved { why })
+    }
     fn rate(&self) -> u32 {
         rate_and_block(&self.card.setup).0
     }
@@ -523,6 +542,7 @@ mod tests {
             name: String::new(),
             setup: RigSetup::default(),
             keyboards: None,
+            keep: None,
         };
         (Arc::new(card), player)
     }
@@ -546,6 +566,13 @@ mod tests {
     }
 
     signal_performance_conformance::suite!(rig, unplugged);
+
+    /// No MIDI here: said, not lost.
+    #[test]
+    fn an_input_switched_on_a_rig_with_no_midi_is_refused() {
+        let refused = unplugged(&gain()).play_from("Stage 88", true);
+        assert_eq!(refused, Err(RigError::NoInput { port: "Stage 88".into() }));
+    }
 
     #[test]
     fn two_rigs_share_the_card_and_only_the_one_let_sound_is_heard() {

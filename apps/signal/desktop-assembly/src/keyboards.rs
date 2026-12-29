@@ -4,6 +4,7 @@
 //! lets go of its keys; one put back is heard again. Other apps go on
 //! hearing it: ALSA and CoreMIDI share a port.
 
+use std::collections::BTreeMap;
 use std::sync::{
     Arc, Mutex, PoisonError,
     atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
@@ -12,7 +13,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use midi::MidiEvent;
-use midi_device::{Direction, MidiDevice as _, MidiDeviceAction, MidiDeviceError, PortInfo};
+use midi_device::{Direction, MidiDevice as _, MidiDeviceAction, MidiDeviceError, MidiState, PortInfo};
 use midi_ports::{Clock, InputReader, MidiPorts};
 use processor::Events;
 use signal_performance::KeyboardsHeard;
@@ -24,35 +25,78 @@ const LOOK_EVERY: Duration = Duration::from_millis(500);
 /// No input: nothing was played since the last look.
 const NONE: usize = usize::MAX;
 
-/// Words in the names of ports that aren't keys: a control surface's, and
-/// the one beside a keyboard's own that its pads and knobs steer a DAW on.
-/// Their buttons and faders send notes and bends too.
-const STEERING: [&str; 6] = ["x-touch", "mackie", "mcu", "hui", "daw", "control"];
+/// When an input whose name has a word of [`NOT_KEYS`] is left out.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LeftOut {
+    Always,
+    /// Only while its device has another input, the one for its keys.
+    BesideKeys,
+}
+
+/// Inputs that aren't keys, by the words in their names: the system's echo,
+/// control surfaces, and the port beside a keyboard's own that its pads and
+/// knobs steer a DAW on. Their buttons and faders send notes and bends too.
+const NOT_KEYS: [(&str, LeftOut); 9] = [
+    ("midi through", LeftOut::Always),
+    ("x touch", LeftOut::Always),
+    ("mackie", LeftOut::Always),
+    ("mcu", LeftOut::Always),
+    ("faderport", LeftOut::Always),
+    ("hui", LeftOut::BesideKeys),
+    ("daw", LeftOut::BesideKeys),
+    ("control", LeftOut::BesideKeys),
+    ("incontrol", LeftOut::BesideKeys),
+];
+
+/// Whether the input called `name`, one of `inputs`, isn't keys.
+fn is_no_keyboard(name: &str, inputs: &[&str]) -> bool {
+    let words = |name: &str| -> Vec<String> {
+        let words = name.split(|letter: char| !letter.is_alphanumeric()).filter(|word| !word.is_empty());
+        words.map(str::to_lowercase).collect()
+    };
+    let name = words(name);
+    NOT_KEYS.iter().any(|(entry, left_out)| {
+        let entry = words(entry);
+        let Some(at) = name.windows(entry.len()).position(|words| words == entry) else {
+            return false;
+        };
+        // Named as this one is up to the word, and then otherwise.
+        let is_beside = |other: &&str| {
+            let other = words(other);
+            at > 0 && other.starts_with(&name[..at]) && !other[at..].starts_with(&entry)
+        };
+        *left_out == LeftOut::Always || inputs.iter().any(is_beside)
+    })
+}
 
 /// Which MIDI inputs the rigs are played from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Choice {
     /// Part of the port's name, any case. Empty: every device plugged in
-    /// but the foot controllers and what steers a DAW.
+    /// but the foot controllers and [`NOT_KEYS`].
     pub keyboard: String,
     /// Part of the name of each port a foot controller is on.
     pub feet: Vec<String>,
+    /// The inputs switched by hand, by name: these whatever the rest says.
+    pub by_hand: BTreeMap<String, bool>,
 }
 
 impl Choice {
-    /// Whether `port` is played from. Another app's port and the system's
-    /// own echo are only when they're asked for by name.
-    fn takes(&self, port: &PortInfo) -> bool {
+    /// Whether `port`, one of the inputs called `inputs`, is played from.
+    /// Another app's port is only when it's asked for.
+    fn takes(&self, port: &PortInfo, inputs: &[&str]) -> bool {
+        if port.direction != Direction::Input || port.is_virtual_keyboard() {
+            return false;
+        }
+        if let Some(on) = self.by_hand.get(&port.name) {
+            return *on;
+        }
         let name = port.name.to_lowercase();
         let named = |wanted: &str| !wanted.trim().is_empty() && name.contains(&wanted.trim().to_lowercase());
-        let chosen = if self.keyboard.trim().is_empty() {
-            let mut words = name.split(|letter: char| !letter.is_alphanumeric() && letter != '-');
-            let steers = words.any(|word| STEERING.contains(&word));
-            !steers && !self.feet.iter().any(|foot| named(foot)) && !port.virtual_port && !name.contains("midi through")
-        } else {
-            named(&self.keyboard)
-        };
-        port.direction == Direction::Input && !port.is_virtual_keyboard() && chosen
+        if !self.keyboard.trim().is_empty() {
+            return named(&self.keyboard);
+        }
+        !port.virtual_port && !self.feet.iter().any(|foot| named(foot)) && !is_no_keyboard(&port.name, inputs)
     }
 }
 
@@ -125,7 +169,18 @@ impl Keyboards {
 
     /// Played from what `choice` takes from now on.
     pub fn choose(&self, choice: Choice) {
-        *self.choice.lock().unwrap_or_else(PoisonError::into_inner) = choice;
+        self.change(|now| *now = choice);
+    }
+
+    /// Played from the input `port`, or not, from now on.
+    pub fn play_from(&self, port: &str, on: bool) {
+        self.change(|now| {
+            now.by_hand.insert(port.to_owned(), on);
+        });
+    }
+
+    fn change(&self, change: impl FnOnce(&mut Choice)) {
+        change(&mut self.choice.lock().unwrap_or_else(PoisonError::into_inner));
         if let Some(thread) = &self.thread {
             thread.thread().unpark();
         }
@@ -173,9 +228,10 @@ fn look(ports: &MidiPorts, choice: &Choice, before: &KeyboardsHeard) -> Keyboard
         tracing::debug!(%why, "signal: a MIDI port didn't open");
     }
     let listed = ports.listed();
-    for port in listed.ports.iter().filter(|port| port.direction == Direction::Input) {
-        let enabled = choice.takes(port);
-        if port.is_virtual_keyboard() || listed.input(&port.id).enabled == enabled {
+    let names: Vec<&str> = inputs_of(&listed).map(|port| port.name.as_str()).collect();
+    for port in inputs_of(&listed) {
+        let enabled = choice.takes(port, &names);
+        if listed.input(&port.id).enabled == enabled {
             continue;
         }
         let change = MidiDeviceAction::EnableInput {
@@ -188,24 +244,29 @@ fn look(ports: &MidiPorts, choice: &Choice, before: &KeyboardsHeard) -> Keyboard
         }
     }
     let listed = ports.listed();
-    let inputs = || listed.ports.iter().filter(|port| port.direction == Direction::Input);
-    let is_open = |port: &&PortInfo| listed.input(&port.id).enabled && ports.input_slot(&port.id).is_some();
-    let heard = inputs().filter(|port| choice.takes(port)).filter(is_open);
-    let heard: Vec<String> = heard.map(|port| port.name.clone()).collect();
+    let is_heard = |port: &PortInfo| choice.takes(port, &names) && listed.input(&port.id).enabled && ports.input_slot(&port.id).is_some();
+    let heard: Vec<(String, bool)> = inputs_of(&listed).map(|port| (port.name.clone(), is_heard(port))).collect();
     // One no longer chosen is still there: it isn't gone.
-    let is_gone = |name: &&String| !inputs().any(|port| port.name == **name);
-    let mut gone: Vec<String> = before.gone.iter().chain(&before.heard).filter(is_gone).cloned().collect();
+    let is_gone = |name: &&str| !heard.iter().any(|(there, _)| there == name);
+    let were = before.gone.iter().map(String::as_str).chain(before.heard());
+    let mut gone: Vec<String> = were.filter(is_gone).map(str::to_owned).collect();
     let mut playing = before.playing.clone();
     if choice.keyboard != before.wanted {
         gone.clear();
         playing = None;
     }
     KeyboardsHeard {
-        heard,
+        ports: heard,
         playing,
         gone,
         wanted: choice.keyboard.clone(),
     }
+}
+
+/// The inputs a person can plug in, and other apps'.
+fn inputs_of(listed: &MidiState) -> impl Iterator<Item = &PortInfo> {
+    let is_input = |port: &&PortInfo| port.direction == Direction::Input && !port.is_virtual_keyboard();
+    listed.ports.iter().filter(is_input)
 }
 
 #[cfg(test)]
@@ -223,6 +284,7 @@ mod tests {
         Choice {
             keyboard: keyboard.into(),
             feet: vec![String::new(), "foot".into()],
+            by_hand: BTreeMap::new(),
         }
     }
 
@@ -238,41 +300,88 @@ mod tests {
         let _little = computer.source("Little Keys", "Little Keys MIDI 1");
         let ports = computer.stepped("Signal keys", Clock::manual(0)).expect("ports");
         let both = look(&ports, &choice(""), &none());
-        assert_eq!((both.heard.len(), both.gone.len()), (2, 0), "{both:?}");
+        assert_eq!((both.heard().len(), both.gone.len()), (2, 0), "{both:?}");
         drop(keys);
         let one = look(&ports, &choice(""), &both);
-        assert_eq!((one.heard.len(), one.gone.len()), (1, 1), "{one:?}");
+        assert_eq!((one.heard().len(), one.gone.len()), (1, 1), "{one:?}");
         assert!(one.gone[0].contains("Stage 88"));
         let still = look(&ports, &choice(""), &one);
         assert_eq!(still, one, "said until it's back");
         let _keys = computer.source("Stage 88", "Stage 88 MIDI 1");
         assert_eq!(look(&ports, &choice(""), &still).gone, Vec::<String>::new());
         let chosen = look(&ports, &choice("stage"), &both);
-        assert_eq!((chosen.heard.len(), chosen.gone.len()), (1, 0), "{chosen:?}");
+        assert_eq!((chosen.heard().len(), chosen.gone.len()), (1, 0), "{chosen:?}");
         assert_eq!(chosen.wanted, "stage");
     }
 
+    /// Whether each of `inputs`, plugged in together, is played from.
+    fn taken(choice: &Choice, inputs: &[&str]) -> Vec<bool> {
+        let port = |name: &&str| PortInfo::input(name, name);
+        inputs.iter().map(|name| choice.takes(&port(name), inputs)).collect()
+    }
+
     #[test]
-    fn what_steers_a_daw_is_not_played_unless_its_named() {
-        let port = |name: &str| PortInfo::input(name, name);
-        for name in [
-            "Launchkey Mini MK4 37 MIDI In",
-            "mioXM DIN 1",
-            "Komplete Kontrol S88",
-            "Midi Dawn 61",
+    fn what_steers_a_daw_is_not_played() {
+        for keys_then_not in [
+            ["Launchkey Mini MK4 37 MIDI In", "Launchkey Mini MK4 37 DAW In"],
+            ["mioXM DIN 1", "mioXM Control"],
+            ["KeyLab Control 61 MIDI", "KeyLab Control 61 DAW"],
+            ["Oxygen Pro 61 USB MIDI", "Oxygen Pro 61 Mackie/HUI"],
+            ["Stage 88 MIDI 1", "X-Touch X-TOUCH_INT"],
+            ["Stage 88 MIDI 1", "MCU Pro USB"],
+            ["Stage 88 MIDI 1", "Midi Through Port-0"],
+            ["Stage 88 MIDI 1", "Foot Controller MIDI 1"],
         ] {
-            assert!(choice("").takes(&port(name)), "{name}");
+            assert_eq!(taken(&choice(""), &keys_then_not), [true, false], "{keys_then_not:?}");
         }
-        for name in [
-            "X-Touch X-TOUCH_INT",
-            "Launchkey Mini MK4 37 DAW In",
-            "mioXM Control",
-            "MCU Pro USB",
-            "Foot Controller MIDI 1",
+    }
+
+    #[test]
+    fn a_keyboard_whose_own_port_has_such_a_word_is_played() {
+        for keys in [
+            &["DAW Keys 49"][..],
+            &["Studio Control 61"],
+            &["Studio Control 61", "Stage 88 MIDI 1"],
+            &["Studio Control 61 MIDI 1", "Studio Control 61 MIDI 2"],
+            &["Komplete Kontrol S88", "Midi Dawn 61"],
         ] {
-            assert!(!choice("").takes(&port(name)), "{name}");
+            assert!(taken(&choice(""), keys).iter().all(|taken| *taken), "{keys:?}");
         }
-        assert!(choice("daw in").takes(&port("Launchkey Mini MK4 37 DAW In")));
+    }
+
+    #[test]
+    fn one_switched_by_hand_is_as_it_was_switched() {
+        let inputs = ["Stage 88 MIDI 1", "X-Touch X-TOUCH_INT", "Stage 88 DAW"];
+        let mut choice = choice("");
+        assert_eq!(taken(&choice, &inputs), [true, false, false]);
+        choice.by_hand = [(inputs[0].to_owned(), false), (inputs[1].to_owned(), true)].into();
+        assert_eq!(taken(&choice, &inputs), [false, true, false]);
+        choice.keyboard = "stage".into();
+        assert_eq!(taken(&choice, &inputs), [false, true, true], "beside the one named");
+    }
+
+    #[test]
+    fn every_input_is_listed_and_one_switched_on_is_heard() {
+        let computer = Computer::new();
+        let _keys = computer.source("Stage 88", "Stage 88 MIDI 1");
+        let mut faders = computer.source("X-Touch", "X-Touch INT");
+        let clock = Clock::manual(0);
+        let ports = computer.stepped("Signal keys", clock.clone()).expect("ports");
+        let seen = look(&ports, &choice(""), &none());
+        assert_eq!((seen.ports.len(), seen.heard().len()), (2, 1), "{seen:?}");
+        let (name, _) = seen.ports.iter().find(|(_, on)| !on).expect("the faders");
+        let mut choice = choice("");
+        choice.by_hand.insert(name.clone(), true);
+        assert_eq!(look(&ports, &choice, &seen).heard().len(), 2);
+        let mut played = Played {
+            reader: ports.take_reader().expect("once"),
+            clock: clock.clone(),
+            events: Events::with_capacity(16),
+            struck: Arc::new(AtomicUsize::new(NONE)),
+        };
+        faders.send(&[0x90, 60, 100]);
+        clock.set(10_000);
+        assert_eq!(played.read(&block()).len(), 1);
     }
 
     /// An interface with many sockets beside the keyboard.
@@ -282,8 +391,8 @@ mod tests {
         let _sockets: Vec<_> = (1..=20).map(|n| computer.source("Sockets", &format!("Sockets DIN {n}"))).collect();
         let _keys = computer.source("Stage 88", "Stage 88 MIDI 1");
         let ports = computer.stepped("Signal keys", Clock::manual(0)).expect("ports");
-        let heard = look(&ports, &choice(""), &none()).heard;
-        assert_eq!(heard.len(), 21, "{heard:?}");
+        let seen = look(&ports, &choice(""), &none());
+        assert_eq!(seen.heard().len(), 21, "{seen:?}");
     }
 
     #[test]

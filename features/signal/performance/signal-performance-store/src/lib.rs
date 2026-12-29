@@ -256,6 +256,18 @@ pub fn open_setup(path: &Path) -> Setup {
     }
 }
 
+/// MIDI input `port` switched by hand in the setup at `path`: the rig is
+/// played from it, or not.
+///
+/// # Errors
+///
+/// The setup there doesn't read (it's left alone), or couldn't be written.
+pub fn play_from(path: &Path, port: &str, on: bool) -> Result<(), FileError> {
+    let mut setup = if path.exists() { load_setup(path)? } else { open_setup(path) };
+    setup.ports.insert(port.to_owned(), on);
+    save_setup(path, &setup)
+}
+
 /// Profile `path`, or `starter` saved there. A file that doesn't read is
 /// kept beside it (`.bad-<seconds>`), never overwritten; one that reads is
 /// the player's, whatever stacks it has now, and never replaced; a

@@ -1,7 +1,7 @@
 //! The rig's setup: which interface and channels it plays through, and the
 //! MIDI controller whose switches press the profile's footswitches.
 
-use alloc::{borrow::ToOwned, format, string::String, vec, vec::Vec};
+use alloc::{borrow::ToOwned, collections::BTreeMap, format, string::String, vec, vec::Vec};
 
 use serde::{Deserialize, Serialize};
 
@@ -199,6 +199,10 @@ pub struct Setup {
     pub rig_index: usize,
     #[serde(default)]
     pub controller: Option<Controller>,
+    /// The MIDI inputs switched by hand, by name, and whether the rig is
+    /// played from each; the others are by their names.
+    #[serde(default)]
+    pub ports: BTreeMap<String, bool>,
 }
 
 /// The owner's rigs and his Graviton M1. CC 101–105 come from his old
@@ -222,6 +226,7 @@ pub fn owners_default() -> Setup {
             rig("MiniFuse 4", "MiniFuse 4", 0),
         ],
         rig_index: 0,
+        ports: BTreeMap::new(),
         controller: Some(Controller {
             port: "Graviton M1 USB".into(),
             channel: 0,
