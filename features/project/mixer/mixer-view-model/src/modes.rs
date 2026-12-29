@@ -53,6 +53,29 @@ pub fn mode_label(mode: Mode) -> Option<&'static str> {
     }
 }
 
+/// The colour a mode is shown in, as the strips' pages have it: read green,
+/// touch yellow, latch violet, preview blue, write red; the two that leave
+/// a fader alone, grey.
+#[must_use]
+pub fn mode_colour(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Read => "#41ce7c",
+        Mode::Touch => "#ffcb40",
+        Mode::Latch => "#c98be0",
+        Mode::LatchPreview => "#4fbcff",
+        Mode::Write => "#ff6b7d",
+        Mode::TrimRead | Mode::Off => "#d4d4d8",
+    }
+}
+
+/// `mode` for strip `id` and the tracks picked with it, its faders'
+/// envelopes armed where it writes: one step.
+#[must_use]
+pub fn set_mode(project: &ProjectState, id: StripId, picked: &[TrackId], mode: Mode) -> Edit {
+    let set = together(&whose(id, picked), |id| AutomationAction::SetTrackMode { owner: owner(id), mode });
+    armed(project, set)
+}
+
 /// Whether moving a control in `mode` writes its automation.
 #[must_use]
 pub fn writes(mode: Mode) -> bool {
@@ -74,7 +97,7 @@ pub fn mode_of(project: &ProjectState, id: StripId) -> Mode {
     project.automation.mode_of(owner(id))
 }
 
-fn owner(id: StripId) -> ModeOwner {
+pub(crate) fn owner(id: StripId) -> ModeOwner {
     match id {
         StripId::Track(track) => ModeOwner::Track(track),
         StripId::Master(_) => ModeOwner::Master,
@@ -303,6 +326,13 @@ mod tests {
             song.apply_all(&actions).expect("set")
         };
         assert!(is_written(&set("Touch"), &volume) && is_written(&set("Touch"), &sent));
+        let Edit::Together(panel) = set_mode(&song, a.into(), &[], Mode::Touch) else {
+            panic!("one step")
+        };
+        assert!(
+            is_written(&song.apply_all(&panel).expect("set"), &volume),
+            "the track panel's list too"
+        );
         let read = set("Read");
         assert!(!is_written(&read, &volume) && !read.automation.on(&volume).expect("there").armed);
         let mode = AutomationAction::SetTrackMode {

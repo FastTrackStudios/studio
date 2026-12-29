@@ -15,16 +15,12 @@ use timeline_view_model::pointing::Target;
 use tool::{Button, Held};
 use track::{Track, TrackId};
 
-use super::common::{Room, engine};
+use super::common::{Room, engine, now_ms};
 use crate::screen::{Platform, Screen, WindowSize};
 use crate::studio::{Source, Studio};
 
 fn never() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
     Box::pin(std::future::pending())
-}
-
-fn now_ms() -> f64 {
-    0.0
 }
 
 /// Cody, with a song of two tracks.

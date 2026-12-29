@@ -23,6 +23,8 @@ effect-chains.workspace = true
 timeline.workspace = true
 # A strip's automation mode.
 automation.workspace = true
+# What a hand holds of a fader before it's written.
+automation-writing.workspace = true
 # What its fader shows while an envelope plays it.
 curve.workspace = true
 parameters.workspace = true
