@@ -11,7 +11,7 @@ use automation::{AutomationAction, Envelope, EnvelopeId, Mode, ModeOwner};
 use effect_chains::{BlockId, Owner};
 use mixer::StripId;
 use mixer_view_model::originals;
-use parameters::{Address, Holder, Parameter, strip};
+use parameters::{Address, Holder, Parameter, ParameterId, strip};
 use project::ProjectState;
 use timeline::TimelineAction;
 use timeline_view_model::envelope::{lane_track, reveal};
@@ -27,6 +27,17 @@ pub struct Asked {
     /// The tracks folded or unfolded by hand: with only what's automated
     /// listed a track is open till it's pressed, else it's closed.
     pub turned: BTreeSet<StripId>,
+    /// The envelope another parameter is picked for: only what it can
+    /// move instead is listed.
+    pub pointing: Option<EnvelopeId>,
+}
+
+impl Asked {
+    /// The envelope another parameter is picked for, while it's there.
+    #[must_use]
+    pub fn pointed<'a>(&self, project: &'a ProjectState) -> Option<&'a Envelope> {
+        project.automation.get(self.pointing?)
+    }
 }
 
 /// One line of the list.
@@ -61,6 +72,8 @@ pub struct Control {
     pub shown: bool,
     pub armed: bool,
     pub bypassed: bool,
+    /// It moves nothing: its effect has no such parameter (any more).
+    pub gone: bool,
 }
 
 /// What a press in a line does to its envelope.
@@ -129,6 +142,9 @@ pub type Listed<'a> = &'a dyn Fn(BlockId) -> Option<Rc<Vec<Parameter>>>;
 /// it, off and out of the list.
 #[must_use]
 pub fn lines(project: &ProjectState, asked: &Asked, listed: Listed) -> Vec<Line> {
+    if let Some(envelope) = asked.pointed(project) {
+        return places(project, envelope, asked, listed);
+    }
     let words: Vec<String> = asked.words.split_whitespace().map(str::to_lowercase).collect();
     let kept: BTreeSet<String> = originals::all(project).iter().map(|one| one.block.id.clone()).collect();
     let mut on: BTreeMap<StripId, Vec<&Envelope>> = BTreeMap::new();
@@ -171,14 +187,73 @@ pub fn lines(project: &ProjectState, asked: &Asked, listed: Listed) -> Vec<Line>
             envelopes,
             // The words its track has are met for all of it.
             words: left(&words, &heading.name),
+            listed,
         };
-        let controls = if asked.all { found.every(listed) } else { found.automated() };
+        let controls = if asked.all { found.every() } else { found.automated() };
         if !controls.is_empty() || (asked.all && words.is_empty()) {
             lines.push(Line::Track(heading));
             lines.extend(controls.into_iter().map(Line::Control));
         }
     }
     lines
+}
+
+/// What `envelope` can move instead: the parameters of its track's effects
+/// that aren't automated, its own effect's first, those `asked`'s words
+/// find. An effect's only: its points are values from 0 to 1, as all of
+/// theirs are.
+fn places(project: &ProjectState, envelope: &Envelope, asked: &Asked, listed: Listed) -> Vec<Line> {
+    let Some(strip) = lane_track(project, envelope) else {
+        return Vec::new();
+    };
+    let found = Found {
+        project,
+        strip,
+        envelopes: &[],
+        words: asked.words.split_whitespace().map(str::to_lowercase).collect(),
+        listed,
+    };
+    let mut there: Vec<Control> = found
+        .every()
+        .into_iter()
+        .filter(|control| matches!(control.address.holder, Holder::Slot(_)) && project.automation.on(&control.address).is_none())
+        .collect();
+    there.sort_by_key(|control| control.address.holder != envelope.target.holder);
+    there.into_iter().map(Line::Control).collect()
+}
+
+/// Envelope `id` pointed at `to`, its points as they are.
+#[must_use]
+pub fn pointed(id: EnvelopeId, to: &Control) -> Vec<Action> {
+    vec![
+        AutomationAction::RemapEnvelope {
+            id,
+            to: to.address.clone(),
+        }
+        .into(),
+    ]
+}
+
+/// `control`'s envelope removed, with its points.
+#[must_use]
+pub fn removed(control: &Control) -> Vec<Action> {
+    let envelope = control.envelope.into_iter();
+    envelope.map(|id| AutomationAction::RemoveEnvelope { id }.into()).collect()
+}
+
+/// Whether `address` names a parameter its effect doesn't have: one that an
+/// update took away, or of a song made elsewhere. An older song names one
+/// by its place in the list. Of a plug-in whose list isn't known, no.
+fn is_gone(address: &Address, listed: Listed) -> bool {
+    let Holder::Slot(block) = address.holder else { return false };
+    if address.parameter == ParameterId::Number(automation::SLOT_BYPASS) {
+        return false;
+    }
+    let Some(there) = listed(BlockId(block)).filter(|there| !there.is_empty()) else {
+        return false;
+    };
+    let is_a_place = matches!(address.parameter, ParameterId::Number(place) if (place as usize) < there.len());
+    !is_a_place && there.iter().all(|parameter| parameter.id != address.parameter)
 }
 
 fn is_automated(project: &ProjectState, envelope: &Envelope) -> bool {
@@ -205,6 +280,7 @@ struct Found<'a> {
     strip: StripId,
     envelopes: &'a [&'a Envelope],
     words: Vec<String>,
+    listed: Listed<'a>,
 }
 
 impl Found<'_> {
@@ -225,7 +301,7 @@ impl Found<'_> {
 
     /// Everything it has, automated or not; then what's automated of what
     /// isn't there to list (a plug-in's own, one that went).
-    fn every(&self, listed: Listed) -> Vec<Control> {
+    fn every(&self) -> Vec<Control> {
         let mut unlisted: HashMap<&Address, &Envelope> = self.envelopes.iter().map(|envelope| (&envelope.target, *envelope)).collect();
         let mut controls = Vec::new();
         let mut add = |holder: Holder, group: &str, parameters: &[Parameter]| {
@@ -255,7 +331,7 @@ impl Found<'_> {
             }
         }
         for effect in mixer_view_model::fx_rows(self.project, owner) {
-            if let Some(parameters) = listed(effect.slot) {
+            if let Some(parameters) = (self.listed)(effect.slot) {
                 add(Holder::Slot(effect.slot.0), &effect.name, &parameters);
             }
         }
@@ -276,6 +352,7 @@ impl Found<'_> {
     fn control(&self, address: Address, name: String, envelope: Option<&Envelope>) -> Control {
         Control {
             strip: self.strip,
+            gone: envelope.is_some_and(|envelope| is_gone(&envelope.target, self.listed)),
             address,
             name,
             envelope: envelope.map(|envelope| envelope.id),
