@@ -216,15 +216,24 @@ pub fn toggle_bypass(project: &ProjectState, id: BlockId) -> Option<Edit> {
     )))
 }
 
-/// Where in `owner`'s chain the gap before its listed insert `row` is; past
-/// the last, the chain's end. The chain holds more than it lists: what ours
+/// Where block `id` goes when it's let go in the gap before `onto`'s listed
+/// insert `row`: its place in the layer it lands in ([`dropped`]), its own or
+/// another chain's first. A gap past that layer's last is its end, though
+/// another layer's rows follow. A layer holds more than is listed: what ours
 /// took the place of ([`crate::originals`]).
 #[must_use]
-pub fn place_of(project: &ProjectState, owner: Owner, row: usize) -> usize {
-    match crate::fx_rows(project, owner).get(row).and_then(|row| found(project, row.slot)) {
-        Some((_, _, at, _)) => at,
-        None => crate::block_count(project, owner),
-    }
+pub fn place_of(project: &ProjectState, id: BlockId, onto: Owner, row: usize) -> usize {
+    let layer = match project.effects.block(id.0) {
+        Some((owner, layer, _)) if owner == onto => layer.to_owned(),
+        _ => first_layer(project, onto),
+    };
+    let lanes = project.effects.chain(onto).map(|chain| &chain.lanes);
+    let Some(layer) = lanes.and_then(|lanes| lanes.iter().find(|each| each.name == layer)) else {
+        return 0;
+    };
+    let after = crate::fx_rows(project, onto).into_iter().skip(row);
+    let mut places = after.filter_map(|next| layer.blocks.iter().position(|block| block.id == next.guid));
+    places.next().unwrap_or(layer.blocks.len())
 }
 
 /// The block let go at place `to` of `onto`'s chain (its last when there's
@@ -558,14 +567,15 @@ pub fn menu(project: &ProjectState, id: BlockId, shown: bool, picked: &[TrackId]
         checked,
         edit: Ask::Edit(Edit::Project(effects(owner, action))),
     };
-    let moved = |label: &str, to: Option<usize>| match to.and_then(|to| dropped(project, id, owner, place_of(project, owner, to), false)) {
-        Some(edit) => Row::Pick {
-            label: label.into(),
-            checked: false,
-            edit: Ask::Edit(edit),
-        },
-        None => Row::Dim(label.into()),
-    };
+    let moved =
+        |label: &str, to: Option<usize>| match to.and_then(|to| dropped(project, id, owner, place_of(project, id, owner, to), false)) {
+            Some(edit) => Row::Pick {
+                label: label.into(),
+                checked: false,
+                edit: Ask::Edit(edit),
+            },
+            None => Row::Dim(label.into()),
+        };
     let named = |processor: &str, name: &str| {
         let kind = BlockKind::from_processor(&PluginId::parse(processor).ok()?, name);
         let same = kind.processor() == block.kind.processor();
