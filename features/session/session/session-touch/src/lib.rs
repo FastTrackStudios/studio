@@ -35,6 +35,7 @@ use mixer::{Levels, StripId};
 use project::ProjectState;
 use timeline_view_model::Edit;
 
+pub use arrange::Shapes;
 pub use effect::Effects;
 pub use far::{Closed, Far};
 use frame::Left;
@@ -42,7 +43,6 @@ pub use frame::{Frame, FxDepth, FxPlace, Kept, Mode, Page, Slots, Stay};
 pub use heard::Heard;
 use icon::{I, Icon};
 pub use live::{Feeds, Live};
-pub use mix_wave::Shapes;
 use sheet::Sheets;
 use strip::Fx;
 
