@@ -142,7 +142,7 @@ fn a_panel_reads_what_it_catches_and_changes_nothing() {
             events: 8,
         };
         let (mut rig, block, reader) = (Rig::new(&deesser, &format), Block::new(0, 256, rate), controller.reader());
-        let mut out = Vec::new();
+        let (mut out, mut loudest) = (Vec::new(), f64::NEG_INFINITY);
         for n in 0..200 {
             rig.clear_inputs(256);
             for (i, x) in rig.input::<Audio>(0).unwrap().channel_mut(0).iter_mut().enumerate() {
@@ -152,19 +152,23 @@ fn a_panel_reads_what_it_catches_and_changes_nothing() {
                 *x = loud * ((t * 0.9).sin() + (t * t * 0.37).sin()) * 0.5;
             }
             if look {
-                drop(reader.feeds());
+                let feeds = reader.feeds();
+                let spectrum = &feeds.iter().find(|(name, _)| name == "spectrum").expect("what it listens to").1;
+                assert_eq!(spectrum.len(), 256);
+                loudest = spectrum.iter().copied().fold(loudest, f64::max);
             }
             architect::rt::assert_no_alloc(|| rig.run(&mut deesser, &block));
             out.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
         }
-        (out, reader.feeds())
+        (out, reader.feeds(), loudest)
     };
-    let ((alone, _), (watched, feeds)) = (play(false), play(true));
+    let ((alone, ..), (watched, feeds, loudest)) = (play(false), play(true));
     assert_eq!(alone, watched);
     let feed = |name: &str| &feeds.iter().find(|(n, _)| n == name).expect("a feed").1;
     let (heard, left, gain) = (feed("input_trace"), feed("output_trace"), feed("gain_reduction_trace"));
     assert!(heard.iter().any(|db| *db > -20.0), "the s was heard");
     assert!(gain.iter().any(|db| *db < -1.0), "and turned down");
+    assert!(loudest > -60.0, "and is in the spectrum it listens to: {loudest}");
     for ((heard, left), gain) in heard.iter().zip(left).zip(gain) {
         assert!(left <= heard && *gain <= 0.0);
     }

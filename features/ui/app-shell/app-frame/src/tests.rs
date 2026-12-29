@@ -5,6 +5,8 @@ use crate::slots::{Filled, Layout, Part, PartKind, Registry, SIDEBAR_RANGE, Slot
 use crate::song::{NoteValue, home_bpm, shown_bpm, typed_bpm, typed_meter};
 use crate::transport::record_title;
 
+mod title;
+
 fn notes() -> Element {
     rsx! { span { "note values" } }
 }

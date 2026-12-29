@@ -54,6 +54,7 @@ mod building;
 mod edits;
 mod in_beats;
 pub mod lanes;
+mod new_tracks;
 mod on_beats;
 mod outline;
 mod parts;

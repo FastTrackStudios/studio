@@ -1245,12 +1245,8 @@ impl Studio {
             let state = self.project.state();
             studio_engine::unless_compared(&state, std::slice::from_ref(&project))?;
             // The window owns this undo step. Give its caller the same
-            // missing tracks, sends and effects as a standalone engine.
-            let report = if let project::ProjectAction::Snapshot(snapshot) = &project {
-                studio_engine::snapshot_report(&state, snapshot)
-            } else {
-                None
-            };
+            // report as a standalone engine.
+            let report = studio_engine::edit_report(&state, &project);
             let mut actions = studio_engine::with_following_edits(&state, vec![project]);
             if let Some(edit) = edit {
                 edit.mark("document");
@@ -1692,7 +1688,7 @@ impl Studio {
         if self.grouped.is_some() || self.dragging {
             return;
         }
-        let told = self.steps.read(project);
+        let told = self.steps.read(project, self.clock);
         let Some(telling) = self.telling.as_ref().filter(|_| !told.is_empty()) else {
             return;
         };

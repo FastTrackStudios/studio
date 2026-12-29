@@ -943,6 +943,7 @@ dependencies = [
  "app-shell",
  "dioxus",
  "dioxus-ssr",
+ "headless-window",
  "value-drag",
  "web-time",
 ]

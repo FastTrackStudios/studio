@@ -14,12 +14,15 @@
 //! - The gestures are one action each, as the contract has them
 //!   (`routing.*`): the same an agent sends.
 
+use automation::Mode;
+use parameters::{Address, Holder, ParameterId, strip};
 use project::{ProjectAction, ProjectState};
 use routing::{Channels, Destination, RoutingAction, RoutingError, Send, SendId, Tap};
 use track::TrackId;
 
+use crate::hit::Drag;
 use crate::list::{MOST, Row, folded};
-use crate::{Edit, StripSend, db_label, output};
+use crate::{Edit, StripSend, db_label, modes, output, rides};
 
 /// The second pair, REAPER's 3/4: where an effect with a sidechain listens.
 pub const ASIDE: Channels = Channels { start: 2, count: 2 };
@@ -91,14 +94,12 @@ pub fn shown(project: &ProjectState, track: TrackId) -> Option<StripSend> {
     };
     let own = |send: &&Send| send.audio.is_some() && Some(send.id) != way_out;
     let last = project.routing.sends_from(track).filter(own).max_by_key(|send| send.id)?;
-    let level = parameters::Address::new(parameters::Holder::Send(last.id.0), parameters::strip::VOLUME);
     let SendRow { id, name, gain, muted, .. } = row(project, last, last.to_track_id());
     Some(StripSend {
         id,
         name,
         gain,
         muted,
-        rides: project.automation.on(&level).is_some_and(|envelope| project.plays(envelope)),
         others: project.routing.sends_from(track).filter(own).count() - 1,
     })
 }
@@ -210,6 +211,43 @@ pub fn set_level(id: SendId, gain: f64) -> Edit {
 pub fn set_pan(id: SendId, pan: f64) -> Edit {
     let pan = if pan.is_nan() { 0.0 } else { pan.clamp(-1.0, 1.0) };
     RoutingAction::SetSendPan { id, pan }.into()
+}
+
+/// A send's level or pan picked or typed (`action`, its own that shows it)
+/// as a ride of it while the song plays, `at` seconds in: the control, and
+/// what its envelope is to say from here.
+/// None where it's a change like any other: the send's track writes nothing,
+/// or only while a hand holds on (Touch) and there's no automation to go
+/// back to after it.
+#[must_use]
+pub fn ridden(project: &ProjectState, action: &ProjectAction, at: f64) -> Option<(Address, f64)> {
+    let ProjectAction::Routing(action) = action else { return None };
+    let (id, parameter, set) = match action {
+        RoutingAction::SetSendLevel { id, gain } => (*id, strip::VOLUME, *gain),
+        RoutingAction::SetSendPan { id, pan } => (*id, strip::PAN, *pan),
+        _ => return None,
+    };
+    let address = Address::new(Holder::Send(id.0), ParameterId::from(parameter));
+    let plays = project.automation.on(&address).is_some_and(|envelope| project.plays(envelope));
+    if !modes::is_written(project, &address) || (project.mode_for(&address) == Mode::Touch && !plays) {
+        return None;
+    }
+    // Heard times its envelope, which is to say as much more as its own level
+    // was to go up; up from an envelope at silence, all of it. Through its own
+    // at silence nothing is heard.
+    let own = project.routing.send(id)?.gain;
+    match parameter {
+        strip::VOLUME if plays => {
+            let now = rides::Rides::of(project).at(at);
+            let now = now
+                .iter()
+                .find(|ride| ride.on.1 == Drag::Send(id))
+                .map_or(1.0, |ride| ride.envelope);
+            let seen = if now > 0.0 { set * now } else { set };
+            (own > 0.0).then(|| (address, seen / own))
+        }
+        _ => Some((address, set)),
+    }
 }
 
 /// The send muted, or unmuted.
