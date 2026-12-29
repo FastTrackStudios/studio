@@ -71,6 +71,21 @@ pub enum Source {
     Alone { tracks: BTreeSet<TrackId> },
 }
 
+/// The effects an export would go without as things are, each in the words
+/// its own report uses, by what's exported: a solo counts in the plain mix
+/// only, and a stem has its own tracks' alone.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LeftOut {
+    /// [`Source::Master`], with what's soloed now.
+    pub mix: Vec<String>,
+    /// The mix with nothing soloed, as a bounce renders it.
+    pub whole_mix: Vec<String>,
+    /// [`Source::Stems`] of the tracks asked for.
+    pub stems: Vec<String>,
+    /// [`Source::Alone`] of them.
+    pub alone: Vec<String>,
+}
+
 /// Which part of the song.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "range", rename_all = "snake_case")]

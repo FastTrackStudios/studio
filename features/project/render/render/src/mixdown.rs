@@ -52,6 +52,8 @@ pub trait Mixing {
     fn losses(&self) -> &[String] {
         &[]
     }
+    /// The effects heard in this copy that didn't run, in the words of
+    /// [`warnings`](Self::warnings); the master's blocks each with its number.
     fn unavailable(&self) -> Vec<(Option<u64>, String)> {
         Vec::new()
     }

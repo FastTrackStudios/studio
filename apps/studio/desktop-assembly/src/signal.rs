@@ -104,7 +104,11 @@ fn signal_chain(
     };
     let (graph, report) = signal_dsp::graph::build(preset, &options);
     if !report.all_active() {
-        return Err(format!("{:?}", report.blocks));
+        let stuck = report
+            .blocks
+            .iter()
+            .filter_map(|one| Some(format!("{}: {}", one.block, one.status.reason()?)));
+        return Err(stuck.collect::<Vec<_>>().join(", "));
     }
     let feeds = block_levels(&graph);
     let (parameters, chain) = signal_engine::with_slot(making.max_frames, graph);

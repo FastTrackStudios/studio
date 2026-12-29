@@ -3,8 +3,8 @@
 
 use dioxus::prelude::*;
 use render::{
-    BouncePhase, BounceReport, BounceSongs, BouncedFile, BouncedSong, FileMark, FileReport, FileStats, Holds, Loudness, Meter, Normalize,
-    Phase, Range, RenderMix, RenderReport, RenderRequest, Sample, Series, Source,
+    BouncePhase, BounceReport, BounceSongs, BouncedFile, BouncedSong, FileMark, FileReport, FileStats, Holds, LeftOut, Loudness, Meter,
+    Normalize, Phase, Range, RenderMix, RenderReport, RenderRequest, Sample, Series, Source,
 };
 use track::TrackId;
 
@@ -352,7 +352,10 @@ fn a_refused_render_says_why_beside_its_button() {
         dioxus_ssr::render(&dom)
     };
     let said = |why: &str, elsewhere: bool| {
-        let html = page(Some(Refused { why: why.into(), elsewhere }));
+        let html = page(Some(Refused {
+            why: why.into(),
+            elsewhere,
+        }));
         let (_, after) = html.split_once("data-render-refused").expect("the reason");
         let (said, _) = after.split_once("data-render-button=\"render\"").expect("the button after it");
         said.to_owned()
@@ -543,17 +546,33 @@ fn a_solo_is_said_before_the_master_is_rendered() {
 #[test]
 fn effects_that_arent_running_are_said_before_the_render() {
     #[allow(non_snake_case)]
-    fn Host(without: Vec<String>) -> Element {
-        rsx! { RenderWindow { page: Page::Setup, report: None, selected: 0, tracks: Vec::new(), without, close_when_done: false, back_when_done: true, on: move |_: Ask| {} } }
+    fn Host((heard, without): (Heard, LeftOut)) -> Element {
+        let defaults = Setup { heard, ..Setup::default() };
+        rsx! { RenderWindow { page: Page::Setup, report: None, selected: 0, tracks: vec![TrackId(1)], defaults, without, close_when_done: false, back_when_done: true, on: move |_: Ask| {} } }
     }
-    let setup_with = |without: Vec<String>| {
-        let mut dom = VirtualDom::new_with_props(Host, without);
+    let one = |said: &str| vec![said.to_owned()];
+    let without = LeftOut {
+        mix: one("the mix\u{2019}s"),
+        whole_mix: one("without a solo"),
+        stems: one("the stems\u{2019}"),
+        alone: Vec::new(),
+    };
+    let setup_with = |heard, without: LeftOut| {
+        let mut dom = VirtualDom::new_with_props(Host, (heard, without));
         dom.rebuild_in_place();
         dioxus_ssr::render(&dom)
     };
-    assert!(!setup_with(Vec::new()).contains("data-render-without"));
-    let shown = setup_with(vec!["Lead: Mic isn\u{2019}t running".to_owned()]);
-    assert!(shown.contains("data-render-without") && shown.contains("Lead: Mic isn\u{2019}t running"));
+    assert!(!setup_with(Heard::Master, LeftOut::default()).contains("data-render-without"));
+    // What's said is of what the source chosen has in it.
+    for (heard, said) in [
+        (Heard::Master, &without.mix),
+        (Heard::MixAndBuses, &without.whole_mix),
+        (Heard::Stems, &without.stems),
+    ] {
+        let shown = setup_with(heard, without.clone());
+        assert!(shown.contains("data-render-without=\"1\"") && shown.contains(&said[0]), "{said:?}");
+    }
+    assert!(!setup_with(Heard::Alone, without).contains("data-render-without"));
 }
 
 /// Back from a render goes on with the form as it was left: it was made anew

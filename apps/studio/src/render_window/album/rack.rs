@@ -41,10 +41,10 @@ fn paste(chain: &mut signal::Chain, fx: CopyFx) {
 fn offline_slots(effects: &EffectChains, missing: &[(Option<u64>, String)]) -> Vec<u64> {
     missing
         .iter()
-        .filter_map(|(id, name)| {
+        .filter_map(|(id, said)| {
             let slot = (*id)?;
             let (_, _, block) = effects.block(slot)?;
-            (block.shown_name() == name).then_some(slot)
+            said.contains(&*block.shown_name()).then_some(slot)
         })
         .collect()
 }

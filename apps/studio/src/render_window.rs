@@ -427,13 +427,10 @@ pub fn RenderHere() -> Element {
         its.map(|track| track.name.clone()).collect()
     };
     // What an export would go without, as things are.
-    let without = {
-        let _ = screen.unavailable_slots.read();
-        let hub = screen.platform.hub.as_ref().filter(|_| now.page == Page::Setup);
-        let slots = hub.and_then(|hub| hub.borrow().engine().pending_or_missing());
-        slots.map_or_else(Vec::new, |slots| {
-            studio_engine::left_out_of_an_export(&screen.project.read(), &slots)
-        })
+    let without = if now.page == Page::Setup {
+        studio_engine::left_out_of_exports(&screen.project.read(), &screen.effects_off.read(), &tracks)
+    } else {
+        render::LeftOut::default()
     };
     let shown = report();
     let mut start = {

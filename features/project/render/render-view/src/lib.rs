@@ -20,7 +20,7 @@ pub mod setup;
 use std::path::PathBuf;
 
 use dioxus::prelude::*;
-use render::{BounceReport, BounceRequest, FileReport, Phase, RenderReport, RenderRequest};
+use render::{BounceReport, BounceRequest, FileReport, LeftOut, Phase, RenderReport, RenderRequest};
 use track::TrackId;
 
 use crate::bounce::BounceStatus;
@@ -98,8 +98,8 @@ const WARNING: &str = "#ffc181";
 /// `selected` shown). The form starts as `defaults` and stays as it's left
 /// until the window closes. `tracks` are a stem render's; `past` the renders
 /// from before the setup offers to open; `soloed` the names of what's
-/// soloed now, all a master render has; `without` each effect heard in the
-/// mix that isn't running, as an export would miss it; `refused` why the last press on
+/// soloed now, all a master render has; `without` the effects an export
+/// would miss as things are; `refused` why the last press on
 /// Render made nothing; `close_when_done` and `back_when_done` its two
 /// checkboxes.
 #[component]
@@ -118,7 +118,7 @@ pub fn RenderWindow(
     selected: usize,
     tracks: Vec<TrackId>,
     #[props(default)] soloed: Vec<String>,
-    #[props(default)] without: Vec<String>,
+    #[props(default)] without: LeftOut,
     #[props(default)] refused: Option<Refused>,
     /// Whether a folder can be chosen here ([`Ask::ChooseFolder`]).
     #[props(default)]
@@ -195,7 +195,7 @@ fn SetupPage(
     mut setup: Signal<Setup>,
     tracks: Vec<TrackId>,
     soloed: Vec<String>,
-    without: Vec<String>,
+    without: LeftOut,
     refused: Option<Refused>,
     browses: bool,
     in_a_set: bool,
@@ -219,6 +219,12 @@ fn SetupPage(
     let seconds = !bouncing && now.over == Over::Seconds;
     // A set's songs share no tracks: each its own buses.
     let heard: &[(Heard, &str)] = if now.songs == Songs::Set { &HEARD[..2] } else { &HEARD };
+    let without = match now.heard {
+        _ if bouncing => &without.whole_mix,
+        Heard::Stems => &without.stems,
+        Heard::Alone => &without.alone,
+        Heard::Master | Heard::MixAndBuses => &without.mix,
+    };
     let go = match bounce {
         Some(bounce) => Ask::Bounce(bounce),
         None => Ask::Render(request.clone()),
@@ -252,7 +258,7 @@ fn SetupPage(
                 div { "data-render-without": "{without.len()}", style: "display:flex; gap:8px; color:{WARNING};",
                     span { style: "flex:none; width:96px;" }
                     div { style: "min-width:0; max-height:76px; overflow-y:auto;",
-                        for said in &without { div { "{said}" } }
+                        for said in without { div { "{said}" } }
                     }
                 }
             }

@@ -58,12 +58,13 @@ pub(crate) fn tracks_in_the_mix(project: &ProjectState) -> BTreeSet<TrackId> {
     })
 }
 
-/// The tracks heard in `track` by itself, as a stem of it is: it, and those
-/// that reach it, inside it or through a send.
-pub(crate) fn tracks_heard_in(project: &ProjectState, track: TrackId) -> BTreeSet<TrackId> {
+/// The tracks heard at the master as the solo buttons have it, or in each
+/// of `alone` by itself: it, and those that reach it, inside it or through
+/// a send. What only the headphones get isn't.
+pub(crate) fn tracks_heard(project: &ProjectState, alone: Option<&[TrackId]>) -> BTreeSet<TrackId> {
     let passes = project.mixer.passes(&project.tracks, &project.routing);
     let pass = |n: usize| passes.as_ref().map_or(Pass::On, |passes| passes[n]);
-    reaching(project, Some(track), pass, |send| match send.to {
+    reaching(project, alone, pass, |send| match send.to {
         Destination::Track { track, .. } => Some(Way::Track(track)),
         Destination::Hardware { .. } => None,
     })
@@ -78,15 +79,15 @@ enum Way {
 
 /// The tracks that reach the master, or an [`Out`](Way::Out), with what
 /// each passes (`pass`, by its place) and where each send leads (`way`); or
-/// only `one` track and those that reach it.
+/// those `alone` and the ones that reach them.
 fn reaching(
     project: &ProjectState,
-    one: Option<TrackId>,
+    alone: Option<&[TrackId]>,
     pass: impl Fn(usize) -> Pass,
     way: impl Fn(&Send) -> Option<Way>,
 ) -> BTreeSet<TrackId> {
     let tracks = project.tracks.all();
-    let mut heard: BTreeSet<TrackId> = one.into_iter().collect();
+    let mut heard: BTreeSet<TrackId> = alone.unwrap_or_default().iter().copied().collect();
     // Heard only grows: go round until nothing more is.
     loop {
         let before = heard.len();
@@ -100,12 +101,12 @@ fn reaching(
             }
             let fader_open = !project.mixer.strip(track.id).muted;
             let through_fader = fader_open
-                && ((pass(n) == Pass::Monitor && one.is_none())
+                && ((pass(n) == Pass::Monitor && alone.is_none())
                     || (project.routing.parent_send(track.id)
                         && track
                             .parent
                             .filter(|parent| project.tracks.get(*parent).is_some())
-                            .map_or(one.is_none(), |parent| heard.contains(&parent))));
+                            .map_or(alone.is_none(), |parent| heard.contains(&parent))));
             let through_send = project
                 .routing
                 .sends()

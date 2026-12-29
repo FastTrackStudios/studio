@@ -103,26 +103,26 @@ fn place(state: &ProjectState, owner: Chain) -> String {
     }
 }
 
-/// Whose effects are heard in what's rendered: a mix's, or one track's by
-/// itself. What nobody hears there isn't said.
+/// Whose effects are heard in what's rendered: the mix's, or some tracks'
+/// by themselves. What nobody hears there isn't said.
 pub(super) struct Heard {
     tracks: BTreeSet<TrackId>,
     master: bool,
 }
 
 impl Heard {
+    /// In the mix, as the solo buttons have it.
     pub fn in_the_mix(state: &ProjectState) -> Heard {
-        let unheard = crate::quiet::unheard_tracks(state);
-        let tracks = state.tracks.all().iter().map(|track| track.id);
         Heard {
-            tracks: tracks.filter(|id| !unheard.contains(id)).collect(),
+            tracks: crate::quiet::tracks_heard(state, None),
             master: true,
         }
     }
 
-    pub fn in_track(state: &ProjectState, track: TrackId) -> Heard {
+    /// In each of `tracks` by itself.
+    pub fn alone(state: &ProjectState, tracks: &[TrackId]) -> Heard {
         Heard {
-            tracks: crate::quiet::tracks_heard_in(state, track),
+            tracks: crate::quiet::tracks_heard(state, Some(tracks)),
             master: false,
         }
     }
@@ -139,58 +139,57 @@ impl Heard {
             Chain::Input(_) | Chain::Monitoring => false,
         }
     }
+
+    /// What of `gone` is heard in it.
+    pub fn of<'g>(&self, state: &ProjectState, gone: &'g [Gone]) -> Vec<&'g Gone> {
+        gone.iter().filter(|one| self.hears(state, one.owner)).collect()
+    }
 }
 
-/// An effect heard in a render that didn't run.
-pub(super) struct NotRun {
-    pub slot: u64,
-    pub owner: Chain,
-    pub name: String,
+/// An effect that doesn't play, or plays without a part of it.
+pub(super) struct Gone {
+    owner: Chain,
+    /// The block that doesn't run; none for a whole chain, or for one that
+    /// does.
+    slot: Option<u64>,
     /// Where it is, what it is, why, and what's heard instead.
     pub said: String,
 }
 
-/// Of `slots` (each with why it isn't running), those `heard` hears, as
-/// `state` has them. One that's switched off is as silent running.
-pub(super) fn not_run(state: &ProjectState, slots: &[(u64, String)], heard: &Heard) -> Vec<NotRun> {
-    let one = |(slot, why): &(u64, String)| {
-        let (owner, layer, block) = state.effects.block(*slot)?;
-        let chain = state.effects.chain(owner)?;
-        let off = chain.lanes.iter().any(|lane| lane.name == layer && chain.is_block_off(lane, block));
-        if off || block.unloaded || !heard.hears(state, owner) {
-            return None;
-        }
-        let name = block.shown_name().to_owned();
-        let place = place(state, owner);
+impl Gone {
+    /// The master's block, which the album's rack shows by its number.
+    pub fn on_the_master(&self) -> Option<u64> {
+        self.slot.filter(|_| self.owner == Chain::Master)
+    }
+}
+
+/// What `state` plays without, wherever it's heard: of the effects `off`
+/// those not bypassed (as silent running), and amps without their speaker.
+pub(super) fn gone(state: &ProjectState, off: &[EffectOff]) -> Vec<Gone> {
+    let one = |off: &EffectOff| {
+        let (owner, name) = off.missed_on(state)?;
+        let (place, why) = (place(state, owner), &off.why);
         // What plays instead, where the reason doesn't say it.
         let instead = match why.as_str() {
             why if why.contains("silent until") || why.contains("Using the front capsule") => "",
             _ => ", its sound passes through",
         };
-        Some(NotRun {
-            slot: *slot,
+        Some(Gone {
             owner,
+            slot: off.slot(),
             said: format!("{place}: {name} isn't running ({why}){instead}"),
-            name,
         })
     };
-    slots.iter().filter_map(one).collect()
-}
-
-/// What an export of `project` as it is now would go without: every effect
-/// heard in it that isn't running (`slots`, [`Engine::pending_or_missing`]),
-/// in the words the export's own report uses.
-#[must_use]
-pub fn left_out_of_an_export(project: &ProjectState, slots: &[(u64, String)]) -> Vec<String> {
-    let missing = not_run(project, slots, &Heard::in_the_mix(project));
-    missing.into_iter().map(|one| one.said).collect()
+    let mut gone: Vec<Gone> = off.iter().filter_map(one).collect();
+    gone.extend(without_speaker(state));
+    gone
 }
 
 /// The amps of `state` that play without their speaker: the microphone
 /// pack each names isn't on this computer.
-pub(super) fn without_speaker(state: &ProjectState, heard: &Heard) -> Vec<String> {
+fn without_speaker(state: &ProjectState) -> Vec<Gone> {
     let mut said = Vec::new();
-    for owned in state.effects.chains().iter().filter(|owned| heard.hears(state, owned.owner)) {
+    for owned in state.effects.chains() {
         for block in owned.chain.lanes.iter().flat_map(|lane| &lane.blocks) {
             let on = !block.bypass && block.params.get("cab").is_none_or(|cab| *cab >= 0.5);
             if !on || block.kind.processor().to_string() != "fts:bass-channel" {
@@ -199,9 +198,11 @@ pub(super) fn without_speaker(state: &ProjectState, heard: &Heard) -> Vec<String
             if let Some(pack) = bass_channel_dsp::pack::missing(block.state.as_deref()) {
                 let name = block.shown_name();
                 let place = place(state, owned.owner);
-                said.push(format!(
-                    "{name} on {place} plays without its speaker: the microphone pack \"{pack}\" isn't on this computer."
-                ));
+                said.push(Gone {
+                    owner: owned.owner,
+                    slot: None,
+                    said: format!("{place}: {name} plays without its speaker (the microphone pack \"{pack}\" isn't on this computer)"),
+                });
             }
         }
     }

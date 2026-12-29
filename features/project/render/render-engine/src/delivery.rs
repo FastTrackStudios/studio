@@ -211,10 +211,7 @@ pub fn export_album_progress(
                 .losses
                 .iter()
                 .cloned()
-                .chain(stats.unavailable.iter().map(|(slot, name)| match slot {
-                    Some(_) => format!("Master: {name} isn't running, its sound passes through"),
-                    None => name.clone(),
-                }))
+                .chain(stats.unavailable.iter().map(|(_, said)| said.clone()))
                 .map(|loss| format!("{} · {loss}", stats.title))
                 .collect(),
             tags: Tags {
