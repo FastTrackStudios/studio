@@ -8,6 +8,7 @@ use dioxus::prelude::*;
 use launcher_model::{Press, RecordCard, SessionCard, length_words, stage_hue, when_words};
 use setlist::Date;
 
+use crate::editing::{AskSignIn, use_sign_in};
 use crate::icons::{I, Icon};
 use crate::look;
 use crate::pieces::{Cover, Page, Picture};
@@ -28,9 +29,34 @@ enum Order {
     Artist,
 }
 
+/// Kept above the song page so Back restores the filters and the selected row.
+#[derive(Clone, Copy)]
+pub(crate) struct Browse {
+    filtering: Signal<bool>,
+    kind: Signal<Kind>,
+    order: Signal<Order>,
+    set: Signal<Option<String>>,
+    search: Signal<String>,
+    selected: Signal<String>,
+}
+
+impl Browse {
+    pub(crate) fn new() -> Self {
+        Self {
+            filtering: Signal::new(false),
+            kind: Signal::new(Kind::All),
+            order: Signal::new(Order::Recent),
+            set: Signal::new(None),
+            search: Signal::new(String::new()),
+            selected: Signal::new(String::new()),
+        }
+    }
+}
+
 /// The Sessions place. `today` dates the saves; `phone` lays it out for a phone.
 #[component]
 pub fn SessionsView(
+    #[props(default)] embedded: bool,
     records: Vec<RecordCard>,
     sessions: Vec<SessionCard>,
     /// Which of `sessions` are listed here (an organization's view lists
@@ -42,10 +68,19 @@ pub fn SessionsView(
     phone: bool,
     on_press: EventHandler<Press>,
 ) -> Element {
-    let mut kind = use_signal(|| Kind::All);
-    let mut order = use_signal(|| Order::Recent);
-    let mut set = use_signal(|| None::<String>);
-    let mut search = use_signal(String::new);
+    let others = try_use_context::<crate::OtherSessions>();
+    let list = others.map(|other| (other.list)()).unwrap_or_default();
+    let signed_out = use_sign_in();
+    let mut adding = use_signal(|| false);
+    let mut devices = use_signal(|| false);
+    let Browse {
+        mut filtering,
+        mut kind,
+        mut order,
+        mut set,
+        mut search,
+        ..
+    } = use_hook(|| try_consume_context::<Browse>().unwrap_or_else(Browse::new));
 
     let tagged = |card: &SessionCard, tag: &str| card.tags.iter().any(|t| t == tag);
     let listed: Vec<(usize, &SessionCard)> = sessions
@@ -98,12 +133,64 @@ pub fn SessionsView(
     let show_records = !records.is_empty() && kind() != Kind::Live && set.read().is_none() && words.is_empty();
     let layout = if phone { "ss ss-phone" } else { "ss" };
 
-    rsx! {
-        Page {
-            crate::chrome::PlaceBar { phone, on_press }
-            div { class: "body",
+    let first = shown
+        .iter()
+        .find(|(_, card)| card.device.as_ref().is_none_or(|device| device.online))
+        .map(|(at, card)| (*at, (*card).clone()));
+    let duration: f64 = shown.iter().filter_map(|(_, card)| card.length).sum();
+    let can_play = first.is_some();
+    let play = move |_| {
+        if let Some((index, card)) = &first {
+            match (&card.device, others) {
+                (Some(device), Some(other)) if device.online => other.open.call(device.clone()),
+                (None, _) => on_press.call(Press::Session(*index)),
+                _ => {}
+            }
+        }
+    };
+    let local_only = list.places.is_empty();
+    let create_here = others.is_none_or(|other| other.create_here);
+    let new_session = move |_| {
+        if local_only && !create_here {
+            devices.set(true);
+        } else if local_only {
+            on_press.call(Press::NewProject);
+        } else {
+            adding.toggle();
+        }
+    };
+    let places = others.map(|other| (other.list)().places).unwrap_or_default();
+    let tools = rsx! {
+        if others.is_some() { button { class: "ss-choice", aria_label: "Settings, Devices", onclick: move |_| devices.toggle(), "Devices" } }
+    };
+    let contents = rsx! {
+                if devices() && let Some(other) = others {
+                    div { class: "ss-device-settings",
+                        button { class: "ss-choice", onclick: move |_| devices.set(false), "Done" }
+                        {(other.settings).call(())}
+                    }
+                } else {
                 div { class: "{layout}",
+                    if phone {
+                        div { class: "ss-hero",
+                            div { class: "ss-sleeve" }
+                            h1 { "Sessions" }
+                            span { "{shown.len()} sessions" if duration > 0.0 { " · {length_words(duration)}" } }
+                        }
+                        div { class: "ss-pair",
+                            button { class: "ss-play", disabled: !can_play, onclick: play, Icon { name: I::Play, size: 18 } "Play" }
+                            button { onclick: new_session, Icon { name: I::Plus, size: 18 } "Add" }
+                        }
+                    }
+                    if adding() && let Some(other) = others {
+                        Destination { create_here, places, new: other.new, on_press, adding }
+                    }
+                    if let Some(problem) = list.problem {
+                        div { class: "ss-location", role: "status", "{problem}" }
+                    }
+                    if !phone || filtering() {
                     div { class: "ss-tools",
+                        if !phone && others.is_some() { button { class: "ln-new", onclick: new_session, "New session" } }
                         label { class: "ss-search", onclick: move |event| event.stop_propagation(),
                             Icon { name: I::Search, size: 17, w: 2.0 }
                             input {
@@ -162,6 +249,7 @@ pub fn SessionsView(
                             }
                         }
                     }
+                    }
                     if show_records {
                         div { class: "ss-head", span { "Records" } span { class: "ss-n", "{records.len()}" } }
                         div { class: "ss-shelf",
@@ -171,6 +259,9 @@ pub fn SessionsView(
                         }
                     }
                     div { class: "ss-head",
+                        if phone {
+                            button { class: "ss-find", aria_label: "Search and sort", onclick: move |_| filtering.toggle(), Icon { name: I::Search, size: 18 } }
+                        }
                         span { if narrowed { "Found" } else { "All sessions" } }
                         span { class: "ss-n",
                             if narrowed { "{shown.len()} of {sessions.len()}" } else { "{sessions.len()}" }
@@ -187,12 +278,14 @@ pub fn SessionsView(
                             }
                         }
                     }
-                    if sessions.is_empty() {
+                    if let Some(sign_in) = signed_out.filter(|_| sessions.is_empty()) {
+                        AskSignIn { sign_in, brings: "Sign in to see your sessions and setlists." }
+                    } else if sessions.is_empty() {
                         p { class: "ss-empty", "Sessions in {folder} show here." }
                     } else if shown.is_empty() {
                         p { class: "ss-empty", "No session matches." }
                     } else {
-                        div { class: "ss-list",
+                        div { class: "ss-list", "data-devices": "{sessions.iter().any(|card| card.device.is_some() || !card.copies.is_empty())}",
                             if !phone {
                                 div { class: "ss-row ss-cols",
                                     span {}
@@ -204,13 +297,21 @@ pub fn SessionsView(
                                     span { class: "ss-r", "Saved" }
                                 }
                             }
-                            for (at , card) in shown {
-                                SessionRow { key: "{card.path}", at, card: card.clone(), today, phone, on_press }
+                            for (number, (at, card)) in shown.into_iter().enumerate() {
+                                SessionRow { key: "{card.path}", number: number + 1, at, card: card.clone(), today, phone, on_press }
                             }
                         }
                     }
                 }
-            }
+                }
+    };
+    if embedded {
+        return rsx! { div { class: "ss-embedded", {tools} {contents} } };
+    }
+    rsx! {
+        Page {
+            crate::chrome::PlaceBar { phone, on_press, tools }
+            div { class: "body", {contents} }
         }
     }
 }
@@ -247,22 +348,77 @@ fn RecordTile(record: RecordCard, on_press: EventHandler<Press>) -> Element {
 /// A session: its art and title, who it's by, the sets that play it, its
 /// key, length and last save; on a phone, the title over the rest.
 #[component]
-fn SessionRow(at: usize, card: SessionCard, today: Option<Date>, phone: bool, on_press: EventHandler<Press>) -> Element {
+fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, phone: bool, on_press: EventHandler<Press>) -> Element {
     let hue = look::str_hue(card.artist.as_deref().unwrap_or(&card.title));
     let length = card.length.map(length_words).unwrap_or_default();
     let saved = match (card.saved > 0, today) {
         (true, Some(today)) => when_words(launcher_model::date_of(card.saved.div_euclid(86_400_000)), today),
         _ => String::new(),
     };
+    let others = try_use_context::<crate::OtherSessions>();
+    let mut details = use_signal(|| false);
+    let away = card.device.as_ref();
+    let offline = away.is_some_and(|device| !device.online);
+    let opening = away.is_some_and(|device| device.opening);
+    let status = away.map(|device| {
+        format!(
+            "{} · {}",
+            device.name,
+            if offline {
+                "Offline"
+            } else if device.open {
+                "Open"
+            } else {
+                "Available"
+            }
+        )
+    });
+    let target = card.device.clone();
+    let selected = try_use_context::<Browse>().map(|browse| browse.selected);
+    let restore = selected.is_some_and(|selected| *selected.peek() == card.path);
+    let path = card.path.clone();
+    let resume = try_use_context::<crate::ReturnToSong>();
+    // Even when this device's copy wins the row, the remote session still
+    // has its own Return, Pause and Leave actions.
+    let here = others.is_some_and(|other| {
+        let list = other.list.read();
+        let Some((key, project)) = &list.current else { return false };
+        let same = |device: &launcher_model::OnDevice| key == &device.key && *project == device.project;
+        away.is_some_and(same)
+            || card.song_id.as_ref().is_some_and(|id| {
+                list.rows
+                    .iter()
+                    .any(|row| row.song_id.as_ref() == Some(id) && row.device.as_ref().is_some_and(same))
+            })
+    });
     let artist = card.artist.clone().unwrap_or_default();
     let sets = card.sets.join(", ");
-    let under = [artist.as_str(), length.as_str(), sets.as_str()]
+    let under = [card.key.as_deref().unwrap_or(&artist), length.as_str()]
         .into_iter()
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(" · ");
     rsx! {
-        button { class: "ss-row", "data-home-session": "{card.title}", onclick: move |_| on_press.call(Press::Session(at)),
+        div { class: "ss-entry", "data-offline": "{offline}",
+        button { class: "ss-row", "data-home-session": "{card.title}", disabled: opening,
+            onmounted: move |event| async move {
+                if restore {
+                    let _ = event.data().scroll_to(ScrollBehavior::Instant).await;
+                }
+            },
+            onclick: move |_| {
+                if !offline && let Some(mut selected) = selected {
+                    selected.set(path.clone());
+                }
+                match (&target, others) {
+                    (Some(_), _) if offline => details.set(true),
+                    (Some(_), _) if here => { if let Some(back) = resume { back.0.call(()); } },
+                    (Some(device), Some(other)) => other.open.call(device.clone()),
+                    (None, _) => on_press.call(Press::Session(at)),
+                    _ => {}
+                }
+            },
+            if phone { span { class: "ss-number", "{number}" } }
             span { class: "ss-art",
                 if let Some(src) = card.art.clone() {
                     Picture { src }
@@ -272,7 +428,7 @@ fn SessionRow(at: usize, card: SessionCard, today: Option<Date>, phone: bool, on
             }
             if phone {
                 span { class: "ss-mid",
-                    span { class: "ss-t1", "{card.title}" }
+                    span { class: "ss-t1", "{card.title}" if opening { " · Connecting…" } }
                     span { class: "ss-t2", "{under}" }
                 }
                 span { class: "ss-end",
@@ -285,7 +441,7 @@ fn SessionRow(at: usize, card: SessionCard, today: Option<Date>, phone: bool, on
                 }
             } else {
                 span { class: "ss-mid",
-                    span { class: "ss-t1", "{card.title}" }
+                    span { class: "ss-t1", "{card.title}" if opening { " · Connecting…" } }
                     if let Some(stage) = card.stage {
                         span { class: "stgtag", style: "--h:{stage_hue(stage)}", "{stage.label()}" }
                     }
@@ -300,6 +456,94 @@ fn SessionRow(at: usize, card: SessionCard, today: Option<Date>, phone: bool, on
                 span { class: "ss-t2 ss-r", "{length}" }
                 span { class: "ss-t2 ss-r", "{saved}" }
             }
+        }
+        if !card.copies.is_empty() || phone || card.device.is_some() {
+            button { class: "ss-more", aria_label: "Options for {card.title}", onclick: move |_| details.toggle(), Icon { name: I::More, size: 20 } }
+        }
+        if let Some(status) = status {
+            button { class: "ss-device", aria_label: "{status}", title: "{status}", aria_expanded: "{details}",
+                onclick: move |_| details.toggle(),
+                oncontextmenu: move |event| { event.prevent_default(); details.set(true); },
+                svg { width: 17, height: 17, view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: 1.7,
+                    rect { x: 2, y: 4, width: 20, height: 13, rx: 2 }
+                    path { d: "M12 17v4M7 21h10" }
+                }
+            }
+            if details() { div { class: "ss-location", role: "status", "{status}" } }
+        }
+        if details() && card.device.is_none() {
+            div { class: "ss-location", "On this device" }
+        }
+        if let Some(other) = others {
+            if details() {
+                if let Some(device) = card.device.clone().filter(|d| d.online) {
+                    button { class: "ss-choice", onclick: move |_| other.copy.call(device.clone()), "Open a copy" }
+                }
+                for copy in card.copies {
+                    {let label = copy.name.clone(); rsx! {
+                    button { class: "ss-choice", disabled: !copy.online, onclick: move |_| other.open.call(copy.clone()), "Open on {label}" } } }
+                }
+            }
+            if here {
+                div { class: "ss-actions",
+                    if let Some(back) = resume {
+                        button { onclick: move |_| back.0.call(()), "Return to song" }
+                    }
+                    button { onclick: move |_| other.pause.call(()), "Pause" }
+                    button { onclick: move |_| other.leave.call(()), "Leave" }
+                }
+            }
+        }
+        }
+    }
+}
+
+#[component]
+fn Destination(
+    create_here: bool,
+    places: Vec<(String, String)>,
+    new: Callback<(String, String, f64)>,
+    on_press: EventHandler<Press>,
+    mut adding: Signal<bool>,
+) -> Element {
+    let mut key = use_signal(|| {
+        if create_here {
+            String::new()
+        } else {
+            places.first().map(|p| p.0.clone()).unwrap_or_default()
+        }
+    });
+    let mut name = use_signal(String::new);
+    let mut tempo = use_signal(|| "120".to_owned());
+    let bpm = tempo().replace(',', ".").parse::<f64>().ok().filter(|v| (20.0..=400.0).contains(v));
+    let disabled = if key().is_empty() {
+        !create_here
+    } else {
+        bpm.is_none() || !places.iter().any(|p| p.0 == key())
+    };
+    rsx! {
+        div { class: "ss-destination",
+            if create_here || places.len() > 1 {
+            label { "New session on"
+                select { value: "{key}", onchange: move |event| key.set(event.value()),
+                    if create_here { option { value: "", "This device" } }
+                    for (id, label) in &places { option { value: "{id}", "{label}" } }
+                }
+            }
+            } else if let Some((_, computer)) = places.first() { span { "New session on {computer}" } }
+            if !key().is_empty() {
+                input { aria_label: "Name", placeholder: "Untitled", maxlength: 80, value: "{name}", oninput: move |event| name.set(event.value()) }
+                input { aria_label: "Tempo", inputmode: "decimal", value: "{tempo}", oninput: move |event| tempo.set(event.value()) }
+            }
+            button { disabled, onclick: move |_| {
+                if key().is_empty() {
+                    on_press.call(Press::NewProject);
+                } else if let Some(bpm) = bpm {
+                    new.call((key(), name(), bpm));
+                }
+                adding.set(false);
+            }, "Create" }
+            button { onclick: move |_| adding.set(false), "Cancel" }
         }
     }
 }

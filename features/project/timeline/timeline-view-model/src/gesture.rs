@@ -151,20 +151,73 @@ pub fn pointer_at(x: f64, y: f64, pixels_per_second: f64, rows: &[(Option<TrackI
     PointerAt { seconds, track, across }
 }
 
+/// A new track, said to be one where it's made. An edit that only adds a
+/// track (a plain one duplicated) isn't.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewTrack {
+    pub id: TrackId,
+    /// Added, and put in its place: one step.
+    pub edit: Edit,
+}
+
 /// A double-click on the track panel's empty space, below the last track:
 /// a new track at the end, named by its number ("Track 4", or the next no
-/// track has), with the next id after the highest in the project (REAPER's
+/// track has), with the next id no track or kept mix has (REAPER's
 /// `MM_CTX_TCP_DBLCLK` on empty space: insert a track).
-pub fn add_track(project: &project::ProjectState) -> Edit {
+pub fn add_track(project: &project::ProjectState) -> NewTrack {
+    let track = next_track(project);
+    NewTrack {
+        id: track.id,
+        edit: Edit::Project(track::TrackAction::AddTrack { track }.into()),
+    }
+}
+
+/// A new track right under the lowest of the `selected` ones, in the same
+/// folder (REAPER's "Insert new track"); inside it, first, if it's a folder.
+/// A folder that's `folded` stays shut: the new track goes after all that's
+/// in it, in sight. At the end with nothing selected.
+#[must_use]
+pub fn add_track_under(project: &project::ProjectState, folded: &[TrackId], selected: &[TrackId]) -> NewTrack {
+    let tracks = &project.tracks;
+    let Some(at) = selected.iter().filter_map(|id| tracks.index_of(*id)).max() else {
+        return add_track(project);
+    };
+    let under = &tracks.all()[at];
+    let holds = |folder: TrackId| tracks.all().iter().any(|track| track.parent == Some(folder));
+    let shut = tracks
+        .all()
+        .iter()
+        .find(|folder| folded.contains(&folder.id) && holds(folder.id) && tracks.is_within(under.id, folder.id));
+    let (to, parent) = if let Some(folder) = shut {
+        let last = tracks.all().iter().rposition(|track| tracks.is_within(track.id, folder.id));
+        (last.unwrap_or(at) + 1, folder.parent)
+    } else if holds(under.id) {
+        (at + 1, Some(under.id))
+    } else {
+        (at + 1, under.parent)
+    };
+    let mut track = next_track(project);
+    track.parent = parent;
+    let id = track.id;
+    let add = project::ProjectAction::Track(track::TrackAction::AddTrack { track });
+    let edit = if to == tracks.all().len() {
+        Edit::Project(add)
+    } else {
+        let place = track::TrackAction::MoveTrack { id, to: to as u32, parent };
+        Edit::Together(vec![add, place.into()])
+    };
+    NewTrack { id, edit }
+}
+
+/// The next track of a song: the next id, and the first number no track is
+/// named by.
+fn next_track(project: &project::ProjectState) -> track::Track {
     let tracks = project.tracks.all();
-    let id = tracks.iter().map(|track| track.id.0).max().unwrap_or(0) + 1;
     let name = (tracks.len() + 1..)
         .map(|number| format!("Track {number}"))
         .find(|name| tracks.iter().all(|track| track.name != *name))
         .expect("some number is free");
-    Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack {
-        track: track::Track::new(TrackId(id), name),
-    }))
+    track::Track::new(project.next_track(), name)
 }
 
 /// A track's name being typed in the track panel (view state, this
@@ -286,18 +339,22 @@ pub fn ruler_range(from_x: f64, to_x: f64, pixels_per_second: f64, grid: Option<
 /// ([`ruler_range`]) becomes the loop range and the time selection with
 /// it. Never a seek: the playhead stays where it is. Nothing for a click.
 pub fn loop_drag(from_x: f64, to_x: f64, pixels_per_second: f64, grid: Option<f64>) -> Vec<Edit> {
-    ruler_range(from_x, to_x, pixels_per_second, grid).map_or_else(Vec::new, |range| {
-        // Logic's cycle area: dragging a range there loops it.
-        vec![
-            TimelineAction::SetTimeSelection { range: Some(range) }.into(),
-            TransportAction::SetLoopRange {
-                start: range.start,
-                end: range.end,
-            }
-            .into(),
-            TransportAction::SetLooping { on: true }.into(),
-        ]
-    })
+    ruler_range(from_x, to_x, pixels_per_second, grid).map_or_else(Vec::new, looped)
+}
+
+/// `range` looped, and the time selection with it: a stretch dragged across
+/// the ruler (Logic's cycle area), a section picked from its menu.
+#[must_use]
+pub fn looped(range: timeline::Range) -> Vec<Edit> {
+    vec![
+        TimelineAction::SetTimeSelection { range: Some(range) }.into(),
+        TransportAction::SetLoopRange {
+            start: range.start,
+            end: range.end,
+        }
+        .into(),
+        TransportAction::SetLooping { on: true }.into(),
+    ]
 }
 
 /// The arrangement's surface scrolled to `left`, `top` pixels (the wheel,

@@ -11,15 +11,11 @@ use super::*;
 /// A finger's journey there and back.
 struct There {
     run: Run,
-    shots: Option<PathBuf>,
 }
 
 impl There {
     fn shot(&mut self, name: &str) {
-        if let Some(folder) = &self.shots {
-            let to = folder.join(format!("{name}.png"));
-            self.run.harness.shot("Phone", &to).expect("a picture");
-        }
+        self.run.shot(name);
     }
 
     fn words(&self) -> String {
@@ -34,7 +30,7 @@ impl There {
     }
 
     fn heard(&self) -> bool {
-        self.words().contains(" ms")
+        self.run.has("[data-touch-line=good]")
     }
 }
 
@@ -43,7 +39,6 @@ impl There {
 fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
     let code = std::env::var("STUDIO_HOME_CODE").expect("STUDIO_HOME_CODE: the code the other computer shows");
     let song = std::env::var("STUDIO_HOME_SONG").expect("STUDIO_HOME_SONG: the song to open there");
-    let shots = std::env::var_os("STUDIO_SHOTS").map(PathBuf::from);
     let root = tempfile::tempdir().expect("a folder");
     let (folders, setlist) = library(root.path(), None);
     let run = Run::open(root.path(), &folders, &setlist);
@@ -63,8 +58,9 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
         &carrier::Invite("127.0.0.1:1".into()),
         places,
         root.path().join("studio"),
+        false,
     );
-    let mut there = There { run, shots };
+    let mut there = There { run };
 
     there.run.step = "Home";
     there.run.go("place=home");
@@ -101,7 +97,7 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
     there.run.run_for(Duration::from_millis(600));
     there.shot("3-opening");
     there.run.until("the song's pages", Duration::from_secs(120), |run| {
-        run.has("[data-session-touch=Play] [data-song-line]")
+        run.has("[data-session-touch=Play]") && run.has("[data-touch-line]")
     });
     eprintln!("on its pages after {:.1} s", asked.elapsed().as_secs_f64());
     assert!(engine.is_elsewhere());
@@ -146,7 +142,7 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
     there
         .run
         .until("its recordings' shapes, from there", Duration::from_secs(30), |run| {
-            run.has("[data-touch-wave]")
+            arrange::drawn(run, "item%peaks").is_some()
         });
     there.run.run_for(Duration::from_secs(2));
     there.shot("6-arrangement");
@@ -155,6 +151,10 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
     there.run.step = "leaving it";
     there.run.tap("[data-touch=play]");
     there.run.run_for(Duration::from_secs(1));
+    there.run.tap("[data-touch=line]");
+    there
+        .run
+        .until("what the sign says", Duration::from_secs(5), |run| run.has("[data-leave]"));
     there.run.tap("[data-leave]");
     there.run.until("Home again", Duration::from_secs(30), |run| {
         run.has("[data-computers]") && !run.has("[data-session-touch]")

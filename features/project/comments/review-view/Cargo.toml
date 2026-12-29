@@ -1,0 +1,28 @@
+[package]
+name = "review-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The comments on a mix, on screen: the mix's waveform with a pin at each, the list in song order with its replies, and the row to write one at the moment that's heard"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+# What's drawn, and what's written.
+comment.workspace = true
+project.workspace = true
+# The mix's waveform, which the pins travel with.
+mix-wave.workspace = true
+# Where the song starts, as the section bar has it.
+progress-view-model.workspace = true
+# Everyone's own colour, as their cursor has it.
+theme.workspace = true
+
+[dev-dependencies]
+headless-window.workspace = true
+media.workspace = true
+track.workspace = true
+view-fixtures.workspace = true

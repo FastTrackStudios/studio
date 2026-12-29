@@ -34,7 +34,7 @@ fn chain() -> Chain {
     chain.macros.push(Macro {
         name: "Punch".into(),
         targets: vec![target("Main", "rescue.gate", "threshold")],
-        value: Normalized::MIN,
+        ..Default::default()
     });
     chain
 }
@@ -47,6 +47,7 @@ fn target(lane: &str, block: &str, param: &str) -> MacroTarget {
         mode: MacroMode::Set,
         min: -40.0,
         max: -10.0,
+        ..Default::default()
     }
 }
 
@@ -297,6 +298,24 @@ fn the_small_block_settings_each_land() {
         .phase,
         None
     );
+    let text = |text: Option<&str>| ChainAction::SetBlockText {
+        layer: l.clone(),
+        block: b.clone(),
+        key: s("name_3"),
+        text: text.map(s),
+    };
+    let named = on(text(Some(" Mud ")));
+    assert_eq!(g(&named).texts["name_3"], "Mud");
+    for gone in [None, Some(" ")] {
+        assert!(g(&named.apply(&text(gone)).unwrap()).texts.is_empty(), "{gone:?}");
+    }
+    let nameless = ChainAction::SetBlockText {
+        layer: l.clone(),
+        block: b.clone(),
+        key: s(" "),
+        text: Some(s("Mud")),
+    };
+    assert_eq!(named.apply(&nameless), Err(SignalError::BadName { name: s(" ") }));
     let state = g(&on(ChainAction::SetBlockState {
         layer: l.clone(),
         block: b.clone(),
@@ -807,6 +826,7 @@ fn macros_add_rename_assign_set_unassign_and_remove() {
         lane: s("Main"),
         block: s("rescue.gate"),
         param: s("threshold"),
+        on: None,
     });
     assert!(unassigned.macros[0].targets.is_empty());
     assert!(matches!(
@@ -814,7 +834,8 @@ fn macros_add_rename_assign_set_unassign_and_remove() {
             name: s("Punch"),
             lane: s("Main"),
             block: s("tone.eq"),
-            param: s("x")
+            param: s("x"),
+            on: None,
         }),
         SignalError::NoSuchTarget { .. }
     ));
@@ -1324,6 +1345,7 @@ mod patches {
 }
 
 mod delay_times;
+mod macros;
 mod notes;
 mod old_data;
 

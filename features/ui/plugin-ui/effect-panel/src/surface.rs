@@ -9,14 +9,19 @@ use std::sync::Arc;
 
 use effect_face::host::{self, Ask};
 use effect_face::{Held, Refused, Role};
+use eq_regions::Band;
 use face_library::Package;
 use frame::document::proto::NodeId;
 use frame::embed::{Button, DocumentView, Embed, EmbedHost, Handled, Modifiers, PanelLayer, Pointer};
-use frame::surface::proto::{Axis, ButtonMode, Control, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source};
+use frame::surface::proto::{
+    Axis, Binding, ButtonMode, Chord, Control, ControlKind, DragMode, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source,
+    TextValue,
+};
 use frame::surface::runtime::{EngineCall, Key, KeyCode, Surface};
 use kurbo::Affine;
 
 use crate::modulation::{self, Ring, Set};
+use crate::names::{Named, Names};
 use crate::rest::{self, Watch};
 use crate::sync;
 use crate::tail::{self, Tail};
@@ -74,6 +79,9 @@ pub struct PanelSurface {
     /// shown at.
     tail: Option<(Tail, Vec<(String, f64)>)>,
     pages: Pages,
+    /// The levels whose highest reading is a number: its control, the value
+    /// that says it is over 0 dB ([`host::over`]), and whether it is.
+    highest: Vec<(NodeId, ParamAddr, bool)>,
     /// Each feed's last frame, and how many times over it came the same.
     fed: BTreeMap<String, (Vec<f64>, u32)>,
     watch: Watch,
@@ -83,6 +91,12 @@ pub struct PanelSurface {
     keys: Vec<HeldKey>,
     /// The control the pointer last pressed: Space and Enter are for it.
     touched: Option<NodeId>,
+    /// What an equaliser's regions and bands are called, where that is said.
+    named: Option<Named>,
+    /// Frame reports each character. The document gets one change when the field closes.
+    typing: Option<(ParamAddr, String)>,
+    /// The band a region was moved by, to be picked when it is on the face.
+    picks: Option<usize>,
 }
 
 impl PanelSurface {
@@ -128,6 +142,13 @@ impl PanelSurface {
             })
             .max()
             .unwrap_or(0);
+        let highest = (embed.runtime().surface().controls.iter())
+            .filter(|(_, c)| c.hold.as_ref().is_some_and(|hold| !hold.lowest))
+            .filter_map(|(node, c)| match &c.binding.as_ref()?.source {
+                Source::Stream { id, .. } => Some((*node, ParamAddr::new(host::over(&id.0)), false)),
+                _ => None,
+            })
+            .collect();
         let mut panel = PanelSurface {
             package,
             embed,
@@ -142,11 +163,15 @@ impl PanelSurface {
             longest_trace,
             tail,
             pages,
+            highest,
             fed: BTreeMap::new(),
             watch,
             pressed: false,
             keys: Vec::new(),
             touched: None,
+            named: None,
+            typing: None,
+            picks: None,
         };
         panel.embed.set_key_ups(true);
         panel.show(&Held::new());
@@ -182,6 +207,66 @@ impl PanelSurface {
             places.clear();
         }
         self.show_tail();
+        self.show_named();
+        if let Some(band) = self.picks.take() {
+            self.pick(band);
+        }
+    }
+
+    /// Picks band `band` of an equaliser, as a press on its handle does:
+    /// what else there is of it (its frequency, its width) is beside it.
+    fn pick(&mut self, band: usize) {
+        if let Some(handle) = self.handle(band) {
+            self.embed.runtime_mut().select(&[handle]);
+            self.stale = true;
+        }
+    }
+
+    /// The handle of an equaliser's band `band`.
+    pub(crate) fn handle(&self, band: usize) -> Option<NodeId> {
+        let frequency = eq::band_id(eq::id::BAND_FREQ, band);
+        let writes = |control: &&effect_face::Control| control.writes.iter().any(|(parameter, _)| *parameter == frequency);
+        let address = &self.package.face.controls().iter().find(writes)?.address;
+        let mut controls = self.embed.runtime().surface().controls.iter();
+        let is_it = |control: &Control| match &control.kind {
+            ControlKind::Handle { x: Some(x), .. } => {
+                matches!(&x.source, Source::Param { addr } if addr.0 == *address) && control.interact.as_ref().is_some_and(|i| i.selectable)
+            }
+            _ => false,
+        };
+        controls.find(|(_, control)| is_it(control)).map(|(node, _)| *node)
+    }
+
+    /// What an equaliser's regions and its bands are called; a face with no
+    /// place for it says nothing.
+    pub fn show_names(&mut self, names: Names) {
+        let news = match &mut self.named {
+            Some(named) => named.set(names),
+            None => {
+                self.named = Some(Named::new(names));
+                true
+            }
+        };
+        if news {
+            self.show_named();
+        }
+    }
+
+    /// Puts the names on the face as the block's values have them.
+    fn show_named(&mut self) {
+        let Some(named) = &mut self.named else { return };
+        let (numbers, texts) = named.news(&self.held);
+        if !texts.is_empty() {
+            let texts = texts.into_iter().map(|(address, text)| TextValue {
+                addr: ParamAddr::new(address),
+                text,
+            });
+            self.embed.runtime_mut().apply_texts(texts);
+            self.stale = true;
+        }
+        if !numbers.is_empty() {
+            self.put(numbers);
+        }
     }
 
     /// Controls at real values, on the face alone.
@@ -438,8 +523,153 @@ impl PanelSurface {
             // one before: then neither is known to have them.
             self.touched = (!mods.alt).then_some(node);
         }
+        let region = match event {
+            Pointer::Down {
+                x,
+                y,
+                button: Button::Left,
+                ..
+            } if self.named.is_some() => self.region_at(x, y),
+            _ => None,
+        };
         let done = self.embed.pointer(event, t);
-        self.done(done)
+        let changes = self.done(done);
+        if let Some(band) = region {
+            self.pick(band);
+        }
+        changes
+    }
+
+    /// The band of the region whose name is at (`x`, `y`), if it has one.
+    fn region_at(&self, x: f64, y: f64) -> Option<usize> {
+        let runtime = self.embed.runtime();
+        if !runtime.open_menus().is_empty() {
+            return None;
+        }
+        let control = runtime.surface().controls.get(&self.embed.hit(x, y)?)?;
+        match &control.binding.as_ref()?.source {
+            Source::Param { addr } => match self.named.as_ref()?.band_of(&addr.0, &self.held)? {
+                Band::Existing(band) => Some(band),
+                Band::Free(_) => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The positions of the face's own controls: what of it no block holds.
+    #[must_use]
+    pub fn own_values(&self) -> &BTreeMap<String, f64> {
+        &self.local
+    }
+
+    pub(crate) fn held_values(&self) -> &Held {
+        &self.held
+    }
+
+    /// Control `address` at `value`, in its own units: what a control
+    /// somewhere else on the page (a phone's knob) does to it.
+    pub fn set(&mut self, address: &str, value: f64) -> Vec<Change> {
+        if self.local.contains_key(address) {
+            self.turn(address, value);
+            if address == tail::SHOWN {
+                self.show_tail();
+            }
+            self.stale = true;
+            return Vec::new();
+        }
+        let edits = self.package.face.edit(address, value);
+        let changes = edits.map(|edits| self.kept(edits)).unwrap_or_default();
+        // The next move may come before the block is shown again.
+        for change in &changes {
+            change.apply(&mut self.held, &mut None);
+        }
+        changes
+    }
+
+    /// The item of the picture that is picked (an EQ's band), by number.
+    #[must_use]
+    pub fn picked(&self) -> Option<u32> {
+        let runtime = self.embed.runtime();
+        let (_, n) = runtime.item_of(*runtime.selection().last()?)?;
+        Some(n)
+    }
+
+    /// Item `n` picked, and no other.
+    pub fn pick_item(&mut self, n: u32) {
+        let runtime = self.embed.runtime_mut();
+        let of_it = |node: &NodeId| runtime.item_of(*node).is_some_and(|(_, of)| of == n);
+        // Another page's have the same numbers.
+        let there = |node: &NodeId| of_it(node) && runtime.is_shown(*node);
+        let nodes: Vec<NodeId> = runtime.surface().controls.keys().copied().filter(there).collect();
+        runtime.select(&nodes);
+        self.stale = true;
+    }
+
+    /// Where to take hold of the handle nearest to `(x, y)`, if one is
+    /// within `reach` of it: designed coordinates, as every point here. A
+    /// finger is surer across than up and down, where it covers what it
+    /// means.
+    #[must_use]
+    pub fn grip_near(&self, (x, y): (f64, f64), reach: f64) -> Option<(f64, f64)> {
+        /// A handle longer than this is a line, held anywhere along it.
+        const LINE: f64 = 60.0;
+        /// How much less a distance up or down counts than one across.
+        const UP: f64 = 0.35;
+        let runtime = self.embed.runtime();
+        let handles = (runtime.surface().controls.iter())
+            .filter(|(node, control)| matches!(control.kind, ControlKind::Handle { .. }) && runtime.is_shown(**node));
+        let grips = handles.filter_map(|(node, _)| {
+            let b = runtime.hit_box(*node)?;
+            let on = |at: f64, from: f64, long: f64| {
+                if long > LINE {
+                    at.clamp(from + 2.0, from + long - 2.0)
+                } else {
+                    from + long / 2.0
+                }
+            };
+            let outside = |at: f64, from: f64, long: f64| (from - at).max(at - from - long).max(0.0);
+            let (across, up) = (outside(x, b.x, b.width), outside(y, b.y, b.height));
+            let grip = (on(x, b.x, b.width), on(y, b.y, b.height));
+            let middle = (grip.0 - x).abs() + (grip.1 - y).abs() * UP;
+            (across.hypot(up) <= reach).then_some((across + up * UP, middle, grip))
+        });
+        let nearest = grips.min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        nearest.map(|(_, _, grip)| grip)
+    }
+
+    /// Whether nothing is at `(x, y)` but the ground of the picture.
+    #[must_use]
+    pub fn is_ground(&self, x: f64, y: f64) -> bool {
+        let at = self.controls_at(x, y).next();
+        at.is_none_or(|control| {
+            matches!(
+                control.kind,
+                ControlKind::Canvas { .. } | ControlKind::Plot { .. } | ControlKind::Curve { .. }
+            )
+        })
+    }
+
+    /// The controls the handle last touched moves: across, then up.
+    #[must_use]
+    pub fn touched(&self) -> Vec<String> {
+        let surface = self.embed.runtime().surface();
+        let Some(control) = self.touched.and_then(|node| surface.controls.get(&node)) else {
+            return Vec::new();
+        };
+        let bound = match &control.kind {
+            ControlKind::Handle { x, y, .. } => vec![x.as_ref(), y.as_ref()],
+            _ => vec![control.binding.as_ref()],
+        };
+        let addresses = bound.into_iter().flatten().filter_map(|bound| match &bound.source {
+            Source::Param { addr } => Some(addr.0.clone()),
+            _ => None,
+        });
+        // A place on a reverb's axis stands for what it writes.
+        let written = |address: String| match &self.tail {
+            Some((tail, _)) => tail.parameter(&address, &self.held).unwrap_or(address),
+            None => address,
+        };
+        addresses.map(written).collect()
     }
 
     /// Turn to `page` of the face's own `address`.
@@ -679,6 +909,10 @@ impl PanelSurface {
                 }
                 continue;
             }
+            if let EngineCall::SetText { addr, text } = call {
+                self.typing = Some((addr, text));
+                continue;
+            }
             let EngineCall::SetParam { addr, value, .. } = call else { continue };
             let Some(info) = self.package.catalog.param(&addr) else { continue };
             let real = info.range.to_real(value);
@@ -687,6 +921,16 @@ impl PanelSurface {
             {
                 out.extend(changes(edits));
                 continue;
+            }
+            if let Some(named) = &mut self.named {
+                let band = named.band_of(&addr.0, &self.held);
+                if let Some(changes) = named.moved(&addr.0, real, &self.held) {
+                    if let Some(Band::Existing(band) | Band::Free(band)) = band.filter(|_| !changes.is_empty()) {
+                        self.picks = Some(band);
+                    }
+                    out.extend(changes);
+                    continue;
+                }
             }
             if let Some(ring) = Ring::at(&addr.0) {
                 rings.push((ring, (value != info.default).then_some(real)));
@@ -712,10 +956,35 @@ impl PanelSurface {
                 out.extend(self.kept(edits));
             }
         }
+        // Commit can be silent if the last character already set the final text.
+        // Escape instead reports the original value, replacing the draft above.
+        let runtime = self.embed.runtime();
+        let editing = runtime.editing().and_then(|(node, _)| {
+            let binding = runtime.surface().controls.get(&node)?.binding.as_ref()?;
+            match &binding.source {
+                Source::Param { addr } => Some(addr),
+                _ => None,
+            }
+        });
+        if let Some((addr, text)) = self.typing.take_if(|(addr, _)| Some(&*addr) != editing)
+            && let Some(named) = &mut self.named
+            && let Some(changes) = named.typed(&addr.0, &text, &self.held)
+        {
+            if changes.is_empty() {
+                self.show_named();
+            }
+            out.extend(changes);
+        }
         self.move_rings(rings, &mut out);
         // The next move may come before the block is shown again.
         for change in &out {
             change.apply(&mut self.held, &mut None);
+            if let Some(named) = &mut self.named {
+                named.heard(change);
+            }
+        }
+        if !out.is_empty() {
+            self.show_named();
         }
         out
     }
@@ -732,6 +1001,51 @@ impl PanelSurface {
         // A place on a reverb's axis stands for what it writes.
         let of = self.tail.as_ref().and_then(|(tail, _)| tail.parameter(&address, &self.held));
         Some(of.unwrap_or(address)).filter(|address| self.package.face.control(address).is_some())
+    }
+
+    /// The effect's parameter that the control at `(x, y)` moves, by its own
+    /// id: what is automated by a right press there. Of a point that moves
+    /// two, a band's in the EQ, its height: the gain. Of one that only
+    /// slides across now, a cut's, its frequency.
+    #[must_use]
+    pub fn drives_at(&self, x: f64, y: f64) -> Option<String> {
+        let runtime = self.embed.runtime();
+        let slides_across = |control: &Control| {
+            let rules = control.interact.iter().flat_map(|interact| &interact.drag);
+            // As a drag with no key held has it: the first that holds.
+            rules
+                .filter(|rule| rule.chord == Chord::NONE)
+                .find(|rule| rule.when.as_ref().is_none_or(|when| runtime.holds(when)))
+                .is_some_and(|rule| rule.mode == DragMode::XOnly)
+        };
+        let mut addresses = self.controls_at(x, y).filter_map(|control| match &control.kind {
+            ControlKind::Handle { x, y, .. } => {
+                let (first, then) = if slides_across(control) { (x, y) } else { (y, x) };
+                address_of(first.as_ref().or(then.as_ref()).or(control.binding.as_ref())?)
+            }
+            _ => address_of(control.binding.as_ref()?),
+        });
+        addresses.find_map(|address| {
+            let of = self.tail.as_ref().and_then(|(tail, _)| tail.parameter(&address, &self.held));
+            let address = of.unwrap_or(address);
+            self.package.face.drives(&address, &self.held).map(str::to_owned)
+        })
+    }
+
+    /// The level that the point at `(x, y)` stands at, of one that moves a
+    /// level and something else: in the EQ a band's gain, beside its
+    /// frequency. A level has 0 within its range.
+    #[must_use]
+    pub fn level_at(&self, x: f64, y: f64) -> Option<String> {
+        let ControlKind::Handle {
+            x: Some(_), y: Some(y), ..
+        } = &self.controls_at(x, y).next()?.kind
+        else {
+            return None;
+        };
+        let address = address_of(y)?;
+        let (low, high) = self.package.face.control(&address)?.bounds();
+        (low < 0.0 && high > 0.0).then_some(address)
     }
 
     /// Whether a double-click at `(x, y)` means something to the face
@@ -776,16 +1090,10 @@ impl PanelSurface {
 
     /// The addresses of the controls at `(x, y)`, the innermost first.
     fn addresses_at(&self, x: f64, y: f64) -> impl Iterator<Item = String> + '_ {
-        self.controls_at(x, y).filter_map(move |control| {
-            let bound = match &control.kind {
-                // A place on an axis of time is held by its handle.
-                ControlKind::Handle { x: None, y: Some(y), .. } if self.tail.is_some() => y,
-                _ => control.binding.as_ref()?,
-            };
-            match &bound.source {
-                Source::Param { addr } => Some(addr.0.clone()),
-                _ => None,
-            }
+        self.controls_at(x, y).filter_map(move |control| match &control.kind {
+            // A place on an axis of time is held by its handle.
+            ControlKind::Handle { x: None, y: Some(y), .. } if self.tail.is_some() => address_of(y),
+            _ => address_of(control.binding.as_ref()?),
         })
     }
 
@@ -880,12 +1188,40 @@ impl PanelSurface {
     /// while nothing else changes ([`Self::layer_needs_draw`]).
     pub fn paint_layer(&mut self, layer: PanelLayer, canvas: &mut (impl frame::embed::Canvas + ?Sized), at: Affine, t: f64) {
         self.embed.set_clock(t / 1000.0);
+        if layer == PanelLayer::Moving {
+            self.tell_overs(t);
+        }
         self.embed.sort_layers(t);
         self.embed.paint_layer(layer, canvas, at, t);
         if layer == PanelLayer::Moving {
             (self.stale, self.news) = (false, false);
             self.painted_at = t;
             self.moving = self.moves(t);
+        }
+    }
+
+    /// Each highest reading told whether the number it shows at `t` ms is
+    /// over 0 dB: by the number, so that a peak that is held says it for as
+    /// long as it stands there.
+    fn tell_overs(&mut self, t: f64) {
+        let runtime = self.embed.runtime();
+        let mut told = Vec::new();
+        for (node, addr, was) in &mut self.highest {
+            let Some(control) = runtime.surface().controls.get(node) else {
+                continue;
+            };
+            let shown = runtime.state(*node, control, t).value_text;
+            let over = shown.is_some_and(|number| number.starts_with('+'));
+            if over != *was {
+                *was = over;
+                told.push(ParamValue {
+                    addr: addr.clone(),
+                    value: if over { 1.0 } else { 0.0 },
+                });
+            }
+        }
+        if !told.is_empty() {
+            self.embed.apply_values(told);
         }
     }
 
@@ -904,6 +1240,7 @@ impl PanelSurface {
     /// # Errors
     /// When the PNG can't be encoded.
     pub fn png(&mut self, scale: f64, t: f64) -> Result<Vec<u8>, String> {
+        self.tell_overs(t);
         let mut raster = frame::embed::cpu::Rasterizer::new();
         frame::embed::cpu::snapshot(&mut raster, &mut self.embed, scale, t).png()
     }
@@ -1001,5 +1338,13 @@ impl HeldKey {
     /// a character acts as it goes down and as it comes up.
     fn acts_on(self) -> bool {
         !matches!(self.key, Key::Char(_))
+    }
+}
+
+/// The address a control is bound to.
+fn address_of(bound: &Binding) -> Option<String> {
+    match &bound.source {
+        Source::Param { addr } => Some(addr.0.clone()),
+        _ => None,
     }
 }

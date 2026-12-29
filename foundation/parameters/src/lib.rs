@@ -125,6 +125,19 @@ pub mod strip {
     /// `holder` has no such strip parameter.
     #[must_use]
     pub fn describe(holder: Holder, name: &str) -> Option<Parameter> {
+        if matches!(holder, Holder::Track(_) | Holder::Master)
+            && let Some(phase) = name.strip_prefix("phase.")
+        {
+            let (phase, control) = phase.split_once('.')?;
+            if !matches!(phase, "rescue" | "tone" | "polish" | "relational" | "depth" | "creative") {
+                return None;
+            }
+            return match control {
+                "on" => Some(Parameter::toggle(name, "Phase on", true)),
+                "makeup" => Some(Parameter::new(name, "Phase make-up", Unit::Decibels, -24., 24., 0.)),
+                _ => None,
+            };
+        }
         if !names(holder).contains(&name) {
             return None;
         }
@@ -637,3 +650,15 @@ fn strip_suffix<'a>(text: &'a str, suffix: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn phase_controls_are_available_by_address_only() {
+    for holder in [Holder::Track(1), Holder::Master] {
+        assert_eq!(strip::describe(holder, "phase.tone.on").unwrap().default, 1.);
+        let trim = strip::describe(holder, "phase.relational.makeup").unwrap();
+        assert_eq!((trim.min, trim.max, trim.default), (-24., 24., 0.));
+        assert!(!strip::names(holder).contains(&"phase.tone.on"));
+        assert!(strip::describe(holder, "phase.unknown.on").is_none());
+    }
+    assert!(strip::describe(Holder::Slot(1), "phase.tone.on").is_none());
+}

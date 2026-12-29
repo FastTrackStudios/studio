@@ -57,6 +57,8 @@ pub enum Act {
     RowsTo(f32),
     /// An envelope lane as the drag on it would leave it, drawn live.
     Draft(Box<crate::envelope::Draft>),
+    /// A new track made in the panel: the window's, which selects it.
+    NewTrack(crate::gesture::NewTrack),
     /// Start typing this track's name (the view's own, never sent).
     Rename(TrackId),
     /// Start typing on a band under the ruler (a tempo, a meter, a key, a
@@ -66,6 +68,12 @@ pub enum Act {
     /// row's `@input`, in the tools' coordinates), or shut if it's open
     /// (the view's own).
     ChooseInput {
+        track: TrackId,
+        field: tool::Rect,
+    },
+    /// The effects this track can be given, listed under its FX button
+    /// (`field`, in the tools' coordinates): it has none to open.
+    AddEffect {
         track: TrackId,
         field: tool::Rect,
     },
@@ -486,6 +494,19 @@ pub fn profile(bindings: &Bindings) -> Profile {
                 on: tool::Trigger::press(tool::Button::Right, 1),
                 tool: ENVELOPE.to_owned(),
             },
+            // The right button on a clip, or on a lane with none under it.
+            Pick {
+                over: "item".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Right, 1),
+                tool: CLIPS.to_owned(),
+            },
+            Pick {
+                over: "lane".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Right, 1),
+                tool: CLIPS.to_owned(),
+            },
             // The middle button pans, wherever in the lanes it's pressed.
             Pick {
                 over: "lane".into(),
@@ -549,11 +570,12 @@ fn taken(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<Gr
     // A muted print under the clip pressed has no edges there to take.
     let muted = |item: item::ItemId| scene.project.items.get(item).is_some_and(|item| item.muted);
     let buried = |item: item::ItemId| muted(item) && body.is_some_and(|body| !muted(body));
+    let wide = |item: item::ItemId| scene.project.items.get(item).is_some_and(|item| drag::has_edges(item, near));
     let first = |kinds: &[(&str, drag::ItemEdge)]| {
         under.iter().find_map(|anchor| {
             let edge = kinds.iter().find(|(kind, _)| anchor.kind == *kind)?.1;
             item_of_anchor(anchor)
-                .filter(|item| here(*item) && !buried(*item))
+                .filter(|item| here(*item) && !buried(*item) && wide(*item))
                 .map(|item| (item, edge))
         })
     };
@@ -1123,10 +1145,25 @@ fn clicked(scene: &Scene, guid: Option<&str>, add: bool) -> Edit {
     crate::gesture::select_item(item, add && item.is_some())
 }
 
+/// Where a click at `x` on the ruler goes: the comment on the mix whose pin
+/// is under it, else where it is.
+fn pin_under(scene: &Scene, x: f64) -> f64 {
+    /// As near a pin's middle as this is on it, px.
+    const ON: f64 = 6.0;
+    let pins = scene
+        .project
+        .comments
+        .threads()
+        .map(|thread| thread.comment.at.seconds * scene.pixels_per_second);
+    let near = pins.filter(|pin| (pin - x).abs() <= ON);
+    near.min_by(|a, b| (a - x).abs().total_cmp(&(b - x).abs())).unwrap_or(x)
+}
+
 /// The ruler's id.
 pub const RULER: &str = "fts.ruler";
 
-/// The ruler: a click seeks there (REAPER's `MM_CTX_RULER_CLK` default),
+/// The ruler: a click seeks there (REAPER's `MM_CTX_RULER_CLK` default), or
+/// exactly to the comment whose pin it's on,
 /// a drag across it marks the loop range and selects that time with it,
 /// snapped to the beats when snapping's on (Logic's bar ruler,
 /// [`crate::gesture::loop_drag`]): shown as it's dragged, and never a seek.
@@ -1190,7 +1227,8 @@ impl Tool for Ruler {
                 // A drag selects that time; a click (no drag) seeks.
                 let mut edits: Vec<Edit> = self.selects(at.x);
                 if edits.is_empty() {
-                    edits = crate::gesture::seek(at.x, self.scene.borrow().pixels_per_second);
+                    let scene = self.scene.borrow();
+                    edits = crate::gesture::seek(pin_under(&scene, at.x), scene.pixels_per_second);
                 }
                 self.from = None;
                 if edits.is_empty() { Out::Nothing } else { Out::Commit(acts(edits)) }
@@ -1606,6 +1644,26 @@ pub fn track_name_at(geometry: &Geometry, at: Point) -> Option<&str> {
     let row = under.iter().find(|anchor| anchor.kind == "tcp-row")?;
     let name = row.text("name");
     (!row.flag("renaming") && !name.is_empty()).then_some(name)
+}
+
+/// The control of a track's row under `at`, and its row.
+#[must_use]
+pub fn row_control_at(geometry: &Geometry, at: Point) -> Option<(&tool::Anchor, &tool::Anchor)> {
+    let under = geometry.at(at);
+    let find = |is: fn(&str) -> bool| under.iter().copied().find(|anchor| is(&anchor.kind));
+    find(|kind| kind.starts_with("tcp-row@")).zip(find(|kind| kind == "tcp-row"))
+}
+
+/// What a pointer resting on `control` of `row` ([`row_control_at`]) is told.
+#[must_use]
+pub fn row_says(scene: &Scene, (control, row): (&tool::Anchor, &tool::Anchor)) -> Option<String> {
+    let control = control.kind.strip_prefix("tcp-row@")?;
+    if row.flag("master") {
+        return mixer_view_model::tip::row_tip(control, &mixer_view_model::master(&scene.project));
+    }
+    let id = mixer::StripId::Track(TrackId(row.num("track") as u64));
+    let strips = mixer_view_model::strips(&scene.project, Some(&scene.timeline));
+    mixer_view_model::tip::row_tip(control, strips.iter().find(|strip| strip.id == id)?)
 }
 
 /// The envelope lane under `at`: its id, the box it's drawn in, and where
@@ -2385,7 +2443,7 @@ impl Panel {
         let under = geometry.at(at);
         if under.iter().any(|anchor| anchor.kind == "tcp-empty") {
             return if clicks >= 2 {
-                Out::Commit(vec![Act::Edit(crate::gesture::add_track(&self.scene.borrow().project))])
+                Out::Commit(vec![Act::NewTrack(crate::gesture::add_track(&self.scene.borrow().project))])
             } else {
                 Out::Nothing
             };
@@ -2418,7 +2476,16 @@ impl Panel {
         let mixed = |edit: Option<mixer_view_model::Edit>| edit.map(Edit::from);
         let alone = mixer_view_model::pointer::pressed_alone(mixer_view_model::pointer::keys(keys));
         let edit = match (control, strip.as_ref()) {
-            (Some("fx"), _) => return Out::Commit(vec![Act::Open(Opens::Effects(track))]),
+            // A track's effects: the first one's window, or the ones to add.
+            (Some("fx"), _) => {
+                let field = under.iter().find(|anchor| anchor.kind == "tcp-row@fx").map(|anchor| anchor.rect);
+                let chain = scene.project.effects.chain(effect_chains::Owner::Track(track));
+                let bare = chain.is_none_or(|chain| chain.lanes.iter().all(|lane| lane.blocks.is_empty()));
+                return Out::Commit(vec![match field {
+                    Some(field) if bare => Act::AddEffect { track, field },
+                    _ => Act::Open(Opens::Effects(track)),
+                }]);
+            }
             (Some("routing"), _) if !keys.alt => {
                 return Out::Commit(vec![Act::Menu {
                     target: Target::Sends(track),
@@ -2671,6 +2738,96 @@ impl Tool for Open {
                     .track
                     .map_or(Out::Nothing, |track| opened_folder(&self.scene.borrow().project, track))
             }
+            Input::Cancel => Out::Cancel,
+            _ => Out::Nothing,
+        }
+    }
+}
+
+/// The right click's tool on the lanes.
+pub const CLIPS: &str = "fts.clips";
+
+/// A right click on a clip or on an empty lane: its menu
+/// ([`crate::clip_menu`]). A clip that isn't selected is, first, as a click
+/// on it would; the edit cursor stays where it is.
+pub struct Clips {
+    scene: SceneRef,
+}
+
+impl Clips {
+    #[must_use]
+    pub fn new(scene: SceneRef) -> Clips {
+        Clips { scene }
+    }
+
+    fn menu(&self, geometry: &Geometry, at: Point) -> Out<Act> {
+        let scene = self.scene.borrow();
+        let (pointer, _) = pointer_at(geometry, at);
+        let snapping = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), false);
+        let on_grid = snapping.time(pointer.seconds);
+        let menu = |target| Act::Menu { target, at, rename: false };
+        let Some(anchor) = item_under(&scene, geometry, at) else {
+            return pointer
+                .track
+                .map_or(Out::Nothing, |track| Out::Commit(vec![menu(Target::Lane(track, on_grid))]));
+        };
+        let presence = &scene.timeline.presence;
+        let guid = anchor.id.strip_prefix("item:").unwrap_or_default();
+        // A stretch of a folder's comp is an area over the tracks inside it.
+        let passage = comp_passage(&scene, anchor);
+        let span = guid.split_once(":passage:").map_or(guid, |(span, _)| span);
+        let items = crate::folds::items_of(&scene.project, &scene.timeline.view.folded, span)
+            .or_else(|| item_of_anchor(anchor).map(|item| vec![item]))
+            .unwrap_or_default();
+        let under = |id: &&item::ItemId| {
+            let item = scene.project.items.get(**id);
+            item.is_some_and(|item| item.position <= pointer.seconds && pointer.seconds < item.end())
+        };
+        let Some(&item) = items.iter().find(under).or(items.first()) else {
+            return Out::Nothing;
+        };
+        let in_area = geometry.at(at).iter().any(|anchor| anchor.kind == "razor");
+        let picked = items.iter().all(|item| presence.items.contains(item));
+        let mut edits = Vec::new();
+        if let Some(areas) = passage.filter(|_| !in_area) {
+            edits.push(clicked(&scene, None, false));
+            edits.push(
+                timeline::TimelineAction::SetRazor {
+                    areas,
+                    how: timeline::Pick::Only,
+                }
+                .into(),
+            );
+        } else if !in_area {
+            edits.extend((!picked).then(|| clicked(&scene, Some(guid), false)));
+            edits.extend(drag::razor_gone(&scene.timeline, false));
+        }
+        // The line nearest may be past the clip's edge: then where it is.
+        let holds = |seconds: f64| {
+            let item = scene.project.items.get(item);
+            item.is_some_and(|item| item.position < seconds && seconds < item.end())
+        };
+        let seconds = if holds(on_grid) { on_grid } else { pointer.seconds };
+        let mut asked = acts(edits);
+        asked.push(menu(Target::Clip(item, seconds)));
+        Out::Commit(asked)
+    }
+}
+
+impl Tool for Clips {
+    type Action = Act;
+
+    fn id(&self) -> &str {
+        CLIPS
+    }
+
+    fn marks(&self, _: &Geometry) -> Vec<Mark> {
+        Vec::new()
+    }
+
+    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
+        match input {
+            Input::Press { at, .. } => self.menu(geometry, *at),
             Input::Cancel => Out::Cancel,
             _ => Out::Nothing,
         }

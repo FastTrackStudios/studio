@@ -151,10 +151,8 @@ pub(crate) fn write_new(path: &Path, samples: &[f32], format: Format) -> Result<
 /// The folder `path` goes in, made where there's none.
 fn make_folder(path: &Path) -> Result<(), ListenError> {
     path.parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .map_err(|why| ListenError::Failed {
-            why: format!("{}: {why}", path.display()),
-        })
+        .map_or(Ok(()), connected_drives::make_for_files)
+        .map_err(|why| ListenError::Failed { why })
 }
 
 fn supported(format: Format) -> bool {
@@ -353,7 +351,7 @@ pub fn tapped(
     let mut writers = Vec::with_capacity(paths.len());
     for (path, part) in paths.iter().zip(&parts) {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|why| failed(path, why.to_string()))?;
+            connected_drives::make_for_files(parent).map_err(|why| ListenError::Failed { why })?;
         }
         writers.push(audio_files::wave::Writer::create(part, spec).map_err(|why| failed(path, why.to_string()))?);
     }
@@ -478,6 +476,9 @@ pub(crate) fn places(song: &render::SongNow, request: &RenderRequest, files: &[r
     }
     let whole = render::is_whole(&request.naming.folder);
     for (folder, bytes) in outputs {
+        if let Some(why) = connected_drives::away_for_files(folder) {
+            return Err(ListenError::Failed { why });
+        }
         let failed = |why: std::io::Error| ListenError::Failed {
             why: match why.kind() {
                 ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => format!("{} can't be written to", folder.display()),

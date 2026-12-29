@@ -89,6 +89,7 @@ pub(super) fn Import(face: Rc<FaceProps>, apply: EventHandler<(String, gestures:
 #[cfg(not(target_arch = "wasm32"))]
 fn picker(face: Rc<FaceProps>, mut staged: Signal<Staged>, open: bool) -> Element {
     let mut path = use_signal(String::new);
+    let mut chosen = use_signal(|| None::<usize>);
     let mut library_files = use_signal(|| Rc::new(Vec::new()));
     use_effect(use_reactive((&open,), move |(visible,)| {
         if visible {
@@ -99,16 +100,15 @@ fn picker(face: Rc<FaceProps>, mut staged: Signal<Staged>, open: bool) -> Elemen
     let other = face.clone();
     rsx! {
         if !files.is_empty(){
-            select{"aria-label":"Installed Saturn presets",onchange:move |e|{
-                if let Ok(i)=e.value().parse::<usize>() && let Some((_,file))=library_files().get(i){
+            components::Dropdown{class:"sat-choice",aria_label:"Installed Saturn presets",
+                shown:chosen().and_then(|i|files.get(i)).map_or_else(||"Installed Saturn presets…".to_owned(),|(name,_)|name.to_string()),
+                rows:components::choices(files.iter().map(|(name,_)|name),chosen()),
+                onpick:move |i|if let Some((_,file))=library_files().get::<usize>(i){
+                    chosen.set(Some(i));
                     staged.set(Some(from_disk(file,&other.parameters)));
-                }else{staged.set(None);}
-            },
-                option{value:"","Installed Saturn presets…"}
-                for (i,(label,_)) in files.iter().enumerate(){option{value:"{i}","{label}"}}
-            }
+                }}
         }
-        input{r#type:"text",placeholder:"Path to a Saturn .ffp file",value:path(),oninput:move |e|{path.set(e.value());staged.set(None);}}
+        input{r#type:"text",placeholder:"Path to a Saturn .ffp file",value:path(),oninput:move |e|{path.set(e.value());chosen.set(None);staged.set(None);}}
         button{disabled:path().trim().is_empty(),onclick:move |_|staged.set(Some(from_disk(std::path::Path::new(path().trim()),&face.parameters))),"Read file"}
     }
 }

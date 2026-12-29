@@ -51,6 +51,22 @@ pub struct SlotAt<'a> {
 /// What fills a page's slots: called for each one shown, in paint order.
 pub type SlotPaint<'a> = dyn FnMut(&mut dyn Canvas, &SlotAt<'_>) + 'a;
 
+/// The colour of whoever wrote something, from the text that names them: the
+/// same on every device. An agent has one of its own.
+#[must_use]
+pub fn writer_color(id: &str, agent: bool) -> Color {
+    if agent {
+        return Color::rgb(0xff, 0xb4, 0x8f);
+    }
+    // A step of the golden angle for each: people one apart in number are
+    // never alike.
+    let number = id
+        .bytes()
+        .fold(0_u32, |all, byte| all.wrapping_mul(31).wrapping_add(u32::from(byte)));
+    let turn = f64::from(number) * 0.618_033_988_749_895;
+    person_color((turn.fract() * 360.0) as u16)
+}
+
 /// Someone's colour from their hue (0 to 359, the session's): what every
 /// presence page is handed as `person.color` (`hsl(hue 70% 60%)`).
 #[must_use]
@@ -789,10 +805,13 @@ mod tests {
             let fields = Values::new()
                 .color("track.tint", tint)
                 .flag("track.folder", true)
+                .flag("track.hits", true)
+                .flag("track.takes", true)
                 .flag("track.collapsed", true)
                 // (In hand: on a track that isn't, they're quieter.)
                 .flag("track.selected", true)
-                .num("row.lead", 80.);
+                .num("row.lead", 80.)
+                .num("row.less", 0.);
             let size = (343., 58.);
             let places = pages.places("tcp.row", size, &fields);
             let svg = pages
@@ -813,10 +832,33 @@ mod tests {
         }
     }
 
+    /// "Hits" is a kit's folder's, and "Best comp" a row's with takes to
+    /// choose from: a folder of neither has the line to itself.
+    #[test]
+    fn a_folders_tools_are_there_where_theyre_of_use() {
+        let pages = Pages::fts();
+        let shown = |hits: bool, takes: bool, armed: bool| {
+            let fields = Values::new()
+                .flag("track.folder", !armed)
+                .flag("track.hits", hits)
+                .flag("track.takes", takes);
+            let places = pages.places(
+                "tcp.row",
+                (343., 70.),
+                &fields.flag("track.armed", armed).num("row.lead", 80.).num("row.less", 0.),
+            );
+            ["hits", "best-comp"].map(|tool| places.target(tool).map(|place| place.x0))
+        };
+        assert_eq!(shown(false, false, false), [None, None]);
+        assert_eq!(shown(true, true, false), [Some(78.), Some(116.)]);
+        assert_eq!(shown(false, true, false), [None, Some(78.)], "in the first one's place");
+        assert_eq!(shown(false, true, true), [None, None], "an armed track's input is there");
+    }
+
     #[test]
     fn track_switches_share_a_line_beside_the_name_or_under_it_and_leave_the_last_line() {
         let pages = Pages::fts();
-        let fields = Values::new().flag("ui.recording", true).num("row.lead", 56.);
+        let fields = Values::new().flag("ui.recording", true).num("row.lead", 56.).num("row.less", 0.);
         for height in [26., 36., 58., 70.] {
             let places = pages.places("tcp.row", (343., height), &fields);
             let target = |name| places.target(name).unwrap();
@@ -844,7 +886,8 @@ mod tests {
             let fields = Values::new()
                 .flag("ui.automation", automation)
                 .flag("track.armed", true)
-                .num("row.lead", 80.);
+                .num("row.lead", 80.)
+                .num("row.less", 0.);
             let places = pages.places("tcp.row", (343., 70.), &fields);
             let monitor = places.target("monitor").unwrap();
             let input = places.target("input").unwrap();

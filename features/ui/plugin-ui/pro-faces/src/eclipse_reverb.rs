@@ -24,6 +24,8 @@ use crate::eclipse_menu::{self as menus, Above, Face, Family, Icon, Row};
 use crate::kit::{NOTES, Sheet, contract};
 use crate::{Drawn, Pro};
 
+mod phone;
+
 pub(crate) const LOOK: Theme = Theme::PURPLE;
 /// The EQ after the tail: grey as what comes out, beside the decay's colour.
 const AFTER_IT: Theme = Theme::NEUTRAL;
@@ -67,6 +69,7 @@ pub fn reverb() -> Pro {
         scene,
         size: (Screen::DESK.w, Screen::DESK.h),
         sizes: vec![Drawn::tablet(on(Screen::TABLET).0), crate::eclipse_strip::reverb()],
+        phone: Some((phone::drawn(), phone::controls())),
         controls: sheet.controls,
         views: sheet.views,
         meters: feeds
@@ -328,6 +331,12 @@ struct Field {
     w: f64,
     top: f64,
     foot: f64,
+    /// Where the times end, and how far from its side the middles of the
+    /// handles beside them are.
+    times: f64,
+    ends: f64,
+    /// The page the hand isn't on has its scale and its handles there too.
+    aside: bool,
 }
 
 /// What the EQ's plot reaches either way, dB, and where its 0 is, of its
@@ -449,6 +458,9 @@ impl Field {
             w: g.right,
             top: g.head + g.on.pick(16.0, 20.0),
             foot: g.deck - g.on.pick(42.0, 50.0),
+            times: g.on.side(90.0),
+            ends: 11.0,
+            aside: true,
         }
     }
 
@@ -553,11 +565,15 @@ impl Field {
         let window = self.window(b, holder);
         let sum = self.response(b, window, after);
         self.thin(b, sum, &AFTER);
-        self.others(b, window, self.over_response(), &AFTER);
+        if self.aside {
+            self.others(b, window, self.over_response(), &AFTER);
+        }
 
         let ring = self.layer(b, holder, "how long it rings");
         self.lit(b, (ring, size, rings()), LOOK);
-        self.numbers(b, (holder, 0.0), false);
+        if self.aside {
+            self.numbers(b, (holder, 0.0), false);
+        }
 
         let plot = self.layer(b, holder, "handles");
         let bands = self.decay_bands(b, deck, plot);
@@ -619,7 +635,7 @@ impl Field {
             if in_use {
                 b.add(here, draw::rect("line", 0.0, y - 0.5, self.w, 1.0, hair(0.05)));
             }
-            eclipse::text(b, here, "time", name, (g.on.side(90.0), y), 44.0, t);
+            eclipse::text(b, here, "time", name, (self.times, y), 44.0, t);
         }
     }
 
@@ -630,7 +646,7 @@ impl Field {
         let g = self.g;
         let plot = self.layer(b, holder, name);
         let side = g.on.pick(28.0, 44.0);
-        let grip = b.add(plot, draw::frame(name, self.w - side / 2.0 - 11.0, 0.0, side, side));
+        let grip = b.add(plot, draw::frame(name, self.w - side / 2.0 - self.ends, 0.0, side, side));
         let c = side / 2.0;
         let t = set(g.on.pick(11.0, 12.5), 450.0, eclipse::DIM, TextAlign::Right);
         let named = eclipse::width(name, g.on.pick(11.0, 12.5));
@@ -650,14 +666,7 @@ impl Field {
             x_map: whole(),
             y_map: whole(),
         })
-        .interacting(Interact {
-            drag: vec![DragRule {
-                chord: Chord::NONE,
-                mode: DragMode::YOnly,
-                when: None,
-            }],
-            ..Interact::default()
-        });
+        .interacting(up_and_down());
         b.controls.insert(grip, control);
         // Its control is the grip's: this only comes and goes.
         b.controls.insert(plot, Control::new(ControlKind::Readout));
@@ -883,7 +892,9 @@ impl Field {
     fn after(self, b: &mut Builder<'_>, after: Vec<CurveInput>, holder: NodeId) -> (NodeId, NodeId) {
         let g = self.g;
         self.levels(b, holder);
-        self.times(b, holder, false);
+        if self.aside {
+            self.times(b, holder, false);
+        }
         let window = self.window(b, holder);
         let size = (self.w, self.floor() - g.head - 60.0);
         let heard = b.add(window, draw::frame("spectrum", 0.0, 60.0, size.0, size.1));
@@ -898,9 +909,11 @@ impl Field {
         let size = (self.w, self.tall());
         let ring = self.layer(b, holder, "how long it rings");
         self.thin(b, (ring, size, ringing(CurveInput::param("show", SHOWN))), &DECAY);
-        let bands = self.others(b, holder, (self.top, self.tall()), &DECAY);
-        b.controls.insert(bands, Control::new(ControlKind::Readout));
-        only_while(b, bands, loopless().negated());
+        if self.aside {
+            let bands = self.others(b, holder, (self.top, self.tall()), &DECAY);
+            b.controls.insert(bands, Control::new(ControlKind::Readout));
+            only_while(b, bands, loopless().negated());
+        }
 
         // Over the decay's: the hand is on this one.
         let window = self.window(b, holder);
@@ -910,6 +923,18 @@ impl Field {
         let (y, h) = self.over_response();
         let plot = b.add(window, draw::frame("handles", 0.0, y, self.w, h));
         self.handles(b, plot, &AFTER, Axis::Linear { min: -LOUD, max: LOUD })
+    }
+}
+
+/// What is dragged along an axis that stands.
+fn up_and_down() -> Interact {
+    Interact {
+        drag: vec![DragRule {
+            chord: Chord::NONE,
+            mode: DragMode::YOnly,
+            when: None,
+        }],
+        ..Interact::default()
     }
 }
 

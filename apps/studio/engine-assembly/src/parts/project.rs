@@ -22,9 +22,10 @@ impl Engine {
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         match action {
             // A snapshot put back says what it has that the song no longer
-            // does (gone, or its number another's now), which was left alone,
-            // and the effects added since, which it switched off. A track
-            // added beside one of its name says what it's called.
+            // does (gone, or its number another's now) and what the song has
+            // that it hadn't, both left alone; one compared, the effects added
+            // since, which it switched off. A track added beside one of its
+            // name says what it's called.
             Action::MixSnapshot(_) | Action::Track(track::TrackAction::AddTrack { .. }) => {
                 let project = action.project().expect("each of these is a project action");
                 let report = edit_report(&self.project.state(), &project);
@@ -52,6 +53,7 @@ impl Engine {
             | Action::EffectsMove(_)
             | Action::TrackMarks(_)
             | Action::PointsOfInterest(_)
+            | Action::Comments(_)
             | Action::MixVariants(_)
             | Action::CompHolds(_)
             | Action::SongKey(_)
@@ -202,37 +204,15 @@ impl Engine {
             // Comp analysis: worked out by the editing engine against the
             // project and its media; a proposal's comping actions answered,
             // for the caller to apply as one step.
-            Action::CompAnalysis(analysis) => {
-                analysis.action.check().map_err(Refusal::CompAnalysis)?;
-                let state = self.project.state();
-                let analysed = editing_engine::EditingEngine::new(self.media.clone())
-                    .with_jobs(self.jobs.clone())
-                    .analyse_comps(
-                        &self.song(),
-                        Some(analysis.group),
-                        state.comp_holds.get(&analysis.group),
-                        &analysis.action,
-                    )
-                    .map_err(Refusal::Edit)?;
-                let actions: Vec<serde_json::Value> = analysed
-                    .actions
-                    .into_iter()
-                    .map(|(track, action)| {
-                        serde_json::to_value(project::lanes::LaneAction {
-                            owner: Owner::Track(track),
-                            action,
-                        })
-                        .expect("our own values serialize")
-                    })
-                    .collect();
-                let mut value = serde_json::to_value(analysed.answer).expect("our own values serialize");
-                value["actions"] = serde_json::Value::Array(actions);
-                Ok(Some(value))
-            }
+            Action::CompAnalysis(analysis) => self.analyse_comps(self.project.state(), analysis, &Stop::default()).map(Some),
             // A computed edit: worked out against the project and its media,
             // applied as one step, answered with what it came to.
             Action::Edit(_) | Action::Arrange(_) => {
-                let worked = worked_out(action, || self.project.state(), |song| self.work_out(song, action))?;
+                let worked = worked_out(
+                    action,
+                    || self.project.state(),
+                    |song| self.work_out(song, action, &Stop::default()),
+                )?;
                 if !worked.actions.is_empty() {
                     unless_compared(&self.project.state(), &worked.actions)?;
                     self.project.execute_all(worked.actions).map_err(Refusal::from)?;
@@ -391,14 +371,52 @@ impl Engine {
         revision
     }
 
-    /// What works out an edit of items that listens to them.
-    fn arranger(&self) -> editing_engine::EditingEngine {
-        let editor = editing_engine::EditingEngine::new(self.media.clone());
+    /// What `analysis` comes to for `project`, its takes listened to until
+    /// `stop`: the answer, and the actions of a proposal beside it.
+    ///
+    /// # Errors
+    /// What the editing engine refuses.
+    pub fn analyse_comps(
+        &self,
+        project: ProjectState,
+        analysis: &actions::CompAnalysisRequest,
+        stop: &Stop,
+    ) -> Result<serde_json::Value, actions::Refusal> {
+        analysis.action.check().map_err(actions::Refusal::CompAnalysis)?;
+        let holds = project.comp_holds.get(&analysis.group).cloned();
+        let analysed = self
+            .edits(stop)
+            .analyse_comps(&song_of(project), Some(analysis.group), holds.as_ref(), &analysis.action)
+            .map_err(actions::Refusal::Edit)?;
+        let actions: Vec<serde_json::Value> = analysed
+            .actions
+            .into_iter()
+            .map(|(track, action)| {
+                serde_json::to_value(project::lanes::LaneAction {
+                    owner: Owner::Track(track),
+                    action,
+                })
+                .expect("our own values serialize")
+            })
+            .collect();
+        let mut value = serde_json::to_value(analysed.answer).expect("our own values serialize");
+        value["actions"] = serde_json::Value::Array(actions);
+        Ok(value)
+    }
+
+    /// What works out an edit, until `stop`.
+    fn edits(&self, stop: &Stop) -> editing_engine::EditingEngine {
+        editing_engine::EditingEngine::new(self.media.clone()).with_jobs(stop.among(&self.jobs))
+    }
+
+    /// What works out an edit of items that listens to them, until `stop`.
+    fn arranger(&self, stop: &Stop) -> editing_engine::EditingEngine {
+        let editor = self.edits(stop);
         let editor = match &self.peak_builder.analysis {
             Some(worker) => editor.with_preparation(worker.preparation.clone()),
             None => editor,
         };
-        editor.with_jobs(self.jobs.clone()).with_glue(
+        editor.with_glue(
             self.config.rate,
             self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone().into(),
             strip_fader::strips::item_envelopes,
@@ -408,15 +426,15 @@ impl Engine {
 
     /// What a computed edit comes to for `project`, with nothing changed:
     /// for whoever holds that copy to make as one step of their own (an
-    /// undo belongs to the copy the step was made on).
+    /// undo belongs to the copy the step was made on). Until `stop`.
     ///
     /// # Errors
     /// What the editing engine refuses, or hasn't built.
-    pub fn work_out(&self, project: ProjectState, action: &actions::Action) -> Result<WorkedOut, actions::Refusal> {
+    pub fn work_out(&self, project: ProjectState, action: &actions::Action, stop: &Stop) -> Result<WorkedOut, actions::Refusal> {
         use editing::Editor as _;
         let edit = match action {
             actions::Action::Arrange(request) => {
-                let outcome = self.arranger().arrange(&project, request).map_err(actions::Refusal::Arrange)?;
+                let outcome = self.arranger(stop).arrange(&project, request).map_err(actions::Refusal::Arrange)?;
                 let actions = outcome.items.into_iter().map(ProjectAction::Item).chain(outcome.carried);
                 return Ok(WorkedOut {
                     answer: serde_json::to_value(outcome.report).expect("our own values serialize"),
@@ -434,7 +452,9 @@ impl Engine {
         };
         served_here(action)?;
         let song = song_of(project.clone());
-        let outcome = self.editor.edit(song.clone(), edit.clone()).map_err(actions::Refusal::Edit)?;
+        let outcome = Traced(self.edits(stop))
+            .edit(song.clone(), edit.clone())
+            .map_err(actions::Refusal::Edit)?;
         let mut actions = outcome_actions(&outcome);
         if matches!(edit, editing::EditRequest::Level { .. }) {
             actions.extend(editing_engine::levels::level_actions(&project, &song, &outcome.levels).map_err(actions::Refusal::Edit)?);
@@ -461,7 +481,12 @@ impl Engine {
     pub fn read_edit(&self, project: ProjectState, action: &actions::Action) -> Result<serde_json::Value, actions::Refusal> {
         use editing::Editor as _;
         let query = match action {
-            actions::Action::ArrangeRead(query) => return self.arranger().arrange_read(&project, query).map_err(actions::Refusal::Arrange),
+            actions::Action::ArrangeRead(query) => {
+                return self
+                    .arranger(&Stop::default())
+                    .arrange_read(&project, query)
+                    .map_err(actions::Refusal::Arrange);
+            }
             actions::Action::EditRead(query) => query,
             other => {
                 return Err(actions::ActionError::NotServed {
@@ -473,11 +498,6 @@ impl Engine {
         served_here(action)?;
         let answered = self.editor.read(song_of(project), query.clone()).map_err(actions::Refusal::Edit)?;
         Ok(serde_json::to_value(answered).expect("our own values serialize"))
-    }
-
-    /// The song as the editor reads it, of the project as it is now.
-    pub(crate) fn song(&self) -> editing::Song {
-        song_of(self.project.state())
     }
 }
 
@@ -659,9 +679,10 @@ pub fn edit_report(state: &ProjectState, action: &ProjectAction) -> Option<serde
 }
 
 /// What a snapshot `action` leaves otherwise than its mix alone would say:
-/// what it has that `state` doesn't (`missing`), and each effect added since,
-/// which it switches off (`switched_off`). Nothing when there's neither, when
-/// it's refused, or puts nothing back.
+/// what it has that `state` doesn't (`missing`), what was made since and
+/// stays as it is (`newer`: tracks, sends, effects), and each effect a compare
+/// switches off (`switched_off`). Nothing when there's none of it, when it's
+/// refused, or puts nothing back.
 fn snapshot_report(state: &ProjectState, action: &mix_snapshot::SnapshotAction) -> Option<serde_json::Value> {
     if !matches!(
         action,
@@ -674,11 +695,34 @@ fn snapshot_report(state: &ProjectState, action: &mix_snapshot::SnapshotAction) 
     if !recall.missing.is_empty() {
         report.insert("missing".into(), serde_json::json!(recall.missing));
     }
-    let off = recall.switched_off.iter().filter_map(|id| {
-        let (owner, _, block) = state.effects.block(id.0)?;
-        Some(serde_json::json!({ "effect": id, "owner": owner, "name": block.name }))
-    });
-    let off: Vec<_> = off.collect();
+    let effects = |ids: &[effect_chains::BlockId]| -> Vec<serde_json::Value> {
+        let named = ids.iter().filter_map(|id| {
+            let (owner, _, block) = state.effects.block(id.0)?;
+            Some(serde_json::json!({ "effect": id, "owner": owner, "name": block.name }))
+        });
+        named.collect()
+    };
+    if !recall.newer.is_empty() {
+        let tracks = recall.newer.tracks.iter().filter_map(|id| state.tracks.get(*id));
+        // While comparing, one isn't in the mix that's heard: it's put back.
+        let put_back = |id: routing::SendId| {
+            recall.changes.iter().find_map(|change| match change {
+                mix_snapshot::Change::Routing(routing::RoutingAction::AddSend { send }) if send.id == id => Some(send),
+                _ => None,
+            })
+        };
+        let sends = recall.newer.sends.iter();
+        let sends = sends.filter_map(|id| state.routing.send(*id).or_else(|| put_back(*id)));
+        report.insert(
+            "newer".into(),
+            serde_json::json!({
+                "tracks": tracks.map(|track| serde_json::json!({ "track": track.id, "name": track.name })).collect::<Vec<_>>(),
+                "sends": sends.map(|send| serde_json::json!({ "send": send.id, "from": send.from, "to": send.to })).collect::<Vec<_>>(),
+                "effects": effects(&recall.newer.effects),
+            }),
+        );
+    }
+    let off = effects(&recall.switched_off);
     if !off.is_empty() {
         report.insert("switched_off".into(), off.into());
     }

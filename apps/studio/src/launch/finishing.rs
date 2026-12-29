@@ -52,6 +52,7 @@ pub fn finish() {
     let mut engine = ENGINE.lock().unwrap_or_else(PoisonError::into_inner);
     let Some((engine, locks)) = engine.take() else { return };
     locks.closing();
+    crate::machines::ends(&engine);
     let folder = engine.session_folder().unwrap_or_default();
     let choice = crate::screen::pending::shown();
     let pending = choice.is_some() || crate::screen::pending::writing() || engine.saving_for().is_some() || !engine.safe_to_close();
@@ -61,6 +62,8 @@ pub fn finish() {
     } else if pending {
         eprintln!("studio: waiting for the drive to save recent edits in {}", folder.display());
         Duration::from_secs(30)
+    } else if engine.editor_changes_pending() {
+        Duration::from_secs(15)
     } else {
         AT_MOST
     };
@@ -72,10 +75,7 @@ pub fn finish() {
         // A stalled state drive must not consume the song's entire grace time.
         within(Duration::from_secs(2), move || {
             let result = (|| -> std::io::Result<_> {
-                let root = dirs::state_dir()
-                    .or_else(dirs::data_local_dir)
-                    .ok_or_else(|| std::io::Error::other("no local state folder"))?
-                    .join("Session/Recovery");
+                let root = super::recovery::local()?;
                 std::fs::create_dir_all(&root)?;
                 let name = song.file_name().unwrap_or_default().to_string_lossy();
                 let dir = tempfile::Builder::new().prefix(&format!("{name} ")).tempdir_in(&root)?;
@@ -137,6 +137,15 @@ pub fn end(well: bool) -> ! {
     unsafe { libc::_exit(i32::from(!well)) }
 }
 
+/// Ended from another thread than the windows', which is still running:
+/// everything finished, then without the exit handlers, which would take
+/// what it draws with from under it.
+pub fn end_beside_the_windows() -> ! {
+    finish();
+    // SAFETY: ends the process, nothing after it.
+    unsafe { libc::_exit(0) }
+}
+
 /// `work` done on a thread of its own, waited for `at_most`; whether it was
 /// done by then.
 fn within(at_most: Duration, work: impl FnOnce() + Send + 'static) -> bool {
@@ -167,11 +176,7 @@ fn on_signals() -> std::io::Result<()> {
         use std::io::Read as _;
         if from.read_exact(&mut [0u8]).is_ok() {
             eprintln!("studio: told to end");
-            finish();
-            // The windows' thread is still running: ended without the exit
-            // handlers, which would take what it draws with from under it.
-            // SAFETY: ends the process, nothing after it.
-            unsafe { libc::_exit(0) };
+            end_beside_the_windows();
         }
     })?;
     WAKE.store(to.into_raw_fd(), Ordering::Relaxed);

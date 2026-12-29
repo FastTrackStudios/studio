@@ -116,7 +116,7 @@ pub fn window_ops() -> Vec<Op> {
             Op::new(
                 "studio.settings",
                 Effect::Changes,
-                "Read machine settings and connected peer IDs. Supply one change, new_pass, or import a complete Styx string. export returns Styx without secrets. Display anchors use indices 0 to 2. effect_looks maps an effect's id to the look it opens with, null for the factory's. machines: the paired computers, and the song open on one of them. Its `do` is offer {on}, quiet_here {on}, show_code, pair {code}, forget {key}, look {key}, open {project, copy}, join, back, listen {closely} or account {ask: {sign_in: {offer}} | sign_out | {remove: {key}}} (sign_in opens the system's browser); read again for how it went.",
+                "Read machine settings and connected peer IDs. Supply one change, new_pass, or import a complete Styx string. export returns Styx without secrets. Display anchors use indices 0 to 2. effect_looks maps an effect's id to the look it opens with, null for the factory's. machines: the paired computers, and the song open on one of them. Its `do` is offer {on}, when_closed {on} (reachable while Session is closed here), quiet_here {on}, show_code, pair {code}, forget {key}, look {key}, open {project, copy}, new {name, bpm}, join, back, listen {closely} or account {ask: {sign_in: {offer, when_closed}} | sign_out | {remove: {key}}} (sign_in opens the system's browser); read again for how it went.",
                 object(
                     json!({"recording":{"type":"object"},"editing":{"type":"object"},"recovery":{"type":"object"},"export_defaults":{"type":"object"},"open_home":{"type":"boolean"},"plugin_folders":{"type":"array","items":{"type":"string"}},"effect_looks":{"type":["object","null"]},"rescan":{"type":"boolean"},"sample_rate":{"type":"integer"},"cancel_warning":{"type":"integer"},"following":{"type":"boolean"},"machines":{"type":"object","required":["do"]},"new_pass":{"type":"boolean"},"plugin_failure":{"enum":["warn","stop","report"]},"display":{"type":"object"},"stop":{"enum":["return","stay"]},"import":{"type":"string"},"export":{"type":"boolean"}}),
                 ),
@@ -704,15 +704,30 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
         .unwrap_or(defaults);
     // Every call to the device chosen (studio.use_device), else this machine's app.
     let surface = crate::agent_devices::targeted(local, &relays, &format!("{me} mcp"))?;
+    let name = crate::signed::Name::of_the_environment();
+    // Over HTTP one request is answered at a time, whoever asks.
+    let longest = if flag(args, "--http").is_some() {
+        crate::signed::ONE_REQUEST
+    } else {
+        crate::signed::AN_HOUR
+    };
+    let surface: Arc<dyn Surface> = Arc::new(crate::signed::Signed::new(surface, name.clone(), longest));
     let runtime: Arc<dyn architect_mcp::Scripts> = Arc::new(crate::scripting::scripts(surface.clone()));
     let server = studio_mcp::server_as(profile, surface, Some(runtime));
     let served = match flag(args, "--http") {
         Some(address) => http(&server, &address),
         None => {
             let mut session = studio_mcp::Session::with_sets(sets);
-            server
-                .serve_stdio(std::io::stdin().lock(), std::io::stdout().lock(), &mut session)
-                .map_err(|why| format!("stdio: {why}"))
+            // A message at a time: the first says what the client is called.
+            std::io::stdin()
+                .lock()
+                .lines()
+                .try_for_each(|line| {
+                    server.serve_stdio(line?.as_bytes(), std::io::stdout().lock(), &mut session)?;
+                    session.client.iter().for_each(|client| name.or_client(client));
+                    Ok(())
+                })
+                .map_err(|why: std::io::Error| format!("stdio: {why}"))
         }
     };
     drop(started);
@@ -1045,7 +1060,11 @@ pub fn act(args: &[String]) -> i32 {
     if let Some(window) = flag(args, "--window").and_then(|window| window.parse().ok()) {
         client.use_window(Some(window));
     }
-    let surface = surface(client.clone());
+    let surface = crate::signed::Signed::new(
+        surface(client.clone()),
+        crate::signed::Name::of_the_environment(),
+        crate::signed::AN_HOUR,
+    );
     // `song=<title | entry | folder>` names the song to run on, unless the
     // action has a `song` of its own; `--song` always does.
     let own_song = surface.op(name).is_ok_and(|op| op.input["properties"].get("song").is_some());

@@ -59,8 +59,10 @@ pub mod output;
 pub mod pointer;
 pub mod rack;
 pub mod rides;
+pub mod row_tools;
 pub mod sends;
 pub mod staging;
+pub mod tip;
 pub mod transfer;
 
 /// The send a strip shows: where the last one made goes, and its level.
@@ -152,6 +154,10 @@ pub struct Strip {
     /// Its take lanes (REAPER's fixed item lanes): more than one, and the
     /// track panel offers to show them.
     pub lane_count: u32,
+    /// "Hits" is on its row ([`row_tools::RowTools::finds_hits`]).
+    pub finds_hits: bool,
+    /// "Best comp" is on its row ([`row_tools::RowTools::has_takes`]).
+    pub has_takes: bool,
     /// Not sounding while something else is soloed (the `mixer` contract's
     /// solo rule): what an implied-solo strip dims by.
     pub silenced_by_solo: bool,
@@ -214,6 +220,8 @@ impl Strip {
             fx_count: 0,
             input_fx_count: 0,
             lane_count: 0,
+            finds_hits: false,
+            has_takes: false,
             silenced_by_solo: false,
             height: None,
             hidden_in_arrangement: false,
@@ -266,6 +274,7 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
     let tracks = project.tracks.all();
     let passes = project.mixer.passes(&project.tracks, &project.routing);
     let depths: Vec<u32> = tracks.iter().map(|track| depth_of(&project.tracks, track.id)).collect();
+    let tools = row_tools::RowTools::of(project);
     tracks
         .iter()
         .enumerate()
@@ -315,6 +324,8 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 fx_count: block_count(project, effect_chains::Owner::Track(track.id)) as u32,
                 input_fx_count: input_chain as u32,
                 lane_count: project.comping(project::lanes::Owner::Track(track.id)).lanes().len() as u32,
+                finds_hits: tools.finds_hits(track.id),
+                has_takes: tools.has_takes(track.id),
                 silenced_by_solo: passes.as_ref().is_some_and(|passes| passes[index] == mixer::Pass::Off),
                 height: track.height,
                 hidden_in_arrangement: project.mixer.look(track.id).hidden_in_arrangement,
@@ -370,6 +381,8 @@ pub fn master(project: &ProjectState) -> Strip {
         fx_count: block_count(project, effect_chains::Owner::Master) as u32,
         input_fx_count: 0,
         lane_count: 0,
+        finds_hits: false,
+        has_takes: false,
         silenced_by_solo: false,
         height: None,
         hidden_in_arrangement: false,
@@ -553,11 +566,6 @@ pub fn fx_rows(project: &ProjectState, chain: effect_chains::Owner) -> Vec<FxRow
             }
         })
         .collect()
-}
-
-/// The id a new track gets: past the highest in the song.
-fn fresh_track(project: &ProjectState) -> TrackId {
-    TrackId(project.tracks.all().iter().map(|track| track.id.0).max().unwrap_or(0) + 1)
 }
 
 /// `name`, or `name 2` and on when a track has it.

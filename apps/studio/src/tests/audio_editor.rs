@@ -325,19 +325,23 @@ fn a_kit_is_sliced_slipped_and_cut_out_as_one_and_each_is_one_step() {
 }
 
 /// An agent's undo straight after its edit would take back the step before
-/// it, maybe someone else's, and its save leave the edit out.
+/// it, maybe someone else's, and its save leave the edit out. For one that
+/// takes long nothing waits (`long`'s tests).
 #[test]
-fn an_undo_or_a_save_waits_for_an_edit_being_worked_out() {
+fn an_undo_or_a_save_waits_for_an_edit_made_in_a_moment() {
     use editing::{EditGroupId, EditRequest};
     use project::HistoryAction;
     use project_file::ProjectFileAction;
     let mut room = room();
     let (cody, mut window) = with_hits(&mut room, &[1.0, 3.0]);
-    let before = cody.borrow().project();
-    let again = EditRequest::SetUpLanes {
-        group: EditGroupId(1),
-        reset: true,
+    // What an undo would take back; the kinds may be marked at any moment.
+    let lanes = || {
+        let song = cody.borrow().project();
+        let tracks = &song.editing.groups()[0].tracks;
+        tracks.iter().map(|track| track.lanes).collect::<Vec<_>>()
     };
+    let before = lanes();
+    let again = EditRequest::MarkKinds { group: EditGroupId(1) };
     let (undone, saved) = window.does(|screen| {
         screen.run_audio_edit(audio_editor_view::Edit::Engine(vec![audio_editor_view::Ask::Edit(again)]));
         (
@@ -349,15 +353,8 @@ fn an_undo_or_a_save_waits_for_an_edit_being_worked_out() {
         let why = refused.expect_err("not while it's worked out").to_string();
         assert!(why.contains("still being worked out"), "{why}");
     }
-    assert_eq!(before.editing, cody.borrow().project().editing, "nothing undone");
-    let mut left = 20_000;
-    while window.does(|screen| screen.still_working().0) > 0 {
-        left -= 1;
-        assert!(left > 0, "never worked out");
-        window.tick();
-        window.settle();
-        std::thread::park_timeout(std::time::Duration::from_millis(1));
-    }
+    assert_eq!(before, lanes(), "nothing undone");
+    worked_out(&mut window);
     window
         .does(|screen| screen.run_request(HistoryAction::Undo.into()))
         .expect("undone now");
@@ -423,7 +420,20 @@ fn with_hits(room: &mut Room, at: &[f64]) -> (std::rc::Rc<std::cell::RefCell<cra
             .group(EditGroupId(1))
             .is_some_and(|group| group.tracks.iter().all(|track| track.lanes.is_some()))
     });
+    worked_out(&mut window);
     (cody, window)
+}
+
+/// Frames until nothing asked for is still being worked out.
+fn worked_out(window: &mut Window) {
+    let mut left = 20_000;
+    while window.does(|screen| screen.still_working().0) > 0 {
+        left -= 1;
+        assert!(left > 0, "never worked out");
+        window.tick();
+        window.settle();
+        std::thread::park_timeout(std::time::Duration::from_millis(1));
+    }
 }
 
 /// Frames until `done`, the engine's thread given its turns between them.

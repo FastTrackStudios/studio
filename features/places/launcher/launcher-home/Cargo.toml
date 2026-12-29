@@ -10,6 +10,7 @@ description = "What Home lists, read from the files on disk: recent projects, se
 kind = "library"
 
 [dependencies]
+connected-drives.workspace = true
 launcher-model.workspace = true
 project.workspace = true
 setlist.workspace = true

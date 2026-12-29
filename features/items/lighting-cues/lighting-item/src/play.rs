@@ -25,6 +25,9 @@ pub struct Contribution {
     /// Where in its content it is, in beats of content (after offset,
     /// speed and loop).
     pub at: f64,
+    /// How fast its content runs against the song's beats: the clip's
+    /// speed × every enclosing clip's × the item's rate.
+    pub speed: f64,
     /// Where a looping effect starts in its cycle, 0 to 1.
     pub phase: f64,
     /// 0 to 1: intensity × fade in × fade out (× the item's and every
@@ -86,6 +89,8 @@ pub struct ContributionRef<'a> {
     /// Who it plays on: the innermost lane's target that's set.
     pub target: Option<&'a Target>,
     pub at: f64,
+    /// How fast its content runs ([`Contribution::speed`]).
+    pub speed: f64,
     pub phase: f64,
     pub level: f64,
     /// The fades alone ([`Contribution::fade`]).
@@ -105,6 +110,7 @@ impl ContributionRef<'_> {
             content: self.content.clone(),
             target: self.target.cloned(),
             at: self.at,
+            speed: self.speed,
             phase: self.phase,
             level: self.level,
             fade: self.fade,
@@ -180,6 +186,7 @@ impl LightingItem {
             f(ContributionRef {
                 level: c.level * level,
                 fade: c.fade * level,
+                speed: c.speed * item.rate,
                 ..c
             })
         });
@@ -235,6 +242,7 @@ impl LightingItem {
                 path[outer.depth] = clip.id;
                 let depth = outer.depth + 1;
                 let target = clip.target.as_ref().or(lane.target.as_ref()).or(outer.target);
+                let speed = outer.speed * clip.speed;
                 match &clip.content {
                     ClipContent::Item { item } => {
                         if outer.visited[..outer.depth].contains(item) {
@@ -248,6 +256,7 @@ impl LightingItem {
                                 depth,
                                 level,
                                 fade,
+                                speed,
                                 target,
                                 visited,
                             };
@@ -260,6 +269,7 @@ impl LightingItem {
                         content,
                         target,
                         at: at.unwrap_or(0.0),
+                        speed,
                         phase: clip.phase,
                         level,
                         fade,
@@ -406,6 +416,7 @@ struct Context<'t> {
     depth: usize,
     level: f64,
     fade: f64,
+    speed: f64,
     target: Option<&'t Target>,
     visited: [ItemId; MAX_PATH],
 }
@@ -417,6 +428,7 @@ impl Context<'_> {
             depth: 0,
             level: 1.0,
             fade: 1.0,
+            speed: 1.0,
             target: None,
             visited: [ItemId(0); MAX_PATH],
         }

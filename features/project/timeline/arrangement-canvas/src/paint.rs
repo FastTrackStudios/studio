@@ -67,7 +67,7 @@ pub struct Painter {
     /// it's been recorded at.
     moving: HashMap<Sized, Slot>,
     /// Each head's meter slot at each height it's been recorded at.
-    meters: HashMap<(u64, u32), (Rect, peniko::Color)>,
+    meters: HashMap<(u64, u32), MeterAt>,
     /// Every item's waveform, kept by level and chunk ([`crate::Waves`]).
     waves: Rc<RefCell<crate::Waves>>,
     /// Each item page's drawing as a function of its size, by what it shows:
@@ -84,9 +84,9 @@ pub struct Painter {
     /// drawn whole.
     hurry: bool,
     /// Where the last lanes frame put each head's meter (in the window's
-    /// device space, the panel's clip, the slot, its ink, the strip): what
-    /// the moving layer paints levels into ([`Painter::paint_moving`]).
-    meter_spots: Vec<(Affine, Rect, peniko::Color, String)>,
+    /// device space, the panel's clip, the slot, the strip): what the moving
+    /// layer paints levels into ([`Painter::paint_moving`]).
+    meter_spots: Vec<(Affine, MeterAt, String)>,
     /// How many lanes frames have been painted: the moving layer follows.
     pub generation: u64,
     /// The edit cursor and time selection, when the moving layer draws them.
@@ -1362,6 +1362,7 @@ impl Painter {
                                 at,
                                 inputs,
                                 wave: None,
+                                bars: false,
                                 rename: None,
                                 font,
                                 zoom: camera.zoom,
@@ -1374,31 +1375,39 @@ impl Painter {
                         painted.placed += 1;
                         painted.instanced.1 += 1;
                         if let Some(meter) = &head.meter {
-                            let found = fitted.slots.iter().find(|(name, ..)| name == "meter").map(|(_, edges, ink)| {
-                                (
-                                    Rect::new(
-                                        value_at(&edges[0], &inputs),
-                                        value_at(&edges[1], &inputs),
-                                        value_at(&edges[2], &inputs),
-                                        value_at(&edges[3], &inputs),
-                                    ),
-                                    *ink,
-                                )
-                            });
-                            let (rect, ink) = found.unwrap_or((meter.rect, meter.ink));
-                            self.meter_spots.push((at, rect, ink, meter.strip.clone()));
+                            let slot = |called: &str| {
+                                fitted.slots.iter().find(|(name, ..)| name == called).map(|(_, edges, ink)| {
+                                    (
+                                        Rect::new(
+                                            value_at(&edges[0], &inputs),
+                                            value_at(&edges[1], &inputs),
+                                            value_at(&edges[2], &inputs),
+                                            value_at(&edges[3], &inputs),
+                                        ),
+                                        *ink,
+                                    )
+                                })
+                            };
+                            let found = MeterAt {
+                                bar: slot("meter").unwrap_or((meter.rect, meter.ink)),
+                                mark: slot("mark"),
+                            };
+                            self.meter_spots.push((at, found, meter.strip.clone()));
                         }
                         continue;
                     }
                     self.heads_fell_back += 1;
                 }
-                let found: Rc<std::cell::Cell<Option<(Rect, peniko::Color)>>> = Rc::default();
+                let (bar, mark) = (Rc::<NotedSlot>::default(), Rc::<NotedSlot>::default());
                 let noting: Rc<crate::model::Paints> = {
-                    let found = found.clone();
+                    let (bar, mark) = (bar.clone(), mark.clone());
                     Rc::new(move |_: &mut dyn theme::pages::Canvas, slot: &theme::pages::SlotAt<'_>| {
-                        if slot.name == "meter" {
-                            found.set(Some((slot.rect, slot.ink)));
-                        }
+                        let noted = match slot.name {
+                            "meter" => &bar,
+                            "mark" => &mark,
+                            _ => return,
+                        };
+                        noted.set(Some((slot.rect, slot.ink)));
                     })
                 };
                 let (recorded, fit) = self.fitted(
@@ -1412,15 +1421,18 @@ impl Painter {
                     &mut painted,
                 );
                 let at_height = (head.key, (size.1 * 4.0).round() as u32);
-                if let Some(meter) = found.get() {
-                    self.meters.insert(at_height, meter);
+                if let Some(bar) = bar.get() {
+                    self.meters.insert(at_height, MeterAt { bar, mark: mark.get() });
                 }
                 let at = window * Affine::translate((0.0, y0 + top));
                 scene.append_shared(&recorded, at * fit);
                 painted.placed += 1;
                 if let Some(meter) = &head.meter {
-                    let (rect, ink) = self.meters.get(&at_height).copied().unwrap_or((meter.rect, meter.ink));
-                    self.meter_spots.push((at, rect, ink, meter.strip.clone()));
+                    let found = self.meters.get(&at_height).copied().unwrap_or(MeterAt {
+                        bar: (meter.rect, meter.ink),
+                        mark: None,
+                    });
+                    self.meter_spots.push((at, found, meter.strip.clone()));
                 }
             }
             if let Some(instanced) = &self.instanced {
@@ -1528,7 +1540,8 @@ impl Painter {
 
         // The bands: each one's ground, then what's on it.
         if with_lanes && !lanes.bands.is_empty() {
-            let strip = Rect::new(0.0, lanes.ruler, camera.width, lanes.top);
+            let first = lanes.bands.iter().map(|band| band.top).fold(lanes.ruler, f64::min);
+            let strip = Rect::new(0.0, first, camera.width, lanes.top);
             scene.push_clip_layer(peniko::Fill::NonZero, device, &strip);
             for band in &lanes.bands {
                 let ground = self.recorded(
@@ -1552,24 +1565,7 @@ impl Painter {
                 if drawn.get(n) == Some(&false) {
                     continue;
                 }
-                let Some(band) = lanes.bands.get(mark.band) else { continue };
-                let x0 = camera.x_of(mark.start) + mark.nudge;
-                // A region as far as it's on screen (named where it shows);
-                // a marker or a chip its own width, cut at the right.
-                let (left, width) = match mark.end {
-                    Some(end) => {
-                        let left = x0.max(0.0);
-                        (left, camera.x_of(end).min(camera.width) - left)
-                    }
-                    None => (x0, super::model::marker_room(&lanes.marks, n, camera.zoom).min(camera.width - x0)),
-                };
-                if width < 1.0 || left > camera.width {
-                    continue;
-                }
-                let size = (width.round(), (band.height - 4.0).max(1.0));
-                let recorded = self.recorded(lanes, mark.key, mark.page, size, &mark.values, None, &mut painted);
-                scene.append_shared(&recorded, device * Affine::translate((left.round(), band.top + 2.0)));
-                painted.placed += 1;
+                self.place_mark(lanes, (n, mark, mark.page), camera, (device, &mut *scene), &mut painted);
             }
             scene.pop_layer();
         }
@@ -1649,6 +1645,21 @@ impl Painter {
                 );
                 painted.placed += 1;
             }
+            // The comments on the mix, over all of it.
+            let (half, up) = crate::ruler::PIN;
+            let middle = lanes.ruler - up;
+            for pin in &lanes.ruler_marks.pins {
+                let (from, to) = (camera.x_of(pin.at), camera.x_of(pin.until.unwrap_or(pin.at)));
+                if to < -half || from > camera.width + half {
+                    continue;
+                }
+                let line = Rect::new(from.max(0.0), middle - 1.0, to.min(camera.width), middle + 1.0);
+                scene.fill(peniko::Fill::NonZero, device, pin.ink.multiply_alpha(0.6), None, &line);
+                let disc = |half| kurbo::Circle::new((from, middle), half);
+                scene.fill(peniko::Fill::NonZero, device, peniko::Color::BLACK, None, &disc(half + 1.0));
+                scene.fill(peniko::Fill::NonZero, device, pin.ink, None, &disc(half));
+                painted.placed += 1;
+            }
             scene.pop_layer();
         }
 
@@ -1688,6 +1699,101 @@ impl Painter {
             painted.pending += instanced.borrow().pending;
         }
         painted
+    }
+
+    /// Mark `n` drawn on its band by `page`: a region as far as it's on
+    /// screen (named where it shows); a marker or a chip its own width, cut
+    /// at the right.
+    fn place_mark(
+        &mut self,
+        lanes: &Lanes,
+        (n, mark, page): (usize, &crate::model::BandMark, &'static str),
+        camera: &Camera,
+        (device, scene): (Affine, &mut anyrender::Scene),
+        painted: &mut Painted,
+    ) {
+        let Some(band) = lanes.bands.get(mark.band) else { return };
+        let x0 = camera.x_of(mark.start) + mark.nudge;
+        let (left, width) = match mark.end {
+            Some(end) => {
+                let left = x0.max(0.0);
+                (left, camera.x_of(end).min(camera.width) - left)
+            }
+            None => (x0, super::model::marker_room(&lanes.marks, n, camera.zoom).min(camera.width - x0)),
+        };
+        if width < 1.0 || left > camera.width {
+            return;
+        }
+        // Its name stays a margin from the view's edge in the narrow style.
+        let from = left.min(NAME_FROM).round();
+        let named = lanes
+            .narrow
+            .then(|| (key_of(&(mark.key, from as u32)), mark.values.clone().num("marker.from", from)));
+        let (key, values) = named.as_ref().map_or((mark.key, &mark.values), |(key, values)| (*key, values));
+        let size = (width.round(), (band.height - 4.0).max(1.0));
+        let recorded = self.recorded(lanes, key, page, size, values, None, painted);
+        scene.append_shared(&recorded, device * Affine::translate((left.round(), band.top + 2.0)));
+        painted.placed += 1;
+    }
+
+    /// The narrow style's own over the lanes ([`Lanes::narrow`]): what's
+    /// still to come under a veil, row by row, and each track's name.
+    fn paint_names(
+        &mut self,
+        lanes: &Lanes,
+        camera: &Camera,
+        play: Option<f64>,
+        (plan, y0): (&crate::model::Plan<'_>, f64),
+        (device, scene): (Affine, &mut anyrender::Scene),
+        painted: &mut Painted,
+    ) {
+        let rows = plan.between(camera.top, camera.top + (camera.height - lanes.top).max(0.0));
+        let ahead = play.map(|at| camera.x_of(at).max(0.0)).filter(|x| *x < camera.width);
+        for index in rows {
+            let (top, height) = plan.span(index);
+            let (row, y) = (&lanes.rows[index], (y0 + top).round());
+            if let Some(x) = ahead {
+                let size = (camera.width, height);
+                let veil = self.recorded(
+                    lanes,
+                    0,
+                    crate::model::AHEAD_PAGE,
+                    size,
+                    &theme::pages::Values::new(),
+                    None,
+                    painted,
+                );
+                scene.append_shared(&veil, device * Affine::translate((x, y)));
+            }
+            let Some(head) = row.head.as_ref().filter(|_| height >= NAME_MIN) else {
+                continue;
+            };
+            let size = (camera.width.min(NAME_W), height.min(NAME_H));
+            let name = self.recorded(lanes, head.key, crate::model::NAME_PAGE, size, &head.values, None, painted);
+            scene.append_shared(&name, device * Affine::translate((0.0, y)));
+            painted.placed += 1;
+        }
+    }
+
+    /// The narrow style's own over the header: the section the playhead is
+    /// in, lit, and the play cursor's knob.
+    fn paint_now(
+        &mut self,
+        lanes: &Lanes,
+        camera: &Camera,
+        at: f64,
+        (device, scene): (Affine, &mut anyrender::Scene),
+        painted: &mut Painted,
+    ) {
+        scene.push_clip_layer(peniko::Fill::NonZero, device, &Rect::new(0.0, 0.0, camera.width, lanes.top));
+        let playing = |mark: &crate::model::BandMark| mark.end.is_some_and(|end| (mark.start..end).contains(&at));
+        if let Some((n, mark)) = lanes.marks.iter().enumerate().find(|(_, mark)| playing(mark)) {
+            self.place_mark(lanes, (n, mark, crate::model::NOW_PAGE), camera, (device, &mut *scene), painted);
+        }
+        let size = (KNOB_W, lanes.top);
+        let knob = self.recorded(lanes, 0, crate::model::KNOB_PAGE, size, &theme::pages::Values::new(), None, painted);
+        scene.append_shared(&knob, device * Affine::translate((camera.x_of(at) - KNOB_W / 2.0, 0.0)));
+        scene.pop_layer();
     }
 
     /// The hits on the rows in view, as old Studio drew them: a line down the
@@ -1846,6 +1952,10 @@ impl Painter {
             device,
             &Rect::new(0.0, lanes.top, camera.width, camera.height),
         );
+        if lanes.narrow {
+            let at = play.map(|(at, _)| at);
+            self.paint_names(lanes, camera, at, (&plan, y0), (device, &mut *scene), &mut painted);
+        }
         // The pages over the lanes for the people here (their selections,
         // razor areas, cursors, gestures, pointers), by layer; a span longer
         // than the view is cut a margin outside it.
@@ -1958,6 +2068,9 @@ impl Painter {
             );
         }
         scene.pop_layer();
+        if let Some((at, _)) = play.filter(|_| lanes.narrow) {
+            self.paint_now(lanes, camera, at, (device, &mut *scene), &mut painted);
+        }
         if lanes.panel > 0.0
             && let Some(levels) = &self.levels
         {
@@ -1966,9 +2079,9 @@ impl Painter {
                 window,
                 &Rect::new(0.0, lanes.top, lanes.panel, camera.height),
             );
-            for (at, rect, ink, strip) in &self.meter_spots {
+            for (at, meter, strip) in &self.meter_spots {
                 if let Some(level) = levels.get(strip) {
-                    paint_meter(scene, *at, (*rect, *ink), level);
+                    paint_meter(scene, *at, *meter, level);
                 }
             }
             scene.pop_layer();
@@ -2060,6 +2173,7 @@ impl Painter {
                 at,
                 inputs: inputs_of(item, (width, height), camera.zoom),
                 wave: item.wave.clone(),
+                bars: lanes.narrow,
                 rename,
                 font,
                 zoom: camera.zoom,
@@ -2841,9 +2955,41 @@ enum Part {
     Panel,
 }
 
+/// A slot's box and ink, noted while its page is recorded.
+type NotedSlot = std::cell::Cell<Option<(Rect, peniko::Color)>>;
+
+/// Where a head's page has its level: each its slot's box and ink.
+#[derive(Clone, Copy)]
+struct MeterAt {
+    /// What the level fills (`%meter`).
+    bar: (Rect, peniko::Color),
+    /// What the page draws over it (`%mark`, a fader's place on its line).
+    mark: Option<(Rect, peniko::Color)>,
+}
+
+/// How many times longer than thick a meter's slot is to be a line across.
+const LINE: f64 = 4.0;
+
 /// A meter in its slot at `at`: left over right, each a bar from the
-/// slot's bottom as high as its level (0 to 1), in the slot's ink.
-fn paint_meter(scene: &mut anyrender::Scene, at: Affine, (rect, ink): (Rect, peniko::Color), (left, right): (f32, f32)) {
+/// slot's bottom as high as its level (0 to 1), in the slot's ink. In a line
+/// across, one round bar from its left as far as the louder, and the page's
+/// mark over it again.
+fn paint_meter(scene: &mut anyrender::Scene, at: Affine, MeterAt { bar: (rect, ink), mark }: MeterAt, (left, right): (f32, f32)) {
+    if rect.width() > rect.height() * LINE {
+        let to = rect.x0 + f64::from(left.max(right).clamp(0.0, 1.0)) * rect.width();
+        if to <= rect.x0 {
+            return;
+        }
+        let mut round = |rect: Rect, ink: peniko::Color| {
+            let radius = rect.width().min(rect.height()) / 2.0;
+            scene.fill(peniko::Fill::NonZero, at, ink, None, &rect.to_rounded_rect(radius));
+        };
+        round(Rect::new(rect.x0, rect.y0, to, rect.y1), ink);
+        if let Some((mark, ink)) = mark.filter(|(mark, _)| mark.x0 < to) {
+            round(mark, ink);
+        }
+        return;
+    }
     let half = (rect.width() / 2.0).max(1.0);
     for (n, level) in [left, right].into_iter().enumerate() {
         let height = f64::from(level.clamp(0.0, 1.0)) * rect.height();
@@ -2863,6 +3009,14 @@ fn paint_meter(scene: &mut anyrender::Scene, at: Affine, (rect, ink): (Rect, pen
 
 /// How wide a ruler tick's page is laid out: its line and its number.
 const TICK_W: f64 = 40.0;
+/// The narrow style's ([`Lanes::narrow`]): how far from the view's left edge
+/// a section's name stays, how wide and tall a track's name's page is, the
+/// lowest row that shows one, and how wide the play cursor's knob is.
+const NAME_FROM: f64 = 20.0;
+const NAME_W: f64 = 260.0;
+const NAME_H: f64 = 24.0;
+const NAME_MIN: f64 = 18.0;
+const KNOB_W: f64 = 9.0;
 /// The page that hatches the ruler row past the project's end, one tile
 /// [`crate::ruler::HATCH_W`] wide.
 const RULER_END_PAGE: &str = "ruler.end";

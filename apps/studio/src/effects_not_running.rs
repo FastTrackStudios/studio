@@ -83,8 +83,7 @@ pub fn says(effects: &[NotRunning]) -> Option<String> {
     }
 }
 
-/// An effect's row in the list: `Gone ×2 · not on this computer · Kick, Snare`:
-/// the tracks last, as a long row is cut there.
+/// An effect's row in the list: `Gone ×2 · not on this computer · Kick, Snare`.
 #[must_use]
 pub fn row(effect: &NotRunning) -> String {
     let times = if effect.on.len() > 1 {

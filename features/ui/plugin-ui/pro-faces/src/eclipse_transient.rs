@@ -18,6 +18,8 @@ use crate::eclipse_menu::Above;
 use crate::kit::Sheet;
 use crate::{Drawn, Pro};
 
+mod phone;
+
 pub(crate) const LOOK: Theme = Theme::YELLOW;
 
 const NS: &str = "transient";
@@ -55,6 +57,7 @@ pub fn transient() -> Pro {
         scene,
         size: (Screen::DESK.w, Screen::DESK.h),
         sizes: vec![Drawn::tablet(on(Screen::TABLET).0), crate::eclipse_strip::transient()],
+        phone: Some((phone::drawn(), phone::controls())),
         controls: sheet.controls,
         views: sheet.views,
         meters: TRACES
@@ -85,7 +88,8 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     levels.lines(b, root, &marks);
     let shape = Shape::new(&levels);
     let pane = shown_while(b, g, root, "pane", Condition::on(PANE));
-    shape.still(b, pane);
+    let window = levels.pane(b, pane, &shape.marks());
+    shape.still(b, window);
     levels.scale(b, root, &marks);
 
     // What moves.
@@ -170,12 +174,22 @@ impl<'a> Shape<'a> {
         }
     }
 
-    fn still(&self, b: &mut Builder<'_>, parent: NodeId) {
-        let g = self.levels.room;
+    /// How high a dB is, and where its line is.
+    fn decibels(&self) -> (f64, f64) {
         let per = self.size.1 / (2.0 * MOST);
-        let middle = self.top + MOST * per;
-        let marks: Vec<f64> = [-24.0, -12.0, 12.0, 24.0].iter().map(|db| middle - db * per).collect();
-        let window = self.levels.pane(b, parent, &marks);
+        (per, self.top + MOST * per)
+    }
+
+    /// The lines beside its own.
+    fn marks(&self) -> [f64; 4] {
+        let (per, middle) = self.decibels();
+        [-24.0, -12.0, 12.0, 24.0].map(|db| middle - db * per)
+    }
+
+    /// What it does, in the `window` it has.
+    fn still(&self, b: &mut Builder<'_>, window: NodeId) {
+        let g = self.levels.room;
+        let (per, middle) = self.decibels();
         let glow = draw::radial(&[(0.0, &at(LOOK.light, 0.12)), (1.0, &at(LOOK.light, 0.0))]);
         b.add(window, draw::circle("light", g.pane * 0.28, middle, 190.0, glow));
         let plot = b.add(window, draw::frame("hit", 0.0, self.top, self.size.0, self.size.1));

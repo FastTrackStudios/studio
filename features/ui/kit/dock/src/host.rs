@@ -181,6 +181,9 @@ pub struct Dock {
     stashed: Signal<Vec<(Side, Shown)>>,
     /// Where intents go ([`Dock::ask`]); none: applied here.
     router: CopyValue<Option<Router>>,
+    /// Panels that need no more than so many px of their edge dock for now
+    /// ([`use_fit`]).
+    fits: Signal<Vec<(InstanceId, f32)>>,
 }
 
 /// Puts a [`Dock`] over `sets` in context for the [`DockHost`] below.
@@ -199,6 +202,7 @@ pub fn use_dock_provider(sets: Signal<Screensets>, class: Signal<FormClass>, cat
         arrangeable: CopyValue::new(true),
         stashed: Signal::new(Vec::new()),
         router: CopyValue::new(None),
+        fits: Signal::new(Vec::new()),
     })
 }
 
@@ -216,6 +220,54 @@ pub fn use_panel() -> InstanceId {
 
 #[derive(Clone, Copy)]
 struct ThisPanel(InstanceId);
+
+/// How much of an edge dock the panel this component draws needs for now, px:
+/// one with nothing to show is no bigger than what says so. The dock keeps its
+/// own size, and has it back with `None` or when the panel goes. Anywhere but
+/// in an edge dock, nothing. Whether it's drawn that small now.
+pub fn use_fit(px: Option<f32>) -> bool {
+    let (dock, panel) = (try_use_context::<Dock>(), try_use_context::<ThisPanel>());
+    let mut last = use_hook(|| CopyValue::new(None::<f32>));
+    let set = move |px: Option<f32>| {
+        let (Some(Dock { mut fits, .. }), Some(ThisPanel(id))) = (dock, panel) else {
+            return;
+        };
+        fits.write().retain(|(each, _)| *each != id);
+        if let Some(px) = px {
+            fits.write().push((id, px));
+        }
+    };
+    // Told once this is drawn: the dock above it is drawn again.
+    use_effect(use_reactive(&px, move |px| {
+        if *last.peek() != px {
+            last.set(px);
+            set(px);
+        }
+    }));
+    use_drop(move || {
+        if last.try_peek().is_ok_and(|last| last.is_some()) {
+            set(None);
+        }
+    });
+    let (Some(dock), Some(ThisPanel(id))) = (dock, panel) else {
+        return false;
+    };
+    let edges = dock.space().edges;
+    px.is_some()
+        && [&edges.left, &edges.right, &edges.top, &edges.bottom]
+            .into_iter()
+            .any(|edge| dock.fit(edge).is_some_and(|(each, _)| each == id))
+}
+
+impl Dock {
+    /// The one panel on view in `edge`, where it needs less than the edge has
+    /// ([`use_fit`]), and how much.
+    fn fit(&self, edge: &dock_model::dockspace::Edge) -> Option<(InstanceId, f32)> {
+        let Some(Node::Stack(stack)) = &edge.root else { return None };
+        let on_view = stack.active_tab()?;
+        self.fits.read().iter().find(|(id, px)| *id == on_view && *px < edge.size).copied()
+    }
+}
 
 /// In context of a panel in a floating window: closes that window. A panel
 /// docked in the layout has none.
@@ -665,6 +717,7 @@ fn EmptyCenter() -> Element {
 /// One edge dock: open, a rail, or nothing.
 #[component]
 fn EdgeView(side: Side, edge: dock_model::dockspace::Edge) -> Element {
+    let dock = use_dock();
     let Some(root) = edge.root.clone() else {
         return rsx! {};
     };
@@ -673,12 +726,15 @@ fn EdgeView(side: Side, edge: dock_model::dockspace::Edge) -> Element {
         Shown::Hidden => rsx! {},
         Shown::Collapsed => rsx! { Rail { side, root } },
         Shown::Open => {
+            // The one panel on view needs less than the dock has.
+            let fit = dock.fit(&edge).map(|(_, px)| px);
+            let px = fit.unwrap_or(edge.size);
             let size = if across {
-                format!("width:{}px; min-width:0;", edge.size)
+                format!("width:{px}px; min-width:0;")
             } else {
-                format!("height:{}px; min-height:0;", edge.size)
+                format!("height:{px}px; min-height:0;")
             };
-            let divider = rsx! { EdgeDivider { side } };
+            let divider = rsx! { EdgeDivider { side, still: fit.is_some() } };
             let body = rsx! {
                 div { style: "flex:0 0 auto; {size} display:flex; position:relative; overflow:hidden;",
                     NodeView { node: root }
@@ -729,11 +785,16 @@ fn Rail(side: Side, root: Node) -> Element {
     }
 }
 
-/// The divider between an edge dock and the centre.
+/// The divider between an edge dock and the centre; `still`, nothing to drag:
+/// the dock is as big as its panel needs.
 #[component]
-fn EdgeDivider(side: Side) -> Element {
+fn EdgeDivider(side: Side, still: bool) -> Element {
     let mut dock = use_dock();
-    let cursor = if side.axis() == Axis::Row { "ew-resize" } else { "ns-resize" };
+    let cursor = match (still, side.axis() == Axis::Row) {
+        (true, _) => "default",
+        (false, true) => "ew-resize",
+        (false, false) => "ns-resize",
+    };
     let shape = if side.axis() == Axis::Row {
         format!("width:{DIVIDER}px;")
     } else {
@@ -743,6 +804,9 @@ fn EdgeDivider(side: Side) -> Element {
         div {
             style: "flex:0 0 auto; {shape} background:{tokens::RULE}; cursor:{cursor}; touch-action:none;",
             onpointerdown: move |_| {
+                if still {
+                    return;
+                }
                 spawn(async move {
                     if let Some(host) = dock.rect(Mount::Host).await {
                         dock.drag.set(Some(Drag::Edge { side, host }));

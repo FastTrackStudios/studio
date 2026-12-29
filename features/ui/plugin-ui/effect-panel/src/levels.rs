@@ -27,6 +27,7 @@ pub const CURVES: &[(&str, fn(&CurveInputs) -> Vec<Series>)] = &[
     (TRANSIENT_HIT, transient_hit),
     (crate::bands::BASS, crate::bands::bass),
     (crate::bands::CAB, crate::bands::cab),
+    (crate::bands::REGION, crate::bands::region),
     (crate::hits::TRIGGER_HITS, crate::hits::trigger_hits),
     (crate::hits::TRIGGER_LOUDNESS, crate::hits::trigger_loudness),
     (crate::microphones::MIC_PATTERN, crate::microphones::mic_pattern),

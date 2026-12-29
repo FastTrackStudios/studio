@@ -49,6 +49,12 @@ pub enum MenuRow {
     /// A choice: `checked` draws its tick; one not `enabled` is shown, dim,
     /// and can't be picked.
     Item { label: String, checked: bool, enabled: bool },
+    /// A choice with a colour of its own (`#rrggbb`), a dot before its label.
+    Dotted {
+        label: String,
+        checked: bool,
+        colour: &'static str,
+    },
     /// A line between groups.
     Separator,
     /// Something to read, not pick: its label dim, its value beside it (an
@@ -76,8 +82,16 @@ impl MenuRow {
         MenuRow::Submenu { label: label.into(), rows }
     }
 
+    /// What it says, when it's a choice that can be picked.
+    pub(crate) fn choice(&self) -> Option<&str> {
+        match self {
+            MenuRow::Item { label, enabled: true, .. } | MenuRow::Dotted { label, .. } => Some(label),
+            _ => None,
+        }
+    }
+
     fn pickable(&self) -> bool {
-        matches!(self, MenuRow::Item { enabled: true, .. })
+        self.choice().is_some()
     }
 
     /// What the keys stop on: a choice, or a submenu with rows to open.
@@ -165,7 +179,7 @@ pub fn next_row(rows: &[MenuRow], from: Option<usize>, down: bool) -> Option<usi
 /// way to the choice made shows before it's opened.
 fn rows_checked(rows: &[MenuRow]) -> bool {
     rows.iter().any(|row| match row {
-        MenuRow::Item { checked, .. } => *checked,
+        MenuRow::Item { checked, .. } | MenuRow::Dotted { checked, .. } => *checked,
         MenuRow::Submenu { rows, .. } => rows_checked(rows),
         MenuRow::Heading(_) | MenuRow::Separator | MenuRow::Info { .. } => false,
     })
@@ -180,7 +194,7 @@ fn row_height(row: &MenuRow) -> f64 {
         MenuRow::Heading(_) => 24.0,
         MenuRow::Separator => 11.0,
         MenuRow::Info { .. } => 22.0,
-        MenuRow::Item { .. } | MenuRow::Submenu { .. } => 24.0,
+        MenuRow::Item { .. } | MenuRow::Dotted { .. } | MenuRow::Submenu { .. } => 24.0,
     }
 }
 
@@ -226,6 +240,15 @@ pub fn flyout(list: (f64, f64), row_top: f64, (width, height): (f64, f64), room:
     (x - row.0, y - row.1)
 }
 
+/// What keeps a menu of `rows`, `field` px of it over them, in a room `down`
+/// px tall when it's longer: it scrolls. One with a submenu doesn't: that
+/// flies out of its list's box.
+fn scrolls(rows: &[MenuRow], field: f64, down: Option<f64>) -> String {
+    let flat = rows.iter().all(|row| !matches!(row, MenuRow::Submenu { .. }));
+    let short = down.filter(|down| flat && field + list_height(rows) > *down);
+    short.map_or_else(String::new, |down| format!("max-height:{down}px; overflow-y:auto;"))
+}
+
 /// A list's box: the menu's and each submenu's.
 const LIST_STYLE: &str = "box-sizing:border-box; padding:5px; outline:none; border-radius:9px; background:#1d1e22; border:1px solid #34363c; \
                           box-shadow:0 10px 28px rgba(0,0,0,0.45); font-family:-apple-system, 'SF Pro Text', system-ui, sans-serif; font-size:13px;";
@@ -251,6 +274,9 @@ pub struct WindowKeys(pub Callback<()>);
 /// `finds` are more choices, items under headings, seen only as typing finds
 /// them: a pick of one is numbered on from the last of `rows`. A menu that
 /// has them is always drawn, as the platform's own has nowhere to type.
+///
+/// `on_press` is told of every press on a menu that's drawn, on its list or
+/// on the layer round it, before the menu does anything about it.
 #[component]
 pub fn Menu(
     rows: Vec<MenuRow>,
@@ -265,6 +291,7 @@ pub fn Menu(
     /// What the line to type in says while nothing is.
     #[props(default = "Type to find".to_owned())]
     find_hint: String,
+    #[props(default)] on_press: Option<EventHandler<MouseEvent>>,
     on_pick: EventHandler<usize>,
     on_close: EventHandler<()>,
 ) -> Element {
@@ -407,6 +434,7 @@ pub fn Menu(
         }
     };
     let pick = EventHandler::new(pick);
+    let long = scrolls(&rows, field, room.map(|(_, down)| down));
     rsx! {
         document::Style {
             r#"
@@ -418,7 +446,16 @@ pub fn Menu(
         }
         // The press outside the list shuts it: here over what the list is
         // in, and anywhere else in the window by its root ([`WindowPresses`]).
-        div { "data-menu-shade": "", style: "position:absolute; inset:0; z-index:58;", onmousedown: move |_| on_close.call(()) }
+        div {
+            "data-menu-shade": "",
+            style: "position:absolute; inset:0; z-index:58;",
+            onmousedown: move |event| {
+                if let Some(told) = on_press {
+                    told.call(event);
+                }
+                on_close.call(());
+            },
+        }
         div {
             "data-menu": "",
             tabindex: "0",
@@ -438,8 +475,13 @@ pub fn Menu(
                 }
             },
             onkeydown: keys,
-            onmousedown: move |event| event.stop_propagation(),
-            style: "position:absolute; left:{left}px; top:{top}px; z-index:59; width:{width}px; {LIST_STYLE}",
+            onmousedown: move |event| {
+                event.stop_propagation();
+                if let Some(told) = on_press {
+                    told.call(event);
+                }
+            },
+            style: "position:absolute; left:{left}px; top:{top}px; z-index:59; width:{width}px; {LIST_STYLE} {long}",
             if searches {
                 div {
                     "data-menu-find": "{asked}",
@@ -516,20 +558,10 @@ fn MenuList(
                         }
                     }
                 };
-                match row {
-                    MenuRow::Heading(label) => rsx! {
-                        div { key: "{n}", style: "padding:7px 10px 3px 26px; font-size:11px; font-weight:600; color:#6b7079;", "{label}" }
-                    },
-                    MenuRow::Separator => rsx! {
-                        div { key: "{n}", style: "height:1px; margin:5px 6px; background:#34363c;" }
-                    },
-                    MenuRow::Info { label, value } => rsx! {
-                        div { key: "{n}", "data-menu-info": "{label}", style: "height:22px; display:flex; align-items:center; gap:8px; padding:0 10px 0 26px; color:#e5e7eb;",
-                            span { style: "flex:none; width:64px; color:#8b9099;", "{label}" }
-                            span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums;", "{value}" }
-                        }
-                    },
-                    MenuRow::Item { label, checked, enabled } => rsx! {
+                let dot = if let MenuRow::Dotted { colour, .. } = &row { Some(*colour) } else { None };
+                let choice = {
+                    let mut hovered = hovered.clone();
+                    move |label: String, checked: bool, enabled: bool| rsx! {
                         div {
                             // Dim inline too: a host that loads no stylesheet still shows it can't be picked.
                             key: "{n}",
@@ -549,9 +581,28 @@ fn MenuList(
                                 pick.call(n);
                             },
                             span { class: "fts-menu-check", style: "flex:none; width:16px; text-align:center; font-size:11px; color:#e5e7eb;", if checked { "✓" } }
+                            if let Some(colour) = dot {
+                                span { style: "flex:none; width:7px; height:7px; margin-right:4px; border-radius:4px; background:{colour};" }
+                            }
                             span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{label}" }
                         }
+                    }
+                };
+                match row {
+                    MenuRow::Heading(label) => rsx! {
+                        div { key: "{n}", style: "padding:7px 10px 3px 26px; font-size:11px; font-weight:600; color:#6b7079;", "{label}" }
                     },
+                    MenuRow::Separator => rsx! {
+                        div { key: "{n}", style: "height:1px; margin:5px 6px; background:#34363c;" }
+                    },
+                    MenuRow::Info { label, value } => rsx! {
+                        div { key: "{n}", "data-menu-info": "{label}", style: "height:22px; display:flex; align-items:center; gap:8px; padding:0 10px 0 26px; color:#e5e7eb;",
+                            span { style: "flex:none; min-width:64px; white-space:nowrap; color:#8b9099;", "{label}" }
+                            span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums;", "{value}" }
+                        }
+                    },
+                    MenuRow::Dotted { label, checked, .. } => choice(label, checked, true),
+                    MenuRow::Item { label, checked, enabled } => choice(label, checked, enabled),
                     MenuRow::Submenu { label, rows } => {
                         let shown = open().contains(&n);
                         let mut clicked = hovered.clone();
@@ -638,6 +689,17 @@ mod tests {
         assert_eq!(flyout((100.0, 50.0), 6.0, size, Some((350.0, 600.0))), (44.0, -6.0));
     }
 
+    #[test]
+    fn a_list_longer_than_its_room_scrolls_unless_something_flies_out_of_it() {
+        let ten = vec![MenuRow::item("one", false); 10];
+        assert_eq!(scrolls(&ten, 0.0, Some(300.0)), "", "it has room");
+        assert_eq!(scrolls(&ten, 0.0, None), "");
+        assert!(scrolls(&ten, 0.0, Some(200.0)).contains("max-height:200px"));
+        assert!(!scrolls(&ten, FIND, Some(260.0)).is_empty(), "the line to type in takes room too");
+        let flies = [ten.clone(), vec![MenuRow::submenu("more", ten)]].concat();
+        assert_eq!(scrolls(&flies, 0.0, Some(200.0)), "");
+    }
+
     /// Low in the window the found rows ran off its foot: the menu was put
     /// where its own few rows fit.
     #[test]
@@ -696,7 +758,7 @@ mod tests {
             .iter()
             .map(|(row, parent)| match row {
                 MenuRow::Item { label, .. } | MenuRow::Submenu { label, .. } => format!("{label}<{parent:?}"),
-                MenuRow::Heading(_) | MenuRow::Separator | MenuRow::Info { .. } => String::new(),
+                MenuRow::Heading(_) | MenuRow::Separator | MenuRow::Info { .. } | MenuRow::Dotted { .. } => String::new(),
             })
             .collect();
         assert_eq!(

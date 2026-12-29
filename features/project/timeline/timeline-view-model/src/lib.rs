@@ -39,12 +39,14 @@ use transport::{TransportAction, TransportError};
 pub mod automation_items;
 pub mod bindings;
 pub mod by_hand;
+pub mod clip_menu;
 pub mod commands;
 pub mod cover;
 pub mod drag;
 pub mod edge;
 pub mod editing_ui;
 pub mod envelope;
+pub mod fingers;
 pub mod folds;
 pub mod gesture;
 pub mod hits;
@@ -539,10 +541,14 @@ pub fn envelope_name(project: &ProjectState, address: &Address) -> String {
         Target::ItemMute(_) => "Item Mute".to_owned(),
         Target::ItemPitch(_) => "Item Pitch".to_owned(),
         Target::TakeVolume { .. } => "Take Volume".to_owned(),
-        Target::Parameter { slot, index } => match project.effects.block(slot.0) {
-            Some((_, _, block)) => format!("{} / {}", block.name, index + 1),
-            None => format!("Parameter {}", index + 1),
-        },
+        Target::Parameter { slot, index } => {
+            let effect = project.effects.block(slot.0).map(|(_, _, block)| block.name.as_str());
+            match (effect, *index) {
+                (effect, automation::SLOT_BYPASS) => format!("{} / Bypass", effect.unwrap_or("Effect")),
+                (Some(effect), index) => format!("{effect} / {}", index.saturating_add(1)),
+                (None, index) => format!("Parameter {}", index.saturating_add(1)),
+            }
+        }
         Target::Other { name, .. } => name.clone(),
     }
 }

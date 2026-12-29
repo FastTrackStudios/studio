@@ -16,7 +16,34 @@ size (1040 660)
 sizes (
     {place tablet, document tablet.frame, size (1180 820)}
     {place strip, document strip.frame, size (94 96)}
+    {place phone, document phone.frame, size (402 240)}
 )
+
+// The controls under its picture on a phone, in pages: four in a row.
+phone {
+    light "#ff9440"
+    pages (
+        {name "Main", cells (
+            {at "bass/focus", name "Focus", when ({at "bass/key", is (0)})}
+            {at "bass/note", name "Note", when ({at "bass/key", is (1)})}
+            {at "bass/range", name "Octaves"}
+            {at "bass/harmonics", name "Harmonics"}
+            {at "bass/boost", name "Boost"}
+            {at "bass/output", name "Output"}
+            {at "bass/key", name "Begins at"}
+            {at "bass/slope", name "Slope"}
+            {at "bass/mono", name "Mono"}
+        )}
+        {name "More", cells (
+            {at "bass/input", name "Input"}
+            {at "bass/pre_delay", name "Delay"}
+            {at "bass/solo", name "Solo"}
+            {at "bass/oversampling", name "Oversampling"}
+            {at "bass/power", name "Process"}
+            {at "bass/bypass", name "Bypass"}
+        )}
+    )
+}
 
 controls {
     "bass/on" {

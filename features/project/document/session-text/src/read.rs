@@ -304,6 +304,17 @@ impl<'t> Reader<'t> {
         }
     }
 
+    fn finish_strip(&self, fields: Fields<'_>) -> Result<()> {
+        self.finish(fields).map_err(|mut error| {
+            if let Problem::UnknownField { name } = &error.problem {
+                error.problem = Problem::Newer {
+                    what: format!("strip key {name:?}"),
+                };
+            }
+            error
+        })
+    }
+
     // ── each kind of line ───────────────────────────────────────────────
 
     /// The port beside a MIDI device's number: its id, its name, or both;
@@ -430,7 +441,7 @@ impl<'t> Reader<'t> {
             .take("height")
             .map(|v| self.whole::<u32>(v, "a track's height in pixels"))
             .transpose()?;
-        self.finish(fields)?;
+        self.finish_strip(fields)?;
         parts.tracks.push(TrackEntry {
             track: Track { id, name, parent, height },
             strip,
@@ -613,6 +624,12 @@ impl<'t> Reader<'t> {
                 Problem::Expected {
                     what: expected,
                     found: shown(at),
+                },
+            ),
+            crate::mirror::Unread::Refused(why) if why.starts_with("unknown variant ") => self.error(
+                line.span,
+                Problem::Newer {
+                    what: format!("{what} ({why})"),
                 },
             ),
             crate::mirror::Unread::Refused(why) => self.error(line.span, Problem::Invalid { what, why }),
@@ -1434,7 +1451,19 @@ impl<'t> Reader<'t> {
             let mut plain = value.clone();
             plain.tag = None;
             let form = crate::mirror::to_json(&plain).map_err(|why| self.unread(value, "address", why))?;
-            return Ok(self.mirrored_form::<parameters::Address>(value, "address", form)?.0);
+            let address = self.mirrored_form::<parameters::Address>(value, "address", form)?.0;
+            if automation::check_address(&address).is_err() {
+                return Err(self.error(
+                    value.span,
+                    Problem::Newer {
+                        what: match address.parameter {
+                            parameters::ParameterId::Name(name) => format!("strip parameter {name:?}"),
+                            parameters::ParameterId::Number(number) => format!("strip parameter {number}"),
+                        },
+                    },
+                ));
+            }
+            return Ok(address);
         }
         Ok(self.target_named(value)?.address())
     }
@@ -1652,7 +1681,7 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 50] = [
+const SECTIONS: [&str; 51] = [
     "version",
     "tempo",
     "tempo-changes",
@@ -1688,6 +1717,7 @@ const SECTIONS: [&str; 50] = [
     "track-regions",
     "track-markers",
     "points-of-interest",
+    "comments",
     "mix-variants",
     "comp-holds",
     "key-changes",
@@ -1916,6 +1946,24 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
         ));
     }
     out.parts.points_of_interest = kept;
+    let mut comments = Vec::new();
+    for line in list(reader, root, "comments")? {
+        let (comment, _) = reader.mirrored::<comment::Comment>(&line, "comment", &[])?;
+        reader.place_lighting(out, &line, format!("comment {}", comment.id), "comment")?;
+        comments.push(comment);
+    }
+    let kept = comment::Comments::from_parts(comments.clone());
+    if let Some(comment) = comments.iter().find(|comment| kept.get(&comment.id) != Some(*comment)) {
+        let place = out.lighting.get(&format!("comment {}", comment.id)).copied().unwrap_or_default();
+        return Err(reader.at(
+            place,
+            Problem::NotKept {
+                what: "comment",
+                why: "it has no words, its place isn't a time, or it answers one that isn't there",
+            },
+        ));
+    }
+    out.parts.comments = kept;
     let mut groups = Vec::new();
     let mut active = None;
     for line in list(reader, root, "mix-variants")? {
@@ -2262,7 +2310,7 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
             return Err(reader.error(fields.span, Problem::UnknownField { name: "port".into() }));
         }
         out.parts.master = strip;
-        reader.finish(fields)?;
+        reader.finish_strip(fields)?;
     }
     for track in list(&reader, &mut root, "tracks")? {
         reader.track(&track, &mut out.parts)?;
@@ -2411,9 +2459,18 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
                 TextError {
                     line: place.line,
                     column: place.column,
-                    problem: Problem::NotKept {
-                        what: "effect",
-                        why: "its effect id isn't `format:id`",
+                    problem: if let Some((kind, id)) = slot.effect.0.split_once(':')
+                        && !kind.trim().is_empty()
+                        && !id.trim().is_empty()
+                    {
+                        Problem::Newer {
+                            what: format!("effect kind {kind:?}"),
+                        }
+                    } else {
+                        Problem::NotKept {
+                            what: "effect",
+                            why: "its effect id isn't `format:id`",
+                        }
                     },
                 }
             })?;

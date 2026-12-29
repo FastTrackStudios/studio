@@ -33,6 +33,10 @@ impl Rights {
 pub struct Machine {
     pub key: String,
     pub name: String,
+    /// It said its name itself, when it last called: the account has the one
+    /// from when it signed in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub named_itself: bool,
     /// What it may do here.
     #[serde(default)]
     pub may: Rights,
@@ -80,6 +84,9 @@ pub struct Account {
     /// The address it's shown by. Kept on this machine only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// The person's own name: whoever is in a song with them sees it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// How long the account's machines are let in after the server's last answer.
@@ -95,6 +102,16 @@ pub struct Listed {
 }
 
 impl Listed {
+    /// What it's shown as. A phone from before it knew its own name said the
+    /// one iOS has for every computer.
+    fn called(&self) -> &str {
+        if self.kind == "ios" && self.name == "localhost" {
+            "iPhone or iPad"
+        } else {
+            &self.name
+        }
+    }
+
     /// Whether it can be a home: a computer, not a phone or a page.
     #[must_use]
     pub fn can_be_home(&self) -> bool {
@@ -162,7 +179,9 @@ impl Machines {
             .retain(|machine| machine.by_account.is_none() || listed.iter().any(|one| one.key == machine.key));
         let mut came = Vec::new();
         for one in listed.iter().filter(|one| one.key != me) {
-            let machine = self.known(&one.key, &one.name);
+            let itself = self.known.iter().find(|machine| machine.key == one.key && machine.named_itself);
+            let name = itself.map_or_else(|| one.called().to_owned(), |machine| machine.name.clone());
+            let machine = self.known(&one.key, &name);
             let (unseen, paired, new) = match &machine.by_account {
                 Some(before) => (before.unseen, before.paired, false),
                 None => {
@@ -190,6 +209,7 @@ impl Machines {
             id: account.into(),
             heard: before.as_ref().map_or(now, |before| before.heard.max(now)),
             lapsed: false,
+            name: before.as_ref().and_then(|before| before.name.clone()),
             address: before.and_then(|before| before.address),
         });
         came
@@ -223,6 +243,17 @@ impl Machines {
         let good = u64::try_from(GOOD_FOR.as_millis()).unwrap_or(u64::MAX);
         let lapsed = account.lapsed || now > account.heard.saturating_add(good) || now.saturating_add(CLOCKS) < account.heard;
         std::mem::replace(&mut account.lapsed, lapsed) != lapsed
+    }
+
+    /// These were read from the disk, and `before` is what was known until
+    /// then: an answer of the server that wasn't written down still counts.
+    pub fn heard_already(&mut self, before: &Machines) {
+        if let (Some(account), Some(before)) = (&mut self.account, &before.account)
+            && account.id == before.id
+            && account.heard < before.heard
+        {
+            (account.heard, account.lapsed) = (before.heard, before.lapsed);
+        }
     }
 
     /// The person here has been told of the machines that came.
@@ -261,6 +292,19 @@ impl Machines {
         }
     }
 
+    /// The machine whose key is `key` calls, and says it's called `name`.
+    /// Whether that's news.
+    pub fn calls_itself(&mut self, key: &str, name: &str) -> bool {
+        let machine = self.known.iter_mut().find(|machine| machine.key == key);
+        let Some(machine) = machine.filter(|_| !name.trim().is_empty()) else {
+            return false;
+        };
+        let name = shown(name);
+        let is_news = !(machine.named_itself && machine.name == name);
+        (machine.name, machine.named_itself) = (name, true);
+        is_news
+    }
+
     /// Know nothing of it any more. Whether it was known.
     pub fn forget(&mut self, key: &str) -> bool {
         let before = self.known.len();
@@ -273,6 +317,7 @@ impl Machines {
             self.known.push(Machine {
                 key: key.into(),
                 name: String::new(),
+                named_itself: false,
                 may: Rights::default(),
                 offers: false,
                 by_account: None,

@@ -1,0 +1,13 @@
+[package]
+name = "connected-drives"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Whether the drive a folder is on is connected, and making a folder only when it is"
+
+[package.metadata.style]
+kind = "library"
+
+[dev-dependencies]
+tempfile = "3"

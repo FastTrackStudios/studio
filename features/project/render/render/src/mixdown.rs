@@ -7,7 +7,7 @@
 use alloc::{boxed::Box, string::String, vec::Vec};
 
 use marker::Marks;
-use track::Tracks;
+use track::{TrackId, Tracks};
 
 use crate::{Hears, Song};
 
@@ -22,6 +22,8 @@ pub struct SongNow {
     pub tracks: Tracks,
     pub marks: Marks,
     pub items_end: f64,
+    /// [`Song::longer`].
+    pub longer: Vec<(TrackId, f64)>,
     pub selection: Option<(f64, f64)>,
     /// The sound files it plays, as it names them (beside it, or by their
     /// whole path): never rendered over.
@@ -38,6 +40,7 @@ impl SongNow {
             tracks: &self.tracks,
             marks: &self.marks,
             items_end: self.items_end,
+            longer: &self.longer,
             selection: self.selection,
         }
     }

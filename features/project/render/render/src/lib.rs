@@ -247,8 +247,12 @@ pub struct Song<'a> {
     pub title: &'a str,
     pub tracks: &'a Tracks,
     pub marks: &'a Marks,
-    /// Where the last item ends, seconds (0 with none).
+    /// Where the last item heard in the mix ends, seconds (0 with none).
     pub items_end: f64,
+    /// The tracks that aren't heard in the mix and play on past its end (a
+    /// click for the headphones), with where each ends: a file of one that's
+    /// asked for is as long as it is.
+    pub longer: &'a [(TrackId, f64)],
     /// The time selection, if there is one.
     pub selection: Option<(f64, f64)>,
 }
@@ -480,6 +484,17 @@ pub fn plan(request: &RenderRequest, song: Song) -> Result<Vec<PlannedFile>, Ren
             .rfind(|marker| marker.at <= *from)
             .map_or("", |marker| marker.name.as_str());
         for (hear, stem) in &hears {
+            let asked = |track: &TrackId| match &request.source {
+                Source::Master => false,
+                Source::Solo { tracks } => tracks.contains(track),
+                Source::Stems { .. } | Source::Alone { .. } => *stem == Some(*track),
+            };
+            let to = if request.range == Range::WholeSong {
+                let longer = song.longer.iter().filter(|(track, _)| asked(track)).map(|(_, end)| *end);
+                song_end(longer.fold(song.items_end, f64::max), song.marks)
+            } else {
+                *to
+            };
             let track = stem.and_then(|id| Some((song.tracks.get(id)?.name.as_str(), song.tracks.index_of(id)?)));
             let words = Words {
                 project: song.title,

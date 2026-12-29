@@ -39,6 +39,7 @@ plugin-instance.workspace = true
 # The lock-free queues between the control side and the audio thread.
 architect = { workspace = true, features = ["rt"] }
 rtrb.workspace = true
+crossbeam-utils = "0.8"
 serde.workspace = true
 serde_json.workspace = true
 # CLAP through clack, at the revision old Studio used (MIT OR Apache-2.0):

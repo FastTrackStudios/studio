@@ -34,7 +34,7 @@ pub fn found(offered: &[MenuRow], typed: &str, most: usize) -> Found {
         let (mut hits, mut dim) = (Vec::new(), Vec::new());
         while let Some((at, row)) = rest.next_if(|(_, row)| !matches!(row, MenuRow::Heading(_))) {
             match row {
-                MenuRow::Item { label, enabled: true, .. } if says(label) => hits.push((at, row)),
+                MenuRow::Item { label, enabled: true, .. } | MenuRow::Dotted { label, .. } if says(label) => hits.push((at, row)),
                 MenuRow::Item { label, .. } if says(label) => dim.push((at, row)),
                 _ => {}
             }

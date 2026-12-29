@@ -5,7 +5,7 @@ use super::support::{RATE, Tones, tone};
 
 use std::{path::Path, sync::Arc};
 
-use marker::Marks;
+use marker::{MarkId, Marks, Region};
 use render::{BouncePhase, BounceRequest, Holds, ListenError, Mixdown, Sample};
 use track::{Track, TrackId};
 
@@ -17,13 +17,18 @@ fn bounces() -> Bounces {
 
 /// Three buses, the last silent, in a song of 2 s.
 fn song(title: &str) -> SongToBounce {
+    song_marked(title, Marks::default())
+}
+
+/// [`song`] with these markers and regions.
+fn song_marked(title: &str, marks: Marks) -> SongToBounce {
     let mix = Tones::new(
         vec![
             (Track::new(TrackId(1), "Drums"), tone(220.0, 0.5, 0.0, 2.0, 2.0)),
             (Track::new(TrackId(2), "Keys"), tone(330.0, 0.3, 0.5, 1.5, 2.0)),
             (Track::new(TrackId(3), "Brass"), vec![0.0; 4 * RATE as usize]),
         ],
-        Marks::default(),
+        marks,
         ".",
     );
     SongToBounce {
@@ -90,6 +95,26 @@ fn a_songs_stems_are_as_long_as_its_mix_and_add_up_to_it() {
     // Measured as written.
     assert!(made.files[0].loudness.integrated_lufs > -40.0 && made.files[0].loudness.true_peak_dbtp < 0.0);
     assert_eq!(names(dir.path()), ["One - Stems", "One.wav"], "no parts are left");
+}
+
+/// Something far to the right of a song made a file of minutes of silence,
+/// and nothing said so.
+#[test]
+fn a_mix_that_ends_in_silence_says_how_much_and_a_stem_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let bounces = bounces();
+    let late = Marks::from_parts([], [Region::new(MarkId(1), 0.0, 10.0, "Song")], []);
+    let songs = vec![song("One"), song_marked("Two", late)];
+    bounces.start(songs, asked(), dir.path().to_path_buf()).unwrap();
+    bounces.wait();
+    let report = bounces.read(None).unwrap();
+    let ends = |n: usize| report.songs[n].files.iter().map(|file| file.silent_end_s).collect::<Vec<_>>();
+    assert_eq!(ends(0), [None, None, None]);
+    let [Some(silent), None, None] = ends(1)[..] else {
+        panic!("{:?}", ends(1))
+    };
+    // The song's 2 s in one of 10 s, and a tenth of a second of its tail.
+    assert!((silent - 8.1).abs() < 0.01, "{silent}");
 }
 
 #[test]
@@ -163,6 +188,18 @@ fn parts_left_by_an_app_that_went_are_taken_away_and_nothing_else_is() {
         names(dir.path()),
         [".bouncing-2-1", ".bouncing-3-1", ".bouncing-no-lock", "One - Stems", "One.wav"]
     );
+}
+
+#[test]
+fn nothing_is_made_where_a_drive_goes_that_isnt_connected() {
+    let gone = Path::new("/mnt/A drive that never was/Renders");
+    let why = "The drive “A drive that never was” isn’t connected: /mnt/A drive that never was/Renders";
+    let bounces = bounces();
+    let refused = bounces.start(vec![song("One")], asked(), gone.to_path_buf()).unwrap_err();
+    assert!(refused.to_string().contains(why), "{refused}");
+    let refused = crate::files::write(&gone.join("Mix.wav"), &[0.0; 8], asked().format(RATE)).unwrap_err();
+    assert!(refused.to_string().contains(why), "{refused}");
+    assert!(!gone.exists());
 }
 
 #[test]

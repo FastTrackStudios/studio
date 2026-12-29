@@ -43,5 +43,11 @@
 .fts-em .switch.on.show { background: #3b82f6; border-color: #3b82f6; }
 .fts-em .switch.on.arm { background: #ef4444; border-color: #ef4444; }
 .fts-em .switch.on.bypass { background: #f59e0b; border-color: #f59e0b; }
+/* One whose effect hasn't the parameter: what to do about it, in the switches' place. */
+.fts-em-line .gone { flex: none; margin-left: 8px; color: #f59e0b; }
+.fts-em-line .why { flex: none; margin-left: 8px; color: #969eab; }
+.fts-em .c-gone { flex: none; width: 232px; box-sizing: border-box; padding-left: 8px; display: flex; justify-content: flex-end; gap: 6px; }
+.fts-em-line.place { width: 100%; font: inherit; color: inherit; background: transparent; border: 0; text-align: left; cursor: pointer; }
+.fts-em-line.place:hover { background: #26282d; }
 .fts-em-bar { position: absolute; right: 3px; width: 7px; border-radius: 4px; background: #31343a; cursor: pointer; }
 .fts-em-bar:hover { background: #969eab; }

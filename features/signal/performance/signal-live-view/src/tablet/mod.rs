@@ -255,9 +255,12 @@ impl FileAsked {
                 Err("that isn't a WAV file".to_owned())
             };
         }
-        match serde_json::from_slice::<serde_json::Value>(bytes) {
-            Ok(model) if model.get("architecture").is_some() => Ok(()),
-            _ => Err("that isn't an amp capture (.nam)".to_owned()),
+        let model = serde_json::from_slice::<serde_json::Value>(bytes).unwrap_or_default();
+        match model.get("architecture").and_then(serde_json::Value::as_str) {
+            // Known, and not played (`valverig_nam`).
+            Some(old @ ("ConvNet" | "Linear")) => Err(format!("a capture of the old kind {old} doesn't play here")),
+            Some(_) => Ok(()),
+            None => Err("that isn't an amp capture (.nam)".to_owned()),
         }
     }
 }
@@ -472,8 +475,8 @@ fn PhoneRig(live: LiveRef, children: Element) -> Element {
     rsx! {
         div { style: "flex: 1; min-width: 0; min-height: 0; display: flex;",
             onpointermove: move |e| bus.root_move(&e),
-            onpointerup: move |_| bus.root_up(),
-            onpointercancel: move |_| bus.root_up(),
+            onpointerup: move |e| bus.root_up(&e),
+            onpointercancel: move |e| bus.root_up(&e),
             {children}
         }
     }
@@ -553,8 +556,8 @@ fn Root(live: LiveRef, around: Option<Around>) -> Element {
                 }
             },
             onpointermove: move |e| bus.root_move(&e),
-            onpointerup: move |_| bus.root_up(),
-            onpointercancel: move |_| bus.root_up(),
+            onpointerup: move |e| bus.root_up(&e),
+            onpointercancel: move |e| bus.root_up(&e),
             TabletRemote { around }
         }
     }
@@ -1076,6 +1079,8 @@ mod chosen_tests {
         for (kind, other) in [("nam", &b"RIFF\x24\0\0\0WAVE"[..]), ("nam", b"{}"), ("wav", b"RIFF"), ("wav", b"")] {
             assert!(asked(kind).plays(other).is_err(), "{kind}: {other:?}");
         }
+        let old = asked("nam").plays(br#"{"version":"0.5.4","architecture":"ConvNet"}"#);
+        assert!(old.is_err_and(|why| why.contains("ConvNet")));
     }
 }
 

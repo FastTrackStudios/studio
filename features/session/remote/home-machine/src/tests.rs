@@ -267,45 +267,118 @@ fn reading(clock: u64, effects: &[(u64, Option<f64>)]) -> Option<Reading> {
     })
 }
 
+/// The slots asked about, and the question's number.
+fn asked(looks: &mut Looks, slot: u64, now: u64) -> Option<(u64, Vec<u64>)> {
+    looks.look(slot, now).map(|question| (question.number, question.slots))
+}
+
+fn level(feeds: Option<Vec<(String, Vec<f64>)>>) -> Option<f64> {
+    feeds.map(|feeds| feeds[0].1[0])
+}
+
 #[test]
-fn effects_are_asked_about_only_while_theyre_looked_at_and_one_question_at_a_time() {
+fn effects_are_asked_about_only_while_theyre_looked_at_and_all_in_one_question() {
     let mut looks = Looks::default();
-    assert_eq!(looks.look(7, 0), Some(vec![7]));
+    assert_eq!(asked(&mut looks, 7, 0), Some((1, vec![7])));
     assert_eq!((looks.look(9, 10), looks.look(7, 9_000)), (None, None), "it hasn't answered");
-    looks.hear(reading(0, &[(7, None)]));
-    assert_eq!(looks.look(9, 9_001), Some(vec![7, 9]), "both in one question");
-    looks.hear(reading(0, &[]));
+    looks.hear(1, reading(0, &[(7, None)]));
+    assert_eq!(asked(&mut looks, 9, 9_001), Some((2, vec![7, 9])));
+    looks.hear(2, reading(0, &[]));
     assert_eq!(looks.look(9, 9_500), None, "not so soon");
-    assert_eq!(looks.look(9, 30_000), Some(vec![9]), "the other's window is closed");
+    assert_eq!(asked(&mut looks, 9, 30_000), Some((3, vec![9])), "the other's window is closed");
     // An answer to it all that comes late does nothing to the one that's gone.
-    looks.hear(reading(0, &[(7, Some(-3.0)), (9, None)]));
+    looks.hear(3, reading(0, &[(7, Some(-3.0)), (9, None)]));
     assert_eq!(looks.shown(7, None), None);
-    assert_eq!(looks.look(9, 5), Some(vec![9]), "the device was opened again and counts afresh");
+    assert_eq!(
+        asked(&mut looks, 9, 5),
+        Some((4, vec![9])),
+        "the device was opened again and counts afresh"
+    );
+}
+
+/// A line whose answers take 9,600 frames, a fifth of a second.
+#[test]
+fn on_a_slow_line_two_questions_are_on_the_way() {
+    let mut looks = Looks::default();
+    let numbers = |looks: &mut Looks, until: std::ops::Range<u64>| -> Vec<(u64, u64)> {
+        until
+            .step_by(100)
+            .filter_map(|now| looks.look(7, now).map(|question| (now, question.number)))
+            .collect()
+    };
+    assert_eq!(
+        numbers(&mut looks, 0..9_600),
+        [(0, 1)],
+        "one, till home has answered: it may not know them"
+    );
+    looks.hear(1, reading(4_800, &[(7, Some(-1.0))]));
+    assert_eq!(
+        numbers(&mut looks, 9_600..19_200),
+        [(9_600, 2), (14_400, 3)],
+        "the second halfway to the first one's answer"
+    );
+    looks.hear(2, reading(14_400, &[(7, Some(-2.0))]));
+    assert_eq!(numbers(&mut looks, 19_200..24_000), [(19_200, 4)]);
+    looks.hear(3, reading(19_200, &[(7, Some(-3.0))]));
+    assert_eq!(numbers(&mut looks, 24_000..28_800), [(24_000, 5)]);
+    assert_eq!(level(looks.shown(7, Some(19_200))), Some(-3.0));
+
+    // Home is slow all at once: two, and no third.
+    assert_eq!(numbers(&mut looks, 28_800..200_000), []);
+}
+
+#[test]
+fn an_answer_that_was_overtaken_isnt_shown() {
+    let mut looks = Looks::default();
+    looks.look(7, 0).unwrap();
+    looks.hear(1, reading(100, &[(7, Some(-1.0))]));
+    assert_eq!(asked(&mut looks, 7, 9_600), Some((2, vec![7])));
+    assert_eq!(asked(&mut looks, 7, 14_400), Some((3, vec![7])));
+    looks.hear(3, reading(12_000, &[(7, Some(-3.0))]));
+    looks.hear(2, reading(7_000, &[(7, Some(-2.0))]));
+    assert_eq!(level(looks.shown(7, Some(11_999))), Some(-1.0), "as if it had never come");
+    assert_eq!(level(looks.shown(7, Some(12_000))), Some(-3.0));
+
+    // Home's frames may begin again: only what was on the way is held to it.
+    assert_eq!(asked(&mut looks, 7, 19_200), Some((4, vec![7])));
+    looks.hear(4, reading(50, &[(7, Some(-4.0))]));
+    assert_eq!(level(looks.shown(7, Some(60))), Some(-4.0));
 }
 
 #[test]
 fn a_home_that_doesnt_say_is_left_alone() {
     let mut looks = Looks::default();
     looks.look(7, 0).unwrap();
-    looks.hear(None);
+    looks.hear(1, None);
     assert_eq!((looks.look(7, 2_400), looks.look(7, 48_000)), (None, None));
     looks.starts_again();
     assert_eq!(
-        looks.look(7, 48_001),
-        Some(vec![7]),
+        asked(&mut looks, 7, 48_001),
+        Some((2, vec![7])),
         "another line, and perhaps it's up to date now"
     );
-    looks.hear(None);
-    assert_eq!(looks.look(7, 300_000), Some(vec![7]), "or one answer was lost");
+    looks.hear(2, None);
+    assert_eq!(asked(&mut looks, 7, 300_000), Some((3, vec![7])), "or one answer was lost");
+}
+
+#[test]
+fn an_answer_from_the_last_line_is_nothing_to_this_one() {
+    let mut looks = Looks::default();
+    looks.look(7, 0).unwrap();
+    looks.starts_again();
+    assert_eq!(asked(&mut looks, 7, 100), Some((2, vec![7])));
+    looks.hear(1, None);
+    looks.hear(2, reading(500, &[(7, Some(-2.0))]));
+    assert_eq!(level(looks.shown(7, None)), Some(-2.0));
+    assert_eq!(asked(&mut looks, 7, 5_000), Some((3, vec![7])), "that home does answer");
 }
 
 #[test]
 fn what_an_effect_shows_moves_with_the_sound() {
     let mut looks = Looks::default();
-    let level = |feeds: Option<Vec<(String, Vec<f64>)>>| feeds.map(|feeds| feeds[0].1[0]);
-    for (n, (clock, shows)) in [(1_000, Some(-10.0)), (3_400, Some(-20.0)), (5_800, None)].into_iter().enumerate() {
-        looks.look(7, n as u64 * 2_400).unwrap();
-        looks.hear(reading(clock, &[(7, shows)]));
+    for (n, (clock, shows)) in (1..).zip([(1_000, Some(-10.0)), (3_400, Some(-20.0)), (5_800, None)]) {
+        looks.look(7, n * 2_400).unwrap();
+        looks.hear(n, reading(clock, &[(7, shows)]));
     }
     assert_eq!(level(looks.shown(7, Some(999))), None);
     assert_eq!(level(looks.shown(7, Some(3_399))), Some(-10.0));
@@ -416,6 +489,31 @@ fn one_taken_off_the_account_is_let_in_no_more_not_even_by_its_code() {
 }
 
 #[test]
+fn a_machine_is_called_what_it_said_last_whatever_it_was_paired_as() {
+    let mut machines = Machines::default();
+    machines.let_in("phone", "localhost", Rights::OWN);
+    assert!(machines.calls_itself("phone", "iPhone 16 Pro"));
+    assert!(!machines.calls_itself("phone", "iPhone 16 Pro"), "it's kept once");
+    assert_eq!(names(&machines), ["iPhone 16 Pro"]);
+    assert!(!machines.calls_itself("phone", " "), "that's no name");
+    assert!(!machines.calls_itself("stranger", "Somebody"));
+
+    // The account has the names from when its devices signed in.
+    let nameless = Listed {
+        name: "localhost".into(),
+        ..listed("phone", "ios")
+    };
+    let tablet = Listed {
+        key: "tablet".into(),
+        ..nameless.clone()
+    };
+    machines.hear_account("me", "ann", &[nameless, tablet, listed("laptop", "macos")], 10);
+    assert_eq!(names(&machines), ["iPhone 16 Pro", "iPhone or iPad", "The laptop"]);
+    let kept = serde_json::to_string(&machines).unwrap();
+    assert_eq!(serde_json::from_str::<Machines>(&kept).unwrap(), machines);
+}
+
+#[test]
 fn signing_out_leaves_what_a_code_gave() {
     let mut machines = Machines {
         on: true,
@@ -476,6 +574,23 @@ fn the_account_is_good_for_a_week_after_the_servers_last_word() {
     // The latest it was heard is what counts, whatever order answers come in.
     machines.hear_account("me", "ann", &[listed("laptop", "macos")], heard + week);
     assert_eq!(machines.account.as_ref().map(|account| account.heard), Some(heard + 2 * week));
+}
+
+#[test]
+fn an_answer_that_wasnt_written_down_still_counts_when_the_list_is_read_again() {
+    let mut before = Machines::default();
+    before.hear_account("me", "ann", &[listed("me", "linux")], 1_000);
+    let read = before.clone();
+    before.hear_account("me", "ann", &[listed("me", "linux")], 5_000);
+    let heard = |mut read: Machines| {
+        read.heard_already(&before);
+        read.account.map(|account| account.heard)
+    };
+    assert_eq!(heard(read.clone()), Some(5_000));
+    assert_eq!(heard(Machines::default()), None, "signed out in between");
+    let mut other = Machines::default();
+    other.hear_account("me", "ben", &[listed("me", "linux")], 2_000);
+    assert_eq!(heard(other), Some(2_000));
 }
 
 #[test]

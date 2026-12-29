@@ -19,6 +19,7 @@
 
 pub(crate) mod failures;
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
 };
@@ -407,7 +408,7 @@ fn sends_out_muted(state: &ProjectState, track: TrackId, actions: &mut Vec<Proje
 fn effects_out(state: &ProjectState, chain: Chain, from: usize, actions: &mut Vec<ProjectAction>) {
     let Some(of) = state.effects.chain(chain) else { return };
     let action = |action| ProjectAction::Effects(EffectsAction { owner: chain, action });
-    match project_graph::effects::plain(of) {
+    match effect_chains::plain(of) {
         Some(layer) => actions.extend(layer.blocks.iter().skip(from).map(|block| {
             action(signal::ChainAction::RemoveBlock {
                 layer: layer.name.clone(),
@@ -438,9 +439,7 @@ fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, St
         }
         Hears::Point { point } => {
             let track = point.track;
-            if state.tracks.get(track).is_none() {
-                return Err(format!("there's no track {}", track.0));
-            }
+            crate::taps::check(state, point)?;
             actions.push(ProjectAction::Mixer(MixerAction::SoloOnly { id: track }));
             sends_out_muted(state, track, &mut actions);
             plain_route(state, track, &mut actions);
@@ -768,12 +767,62 @@ impl SongAsItWas {
     }
 }
 
+/// Where the last item heard in the mix ends, seconds: a click for the
+/// headphones, a muted folder kept for comparing or a muted item isn't heard
+/// in a render, and would end it in minutes of silence. With nothing in the
+/// mix, where the items end all the same. And the tracks that aren't in it
+/// and play on past that ([`SongNow::longer`]), each with where the last of
+/// what it plays, holds and is sent ends.
+fn ends(state: &ProjectState) -> (f64, Vec<(TrackId, f64)>) {
+    let heard = crate::quiet::tracks_in_the_mix(state);
+    let mut each: BTreeMap<TrackId, f64> = BTreeMap::new();
+    for item in state.items.all().iter().filter(|item| !item.muted) {
+        let end = each.entry(item.track).or_default();
+        if item.end() > *end
+            && let Some(until) = state.heard_until(item)
+        {
+            *end = until.max(*end);
+        }
+    }
+    let mix = each.iter().filter(|(track, _)| heard.contains(track)).map(|(_, end)| *end);
+    let mix = mix.fold(0.0, f64::max);
+    if mix == 0.0 {
+        return (state.items_end(), Vec::new());
+    }
+    let held = state.tracks.all().iter().filter_map(|track| Some((track.id, track.parent?)));
+    let sent = state
+        .routing
+        .sends()
+        .iter()
+        .filter(|send| !send.muted)
+        .filter_map(|send| match send.to {
+            routing::Destination::Track { track, .. } => Some((send.from, track)),
+            routing::Destination::Hardware { .. } => None,
+        });
+    let into: Vec<(TrackId, TrackId)> = held.chain(sent).collect();
+    // Ends only grow, each to another's: go round until none does.
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for (from, to) in &into {
+            let end = each.get(from).copied().unwrap_or_default();
+            let there = each.entry(*to).or_default();
+            grew |= end > *there;
+            *there = end.max(*there);
+        }
+    }
+    let longer = each.into_iter().filter(|(track, end)| *end > mix && !heard.contains(track));
+    (mix, longer.collect())
+}
+
 /// The song `state` holds, in `session` (or, without one, its media in `media`).
 fn song_of(state: &ProjectState, session: Option<PathBuf>, media: String) -> SongNow {
+    let (items_end, longer) = ends(state);
     SongNow {
         title: session.as_deref().map_or_else(|| "Mix".to_string(), crate::song_name),
         folder: session.map_or(media, |folder| folder.display().to_string()),
-        items_end: state.items.all().iter().map(item::Item::end).fold(0.0, f64::max),
+        items_end,
+        longer,
         tracks: state.tracks.clone(),
         marks: state.marks.clone(),
         selection: None,
@@ -919,15 +968,28 @@ pub(crate) mod album;
 
 impl Engine {
     /// Two independent copies of the same interval, with the snapshot applied
-    /// to one. Never recall or trim the project being played.
-    pub fn snapshot_pair(&self, id: mix_snapshot::SnapshotId, from: f64) -> Result<[Vec<f32>; 2], String> {
+    /// to one. Never recall or trim the project being played. The snapshot is
+    /// heard as a compare hears it: the mix as it was, without what was made
+    /// since.
+    ///
+    /// The interval is 12 s from `from`, or what there is before the song's
+    /// end and before `until`, the end of a loop. A loop shorter than a second
+    /// comes as often as it takes to fill one: a loudness can't be measured of
+    /// less than 0.4 s.
+    pub fn snapshot_pair(&self, id: mix_snapshot::SnapshotId, from: f64, until: Option<f64>) -> Result<[Vec<f32>; 2], String> {
         let mut song = self.mixdown.as_it_is();
         let current = song.song();
-        let end = render::song_end(current.items_end, &current.marks).min(from + 12.);
-        if end - from < 0.4 {
-            return Err("Move the cursor into the song".into());
-        }
-        let frames = ((end - from) * f64::from(song.rate())).round() as u64;
+        let end = render::song_end(current.items_end, &current.marks)
+            .min(from + 12.)
+            .min(until.unwrap_or(f64::INFINITY));
+        let seconds = end - from;
+        let times = match until {
+            None if seconds < 0.4 => return Err("Move the cursor into the song".into()),
+            None => 1,
+            Some(_) if seconds < 0.001 => return Err("The loop is past the end of the song. Move it or turn it off.".into()),
+            Some(_) => (1. / seconds).ceil() as usize,
+        };
+        let frames = (seconds * f64::from(song.rate())).round() as u64;
         let play = |song: &SongAsItWas| {
             let mut copy = song.start(&Hears::Master, from, end)?;
             let mut audio = Vec::new();
@@ -935,19 +997,13 @@ impl Engine {
             if let Some(why) = copy.losses().first() {
                 return Err(why.clone());
             }
-            Ok(audio)
+            Ok(audio.repeat(times))
         };
         let a = play(&song)?;
-        let saved = song
-            .state
-            .apply(
-                &mix_snapshot::SnapshotAction::RecallSnapshot {
-                    id,
-                    scope: None,
-                    only: None,
-                }
-                .into(),
-            )
+        let mut before = song.state.clone();
+        before.snapshots = before.snapshots.comparing(None);
+        let saved = before
+            .apply(&mix_snapshot::SnapshotAction::CompareSnapshot { id }.into())
             .map_err(|why| why.to_string())?;
         // Live hosted state must not override a changed saved setting.
         song.plugins.retain(|(effect, _)| match effect {
@@ -961,7 +1017,90 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use super::run_up;
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    use curve::{Point, Shape};
+    use item::{Item, ItemAction, ItemId};
+    use mixer::MixerAction;
+    use project::{Parts, ProjectState};
+    use routing::{RoutingAction, Send, SendId, Tap};
+    use track::{Track, TrackId};
+
+    use super::{ends, run_up};
+
+    /// A song of four minutes with a click for the headphones ten minutes
+    /// long was exported ten minutes long, six of them silent.
+    #[test]
+    fn a_song_ends_where_its_mix_does_not_where_the_headphones_click_does() {
+        const CLICK: TrackId = TrackId(1);
+        const GUITAR: TrackId = TrackId(2);
+        const COMPARED: TrackId = TrackId(3);
+        const INSIDE: TrackId = TrackId(4);
+        let on = |id, track, length| Item::new(ItemId(id), track, "audio", 0.0, length);
+        let mut parts = Parts::from(ProjectState::from_parts(
+            [
+                Track::new(CLICK, "Click"),
+                Track::new(GUITAR, "Guitar"),
+                Track::new(COMPARED, "Before"),
+                Track {
+                    parent: Some(COMPARED),
+                    ..Track::new(INSIDE, "Guitar before")
+                },
+            ],
+            [on(1, CLICK, 601.0), on(2, GUITAR, 240.0), on(3, INSIDE, 500.0)],
+        ));
+        parts.parent_send_off.push(CLICK);
+        parts.sends.push(Send::to_hardware(SendId(1), CLICK));
+        let song = ProjectState::from(parts);
+        let after = |actions: &[project::ProjectAction]| ends(&song.apply_all(actions).unwrap()).0;
+        let mute = |id: TrackId| {
+            MixerAction::SetMute {
+                id: id.into(),
+                muted: true,
+            }
+            .into()
+        };
+
+        assert_eq!(song.end(), 601.0, "all there is");
+        assert_eq!(ends(&song), (500.0, vec![(CLICK, 601.0)]), "the click isn't in the mix");
+        assert_eq!(
+            ends(&song.apply_all(&[mute(COMPARED)]).unwrap()),
+            (240.0, vec![(CLICK, 601.0), (COMPARED, 500.0), (INSIDE, 500.0)]),
+            "nor what a muted folder holds: a file of one of those is as long as it is"
+        );
+        // Muted by an envelope for its last minute, it's in the mix all the
+        // same, and the file is as long as ever.
+        let fades = AutomationAction::AddEnvelope {
+            envelope: Envelope {
+                points: [(0.0, 0.0), (180.0, 1.0)]
+                    .map(|(at, value)| Point {
+                        shape: Shape::Square,
+                        ..Point::new(at, value)
+                    })
+                    .into(),
+                ..Envelope::new(EnvelopeId(1), Target::Mute(GUITAR))
+            },
+        }
+        .into();
+        assert_eq!(after(&[mute(COMPARED), fades]), 240.0, "muted by an envelope at the end");
+        let keyed = Send {
+            tap: Tap::PreFader,
+            ..Send::to_track(SendId(2), CLICK, GUITAR)
+        };
+        let keyed = RoutingAction::AddSend { send: keyed }.into();
+        assert_eq!(after(&[mute(COMPARED), keyed]), 601.0, "what is sent to a track in it is");
+        let solo = MixerAction::SetSolo {
+            id: CLICK.into(),
+            soloed: true,
+        }
+        .into();
+        assert_eq!(after(&[mute(COMPARED), solo]), 240.0, "a solo doesn't change where it ends");
+        let muted = ItemAction::SetItemMute {
+            id: ItemId(2),
+            muted: true,
+        }
+        .into();
+        assert_eq!(after(&[mute(COMPARED), muted]), 601.0, "with nothing in the mix, all there is");
+    }
 
     #[test]
     fn a_song_from_its_start_has_nothing_played_before_it_and_a_passage_four_seconds() {

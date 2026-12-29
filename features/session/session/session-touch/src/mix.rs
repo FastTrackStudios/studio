@@ -1,18 +1,17 @@
-//! The mixer: a row a strip, the whole row its fader, dragged sideways so
-//! the list still scrolls. Groups first, their tracks behind; or, for a
-//! bus others send to (a monitor), how much of each goes there.
+//! Strip levels, groups and sends shared by the mixer and the bus sheet.
+
+use std::collections::BTreeSet;
 
 use dioxus::prelude::*;
 use mixer::{Levels, MixerAction, StripId};
-use mixer_view_model::{Edit as Asked, Strip as Shown, db_label, fader, gesture, master, strips};
+use mixer_view_model::{Edit as Asked, Strip as Shown, gesture, strips};
 use project::ProjectState;
 use routing::{RoutingAction, Send, SendId};
 use track::TrackId;
 
-use crate::icon::{I, Icon};
-use crate::sheet::{Sheet, Showing, Shows};
-use crate::strip::{Inside, Within, effect_count};
-use crate::{NowBar, Touch};
+use crate::Touch;
+use crate::frame::Frame;
+use crate::sheet::Sheet;
 
 /// A finger that went less far than this hasn't said what it does.
 const SLOP: f64 = 10.0;
@@ -41,15 +40,7 @@ pub struct Row {
     pub send: Option<SendId>,
 }
 
-/// The first group of the mix, if it has any.
-pub fn first_group(project: &ProjectState) -> Option<TrackId> {
-    rows(project, None, None)
-        .into_iter()
-        .find(|row| row.folder)
-        .and_then(|row| track_of(row.id))
-}
-
-fn track_of(id: StripId) -> Option<TrackId> {
+pub(crate) fn track_of(id: StripId) -> Option<TrackId> {
     match id {
         StripId::Track(track) => Some(track),
         StripId::Master(_) => None,
@@ -60,7 +51,7 @@ pub(crate) fn colour_of(color: Option<u32>) -> String {
     color.map_or_else(|| "#4d6f94".to_owned(), |rgb| format!("#{:06x}", rgb & 0xff_ffff))
 }
 
-fn row_of(strip: &Shown) -> Row {
+pub(crate) fn row_of(strip: &Shown) -> Row {
     Row {
         id: strip.id,
         name: strip.name.clone(),
@@ -110,12 +101,11 @@ pub fn set_gain(project: &ProjectState, row: &Row, bus: Option<TrackId>, gain: f
     match (bus, row.send, track_of(row.id)) {
         (Some(_), Some(id), _) => RoutingAction::SetSendLevel { id, gain }.into(),
         (Some(bus), None, Some(from)) => {
-            let id = SendId(project.routing.sends().iter().map(|send| send.id.0).max().unwrap_or(0) + 1);
+            // Beside the track's own way out, whatever else it has: made with
+            // nothing said, the track's only send would be taken for its output.
+            let send = Send::to_track(project.next_send(), from, bus).beside();
             RoutingAction::AddSend {
-                send: Send {
-                    gain,
-                    ..Send::to_track(id, from, bus)
-                },
+                send: Send { gain, ..send },
             }
             .into()
         }
@@ -123,7 +113,7 @@ pub fn set_gain(project: &ProjectState, row: &Row, bus: Option<TrackId>, gain: f
     }
 }
 
-fn mute(row: &Row, bus: bool) -> Option<Asked> {
+pub(crate) fn asks_mute(row: &Row, bus: bool) -> Option<Asked> {
     match (bus, row.send) {
         (true, Some(id)) => Some(RoutingAction::SetSendMute { id, muted: !row.muted }.into()),
         (true, None) => None,
@@ -137,7 +127,7 @@ fn mute(row: &Row, bus: bool) -> Option<Asked> {
     }
 }
 
-fn solo(row: &Row) -> Option<Asked> {
+pub(crate) fn asks_solo(row: &Row) -> Option<Asked> {
     Some(Asked::Project(
         MixerAction::SetSolo {
             id: track_of(row.id)?,
@@ -170,6 +160,43 @@ pub fn goes(x: f64, y: f64) -> Goes {
     }
 }
 
+/// Whether a pointer gone from what it's on lets go of what it holds. A
+/// finger doesn't, wherever it goes: a browser leaves it what it was put on,
+/// and Blitz does for `data-pointer-capture`.
+pub(crate) fn leaves(event: &PointerEvent) -> bool {
+    event.pointer_type() != "touch"
+}
+
+/// The host told of a page's drag ([`Touch::held`]): one that begins ends
+/// once, also where the page goes away under the finger.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct Hold {
+    on: Signal<bool>,
+    held: Callback<bool>,
+}
+
+impl Hold {
+    pub(crate) fn begins(mut self) {
+        if !self.on.replace(true) {
+            self.held.call(true);
+        }
+    }
+
+    pub(crate) fn ends(mut self) {
+        if self.on.replace(false) {
+            self.held.call(false);
+        }
+    }
+}
+
+pub(crate) fn use_hold() -> Hold {
+    let held = use_context::<Touch>().held;
+    let on = use_signal(|| false);
+    let hold = Hold { on, held };
+    use_drop(move || hold.ends());
+    hold
+}
+
 /// How far along its row a meter reaches, 0 to 1.
 pub fn meter(levels: &Levels) -> f64 {
     let peak = f64::from(levels.hold_left.max(levels.hold_right));
@@ -180,166 +207,66 @@ pub fn meter(levels: &Levels) -> f64 {
     }
 }
 
-/// A finger on a fader.
-#[derive(Debug, Clone, PartialEq)]
-struct Held {
-    pointer: i32,
-    row: Row,
-    from: f64,
-    x: f64,
-    y: f64,
-    width: f64,
-    moving: bool,
+/// The mixer’s horizontal position before opening FX.
+#[derive(Clone, Copy)]
+pub(crate) struct Scroll {
+    pub strips: Signal<f64>,
 }
 
-/// What the whole page shares: the finger on a fader, the last press, the bus.
-#[derive(Clone, Copy, PartialEq)]
-struct Hand {
-    held: Signal<Option<Held>>,
-    /// When, and on which strip, a fader was last tapped.
-    tapped: Signal<Option<(f64, StripId)>>,
+pub(crate) fn use_scroll() -> Scroll {
+    Scroll {
+        strips: use_signal(|| 0.0),
+    }
+}
+
+impl Scroll {
+    pub fn clear(mut self) {
+        self.strips.set(0.0);
+    }
+}
+
+#[component]
+pub(crate) fn Scrolled(mut offset: Signal<f64>, children: Element) -> Element {
+    rsx! {
+        div {
+            class: "strips",
+            onscroll: move |event| offset.set(event.scroll_left()),
+            onmounted: move |event| {
+                let at = *offset.peek();
+                async move {
+                    if at > 0.0 {
+                        use dioxus::html::geometry::PixelsVector2D;
+                        let to = PixelsVector2D::new(at, 0.0);
+                        // Hosts without programmatic scroll open at the beginning.
+                        let _ = event.scroll(to, ScrollBehavior::Instant).await;
+                    }
+                }
+            },
+            {children}
+        }
+    }
 }
 
 /// The bus the levels go into, none for the mix: the pages' and its sheet's.
 #[derive(Clone, Copy)]
 pub(crate) struct Into(pub Signal<Option<TrackId>>);
 
-#[component]
-pub fn MixerPage(width: f64, wide: bool) -> Element {
-    let touch = use_context::<Touch>();
-    let mut group = use_signal(|| None::<TrackId>);
-    let hand = Hand {
-        held: use_signal(|| None),
-        tapped: use_signal(|| None),
-    };
-    use_context_provider(|| hand);
-    let Hand { mut held, mut tapped } = hand;
-    let Into(bus) = use_context();
-    // A bus or a group taken away (undone, or by someone else) is left. Two
-    // panes open on the first group, not on nothing.
-    let here = use_memo(use_reactive!(|wide| {
-        let project = touch.project.read();
-        (
-            group()
-                .filter(|id| project.tracks.get(*id).is_some())
-                .or_else(|| wide.then(|| first_group(&project)).flatten()),
-            bus().filter(|id| project.tracks.get(*id).is_some()),
-        )
-    }));
-    let top = use_memo(move || rows(&touch.project.read(), None, here().1));
-    let inside = use_memo(move || {
-        here()
-            .0
-            .map(|id| rows(&touch.project.read(), Some(id), here().1))
-            .unwrap_or_default()
-    });
-    let name = use_memo(move || {
-        here()
-            .0
-            .and_then(|id| touch.project.read().tracks.get(id).map(|track| track.name.clone()))
-    });
-    let above = move || here().0.and_then(|id| touch.project.peek().tracks.get(id)?.parent);
-    let foot = use_memo(move || {
-        let project = touch.project.read();
-        match here().1 {
-            Some(bus) => strips(&project, None)
-                .iter()
-                .find(|strip| strip.id == StripId::Track(bus))
-                .map(row_of),
-            None => Some(Row {
-                name: "Master".to_owned(),
-                colour: "#2e9bff".to_owned(),
-                ..row_of(&master(&project))
-            }),
-        }
-    });
-    let keys = if wide { 56.0 } else { 44.0 };
-    // A row's fader: what its three keys and the gaps leave.
-    let fader = move |room: f64| room - 3.0 * (keys + 6.0);
-    let whole = width - 24.0;
-    let pane = |share: f64| (whole - 12.0) * share;
-    // The finger lifted (`up`), or taken away: a tap is only the first.
-    let mut let_go = move |up: bool| {
-        let Some(now) = held.write().take() else { return };
-        if now.moving {
-            touch.held.call(false);
-            return;
-        }
-        let at = (touch.now_ms)();
-        let id = now.row.id;
-        let twice = tapped.peek().is_some_and(|(then, on)| on == id && at - then < TWICE_MS);
-        tapped.set((up && !twice).then_some((at, id)));
-        if up && twice {
-            let to = here.peek().1.filter(|bus| StripId::Track(*bus) != id);
-            let edit = set_gain(&touch.project.peek(), &now.row, to, 1.0);
-            touch.run.call(edit.into());
-        }
-    };
-    rsx! {
-        div {
-            style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column;",
-            onpointermove: move |event| {
-                let Some(mut now) = held.peek().clone() else { return };
-                if now.pointer != event.pointer_id() {
-                    return;
-                }
-                let by = event.client_coordinates().x - now.x;
-                if !now.moving {
-                    match goes(by, event.client_coordinates().y - now.y) {
-                        Goes::Nowhere => return,
-                        Goes::Elsewhere => {
-                            held.set(None);
-                            tapped.set(None);
-                            return;
-                        }
-                        Goes::Along => {}
-                    }
-                    tapped.set(None);
-                    // From here, so the level doesn't jump by the slop.
-                    now.moving = true;
-                    now.x = event.client_coordinates().x;
-                    held.set(Some(now));
-                    touch.held.call(true);
-                    return;
-                }
-                let gain = fader::gain(dragged(now.from, by, now.width));
-                let project = touch.project.peek().clone();
-                let to = here.peek().1.filter(|bus| StripId::Track(*bus) != now.row.id);
-                // A send made by this drag is set, not made again.
-                let row = to.and_then(|bus| {
-                    let from = track_of(now.row.id)?;
-                    let send = project.routing.sends_from(from).find(|send| send.to_track_id() == Some(bus))?.id;
-                    Some(Row { send: Some(send), ..now.row.clone() })
-                }).unwrap_or_else(|| now.row.clone());
-                touch.run.call(set_gain(&project, &row, to, gain).into());
-            },
-            onpointerup: move |_| let_go(true),
-            onpointercancel: move |_| let_go(false),
-            onpointerleave: move |_| let_go(false),
-            if wide && here().0.is_some() {
-                div { class: "st-two even",
-                    div { class: "st-pane", div { class: "st-scroll",
-                        Rows { rows: top(), open: here().0, width: fader(pane(1.0 / 2.25)), on_into: move |id| group.set(Some(id)) }
-                    } }
-                    div { class: "st-pane",
-                        // A folder in the folder: back out of it.
-                        if above().is_some() && let Some(name) = name() { Up { name, on_up: move |()| group.set(above()) } }
-                        div { class: "st-scroll",
-                            Rows { rows: inside(), open: None, width: fader(pane(1.25 / 2.25)), on_into: move |id| group.set(Some(id)) }
-                        }
-                    }
-                }
-            } else {
-                if let Some(name) = name() { Up { name, on_up: move |()| group.set(above()) } }
-                div { class: "st-scroll",
-                    Rows { rows: if here().0.is_some() { inside() } else { top() }, open: None, width: fader(whole), on_into: move |id| group.set(Some(id)) }
-                }
-            }
-            if let Some(row) = foot() {
-                div { class: "st-master", "data-touch-master": "", FaderRow { row, width: fader(whole), own: true } }
-            }
-        }
-        NowBar {}
+/// The groups opened, which stay so while another page is looked at.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct Opened {
+    /// Those whose tracks stand beside them among the strips.
+    pub strips: Signal<BTreeSet<TrackId>>,
+}
+
+impl Opened {
+    pub fn shut(mut self) {
+        self.strips.set(BTreeSet::new());
+    }
+}
+
+pub(crate) fn use_opened() -> Opened {
+    Opened {
+        strips: use_signal(BTreeSet::new),
     }
 }
 
@@ -347,7 +274,7 @@ pub fn MixerPage(width: f64, wide: bool) -> Element {
 #[component]
 pub(crate) fn BusSheet() -> Element {
     let touch = use_context::<Touch>();
-    let Shows(mut shows) = use_context();
+    let mut shows = use_context::<Frame>().shows;
     let Into(mut bus) = use_context();
     let mut to = move |id: Option<TrackId>| {
         bus.set(id);
@@ -359,119 +286,6 @@ pub(crate) fn BusSheet() -> Element {
                 button { class: "st-song", "data-touch-bus": "", aria_current: "{bus().is_none()}", onclick: move |_| to(None), span { class: "n", "Mix" } }
                 for (id, name) in buses(&touch.project.read()) {
                     button { key: "{id.0}", class: "st-song", "data-touch-bus": "{name}", aria_current: "{bus() == Some(id)}", onclick: move |_| to(Some(id)), span { class: "n", "{name}" } }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn Up(name: String, on_up: EventHandler<()>) -> Element {
-    rsx! {
-        button { class: "st-up", "data-touch": "up", onclick: move |_| on_up.call(()), Icon { name: I::Out, size: 24 } "{name}" }
-    }
-}
-
-#[component]
-fn Rows(rows: Vec<Row>, open: Option<TrackId>, width: f64, on_into: EventHandler<TrackId>) -> Element {
-    rsx! {
-        div { class: "st-rows",
-            for row in rows {
-                FaderRow { key: "{row.id:?}", open: open.is_some() && track_of(row.id) == open, row, width, on_into }
-            }
-        }
-    }
-}
-
-/// One strip: its fader, its effects, Mute and Solo. `own`: its own level though a bus
-/// is mixed (the bus's at the foot).
-#[component]
-fn FaderRow(
-    row: Row,
-    width: f64,
-    #[props(default)] open: bool,
-    #[props(default)] own: bool,
-    #[props(default)] on_into: Option<EventHandler<TrackId>>,
-) -> Element {
-    let touch = use_context::<Touch>();
-    let Hand { mut held, .. } = use_context();
-    let Into(bus) = use_context();
-    let Shows(mut shows) = use_context();
-    let into = if own { None } else { bus() };
-    let at = fader::position(row.gain);
-    let id = row.id;
-    let level = use_memo(use_reactive!(|id| {
-        let levels = touch.levels.read();
-        levels
-            .iter()
-            .find(|(strip, _)| *strip == id)
-            .map(|(_, levels)| ((meter(levels) * 200.0).round() / 200.0, levels.clipped()))
-    }));
-    let enter = on_into.filter(|_| row.folder).zip(track_of(id));
-    // The foot's says what the levels go into, where there's a choice.
-    let chooses = use_memo(move || own && !buses(&touch.project.read()).is_empty());
-    let leads = enter.is_some() || chooses();
-    let asked = move |edit: Option<Asked>| {
-        if let Some(edit) = edit {
-            touch.run.call(edit.into());
-        }
-    };
-    let (muted, soloed) = (row.muted, row.soloed);
-    let Within(mut within) = use_context();
-    let effects = use_memo(use_reactive!(|id| effect_count(&touch.project.read(), id)));
-    rsx! {
-        div { class: if open { "st-row sel" } else { "st-row" }, "data-touch-strip": "{row.name}",
-            div {
-                class: "st-fader",
-                class: if leads { "st-group" },
-                class: if row.muted || !row.heard { "off" },
-                style: "--c:{row.colour}",
-                "data-touch-fader": "{db_label(row.gain)}",
-                role: "slider",
-                aria_label: "{row.name}",
-                aria_valuetext: "{db_label(row.gain)} dB",
-                onpointerdown: {
-                    let row = row.clone();
-                    move |event: PointerEvent| {
-                        if held.peek().is_some() {
-                            return;
-                        }
-                        let from = event.client_coordinates();
-                        held.set(Some(Held { pointer: event.pointer_id(), row: row.clone(), from: at, x: from.x, y: from.y, width, moving: false }));
-                    }
-                },
-                div { class: "st-level", style: "transform:scaleX({at})" }
-                div { class: "edge", style: "left:{at * 100.0}%" }
-                span { class: "unity", style: "left:{fader::position(1.0) * 100.0}%" }
-                if let Some((through, hot)) = level() {
-                    div { class: "st-meter", i { class: if hot { "hot" } else { "" }, style: "transform:scaleX({through})" } }
-                }
-                if let Some((into, track)) = enter {
-                    button { class: "st-into", "data-touch-into": "", aria_label: "The tracks in {row.name}", onpointerdown: move |event| event.stop_propagation(), onclick: move |_| into.call(track),
-                        Icon { name: I::Into, size: 24 }
-                    }
-                } else if chooses() {
-                    button { class: "st-into", "data-touch": "buses", aria_label: "What the levels go into", onpointerdown: move |event| event.stop_propagation(), onclick: move |_| shows.set(Some(Showing::Buses)),
-                        Icon { name: I::Buses, size: 22 }
-                    }
-                }
-                div { class: "words",
-                    span { class: "n", "{row.name}" }
-                    span { class: "db num", "{db_label(row.gain)}" }
-                }
-            }
-            button { class: "st-key fx", "data-touch": "effects", aria_label: "{row.name}: pan, sends and effects", onclick: move |_| within.set(Some(Inside::Strip(id))),
-                "FX"
-                if effects() > 0 { i { class: "num", "{effects}" } }
-            }
-            button { class: "st-key m", "data-touch": "mute", aria_label: "Mute {row.name}", aria_pressed: "{muted}",
-                onclick: { let row = row.clone(); move |_| asked(mute(&row, into.is_some())) },
-                "M"
-            }
-            if track_of(id).is_some() {
-                button { class: "st-key s", "data-touch": "solo", aria_label: "Solo {row.name}", aria_pressed: "{soloed}",
-                    onclick: { let row = row.clone(); move |_| asked(solo(&row)) },
-                    "S"
                 }
             }
         }

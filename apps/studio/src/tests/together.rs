@@ -506,6 +506,106 @@ fn a_fingers_drag_is_heard_as_it_goes_and_is_one_undo() {
     assert_eq!(gain_in(&cody.borrow().project()), 0.5);
 }
 
+/// A best comp lands while a hand holds a fader: the name is the comp's, not
+/// the drag's it ends.
+#[test]
+fn a_step_with_a_name_keeps_it_from_the_drag_it_ends() {
+    use crate::studio::Source;
+    let mut room = room(0);
+    let ann = room.join(1, "Ann");
+    room.pump();
+    let gain_to = |track: u64, gain: f64| {
+        let id = StripId::Track(TrackId(track));
+        run(&ann, MixerAction::SetVolume { id, gain }).expect("the fader moves");
+    };
+    ann.borrow_mut().drag(true);
+    gain_to(1, 0.7);
+    ann.borrow().source.set(Source::Socket);
+    ann.borrow_mut().known_by(Some("Best comp, Bass".into()));
+    gain_to(2, 0.5);
+    ann.borrow_mut().known_by(None);
+    ann.borrow().source.set(Source::Window);
+    ann.borrow_mut().drag(false);
+    let steps = ann.borrow();
+    let words: Vec<_> = steps.steps().iter().map(|step| step.words.as_str()).collect();
+    assert_eq!(words.len(), 2, "{words:?}");
+    assert!(words[0] != "Best comp, Bass" && words[1] == "Best comp, Bass", "{words:?}");
+}
+
+/// A person holds a knob of an effect's window while their agent moves a
+/// fader: one undo took back both, called the person's.
+#[test]
+fn an_agents_edit_in_the_middle_of_a_drag_is_a_step_of_its_own() {
+    use crate::steps::By;
+    use crate::studio::Source;
+    let mut room = room(0);
+    let ann = room.join(1, "Ann");
+    room.pump();
+    let gain_to = |source: Source, track: u64, gain: f64| {
+        ann.borrow().source.set(source);
+        let id = StripId::Track(TrackId(track));
+        run(&ann, MixerAction::SetVolume { id, gain }).expect("the fader moves");
+        ann.borrow().source.set(Source::Window);
+    };
+    let step = |action: history::HistoryAction| {
+        ann.borrow().source.set(Source::Socket);
+        run(&ann, action).expect("a step");
+        ann.borrow().source.set(Source::Window);
+    };
+    let gains = || [1, 2].map(|track| ann.borrow().state().mixer.strip(TrackId(track)).gain);
+    let undone = || {
+        run(&ann, HistoryAction::Undo).expect("a step to take back");
+        gains()
+    };
+    let by = || {
+        ann.borrow()
+            .steps()
+            .iter()
+            .filter(|line| !line.undone)
+            .map(|line| line.by)
+            .collect::<Vec<_>>()
+    };
+
+    ann.borrow_mut().drag(true);
+    ann.borrow_mut().drag(false);
+    assert_eq!(by(), [], "pressed and let go: nothing changed");
+
+    ann.borrow_mut().drag(true);
+    gain_to(Source::Window, 1, 0.7);
+    gain_to(Source::Window, 1, 0.6);
+    gain_to(Source::Socket, 2, 0.5);
+    gain_to(Source::Window, 1, 0.4);
+    gain_to(Source::Window, 1, 0.3);
+    ann.borrow_mut().drag(false);
+    assert_eq!(by(), [By::You, By::Agent, By::You]);
+    assert_eq!(gains(), [0.3, 0.5]);
+    assert_eq!(undone(), [0.6, 0.5], "the drag since the agent's");
+    assert_eq!(undone(), [0.6, 1.0], "the agent's alone");
+    assert_eq!(undone(), [1.0, 1.0], "the drag before it");
+
+    // A batch of its own, begun and ended while the hand still holds.
+    ann.borrow_mut().drag(true);
+    gain_to(Source::Window, 1, 0.6);
+    step(history::HistoryAction::BeginHistoryStep {
+        name: "Balance".into(),
+        timeout_s: None,
+    });
+    gain_to(Source::Socket, 2, 0.5);
+    gain_to(Source::Socket, 2, 0.4);
+    step(history::HistoryAction::EndHistoryStep {
+        name: "Balance".into(),
+        unfinished: false,
+        discard_if_exclusive: false,
+    });
+    gain_to(Source::Window, 1, 0.4);
+    gain_to(Source::Window, 1, 0.3);
+    ann.borrow_mut().drag(false);
+    assert_eq!(by(), [By::You, By::Agent, By::You]);
+    assert_eq!(undone(), [0.6, 0.4], "one step of the hand's");
+    assert_eq!(undone(), [0.6, 1.0], "the batch");
+    assert_eq!(undone(), [1.0, 1.0]);
+}
+
 /// Every step in a window is listed with who made it: yours, a finger's
 /// drag as one, an agent's batch as one, each undone in turn; and the
 /// engine's history lists them for whoever asks it.

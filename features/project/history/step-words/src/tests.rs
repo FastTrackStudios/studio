@@ -11,7 +11,7 @@ use routing::{RoutingAction, Send, SendId};
 use signal::{Block, BlockKind, ChainAction, MAIN};
 use track::{Track, TrackAction, TrackId};
 
-use crate::said;
+use crate::{said, went_back};
 
 const KICK: TrackId = TrackId(1);
 const SNARE: TrackId = TrackId(2);
@@ -148,7 +148,7 @@ fn effects_are_called_what_the_mixer_calls_them() {
 }
 
 #[test]
-fn an_eqs_band_is_said_by_where_it_is() {
+fn an_eqs_band_is_said_by_its_name_and_where_it_is() {
     let song = song().apply(&add("1", "eq")).unwrap();
     let with = |from: &ProjectState, params: &[(&str, f64)]| {
         let mut blocks = from.effects.chain(Owner::Track(KICK)).expect("its chain").clone();
@@ -168,19 +168,38 @@ fn an_eqs_band_is_said_by_where_it_is() {
         &song,
         &[("on_3", 1.0), ("freq_3", 250.0), ("gain_3", -3.5), ("q_3", 1.0), ("type_3", 0.0)],
     );
-    assert_eq!(words(&song, &new), "Kick: EQ band added at 250 Hz, -3.5 dB");
+    assert_eq!(words(&song, &new), "Kick: EQ Mud added at 250 Hz, -3.5 dB");
     let dragged = with(&new, &[("freq_3", 1_240.0), ("gain_3", 2.0)]);
-    assert_eq!(words(&new, &dragged), "Kick: EQ band moved to 1.2 kHz, 2 dB");
+    assert_eq!(words(&new, &dragged), "Kick: EQ Mud moved to 1.2 kHz, 2 dB");
     assert_eq!(
         words(&dragged, &with(&dragged, &[("gain_3", 0.0)])),
         "Kick: EQ band at 1.2 kHz, 2 \u{2192} 0 dB"
     );
-    assert_eq!(words(&new, &with(&new, &[("freq_3", 80.0)])), "Kick: EQ band 250 Hz \u{2192} 80 Hz");
-    assert_eq!(words(&new, &with(&new, &[("q_3", 2.0)])), "Kick: EQ band at 250 Hz changed");
-    assert_eq!(words(&new, &with(&new, &[("on_3", 0.0)])), "Kick: EQ band at 250 Hz removed");
+    assert_eq!(words(&new, &with(&new, &[("freq_3", 80.0)])), "Kick: EQ Mud 250 Hz \u{2192} 80 Hz");
+    assert_eq!(words(&new, &with(&new, &[("q_3", 2.0)])), "Kick: EQ Mud at 250 Hz changed");
+    assert_eq!(words(&new, &with(&new, &[("on_3", 0.0)])), "Kick: EQ Mud at 250 Hz removed");
     // Two bands at once are counted, as any two settings are.
     let two = with(&new, &[("gain_3", 0.0), ("gain_4", 1.0)]);
     assert_eq!(words(&new, &two), "Kick: EQ, 2 settings");
+    // Called by hand, it is said so from then on.
+    let texts = |from: &ProjectState, texts: &[(&str, &str)]| {
+        let mut chain = from.effects.chain(Owner::Track(KICK)).expect("its chain").clone();
+        chain.lanes[0].blocks[0].texts = texts.iter().map(|(key, text)| ((*key).into(), (*text).into())).collect();
+        let mut now = from.clone();
+        let owner = Owner::Track(KICK);
+        now.effects = effect_chains::EffectChains::from_parts([effect_chains::OwnedChain { owner, chain }], |_| true);
+        now
+    };
+    let beater = texts(&new, &[("name_3", "Beater")]);
+    assert_eq!(words(&new, &beater), "Kick: EQ Mud at 250 Hz called Beater");
+    assert_eq!(words(&beater, &new), "Kick: EQ Beater at 250 Hz called Mud");
+    assert_eq!(
+        words(&beater, &with(&beater, &[("gain_3", 0.0)])),
+        "Kick: EQ Beater at 250 Hz, -3.5 \u{2192} 0 dB"
+    );
+    let snare = texts(&new, &[("profile", "snare")]);
+    assert_eq!(words(&new, &snare), "Kick: EQ regions: Snare");
+    assert_eq!(words(&snare, &new), "Kick: EQ regions: by the track's name");
 }
 
 #[test]
@@ -247,4 +266,134 @@ fn a_track_deleted_is_one_change_with_its_clips_and_sends() {
         name: "Snare Top".into(),
     };
     assert_eq!(words(&song, &[named.into()]), "Snare Top: renamed from \u{201c}Snare\u{201d}");
+}
+
+/// The first ride of a fader puts the fader itself to 0 dB: its envelope has
+/// the level now. "volume -6.0 \u{2192} 0.0 dB" had read as a loud mistake.
+#[test]
+fn a_first_ride_is_its_automation_and_no_change_of_the_fader() {
+    let ridden = song().apply(&volume(KICK, 0.5)).unwrap();
+    let envelope = automation::Envelope::new(automation::EnvelopeId(1), automation::Target::Volume(KICK));
+    let ride = automation::AutomationAction::AddEnvelope { envelope }.into();
+    let step = [ride, volume(KICK, 1.0)];
+    assert_eq!(words(&ridden, &step), "Kick: Volume automation added");
+    let after = ridden.apply_all(&step).unwrap();
+    let gone = automation::AutomationAction::RemoveEnvelope {
+        id: automation::EnvelopeId(1),
+    };
+    assert_eq!(words(&after, &[gone.into(), volume(KICK, 0.5)]), "Kick: Volume automation deleted");
+}
+
+#[test]
+fn a_strip_put_in_touch_says_so() {
+    let owner = automation::ModeOwner::Track(KICK);
+    let touch = automation::AutomationAction::SetTrackMode {
+        owner,
+        mode: automation::Mode::Touch,
+    };
+    assert_eq!(words(&song(), &[touch.into()]), "Kick: automation in Touch");
+}
+
+#[test]
+fn a_snapshot_stored_renamed_and_deleted_is_named() {
+    use mix_snapshot::{SnapshotAction, SnapshotId};
+    let id = SnapshotId(1);
+    let take = |name: &str| SnapshotAction::TakeSnapshot {
+        id,
+        name: name.into(),
+        scope: None,
+        only: None,
+        parent: None,
+    };
+    assert_eq!(words(&song(), &[take("Mix 1").into()]), "Snapshot \u{201c}Mix 1\u{201d} stored");
+    let kept = song().apply(&take("Mix 1").into()).unwrap();
+    let rename = SnapshotAction::RenameSnapshot { id, name: "Loud".into() };
+    assert_eq!(words(&kept, &[rename.into()]), "Snapshot \u{201c}Loud\u{201d} renamed");
+    let delete = SnapshotAction::DeleteSnapshot { id };
+    assert_eq!(words(&kept, &[delete.into()]), "Snapshot \u{201c}Mix 1\u{201d} deleted");
+}
+
+/// Deleting one said that those taken from it were stored again; replacing
+/// one said that it was deleted.
+#[test]
+fn a_snapshot_deleted_or_replaced_says_only_that() {
+    use mix_snapshot::{SnapshotAction, SnapshotId};
+    let take = |id, name: &str| {
+        ProjectAction::from(SnapshotAction::TakeSnapshot {
+            id: SnapshotId(id),
+            name: name.into(),
+            scope: None,
+            only: None,
+            parent: None,
+        })
+    };
+    let delete = || ProjectAction::from(SnapshotAction::DeleteSnapshot { id: SnapshotId(1) });
+    let kept = song().apply_all(&[take(1, "Mix 1"), take(2, "Mix 2")]).unwrap();
+    assert_eq!(words(&kept, &[delete()]), "Snapshot \u{201c}Mix 1\u{201d} deleted");
+    assert_eq!(words(&kept, &[take(3, "Mix 1")]), "Snapshot \u{201c}Mix 1\u{201d} stored again");
+    let update = SnapshotAction::UpdateSnapshot { id: SnapshotId(2) };
+    assert_eq!(
+        words(&kept, &[volume(SNARE, 0.5), update.into()]),
+        "Snare: volume 0.0 \u{2192} -6.0 dB, snapshot \u{201c}Mix 2\u{201d} stored again"
+    );
+    assert_eq!(
+        words(&kept, &[take(3, "Mix 2"), delete()]),
+        "Snapshot \u{201c}Mix 1\u{201d} deleted, snapshot \u{201c}Mix 2\u{201d} stored again"
+    );
+}
+
+#[test]
+fn a_comment_on_the_mix_is_named_and_an_agents_beside_it_isnt() {
+    use comment::{Comment, CommentAction, Moment, Writer};
+    let ada = Writer::person(7, "Ada");
+    let added = Comment::new(ada.clone(), 5, Moment::at(1.0), "too loud");
+    let (id, reply) = (added.id.clone(), added.reply(Writer::agent("Mixer"), 6, "turned down"));
+    let add = ProjectAction::Comments(CommentAction::AddComment { comment: added });
+    assert_eq!(words(&song(), std::slice::from_ref(&add)), "Comment added");
+    let said_so = song().apply(&add).expect("a comment");
+    let done = CommentAction::SetCommentDone { id, done: true, by: ada };
+    let answer = CommentAction::AddComment { comment: reply };
+    assert_eq!(words(&said_so, &[answer.into(), done.into()]), "Comment done");
+}
+
+#[test]
+fn going_back_to_a_mix_says_its_name_and_what_it_left() {
+    use mix_snapshot::{Category, SnapshotAction, SnapshotId};
+    let id = SnapshotId(1);
+    let take = SnapshotAction::TakeSnapshot {
+        id,
+        name: "Mix 1".into(),
+        scope: None,
+        only: None,
+        parent: None,
+    };
+    let kept = song().apply_all(&[take.into(), volume(SNARE, 0.5)]).unwrap();
+    let recall = |only: Option<&[Category]>| SnapshotAction::RecallSnapshot {
+        id,
+        scope: None,
+        only: only.map(|only| only.iter().copied().collect()),
+    };
+    let words = |song: &ProjectState, recall: SnapshotAction| went_back(&song.apply(&recall.clone().into()).unwrap(), &recall);
+    assert_eq!(words(&kept, recall(None)).unwrap(), "Back to \u{201c}Mix 1\u{201d}");
+    let new = |id, name| TrackAction::AddTrack {
+        track: Track::new(TrackId(id), name),
+    };
+    let one = kept.apply(&new(6, "Sampler").into()).unwrap();
+    assert_eq!(
+        words(&one, recall(None)).unwrap(),
+        "Back to \u{201c}Mix 1\u{201d}, 1 newer track left as it is"
+    );
+    let send = RoutingAction::AddSend {
+        send: Send::to_track(SendId(1), KICK, TrackId(5)).beside(),
+    };
+    let more = one.apply_all(&[new(7, "Hall").into(), send.into(), add("1", "eq")]).unwrap();
+    assert_eq!(
+        words(&more, recall(None)).unwrap(),
+        "Back to \u{201c}Mix 1\u{201d}, 2 newer tracks, 1 newer send and 1 newer effect left as they are"
+    );
+    assert_eq!(
+        words(&more, recall(Some(&[Category::Volume]))).unwrap(),
+        "Part of \u{201c}Mix 1\u{201d} put back, 2 newer tracks left as they are"
+    );
+    assert_eq!(went_back(&more, &SnapshotAction::CompareSnapshot { id }), None);
 }

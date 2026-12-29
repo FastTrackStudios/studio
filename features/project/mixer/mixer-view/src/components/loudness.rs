@@ -21,6 +21,9 @@ const CEILING: f32 = -1.0;
 const BUTTON: &str = "flex:none; height:22px; padding:0 8px; box-sizing:border-box; border:1px solid #2a2c31; border-radius:5px; \
                       background:#26282d; color:#e8e9ec; font-size:12px; font-weight:500; line-height:1; white-space:nowrap;";
 
+/// How wide it is folded, and its edge that folds it (in its padding), px.
+const FOLDED: u32 = 14;
+
 /// The master's loudness, from the window's levels, heard at `playhead`
 /// (seconds) of a song `length` long while it's `playing`.
 #[component]
@@ -49,6 +52,12 @@ pub fn MasterLoudness(
     /// Opens the named mix snapshots.
     #[props(default)]
     on_snapshots: Option<EventHandler<()>>,
+    /// Folded to its left edge, which opens it again. It measures on.
+    #[props(default)]
+    folded: bool,
+    /// Its left edge pressed: fold it (`true`) or open it. None where it stays.
+    #[props(default)]
+    on_fold: Option<EventHandler<bool>>,
 ) -> Element {
     let look = ::theme::current::use_look();
     // To a tenth: what's shown, so a reading that reads the same draws nothing.
@@ -148,14 +157,33 @@ pub fn MasterLoudness(
     } else {
         fallback()
     };
+    let ground = look.mixer.strip.css();
+    let edge = on_fold.map(|fold| {
+        rsx! {
+            button {
+                "data-loudness-fold": "{folded}",
+                title: if folded { "Show loudness, snapshots and reference" } else { "Hide loudness, snapshots and reference" },
+                style: "position:absolute; left:0; top:0; bottom:0; width:{FOLDED - 1}px; padding:0; border:0; background:transparent; color:{faint}; font-size:12px; line-height:1; cursor:pointer;",
+                ondoubleclick: move |event| event.stop_propagation(),
+                onclick: move |_| fold.call(!folded),
+                if folded { "‹" } else { "›" }
+            }
+        }
+    });
+    if folded {
+        return rsx! {
+            div { "data-loudness": "folded", style: "position:relative; flex:0 0 {FOLDED}px; height:100%; box-sizing:border-box; background:{ground}; border-left:1px solid rgba(255,255,255,0.06); user-select:none;", {edge} }
+        };
+    }
     rsx! {
+        div { style: "position:relative; flex:none; height:100%;",
         div {
             "data-loudness": "",
-            style: "flex:0 0 132px; height:100%; box-sizing:border-box; padding:8px 10px; display:flex; flex-direction:column; gap:6px; overflow:auto; background:{look.mixer.strip.css()}; border-left:1px solid rgba(255,255,255,0.06); font-variant-numeric:tabular-nums; color:{ink}; user-select:none;",
+            style: "width:132px; height:100%; box-sizing:border-box; padding:8px 8px 8px 12px; display:flex; flex-direction:column; gap:6px; overflow:auto; background:{ground}; border-left:1px solid rgba(255,255,255,0.06); font-variant-numeric:tabular-nums; color:{ink}; user-select:none;",
             ondoubleclick: move |_| on_reset.call(()),
             {display}
             if let Some(open)=on_history{
-                button{"data-master-history":"open",title:"The song's loudness from start to end · Ctrl+Alt+H",
+                button{"data-master-history":"open",title:"The loudness of the song, or of the selection or loop · Ctrl+Alt+H",
                     style:BUTTON,
                     ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|open.call(()),"Loudness…"}
             }
@@ -191,6 +219,8 @@ pub fn MasterLoudness(
             if let Some(browse)=on_browse{
                 button{style:BUTTON,ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|browse.call(()),"Reference…"}
             }
+        }
+        {edge}
         }
     }
 }

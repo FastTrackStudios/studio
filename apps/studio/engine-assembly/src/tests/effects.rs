@@ -2387,7 +2387,10 @@ fn keeping_a_window_state_preserves_the_value_before_automation() {
 fn a_window_tick_that_finishes_in_another_song_cannot_write_there() {
     let (engine, _host, _, _, _, folder) = a_window_edit();
     let document = engine.session.document();
-    let edits = engine.writing.plugin_states(&engine.project, &engine.mix, &[10]);
+    let edits = engine
+        .writing
+        .plugin_states(document, &engine.project, &engine.mix, &[10], std::time::Duration::from_secs(2))
+        .0;
     assert_eq!(edits.len(), 1);
     engine.new_session(&folder.path().join("Other")).unwrap();
     click_track(&engine, 1, 0.0);
@@ -2509,4 +2512,182 @@ fn loudest(heard: &[f32]) -> f32 {
 }
 fn apart(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b).fold(0f32, |most, (a, b)| most.max((a - b).abs()))
+}
+
+#[test]
+fn a_window_that_does_not_answer_is_named_and_can_be_saved_later() {
+    use std::time::Instant;
+    let (engine, host, instance, gain, _, _folder) = a_window_edit();
+    let (release, wait) = std::sync::mpsc::channel();
+    // Hold the worker past the deadline, then retry while it is
+    // outstanding. The real host must not get another request yet.
+    let document = engine.session.document();
+    let worker = Arc::clone(&host);
+    let late = engine.writing.ask_window(document, instance, move || {
+        wait.recv().unwrap();
+        worker.save_state(instance).ok()
+    });
+    assert!(late.until(Instant::now()).is_none());
+    let (kept, missing) = engine
+        .writing
+        .plugin_states(document, &engine.project, &engine.mix, &[10], std::time::Duration::ZERO);
+    assert!(kept.is_empty() && missing.is_some());
+    assert!(engine.editor_changes_pending());
+    let warning = engine.take_told().unwrap();
+    assert!(warning.contains("com.example.gain") && warning.contains("last change"), "{warning}");
+    release.send(()).unwrap();
+    let deadline = Instant::now() + std::time::Duration::from_secs(5);
+    assert_eq!(late.until(deadline).unwrap(), host.save_state(instance).unwrap());
+    assert!(Arc::ptr_eq(
+        &late,
+        &engine.writing.ask_window(document, instance, || panic!("duplicate read"))
+    ));
+    assert!(engine.project.state().effects.block(10).unwrap().2.state.is_none());
+    let saved = engine.save().unwrap();
+    assert_eq!(reopened(&saved, gain.clone()), host.value(instance, gain).unwrap());
+}
+
+#[test]
+fn failed_editor_read_holds_save_leave_and_quit() {
+    let (engine, _, instance, _, _, folder) = a_window_edit();
+    let document = engine.session.document();
+    for attempt in 0..3 {
+        engine.writing.ask_window(document, instance, || None);
+        let why = match attempt {
+            0 => engine.save().unwrap_err().to_string(),
+            1 => engine.new_session(&folder.path().join("Other")).unwrap_err().to_string(),
+            _ => engine.keep_editor_changes().unwrap_err(),
+        };
+        assert!(why.contains("last change"), "{why}");
+        assert_eq!(engine.session.document(), document);
+    }
+    engine.keep_editor_changes().unwrap();
+    assert!(engine.project.state().effects.block(10).unwrap().2.state.is_some());
+}
+
+#[test]
+fn phase_switch_fades_the_group_once_while_playing() {
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    click_track(&engine, 1, 0.);
+    add(
+        &engine,
+        1,
+        with_values(
+            slot(10, "clap:com.example.gain").phase(signal::Phase::Tone),
+            &[ParamValue { index: 1, value: 1. }],
+        ),
+    );
+    add(&engine, 1, slot(11, "clap:com.example.gain").phase(signal::Phase::Tone));
+    let from = 47 * 512;
+    engine.wait_for_plugins(std::time::Duration::from_secs(60)).unwrap();
+    let first = from_the_start(&engine, from);
+    run(
+        &engine,
+        Owner::Track(TrackId(1)),
+        ChainAction::BypassPhase {
+            layer: MAIN.into(),
+            phase: signal::Phase::Tone,
+            bypass: true,
+        },
+    );
+    let second = left(engine.render_wav(48000 - from).unwrap());
+    let reference = dry(48000);
+    let mut peak = 0f32;
+    let mut error = 0f32;
+    for (k, sample) in first.into_iter().chain(second).enumerate() {
+        let n = (k + 1).saturating_sub(from as usize).min(480) as f32;
+        let ideal = reference[k] * (2. * n / 480. - 1.);
+        error = error.max((sample - ideal).abs());
+        if n > 0. && n < 480. {
+            peak = peak.max(2. * reference[k].abs() / 480.);
+        }
+    }
+    eprintln!("phase switch peak change due to fade {peak}, peak error from linear fade {error}");
+    assert!(peak > 0. && error < 1e-5);
+    assert_eq!(engine.phase_levels().len(), 1);
+}
+
+#[test]
+fn phase_automation_controls_the_whole_group_in_plain_db() {
+    let render = |on: f64, db: f64| {
+        let engine = engine(None);
+        click_track(&engine, 1, 0.);
+        add(
+            &engine,
+            1,
+            Block::signal("10", "gain").phase(signal::Phase::Tone).param("gain", -6.),
+        );
+        for (id, key, value) in [(1, "on", on), (2, "makeup", db)] {
+            let address = parameters::Address::new(
+                parameters::Holder::Track(1),
+                parameters::ParameterId::name(format!("phase.tone.{key}")),
+            );
+            let envelope = automation::Envelope {
+                points: vec![curve::Point::new(0., value)],
+                ..automation::Envelope::new(automation::EnvelopeId(id), address)
+            };
+            engine
+                .project
+                .execute(ProjectAction::Automation(automation::AutomationAction::AddEnvelope { envelope }))
+                .unwrap();
+        }
+        from_the_start(&engine, 48000)
+    };
+    let dry = dry(48000);
+    for (on, db, factor) in [(0., 12., 1.), (1., 6., 1.), (1., 0., 10f32.powf(-6. / 20.))] {
+        let heard = render(on, db);
+        assert!(
+            heard.iter().zip(&dry).all(|(a, b)| (a - b * factor).abs() < 1e-5),
+            "on {on}, makeup {db}"
+        );
+    }
+}
+
+#[test]
+fn phase_makeup_matches_signal_sample_for_sample() {
+    let block = Block::signal("10", "gain").phase(signal::Phase::Tone);
+    let mut chain = signal::Chain::serial("check", vec![block.clone()]);
+    chain.lanes[0].trims.push(signal::PhaseTrim {
+        phase: signal::Phase::Tone,
+        gain_db: -6.,
+    });
+    let factories: [&dyn signal_dsp::BlockFactory; 1] = [&signal_dsp::BuiltinFactory];
+    let options = signal_dsp::BuildOptions {
+        sample_rate: 48000.,
+        max_block: BLOCK as usize,
+        port: None,
+        factories: &factories,
+        host: &signal_dsp::NoHost,
+    };
+    let (graph, report) = signal_dsp::graph::build(&chain, &options);
+    assert!(report.all_active());
+    let (mut controller, mut processor) = signal_dsp::processor_pair();
+    let _ = processor.install(graph);
+    let mut left = dry(48000);
+    let mut right = left.clone();
+    for (l, r) in left.chunks_mut(BLOCK as usize).zip(right.chunks_mut(BLOCK as usize)) {
+        let n = l.len();
+        processor.process(&mut [l, r], 2, n, &[], &[]);
+    }
+    controller.collect();
+    let engine = engine(None);
+    click_track(&engine, 1, 0.);
+    add(&engine, 1, block);
+    run(
+        &engine,
+        Owner::Track(TrackId(1)),
+        ChainAction::SetPhaseMakeup {
+            layer: MAIN.into(),
+            phase: signal::Phase::Tone,
+            gain_db: -6.,
+        },
+    );
+    let ordinary = from_the_start(&engine, 48000);
+    assert_eq!(
+        ordinary.iter().zip(&left).position(|(a, b)| a != b),
+        None,
+        "peak difference {}",
+        apart(&ordinary, &left)
+    );
 }

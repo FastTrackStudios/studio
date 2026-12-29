@@ -84,6 +84,17 @@ fn heard_by_reference_only_the_references_sound_unmuted_and_nothing_else_is_ther
 }
 
 #[test]
+fn without_its_sound_only_what_makes_none_is_left_whatever_the_song_has() {
+    for (project, left) in [(band(), vec![(10, "lighting".to_string())]), (stems(), vec![])] {
+        let heard = without_its_sound(&project, sounds);
+        let on: Vec<(u64, String)> = heard.items.all().iter().map(|item| (item.track.0, item.kind.clone())).collect();
+        assert_eq!(on, left);
+        assert!(heard.effects == Default::default());
+        assert_eq!((heard.tracks.clone(), heard.marks.clone()), (project.tracks, project.marks));
+    }
+}
+
+#[test]
 fn with_the_guide_its_click_is_heard_too_and_still_no_stem() {
     assert_eq!(
         guide_tracks(&band()),

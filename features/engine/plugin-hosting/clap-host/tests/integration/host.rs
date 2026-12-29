@@ -155,7 +155,10 @@ fn a_value_at_frame_n_is_heard_from_frame_n() {
     let to = parameters[0].normalize(-6.0);
     // Frame 700: inside the third block, not on a block's edge.
     let at = 700u64;
+    host.set_value(instance, ParameterId::Number(0), parameters[0].normalize(0.0))
+        .unwrap();
     host.set_value_at(instance, ParameterId::Number(0), to, at).unwrap();
+    host.save_state(instance).unwrap(); // Leave the scheduled change on its clock.
     let out = run(&mut sound, &vec![0.5; 4 * BLOCK as usize], 0);
     let factor = sound::gain_factor(-6.0, false);
     assert_eq!(out[at as usize - 1], 0.5, "the frame before keeps 0 dB");
@@ -340,6 +343,23 @@ fn a_gesture_at_its_editor_comes_back_as_its_own_change() {
 }
 
 #[test]
+fn saving_an_active_editor_without_another_block_flushes_its_gesture_once() {
+    let host = host();
+    let (instance, mut sound) = running(&host, gain());
+    run(&mut sound, &vec![0.0; BLOCK as usize], 0);
+    host.open_editor(instance).unwrap();
+    let state = host.save_state(instance).unwrap();
+    let changes = host.changes(instance).unwrap();
+    assert_eq!(changes.len(), 3);
+    let expected = host.parameters(instance).unwrap()[0].normalize(-12.0);
+    let restored = host.instantiate(gain()).unwrap();
+    host.load_state(restored, state).unwrap();
+    assert_eq!(host.value(restored, ParameterId::Number(0)), Ok(expected));
+    run(&mut sound, &vec![0.0; BLOCK as usize], BLOCK as u64);
+    assert!(host.changes(instance).unwrap().is_empty());
+}
+
+#[test]
 fn a_gesture_while_it_plays_comes_back_from_its_block() {
     let host = host();
     let (instance, mut sound) = running(&host, gain());
@@ -408,6 +428,33 @@ fn a_released_instance_whose_sound_is_still_in_a_graph_goes_when_the_sound_does(
     assert!(out.iter().all(|sample| *sample == 0.0));
     drop(sound);
     assert_eq!(host.release(instance), Err(PluginError::NoSuchInstance { id: instance }));
+}
+
+#[test]
+fn a_replacement_takes_the_open_editor_with_it() {
+    use plugin_host::Reloading as _;
+    let windows = Arc::new(plugin_host_fake::windows::FakeWindows::default());
+    let host = host_with_windows(&windows);
+    let (instance, mut sound) = running(&host, gain());
+    let token = host.open_editor(instance).unwrap();
+    run(&mut sound, &vec![0.5; BLOCK as usize], 0);
+    host.set_value(
+        instance,
+        ParameterId::Number(0),
+        host.parameters(instance).unwrap()[0].normalize(-6.),
+    )
+    .unwrap();
+    run(&mut sound, &vec![0.5; BLOCK as usize], u64::from(BLOCK));
+    let report = host.reload(host.describe(gain()).unwrap().path.unwrap()).unwrap();
+    assert_eq!(report.reloaded, 1, "{report:?}");
+    let opened = windows.windows();
+    assert_eq!(opened.len(), 2);
+    assert!(!opened[0].open && opened[1].open);
+    assert_eq!(host.instance(instance).unwrap().editor, Some(token));
+    let out = run(&mut sound, &vec![0.5; 2 * BLOCK as usize], 2 * u64::from(BLOCK));
+    assert_eq!(out[out.len() - 1], 0.5 * sound::gain_factor(-12., false));
+    host.close_editor(instance).unwrap();
+    assert!(!windows.windows()[1].open);
 }
 
 #[test]

@@ -17,7 +17,6 @@ use launcher_model::{Launcher, Recents, RowKind, RunningOrder, SessionCard, Sess
 use project::ProjectState;
 use setlist::{SetlistId, SetlistStore};
 
-pub mod drive;
 pub mod files;
 pub mod keeper;
 pub mod loader;
@@ -26,6 +25,8 @@ mod tests_keeper;
 #[cfg(test)]
 mod tests_recent;
 
+/// A folder on a drive that isn't connected.
+pub use connected_drives as drive;
 use files::SongFiles;
 
 /// The recent projects' file's name, in Studio's data folder.
@@ -68,6 +69,11 @@ impl Places {
         self.noted()
             .still_here(|path| drive::is_here(Path::new(path)))
             .titled(|path| session_title(&files::Disk, Path::new(path)))
+    }
+
+    /// The project opened last, and when (ms since 1970).
+    pub fn latest(&self) -> Option<(PathBuf, i64)> {
+        self.noted().list().first().map(|recent| (PathBuf::from(&recent.path), recent.at))
     }
 
     /// Whether the project opened last is on a drive that isn't connected.
@@ -228,6 +234,49 @@ pub fn session_title(files: &dyn SongFiles, folder: &Path) -> String {
     };
     let above = folder.parent().and_then(named);
     song::session_title(above.as_deref(), &name, &texts_in(files, folder)).to_owned()
+}
+
+/// Only a saved song file gives a song its identity. A title or folder
+/// can be shared by unrelated sessions.
+pub fn identity(files: &dyn SongFiles, folder: &Path, parse: impl Fn(&str) -> Option<song::Song>) -> Option<(song::Song, Option<u64>)> {
+    // A song can keep its session beside its .song or in a named subfolder.
+    // Do not borrow another arrangement's id just because it is nearby.
+    let read = |base: &Path| {
+        let mut matches = files
+            .entries(base)
+            .into_iter()
+            .filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("song")))
+            .filter_map(|path| parse(&files.read(&path).ok()?))
+            .filter(|song| song.id.is_valid() && song.session.as_ref().is_some_and(|path| base.join(path.as_str()) == folder));
+        let saved = matches.next()?;
+        matches.next().is_none().then_some(saved)
+    };
+    let saved = read(folder).or_else(|| read(folder.parent()?))?;
+    Some((saved, revision(files, folder)))
+}
+
+/// A library refresh does not read a large session again until its file changes.
+fn revision(files: &dyn SongFiles, folder: &Path) -> Option<u64> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    use std::sync::{LazyLock, Mutex};
+    type Version = (i64, u64);
+    // layout:allow(static) one revision per session file, invalidated by its size and last save
+    static READ: LazyLock<Mutex<HashMap<PathBuf, (Version, u64)>>> = LazyLock::new(Default::default);
+    let file = session_file(files, folder)?;
+    let version = files.version(&file);
+    if let Some(version) = version
+        && let Some((at, revision)) = READ.lock().ok()?.get(&file)
+        && *at == version
+    {
+        return Some(*revision);
+    }
+    let mut hash = DefaultHasher::new();
+    files.read(&file).ok()?.hash(&mut hash);
+    let revision = hash.finish();
+    if let Some(version) = version {
+        READ.lock().ok()?.insert(file, (version, revision));
+    }
+    Some(revision)
 }
 
 /// The session folders in `songs` (each a folder holding its own

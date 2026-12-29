@@ -308,14 +308,28 @@ fn hardware_destinations_keep_their_number_on_a_smaller_interface() {
 #[test]
 fn the_envelope_menu_addresses_the_send_even_from_the_receive() {
     let song = project();
-    for (name, parameter) in [
-        ("Envelope · Level", parameters::strip::VOLUME),
-        ("Envelope · Pan", parameters::strip::PAN),
-        ("Envelope · Mute", parameters::strip::MUTE),
+    for (name, parameter, offered) in [
+        ("Envelope · Level", parameters::strip::VOLUME, "Automate (track to Touch)"),
+        ("Envelope · Pan", parameters::strip::PAN, "Automate (track to Touch)"),
+        // A mute's presses aren't written: a lane to draw on.
+        ("Envelope · Mute", parameters::strip::MUTE, "Show envelope"),
     ] {
         let address = parameters::Address::new(parameters::Holder::Send(9), parameter);
         let rows = sends::menu(&song, BASS);
-        let shown = after(&song, &pick(inside(inside(&rows, "Drums"), name), "Show envelope"));
+        let row = inside(inside(&rows, "Drums"), name);
+        assert_eq!(row.iter().map(Row::label).collect::<Vec<_>>(), [offered]);
+        let step = match &row[0] {
+            Row::Pick {
+                edit: Edit::Together(step),
+                ..
+            } => step.clone(),
+            Row::Pick {
+                edit: Edit::Project(action),
+                ..
+            } => vec![action.clone()],
+            other => panic!("a choice: {other:?}"),
+        };
+        let shown = song.apply_all(&step).unwrap();
         assert!(shown.automation.on(&address).unwrap().visible);
         let rows = sends::menu(&shown, DRUMS);
         let controls = inside(inside(inside(&rows, "Receives: 1"), "Bass"), name);

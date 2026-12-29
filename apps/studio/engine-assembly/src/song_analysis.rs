@@ -88,7 +88,7 @@ fn mono(store: &media_store::FileStore, id: &MediaId, rate: u32) -> Option<(Vec<
 pub(crate) fn stems(state: &ProjectState, folder: &Path, rate: u32) -> Result<Stems, String> {
     let store = media_store::FileStore::new(time::SampleRate::constant(48_000));
     store.set_folder(folder.to_string_lossy().into_owned());
-    let end = state.items.all().iter().map(item::Item::end).fold(0.0, f64::max);
+    let end = state.items_end();
     let length = (end * f64::from(rate)).ceil() as usize + 1;
     let all = state.tracks.all();
     // A track a thread: reading the files is most of it.

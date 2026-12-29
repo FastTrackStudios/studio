@@ -16,6 +16,8 @@ use track::TrackAction;
 
 use super::*;
 
+mod macros;
+
 fn track(id: u64) -> Track {
     Track::new(TrackId(id), "t")
 }
@@ -234,6 +236,62 @@ fn the_song_ends_where_its_last_item_does_muted_or_not() {
     assert_eq!(odd.song_frames(48_000), 48_000, "0.48 of a frame rounds down");
     let odd = ProjectState::from_parts([track(1)], [Item::new(ItemId(1), TrackId(1), "audio", 0.0, 1.000_011)]);
     assert_eq!(odd.song_frames(48_000), 48_001, "0.528 of a frame rounds up");
+}
+
+/// Takes left on lanes that don't play lay minutes after a song of 2:29, and
+/// it was exported 7:09 long: nearly five minutes of silence at its end.
+#[test]
+fn a_take_nothing_plays_does_not_make_the_song_longer() {
+    use comping::{Area, Choice, Comp, CompId, Comping, Lane, LaneId};
+    // On lane 1 a part to 10 s; on lane 2 a take of it to 12 s, and one left
+    // at 400 s.
+    let on = |id, lane, at, length| Item {
+        lane: Some(LaneId(lane)),
+        ..Item::new(ItemId(id), TrackId(1), "audio", at, length)
+    };
+    let end = |areas: &[Area], choice| {
+        let comp = Comp {
+            id: CompId(1),
+            name: "Comp".into(),
+            areas: areas.to_vec(),
+        };
+        let lanes = [Lane::new(LaneId(1), "1"), Lane::new(LaneId(2), "2")];
+        let mut parts = Parts::from(ProjectState::from_parts([track(1)], []));
+        parts.items = vec![on(1, 1, 0.0, 10.0), on(2, 2, 4.0, 8.0), on(3, 2, 400.0, 29.0)];
+        parts.compings.push(crate::lanes::OwnedComping {
+            owner: crate::lanes::Owner::Track(TrackId(1)),
+            comping: Comping::from_parts(lanes, None, [comp], choice),
+        });
+        let song = ProjectState::from(parts);
+        song.end()
+    };
+    let area = |start, end, lane| Area::new(start, end, LaneId(lane));
+    let comp = Some(Choice::Comp(CompId(1)));
+
+    assert_eq!(end(&[], Some(Choice::Lane(LaneId(1)))), 10.0, "the lane that plays");
+    assert_eq!(end(&[], Some(Choice::Lane(LaneId(2)))), 429.0, "and the other, chosen");
+    assert_eq!(end(&[], None), 0.0, "nothing is heard");
+    assert_eq!(end(&[area(0.0, 6.0, 1), area(6.0, 20.0, 2)], comp), 12.0, "a comp's last take");
+    assert_eq!(
+        end(&[area(0.0, 6.0, 2), area(6.0, 20.0, 1)], comp),
+        10.0,
+        "not the longer one under it"
+    );
+    assert_eq!(
+        end(&[area(0.0, 5.0, 2), area(5.0, 7.0, 1)], comp),
+        7.0,
+        "no further than the comp takes"
+    );
+    let faded = Area {
+        fade_out: 1.0,
+        ..area(5.0, 7.0, 1)
+    };
+    assert_eq!(end(&[faded], comp), 7.5, "half its fade is heard after it");
+    assert_eq!(
+        end(&[area(0.0, 6.0, 1), area(405.0, 410.0, 2)], comp),
+        410.0,
+        "what a comp takes there counts"
+    );
 }
 
 /// Untagged, a project action reads as the first part whose action has its
@@ -3703,6 +3761,110 @@ fn snapshot_rides_recall_detaches_a_shared_pool_and_leaves_unselected_automation
     assert_eq!(a.apply(&compare).unwrap().automation_items, changed.automation_items);
 }
 
+/// At a snapshot: till a fader, a ride or a new track says otherwise, and
+/// again once it's gone back to.
+#[test]
+fn a_mix_is_at_its_snapshot_till_anything_of_it_is_changed() {
+    use automation::{AutomationAction, Envelope};
+    use mix_snapshot::{SnapshotAction as S, SnapshotId};
+    let id = SnapshotId(1);
+    let take = S::TakeSnapshot {
+        id,
+        name: "Before".into(),
+        only: None,
+        scope: None,
+        parent: None,
+    };
+    let ride = AutomationAction::AddEnvelope {
+        envelope: Envelope::new(EnvelopeId(1), Target::Pan(TrackId(1))),
+    };
+    assert_eq!(song().at_snapshot(), None, "none kept");
+    let kept = song().apply(&ride.into()).unwrap().apply(&take.into()).unwrap();
+    assert_eq!(kept.at_snapshot(), Some((id, true)));
+    let point = AutomationAction::AddPoint {
+        id: EnvelopeId(1),
+        point: Point::new(0., 0.25),
+    };
+    let quieter = MixerAction::SetVolume {
+        id: TrackId(1).into(),
+        gain: 0.3,
+    };
+    for change in [ProjectAction::from(point), quieter.into()] {
+        let changed = kept.apply(&change).unwrap();
+        assert_eq!(changed.at_snapshot(), Some((id, false)), "{change:?}");
+        let recall = S::RecallSnapshot {
+            id,
+            scope: None,
+            only: None,
+        };
+        assert_eq!(changed.apply(&recall.into()).unwrap().at_snapshot(), Some((id, true)));
+    }
+    let add = TrackAction::AddTrack {
+        track: Track::new(TrackId(99), "Since"),
+    };
+    assert_eq!(kept.apply(&add.into()).unwrap().at_snapshot(), Some((id, false)));
+}
+
+/// The rides on a send made since go on with it, those kept come back, and a
+/// kept send put back under another number has its own.
+#[test]
+fn going_back_leaves_the_rides_of_what_is_newer() {
+    use automation::{AutomationAction, Envelope};
+    use mix_snapshot::{SnapshotAction as S, SnapshotId};
+    let ride = |id, target, value| -> ProjectAction {
+        let mut envelope = Envelope::new(EnvelopeId(id), target);
+        envelope.points = vec![Point::new(0., value)];
+        AutomationAction::AddEnvelope { envelope }.into()
+    };
+    let level = |send| Target::SendVolume(SendId(send));
+    let send = |id, to| -> ProjectAction {
+        let send = Send::to_track(SendId(id), TrackId(1), TrackId(to)).beside();
+        RoutingAction::AddSend { send }.into()
+    };
+    let song = ProjectState::from_parts([track(1), track(2), track(3)], []);
+    let take = S::TakeSnapshot {
+        id: SnapshotId(1),
+        name: "Mix 1".into(),
+        scope: None,
+        only: None,
+        parent: None,
+    };
+    let kept = song
+        .apply_all(&[
+            send(1, 2),
+            ride(1, level(1), 0.5),
+            ride(2, Target::Pan(TrackId(1)), 0.25),
+            take.into(),
+        ])
+        .unwrap();
+    let since = kept
+        .apply_all(&[
+            RoutingAction::RemoveSend { id: SendId(1) }.into(),
+            AutomationAction::RemoveEnvelope { id: EnvelopeId(2) }.into(),
+            send(1, 3),
+            ride(1, level(1), 0.75),
+            ride(3, Target::Volume(TrackId(1)), 0.1),
+        ])
+        .unwrap();
+    let recall = S::RecallSnapshot {
+        id: SnapshotId(1),
+        scope: None,
+        only: None,
+    };
+    let back = since.apply(&recall.into()).unwrap();
+    let sends: Vec<_> = back.routing.sends().iter().map(|send| (send.id.0, send.to_track_id())).collect();
+    assert_eq!(sends, [(1, Some(TrackId(3))), (2, Some(TrackId(2)))]);
+    let value = |target| back.automation.on(&target).map(|envelope| envelope.points[0].value);
+    assert_eq!(value(level(1).into()), Some(0.75), "the newer send's");
+    assert_eq!(value(level(2).into()), Some(0.5), "the kept one's, under its new number");
+    assert_eq!(value(Target::Pan(TrackId(1)).into()), Some(0.25));
+    assert_eq!(
+        value(Target::Volume(TrackId(1)).into()),
+        None,
+        "a ride made since on a strip that was there"
+    );
+}
+
 #[test]
 fn adding_slice_envelopes_matches_individual_edits_and_the_first_refusal() {
     let project = ProjectState::from_parts((1..=32).map(track), []);
@@ -3782,4 +3944,205 @@ fn cuts_between_removals_keep_rides_and_refuse_in_order() {
         assert_eq!(project.apply_all(&actions), expected(&actions));
         actions.pop();
     }
+}
+
+/// What a hand is written on as the song plays: the volumes and pans, a
+/// plug-in's parameters and the knobs of our own effects. A width, a mute, a
+/// switch and a locked fader are only set, and an effect in a chain with two
+/// layers plays no curve at all.
+#[test]
+fn a_hand_is_written_on_faders_pans_and_knobs_only() {
+    use parameters::{Address, Holder, Parameter, ParameterId, Unit, strip};
+    let add = |block| -> ProjectAction {
+        EffectsAction {
+            owner: Chain::Track(TrackId(1)),
+            action: signal::ChainAction::AddBlock {
+                layer: signal::MAIN.into(),
+                block,
+                at: None,
+            },
+        }
+        .into()
+    };
+    let hosted = signal::BlockKind::Plugin(signal::PluginRef {
+        format: signal::PluginFormat::Clap,
+        id: "com.example.gain".into(),
+        name: "Gain".into(),
+        version: None,
+    });
+    let blocks = [
+        signal::Block::signal("7", "comp"),
+        signal::Block::new("8", hosted),
+        signal::Block::signal("9", "drum-trigger"),
+    ];
+    let song = full().apply_all(&blocks.map(add)).unwrap();
+    let set = Some(Unwritten::SetOnly);
+    for holder in [Holder::Track(1), Holder::Send(1), Holder::Master] {
+        for (name, why) in [(strip::VOLUME, None), (strip::PAN, None), (strip::MUTE, set), (strip::WIDTH, set)] {
+            assert_eq!(song.unwritten(&Address::new(holder, name), None), why, "{holder:?} {name}");
+        }
+    }
+    let locked = song
+        .apply(
+            &MixerAction::SetVolumeLocked {
+                id: mixer::StripId::Track(TrackId(1)),
+                locked: true,
+            }
+            .into(),
+        )
+        .unwrap();
+    assert_eq!(
+        locked.unwritten(&Address::new(Holder::Track(1), strip::VOLUME), None),
+        Some(Unwritten::Locked)
+    );
+
+    let threshold = Parameter::new("threshold", "Threshold", Unit::Decibels, -60.0, 0.0, 0.0);
+    let lookahead = Parameter::new("lookahead", "Lookahead", Unit::Milliseconds, 0.0, 20.0, 0.0);
+    let list = Parameter::choice("mode", "Mode", &["Clean", "Punch"]);
+    let listen = Parameter::toggle("listen", "Listen", false);
+    let on = |song: &ProjectState, slot, parameter: &Parameter| {
+        song.unwritten(&Address::new(Holder::Slot(slot), parameter.id.clone()), Some(parameter))
+    };
+    assert_eq!(on(&song, 7, &threshold), None);
+    for parameter in [&lookahead, &list, &listen] {
+        assert_eq!(on(&song, 7, parameter), set, "{}", parameter.name);
+    }
+    assert_eq!(on(&song, 9, &threshold), set, "an instrument");
+    let unknown = |song: &ProjectState, slot, id| song.unwritten(&Address::new(Holder::Slot(slot), ParameterId::Number(id)), None);
+    assert_eq!(unknown(&song, 7, 0), set, "no parameter of ours");
+    assert_eq!(unknown(&song, 8, 0), None, "a plug-in's own");
+    assert_eq!(unknown(&song, 8, automation::SLOT_BYPASS), set);
+    assert_eq!(unknown(&song, 99, 0), set, "an effect that isn't there");
+
+    // A macro with no running targets leaves the individual inserts active.
+    let knob = EffectsAction {
+        owner: Chain::Track(TrackId(1)),
+        action: signal::ChainAction::AddMacro { name: "Drive".into() },
+    };
+    let song = song.apply(&knob.into()).unwrap();
+    assert_eq!(on(&song, 7, &threshold), None);
+    let with_another_layer = EffectsAction {
+        owner: Chain::Track(TrackId(1)),
+        action: signal::ChainAction::AddLayer {
+            layer: signal::Layer {
+                name: "Parallel".into(),
+                ..Default::default()
+            },
+            at: None,
+        },
+    };
+    let song = song.apply(&with_another_layer.into()).unwrap();
+    assert_eq!(on(&song, 7, &threshold), Some(Unwritten::InChain));
+    assert_eq!(unknown(&song, 8, 0), Some(Unwritten::InChain));
+}
+
+/// A comment is where the music it's about is.
+#[test]
+fn a_comment_follows_the_beat_when_the_song_does_and_the_clock_when_it_doesnt() {
+    use comment::{Comment, CommentAction, Moment, Writer};
+    let said = Comment::new(Writer::person(1, "Ana"), 1, Moment::at(4.0), "Snare gets lost").through(Moment::at(6.0));
+    let commented = |timebase| {
+        ProjectState::default()
+            .apply_all(&[
+                TimebaseAction::SetProjectTimebase { timebase }.into(),
+                CommentAction::AddComment { comment: said.clone() }.into(),
+            ])
+            .unwrap()
+    };
+    let place = |project: &ProjectState| {
+        let comment = &project.comments.all()[0];
+        let until = comment.until.unwrap();
+        [comment.at.seconds, comment.at.beat.unwrap(), until.seconds, until.beat.unwrap()]
+    };
+    let slower = |project: &ProjectState| project.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+    let (on_beats, on_the_clock) = (commented(Timebase::Beats), commented(Timebase::Time));
+    assert_eq!(place(&on_beats), [4.0, 8.0, 6.0, 12.0]);
+    assert_eq!(place(&slower(&on_beats)), [8.0, 8.0, 12.0, 12.0]);
+    assert_eq!(place(&slower(&on_the_clock)), [4.0, 4.0, 6.0, 6.0]);
+    // Read from a document, as the tempo there says; and built again.
+    for project in [on_beats, on_the_clock] {
+        assert_eq!(ProjectState::from(Parts::from(project.clone())), project);
+        assert_eq!(ProjectState::default().apply_all(&project.building_actions()), Ok(project.clone()));
+        assert!(project.apply_all(&project.clearing_actions()).unwrap().comments.is_empty());
+    }
+    // Of a track that isn't there, it's refused.
+    let nobodys = CommentAction::AddComment {
+        comment: said.about(Some(TrackId(9))),
+    };
+    assert_eq!(
+        ProjectState::default().apply(&nobodys.into()),
+        Err(ProjectError::Track(TrackError::NoSuchTrack { id: TrackId(9) }))
+    );
+}
+
+#[test]
+fn a_snapshot_reserves_the_numbers_of_tracks_and_sends_removed_since() {
+    let song = full();
+    let last = song.tracks.all().iter().map(|track| track.id).max().unwrap();
+    assert!(song.snapshots.get(mix_snapshot::SnapshotId(1)).unwrap().strips.contains_key(&last));
+    let without = song.apply(&TrackAction::RemoveTrack { id: last }.into()).unwrap();
+    assert_ne!(without.next_track(), last);
+    assert_ne!(without.next_send(), SendId(1));
+}
+
+#[test]
+fn recalling_only_automation_follows_remade_sends_and_keeps_new_ones() {
+    use automation::{AutomationAction, Envelope};
+    use mix_snapshot::{Category, SnapshotAction as S, SnapshotId};
+    let send = |id| {
+        RoutingAction::AddSend {
+            send: Send::to_track(SendId(id), TrackId(1), TrackId(2)).beside(),
+        }
+        .into()
+    };
+    let ride = |id, value| {
+        let mut envelope = Envelope::new(EnvelopeId(id), Target::SendVolume(SendId(id)));
+        envelope.points = vec![Point::new(0., value)];
+        AutomationAction::AddEnvelope { envelope }.into()
+    };
+    let id = SnapshotId(1);
+    let only = Some([Category::Automation].into());
+    let take = |only| {
+        S::TakeSnapshot {
+            id,
+            name: "First".into(),
+            scope: None,
+            only,
+            parent: None,
+        }
+        .into()
+    };
+    let recall = S::RecallSnapshot {
+        id,
+        scope: None,
+        only: only.clone(),
+    }
+    .into();
+    let remade = song()
+        .apply_all(&[
+            send(1),
+            ride(1, 0.25),
+            take(None),
+            RoutingAction::RemoveSend { id: SendId(1) }.into(),
+            send(2),
+            ride(2, 0.8),
+            recall,
+        ])
+        .unwrap();
+    let value = |song: &ProjectState| song.automation.on(&Target::SendVolume(SendId(2)).into()).unwrap().value_at(0.);
+    assert_eq!(value(&remade), Some(0.25));
+    let added = song()
+        .apply_all(&[
+            take(only),
+            send(2),
+            ride(2, 0.8),
+            S::RecallSnapshot {
+                id,
+                scope: None,
+                only: None,
+            }
+            .into(),
+        ])
+        .unwrap();
+    assert_eq!(value(&added), Some(0.8));
 }

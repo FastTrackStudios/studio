@@ -52,7 +52,7 @@ const APPS = [
     overview: ["Overview", "Teams", "Chart", "Lyrics"],
     view: ["Session", "Mixer", "Editor"],
     // On a phone and a tablet the same set is a thumb's pages (session-touch).
-    touch: ["Play", "Mixer", "Arrange"],
+    touch: ["Play", "TCP", "Arrange", "Mix", "FX", "Review"],
     // Session's is the arrangement over the mixer, the Editor's the arrangement alone.
     shows: (tab) => `[...document.querySelectorAll("[data-session-view=${{ Session: "Session", Mixer: "Mixer" }[tab] ?? "Arrangement"}] canvas")].some((c) => c.width > 0)`,
   },
@@ -102,12 +102,18 @@ const types = {
 // folder of files (assets/, stage/, engine/, signal/, _site/) is a 404; any
 // other path, `/` too, is the app's page (it routes itself).
 const filesOnly = ["/assets/", "/stage/", "/engine/", "/signal/", "/_site/"];
-function serve(root) {
+function serve(root, signedOut = false) {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     const headers = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" };
     const path = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, "");
-    // The made-up library has no config.json.
+    // Match the signed-out Drive response used by check.mjs. Keep this
+    // on its own origin so the fixture walks still have no config.json.
+    if (signedOut) {
+      const json = (value) => res.writeHead(200, { ...headers, "content-type": "application/json" }).end(JSON.stringify(value));
+      if (path === "/config.json") return json({ drive: "/studio/api" });
+      if (path === "/studio/api/orgs") return json({ signed_in: false, auth: { issuer: "https://auth.example", client_id: "drive" }, orgs: [], default: "" });
+    }
     if (path === "/config.json") return res.writeHead(404, headers).end();
     let file = join(root, path);
     if (!existsSync(file) || path.endsWith("/")) {
@@ -639,67 +645,128 @@ async function run() {
   };
 
   // Session on a phone or a tablet (session-touch): each of its pages, and
-  // what a thumb does there: play, jump, loop, a fader, mute, undo, a group,
-  // the arrangement zoomed, a track armed.
+  // what a thumb does there: play, jump, loop, along the song, a fader, mute,
+  // undo, a group, the arrangement zoomed, a strip's effects and back, the
+  // bars hidden and the foot of another mode.
   const touchWalk = async (app, tag, label) => {
     const go = async (tab, shows) => {
-      await js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === ${JSON.stringify(tab)})?.click()`);
+      await press(`[data-touch-tab=${tab}]`);
       const here = await until(`!!document.querySelector(${JSON.stringify(shows)})`, 30000);
-      check(`${tag}: ${tab} shows its page`, here === true, here ? "" : `on ${await on()}`);
+      check(`${tag}: ${tab} shows its page`, here === true, here ? "" : `on ${await js(`document.querySelector("[data-session-touch]")?.dataset.sessionTouch`)}`);
       const wide = await js(`[document.querySelector(".st").getBoundingClientRect().width, innerWidth, document.documentElement.scrollWidth]`);
       check(`${tag}: ${tab} is as wide as the screen`, wide[0] === wide[1] && wide[2] <= wide[1], wide.join(" "));
       // Every button a thumb's: 44 px and up, but the arrangement's names and markers.
       const small = await js(`[...document.querySelectorAll(".st button")].filter((b) => !b.closest(".st-arr, .st-extra")).map((b) => [b.getBoundingClientRect(), b]).filter(([r]) => r.width && (r.width < 44 || r.height < 43)).map(([r, b]) => (b.dataset.touch ?? b.className) + " " + Math.round(r.width) + "x" + Math.round(r.height))`);
       check(`${tag}: ${tab}'s buttons are a thumb's`, small.length === 0, small.slice(0, 5).join(", "));
     };
-    const bar = () => js(`document.querySelector("[data-touch-bar]")?.textContent`);
+    const at = `document.querySelector("[data-touch=position]")?.textContent`;
     const tap = (what) => js(`document.querySelector(${JSON.stringify(what)})?.click()`);
+    await go("Play", "[data-session-touch=Play] [data-touch-section]");
+    await go("Review", "[data-review] input");
+    await shot(`${app.name}-${label}-review`);
     await go("Play", "[data-session-touch=Play] [data-touch-section]");
     const names = await js(`[...document.querySelectorAll("[data-touch-section]")].map((b) => b.dataset.touchSection)`);
     const last = await js(`(() => { const all = [...document.querySelectorAll("[data-touch-section]")]; const b = all[Math.min(2, all.length - 1)]; b.click(); return b.dataset.touchSection; })()`);
     check(`${tag}: a section pressed is the one now`, (await until(`document.querySelector("[data-touch-now]")?.dataset.touchNow === ${JSON.stringify(last)}`, 5000)) === true, names.join(" · "));
-    const stopped = await bar();
+    // Once it's there, not on its way.
+    await wait(300);
+    const stopped = await js(at);
     await tap("[data-touch=play]");
-    check(`${tag}: Play plays`, (await until(`document.querySelector("[data-touch-bar]")?.textContent !== ${JSON.stringify(stopped)}`, 8000)) === true, `${stopped} -> ${await bar()}`);
+    check(`${tag}: Play plays`, (await until(`${at} !== ${JSON.stringify(stopped)}`, 8000)) === true, `${stopped} -> ${await js(at)}`);
+    const wave = await js(`[document.querySelector("[data-mix-wave]")?.getBoundingClientRect().height, document.querySelectorAll("[data-mix-wave-travels]").length]`);
+    check(`${tag}: and the mix's wave goes by under its sections' names`, wave[0] > 100 && wave[1] > 0, wave.join(" "));
     await tap("[data-touch=loop]");
     check(`${tag}: the section loops`, (await until(`document.querySelector("[data-touch=loop]")?.getAttribute("aria-pressed") === "true"`, 3000)) === true);
+    await tap("[data-touch=loop]");
     await shot(`${app.name}-${label}-play`);
-
-    await go("Mixer", "[data-session-touch=Mixer] [data-touch-strip]");
-    check(`${tag}: it plays on from page to page`, (await js(`document.querySelector("[data-touch=play]")?.getAttribute("aria-label")`)) === "Pause");
-    const strip = `document.querySelector(".st-rows [data-touch-strip=Drums]")`;
-    const level = () => js(`${strip}?.querySelector("[data-touch-fader]").dataset.touchFader`);
-    const box = await js(`(() => { const r = ${strip}.querySelector("[data-touch-fader]").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
-    const was = await level();
-    const mouse = (type, dx) => page("Input.dispatchMouseEvent", { type, x: box[0] + dx, y: box[1], button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
-    await mouse("mousePressed", 0);
-    for (const dx of [-12, -30, -50, -70]) await mouse("mouseMoved", dx);
-    await mouse("mouseReleased", -70);
+    // Along the song: a finger let go further on is there, on a bar.
+    const song = await js(`(() => { const r = document.querySelector("[data-touch-progress]").getBoundingClientRect(); return [r.x, r.y + r.height / 2, r.width]; })()`);
+    const along = (type, through) => page("Input.dispatchMouseEvent", { type, x: song[0] + song[2] * through, y: song[1], button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    await along("mousePressed", 0.2);
+    for (const through of [0.3, 0.45, 0.6]) await along("mouseMoved", through);
     await wait(100);
-    const now = await level();
-    check(`${tag}: a fader dragged left turns down`, parseFloat(now) < parseFloat(was), `${was} -> ${now} dB`);
-    await js(`${strip}.querySelector("[data-touch=mute]").click()`);
-    check(`${tag}: Mute mutes`, (await until(`${strip}.querySelector("[data-touch=mute]").getAttribute("aria-pressed") === "true"`, 3000)) === true);
-    await shot(`${app.name}-${label}-mixer`);
-    await tap(".st-rows [data-touch-into]");
-    check(`${tag}: a group opens on its tracks`, (await until(`[...document.querySelectorAll(".st-rows [data-touch-strip]")].some((r) => r.dataset.touchStrip === "Bells")`, 3000)) === true);
-    await shot(`${app.name}-${label}-mixer-group`);
+    const shown = await js(at);
+    check(`${tag}: a finger along the song shows the bar it is on`, /^[0-9]+\.1\.00$/.test(shown), shown);
+    await along("mouseReleased", 0.6);
+    const through = () => js(`Number(document.querySelector("[data-touch-through]")?.dataset.touchThrough)`);
+    await wait(200);
+    check(`${tag}: and goes there let go`, Math.abs((await through()) - 0.6) < 0.05, String(await through()));
 
-    await go("Arrange", "[data-session-touch=Arrange] [data-touch-lane]");
-    const width = () => js(`document.querySelector(".st-canvas").getBoundingClientRect().width`);
-    const narrow = await width();
-    await tap("[data-touch=zoom-in]");
-    check(`${tag}: the arrangement zooms`, (await until(`document.querySelector(".st-canvas").getBoundingClientRect().width > ${narrow * 1.3}`, 3000)) === true, `${Math.round(narrow)} -> ${Math.round(await width())} px`);
+    // The timeline paints the phone's rows on one canvas. Press their
+    // 60px rows (1px rule) and read the result on the independent mixer.
+    const tracks = "[data-session-touch=Tracks] [data-lanes=origin]";
+    const upright = `document.querySelector(".st-mix [data-touch-strip=Drums]")`;
+    const loud = () => js(`parseFloat(${upright}?.querySelector("[data-touch-fader]").dataset.touchFader)`);
+    const muted = `${upright}?.querySelector("[data-touch=mute]").getAttribute("aria-pressed")`;
+    await go("Mix", "[data-session-touch=Mix] [data-touch-master]");
+    const was = await loud();
+    await go("TCP", tracks);
+    check(`${tag}: it plays on from page to page`, (await js(`document.querySelector("[data-touch=play]")?.getAttribute("aria-label")`)) === "Pause");
+    await wait(300);
+    await shot(`${app.name}-${label}-tcp-group`);
+    const panel = await js(`(() => { const r = document.querySelector("[data-timeline-zoom]").getBoundingClientRect(); return [r.x, r.y, r.width]; })()`);
+    const point = (type, x, y) => page("Input.dispatchMouseEvent", { type, x: panel[0] + x, y: panel[1] + y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    const touch = async (x, y) => {
+      await point("mousePressed", x, y);
+      await point("mouseReleased", x, y);
+      await wait(200);
+    };
+    const folded = `Number(document.querySelector("[data-folded]")?.dataset.folded)`;
+    // Chart opens with CHORD and Bells visible. Fold it to bring Drums up.
+    await touch(22, 30);
+    check(`${tag}: the chart folder closes`, (await until(`${folded} === 1`, 3000)) === true);
+    // Touch slides sideways. The desktop mouse tool moves vertically.
+    const slide = (type, dx) => page("Input.dispatchTouchEvent", {
+      type, touchPoints: type === "touchEnd" ? [] : [{ x: panel[0] + 180 + dx, y: panel[1] + 61 + 44 }],
+    });
+    await slide("touchStart", 0);
+    for (const dx of [-12, -30, -50, -70]) await slide("touchMove", dx);
+    await slide("touchEnd", -70);
+    await wait(200);
+    await touch(panel[2] - 66, 61 + 30);
+    await shot(`${app.name}-${label}-tcp`);
+    await touch(22, 30);
+    check(`${tag}: a group opens on its tracks`, (await until(`${folded} === 0`, 3000)) === true);
+    await touch(panel[2] - 110, 2 * 61 + 30);
+    check(`${tag}: FX on a track shows its effects`, (await until(`!!document.querySelector("[data-session-touch=Fx] [data-touch-whole=Bells]")`, 3000)) === true);
+    check(`${tag}: as macros first`, (await until(`!!document.querySelector("[data-session-touch=Fx] [data-macro-page] [data-macro]")`, 3000)) === true);
+    await tap("[data-touch=leave]");
+    check(`${tag}: Back from there is the page it was pressed on`, (await until(`!!document.querySelector("[data-session-touch=Tracks]")`, 3000)) === true);
+
+    await go("Mix", "[data-session-touch=Mix] [data-touch-master]");
+    check(`${tag}: a fader dragged left turns down`, (await loud()) < was, `${was} -> ${await loud()} dB`);
+    check(`${tag}: Mute mutes`, (await js(muted)) === "true");
+    const slot = await js(`(() => { const r = ${upright}.querySelector("[data-touch-fader]").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    const louder = await loud();
+    const finger = (type, dy) => page("Input.dispatchMouseEvent", { type, x: slot[0], y: slot[1] + dy, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    await finger("mousePressed", 0);
+    for (const dy of [12, 30, 50, 70]) await finger("mouseMoved", dy);
+    await finger("mouseReleased", 70);
+    await wait(100);
+    check(`${tag}: an upright fader dragged down turns down`, (await loud()) < louder, `${louder} -> ${await loud()} dB`);
+    await shot(`${app.name}-${label}-mix`);
+    await tap("[data-touch=undo]");
+    check(`${tag}: and Undo turns it up again`, (await until(`parseFloat(${upright}?.querySelector("[data-touch-fader]").dataset.touchFader) === ${louder}`, 3000)) === true, `${await loud()} dB`);
+    await go("FX", "[data-session-touch=Fx] [data-touch-whole]");
+    await shot(`${app.name}-${label}-fx`);
+
+    await go("Arrange", "[data-session-touch=Arrange] [data-lanes=origin]");
+    const zoom = `Number(document.querySelector("[data-timeline-zoom]").dataset.timelineZoom)`;
+    const narrow = await js(zoom);
+    await page("Input.dispatchMouseEvent", { type: "mouseWheel", x: 200, y: 350, deltaX: 0, deltaY: -320, modifiers: 2 });
+    check(`${tag}: the arrangement zooms`, (await until(`${zoom} > ${narrow}`, 3000)) === true, `${narrow} -> ${await js(zoom)} px/s`);
     await wait(300);
     await shot(`${app.name}-${label}-arrange`);
 
-    // Undo from another page than the one the steps were made on: the mute, then the whole drag.
+    // Undo the mute from Arrange, then the whole TCP drag from Mix.
     await tap("[data-touch=undo]");
-    await go("Mixer", "[data-session-touch=Mixer] [data-touch-strip]");
-    check(`${tag}: Undo takes the mute back`, (await until(`${strip}?.querySelector("[data-touch=mute]").getAttribute("aria-pressed") === "false"`, 3000)) === true);
+    await go("TCP", tracks);
+    check(`${tag}: TCP kept the open group`, (await js(folded)) === 0);
+    await go("Mix", "[data-session-touch=Mix] [data-touch-master]");
+    check(`${tag}: Undo takes the mute back`, (await until(`${muted} === "false"`, 3000)) === true);
     await tap("[data-touch=undo]");
-    await until(`${strip}?.querySelector("[data-touch-fader]").dataset.touchFader === ${JSON.stringify(was)}`, 3000);
-    check(`${tag}: a drag is one step of undo`, (await level()) === was, `${await level()} dB`);
+    await until(`parseFloat(${upright}?.querySelector("[data-touch-fader]").dataset.touchFader) === ${was}`, 3000);
+    check(`${tag}: a drag is one step of undo`, (await loud()) === was, `${await loud()} dB`);
     // The set, from the song's name.
     await tap("[data-touch=songs]");
     await until(`document.querySelectorAll("[data-touch-song]").length === 3`, 3000);
@@ -707,12 +774,42 @@ async function run() {
     await tap(`[data-touch-song="Harbor Lights"]`);
     check(`${tag}: another song opens from the set`, (await until(`document.querySelector("[data-touch=songs]")?.textContent.includes("Harbor Lights") && !document.querySelector("[data-touch-song]")`, 5000)) === true);
     await tap("[data-touch=play]");
+    // The position hides the transport, and is remembered; the mode has other pages.
+    await tap("[data-touch=position]");
+    check(`${tag}: the position hides the transport`, (await until(`!document.querySelector("[data-touch=play]")`, 3000)) === true);
+    await tap("[data-touch=mode]");
+    await until(`!!document.querySelector("[data-touch-sheet=Mode]")`, 3000);
+    await wait(200);
+    await shot(`${app.name}-${label}-mode`);
+    const leads = await js(`[...document.querySelectorAll("[data-touch-menu]")].map((b) => b.dataset.touchMenu)`);
+    check(`${tag}: under the mode button is what the foot hasn't`, same(leads, ["Songs", "Chart", "Lyrics", "Notes"]), leads.join(" · "));
+    await tap("[data-touch-mode=Live]");
+    const live = await until(`(() => { const t = [...document.querySelectorAll("[data-touch-tab]")].map((b) => b.dataset.touchTab); return t.includes("Chart") && t; })()`, 3000);
+    check(`${tag}: Live has the pages for a stage`, same(live, ["Play", "Songs", "Chart", "Lyrics", "Mix", "FX"]), (live || []).join(" · "));
+    await go("Chart", "[data-session-touch=Chart] [data-home-chart]");
+    await wait(400);
+    await shot(`${app.name}-${label}-chart`);
+    await go("Lyrics", "[data-session-touch=Lyrics] [data-home-lyrics]");
+    await go("Play", "[data-session-touch=Play] [data-touch-section]");
+    await tap("[data-touch=mode]");
+    await tap("[data-touch-mode=Mix]");
+    await until(`!!document.querySelector("[data-touch-tab=TCP]")`, 3000);
+    await tap("[data-touch=position]");
+    check(`${tag}: and shows it again`, (await until(`!!document.querySelector("[data-touch=play]")`, 3000)) === true);
   };
 
   try {
     for (const app of APPS.filter((app) => origins[app.name])) {
       const origin = origins[app.name];
       if (live) await deployed(app, origin);
+      else if (app.name === "session") {
+        const signedOut = await serve(join(dx, app.package, "release/web/public"), true);
+        servers.push(signedOut);
+        await page("Page.navigate", { url: `http://127.0.0.1:${signedOut.address().port}/home` });
+        const button = await until(`document.querySelector("[data-sign-in] button:not(:disabled)")?.innerText`, 60000);
+        check("session local: signed out, /home shows Sign in", button === "Sign in", button ?? "none");
+        await shot("session-signed-out");
+      }
       const sizes = [["phone", 402, 874], ["desktop", 1440, 900]];
       if (app.touch) sizes.splice(1, 0, ["tablet", 820, 1180]);
       // SIZES=phone,tablet: only those, so that each can be a run of its own.
@@ -747,11 +844,20 @@ async function run() {
 
         // Open: into the app's view, one tab set, Back beside it.
         await press("[data-home-press=open-view]");
-        const viewTabs = await until(`(() => { const t = [...document.querySelectorAll("[data-home-pill] [data-home-tab]")].map((b) => b.dataset.homeTab).filter(Boolean); return t.includes(${JSON.stringify(views[0])}) && t; })()`, 10000);
+        // A thumb's pages have a foot of their own, and Back at the top.
+        const thumb = views === app.touch;
+        const feet = thumb ? `[...document.querySelectorAll("[data-touch-foot] [data-touch-tab]")].map((b) => b.dataset.touchTab)` : `[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].map((b) => b.dataset.homeTab).filter(Boolean)`;
+        const leave = thumb ? "[data-touch=leave]" : "[data-home-press=back]";
+        const viewTabs = await until(`(() => { const t = ${feet}; return t.includes(${JSON.stringify(views[0])}) && t; })()`, 10000);
         check(`${tag}: Open goes into ${views.join(" · ")}`, same(viewTabs, app.more ? [...views, "More"] : views), viewTabs ? viewTabs.join(" · ") : (await pill()).join(" · "));
-        check(`${tag}: Back is beside the pill`, (await js(`!!document.querySelector("[data-home-press=back]")`)) === true);
+        if (thumb) {
+          const top = await js(`(() => { const r = document.querySelector("[data-touch=leave]").getBoundingClientRect(); return [r.x, r.y, !!document.querySelector("[data-home-foot]")]; })()`);
+          check(`${tag}: Back is at the very top left, and the foot is the pages' alone`, top[0] === 14 && top[1] >= 0 && top[1] <= 8 && !top[2], top.join(" "));
+        } else {
+          check(`${tag}: Back is beside the pill`, (await js(`!!document.querySelector("[data-home-press=back]")`)) === true);
+        }
 
-        if (views === app.touch) await touchWalk(app, tag, label);
+        if (thumb) await touchWalk(app, tag, label);
         else for (const tab of views) {
           await js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === ${JSON.stringify(tab)})?.click()`);
           const here = await until(`(document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(tab)}) && (${app.shows(tab)})`, 30000);
@@ -779,19 +885,21 @@ async function run() {
           check(`${tag}: Unload stops it`, (await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "controller"`, 5000)) === true);
         }
 
-        const chosen = (tab) => `document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(tab)}`;
-        // The thumb's walk went to and fro: its last pages again, in order.
-        if (views === app.touch) for (const tab of views.slice(-3)) {
-          await js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === ${JSON.stringify(tab)})?.click()`);
+        const chosen = (tab) => thumb ? `document.querySelector("[data-touch-foot] [aria-current=page]")?.dataset.touchTab === ${JSON.stringify(tab)}` : `document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(tab)}`;
+        // Only these three consecutive phone tabs have distinct browser routes.
+        const routes = thumb ? ["Arrange", "Mix", "FX"] : views;
+        if (thumb) for (const tab of routes) {
+          await press(`[data-touch-tab=${tab}]`);
           await until(chosen(tab), 10000);
           await wait(300);
         }
-        await historyWalk(app, tag, chosen, views);
+        await historyWalk(app, tag, chosen, routes);
 
         if (app.name === "session") {
           // The More sheet's Mixer opens the mixer and plays nothing; no entry of it is dead.
+          // A thumb has the session's pages in their own foot.
           const more = async (entry) => {
-            await press("[data-home-press=back]");
+            await press(leave);
             await until(`!!document.querySelector("[data-home-press=open-view]")`, 10000);
             await js(`document.querySelector("[data-home-pill] [data-home-tab=More]")?.click()`);
             const there = await until(`!!document.querySelector("[data-home-more-sheet]") && [...document.querySelectorAll("[data-home-more]")].map((b) => b.dataset.homeMore)`, 10000);
@@ -799,13 +907,15 @@ async function run() {
             await js(`document.querySelector(${JSON.stringify(`[data-home-more="${entry}"]`)})?.click()`);
             return there;
           };
-          const entries = await more("Mixer");
-          check(`${tag}: More has this app's pages only`, same(entries, ["Session", "Mixer", "Lighting visualizer", "Notes"]), (entries || []).join(" · "));
-          const mixer = await until(views === app.touch ? `!!document.querySelector("[data-session-touch=Mixer] [data-touch-strip]")` : app.shows("Mixer"), 20000);
-          check(`${tag}: More's Mixer opens the mixer`, mixer === true && !(await js(`!!document.querySelector("[data-home-more-sheet]")`)));
+          const entries = await more(thumb ? "Notes" : "Mixer");
+          check(`${tag}: More has this app's pages only`, same(entries, thumb ? ["Notes"] : ["Session", "Mixer", "Lighting visualizer", "Notes"]), (entries || []).join(" · "));
+          const [opens, on] = thumb ? ["Notes", `!!document.querySelector(".ln-notes")`] : ["Mixer", app.shows("Mixer")];
+          const opened = await until(on, 20000);
+          check(`${tag}: More's ${opens} opens`, opened === true && !(await js(`!!document.querySelector("[data-home-more-sheet]")`)));
         }
 
-        await press("[data-home-press=back]");
+        // The notes are a page of the Launcher's, over the set.
+        await press(app.name === "session" && thumb ? "[data-home-press=back]" : leave);
         const back = await until(`(() => { const t = [...document.querySelectorAll("[data-home-pill] [data-home-tab]")].map((b) => b.dataset.homeTab); return t.includes("Overview") && !!document.querySelector("[data-home-press=open-view]"); })()`, 10000);
         check(`${tag}: Back returns to the Overview`, back === true);
         // The top-level navigation: the sidebar (desktop) or the pill (phone) lists

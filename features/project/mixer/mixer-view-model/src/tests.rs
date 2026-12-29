@@ -135,6 +135,53 @@ fn folders_and_their_deltas_are_as_reaper_writes_them() {
 }
 
 #[test]
+fn a_kits_folder_finds_hits_and_a_row_with_takes_to_choose_from_has_them() {
+    let lane = |track, id, name: &str| {
+        ProjectAction::from(project::lanes::LaneAction {
+            owner: project::lanes::Owner::Track(track),
+            action: comping::CompingAction::AddLane {
+                lane: comping::Lane::new(comping::LaneId(id), name),
+                at: None,
+            },
+        })
+    };
+    let said = |project: &ProjectState| -> Vec<(bool, bool)> {
+        let strips = crate::strips(project, None);
+        strips.iter().map(|strip| (strip.finds_hits, strip.has_takes)).collect()
+    };
+    let project = project();
+    assert_eq!(said(&project), [(true, false), (false, false), (false, false), (false, false)]);
+    let one = project.apply(&lane(BASS, 1, "1")).unwrap();
+    assert_eq!(said(&one), said(&project), "one take is no choice");
+    let bass = one.apply(&lane(BASS, 2, "2")).unwrap();
+    assert_eq!(said(&bass)[3], (false, true));
+    let snare = bass.apply_all(&[lane(SNARE, 1, "1"), lane(SNARE, 2, "2")]).unwrap();
+    assert_eq!(said(&snare), [(true, true), (false, false), (false, true), (false, true)]);
+
+    // The lane a kit is cut on is no take.
+    let lanes = editing::EditLanes {
+        source: comping::LaneId(1),
+        edit: comping::LaneId(2),
+    };
+    let snares = editing::GroupTrack {
+        lanes: Some(lanes),
+        ..editing::GroupTrack::new(SNARE, None)
+    };
+    let cut = snare
+        .apply(
+            &editing::EditingAction::AddEditGroup {
+                group: editing::EditGroup {
+                    tracks: vec![snares],
+                    ..editing::EditGroup::new(editing::EditGroupId(1), "Drums", editing::Preset::plain())
+                },
+            }
+            .into(),
+        )
+        .unwrap();
+    assert_eq!(said(&cut)[..3], [(true, false), (false, false), (false, false)]);
+}
+
+#[test]
 fn a_track_left_out_of_one_panel_is_still_in_the_other() {
     let project = project()
         .apply(&MixerAction::SetShownInMixer { id: SNARE, shown: false }.into())
@@ -613,7 +660,7 @@ mod hit {
             (Control::Notes, Press::Type(Entry::Notes)),
             (Control::Readout, Press::Type(Entry::Volume)),
             (Control::Folder, Press::Nothing),
-            (Control::Clip, Press::Nothing),
+            (Control::Clip, Press::ClearClips),
         ];
         assert_eq!(table.len(), Control::ALL.len(), "the table names every control");
         for (control, expected) in table {

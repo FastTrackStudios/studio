@@ -11,10 +11,13 @@ kind = "ui"
 
 [features]
 # The panel in a Blitz window (`window::EffectPanel`).
-window = ["dep:fts-audio-ui", "dep:dioxus", "dep:blitz-dom", "dep:blitz-traits", "dep:anyrender", "dep:dioxus-native-dom", "dep:futures-timer", "dep:web-time", "dep:tracing", "dep:fontique", "dep:keyboard-focus", "dep:key-bindings", "frame/host-scene"]
+window = ["dep:fts-audio-ui", "dep:dioxus", "dep:blitz-dom", "dep:blitz-traits", "dep:anyrender", "dep:dioxus-native-dom", "dep:futures-timer", "dep:web-time", "dep:fontique", "dep:keyboard-focus", "dep:key-bindings", "dep:web-canvas", "frame/host-scene"]
 
 [dependencies]
 delay.workspace = true
+# What an equaliser's regions and its bands are called (`names`).
+eq.workspace = true
+eq-regions.workspace = true
 reverb.workspace = true
 # One hit as the transient designer itself shapes it (`levels`).
 transient-dsp.workspace = true
@@ -32,7 +35,7 @@ dioxus-native-dom = { workspace = true, optional = true }
 futures-timer = { workspace = true, optional = true }
 # std's `Instant` natively, the page's clock in a browser.
 web-time = { workspace = true, optional = true }
-tracing = { workspace = true, optional = true }
+tracing.workspace = true
 keyboard-focus = { workspace = true, optional = true }
 key-bindings = { workspace = true, optional = true }
 effect-face.workspace = true
@@ -49,6 +52,10 @@ modulation-dsp.workspace = true
 [[example]]
 name = "cost"
 required-features = ["window"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# A picture's layers in a browser's page.
+web-canvas = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { workspace = true, optional = true }

@@ -1,0 +1,11 @@
+// A long, tuned kick made of a sine.
+name "808 Kick"
+tracks ("kick 808" "808 kick" "kick sub" "sub kick")
+low_cut 25
+regions (
+    {name Sub, low 20, high 40, usual sweet}
+    {name Bottom, low 50, high 60, usual boost}
+    {name Body, low 100, high 200, usual boost}
+    {name Mud, low 200, high 500, usual cut}
+    {name Knock, low 2000, high 4000, usual boost}
+)

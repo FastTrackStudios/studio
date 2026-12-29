@@ -104,6 +104,7 @@ impl Mixdown for Tones {
             tracks: Tracks::from_tracks(self.tracks.iter().map(|(t, _)| t.clone())),
             marks: self.marks.clone(),
             items_end,
+            longer: Vec::new(),
             selection: None,
             media: self.media.lock().unwrap().clone(),
             key: self.key.load(Ordering::SeqCst),

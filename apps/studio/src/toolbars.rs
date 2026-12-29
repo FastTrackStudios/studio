@@ -47,7 +47,7 @@ pub enum Item {
 /// A control with its own behaviour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Widget {
-    /// A new track at the end.
+    /// A new track under the selected one (`command.insert_track`).
     AddTrack,
     /// A marker where the edit cursor is (`command.insert_marker`).
     InsertMarker,
@@ -255,7 +255,6 @@ const LIT: &str = "#3b82f6";
 const COUNT_IN: &str = "#8b5cf6";
 /// The post-roll's.
 const POST: &str = "#0e7fb5";
-const MENU: &str = "#1b1c20";
 const HOVER: &str = "#31343a";
 
 /// The toolbar `slot` shows in the window's mode, drawn: its items in a
@@ -360,68 +359,42 @@ fn KitButton(tracks: NewTracks, screen: crate::screen::ScreenHandle) -> Element 
 fn ModePicker(screen: crate::screen::ScreenHandle) -> Element {
     let screen = screen.0;
     let mode = (screen.mode)();
-    let mut open = use_signal(|| false);
+    let menu = components::use_menu_button("mode");
     let colour = mode_colour(mode);
     let label = mode_label(mode);
+    let rows = move || {
+        let row = |each: &WindowMode| components::MenuRow::Dotted {
+            label: mode_label(*each).to_owned(),
+            checked: *each == mode,
+            colour: mode_colour(*each),
+        };
+        WindowMode::ALL.iter().map(row).collect()
+    };
+    let pick = use_callback(move |n: usize| {
+        if let Some(mode) = WindowMode::ALL.get(n).copied()
+            && mode != *screen.mode.peek()
+        {
+            screen.run_action(workspace::WorkspaceAction::SetMode { mode }.into());
+        }
+    });
     rsx! {
-        document::Style { ".fts-mode:hover {{ background: {HOVER}; }} .fts-mode-row:hover {{ background: {HOVER}; }}" }
-        // Shut by a pick, the pill again, or the pointer leaving it and the
-        // list (a fixed layer to catch a press anywhere would take the
-        // list's presses too: Blitz hits a fixed layer first).
-        div { style: "position:relative; flex:none;", onmouseleave: move |_| open.set(false),
+        document::Style { ".fts-mode:hover {{ background: {HOVER}; }}" }
+        div { style: "position:relative; flex:none;",
             div {
                 "data-mode": "{label}",
                 class: "fts-mode",
-                title: "The workspace's mode: what the window shows, and its toolbars",
+                title: "Mode: which tools the toolbars show",
                 style: "box-sizing:border-box; height:22px; display:flex; align-items:center; gap:5px; padding:0 7px 0 8px; border-radius:5px; border:1px solid {RIM}; background:{FACE}; \
                         cursor:pointer; font-size:12px; font-weight:500; line-height:1; color:{INK}; white-space:nowrap;",
-                onclick: move |_| open.toggle(),
+                onmounted: move |event| menu.mounted(&event),
+                onclick: move |_| menu.ask(rows(), 164.0, pick),
                 div { style: "width:6px; height:6px; border-radius:3px; background:{colour};" }
                 "{label}"
                 svg { width: "8", height: "8", view_box: "0 0 8 8", style: "width:8px; height:8px;",
                     path { d: "M1.5 3l2.5 2.5L6.5 3", fill: "none", stroke: DIM, stroke_width: "1.3", stroke_linecap: "round", stroke_linejoin: "round" }
                 }
             }
-            if open() {
-                components::OnTop { on_close: move |()| open.set(false) }
-                div {
-                    "data-mode-list": "",
-                    style: "position:absolute; top:100%; left:0; z-index:41; min-width:132px; display:flex; flex-direction:column; padding:4px; \
-                            background:{MENU}; border:1px solid {RIM}; border-radius:7px; box-shadow:0 8px 24px rgba(0,0,0,0.45);",
-                    for each in WindowMode::ALL {
-                        ModeChoice { key: "{mode_label(each)}", each, on: each == mode, open, screen: crate::screen::ScreenHandle(screen.clone()) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// One mode in the mode list: its dot, its name, a tick on the one on.
-#[component]
-fn ModeChoice(each: WindowMode, on: bool, open: Signal<bool>, screen: crate::screen::ScreenHandle) -> Element {
-    let screen = screen.0;
-    let name = mode_label(each);
-    let dot = mode_colour(each);
-    let weight = if on { 600 } else { 400 };
-    rsx! {
-        div {
-            "data-mode-choice": "{name}",
-            class: "fts-mode-row",
-            style: "height:24px; display:flex; align-items:center; gap:8px; padding:0 8px; border-radius:4px; cursor:pointer; font-size:12px; color:{INK}; font-weight:{weight};",
-            onclick: move |_| {
-                open.set(false);
-                if !on {
-                    screen.run_action(workspace::WorkspaceAction::SetMode { mode: each }.into());
-                }
-            },
-            div { style: "width:7px; height:7px; border-radius:4px; background:{dot};" }
-            div { style: "flex:1 1 0;", "{name}" }
-            if on {
-                svg { width: "10", height: "10", view_box: "0 0 10 10", style: "width:10px; height:10px;",
-                    path { d: "M2 5.2l2 2L8 3", fill: "none", stroke: INK, stroke_width: "1.5", stroke_linecap: "round", stroke_linejoin: "round" }
-                }
-            }
+            {menu.here()}
         }
     }
 }
@@ -540,8 +513,8 @@ fn WidgetHere(widget: Widget, screen: crate::screen::ScreenHandle) -> Element {
             return rsx! {
                 timeline_view::NewTrackBelow {
                     on_press: move |()| {
-                        let edit = timeline_view_model::gesture::add_track(&adding.project.peek());
-                        adding.run(edit);
+                        let new = timeline_view_model::gesture::add_track(&adding.project.peek());
+                        adding.run_new_track(new);
                     },
                 }
             };
@@ -552,10 +525,7 @@ fn WidgetHere(widget: Widget, screen: crate::screen::ScreenHandle) -> Element {
                 "New track",
                 false,
                 "M8 3.5v9M3.5 8h9",
-                Callback::new(move |()| {
-                    let edit = timeline_view_model::gesture::add_track(&adding.project.peek());
-                    adding.run(edit);
-                }),
+                Callback::new(move |()| adding.run_named("command.insert_track")),
             )
         }
         Widget::InsertMarker => {

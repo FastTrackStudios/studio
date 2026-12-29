@@ -54,7 +54,7 @@ pub use self::overlay::{Over, Overlay, Ride};
 pub use self::paint::{Painted, Painter, Recorded};
 pub use self::picture::{PictureDetail, Tiles, level_at};
 pub use self::record::Recorders;
-pub use self::ruler::{Cycle, RulerMarks, Sign};
+pub use self::ruler::{Cycle, PIN, Pin, RulerMarks, Sign};
 pub use self::selected::Selected;
 pub use self::wave::{Joined, Layered, Wave, WaveLayer, Waves};
 pub use self::widget::{Aim, Canvas, FitInPlace};

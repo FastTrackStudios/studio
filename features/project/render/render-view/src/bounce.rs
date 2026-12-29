@@ -4,10 +4,11 @@
 use dioxus::prelude::*;
 use render::{BouncePhase, BounceReport, BouncedSong};
 
-use crate::{ACCENT, Ask, FAINT, INK, PANEL, RIM, button, cell_style};
+use window_parts::Head;
+
+use crate::{ACCENT, Ask, CLIP, FAINT, INK, LateEnd, PANEL, RIM, WARNING, button, cell_style};
 
 const HEADS: [&str; 5] = ["File", "Length", "LUFS-I", "True peak", "Clips"];
-const RED: &str = "#f87171";
 
 /// What a song says beside its title: why it has no files, or what it left out.
 fn said(song: &BouncedSong) -> (String, bool) {
@@ -37,8 +38,8 @@ pub(crate) fn BounceStatus(report: BounceReport, on: EventHandler<Ask>) -> Eleme
     let progress = (report.progress.clamp(0.0, 1.0) * 100.0) as f32;
     let status = report.status();
     rsx! {
+        Head { title: "Render", onclose: move |()| on.call(Ask::Close) }
         div { style: "display:flex; flex-direction:column; gap:6px;",
-            span { style: "font-weight:600;", "Render status" }
             div { "data-render-progress": "{progress:.0}", style: "height:10px; border-radius:5px; background:{PANEL}; border:1px solid {RIM}; overflow:hidden;",
                 div { style: "height:100%; width:{progress}%; background:{ACCENT};" }
             }
@@ -53,7 +54,7 @@ pub(crate) fn BounceStatus(report: BounceReport, on: EventHandler<Ask>) -> Eleme
             for (n, song) in report.songs.iter().enumerate() {
                 {
                     let (says, wrong) = said(song);
-                    let ink = if wrong { RED } else { FAINT };
+                    let ink = if wrong { CLIP } else { FAINT };
                     rsx! {
                         div { key: "{n}", "data-bounce-song": "{song.title}",
                             div { style: "display:flex; gap:10px; padding:6px 8px 2px;",
@@ -75,16 +76,19 @@ pub(crate) fn BounceStatus(report: BounceReport, on: EventHandler<Ask>) -> Eleme
                                     rsx! {
                                         div {key:"{file.path}",
                                         for loss in &file.losses {
-                                            div {style:"padding:3px 8px;color:#ffc181;",{cells[0].clone()} " · {loss}"}
+                                            div {style:"padding:3px 8px;color:{WARNING};",{cells[0].clone()} " · {loss}"}
                                         }
                                         div { role: "row", style: "display:flex; padding:3px 8px;",
                                             for (c, cell) in cells.into_iter().enumerate() {
                                                 span {
                                                     key: "{c}",
-                                                    style: if over && c >= 3 { "{cell_style(c)} color:{RED};" } else { "{cell_style(c)}" },
+                                                    style: if over && c >= 3 { "{cell_style(c)} color:{CLIP};" } else { "{cell_style(c)}" },
                                                     "{cell}"
                                                 }
                                             }
+                                        }
+                                        if let Some(silent_s) = file.silent_end_s {
+                                            div { style: "padding:3px 8px;", LateEnd { length_s: file.length_s(), silent_s } }
                                         }
                                         }
                                     }

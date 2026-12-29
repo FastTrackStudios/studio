@@ -16,7 +16,101 @@ size (1040 660)
 sizes (
     {place tablet, document tablet.frame, size (1180 820)}
     {place strip, document strip.frame, size (94 96)}
+    {place phone, document phone.frame, size (402 240)}
 )
+
+// The controls under its picture on a phone, in pages: four in a row.
+phone {
+    light "#a678ff"
+    bands (
+        {name "Decay band", most 8, used "reverb/don_{n}", spread "reverb/dq_{n}", when ({at "reverb/page", is (0)} {at "reverb/profile", is (1 2 3 4 5 6 7 8 9 10 11 12 13 14 16 17 18 21 22)}), tint {of "reverb/dfreq_{n}", range (20 20000), log true, shades ("#a678ff")}}
+        {name "EQ band", most 6, used "reverb/pon_{n}", spread "reverb/pq_{n}", when ({at "reverb/page", is (1)}), tint {of "reverb/pfreq_{n}", range (20 20000), log true, shades ("#bcbcbc")}}
+    )
+    pages (
+        {name "Main", sets {at "reverb/page", to 0}, cells (
+            {at "reverb/profile", name "Space"}
+            {at "reverb/mix", name "Mix"}
+            {at "reverb/decay", name "Decay", when ({at "reverb/decay_mode", is (0)})}
+            {at "reverb/decay_time", name "Decay", when ({at "reverb/decay_mode", is (1)})}
+            {at "reverb/decay_div", name "Decay", when ({at "reverb/decay_mode", is (2)})}
+            {at "reverb/predelay", name "Pre-delay", when ({at "reverb/pre_sync", is (0)})}
+            {at "reverb/pre_div", name "Pre-delay", when ({at "reverb/pre_sync", is (1)})}
+            {at "reverb/size", name "Size"}
+            {at "reverb/damping", name "Damping"}
+            {at "reverb/width", name "Width"}
+            {at "reverb/tone", name "Tone"}
+        )}
+        {name "Space", sets {at "reverb/page", to 0}, cells (
+            {at "reverb/chara", name "Reflections", when ({at "reverb/profile", is (1 2 3)})}
+            {at "reverb/charb", name "Crossfeed", when ({at "reverb/profile", is (1 2 3)})}
+            {at "reverb/chara", name "Bass cut", when ({at "reverb/profile", is (6)})}
+            {at "reverb/chara", name "Reflections", when ({at "reverb/profile", is (7)})}
+            {at "reverb/charb", name "Tail width", when ({at "reverb/profile", is (7)})}
+            {at "reverb/chara", name "Reflections", when ({at "reverb/profile", is (8)})}
+            {at "reverb/chara", name "Bass cut", when ({at "reverb/profile", is (9)})}
+            {at "reverb/charb", name "Tail width", when ({at "reverb/profile", is (9)})}
+            {at "reverb/springs", name "Springs", when ({at "reverb/profile", is (10)})}
+            {at "reverb/chara", name "Tension", when ({at "reverb/profile", is (10)})}
+            {at "reverb/springs", name "Springs", when ({at "reverb/profile", is (11)})}
+            {at "reverb/chara", name "Drive", when ({at "reverb/profile", is (11)})}
+            {at "reverb/charb", name "Crossfeed", when ({at "reverb/profile", is (12)})}
+            {at "reverb/harmonics", name "Harmonics", when ({at "reverb/profile", is (13)})}
+            {at "reverb/chara", name "Stages", when ({at "reverb/profile", is (13)})}
+            {at "reverb/charb", name "Tail width", when ({at "reverb/profile", is (13)})}
+            {at "reverb/chara", name "Speed", when ({at "reverb/profile", is (14)})}
+            {at "reverb/charb", name "Release", when ({at "reverb/profile", is (14)})}
+            {at "reverb/chara", name "Low cut", when ({at "reverb/profile", is (15)})}
+            {at "reverb/shimint", name "Interval", when ({at "reverb/profile", is (16)})}
+            {at "reverb/chara", name "Amount", when ({at "reverb/profile", is (16)})}
+            {at "reverb/chara", name "Choir", when ({at "reverb/profile", is (17)})}
+            {at "reverb/charb", name "Vowel", when ({at "reverb/profile", is (17)})}
+            {at "reverb/singers", name "Singers", when ({at "reverb/profile", is (17)})}
+            {at "reverb/regen", name "Regen", when ({at "reverb/profile", is (18)})}
+            {at "reverb/chara", name "Saturation", when ({at "reverb/profile", is (18)})}
+            {at "reverb/chara", name "Shape", when ({at "reverb/profile", is (19)})}
+            {at "reverb/chop", name "Chop", when ({at "reverb/profile", is (19)})}
+            {at "reverb/chara", name "Pattern", when ({at "reverb/profile", is (20)})}
+            {at "reverb/modulation", name "Movement"}
+            {at "reverb/diffusion", name "Diffusion"}
+            {at "reverb/bass", name "Bass"}
+            {at "reverb/wet_gain", name "Level"}
+        )}
+        {name "Decay EQ", of "Decay band", sets {at "reverb/page", to 0}, when ({at "reverb/profile", is (1 2 3 4 5 6 7 8 9 10 11 12 13 14 16 17 18 21 22)}), cells (
+            {at "reverb/dfreq_{n}", name "Frequency"}
+            {at "reverb/drate_{n}", name "Rate", when ({at "reverb/dnotch_{n}", is (0)})}
+            {at "reverb/dq_{n}", name "Q"}
+            {at "reverb/dshape_{n}", name "Shape"}
+            {at "reverb/dnotch_{n}", name "Notch"}
+        )}
+        {name "EQ", of "EQ band", sets {at "reverb/page", to 1}, cells (
+            {at "reverb/pfreq_{n}", name "Frequency"}
+            {at "reverb/pgain_{n}", name "Gain", when ({at "reverb/pshape_{n}", is (3 4), not true})}
+            {at "reverb/pslope_{n}", name "Slope", when ({at "reverb/pshape_{n}", is (3 4)})}
+            {at "reverb/pq_{n}", name "Q"}
+            {at "reverb/pshape_{n}", name "Shape"}
+            {at "reverb/pplace_{n}", name "Place"}
+        )}
+        {name "Time", sets {at "reverb/page", to 0}, cells (
+            {at "reverb/decay", name "Decay", when ({at "reverb/decay_mode", is (0)})}
+            {at "reverb/decay_time", name "Decay", when ({at "reverb/decay_mode", is (1)})}
+            {at "reverb/decay_div", name "Decay", when ({at "reverb/decay_mode", is (2)})}
+            {at "reverb/decay_mode", name "Decay as"}
+            {at "reverb/decay_rate", name "Rate"}
+            {at "reverb/show", name "Shows up to"}
+            {at "reverb/predelay", name "Pre-delay", when ({at "reverb/pre_sync", is (0)})}
+            {at "reverb/pre_div", name "Pre-delay", when ({at "reverb/pre_sync", is (1)})}
+            {at "reverb/pre_sync", name "Sync"}
+            {at "reverb/freeze", name "Freeze"}
+        )}
+        {name "Gate", sets {at "reverb/page", to 0}, cells (
+            {at "reverb/gate", name "Gate"}
+            {at "reverb/gate_hold", name "Hold", when ({at "reverb/gate_sync", is (0)})}
+            {at "reverb/gate_div", name "Hold", when ({at "reverb/gate_sync", is (1)})}
+            {at "reverb/gate_sync", name "Hold sync"}
+            {at "reverb/duck", name "Ducking"}
+        )}
+    )
+}
 
 controls {
     "reverb/on" {

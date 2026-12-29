@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
 use render::{BounceReport, BounceSongs, ListenAction, RenderId, RenderMix, RenderReport};
-use render_view::{Ask, Page, RenderWindow};
+use render_view::{Ask, Page, Refused, RenderWindow};
 
 use crate::screen::Screen;
 
@@ -235,6 +235,14 @@ fn bounced_to(folder: PathBuf, song: Option<&Path>, songs: &BounceSongs) -> Path
     base.map_or_else(|| folder.clone(), |base| base.join(&folder))
 }
 
+/// Why nothing was made in `folder`, and whether another is what's needed.
+fn refused(why: &str, folder: Option<&Path>) -> Refused {
+    Refused {
+        why: why.to_owned(),
+        elsewhere: folder.is_some_and(|folder| launcher_home::drive::away_for_files(folder).is_some()),
+    }
+}
+
 /// The folder of the song that's open, once it has one.
 fn song_folder(screen: &Screen) -> Option<PathBuf> {
     screen.platform.hub.as_ref().and_then(|hub| hub.borrow().session_folder())
@@ -320,7 +328,7 @@ pub fn RenderHere() -> Element {
     let mut sheet = screen.render_sheet;
     let mut report = use_signal(|| None::<RenderReport>);
     // Why the last press on Render made nothing, until the next.
-    let mut refusal = use_signal(|| None::<String>);
+    let mut refusal = use_signal(|| None::<Refused>);
     // While it follows a render, its report read a frame at a time; once
     // it has stopped and the file picked is read, nothing more to read.
     {
@@ -458,8 +466,9 @@ pub fn RenderHere() -> Element {
                         exact: true,
                         full: false,
                     };
+                    let folder = song_folder(&screen).unwrap_or_default().join(&mix.request.naming.folder);
                     let started = begin::<RenderReport>(&screen, ListenAction::StartRender(mix));
-                    refusal.set(started.as_ref().err().cloned());
+                    refusal.set(started.as_ref().err().map(|why| refused(why, Some(&folder))));
                     if let Ok(started) = &started {
                         report.set(Some(started.clone()));
                     }
@@ -473,8 +482,9 @@ pub fn RenderHere() -> Element {
                             .display()
                             .to_string()
                     });
+                    let folder = asked.folder.clone().map(PathBuf::from);
                     let started = begin::<BounceReport>(&screen, ListenAction::StartBounce(asked));
-                    refusal.set(started.as_ref().err().cloned());
+                    refusal.set(started.as_ref().err().map(|why| refused(why, folder.as_deref())));
                     if let Ok(started) = &started {
                         bounce.set(Some(started.clone()));
                     }
@@ -501,6 +511,7 @@ pub fn RenderHere() -> Element {
                 }
                 Ask::ChooseFolder { from, chosen } => {
                     let from = song_folder(&screen).unwrap_or_default().join(from_home(from, std::env::home_dir()));
+                    refusal.set(None);
                     let mut picking = screen.picking;
                     picking.set(Some(crate::folder_pick::Pick {
                         what: crate::folder_pick::For::Masters(*chosen),
@@ -581,11 +592,11 @@ pub fn RenderHere() -> Element {
     rsx! {
         // Centred by the backdrop's flex, not a transform: what finds an
         // element to point at places it where it's drawn.
-        div { style: "position:absolute; inset:0 0 22px; z-index:60; background:rgba(0,0,0,0.45); display:flex; align-items:center; justify-content:center;",
+        div { style: "position:absolute; inset:0 0 22px; z-index:60; background:rgba(6,7,9,0.62); display:flex; align-items:center; justify-content:center;",
             if now.page!=Page::Album {crate::dialogs::Escape{close:move |_|sheet.write().open=false}}
             div {
                 "data-render-sheet": "",
-                style: if now.page==Page::Album {"width:100%;height:100%;overflow:hidden;"}else{"width:min(1240px, calc(100% - 32px)); height:min(810px, calc(100% - 32px)); border:1px solid #2e2e33; border-radius:10px; overflow:hidden; box-shadow:0 18px 60px rgba(0,0,0,0.6);"},
+                style: if now.page==Page::Album {"width:100%;height:100%;overflow:hidden;"}else{"width:min(1240px, calc(100% - 32px)); height:min(810px, calc(100% - 32px)); border:1px solid {window_parts::look::LINE}; border-radius:10px; overflow:hidden; box-shadow:0 14px 44px rgba(0,0,0,0.55);"},
                 if now.page == Page::Album {
                     album::AlbumPage { on,bounce:bounce() }
                 } else {
