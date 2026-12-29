@@ -31,7 +31,7 @@
 use std::f64::consts::PI;
 
 use crate::chorus::dsp::{ModLine, SvfLp, rounded_tri, rounded_tri_slope, soft_sat, tame_swing};
-use crate::chorus::engine::{EffectRanges, EffectType, EngineType, Frame, StereoEngine};
+use crate::chorus::engine::{EffectRanges, EffectType, EngineType, Frame, Moment, StereoEngine};
 
 /// Samples between control updates (targets, filter coefficients). Delay
 /// times are ramped linearly across each block, so nothing steps.
@@ -297,6 +297,156 @@ fn norm_row(row: [f64; 3]) -> [f64; 3] {
     [row[0] * scale, row[1] * scale, row[2] * scale]
 }
 
+/// How often the taps' slow drift comes round with the LFO at `rate_hz`.
+pub(crate) fn drift_hz(rate_hz: f64) -> f64 {
+    0.02f64.mul_add(rate_hz, 0.11)
+}
+
+/// One block's sweep of the taps.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Sweep {
+    pub centre_ms: f64,
+    /// Either way from the centre: seconds, or octaves.
+    pub swing: f64,
+    /// Whether it's the flanger's exponential sweep.
+    pub octaves: bool,
+    /// The LFO's shape ([`rounded_tri`]'s `r`): a sine in vibrato mode.
+    pub shape_r: f64,
+}
+
+/// The sweep `frame` asks of `kind`.
+pub(crate) fn sweep(kind: EngineType, frame: &Frame) -> Sweep {
+    let sp = spec(kind);
+    let depth = frame.depth.clamp(0.0, 1.0);
+    let color = frame.color.clamp(0.0, 1.0);
+    let rate = frame.rate_hz.max(1.0e-3);
+    let vibrato = frame.effect == EffectType::Vibrato;
+    let mode = match frame.effect {
+        EffectType::Chorus => sp.chorus,
+        EffectType::Flanger => sp.flanger,
+        EffectType::Vibrato => sp.vibrato,
+    };
+    let ceiling = frame.effect.ceiling_cents();
+
+    // LFO shape: the engine's own, but a sine in vibrato mode.
+    let shape_r = if vibrato { 0.0 } else { sp.lfo_r };
+    let slope = rounded_tri_slope(shape_r);
+
+    if frame.effect == EffectType::Flanger {
+        // ± octaves around the centre; the pitch is held under the
+        // ceiling by taming the equivalent linear swing.
+        let oct = mode.swing * depth.powf(mode.taper);
+        let lin = mode.centre_ms * 0.001 * (oct.exp2() - (-oct).exp2()) * 0.5;
+        let tamed = if lin > 0.0 {
+            tame_swing(lin, rate, slope, ceiling) / lin
+        } else {
+            1.0
+        };
+        return Sweep {
+            centre_ms: mode.centre_ms,
+            swing: oct * tamed,
+            octaves: true,
+            shape_r,
+        };
+    }
+
+    let mut centre_ms = mode.centre_ms;
+    let swing_s = if let Some((c_chorus, c_vib)) = sp.pitch_mode {
+        // Pitch mode: depth is cents; the swing follows the rate.
+        let cents = if vibrato { c_vib } else { c_chorus } * depth.powf(mode.taper);
+        ((cents / 1200.0).exp2() - 1.0) / (slope * rate)
+    } else {
+        let full_ms = if sp.color == ColorRole::Lag {
+            // Lag 2 → 6 → 16 ms; the swing a fraction of it.
+            centre_ms = log3([2.0, 6.0, 16.0], color);
+            mode.swing * centre_ms
+        } else {
+            mode.swing
+        };
+        // The Dimension never stops: its depth walks mode 1 (±0.3 ms)
+        // to past mode 4.
+        let shaped = if kind == EngineType::Dimension {
+            let floor = 0.3 / full_ms.max(0.3);
+            (1.0 - floor).mul_add(depth, floor)
+        } else {
+            depth.powf(mode.taper)
+        };
+        tame_swing(full_ms * 0.001 * shaped, rate, slope, ceiling)
+    };
+    let swing_s = if sp.pitch_mode.is_some() {
+        swing_s.min(mode.swing * 0.001)
+    } else {
+        swing_s
+    };
+    if sp.color == ColorRole::Predelay {
+        // Pre-delay 1.5 → 7 → 25 ms (a vibrato's 0.5 → 1.5 → 6: it has
+        // no dry to be late against), the sweep riding on top.
+        let pre = if vibrato { [0.5, 1.5, 6.0] } else { [1.5, 7.0, 25.0] };
+        centre_ms = swing_s.mul_add(1000.0, log3(pre, color));
+    } else if vibrato {
+        // Vibrato: as short as the swing allows (less smear).
+        centre_ms = swing_s.mul_add(1000.0, 1.0).max(centre_ms * 0.5);
+    }
+    // Never let a tap swing through its floor.
+    let min_mult = sp.tap_centre[..sp.taps].iter().copied().fold(f64::MAX, f64::min);
+    let centre_ms = centre_ms.max(swing_s.mul_add(1000.0, 0.6) / min_mult);
+    Sweep {
+        centre_ms,
+        swing: swing_s,
+        octaves: false,
+        shape_r,
+    }
+}
+
+/// One of a unit's taps: where it reads and how much each side hears of it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Tap {
+    /// Its place in the LFO's cycle.
+    pub offset: f64,
+    /// Its centre delay, times the sweep's.
+    pub centre: f64,
+    /// The slow drift of that centre, as a share of it…
+    pub drift: f64,
+    /// …and its place in the drift's cycle.
+    pub drift_offset: f64,
+    pub left: f64,
+    pub right: f64,
+}
+
+/// `kind`'s taps as `frame` has them; the ones it hasn't are silent.
+pub(crate) fn taps(kind: EngineType, frame: &Frame) -> [Tap; 3] {
+    let sp = spec(kind);
+    let (left, right) = matrix(&sp, frame);
+    std::array::from_fn(|tap| Tap {
+        offset: sp.tap_phase[tap],
+        centre: sp.tap_centre[tap],
+        drift: sp.drift,
+        drift_offset: tap as f64 / 3.0,
+        left: left[tap],
+        right: right[tap],
+    })
+}
+
+/// How much of each tap the left and the right output get.
+fn matrix(sp: &Spec, frame: &Frame) -> ([f64; 3], [f64; 3]) {
+    // A vibrato is one voice, the same pitch on both sides: two taps in
+    // antiphase (or three at 120°) would sum — on a mono rig, or in the
+    // room — to a chorus.
+    let vibrato = frame.effect == EffectType::Vibrato;
+    let (st_l, st_r, mono) = if vibrato {
+        ([1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 0.0])
+    } else {
+        (sp.st_l, sp.st_r, sp.mono)
+    };
+    let width = if vibrato { 0.0 } else { frame.width.clamp(0.0, 1.0) };
+    let mono = norm_row(mono);
+    let side = |stereo: [f64; 3]| {
+        let stereo = norm_row(stereo);
+        norm_row(std::array::from_fn(|tap| (stereo[tap] - mono[tap]).mul_add(width, mono[tap])))
+    };
+    (side(st_l), side(st_r))
+}
+
 /// One of the classic chorus engines.
 pub struct Classic {
     kind: EngineType,
@@ -383,93 +533,21 @@ impl Classic {
 
     /// Control-rate update: targets for the next `CTL` samples.
     fn control(&mut self, frame: &Frame) {
-        let (centre_ms, swing, flanger) = self.sweep(frame);
-        self.retarget_taps(frame, centre_ms, swing, flanger);
+        let sweep = sweep(self.kind, frame);
+        self.shape_r = sweep.shape_r;
+        self.retarget_taps(frame, &sweep);
         self.voice_filters(frame);
         self.voice_outputs(frame);
-    }
-
-    /// The sweep for this block: centre delay (ms), swing (samples, or
-    /// octaves on a flanger) and whether it is the flanger's exponential
-    /// sweep. Also sets the LFO shape.
-    fn sweep(&mut self, frame: &Frame) -> (f64, f64, bool) {
-        let sp = self.spec;
-        let depth = frame.depth.clamp(0.0, 1.0);
-        let color = frame.color.clamp(0.0, 1.0);
-        let rate = frame.rate_hz.max(1.0e-3);
-        let vibrato = frame.effect == EffectType::Vibrato;
-        let mode = match frame.effect {
-            EffectType::Chorus => sp.chorus,
-            EffectType::Flanger => sp.flanger,
-            EffectType::Vibrato => sp.vibrato,
-        };
-        let ceiling = frame.effect.ceiling_cents();
-
-        // LFO shape: the engine's own, but a sine in vibrato mode.
-        self.shape_r = if vibrato { 0.0 } else { sp.lfo_r };
-        let slope = rounded_tri_slope(self.shape_r);
-
-        if frame.effect == EffectType::Flanger {
-            // ± octaves around the centre; the pitch is held under the
-            // ceiling by taming the equivalent linear swing.
-            let oct = mode.swing * depth.powf(mode.taper);
-            let lin = mode.centre_ms * 0.001 * (oct.exp2() - (-oct).exp2()) * 0.5;
-            let tamed = if lin > 0.0 {
-                tame_swing(lin, rate, slope, ceiling) / lin
-            } else {
-                1.0
-            };
-            return (mode.centre_ms, oct * tamed, true);
-        }
-
-        let mut centre_ms = mode.centre_ms;
-        let swing_s = if let Some((c_chorus, c_vib)) = sp.pitch_mode {
-            // Pitch mode: depth is cents; the swing follows the rate.
-            let cents = if vibrato { c_vib } else { c_chorus } * depth.powf(mode.taper);
-            ((cents / 1200.0).exp2() - 1.0) / (slope * rate)
-        } else {
-            let full_ms = if sp.color == ColorRole::Lag {
-                // Lag 2 → 6 → 16 ms; the swing a fraction of it.
-                centre_ms = log3([2.0, 6.0, 16.0], color);
-                mode.swing * centre_ms
-            } else {
-                mode.swing
-            };
-            // The Dimension never stops: its depth walks mode 1 (±0.3 ms)
-            // to past mode 4.
-            let shaped = if self.kind == EngineType::Dimension {
-                let floor = 0.3 / full_ms.max(0.3);
-                (1.0 - floor).mul_add(depth, floor)
-            } else {
-                depth.powf(mode.taper)
-            };
-            tame_swing(full_ms * 0.001 * shaped, rate, slope, ceiling)
-        };
-        let swing_s = if sp.pitch_mode.is_some() {
-            swing_s.min(mode.swing * 0.001)
-        } else {
-            swing_s
-        };
-        if sp.color == ColorRole::Predelay {
-            // Pre-delay 1.5 → 7 → 25 ms (a vibrato's 0.5 → 1.5 → 6: it has
-            // no dry to be late against), the sweep riding on top.
-            let pre = if vibrato { [0.5, 1.5, 6.0] } else { [1.5, 7.0, 25.0] };
-            centre_ms = swing_s.mul_add(1000.0, log3(pre, color));
-        } else if vibrato {
-            // Vibrato: as short as the swing allows (less smear).
-            centre_ms = swing_s.mul_add(1000.0, 1.0).max(centre_ms * 0.5);
-        }
-        // Never let a tap swing through its floor.
-        let min_mult = sp.tap_centre[..sp.taps].iter().copied().fold(f64::MAX, f64::min);
-        let centre_ms = centre_ms.max(swing_s.mul_add(1000.0, 0.6) / min_mult);
-        (centre_ms, swing_s * self.sr, false)
     }
 
     /// Advance the LFO to the end of this block and aim each tap's delay
     /// there. The delays are ramped to linearly, sample by sample: at LFO
     /// rates the piecewise-linear sweep is indistinguishable from the curve,
     /// and it keeps the transcendental maths off the per-sample path.
-    fn retarget_taps(&mut self, frame: &Frame, centre_ms: f64, swing: f64, flanger: bool) {
+    fn retarget_taps(&mut self, frame: &Frame, sweep: &Sweep) {
+        let (centre_ms, flanger) = (sweep.centre_ms, sweep.octaves);
+        // In samples, or octaves on a flanger.
+        let swing = if flanger { sweep.swing } else { sweep.swing * self.sr };
         let sp = self.spec;
         let sr = self.sr;
         let rate = frame.rate_hz.max(1.0e-3);
@@ -477,7 +555,7 @@ impl Classic {
         self.phase = rate.mul_add(block / sr, self.phase).fract();
         // A slow secondary drift on each tap's centre (Tri-Chorus), at a
         // rate of its own so it adds little pitch however fast the LFO is.
-        let drift_inc = 0.02f64.mul_add(rate, 0.11) / sr * block;
+        let drift_inc = drift_hz(rate) / sr * block;
         self.drift_phase = (self.drift_phase + drift_inc).fract();
 
         let base = self.lfo(self.phase);
@@ -541,15 +619,7 @@ impl Classic {
     fn voice_outputs(&mut self, frame: &Frame) {
         let sp = self.spec;
         let depth = frame.depth.clamp(0.0, 1.0);
-        // A vibrato is one voice, the same pitch on both sides: two taps in
-        // antiphase (or three at 120°) would sum — on a mono rig, or in the
-        // room — to a chorus.
         let vibrato = frame.effect == EffectType::Vibrato;
-        let (st_l, st_r, mono) = if vibrato {
-            ([1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 0.0])
-        } else {
-            (sp.st_l, sp.st_r, sp.mono)
-        };
         let width = if vibrato { 0.0 } else { frame.width.clamp(0.0, 1.0) };
         if self.kind == EngineType::Dimension {
             // Depth walks the four buttons: the inverted cross-feed from
@@ -557,14 +627,7 @@ impl Classic {
             // so it narrows with the width.
             self.cross = 0.18f64.mul_add(depth, 0.12) * width;
         }
-        let mono = norm_row(mono);
-        let (st_l, st_r) = (norm_row(st_l), norm_row(st_r));
-        for tap in 0..3 {
-            self.gl[tap] = (st_l[tap] - mono[tap]).mul_add(width, mono[tap]);
-            self.gr[tap] = (st_r[tap] - mono[tap]).mul_add(width, mono[tap]);
-        }
-        self.gl = norm_row(self.gl);
-        self.gr = norm_row(self.gr);
+        (self.gl, self.gr) = matrix(&sp, frame);
 
         // Feedback: a little in chorus, most of the way in flanger. The
         // loop lifts the lows it reinforces by up to 1/(1−g) and the average
@@ -700,6 +763,13 @@ impl StereoEngine for Classic {
         self.hp_l = (wl - self.hp_l).mul_add(self.hp_k, self.hp_l);
         self.hp_r = (wr - self.hp_r).mul_add(self.hp_k, self.hp_r);
         ((wl - self.hp_l) * self.wet_gain, (wr - self.hp_r) * self.wet_gain)
+    }
+
+    fn moment(&self) -> Moment {
+        Moment {
+            phase: self.phase,
+            slow: if self.spec.drift > 0.0 { self.drift_phase } else { 0.0 },
+        }
     }
 
     fn delay_ms(&self) -> f64 {
