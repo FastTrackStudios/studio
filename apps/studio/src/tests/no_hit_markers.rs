@@ -52,6 +52,7 @@ fn markers_with_no_hit_are_listed_gone_to_put_right_and_dragged_in_the_arrangeme
     kick(&wav);
     let mut room = Room::new(engine.clone(), 0);
     let studio = room.join(1, "Someone");
+    studio.borrow_mut().set_recorder(engine.clone());
     room.pump();
     let mut kit = EditGroup::new(KIT, "Drums", edit_classes_dsp::presets::drums());
     kit.tracks = vec![GroupTrack::new(KICK, [ClassLabel::new("Kick")])];
