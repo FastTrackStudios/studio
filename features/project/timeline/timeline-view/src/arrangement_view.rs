@@ -3333,7 +3333,7 @@ pub fn ArrangementView(
                             track: to,
                             at: (
                                 f64::from(layer.0) + button.x + f64::from(row_w),
-                                f64::from(layer.1) + button.y + button.h - scrolled.get().1 + f64::from(RULER_H + band_count * MARKER_BAND_H),
+                                f64::from(layer.1) + button.y + button.h - scrolled.get().1 + f64::from(ruler_h + band_count * MARKER_BAND_H),
                             ),
                             room: window_room.unwrap_or((f64::from(w), f64::from(h - header_h))),
                             shut: EventHandler::new(move |()| {
