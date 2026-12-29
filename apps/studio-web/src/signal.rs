@@ -136,6 +136,8 @@ struct Started {
     place: String,
     /// The profile it plays, when it isn't the page's (a machine's own, in live mode).
     profile: Option<Profile>,
+    /// The files its blocks name that aren't on the site or in Drive.
+    missing: Vec<String>,
     /// The worklet's node, for a practice rig.
     #[cfg(target_arch = "wasm32")]
     rig: Option<wasm_bindgen::JsValue>,
@@ -524,11 +526,8 @@ fn SignalPage(tab: Tab, profile: Profile, started: Option<Started>, here: RigHer
             Some(now) => now
                 .screen
                 .get_or_init(|| {
-                    Rc::new(Live::held(
-                        now.linked.clone(),
-                        now.place.clone(),
-                        now.profile.clone().unwrap_or_else(|| profile.clone()),
-                    ))
+                    let profile = now.profile.clone().unwrap_or_else(|| profile.clone());
+                    Rc::new(Live::held(now.linked.clone(), now.place.clone(), profile).without(now.missing.clone()))
                 })
                 .clone(),
             None => Rc::new(Live::unplugged(profile.clone())),
@@ -665,7 +664,7 @@ async fn start(profile: &Profile, library: Option<&Library>, engine: Option<crat
         Some(engine) => Some(engine.opened().await?),
         None => None,
     };
-    let (rig, rate) = web::start(profile, library, into.as_ref()).await?;
+    let (rig, web::Made { rate, missing }) = web::start(profile, library, into.as_ref()).await?;
     if let Some(engine) = &engine {
         engine.keep_inputs(signal_track());
     }
@@ -679,6 +678,7 @@ async fn start(profile: &Profile, library: Option<&Library>, engine: Option<crat
         screen: Rc::default(),
         place: "This browser".to_owned(),
         profile: None,
+        missing,
         rig: Some(rig),
         stopped: Rc::default(),
         engine,
@@ -821,6 +821,7 @@ fn carry_remote(link: Rc<Remote>, mut started: Signal<Option<Started>>, mut live
                     screen: Rc::default(),
                     place: link.place.clone(),
                     profile: serde_json::from_value(value).ok(),
+                    missing: Vec::new(),
                     rig: None,
                     stopped: Rc::default(),
                     engine: None,
@@ -852,6 +853,9 @@ fn carry_remote(link: Rc<Remote>, mut started: Signal<Option<Started>>, mut live
 #[cfg(target_arch = "wasm32")]
 mod web {
     //! The page's side of `apps/signal/web-assembly/js/signal_rig.js`.
+
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     use drive_access::{DocPath, DriveAccess as _};
     use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
@@ -931,9 +935,16 @@ mod web {
             .join("/")
     }
 
+    /// What loading a profile found: the context's rate, and the files its
+    /// blocks name that aren't on the site or in Drive.
+    pub struct Made {
+        pub rate: u32,
+        pub missing: Vec<String>,
+    }
+
     /// The worklet's rig made, the instrument in, `profile` loaded with
-    /// its files from the site or Drive; and the context's rate.
-    pub async fn start(profile: &Profile, library: Option<&Library>, engine: Option<&JsValue>) -> Result<(JsValue, u32), String> {
+    /// its files from the site or Drive.
+    pub async fn start(profile: &Profile, library: Option<&Library>, engine: Option<&JsValue>) -> Result<(JsValue, Made), String> {
         let class = rig_class().await?;
         let options = Object::new();
         Reflect::set(&options, &"base".into(), &signal_base().into()).map_err(said)?;
@@ -945,11 +956,11 @@ mod web {
         let rig = ask(&class, "create", &[options.into()])
             .await
             .map_err(|why| format!("No instrument: {why}"))?;
-        let rate = made(&rig, profile, library, engine).await;
-        if rate.is_err() {
+        let made = made(&rig, profile, library, engine).await;
+        if made.is_err() {
             close(&rig);
         }
-        Ok((rig, rate?))
+        Ok((rig, made?))
     }
 
     /// `rig` ended: its input, its module and its context let go of.
@@ -958,7 +969,7 @@ mod web {
         let _ = call(rig, "close", &[]);
     }
 
-    async fn made(rig: &JsValue, profile: &Profile, library: Option<&Library>, engine: Option<&JsValue>) -> Result<u32, String> {
+    async fn made(rig: &JsValue, profile: &Profile, library: Option<&Library>, engine: Option<&JsValue>) -> Result<Made, String> {
         if let Some(engine) = engine {
             call(engine, "mountSignal", &[rig.clone(), super::SIGNAL_INPUT.into()])?;
             if let Some(root) = web_sys::window()
@@ -973,12 +984,14 @@ mod web {
             .await
             .map_err(|why| format!("no instrument input. Plug one in and let this page use the microphone ({why})"))?;
         let library = library.cloned();
+        let missing: Rc<RefCell<Vec<String>>> = Rc::default();
+        let gone = missing.clone();
         let fetch_bytes = Closure::<dyn FnMut(JsValue) -> Promise>::new(move |path: JsValue| {
-            let library = library.clone();
+            let (library, gone) = (library.clone(), gone.clone());
             future_to_promise(async move {
-                let path = path.as_string().unwrap_or_default();
-                // A file that isn't there: the block passes its sound through.
-                Ok(match source_of(&path) {
+                let named = path.as_string().unwrap_or_default();
+                // A file that isn't there: the block passes its sound through, and says so.
+                let bytes = match source_of(&named) {
                     Source::Site(path) => site_bytes(&format!("{}{}", signal_base(), url_path(&path)))
                         .await
                         .unwrap_or(JsValue::NULL),
@@ -989,7 +1002,11 @@ mod web {
                         },
                         _ => JsValue::NULL,
                     },
-                })
+                };
+                if bytes.is_null() {
+                    gone.borrow_mut().push(named);
+                }
+                Ok(bytes)
             })
         });
         let loaded = ask(rig, "load", &[json(profile)?, fetch_bytes.as_ref().clone()]).await;
@@ -1001,7 +1018,10 @@ mod web {
             .map_err(said)?
             .as_f64()
             .unwrap_or(48_000.0);
-        Ok(rate as u32)
+        Ok(Made {
+            rate: rate as u32,
+            missing: missing.take(),
+        })
     }
 
     /// A device as `SignalRig.devices()` lists it.

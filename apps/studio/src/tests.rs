@@ -14,6 +14,10 @@ mod effects_not_running;
 mod gestures;
 #[cfg(feature = "showcase")]
 mod harness;
+#[cfg(feature = "showcase")]
+mod ignition_alone;
+#[cfg(feature = "window")]
+mod kept_view;
 mod keys;
 mod late_parts;
 mod launcher;
@@ -30,6 +34,7 @@ mod mixer_point;
 mod moved_song;
 mod old_live_doc;
 mod old_session_sync;
+mod open_over;
 mod overlap;
 #[cfg(feature = "showcase")]
 mod phone;

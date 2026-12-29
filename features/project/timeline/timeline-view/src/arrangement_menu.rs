@@ -392,6 +392,7 @@ pub fn show(
         div {style:"position:absolute;left:0;top:0;width:100%;height:100%;z-index:200;",
             onmousedown:move |_|open.set(None),
             onkeydown:move |e|{if !matches!(target,Target::Curve(..)){e.stop_propagation();if e.key().to_string()=="Escape"{open.set(None)}}},
+            components::OnTop {on_close:move |()|open.set(None)}
             div {style:"position:absolute;left:{left}px;{edge}:{away}px;width:{width}px;max-height:{height}px;overflow-y:auto;display:flex;flex-direction:column;padding:5px;background:#1d1e22;color:#e5e7eb;border:1px solid #34363c;border-radius:9px;box-shadow:0 10px 28px rgba(0,0,0,0.45);font-size:13px;",
                 onmousedown:move |e|e.stop_propagation(),
                 style { {LIT} }

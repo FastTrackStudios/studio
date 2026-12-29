@@ -787,10 +787,13 @@ pub fn Canvas(
     };
     // Side by side in one element: the window paints them in the same frame,
     // so a scroll moves both.
+    // The pointer goes through both to the surface under them: a press on a
+    // canvas is the canvas's own, and no click is counted there, so the
+    // mixer's double click never came.
     #[cfg(not(target_arch = "wasm32"))]
     rsx! {
         div { style: "{style}",
-            object { "data-strips-canvas": "", data: still, style: LAYER }
+            object { "data-strips-canvas": "", data: still, style: "{LAYER} pointer-events:none;" }
             object { "data-strips-live": "", data: live, style: "{LAYER} pointer-events:none;" }
         }
     }

@@ -111,7 +111,8 @@ fn build(b: &mut Builder<'_>, on: Screen, root: NodeId, sheet: &mut Sheet) {
     levels.threshold(b, root, ("threshold", "Threshold"), g.pane);
     controls(b, &mut deck, root);
     LOOK.header(b, root, on, "De-esser", POWER);
-    LOOK.window(b, root, on, "De-esser");
+    let heading = LOOK.window(b, root, on, "De-esser");
+    LOOK.rest(b, heading, on);
     let bar = LOOK.footer(b, root, on);
     foot(b, &mut deck, bar);
     finish(b, g, root, above);

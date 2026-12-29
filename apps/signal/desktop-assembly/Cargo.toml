@@ -39,6 +39,8 @@ architect = { workspace = true, features = ["tracing"] }
 audio.workspace = true
 audio-device.workspace = true
 sound-card.workspace = true
+# Where a file named by its place in the Signal home is (`card`).
+studio-utils.workspace = true
 time.workspace = true
 tempo-map.workspace = true
 song-base.workspace = true

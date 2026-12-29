@@ -2,7 +2,11 @@
 //! window's own session ([`Screen`]), its engine, its history and its
 //! recorder.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use dioxus::prelude::*;
+use effect_chains::BlockId;
 use launcher_model::RowKind;
 use launcher_model::phone_page::SessionPage;
 use launcher_view::InLauncher;
@@ -142,6 +146,29 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let shaped = use_callback(move |id: media::MediaId| store.as_ref().and_then(|store| media::PeakStore::peaks(&**store, id)));
     let version = screen.peaks;
     let again = use_callback(|()| crate::machines::open_again());
+    // What an effect shows of itself, from this device's engine; what it said
+    // last while the engine changes its mix.
+    let hub = screen.platform.hub.clone();
+    let listens = hub.is_some();
+    let last = use_hook(|| Rc::new(RefCell::new(None)));
+    let of = use_callback(move |id: BlockId| {
+        let feeds = hub.as_ref()?.borrow().engine().effect_feeds(id.0);
+        let mut last = last.borrow_mut();
+        match feeds {
+            Ok(feeds) => *last = feeds.map(|feeds| (id, feeds)),
+            Err(_) if last.as_ref().is_some_and(|(of, _)| *of != id) => *last = None,
+            Err(_) => {}
+        }
+        last.as_ref().map(|(_, feeds)| feeds.clone())
+    });
+    let beat = screen.live_beat;
+    // "Listen" plays a set by its references: its tracks are one press away.
+    let hearing = screen.hearing;
+    let by_reference = use_memo(move || hearing().is_reference());
+    let hear = use_callback({
+        let screen = screen.clone();
+        move |by| screen.choose_link_mode(crate::link_mode::Choice::Reference(by))
+    });
     use_context_provider(|| Touch {
         project: screen.project.into(),
         playhead: playhead.into(),
@@ -157,6 +184,10 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         record: Some(record),
         recording: recording.into(),
         far: far.into(),
+        heard: Some(session_touch::Heard {
+            by_reference: by_reference.into(),
+            hear,
+        }),
         again,
         shapes: looks.then(|| session_touch::Shapes {
             of: shaped,
@@ -170,6 +201,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
             },
             response: eq_view::registered::response,
         },
+        live: listens.then(|| session_touch::Live { of, beat: beat.into() }),
         now_ms,
     });
     rsx! {

@@ -118,6 +118,7 @@ pub fn ModeDropdown(modes: Vec<ModeOption>, active_slug: String, on_mode_change:
         div { style: "position:relative;",
             ToolbarButton { id: "mode", label, on: true, onclick: move |_| open.toggle() }
             if open() {
+                components::OnTop { on_close: move |()| open.set(false) }
                 div { style: "position:fixed; inset:0; z-index:20;", onclick: move |_| open.set(false) }
                 div {
                     style: "position:absolute; top:100%; left:0; margin-top:4px; z-index:30; display:flex; flex-direction:column; gap:2px;",
