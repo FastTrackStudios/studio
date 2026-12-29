@@ -120,7 +120,7 @@
 .st-fader .st-meter i { position: absolute; inset: 0; transform-origin: 0 50%; background: var(--ok); }
 .st-fader .st-meter i.hot { background: var(--err-strong); }
 .st-fader .words { position: absolute; inset: 0 14px; display: flex; align-items: center; gap: 10px; pointer-events: none; z-index: 1; }
-.st-fader .n { flex: 1 1 0; min-width: 0; font-size: 17px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-fader .n { text-shadow: 0 0 5px var(--desk), 0 0 5px var(--desk), 0 0 5px var(--desk); flex: 1 1 0; min-width: 0; font-size: 17px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-fader .db { font-size: 15px; font-weight: 600; color: var(--ink-2); }
 .st-fader.off { opacity: .5; }
 .st .st-into { position: absolute; left: 0; top: 0; bottom: 0; width: 52px; display: flex; align-items: center; justify-content: center; z-index: 1; }
@@ -133,6 +133,8 @@
 
 /* One strip, and one effect: a page over the mixer, a row a control. */
 .st-in { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+/* An effect's page is in its kind's colour. */
+.st-tint { --accent: var(--fx); --accent-soft: color-mix(in srgb, var(--fx) 20%, var(--surface)); --accent-hover: color-mix(in srgb, var(--fx) 72%, #fff); }
 .st-in-head { flex: none; display: flex; align-items: center; gap: 6px; height: 56px; padding: 0 12px 6px 0; }
 .st .st-in-head .st-up { flex: 1 1 0; min-width: 0; text-align: left; }
 .st-in-head .st-up span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -168,15 +170,20 @@
 .st-curve > * { pointer-events: none; }
 .st-curve svg { position: absolute; inset: 0; display: block; }
 .st-curve .grid { stroke: var(--rule); stroke-width: 1; }
-.st-curve .under { fill: var(--accent); fill-opacity: .16; }
-.st-curve .line { fill: none; stroke: var(--accent); stroke-width: 3; }
+.st-curve .under { fill: var(--ink); fill-opacity: .1; }
+.st-curve .line { fill: none; stroke: var(--ink); stroke-width: 3; }
 .st-curve .hz { position: absolute; bottom: 5px; font-size: 12px; color: var(--ink-3); }
-.st-curve > i { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--surface-2); border: 2px solid var(--accent); font: 700 14px/1 var(--font); }
-.st-curve > i.on { background: var(--accent); color: var(--accent-ink); }
+.st-curve > i { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--surface-2); border: 2px solid var(--b); font: 700 14px/1 var(--font); }
+.st-curve > i.on { background: var(--b); color: var(--desk); }
 .st-bands { display: flex; gap: 6px; padding: 8px 12px; overflow-x: auto; scrollbar-width: none; }
 .st .st-bands button { flex: none; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: var(--surface); font-size: 16px; font-weight: 700; }
-.st .st-bands button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-hover); box-shadow: inset 0 0 0 2px var(--accent); }
+.st .st-bands button[aria-pressed=true] { background: color-mix(in srgb, var(--b) 18%, var(--surface)); color: var(--b); box-shadow: inset 0 0 0 2px var(--b); }
 .st .st-bands .away { margin-left: auto; color: var(--ink-2); }
+/* Beside the curve, which stays, the controls go by. */
+.st-beside { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-auto-rows: max-content; align-content: start; }
+.st-beside > * { grid-column: 2; }
+.st-beside > .st-curve { grid-column: 1; grid-row: 1 / span 6; align-self: start; position: sticky; top: 0; }
+.st-beside > .st-bands { padding-top: 0; }
 .st-master { flex: none; padding: 8px 12px 0; }
 .st-master .st-fader { background: var(--surface-2); }
 .st .st-up { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 12px; font-size: 19px; font-weight: 700; color: var(--accent-hover); }
@@ -192,7 +199,7 @@
 .st-lane { position: absolute; left: 0; right: 0; border-bottom: 1px solid var(--rule-soft); }
 .st-lane .nm { position: sticky; left: 0; z-index: 5; display: inline-flex; align-items: center; height: 24px; max-width: 150px; margin: 3px 0 0 4px; padding: 0 8px; border-radius: 7px; background: rgba(5,8,15,.82); font-size: 13px; font-weight: 650; }
 .st-lane .nm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-item { position: absolute; top: 2px; bottom: 2px; border-radius: 5px; background: color-mix(in srgb, var(--c) 42%, var(--surface)); border-left: 2px solid var(--c); }
+.st-item { position: absolute; top: 2px; bottom: 2px; border-radius: 5px; background: color-mix(in srgb, var(--g, var(--c)) 34%, var(--surface)); border-left: 2px solid var(--c); }
 .st-item.muted { opacity: .35; }
 .st-item { overflow: hidden; }
 .st-item svg { position: absolute; top: 0; display: block; pointer-events: none; }
@@ -239,7 +246,7 @@
 .st-master .st-row > :first-child:nth-last-child(3) { grid-column: 1 / 3; }
 /* The host's own under the set's songs: laid in the page, not over it. */
 .st-extra { padding: 12px; }
-.st-extra .ln-mode { position: static; align-items: stretch; }
+.st-extra .ln-mode { position: static; flex-direction: column; align-items: stretch; }
 .st .st-extra .ln-mode-row button { text-align: center; flex: 1; height: 44px; font-size: 14px; }
 .st-play { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .st-play > .st-two { margin-top: 12px; }
