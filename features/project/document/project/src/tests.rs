@@ -3946,6 +3946,45 @@ fn cuts_between_removals_keep_rides_and_refuse_in_order() {
     }
 }
 
+/// A comment is where the music it's about is.
+#[test]
+fn a_comment_follows_the_beat_when_the_song_does_and_the_clock_when_it_doesnt() {
+    use comment::{Comment, CommentAction, Moment, Writer};
+    let said = Comment::new(Writer::person(1, "Ana"), 1, Moment::at(4.0), "Snare gets lost").through(Moment::at(6.0));
+    let commented = |timebase| {
+        ProjectState::default()
+            .apply_all(&[
+                TimebaseAction::SetProjectTimebase { timebase }.into(),
+                CommentAction::AddComment { comment: said.clone() }.into(),
+            ])
+            .unwrap()
+    };
+    let place = |project: &ProjectState| {
+        let comment = &project.comments.all()[0];
+        let until = comment.until.unwrap();
+        [comment.at.seconds, comment.at.beat.unwrap(), until.seconds, until.beat.unwrap()]
+    };
+    let slower = |project: &ProjectState| project.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+    let (on_beats, on_the_clock) = (commented(Timebase::Beats), commented(Timebase::Time));
+    assert_eq!(place(&on_beats), [4.0, 8.0, 6.0, 12.0]);
+    assert_eq!(place(&slower(&on_beats)), [8.0, 8.0, 12.0, 12.0]);
+    assert_eq!(place(&slower(&on_the_clock)), [4.0, 4.0, 6.0, 6.0]);
+    // Read from a document, as the tempo there says; and built again.
+    for project in [on_beats, on_the_clock] {
+        assert_eq!(ProjectState::from(Parts::from(project.clone())), project);
+        assert_eq!(ProjectState::default().apply_all(&project.building_actions()), Ok(project.clone()));
+        assert!(project.apply_all(&project.clearing_actions()).unwrap().comments.is_empty());
+    }
+    // Of a track that isn't there, it's refused.
+    let nobodys = CommentAction::AddComment {
+        comment: said.about(Some(TrackId(9))),
+    };
+    assert_eq!(
+        ProjectState::default().apply(&nobodys.into()),
+        Err(ProjectError::Track(TrackError::NoSuchTrack { id: TrackId(9) }))
+    );
+}
+
 #[test]
 fn a_snapshot_reserves_the_numbers_of_tracks_and_sends_removed_since() {
     let song = full();

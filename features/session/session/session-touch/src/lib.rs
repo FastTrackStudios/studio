@@ -24,6 +24,7 @@ pub mod mix;
 pub mod places;
 pub mod play;
 pub mod record;
+pub mod review;
 mod sheet;
 mod slide;
 pub mod strip;

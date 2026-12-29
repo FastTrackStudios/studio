@@ -343,6 +343,20 @@ fn a_snapshot_deleted_or_replaced_says_only_that() {
 }
 
 #[test]
+fn a_comment_on_the_mix_is_named_and_an_agents_beside_it_isnt() {
+    use comment::{Comment, CommentAction, Moment, Writer};
+    let ada = Writer::person(7, "Ada");
+    let added = Comment::new(ada.clone(), 5, Moment::at(1.0), "too loud");
+    let (id, reply) = (added.id.clone(), added.reply(Writer::agent("Mixer"), 6, "turned down"));
+    let add = ProjectAction::Comments(CommentAction::AddComment { comment: added });
+    assert_eq!(words(&song(), std::slice::from_ref(&add)), "Comment added");
+    let said_so = song().apply(&add).expect("a comment");
+    let done = CommentAction::SetCommentDone { id, done: true, by: ada };
+    let answer = CommentAction::AddComment { comment: reply };
+    assert_eq!(words(&said_so, &[answer.into(), done.into()]), "Comment done");
+}
+
+#[test]
 fn going_back_to_a_mix_says_its_name_and_what_it_left() {
     use mix_snapshot::{Category, SnapshotAction, SnapshotId};
     let id = SnapshotId(1);

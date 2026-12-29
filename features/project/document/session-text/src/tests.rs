@@ -364,6 +364,15 @@ fn extra_actions() -> Vec<ProjectAction> {
             sharps: false,
         },
     };
+    // Two lines, a range, on the kick; and an agent's answer.
+    let said = comment::Comment::new(
+        comment::Writer::person(u64::MAX, "Ana"),
+        1_767_000_000_000,
+        comment::Moment::at(6.1),
+        "Kick is too clicky\nthrough this part",
+    )
+    .through(comment::Moment::at(9.3))
+    .about(Some(TrackId(2)));
     let ride = Stages {
         ride: vec![
             StagePoint {
@@ -401,6 +410,11 @@ fn extra_actions() -> Vec<ProjectAction> {
                 at: 3.5,
                 name: "flam".into(),
             },
+        }
+        .into(),
+        comment::CommentAction::AddComment { comment: said.clone() }.into(),
+        comment::CommentAction::AddComment {
+            comment: said.reply(comment::Writer::agent("Claude"), 1_767_000_060_000, "Up 1.5 dB in the \"Chorus\""),
         }
         .into(),
         P::AddPointOfInterest {
@@ -504,7 +518,7 @@ type ExtraSeed = (u8, u8, u8, u8, f64, String);
 fn extra_seeds() -> impl Strategy<Value = Vec<ExtraSeed>> {
     proptest::collection::vec(
         (
-            0u8..32,
+            0u8..37,
             0u8..8,
             0u8..8,
             0u8..8,
@@ -698,6 +712,35 @@ fn extra_action(project: &ProjectState, (op, a, b, c, x, text): ExtraSeed) -> Op
             id: AutomationItemId(u64::from(c % 3) + 1),
         }
         .into(),
+        32..=36 => {
+            use comment::{Comment, CommentAction, Moment, Writer};
+            let by = [Writer::person(7, "Ana"), Writer::agent("Claude")][usize::from(a % 2)].clone();
+            let said = project.comments.all();
+            let one = said.get(usize::from(b) % said.len().max(1));
+            let words = format!("{text} {c}");
+            match (op, one) {
+                (32, _) | (_, None) => {
+                    let comment = Comment::new(by, u64::from(b), Moment::at(at), &words).about(track.filter(|_| c % 2 == 0));
+                    let comment = if c % 3 == 0 { comment.through(Moment::at(x)) } else { comment };
+                    CommentAction::AddComment { comment }
+                }
+                (33, Some(one)) => CommentAction::AddComment {
+                    comment: one.reply(by, u64::from(c), &words),
+                },
+                (34, Some(one)) => CommentAction::EditComment {
+                    id: one.id.clone(),
+                    text: words,
+                    by,
+                },
+                (35, Some(one)) => CommentAction::RemoveComment { id: one.id.clone(), by },
+                (_, Some(one)) => CommentAction::SetCommentDone {
+                    id: one.id.clone(),
+                    done: c % 2 == 0,
+                    by,
+                },
+            }
+            .into()
+        }
         23 => render_ahead::LiveTrackAction::SetTrackRenderLive {
             track: track?,
             live: b % 2 == 0,
@@ -1621,6 +1664,7 @@ fn the_view_isnt_written() {
             "track-regions",
             "track-markers",
             "points-of-interest",
+            "comments",
             "mix-variants",
             "comp-holds",
             "key-changes",

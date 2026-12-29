@@ -2455,6 +2455,9 @@ impl Plan {
     fn extras(&mut self, to: &ProjectState) {
         self.track_marks(to);
         self.points(to);
+        for action in self.state.comments.actions_to(&to.comments) {
+            self.push(action);
+        }
         self.comp_holds(to);
         self.key(to);
         let (from, want) = (self.state.chart.clone(), &to.chart);

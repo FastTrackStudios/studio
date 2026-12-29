@@ -6,8 +6,10 @@ use std::sync::LazyLock;
 
 use dioxus::prelude::*;
 use headless_window::Headless;
+use media::{Decoded, MediaId, MediaPeaks};
 use mixer::{Levels, StripId};
 use project::{ProjectAction, ProjectState};
+use std::sync::Arc;
 use timeline_view_model::Edit;
 use transport::TransportAction;
 
@@ -132,7 +134,23 @@ fn Held(
     #[props(default = EFFECTS)] effects: &'static [&'static str],
     #[props(default)] recording: bool,
 ) -> Element {
-    let mut project = use_signal(|| with(effects));
+    let known = use_signal(|| 0_u64);
+    let of = use_callback(|id: MediaId| Some(recorded(&id)));
+    let shapes = Some(review_view::Shapes { of, version: known.into() });
+    let me = use_signal(|| comment::Writer::person(1, "Ada"));
+    let mut project = use_signal(|| {
+        let mut project = with(effects);
+        if page == Page::Review {
+            use comment::{Comment, Comments, Moment, Writer};
+            let one = Comment::new(me(), 1, Moment::at(4.0), "Snare gets lost when the guitars come in");
+            let reply = one.reply(Writer::agent("Studio"), 2, "Snare up 1.5 dB. Listen again?");
+            let two = Comment::new(Writer::person(2, "Cleo"), 3, Moment::at(9.0), "Kick is too clicky here").through(Moment::at(13.0));
+            let mut three = Comment::new(me(), 4, Moment::at(17.0), "Keep this fill");
+            three.done = true;
+            project.comments = Comments::from_parts([one, reply, two, three]);
+        }
+        project
+    });
     let mut playhead = use_signal(|| 5.0_f64);
     let playing = use_signal(|| true);
     let off = use_signal(|| false);
@@ -253,6 +271,7 @@ fn Held(
                         key: "{n}",
                         page, width, wide,
                         slots: crate::Slots {
+                            review: (page == Page::Review).then(|| rsx! { crate::review::ReviewHere { width, me, shapes } }),
                             // Exercise the frame with a host slot that can open FX.
                             // The timeline's own rows and fingers run in view-test.
                             tracks: Some(rsx! { crate::upright::MixPage {} }),
@@ -1059,14 +1078,14 @@ fn a_strips_effects_open_as_macros_and_a_finger_turns_one() {
     assert!(window.find("[data-macro-page=bass]").is_some(), "a bass's");
     assert!(asked_of_effects().is_empty(), "looking writes nothing");
     keep(&mut window, "macros-402.png");
-    let (_, _, wide, high) = window.find("[data-macro=Body]").expect("the bass's body");
+    let (_, _, wide, high) = window.find("[data-macro=Weight]").expect("the bass weight");
     assert!(wide > 60.0 && high >= 44.0, "{wide} x {high}");
-    slide(&mut window, "[data-macro=Body]", 40.0, 300.0);
-    let knob = macro_of_the_bass("Body").expect("it is the bass's now");
+    slide(&mut window, "[data-macro=Weight]", 40.0, 300.0);
+    let knob = macro_of_the_bass("Weight").expect("it is the bass's now");
     assert!(knob.value.get() > knob.rest().get(), "more of it: {:?}", knob.value);
     let puts = asked_of_effects().iter().filter(|asked| asked.starts_with("PutMacro")).count();
     assert_eq!(puts, 1, "once, with the first turn");
-    assert!(window.find("[data-macro-picture=Body]").is_some(), "and its picture is shown");
+    assert!(window.find("[data-macro-picture=Weight]").is_some(), "and its picture is shown");
     keep(&mut window, "macros-turned-402.png");
 }
 
@@ -1075,9 +1094,9 @@ fn a_tap_on_a_macro_shows_it_close_up_and_back_goes_out_again() {
     let mut window = opened(Page::Tracks, false);
     tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
     // (Over the picture: a press there needs no waiting for a second.)
-    slide(&mut window, "[data-macro=Body]", 40.0, 300.0);
-    tap(&mut window, "[data-macro-picture=Body]", 500.0);
-    assert!(window.find("[data-macro-close=Body]").is_some());
+    slide(&mut window, "[data-macro=Weight]", 40.0, 300.0);
+    tap(&mut window, "[data-macro-picture=Weight]", 500.0);
+    assert!(window.find("[data-macro-close=Weight]").is_some());
     keep(&mut window, "macro-close-402.png");
     assert!(window.find("[data-macro-effect]").is_some(), "from there to the whole effect");
     tap(&mut window, "[data-touch=leave]", 700.0);
@@ -1120,6 +1139,43 @@ fn kick_macros_open_from_inside_the_drums() {
     tap(&mut window, "[data-macro-picture=Mud]", 700.0);
     assert!(window.find("[data-macro-close=Mud]").is_some());
     keep(&mut window, "kick-eq-402.png");
+}
+
+#[test]
+fn review_shares_the_section_bar_and_transport() {
+    let mut window = opened(Page::Review, false);
+    for selector in [
+        "[data-review-write]",
+        "[data-review-reply]",
+        "[data-review-pin]",
+        "[data-touch-progress-section]",
+        "[data-touch-through]",
+        "[data-touch=play]",
+    ] {
+        assert!(window.find(selector).is_some(), "missing {selector}");
+    }
+    tap(&mut window, "[data-review-go]", 100.0);
+    assert!(NOW.with_borrow(|now| {
+        now.1
+            .iter()
+            .any(|edit| matches!(edit, Edit::Transport(TransportAction::Seek { seconds }) if *seconds == 4.0))
+    }));
+}
+
+#[test]
+fn review_leaves_a_recording_take_in_place() {
+    let mut window = drawn(HeldProps {
+        recording: true,
+        ..held(Page::Review, PHONE)
+    });
+    NOW.with_borrow_mut(|now| now.1.clear());
+    tap(&mut window, "[data-review-go]", 100.0);
+    tap(&mut window, "[data-mix-wave]", 200.0);
+    assert!(NOW.with_borrow(|now| {
+        !now.1
+            .iter()
+            .any(|edit| matches!(edit, Edit::Transport(TransportAction::Seek { .. })))
+    }));
 }
 
 #[test]
@@ -1208,4 +1264,17 @@ fn a_browser_that_waits_for_a_press_says_so_in_words() {
         window.find("[data-touch=line]").expect("the sign").2
     };
     assert!(sign(true, PHONE) > sign(false, PHONE) + 50.0, "its words beside it");
+}
+
+/// A made-up recording: beats that die away, slower the longer its name.
+fn recorded(media: &MediaId) -> Arc<MediaPeaks> {
+    const HZ: u32 = 4_000;
+    let beats = 0.5 / (1.0 + (media.0.len() % 3) as f32);
+    let heard = (0..HZ * 60)
+        .map(|n| {
+            let at = n as f32 / HZ as f32 * beats;
+            (1.0 - at.fract()).powi(3) * if n % 2 == 0 { 0.8 } else { -0.8 }
+        })
+        .collect();
+    Arc::new(MediaPeaks::of(&Decoded::new(HZ, HZ, vec![heard])))
 }

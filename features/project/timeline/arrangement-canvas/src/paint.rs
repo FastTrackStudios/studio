@@ -1645,6 +1645,21 @@ impl Painter {
                 );
                 painted.placed += 1;
             }
+            // The comments on the mix, over all of it.
+            let (half, up) = crate::ruler::PIN;
+            let middle = lanes.ruler - up;
+            for pin in &lanes.ruler_marks.pins {
+                let (from, to) = (camera.x_of(pin.at), camera.x_of(pin.until.unwrap_or(pin.at)));
+                if to < -half || from > camera.width + half {
+                    continue;
+                }
+                let line = Rect::new(from.max(0.0), middle - 1.0, to.min(camera.width), middle + 1.0);
+                scene.fill(peniko::Fill::NonZero, device, pin.ink.multiply_alpha(0.6), None, &line);
+                let disc = |half| kurbo::Circle::new((from, middle), half);
+                scene.fill(peniko::Fill::NonZero, device, peniko::Color::BLACK, None, &disc(half + 1.0));
+                scene.fill(peniko::Fill::NonZero, device, pin.ink, None, &disc(half));
+                painted.placed += 1;
+            }
             scene.pop_layer();
         }
 

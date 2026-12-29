@@ -73,6 +73,11 @@ impl ProjectState {
         let tracks = &self.tracks;
         self.comp_holds.retain(|track, _| tracks.get(*track).is_some());
         self.live_tracks = self.live_tracks.retain(|track| tracks.get(track).is_some());
+        // What was said stays; what it was about is gone.
+        let gone: Vec<TrackId> = self.comments.tracks().filter(|track| tracks.get(*track).is_none()).collect();
+        for track in gone {
+            self.comments = core::mem::take(&mut self.comments).without_track(track);
+        }
         let mut unlevel: Vec<LevelerAction> = Vec::new();
         for (track, leveler) in self.levelers.tracks() {
             if tracks.get(track).is_none() {
@@ -520,6 +525,7 @@ impl ProjectState {
                 if follows {
                     next.keep_on_beats(&self.tempo);
                 }
+                next.pin_comments(follows);
             }
             ProjectAction::Timebase(action) => next.timebases = self.timebases.apply(&self.tracks, action)?,
             ProjectAction::Marker(action) => next.marks = self.marks.apply(action)?,
@@ -698,6 +704,15 @@ impl ProjectState {
             ProjectAction::Safety(action) => next.safety = self.safety.apply(action)?,
             ProjectAction::Declared(action) => next.declared = self.declared.apply(action)?,
             ProjectAction::SeekPreroll(action) => next.seek_preroll = self.seek_preroll.apply(action)?,
+            ProjectAction::Comments(action) => {
+                if let CommentAction::AddComment { comment } = action
+                    && let Some(track) = comment.track
+                {
+                    self.track_is_there(track)?;
+                }
+                next.comments = self.comments.apply(action)?;
+                next.pin_comments(true);
+            }
             ProjectAction::Palette(action) => next.show.palettes = self.show.palettes.apply(action)?,
             ProjectAction::Desk(action) => next.show.desk = self.show.desk.apply(action)?,
             ProjectAction::Levelers(action) => {
@@ -763,6 +778,7 @@ impl ProjectState {
             | ProjectAction::Safety(_)
             | ProjectAction::Declared(_)
             | ProjectAction::SeekPreroll(_)
+            | ProjectAction::Comments(_)
             | ProjectAction::Palette(_)
             | ProjectAction::Desk(_)
             | ProjectAction::Levelers(_)

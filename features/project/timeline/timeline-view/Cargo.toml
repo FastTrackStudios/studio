@@ -43,6 +43,8 @@ mixer-view-model.workspace = true
 # The mixer's state on screen: the track store, where a row's edits go, meter levels, folds.
 mixer-store.workspace = true
 project.workspace = true
+# The comments on its mix, pinned on the ruler.
+comment.workspace = true
 mixer.workspace = true
 timeline.workspace = true
 # The meters' scale (a row's meter slot).

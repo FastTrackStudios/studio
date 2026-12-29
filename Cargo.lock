@@ -268,6 +268,7 @@ dependencies = [
  "changes",
  "chart",
  "chart-document",
+ "comment",
  "comping",
  "control-surface",
  "dmx-out",
@@ -5362,6 +5363,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "comment"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 26.12.3",
+ "track",
+]
+
+[[package]]
 name = "comp"
 version = "26.12.3"
 dependencies = [
@@ -8504,6 +8518,7 @@ name = "elsewhere-view"
 version = "26.12.3"
 dependencies = [
  "carrier",
+ "comment",
  "dioxus",
  "home-machine",
  "launcher-model",
@@ -14357,6 +14372,7 @@ version = "26.12.3"
 dependencies = [
  "automation",
  "chart-document",
+ "comment",
  "comping",
  "curve",
  "editing",
@@ -15377,6 +15393,23 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mix-review"
+version = "26.12.3"
+dependencies = [
+ "comment",
+ "item",
+ "jiff 0.2.46",
+ "marker",
+ "mixer",
+ "project",
+ "serde",
+ "serde_json",
+ "song-place",
+ "tempo-map",
+ "track",
 ]
 
 [[package]]
@@ -19297,6 +19330,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "automation",
+ "comment",
  "comping",
  "curve",
  "editing",
@@ -19337,6 +19371,7 @@ name = "project-conformance"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "comment",
  "comping",
  "curve",
  "editing",
@@ -20525,6 +20560,22 @@ dependencies = [
  "theme",
  "vello",
  "web-time",
+]
+
+[[package]]
+name = "review-view"
+version = "26.12.3"
+dependencies = [
+ "comment",
+ "dioxus",
+ "headless-window",
+ "media",
+ "mix-wave",
+ "progress-view-model",
+ "project",
+ "theme",
+ "track",
+ "view-fixtures",
 ]
 
 [[package]]
@@ -21761,6 +21812,7 @@ version = "26.12.3"
 dependencies = [
  "audio-item",
  "automation-conformance",
+ "comment",
  "comping",
  "effect-chains",
  "history",
@@ -21786,6 +21838,7 @@ dependencies = [
  "tempfile",
  "tempo-map",
  "thiserror 2.0.21",
+ "timebase",
  "tracing",
  "track",
  "track-conformance",
@@ -21837,6 +21890,7 @@ version = "26.12.3"
 dependencies = [
  "automation",
  "chart-document",
+ "comment",
  "comping",
  "curve",
  "editing",
@@ -21881,6 +21935,7 @@ name = "session-touch"
 version = "26.12.3"
 dependencies = [
  "audio-item",
+ "comment",
  "comp",
  "comping",
  "delay",
@@ -21903,6 +21958,7 @@ dependencies = [
  "progress-view-model",
  "project",
  "reverb",
+ "review-view",
  "routing",
  "signal",
  "song-key",
@@ -21913,6 +21969,7 @@ dependencies = [
  "track",
  "transport",
  "view-fixtures",
+ "web-time",
 ]
 
 [[package]]
@@ -23972,6 +24029,7 @@ name = "step-words"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "comment",
  "comping",
  "effect-chains",
  "eq-regions",
@@ -24241,6 +24299,7 @@ dependencies = [
  "chart-apply",
  "chart-editing",
  "clean-up-view",
+ "comment",
  "comping",
  "components",
  "crash-report",
@@ -24370,6 +24429,7 @@ dependencies = [
  "render",
  "render-ahead",
  "render-view",
+ "review-view",
  "rmcp",
  "routing-matrix",
  "roxmltree 0.20.0",
@@ -24656,6 +24716,7 @@ dependencies = [
  "chart-reader",
  "clap-host",
  "click-instrument",
+ "comment",
  "comp",
  "comp-engine",
  "comping",
@@ -24753,6 +24814,7 @@ dependencies = [
  "midi-selection",
  "midi-sync",
  "midir",
+ "mix-review",
  "mix-snapshot",
  "mixer",
  "modulation",
@@ -24845,6 +24907,7 @@ dependencies = [
  "song",
  "song-chart",
  "song-key",
+ "song-place",
  "song-template",
  "sound-card",
  "sound-layers",
@@ -24974,6 +25037,7 @@ dependencies = [
 name = "studio-web"
 version = "26.12.3"
 dependencies = [
+ "account",
  "app-frame",
  "audio-item",
  "carrier",
@@ -24981,6 +25045,7 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
+ "comment",
  "device-link",
  "dioxus",
  "drive-access",
@@ -26440,6 +26505,7 @@ dependencies = [
  "automation",
  "chart-editing",
  "chart-reader",
+ "comment",
  "comping",
  "components",
  "curve",
@@ -26494,6 +26560,7 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
+ "comment",
  "comping",
  "curve",
  "edit-classes-dsp",

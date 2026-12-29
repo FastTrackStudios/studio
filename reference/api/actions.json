@@ -591,6 +591,7 @@
   "toggle_piano_roll": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "toggle_recording": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_repeat": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "toggle_review": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.26"},
   "toggle_routing_matrix": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_snap": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_stage_3d": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -619,6 +620,21 @@
  "definitions": {
   "NewTracks": {"enum":["drum_kit","electronic_drums","percussion","bass_guitar","synth_bass","electric_guitar","acoustic_guitar","keys","synth","lead_vocals","background_vocals","orchestral_woodwinds","orchestral_brass","orchestral_strings","orchestral_percussion","sfx"],"type":"string"},
   "Step": {"oneOf":[{"enum":["milliseconds","samples"],"type":"string"},{"const":"grid","type":"string"}]}
+ }
+},
+"comments": {
+ "actions": {
+  "add_comment": {"effect":"changes","input":{"properties":{"comment":{"$ref":"#/$defs/Comment"}},"required":["comment"],"type":"object"},"needs":"edit","since":"1.26"},
+  "edit_comment": {"effect":"changes","input":{"properties":{"by":{"$ref":"#/$defs/Writer"},"id":{"$ref":"#/$defs/CommentId"},"text":{"type":"string"}},"required":["id","text","by"],"type":"object"},"needs":"edit","since":"1.26"},
+  "remove_comment": {"effect":"destroys","input":{"properties":{"by":{"$ref":"#/$defs/Writer"},"id":{"$ref":"#/$defs/CommentId"}},"required":["id","by"],"type":"object"},"needs":"edit","since":"1.26"},
+  "set_comment_done": {"effect":"changes","input":{"properties":{"by":{"$ref":"#/$defs/Writer"},"done":{"type":"boolean"},"id":{"$ref":"#/$defs/CommentId"}},"required":["id","done","by"],"type":"object"},"needs":"edit","since":"1.26"}
+ },
+ "definitions": {
+  "Comment": {"properties":{"at":{"$ref":"#/$defs/Moment"},"by":{"$ref":"#/$defs/Writer"},"done":{"type":"boolean"},"id":{"$ref":"#/$defs/CommentId"},"text":{"type":"string"},"to":{"anyOf":[{"$ref":"#/$defs/CommentId"},{"type":"null"}]},"track":{"anyOf":[{"$ref":"#/$defs/TrackId"},{"type":"null"}]},"until":{"anyOf":[{"$ref":"#/$defs/Moment"},{"type":"null"}]},"written":{"format":"uint64","minimum":0,"type":"integer"}},"required":["id","at","text","by","written"],"type":"object"},
+  "CommentId": {"type":"string"},
+  "Moment": {"properties":{"beat":{"format":"double","type":["number","null"]},"seconds":{"format":"double","type":"number"}},"required":["seconds"],"type":"object"},
+  "TrackId": {"format":"uint64","minimum":0,"type":"integer"},
+  "Writer": {"properties":{"agent":{"type":"boolean"},"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"],"type":"object"}
  }
 },
 "comp_analysis": {
@@ -2210,6 +2226,29 @@
 "render_ahead": {
  "actions": {
   "set_render_ahead": {"effect":"changes","input":{"properties":{"block_frames":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"depth_ms":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"on":{"default":null,"type":["boolean","null"]}},"required":[],"type":"object"},"since":"1.0"}
+ },
+ "definitions": {}
+},
+"review": {
+ "actions": {
+  "comment": {"effect":"changes","input":{"properties":{"at":{"$ref":"#/$defs/Place"},"name":{"type":["string","null"]},"text":{"type":"string"},"track":{"anyOf":[{"$ref":"#/$defs/WhichTrack"},{"type":"null"}]},"until":{"anyOf":[{"$ref":"#/$defs/Place"},{"type":"null"}]}},"required":["text","at"],"type":"object"},"needs":"edit","since":"1.26"},
+  "mark_done": {"effect":"changes","input":{"properties":{"done":{"default":true,"type":"boolean"},"id":{"$ref":"#/$defs/CommentId"},"name":{"type":["string","null"]}},"required":["id"],"type":"object"},"needs":"edit","since":"1.26"},
+  "reply": {"effect":"changes","input":{"properties":{"done":{"type":["boolean","null"]},"name":{"type":["string","null"]},"text":{"type":"string"},"to":{"$ref":"#/$defs/CommentId"}},"required":["to","text"],"type":"object"},"needs":"edit","since":"1.26"},
+  "rewrite": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/CommentId"},"name":{"type":["string","null"]},"text":{"type":"string"}},"required":["id","text"],"type":"object"},"needs":"edit","since":"1.26"},
+  "take_away": {"effect":"destroys","input":{"properties":{"id":{"$ref":"#/$defs/CommentId"},"name":{"type":["string","null"]}},"required":["id"],"type":"object"},"needs":"edit","since":"1.26"}
+ },
+ "definitions": {
+  "CommentId": {"type":"string"},
+  "InMusic": {"additionalProperties":false,"properties":{"bar":{"format":"int32","type":["integer","null"]},"beat":{"format":"double","type":["number","null"]},"nth":{"format":"uint32","minimum":0,"type":["integer","null"]},"section":{"type":["string","null"]}},"type":"object"},
+  "Place": {"anyOf":[{"format":"double","type":"number"},{"type":"string"},{"$ref":"#/$defs/InMusic"}]},
+  "TrackId": {"format":"uint64","minimum":0,"type":"integer"},
+  "WhichTrack": {"anyOf":[{"$ref":"#/$defs/TrackId"},{"type":"string"}]}
+ }
+},
+"review_read": {
+ "actions": {
+  "list_comments": {"effect":"reads","input":{"properties":{"brief":{"default":false,"type":"boolean"},"done":{"default":false,"type":"boolean"}},"required":[],"type":"object"},"since":"1.26"},
+  "wait_for_comments": {"effect":"reads","input":{"properties":{"name":{"type":["string","null"]},"next":{"type":["string","null"]},"within":{"format":"uint32","minimum":0,"type":["integer","null"]}},"required":[],"type":"object"},"since":"1.26"}
  },
  "definitions": {}
 },
