@@ -23378,6 +23378,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "sound-layers-engine"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio",
+ "deterministic",
+ "dsp-core",
+ "hound",
+ "midi",
+ "processor",
+ "processor-conformance",
+ "sample-stream",
+ "sampler-bank",
+ "sampler-dsp",
+ "serde_json",
+ "sound-layers",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time 26.12.3",
+]
+
+[[package]]
 name = "sound-link"
 version = "26.12.3"
 dependencies = [

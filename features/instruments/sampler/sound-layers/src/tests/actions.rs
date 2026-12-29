@@ -47,7 +47,7 @@ fn each_part_setting_is_what_it_was_set_to_and_nothing_else_changes() {
         on: true,
         output: 2,
     };
-    let wanted: Vec<(PartChange, fn(&mut Part))> = vec![
+    let wanted: [(PartChange, fn(&mut Part)); 7] = [
         (PartChange::Name("Piccolo".into()), |part| part.name = "Piccolo".into()),
         (PartChange::LevelDb(-6.0), |part| part.level_db = -6.0),
         (PartChange::Pan(0.25), |part| part.pan = 0.25),
