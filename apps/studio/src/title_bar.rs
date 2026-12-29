@@ -270,11 +270,7 @@ pub fn TitleLeft(screen: ScreenHandle) -> Element {
         EventHandler::new(move |()| toggling.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into()))
     };
     let ink = |on: bool| if on { "#ffffff" } else { INK };
-    let (mixer, editor, browser) = (
-        shows("mixer"),
-        shows("midi editor"),
-        shows(key_bindings::command::BROWSER),
-    );
+    let (mixer, editor, browser) = (shows("mixer"), shows("midi editor"), shows(key_bindings::command::BROWSER));
     let inspector = shows(key_bindings::command::INSPECTOR);
     let mixer_glyph = rsx! { path { d: "M4 2.5v11M8 2.5v11M12 2.5v11M2.5 9h3M6.5 5h3M10.5 10.5h3", fill: "none", stroke: ink(mixer), stroke_width: "1.4", stroke_linecap: "round" } };
     let browser_glyph = rsx! { rect { x: "2", y: "3", width: "12", height: "10", rx: "1.5", fill: "none", stroke: ink(browser), stroke_width: "1.4" } path { d: "M6 3v10", stroke: ink(browser), stroke_width: "1.4" } };
