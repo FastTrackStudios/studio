@@ -2,7 +2,7 @@
 // Edit freely; regenerating rewrites it.
 format 1
 id fts.pitch-correction.pro
-name "Pitch Correction"
+name "Tuning"
 version 1.0.0
 author FastTrackStudios
 license CC-BY-4.0

@@ -58,7 +58,7 @@ const LOWEST_NOTE: f64 = 27.5;
 pub fn enhancer() -> Pro {
     let on = |screen: Screen| {
         let mut sheet = Sheet::new(NS, bass_enhancer::parameters());
-        let mut scene = plugin_faces::face::canvas("Bass Enhancer", |b, root| build(b, Room::new(screen), root, &mut sheet));
+        let mut scene = plugin_faces::face::canvas("Bass enhancer", |b, root| build(b, Room::new(screen), root, &mut sheet));
         eclipse::carry_font(&mut scene);
         (plugin_faces::face::stable_ids(scene, "fts.bass-enhancer.pro"), sheet)
     };

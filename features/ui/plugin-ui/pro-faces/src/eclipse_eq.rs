@@ -1,6 +1,7 @@
 //! The EQ in Eclipse: the whole window is the graph, a light under every
 //! band, and the picked band's controls in a panel that floats over it.
 
+use effect_face::named;
 use frame::document::proto::{NodeId, Paint, Size, TextAlign};
 use frame::feed::proto::ValueFormat;
 use frame::surface::kit::draw;
@@ -16,6 +17,8 @@ use crate::eclipse_menu::{self as menus, Above, Face, Icon, Row};
 use crate::kit::Sheet;
 use crate::kit::{contract, table};
 use crate::{Drawn, Pro};
+
+mod regions;
 
 /// Neutral: only the bands are coloured.
 pub(crate) const LOOK: Theme = Theme::NEUTRAL;
@@ -166,6 +169,7 @@ fn build(b: &mut Builder<'_>, g: Graph, root: NodeId, sheet: &mut Sheet) {
     // last: only what is between them is drawn again with the music.
     LOOK.well(b, root, (g.w, g.head, g.bottom));
     grid(b, g, root);
+    regions::ranges(b, g, root);
     spectrum(b, g, root);
     grid_end(b, g, root);
     let mut window = draw::frame("graph", 0.0, g.head, g.w, g.bottom - g.head);
@@ -180,6 +184,7 @@ fn build(b: &mut Builder<'_>, g: Graph, root: NodeId, sheet: &mut Sheet) {
     ruler(b, g, root);
     let handle = handles(b, g, plot, each);
     let band = each;
+    regions::names(b, g, root);
     scales(b, g, root);
     LOOK.header(b, root, g.on, "EQ", POWER);
     LOOK.window(b, root, g.on, "EQ");
@@ -665,6 +670,7 @@ fn handles(b: &mut Builder<'_>, g: Graph, plot: NodeId, each: NodeId) -> NodeId 
     );
     let drawn = LOOK.handle(b, handle, g.on, side, "{n}", eclipse::WHITE);
     eclipse::asleep(b, &drawn, &band_address("on"));
+    called(b, g, handle, side);
     let octave = 2.0_f64.ln() / (40.0_f64 / 0.025).ln();
     let notch = 1.15_f64.ln() / (40.0_f64 / 0.025).ln();
     let wheel = |chord, target: &str, step| WheelRule {
@@ -765,6 +771,19 @@ fn handles(b: &mut Builder<'_>, g: Graph, plot: NodeId, each: NodeId) -> NodeId 
     handle
 }
 
+/// What a band is called, over its handle: as the region it is in, or by
+/// hand.
+fn called(b: &mut Builder<'_>, g: Graph, handle: NodeId, side: f64) {
+    const WIDE: f64 = 140.0;
+    let k = g.on.pick(1.0, 1.2);
+    let (x, y) = ((side - WIDE) / 2.0, side / 2.0 - 32.0 * k);
+    let holder = b.add(handle, draw::frame("called", x, y, WIDE, 16.0 * k));
+    let words = eclipse::set(11.5 * k, 550.0, eclipse::TEXT, TextAlign::Center);
+    let value = eclipse::text(b, holder, "value", "", (WIDE / 2.0, 8.0 * k), WIDE, words);
+    let says = Control::new(ControlKind::Readout).bound(Binding::param(named::band("{n}")));
+    b.controls.insert(holder, says.slot(SlotRole::Value, value.0));
+}
+
 /// Between a band's gain and where the music may take it, a dotted line, and
 /// a bright dot on it where the gain is now.
 fn reading(b: &mut Builder<'_>, g: Graph, each: NodeId) {
@@ -826,39 +845,41 @@ fn footer(b: &mut Builder<'_>, g: Graph, sheet: &mut Sheet, root: NodeId, above:
         (
             "Phase",
             sheet.address(eq::id::PHASE_MODE),
-            14.0,
-            156.0,
             options(sheet, eq::id::PHASE_MODE, &sheet.address(eq::id::PHASE_MODE)),
         ),
         (
             "Character",
             sheet.address(eq::id::CHARACTER),
-            178.0,
-            150.0,
             options(sheet, eq::id::CHARACTER, &sheet.address(eq::id::CHARACTER)),
         ),
         (
             "Analyser",
             analyser.clone(),
-            342.0,
-            176.0,
             views.map(|(i, name)| Row::option(name, &analyser, i as f64)).collect(),
         ),
         (
             "Scale",
             range.clone(),
-            532.0,
-            120.0,
             spans.map(|(i, r)| Row::option(&format!("±{r} dB"), &range, i as f64)).collect(),
         ),
     ];
     sheet.take(eq::id::PHASE_MODE);
     sheet.take(eq::id::CHARACTER);
-    for (name, address, x, w, rows) in lists {
+    // Each as wide as the longest it can say, one after the other.
+    let size = g.on.pick(12.0, 13.5);
+    let taken = |name: &str, longest: f64| eclipse::width(name, size) + longest + 40.0;
+    let mut x = 14.0;
+    for (name, address, rows) in lists {
+        let longest = rows.iter().map(|row| eclipse::width(&row.label, size)).fold(0.0, f64::max);
+        let w = taken(name, longest);
         let opens = LOOK.menu(b, above, name, 160.0, rows, None);
         let format = (name == "Scale").then(|| ValueFormat::labels(&RANGES.map(|r| format!("±{r} dB")).each_ref().map(String::as_str)));
         eclipse::footer_item(b, bar, g.on, name, &address, (x, w), Some(opens), format);
+        x += w;
     }
+    let opens = regions::instruments(b, above);
+    let w = taken("Regions", eclipse::width("Electric guitar", size));
+    eclipse::footer_item(b, bar, g.on, "Regions", named::INSTRUMENT, (x, w), Some(opens), None);
     sheet.take(eq::id::DELTA);
     LOOK.switch(
         b,
@@ -933,7 +954,7 @@ const KEYS: [&str; 2] = ["Own signal", "Side chain"];
 /// One that moves with the music has its own part for that.
 fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: NodeId, moving: bool, lists: &Lists) {
     let k = g.k;
-    let size = ((if moving { 726.0 } else { 600.0 }) * k, PANEL * k);
+    let size = ((if moving { 754.0 } else { 628.0 }) * k, PANEL * k);
     let spot = |x: f64, y: f64| (x * k, y * k);
     let place = |x: f64, y: f64, w: f64, h: f64| (x * k, y * k, w * k, h * k);
     // It keeps a little off the graph's ends.
@@ -960,7 +981,7 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
         shell,
         "The band before",
         Icon::Left,
-        spot(65.0, 27.0),
+        spot(62.0, 27.0),
         vec![Command::SelectBefore],
     );
     menus::act(
@@ -968,18 +989,10 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
         shell,
         "The band after",
         Icon::Right,
-        spot(109.0, 27.0),
+        spot(152.0, 27.0),
         vec![Command::SelectNext],
     );
-    eclipse::text(
-        b,
-        shell,
-        "number",
-        "{n}",
-        spot(87.0, 27.0),
-        30.0,
-        eclipse::set(14.0, 600.0, eclipse::WHITE, TextAlign::Center),
-    );
+    name_field(b, shell, place(77.0, 14.0, 60.0, 26.0), k);
     let shapes: Vec<Icon> = (0..GRAPH_SHAPES).map(Icon::Shape).collect();
     tinted.extend(
         LOOK.choice(
@@ -987,7 +1000,7 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
             shell,
             "Shape",
             &a("shape"),
-            place(20.0, 49.0, 112.0, 32.0),
+            place(20.0, 49.0, 140.0, 32.0),
             Face::Raised,
             &shapes,
             (lists.shape, &[]),
@@ -1001,7 +1014,7 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
             shell,
             "Slope",
             &a("slope"),
-            place(20.0, 90.0, 112.0, 26.0),
+            place(20.0, 90.0, 140.0, 26.0),
             Face::Soft,
             &[],
             (lists.slope, &[]),
@@ -1014,13 +1027,13 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
     }
     let (freq, gain, q, attack, release) = (a("freq"), a("gain"), a("q"), a("attack"), a("release"));
     let mut knobs = vec![
-        (Form::Cap, &freq, "Frequency", "Hz", (190.0, 59.0), 30.0, ValueFormat::default()),
-        (Form::Cap, &gain, "Gain", "dB", (290.0, 56.0), 38.0, number(1, true)),
-        (Form::Cap, &q, "Q", "", (390.0, 59.0), 30.0, number(2, false)),
+        (Form::Cap, &freq, "Frequency", "Hz", (218.0, 59.0), 30.0, ValueFormat::default()),
+        (Form::Cap, &gain, "Gain", "dB", (318.0, 56.0), 38.0, number(1, true)),
+        (Form::Cap, &q, "Q", "", (418.0, 59.0), 30.0, number(2, false)),
     ];
     if moving {
-        knobs.push((Form::Small, &attack, "Attack", "%", (517.0, 66.0), 18.0, number(0, false)));
-        knobs.push((Form::Small, &release, "Release", "%", (566.0, 66.0), 18.0, number(0, false)));
+        knobs.push((Form::Small, &attack, "Attack", "%", (545.0, 66.0), 18.0, number(0, false)));
+        knobs.push((Form::Small, &release, "Release", "%", (594.0, 66.0), 18.0, number(0, false)));
     }
     for (form, address, name, unit, at, radius, format) in knobs {
         let knob = Knob {
@@ -1044,8 +1057,8 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
             }
         }
     }
-    eclipse::divider(b, shell, (438.0 * k, 12.0, size.1 - 24.0));
-    let (left, wide) = if moving { (608.0, 98.0) } else { (450.0, 130.0) };
+    eclipse::divider(b, shell, (466.0 * k, 12.0, size.1 - 24.0));
+    let (left, wide) = if moving { (636.0, 98.0) } else { (478.0, 130.0) };
     if moving {
         let threshold = eq::band_position(0, eq::id::BAND_DYN_THRESHOLD).map(|at| eq::parameters().swap_remove(at));
         let (lowest, highest) = threshold.map_or((-80.0, 0.0), |p| (p.min, p.max));
@@ -1059,21 +1072,21 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
                 by_hand,
                 "Threshold",
                 &a("threshold"),
-                (465.0 * k, 22.0 * k, 74.0 * k, k),
+                (493.0 * k, 22.0 * k, 74.0 * k, k),
                 Some((&a("heard"), lowest, highest)),
             )
             .1,
         );
         // While it finds its own threshold there is nothing to set.
-        let auto = LOOK.word(b, shell, "Auto", &a("auto"), place(446.0, 62.0, 40.0, 20.0));
+        let auto = LOOK.word(b, shell, "Auto", &a("auto"), place(474.0, 62.0, 40.0, 20.0));
         b.controls.get_mut(&auto).expect("a word").show_if = Some(Condition::on(a("auto")));
-        eclipse::divider(b, shell, (596.0 * k, 12.0, size.1 - 24.0));
+        eclipse::divider(b, shell, (624.0 * k, 12.0, size.1 - 24.0));
         menus::act(
             b,
             shell,
             "Dynamics",
             Icon::More,
-            spot(578.0, 27.0),
+            spot(606.0, 27.0),
             vec![Command::Set {
                 addr: ParamAddr::new(DRAWER),
                 value: 1.0,
@@ -1084,7 +1097,7 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
             shell,
             "caption",
             "Dynamics",
-            spot(530.0, 27.0),
+            spot(558.0, 27.0),
             70.0,
             eclipse::set(12.0, 500.0, eclipse::NAME, TextAlign::Center),
         );
@@ -1151,6 +1164,37 @@ fn panel(b: &mut Builder<'_>, g: Graph, root: NodeId, band: NodeId, handle: Node
     let still = Condition::any_of(a("dyn_range"), &STILL);
     follows.show_if = Some(if moving { still.negated() } else { still });
     b.controls.insert(holder, follows);
+}
+
+/// What the band is called, or its number while it's called nothing: typed
+/// into, and empty its region's name again.
+fn name_field(b: &mut Builder<'_>, shell: NodeId, (x, y, w, h): (f64, f64, f64, f64), k: f64) {
+    let mut field = draw::frame("Name", x, y, w, h);
+    field.clips_content = true;
+    let field = b.add(shell, field);
+    let (middle, size) = ((w / 2.0, h / 2.0), 13.0 * k);
+    let part = |b: &mut Builder<'_>, name: &str, w: f64, fill: &str| {
+        let tall = 17.0 * k;
+        b.add(field, draw::rect(name, middle.0, middle.1 - tall / 2.0, w, tall, draw::solid(fill)))
+    };
+    let over = eclipse::round(draw::rect("hover", 0.0, 0.0, w, h, draw::solid(&at(eclipse::HAIR, 0.1))), 8.0 * k);
+    let over = b.add(field, over);
+    let selected = part(b, "selected", 1.0, &at(LOOK.pale, 0.35));
+    let centred = |colour| eclipse::set(size, 600.0, colour, TextAlign::Center);
+    let number = eclipse::text(b, field, "number", "{n}", middle, w, centred(eclipse::WHITE));
+    let name = eclipse::text(b, field, "value", "", middle, w, centred(eclipse::WHITE));
+    let caret = part(b, "caret", 1.4 * k, eclipse::WHITE);
+    let control = Control::new(ControlKind::TextField {
+        click_to_edit: true,
+        max_len: 24,
+    })
+    .bound(Binding::param(named::band("{n}")))
+    .slot(SlotRole::Hovered, over.0)
+    .slot(SlotRole::TextSelection, selected.0)
+    .slot(SlotRole::Placeholder, number.0)
+    .slot(SlotRole::Value, name.0)
+    .slot(SlotRole::Caret, caret.0);
+    b.controls.insert(field, control);
 }
 
 /// How far a band's panel keeps off the graph's ends.

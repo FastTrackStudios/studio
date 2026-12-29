@@ -11,6 +11,7 @@
 //!   A receive is a send seen from where it lands ([`Routing::receives`]).
 //! - [`Routing`]: every send, and the tracks whose parent send is off
 //!   (REAPER's `MAINSEND 0`).
+//! - [`way_out`]: which of a track's sends is its output.
 //! - [`RoutingAction`]: everything anyone can do to the routing, and
 //!   [`Routing::apply`]: what each does, and when it's refused.
 //!
@@ -89,6 +90,12 @@ pub struct Channels {
 impl Channels {
     /// The first two: a stereo pair.
     pub const STEREO: Channels = Channels { start: 0, count: 2 };
+
+    /// Whether they have a channel in common.
+    #[must_use]
+    pub fn meet(self, other: Channels) -> bool {
+        self.start < other.start + other.count && other.start < self.start + self.count
+    }
 
     fn is_valid(self) -> bool {
         self.count >= 1 && self.start.checked_add(self.count).is_some_and(|end| end <= MAX_CHANNELS)
@@ -174,6 +181,16 @@ pub fn said_output(now: Option<bool>, wanted: Option<bool>) -> Option<bool> {
     }
 }
 
+/// Which of one track's `sends` is its way out, while it plays into neither
+/// its folder nor the master: the one made as it; else, of those that could
+/// be, the first that passes the sound on as loud as it is.
+pub fn way_out<'a>(sends: impl IntoIterator<Item = &'a Send>) -> Option<&'a Send> {
+    let ways = sends
+        .into_iter()
+        .filter(|send| send.output.unwrap_or_else(|| send.could_be_output()));
+    ways.min_by_key(|send| (send.output != Some(true), !send.as_loud()))
+}
+
 fn unity() -> f64 {
     1.0
 }
@@ -225,6 +242,25 @@ impl Send {
             output: Some(false),
             ..self
         }
+    }
+
+    /// Whether it could be its track's way out, where nobody said: its
+    /// sound, after the fader, onto the other end's first pair (or the sound
+    /// card), not muted.
+    #[must_use]
+    pub fn could_be_output(&self) -> bool {
+        let whole = match self.to {
+            Destination::Track { channels, .. } => channels.start == 0,
+            Destination::Hardware { .. } => true,
+        };
+        self.audio.is_some() && !self.muted && self.tap == Tap::PostFader && whole
+    }
+
+    /// Whether it passes the sound on as loud as it is, as an effect's send
+    /// seldom does.
+    #[must_use]
+    pub fn as_loud(&self) -> bool {
+        (self.gain - 1.0).abs() < 1e-9
     }
 
     /// The track it lands on, if it lands on one.

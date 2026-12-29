@@ -54,6 +54,9 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     if from.show.venue != to.show.venue && !from.show.venue.is_empty() {
         plan.push(ShowAction::SetShowVenue { venue: String::new() });
     }
+    // The kept mixes before the mix: one being compared that goes ends the
+    // compare, which puts the mix as it was before.
+    plan.snapshots(to);
     plan.removals(to);
     plan.tracks(to);
     plan.mixer(to);
@@ -76,7 +79,6 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     plan.envelopes(to);
     plan.automation_modes(to);
     plan.groups(to);
-    plan.snapshots(to);
     plan.editing(to);
     plan.lighting(to);
     plan.extras(to);

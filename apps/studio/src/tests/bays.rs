@@ -46,6 +46,7 @@ fn each_opens_floating_from_its_command_and_closes_by_it() {
         ("command.toggle_track_manager", "track manager", "data-track-manager"),
         ("command.toggle_envelope_manager", "envelope manager", "data-envelope-manager"),
         ("command.toggle_clean_up", "clean up", "data-clean-up"),
+        ("command.toggle_no_hit_markers", "no hit markers", "data-no-hit"),
         ("command.toggle_routing_matrix", "routing matrix", "data-routing-matrix"),
         ("command.toggle_action_list", "action list", "data-action-list"),
     ] {
@@ -206,7 +207,12 @@ impl Hold {
 }
 
 impl crate::studio::Recording for Slow {
-    fn work_out(&self, project: project::ProjectState, edit: &Action) -> Result<studio_engine::WorkedOut, Refusal> {
+    fn work_out(
+        &self,
+        project: project::ProjectState,
+        edit: &Action,
+        _: &studio_engine::Stop,
+    ) -> Result<studio_engine::WorkedOut, Refusal> {
         let Action::Arrange(request) = edit else {
             unreachable!("only items are edited here")
         };
@@ -590,7 +596,9 @@ fn a_socket_undo_of_a_thousand_items_leaves_the_window_then_publishes_one_step()
     assert_eq!(studio.borrow().state().items.all().len(), 1001);
     let ran = apart.run(undo);
     ran.answer.unwrap();
-    studio.borrow_mut().stepped_apart(ran.song, ran.stepped_from.unwrap(), ran.way);
+    studio
+        .borrow_mut()
+        .stepped_apart(ran.song, ran.stepped_from.unwrap(), ran.way, None);
     assert_eq!(studio.borrow().state(), original);
 }
 

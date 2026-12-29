@@ -17,7 +17,10 @@
 //! And [`BASS`], the band a bass enhancer makes its harmonics from: `key`
 //! (0: from `focus`, Hz; 1: from `note`, semitones over A0; 2: from the note
 //! played, which nobody knows here) and `octaves` to `band` and `edges`.
-
+//!
+//! And [`REGION`], a stretch of an equaliser's frequencies from `low` to
+//! `high`: `range` and, over it, `edge`; both a hair short of its ends, so
+//! that two beside each other are two.
 //!
 //! And [`CAB`], what a cabinet does to every frequency (`response`, a feed),
 //! at the `level` it comes out, dB: `response`.
@@ -26,6 +29,7 @@ use frame::surface::runtime::{CurveInputs, Series};
 
 pub const BASS: &str = "bass.band";
 pub const CAB: &str = "cab.response";
+pub const REGION: &str = "eq.region";
 
 /// A crossover's slope: 24 dB an octave.
 const STEEP: i32 = 4;
@@ -81,6 +85,16 @@ pub fn bass(inputs: &CurveInputs) -> Vec<Series> {
     };
     let (band, edges) = crate::levels::between(from, from * inputs.or("octaves", 2.5).exp2());
     vec![Series::new("band", band), Series::new("edges", edges)]
+}
+
+/// A region of an equaliser's frequencies.
+pub fn region(inputs: &CurveInputs) -> Vec<Series> {
+    const HAIR: f64 = 1.012;
+    let (Some(low), Some(high)) = (inputs.get("low"), inputs.get("high")) else {
+        return Vec::new();
+    };
+    let ends = vec![(low * HAIR, 1.0), ((high / HAIR).max(low * HAIR), 1.0)];
+    vec![Series::new("range", ends.clone()), Series::new("edge", ends)]
 }
 
 /// What a cabinet does to every frequency, at its level.
@@ -184,6 +198,21 @@ mod tests {
         assert_eq!(ends(band(0.0)), [60.0, 240.0]);
         assert_eq!(ends(band(1.0)), [55.0, 220.0], "A1");
         assert!(band(2.0).is_empty(), "nobody played a note yet");
+    }
+
+    #[test]
+    fn a_region_ends_before_the_next_begins() {
+        let hz = |low: f64, high: f64| {
+            let axis = Axis::Log {
+                f_min: 14.0,
+                f_max: 23_500.0,
+            };
+            region(&CurveInputs::new(axis).with("low", low).with("high", high))
+        };
+        let (weight, mud) = (hz(60.0, 145.0), hz(145.0, 300.0));
+        assert!(weight[0].points[1].0 < mud[0].points[0].0);
+        let needle = hz(100.0, 100.5);
+        assert!(needle[0].points[0].0 <= needle[0].points[1].0, "never the wrong way round");
     }
 
     #[test]

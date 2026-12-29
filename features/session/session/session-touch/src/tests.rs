@@ -270,6 +270,8 @@ fn a_monitors_mix_sets_its_sends_and_makes_one_where_theres_none() {
     };
     let project = after(project, [made]);
     assert_eq!(rows(&project, None, Some(MONITOR))[0].gain, 0.5);
+    let send = project.routing.sends().iter().find(|send| send.from == DRUMS).unwrap();
+    assert_eq!(send.output, Some(false), "a monitor feed is never the track output");
     assert_eq!(project.mixer.strip(DRUMS).gain, 1.0, "its own fader left alone");
 }
 

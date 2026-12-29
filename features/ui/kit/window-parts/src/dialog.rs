@@ -57,6 +57,8 @@ pub fn Dialog(
     beside: Option<Element>,
     /// A key the dialog answers itself, before Escape.
     onkey: Option<EventHandler<KeyboardEvent>>,
+    /// A press beside the dialog, for one that loses nothing by closing.
+    onoutside: Option<EventHandler<()>>,
     #[props(extends = GlobalAttributes, extends = div)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
@@ -78,7 +80,14 @@ pub fn Dialog(
                 }
                 closes(&event, onclose);
             },
-            div { class: "fts-w-box", role: "dialog", aria_label: "{title}", style: "width:{width}px; max-height:88%;", ..attributes,
+            onclick: move |_| if let Some(onoutside) = onoutside { onoutside.call(()) },
+            div {
+                class: "fts-w-box",
+                role: "dialog",
+                aria_label: "{title}",
+                style: "width:{width}px; max-height:88%;",
+                onclick: move |event| if onoutside.is_some() { event.stop_propagation() },
+                ..attributes,
                 Head { title: title.clone(), onclose, {beside} }
                 {children}
             }

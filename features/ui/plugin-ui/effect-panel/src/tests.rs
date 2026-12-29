@@ -17,6 +17,7 @@ mod feeds;
 mod fingers;
 mod hand;
 mod modulation;
+mod names;
 mod rest;
 mod reverb_axis;
 mod small;

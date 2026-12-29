@@ -14,7 +14,8 @@
 //! It is painted while something in it moves, and not otherwise
 //! ([`PanelSurface::needs_draw`]).
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
+use std::collections::BTreeMap;
 use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
 use std::sync::{Arc, RwLock};
@@ -29,6 +30,7 @@ use dioxus::prelude::*;
 use effect_face::Held;
 use effect_face::Place;
 use effect_face::host::Ask;
+use eq_regions::Profiles;
 use face_library::{Library, Reads, Wanted};
 use frame::embed::{AnyRender, Button, Modifiers, PanelLayer};
 use frame::surface::runtime::{Key as FaceKey, KeyCode};
@@ -37,6 +39,7 @@ use web_time::Instant;
 
 use crate::ahead::Ahead;
 use crate::hand::{Hand, Heard, Modifier, Press};
+use crate::names::Names;
 use crate::surface::{HostBar, KeyPress, PanelSurface};
 use crate::view::{self, Change, Looks};
 
@@ -50,6 +53,22 @@ pub struct Faces {
     pub library: PanelLibrary,
     /// Bumped each time the library is read again (a file saved).
     pub generation: Signal<u64>,
+    pub instruments: Instruments,
+}
+
+/// What the equalisers of a window call their regions by.
+#[derive(Clone)]
+pub struct Instruments {
+    /// Read by the first equaliser shown.
+    profiles: Rc<OnceCell<Arc<Profiles>>>,
+    /// Whether the regions are shown: on every equaliser, or on none.
+    pub shown: Signal<bool>,
+}
+
+impl Instruments {
+    fn profiles(&self) -> Arc<Profiles> {
+        self.profiles.get_or_init(|| Arc::new(crate::names::profiles())).clone()
+    }
 }
 
 /// How a library is read the first time.
@@ -337,9 +356,14 @@ where
 
 fn use_panel_library(library: PanelLibrary) -> Faces {
     let mut generation = use_signal(|| 0_u64);
+    let shown = use_signal(|| true);
     let faces = use_context_provider(|| Faces {
         library: library.clone(),
         generation,
+        instruments: Instruments {
+            profiles: Rc::default(),
+            shown,
+        },
     });
     // Told by the thread that reads it: a panel waiting for its look has it
     // in the next frame.
@@ -646,6 +670,12 @@ pub fn EffectPanel(
     /// The block's files (its asset, its state): what its file pickers show.
     #[props(default)]
     files: effect_face::Files,
+    /// The words the block keeps (what an equaliser's bands are called), and
+    /// what its track is called with the folders it is in, from the inside
+    /// out: an equaliser takes its instrument from that.
+    #[props(default)]
+    words: BTreeMap<String, String>,
+    #[props(default)] tracks: Vec<String>,
     /// How far down the window its place starts: what is over it (a title
     /// strip) stays over it when it's expanded.
     #[props(default)]
@@ -695,6 +725,12 @@ pub fn EffectPanel(
         }
         return rsx! { div { style: "color:#8b93a3; padding:8px;", "No interface for {effect}." } };
     };
+    let names = (effect == "eq").then(|| Names {
+        words,
+        tracks,
+        profiles: faces.instruments.profiles(),
+        shown: *faces.instruments.shown.read(),
+    });
     let place = place.or(try_use_context::<At>().and_then(|At(place)| place));
     let package = package.at(place);
     let choices = view::choices(&library, &looks, &effect, &held);
@@ -750,6 +786,7 @@ pub fn EffectPanel(
     let bar_hidden = host.is_some_and(|host| host.stands_in());
     let drawn = package.clone();
     let pressed = playing.clone();
+    let mut regions = faces.instruments.shown;
     let on_heard = use_callback(move |heard: Heard| {
         // (A drawer opened or a page turned is nobody's value to type.)
         if let Some(address) = heard.touched.filter(|a| drawn.face.control(a).is_none_or(|c| !c.is_a_page())) {
@@ -761,7 +798,7 @@ pub fn EffectPanel(
             entry.set(Some((address, String::new())));
         }
         let (asked, changes): (Vec<Change>, Vec<Change>) =
-            (heard.changes.into_iter()).partition(|c| matches!(c, Change::Pick(_) | Change::Ask(_)));
+            (heard.changes.into_iter()).partition(|c| matches!(c, Change::Pick(_) | Change::Ask(_) | Change::Regions(_)));
         for asked in asked {
             match asked {
                 Change::Pick(key) => {
@@ -773,6 +810,7 @@ pub fn EffectPanel(
                         host.ask.call(ask);
                     }
                 }
+                Change::Regions(shown) => regions.set(shown),
                 _ => {}
             }
         }
@@ -986,7 +1024,7 @@ pub fn EffectPanel(
                 // Keyed by the package and the library's read: another one is a
                 // new surface, not the last one kept (a key counts in a list).
                 for key in [key.clone()] {
-                    Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), live, slot:slot.clone(), files: files.clone(), playing: playing.clone(), on_heard }
+                    Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), live, slot:slot.clone(), files: files.clone(), names: names.clone(), playing: playing.clone(), on_heard }
                 }
             }
             }
@@ -1091,6 +1129,7 @@ pub(crate) fn Drawn(
     held: Held,
     live: Option<Callback<(), Feeds>>,
     #[props(default)] files: effect_face::Files,
+    names: Option<Names>,
     playing: Playing,
     /// What is over it plays it.
     #[props(default)]
@@ -1156,6 +1195,9 @@ pub(crate) fn Drawn(
     if files_shown.peek().as_ref() != Some(&files) {
         played.borrow_mut().panel.show_files(&files);
         files_shown.set(Some(files));
+    }
+    if let Some(names) = names {
+        played.borrow_mut().panel.show_names(names);
     }
     let layers = use_hook(|| {
         LAYERS.map(|layer| {

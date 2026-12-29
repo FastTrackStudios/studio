@@ -191,10 +191,23 @@ pub enum EffectsQuery {
     reason = "an answer is built once and sent; boxing a variant would change every caller"
 )]
 pub enum EffectsAnswer {
-    Chain { chain: Chain },
-    Block { block: Block },
-    Analysis { analysis: Option<signal::offline::Analysis> },
-    Chains { chains: Vec<OwnedChain> },
+    Chain {
+        chain: Chain,
+    },
+    Block {
+        block: Block,
+        /// An equaliser's bands in words, each with what it is called and
+        /// does ("Mud -3 dB at 280 Hz"); nothing for any other block, and
+        /// where nobody says it ([`EffectsQuery::answer`] alone).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        bands: Vec<String>,
+    },
+    Analysis {
+        analysis: Option<signal::offline::Analysis>,
+    },
+    Chains {
+        chains: Vec<OwnedChain>,
+    },
 }
 
 impl EffectsQuery {
@@ -217,6 +230,7 @@ impl EffectsQuery {
             },
             EffectsQuery::GetBlock { owner, layer, block: id } => EffectsAnswer::Block {
                 block: block(*owner, layer, id)?,
+                bands: Vec::new(),
             },
             EffectsQuery::GetBlockAnalysis { owner, layer, block: id } => EffectsAnswer::Analysis {
                 analysis: block(*owner, layer, id)?.analysis,
@@ -269,7 +283,7 @@ impl AnalysisRequest {
             block: block.clone(),
         }
         .answer(chains)?;
-        let EffectsAnswer::Block { block: found } = found else {
+        let EffectsAnswer::Block { block: found, .. } = found else {
             unreachable!("a block's read answers a block")
         };
         let offline =
