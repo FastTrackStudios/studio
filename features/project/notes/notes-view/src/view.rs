@@ -85,6 +85,7 @@ fn NoteRow(row: Row, on_action: EventHandler<PointOfInterestAction>, on_go: Even
                 "{row.time}"
             }
             input {
+                "data-note-text": "{row.id.0}",
                 r#type: "text",
                 value: "{row.note}",
                 placeholder: "What to check here",
