@@ -16307,6 +16307,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "note-range"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+]
+
+[[package]]
 name = "notes-view"
 version = "26.12.3"
 dependencies = [
