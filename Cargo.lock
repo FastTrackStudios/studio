@@ -8783,6 +8783,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "envelope-manager"
+version = "26.12.3"
+dependencies = [
+ "actions",
+ "automation",
+ "curve",
+ "dioxus",
+ "effect-chains",
+ "mixer",
+ "mixer-view-model",
+ "parameters",
+ "project",
+ "routing",
+ "signal",
+ "timeline",
+ "timeline-view-model",
+ "track",
+ "window-parts",
+]
+
+[[package]]
 name = "eq"
 version = "26.12.3"
 dependencies = [
@@ -23416,6 +23437,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "song-view"
+version = "26.12.3"
+dependencies = [
+ "dock-model",
+ "facet-json",
+ "item",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "timeline",
+ "track",
+]
+
+[[package]]
 name = "sound-card"
 version = "26.12.3"
 dependencies = [
@@ -24052,6 +24087,7 @@ dependencies = [
  "comping",
  "components",
  "crash-report",
+ "curve",
  "desk-items",
  "desk-view",
  "deterministic",
@@ -24078,6 +24114,7 @@ dependencies = [
  "effect-panel",
  "effect-schemas",
  "elsewhere-view",
+ "envelope-manager",
  "eq-view",
  "face",
  "face-form",
@@ -24212,6 +24249,7 @@ dependencies = [
  "song-base",
  "song-notes-lens",
  "song-template",
+ "song-view",
  "sound-layers",
  "sound-layers-view",
  "sound-stream",

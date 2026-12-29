@@ -4,8 +4,10 @@
 //! `listen.cancel_render`, `listen.export_render_page`), its report read
 //! while it renders, and the files it made opened by the system.
 
+use std::path::{Path, PathBuf};
+
 use dioxus::prelude::*;
-use render::{BounceReport, ListenAction, RenderId, RenderMix, RenderReport};
+use render::{BounceReport, BounceSongs, ListenAction, RenderId, RenderMix, RenderReport};
 use render_view::{Ask, Page, RenderWindow};
 
 use crate::screen::Screen;
@@ -30,6 +32,9 @@ pub struct RenderSheet {
     pub selected: usize,
     pub close_when_done: bool,
     pub back_when_done: bool,
+    /// Where the last render went, as the form had it: the next one's folder.
+    /// None: as Settings says.
+    pub folder: Option<String>,
 }
 
 impl Default for RenderSheet {
@@ -42,6 +47,7 @@ impl Default for RenderSheet {
             selected: 0,
             close_when_done: false,
             back_when_done: false,
+            folder: None,
         }
     }
 }
@@ -64,14 +70,16 @@ impl RenderSheet {
         let mut next = self.clone();
         match ask {
             Ask::Album => next.page = Page::Album,
-            Ask::Render(_) => {
+            Ask::Render(request) => {
                 if let Some(id) = started {
                     (next.page, next.id, next.selected) = (Page::Status, Some(id), 0);
+                    next.folder = Some(request.naming.folder.clone());
                 }
             }
-            Ask::Bounce(_) => {
+            Ask::Bounce(asked) => {
                 if started.is_some() {
                     next.page = Page::Bounce;
+                    next.folder = Some(asked.folder.clone().unwrap_or_else(|| "Renders".into()));
                 }
             }
             Ask::Select(file) => next.selected = *file,
@@ -84,7 +92,13 @@ impl RenderSheet {
                     (next.page, next.id, next.selected) = (Page::Status, started, 0);
                 }
             }
-            Ask::Cancel | Ask::ClearSolo | Ask::Launch | Ask::OpenFolder | Ask::MediaExplorer | Ask::ExportPage => {}
+            Ask::Cancel
+            | Ask::ChooseFolder { .. }
+            | Ask::ClearSolo
+            | Ask::Launch
+            | Ask::OpenFolder
+            | Ask::MediaExplorer
+            | Ask::ExportPage => {}
         }
         next
     }
@@ -154,7 +168,7 @@ fn read(screen: &Screen, id: RenderId, file: usize) -> Option<RenderReport> {
 
 /// Whether the system plays `path` rather than starting it: a report kept
 /// in a song's folder may be someone else's, and name any file.
-pub(crate) fn is_played(path: &std::path::Path) -> bool {
+pub(crate) fn is_played(path: &Path) -> bool {
     let extension = path.extension().map(|extension| extension.to_string_lossy().to_lowercase());
     let is_render = |extension: &str| {
         [
@@ -166,7 +180,7 @@ pub(crate) fn is_played(path: &std::path::Path) -> bool {
 }
 
 /// Whether opening the folder `path` starts it (a Mac's app is a folder).
-pub(crate) fn is_program(path: &std::path::Path) -> bool {
+pub(crate) fn is_program(path: &Path) -> bool {
     let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
 }
@@ -177,6 +191,30 @@ fn read_bounce(screen: &Screen) -> Option<BounceReport> {
         .run_request(actions::Action::Listen(ListenAction::ReadBounce { id: None }))
         .ok()??;
     serde_json::from_value(answer).ok()
+}
+
+/// `folder` as a person types it: `~` is their `home`.
+fn from_home(folder: &str, home: Option<PathBuf>) -> PathBuf {
+    let rest = folder.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with('/'));
+    match (rest, home) {
+        (Some(rest), Some(home)) => home.join(rest.trim_start_matches('/')),
+        _ => folder.into(),
+    }
+}
+
+/// The folder a bounce takes, a whole path: one the form counts from the
+/// song's is in there, or beside the songs' folders for a whole set.
+fn bounced_to(folder: PathBuf, song: Option<&Path>, songs: &BounceSongs) -> PathBuf {
+    let base = match songs {
+        BounceSongs::Open => song,
+        _ => song.and_then(Path::parent),
+    };
+    base.map_or_else(|| folder.clone(), |base| base.join(&folder))
+}
+
+/// The folder of the song that's open, once it has one.
+fn song_folder(screen: &Screen) -> Option<PathBuf> {
+    screen.platform.hub.as_ref().and_then(|hub| hub.borrow().session_folder())
 }
 
 /// Whether a set is being played here, whose songs can all be bounced.
@@ -190,7 +228,7 @@ fn in_a_set(screen: &Screen) -> bool {
 
 /// `path` opened by the system: its player for a file, its file browser
 /// for a folder. Nothing where there's no desktop to open it on.
-fn open_with_system(path: &std::path::Path) {
+fn open_with_system(path: &Path) {
     #[cfg(target_os = "macos")]
     let opener = "open";
     #[cfg(target_os = "windows")]
@@ -216,6 +254,26 @@ fn read_reports(list: impl FnOnce() -> Option<serde_json::Value> + Send + 'stati
         })
         .ok()?;
     Some(told)
+}
+
+#[test]
+fn a_typed_folder_is_from_home_the_songs_or_whole() {
+    let home = || Some(PathBuf::from("/home/me"));
+    for (typed, path) in [
+        ("~/Desktop", "/home/me/Desktop"),
+        ("~", "/home/me"),
+        ("~mixes", "~mixes"),
+        ("Renders", "Renders"),
+        ("/mixes", "/mixes"),
+    ] {
+        assert_eq!(from_home(typed, home()), Path::new(path), "{typed}");
+    }
+    assert_eq!(from_home("~/Desktop", None), Path::new("~/Desktop"), "no home known");
+    let song = Path::new("/songs/One");
+    let to = |folder: &str, songs| bounced_to(folder.into(), Some(song), &songs);
+    assert_eq!(to("Stems", BounceSongs::Open), Path::new("/songs/One/Stems"));
+    assert_eq!(to("Stems", BounceSongs::PlayingSet), Path::new("/songs/Stems"));
+    assert_eq!(to("/mixes", BounceSongs::PlayingSet), Path::new("/mixes"));
 }
 
 #[test]
@@ -366,16 +424,13 @@ pub fn RenderHere() -> Element {
         let shown = shown.clone();
         let now = now.clone();
         move |ask: Ask| {
-            let folder_of = |report: &RenderReport, n: usize| {
-                report
-                    .files
-                    .get(n)
-                    .map(|file| std::path::Path::new(&report.folder).join(&file.path))
-            };
+            let folder_of = |report: &RenderReport, n: usize| report.files.get(n).map(|file| Path::new(&report.folder).join(&file.path));
             let started = match &ask {
                 Ask::Render(request) => {
+                    let mut request = request.clone();
+                    request.naming.folder = from_home(&request.naming.folder, std::env::home_dir()).display().to_string();
                     let mix = RenderMix {
-                        request: request.clone(),
+                        request,
                         bypass_signal: false,
                         exact: true,
                         full: false,
@@ -388,7 +443,14 @@ pub fn RenderHere() -> Element {
                     started.ok().map(|report| report.id)
                 }
                 Ask::Bounce(asked) => {
-                    let started = begin::<BounceReport>(&screen, ListenAction::StartBounce(asked.clone()));
+                    let mut asked = asked.clone();
+                    asked.folder = asked.folder.map(|folder| {
+                        let folder = from_home(&folder, std::env::home_dir());
+                        bounced_to(folder, song_folder(&screen).as_deref(), &asked.songs)
+                            .display()
+                            .to_string()
+                    });
+                    let started = begin::<BounceReport>(&screen, ListenAction::StartBounce(asked));
                     refusal.set(started.as_ref().err().cloned());
                     if let Ok(started) = &started {
                         bounce.set(Some(started.clone()));
@@ -404,7 +466,7 @@ pub fn RenderHere() -> Element {
                 }
                 Ask::OpenFolder if now.page == Page::Bounce => {
                     if let Some(report) = bounce.peek().as_ref() {
-                        open_with_system(std::path::Path::new(&report.folder));
+                        open_with_system(Path::new(&report.folder));
                     }
                     None
                 }
@@ -413,6 +475,15 @@ pub fn RenderHere() -> Element {
                         listen(&screen, ListenAction::CancelRender { id });
                     }
                     None
+                }
+                Ask::ChooseFolder { from, chosen } => {
+                    let from = song_folder(&screen).unwrap_or_default().join(from_home(from, std::env::home_dir()));
+                    let mut picking = screen.picking;
+                    picking.set(Some(crate::folder_pick::Pick {
+                        what: crate::folder_pick::For::Masters(*chosen),
+                        at: crate::delivery::browse_from(&from, std::env::home_dir()),
+                    }));
+                    return;
                 }
                 Ask::ClearSolo => {
                     screen.run_action(actions::Action::Mixer(mixer::MixerAction::ClearSolo));
@@ -429,7 +500,7 @@ pub fn RenderHere() -> Element {
                     if let Some(folder) = shown
                         .as_ref()
                         .and_then(|report| folder_of(report, now.selected))
-                        .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
+                        .and_then(|path| path.parent().map(Path::to_path_buf))
                         .filter(|folder| !is_program(folder))
                     {
                         open_with_system(&folder);
@@ -443,7 +514,7 @@ pub fn RenderHere() -> Element {
                 Ask::ExportPage => {
                     let page = listen(&screen, ListenAction::ExportRenderPage { id: now.id, path: None });
                     if let (Some(serde_json::Value::String(page)), Some(report)) = (page, shown.as_ref()) {
-                        open_with_system(&std::path::Path::new(&report.folder).join(page));
+                        open_with_system(&Path::new(&report.folder).join(page));
                     }
                     None
                 }
@@ -495,10 +566,23 @@ pub fn RenderHere() -> Element {
                 if now.page == Page::Album {
                     album::AlbumPage { on,bounce:bounce() }
                 } else {
-                RenderWindow { masters: rsx!{crate::delivery::Masters { bounce: bounce() }}, defaults:defaults(&screen),page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past, selected: now.selected, tracks, soloed, refused: refusal(), close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
+                RenderWindow { masters: rsx!{crate::delivery::Masters { bounce: bounce() }}, defaults: again(&screen, &now), browses: BROWSES, page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past, selected: now.selected, tracks, soloed, refused: refusal(), close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
                 }
             }
         }
+    }
+}
+
+/// Whether folders are chosen here: not in a phone's sandbox, nor in a
+/// browser, whose engine is on another computer.
+const BROWSES: bool = !cfg!(any(target_os = "ios", target_os = "android", target_arch = "wasm32"));
+
+/// The form as it starts: Settings' choices, in the last render's folder.
+fn again(screen: &Screen, sheet: &RenderSheet) -> render_view::setup::Setup {
+    let setup = defaults(screen);
+    render_view::setup::Setup {
+        folder: sheet.folder.clone().unwrap_or(setup.folder),
+        ..setup
     }
 }
 

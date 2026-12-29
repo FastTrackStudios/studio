@@ -17,6 +17,8 @@ mod bounce;
 pub mod geometry;
 pub mod setup;
 
+use std::path::PathBuf;
+
 use dioxus::prelude::*;
 use render::{BounceReport, BounceRequest, FileReport, Phase, RenderReport, RenderRequest};
 use track::TrackId;
@@ -33,6 +35,11 @@ pub enum Ask {
     Render(RenderRequest),
     /// Bounce this: a mix and its buses, or a whole set.
     Bounce(BounceRequest),
+    /// Choose the folder the files go in, starting at the one in the form.
+    ChooseFolder {
+        from: String,
+        chosen: EventHandler<PathBuf>,
+    },
     /// Stop the render under way.
     Cancel,
     /// Let go of every solo: the master is the whole mix again.
@@ -102,6 +109,9 @@ pub fn RenderWindow(
     tracks: Vec<TrackId>,
     #[props(default)] soloed: Vec<String>,
     #[props(default)] refused: Option<String>,
+    /// Whether a folder can be chosen here ([`Ask::ChooseFolder`]).
+    #[props(default)]
+    browses: bool,
     close_when_done: bool,
     back_when_done: bool,
     on: EventHandler<Ask>,
@@ -122,7 +132,7 @@ pub fn RenderWindow(
             match (page, report) {
                 (Page::Bounce, _) if bounce.is_some() => rsx! { BounceStatus { report: bounce.unwrap_or_default(), on } },
                 (Page::Status, Some(report)) => rsx! { Status { report, selected, close_when_done, back_when_done, on } },
-                _ => rsx! { SetupPage { masters, defaults, tracks, soloed, refused, in_a_set, past, on } },
+                _ => rsx! { SetupPage { masters, defaults, tracks, soloed, refused, browses, in_a_set, past, on } },
             }
         }
     }
@@ -173,11 +183,13 @@ fn SetupPage(
     tracks: Vec<TrackId>,
     soloed: Vec<String>,
     refused: Option<String>,
+    browses: bool,
     in_a_set: bool,
     past: Vec<RenderReport>,
     on: EventHandler<Ask>,
 ) -> Element {
     let mut setup = use_signal(|| defaults);
+    let chosen = use_callback(move |folder: PathBuf| setup.write().folder = folder.display().to_string());
     let now = setup();
     let rates: [(u32, &str); 4] = [(44_100, "44.1 kHz"), (48_000, "48 kHz"), (88_200, "88.2 kHz"), (96_000, "96 kHz")];
     let bounce_rates: Vec<(Option<u32>, &str)> = std::iter::once((None, "Project"))
@@ -269,14 +281,25 @@ fn SetupPage(
                         style: "flex:1; padding:4px 8px; background:{GROUND}; color:{INK}; border:1px solid {RIM}; border-radius:6px;",
                         oninput: move |event| setup.write().pattern = event.value(),
                     }
-                    span { style: "color:{FAINT};", "in" }
-                    input {
-                        "data-render-folder": "",
-                        value: "{now.folder}",
-                        style: "width:140px; padding:4px 8px; background:{GROUND}; color:{INK}; border:1px solid {RIM}; border-radius:6px;",
-                        oninput: move |event| setup.write().folder = event.value(),
-                    }
                 }
+            }
+            div { style: "display:flex; align-items:center; gap:8px;",
+                span { style: "width:96px; color:{FAINT};", "Folder" }
+                input {
+                    "data-render-folder": "{now.folder}",
+                    value: "{now.folder}",
+                    title: "In the song's folder, or a whole path",
+                    style: "flex:1; min-width:0; padding:4px 8px; background:{GROUND}; color:{INK}; border:1px solid {RIM}; border-radius:6px;",
+                    oninput: move |event| setup.write().folder = event.value(),
+                }
+                if browses {
+                    {button("Choose…", "folder", false, move |_| {
+                        let from = setup.peek().folder.clone();
+                        on.call(Ask::ChooseFolder { from, chosen });
+                    })}
+                }
+            }
+            if !bouncing {
                 div { style: "color:{FAINT};", "{render::format_line(request.format)} · $project, $track, $tracknumber, $region name the files" }
             }
         }
@@ -336,7 +359,8 @@ pub fn solo_line(soloed: &[String]) -> String {
     }
 }
 
-/// A past render in a line: its first file, how many more, its loudness.
+/// A past render in a line: its first file, how many more, its loudness,
+/// and its folder where that isn't in the song's.
 #[must_use]
 pub fn past_line(report: &RenderReport) -> String {
     let first = report.files.first().map(render_page::row);
@@ -348,7 +372,13 @@ pub fn past_line(report: &RenderReport) -> String {
     let loudness = first
         .filter(|row| row.integrated != "–")
         .map_or_else(String::new, |row| format!(" · {} LUFS-I, peak {}", row.integrated, row.peak));
-    format!("{name}{more}{loudness} · {}", report.format)
+    let place = report
+        .files
+        .first()
+        .filter(|file| render::is_whole(&file.path))
+        .and_then(|file| file.path.rsplit_once(['/', '\\']))
+        .map_or_else(String::new, |(folder, _)| format!(" · in {folder}"));
+    format!("{name}{more}{loudness} · {}{place}", report.format)
 }
 
 /// A button, `main` the one lit.

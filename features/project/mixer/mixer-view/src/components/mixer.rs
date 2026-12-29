@@ -191,6 +191,7 @@ pub fn MixerPanel(
     let look = ::theme::current::use_look();
     let width = super::strip::strip_width(&look);
     let hover = use_hook(mixer_canvas::Hover::new);
+    let mut hovered = use_signal(|| 0u64);
     let shown: Vec<(Track, bool, bool)> = track_list
         .iter()
         .enumerate()
@@ -720,6 +721,7 @@ pub fn MixerPanel(
                 MeterFeed { levels }
             }
             MeterCopy { guids: shown.iter().map(|(track, ..)| track.guid.clone()).collect::<Vec<_>>(), meters: meters.clone() }
+            HoverCopy { hovered }
 
             super::touch::RideCopy { meters: meters.clone(), drafts, scene: super::touch::Shared(scene.clone()) }
 
@@ -790,6 +792,9 @@ pub fn MixerPanel(
                         let on = evt.element_coordinates();
                         let (x, y) = (on.x + scroll.get(), on.y);
                         hover.set(under(x, y).and_then(|(index, name, _)| Some((shown.get(index)?.0.guid.clone(), Control::named(name.as_deref()?)?.name()))));
+                        if *hovered.peek() != hover.changes() {
+                            hovered.set(hover.changes());
+                        }
                         // The tool hears where the pointer is (no button
                         // held: a drag's moves are its own): Enter types there.
                         if evt.held_buttons().is_empty() {
@@ -1425,6 +1430,15 @@ fn MeterCopy(guids: Vec<String>, meters: mixer_canvas::Meters) -> Element {
             },
         );
     }
+    rsx! {}
+}
+
+/// The pointer over another control: runs, and draws nothing. The window then
+/// asks the canvas for its new picture, which it does of a canvas the pointer
+/// is on, and of any once something ran; the pointer is on the surface.
+#[component]
+fn HoverCopy(hovered: ReadSignal<u64>) -> Element {
+    hovered();
     rsx! {}
 }
 

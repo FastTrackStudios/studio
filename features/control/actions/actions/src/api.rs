@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 24);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 25);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -163,6 +163,7 @@ pub const ARRIVED: &[(&str, ApiVersion)] = &[
     ("tuning_read.get_sung_curve", TUNING),
     ("effects.set_layer_notes", ApiVersion::new(1, 23)),
     ("automation.smooth_span", ApiVersion::new(1, 24)),
+    ("command.toggle_envelope_manager", ApiVersion::new(1, 25)),
 ];
 
 /// Vocal tuning, note by note.

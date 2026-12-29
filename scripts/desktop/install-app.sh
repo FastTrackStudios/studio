@@ -151,10 +151,13 @@ for helper in ${helpers[@]+"${helpers[@]}"}; do
 done
 install -m 644 "$ROOT/$icon" "$home/$APP.png"
 if [ "$APP" = ignition ]; then
-    # Where the 3D stage looks for its models on Linux: `../lib/Studio` from its program.
-    models="$PREFIX/share/$APP-linux/lib/Studio"
-    mkdir -p "$models/visualizer-3d-assets"
-    cp -RLf apps/ignition/bundle/visualizer-3d-assets/. "$models/visualizer-3d-assets/"
+    # Where Ignition and its 3D stage look for the venues, fixtures and
+    # models on Linux: `../lib/Studio` from the program. Without them the
+    # program reads this checkout's, and shows no stage once that is gone.
+    shared="$PREFIX/share/$APP-linux/lib/Studio"
+    mkdir -p "$shared/visualizer-3d-assets" "$shared/lighting-data/data"
+    cp -RLf apps/ignition/bundle/visualizer-3d-assets/. "$shared/visualizer-3d-assets/"
+    cp -RLf features/lighting/shared/lighting-data/data/. "$shared/lighting-data/data/"
 fi
 
 drivers="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd: || true)"

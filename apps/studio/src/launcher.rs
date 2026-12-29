@@ -1279,6 +1279,8 @@ pub fn LauncherPanel() -> Element {
                         div { "data-home-stage": "realtime", style: "position:absolute; inset:0;",
                             crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
                         }
+                    } else if let Some(id) = id.filter(|_| !unlit) {
+                        StageMissing { id, name: realtime_venue_name(&project) }
                     } else if !unlit {
                         div { class: "gn-no-stage", "data-home-stage": "none", "No venue" }
                     }
@@ -1322,6 +1324,26 @@ fn RealtimeDefaults() -> Element {
     let busk = use_context::<launcher_view::BuskShared>().0;
     use_hook(move || crate::lights_busk::realtime_defaults(&screen, busk));
     rsx! {}
+}
+
+/// Realtime's stage when its venue can't be read: why, where the stage
+/// would be, and once in the log.
+#[component]
+fn StageMissing(id: String, name: String) -> Element {
+    let said = stage_missing(&id, &name);
+    use_hook(|| tracing::warn!(venue = %id, "the stage has no venue to show: {said}"));
+    rsx! {
+        div { class: "gn-no-stage", "data-home-stage": "missing", "{said}" }
+    }
+}
+
+/// What [`StageMissing`] says of the venue `id`, called `name`: one of
+/// Studio's own came with the app, so installing it again brings it back.
+fn stage_missing(id: &str, name: &str) -> String {
+    match launcher_model::live_fx::venue_name(id) {
+        Some(_) => format!("{name} isn't in this install, so there is no stage to show. Install the app again."),
+        None => format!("The venue {name} can't be found, so there is no stage to show."),
+    }
 }
 
 /// Realtime's venue in words: the paired venue's name, else the default's
@@ -1766,6 +1788,17 @@ mod starting {
         assert!(!super::makes_its_own_show(App::Ignition, Some(&sunday), true));
         assert!(!super::makes_its_own_show(App::Ignition, None, true), "a song opened on its own");
         assert!(!super::makes_its_own_show(App::default(), None, false), "Studio's open project");
+    }
+
+    #[test]
+    fn a_stage_without_its_venue_says_which_and_what_to_do() {
+        let ours = super::stage_missing(crate::stage_pane::REALTIME_VENUE, "The Lab");
+        assert!(
+            ours.starts_with("The Lab isn't in this install") && ours.ends_with("Install the app again."),
+            "{ours}"
+        );
+        let theirs = super::stage_missing("/venues/hall.ig-venue", "Town Hall");
+        assert_eq!(theirs, "The venue Town Hall can't be found, so there is no stage to show.");
     }
 
     #[test]
