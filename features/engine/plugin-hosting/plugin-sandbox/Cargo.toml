@@ -20,6 +20,8 @@ audio.workspace = true
 midi.workspace = true
 time.workspace = true
 transport.workspace = true
+# The child's block threads, as urgent as the engine's that wait for them.
+realtime-thread.workspace = true
 memmap2.workspace = true
 # The messages over the child's pipes.
 parameters.workspace = true
