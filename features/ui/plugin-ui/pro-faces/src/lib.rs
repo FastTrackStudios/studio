@@ -9,6 +9,8 @@
 //! library refuses a Pro that leaves one out).
 
 mod eclipse;
+mod eclipse_amp;
+mod eclipse_bass;
 mod eclipse_comp;
 mod eclipse_deck;
 mod eclipse_deesser;
@@ -19,9 +21,9 @@ mod eclipse_levels;
 mod eclipse_limiter;
 mod eclipse_menu;
 mod eclipse_reverb;
+mod eclipse_sound;
 mod eclipse_strip;
 mod eclipse_transient;
-mod enhancer;
 pub mod hardware;
 mod kit;
 mod modulation;
@@ -37,6 +39,8 @@ use std::path::Path;
 use frame::document::proto::Scene;
 use parameters::{Parameter, ParameterId, Taper, Unit};
 
+pub use self::eclipse_amp::{amp_sim, nam};
+pub use self::eclipse_bass::enhancer;
 pub use self::eclipse_comp::comp;
 pub use self::eclipse_deesser::deesser;
 pub use self::eclipse_delay::delay;
@@ -49,7 +53,7 @@ pub use self::modulation::modulation;
 pub use self::pitch::pitch;
 pub use self::pitch_correction::pitch_correction;
 pub use self::saturation::saturation;
-pub use self::small::{amp_sim, cab, nam};
+pub use self::small::cab;
 pub use self::unison::unison;
 
 /// Every effect's Pro.
@@ -59,7 +63,7 @@ pub fn all() -> Vec<Pro> {
         comp(),
         gate(),
         deesser(),
-        enhancer::enhancer(),
+        enhancer(),
         eq(),
         limiter(),
         master_limiter(),

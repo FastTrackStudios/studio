@@ -183,6 +183,10 @@ fn eq_feeds() -> Vec<String> {
 /// which the host feeds for any effect.
 const LEVEL_FEEDS: &[&str] = &["input", "output"];
 
+/// What an effect that colours a sound shows of it: its spectrum before
+/// and after.
+const SIDES_FEEDS: &[&str] = &["spectrum_input", "spectrum"];
+
 /// The reverb's: the spectrum of what comes out, of what goes in and of the
 /// reverb alone (`reverb-engine`'s `ReverbController::spectra`), how long
 /// the tail rings at each of the spectra's frequencies and altogether, in
@@ -418,7 +422,7 @@ pub const AMP_SIM_VERSION: u32 = 1;
 
 /// The amp simulator (`amp-sim`): its amp capture's trims. No algorithm:
 /// the amp and its cabinet are files the block's state names
-/// (`amp_sim::Rig`), not a parameter. No analysis of its own.
+/// (`amp_sim::Rig`), not a parameter.
 #[must_use]
 pub fn amp_sim() -> Schema {
     Schema {
@@ -426,7 +430,7 @@ pub fn amp_sim() -> Schema {
         version: AMP_SIM_VERSION,
         parameters: amp_sim::parameters(),
         algorithm: None,
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[LEVEL_FEEDS, SIDES_FEEDS]),
     }
 }
 
@@ -434,7 +438,7 @@ pub fn amp_sim() -> Schema {
 pub const NAM_VERSION: u32 = 1;
 
 /// The capture player (`nam`): a NAM capture's trims, the capture a file
-/// its block names. No algorithm, no analysis of its own.
+/// its block names. No algorithm.
 #[must_use]
 pub fn nam() -> Schema {
     Schema {
@@ -442,7 +446,7 @@ pub fn nam() -> Schema {
         version: NAM_VERSION,
         parameters: nam::parameters(),
         algorithm: None,
-        feeds: LEVEL_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: listed(&[LEVEL_FEEDS, SIDES_FEEDS]),
     }
 }
 
@@ -520,7 +524,7 @@ pub fn bass_enhancer() -> Schema {
         version: BASS_ENHANCER_VERSION,
         parameters: bass_enhancer::parameters(),
         algorithm: None,
-        feeds: vec!["spectrum_input".into(), "spectrum_wet".into()],
+        feeds: listed(&[LEVEL_FEEDS, &["spectrum_input", "spectrum_wet"]]),
     }
 }
 
@@ -600,7 +604,7 @@ mod tests {
     fn the_amp_the_capture_and_the_cabinet_are_their_trims() {
         for schema in [amp_sim(), nam(), cab()] {
             assert!(schema.algorithm.is_none(), "{}: its model is a file", schema.effect);
-            assert_eq!(schema.feeds, ["input", "output"]);
+            assert!(schema.feeds.starts_with(&["input".into(), "output".into()]), "{}", schema.effect);
         }
         assert!(amp_sim().parameter("input_db").is_some());
         assert_eq!(nam().parameters.len(), ::nam::PARAMETER_COUNT);

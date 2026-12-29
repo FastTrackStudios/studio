@@ -315,3 +315,36 @@ pub fn reverb() -> Drawn {
         },
     )
 }
+
+/// A sound's: what goes in in grey, up to `high` Hz, and what comes out of
+/// it over it in `look`.
+pub fn sound(id: &str, ns: &str, look: eclipse::Theme, high: f64) -> Drawn {
+    small(
+        "The sound in a strip",
+        id,
+        84.0,
+        |b, window, size| {
+            for (name, body, line) in [
+                ("before", at("#9c9c9c", 0.3), None),
+                ("after", at(look.light, 0.4), Some(look.pale)),
+            ] {
+                let heard = b.add(window, draw::frame(name, 0.0, 0.0, size.0, size.1));
+                let area = eclipse::trace(b, heard, size, Some(draw::solid(&body)), None);
+                let mut control = Control::new(ControlKind::Plot {
+                    style: PlotStyle::Line,
+                    x: Axis::Log { f_min: LOW, f_max: high },
+                    y: PlotRange::linear(-84.0, 0.0),
+                })
+                .bound(Binding::stream(format!("{ns}/{name}")))
+                .slot(SlotRole::Area, area.0);
+                if let Some(line) = line {
+                    let line = eclipse::trace(b, heard, size, None, Some((draw::solid(line), 1.4)));
+                    control = control.slot(SlotRole::Trace, line.0);
+                }
+                control.to_edges = true;
+                b.controls.insert(heard, control);
+            }
+        },
+        |_, _| {},
+    )
+}

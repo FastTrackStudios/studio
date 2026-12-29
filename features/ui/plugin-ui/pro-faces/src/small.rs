@@ -1,7 +1,5 @@
-//! The Pros of the effects with a handful of controls: the amp simulator,
-//! the capture player and the cabinet. Each is its knobs, large, with the block's levels in and out
-//! (the chain's taps either side of it: none of these engines meters
-//! itself).
+//! The cabinet's Pro: its knob, large, with the block's levels in and out
+//! (the chain's taps either side of it: its engine doesn't meter itself).
 
 use frame::document::proto::{NodeId, Size, TextAlign};
 use frame::surface::kit::draw;
@@ -118,53 +116,6 @@ fn pro(
             .collect(),
         power: Some(format!("{}/on", layout.ns)),
     }
-}
-
-/// The amp simulator's Pro: its capture's trims.
-#[must_use]
-pub fn amp_sim() -> Pro {
-    let layout = Layout {
-        ns: "amp",
-        title: "AMP",
-        section: "Trims",
-        knobs: &[(amp_sim::id::INPUT, "Input"), (amp_sim::id::OUTPUT, "Output")],
-        toggles: &[],
-        note: "The amp is a NAM capture and its cabinet an impulse response: choose each above. Input drives the capture; output trims after it.",
-        files: &[
-            ("choose_amp", "Amp capture", &["nam"], Some("amp")),
-            ("choose_cab", "Cabinet", &["wav"], Some("cab")),
-        ],
-    };
-    pro(
-        "amp-sim",
-        "Amp",
-        "Every part of the amp simulator: the input into its capture and the output after it. The amp and its cabinet are files the block holds, not parameters.",
-        effect_schemas::AMP_SIM_VERSION,
-        &layout,
-        amp_sim::parameters(),
-    )
-}
-
-/// The capture player's Pro: its trims.
-#[must_use]
-pub fn nam() -> Pro {
-    let layout = Layout {
-        ns: "nam",
-        title: "CAPTURE",
-        section: "Trims",
-        knobs: &[(nam::id::INPUT, "Input"), (nam::id::OUTPUT, "Output")],
-        toggles: &[],
-        note: "The capture is a NAM file: choose it above. Input drives it; output trims after it.",
-        files: &[("choose", "Capture", &["nam"], None)],
-    };
-    pro(
-        "nam",
-        "Capture",
-        "Every part of the capture player: the input into the capture and the output after it. The capture is a file the block holds, not a parameter.",
-        effect_schemas::NAM_VERSION,
-        &layout,
-        nam::parameters(),
-    )
 }
 
 /// The cabinet's Pro: its level.

@@ -13,8 +13,14 @@
 //! | `range_1` … | how much of a frequency is in the band, 0 to 1: it leans into its neighbours as the filters do |
 //! | `threshold_1` … | the threshold from one edge of the band to the other |
 //! | `reduction_1` … | what is taken away there, dB: the parts of one line, as wide as its band |
+//!
+//! And [`BASS`], the band a bass enhancer makes its harmonics from: `key`
+//! (0: from `focus`, Hz; 1: from `note`, semitones over A0; 2: from the note
+//! played, which nobody knows here) and `octaves` to `band` and `edges`.
 
 use frame::surface::runtime::{CurveInputs, Series};
+
+pub const BASS: &str = "bass.band";
 
 /// A crossover's slope: 24 dB an octave.
 const STEEP: i32 = 4;
@@ -59,6 +65,17 @@ pub fn curves(inputs: &CurveInputs) -> Vec<Series> {
         }
     }
     out
+}
+
+/// The band a bass enhancer makes its harmonics from.
+pub fn bass(inputs: &CurveInputs) -> Vec<Series> {
+    let from = match inputs.or("key", 0.0).round() as i32 {
+        0 => inputs.or("focus", 80.0),
+        1 => 27.5 * (inputs.or("note", 0.0).round() / 12.0).exp2(),
+        _ => return Vec::new(),
+    };
+    let (band, edges) = crate::levels::between(from, from * inputs.or("octaves", 2.5).exp2());
+    vec![Series::new("band", band), Series::new("edges", edges)]
 }
 
 #[cfg(test)]
@@ -131,5 +148,25 @@ mod tests {
         .with("bands", 0.0);
         assert!(series(&one, "range_1").iter().all(|p| p.1 == 1.0));
         assert!(series(&one, "reduction_1").is_empty(), "nothing is heard yet");
+    }
+
+    #[test]
+    fn harmonics_are_made_from_a_frequency_or_a_note() {
+        let band = |key: f64| {
+            let hz = CurveInputs::new(Axis::Log { f_min: 20.0, f_max: 800.0 });
+            bass(&hz.with("key", key).with("focus", 60.0).with("note", 12.0).with("octaves", 2.0))
+        };
+        let ends = |all: Vec<Series>| {
+            all.iter()
+                .find(|s| s.name == "band")
+                .expect("a band")
+                .points
+                .iter()
+                .map(|p| p.0)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ends(band(0.0)), [60.0, 240.0]);
+        assert_eq!(ends(band(1.0)), [55.0, 220.0], "A1");
+        assert!(band(2.0).is_empty(), "nobody played a note yet");
     }
 }

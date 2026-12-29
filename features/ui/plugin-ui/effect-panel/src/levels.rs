@@ -25,6 +25,7 @@ pub const CURVES: &[(&str, fn(&CurveInputs) -> Vec<Series>)] = &[
     (LIMITER_CURVE, limiter_curve),
     (DEESSER_CUT, deesser_cut),
     (TRANSIENT_HIT, transient_hit),
+    (crate::bands::BASS, crate::bands::bass),
 ];
 
 /// How long a drum gate stays open before it closes, ms.
@@ -151,7 +152,7 @@ pub fn deesser_cut(inputs: &CurveInputs) -> Vec<Series> {
 }
 
 /// A line down at each of two places, and what is between them.
-fn between(from: f64, to: f64) -> (Vec<(f64, f64)>, Vec<(f64, f64)>) {
+pub(crate) fn between(from: f64, to: f64) -> (Vec<(f64, f64)>, Vec<(f64, f64)>) {
     let edge = |x: f64| [(x, -FAR), (x, FAR), (x, f64::NAN)];
     (vec![(from, FAR), (to, FAR)], [from, to].into_iter().flat_map(edge).collect())
 }
