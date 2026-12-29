@@ -106,6 +106,9 @@ struct Shared {
     /// The project as the followers were last told it: the open song's,
     /// kept so swapping it out works nothing out.
     told: Mutex<Option<ProjectState>>,
+    /// [`Which::replaced`] of the document the followers were last told of,
+    /// all of them ([`SessionHistory::followed`]).
+    followed: std::sync::atomic::AtomicU64,
     /// Held while a folder is read from disk (made ready, or opened not
     /// ready): one reading at a time, so a song made ready never races its
     /// own opening.
@@ -577,6 +580,7 @@ impl SessionHistory {
                 inner: Mutex::new(inner),
                 prepared: Mutex::new(std::collections::HashMap::new()),
                 told: Mutex::new(None),
+                followed: std::sync::atomic::AtomicU64::new(0),
                 reading: Mutex::new(()),
                 followers: Mutex::new(Vec::new()),
                 held: Mutex::new(Held::default()),
@@ -639,6 +643,8 @@ impl SessionHistory {
         if followers.is_empty() {
             return;
         }
+        // Asked first: a document that comes meanwhile is told of after this.
+        let (of, _) = self.which();
         let project = {
             let _span = tracing::info_span!("history.state").entered();
             self.state()
@@ -649,11 +655,12 @@ impl SessionHistory {
         }
         tracing::debug!(target: "studio::edits", phase = "followers updated", "edit");
         *self.shared.told.lock().unwrap_or_else(PoisonError::into_inner) = Some(project);
+        self.shared.followed.store(of, std::sync::atomic::Ordering::Release);
     }
 
     /// The followers told `project`, the project now (a prepared song's,
-    /// worked out when it was made ready).
-    fn tell_state(&self, project: &ProjectState) {
+    /// worked out when it was made ready), the document `of` ([`Which::replaced`]).
+    fn tell_state(&self, project: &ProjectState, of: u64) {
         let followers = self.shared.followers.lock().unwrap_or_else(PoisonError::into_inner);
         let _span = tracing::info_span!("history.followers", count = followers.len()).entered();
         for follower in followers.iter() {
@@ -661,6 +668,7 @@ impl SessionHistory {
         }
         tracing::debug!(target: "studio::edits", phase = "followers updated", "edit");
         *self.shared.told.lock().unwrap_or_else(PoisonError::into_inner) = Some(project.clone());
+        self.shared.followed.store(of, std::sync::atomic::Ordering::Release);
     }
 
     fn prepared(&self) -> MutexGuard<'_, std::collections::HashMap<PathBuf, Prepared>> {
@@ -988,6 +996,14 @@ impl SessionHistory {
         let which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
         let is_named = !which.joining && (which.theirs || !which.blank);
         (which.replaced, is_named.then_some(which.id))
+    }
+
+    /// [`which`](Self::which)'s count, once everyone who follows has been
+    /// told of the document that's open: none from the moment another takes
+    /// its place until they have.
+    pub fn followed(&self) -> Option<u64> {
+        let followed = self.shared.followed.load(std::sync::atomic::Ordering::Acquire);
+        (followed == self.which().0).then_some(followed)
     }
 
     /// Take in `updates` of `document`: the open one's, a song's kept ready,
@@ -1602,9 +1618,10 @@ impl SessionHistory {
                 };
                 self.prepared().insert(path, Prepared::new(outgoing, state));
             }
+            let (of, _) = self.which();
             drop(switching);
             self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            self.tell_state(&state);
+            self.tell_state(&state, of);
             return Ok(taken.map_or(Opened::History, |actions| Opened::HistoryAndText { actions }));
         }
         drop(switching);

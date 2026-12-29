@@ -67,6 +67,9 @@ pub struct Told {
     pub rate: u32,
     /// They can't be played here.
     pub cannot: bool,
+    /// Home's song stands still in what's heard now. By a link: what the
+    /// link lets hear isn't open there, and this is silence.
+    pub is_still: bool,
     /// Why whoever answers won't have this listener, till it does.
     pub refused: Option<Refused>,
 }
@@ -242,6 +245,7 @@ async fn hear<P: Player>(mut ear: Ear, mut mouth: Mouth, playing: &mut Playing<P
                     told.direct = line.map(|Line { route, .. }| route == Route::Direct);
                     told.round_trip = line.map(|line| line.round_trip);
                     told.counts = counts;
+                    told.is_still = moment.is_some_and(|moment| moment.rate == 0.);
                 });
                 // The buffer is as long as was chosen, if that has changed.
                 let chosen = listening.listens();

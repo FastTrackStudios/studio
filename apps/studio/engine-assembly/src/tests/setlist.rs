@@ -174,6 +174,79 @@ fn a_setlist_plays_song_1_into_song_2_on_the_sample_then_goes_to_song_3() {
     assert_eq!(performer.performance(), None);
 }
 
+/// Whoever may hear song 1 alone reads its sound and then asks whose turn it
+/// is (`Engine::song_turn`): not a frame of song 2 is read in song 1's. And
+/// song 2, open while song 1 still plays, is said to be heard only from its
+/// first frame on.
+#[test]
+fn whose_turn_it_is_moves_before_the_next_song_sounds() {
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let engine = engine();
+    let songs: Vec<PathBuf> = (1..=3).map(|n| make_song(&engine, &folders.songs, n)).collect();
+    engine.open_setlists(folders.clone());
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("gig".into());
+    let (name, details) = ("Gig".into(), Details::default());
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name,
+            details,
+        })
+        .unwrap();
+    for n in 1..=2 {
+        let piece = Piece::song(SongId(format!("song-{n}")), "");
+        let (setlist, at) = (id.clone(), None);
+        store.execute(SetlistAction::AddEntry { setlist, piece, at }).unwrap();
+    }
+    let performer = engine.performer().unwrap();
+    performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
+    let mut sound = engine.song_outgoing.read();
+    let first = engine.song_turn().unwrap();
+    let heard = engine.song_heard().expect("song 1 is in");
+    assert_eq!((heard.turn, heard.folder.as_path()), (first, songs[0].as_path()));
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+
+    // Song 1 ends on this frame of the device's.
+    let hands_over = u64::from(SONG);
+    let (mut in_its_turn, mut after, mut early) = (0, 0, 0);
+    let mut samples = Vec::new();
+    for _ in 0..(RATE * 3 / 4 / 100) {
+        engine.render_into(100, &mut samples).unwrap();
+        while let Some(taken) = sound.take(50) {
+            let is_loud = taken.samples.iter().any(|sample| *sample != 0.);
+            match (engine.song_turn() == Some(first), taken.clock + 50 > hands_over) {
+                (true, true) => panic!("song 2 in song 1's turn, at {}", taken.clock),
+                (true, false) => in_its_turn += u32::from(is_loud),
+                (false, _) => after += u32::from(is_loud),
+            }
+        }
+        if let Some(heard) = engine.song_heard().filter(|heard| heard.turn != first) {
+            assert_eq!(heard.folder, songs[1]);
+            assert!(heard.from >= hands_over, "song 1 still plays at {}", heard.from);
+            early += u32::from(engine.device_status().frames < hands_over);
+        }
+    }
+    assert!(in_its_turn > 0 && after > 0, "both were heard: {in_its_turn}, {after}");
+    let heard = engine.song_heard().expect("song 2 is in");
+    assert_ne!(heard.turn, first);
+    println!("song 2 was open {early} looks before it was heard");
+
+    // Another opened by hand is another turn, and so is the same again.
+    performer.perform(PerformAction::CloseSetlist).unwrap();
+    for song in [&songs[2], &songs[0]] {
+        let before = engine.song_turn();
+        engine.open(song).unwrap();
+        assert_ne!(engine.song_turn(), before);
+        let heard = engine.song_heard().expect("it's in");
+        assert_eq!((Some(heard.turn), &heard.folder), (engine.song_turn(), song));
+    }
+}
+
 /// Two songs with the same plug-in in the same slot, its window open as a set
 /// goes from one to the other before the engine has looked: the preset
 /// chosen in it is the song's it was chosen in, and the next plays its own.

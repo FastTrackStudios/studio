@@ -1352,6 +1352,7 @@ fn default_pick(mark: &str) -> u32 {
         "sample" | "snap" | "auto_crossfade" | "warn_minutes" => 1,
         "copies" | "crossfade_ms" => 10,
         "undo" => 100,
+        "link-hours" => 24,
         "pre-bars" | "post-bars" => 2,
         "meter-hz" => mixer_view_model::meters::DEFAULT_HZ,
         "guard-depth" => render_ahead::RenderAhead::default().depth_ms,

@@ -31,7 +31,7 @@ use carrier::{ConnectionAction, Invite, Network, PeerId};
 pub(crate) use elsewhere_view::Pairing;
 use elsewhere_view::{Line, There};
 use home_machine::desk::{News, Offered, Open, Say};
-use listen_link::Wanted;
+use listen_link::{Hears, Wanted};
 use media::{MediaId, MediaPeaks};
 use serde::Serialize;
 use session::Author;
@@ -41,7 +41,7 @@ use studio_assembly::{
         self, Remote,
         journey::{Arrives, Journey, Listens, Way},
     },
-    shares::{Shared, Shares},
+    shares::{self, Shared, Shares},
 };
 use studio_engine::Engine;
 use telemetry::metric;
@@ -126,9 +126,12 @@ pub(crate) enum Do {
     Listen {
         closely: bool,
     },
-    /// A link that lets whoever has it hear this computer, and nothing else:
+    /// A link that lets whoever has it hear the open song, and nothing else:
     /// a day unless `hours` says otherwise.
     ShareSound {
+        /// Whatever this computer plays, not the open song alone.
+        #[serde(default)]
+        everything: bool,
         #[serde(default)]
         label: String,
         #[serde(default)]
@@ -153,6 +156,8 @@ pub(crate) struct Shown {
     /// The links that are still good, and what's wrong with them.
     pub links: Vec<Shared>,
     pub links_problem: Option<String>,
+    /// What the open song is called, when it's one a link can be for.
+    pub song: Option<String>,
     pub pairing: Option<Pairing>,
     pub problem: Option<String>,
     pub there: Option<There>,
@@ -310,6 +315,20 @@ fn apart(work: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// The song open here, for the links that are for one.
+struct OpenHere(Arc<Engine>);
+
+impl shares::Stage for OpenHere {
+    fn turn(&self) -> Option<u64> {
+        self.0.song_turn()
+    }
+
+    fn heard(&self) -> Option<shares::SongHeard> {
+        let studio_engine::SongHeard { turn, folder, from } = self.0.song_heard()?;
+        Some(shares::SongHeard { turn, folder, from })
+    }
+}
+
 /// The device's frames a second.
 fn rate_of(engine: &Engine) -> u32 {
     engine.device_status().config.map_or(48_000, |config| config.rate.hz())
@@ -348,7 +367,12 @@ impl Machines {
                 Ok(door.through(machines.local.connect(&invite, peer)?))
             }),
         });
-        self.shares.offer(self.engine.outgoing.clone(), rate);
+        self.shares.offer(shares::Offer {
+            everything: self.engine.outgoing.clone(),
+            song: self.engine.song_outgoing.clone(),
+            rate,
+            stage: Arc::new(OpenHere(Arc::clone(&self.engine))),
+        });
     }
 
     /// Do it. What takes a while is done apart, and [`shown`](Self::shown)
@@ -391,9 +415,26 @@ impl Machines {
                 // One of the account's is taken off it, which asks the server.
                 apart(move || machines.say(machines.remote.forget(&key)));
             }
-            Do::ShareSound { label, password, hours } => apart(move || {
+            Do::ShareSound {
+                everything,
+                label,
+                password,
+                hours,
+            } => apart(move || {
+                let hears = match machines.here.song() {
+                    _ if everything => Ok(Hears::Everything),
+                    Some((folder, name)) => Ok(shares::only(&folder, name)),
+                    None => Err("open a song of this computer's first: the link is for that one".to_owned()),
+                };
                 let lasts = hours.map(|hours| Duration::from_secs(u64::from(hours) * 3_600));
-                let given = machines.shares.give(&Wanted { label, password, lasts });
+                let given = hears.and_then(|hears| {
+                    machines.shares.give(&Wanted {
+                        label,
+                        hears,
+                        password,
+                        lasts,
+                    })
+                });
                 machines.say(given.map(drop));
             }),
             Do::EndLink { number } => self.say(self.shares.end(number)),
@@ -460,11 +501,13 @@ impl Machines {
     pub(crate) fn shown(&self) -> Shown {
         let home = self.remote.status();
         let (links, links_problem) = self.shares.all();
+        let song = self.here.song().map(|(_, name)| name);
         let now = self.now();
         Shown {
             home,
             links,
             links_problem,
+            song,
             pairing: now.pairing.clone(),
             problem: now.problem.clone(),
             there: now.visit.as_ref().map(|visit| visit.shown(now.listens)),

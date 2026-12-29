@@ -1,5 +1,5 @@
-//! A link that lets whoever has it hear a machine's finished mix, and
-//! nothing else.
+//! A link that lets whoever has it hear a song's finished mix, or a machine's
+//! ([`Hears`]), and nothing else.
 //!
 //! - Each link has an endpoint of its own ([`Given::home`] is its key), which
 //!   answers one protocol: the sound. What it's for is all it can do, and it
@@ -15,7 +15,7 @@
 //!   when its machine forgets it: [`Links`].
 #![forbid(unsafe_code)]
 
-use std::{fmt, time::Duration};
+use std::{fmt, path::PathBuf, time::Duration};
 
 use base64::{Engine as _, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
@@ -144,12 +144,29 @@ impl Key {
     }
 }
 
+/// What a link lets hear.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hears {
+    /// This song, and silence while another is open.
+    Song {
+        /// The folder it's in.
+        folder: PathBuf,
+        /// What it was called as the link was made.
+        name: String,
+    },
+    /// Whatever the machine plays.
+    Everything,
+}
+
 /// A link this machine has given out, as it keeps it: for its user alone.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Given {
     pub number: u32,
     /// Whose it is, in its owner's words. Never told to anyone.
     pub label: String,
+    /// Never told to them either.
+    pub hears: Hears,
     /// The endpoint's secret key.
     pub endpoint: [u8; 32],
     /// And its public one.
@@ -188,9 +205,10 @@ impl Given {
 }
 
 /// What's asked for when a link is made.
-#[derive(Clone, PartialEq, Eq, Default)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Wanted {
     pub label: String,
+    pub hears: Hears,
     pub password: Option<String>,
     /// [`LASTS`] unless chosen.
     pub lasts: Option<Duration>,
@@ -258,6 +276,7 @@ impl Links {
         self.given.push(Given {
             number: self.last,
             label: wanted.label.trim().chars().filter(|letter| !letter.is_control()).take(60).collect(),
+            hears: wanted.hears.clone(),
             endpoint: fresh.endpoint,
             home: fresh.home,
             secret,

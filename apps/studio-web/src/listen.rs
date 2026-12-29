@@ -25,6 +25,8 @@ pub enum Going {
     Muted,
     /// Heard, this many tenths of a second after it's played.
     Heard(Option<u64>),
+    /// The song the link is for isn't open there now.
+    Waiting,
     /// It was heard, and isn't now.
     Lost,
     Full,
@@ -45,6 +47,7 @@ impl Going {
             Going::Muted => "Press again to hear it.".into(),
             Going::Heard(None) => "You're listening.".into(),
             Going::Heard(Some(tenths)) => format!("You're listening, {}.{} s behind.", tenths / 10, tenths % 10),
+            Going::Waiting => "Waiting for the song. It's heard as soon as it's back.".into(),
             Going::Lost => "The line dropped. It's tried again by itself.".into(),
             Going::Full => "As many people are listening as can. It's tried again by itself.".into(),
             Going::WrongPassword => "That isn't the password.".into(),
@@ -58,7 +61,7 @@ impl Going {
     pub fn goes_on(&self) -> bool {
         matches!(
             self,
-            Going::Calling | Going::Nobody | Going::Muted | Going::Heard(_) | Going::Lost | Going::Full
+            Going::Calling | Going::Nobody | Going::Muted | Going::Heard(_) | Going::Waiting | Going::Lost | Going::Full
         )
     }
 }
@@ -117,6 +120,9 @@ mod page {
             return Going::Muted;
         }
         *was_heard = true;
+        if told.is_still {
+            return Going::Waiting;
+        }
         Going::Heard(told.delay.map(|delay| delay.as_millis() as u64 / 100))
     }
 
@@ -256,6 +262,7 @@ mod tests {
             Going::Nobody,
             Going::Muted,
             Going::Heard(None),
+            Going::Waiting,
             Going::Lost,
             Going::Full,
         ] {

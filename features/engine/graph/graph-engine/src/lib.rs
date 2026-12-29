@@ -814,6 +814,15 @@ impl GraphController {
         self.held_gate.is_some()
     }
 
+    /// The frame the last held commit is taken from, once that's been said
+    /// (0: none was held).
+    pub fn taken_from(&self) -> Option<u64> {
+        if self.is_holding() {
+            return None;
+        }
+        Some(self.released_gate.as_ref().map_or(0, |gate| gate.load(Ordering::Acquire)))
+    }
+
     /// The held commit taken on the first block starting at or after
     /// `frame` (0: the next block). Nothing when none is held.
     pub fn release_at(&mut self, frame: u64) {

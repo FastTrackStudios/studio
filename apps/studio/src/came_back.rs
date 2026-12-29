@@ -52,7 +52,7 @@ impl Shown {
 }
 
 /// When it was, as the clock here has it: the time today, else the day too.
-fn clock(when: When, now: &jiff::Zoned) -> String {
+pub(crate) fn clock(when: When, now: &jiff::Zoned) -> String {
     let Ok(at) = jiff::Timestamp::from_second(when.0) else {
         return String::new();
     };

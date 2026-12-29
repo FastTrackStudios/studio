@@ -13,6 +13,7 @@ fn fresh(n: u8) -> Fresh {
 fn wanted(password: Option<&str>) -> Wanted {
     Wanted {
         label: "For the singer".into(),
+        hears: Hears::Everything,
         password: password.map(str::to_owned),
         lasts: None,
     }

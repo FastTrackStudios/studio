@@ -1,6 +1,8 @@
-//! Links that let whoever has one hear this machine's finished mix, and
-//! nothing else (`listen-link` says what one is, `sound-link`'s `guests` who
-//! is let in by it).
+//! Links that let whoever has one hear a song's finished mix, or all this
+//! machine plays, and nothing else (`listen-link` says what one is,
+//! `sound-link`'s `guests` who is let in by it).
+//!
+//! A song's link is silent while another song is open (`front`).
 //!
 //! Each has an endpoint of its own, apart from the one a person's other
 //! machines know (`remote`): none of those is told of, nor this machine's own
@@ -17,14 +19,18 @@ use std::{
 };
 
 use iroh::SecretKey;
-use listen_link::{Fresh, Given, LinkRefused, Links, MOST_LISTENERS, Wanted};
+use listen_link::{Fresh, Given, Hears, LinkRefused, Links, MOST_LISTENERS, Wanted};
 use sound_link::{
     device::{self, OUR_RELAY, Reach},
-    guests::Guests,
+    guests::{Guests, IsTheirs},
 };
 use tokio::runtime::Runtime;
 
+use self::front::Front;
+pub use self::front::{SongHeard, Stage};
 use crate::remote::Tap;
+
+mod front;
 
 /// The page a link opens in a browser.
 pub const PAGE: &str = "https://session.fasttrackstudio.app/listen";
@@ -42,12 +48,31 @@ struct Inner {
 #[derive(Default)]
 struct Now {
     links: Links,
-    /// The finished mix, and its frames a second.
-    offer: Option<(live_tap::Outgoing, u32)>,
+    offer: Option<Offered>,
     /// What the links are answered on: made for the first.
     runtime: Option<Arc<Runtime>>,
     answered: BTreeMap<u32, Answered>,
     problem: Option<String>,
+}
+
+/// What this machine has to hear.
+pub struct Offer {
+    /// All that leaves it.
+    pub everything: live_tap::Outgoing,
+    /// The open song's own mix, without what's played beside it.
+    pub song: live_tap::Outgoing,
+    /// Frames a second of both.
+    pub rate: u32,
+    /// Which song that is.
+    pub stage: Arc<dyn Stage>,
+}
+
+#[derive(Clone)]
+struct Offered {
+    everything: live_tap::Outgoing,
+    song: live_tap::Outgoing,
+    rate: u32,
+    front: Arc<Front>,
 }
 
 struct Answered {
@@ -66,8 +91,10 @@ pub struct Shared {
     #[serde(skip_serializing)]
     pub address: String,
     pub asks_password: bool,
-    /// Seconds it's still good for.
-    pub lasts: u64,
+    /// The one song it lets hear, by its name; none: all this machine plays.
+    pub song: Option<String>,
+    /// When it ends, in seconds since 1970.
+    pub until: u64,
     /// How many hear it now.
     pub listening: usize,
 }
@@ -117,7 +144,11 @@ impl Shares {
             label: given.label.clone(),
             address: given.invitation().address(PAGE),
             asks_password: given.asks_password,
-            lasts: given.lasts(at).as_secs(),
+            song: match &given.hears {
+                Hears::Song { name, .. } => Some(name.clone()),
+                Hears::Everything => None,
+            },
+            until: given.until,
             listening: now.answered.get(&given.number).map_or(0, |one| one.guests.listeners().len()),
         };
         let links = now.links.iter().filter(|given| given.until > at).map(shown).collect();
@@ -132,10 +163,22 @@ impl Shares {
 
     /// What there is to hear, in place of what there was: links that are
     /// still good are answered from now on.
-    pub fn offer(&self, mix: live_tap::Outgoing, rate: u32) {
+    pub fn offer(&self, offer: Offer) {
+        let Offer {
+            everything,
+            song,
+            rate,
+            stage,
+        } = offer;
+        let front = Arc::new(Front::new(stage, song.clone(), rate));
         let again: Vec<Given> = {
             let mut now = self.now();
-            now.offer = Some((mix, rate));
+            now.offer = Some(Offered {
+                everything,
+                song,
+                rate,
+                front,
+            });
             std::mem::take(&mut now.answered).into_values().for_each(|one| one.guests.move_on());
             let at = seconds();
             now.links.iter().filter(|given| given.until > at).cloned().collect()
@@ -206,7 +249,7 @@ impl Shares {
             // Ended meanwhile.
             return Ok(());
         }
-        let (mix, rate) = now.offer.clone().ok_or("this app has no sound to share")?;
+        let offered = now.offer.clone().ok_or("this app has no sound to share")?;
         let runtime = match &now.runtime {
             Some(runtime) => Arc::clone(runtime),
             None => {
@@ -222,8 +265,19 @@ impl Shares {
         let mut apart = [0; 4];
         getrandom::fill(&mut apart).map_err(|why| why.to_string())?;
         let (number, until, key) = (given.number, given.until, SecretKey::from_bytes(&given.endpoint));
+        let (mix, is_theirs): (_, IsTheirs) = match &given.hears {
+            Hears::Everything => (offered.everything, Arc::new(|_| true)),
+            Hears::Song { folder, .. } => {
+                let (front, folder) = (Arc::clone(&offered.front), folder.clone());
+                if front.begins() {
+                    runtime.spawn(front::keep_looking(Arc::downgrade(&front)));
+                }
+                (offered.song, Arc::new(move |clock| front.is_in(&folder, clock)))
+            }
+        };
         let _tap = mix.read();
-        let guests = Guests::new(Arc::new(Tap { mix, rate }), given, MOST_LISTENERS, u32::from_le_bytes(apart));
+        let source = Arc::new(Tap { mix, rate: offered.rate });
+        let guests = Guests::new(source, is_theirs, given, MOST_LISTENERS, u32::from_le_bytes(apart));
         now.answered.insert(
             number,
             Answered {
@@ -295,6 +349,15 @@ impl Shares {
 /// How often it's looked whether a link's time is up, in seconds.
 const LOOKS: u64 = 30;
 const LINKS: &str = "listen-links.json";
+
+/// What a link for the song in `folder`, called `name`, lets hear.
+#[must_use]
+pub fn only(folder: &Path, name: String) -> Hears {
+    Hears::Song {
+        folder: front::whole(folder),
+        name,
+    }
+}
 
 /// Since 1970.
 fn seconds() -> u64 {

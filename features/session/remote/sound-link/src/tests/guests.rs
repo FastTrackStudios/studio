@@ -9,7 +9,7 @@ use std::{
 };
 
 use iroh::{Endpoint, EndpointAddr, SecretKey, TransportAddr};
-use listen_link::{Fresh, Given, Links, Wanted};
+use listen_link::{Fresh, Given, Hears, Links, Wanted};
 use sound_stream::{Depth, Packet, message::From};
 use tokio::task::JoinHandle;
 
@@ -18,7 +18,7 @@ use crate::{
     LISTEN, LinkError, SOUND,
     away::{Called, Ear, Heard, Mouth, listen},
     device::{Reach, open_to_guests},
-    guests::Guests,
+    guests::{Guests, IsTheirs},
 };
 
 /// How far the clock guests are told is from this machine's.
@@ -40,6 +40,11 @@ async fn rig(packets: u64, most: usize, password: Option<&str>) -> Rig {
 
 /// The same, given out at `now` seconds since 1970.
 async fn rig_from(now: u64, packets: u64, most: usize, password: Option<&str>) -> Rig {
+    rig_of(Arc::new(|_| true), now, packets, most, password).await
+}
+
+/// The same, letting hear what `is_theirs`.
+async fn rig_of(is_theirs: IsTheirs, now: u64, packets: u64, most: usize, password: Option<&str>) -> Rig {
     let key = SecretKey::generate();
     let fresh = Fresh {
         endpoint: key.to_bytes(),
@@ -48,6 +53,7 @@ async fn rig_from(now: u64, packets: u64, most: usize, password: Option<&str>) -
     };
     let wanted = Wanted {
         label: "For the singer".into(),
+        hears: Hears::Everything,
         password: password.map(str::to_owned),
         lasts: None,
     };
@@ -59,7 +65,7 @@ async fn rig_from(now: u64, packets: u64, most: usize, password: Option<&str>) -
         packets,
         readers: Arc::clone(&readers),
     };
-    let guests = Guests::new(Arc::new(whole), link.clone(), most, APART);
+    let guests = Guests::new(Arc::new(whole), is_theirs, link.clone(), most, APART);
     let at = TransportAddr::Ip(endpoint.bound_sockets()[0]);
     Rig {
         answering: tokio::spawn(guests.clone().answer(endpoint)),
@@ -117,8 +123,34 @@ async fn whoever_has_the_link_hears_the_mix_and_not_where_the_song_is() {
     assert_eq!(heard.samples.len(), sent.len());
     assert_eq!(heard.clock, 1_000 + u64::from(APART), "not how long that machine has been on");
     let places: Vec<_> = heard.places.iter().map(|place| (place.position, place.rate)).collect();
-    assert_eq!(places, [(0., 0.)], "nor where its song is");
+    assert_eq!(places, [(0., 1.)], "nor where its song is");
     assert_eq!(rig.guests.listeners().len(), 1);
+}
+
+/// What isn't theirs is another song: from the packet it begins in to the one
+/// it ends in, not a sample of it leaves, and they're told that they wait.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_song_that_isnt_theirs_is_silence_to_the_last_sample() {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).expect("after 1970").as_secs();
+    let begins = |n: u64| 1_000 + n * 240;
+    let another = begins(30)..begins(70);
+    let is_theirs = Arc::new(move |clock| !another.contains(&clock));
+    let rig = rig_of(is_theirs, now, 100, 2, None).await;
+    let (mut ear, _mouth) = rig.listen(&away().await, "").await.expect("let in");
+    let heard = hears(&mut ear, 100 * 240).await;
+    let sent: Vec<f32> = (0..100).flat_map(|n| packet(n, 240).samples).collect();
+    let (from, to) = (30 * 480, 70 * 480);
+    assert!(sent[from..to].iter().any(|sample| *sample != 0.), "or this proves nothing");
+    assert!(
+        heard.samples[from..to].iter().all(|sample| sample.to_bits() == 0),
+        "none of the other song"
+    );
+    for theirs in [0..from, to..100 * 480] {
+        assert_eq!(heard.samples[theirs.clone()], sent[theirs], "and all of theirs");
+    }
+    let apart = u64::from(APART);
+    let places: Vec<_> = heard.places.iter().map(|place| (place.clock - apart, place.rate)).collect();
+    assert_eq!(places, [(begins(0), 1.), (begins(30), 0.), (begins(70), 1.)]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

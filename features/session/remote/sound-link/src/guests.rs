@@ -6,7 +6,9 @@
 //!   One is looked at at a time, and a wrong one holds up the next for a
 //!   second, so a password isn't found by trying.
 //! - What they're sent says nothing but the sound: where the song is, and how
-//!   long this machine has been on, are taken out of it.
+//!   long this machine has been on, are taken out of it. What isn't theirs to
+//!   hear ([`IsTheirs`]) is silence before it leaves here, and that it is, is
+//!   all they're told.
 //! - When the link ends ([`Guests::end`]) they're told so and gone at once.
 //!   Answered anew ([`Guests::move_on`]) they're gone too, and call again.
 
@@ -39,6 +41,11 @@ const AT_THE_DOOR: usize = 16;
 /// How long whoever listened is given to be told it's over.
 const GOODBYE: Duration = Duration::from_millis(500);
 
+/// Whether the sound from a frame of this machine's clock on is what the link
+/// lets hear. Asked once that sound has been read, so what's made after the
+/// answer isn't in it: it must be `false` before anything else is made.
+pub type IsTheirs = Arc<dyn Fn(u64) -> bool + Send + Sync>;
+
 /// One link's listeners. Clones are the same.
 #[derive(Clone)]
 pub struct Guests(Arc<Inner>);
@@ -63,12 +70,14 @@ enum Ended {
 }
 
 impl Guests {
-    /// Of `link`, at most `most` at a time, hearing `source`. `apart` is how far the clock they're told is from this
+    /// Of `link`, at most `most` at a time, hearing what of `source` is
+    /// theirs. `apart` is how far the clock they're told is from this
     /// machine's: any number, another for each link.
     #[must_use]
-    pub fn new(source: Arc<dyn Source>, link: Given, most: usize, apart: u32) -> Guests {
+    pub fn new(source: Arc<dyn Source>, is_theirs: IsTheirs, link: Given, most: usize, apart: u32) -> Guests {
         let sound = Arc::new(OnlySound {
             source,
+            is_theirs,
             apart: u64::from(apart),
         });
         Guests(Arc::new(Inner {
@@ -204,6 +213,7 @@ async fn shown(connection: &Connection) -> Result<[u8; 32], LinkError> {
 /// when this machine's device has run.
 struct OnlySound {
     source: Arc<dyn Source>,
+    is_theirs: IsTheirs,
     apart: u64,
 }
 
@@ -218,8 +228,9 @@ impl Source for OnlySound {
             mix: self
                 .source
                 .read(back.min(u64::from(self.rate()) * MOST_BACK), since.saturating_sub(self.apart)),
+            is_theirs: Arc::clone(&self.is_theirs),
             apart: self.apart,
-            told: false,
+            told: None,
         })
     }
 }
@@ -229,22 +240,28 @@ const MOST_BACK: u64 = 5;
 
 struct JustHeard {
     mix: Box<dyn Mix>,
+    is_theirs: IsTheirs,
     apart: u64,
-    told: bool,
+    /// Whether it was theirs, as they were last told.
+    told: Option<bool>,
 }
 
 impl Mix for JustHeard {
     fn take(&mut self, frames: usize) -> Option<Packet> {
         let mut packet = self.mix.take(frames)?;
+        let is_theirs = (self.is_theirs)(packet.clock);
+        if !is_theirs {
+            packet.samples.fill(0.);
+        }
         packet.clock += self.apart;
         packet.places.clear();
-        // A player tells what it has heard from a place on: this one is
-        // nowhere, and the only one.
-        if !std::mem::replace(&mut self.told, true) {
+        // A player tells what it has heard from a place on. This one is
+        // nowhere, and stands still while they wait for what's theirs.
+        if self.told.replace(is_theirs) != Some(is_theirs) {
             packet.places.push(Place {
                 clock: packet.clock,
                 position: 0.,
-                rate: 0.,
+                rate: f64::from(u8::from(is_theirs)),
             });
         }
         Some(packet)

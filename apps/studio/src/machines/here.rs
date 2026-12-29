@@ -132,10 +132,16 @@ impl Here {
             .unwrap_or_else(|_| Err("no window opened it there".into()))
     }
 
+    /// The song open here: its folder, and what it's called. One played from
+    /// another computer isn't this one's to give.
+    pub(super) fn song(&self) -> Option<(PathBuf, String)> {
+        let folder = self.engine.session_folder().filter(|_| !self.engine.is_elsewhere())?;
+        let name = self.name_of(&folder);
+        Some((folder, name))
+    }
+
     fn what_is_open(&self) -> Open {
-        // A song played from another computer isn't this one's to give.
-        let folder = self.engine.session_folder().filter(|_| !self.engine.is_elsewhere());
-        let project = folder.map(|folder| (project_id(&folder.display().to_string()), self.name_of(&folder)));
+        let project = self.song().map(|(folder, name)| (project_id(&folder.display().to_string()), name));
         let mut now = self.now();
         let holds = match now.holds {
             Some((at, holds)) if at.elapsed() < COUNTS => holds,

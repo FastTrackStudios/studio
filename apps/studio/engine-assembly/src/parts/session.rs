@@ -578,6 +578,29 @@ impl Engine {
         self.session.which()
     }
 
+    /// Which song is open, for whoever may hear that one alone: another
+    /// number as soon as another song takes its place, before any of that
+    /// one is heard. None while what's heard is no song of this computer's,
+    /// or a reference in the song's place.
+    pub fn song_turn(&self) -> Option<u64> {
+        (!self.is_elsewhere() && !self.compared().on).then(|| self.session.which().0)
+    }
+
+    /// The song that's heard, once it's in with nothing of the one before to
+    /// come: a setlist's next one is open while the last one still plays.
+    /// None too while the mix is being changed: asked again later. Never waits.
+    pub fn song_heard(&self) -> Option<SongHeard> {
+        let turn = self.session.followed().filter(|turn| self.song_turn() == Some(*turn))?;
+        let folder = self.session.folder()?;
+        let from = {
+            let mix = self.mix.try_lock().ok()?;
+            let is_in = !mix.uncommitted && !mix.switching && mix.coming.is_none();
+            is_in.then(|| mix.graph.taken_from())?? + u64::from(mix.graph.latency())
+        };
+        // Another may have come since it was asked.
+        (self.song_turn() == Some(turn)).then_some(SongHeard { turn, folder, from })
+    }
+
     /// A recovery file outside the song needs absolute media paths.
     pub fn recovery_state(&self) -> project::ProjectState {
         self.session.for_another_folder()
@@ -655,6 +678,16 @@ impl Engine {
         timelines.insert(by, next);
         Ok(None)
     }
+}
+
+/// [`Engine::song_heard`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SongHeard {
+    /// [`Engine::song_turn`] of it.
+    pub turn: u64,
+    pub folder: std::path::PathBuf,
+    /// The device's frame it's heard from, itself alone but for what still rings of the last one.
+    pub from: u64,
 }
 
 /// How a session folder opened, as the front ends say it (the app sees
