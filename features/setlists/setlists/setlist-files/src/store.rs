@@ -7,7 +7,7 @@
 //! it never stops the rest loading.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Component, Path, PathBuf},
     sync::{Mutex, PoisonError},
 };
@@ -199,6 +199,41 @@ fn on_disk(root: &Path, path: &RelativePath) -> PathBuf {
 }
 
 /// Write `text` to `path` whole or not at all.
+/// A folder of the songs' folder: the name of the one it's in, if it isn't
+/// in the songs' folder itself, and its own.
+fn folder_names(place: &RelativePath) -> (Option<&str>, &str) {
+    let mut names = place.as_str().rsplit('/');
+    let name = names.next().unwrap_or_default();
+    (names.next(), name)
+}
+
+/// The sessions with no song file that share a title or an id (each song's
+/// `Album`), told apart by the folder they're in: every one's title says it,
+/// and every one's id but the first's, which a setlist may name already.
+fn tell_apart(placed: &mut [(Placed, Option<PathBuf>)]) {
+    let mut ids: BTreeMap<SongId, usize> = BTreeMap::new();
+    let mut titles: BTreeMap<String, usize> = BTreeMap::new();
+    for (Placed { song, .. }, _) in placed.iter() {
+        *ids.entry(song.id.clone()).or_default() += 1;
+        *titles.entry(song.title.clone()).or_default() += 1;
+    }
+    let mut met = BTreeSet::new();
+    for (placed, file) in placed {
+        let is_first = met.insert(placed.song.id.clone());
+        let is_alone = ids[&placed.song.id] < 2 && titles[&placed.song.title] < 2;
+        let (Some(above), name) = folder_names(&placed.folder) else {
+            continue;
+        };
+        if is_alone || file.is_some() {
+            continue;
+        }
+        placed.song.title = format!("{} · {}", above.trim(), old::title_of(name));
+        if !is_first && let Some(id) = slug(&format!("{above} {name}")) {
+            placed.song.id = SongId(id);
+        }
+    }
+}
+
 fn write_file(files: &impl Files, path: &Path, text: &str) -> Result<(), SetlistError> {
     files.write(path, text).map_err(files_error(path))
 }
@@ -242,6 +277,7 @@ impl<F: Files> FolderStore<F> {
         let mut loaded = Loaded::default();
         let mut placed = Vec::new();
         self.songs_in(&self.folders.songs.clone(), 0, &mut placed, &mut loaded);
+        tell_apart(&mut placed);
         let mut library = Vec::new();
         for (song, file) in placed {
             match loaded.song_files.contains_key(&song.song.id) || library.iter().any(|p: &Placed| p.song.id == song.song.id) {
@@ -323,7 +359,8 @@ impl<F: Files> FolderStore<F> {
 
     /// Every song under `folder`: a folder with a song file is that song;
     /// one with session text and no song file is a song named for the
-    /// folder (old Studio's songs were session folders); a song's folder
+    /// folder (old Studio's songs were session folders) or its session's file
+    /// ([`song::session_title`]); a song's folder
     /// isn't looked into further (its arrangements are its own).
     fn songs_in(&self, folder: &Path, depth: usize, out: &mut Vec<(Placed, Option<PathBuf>)>, loaded: &mut Loaded) {
         if depth > DEPTH {
@@ -350,12 +387,21 @@ impl<F: Files> FolderStore<F> {
         let is_session =
             entries.iter().any(|p| self.files.is_file(p) && has_extension(p, SESSION)) || self.files.is_file(&folder.join(HISTORY));
         if is_session && let Some(place) = place.filter(|place| !place.is_here()) {
-            let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let title = old::title_of(&name);
-            if let Some(id) = slug(&name) {
+            let texts: Vec<String> = entries
+                .iter()
+                .filter(|p| has_extension(p, SESSION))
+                .filter_map(|p| Some(p.file_stem()?.to_string_lossy().into_owned()))
+                .collect();
+            let (above, name) = folder_names(&place);
+            let title = song::session_title(above, name, &texts);
+            // A setlist knows it by its folder, unless the folder is one of
+            // its song's (every song's `Mix`).
+            let known = if Some(title) == above.map(str::trim) { title } else { name };
+            let title = old::title_of(title);
+            if let Some(id) = slug(known) {
                 let song = Song {
                     id: SongId(id),
-                    artist: old::artist_of(&name),
+                    artist: old::artist_of(name),
                     ..Song::titled(&title)
                 };
                 out.push((Placed { folder: place, song }, None));

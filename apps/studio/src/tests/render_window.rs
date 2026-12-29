@@ -118,6 +118,66 @@ fn album_window_reads_the_saved_order_and_entry_controls() {
     }
 }
 
+/// The page isn't a dead end with no setlist: an album is made there, of
+/// the library's songs, in the order they're pressed.
+#[test]
+fn an_album_is_made_on_the_page_of_the_librarys_songs() {
+    use super::common::{Room, engine};
+    use super::toolbars::drawn::click;
+    use dioxus::prelude::*;
+    let root = tempfile::tempdir().unwrap();
+    for song in ["First cut", "Second cut"] {
+        let folder = root.path().join("Songs").join(song);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(format!("{song}.session")), "").unwrap();
+    }
+    let config = root.path().join("studio.styx");
+    std::fs::write(&config, "version 1\nsongs \"Songs\"\nsetlists \"Setlists\"\n").unwrap();
+    let env = |name: &str| (name == studio_config::ENV_CONFIG).then(|| config.display().to_string());
+    let engine = engine();
+    crate::library::open(&engine, &env, &studio_config::Platform::default(), &crate::library::read_file).unwrap();
+    let mut room = Room::new(engine, 0);
+    let studio = room.join(1, "Someone");
+    room.pump();
+    let platform = super::common::platform(studio, Some(room.hub.clone()), "Session");
+    let slot = platform.screen.clone();
+    let size = (1600, 1000);
+    let dom = VirtualDom::new(crate::screen::App)
+        .with_root_context(platform)
+        .with_root_context(crate::screen::WindowSize(size.0, size.1));
+    let mut window = headless_window::Headless::new(dom, size, 0.0);
+    window.settle(16.0);
+    let screen = slot.borrow().clone().expect("the window made its screen");
+    window.in_runtime(|| {
+        let mut sheet = screen.render_sheet;
+        sheet.set(RenderSheet::default().opened().after(&Ask::Album, None));
+    });
+    window.settle(50.0);
+    let _ = window.pixels();
+    click(&mut window, "[data-album-start]", 100.0);
+    assert!(window.find("[data-album-songs]").is_some(), "its songs are chosen next");
+    for (at_ms, song) in [
+        (300.0, "second-cut"),
+        (500.0, "first-cut"),
+        (700.0, "second-cut"),
+        (900.0, "second-cut"),
+    ] {
+        click(&mut window, &format!("[data-song={song}]"), at_ms);
+    }
+    click(&mut window, "[data-songs-done]", 1100.0);
+    assert!(window.find("[data-album-songs]").is_none());
+    let made = window.in_runtime(|| screen.run_request(actions::Action::Read(actions::read::ReadAction::GetSetlists)));
+    let sets: setlist::Setlists = serde_json::from_value(made.expect("read").expect("an answer")).expect("the setlists");
+    let album = sets.setlists().next().expect("the album");
+    let songs: Vec<&str> = album.songs().filter_map(|entry| entry.song()).map(|id| id.0.as_str()).collect();
+    assert_eq!(
+        (album.name.as_str(), songs),
+        ("New album", vec!["first-cut", "second-cut"]),
+        "as pressed: one taken out, and put last"
+    );
+    assert_eq!(album.details.kind, setlist::Kind::Studio);
+}
+
 #[test]
 fn browsing_for_masters_starts_at_home_or_the_folder_already_chosen() {
     use crate::delivery::browse_from;

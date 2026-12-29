@@ -3,7 +3,10 @@
 use crate::screen::Screen;
 use dioxus::prelude::*;
 use ebur128::{EbuR128, Mode};
+use jobs::{Job, JobId, Jobs as _, JobsRef};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use window_parts::look;
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub(crate) struct Point {
@@ -17,6 +20,45 @@ pub(crate) struct Point {
 pub(crate) fn measure(engine: &studio_engine::Engine, tempo: &tempo_map::TempoMap) -> Result<Vec<Point>, String> {
     let (wav, _) = engine.render_song_wav().map_err(|e| e.to_string())?;
     analyse(&wav, tempo)
+}
+
+/// The render the window waits for, among the engine's `jobs`: the first
+/// begun after `last`, the newest one there was as it was asked for.
+fn begun_after(last: Option<JobId>, jobs: &[Job]) -> Option<&Job> {
+    let ours = jobs
+        .iter()
+        .filter(|job| job.label == "Rendering" && Some(job.id.0) > last.map(|id| id.0));
+    ours.min_by_key(|job| job.id.0)
+}
+
+/// How far `job` is, percent; none before it has begun.
+fn percent(job: &Job) -> Option<u64> {
+    (job.done * 100).checked_div(job.total).map(|percent| percent.min(100))
+}
+
+/// The window's measurement: shut before it's done, the render stops.
+struct Measuring {
+    jobs: Option<JobsRef>,
+    /// The newest job there was when it was asked for.
+    last: Option<JobId>,
+    /// Shut: a render not begun yet isn't.
+    left: Arc<AtomicBool>,
+}
+
+impl Measuring {
+    fn job(&self) -> Option<Job> {
+        begun_after(self.last, &self.jobs.as_ref()?.list()).cloned()
+    }
+}
+
+impl Drop for Measuring {
+    fn drop(&mut self) {
+        self.left.store(true, Ordering::Release);
+        if let (Some(jobs), Some(job)) = (&self.jobs, self.job()) {
+            // Finished between the two: nothing to stop.
+            let _ = jobs.cancel(job.id);
+        }
+    }
 }
 
 fn analyse(wav: &[u8], tempo: &tempo_map::TempoMap) -> Result<Vec<Point>, String> {
@@ -102,16 +144,30 @@ fn Panel() -> Element {
     let mut open = screen.master_history;
     let mut ready = use_signal(|| None::<Result<Arc<Vec<Point>>, String>>);
     let mut index = use_signal(|| 0usize);
+    let mut done = use_signal(|| None::<u64>);
     use_hook(|| {
         let engine = screen.platform.hub.as_ref().map(|h| h.borrow().engine().clone());
         let tempo = screen.project.peek().tempo.clone();
         let (tx, rx) = std::sync::mpsc::channel();
+        let jobs = engine.as_ref().map(|engine| engine.jobs.clone());
+        let last = jobs
+            .as_ref()
+            .and_then(|jobs| jobs.list().iter().map(|job| job.id).max_by_key(|id| id.0));
+        let left = Arc::new(AtomicBool::new(false));
+        let measuring = Measuring {
+            jobs,
+            last,
+            left: left.clone(),
+        };
         std::thread::spawn(move || {
             let result = engine
+                .filter(|_| !left.load(Ordering::Acquire))
                 .ok_or_else(|| "No engine".to_string())
                 .and_then(|engine| measure(&engine, &tempo));
-            drop(tx.send(result.map(Arc::new)));
+            // The window is shut: nobody waits for it.
+            let _ = tx.send(result.map(Arc::new));
         });
+        // Dropped with the window, the measurement with it.
         spawn(async move {
             loop {
                 match rx.try_recv() {
@@ -119,7 +175,13 @@ fn Panel() -> Element {
                         ready.set(Some(result));
                         break;
                     }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => futures_timer::Delay::new(std::time::Duration::from_millis(50)).await,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        let now = measuring.job().as_ref().and_then(percent);
+                        if now.is_some() && *done.peek() != now {
+                            done.set(now);
+                        }
+                        futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
+                    }
                     Err(_) => {
                         ready.set(Some(Err("Measurement interrupted".into())));
                         break;
@@ -148,7 +210,17 @@ fn Panel() -> Element {
         crate::dialogs::Escape { close: move |_| open.set(false) }
         window_parts::Dialog { title: "Master loudness", width: 834, onclose: move |()| open.set(false), onkey,
             match ready() {
-                None => rsx! { Said { "Measuring the mix…" } },
+                None => rsx! {
+                    Said {
+                        div { role: "status", "data-master-history": "measuring",
+                            {done().map_or_else(|| "Getting the song ready…".to_owned(), |percent| format!("Measuring the whole song… {percent}%"))}
+                        }
+                        div { style: "width:420px; max-width:100%; height:4px; border-radius:2px; background:{look::GROUND};",
+                            div { style: "width:{done().unwrap_or(0)}%; height:4px; border-radius:2px; background:{look::LIT};" }
+                        }
+                        div { "Closing this window stops it." }
+                    }
+                },
                 Some(Err(why)) => rsx! { Said { "{why}" } },
                 Some(Ok(data)) => rsx! { Plot { data, index, go } },
             }
@@ -160,7 +232,7 @@ fn Panel() -> Element {
 #[component]
 fn Said(children: Element) -> Element {
     rsx! {
-        div { class: "fts-w-note", style: "height:270px; display:flex; align-items:center; justify-content:center;", {children} }
+        div { class: "fts-w-note", style: "height:270px; display:flex; flex-direction:column; gap:12px; align-items:center; justify-content:center;", {children} }
     }
 }
 
@@ -245,6 +317,27 @@ mod tests {
         assert_eq!(peak(&points, 800), 39);
         let long = points.iter().cloned().cycle().take(3200).collect::<Vec<_>>();
         assert_eq!(peak(&long, 3), 12);
+    }
+
+    #[test]
+    fn the_window_waits_for_its_own_render_and_stops_it_as_it_shuts() {
+        let jobs: JobsRef = Arc::new(jobs_fake::BoardJobs::new());
+        let before = jobs.start("Rendering".into(), 100, true);
+        let measuring = Measuring {
+            jobs: Some(jobs.clone()),
+            last: Some(before),
+            left: Arc::default(),
+        };
+        assert_eq!(measuring.job(), None, "an export going on isn't it");
+        let peaks = jobs.start("Loading waveforms".into(), 5, true);
+        let ours = jobs.start("Rendering".into(), 0, true);
+        assert_eq!(measuring.job().as_ref().and_then(percent), None, "not begun");
+        jobs.progress(ours, 30, 120).unwrap();
+        assert_eq!(measuring.job().as_ref().and_then(percent), Some(25));
+        let left = measuring.left.clone();
+        drop(measuring);
+        assert!(left.load(Ordering::Acquire));
+        assert_eq!([before, peaks, ours].map(|id| jobs.is_cancelled(id)), [false, false, true]);
     }
 
     #[test]

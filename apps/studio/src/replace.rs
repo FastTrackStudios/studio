@@ -42,9 +42,7 @@ impl Choice {
     }
     pub fn for_insert(song: &ProjectState, id: Option<BlockId>) -> Self {
         let block = id.map(|id| id.0);
-        let restore = block
-            .and_then(|id| song.effects.block(id))
-            .is_some_and(|(_, _, b)| b.replaces.is_some());
+        let restore = id.is_some_and(|id| mixer_view_model::originals::of(song, id).is_some());
         Self {
             block,
             restore,
@@ -594,7 +592,7 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
                 if review(){
                     button{style:button,onclick:move |_|review.set(false),"Back"}
                 }else{
-                    div{style:"color:#acbdd4;","Originals stay offline with their settings and automation."}
+                    div{style:"color:#acbdd4;","The originals are kept, off and out of the lists, with their settings and automation. Bring them back or delete them at the foot of a strip's effects."}
                     if !prints.is_empty(){
                         if choosing(){
                             div{style:"display:flex;flex-direction:column;max-height:125px;overflow-y:auto;",

@@ -17,7 +17,8 @@ use std::{
     time::Instant,
 };
 
-use loading::{Opening, Problem, ProblemKind, Progress, Report, Stage};
+use jobs::{JobId, Jobs as _, JobsRef};
+use loading::{Opening, Problem, ProblemKind, Progress, Report, Stage, StageState};
 use media::{MediaError, MediaId, MediaInfo, MediaStore};
 use project::ProjectState;
 
@@ -46,7 +47,15 @@ struct Shared {
     /// Bumped on every change: a reader redraws when it moves.
     version: AtomicU64,
     clock: Instant,
+    /// Where audio still loading once the song is on screen is said, and the
+    /// job saying it now.
+    jobs: Option<JobsRef>,
+    behind: Mutex<Option<JobId>>,
 }
+
+/// The job that says a song on screen isn't all loaded yet: the status line
+/// counts its files.
+pub const LOADING_AUDIO: &str = "Loading audio";
 
 #[derive(Default)]
 struct Loaded {
@@ -60,6 +69,17 @@ struct Loaded {
 
 impl Default for Feed {
     fn default() -> Feed {
+        Feed::new(None)
+    }
+}
+
+impl Feed {
+    /// A feed that says on `jobs` what loads behind a song on screen.
+    pub(crate) fn telling(jobs: JobsRef) -> Feed {
+        Feed::new(Some(jobs))
+    }
+
+    fn new(jobs: Option<JobsRef>) -> Feed {
         Feed {
             shared: Arc::new(Shared {
                 progress: Mutex::new(Loaded::default()),
@@ -69,12 +89,51 @@ impl Default for Feed {
                 arriving: Mutex::new(()),
                 version: AtomicU64::new(0),
                 clock: Instant::now(),
+                jobs,
+                behind: Mutex::new(None),
             }),
         }
     }
 }
 
 impl Feed {
+    fn behind(&self) -> std::sync::MutexGuard<'_, Option<JobId>> {
+        self.shared.behind.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The song being loaded is on screen: until all its audio is in, a job
+    /// says so ([`LOADING_AUDIO`]).
+    pub fn on_screen(&self) {
+        let Some(jobs) = &self.shared.jobs else { return };
+        let mut behind = self.behind();
+        if behind.is_none() && self.loading() && !self.is(Stage::Media, StageState::Done) {
+            *behind = Some(jobs.start(LOADING_AUDIO.into(), 0, false));
+        }
+        drop(behind);
+        self.count_behind();
+    }
+
+    /// The job for what's behind, as far as it is: over once the audio is in.
+    fn count_behind(&self) {
+        let Some(jobs) = &self.shared.jobs else { return };
+        let mut behind = self.behind();
+        let Some(job) = *behind else { return };
+        let media = self
+            .progress()
+            .filter(|load| !load.finished())
+            .map(|load| load.stage(Stage::Media).clone());
+        match media.filter(|media| !matches!(media.state, StageState::Done | StageState::Skipped)) {
+            Some(media) => {
+                // Its own job, and it's finished only here: it's on the board.
+                let _ = jobs.progress(job, media.done.min(media.total), media.total);
+            }
+            None => {
+                jobs.finish(job);
+                *behind = None;
+            }
+        }
+    }
+
     /// The feed's clock: milliseconds since it was made. Every `Progress`'s
     /// times are on it.
     pub fn now_ms(&self) -> f64 {
@@ -96,6 +155,10 @@ impl Feed {
         loaded.seen.clear();
         loaded.reading = None;
         drop(loaded);
+        // The last one's audio, if some was still coming, is for nobody now.
+        if let (Some(jobs), Some(job)) = (&self.shared.jobs, self.behind().take()) {
+            jobs.finish(job);
+        }
         self.shared.version.fetch_add(1, Ordering::Release);
         tracing::info!(load.name = name, ?opening, "load.began");
     }
@@ -118,6 +181,13 @@ impl Feed {
     /// `report`, counted if a load is going on (refused reports are dropped:
     /// a late file once the load is over isn't part of it).
     pub fn report(&self, report: Report) {
+        let is_of_the_audio = matches!(
+            report,
+            Report::Finished
+                | Report::Stage { stage: Stage::Media, .. }
+                | Report::StageDone { stage: Stage::Media }
+                | Report::Item { stage: Stage::Media, .. }
+        );
         let now = self.now_ms();
         let mut loaded = self.loaded();
         let Some(progress) = loaded.progress.as_ref().filter(|progress| !progress.finished()) else {
@@ -146,6 +216,9 @@ impl Feed {
         }
         drop(loaded);
         self.shared.version.fetch_add(1, Ordering::Release);
+        if is_of_the_audio {
+            self.count_behind();
+        }
     }
 
     /// `name` in `stage` done, counted once in this load however often
@@ -222,7 +295,7 @@ impl Feed {
     }
 
     /// Whether `stage` of the load going on is `state`.
-    fn is(&self, stage: Stage, state: loading::StageState) -> bool {
+    fn is(&self, stage: Stage, state: StageState) -> bool {
         self.loaded()
             .progress
             .as_ref()
@@ -231,7 +304,7 @@ impl Feed {
 
     /// Whether `stage` of the load going on hasn't been reached yet.
     fn waiting(&self, stage: Stage) -> bool {
-        self.is(stage, loading::StageState::Waiting)
+        self.is(stage, StageState::Waiting)
     }
 
     /// The session's `name` file, `bytes` long, is being read: named on the
@@ -337,7 +410,7 @@ impl Feed {
     /// instruments: their stages' totals, the first time in a load once the
     /// project is read (the mix follows the song it's leaving first).
     pub(crate) fn plan_effects(&self, effects: u64, instruments: u64) {
-        if !self.is(Stage::Reading, loading::StageState::Done) {
+        if !self.is(Stage::Reading, StageState::Done) {
             return;
         }
         if self.waiting(Stage::Effects) {
@@ -358,7 +431,7 @@ impl Feed {
     /// they're reported: [`file_name`]): the media stage's total, the first
     /// time in a load once the project is read.
     pub(crate) fn plan_media<'a>(&self, files: impl IntoIterator<Item = &'a MediaId>) {
-        if !self.is(Stage::Reading, loading::StageState::Done) || !self.waiting(Stage::Media) {
+        if !self.is(Stage::Reading, StageState::Done) || !self.waiting(Stage::Media) {
             return;
         }
         let names: HashSet<String> = files.into_iter().map(file_name).collect();
@@ -380,13 +453,14 @@ impl Feed {
             Stage::Lighting,
             Stage::Charts,
         ] {
-            if self.is(stage, loading::StageState::Skipped) {
+            if self.is(stage, StageState::Skipped) {
                 continue;
             }
             // Media may still load in the background: done when it has arrived.
             if stage == Stage::Media {
                 self.shared.media_held.store(true, Ordering::Release);
                 self.media_arrived();
+                self.on_screen();
                 continue;
             }
             self.report(Report::StageDone { stage });
@@ -576,7 +650,7 @@ mod tests {
     #[test]
     fn a_media_stage_done_while_its_last_file_arrives_is_done() {
         let progress = last_file_arrives_during(Feed::engine_done);
-        assert_eq!(progress.stage(Stage::Media).state, loading::StageState::Done, "{progress:?}");
+        assert_eq!(progress.stage(Stage::Media).state, StageState::Done, "{progress:?}");
     }
 
     #[test]
@@ -601,6 +675,50 @@ mod tests {
         // Nothing after the load counts in it.
         feed.item_once(Stage::Media, "Late.wav", 1);
         assert_eq!(feed.progress().unwrap().stage(Stage::Media).done, 2);
+    }
+
+    /// Playing while the rest of the audio loads doesn't claim it's all
+    /// there: the status line counts it, till the last file is in.
+    #[test]
+    fn audio_still_loading_behind_a_song_on_screen_is_a_job_until_it_is_in() {
+        let jobs: JobsRef = Arc::new(job_board::EngineJobs::new());
+        let feed = Feed::telling(jobs.clone());
+        let told = || {
+            jobs.list()
+                .into_iter()
+                .map(|job| (job.label, job.done, job.total))
+                .collect::<Vec<_>>()
+        };
+        let on_its_way = Arc::new(std::sync::atomic::AtomicUsize::new(2));
+        let pending = on_its_way.clone();
+        feed.wait_on_media(Arc::new(move || pending.load(Ordering::SeqCst)));
+        feed.begin("Song", Opening::Session);
+        assert_eq!(told(), [], "the load is laid over the window");
+        feed.on_screen();
+        assert_eq!(told(), [(LOADING_AUDIO.to_owned(), 0, 0)]);
+        feed.report(Report::Stage {
+            stage: Stage::Media,
+            total: 3,
+        });
+        feed.item_once(Stage::Media, "Kick.wav", 10);
+        feed.engine_done();
+        feed.finish();
+        assert_eq!(told(), [(LOADING_AUDIO.to_owned(), 1, 3)]);
+        assert!(feed.loading(), "two files are still to come");
+        feed.item_once(Stage::Media, "Bass.wav", 10);
+        assert_eq!(told(), [(LOADING_AUDIO.to_owned(), 2, 3)]);
+        on_its_way.store(0, Ordering::SeqCst);
+        feed.media_arrived();
+        assert_eq!(told(), [], "all in");
+        assert!(!feed.loading());
+        // Another song opened over one still loading: only the new one is said.
+        on_its_way.store(1, Ordering::SeqCst);
+        for name in ["Song", "Next"] {
+            feed.begin(name, Opening::Session);
+            assert_eq!(told(), [], "{name}");
+            feed.on_screen();
+        }
+        assert_eq!(told().len(), 1);
     }
 
     #[test]

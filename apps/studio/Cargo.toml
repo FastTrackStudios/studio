@@ -142,6 +142,8 @@ mixer.workspace = true
 parameters.workspace = true
 actions.workspace = true
 history.workspace = true
+# Who did what to the song, in words.
+step-words.workspace = true
 # What an agent acts through (control.rs, agent.rs): the control socket, the
 # action table as a surface, the MCP server.
 agent-socket.workspace = true
@@ -419,6 +421,7 @@ objc2-foundation = { version = "0.3.2", features = ["NSDictionary", "NSString", 
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]
+jobs-fake.workspace = true
 edit-classes-dsp.workspace = true
 group.workspace = true
 tool-conformance.workspace = true

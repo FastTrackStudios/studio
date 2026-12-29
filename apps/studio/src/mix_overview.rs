@@ -77,8 +77,13 @@ fn lines(song: &ProjectState, missing: &[u64], width: u16) -> Vec<Line> {
             }
             let mut effects = Vec::new();
             if let Some(chain) = song.effects.chain(owner) {
+                let kept = mixer_view_model::originals::on(song, owner);
                 for layer in &chain.lanes {
                     for block in &layer.blocks {
+                        // What ours replaced is counted after the rest.
+                        if kept.iter().any(|original| std::ptr::eq(original.block, block)) {
+                            continue;
+                        }
                         let state = if block.unloaded {
                             "offline"
                         } else if chain.is_block_off(layer, block) {
@@ -92,6 +97,9 @@ fn lines(song: &ProjectState, missing: &[u64], width: u16) -> Vec<Line> {
                         effects.push(if state.is_empty() { name } else { format!("{name} ({state})") });
                     }
                 }
+                if !kept.is_empty() {
+                    effects.push(format!("{} kept", mixer_view_model::originals::count_words(kept.len())));
+                }
             }
             let lanes = song
                 .automation
@@ -103,6 +111,7 @@ fn lines(song: &ProjectState, missing: &[u64], width: u16) -> Vec<Line> {
                     if song.plays(e) { name } else { format!("{name} (inactive)") }
                 })
                 .collect::<Vec<_>>();
+            let lanes = counted(lanes);
             let mute = if strip.muted { " · muted" } else { "" };
             let pan = if strip.pan == 0.0 {
                 String::new()
@@ -116,6 +125,22 @@ fn lines(song: &ProjectState, missing: &[u64], width: u16) -> Vec<Line> {
                 cells: [name, level, routes.join("\n"), effects.join(" › "), lanes.join(", ")],
             }
         })
+        .collect()
+}
+
+/// Each name once, in its order, with how many there are of it: a drum track
+/// of two hundred clips has two hundred volume envelopes of one name.
+fn counted(names: Vec<String>) -> Vec<String> {
+    let mut kinds: Vec<(String, usize)> = Vec::new();
+    for name in names {
+        match kinds.iter_mut().find(|(known, _)| *known == name) {
+            Some((_, count)) => *count += 1,
+            None => kinds.push((name, 1)),
+        }
+    }
+    kinds
+        .into_iter()
+        .map(|(name, count)| if count == 1 { name } else { format!("{name} ×{count}") })
         .collect()
 }
 
@@ -271,4 +296,10 @@ fn HardwarePicker(strip: mixer::StripId, width: u16, mut editing: Signal<Option<
             }
         }
     }
+}
+
+#[test]
+fn a_name_that_repeats_is_listed_once_with_its_count() {
+    let names = ["Volume", "Item Volume", "Item Volume", "Pan", "Item Volume"].map(str::to_owned);
+    assert_eq!(counted(names.to_vec()), ["Volume", "Item Volume ×3", "Pan"]);
 }

@@ -243,8 +243,9 @@ impl Store {
         })
     }
 
-    /// Cache a complete log only if it is still exactly the unpruned
-    /// prefix we read. One atomic insert, never replacing a newer snapshot
+    /// Keep `snapshot` of the log's first `count` updates, only if those are
+    /// still all there, unpruned, as we read them. What was appended since
+    /// is read after it. One atomic insert, never replacing a newer snapshot
     /// or deleting anything, even when another writer wins the race.
     pub fn cache_initial(&self, count: i64, snapshot: Vec<u8>) -> StoreResult<bool> {
         run(async {
@@ -253,8 +254,7 @@ impl Store {
                 .execute(
                     "INSERT INTO snapshots (upto, at, data) SELECT ?1, ?2, ?3 \
                  WHERE NOT EXISTS (SELECT 1 FROM snapshots) \
-                 AND (SELECT MAX(seq) FROM updates) = ?1 \
-                 AND (SELECT COUNT(*) FROM updates) = ?1",
+                 AND (SELECT COUNT(*) FROM updates WHERE seq BETWEEN 1 AND ?1) = ?1",
                     (count, now(), snapshot),
                 )
                 .await?;

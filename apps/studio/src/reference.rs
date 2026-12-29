@@ -114,6 +114,7 @@ pub(crate) fn LoudnessHere(length: ReadSignal<f64>) -> Element {
         }
     };
     let mut master_history = screen.master_history;
+    let mut snapshots = screen.versions;
     let mut overview = use_signal(|| false);
     let mut browsing = use_signal(|| false);
     rsx! {
@@ -125,6 +126,7 @@ pub(crate) fn LoudnessHere(length: ReadSignal<f64>) -> Element {
             painted:true,
             on_history:move|()|master_history.set(true),
             on_overview:move|()|overview.set(true),
+            on_snapshots:move|()|snapshots.set(true),
             on_browse:move|()|browsing.set(true),
             levels: screen.levels,
             playhead: screen.playhead,
