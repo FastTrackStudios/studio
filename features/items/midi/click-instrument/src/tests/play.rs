@@ -68,6 +68,7 @@ fn other_notes_and_messages_are_ignored() {
                 MidiEvent {
                     offset: 0,
                     bytes: [0xb0, 7, 100],
+                    turn: None,
                 },
             ),
         ],

@@ -81,10 +81,12 @@ fn processing_allocates_nothing_while_generators_are_swapped_in() {
                         input.push(MidiEvent {
                             offset: 90,
                             bytes: [0xB0, 1, (n % 128) as u8],
+                            turn: None,
                         });
                         input.push(MidiEvent {
                             offset: 91,
                             bytes: [0xE0, 0, (n % 128) as u8],
+                            turn: None,
                         });
                     }
                     5 => {

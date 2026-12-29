@@ -38,12 +38,13 @@
 //! `Placed` says); pooled content.
 
 mod timeline;
+mod turns;
 
 pub use crate::timeline::timeline;
 use std::sync::{Arc, atomic::AtomicBool};
 
 use item::{Item, ItemPlayer, KindPlayer, Song};
-use midi::{Midi, MidiEvent};
+use midi::{Midi, MidiEvent, Turn};
 use midi_item::{Body, Message, MidiItem, TICKS_PER_QUARTER};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Beats, Block, SampleRate, Seconds};
@@ -56,6 +57,8 @@ pub struct Timed {
     /// The timeline frame it plays on.
     pub frame: i64,
     pub bytes: [u8; 3],
+    /// A note-on's turn among alternate recordings.
+    pub turn: Option<Turn>,
 }
 
 /// One note's place on the timeline: from its first frame to the frame its
@@ -70,6 +73,9 @@ pub struct Span {
     pub velocity: u8,
     /// Which note of which item, on which lap: what a timeline names it by.
     pub source: NoteSource,
+    /// Which of a drum's alternate recordings it plays: from the notes
+    /// around it, so the same wherever playing starts.
+    pub turn: Turn,
 }
 
 /// Where a scheduled note comes from: its item, its id in the item, and the
@@ -282,8 +288,14 @@ fn schedule_with(
         }
     }
     lift_left_down(&mut schedule, items, rate, &left_down);
-    schedule.events.sort_by_key(|event| (event.frame, rank(event.bytes)));
     schedule.notes.sort_by_key(|span| span.start);
+    turns::give(&mut schedule.notes, rate.hz());
+    schedule.events.extend(schedule.notes.iter().map(|note| Timed {
+        frame: note.start,
+        bytes: MidiEvent::note_on(0, note.channel, note.pitch, note.velocity).bytes,
+        turn: Some(note.turn),
+    }));
+    schedule.events.sort_by_key(|event| (event.frame, rank(event.bytes)));
     schedule.expressions.sort_by_key(|expression| expression.frame);
     schedule
 }
@@ -310,6 +322,7 @@ fn lift_left_down(schedule: &mut Schedule, items: &[&Item], rate: SampleRate, le
             schedule.events.push(Timed {
                 frame: over,
                 bytes: [pedal[0], pedal[1], 0],
+                turn: None,
             });
         }
     }
@@ -401,12 +414,9 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
             let off = at(base + until as f64).unwrap_or(end).min(end).max(on + 1);
             let (channel, pitch) = (note.channel, note.pitch);
             schedule.events.push(Timed {
-                frame: on,
-                bytes: MidiEvent::note_on(0, channel, pitch, note.velocity).bytes,
-            });
-            schedule.events.push(Timed {
                 frame: off,
                 bytes: MidiEvent::note_off(0, channel, pitch).bytes,
+                turn: None,
             });
             schedule.notes.push(Span {
                 start: on,
@@ -419,6 +429,8 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
                     note: id.0,
                     lap: n,
                 },
+                // Given once every item's notes are in.
+                turn: Turn::default(),
             });
             if n == laps_from
                 && let Some(articulation) = content
@@ -461,7 +473,11 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
             }
             if let Some(frame) = at(base + event.at as f64).filter(|frame| (first..end).contains(frame)) {
                 let bytes = message_bytes(channel, message);
-                schedule.events.push(Timed { frame, bytes });
+                schedule.events.push(Timed {
+                    frame,
+                    bytes,
+                    turn: None,
+                });
                 let pedal = &mut pedals[usize::from(channel & 0x0f)];
                 if bytes[..2] == [0xb0 | (channel & 0x0f), SUSTAIN] && frame >= pedal.0 {
                     *pedal = (frame, bytes[2]);
@@ -482,6 +498,7 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
                 schedule.events.push(Timed {
                     frame: over,
                     bytes: [0xb0 | channel, SUSTAIN, 0],
+                    turn: None,
                 });
             }
         }
@@ -555,7 +572,7 @@ fn bend_to(left: &Channels, bent: &mut u16, out: &mut processor::Events<MidiEven
             continue;
         }
         let bytes = [0xe0 | channel, bend[0], bend[1]];
-        if !out.push(MidiEvent { offset, bytes }) {
+        if !out.push(MidiEvent { offset, bytes, turn: None }) {
             all = false;
         } else if bend == STRAIGHT {
             *bent &= !bit;
@@ -572,7 +589,7 @@ fn press(left: &Channels, pedals: &mut u16, out: &mut processor::Events<MidiEven
         let value = left.controllers[usize::from(channel)][usize::from(SUSTAIN)];
         let down = value != UNSAID && value > 0;
         let bytes = [0xb0 | channel, SUSTAIN, value];
-        if down && out.push(MidiEvent { offset, bytes }) {
+        if down && out.push(MidiEvent { offset, bytes, turn: None }) {
             *pedals |= 1 << channel;
         }
     }
@@ -583,7 +600,7 @@ fn press(left: &Channels, pedals: &mut u16, out: &mut processor::Events<MidiEven
 fn catch_up(left: &Channels, said: &mut Channels, out: &mut processor::Events<MidiEvent>, offset: u32) -> bool {
     let mut room = CAUGHT_UP_AT_ONCE;
     left.catch_up(said, |bytes| {
-        let sent = room > 0 && out.push(MidiEvent { offset, bytes });
+        let sent = room > 0 && out.push(MidiEvent { offset, bytes, turn: None });
         room = room.saturating_sub(1);
         sent
     })
@@ -595,7 +612,7 @@ fn catch_up(left: &Channels, said: &mut Channels, out: &mut processor::Events<Mi
 fn lift(pedals: &mut u16, out: &mut processor::Events<MidiEvent>, offset: u32) -> bool {
     for channel in 0..16_u8 {
         let bytes = [0xb0 | channel, SUSTAIN, 0];
-        if *pedals & (1 << channel) != 0 && out.push(MidiEvent { offset, bytes }) {
+        if *pedals & (1 << channel) != 0 && out.push(MidiEvent { offset, bytes, turn: None }) {
             *pedals &= !(1 << channel);
         }
     }
@@ -694,7 +711,11 @@ impl Processor for MidiItemPlayerProcessor {
                 // …and, playing, every note under the playhead starts here.
                 if jumped && run.playing {
                     for span in schedule.under(position) {
-                        if out.push(MidiEvent::note_on(run.offset, span.channel, span.pitch, span.velocity)) {
+                        let on = MidiEvent {
+                            turn: Some(span.turn),
+                            ..MidiEvent::note_on(run.offset, span.channel, span.pitch, span.velocity)
+                        };
+                        if out.push(on) {
                             playing.note_on(span.channel, span.pitch);
                         }
                     }
@@ -726,6 +747,7 @@ impl Processor for MidiItemPlayerProcessor {
                 let midi = MidiEvent {
                     offset: run.offset + run.frame_reaching(event.frame),
                     bytes: event.bytes,
+                    turn: event.turn,
                 };
                 let (status, channel, pitch) = (event.bytes[0] & 0xf0, event.bytes[0] & 0x0f, event.bytes[1]);
                 if status == 0x80 && !playing.is_on(channel, pitch) {

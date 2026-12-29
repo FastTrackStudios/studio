@@ -385,6 +385,7 @@ impl Region {
             let note = MidiEvent {
                 offset: self.load(at),
                 bytes: [status, key, velocity],
+                turn: None,
             };
             (note, live != 0)
         })

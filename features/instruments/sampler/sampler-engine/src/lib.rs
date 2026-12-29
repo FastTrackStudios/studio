@@ -33,7 +33,7 @@
 
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
-use midi::Midi;
+use midi::{Midi, Turn};
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use sampler::{PARAMETER_COUNT, number};
@@ -146,11 +146,11 @@ impl Loaded {
     }
 
     /// One MIDI message, to the instrument its channel routes to.
-    fn message(&mut self, [status, data1, data2]: [u8; 3]) {
-        let Some(id) = self.routes[usize::from(status & 0x0f)].as_deref() else {
+    fn message(&mut self, bytes: [u8; 3], turn: Option<Turn>) {
+        let Some(id) = self.routes[usize::from(bytes[0] & 0x0f)].as_deref() else {
             return;
         };
-        self.bank.midi_message_for(id, status, data1, data2);
+        self.bank.midi_message_for(id, bytes, turn);
     }
 }
 
@@ -198,7 +198,7 @@ impl Moved {
                 }
             }
             if let Some((lsb, msb)) = self.wheels[usize::from(channel)] {
-                loaded.message([0xe0 | channel, lsb, msb]);
+                loaded.message([0xe0 | channel, lsb, msb], None);
             }
         }
     }
@@ -350,7 +350,7 @@ impl SamplerProcessor {
                 loaded.render(&mut self.scratch, outputs, at, offset);
                 at = offset;
             }
-            loaded.message(event.bytes);
+            loaded.message(event.bytes, event.turn);
         }
         if at < frames {
             loaded.render(&mut self.scratch, outputs, at, frames);

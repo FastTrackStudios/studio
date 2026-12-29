@@ -35,7 +35,8 @@ fn play(kit: Kit, notes: &[(u64, u8, u8)], blocks: u32) -> (Vec<f32>, Vec<f32>) 
             if let Some(offset) = block.offset_of(*frame) {
                 assert!(midi.push(MidiEvent {
                     offset,
-                    bytes: [0x90, *note, *velocity]
+                    bytes: [0x90, *note, *velocity],
+                    turn: None,
                 }));
             }
         }
@@ -160,7 +161,8 @@ fn a_note_on_the_early_channel_sounds_as_if_begun_a_frame_before() {
     let early = 0x90 | midi_conventions::EARLY_CHANNEL;
     assert!(rig.input::<Midi>(0).unwrap().push(MidiEvent {
         offset: 100,
-        bytes: [early, click::BEAT, 96]
+        bytes: [early, click::BEAT, 96],
+        turn: None,
     }));
     rig.run(&mut instrument, &Block::new(0, BLOCK, SampleRate::constant(RATE)));
     let left = rig.output::<Audio>(0).unwrap().channel(0).to_vec();

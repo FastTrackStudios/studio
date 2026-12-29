@@ -497,6 +497,7 @@ fn drain_routes_events_to_the_matching_track_bucket() {
     let control_change = MidiEvent {
         offset: 0,
         bytes: [0xb0, 7, 64],
+        turn: None,
     };
     let arriving = [
         (0, MidiEvent::note_on(0, 1, 60, 100)),
@@ -529,6 +530,7 @@ fn drained_events_merge_and_resort_with_collected_events() {
     live.push(MidiEvent {
         offset: 128,
         bytes: [0xb0, 1, 100],
+        turn: None,
     });
     live.push(MidiEvent::note_on(0, 0, 60, 100));
     Midi::merge(&mut played, &live, 512);

@@ -7,6 +7,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod turn;
+
+pub use turn::Turn;
+
 use processor::{Event, EventDelay, Events, Format, Media};
 
 /// The MIDI kind, for `Port::input::<Midi>(..)`.
@@ -17,6 +21,10 @@ pub struct Midi;
 pub struct MidiEvent {
     pub offset: u32,
     pub bytes: [u8; 3],
+    /// A written note's turn among an instrument's alternate recordings, on
+    /// its note-on: the same wherever playing starts. `None`: played live,
+    /// it takes whatever comes next.
+    pub turn: Option<Turn>,
 }
 
 impl MidiEvent {
@@ -24,6 +32,7 @@ impl MidiEvent {
         MidiEvent {
             offset,
             bytes: [0x90 | (channel & 0x0f), note & 0x7f, velocity & 0x7f],
+            turn: None,
         }
     }
 
@@ -31,6 +40,7 @@ impl MidiEvent {
         MidiEvent {
             offset,
             bytes: [0x80 | (channel & 0x0f), note & 0x7f, 0],
+            turn: None,
         }
     }
 

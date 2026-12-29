@@ -58,6 +58,7 @@ fn a_block_allocates_nothing_while_clicks_counts_and_cues_start_cut_and_end() {
                 midi.push(MidiEvent {
                     offset: 40 + 150 * k,
                     bytes: [status, note, velocity],
+                    turn: None,
                 });
             }
             rig.run(&mut instrument, &block);

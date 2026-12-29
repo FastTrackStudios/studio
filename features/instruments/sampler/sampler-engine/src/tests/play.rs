@@ -183,6 +183,7 @@ fn a_pedal_pressed_before_the_bank_came_is_down() {
                 0 => input.push(MidiEvent {
                     offset: 0,
                     bytes: [0xb0, 64, if down == 1 { 127 } else { 0 }],
+                    turn: None,
                 }),
                 3 => input.push(MidiEvent::note_on(0, 0, 60, 100)),
                 8 => input.push(MidiEvent::note_off(0, 0, 60)),

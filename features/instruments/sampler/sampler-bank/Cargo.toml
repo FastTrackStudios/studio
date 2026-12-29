@@ -20,6 +20,7 @@ keyflow-orchestra = []
 live-device = []
 
 [dependencies]
+midi = { workspace = true }
 dsp-core = { workspace = true, features = ["audio"] }
 amp-sim-dsp = { workspace = true }
 eyre = "0.6"

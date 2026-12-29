@@ -725,7 +725,7 @@ fn the_live_bank_allocates_nothing_through_cc_pedal_keyswitches_bend_and_legato(
                     bank.render(&mut out[at * 2..frame * 2]);
                     at = frame;
                 }
-                bank.midi_message_for(ID, status, data1, data2);
+                bank.midi_message_for(ID, [status, data1, data2], None);
             }
             out[at * 2..].fill(0.0);
             bank.render(&mut out[at * 2..]);

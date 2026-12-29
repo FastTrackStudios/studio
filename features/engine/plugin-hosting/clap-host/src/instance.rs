@@ -245,6 +245,7 @@ impl PluginInstance for ClapInstance {
                     notes.push(MidiEvent {
                         offset: event.offset.min(frames.saturating_sub(1) as u32),
                         bytes,
+                        turn: None,
                     });
                 }
             }

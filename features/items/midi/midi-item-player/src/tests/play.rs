@@ -41,12 +41,12 @@ fn midi(position: f64, length: f64, notes: &[(i64, i64, u8)]) -> Item {
     content.item(ItemId(1), TrackId(1), position, length)
 }
 
-fn constant() -> TempoMap {
+pub fn constant() -> TempoMap {
     TempoMap::constant(120.0, TimeSignature::COMMON)
 }
 
 /// The player and the transport it follows, run by hand.
-struct Player {
+pub struct Player {
     controller: MidiItemPlayerController,
     processor: MidiItemPlayerProcessor,
     rig: Rig,
@@ -57,7 +57,7 @@ struct Player {
 }
 
 impl Player {
-    fn new(frames: u32) -> Player {
+    pub fn new(frames: u32) -> Player {
         let (controller, processor) = MidiItemPlayer::pair();
         let rig = Rig::new(&processor, &FORMAT);
         Player {
@@ -70,7 +70,7 @@ impl Player {
         }
     }
 
-    fn follow(&self, items: &[Item], tempo: &TempoMap) {
+    pub fn follow(&self, items: &[Item], tempo: &TempoMap) {
         let timebases = Timebases::default();
         let items: Vec<&Item> = items.iter().collect();
         self.controller.play(schedule(&items, &Song::new(tempo, &timebases), RATE));
@@ -126,6 +126,20 @@ impl Player {
             heard.extend(self.block_with(&[(0, at)]));
         }
         heard
+    }
+
+    /// The turn of every note-on sent in `blocks` blocks from `from` on.
+    pub fn turns_from(&mut self, from: i64, blocks: usize) -> Vec<Option<midi::Turn>> {
+        self.at = from;
+        let mut turns = Vec::new();
+        for _ in 0..blocks {
+            let at = self.at;
+            self.block_with(&[(0, at)]);
+            let out = self.rig.output::<Midi>(0).expect("a MIDI output");
+            let ons = out.iter().filter(|event| event.bytes[0] & 0xf0 == 0x90);
+            turns.extend(ons.map(|event| event.turn));
+        }
+        turns
     }
 
     fn sounding(&self) -> u32 {

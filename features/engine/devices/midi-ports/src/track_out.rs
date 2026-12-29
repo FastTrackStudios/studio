@@ -115,6 +115,7 @@ mod tests {
         let clock = MidiEvent {
             offset: 0,
             bytes: [0xf8, 0, 0],
+            turn: None,
         };
         assert_eq!(to_10.moved(clock), clock, "a system message has no channel");
     }

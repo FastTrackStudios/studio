@@ -50,6 +50,7 @@ fn messages(n: usize) -> Vec<MidiEvent> {
         vec![MidiEvent {
             offset: 77,
             bytes: [0xB0, 1, 64],
+            turn: None,
         }]
     } else {
         Vec::new()
