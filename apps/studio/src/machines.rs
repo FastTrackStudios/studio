@@ -450,7 +450,12 @@ impl Machines {
         // Everything of it here before the window shows it.
         let until = Instant::now() + ALL_OF_IT;
         let mut stays = None;
-        while visit.arrives.open().project != open.project || size_of(&self.engine) != visit.arrives.open().holds {
+        let comes = || {
+            let said = visit.arrives.open();
+            // Named while it's still being read there, with nothing in it yet.
+            said.opening.is_some() || said.project != open.project || said.holds != size_of(&self.engine)
+        };
+        while comes() {
             if visit.journey.told().desk == Way::NotLetIn {
                 return Err(format!("{} doesn't let this computer in any more", visit.name));
             }
