@@ -494,6 +494,19 @@ pub fn profile(bindings: &Bindings) -> Profile {
                 on: tool::Trigger::press(tool::Button::Right, 1),
                 tool: ENVELOPE.to_owned(),
             },
+            // The right button on a clip, or on a lane with none under it.
+            Pick {
+                over: "item".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Right, 1),
+                tool: CLIPS.to_owned(),
+            },
+            Pick {
+                over: "lane".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Right, 1),
+                tool: CLIPS.to_owned(),
+            },
             // The middle button pans, wherever in the lanes it's pressed.
             Pick {
                 over: "lane".into(),
@@ -2725,6 +2738,96 @@ impl Tool for Open {
                     .track
                     .map_or(Out::Nothing, |track| opened_folder(&self.scene.borrow().project, track))
             }
+            Input::Cancel => Out::Cancel,
+            _ => Out::Nothing,
+        }
+    }
+}
+
+/// The right click's tool on the lanes.
+pub const CLIPS: &str = "fts.clips";
+
+/// A right click on a clip or on an empty lane: its menu
+/// ([`crate::clip_menu`]). A clip that isn't selected is, first, as a click
+/// on it would; the edit cursor stays where it is.
+pub struct Clips {
+    scene: SceneRef,
+}
+
+impl Clips {
+    #[must_use]
+    pub fn new(scene: SceneRef) -> Clips {
+        Clips { scene }
+    }
+
+    fn menu(&self, geometry: &Geometry, at: Point) -> Out<Act> {
+        let scene = self.scene.borrow();
+        let (pointer, _) = pointer_at(geometry, at);
+        let snapping = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), false);
+        let on_grid = snapping.time(pointer.seconds);
+        let menu = |target| Act::Menu { target, at, rename: false };
+        let Some(anchor) = item_under(&scene, geometry, at) else {
+            return pointer
+                .track
+                .map_or(Out::Nothing, |track| Out::Commit(vec![menu(Target::Lane(track, on_grid))]));
+        };
+        let presence = &scene.timeline.presence;
+        let guid = anchor.id.strip_prefix("item:").unwrap_or_default();
+        // A stretch of a folder's comp is an area over the tracks inside it.
+        let passage = comp_passage(&scene, anchor);
+        let span = guid.split_once(":passage:").map_or(guid, |(span, _)| span);
+        let items = crate::folds::items_of(&scene.project, &scene.timeline.view.folded, span)
+            .or_else(|| item_of_anchor(anchor).map(|item| vec![item]))
+            .unwrap_or_default();
+        let under = |id: &&item::ItemId| {
+            let item = scene.project.items.get(**id);
+            item.is_some_and(|item| item.position <= pointer.seconds && pointer.seconds < item.end())
+        };
+        let Some(&item) = items.iter().find(under).or(items.first()) else {
+            return Out::Nothing;
+        };
+        let in_area = geometry.at(at).iter().any(|anchor| anchor.kind == "razor");
+        let picked = items.iter().all(|item| presence.items.contains(item));
+        let mut edits = Vec::new();
+        if let Some(areas) = passage.filter(|_| !in_area) {
+            edits.push(clicked(&scene, None, false));
+            edits.push(
+                timeline::TimelineAction::SetRazor {
+                    areas,
+                    how: timeline::Pick::Only,
+                }
+                .into(),
+            );
+        } else if !in_area {
+            edits.extend((!picked).then(|| clicked(&scene, Some(guid), false)));
+            edits.extend(drag::razor_gone(&scene.timeline, false));
+        }
+        // The line nearest may be past the clip's edge: then where it is.
+        let holds = |seconds: f64| {
+            let item = scene.project.items.get(item);
+            item.is_some_and(|item| item.position < seconds && seconds < item.end())
+        };
+        let seconds = if holds(on_grid) { on_grid } else { pointer.seconds };
+        let mut asked = acts(edits);
+        asked.push(menu(Target::Clip(item, seconds)));
+        Out::Commit(asked)
+    }
+}
+
+impl Tool for Clips {
+    type Action = Act;
+
+    fn id(&self) -> &str {
+        CLIPS
+    }
+
+    fn marks(&self, _: &Geometry) -> Vec<Mark> {
+        Vec::new()
+    }
+
+    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
+        match input {
+            Input::Press { at, .. } => self.menu(geometry, *at),
             Input::Cancel => Out::Cancel,
             _ => Out::Nothing,
         }
