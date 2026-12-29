@@ -378,8 +378,15 @@ fn the_midi_light_lists_every_input_and_a_press_switches_one() {
     run.until("the rig", Duration::from_secs(20), |run| {
         run.has("[data-signal-icon=audio][data-signal-icon-state=ok]")
     });
-    run.tap("[data-signal-icon=midi]");
-    run.until("its inputs", Duration::from_secs(10), |run| run.has("[data-signal-play-from=Faders]"));
+    // The page may still be made again on the rig, and close what was open.
+    let press = |run: &mut Run| {
+        if !run.has("[data-signal-status-panel=MIDI]") {
+            run.tap("[data-signal-icon=midi]");
+        }
+    };
+    run.until_with("its inputs", Duration::from_secs(20), press, |run| {
+        run.has("[data-signal-play-from=Faders]")
+    });
     assert!(run.has("[data-signal-play-from=Keys][aria-pressed=true]"));
     assert!(run.has("[data-signal-play-from=Faders][aria-pressed=false]"));
     run.tap("[data-signal-play-from=Faders]");
