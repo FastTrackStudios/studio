@@ -29,7 +29,7 @@ use alloc::{
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use signal::{Block, Chain, ChainAction, Macro, SignalError};
+use signal::{Block, Chain, ChainAction, Layer, Macro, SignalError};
 
 /// Who a chain belongs to. As JSON `{"track": 1}`, `{"input": 1}`,
 /// `{"item": 10}`, `"master"`, `"monitoring"` (what an old slot list's `Chain`
@@ -47,6 +47,31 @@ pub enum Owner {
     Master,
     /// The monitoring chain: heard, never rendered.
     Monitoring,
+}
+
+/// The same owner as `signal` names it (in a preset, in a macro's target).
+impl From<Owner> for signal::Owner {
+    fn from(owner: Owner) -> Self {
+        match owner {
+            Owner::Track(track) => Self::Track(track.0),
+            Owner::Input(track) => Self::Input(track.0),
+            Owner::Item(item) => Self::Item(item.0),
+            Owner::Master => Self::Master,
+            Owner::Monitoring => Self::Monitoring,
+        }
+    }
+}
+
+impl From<signal::Owner> for Owner {
+    fn from(owner: signal::Owner) -> Self {
+        match owner {
+            signal::Owner::Track(track) => Self::Track(track::TrackId(track)),
+            signal::Owner::Input(track) => Self::Input(track::TrackId(track)),
+            signal::Owner::Item(item) => Self::Item(item::ItemId(item)),
+            signal::Owner::Master => Self::Master,
+            signal::Owner::Monitoring => Self::Monitoring,
+        }
+    }
 }
 
 /// A block's project-wide number (its id, `"7"`, as a number): what
@@ -330,6 +355,26 @@ fn is_number(id: &str) -> bool {
     id.parse::<u64>().is_ok_and(|n| alloc::string::ToString::to_string(&n) == id)
 }
 
+/// The layer of `chain` when it is **plain**: one layer, nothing but blocks
+/// in order (no running macros, routing, hit detection, layer
+/// gain or mute), every block id a slot's number. Its blocks are then run
+/// one by one, each with the automation of its own parameters; any other
+/// chain is run as one, and no parameter in it plays an envelope.
+#[must_use]
+pub fn plain(chain: &Chain) -> Option<&Layer> {
+    let [layer] = chain.lanes.as_slice() else { return None };
+    let plain = chain.macros_are_in_the_values()
+        && layer.to.is_none()
+        && layer.sends.is_empty()
+        && layer.trigger.is_none()
+        && layer.midi_hits.is_empty()
+        && layer.notes.is_all()
+        && layer.gain_db == 0.0
+        && !layer.mute
+        && layer.blocks.iter().all(|block| is_number(&block.id));
+    plain.then_some(layer)
+}
+
 /// `chain` without the macro targets that move a block it doesn't have (one
 /// person took the block out while another put it on a knob), and without a
 /// macro left with none: the chain's effects don't go with them.
@@ -337,7 +382,8 @@ fn without_dangling_macros(mut chain: Chain) -> Chain {
     let mut macros = core::mem::take(&mut chain.macros);
     macros.retain_mut(|Macro { targets, .. }| {
         let had = !targets.is_empty();
-        targets.retain(|target| chain.layer(&target.lane).is_some_and(|layer| layer.block(&target.block).is_some()));
+        // What it moves on another track isn't this chain's to know.
+        targets.retain(|target| target.is_outside() || chain.layer(&target.lane).is_some_and(|layer| layer.block(&target.block).is_some()));
         !had || !targets.is_empty()
     });
     chain.macros = macros;
@@ -369,7 +415,8 @@ impl EffectChains {
     /// a macro's targets that are in its chain; a block's module that's in
     /// its layer; a chain that passes
     /// [`Chain::check`] and whose block ids are numbers no earlier chain
-    /// has; an owner left with its empty chain has none.
+    /// has; an owner left with its empty chain has none. A macro's targets on
+    /// other tracks are kept while those are there.
     pub fn from_parts(chains: impl IntoIterator<Item = OwnedChain>, there: impl Fn(Owner) -> bool) -> EffectChains {
         let mut out = EffectChains::default();
         let mut taken: BTreeSet<String> = BTreeSet::new();
@@ -389,6 +436,7 @@ impl EffectChains {
             }
         }
         out.chains.sort_by_key(|owned| owned.owner);
+        out.let_go_of_gone(there);
         out
     }
 
@@ -465,17 +513,66 @@ impl EffectChains {
                 }
             }
         }
-        for target in chain.macros.iter_mut().flat_map(|knob| &mut knob.targets) {
-            if let Some(id) = renumbered.get(&(target.lane.clone(), target.block.clone())) {
-                target.block.clone_from(id);
+        let own = |target: &signal::MacroTarget| renumbered.get(&(target.lane.clone(), target.block.clone()));
+        for knob in &mut chain.macros {
+            knob.renumber(|id| renumbered.iter().find(|((_, was), _)| was == id).map(|(_, now)| now.clone()));
+            for target in knob.targets.iter_mut().filter(|target| !target.is_outside()) {
+                if let Some(id) = own(target) {
+                    target.block.clone_from(id);
+                }
             }
         }
+        // The tracks it moved where it was saved aren't this owner's.
+        chain.retarget_outside(|target| target.on.is_none());
         let was = self.chain(owner).cloned().unwrap_or_else(|| new_chain(owner));
         chain.name = was.name;
         (chain.inputs, chain.outputs) = (chain.inputs.max(was.inputs), chain.outputs.max(was.outputs));
         chain.check()?;
         let others = self.chains.iter().filter(|owned| owned.owner != owner).cloned();
         Ok(EffectChains::from_parts(others.chain([OwnedChain { owner, chain }]), |_| true))
+    }
+
+    /// No macro of another chain moves `block` any more.
+    fn let_go_of(&mut self, block: &str) {
+        self.let_go_where(|target| target.block == block);
+    }
+
+    /// No macro moves something outside its chain that `is_gone`.
+    fn let_go_where(&mut self, is_gone: impl Fn(&signal::MacroTarget) -> bool) {
+        let is_gone = |target: &signal::MacroTarget| target.is_outside() && is_gone(target);
+        for at in 0..self.chains.len() {
+            if self.chains[at].chain.macros.iter().flat_map(|knob| &knob.targets).any(is_gone) {
+                self.chains[at].chain.retarget_outside(|target| !is_gone(target));
+            }
+        }
+    }
+
+    /// The block `id` of `owner`'s chain.
+    fn block_named(&self, owner: Owner, id: &str) -> Option<&Block> {
+        blocks(self.chain(owner)?).find(|block| block.id == id)
+    }
+
+    /// No macro moves what isn't there any more on another track: the number
+    /// of an effect taken out is given to the next one put in.
+    fn let_go_of_gone(&mut self, there: impl Fn(Owner) -> bool) {
+        let outside = |knob: &Macro| knob.targets.iter().any(signal::MacroTarget::is_outside);
+        if !self.chains.iter().any(|owned| owned.chain.macros.iter().any(outside)) {
+            return;
+        }
+        let ids: BTreeSet<String> = self
+            .chains
+            .iter()
+            .flat_map(|owned| blocks(&owned.chain))
+            .map(|block| block.id.clone())
+            .collect();
+        let is_there = |target: &signal::MacroTarget| {
+            if target.is_strip() {
+                target.on.is_none_or(|on| there(on.into()))
+            } else {
+                ids.contains(&target.block)
+            }
+        };
+        self.let_go_where(|target| !is_there(target));
     }
 
     /// Every owner's chain, in owner order.
@@ -506,12 +603,28 @@ impl EffectChains {
         })
     }
 
-    /// Without the chains of owners that aren't `there` any more.
+    /// Without the chains of owners that aren't `there` any more, and with no
+    /// macro of another that moves their effects: their numbers are given out
+    /// again.
     #[must_use]
     pub fn with_owners(&self, there: impl Fn(Owner) -> bool) -> EffectChains {
-        EffectChains {
+        let mut next = EffectChains {
             chains: self.chains.kept(|owned| there(owned.owner)),
+        };
+        let gone = self.chains.iter().filter(|owned| !there(owned.owner));
+        for block in gone.flat_map(|owned| blocks(&owned.chain)) {
+            next.let_go_of(&block.id);
         }
+        next
+    }
+
+    /// Without the macros' hold on the strip of `track`, which is gone: its
+    /// number is given out again.
+    #[must_use]
+    pub fn without_track(&self, track: track::TrackId) -> EffectChains {
+        let mut next = self.clone();
+        next.let_go_where(|target| target.is_strip() && target.on.is_some_and(|on| Owner::from(on) == Owner::Track(track)));
+        next
     }
 
     /// The chains after a block moved into another owner's chain: taken
@@ -544,7 +657,7 @@ impl EffectChains {
             },
             &there,
         )?;
-        taken.apply(
+        let mut next = taken.apply(
             &EffectsAction {
                 owner: *owner,
                 action: ChainAction::AddBlock {
@@ -554,7 +667,18 @@ impl EffectChains {
                 },
             },
             &there,
-        )
+        )?;
+        // It was only gone in between: a folder's macro moves it where it is.
+        for at in 0..next.chains.len() {
+            let owned = &next.chains[at];
+            let was = self
+                .chain(owned.owner)
+                .filter(|was| owned.owner != from && was.macros != owned.chain.macros);
+            if let Some(was) = was {
+                next.chains[at].chain.macros.clone_from(&was.macros);
+            }
+        }
+        Ok(next)
     }
 
     /// The chains after `action`, or why it's refused: the owner must be
@@ -584,6 +708,11 @@ impl EffectChains {
             }
         }
         let mut next = self.clone();
+        // Another effect under a number that's there isn't what a folder's
+        // macro moved.
+        if let ChainAction::ReplaceBlock { block, .. } = &action.action {
+            next.let_go_of(block);
+        }
         match next.chains.iter().position(|owned| owned.owner == owner) {
             Some(at) if chain == new_chain(owner) => {
                 next.chains.remove(at);
@@ -594,6 +723,12 @@ impl EffectChains {
                 let at = next.chains.partition_point(|other| other.owner < owner);
                 next.chains.insert(at, OwnedChain { owner, chain });
             }
+        }
+        // Only of what left with this: one that isn't there yet may come with
+        // the next edit of the same step.
+        let left: Vec<&Block> = blocks(&now).filter(|block| next.block_named(owner, &block.id).is_none()).collect();
+        for block in left {
+            next.let_go_of(&block.id);
         }
         Ok(next)
     }

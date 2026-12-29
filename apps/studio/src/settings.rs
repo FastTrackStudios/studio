@@ -821,11 +821,10 @@ fn running(reading: &Reading) -> (&'static str, String) {
     if reading.lost {
         return (BAD, "Device gone · waiting for it".to_owned());
     }
-    match (reading.rate.is_some(), reading.xruns) {
+    match (reading.rate.is_some(), reading.dropouts) {
         (false, _) => (BAD, "Not running".to_owned()),
         (true, 0) => (GOOD, "Running".to_owned()),
-        (true, 1) => (WARN, "Running · 1 glitch".to_owned()),
-        (true, n) => (WARN, format!("Running · {n} glitches")),
+        (true, n) => (WARN, format!("Running · {}", crate::status::dropouts_word(n))),
     }
 }
 
@@ -1271,7 +1270,7 @@ mod tests {
     }
 
     #[test]
-    fn the_status_line_says_running_and_its_glitches() {
+    fn the_status_line_says_running_and_its_dropouts() {
         assert_eq!(running(&Reading::default()).1, "Not running");
         let clean = Reading {
             rate: Some(48_000),
@@ -1283,7 +1282,7 @@ mod tests {
             ..clean.clone()
         };
         assert_eq!(running(&gone), (BAD, "Device gone · waiting for it".to_owned()));
-        assert_eq!(running(&Reading { xruns: 3, ..clean }).1, "Running · 3 glitches");
+        assert_eq!(running(&Reading { dropouts: 3, ..clean }).1, "Running · 3 dropouts");
         assert_eq!(ms_word(None), "–");
         assert_eq!(ms_word(Some(5.33)), "5.3 ms");
     }

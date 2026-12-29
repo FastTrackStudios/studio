@@ -1253,8 +1253,11 @@ impl Plan {
                 }
             }
         }
-        for owner in replaced {
-            if let Some(chain) = to.effects.chain(owner) {
+        // Twice, and all of them: a block that leaves its chain on the way
+        // leaves the macros of its folder too.
+        for owner in whole.iter().chain(&whole).copied() {
+            let is_so = self.state.effects.chain(owner) == to.effects.chain(owner);
+            if let Some(chain) = to.effects.chain(owner).filter(|_| !is_so) {
                 self.push(effect_chains::EffectsAction {
                     owner,
                     action: signal::ChainAction::ReplaceChain { chain: chain.clone() },
@@ -2452,6 +2455,9 @@ impl Plan {
     fn extras(&mut self, to: &ProjectState) {
         self.track_marks(to);
         self.points(to);
+        for action in self.state.comments.actions_to(&to.comments) {
+            self.push(action);
+        }
         self.comp_holds(to);
         self.key(to);
         let (from, want) = (self.state.chart.clone(), &to.chart);

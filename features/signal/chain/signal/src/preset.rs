@@ -418,7 +418,7 @@ impl Presets {
                 target.bypass_phases.clone_from(&saved.bypass_phases);
                 let kept: Vec<String> = target.blocks.iter().map(|b| b.id.clone()).collect();
                 for m in &mut chain.macros {
-                    m.targets.retain(|t| t.lane != *layer || kept.contains(&t.block));
+                    m.targets.retain(|t| t.is_outside() || t.lane != *layer || kept.contains(&t.block));
                 }
                 chain.check()?;
             }

@@ -131,6 +131,7 @@ pub fn eq() -> Pro {
             Drawn::tablet(on(Screen::TABLET).0),
             crate::eclipse_strip::eq((1..=eq::BANDS).flat_map(|n| inputs(&n.to_string())).collect()),
         ],
+        phone: None,
         controls: sheet.controls,
         views: sheet.views,
         meters: vec![

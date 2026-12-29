@@ -1,6 +1,6 @@
 //! An edit made on one screen of a patch another screen has edited since.
 
-use signal::{Block, Chain, Macro};
+use signal::{Block, Chain, Macro, MacroTarget};
 use signal_performance::{Patch, Playing, Profile, Stack};
 
 fn find<'a>(chain: &'a Chain, id: &str) -> Option<&'a Block> {
@@ -19,12 +19,15 @@ pub fn merged(mine: &Chain, was: &Chain, now: &Chain) -> Chain {
             block.clone_from(was);
         }
     }
-    // A macro turned is no more than that, too.
+    // A macro turned is no more than that, too: its place, and where its
+    // targets have their middles.
     for each in &mut bare.macros {
-        if let Some(was) = was.macros.iter().find(|was| was.name == each.name) {
+        if let Some(was) = was.macros.iter().find(|was| was.name == each.name && moves_the_same(was, each)) {
             each.value = was.value;
+            each.targets.clone_from(&was.targets);
         }
     }
+    bare.macro_set.clone_from(&was.macro_set);
     let mut chain = if bare == *was {
         mine.clone()
     } else if emptied(&bare) == emptied(was) && mine.lanes.len() == was.lanes.len() {
@@ -39,17 +42,29 @@ pub fn merged(mine: &Chain, was: &Chain, now: &Chain) -> Chain {
         now.clone()
     };
     for each in &mut chain.macros {
-        let value_in = |chain: &Chain| chain.macros.iter().find(|other| other.name == each.name).map(|other| other.value);
-        if let (Some(mine), Some(was), Some(now)) = (value_in(mine), value_in(was), value_in(now)) {
-            each.value = if now == was { mine } else { now };
+        let in_it = |chain: &Chain| chain.macros.iter().find(|other| other.name == each.name).cloned();
+        if let (Some(mine), Some(was), Some(now)) = (in_it(mine), in_it(was), in_it(now)) {
+            each.value = turned(&mine.value, &was.value, &now.value);
+            for target in &mut each.targets {
+                let of = |knob: &Macro| knob.targets.iter().find(|other| other.moves_the_same(target)).cloned();
+                if let (Some(mine), Some(was), Some(now)) = (of(&mine), of(&was), of(&now)) {
+                    *target = turned(&mine, &was, &now);
+                }
+            }
         }
     }
+    chain.macro_set = turned(&mine.macro_set, &was.macro_set, &now.macro_set);
     for block in chain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks) {
         if let (Some(mine), Some(was), Some(now)) = (find(mine, &block.id), find(was, &block.id), find(now, &block.id)) {
             *block = merged_block(mine, was, now);
         }
     }
     chain
+}
+
+/// Whether both knobs move the same parameters, however far.
+fn moves_the_same(one: &Macro, other: &Macro) -> bool {
+    one.targets.len() == other.targets.len() && one.targets.iter().zip(&other.targets).all(|(one, other)| one.moves_the_same(other))
 }
 
 /// `chain` with no blocks or knobs in it: how it's laid out.
@@ -96,10 +111,11 @@ fn merged_macros(mine: &[Macro], was: &[Macro], now: &[Macro]) -> Vec<Macro> {
     for knob in &mut knobs {
         let of = |list: &[Macro]| list.iter().find(|each| each.name == knob.name).map(|each| each.targets.clone());
         if let (Some(was), Some(now)) = (of(was), of(now)) {
-            knob.targets.retain(|target| now.contains(target) || !was.contains(target));
-            let joined = now.into_iter().filter(|target| !was.contains(target));
+            let has = |list: &[MacroTarget], target: &MacroTarget| list.iter().any(|other| other.moves_the_same(target));
+            knob.targets.retain(|target| has(&now, target) || !has(&was, target));
+            let joined = now.iter().filter(|target| !has(&was, target)).cloned();
             for target in joined {
-                if !knob.targets.contains(&target) {
+                if !has(&knob.targets, &target) {
                     knob.targets.push(target);
                 }
             }
@@ -207,6 +223,7 @@ mod tests {
             name: name.into(),
             targets: Vec::new(),
             value: parameters::Normalized::new(value),
+            ..Default::default()
         };
         let with = |reverb: f64, delay: f64| Chain {
             macros: vec![knob("Reverb", reverb), knob("Delay", delay)],
@@ -278,11 +295,13 @@ mod tests {
             mode: signal::MacroMode::default(),
             min: 0.0,
             max: 1.0,
+            ..Default::default()
         };
         let knob = |targets: Vec<signal::MacroTarget>| signal::Macro {
             name: "Delay".into(),
             targets,
             value: parameters::Normalized::new(0.5),
+            ..Default::default()
         };
         let mut was = chain(0.3, 0.2);
         was.macros = vec![knob(vec![target("delay")])];
@@ -294,6 +313,36 @@ mod tests {
         let kept = merged(&mine, &was, &now);
         assert_eq!(ids(&kept).len(), 4, "{:?}", ids(&kept));
         assert_eq!(kept.macros, now.macros);
+    }
+
+    /// A knob turned on one screen, and what it moves set by hand on the
+    /// other: it is where it was turned to, and starts from what was set.
+    #[test]
+    fn a_macro_turned_here_keeps_the_middle_set_there() {
+        let knob = |value: f64, middle: f64| signal::Macro {
+            name: "Space".into(),
+            value: parameters::Normalized::new(value),
+            targets: vec![signal::MacroTarget {
+                lane: "a".into(),
+                block: "reverb".into(),
+                param: "mix".into(),
+                middle: Some(signal::Middle {
+                    knob: parameters::Normalized::new(0.5),
+                    value: middle,
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let with = |reverb: f64, knob: signal::Macro| Chain {
+            macros: vec![knob],
+            ..chain(reverb, 0.2)
+        };
+        let was = with(0.3, knob(0.5, 0.3));
+        let mine = with(0.4, knob(0.8, 0.3));
+        let now = with(0.35, knob(0.5, 0.35));
+        assert_eq!(merged(&mine, &was, &now).macros, [knob(0.8, 0.35)]);
+        assert_eq!(merged(&now, &was, &mine).macros, [knob(0.8, 0.35)], "the other way round");
     }
 
     /// A patch made on the phone while a knob was turned at the device.

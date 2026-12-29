@@ -11,7 +11,8 @@ fn main() {
     let place = std::env::var("PLACE").ok().map(|p| match p.as_str() {
         "tablet" => effect_face::Place::Tablet,
         "strip" => effect_face::Place::Strip,
-        _ => panic!("PLACE is tablet or strip"),
+        "phone" => effect_face::Place::Phone,
+        _ => panic!("PLACE is tablet, strip or phone"),
     });
     let mut panel = None;
     for r in read {

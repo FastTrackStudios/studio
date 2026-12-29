@@ -1,0 +1,5 @@
+// A kick: its folder, or one of its mics and samples.
+// Inside each phase the most used first.
+name Kick
+profiles (kick kick-808 kick-edm)
+macros (kick-mud kick-box low-cut kick-even kick-gate kick-punch kick-weight kick-click kick-knock kick-live kick-sub kick-crush kick-clip kick-room)

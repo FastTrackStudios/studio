@@ -231,6 +231,15 @@ impl Screen {
         foot: 48.0,
         touch: true,
     };
+    /// A picture at the top of a phone's page (`eclipse_phone`), which has
+    /// neither a header nor a bottom bar.
+    pub const PHONE: Self = Self {
+        w: 402.0,
+        h: 240.0,
+        head: 0.0,
+        foot: 0.0,
+        touch: true,
+    };
 
     /// `desk`, or `touched` on a screen played with fingers.
     pub const fn pick(&self, desk: f64, touched: f64) -> f64 {

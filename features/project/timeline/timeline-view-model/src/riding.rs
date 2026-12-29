@@ -133,14 +133,18 @@ impl Ridden {
             }
         };
         for envelope in &self.made {
+            let mut envelope = envelope.clone();
             // One shown with nothing on it yet: this in its place.
-            run(&mut automation, AutomationAction::RemoveEnvelope { id: envelope.id });
-            run(
-                &mut automation,
-                AutomationAction::AddEnvelope {
-                    envelope: envelope.clone(),
-                },
-            );
+            if let Some(id) = automation.on(&envelope.target).map(|there| there.id) {
+                run(&mut automation, AutomationAction::RemoveEnvelope { id });
+                envelope.id = id;
+            }
+            // Its number may be another control's by now, added meanwhile.
+            if automation.get(envelope.id).is_some() {
+                let last = automation.envelopes().iter().map(|envelope| envelope.id.0).max().unwrap_or(0);
+                envelope.id = EnvelopeId(last + 1);
+            }
+            run(&mut automation, AutomationAction::AddEnvelope { envelope });
         }
         let turned: Vec<(EnvelopeId, bool)> = automation
             .envelopes()
@@ -244,6 +248,38 @@ mod tests {
         riding.line(&envelope.target, &mut line);
         assert_eq!(*line.points, [(9.0, 0.8)], "the next ride is another line");
         assert_eq!(riding.lanes(), lanes, "the same lanes as it goes on");
+    }
+
+    /// Another control automated while the first ride goes on may be given
+    /// the number the ridden one was to have: both lanes are there.
+    #[test]
+    fn a_lane_added_under_a_first_ride_does_not_take_its_place() {
+        let lane = |target| Envelope {
+            visible: true,
+            armed: true,
+            ..Envelope::new(EnvelopeId(1), target)
+        };
+        let song = ProjectState::from_parts([Track::new(VOX, "Vox")], [])
+            .apply(
+                &AutomationAction::AddEnvelope {
+                    envelope: lane(Target::Pan(VOX)),
+                }
+                .into(),
+            )
+            .expect("added");
+        let made = Envelope {
+            points: vec![Point::new(0.0, 1.0)],
+            ..lane(Target::Volume(VOX))
+        };
+        let volume = made.target.clone();
+        let riding = Riding {
+            under_way: vec![ridden(volume.clone())],
+            made: vec![made],
+            alone: Vec::new(),
+        };
+        let shown = riding.lanes().shown(&song);
+        assert!(shown.on(&Target::Pan(VOX).into()).is_some_and(|lane| lane.visible));
+        assert!(shown.on(&volume).is_some_and(|lane| lane.visible && !lane.points.is_empty()));
     }
 
     /// A hidden lane is shown while it's ridden, and stays so in the same step.

@@ -285,7 +285,10 @@ impl Inner {
     /// Bring the document to `target` as one step (nothing when it's
     /// there already). Whether it changed.
     fn bring_to(&mut self, target: &str) -> Result<bool, String> {
-        let actions = session_text::import(target, &self.doc.state()).map_err(|why| why.to_string())?;
+        let actions = {
+            let now = self.doc.state();
+            but_not_said(session_text::import(target, &now).map_err(|why| why.to_string())?, &now)
+        };
         if actions.is_empty() {
             return Ok(false);
         }
@@ -464,10 +467,9 @@ impl Inner {
         }
         let versions = store.checkpoints().map_err(kept_error(&history))?;
         // An older build may have written the same song another way.
-        let as_opened = versions
-            .iter()
-            .find(|version| version.name == open)
-            .is_some_and(|version| matches!(session_text::import(&version.text, &state), Ok(actions) if actions.is_empty()));
+        let as_opened = versions.iter().find(|version| version.name == open).is_some_and(|version| {
+            session_text::import(&version.text, &state).is_ok_and(|actions| but_not_said(actions, &state).is_empty())
+        });
         if as_opened {
             return Ok(open);
         }
@@ -518,6 +520,23 @@ impl Inner {
     }
 }
 
+/// What brings the song back to how it was, without what was said about it:
+/// comments are on the song, whichever version is open, and going back to an
+/// older mix is often the answer to one. In a song that's kept on its beats
+/// they stay on theirs when it goes back to another tempo, as its items do.
+fn but_not_said(mut actions: Vec<ProjectAction>, now: &ProjectState) -> Vec<ProjectAction> {
+    actions.retain(|action| !matches!(action, ProjectAction::Comments(_)));
+    if !now.comments.is_empty()
+        && actions.iter().any(|action| matches!(action, ProjectAction::Tempo(_)))
+        && let Ok(then) = now.apply_all(&actions)
+        && then.timebases.project.follows_beats()
+    {
+        let pinned = now.comments.clone().pinned(&then.tempo, true);
+        actions.extend(then.comments.actions_to(&pinned).into_iter().map(ProjectAction::Comments));
+    }
+    actions
+}
+
 impl SessionHistory {
     /// Apply a restore on the copy that requested it. Keep the revision
     /// against that copy's update so history, peers and the next undo all
@@ -538,18 +557,53 @@ impl SessionHistory {
         let action = HistoryAction::RestoreHistory { to: to.clone() };
         let revision = {
             let mut inner = self.inner();
-            let mut next = inner.kept.history.apply(&action, by, when)?;
             let now = inner.kept.history.revision();
             let refused = || HistoryError::NotRestorable {
                 revision: if let RestoreTo::Step { revision } = &to { *revision } else { now },
             };
-            let current = copy.state();
             let before = shared.version();
             if !inner.doc.is_at(&before.0) {
                 return Err(refused());
             }
-            let (target, version, file) = inner.aim(&to)?;
-            let actions = session_text::import(&target, &current).map_err(|_| refused())?;
+            let changes_to = |text: &str, current: &ProjectState| {
+                session_text::import(text, current)
+                    .map(|actions| but_not_said(actions, current))
+                    .map_err(|_| refused())
+            };
+            let (actions, version, file) = if matches!(to, RestoreTo::SavedFile) {
+                // Leave the live song available to frames and peers while the
+                // worker reads, compares and validates the replacement.
+                let folder = inner.folder.as_ref().ok_or_else(|| HistoryError::NoSavedFile {
+                    why: "the song has never been saved".into(),
+                })?;
+                let (id, path, text, seen) = (inner.id, folder.path.clone(), folder.text_file(), folder.seen);
+                let version = inner.version_open();
+                drop(inner);
+                let current = copy.state();
+                let file = FileNow::read(&path, &text, &current).map_err(|why| HistoryError::NoSavedFile { why })?;
+                let actions = changes_to(&file.text, &current)?;
+                if !actions.is_empty() {
+                    let _ = copy.prepare_batch(actions.clone());
+                }
+                if !file.unchanged(&path, &text) {
+                    return Err(refused());
+                }
+                inner = self.inner();
+                if inner.id != id
+                    || inner.folder.as_ref().is_none_or(|f| f.text_file() != text || f.seen != seen)
+                    || inner.version_open() != version
+                    || !inner.doc.is_at(&before.0)
+                    || !inner.doc.is_at(&shared.version().0)
+                {
+                    return Err(refused());
+                }
+                (actions, version, Some(file))
+            } else {
+                let (target, version, file) = inner.aim(&to)?;
+                let actions = changes_to(&target, &copy.state())?;
+                (actions, version, file)
+            };
+            let mut next = inner.kept.history.apply(&action, by, when)?;
             let open = inner.version_open();
             if version != open {
                 // Stash the old version before the switch. Never overwrite

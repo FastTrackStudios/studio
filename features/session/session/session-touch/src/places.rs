@@ -13,13 +13,6 @@ use crate::frame::Frame;
 use crate::icon::{I, Icon};
 use crate::sheet::{Sheet, Showing};
 
-/// A marker's colour, where it has none of its own.
-const PLAIN: u32 = 0xf4_c352;
-
-pub(crate) fn colour(mark: &Marker) -> String {
-    format!("#{:06x}", mark.color.unwrap_or(PLAIN) & 0xff_ffff)
-}
-
 /// A marker at `seconds`, unnamed, its number after every other's.
 pub fn left_at(marks: &Marks, seconds: f64) -> Marker {
     let markers = marks.markers().iter().map(|mark| mark.id.0);
@@ -53,8 +46,9 @@ fn at_bar(tempo: &TempoMap, seconds: f64) -> String {
 }
 
 /// A marker left where the song is now, and its name asked for.
-fn leave(touch: Touch, mut shows: Signal<Option<Showing>>) {
-    let mark = left_at(&touch.project.peek().marks, *touch.playhead.peek());
+fn leave(touch: Touch, frame: Frame) {
+    let mut shows = frame.shows;
+    let mark = left_at(&touch.project.peek().marks, frame.peek_at(touch));
     let id = mark.id;
     touch.run.call(ProjectAction::from(MarkerAction::AddMarker { marker: mark }).into());
     // Refused, or the line down: there's none to name.
@@ -67,9 +61,9 @@ fn leave(touch: Touch, mut shows: Signal<Option<Showing>>) {
 #[component]
 pub(crate) fn Flag() -> Element {
     let touch = use_context::<Touch>();
-    let shows = use_context::<Frame>().shows;
+    let frame = use_context::<Frame>();
     rsx! {
-        button { class: "st-flag", "data-touch": "marker", aria_label: "Leave a marker here", onclick: move |_| leave(touch, shows), Icon { name: I::Flag, size: 22 } }
+        button { class: "st-flag", "data-touch": "marker", aria_label: "Leave a marker here", onclick: move |_| leave(touch, frame), Icon { name: I::Flag, size: 22 } }
     }
 }
 
@@ -77,11 +71,12 @@ pub(crate) fn Flag() -> Element {
 #[component]
 pub(crate) fn MarkRow(mark: Marker) -> Element {
     let touch = use_context::<Touch>();
-    let mut shows = use_context::<Frame>().shows;
+    let frame = use_context::<Frame>();
+    let mut shows = frame.shows;
     let (id, at) = (mark.id, mark.at);
     rsx! {
-        div { class: "st-markrow", style: "--c:{colour(&mark)}",
-            button { class: "go", "data-touch-place": "{mark.name}", onclick: move |_| crate::play::seek(touch, at),
+        div { class: "st-markrow",
+            button { class: "go", "data-touch-place": "{mark.name}", onclick: move |_| frame.seek(at),
                 span { class: "flag", Icon { name: I::Flag, size: 18 } }
                 span { class: "n", if mark.name.is_empty() { "Marker" } else { "{mark.name}" } }
                 span { class: "b num", {at_bar(&touch.project.read().tempo, at)} }
@@ -105,6 +100,11 @@ pub(crate) fn MarkerSheet(id: MarkId) -> Element {
     });
     let mut typed = use_signal(|| mark.peek().as_ref().map(|mark| mark.name.clone()).unwrap_or_default());
     // Taken away by somebody else, or undone: nothing to name.
+    use_effect(move || {
+        if mark.read().is_none() && matches!(*shows.peek(), Some(Showing::Marker(open)) if open == id) {
+            shows.set(None);
+        }
+    });
     let Some(now) = mark() else { return rsx! {} };
     let mut done = move || {
         let name = typed.peek().trim().to_owned();

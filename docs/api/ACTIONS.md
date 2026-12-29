@@ -135,6 +135,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_media_bay` | The Project Media Bay: every media file the session uses (REAPER's Project Bay, media tab). | changes |  | 1.0 |
 | `toggle_fx_bay` | The FX Bay: every effect in the project (REAPER's Project Bay, FX tab). | changes |  | 1.0 |
 | `toggle_effect_chain` | The picked track's whole effect chain: its layers, macros and modules. | changes |  | 1.0 |
+| `toggle_review` | What everyone says about the mix, each at its moment in the song. | changes |  | 1.26 |
 | `toggle_track_manager` | The Track Manager: every track as a row of a table (REAPER's). | changes |  | 1.0 |
 | `toggle_envelope_manager` | The envelope manager: everything the song can automate, by track, send and effect (REAPER's). | changes |  | 1.25 |
 | `toggle_clean_up` | Clean Up: silence, breaths, timing and levels of the selected parts (E). | changes |  | 1.0 |
@@ -1210,6 +1211,15 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `remove_points_of_interest` | Take points off the list (old `POI_REMOVE` with `ids`). | destroys | `ids` | 1.0 |
 | `remove_done_points_of_interest` | Take every done point off the list (old `POI_REMOVE` with `done`). | destroys |  | 1.0 |
 
+## comments
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_comment` | Say something about a place in the song, or answer someone (`to`). | changes | `comment` | 1.26 |
+| `edit_comment` | Change the words of a comment or reply of one's own. | changes | `by`, `id`, `text` | 1.26 |
+| `set_comment_done` | Tick a comment off, or open it again. | changes | `by`, `done`, `id` | 1.26 |
+| `remove_comment` | Remove one's own comment or reply. | destroys | `by`, `id` | 1.26 |
+
 ## mix_variants
 
 | action | does | effect | takes | since |
@@ -1424,8 +1434,11 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `remove_macro` | Take a macro away; what it moved stays where it is. | destroys | `name`, `owner` | 1.0 |
 | `rename_macro` | Rename a macro. | changes | `name`, `owner`, `to` | 1.0 |
 | `assign_macro` | Let a macro move a block's parameter. | changes | `name`, `owner`, `target` | 1.0 |
-| `unassign_macro` | Stop a macro moving a parameter. | changes | `block`, `lane`, `name`, `owner`, `param` | 1.0 |
+| `unassign_macro` | Stop a macro moving a parameter. | changes | `block`, `lane`, `name`, `on`?, `owner`, `param` | 1.0 |
 | `set_macro` | Turn a macro: each target it sets follows. | changes | `name`, `owner`, `value` | 1.0 |
+| `put_macro` | Put a macro in whole, with what it moves: in the place of the one of that name, or as a new one at `at` (the end when not given). | changes | `at`?, `knob`, `owner` | 1.26 |
+| `move_macro` | Move a macro to place `to` (0 is first). | changes | `name`, `owner`, `to` | 1.26 |
+| `set_macro_set` | Choose which macros the chain is offered beside its own. | changes | `owner`, `set` | 1.26 |
 
 ## effects_move
 
@@ -1892,6 +1905,23 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `compare_mixes` | What differs from `a` to `b` (the mix as it stands unless given), in the categories both keep, narrowed by `only`. | reads | `a`, `b`?, `only`? | 1.0 |
+
+## review
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `comment` | Leave a comment on the mix at a place, or through a range (`until`), about one `track` or about the whole mix. | changes | `at`, `name`?, `text`, `track`?, `until`? | 1.26 |
+| `reply` | Answer a comment: say what you changed. | changes | `done`?, `name`?, `text`, `to` | 1.26 |
+| `mark_done` | Tick a comment off, or with `done: false` open it again. | changes | `done`?, `id`, `name`? | 1.26 |
+| `rewrite` | Change the words of a comment or reply of your own. | changes | `id`, `name`?, `text` | 1.26 |
+| `take_away` | Take a comment or reply of your own away. | destroys | `id`, `name`? | 1.26 |
+
+## review_read
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `list_comments` | The comments on the mix still open, in song order. | reads | `brief`?, `done`? | 1.26 |
+| `wait_for_comments` | Wait until somebody else says something new about the mix: a comment, a reply, changed words, one opened again. | reads | `name`?, `next`?, `within`? | 1.26 |
 
 ## watch
 

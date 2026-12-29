@@ -371,6 +371,40 @@ mod devices {
         }
     }
 
+    #[component]
+    fn SignedOut(phone: bool) -> Element {
+        use_context_provider(|| crate::editing::SignIn(Callback::new(|()| {})));
+        let theme = crate::theme::css(launcher_model::navigation::App::Session);
+        rsx! {
+            style { {crate::STYLE} }
+            style { {crate::APP_STYLE} }
+            style { {crate::HOME_STYLE} }
+            style { {crate::LAUNCHER_STYLE} }
+            style { {crate::SESSIONS_STYLE} }
+            style { "{theme}" }
+            div { class: "ln", style: "position:absolute; inset:0;",
+                div { class: "ln-main", style: "position:absolute; inset:0;",
+                    div { class: "content", "data-form": if phone { "phone" } else { "desktop" },
+                        crate::pages::sessions::SessionsView { sessions: vec![], records: vec![], phone, folder: "Songs".to_string(), today: None, on_press: move |_| {} }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_signed_out_list_asks_to_sign_in() {
+        for (phone, size) in [(true, (402, 874)), (false, (1100, 720))] {
+            let mut window = headless_window::Headless::new(VirtualDom::new_with_props(SignedOut, SignedOutProps { phone }), size, 0.0);
+            window.settle(500.0);
+            if let Some(folder) = std::env::var_os("SESSION_PICTURES") {
+                let name = if phone { "signed-out-phone.png" } else { "signed-out-desktop.png" };
+                headless_window::write_png(&std::path::Path::new(&folder).join(name), &window.pixels()).unwrap();
+            }
+            assert!(window.middle("[data-sign-in] button").is_some(), "a way to sign in");
+        }
+    }
+
     #[test]
     fn sessions_on_other_devices_are_in_the_same_list() {
         for (phone, size) in [(true, (402, 874)), (false, (1100, 720))] {

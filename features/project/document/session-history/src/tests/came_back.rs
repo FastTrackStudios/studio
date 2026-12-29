@@ -651,16 +651,12 @@ fn a_kill_while_offering_an_older_history_leaves_the_newer_file_and_the_mix() {
 }
 
 fn kill_at_choice<T>(folder: &Path, prepare: impl FnOnce(&Path) -> T) {
-    use std::io::{BufRead, BufReader, Write};
+    use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
     const CHILD: &str = "SESSION_TEST_OUTSIDE_FOLDER";
     if let Some(path) = std::env::var_os(CHILD) {
         let _held = prepare(Path::new(&path));
-        println!("waiting for the choice");
-        std::io::stdout().flush().unwrap();
-        let mut line = String::new();
-        std::io::stdin().read_line(&mut line).unwrap();
-        panic!("the parent should kill this child");
+        wait_for_kill();
     }
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
@@ -677,4 +673,79 @@ fn kill_at_choice<T>(folder: &Path, prepare: impl FnOnce(&Path) -> T) {
     }
     let status = child.wait().unwrap();
     assert!(ready && !status.success(), "{status}");
+}
+
+#[test]
+fn while_the_saved_file_is_read_the_old_mix_can_be_drawn_and_an_edit_wins() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = saved(&dir.path().join("Song"));
+    session.execute_all(&[gain(1, 0.5)]).unwrap();
+    let window = window_of(&session);
+    let live = session.clone();
+    crate::disk::READING_SONG.set(Some(Box::new(move || {
+        assert!(live.stands().is_some(), "the frame would have to wait for the song lock");
+        assert_eq!(gains(&live), (0.5, 1.0));
+        live.execute_all(&[gain(2, 0.25)]).unwrap();
+    })));
+    let result = session.restore_window(RestoreTo::SavedFile, By::default(), history::When(7), &window, &window);
+    assert!(matches!(result, Err(history::HistoryError::NotRestorable { .. })));
+    assert_eq!(gains(&session), (0.5, 0.25));
+    assert_eq!(gains(&window), (0.5, 1.0));
+}
+
+fn wait_for_kill() -> ! {
+    use std::io::Write as _;
+    println!("waiting for the choice");
+    std::io::stdout().flush().unwrap();
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).unwrap();
+    panic!("the parent should kill this child");
+}
+
+#[test]
+fn a_kill_reading_an_older_builds_saved_file_leaves_the_unsaved_mix() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = saved(&folder);
+    session.flush();
+    session.inner().folder.as_ref().unwrap().store.store().keep_write(-1).unwrap();
+    session.execute_all(&[gain(1, 0.5)]).unwrap();
+    session.flush();
+    drop(session);
+    let file = folder.join("Song.session");
+    let original = fs::read(&file).unwrap();
+    kill_at_choice(&folder, |path| {
+        let session = opened(path);
+        let window = window_of(&session);
+        crate::disk::READING_SONG.set(Some(Box::new(|| wait_for_kill())));
+        let result = session.restore_window(RestoreTo::SavedFile, By::default(), history::When(7), &window, &window);
+        panic!("the read should have stopped: {result:?}");
+    });
+    assert_eq!(fs::read(file).unwrap(), original);
+    let session = opened(&folder);
+    assert_eq!(gains(&session), (0.5, 1.0));
+    let window = window_of(&session);
+    session
+        .restore_window(RestoreTo::SavedFile, By::default(), history::When(7), &window, &window)
+        .unwrap();
+    assert_eq!(gains(&window), (1.0, 1.0));
+    undo(&window);
+    assert_eq!(gains(&window), (0.5, 1.0));
+}
+
+#[test]
+fn a_second_write_during_the_read_is_not_marked_as_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = saved(&folder);
+    session.execute_all(&[gain(1, 0.5)]).unwrap();
+    let window = window_of(&session);
+    crate::disk::READING_SONG.set(Some(Box::new(move || {
+        write_outside(&folder, "name Bass", "name Bass, gain -6.0dB")
+    })));
+    let result = session.restore_window(RestoreTo::SavedFile, By::default(), history::When(7), &window, &window);
+    assert!(matches!(result, Err(history::HistoryError::NotRestorable { .. })));
+    assert_eq!(gains(&session), (0.5, 1.0));
+    assert_eq!(gains(&window), (0.5, 1.0));
+    assert_eq!(session.is_saved(), Some(false));
 }

@@ -13,18 +13,23 @@
 
 pub mod bars;
 pub mod effect;
+pub mod face;
 pub mod far;
+mod font;
 pub mod frame;
 mod heard;
 pub mod icon;
 pub mod live;
+mod macros;
 pub mod mix;
 pub mod places;
 pub mod play;
 pub mod record;
+pub mod review;
 mod sheet;
 mod slide;
 pub mod strip;
+pub mod strips;
 pub mod undo;
 pub mod upright;
 
@@ -40,16 +45,30 @@ pub use frame::{Frame, FxDepth, FxPlace, Kept, Mode, Page, Slots, Stay};
 pub use heard::Heard;
 use icon::{I, Icon};
 pub use live::{Feeds, Live};
+pub use mix_wave::Shapes;
 use sheet::Sheets;
 use strip::Fx;
 
 const STYLE: &str = include_str!("../assets/touch.css");
 
+/// The pages' look, and their letters.
+#[component]
+fn Look() -> Element {
+    rsx! {
+        style { {font::face()} }
+        style { {STYLE} }
+    }
+}
+
 /// A song of the set, as the list of them says it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SetSong {
+    /// The set and this occurrence of the song within it.
+    pub entry: (String, u64),
     pub title: String,
     pub key: String,
+    /// Its cover's colour as a hue, 0 to 359: the ground glows in it.
+    pub hue: u32,
 }
 
 /// What the pages show and where a press goes: the host's, shared down.
@@ -82,12 +101,21 @@ pub struct Touch {
     pub heard: Option<Heard>,
     /// The song that computer closed, opened there again.
     pub again: Callback<()>,
+    /// Recording peaks for the wave on Play.
+    pub shapes: Option<Shapes>,
     /// What the effects are.
     pub effects: Effects,
     /// What an effect shows of itself while it plays; none where nobody can say.
     pub live: Option<Live>,
     /// The host's clock, milliseconds.
     pub now_ms: fn() -> f64,
+}
+
+impl Touch {
+    /// The song that's open.
+    pub(crate) fn open_song(self) -> SetSong {
+        self.songs.read().get((self.song)()).cloned().unwrap_or_default()
+    }
 }
 
 /// The song under a thumb, over [`Touch`] (in context), `width` logical px
@@ -126,7 +154,10 @@ pub fn TouchSession(
     let host = use_context::<Touch>();
     let records = use_memo(move || host.record.is_some() && host.far.read().is_none());
     let stay = try_use_context::<Stay>();
-    let song = host.song;
+    let song = use_memo(move || match host.far.read().as_ref().and_then(|far| far.project.clone()) {
+        Some(project) => frame::Song::Remote(project),
+        None => frame::Song::Entry(host.open_song().entry),
+    });
     let left = use_hook(|| {
         let left = stay.and_then(|stay| stay.0.peek().clone())?;
         (left.asked == page).then(|| Left {
@@ -141,13 +172,15 @@ pub fn TouchSession(
         fx: place,
         ..
     } = left.unwrap_or(Left {
-        song: *song.peek(),
+        song: song.peek().clone(),
         asked: page,
         page,
         behind: Vec::new(),
         kept,
         fx: FxPlace::default(),
     });
+    let down = far::use_gate();
+    let scrub = use_signal(|| None);
     let frame = Frame {
         page: use_signal(|| {
             if first == Page::Takes && !*records.peek() {
@@ -161,7 +194,8 @@ pub fn TouchSession(
         kept: use_signal(|| kept),
         records,
         shows: use_signal(|| None),
-        scrub: use_signal(|| None),
+        scrub,
+        sent: bars::use_seek(scrub),
         fx: use_signal(|| place),
         compared: use_signal(|| false),
         stay,
@@ -170,18 +204,26 @@ pub fn TouchSession(
     };
     use_context_provider(|| frame);
     use_context_provider(|| Fx(frame.fx));
-    let bus = use_signal(|| None);
+    let mut bus = use_signal(|| None);
     use_context_provider(|| mix::Into(bus));
+    let scroll = mix::use_scroll();
+    use_context_provider(|| scroll);
     let opened = mix::use_opened();
     use_context_provider(|| opened);
-    let down = far::use_gate();
     let heard = heard::here(&use_context::<Touch>());
     let by_reference = heard.is_some_and(|heard| (heard.by_reference)());
     let mut compared = frame.compared;
     if by_reference && !*compared.peek() {
         compared.set(true);
     }
-    let place = play::use_place();
+    use_effect(move || {
+        if let Some(to) = bus()
+            && host.project.read().tracks.get(to).is_none()
+        {
+            bus.set(None);
+        }
+    });
+    let place = play::use_place(frame);
     use_context_provider(|| place);
     let mut asked = use_signal(|| page);
     if *asked.peek() != page {
@@ -201,7 +243,7 @@ pub fn TouchSession(
         }
     }
     // Another song's tracks are others, whatever their numbers.
-    let mut of = use_signal(|| *song.peek());
+    let mut of = use_signal(|| song.peek().clone());
     use_effect(move || {
         let now = song();
         if *of.peek() != now {
@@ -210,6 +252,10 @@ pub fn TouchSession(
             fx.set(FxPlace::default());
             bus.set(None);
             opened.shut();
+            let (mut shows, mut scrub) = (frame.shows, frame.scrub);
+            shows.set(None);
+            scrub.set(None);
+            scroll.clear();
         }
     });
     use_effect(move || {
@@ -226,20 +272,25 @@ pub fn TouchSession(
     // The strip whose effects are shown may be taken away.
     use_effect(move || {
         let mut fx = frame.fx;
-        let was = fx.read().strip;
-        let strip = frame::standing(&host.project.read(), was);
-        if strip != was {
-            fx.set(FxPlace { strip, at: FxDepth::All });
+        let was = fx.read().clone();
+        let strip = frame::standing(&host.project.read(), was.strip);
+        if strip != was.strip {
+            fx.set(FxPlace {
+                strip,
+                at: FxDepth::All,
+                ..was
+            });
         }
     });
+    let hue = use_memo(move || host.open_song().hue);
     let kept = (frame.kept)();
     let on = frame.page();
     let transport = frame.has_transport(host);
     // Where the reference is heard, no fader or effect changes that.
     let compares = heard.filter(|_| by_reference && matches!(on, Page::Tracks | Page::Mix | Page::Fx));
     rsx! {
-        style { {STYLE} }
-        div { class: "st", class: if wide { "wide" }, class: if down.cut() { "cut" }, class: if by_reference { "by-reference" }, class: if on == Page::Songs { "listed" }, "data-session-touch": "{on:?}",
+        Look {}
+        div { style: "--st-hue:{hue}", class: "st", class: if wide { "wide" }, class: if down.cut() { "cut" }, class: if by_reference { "by-reference" }, class: if on == Page::Songs { "listed" }, "data-session-touch": "{on:?}",
             bars::Top { on_back }
             far::Cut { down }
             // The line down says so itself.
@@ -247,7 +298,7 @@ pub fn TouchSession(
             div { class: "st-page",
                 match (slots.of(on), on) {
                     (Some(own), _) => rsx! { {own} },
-                    (None, Page::Play) => rsx! { play::PlayPage { wide } },
+                    (None, Page::Play) => rsx! { play::PlayPage { width, wide } },
                     (None, Page::Mix) => rsx! { upright::MixPage {} },
                     (None, Page::Tracks | Page::Arrange) => rsx! {},
                     (None, Page::Fx) => rsx! { strip::FxPage { width } },
@@ -275,6 +326,7 @@ pub fn EffectWindow(strip: StripId, effect: effect_chains::BlockId, width: f64, 
     let at = use_signal(|| FxPlace {
         strip: Some(strip),
         at: FxDepth::Effect { block: effect, from: None },
+        ..FxPlace::default()
     });
     use_context_provider(|| Fx(at));
     use_effect(move || {

@@ -1,0 +1,263 @@
+// Every macro a set can name. A set names them by id; what a track has no
+// effect for is left out, or offered with the effect it adds.
+//
+// id, name, about   what a set calls it, what a person reads, what it does
+// effect, phase     the effect it moves, in this phase of the mix
+// when              which of those, as in _phases.styx. The ones with a
+//                   `when` choose first, so the rest gets what is left
+// family            its colour: level dynamics low high drive space echo motion
+// reads             level  0 to 100 %, 0 is off
+//                   wet    0 to 200 %, as it is now in the middle
+//                   relative  more or less than now
+//                   value  the first parameter, in its own unit
+// moves             the parameters. The first says where the knob starts: where
+//                   its value is now between the two ends. The ends, for the
+//                   knob at 0 and at 1:
+//   by (a b)        added to the value it has now
+//   times (a b)     times the value it has now
+//   to (a b)        these values. The same twice: it takes that value with the
+//                   first turn, and has its own again where the knob rests
+//   bend true       both ends may lie on the same side of the value it has now
+//   offset true     its change is added to what the parameter is on: for one
+//                   that several macros move
+//   off a           at 0 this value, whatever the others say
+//   param bypass    the effect's switch: 1 is off
+//   param level     how much is heard: the effect's mix, or the fader of the
+//                   track it is alone on (EQs beside it don't count)
+//   and of another effect, if it says so (one that isn't there is skipped;
+//   the macro is there when its first is):
+//   effect          as above
+//   when            as above; of the macro's own effect where it names no other,
+//                   which is then moved so only while it is set like that
+//   tracks (a b)    on the tracks inside with one of these words in their name
+//   region Weight   of an EQ: that region's band; param is then a band's (gain)
+//   hz 57           of an EQ: the band at that place; with
+//     shape         bell low-shelf high-shelf tilt flat-tilt (left out: bell)
+//     side          mid or side (left out: all of it)
+//     q             how narrow one that is put in is
+//   effect strip    a track's own volume (a gain), pan or width
+// shares            true: its effect stays free for other macros, and may be of
+//                   any phase (one effect that does several things)
+// wakes             true: where no effect that is on fits, one that is switched off
+//                   does. The knob then stands at 0, and a move of its bypass
+//                   (to (0 0)) switches it on with the first turn
+// rest              where the knob stands for what is mixed now (0.5: the
+//                   half). Left out: where the first value lies between its ends
+// shows             the effect whose picture explains it, when not the first
+// adds              the effect as it is put in with the first turn where there
+//                   is none, doing nothing yet: one that is never quite nothing
+//                   goes in bypassed, and a move switches it on. Left out: the
+//                   macro isn't there without its effect. (A flat EQ goes in by
+//                   itself where the first move is a band's.)
+macros (
+    {
+        id gate, name Gate, about "Closes between the hits: less bleed"
+        effect gate, phase rescue, family dynamics, reads level
+        moves (
+            {param threshold, off -70, to (-70 -26)}
+        )
+        adds ({param threshold, value -70})
+    }
+    {
+        id even, name Even, about "Brings loud and quiet notes closer together"
+        effect comp, phase rescue, family dynamics, reads level
+        moves (
+            {param threshold, off 0, by (0 -12)}
+            {param makeup, off 0, by (0 3)}
+        )
+    }
+    {
+        id punch, name Punch, about "Holds the body back and lets the hit through"
+        effect comp, phase tone, family dynamics, reads level
+        moves (
+            {param threshold, off 0, by (0 -12)}
+            {param makeup, off 0, by (0 3)}
+            {param attack, times (0.7 1.6)}
+            {param release, times (1.4 0.8)}
+        )
+        adds (
+            {param threshold, value 0}
+            {param ratio, value 3}
+            {param attack, value 15}
+            {param release, value 100}
+        )
+    }
+    {
+        id glue, name Glue, about "Pulls everything on it together"
+        effect comp, phase tone, family dynamics, reads level
+        moves (
+            {param threshold, off 0, by (0 -8)}
+            {param ratio, times (1 1.5)}
+            {param makeup, off 0, by (0 2)}
+        )
+        adds (
+            {param threshold, value 0}
+            {param ratio, value 2}
+            {param attack, value 30}
+            {param release, value 150}
+        )
+    }
+    {
+        id crush, name Crush, about "Brings the room up between the hits"
+        effect comp, phase tone, family dynamics, reads level
+        moves (
+            {param threshold, off 0, by (0 -14)}
+            {param makeup, off 0, by (0 4)}
+            {param release, times (1.5 0.7)}
+        )
+        adds (
+            {param threshold, value 0}
+            {param ratio, value 8}
+            {param attack, value 5}
+            {param release, value 80}
+        )
+    }
+    {
+        id thick, name Thick, about "A squashed copy under the sound: more body, same hits"
+        effect comp, phase tone, family dynamics, reads level
+        when (
+            {called (parallel crush smash thick squash)}
+            {fits ({param mix, low 0, high 0.85})}
+        )
+        moves ({param level, off 0, times (0 1.8)})
+        adds (
+            {param threshold, value -30}
+            {param ratio, value 8}
+            {param attack, value 1}
+            {param release, value 60}
+            {param makeup, value 8}
+            {param mix, value 0}
+        )
+    }
+    {
+        id duck, name Duck, about "Makes room when the other track plays"
+        effect comp, phase relational, family dynamics, reads level
+        moves ({param threshold, off 0, by (0 -10)})
+    }
+    {
+        id snap, name Snap, about "More stick, less ring"
+        effect transient, phase tone, family dynamics, reads level
+        moves (
+            {param attack, off 0, by (0 8)}
+            {param sustain, by (0 -3)}
+        )
+        adds ({param attack, value 0})
+    }
+    {
+        id drive, name Drive, about "Harmonics: louder without being louder"
+        effect saturation, phase tone, family drive, reads level
+        moves (
+            {param drive, off 0, by (0 0.35)}
+            {param bypass, to (0 0)}
+        )
+        adds ({param drive, value 0} {param mix, value 0.6} {param bypass, value 1})
+    }
+    {
+        id gain, name Gain, about "How hard the amp is hit"
+        effect amp-sim, phase tone, family drive, reads relative
+        moves ({param input_db, by (-9 9)})
+    }
+    {
+        id capture-gain, name Gain, about "How hard the amp is hit"
+        effect nam, phase tone, family drive, reads relative
+        moves ({param input_db, by (-9 9)})
+    }
+    {
+        id sub, name Sub, about "Harmonics that let small speakers play the low end"
+        effect bass-enhancer, phase tone, family low, reads level
+        moves (
+            {param boost, off 0, by (0 0.35)}
+            {param harmonics, by (0 0.2)}
+            {param bypass, to (0 0)}
+        )
+        adds ({param boost, value 0} {param harmonics, value 0} {param bypass, value 1})
+    }
+    {
+        id de-ess, name De-ess, about "Takes the hiss off s and t"
+        effect de-esser, phase polish, family dynamics, reads level
+        moves (
+            {param range, off 0, by (0 6)}
+            {param threshold, by (3 -6)}
+        )
+        adds ({param range, value 0} {param threshold, value -30})
+    }
+    {
+        id peaks, name Peaks, about "Shaves the highest peaks off"
+        effect limiter, phase polish, family dynamics, reads level
+        moves (
+            {param ceiling, off 0, by (0 -6)}
+            {param bypass, to (0 0)}
+        )
+        adds ({param ceiling, value 0} {param bypass, value 1})
+    }
+    {
+        id loud, name Loud, about "Up against the ceiling"
+        effect limiter, phase polish, family level, reads level
+        moves (
+            {param in_gain, off 0, by (0 6)}
+            {param bypass, to (0 0)}
+        )
+        adds ({param in_gain, value 0} {param ceiling, value -1} {param bypass, value 1})
+    }
+    {
+        id finish, name Loud, about "Up against the ceiling"
+        effect master-limiter, phase polish, family level, reads level
+        moves ({param in_gain, off 0, by (0 6)})
+    }
+    {
+        id room, name Room, about "A small space around it"
+        effect reverb, phase depth, family space, reads wet
+        when (
+            {called (room ambience ambient)}
+            {fits ({param decay, low 0, high 0.35})}
+        )
+        moves (
+            {param level, times (0 2)}
+            {param decay, times (0.7 1.4)}
+            {param decay_time, times (0.7 1.4)}
+        )
+        adds (
+            {param decay, value 0.25}
+            {param predelay, value 5}
+            {param mix, value 0}
+        )
+    }
+    {
+        id reverb, name Reverb, about "A long tail behind it"
+        effect reverb, phase depth, family space, reads wet
+        moves (
+            {param level, times (0 2)}
+            {param decay, times (0.7 1.4)}
+            {param decay_time, times (0.7 1.4)}
+        )
+        adds (
+            {param decay, value 0.55}
+            {param predelay, value 25}
+            {param mix, value 0}
+        )
+    }
+    {
+        id echo, name Echo, about "Repeats in time"
+        effect delay, phase depth, family echo, reads wet
+        moves (
+            {param level, times (0 2)}
+            // (From 1 on it feeds itself.)
+            {param feedback, times (0.7 1.4), when ({fits ({param feedback, low 0, high 0.7})})}
+        )
+        adds ({param feedback, value 0.3} {param mix, value 0})
+    }
+    {
+        id motion, name Motion, about "Chorus and its kin: it moves"
+        effect modulation, phase creative, family motion, reads wet
+        moves (
+            {param level, times (0 2)}
+            {param depth, times (0.7 1.3)}
+        )
+        adds ({param mix, value 0})
+    }
+    {
+        id width, name Width, about "From mono to as wide as it was recorded"
+        effect strip, phase depth, family motion, reads value
+        moves ({param width, to (0 1)})
+    }
+)
