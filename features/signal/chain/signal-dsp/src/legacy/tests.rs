@@ -17,6 +17,7 @@ fn preset(block: BlockSpec, macros: Vec<MacroSpec>) -> Preset {
         }],
         macros,
         bypass: false,
+        macro_set: Default::default(),
     }
 }
 
@@ -28,6 +29,7 @@ fn target(param: &str, mode: MacroMode, min: f32, max: f32) -> MacroTarget {
         mode,
         min,
         max,
+        ..Default::default()
     }
 }
 

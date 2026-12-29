@@ -7,12 +7,12 @@
 .sat-panel section,.sat-panel footer{margin-top:14px;border-top:1px solid #303843;padding-top:14px}
 .sat-panel .sat-row+.sat-row,.sat-panel p+.sat-row{margin-top:12px}
 .sat-panel .sat-field{flex:1 1 82px;min-width:0;display:grid;gap:5px}
-.sat-panel .sat-field:has(select){flex-basis:112px}
+.sat-panel .sat-field:has(.sat-choice){flex-basis:112px}
 .sat-panel .sat-field>span,.sat-panel .sat-bands span{font:600 10px system-ui;letter-spacing:1.1px;text-transform:uppercase;color:#9aa6b5}
-.sat-panel :is(select,button,input[type=text]){border:1px solid #37404b;background:#212731;color:#e7ecf3;padding:6px 8px;border-radius:5px;min-width:0;font:500 13px system-ui;cursor:pointer}
-.sat-panel :is(select,input){width:100%;margin:0}
+.sat-panel :is(button,input[type=text]){border:1px solid #37404b;background:#212731;color:#e7ecf3;padding:6px 8px;border-radius:5px;min-width:0;font:500 13px system-ui;cursor:pointer}
+.sat-panel :is(.sat-choice,input){width:100%;margin:0}
 .sat-panel strong{font:500 14px ui-monospace,monospace}
-.sat-panel button:hover,.sat-panel select:hover{border-color:var(--heat)}
+.sat-panel button:hover{border-color:var(--heat)}
 .sat-panel button.lit{background:var(--heat);border-color:var(--heat);color:#14171b}
 .sat-panel .sat-bands{gap:5px;margin:18px 0 12px}
 .sat-panel .sat-bands button{flex:1 1 95px;text-align:left;background:#161c23;padding:10px 12px;color:var(--ink);border-top:3px solid var(--ink)}
@@ -27,7 +27,7 @@
 .sat-panel .sat-pad span{position:absolute;pointer-events:none;width:12px;height:12px;transform:translate(-50%,-50%);border-radius:50%;background:var(--heat)}
 @media(max-width:800px){.sat-panel .sat-steps{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .sat-panel .sat-presets{display:flex;align-items:center;gap:8px;margin:14px 0;flex-wrap:wrap}
-.sat-panel .sat-presets :is(input,select){flex:1 1 155px}
+.sat-panel .sat-presets :is(input,.sat-choice){flex:1 1 155px}
 .sat-panel .sat-presets button{white-space:nowrap}
 .sat-panel .sat-plot{position:relative;background:#111820;border-radius:6px;height:148px;margin:12px 0 0;box-shadow:inset 0 0 0 1px #313944}
 .sat-panel .sat-plot svg{height:125px;margin:0}

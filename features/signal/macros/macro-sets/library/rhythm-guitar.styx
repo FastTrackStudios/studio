@@ -1,0 +1,5 @@
+// Rhythm guitars: the wall, played twice, or one side of it.
+name "Rhythm guitar"
+tracks (rhythm "rhythm guitar" "rhythm gtr" riff chug "guitar wall" "wall of guitars")
+profile electric-guitar
+macros (rhythm-tight rhythm-chug rhythm-mud rhythm-mids rhythm-bite rhythm-gain rhythm-drive rhythm-glue rhythm-fizz rhythm-voice rhythm-width rhythm-room rhythm-radio)

@@ -68,6 +68,19 @@ impl std::ops::Deref for Places {
 }
 
 impl Places {
+    /// The folder of the song `hub` has open now is the one held: another
+    /// was opened or made, not by Home.
+    pub(crate) fn holds_the_open_song(&self, hub: &Hub) {
+        match hub.engine().session_folder() {
+            Some(folder) => {
+                if let Err(why) = self.locks.take(&folder) {
+                    tracing::warn!(%why, "the song open isn't held");
+                }
+            }
+            None => self.locks.has_no_folder(),
+        }
+    }
+
     /// The song in `folder` is open: its folder is the one held, and it's
     /// noted in the recent projects, which nothing waits for.
     fn is_open(&self, folder: PathBuf) {
@@ -237,6 +250,19 @@ impl FolderLocks {
         if locks.held.as_ref().is_some_and(|(held, _)| held == folder) {
             return Ok(());
         }
+        // The relay may still be starting. A second spelling of our own
+        // folder must not depend on a live socket to identify its owner.
+        let held = locks.held.as_ref().map(|(path, _)| path.clone());
+        if let Some(held) = held {
+            drop(locks);
+            let same = held
+                .canonicalize()
+                .is_ok_and(|path| folder.canonicalize().is_ok_and(|other| path == other));
+            locks = self.locks();
+            if same && locks.held.as_ref().is_some_and(|(current, _)| *current == held) {
+                return Ok(());
+            }
+        }
         // It may be this folder that's being let go of.
         let left = (
             locks.coming.take(),
@@ -259,6 +285,8 @@ impl FolderLocks {
                 self.locks().coming = Some((folder.to_path_buf(), lock));
                 Ok(())
             }
+            // The song open, by another path to its folder.
+            studio_assembly::FolderClaim::Join(host) if host.socket == socket => Ok(()),
             studio_assembly::FolderClaim::Join(host) => Err(is_elsewhere(folder, &host)),
         }
     }
@@ -748,7 +776,8 @@ fn act(screen: &Screen, does: Does) {
         Does::Open(path) => (open_project(&mut hub.borrow_mut(), &places, Path::new(path), now), PROJECT),
         Does::PlaySetlist { setlist, from, on, full } => {
             let mut hub = hub.borrow_mut();
-            let opened = play_setlist(&mut hub, setlist.clone(), *from, now);
+            let opened =
+                crate::machines::back_first(&mut hub, &places, now).and_then(|()| play_setlist(&mut hub, setlist.clone(), *from, now));
             // Open: every track heard, as made (listening heard its references).
             let heard = match (opened, full) {
                 (Ok(()), true) => hub.perform(PerformAction::Hear { by: Hearing::Stems }, now),
@@ -785,6 +814,21 @@ fn loaded_now(screen: &Screen, hub: &Hub) -> Loaded {
     }
 }
 
+/// Return the transport to this device before loading a song from a local set.
+pub(crate) fn local_song(screen: &Screen, hub: &mut Hub, setlist: &SetlistId, now: f64) -> bool {
+    if setlist.0 == elsewhere_view::SET {
+        return false;
+    }
+    if let Some(places) = screen.platform.home.as_ref()
+        && let Err(why) = crate::machines::back_first(hub, places, now)
+    {
+        let mut refused = screen.refused;
+        refused.set(Some(why));
+        return false;
+    }
+    true
+}
+
 /// Song `entry` of setlist `setlist` come to on Home. `opens`: in the app's
 /// own view, so it's opened, unless something plays
 /// ([`launcher_model::loaded::open`]). Else looked at on the chart and
@@ -796,6 +840,9 @@ fn load_for_home(screen: &Screen, setlist: &SetlistId, entry: EntryId, opens: bo
     let Some(hub) = screen.platform.hub.clone() else { return };
     let now = (screen.platform.now_ms)();
     let mut hub = hub.borrow_mut();
+    if !local_song(screen, &mut hub, setlist, now) {
+        return;
+    }
     let loaded = loaded_now(screen, &hub);
     let to = if opens {
         launcher_model::loaded::open(&loaded, screen.transport.peek().playing, setlist, entry)
@@ -946,6 +993,9 @@ fn listen(screen: &Screen, setlist: &SetlistId, from: Option<EntryId>) {
     let playing = screen.transport.peek().playing;
     let first = {
         let mut hub = hub.borrow_mut();
+        if !local_song(screen, &mut hub, setlist, now) {
+            return;
+        }
         let loaded = loaded_now(screen, &hub);
         play_from(&mut hub, &loaded, setlist, from, now, Box::new(play_heard))
     };
@@ -1051,6 +1101,16 @@ pub fn LauncherPanel() -> Element {
             _ => Launcher::default(),
         }
     };
+    let read = move || {
+        let mut home = read();
+        for card in &mut home.sessions {
+            if let Some((song, revision)) = crate::machines::songs::identity(std::path::Path::new(&card.path)) {
+                card.song_id = Some(song.id.0);
+                card.revision = revision;
+            }
+        }
+        home
+    };
     let mut listed = use_signal(read.clone());
     let listing = read.clone();
     // The songs come and go with the drive they're on.
@@ -1126,10 +1186,12 @@ pub fn LauncherPanel() -> Element {
             song,
         },
     );
+    if crate::launch::product() == crate::launch::Product::Session {
+        crate::machines::use_library();
+    }
     // A phone's other computers: listed on its Home, and a song on one is a
     // set of its own (a window has its chip, and shows the song itself).
     let elsewhere = cfg!(feature = "phone").then(|| {
-        use_context_provider(|| launcher_view::AlsoOnHome(Callback::new(|()| rsx! { crate::machines::Computers {} })));
         let known = crate::machines::use_known();
         use_memo(move || crate::machines::as_a_set(&known.read()))
     });
@@ -1425,7 +1487,7 @@ pub fn LauncherPanel() -> Element {
         use_effect(move || {
             let set = Opened::Setlist(SetlistId(elsewhere_view::SET.into()));
             let here = at.peek().clone();
-            let home = Where::at(launcher_model::navigation::Place::Home).within(here.app);
+            let home = Where::at(here.place).within(here.app);
             let there = here.stack.contains(&set);
             match elsewhere.read().is_some() {
                 true if there => go(here),

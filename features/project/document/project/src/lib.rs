@@ -54,7 +54,9 @@ mod building;
 mod edits;
 mod in_beats;
 pub mod lanes;
+mod macros;
 mod new_tracks;
+mod numbers;
 mod on_beats;
 mod outline;
 mod parts;
@@ -72,6 +74,7 @@ pub use outline::{ItemsBetween, MOST_ITEMS, TrackLine};
 pub use parts::Parts;
 
 use automation::{Automation, AutomationAction, AutomationError, AutomationItemAction, AutomationItemError, AutomationItems, Envelope};
+use comment::{CommentAction, CommentError, Comments};
 use comping::{CompHoldAction, CompHoldError, CompHolds};
 use editing::{Editing, EditingAction, EditingError};
 use effect_chains::old::{ChainSlots, FxAction};
@@ -162,6 +165,8 @@ pub struct ProjectState {
     /// Whether a seek while playing waits for the sampler to rebuild
     /// before sound resumes, and for how long.
     pub seek_preroll: crate::SeekPreroll,
+    /// What was said about the mix, where in the song, and the replies.
+    pub comments: Comments,
 }
 
 /// A track, its channel strip and its look, as a description has them:
@@ -233,6 +238,7 @@ impl ProjectState {
             safety,
             declared,
             seek_preroll,
+            comments,
         } = self;
         items.shares(&other.items)
             && *tracks == other.tracks
@@ -263,6 +269,7 @@ impl ProjectState {
             && *safety == other.safety
             && *declared == other.declared
             && *seek_preroll == other.seek_preroll
+            && *comments == other.comments
     }
 }
 
@@ -276,30 +283,6 @@ impl ProjectState {
             ..Parts::default()
         }
         .into()
-    }
-
-    /// The number the next effect gets: past every one in the song, and
-    /// past those a mix kept has settings for or an envelope is still on,
-    /// or the next effect would be taken for one deleted.
-    #[must_use]
-    pub fn next_block(&self) -> u64 {
-        let chains = self.effects.chains().iter().flat_map(|owned| &owned.chain.lanes);
-        let there = chains.flat_map(|layer| &layer.blocks).filter_map(|block| block.id.parse().ok());
-        let kept = self
-            .snapshots
-            .all()
-            .flat_map(|(_, snapshot)| snapshot.fx.keys())
-            .map(|block| block.0);
-        let envelopes = self.automation.envelopes().iter();
-        let automated = envelopes.filter_map(|envelope| match envelope.target.holder {
-            parameters::Holder::Slot(block) => Some(block),
-            _ => None,
-        });
-        there
-            .chain(kept)
-            .chain(automated)
-            .max()
-            .map_or(1, |last: u64| last.saturating_add(1))
     }
 
     /// Whether what holds the parameter at `address` is there: the track,
@@ -488,6 +471,8 @@ pub enum ProjectAction {
     Declared(DeclaredAction),
     /// The seek pre-roll (`seek_preroll.*`).
     SeekPreroll(crate::SeekPrerollAction),
+    /// Comments on the mix (`comments.*`).
+    Comments(CommentAction),
     History(HistoryAction),
 }
 
@@ -568,7 +553,8 @@ from_actions!(
     AutomationItems(AutomationItemAction),
     LiveTracks(LiveTrackAction),
     Declared(DeclaredAction),
-    SeekPreroll(crate::SeekPrerollAction)
+    SeekPreroll(crate::SeekPrerollAction),
+    Comments(CommentAction)
 );
 
 /// What a group comped as one holds, changed: the action's own fields
@@ -612,8 +598,9 @@ pub enum Undo {
     Step(&'static str),
     /// Moves through the history itself.
     History,
-    /// Changes only what's heard for now: no step, and redo stays. In a
-    /// batch or a group with steps it's part of theirs.
+    /// Changes only what's heard for now, or is an agent's own words
+    /// ([`comment`]): no step, and redo stays. In a batch or a group with
+    /// steps it's part of theirs.
     Unstepped,
 }
 
@@ -675,6 +662,8 @@ pub enum ProjectError {
     Declared(#[from] DeclaredError),
     #[error(transparent)]
     SeekPreroll(#[from] crate::SeekPrerollError),
+    #[error(transparent)]
+    Comments(#[from] CommentError),
     #[error(transparent)]
     Palette(#[from] PaletteError),
     #[error(transparent)]
@@ -825,9 +814,13 @@ fn effects_undo_name(action: &signal::ChainAction) -> &'static str {
         C::SetBlockWet { .. } => "Effect wet",
         C::SetBlockFace { .. } => "Effect view",
         C::SetBlockParameter { .. } | C::ResetBlockParameter { .. } => "Effect parameter",
+        C::SetBlockText { .. } => "Name in effect",
         C::SetBlockState { .. } => "Effect state",
         C::BypassChain { .. } => "Bypass effects",
         C::ReplaceChain { .. } => "Replace effects",
+        C::SetMacro { .. } => "Turn macro",
+        C::AddMacro { .. } | C::RemoveMacro { .. } | C::RenameMacro { .. } => "Macros",
+        C::AssignMacro { .. } | C::UnassignMacro { .. } | C::PutMacro { .. } | C::MoveMacro { .. } | C::SetMacroSet { .. } => "Macros",
         _ => "Edit effects",
     }
 }

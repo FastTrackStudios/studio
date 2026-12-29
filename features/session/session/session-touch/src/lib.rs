@@ -6,26 +6,29 @@
 //! way between them; pages of the host's own go in its [`Slots`], and reach
 //! the frame through [`Frame`]. The rules are plain functions beside each
 //! page: [`play`] (where the song is, what a press of the transport does),
-//! [`mix`] (which strips show, what a drag does to one), [`arrange`] and
+//! [`mix`] (which strips show, what a drag does to one) and
 //! [`record`].
 
 #![forbid(unsafe_code)]
 
-pub mod arrange;
 pub mod bars;
 pub mod effect;
+pub mod face;
 pub mod far;
 pub mod frame;
 mod heard;
 pub mod icon;
 pub mod live;
+mod macros;
 pub mod mix;
 pub mod places;
 pub mod play;
 pub mod record;
+pub mod review;
 mod sheet;
 mod slide;
 pub mod strip;
+pub mod strips;
 pub mod undo;
 pub mod upright;
 
@@ -34,7 +37,6 @@ use mixer::{Levels, StripId};
 use project::ProjectState;
 use timeline_view_model::Edit;
 
-pub use arrange::Shapes;
 pub use effect::Effects;
 pub use far::{Closed, Far};
 use frame::Left;
@@ -84,8 +86,6 @@ pub struct Touch {
     pub heard: Option<Heard>,
     /// The song that computer closed, opened there again.
     pub again: Callback<()>,
-    /// What the recordings look like; none where nobody can say.
-    pub shapes: Option<Shapes>,
     /// What the effects are.
     pub effects: Effects,
     /// What an effect shows of itself while it plays; none where nobody can say.
@@ -178,8 +178,6 @@ pub fn TouchSession(
     use_context_provider(|| mix::Into(bus));
     let opened = mix::use_opened();
     use_context_provider(|| opened);
-    let arranged = arrange::use_kept();
-    use_context_provider(|| arranged);
     let down = far::use_gate();
     let heard = heard::here(&use_context::<Touch>());
     let by_reference = heard.is_some_and(|heard| (heard.by_reference)());
@@ -232,10 +230,14 @@ pub fn TouchSession(
     // The strip whose effects are shown may be taken away.
     use_effect(move || {
         let mut fx = frame.fx;
-        let was = fx.read().strip;
-        let strip = frame::standing(&host.project.read(), was);
-        if strip != was {
-            fx.set(FxPlace { strip, at: FxDepth::All });
+        let was = fx.read().clone();
+        let strip = frame::standing(&host.project.read(), was.strip);
+        if strip != was.strip {
+            fx.set(FxPlace {
+                strip,
+                at: FxDepth::All,
+                ..was
+            });
         }
     });
     let kept = (frame.kept)();
@@ -254,9 +256,8 @@ pub fn TouchSession(
                 match (slots.of(on), on) {
                     (Some(own), _) => rsx! { {own} },
                     (None, Page::Play) => rsx! { play::PlayPage { wide } },
-                    (None, Page::Tracks) => rsx! { mix::MixerPage { width, wide } },
                     (None, Page::Mix) => rsx! { upright::MixPage {} },
-                    (None, Page::Arrange) => rsx! { arrange::ArrangePage { width } },
+                    (None, Page::Tracks | Page::Arrange) => rsx! {},
                     (None, Page::Fx) => rsx! { strip::FxPage { width } },
                     (None, Page::Takes) => rsx! { record::TakesPage {} },
                     (None, Page::Songs) => rsx! { play::SongsPage {} },
@@ -282,6 +283,7 @@ pub fn EffectWindow(strip: StripId, effect: effect_chains::BlockId, width: f64, 
     let at = use_signal(|| FxPlace {
         strip: Some(strip),
         at: FxDepth::Effect { block: effect, from: None },
+        ..FxPlace::default()
     });
     use_context_provider(|| Fx(at));
     use_effect(move || {

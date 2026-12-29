@@ -54,7 +54,14 @@ pub struct Plan {
     pub notices: Vec<String>,
 }
 
-fn fresh_chain(chain: &mut signal::Chain, current: Option<&signal::Chain>, next: &mut u64) -> Result<(), String> {
+/// `chain` with numbers of the song it goes into; `all` gets which became
+/// which.
+fn fresh_chain(
+    chain: &mut signal::Chain,
+    current: Option<&signal::Chain>,
+    next: &mut u64,
+    all: &mut BTreeMap<String, String>,
+) -> Result<(), String> {
     let mut ids = BTreeMap::new();
     for lane in &mut chain.lanes {
         let previous = current.and_then(|c| c.lanes.iter().find(|old| old.name == lane.name));
@@ -83,11 +90,7 @@ fn fresh_chain(chain: &mut signal::Chain, current: Option<&signal::Chain>, next:
             }
         }
     }
-    for target in chain.macros.iter_mut().flat_map(|m| &mut m.targets) {
-        if let Some(id) = ids.get(&(target.lane.clone(), target.block.clone())) {
-            target.block.clone_from(id);
-        }
-    }
+    all.extend(ids.into_iter().map(|((_, was), id)| (was, id)));
     Ok(())
 }
 
@@ -96,10 +99,15 @@ fn chains(source: &ProjectState, target: &ProjectState, map: &Mapping, master: b
         .iter()
         .flat_map(|(&a, &b)| [(Owner::Track(a), Owner::Track(b)), (Owner::Input(a), Owner::Input(b))]);
     let mut next = target.next_block();
-    for (from, owner) in tracks.chain(master.then_some((Owner::Master, Owner::Master))) {
+    let pairs: Vec<(Owner, Owner)> = tracks.chain(master.then_some((Owner::Master, Owner::Master))).collect();
+    let mut ids = BTreeMap::new();
+    let mut made = Vec::new();
+    for &(from, owner) in &pairs {
         let incoming = source.effects.chain(from);
         let current = target.effects.chain(owner);
         if incoming == current {
+            let same = incoming.iter().flat_map(|chain| &chain.lanes).flat_map(|lane| &lane.blocks);
+            ids.extend(same.map(|block| (block.id.clone(), block.id.clone())));
             continue;
         }
         let mut chain = incoming.cloned().unwrap_or_else(|| effect_chains::new_chain(owner));
@@ -108,7 +116,22 @@ fn chains(source: &ProjectState, target: &ProjectState, map: &Mapping, master: b
             chain.inputs = chain.inputs.max(was.inputs);
             chain.outputs = chain.outputs.max(was.outputs);
         }
-        fresh_chain(&mut chain, current, &mut next)?;
+        fresh_chain(&mut chain, current, &mut next, &mut ids)?;
+        made.push((owner, chain));
+    }
+    let goes = |on: signal::Owner| {
+        pairs
+            .iter()
+            .find(|(from, _)| signal::Owner::from(*from) == on)
+            .map(|(_, to)| (*to).into())
+    };
+    for (owner, mut chain) in made {
+        // A macro that moves other tracks moves the ones they went onto; one
+        // that didn't come along is some other track here.
+        chain
+            .retarget_outside(|moved| moved.on.is_none_or(|on| goes(on).is_some()) && (moved.is_strip() || ids.contains_key(&moved.block)));
+        chain.follow_copies(|id| ids.get(id).cloned(), goes);
+        let current = target.effects.chain(owner);
         if current == Some(&chain) {
             continue;
         }
@@ -174,7 +197,7 @@ pub fn preview(source: &ProjectState, target: &ProjectState, map: &Mapping, part
         }
         snap.strips = snap.strips.into_iter().filter_map(|(id, s)| Some((*map.get(&id)?, s))).collect();
         if sends {
-            let mut next = crate::sends::fresh(target);
+            let mut next = target.next_send();
             let mut keep = BTreeSet::new();
             for route in &mut snap.sends {
                 let Some(&from) = map.get(&route.from) else { continue };
@@ -378,7 +401,7 @@ mod tests {
         let mut replacement = signal::Block::signal("9", "eq");
         replacement.replaces = Some("8".into());
         chain.lanes[0].blocks = vec![signal::Block::signal("8", "eq"), replacement];
-        fresh_chain(&mut chain, None, &mut 15).unwrap();
+        fresh_chain(&mut chain, None, &mut 15, &mut BTreeMap::new()).unwrap();
         assert_eq!(chain.lanes[0].blocks[1].replaces.as_deref(), Some("15"));
     }
 }

@@ -44,6 +44,7 @@ use session_people as people;
 use timeline::Timeline;
 use timeline::Tool;
 use timeline_view::ArrangementView;
+use timeline_view::tcp::RowsFor;
 use timeline_view_model::Edit;
 use timeline_view_model::people::Someone;
 use transport::{Transport, TransportAction, TransportState};
@@ -145,8 +146,8 @@ impl Renders {
 }
 
 /// A panel its key hid, and the layout on show when it did: the
-/// screenset and form class it was hidden in, and the layout to put back
-/// there, the panel where it was and the room it had.
+/// screenset and form class it was hidden in, and the layout that says
+/// where the panel was there and the room it had.
 #[derive(Debug, Clone)]
 struct Hidden {
     kind: String,
@@ -238,7 +239,10 @@ pub struct Screen {
     pub(crate) platform: Platform,
     pub project: Signal<ProjectState>,
     pub timeline: Signal<Timeline>,
+    /// The new track an arrangement is to scroll to and name, and when it
+    /// was made.
     new_track: Signal<Option<track::TrackId>>,
+    new_track_at: Rc<Cell<f64>>,
     pub hit_selection: Signal<timeline_view_model::hits::Selection>,
     pub hit_quantize: Signal<timeline_view_model::hits::Quantize>,
     /// The notes this person has selected in the MIDI editor, and what
@@ -565,6 +569,9 @@ pub struct Screen {
     /// it ([`long`]): what's worked out of the song, and what measures it.
     computing: Rc<RefCell<Option<EngineAsks>>>,
     measurements: Rc<RefCell<Option<EngineAsks>>>,
+    /// The search for missing files walks whole drives: nothing waits for it
+    /// either, nor it for what's worked out.
+    searches: Rc<RefCell<Option<EngineAsks>>>,
     long: Signal<Vec<long::UnderWay>>,
     /// How many of those it's still at.
     pub engine_busy: Signal<usize>,
@@ -589,7 +596,12 @@ pub struct Screen {
     pub clean_up: clean_up_view::Kept,
     /// What it wants worked out next, once it has stopped changing.
     clean_up_wanted: Rc<RefCell<Option<PreviewWanted>>>,
-    /// The places it lists, drawn on their tracks.
+    /// What the engine heard under the drum markers.
+    pub no_hit_said: Signal<no_hit_view::Said>,
+    /// When it's to listen again, and the kits it's still listening to.
+    no_hit_wanted: Rc<Cell<Option<f64>>>,
+    no_hit_asked: Rc<RefCell<Vec<editing::EditGroupId>>>,
+    /// The places a list has, drawn on their tracks.
     pub found_places: Signal<Vec<timeline_view::Found>>,
     /// What the engine last said to the audio editor's reads.
     pub audio_reads: Signal<audio_editor_view::Reads>,
@@ -838,6 +850,7 @@ impl Screen {
             scroll: Signal::new((0.0, 0.0)),
             geometry: Rc::default(),
             new_track: Signal::new(None),
+            new_track_at: Rc::default(),
             mixer_geometry: Rc::default(),
             keys: Rc::new(RefCell::new(key_files.profiles.configured(None, None))),
             keys_from: Rc::default(),
@@ -886,10 +899,14 @@ impl Screen {
             clean_up_said: Signal::new(clean_up_view::Said::default()),
             clean_up: clean_up_view::Kept::default(),
             clean_up_wanted: Rc::default(),
+            no_hit_said: Signal::new(no_hit_view::Said::default()),
+            no_hit_wanted: Rc::default(),
+            no_hit_asked: Rc::default(),
             found_places: Signal::new(Vec::new()),
             computing: Rc::default(),
             long: Signal::new(Vec::new()),
             measurements: Rc::default(),
+            searches: Rc::default(),
             engine_asks: Rc::default(),
             saves: Rc::default(),
             saving_since: Rc::default(),
@@ -1487,6 +1504,7 @@ impl Screen {
         self.insert_panel.clone().set(None);
         self.print_path.clone().set(None);
         self.versions.clone().set(false);
+        self.master_history.clone().set(false);
         self.matched.clone().set(Default::default());
         self.alternates.clone().write().clear();
         let mut failure = self.status.save_error;
@@ -1507,6 +1525,10 @@ impl Screen {
         hearing.set(0);
         self.clean_up_wanted.take();
         self.clean_up.forget_song();
+        self.no_hit_wanted.take();
+        self.no_hit_asked.take();
+        let mut heard = self.no_hit_said;
+        heard.set(no_hit_view::Said::default());
         // Named by the last song's tracks: this one's have the same numbers.
         let next = {
             let shown = self.audio_shown.peek();
@@ -1614,6 +1636,32 @@ impl Screen {
         Ok(())
     }
 
+    /// The song at `path` opened for an agent or a script, as a press on
+    /// Open does it: its folder held, read on a thread of its own while the
+    /// window goes on. Told once it's open, or why it isn't.
+    pub(crate) fn socket_open(&self, path: &str) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, project_file::ProjectFileError> {
+        let not_yet = |why: String| project_file::ProjectFileError::NotYet { why };
+        let action = Action::ProjectFile(project_file::ProjectFileAction::OpenSession {
+            name: None,
+            path: Some(path.to_owned()),
+        });
+        self.waits(&action).map_err(|why| not_yet(why.to_string()))?;
+        self.hear(|| serde_json::to_value(&action).unwrap_or_default());
+        let (Some(places), Some(hub)) = (&self.platform.home, &self.platform.hub) else {
+            return Err(not_yet("this window has no Home to open it from".into()));
+        };
+        let mut hub = hub.borrow_mut();
+        hub.engine().may_open(path)?;
+        crate::launcher::open_project(&mut hub, places, std::path::Path::new(path), self.now()).map_err(not_yet)?;
+        let opened = hub.when_opened();
+        drop(hub);
+        // Shown, not left behind Home. (A phone's Home goes to the song's pages.)
+        if !cfg!(feature = "phone") && self.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
+            crate::launcher::recall(self, crate::launcher::PROJECT);
+        }
+        Ok(opened)
+    }
+
     /// Run one named action as this window's person and say what it
     /// answered: what a press does ([`Screen::run_action`]), and what a
     /// request from outside the process runs (`crate::control`).
@@ -1675,6 +1723,18 @@ impl Screen {
             return Ok(None);
         }
         self.waits(&action)?;
+        // Its file was written over by something else: which one is wanted
+        // is asked before it's written over again.
+        if matches!(
+            action,
+            Action::ProjectFile(project_file::ProjectFileAction::SaveSession { to: None })
+        ) && matches!(
+            self.platform.studio.borrow().source.get(),
+            crate::studio::Source::Key | crate::studio::Source::Menu | crate::studio::Source::Window
+        ) && self.status.came_back.asks_before_saving()
+        {
+            return Ok(None);
+        }
         // Saving a named song includes encoding the whole arrangement and
         // syncing it to disk. Explicit destinations also run on the writer.
         if matches!(action, Action::ProjectFile(project_file::ProjectFileAction::SaveSession { .. }))
@@ -1948,16 +2008,16 @@ impl Screen {
 
     /// A panel of `kind` shown in this window, or hidden. Hidden, the
     /// panels beside it take its room; shown again in the same screenset
-    /// (and form class), the layout it was hidden from comes back, the
-    /// panel where it was. Anywhere else it opens where its kind lives.
+    /// (and form class), it's where it was, and what was closed or moved
+    /// meanwhile stays so. Anywhere else it opens where its kind lives.
     /// Where it's all the middle holds (the mixer in Mix), hiding it shows
     /// the arrangement, the Session screenset's, and never an empty window.
     pub fn toggle_panel(&self, kind: &str) -> Result<(), String> {
         let Some(dock) = self.dock.get() else {
             return Err("the window's panels aren't built yet".to_owned());
         };
-        // The song's chart and lyrics: one column at the right, the chart
-        // over the lyrics when both are showing.
+        // The song's chart and lyrics, its notes and the comments: the right
+        // side, each column's two over one another when both are showing.
         if RIGHT_GROUP.contains(&kind) {
             dock.edit(|space| show_or_hide_stacked(space, kind));
             self.redraw();
@@ -2011,14 +2071,15 @@ impl Screen {
                 class,
                 layout,
             });
-        } else if let Some(at) = hidden
-            .iter()
-            .position(|each| each.kind == kind && each.set == set && each.class == class)
-        {
-            let back = hidden.remove(at).layout;
-            dock.edit(|space| *space = back);
-        } else if !dock.toggle_kind(kind) {
-            return Err(format!("this window has no {kind} to show"));
+        } else {
+            let was = hidden
+                .iter()
+                .position(|each| each.kind == kind && each.set == set && each.class == class)
+                .map(|at| hidden.remove(at).layout);
+            let back = was.is_some_and(|was| dock.edit(|space| space.put_back(kind, &was)));
+            if !back && !dock.toggle_kind(kind) {
+                return Err(format!("this window has no {kind} to show"));
+            }
         }
         drop(hidden);
         self.redraw();
@@ -2412,6 +2473,14 @@ impl Screen {
         self.redraw();
     }
 
+    /// `edit` as one step known by `called`.
+    fn run_called(&self, called: String, edit: Edit) {
+        let studio = || self.platform.studio.borrow_mut();
+        studio().known_by(Some(called));
+        self.run(edit);
+        studio().known_by(None);
+    }
+
     // Keep single gestures on their immediate path. A whole list can
     // keep the document writer busy for several frames.
     fn bulk_edit(&self, action: &Action) -> bool {
@@ -2543,6 +2612,11 @@ impl Screen {
         // Escape puts what lies over the panels away first, then the
         // effect's window on top, once no sequence is waiting for it.
         if escape && (self.close_top_list() || self.close_top_effect()) {
+            return true;
+        }
+        // Then, with the arrangement in front, what's still worked out.
+        let in_front = covers.is_none() && matches!(context, key_bindings::Context::Global | key_bindings::Context::Main);
+        if escape && in_front && self.stop_the_shown() {
             return true;
         }
         // A held binding (`z`, the zoom tool): run as its key goes down, its
@@ -2832,6 +2906,14 @@ impl Screen {
         if let Some(key) = midi_editor_view::model::gesture::key_of(command) {
             return self.run_midi_key(key);
         }
+        if command == key_bindings::Command::InsertTrack {
+            let new = {
+                let studio = self.platform.studio.borrow();
+                let timeline = studio.timeline();
+                timeline_view_model::gesture::add_track_under(&studio.project(), &timeline.view.folded, &timeline.presence.tracks)
+            };
+            return self.run_new_track(new);
+        }
         if let Some(zoom) = command.zoom() {
             return self.frame(zoom);
         }
@@ -2897,12 +2979,6 @@ impl Screen {
             self.ask_engine(asks);
         }
         // Nothing to do it to (no track past the last, nothing selected): nothing.
-        if matches!(command, key_bindings::Command::InsertTrack)
-            && let [Action::Track(track::TrackAction::AddTrack { track })] = actions.as_slice()
-        {
-            self.run(Edit::Project(track::TrackAction::AddTrack { track: track.clone() }.into()));
-            return;
-        }
         if !actions.is_empty() {
             self.run_actions(actions);
         }
@@ -3233,28 +3309,43 @@ impl Screen {
         true
     }
 
+    /// A new track's input monitoring, if the settings turn it on
+    /// ("Monitor new tracks").
+    fn monitored_as_set(&self, id: track::TrackId) -> Option<project::ProjectAction> {
+        let hub = self.platform.hub.as_ref()?;
+        let monitoring = match hub.borrow().engine().device_settings().recording.monitor {
+            0 => return None,
+            1 => mixer::Monitoring::Auto,
+            _ => mixer::Monitoring::On,
+        };
+        Some(mixer::MixerAction::SetMonitoring { id, monitoring }.into())
+    }
+
+    /// A new track, with its input monitoring as the settings say, as one
+    /// step. It's selected at once, arrangement shown or not: the next one
+    /// goes under it. An arrangement scrolls to it and opens its name.
+    pub fn run_new_track(&self, new: timeline_view_model::gesture::NewTrack) {
+        let edit = match (new.edit, self.monitored_as_set(new.id)) {
+            (Edit::Project(action), Some(monitored)) => Edit::Together(vec![action, monitored]),
+            (Edit::Together(mut actions), Some(monitored)) => {
+                actions.push(monitored);
+                Edit::Together(actions)
+            }
+            (edit, _) => edit,
+        };
+        // Refused, it's said on the window's line: there's none to select.
+        if self.answered(|screen| screen.run(edit)).is_err() {
+            return;
+        }
+        self.platform.studio.borrow_mut().leave_selection_for(new.id);
+        self.pick_track(new.id);
+        self.new_track_at.set(self.now());
+        let mut waiting = self.new_track;
+        waiting.set(Some(new.id));
+    }
+
     /// A panel's edit, as the named action it is.
     pub fn run(&self, edit: Edit) {
-        if let Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack { track })) = &edit {
-            let mut requested = self.new_track;
-            requested.set(Some(track.id));
-        }
-        if let Edit::Project(action @ project::ProjectAction::Track(track::TrackAction::AddTrack { track })) = &edit
-            && let Some(hub) = &self.platform.hub
-        {
-            let mode = hub.borrow().engine().device_settings().recording.monitor;
-            if mode != 0 {
-                let monitoring = if mode == 1 {
-                    mixer::Monitoring::Auto
-                } else {
-                    mixer::Monitoring::On
-                };
-                return self.run(Edit::Together(vec![
-                    action.clone(),
-                    project::ProjectAction::Mixer(mixer::MixerAction::SetMonitoring { id: track.id, monitoring }),
-                ]));
-            }
-        }
         let action = match edit {
             Edit::Project(action) if self.rides_a_send(&action) => return,
             Edit::Project(action) => match named(action) {
@@ -3613,6 +3704,8 @@ impl Screen {
                 &self.saves
             } else if matches!(asked, AskedFor::Staging(_)) {
                 &self.measurements
+            } else if matches!(asked, AskedFor::MissingMedia) {
+                &self.searches
             } else if long {
                 &self.computing
             } else {
@@ -3665,6 +3758,75 @@ impl Screen {
         };
         let query = Action::ArrangeRead(item_editing::ArrangeQuery::PreviewEdit { request });
         self.send_asks(&apart, vec![(query, AskedFor::CleanUp(number))]);
+    }
+
+    /// The drum markers have changed: they're listened to again once they've
+    /// stopped ([`ask_no_hit`](Self::ask_no_hit)).
+    pub(crate) fn listen_for_hits(&self) {
+        self.no_hit_wanted.set(Some(self.now() + PREVIEW_AFTER_MS));
+        let mut said = self.no_hit_said;
+        if !said.peek().listening {
+            said.write().listening = true;
+        }
+    }
+
+    /// Every kit's markers listened to, one ask a kit, once the last are
+    /// answered and nothing is about to change them.
+    fn ask_no_hit(&self) {
+        let due = self.no_hit_wanted.get().is_some_and(|due| self.now() >= due);
+        if !due || self.still_working().0 > 0 || !self.no_hit_asked.borrow().is_empty() {
+            return;
+        }
+        let Some(apart) = self.platform.studio.borrow().apart() else {
+            return;
+        };
+        self.no_hit_wanted.take();
+        let kits: Vec<editing::EditGroupId> = {
+            let project = self.project.peek();
+            let marked = project
+                .editing
+                .groups()
+                .iter()
+                .filter(|group| !group.events.is_empty() && matches!(group.preset.name.as_str(), "drums" | "percussion"));
+            marked.map(|group| group.id).collect()
+        };
+        let mut said = self.no_hit_said;
+        if kits.is_empty() {
+            said.set(no_hit_view::Said::default());
+            return;
+        }
+        let ask = |group: &editing::EditGroupId| {
+            let query = editing::EditQuery::NoHit {
+                group: *group,
+                span: None,
+                limit: None,
+            };
+            (Action::EditRead(query), AskedFor::NoHit(*group))
+        };
+        let asks = kits.iter().map(ask).collect();
+        *self.no_hit_asked.borrow_mut() = kits;
+        self.send_asks(&apart, asks);
+    }
+
+    /// What was heard under one kit's markers, beside the others'.
+    fn no_hit_answered(&self, kit: editing::EditGroupId, answer: Result<Option<serde_json::Value>, actions::Refusal>) {
+        self.no_hit_asked.borrow_mut().retain(|asked| *asked != kit);
+        let refused = answer.as_ref().err().map(ToString::to_string);
+        let mut said = self.no_hit_said;
+        let mut said = said.write();
+        let kits = self.project.peek().editing.clone();
+        let mut heard: Vec<_> = said
+            .heard
+            .iter()
+            .filter(|(id, _)| *id != kit && kits.group(*id).is_some())
+            .cloned()
+            .collect();
+        if let Some(editing::EditAnswer::NoHit(found)) = answered(answer) {
+            heard.push((kit, found));
+        }
+        said.heard = Rc::new(heard);
+        said.refused = refused;
+        said.listening = !self.no_hit_asked.borrow().is_empty() || self.no_hit_wanted.get().is_some();
     }
 
     /// What an edit of the `named` items made is selected with them, as its
@@ -3739,7 +3901,7 @@ impl Screen {
     fn take_engine_answers(&self) {
         self.follow_open_song();
         let mut answers = Vec::new();
-        for queue in [&self.engine_asks, &self.saves, &self.computing, &self.measurements] {
+        for queue in [&self.engine_asks, &self.saves, &self.computing, &self.measurements, &self.searches] {
             answers.extend(queue.borrow().iter().flat_map(EngineAsks::answers));
         }
         // Of a song no longer open, or stopped: nobody's now.
@@ -3800,6 +3962,10 @@ impl Screen {
             reads.write().judged = Some((number, said));
             return;
         }
+        if let AskedFor::NoHit(kit) = asked {
+            self.no_hit_answered(kit, ran.answer);
+            return;
+        }
         if let AskedFor::CleanUp(number) = asked {
             let report = ran.answer.map_err(|why| why.to_string()).and_then(|value| {
                 serde_json::from_value(value.unwrap_or_default())
@@ -3814,7 +3980,10 @@ impl Screen {
             return;
         }
         if let Some(before) = ran.stepped_from {
-            self.platform.studio.borrow_mut().stepped_apart(ran.song, before, ran.way);
+            self.platform
+                .studio
+                .borrow_mut()
+                .stepped_apart(ran.song, before, ran.way, ran.called);
         }
         if matches!(asked, AskedFor::Reverse(_)) {
             self.platform.studio.borrow().host().finish_reversal();
@@ -3835,6 +4004,13 @@ impl Screen {
             if left == 0 {
                 self.saving_since.set(None);
                 saving.set(false);
+            }
+            // Saved elsewhere, the song is in that folder from here on.
+            if matches!(asked, AskedFor::SaveAs(_))
+                && ran.answer.is_ok()
+                && let (Some(places), Some(hub)) = (&self.platform.home, &self.platform.hub)
+            {
+                places.holds_the_open_song(&hub.borrow());
             }
             let mut failure = self.status.save_error;
             failure.set(ran.answer.err().map(|why| why.to_string()));
@@ -3897,6 +4073,7 @@ impl Screen {
                 }
             }
             (Ok(_), _) => {}
+            (Err(why), _) if why.is_a_stop() => {}
             (Err(why), _) => {
                 let mut refused = self.refused;
                 refused.set(Some(why.to_string()));
@@ -3966,6 +4143,7 @@ impl Screen {
                 shown.set(why);
             }
         }
+        engine.look_outside();
         let playing = self.transport.peek().playing;
         // While it's being changed it says nothing: as it was, till then.
         if let Some((_, said)) = engine.song_stands() {
@@ -4348,6 +4526,12 @@ impl Screen {
         self.frames.set(frame);
         let now = self.now();
         self.progress(now);
+        // No arrangement took the new track to name: one shown later doesn't
+        // open its name, and take the keys.
+        if self.new_track.peek().is_some() && now - self.new_track_at.get() >= NEW_TRACK_MS {
+            let mut waiting = self.new_track;
+            waiting.set(None);
+        }
         // The song shown's view as it is, before a switch swaps its copy.
         self.song_views
             .borrow_mut()
@@ -4372,13 +4556,19 @@ impl Screen {
         if stepped == Ok(true) && !cfg!(feature = "phone") && self.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
             crate::launcher::recall(self, crate::launcher::PROJECT);
         }
-        if let Err(why) = opened.unwrap_or(Ok(())).and(stepped.map(drop)) {
+        if matches!(&opened, Some(Err(_)))
+            && let Some(offer) = self.platform.hub.as_ref().and_then(|hub| hub.borrow_mut().refused_song())
+        {
+            let mut unreadable = self.status.came_back.unreadable;
+            unreadable.set(Some(offer));
+        } else if let Err(why) = opened.unwrap_or(Ok(())).and(stepped.map(drop)) {
             let mut refused = self.refused;
             refused.set(Some(why));
         }
         // Before the answers: an edit that lands is drawn first, and what
         // the Clean Up window wants of the song after it asked then.
         self.ask_clean_up();
+        self.ask_no_hit();
         // What the engine is done with is the song's that is open still.
         self.take_engine_answers();
         // First: the engine moved to another song (or session), every
@@ -5493,6 +5683,7 @@ pub fn App() -> Element {
             // A folder chosen (missing files, an imported song's first save).
             crate::folder_pick::FolderPickHere {}
             crate::came_back::Ask {}
+            crate::came_back::RefusedSong {}
             crate::own_song::Ask {}
             {close_prompt}
             // The title bar's menus (the clock's units, the tempo's note,
@@ -5529,7 +5720,18 @@ pub fn App() -> Element {
 fn StatusPanelHere() -> Element {
     let screen: Screen = use_context();
     let looking = screen.clone();
-    let read = use_callback(move |()| looking.status_now());
+    let read = use_callback(move |()| {
+        let now = looking.status_now();
+        // A phone's Settings are here, and it has one device each way: they
+        // are listed at no cost.
+        match looking.settings_source().filter(|_| cfg!(feature = "phone")) {
+            Some(source) => {
+                let crate::status_icons::Reading { outputs, inputs, .. } = source.reading();
+                crate::status_icons::Reading { outputs, inputs, ..now }
+            }
+            None => now,
+        }
+    });
     let changing = screen.clone();
     let mut drawer = screen.settings_drawer;
     rsx! {
@@ -6054,6 +6256,14 @@ fn catalog() -> Catalog {
             Chrome::Bare,
             |_| rsx! { NotesPanelHere {} },
         ),
+        kind(
+            REVIEW,
+            "Review",
+            "REV",
+            Place::Edge(Side::Right),
+            Chrome::Bare,
+            |_| rsx! { crate::review::ReviewPanelHere {} },
+        ),
         kind("stage", "Stage", "STG", Place::Center, Chrome::Bare, |_| rsx! { StagePanel {} }),
         kind(
             "3d stage",
@@ -6153,6 +6363,14 @@ fn catalog() -> Catalog {
             floating(180.0, 100.0, 620.0, 560.0),
             Chrome::Bare,
             |_| rsx! { crate::dialogs::Floats { crate::bays::CleanUpHere {} } },
+        ),
+        kind(
+            key_bindings::command::NO_HIT_MARKERS,
+            "Drum Markers Without a Hit",
+            "HITS",
+            floating(180.0, 100.0, 620.0, 420.0),
+            Chrome::Bare,
+            |_| rsx! { crate::bays::NoHitMarkersHere {} },
         ),
         kind(
             key_bindings::command::ROUTING_MATRIX,
@@ -6814,6 +7032,8 @@ enum AskedFor {
     BestComp(track::TrackId),
     /// The Clean Up window shows what an edit would do, by its number.
     CleanUp(u64),
+    /// The list of drum markers with no hit under them, one kit's.
+    NoHit(editing::EditGroupId),
     /// The place found is where the edit cursor goes.
     Cursor,
     /// The files found are played from where they are.
@@ -6855,7 +7075,7 @@ impl AskedFor {
     fn is_waited_for(&self) -> bool {
         !matches!(
             self,
-            AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_) | AskedFor::Staging(_)
+            AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_) | AskedFor::NoHit(_) | AskedFor::Staging(_)
         )
     }
 
@@ -6870,6 +7090,7 @@ impl AskedFor {
             | AskedFor::BestComp(_)
             | AskedFor::Staging(_) => true,
             AskedFor::CleanUp(_)
+            | AskedFor::NoHit(_)
             | AskedFor::Cursor
             | AskedFor::MissingMedia
             | AskedFor::Preview(_)
@@ -7353,21 +7574,21 @@ fn beside(space: &Dockspace) -> [bool; 2] {
     })
 }
 
-/// The right side's panels: the song's chart over its lyrics in one
-/// column, and its review notes at the far right.
-const RIGHT_GROUP: [&str; 3] = ["chart", dock::builtin::kind::LYRICS, NOTES];
+/// The right side's panels, in two columns: the song's chart over its
+/// lyrics, and at the far right its review notes over the comments on its mix.
+const RIGHT_GROUP: [&str; 4] = ["chart", dock::builtin::kind::LYRICS, NOTES, REVIEW];
 
-/// The notes panel's kind.
+/// The notes panel's kind, and the comments'.
 const NOTES: &str = "notes";
+use key_bindings::command::REVIEW;
 
-/// The notes column's width, and the chart and lyrics column's, logical px.
+/// The far right column's width, and the chart and lyrics column's, logical px.
 const NOTES_W: f32 = 320.0;
 const CHART_W: f32 = 480.0;
 
-/// `kind` (the chart, the lyrics or the notes) shown at the right, or
-/// hidden, each on its own, and the right side laid out again from what's
-/// showing: the notes at the far right, the chart and the lyrics in a
-/// column left of them (the chart on top). None showing, the edge shuts.
+/// `kind` (one of [`RIGHT_GROUP`]) shown at the right, or hidden, each on its
+/// own, and the right side laid out again from what's showing. None showing,
+/// the edge shuts.
 fn show_or_hide_stacked(space: &mut Dockspace, kind: &str) {
     use dock_model::dockspace::{AreaRef, Shown};
     let open = space.edges.get_mut(Side::Right).shown == Shown::Open;
@@ -7378,15 +7599,12 @@ fn show_or_hide_stacked(space: &mut Dockspace, kind: &str) {
             .find(|id| matches!(space.locate(*id), Some((AreaRef::Edge(Side::Right), _))))
     };
     // What shows after the press: the others as they are, this one flipped.
-    let showing = |which: &str| {
-        let now = open && here(space, which).is_some();
-        if which == kind { !now } else { now }
-    };
-    let (chart, lyrics, notes) = (showing(RIGHT_GROUP[0]), showing(RIGHT_GROUP[1]), showing(NOTES));
-    // Wide enough first, for the notes beside the column (a split the edge
-    // has no room for is refused).
-    let column = if chart || lyrics { CHART_W } else { 0.0 };
-    space.set_edge_size(Side::Right, column + if notes { NOTES_W } else { 0.0 });
+    let showing = |which: &&str| (open && here(space, which).is_some()) != (*which == kind);
+    let [inner, far] = [&RIGHT_GROUP[..2], &RIGHT_GROUP[2..]].map(|column| column.iter().copied().filter(showing).collect::<Vec<_>>());
+    // Wide enough first, for the two columns (a split the edge has no room
+    // for is refused).
+    let wide = |column: &[&str], width: f32| if column.is_empty() { 0.0 } else { width };
+    space.set_edge_size(Side::Right, wide(&inner, CHART_W) + wide(&far, NOTES_W));
     for which in RIGHT_GROUP {
         while let Some(id) = here(space, which) {
             if space.close(id).is_err() {
@@ -7394,33 +7612,19 @@ fn show_or_hide_stacked(space: &mut Dockspace, kind: &str) {
             }
         }
     }
-    let notes_at = notes.then(|| open_at(space, NOTES, Place::Edge(Side::Right))).flatten();
-    let chart_at = chart
-        .then(|| match notes_at {
-            Some(stack) => open_at(
-                space,
-                RIGHT_GROUP[0],
-                Place::Stack(stack, Zone::Split(Side::Left, Share::Second(NOTES_W))),
-            ),
-            None => open_at(space, RIGHT_GROUP[0], Place::Edge(Side::Right)),
-        })
-        .flatten();
-    if lyrics {
-        let _ = match (chart_at, notes_at) {
-            (Some(stack), _) => open_at(
-                space,
-                RIGHT_GROUP[1],
-                Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(0.5))),
-            ),
-            (None, Some(stack)) => open_at(
-                space,
-                RIGHT_GROUP[1],
-                Place::Stack(stack, Zone::Split(Side::Left, Share::Second(NOTES_W))),
-            ),
-            (None, None) => open_at(space, RIGHT_GROUP[1], Place::Edge(Side::Right)),
-        };
+    // Each column's top panel, side by side; then what's under each.
+    let far_top = far.first().and_then(|kind| open_at(space, kind, Place::Edge(Side::Right)));
+    let beside = far_top.map_or(Place::Edge(Side::Right), |stack| {
+        Place::Stack(stack, Zone::Split(Side::Left, Share::Second(NOTES_W)))
+    });
+    let inner_top = inner.first().and_then(|kind| open_at(space, kind, beside));
+    for (column, top) in [(&inner, inner_top), (&far, far_top)] {
+        if let (Some(kind), Some(stack)) = (column.get(1), top) {
+            open_at(space, kind, Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(0.5))));
+        }
     }
-    space.set_shown(Side::Right, if chart || lyrics || notes { Shown::Open } else { Shown::Hidden });
+    let shown = !(inner.is_empty() && far.is_empty());
+    space.set_shown(Side::Right, if shown { Shown::Open } else { Shown::Hidden });
 }
 
 /// `kind` opened at `place`: the stack it landed in.
@@ -7660,7 +7864,7 @@ enum ToolbarPress {
     NewSession,
     /// The recent sessions listed, to open one.
     OpenSession,
-    /// A new track at the end (the track panel's double-click on empty space).
+    /// A new track under the selected one (`command.insert_track`).
     AddTrack,
     /// A transport button: the transport's row of them is hidden (`TRANSPORT_BUTTONS`).
     Transport(Press),
@@ -7807,10 +8011,7 @@ fn WindowButtons(screen: ScreenHandle) -> Element {
                         crate::launcher::press_new(&pressing);
                     }
                     ToolbarPress::OpenSession => listing.toggle(),
-                    ToolbarPress::AddTrack => {
-                        let edit = timeline_view_model::gesture::add_track(&pressing.project.peek());
-                        pressing.run(edit);
-                    }
+                    ToolbarPress::AddTrack => pressing.run_named("command.insert_track"),
                     ToolbarPress::Transport(pressed) => pressing.press(pressed),
                 },
                         svg { key: "{ink}", width: "17", height: "17", view_box: "0 0 16 16", {command_icon(press, shown.playing, ink)
@@ -8392,6 +8593,18 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         Some(effect_chains::Owner::Item(_)) => "Item".to_owned(),
         None => String::new(),
     };
+    let folders: Vec<String> = match owner {
+        Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => {
+            tracks.names(track).into_iter().skip(1).map(str::to_owned).collect()
+        }
+        // A clip is on a track, which says what plays in it.
+        Some(effect_chains::Owner::Item(item)) => {
+            let on = moved.peek().items.get(item).map(|item| item.track);
+            on.map(|track| tracks.names(track).into_iter().map(str::to_owned).collect())
+                .unwrap_or_default()
+        }
+        Some(effect_chains::Owner::Master | effect_chains::Owner::Monitoring) | None => Vec::new(),
+    };
     let registry = use_hook(signal_view::builtin::registry);
     let kind = use_memo(move || moved.read().effects.block(block()).map(|(_, _, b)| b.kind.processor().id));
     let catalog = use_memo(move || kind().map_or_else(signal_view_model::Catalog::default, |name| signal_view::builtin::for_panel(&name)));
@@ -8452,7 +8665,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         // Listed, though there's one: only a list's keys are heeded, and what
         // one effect's window holds (its other setting) isn't the next one's.
         for id in [block()] {
-            signal_view::window::EffectWindow { key: "{id}", library:ReadSignal::from(screen.presets), tools:rsx!{EffectTools{id}}, matched:move |(saved,on_b)|rsx!{crate::versions::EffectMatch{id,saved,on_b}}, chains: chains.clone(), block: id, track: track.clone(), registry: registry.clone(), catalog: catalog(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()), undo, missing: screen.unavailable_slots.read().contains(&id) }
+            signal_view::window::EffectWindow { key: "{id}", library:ReadSignal::from(screen.presets), tools:rsx!{EffectTools{id}}, matched:move |(saved,on_b)|rsx!{crate::versions::EffectMatch{id,saved,on_b}}, chains: chains.clone(), block: id, track: track.clone(), folders: folders.clone(), registry: registry.clone(), catalog: catalog(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()), undo, missing: screen.unavailable_slots.read().contains(&id) }
         }
     }
 }
@@ -8467,6 +8680,10 @@ fn VideoPanelHere() -> Element {
 
 /// The least time between two arrangement renders for new peaks, ms.
 const PEAKS_EVERY_MS: f64 = 150.0;
+
+/// How long a new track waits for an arrangement to scroll to it and open
+/// its name, ms.
+const NEW_TRACK_MS: f64 = 1_000.0;
 
 #[component]
 fn ArrangementPanel() -> Element {
@@ -8534,9 +8751,18 @@ pub fn input_action(sent: input_select::Sent) -> Action {
 }
 
 /// The arrangement with no dock around it (Home's Session tab): `tcp`
-/// is the track panel's width, the look's own when `None`.
+/// is the track panel's width, the look's own when `None`. On a
+/// `phone`'s page the window's toolbars, the pointer's line and the key's
+/// lane leave their room to the tracks. With `only_tracks` the panel is all
+/// there is, as wide as the page, its rows for fingers: record arm among
+/// their buttons with `arm`.
 #[component]
-pub fn ArrangementHere(tcp: Option<f32>) -> Element {
+pub fn ArrangementHere(
+    tcp: Option<f32>,
+    #[props(default)] phone: bool,
+    #[props(default)] only_tracks: bool,
+    #[props(default)] arm: bool,
+) -> Element {
     let screen: Screen = use_context();
     // Its knobs where the envelopes, or this hand, have them.
     let tracks_alone = use_memo(|| None);
@@ -8547,6 +8773,9 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     // controls a return's sends. Keep the same writer and release rules.
     let panel = screen.clone();
     use_context_provider(|| timeline_view::NewTrack(screen.new_track));
+    let making = screen.clone();
+    let make = use_callback(move |new| making.run_new_track(new));
+    use_context_provider(|| timeline_view::MakeTrack(make));
     use_context_provider(move || {
         let hand = std::cell::RefCell::new(FaderTouches::default());
         timeline_view_model::tools::PanelWriter {
@@ -8625,6 +8854,8 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
             }
         }
     });
+    let desk = !phone;
+    let frame = try_use_context::<session_touch::Frame>();
     rsx! {
     div {
         style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
@@ -8636,13 +8867,13 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
         crate::align::Window {}
         // The left rail (the track templates in Organize and Record):
         // none in a mode that shows none there.
-        crate::toolbars::LeftToolbar {}
+        if desk { crate::toolbars::LeftToolbar {} }
         // The arrangement in the rest, its own box for what's drawn
         // over it in its coordinates (the pointer's line).
         div { style: "position:relative; flex:1 1 0; min-width:0; height:100%; display:flex;",
         ArrangementView {
             // A scroll or a zoom moves only the canvas until the view rests (old Studio's).
-            view_settle_ms: 120,
+            view_settle_ms: if only_tracks { 0 } else { 120 },
             driver: Some(screen.driver.clone()),
             pointer: Some(screen.agent_pointer.clone()),
             meter: Some(screen.arrangement.clone()),
@@ -8651,22 +8882,33 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
             play_position: screen.playhead,
             playing: Some(playing.into()),
             execute,
-            on_open: move |what| opening.open_editor(what),
-            add_effect,
+            on_open: move |what| match (what, frame) {
+                // On a phone a track's effects are a page, never a window.
+                (timeline_view_model::tools::Opens::Effects(track), Some(frame)) => {
+                    opening.pick_track(track);
+                    frame.open_fx(mixer::StripId::Track(track));
+                }
+                _ => opening.open_editor(what),
+            },
+            on_master_fx: frame.map(|frame| EventHandler::new(move |()| frame.open_fx(mixer::StripId::MASTER))),
+            add_effect: desk.then_some(add_effect),
             track_panel_width: tcp,
+            narrow: phone && !only_tracks,
+            rows_for: if only_tracks { RowsFor::Fingers { arm } } else { RowsFor::Mouse },
+            only_tracks,
             // The window's title bar carries its commands (`WindowButtons`);
             // the toolbars are the window's (`toolbars.rs`).
             toolbar: false,
-            top_bar: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Top } },
-            corner: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Track } },
-            below_tracks: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Tcp } },
+            top_bar: desk.then(|| rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Top } }),
+            corner: rsx! { if desk { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Track } } },
+            below_tracks: desk.then(|| rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Tcp } }),
             bands_open: (screen.ruler_open)(),
             // The loop on the ruler (its band, a drag there sets it).
             loop_range: (screen.transport)().loop_range,
             looping: (screen.transport)().looping,
             people: Some(screen.people.into()),
             found: Some(screen.found_places.into()),
-            key_and_chords,
+            key_and_chords: key_and_chords && desk,
             me: screen.me.read().clone(),
             media: screen.media.read().clone(),
             on_pointer: move |at| pointing.pointer_at(at),
@@ -8691,7 +8933,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
                 }
             },
         }
-        OwnPointer { row_w } }
+        if desk { OwnPointer { row_w } } }
         }
         }
 }
@@ -8703,7 +8945,7 @@ fn BrowserHere() -> Element {
     let screen: Screen = use_context();
     let library = use_hook({
         let screen = screen.clone();
-        move || browser::Libraries(Rc::new(crate::browse::StudioLibrary { screen }) as Rc<dyn browser::Library>)
+        move || browser::Libraries(Rc::new(crate::browse::StudioLibrary::new(screen)) as Rc<dyn browser::Library>)
     });
     use_context_provider(|| library);
     // What it reads: the project (the rig, its patch; the track's
@@ -8728,7 +8970,7 @@ fn BrowserHere() -> Element {
         }
         *revision
     };
-    rsx! { browser::Browser { revision
+    rsx! { browser::Browser { revision, follows: screen.shown_dock().is_some_and(|dock| dock.shows("inspector"))
         }
     }
 }
@@ -9963,11 +10205,16 @@ mod right_group_tests {
     #[test]
     fn the_notes_sit_far_right_and_the_chart_over_the_lyrics_left_of_them() {
         let mut space = layout(holds("Session").expect("the Session screenset"));
-        for kind in [NOTES, RIGHT_GROUP[0], RIGHT_GROUP[1]] {
+        for kind in [NOTES, RIGHT_GROUP[0], REVIEW, RIGHT_GROUP[1]] {
             show_or_hide_stacked(&mut space, kind);
             assert!(on_the_right(&space, kind), "{kind} opened at the right");
         }
-        assert!(RIGHT_GROUP.iter().all(|kind| on_the_right(&space, kind)), "all three showing");
+        assert!(RIGHT_GROUP.iter().all(|kind| on_the_right(&space, kind)), "all four showing");
+        show_or_hide_stacked(&mut space, REVIEW);
+        assert!(
+            !on_the_right(&space, REVIEW) && on_the_right(&space, NOTES),
+            "the comments shut, the notes stay"
+        );
         assert_eq!(space.edges.get_mut(Side::Right).shown, Shown::Open);
         // Each shut on its own: the others stay; the last one shuts the edge.
         show_or_hide_stacked(&mut space, RIGHT_GROUP[0]);

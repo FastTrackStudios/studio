@@ -25,6 +25,7 @@ use std::{
 };
 
 use carrier::{CarrierError, CarrierRef, PeerId};
+pub use home_link::desk::AskError;
 use home_link::{DESK, HELLO, PAIRING, hello, pair};
 use home_machine::{
     code::{Code, LASTS},
@@ -33,6 +34,7 @@ use home_machine::{
 };
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayUrl, SecretKey, endpoint::Connection};
 use iroh_carrier::{Gate, SESSION};
+pub use setlist_files::text::song_from_text;
 use sound_link::{
     SOUND,
     device::{self, OUR_RELAY, Reach},
@@ -444,6 +446,19 @@ impl Remote {
     }
 
     /// Where the machine whose key is `key` is found.
+    /// Ask only for the rows on a computer this person may open.
+    pub fn library(&self, key: &str) -> Result<Vec<home_machine::desk::Listing>, home_link::desk::AskError> {
+        use home_link::desk::AskError;
+        if !self.status().known.iter().any(|machine| machine.key == key && machine.offers) {
+            return Err(AskError::NotThere);
+        }
+        let (runtime, endpoint) = self.device().map_err(|_| AskError::NotThere)?;
+        let address = self
+            .address(key.parse().map_err(|_| AskError::NotThere)?)
+            .map_err(|_| AskError::NotThere)?;
+        runtime.block_on(home_link::desk::library(endpoint, address, self.0.name.clone()))
+    }
+
     fn address(&self, key: EndpointId) -> Result<EndpointAddr, String> {
         let relay: RelayUrl = self.0.relay.parse().map_err(|_| "the relay's address isn't one")?;
         Ok(EndpointAddr::new(key).with_relay_url(relay))

@@ -130,7 +130,6 @@ impl NullCase {
             .map(|(m, (_, p))| {
                 let modulate = m % 2 == 1;
                 MacroSpec {
-                    value: Default::default(),
                     name: alloc::format!("{}", p.id),
                     targets: vec![MacroTarget {
                         lane: "Main".into(),
@@ -140,7 +139,9 @@ impl NullCase {
                         // Set: the whole range. Modulate: ±a quarter of it.
                         min: if modulate { -0.25 } else { p.min },
                         max: if modulate { 0.25 } else { p.max },
+                        ..Default::default()
                     }],
+                    ..Default::default()
                 }
             })
             .collect();
@@ -163,6 +164,7 @@ impl NullCase {
                 ..LaneSpec::default()
             }],
             macros,
+            macro_set: Default::default(),
         };
         let frames = 48_000_usize;
         // Every macro moves every 997 frames (prime: never on a block

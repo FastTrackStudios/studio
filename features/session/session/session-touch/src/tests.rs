@@ -1,22 +1,17 @@
 //! What the pages decide, as plain values.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
-
-use effect_chains::Owner;
-use item::ItemId;
-use marker::{MarkId, Marker, MarkerAction, Region};
-use media::{Decoded, MediaId, MediaPeaks};
+use effect_chains::{EffectsAction, Owner};
+use marker::{MarkId, MarkerAction, Region};
 use mixer::{Levels, MixerAction, StripId};
 use mixer_view_model::Edit;
 use parameters::{Normalized, ParameterId};
 use progress_view_model::song;
 use project::{ProjectAction, ProjectState};
 use routing::{RoutingAction, Send, SendId};
+use signal::{AssetRef, ChainAction};
 use track::{Track, TrackAction, TrackId};
 use transport::TransportAction;
 
-use crate::arrange::{Block, Pinch, flags, in_sight, is_tap, lanes, shape, ticks, zoomed};
 use crate::bars::{is_light, landing, names, position};
 use crate::effect::{Graph, Shown};
 use crate::far::{Far, is_down};
@@ -275,6 +270,8 @@ fn a_monitors_mix_sets_its_sends_and_makes_one_where_theres_none() {
     };
     let project = after(project, [made]);
     assert_eq!(rows(&project, None, Some(MONITOR))[0].gain, 0.5);
+    let send = project.routing.sends().iter().find(|send| send.from == DRUMS).unwrap();
+    assert_eq!(send.output, Some(false), "a monitor feed is never the track output");
     assert_eq!(project.mixer.strip(DRUMS).gain, 1.0, "its own fader left alone");
 }
 
@@ -290,89 +287,6 @@ fn a_fader_goes_as_far_as_the_finger_and_stops_at_its_ends() {
     };
     assert_eq!((of(0.0), of(1.0)), (0.0, 1.0));
     assert!((of(0.1) - 2.0 / 3.0).abs() < 1e-6);
-}
-
-#[test]
-fn a_shut_group_is_one_lane_with_what_is_in_it() {
-    let mut item = item::Item::new(item::ItemId(1), KICK, "audio", 2.0, 4.0);
-    item.color = Some(0x20_40_60);
-    let project = after(a_song(), [item::ItemAction::AddItem { item }.into()]);
-    let open = lanes(&project, &BTreeSet::new());
-    assert_eq!(
-        open.iter().map(|lane| (lane.name.as_str(), lane.blocks.len())).collect::<Vec<_>>(),
-        [("Drums", 0), ("Kick", 1), ("Vox", 0), ("Vox mon", 0)]
-    );
-    let shut = lanes(&project, &BTreeSet::from([DRUMS]));
-    assert_eq!(
-        shut.iter().map(|lane| (lane.name.as_str(), lane.blocks.len())).collect::<Vec<_>>(),
-        [("Drums", 1), ("Vox", 0), ("Vox mon", 0)]
-    );
-    assert_eq!(shut[0].blocks[0].colour, "#204060", "the item's own, at its edge");
-    assert_eq!(
-        shut[0].ground.as_deref(),
-        Some(rows(&project, None, None)[0].colour.as_str()),
-        "on the group's"
-    );
-    assert!(open.iter().chain(&shut[1..]).all(|lane| lane.ground.is_none()));
-}
-
-#[test]
-fn only_what_is_in_sight_is_drawn_and_specks_as_one() {
-    let block = |start, length| Block {
-        start,
-        length,
-        colour: String::new(),
-        muted: false,
-        waves: Vec::new(),
-    };
-    let blocks = [block(0.0, 1.0), block(10.0, 0.1), block(10.1, 0.1), block(50.0, 1.0)];
-    assert_eq!(in_sight(&blocks, 5.0, 40.0, 10.0).len(), 1);
-    assert_eq!(in_sight(&blocks, 5.0, 40.0, 100.0).len(), 2);
-}
-
-#[test]
-fn bar_lines_thin_out_as_the_song_shrinks() {
-    let project = a_song();
-    let bars = |zoom| ticks(&project, 0.0, 16.0, zoom).into_iter().map(|(bar, _)| bar).collect::<Vec<_>>();
-    assert_eq!(bars(40.0), [1, 2, 3, 4, 5, 6, 7, 8]);
-    assert_eq!(bars(10.0), [1, 5]);
-    assert_eq!(zoomed(10.0, 0.01, 4.0), 4.0, "never smaller than the whole song");
-}
-
-#[test]
-fn what_is_between_two_fingers_stays_between_them() {
-    // At 10 px a second, scrolled to 100: 30 s is under the middle of a phone.
-    let pinch = Pinch::begin(80.0, 200.0, 100.0, 10.0);
-    let (zoom, left) = pinch.to(160.0, 200.0, 1.0);
-    assert_eq!((zoom, (left + 200.0) / zoom), (20.0, 30.0));
-    let (zoom, left) = pinch.to(160.0, 120.0, 1.0);
-    assert_eq!((left + 120.0) / zoom, 30.0, "and goes where they go");
-    assert_eq!(pinch.to(1.0, 200.0, 4.0), (4.0, 0.0), "the whole song at least");
-}
-
-#[test]
-fn a_press_that_stops_the_lanes_goes_nowhere() {
-    assert!(!is_tap(1_000.0, 950.0));
-    assert!(is_tap(1_000.0, 700.0));
-    assert!(is_tap(0.0, f64::NEG_INFINITY), "never moved");
-}
-
-#[test]
-fn a_marker_has_the_room_before_the_next() {
-    let add = |id, at| {
-        ProjectAction::from(MarkerAction::AddMarker {
-            marker: Marker::new(MarkId(id), at, "Fill"),
-        })
-    };
-    let project = after(ProjectState::default(), [add(1, 20.0), add(2, 10.0), add(3, 21.0)]);
-    let seen = |from, to| {
-        flags(&project, from, to, 10.0)
-            .into_iter()
-            .map(|(mark, room)| (mark.at, room))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(seen(0.0, 20.5), [(10.0, 98.0), (20.0, 30.0)], "one a thumb still finds");
-    assert_eq!(seen(20.5, 30.0), [(21.0, 220.0)]);
 }
 
 #[test]
@@ -430,66 +344,6 @@ fn a_drag_is_one_step_back_and_again() {
     history.step(true);
     let _ = after(project, history.step(true));
     assert!(history.step(true).is_empty());
-}
-
-#[test]
-fn a_shut_groups_waveform_is_the_loudest_of_its_recordings_each_where_it_plays() {
-    let recorded = |loud: f32| {
-        let mono = (0..48_000 * 4).map(|n| if n % 2 == 0 { loud } else { -loud }).collect();
-        Arc::new(MediaPeaks::of(&Decoded::new(48_000, 48_000, vec![mono])))
-    };
-    let known = |media: &MediaId| match media.0.as_str() {
-        "quiet.wav" => Some(recorded(0.25)),
-        "loud.wav" => Some(recorded(0.5)),
-        _ => None,
-    };
-    let add = |id, track, name: &str, at, gain| {
-        let audio = audio_item::AudioItem {
-            gain,
-            ..audio_item::AudioItem::new(name)
-        };
-        let item = audio.item(ItemId(id), track, at, 4.0);
-        item::ItemAction::AddItem { item }.into()
-    };
-    let project = after(
-        a_song(),
-        [
-            add(1, DRUMS, "quiet.wav", 0.0, 1.0),
-            add(2, KICK, "loud.wav", 2.0, 1.0),
-            add(3, KICK, "gone.wav", 0.0, 1.0),
-        ],
-    );
-    let shut = lanes(&project, &BTreeSet::from([DRUMS]));
-    let drawn = in_sight(&shut[0].blocks, 0.0, 10.0, 1.0);
-    assert_eq!((drawn.len(), drawn[0].waves.len()), (1, 3), "one block of three recordings");
-    let loudest = shape(&drawn[0], 0.0, 1.0, 6, known);
-    let near = |found: f32, wanted: f32| (found - wanted).abs() < 0.01;
-    for (found, wanted) in loudest.iter().zip([0.25, 0.25, 0.5, 0.5, 0.5, 0.5]) {
-        assert!(near(*found, wanted), "{loudest:?}");
-    }
-    assert!(
-        shape(&drawn[0], 0.0, 1.0, 6, |_| None).is_empty(),
-        "nothing known: no line that says silence"
-    );
-}
-
-/// A loop is drawn as it sounds: its recording again and again, not once
-/// with silence after it.
-#[test]
-fn a_looped_recording_is_drawn_the_whole_way_along() {
-    let one = (0..48_000).map(|n| if n % 2 == 0 { 0.5 } else { -0.5 }).collect();
-    let peaks = Arc::new(MediaPeaks::of(&Decoded::new(48_000, 48_000, vec![one])));
-    let drawn_as = |looped| {
-        let mut item = audio_item::AudioItem::new("beat.wav").item(ItemId(1), KICK, 0.0, 4.0);
-        item.loop_source = looped;
-        let project = after(a_song(), [item::ItemAction::AddItem { item }.into()]);
-        let shut = lanes(&project, &BTreeSet::from([DRUMS]));
-        let drawn = in_sight(&shut[0].blocks, 0.0, 10.0, 1.0);
-        shape(&drawn[0], 0.0, 1.0, 4, |_| Some(peaks.clone()))
-    };
-    let heard = |loudest: Vec<f32>| loudest.into_iter().map(|loud| loud > 0.45).collect::<Vec<_>>();
-    assert_eq!(heard(drawn_as(false)), [true, false, false, false], "it ends after its second");
-    assert_eq!(heard(drawn_as(true)), [true; 4]);
 }
 
 #[test]
@@ -604,6 +458,69 @@ fn a_strips_pan_and_an_effects_controls_are_taken_back() {
     for before in seen.iter().rev() {
         made = after(made, history.step(true));
         assert_eq!(&made, before);
+    }
+}
+
+/// An effect's own face turns several controls in one edit, and chooses its
+/// file: each hand's work is one step back.
+#[test]
+fn what_an_effects_own_face_does_is_taken_back() {
+    let song = a_song();
+    let (id, add) = mixer_view_model::inserts::add(&song, Owner::Track(VOX), "fts:comp").expect("offered");
+    let Edit::Project(add) = add else { panic!("one action") };
+    let song = after(song, [add]);
+    let block = |song: &ProjectState| song.effects.block(id.0).expect("there").2.clone();
+    let (layer, of) = (Shown::of(&song, id, |_| comp::parameters()).expect("there").layer, block(&song).id);
+    let edit = |changes: &[(&str, f64)]| ChainAction::EditBlock {
+        layer: layer.clone(),
+        block: of.clone(),
+        changes: changes.iter().map(|(name, value)| ((*name).to_owned(), *value)).collect(),
+        editor: None,
+    };
+    let steps = [
+        vec![edit(&[("threshold", -20.5)]), edit(&[("threshold", -31.0)])],
+        vec![edit(&[("threshold", -12.0), ("ratio", 6.0)]), edit(&[("mix", 40.0)])],
+        vec![ChainAction::SetBlockAsset {
+            layer: layer.clone(),
+            block: of.clone(),
+            asset: Some(AssetRef::path("a room.wav")),
+        }],
+        vec![ChainAction::SetBlockText {
+            layer: layer.clone(),
+            block: of.clone(),
+            key: "name_3".into(),
+            text: Some("Weight".into()),
+        }],
+        vec![ChainAction::SetBlockState {
+            layer: layer.clone(),
+            block: of.clone(),
+            state: Some("another".into()),
+        }],
+    ];
+    let mut history = History::default();
+    let mut seen = vec![song.clone()];
+    let mut made = song;
+    for step in steps {
+        history.hold(true);
+        for action in step {
+            let action = ProjectAction::Effects(EffectsAction {
+                owner: Owner::Track(VOX),
+                action,
+            });
+            history.did(&made, &action);
+            made = after(made, [action]);
+        }
+        history.hold(false);
+        seen.push(made.clone());
+    }
+    assert!(block(&made).params.is_empty(), "another state lets go of what was set");
+    for before in seen[..seen.len() - 1].iter().rev() {
+        made = after(made, history.step(true));
+        assert_eq!(&made, before);
+    }
+    for then in &seen[1..] {
+        made = after(made, history.step(false));
+        assert_eq!(&made, then);
     }
 }
 
@@ -745,6 +662,9 @@ fn a_compressors_figure_is_the_deepest_just_now_and_its_picture_keeps_every_peak
     let mut came = vec![-60.0; 480];
     came[241] = -2.0;
     let feeds = vec![("gain_reduction_trace".to_owned(), by.clone()), ("input_trace".to_owned(), came)];
+    assert_eq!(crate::live::glow(&feeds), 0.0, "an old peak no longer lights the tile");
+    assert_eq!(crate::live::glow(&[("gain_reduction_trace".into(), vec![0.0, -6.0])]), 0.5);
+    assert_eq!(crate::live::glow(&[]), 0.0);
     let turned = Turned::of(&feeds).expect("it turns down");
     assert_eq!(turned.says(), "-3.3 dB");
     assert!(turned.by.len() <= 160 && turned.by.contains(&-12.0), "one point wide, and drawn");
@@ -758,4 +678,64 @@ fn a_compressors_figure_is_the_deepest_just_now_and_its_picture_keeps_every_peak
         None,
         "an effect that doesn't"
     );
+}
+
+/// The first turn of a macro brings its effect in: one drag, one step.
+#[test]
+fn a_macros_first_turn_is_taken_back_whole() {
+    let song = a_song();
+    let sets = macro_sets::Sets::factory();
+    let owner = Owner::Track(KICK);
+    let page = |song: &ProjectState| sets.page(&macro_sets::Place::of(song, owner).expect("there"));
+    let first = page(&song);
+    let punch = first.cell("Punch").expect("a kick's");
+    assert!(punch.adds.is_some());
+    let mut history = History::default();
+    let mut made = song.clone();
+    history.hold(true);
+    for to in [0.2, 0.4, 0.7] {
+        let actions = page(&made)
+            .cell("Punch")
+            .expect("it stays")
+            .turned(&made, owner, Normalized::new(to));
+        for action in actions {
+            history.did(&made, &action);
+            made = after(made, [action]);
+        }
+    }
+    history.hold(false);
+    let turned = made.clone();
+    made = after(made, history.step(true));
+    assert_eq!(made.effects, song.effects, "nothing of it is left");
+    assert!(history.step(true).is_empty(), "it was one step");
+    made = after(made, history.step(false));
+    assert_eq!(made.effects, turned.effects, "and it can be had again");
+}
+
+#[test]
+fn the_strips_to_go_to_are_the_last_ones_the_buses_and_the_folders() {
+    let song = a_song();
+    let named = |used: &[StripId], shown| -> Vec<(&str, Vec<(String, usize)>)> {
+        let all = crate::strips::to_go_to(&song, used, Some(shown));
+        let named = |strips: Vec<crate::strips::To>| strips.into_iter().map(|to| (to.name, to.deep)).collect();
+        all.into_iter().map(|(of, strips)| (of, named(strips))).collect()
+    };
+    let is = |names: &[(&str, usize)]| names.iter().map(|(name, deep)| ((*name).to_owned(), *deep)).collect::<Vec<_>>();
+    let buses = ("Buses", is(&[("Master", 0), ("Vox mon", 0)]));
+    let tracks = ("Tracks", is(&[("Drums", 0), ("Kick", 1), ("Vox", 0)]));
+    assert_eq!(named(&[], VOX.into()), [buses.clone(), tracks.clone()]);
+    // Not the one that shows, nor one that's gone.
+    let used = [VOX.into(), StripId::MASTER, TrackId(99).into(), KICK.into()];
+    let last = ("Last used", is(&[("Master", 0), ("Kick", 0)]));
+    assert_eq!(named(&used, VOX.into()), [last, buses, tracks]);
+}
+
+#[test]
+fn a_strip_worked_on_is_one_of_the_last_five() {
+    let mut place = crate::FxPlace::default();
+    for n in [1, 2, 3, 2, 4, 5, 6, 7, 8] {
+        place = place.chosen(TrackId(n).into());
+    }
+    let used: Vec<StripId> = [8, 7, 6, 5, 4, 2].map(|n| TrackId(n).into()).into();
+    assert_eq!(place.used, used, "the last five and the one shown");
 }

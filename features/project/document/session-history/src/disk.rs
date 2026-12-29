@@ -130,6 +130,10 @@ impl OnDisk {
         if raw.trim_matches(['\0', ' ', '\n', '\r', '\t']).is_empty() {
             return Err(damaged(text_file, "The song file is empty."));
         }
+        #[cfg(test)]
+        if let Some(reading) = READING_SONG.take() {
+            reading();
+        }
         let (name, text) = light_show::chosen(&raw);
         let (show, show_stamp) = match name {
             Some(name) if !light_show::is_name(&name) => return Err(unread(light_show::no_name(text_file))),
@@ -189,6 +193,14 @@ impl OnDisk {
         })
     }
 
+    /// Whether they are, byte for byte, what the last of `saved` wrote.
+    pub fn is_last_of(&self, saved: &[(i64, Written)]) -> bool {
+        saved
+            .iter()
+            .max_by_key(|(seq, _)| *seq)
+            .is_some_and(|(_, written)| written.song == self.song_hash && written.show == self.show_hash())
+    }
+
     /// The files' hashes, noted as saying `text` between them.
     pub fn written(&self, text: &str) -> Written {
         Written {
@@ -202,6 +214,7 @@ impl OnDisk {
 
 #[cfg(test)]
 thread_local! {
+    pub(super) static READING_SONG: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     pub(super) static SAVED_TEXT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 

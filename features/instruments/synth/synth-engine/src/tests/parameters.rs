@@ -31,12 +31,14 @@ fn messages(n: usize) -> Vec<MidiEvent> {
             MidiEvent {
                 offset: 31,
                 bytes: [0xB0, 1, 127],
+                turn: None,
             },
         ],
         20 => vec![
             MidiEvent {
                 offset: 7,
                 bytes: [0xE0, 0, 96],
+                turn: None,
             },
             MidiEvent::note_off(200, 0, 60),
         ],

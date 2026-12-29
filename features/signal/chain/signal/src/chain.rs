@@ -30,11 +30,11 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use parameters::Normalized;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::block::Block;
+use crate::macros::{Macro, MacroSet};
 use crate::notes::Notes;
 
 const fn two() -> u16 {
@@ -56,6 +56,9 @@ pub struct Chain {
     pub lanes: Vec<Layer>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub macros: Vec<Macro>,
+    /// Which macros it is offered beside those.
+    #[serde(default, skip_serializing_if = "MacroSet::is_default")]
+    pub macro_set: MacroSet,
     /// The whole chain switched off: its input passes through.
     #[serde(default, skip_serializing_if = "core::ops::Not::not")]
     pub bypass: bool,
@@ -284,62 +287,6 @@ pub struct PhaseTrim {
     pub gain_db: f32,
 }
 
-/// A macro knob: one of the chain's macro parameters, driving block
-/// parameters by id (never a block's internals), so it works the same on
-/// a compiled-in block and on its CLAP.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct Macro {
-    pub name: String,
-    pub targets: Vec<MacroTarget>,
-    /// Where the knob is, 0 to 1. A target in [`MacroMode::Set`] follows it.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub value: Normalized,
-}
-
-fn is_zero(value: &Normalized) -> bool {
-    value.get() == 0.0
-}
-
-/// One parameter a macro moves.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct MacroTarget {
-    /// The layer, by name.
-    pub lane: String,
-    /// The block, by id.
-    pub block: String,
-    /// The parameter, by id.
-    pub param: String,
-    #[serde(default)]
-    pub mode: MacroMode,
-    /// `Set`: the plain value at macro 0 and at macro 1 (either way
-    /// round). `Modulate`: the normalized offset at macro 0 and at 1.
-    pub min: f32,
-    pub max: f32,
-}
-
-impl MacroTarget {
-    /// The value a `Set` target takes with the knob at `value`: along its
-    /// range, linearly.
-    #[must_use]
-    pub fn at(&self, value: Normalized) -> f32 {
-        #[allow(clippy::cast_possible_truncation)]
-        let k = value.get() as f32;
-        self.min + (self.max - self.min) * k
-    }
-}
-
-/// How a macro drives its parameter.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum MacroMode {
-    /// It sets the parameter's value.
-    #[default]
-    Set,
-    /// It offsets the parameter's own value, which is kept
-    /// (`CLAP_EVENT_PARAM_MOD` on a CLAP backend).
-    Modulate,
-}
-
 impl Chain {
     /// A chain of one stereo layer, `Main`, holding `blocks`: a track's
     /// plain effects.
@@ -380,6 +327,7 @@ impl Chain {
             }],
             macros: Vec::new(),
             bypass: false,
+            macro_set: Default::default(),
         }
     }
 
@@ -422,8 +370,15 @@ impl Chain {
     /// itself, its module, its phase or the whole chain switched off.
     #[must_use]
     pub fn is_block_off(&self, layer: &Layer, block: &Block) -> bool {
+        block.bypass || self.is_block_kept_off(layer, block)
+    }
+
+    /// Whether `block` does nothing even with its own switch on: it's
+    /// unloaded, or its module, its phase or the whole chain is off.
+    #[must_use]
+    pub fn is_block_kept_off(&self, layer: &Layer, block: &Block) -> bool {
         self.bypass
-            || block.is_off()
+            || block.unloaded
             || block.phase.is_some_and(|phase| layer.bypass_phases.contains(&phase))
             || block
                 .module

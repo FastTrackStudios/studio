@@ -844,7 +844,8 @@ fn ask_remote(link: &Remote, load: bool) {
 
 /// The link, until closed: about 30 times a second the pages' calls sent
 /// and the machine's answers heard, its rig mirrored in `started`; a ping
-/// a second for the control link's round trip.
+/// a second for the control link's round trip. No screen owns it, so it
+/// ends itself when the one it's shown on has gone.
 fn carry_remote(link: Rc<Remote>, mut started: Signal<Option<Started>>, mut live: Signal<LiveLink>) {
     #[cfg(target_arch = "wasm32")]
     wasm_bindgen_futures::spawn_local(async move {
@@ -857,7 +858,10 @@ fn carry_remote(link: Rc<Remote>, mut started: Signal<Option<Started>>, mut live
             }
             if changed {
                 let linked = link.link.dial.borrow().linked();
-                started.set(linked.map(|(linked, value)| Started {
+                let Ok(mut started) = started.try_write() else {
+                    return link.closed.set(true);
+                };
+                *started = linked.map(|(linked, value)| Started {
                     linked,
                     screen: Rc::default(),
                     place: link.place.clone(),
@@ -866,7 +870,7 @@ fn carry_remote(link: Rc<Remote>, mut started: Signal<Option<Started>>, mut live
                     rig: None,
                     stopped: Rc::default(),
                     engine: None,
-                }));
+                });
             }
             let state = match (link.link.ended(), link.link.dial.borrow().state()) {
                 (Some(why), _) => LinkState::Failed(why),
@@ -876,7 +880,10 @@ fn carry_remote(link: Rc<Remote>, mut started: Signal<Option<Started>>, mut live
                     control_ms: link.link.round_trip_ms(),
                 },
             };
-            if live.peek().state != state {
+            let Ok(shown) = live.try_peek().map(|live| live.state == state) else {
+                return link.closed.set(true);
+            };
+            if !shown {
                 live.write().state = state.clone();
             }
             if matches!(state, LinkState::Failed(_)) && link.link.ended().is_some() {

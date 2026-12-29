@@ -16,7 +16,139 @@ size (1040 660)
 sizes (
     {place tablet, document tablet.frame, size (1180 820)}
     {place strip, document strip.frame, size (94 96)}
+    {place phone, document phone.frame, size (402 240)}
 )
+
+// The controls under its picture on a phone, in pages: four in a row.
+phone {
+    light "#ffc928"
+    bands (
+        {name "Band", most 6, count "comp/bands", picked "comp/band", when ({at "comp/bands", is (0), not true}), tint {of "comp/band", range (0 5), shades ("#ffc928" "#38d2e8" "#ff7d5c" "#b48cff" "#7fdc6a" "#5aa8ff")}}
+    )
+    pages (
+        {name "Main", when ({at "comp/bands", is (0)} {at "comp/profile", is (2), not true}), cells (
+            {at "comp/threshold", name "Threshold"}
+            {at "comp/ratio", name "Ratio"}
+            {at "comp/attack", name "Attack", when ({at "comp/atk_sync", is (0)})}
+            {at "comp/atk_div", name "Attack", when ({at "comp/atk_sync", is (1)})}
+            {at "comp/release", name "Release", when ({at "comp/rel_sync", is (0)})}
+            {at "comp/rel_div", name "Release", when ({at "comp/rel_sync", is (1)})}
+            {at "comp/style", name "Style"}
+            {at "comp/knee", name "Knee"}
+            {at "comp/makeup", name "Gain"}
+            {at "comp/mix", name "Mix"}
+        )}
+        {name "Main", when ({at "comp/bands", is (0)} {at "comp/profile", is (2)}), cells (
+            {at "comp/la2a_peak_reduction", name "Reduction"}
+            {at "comp/la2a_gain", name "Gain"}
+            {at "comp/mix", name "Mix"}
+            {at "comp/outlevel", name "Output"}
+            {at "comp/bands", name "Bands"}
+            {at "comp/mode", name "Mode"}
+        )}
+        {name "Band", of "Band", when ({at "comp/bands", is (0), not true}), cells (
+            {at "comp/mb_threshold_{n}", name "Threshold"}
+            {at "comp/mb_ratio_{n}", name "Ratio"}
+            {at "comp/mb_attack_{n}", name "Attack"}
+            {at "comp/mb_release_{n}", name "Release"}
+            {at "comp/mb_style_{n}", name "Style"}
+            {at "comp/mb_knee_{n}", name "Knee"}
+            {at "comp/mb_range_{n}", name "Range"}
+            {at "comp/mb_mix_{n}", name "Band mix"}
+        )}
+        {name "More of it", of "Band", when ({at "comp/bands", is (0), not true}), cells (
+            {at "comp/mb_mode_{n}", name "Mode"}
+            {at "comp/mb_solo_{n}", name "Solo"}
+            {at "comp/mb_mute_{n}", name "Mute"}
+            {at "comp/mb_bypass_{n}", name "Bypass"}
+            {at "comp/mb_scsrc_{n}", name "Key"}
+            {at "comp/mb_schp_{n}", name "Key from", mark {at 20, says "Off"}}
+            {at "comp/mb_sclp_{n}", name "Key to", mark {at 20, says "Off"}}
+        )}
+        {name "All bands", when ({at "comp/bands", is (0), not true}), cells (
+            {at "comp/makeup", name "Gain"}
+            {at "comp/mix", name "Mix"}
+            {at "comp/outlevel", name "Output"}
+            {at "comp/bands", name "Bands"}
+            {at "comp/phase", name "Parted by"}
+            {at "comp/lookahead", name "Lookahead"}
+        )}
+        {name "Splits", when ({at "comp/bands", is (0), not true}), cells (
+            {at "comp/split_1", name "Split 1", when ({at "comp/bands", is (0), not true})}
+            {at "comp/split_2", name "Split 2", when ({at "comp/bands", is (0 1), not true})}
+            {at "comp/split_3", name "Split 3", when ({at "comp/bands", is (0 1 2), not true})}
+            {at "comp/split_4", name "Split 4", when ({at "comp/bands", is (0 1 2 3), not true})}
+            {at "comp/split_5", name "Split 5", when ({at "comp/bands", is (0 1 2 3 4), not true})}
+        )}
+        {name "Shape", when ({at "comp/bands", is (0)} {at "comp/profile", is (2), not true}), cells (
+            {at "comp/range", name "Range"}
+            {at "comp/drive", name "Drive"}
+            {at "comp/charmode", name "Character"}
+            {at "comp/charplace", name "Drive place"}
+            {at "comp/bands", name "Bands"}
+            {at "comp/mode", name "Mode"}
+            {at "comp/automake", name "Auto gain"}
+            {at "comp/outlevel", name "Output"}
+        )}
+        {name "Time", when ({at "comp/bands", is (0)} {at "comp/profile", is (2), not true}), cells (
+            {at "comp/lookahead", name "Lookahead"}
+            {at "comp/hold", name "Hold", when ({at "comp/hold_sync", is (0)})}
+            {at "comp/hold_div", name "Hold", when ({at "comp/hold_sync", is (1)})}
+            {at "comp/autorel", name "Auto release"}
+            {at "comp/inertia", name "Inertia"}
+            {at "comp/atk_sync", name "Attack note"}
+            {at "comp/rel_sync", name "Release note"}
+            {at "comp/hold_sync", name "Hold note"}
+            {at "comp/inertiadecay", name "Inertia decay"}
+        )}
+        {name "Side chain", cells (
+            {at "comp/scsrc", name "Key"}
+            {at "comp/schp", name "Key from", mark {at 20, says "Off"}}
+            {at "comp/sclp", name "Key to", mark {at 20, says "Off"}}
+            {at "comp/sclevel", name "Key level"}
+            {at "comp/scaudit", name "Hear the key"}
+            {at "comp/ducking", name "Ducking"}
+            {at "comp/link", name "Link"}
+            {at "comp/linkmode", name "Listens to"}
+        )}
+        {name "Key EQ", each ({name "Point", most 6}), cells (
+            {at "comp/scon_{n}", name "Point"}
+            {at "comp/scfreq_{n}", name "Frequency"}
+            {at "comp/scgain_{n}", name "Gain"}
+            {at "comp/scq_{n}", name "Q"}
+            {at "comp/scshape_{n}", name "Shape"}
+            {at "comp/scslope_{n}", name "Slope"}
+        )}
+        {name "Levels", cells (
+            {at "comp/ingain", name "Input"}
+            {at "comp/inpan", name "Input pan", mark {at 0, says "C"}}
+            {at "comp/drygain", name "Dry", mark {at -60, says "Off"}}
+            {at "comp/drypan", name "Dry pan", mark {at 0, says "C"}}
+            {at "comp/mixover", name "Mix over"}
+            {at "comp/wetpan", name "Wet pan", mark {at 0, says "C"}}
+            {at "comp/panmode", name "Pan type"}
+            {at "comp/outpan", name "Output pan", mark {at 0, says "C"}}
+        )}
+        {name "Curve", cells (
+            {at "comp/expthresh", name "Expand at"}
+            {at "comp/expratio", name "Expand by", mark {at 1, says "Off"}}
+            {at "comp/upthresh", name "Lift at"}
+            {at "comp/upratio", name "Lift by", mark {at 1, says "Off"}}
+            {at "comp/ceiling", name "Ceiling"}
+            {at "comp/autothr", name "Auto thresh."}
+        )}
+        {name "Engine", cells (
+            {at "comp/profile", name "Model"}
+            {at "comp/oversample", name "Oversampling"}
+            {at "comp/rmsmix", name "Peak / RMS"}
+            {at "comp/feedback", name "Feedback"}
+            {at "comp/msmode", name "Mid / side"}
+            {at "comp/macro1", name "Macro 1"}
+            {at "comp/macro2", name "Macro 2"}
+            {at "comp/scale", name "Scale"}
+        )}
+    )
+}
 
 controls {
     "comp/on" {

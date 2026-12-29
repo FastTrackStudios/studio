@@ -95,7 +95,7 @@ impl Mode {
 /// padding, no scrolling and no handlers round it.
 #[derive(Clone, PartialEq, Default)]
 pub struct Slots {
-    /// Without one, today's own page is there.
+    /// The host supplies the two views of its timeline.
     pub tracks: Option<Element>,
     pub arrange: Option<Element>,
     pub fx: Option<Element>,
@@ -193,6 +193,31 @@ pub struct FxPlace {
     /// None only while the song has no track.
     pub strip: Option<StripId>,
     pub at: FxDepth,
+    /// The strips chosen or worked on, the last first.
+    pub used: Vec<StripId>,
+}
+
+/// So many of the strips used last are offered, beside the one shown.
+pub(crate) const USED: usize = 5;
+
+impl FxPlace {
+    /// All of `strip`, from here.
+    pub fn chosen(&self, strip: StripId) -> FxPlace {
+        let mut place = FxPlace {
+            strip: Some(strip),
+            at: FxDepth::All,
+            used: self.used.clone(),
+        };
+        place.uses(strip);
+        place
+    }
+
+    /// `strip` is worked on.
+    pub(crate) fn uses(&mut self, strip: StripId) {
+        self.used.retain(|each| *each != strip);
+        self.used.insert(0, strip);
+        self.used.truncate(USED + 1);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -303,7 +328,8 @@ impl Frame {
         (self.page)()
     }
 
-    pub(crate) fn mode(self) -> Mode {
+    /// The active mode, including whether the connected host can record.
+    pub fn mode(self) -> Mode {
         (self.kept)().mode((self.records)())
     }
 
@@ -350,10 +376,8 @@ impl Frame {
 
     /// The effects of `strip`; Back returns to the page this was pressed on.
     pub fn open_fx(mut self, strip: StripId) {
-        self.fx.set(FxPlace {
-            strip: Some(strip),
-            at: FxDepth::All,
-        });
+        let place = self.fx.peek().chosen(strip);
+        self.fx.set(place);
         self.over(Page::Fx);
     }
 

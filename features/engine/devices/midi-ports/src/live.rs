@@ -383,6 +383,7 @@ pub fn set_heard(hearing: &AtomicU8, heard: Heard) {
 const LET_GO: MidiEvent = MidiEvent {
     offset: 0,
     bytes: [0xff, 0, 0],
+    turn: None,
 };
 
 /// A track's MIDI input in the graph: what its tap was handed this block,
@@ -526,6 +527,7 @@ mod tests {
         let clock = MidiEvent {
             offset: 0,
             bytes: [0xf8, 0, 0],
+            turn: None,
         };
         assert!(!Route { slot: None, channel: None }.takes(3, &clock), "the transport link's");
     }
@@ -647,7 +649,11 @@ mod tests {
         let (out, mut to) = control.out().unwrap();
         audio.block(64, 48_000);
         for bytes in [[0xb2, 64, 127], [0x92, 60, 100], [0x92, 64, 100], [0x82, 64, 0]] {
-            let event = MidiEvent { offset: 63, bytes };
+            let event = MidiEvent {
+                offset: 63,
+                bytes,
+                turn: None,
+            };
             to.push(ToPort { slot: 5, event }).unwrap();
         }
         audio.after(64, 48_000);

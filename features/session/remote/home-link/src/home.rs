@@ -97,21 +97,32 @@ impl Home {
         }
         if let Ok(Ok((sending, receiving))) = time::timeout(PATIENCE, connection.accept_bi()).await {
             let done = AtomicU32::new(0);
+            let mut touched = false;
             let (refused, refusals) = mpsc::unbounded_channel();
             tokio::select! {
                 () = self.tell(sending, &done, refusals) => {}
-                () = self.hear(who, receiving, &done, &refused) => {}
+                () = self.hear(who, receiving, &done, &refused, &mut touched) => {}
                 () = self.asked(who, &connection) => {}
                 () = self.named(who, &connection) => {}
             }
-            self.house.hands_off();
+            // Closing a library refresh must not release a fader held on another line.
+            if touched {
+                self.house.hands_off();
+            }
         }
         connection.close(DONE.into(), b"");
         true
     }
 
     /// The desk's moves, one after the other as they were made.
-    async fn hear(&self, who: EndpointId, mut receiving: RecvStream, done: &AtomicU32, refused: &mpsc::UnboundedSender<News>) {
+    async fn hear(
+        &self,
+        who: EndpointId,
+        mut receiving: RecvStream,
+        done: &AtomicU32,
+        refused: &mpsc::UnboundedSender<News>,
+        touched: &mut bool,
+    ) {
         while let Some(bytes) = frame::read(&mut receiving, MOST_ASKED).await {
             // The first message only opens the stream.
             if bytes.is_empty() {
@@ -120,6 +131,7 @@ impl Home {
             // A word from after an update there: the ones known are done.
             let Ok(say) = hear_said::<Say>(&bytes) else { continue };
             let may = (self.may)(who).edit;
+            *touched |= may && matches!(say, Say::Hand { .. });
             let house = Arc::clone(&self.house);
             let said = tokio::task::spawn_blocking(move || match say {
                 Say::Move { number, action } => {
@@ -203,6 +215,7 @@ impl Home {
         let may = (self.may)(who);
         match ask {
             _ if !may.edit => Answer::Refused("this computer may only listen".into()),
+            Ask::Library => Answer::Library(self.house.library()),
             Ask::Projects => Answer::Projects(self.house.projects()),
             Ask::Open { project, copy } => match self.house.open(project, copy) {
                 Ok(open) => Answer::Opened(open),

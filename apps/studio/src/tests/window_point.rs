@@ -112,7 +112,7 @@ pub(crate) fn draw_with_home(
 }
 
 /// A place as `session point` reads it.
-fn place(words: &str) -> Target {
+pub(crate) fn place(words: &str) -> Target {
     crate::window_pointer::element_target(words).unwrap_or_else(|| Target::parse(words).expect("a place"))
 }
 
@@ -141,7 +141,7 @@ fn release() -> PointerInput {
 
 /// One step of a pointing, as the window takes it in on a frame, the frame
 /// after drawn.
-fn step(window: &mut headless_window::Headless, screen: &Screen, input: PointerInput, at_ms: f64) -> Value {
+pub(crate) fn step(window: &mut headless_window::Headless, screen: &Screen, input: PointerInput, at_ms: f64) -> Value {
     let pointed = window.in_runtime(|| screen.from(Source::AgentPointer, || crate::control::point_in(screen, input)));
     window.settle(at_ms);
     pointed.unwrap_or_else(|why| panic!("the step was refused: {why}"))
@@ -864,6 +864,54 @@ fn track_and_ruler_menus_accept_pointer_edits_and_undo() {
     }
     window.settle(950.);
     assert_eq!(region().unwrap().name, "hook");
+}
+
+/// A copy of a track isn't a new one: its input is heard as the track's it's
+/// a copy of, the selection stays, and no name field takes the keys.
+#[test]
+fn a_track_duplicated_from_its_menu_is_only_a_copy() {
+    let (room, studio) = person();
+    // New tracks are heard as the settings say.
+    crate::settings::serve(&room.engine, &serde_json::json!({"recording": {"monitor": 1}})).unwrap();
+    let (mut window, screen) = draw_with_hub(studio.clone(), "Edit", Some(room.hub.clone()));
+    let picked = || studio.borrow().timeline().presence.tracks.clone();
+    let heard = |id| studio.borrow().project().mixer.strip(TrackId(id)).monitoring;
+    let right = PointerInput::Press {
+        at: place("tcp:1@name"),
+        held: Held::NONE,
+        button: Button::Right,
+        clicks: 1,
+    };
+    gesture(&mut window, &screen, vec![right, release()]);
+    let before = picked();
+    let duplicate = window
+        .middle("[data-track-command=command.duplicate_tracks]")
+        .expect("the track's menu is open");
+    click_pixel(&mut window, duplicate, 240.);
+    settle_layout(&mut window, 300.);
+    assert_eq!(studio.borrow().project().tracks.all().len(), 3, "copied");
+    assert_eq!(heard(3), mixer::Monitoring::Off);
+    assert_eq!(picked(), before);
+    assert!(window.find("[data-track-rename]").is_none());
+    // A new one is heard as set, selected, and its name ready to type.
+    window.in_runtime(|| screen.run_named("command.insert_track"));
+    settle_layout(&mut window, 400.);
+    assert_eq!(heard(4), mixer::Monitoring::Auto);
+    assert_eq!(picked(), [TrackId(4)]);
+    assert!(window.find("[data-track-rename=4]").is_some());
+}
+
+/// The track panel's empty space pressed twice makes a new track as the key
+/// does: selected, its name ready to type.
+#[test]
+fn a_double_press_under_the_last_track_makes_one_and_opens_its_name() {
+    let (_room, studio) = person();
+    let (mut window, screen) = drawn(studio.clone(), "Edit");
+    gesture(&mut window, &screen, vec![press("tcp-empty", 2)]);
+    settle_layout(&mut window, 200.);
+    assert_eq!(studio.borrow().project().tracks.all().len(), 3);
+    assert_eq!(studio.borrow().timeline().presence.tracks, [TrackId(3)]);
+    assert!(window.find("[data-track-rename=3]").is_some());
 }
 
 #[test]

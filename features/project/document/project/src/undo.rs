@@ -205,6 +205,17 @@ impl ProjectAction {
             },
             ProjectAction::Declared(_) => "Declared findings",
             ProjectAction::SeekPreroll(_) => "Seek pre-roll",
+            // An agent writes in the window of the person it works for:
+            // their undo is for what they did.
+            ProjectAction::Comments(action) if action.is_an_agents() => return Undo::Unstepped,
+            ProjectAction::Comments(action) => match action {
+                CommentAction::AddComment { comment } if comment.is_reply() => "Reply",
+                CommentAction::AddComment { .. } => "Comment",
+                CommentAction::EditComment { .. } => "Edit comment",
+                CommentAction::SetCommentDone { done: true, .. } => "Comment done",
+                CommentAction::SetCommentDone { done: false, .. } => "Reopen comment",
+                CommentAction::RemoveComment { .. } => "Remove comment",
+            },
             ProjectAction::Palette(_) => "Palettes",
             ProjectAction::Desk(_) => "Desk",
             ProjectAction::Levelers(_) => "Vocal leveling",

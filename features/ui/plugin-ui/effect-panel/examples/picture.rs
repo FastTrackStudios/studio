@@ -1,6 +1,8 @@
 //! `picture <package folder> <out.png> [scale] [click x,y]…`
 //! (`PLACE=tablet` or `strip`: the drawing for that place. `LESS=1`: as someone
-//! sees it who asked for less motion. `LOUD=-30`: a sound that loud, in dB.)
+//! sees it who asked for less motion. `LOUD=-30`: a sound that loud, in dB.
+//! `ON="In|Kick"`: an equaliser on a track in a folder, `WORDS="name_3=Beater"`
+//! what its block keeps in words, `HIDDEN=1` without its regions.)
 use effect_panel::PanelSurface;
 use std::sync::Arc;
 fn main() {
@@ -9,7 +11,8 @@ fn main() {
     let place = std::env::var("PLACE").ok().map(|p| match p.as_str() {
         "tablet" => effect_face::Place::Tablet,
         "strip" => effect_face::Place::Strip,
-        _ => panic!("PLACE is tablet or strip"),
+        "phone" => effect_face::Place::Phone,
+        _ => panic!("PLACE is tablet, strip or phone"),
     });
     let mut panel = None;
     for r in read {
@@ -43,6 +46,16 @@ fn main() {
             on_b: false,
             missing: std::env::var_os("MISSING").is_some(),
         }));
+    }
+    if let Ok(track) = std::env::var("ON") {
+        let words = std::env::var("WORDS").unwrap_or_default();
+        let words = words.split('|').filter_map(|word| word.split_once('='));
+        panel.show_names(effect_panel::Names {
+            words: words.map(|(key, text)| (key.into(), text.into())).collect(),
+            tracks: track.split('|').map(str::to_owned).collect(),
+            profiles: Arc::new(effect_panel::names::profiles()),
+            shown: std::env::var_os("HIDDEN").is_none(),
+        });
     }
     panel.show_less_motion(std::env::var_os("LESS").is_some());
     let loud: f64 = std::env::var("LOUD").map_or(-10.0, |db| db.parse().unwrap());

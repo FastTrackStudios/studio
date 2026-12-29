@@ -162,7 +162,7 @@ fn on_plot(pro: &PanelSurface, name: &str) -> Option<(f64, f64)> {
 }
 
 /// Where the middle of row `name` of the open menu is.
-fn row(pro: &PanelSurface, name: &str) -> Option<(f64, f64)> {
+pub(super) fn row(pro: &PanelSurface, name: &str) -> Option<(f64, f64)> {
     let runtime = pro.runtime();
     let menu = *runtime.open_menus().first()?;
     let surface = runtime.surface();

@@ -1222,6 +1222,7 @@ impl Processor for Unavailable {
     }
 }
 
+pub mod phase;
 mod wide;
 pub use wide::{PinMap, WideSlot};
 

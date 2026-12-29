@@ -41,6 +41,9 @@ pub mod arrangement_view;
 pub mod builder;
 mod canvas;
 mod cut_name;
+mod fingers;
+mod phone;
+pub use phone::PhoneLook;
 mod found;
 mod geometry;
 mod levelled;
@@ -213,6 +216,12 @@ mod tests;
 #[derive(Clone, Copy)]
 pub struct PrintPath(pub dioxus::prelude::Callback<track::TrackId>);
 
-/// A local insertion waiting for the new track's first laid-out row.
+/// Makes a new track as the window does: a context the app provides; none:
+/// it's an edit as any other.
+#[derive(Clone, Copy)]
+pub struct MakeTrack(pub dioxus::prelude::Callback<timeline_view_model::gesture::NewTrack>);
+
+/// A new track waiting for its first laid-out row, to be scrolled to and
+/// named.
 #[derive(Clone, Copy)]
 pub struct NewTrack(pub dioxus::prelude::Signal<Option<track::TrackId>>);

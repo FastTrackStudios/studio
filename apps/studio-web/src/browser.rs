@@ -118,6 +118,24 @@ pub async fn get_text(url: &str) -> Option<String> {
     }
 }
 
+/// `url`'s body when it answers well, else none.
+pub async fn get_bytes(url: &str) -> Option<Vec<u8>> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsCast as _;
+        let window = web_sys::window()?;
+        let response = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(url)).await.ok()?;
+        let response: web_sys::Response = response.dyn_into().ok().filter(web_sys::Response::ok)?;
+        let body = wasm_bindgen_futures::JsFuture::from(response.array_buffer().ok()?).await.ok()?;
+        Some(js_sys::Uint8Array::new(&body).to_vec())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = url;
+        None
+    }
+}
+
 /// The page loaded again (the demo's layer was thrown away).
 pub fn reload() {
     web_page::reload();

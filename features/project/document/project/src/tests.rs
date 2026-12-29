@@ -16,6 +16,8 @@ use track::TrackAction;
 
 use super::*;
 
+mod macros;
+
 fn track(id: u64) -> Track {
     Track::new(TrackId(id), "t")
 }
@@ -3759,6 +3761,50 @@ fn snapshot_rides_recall_detaches_a_shared_pool_and_leaves_unselected_automation
     assert_eq!(a.apply(&compare).unwrap().automation_items, changed.automation_items);
 }
 
+/// At a snapshot: till a fader, a ride or a new track says otherwise, and
+/// again once it's gone back to.
+#[test]
+fn a_mix_is_at_its_snapshot_till_anything_of_it_is_changed() {
+    use automation::{AutomationAction, Envelope};
+    use mix_snapshot::{SnapshotAction as S, SnapshotId};
+    let id = SnapshotId(1);
+    let take = S::TakeSnapshot {
+        id,
+        name: "Before".into(),
+        only: None,
+        scope: None,
+        parent: None,
+    };
+    let ride = AutomationAction::AddEnvelope {
+        envelope: Envelope::new(EnvelopeId(1), Target::Pan(TrackId(1))),
+    };
+    assert_eq!(song().at_snapshot(), None, "none kept");
+    let kept = song().apply(&ride.into()).unwrap().apply(&take.into()).unwrap();
+    assert_eq!(kept.at_snapshot(), Some((id, true)));
+    let point = AutomationAction::AddPoint {
+        id: EnvelopeId(1),
+        point: Point::new(0., 0.25),
+    };
+    let quieter = MixerAction::SetVolume {
+        id: TrackId(1).into(),
+        gain: 0.3,
+    };
+    for change in [ProjectAction::from(point), quieter.into()] {
+        let changed = kept.apply(&change).unwrap();
+        assert_eq!(changed.at_snapshot(), Some((id, false)), "{change:?}");
+        let recall = S::RecallSnapshot {
+            id,
+            scope: None,
+            only: None,
+        };
+        assert_eq!(changed.apply(&recall.into()).unwrap().at_snapshot(), Some((id, true)));
+    }
+    let add = TrackAction::AddTrack {
+        track: Track::new(TrackId(99), "Since"),
+    };
+    assert_eq!(kept.apply(&add.into()).unwrap().at_snapshot(), Some((id, false)));
+}
+
 /// The rides on a send made since go on with it, those kept come back, and a
 /// kept send put back under another number has its own.
 #[test]
@@ -3898,4 +3944,115 @@ fn cuts_between_removals_keep_rides_and_refuse_in_order() {
         assert_eq!(project.apply_all(&actions), expected(&actions));
         actions.pop();
     }
+}
+
+/// A comment is where the music it's about is.
+#[test]
+fn a_comment_follows_the_beat_when_the_song_does_and_the_clock_when_it_doesnt() {
+    use comment::{Comment, CommentAction, Moment, Writer};
+    let said = Comment::new(Writer::person(1, "Ana"), 1, Moment::at(4.0), "Snare gets lost").through(Moment::at(6.0));
+    let commented = |timebase| {
+        ProjectState::default()
+            .apply_all(&[
+                TimebaseAction::SetProjectTimebase { timebase }.into(),
+                CommentAction::AddComment { comment: said.clone() }.into(),
+            ])
+            .unwrap()
+    };
+    let place = |project: &ProjectState| {
+        let comment = &project.comments.all()[0];
+        let until = comment.until.unwrap();
+        [comment.at.seconds, comment.at.beat.unwrap(), until.seconds, until.beat.unwrap()]
+    };
+    let slower = |project: &ProjectState| project.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+    let (on_beats, on_the_clock) = (commented(Timebase::Beats), commented(Timebase::Time));
+    assert_eq!(place(&on_beats), [4.0, 8.0, 6.0, 12.0]);
+    assert_eq!(place(&slower(&on_beats)), [8.0, 8.0, 12.0, 12.0]);
+    assert_eq!(place(&slower(&on_the_clock)), [4.0, 4.0, 6.0, 6.0]);
+    // Read from a document, as the tempo there says; and built again.
+    for project in [on_beats, on_the_clock] {
+        assert_eq!(ProjectState::from(Parts::from(project.clone())), project);
+        assert_eq!(ProjectState::default().apply_all(&project.building_actions()), Ok(project.clone()));
+        assert!(project.apply_all(&project.clearing_actions()).unwrap().comments.is_empty());
+    }
+    // Of a track that isn't there, it's refused.
+    let nobodys = CommentAction::AddComment {
+        comment: said.about(Some(TrackId(9))),
+    };
+    assert_eq!(
+        ProjectState::default().apply(&nobodys.into()),
+        Err(ProjectError::Track(TrackError::NoSuchTrack { id: TrackId(9) }))
+    );
+}
+
+#[test]
+fn a_snapshot_reserves_the_numbers_of_tracks_and_sends_removed_since() {
+    let song = full();
+    let last = song.tracks.all().iter().map(|track| track.id).max().unwrap();
+    assert!(song.snapshots.get(mix_snapshot::SnapshotId(1)).unwrap().strips.contains_key(&last));
+    let without = song.apply(&TrackAction::RemoveTrack { id: last }.into()).unwrap();
+    assert_ne!(without.next_track(), last);
+    assert_ne!(without.next_send(), SendId(1));
+}
+
+#[test]
+fn recalling_only_automation_follows_remade_sends_and_keeps_new_ones() {
+    use automation::{AutomationAction, Envelope};
+    use mix_snapshot::{Category, SnapshotAction as S, SnapshotId};
+    let send = |id| {
+        RoutingAction::AddSend {
+            send: Send::to_track(SendId(id), TrackId(1), TrackId(2)).beside(),
+        }
+        .into()
+    };
+    let ride = |id, value| {
+        let mut envelope = Envelope::new(EnvelopeId(id), Target::SendVolume(SendId(id)));
+        envelope.points = vec![Point::new(0., value)];
+        AutomationAction::AddEnvelope { envelope }.into()
+    };
+    let id = SnapshotId(1);
+    let only = Some([Category::Automation].into());
+    let take = |only| {
+        S::TakeSnapshot {
+            id,
+            name: "First".into(),
+            scope: None,
+            only,
+            parent: None,
+        }
+        .into()
+    };
+    let recall = S::RecallSnapshot {
+        id,
+        scope: None,
+        only: only.clone(),
+    }
+    .into();
+    let remade = song()
+        .apply_all(&[
+            send(1),
+            ride(1, 0.25),
+            take(None),
+            RoutingAction::RemoveSend { id: SendId(1) }.into(),
+            send(2),
+            ride(2, 0.8),
+            recall,
+        ])
+        .unwrap();
+    let value = |song: &ProjectState| song.automation.on(&Target::SendVolume(SendId(2)).into()).unwrap().value_at(0.);
+    assert_eq!(value(&remade), Some(0.25));
+    let added = song()
+        .apply_all(&[
+            take(only),
+            send(2),
+            ride(2, 0.8),
+            S::RecallSnapshot {
+                id,
+                scope: None,
+                only: None,
+            }
+            .into(),
+        ])
+        .unwrap();
+    assert_eq!(value(&added), Some(0.8));
 }

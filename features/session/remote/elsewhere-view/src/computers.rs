@@ -4,7 +4,7 @@
 use dioxus::prelude::*;
 use home_machine::machines::Machine;
 
-use crate::there::{Line, There, line};
+use crate::there::{There, line};
 
 /// What a person asks for.
 #[derive(Debug, Clone, PartialEq)]
@@ -83,6 +83,8 @@ pub fn sentence(words: &str) -> String {
 pub struct Known {
     /// None where nobody can sign in.
     pub account: Option<Account>,
+    /// Who a comment on a song is by, here; none where only the host knows.
+    pub me: Option<comment::Writer>,
     pub computers: Vec<Machine>,
     pub pairing: Option<Pairing>,
     pub problem: Option<String>,
@@ -124,20 +126,16 @@ pub fn Computers(known: ReadSignal<Known>, #[props(default)] apart: bool, on: Ev
             }
             for machine in paired {
                 {
-                    let there = now.there.clone().filter(|there| there.key == machine.key);
-                    let (key, open, on_account) = (machine.key.clone(), there.is_some(), machine.by_account.is_some());
+                    let key = machine.key.clone();
                     rsx! {
-                        div { key: "{machine.key}", class: "ew-computer",
-                            button { class: "ew-row", "data-computer": "{machine.name}", aria_expanded: open,
-                                onclick: move |_| on.call(Do::Look { key: key.clone() }),
-                                Screen {}
-                                span { class: "ew-mid",
-                                    span { class: "ew-name", "{machine.name}" }
-                                    if let Some(there) = there.clone() { Says { there } }
-                                }
+                        div { key: "{machine.key}", class: "ew-row", "data-computer": "{machine.name}",
+                            Screen {}
+                            span { class: "ew-mid", "{machine.name}" }
+                            if now.there.as_ref().is_some_and(|there| there.key == key && there.inside) {
+                                button { onclick: move |_| on.call(Do::Back), "Leave" }
                             }
-                            if let Some(there) = there {
-                                Songs { there, on_account, on }
+                            if machine.by_account.is_none() {
+                                button { onclick: move |_| on.call(Do::Forget { key: key.clone() }), "Forget" }
                             }
                         }
                     }
@@ -261,147 +259,11 @@ fn Pair(pairing: Option<Pairing>, on: EventHandler<Do>) -> Element {
     }
 }
 
-/// How the computer is, under its name. One that doesn't answer within 8 s
-/// (the style's) is said not to: it's off, asleep or has no network.
-#[component]
-fn Says(there: There) -> Element {
-    if there.line == Line::Connecting {
-        return rsx! {
-            span { class: "ew-says ew-calls", "data-computer-line": "",
-                span { "{line(&there)}" }
-                span { "Not answering · Trying again…" }
-            }
-        };
-    }
-    rsx! { span { class: "ew-says", "data-computer-line": "", "{line(&there)}" } }
-}
-
-/// What that computer has: a song opens by its row.
-/// `on_account`, it came by itself, not by a code.
-#[component]
-fn Songs(there: There, on_account: bool, on: EventHandler<Do>) -> Element {
-    // A song being opened, or a line that's down, takes nothing more.
-    let waits = there.opening.is_some() || there.line != Line::Up;
-    let key = there.key.clone();
-    let mut forgets = use_signal(|| false);
-    let listed = there.projects.iter().any(|project| Some(project.id) == there.open_id);
-    rsx! {
-        div { class: "ew-songs", "data-computer-songs": "",
-            NewSong { waits, on }
-            if let Some(name) = there.open.as_ref().filter(|_| !listed) {
-                div { class: "ew-song",
-                    button { class: "ew-go", "data-join": "", disabled: waits, onclick: move |_| on.call(Do::Join),
-                        span { class: "ew-name", "{name}" }
-                        span { class: "ew-says", "Open there" }
-                    }
-                }
-            }
-            for project in there.projects.iter().cloned() {
-                {
-                    let open_now = there.open_id == Some(project.id);
-                    let opening = there.opening.as_ref() == Some(&project.name);
-                    rsx! {
-                        div { key: "{project.id}", class: "ew-song", class: if waits && !opening { "waits" }, "data-there-song": "{project.name}",
-                            button { class: "ew-go", "data-open": "", disabled: waits, onclick: move |_| on.call(if open_now { Do::Join } else { Do::Open { project: project.id, copy: false } }),
-                                span { class: "ew-name", "{project.name}" }
-                                if opening {
-                                    span { class: "ew-says now", role: "status", "Opening…" }
-                                    i { class: "ew-turns" }
-                                } else if open_now {
-                                    span { class: "ew-says", "Open there" }
-                                }
-                            }
-                            button { class: "ew-copy", "data-open-copy": "", title: "Open a copy", aria_label: "Open a copy of {project.name}", disabled: waits, onclick: move |_| on.call(Do::Open { project: project.id, copy: true }),
-                                svg { width: "20", height: "20", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round",
-                                    rect { x: "9", y: "9", width: "11", height: "11", rx: "2.5" }
-                                    path { d: "M15 9V6.5A2.5 2.5 0 0012.5 4h-6A2.5 2.5 0 004 6.5v6A2.5 2.5 0 006.5 15H9" }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if forgets() {
-                div { class: "ew-song",
-                    span { class: "ew-says",
-                        if on_account { "It's taken off your account, and has to sign in again to come back." } else { "It will need a new code to come back." }
-                    }
-                    button { class: "ew-do", onclick: move |_| forgets.set(false), "Keep" }
-                    button { class: "ew-do", "data-forget": "", onclick: move |_| on.call(Do::Forget { key: key.clone() }), "Remove" }
-                }
-            } else {
-                button { class: "ew-quiet", onclick: move |_| forgets.set(true), "Remove this computer" }
-            }
-        }
-    }
-}
-
 /// The tempo in `typed`: none when nothing is, or nothing a song can have.
 #[must_use]
 pub fn tempo(typed: &str) -> Option<f64> {
     let bpm: f64 = typed.trim().replace(',', ".").parse().ok()?;
     (20.0..=400.0).contains(&bpm).then_some(bpm)
-}
-
-/// A new song on that computer: its name and its tempo, and it's opened.
-#[component]
-fn NewSong(waits: bool, on: EventHandler<Do>) -> Element {
-    let mut asks = use_signal(|| false);
-    let mut name = use_signal(String::new);
-    let mut bpm = use_signal(|| "120".to_owned());
-    if !asks() {
-        return rsx! {
-            div { class: "ew-song", class: if waits { "waits" },
-                button { class: "ew-go", "data-new-song": "", disabled: waits, onclick: move |_| asks.set(true),
-                    span { class: "ew-plus", "+" }
-                    span { class: "ew-name", "New song" }
-                }
-            }
-        };
-    }
-    let is_tempo = tempo(&bpm.read()).is_some();
-    let mut make = move || {
-        if let Some(bpm) = tempo(&bpm.peek()) {
-            on.call(Do::New {
-                name: name.peek().trim().to_owned(),
-                bpm: Some(bpm),
-            });
-            // What was typed is there again if it's refused.
-            asks.set(false);
-        }
-    };
-    let mut pressed = move |event: Event<KeyboardData>| {
-        // A field's keys are its own, never the window's shortcuts.
-        event.stop_propagation();
-        match event.key().to_string().as_str() {
-            "Enter" if !waits => make(),
-            "Escape" => asks.set(false),
-            _ => {}
-        }
-    };
-    rsx! {
-        div { class: "ew-new", "data-new-song-asks": "",
-            label { class: "ew-field",
-                span { "Name" }
-                input { "data-new-name": "", value: "{name}", placeholder: "Untitled", autocomplete: "off", enterkeyhint: "go", maxlength: 80,
-                    oninput: move |event| name.set(event.value()),
-                    onkeydown: move |event| pressed(event),
-                }
-            }
-            label { class: "ew-field ew-tempo",
-                span { "Tempo" }
-                input { "data-new-tempo": "", value: "{bpm}", inputmode: "decimal", autocomplete: "off", enterkeyhint: "go", aria_invalid: !is_tempo,
-                    oninput: move |event| bpm.set(event.value()),
-                    onkeydown: move |event| pressed(event),
-                }
-            }
-            div { class: "ew-buttons",
-                button { class: "ew-do main", "data-new-make": "", disabled: waits || !is_tempo, onclick: move |_| make(), "Make it" }
-                button { class: "ew-do", onclick: move |_| asks.set(false), "Cancel" }
-            }
-            if !is_tempo { p { class: "ew-says", role: "status", "A tempo is from 20 to 400 beats a minute." } }
-        }
-    }
 }
 
 /// The song's own line, on its pages: where it's played, how far behind it's

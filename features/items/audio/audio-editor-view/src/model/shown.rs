@@ -208,9 +208,27 @@ fn in_parts(project: &ProjectState, folder: TrackId) -> bool {
     classes::kit::is_percussion_folder(name_of(project, folder)) && classes::kit::performances(&mics, &spans).len() > 1
 }
 
+/// `track` with the tracks beside it in its folder that have audio picked
+/// too, as a press on the shut folder's sound picks it: one part on several
+/// tracks. Not those an edit group has, nor a folder's that's [in parts](in_parts).
+fn picked_beside(project: &ProjectState, selected: &[ItemId], track: TrackId) -> Vec<TrackId> {
+    let folder = project.tracks.get(track).and_then(|track| track.parent);
+    let Some(folder) = folder.filter(|folder| !in_parts(project, *folder)) else {
+        return vec![track];
+    };
+    let picked = selected.iter().filter_map(|id| project.items.get(*id));
+    let picked: std::collections::BTreeSet<TrackId> = picked.filter(|item| item.kind == audio_item::KIND).map(|item| item.track).collect();
+    let beside = project.tracks.all().iter().filter(|each| each.parent == Some(folder));
+    beside
+        .map(|each| each.id)
+        .filter(|each| picked.contains(each) && project.editing.group_of(*each).is_none())
+        .collect()
+}
+
 /// What `selected` opens: the selected audio item's edit group, else the
-/// kit it's in, else its own track; or the folder that was opened, the
-/// first part of one [in parts](in_parts) until an item of another is picked.
+/// kit it's in, else its own track [and those picked beside it](picked_beside);
+/// or the folder that was opened, the first part of one [in parts](in_parts)
+/// until an item of another is picked.
 #[must_use]
 pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> Option<Shown> {
     let track = selected
@@ -242,10 +260,15 @@ pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> O
             .filter(|track| group.has(*track))
             .collect();
     }
-    if tracks.is_empty() {
-        tracks.extend(track);
+    if let Some(track) = track.filter(|_| tracks.is_empty()) {
+        tracks = picked_beside(project, selected, track);
     }
     let first = *tracks.first()?;
+    let around = project
+        .tracks
+        .get(first)
+        .and_then(|track| track.parent)
+        .filter(|_| tracks.len() > 1);
     let preset = match (group, folder) {
         (Some(group), _) => group.preset.clone(),
         (None, Some(folder)) => classes::kit::preset_of(&project.tracks, folder),
@@ -254,7 +277,7 @@ pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> O
     let name = match (group.filter(|group| opened.is_none() && !group.name.is_empty()), folder) {
         (Some(group), _) => group.name.clone(),
         (None, Some(folder)) => name_of(project, folder).to_owned(),
-        (None, None) => name_of(project, first).to_owned(),
+        (None, None) => name_of(project, around.unwrap_or(first)).to_owned(),
     };
     // One track of its own is no drum: its name alone doesn't make it one.
     let kit = group.is_some() || folder.is_some();

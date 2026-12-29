@@ -16,7 +16,25 @@ size (1040 660)
 sizes (
     {place tablet, document tablet.frame, size (1180 820)}
     {place strip, document strip.frame, size (94 96)}
+    {place phone, document phone.frame, size (402 240)}
 )
+
+// The controls under its picture on a phone, in pages: four in a row.
+phone {
+    light "#46e07c"
+    pages (
+        {name "Main", cells (
+            {at "unison/voices", name "Voices"}
+            {at "unison/detune", name "Detune"}
+            {at "unison/spread", name "Spread"}
+            {at "unison/delay", name "Delay"}
+            {at "unison/dry", name "Dry"}
+            {at "unison/wet", name "Voices level"}
+            {at "unison/output", name "Output"}
+            {at "unison/algo", name "Made for", says ("One voice" "Any sound" "Grain")}
+        )}
+    )
+}
 
 controls {
     "unison/on" {
