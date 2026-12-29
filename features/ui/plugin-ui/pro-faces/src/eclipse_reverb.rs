@@ -295,16 +295,24 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
 
 /// The line `name` of either page.
 fn tabs(b: &mut Builder<'_>, g: Room, root: NodeId) {
+    const FIRST: f64 = 14.0;
+    const BETWEEN: f64 = 5.0;
     let (size, h) = (g.on.pick(12.5, 14.0), g.on.pick(28.0, 34.0));
-    let mut x = 14.0;
+    let wide = |name: &str| 18.0 + eclipse::width(name, size);
+    // What rings longer than is shown is drawn along the top: behind them.
+    let all = wide("Decay") + BETWEEN + wide("EQ");
+    let mut ground = eclipse::round(draw::frame("ground", FIRST, g.head + 12.0, all, h), h / 2.0);
+    ground.fills = vec![draw::solid(&at("#17161a", 0.88))];
+    b.add(root, ground);
+    let mut x = FIRST;
     for (i, name) in ["Decay", "EQ"].into_iter().enumerate() {
-        let w = 18.0 + eclipse::width(name, size);
+        let w = wide(name);
         for open in [false, true] {
             let here = Condition::any_of(PAGE, &[i as f64]);
             let tab = LOOK.tab(b, root, name, (x, g.head + 12.0, w, h), (size, open), sets(PAGE, i as f64));
             only_while(b, tab, if open { here } else { here.negated() });
         }
-        x += w + 5.0;
+        x += w + BETWEEN;
     }
 }
 
