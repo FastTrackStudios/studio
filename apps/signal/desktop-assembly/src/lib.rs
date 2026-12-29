@@ -31,6 +31,7 @@ mod card;
 #[cfg(unix)]
 pub mod device;
 mod host;
+mod keyboards;
 mod own_song;
 mod pedal;
 mod relay;
@@ -74,14 +75,28 @@ pub fn sound_card_rig_and_song(home: &Path, feed: impl Fn(Filler) + Send + Sync 
     let card = Arc::new(SharedCard::feeding(feed));
     let hold = {
         let (card, home) = (card.clone(), home.to_owned());
-        Arc::new(move || card.hold(&interface_in(&home)))
+        Arc::new(move || {
+            card.feet_on(feet_in(&home));
+            card.hold(&interface_in(&home))
+        })
     };
     (rigs_on(card, home), hold)
 }
 
 fn rigs_on(card: Arc<SharedCard>, home: &Path) -> MakeRig {
     let home = home.to_owned();
-    Arc::new(move |profile: &signal_performance::Profile| card.rig(profile, &interface_in(&home)))
+    Arc::new(move |profile: &signal_performance::Profile| {
+        card.feet_on(feet_in(&home));
+        card.rig(profile, &interface_in(&home))
+    })
+}
+
+/// The ports foot controllers are on, by the cue sheet and the setup in
+/// Signal's home `home`.
+fn feet_in(home: &Path) -> Vec<String> {
+    let setup = signal_performance_store::open_setup(&signal_performance_store::setup_path_in(home));
+    let foot = setup.controller.map(|controller| controller.port);
+    foot.into_iter().chain([host::read_sheet(home).pedal]).collect()
 }
 
 /// The interface the setup in Signal's home `home` chooses.

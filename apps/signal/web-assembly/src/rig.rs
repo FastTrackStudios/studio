@@ -12,9 +12,11 @@
 use std::sync::Arc;
 
 use audio::{Audio, AudioBuffer};
+use midi::{Midi, MidiEvent};
 use processor::Format;
 use signal::Patches;
 use signal_engine::patches::{Making, PatchesControl, PatchesProcessor};
+use signal_engine::rack;
 use signal_performance::{Profile, RigError};
 use time::{Block, SampleRate};
 
@@ -59,7 +61,7 @@ impl WebRig {
         let format = Format {
             max_frames,
             channels: 2,
-            events: 256,
+            events: 2 * rack::EVENTS as u32,
         };
         let buffers = processor::Rig::new(&processor, &format);
         Ok(WebRig {
@@ -88,10 +90,22 @@ impl WebRig {
     /// through the playing patch into `left` and `right`. Longer than
     /// `max_frames` is split. Real-time safe (no allocation).
     pub fn process(&mut self, input: &[f32], left: &mut [f32], right: &mut [f32]) {
+        self.play(input, &[], left, right);
+    }
+
+    /// The same, with the `keys` played in it, in time order: what a synth
+    /// in a layer plays, and what a pitch corrector follows. Real-time safe.
+    pub fn play(&mut self, input: &[f32], keys: &[MidiEvent], left: &mut [f32], right: &mut [f32]) {
         let frames = input.len().min(left.len()).min(right.len());
         let mut at = 0;
         while at < frames {
             let len = (frames - at).min(self.max_frames as usize);
+            if let Some(into) = self.buffers.input::<Midi>(1) {
+                into.clear();
+                for key in rack::within(keys, at, at + len, frames) {
+                    into.push(key);
+                }
+            }
             self.run(&input[at..at + len], &mut left[at..at + len], &mut right[at..at + len]);
             at += len;
         }

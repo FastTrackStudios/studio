@@ -9,6 +9,9 @@
 //!   on from where it is.
 //! - **A rig let go of** runs on silence until it's quiet, or for
 //!   [`signal::TAIL_SECONDS`]; then it isn't run at all, and costs nothing.
+//! - **The keys** go to the rig that sounds. One let go of hears its own keys
+//!   and pedals come up and starts nothing more, so a chord held over a
+//!   switch goes on in the rig it was struck in.
 //! - **A seat** is taken and given up from the control side ([`Rack::join`],
 //!   dropping the [`Seat`]), through rings: the audio thread allocates,
 //!   frees and locks nothing.
@@ -18,14 +21,24 @@ use std::sync::{
     atomic::{AtomicBool, Ordering::Relaxed},
 };
 
+use held_notes::Held;
+use midi::MidiEvent;
+use processor::{Event as _, Events};
+
 use crate::ringing::{Lengths, Ringing, equal_power};
 
 /// How many rigs the rack holds.
 pub const SEATS: usize = 16;
 
-/// A rig as the rack runs it: the instrument (mono) in, left and right out,
-/// all of one length. Real-time safe.
-pub type Play = Box<dyn FnMut(&[f32], &mut [f32], &mut [f32]) + Send>;
+/// How many of a block's MIDI messages a rig hears.
+pub const EVENTS: usize = 256;
+
+/// The pedals a foot may hold over a switch: sustain and sostenuto.
+const PEDALS: [u8; 2] = [64, 66];
+
+/// A rig as the rack runs it: the instrument (mono) and the keys in, left
+/// and right out, all of one length. Real-time safe.
+pub type Play = Box<dyn FnMut(&[f32], &[MidiEvent], &mut [f32], &mut [f32]) + Send>;
 
 /// Why a rig has no seat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +60,63 @@ struct Slot {
     ring: Ringing,
     /// It is run: sounding, fading, or ringing on.
     running: bool,
+    /// It sounded in the block before.
+    was_on: bool,
+    /// What it was told is down.
+    held: Held,
+}
+
+impl Slot {
+    /// `keys` as this rig hears them, into `told`. Before them, as it's let
+    /// sound: keys it still held when it was last stopped come up, and the
+    /// pedals under a foot go down. Real-time safe.
+    fn hear(&mut self, on: bool, keys: &[MidiEvent], keyboard: &Held, told: &mut Events<MidiEvent>) {
+        told.clear();
+        if !self.running {
+            self.held.end(0, told);
+        }
+        if on && !self.was_on {
+            for pedal in pedals_down(keyboard) {
+                told.push(pedal);
+            }
+        }
+        for key in keys.iter().filter(|key| on || lets_go(key)) {
+            told.push(*key);
+        }
+        for event in told.iter() {
+            self.held.heard(event);
+        }
+        self.was_on = on;
+    }
+}
+
+/// Whether `event` ends something: a key or a pedal coming up.
+const fn lets_go(event: &MidiEvent) -> bool {
+    match event.bytes {
+        [status, first, second] => match status & 0xf0 {
+            0x80 => true,
+            0x90 => second == 0,
+            0xb0 => matches!(first, 120 | 121 | 123) || (matches!(first, 64 | 66) && second < 64),
+            _ => false,
+        },
+    }
+}
+
+/// The pedals `keyboard` has down, pressed at frame 0.
+fn pedals_down(keyboard: &Held) -> impl Iterator<Item = MidiEvent> {
+    let leaned = keyboard.leaned;
+    held_notes::LEANED_ON
+        .into_iter()
+        .zip(leaned)
+        .filter(|(controller, _)| PEDALS.contains(controller))
+        .flat_map(|(controller, channels)| {
+            (0u8..16)
+                .filter(move |channel| channels & (1 << channel) != 0)
+                .map(move |channel| MidiEvent {
+                    offset: 0,
+                    bytes: [0xb0 | channel, controller, 127],
+                })
+        })
 }
 
 /// The rack, from the control side.
@@ -109,6 +179,8 @@ impl Rack {
             left: seat.left.clone(),
             ring: Ringing::new(false, &self.lengths),
             running: false,
+            was_on: false,
+            held: Held::default(),
         };
         ends.joins.push(Box::new(slot)).map_err(|_| Full)?;
         ends.taken += 1;
@@ -137,6 +209,10 @@ pub struct RackPlayer {
     joins: rtrb::Consumer<Box<Slot>>,
     returns: rtrb::Producer<Box<Slot>>,
     lengths: Lengths,
+    /// What the player has down.
+    keyboard: Held,
+    keys: Events<MidiEvent>,
+    told: Events<MidiEvent>,
     input: Vec<f32>,
     left: Vec<f32>,
     right: Vec<f32>,
@@ -156,6 +232,10 @@ pub fn rack(rate: u32, max_frames: u32) -> (Rack, RackPlayer) {
         joins: joined,
         returns: returned,
         lengths,
+        keyboard: Held::default(),
+        keys: Events::with_capacity(EVENTS),
+        // Room for what's held to come up first.
+        told: Events::with_capacity(2 * EVENTS),
         input: work(),
         left: work(),
         right: work(),
@@ -170,9 +250,9 @@ pub fn rack(rate: u32, max_frames: u32) -> (Rack, RackPlayer) {
 }
 
 impl RackPlayer {
-    /// One block: `input` through every rig that sounds, summed into `left`
-    /// and `right`. Real-time safe.
-    pub fn process(&mut self, input: &[f32], left: &mut [f32], right: &mut [f32]) {
+    /// One block: `input` and `keys` (in time order) through every rig that
+    /// sounds, summed into `left` and `right`. Real-time safe.
+    pub fn process(&mut self, input: &[f32], keys: &[MidiEvent], left: &mut [f32], right: &mut [f32]) {
         let frames = input.len().min(left.len()).min(right.len());
         while self.slots.len() < SEATS
             && let Ok(slot) = self.joins.pop()
@@ -182,6 +262,10 @@ impl RackPlayer {
         let mut at = 0;
         while at < frames {
             let to = (at + self.input.len()).min(frames);
+            self.keys.clear();
+            for key in within(keys, at, to, frames) {
+                self.keys.push(key);
+            }
             self.run(&input[at..to], &mut left[at..to], &mut right[at..to]);
             at = to;
         }
@@ -211,10 +295,12 @@ impl RackPlayer {
         right.fill(0.0);
         for slot in &mut self.slots {
             let on = slot.on.load(Relaxed) && !slot.left.load(Relaxed);
-            slot.running |= on;
-            if !slot.running {
+            if !on && !slot.running {
+                slot.was_on = false;
                 continue;
             }
+            slot.hear(on, self.keys.as_slice(), &self.keyboard, &mut self.told);
+            slot.running = true;
             let (work, out_left, out_right) = (&mut self.input[..frames], &mut self.left[..frames], &mut self.right[..frames]);
             let lengths = &self.lengths;
             let before = slot.ring;
@@ -224,7 +310,7 @@ impl RackPlayer {
                 let mut ring = before;
                 work.iter_mut().for_each(|sample| *sample *= equal_power(ring.next_in(on, lengths)));
             }
-            (slot.play)(work, out_left, out_right);
+            (slot.play)(work, self.told.as_slice(), out_left, out_right);
             let mut loudest = 0.0_f32;
             for (into, from) in [(&mut *left, &*out_left), (&mut *right, &*out_right)] {
                 let mut ring = before;
@@ -240,5 +326,17 @@ impl RackPlayer {
                 slot.ring = Ringing::new(false, lengths);
             }
         }
+        for key in self.keys.iter() {
+            self.keyboard.heard(key);
+        }
     }
+}
+
+/// `keys` of a block of `frames` that fall in its part from `at` to `to`,
+/// at their frames in it; the last part takes any past the end.
+pub fn within(keys: &[MidiEvent], at: usize, to: usize, frames: usize) -> impl Iterator<Item = MidiEvent> {
+    keys.iter()
+        .map(|key| (key, (key.offset as usize).min(frames.saturating_sub(1))))
+        .filter(move |(_, frame)| (at..to).contains(frame))
+        .map(move |(key, frame)| key.at((frame - at) as u32))
 }

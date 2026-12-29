@@ -124,6 +124,7 @@ pub fn builtin_parameters(block: &Block) -> Option<Vec<parameters::Parameter>> {
         "drum-trigger" => drum_trigger::parameters(),
         "nam" => nam::parameters(),
         "amp-sim" => amp_sim::parameters(),
+        "synth" => synth::parameters(),
         _ => return None,
     })
 }

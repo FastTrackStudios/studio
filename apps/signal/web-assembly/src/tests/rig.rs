@@ -163,3 +163,24 @@ fn the_state_says_how_late_the_patch_is() {
         assert_eq!(state["round_trip_frames"], late);
     }
 }
+
+/// A synth in a layer, played: heard while the key is down and let go after.
+#[test]
+fn a_synth_in_a_layer_plays_the_keys() {
+    for name in crate::effects::INSTRUMENTS {
+        let mut rig = WebRig::load(&one(Block::signal("x", *name)), Arc::new(Assets::default()), RATE, QUANTUM)
+            .unwrap_or_else(|why| panic!("{name}: {why}"));
+        let mut plays = |keys: &[midi::MidiEvent], frames: usize| {
+            let (mut left, mut right) = (vec![0.0; frames], vec![0.0; frames]);
+            rig.play(&vec![0.0; frames], keys, &mut left, &mut right);
+            peak(&left)
+        };
+        assert_eq!(plays(&[], 4_800), 0.0, "{name} sounds with no key down");
+        assert!(
+            plays(&[midi::MidiEvent::note_on(1_000, 0, 60, 100)], 9_600) > 1e-3,
+            "{name} put out nothing"
+        );
+        plays(&[midi::MidiEvent::note_off(0, 0, 60)], 5 * RATE as usize);
+        assert!(plays(&[], 4_800) < 1e-4, "{name} hangs");
+    }
+}

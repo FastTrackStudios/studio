@@ -1,7 +1,8 @@
 //! The rigs on this machine's sound card: a profile's patches made by the
 //! registry (`crate::effects`, signal-web's, its files read from disk),
 //! run a block at a time by `crate::rig::WebRig` on the device's real-time
-//! thread, the instrument on the setup's input. No engine, no session:
+//! thread, the instrument on the setup's input and the keys from the
+//! keyboards plugged in ([`crate::keyboards`]). No engine, no session:
 //! Signal alone plays nothing else.
 //!
 //! The card is opened once and every open rig has a seat in its rack
@@ -26,6 +27,7 @@ use sound_card::{Choice, SoundCard};
 use time::{Block, SampleRate};
 
 use crate::effects::Assets;
+use crate::keyboards::{Choice as PlayedFrom, Keyboards};
 use crate::rig::WebRig;
 
 /// A rig made: what plays, the device it plays on and its block.
@@ -47,6 +49,8 @@ pub struct SharedCard {
     open: Mutex<Weak<OpenCard>>,
     /// Given the ring a song is put in, each time the card opens.
     feed: Option<Box<dyn Fn(Filler) + Send + Sync>>,
+    /// Part of each port's name a foot controller is on: no keyboard.
+    feet: Mutex<Vec<String>>,
 }
 
 /// The card kept open, whether or not a rig is on it, until this is dropped.
@@ -85,7 +89,14 @@ impl SharedCard {
         SharedCard {
             open: Mutex::default(),
             feed: Some(Box::new(feed)),
+            feet: Mutex::default(),
         }
+    }
+
+    /// The ports whose names hold one of `ports` are foot controllers':
+    /// they aren't played from.
+    pub fn feet_on(&self, ports: Vec<String>) {
+        *self.feet.lock().unwrap_or_else(PoisonError::into_inner) = ports;
     }
 
     /// The card open for as long as it's held: the one the rigs are on,
@@ -145,15 +156,22 @@ impl SharedCard {
 
     /// The card open on `setup`'s interface.
     fn card(&self, setup: &RigSetup) -> Result<Arc<OpenCard>, RigError> {
+        let played = PlayedFrom {
+            keyboard: setup.keyboard.clone(),
+            feet: self.feet.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+        };
         // Held while it opens: two rigs made at once share one card.
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(card) = open.upgrade() {
             if same_interface(&card.setup, setup) && !card.is_closed() {
+                if let Some(keyboards) = &card.keyboards {
+                    keyboards.choose(played);
+                }
                 return Ok(card);
             }
             card.close();
         }
-        let (card, song) = OpenCard::open(setup)?;
+        let (card, song) = OpenCard::open(setup, played)?;
         let card = Arc::new(card);
         if let Some(feed) = &self.feed {
             feed(song);
@@ -240,11 +258,14 @@ struct OpenCard {
     lost: [Arc<AtomicBool>; 2],
     name: String,
     setup: RigSetup,
+    /// What the rigs are played from; none where MIDI doesn't open.
+    keyboards: Option<Keyboards>,
 }
 
 impl OpenCard {
-    /// Open on `setup`'s interface, and the end a song is put in at.
-    fn open(setup: &RigSetup) -> Result<(OpenCard, Filler), RigError> {
+    /// Open on `setup`'s interface, played from `keys`, and the end a song
+    /// is put in at.
+    fn open(setup: &RigSetup, keys: PlayedFrom) -> Result<(OpenCard, Filler), RigError> {
         let not_started = |why: String| RigError::NotStarted { why };
         let (rate, block) = rate_and_block(setup);
         let outputs = Outputs::of(setup);
@@ -263,6 +284,10 @@ impl OpenCard {
             inputs: 1,
         };
         let (rack, mut played) = rack(rate, block);
+        let (keyboards, mut keys) = Keyboards::open(keys)
+            .inspect_err(|why| tracing::warn!(%why, "signal: no keyboard can be heard: MIDI didn't open"))
+            .ok()
+            .unzip();
         let (song, mut beside) = beside(rate, (rate as f32 * SONG_AHEAD) as usize);
         card.open(
             config,
@@ -273,7 +298,8 @@ impl OpenCard {
                     return;
                 };
                 let (left, right) = (&mut left[..frames], &mut right[..frames]);
-                played.process(&input.channel(0)[..frames], left, right);
+                let keys = keys.as_mut().map_or(&[][..], |keys| keys.read(block));
+                played.process(&input.channel(0)[..frames], keys, left, right);
                 beside.add(left, right);
                 // The second pair plays the same; the channels between, nothing.
                 let Some(gap) = outputs.mirror_at else { return };
@@ -296,6 +322,7 @@ impl OpenCard {
             card: Mutex::new(card),
             closed: AtomicBool::new(false),
             setup: setup.clone(),
+            keyboards,
         };
         Ok((open, song))
     }
@@ -359,7 +386,7 @@ impl CardRig {
         let control = played.control().clone();
         let seat = card
             .rack
-            .join(Box::new(move |input, left, right| played.process(input, left, right)))
+            .join(Box::new(move |input, keys, left, right| played.play(input, keys, left, right)))
             .map_err(|why| RigError::NotStarted { why: why.to_string() })?;
         Ok(CardRig {
             control,
@@ -492,6 +519,7 @@ mod tests {
             lost: Default::default(),
             name: String::new(),
             setup: RigSetup::default(),
+            keyboards: None,
         };
         (Arc::new(card), player)
     }
@@ -526,7 +554,7 @@ mod tests {
             let (mut left, mut right) = ([0.0; 128], [0.0; 128]);
             (0..200).fold(0.0_f32, |peak, block| {
                 let input: [f32; 128] = std::array::from_fn(|at| ((block * 128 + at) as f32 * 0.03).sin() * 0.3);
-                player.process(&input, &mut left, &mut right);
+                player.process(&input, &[], &mut left, &mut right);
                 left.iter().fold(peak, |peak, sample| peak.max(sample.abs()))
             })
         };

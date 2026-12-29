@@ -1,0 +1,228 @@
+//! The keyboards the rigs are played from: MIDI ports opened as they're
+//! plugged in and heard on the sound card's own thread, each message at
+//! its frame, so a chord sounds as it was played. A keyboard pulled out
+//! lets go of its keys; one put back is heard again.
+
+use std::sync::{
+    Arc, Mutex, PoisonError,
+    atomic::{AtomicBool, Ordering::Relaxed},
+};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use midi::MidiEvent;
+use midi_device::{Direction, MidiDevice as _, MidiDeviceAction, MidiDeviceError, PortInfo};
+use midi_ports::{Clock, InputReader, MidiPorts};
+use processor::Events;
+use time::Block;
+
+/// How often the ports are looked through for a keyboard.
+const LOOK_EVERY: Duration = Duration::from_millis(500);
+
+/// Which MIDI inputs the rigs are played from.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Choice {
+    /// Part of the port's name, any case. Empty: every device plugged in
+    /// but the foot controllers.
+    pub keyboard: String,
+    /// Part of the name of each port a foot controller is on.
+    pub feet: Vec<String>,
+}
+
+impl Choice {
+    /// Whether `port` is played from. Another app's port and the system's
+    /// own echo are only when they're asked for by name.
+    fn takes(&self, port: &PortInfo) -> bool {
+        let name = port.name.to_lowercase();
+        let named = |wanted: &str| !wanted.trim().is_empty() && name.contains(&wanted.trim().to_lowercase());
+        let chosen = if self.keyboard.trim().is_empty() {
+            !self.feet.iter().any(|foot| named(foot)) && !port.virtual_port && !name.contains("midi through")
+        } else {
+            named(&self.keyboard)
+        };
+        port.direction == Direction::Input && !port.is_virtual_keyboard() && chosen
+    }
+}
+
+/// The keyboards, open until this is dropped.
+pub struct Keyboards {
+    choice: Arc<Mutex<Choice>>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+/// What's played on them, on the sound card's thread.
+pub struct Played {
+    reader: InputReader,
+    clock: Clock,
+    events: Events<MidiEvent>,
+}
+
+impl Keyboards {
+    /// This computer's, those `choice` takes.
+    ///
+    /// # Errors
+    ///
+    /// Its MIDI didn't open.
+    pub fn open(choice: Choice) -> Result<(Keyboards, Played), MidiDeviceError> {
+        Keyboards::on(MidiPorts::new("Signal keys", Clock::monotonic())?, choice)
+    }
+
+    fn on(ports: MidiPorts, choice: Choice) -> Result<(Keyboards, Played), MidiDeviceError> {
+        let driver = |why: String| MidiDeviceError::Driver { why };
+        let played = Played {
+            reader: ports.take_reader().ok_or_else(|| driver("the ports are read already".into()))?,
+            clock: ports.clock().clone(),
+            events: Events::with_capacity(signal_engine::rack::EVENTS),
+        };
+        let (choice, stop) = (Arc::new(Mutex::new(choice)), Arc::new(AtomicBool::new(false)));
+        look(&ports, &now(&choice));
+        let (chosen, stopped) = (choice.clone(), stop.clone());
+        let thread = std::thread::Builder::new()
+            .name("keyboards".into())
+            .spawn(move || {
+                while !stopped.load(Relaxed) {
+                    std::thread::park_timeout(LOOK_EVERY);
+                    look(&ports, &now(&chosen));
+                }
+            })
+            .map_err(|why| driver(why.to_string()))?;
+        let thread = Some(thread);
+        Ok((Keyboards { choice, stop, thread }, played))
+    }
+
+    /// Played from what `choice` takes from now on.
+    pub fn choose(&self, choice: Choice) {
+        *self.choice.lock().unwrap_or_else(PoisonError::into_inner) = choice;
+        if let Some(thread) = &self.thread {
+            thread.thread().unpark();
+        }
+    }
+}
+
+impl Drop for Keyboards {
+    fn drop(&mut self) {
+        self.stop.store(true, Relaxed);
+        if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Played {
+    /// What was played for `block`, in time order. Call it once a block.
+    /// Real-time safe.
+    pub fn read(&mut self, block: &Block) -> &[MidiEvent] {
+        let events = &mut self.events;
+        events.clear();
+        self.reader
+            .read_block(self.clock.now_us(), block.frames, block.rate.hz(), |_, event| {
+                // Notes, pedals and wheels; not a clock's ticks.
+                if (0x80..0xf0).contains(&event.bytes[0]) {
+                    events.push(event);
+                }
+            });
+        self.events.as_slice()
+    }
+}
+
+fn now(choice: &Mutex<Choice>) -> Choice {
+    choice.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// Open every port `choice` takes and close the others.
+fn look(ports: &MidiPorts, choice: &Choice) {
+    if let Err(why) = ports.rescan() {
+        tracing::debug!(%why, "signal: a MIDI port didn't open");
+    }
+    let listed = ports.listed();
+    for port in listed.ports.iter().filter(|port| port.direction == Direction::Input) {
+        let enabled = choice.takes(port);
+        if port.is_virtual_keyboard() || listed.input(&port.id).enabled == enabled {
+            continue;
+        }
+        let change = MidiDeviceAction::EnableInput {
+            port: port.id.clone(),
+            enabled,
+        };
+        match ports.execute(change) {
+            Ok(()) => tracing::info!(port = %port.name, enabled, "signal: a keyboard"),
+            Err(why) => tracing::warn!(port = %port.name, %why, "signal: a keyboard can't be heard"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use midi_ports::fake::Computer;
+    use time::SampleRate;
+
+    use super::*;
+
+    fn block() -> Block {
+        Block::new(0, 480, SampleRate::new(48_000).expect("a rate"))
+    }
+
+    fn choice(keyboard: &str) -> Choice {
+        Choice {
+            keyboard: keyboard.into(),
+            feet: vec![String::new(), "foot".into()],
+        }
+    }
+
+    #[test]
+    fn a_keyboard_plugged_in_is_played_and_the_pedal_is_not() {
+        let computer = Computer::new();
+        let mut keys = computer.source("Stage 88", "Stage 88 MIDI 1");
+        let mut foot = computer.source("Foot Controller", "Foot Controller MIDI 1");
+        let mut echo = computer.source("Midi Through", "Midi Through Port-0");
+        let clock = Clock::manual(0);
+        let ports = computer.stepped("Signal keys", clock.clone()).expect("ports");
+        look(&ports, &choice(""));
+        let mut played = Played {
+            reader: ports.take_reader().expect("once"),
+            clock: clock.clone(),
+            events: Events::with_capacity(16),
+        };
+        assert!(played.read(&block()).is_empty());
+        clock.set(5_000);
+        keys.send(&[0x90, 60, 100]);
+        keys.send(&[0xf8]);
+        foot.send(&[0x90, 1, 100]);
+        echo.send(&[0x90, 2, 100]);
+        clock.set(10_000);
+        let heard = played.read(&block());
+        assert_eq!(heard.iter().map(|event| event.bytes).collect::<Vec<_>>(), [[0x90, 60, 100]]);
+        assert_eq!(heard[0].offset, 240, "half way through the block, as it was played");
+
+        // Pulled out with the key down.
+        drop(keys);
+        look(&ports, &choice(""));
+        clock.set(20_000);
+        assert_eq!(played.read(&block())[0].bytes, [0x80, 60, 0]);
+    }
+
+    #[test]
+    fn one_asked_for_by_name_is_the_only_one() {
+        let computer = Computer::new();
+        let _keys = [
+            computer.source("Stage 88", "Stage 88 MIDI 1"),
+            computer.source("Little Keys", "Little Keys MIDI 1"),
+        ];
+        let ports = computer.stepped("Signal keys", Clock::manual(0)).expect("ports");
+        let on = |ports: &MidiPorts| {
+            let state = ports.listed();
+            let on = state
+                .ports
+                .iter()
+                .filter(|port| !port.is_virtual_keyboard() && state.input(&port.id).enabled);
+            on.map(|port| port.name.clone()).collect::<Vec<_>>()
+        };
+        look(&ports, &choice(""));
+        assert_eq!(on(&ports).len(), 2);
+        look(&ports, &choice("little"));
+        let left = on(&ports);
+        assert!(left.len() == 1 && left[0].contains("Little"), "{left:?}");
+    }
+}
