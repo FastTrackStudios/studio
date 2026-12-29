@@ -6,7 +6,7 @@
 
 use std::sync::{
     Arc, Mutex, PoisonError,
-    atomic::{AtomicBool, Ordering::Relaxed},
+    atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
 };
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -21,11 +21,19 @@ use time::Block;
 /// How often the ports are looked through for a keyboard.
 const LOOK_EVERY: Duration = Duration::from_millis(500);
 
+/// No input: nothing was played since the last look.
+const NONE: usize = usize::MAX;
+
+/// Words in the names of ports that aren't keys: a control surface's, and
+/// the one beside a keyboard's own that its pads and knobs steer a DAW on.
+/// Their buttons and faders send notes and bends too.
+const STEERING: [&str; 6] = ["x-touch", "mackie", "mcu", "hui", "daw", "control"];
+
 /// Which MIDI inputs the rigs are played from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Choice {
     /// Part of the port's name, any case. Empty: every device plugged in
-    /// but the foot controllers.
+    /// but the foot controllers and what steers a DAW.
     pub keyboard: String,
     /// Part of the name of each port a foot controller is on.
     pub feet: Vec<String>,
@@ -38,7 +46,9 @@ impl Choice {
         let name = port.name.to_lowercase();
         let named = |wanted: &str| !wanted.trim().is_empty() && name.contains(&wanted.trim().to_lowercase());
         let chosen = if self.keyboard.trim().is_empty() {
-            !self.feet.iter().any(|foot| named(foot)) && !port.virtual_port && !name.contains("midi through")
+            let mut words = name.split(|letter: char| !letter.is_alphanumeric() && letter != '-');
+            let steers = words.any(|word| STEERING.contains(&word));
+            !steers && !self.feet.iter().any(|foot| named(foot)) && !port.virtual_port && !name.contains("midi through")
         } else {
             named(&self.keyboard)
         };
@@ -59,6 +69,8 @@ pub struct Played {
     reader: InputReader,
     clock: Clock,
     events: Events<MidiEvent>,
+    /// The input the last key was struck on.
+    struck: Arc<AtomicUsize>,
 }
 
 impl Keyboards {
@@ -77,16 +89,21 @@ impl Keyboards {
             reader: ports.take_reader().ok_or_else(|| driver("the ports are read already".into()))?,
             clock: ports.clock().clone(),
             events: Events::with_capacity(signal_engine::rack::EVENTS),
+            struck: Arc::new(AtomicUsize::new(NONE)),
         };
         let (choice, stop) = (Arc::new(Mutex::new(choice)), Arc::new(AtomicBool::new(false)));
         let seen = Arc::new(Mutex::new(look(&ports, &now(&choice), &KeyboardsHeard::default())));
-        let (chosen, stopped, told) = (choice.clone(), stop.clone(), seen.clone());
+        let (chosen, stopped, told, struck) = (choice.clone(), stop.clone(), seen.clone(), played.struck.clone());
         let thread = std::thread::Builder::new()
             .name("keyboards".into())
             .spawn(move || {
                 while !stopped.load(Relaxed) {
                     std::thread::park_timeout(LOOK_EVERY);
-                    let before = now(&told);
+                    let mut before = now(&told);
+                    let slot = struck.swap(NONE, Relaxed);
+                    if let Some(port) = ports.listed().ports.iter().find(|port| ports.input_slot(&port.id) == Some(slot)) {
+                        before.playing = Some(port.name.clone());
+                    }
                     *told.lock().unwrap_or_else(PoisonError::into_inner) = look(&ports, &now(&chosen), &before);
                 }
             })
@@ -132,7 +149,10 @@ impl Played {
         let events = &mut self.events;
         events.clear();
         self.reader
-            .read_block(self.clock.now_us(), block.frames, block.rate.hz(), |_, event| {
+            .read_block(self.clock.now_us(), block.frames, block.rate.hz(), |slot, event| {
+                if event.bytes[0] & 0xf0 == 0x90 && event.bytes[2] > 0 {
+                    self.struck.store(slot, Relaxed);
+                }
                 // Notes, pedals and wheels; not a clock's ticks.
                 if (0x80..0xf0).contains(&event.bytes[0]) {
                     events.push(event);
@@ -169,16 +189,20 @@ fn look(ports: &MidiPorts, choice: &Choice, before: &KeyboardsHeard) -> Keyboard
     }
     let listed = ports.listed();
     let inputs = || listed.ports.iter().filter(|port| port.direction == Direction::Input);
-    let heard = inputs().filter(|port| choice.takes(port) && listed.input(&port.id).enabled);
+    let is_open = |port: &&PortInfo| listed.input(&port.id).enabled && ports.input_slot(&port.id).is_some();
+    let heard = inputs().filter(|port| choice.takes(port)).filter(is_open);
     let heard: Vec<String> = heard.map(|port| port.name.clone()).collect();
     // One no longer chosen is still there: it isn't gone.
     let is_gone = |name: &&String| !inputs().any(|port| port.name == **name);
     let mut gone: Vec<String> = before.gone.iter().chain(&before.heard).filter(is_gone).cloned().collect();
+    let mut playing = before.playing.clone();
     if choice.keyboard != before.wanted {
         gone.clear();
+        playing = None;
     }
     KeyboardsHeard {
         heard,
+        playing,
         gone,
         wanted: choice.keyboard.clone(),
     }
@@ -229,6 +253,40 @@ mod tests {
     }
 
     #[test]
+    fn what_steers_a_daw_is_not_played_unless_its_named() {
+        let port = |name: &str| PortInfo::input(name, name);
+        for name in [
+            "Launchkey Mini MK4 37 MIDI In",
+            "mioXM DIN 1",
+            "Komplete Kontrol S88",
+            "Midi Dawn 61",
+        ] {
+            assert!(choice("").takes(&port(name)), "{name}");
+        }
+        for name in [
+            "X-Touch X-TOUCH_INT",
+            "Launchkey Mini MK4 37 DAW In",
+            "mioXM Control",
+            "MCU Pro USB",
+            "Foot Controller MIDI 1",
+        ] {
+            assert!(!choice("").takes(&port(name)), "{name}");
+        }
+        assert!(choice("daw in").takes(&port("Launchkey Mini MK4 37 DAW In")));
+    }
+
+    /// An interface with many sockets beside the keyboard.
+    #[test]
+    fn a_keyboard_after_twenty_other_ports_is_heard_too() {
+        let computer = Computer::new();
+        let _sockets: Vec<_> = (1..=20).map(|n| computer.source("Sockets", &format!("Sockets DIN {n}"))).collect();
+        let _keys = computer.source("Stage 88", "Stage 88 MIDI 1");
+        let ports = computer.stepped("Signal keys", Clock::manual(0)).expect("ports");
+        let heard = look(&ports, &choice(""), &none()).heard;
+        assert_eq!(heard.len(), 21, "{heard:?}");
+    }
+
+    #[test]
     fn a_keyboard_plugged_in_is_played_and_the_pedal_is_not() {
         let computer = Computer::new();
         let mut keys = computer.source("Stage 88", "Stage 88 MIDI 1");
@@ -241,6 +299,7 @@ mod tests {
             reader: ports.take_reader().expect("once"),
             clock: clock.clone(),
             events: Events::with_capacity(16),
+            struck: Arc::new(AtomicUsize::new(NONE)),
         };
         assert!(played.read(&block()).is_empty());
         clock.set(5_000);
@@ -252,6 +311,10 @@ mod tests {
         let heard = played.read(&block());
         assert_eq!(heard.iter().map(|event| event.bytes).collect::<Vec<_>>(), [[0x90, 60, 100]]);
         assert_eq!(heard[0].offset, 240, "half way through the block, as it was played");
+        let slot = played.struck.load(Relaxed);
+        let listed = ports.listed();
+        let struck = listed.ports.iter().find(|port| ports.input_slot(&port.id) == Some(slot));
+        assert!(struck.expect("a port").name.contains("Stage 88"));
 
         // Pulled out with the key down.
         drop(keys);
@@ -288,7 +351,16 @@ mod tests {
             let reader = ports.take_reader().expect("once");
             let events = Events::with_capacity(16);
             let clock = clock.clone();
-            (ports, Played { reader, clock, events })
+            let struck = Arc::new(AtomicUsize::new(NONE));
+            (
+                ports,
+                Played {
+                    reader,
+                    clock,
+                    events,
+                    struck,
+                },
+            )
         });
         keys.send(&[0x90, 60, 100]);
         clock.set(10_000);

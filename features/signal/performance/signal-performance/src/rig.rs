@@ -159,6 +159,8 @@ pub struct DeviceHealth {
 pub struct KeyboardsHeard {
     /// The ports heard now, by name.
     pub heard: Vec<String>,
+    /// The one a key was last struck on, pulled out since or not.
+    pub playing: Option<String>,
     /// Those pulled out while they were heard, until they're back.
     pub gone: Vec<String>,
     /// Part of the name of the port asked for; empty: every keyboard.

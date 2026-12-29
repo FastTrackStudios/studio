@@ -118,17 +118,25 @@ pub fn audio_notes(running: bool, device: &str, health: &Health) -> (&'static st
 }
 
 /// What the bar says beside the MIDI light, for a rig that `plays` keys: the
-/// keyboard it's played from; in amber, that there's none, or which one was
-/// pulled out.
+/// keyboard it's played from (the one played last, of several); in amber,
+/// that there's none, or that it was pulled out.
 #[must_use]
 pub fn keys_line(plays: bool, keyboards: Option<&KeyboardsHeard>) -> Option<Note> {
     let keys = keyboards.filter(|_| plays)?;
+    if let Some(playing) = &keys.playing {
+        if keys.heard.contains(playing) {
+            return Some(note("KEYS", playing, false));
+        }
+        if keys.gone.contains(playing) {
+            return Some(note("KEYS", format!("{playing} pulled out"), true));
+        }
+    }
     Some(match (keys.heard.as_slice(), keys.gone.last()) {
         ([], Some(gone)) => note("KEYS", format!("{gone} pulled out"), true),
         ([], None) if !keys.wanted.is_empty() => note("KEYS", format!("{} not found", keys.wanted), true),
         ([], None) => note("KEYS", "No keyboard", true),
         ([one], _) => note("KEYS", one, false),
-        (many, _) => note("KEYS", format!("{} keyboards", many.len()), false),
+        (many, _) => note("KEYS", format!("{} MIDI inputs", many.len()), false),
     })
 }
 
@@ -423,6 +431,7 @@ mod tests {
             heard: named(heard),
             gone: named(gone),
             wanted: wanted.into(),
+            playing: None,
         }
     }
 
@@ -430,7 +439,17 @@ mod tests {
     fn a_rig_with_an_instrument_says_its_keyboard_or_that_theres_none() {
         let said = |keys: KeyboardsHeard| keys_line(true, Some(&keys)).map(|line| (line.words, line.warn));
         assert_eq!(said(keys(&["Stage 88"], &[], "")), Some(("Stage 88".into(), false)));
-        assert_eq!(said(keys(&["Stage 88", "Little"], &[], "")), Some(("2 keyboards".into(), false)));
+        assert_eq!(said(keys(&["Stage 88", "Little"], &[], "")), Some(("2 MIDI inputs".into(), false)));
+        let playing = |heard: &[&str], gone: &[&str]| KeyboardsHeard {
+            playing: Some("Little".into()),
+            ..keys(heard, gone, "")
+        };
+        assert_eq!(
+            said(playing(&["Stage 88", "Little"], &[])),
+            Some(("Little".into(), false)),
+            "the one played"
+        );
+        assert_eq!(said(playing(&["Stage 88"], &["Little"])), Some(("Little pulled out".into(), true)));
         assert_eq!(said(keys(&[], &[], "")), Some(("No keyboard".into(), true)));
         assert_eq!(said(keys(&[], &["Stage 88"], "")), Some(("Stage 88 pulled out".into(), true)));
         assert_eq!(said(keys(&[], &[], "stage")), Some(("stage not found".into(), true)));
