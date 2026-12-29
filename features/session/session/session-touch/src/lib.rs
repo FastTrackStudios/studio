@@ -171,6 +171,8 @@ fn Head() -> Element {
             button { class: "title", "data-touch": "songs", aria_expanded: "{choosing}", onclick: move |_| choosing.toggle(),
                 if let Some(far) = &*far { far::Mark { far: far.clone() } } else if of > 1 { span { class: "of num", "{n + 1}/{of}" } }
                 span { class: "name", "{title}" }
+                // What's behind it: the set's songs, and the line.
+                if of > 1 || far.is_some() { Icon { name: I::Down, size: 18 } }
             }
             if let Some(key) = key { span { class: "st-fact key", "data-touch-key": "", "{key}" } }
             span { class: "st-fact num", "data-touch-tempo": "", "{tempo}" }

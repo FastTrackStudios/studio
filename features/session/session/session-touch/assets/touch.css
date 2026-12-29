@@ -11,8 +11,9 @@
 /* The song, over every page: which of the set, its key, tempo and meter. */
 .st-head { flex: none; display: flex; align-items: center; gap: 10px; height: 60px; padding: 8px 16px 4px; }
 .st-head .title { flex: 1 1 0; min-width: 0; height: 48px; display: flex; align-items: center; gap: 8px; font-size: 21px; font-weight: 700; text-align: left; }
-.st-head .name { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-head .name { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-head .of { font-size: 13px; font-weight: 600; color: var(--ink-3); flex: none; }
+.st-head .title > svg { flex: none; color: var(--ink-3); }
 /* The line to the computer that plays the song, and its loss. */
 .st-head .far { flex: none; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-3); }
 .st-head .far i { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
