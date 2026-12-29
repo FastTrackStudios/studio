@@ -9,7 +9,7 @@ use std::{
 };
 
 use parameters::{Parameter, Unit};
-use signal::Chain;
+use signal::{Chain, ChainAction, Notes};
 use signal_performance::{
     DeviceHealth, FootController, LiveRig, PresetError, Profile, ProfileDocument, RigError, RigFiles,
     presets::{BlockPreset, ModulePreset},
@@ -130,6 +130,20 @@ impl LiveRig for FakeRig {
 
     fn bypassed(&self, patch: &str, block: &str) -> Option<bool> {
         lock(&self.told).bypassed.get(&(patch.to_owned(), block.to_owned())).copied()
+    }
+
+    fn set_notes(&self, patch: &str, layer: &str, notes: &Notes) -> Result<(), RigError> {
+        let mut told = lock(&self.told);
+        let have = told.patches.iter_mut().find(|(id, _)| id == patch);
+        let (_, chain) = have.ok_or_else(|| RigError::NoPatch { id: patch.to_owned() })?;
+        let action = ChainAction::SetLayerNotes {
+            layer: layer.to_owned(),
+            notes: notes.clone(),
+        };
+        *chain = chain.apply(&action).map_err(|why| RigError::Refused {
+            why: format!("{patch}: {why}"),
+        })?;
+        Ok(())
     }
 
     fn take_peak(&self) -> f32 {

@@ -389,6 +389,9 @@ impl LiveRig for CardRig {
     fn bypassed(&self, patch: &str, block: &str) -> Option<bool> {
         self.control.bypassed(patch, block)
     }
+    fn set_notes(&self, patch: &str, layer: &str, notes: &signal::Notes) -> Result<(), RigError> {
+        self.control.set_notes(patch, layer, notes).map_err(RigError::from)
+    }
     fn take_peak(&self) -> f32 {
         self.control.take_peak()
     }

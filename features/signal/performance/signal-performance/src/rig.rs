@@ -8,7 +8,7 @@
 
 use alloc::{string::String, vec::Vec};
 
-use signal::{Chain, Patches, PatchesError};
+use signal::{Chain, Notes, Patches, PatchesError};
 
 use crate::{Profile, presets::BlockPreset};
 
@@ -161,6 +161,13 @@ pub trait LiveRig: Send + Sync {
     fn bypass(&self, patch: &str, block: &str, bypass: bool) -> bool;
     /// Whether block `block` of patch `patch` is bypassed.
     fn bypassed(&self, patch: &str, block: &str) -> Option<bool>;
+    /// Which notes layer `layer` of patch `patch` plays, from now on: nothing
+    /// is built, cut or faded, and a key held goes on until it's released.
+    ///
+    /// # Errors
+    ///
+    /// No such patch or layer, notes no layer can play, or [`RigError::Busy`].
+    fn set_notes(&self, patch: &str, layer: &str, notes: &Notes) -> Result<(), RigError>;
     /// The output's peak since the last read, linear.
     fn take_peak(&self) -> f32;
     /// Mute the instrument into the chain (the tuner's), tails ringing on.
@@ -409,6 +416,9 @@ impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
     }
     fn bypassed(&self, patch: &str, block: &str) -> Option<bool> {
         (**self).bypassed(patch, block)
+    }
+    fn set_notes(&self, patch: &str, layer: &str, notes: &Notes) -> Result<(), RigError> {
+        (**self).set_notes(patch, layer, notes)
     }
     fn take_peak(&self) -> f32 {
         (**self).take_peak()

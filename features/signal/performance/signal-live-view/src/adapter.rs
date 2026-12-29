@@ -1948,6 +1948,9 @@ impl LiveRig for Unplugged {
     fn bypassed(&self, _: &str, _: &str) -> Option<bool> {
         None
     }
+    fn set_notes(&self, _: &str, _: &str, _: &signal::Notes) -> Result<(), signal_performance::RigError> {
+        Ok(())
+    }
     fn take_peak(&self) -> f32 {
         0.0
     }
