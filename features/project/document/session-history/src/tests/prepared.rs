@@ -103,7 +103,7 @@ fn a_song_written_while_it_was_read_ahead_opens_with_the_change() {
     session.open(&a).unwrap();
     let file = b.join("B.session");
     // Written after it was read, before it was ready.
-    let (inner, _) = SessionHistory::read(&b, &session.inner().kept.files.clone()).unwrap();
+    let (inner, _) = SessionHistory::read(&b, None, &session.inner().kept.files.clone()).unwrap();
     let state = inner.doc.state();
     // Another length: the stamp tells it from the text before by length alone.
     let text = std::fs::read_to_string(&file).unwrap().replace("B1", "B99");
