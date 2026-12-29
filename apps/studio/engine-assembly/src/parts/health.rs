@@ -369,7 +369,11 @@ impl Engine {
             let (missed_callbacks, deadline_incidents) = heard.times().deadline_counts();
             tracing::info!(missed_callbacks, deadline_incidents, "null device deadlines");
         }
-        if self.guard.is_some() {
+        if let Some(active) = &self.guard {
+            let fallbacks = active.shared.fallbacks.swap(0, std::sync::atomic::Ordering::Relaxed);
+            if fallbacks != 0 {
+                tracing::warn!(fallbacks, "Buffer Guard delivered no audio for 50 ms, switching to live playback");
+            }
             let guard = self.with_guard(Default::default());
             tracing::info!(
                 ahead_ms = guard.ahead_ms,
