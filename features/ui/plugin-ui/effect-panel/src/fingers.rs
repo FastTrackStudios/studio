@@ -14,6 +14,8 @@ use crate::surface::PanelSurface;
 const REACH: f64 = 18.0;
 /// A finger that went less far than this tapped.
 const TAP_PX: f64 = 10.0;
+/// One on a handle moves it from here on, so that a press leaves it alone.
+const SLOP: f64 = 5.0;
 /// The least two fingers are apart, for what they spread not to jump.
 const APART: f64 = 24.0;
 
@@ -26,6 +28,10 @@ pub struct Fingers {
     /// Each finger down, by its own number, the first first.
     down: Vec<(i32, Point)>,
     on: On,
+    /// A tap means something to the page around the picture: it adds nothing.
+    presses: bool,
+    /// The last touch was one finger that didn't move.
+    pressed: bool,
 }
 
 /// What they are doing.
@@ -33,8 +39,9 @@ pub struct Fingers {
 enum On {
     #[default]
     Nothing,
-    /// The first plays the picture, `off` from where it touches.
-    Playing { off: Point },
+    /// The first plays the picture, `off` from where it touches; it came
+    /// down at `still` and hasn't moved from there.
+    Playing { off: Point, still: Option<Point> },
     /// The first came down on ground that adds something.
     Ground { at: Point },
     /// Two spread the control `address`, which was at `from` when they were
@@ -45,6 +52,21 @@ enum On {
 }
 
 impl Fingers {
+    /// On a picture where a tap is the page's ([`Fingers::was_a_press`]).
+    #[must_use]
+    pub fn for_presses() -> Fingers {
+        Fingers {
+            presses: true,
+            ..Fingers::default()
+        }
+    }
+
+    /// Whether the touch that just ended was a press, without a slide.
+    #[must_use]
+    pub fn was_a_press(&self) -> bool {
+        self.pressed && self.down.is_empty()
+    }
+
     /// Finger `id` came down at `at`. Two of them spread `spread`, a control's
     /// address and where it is.
     pub fn down(
@@ -56,6 +78,7 @@ impl Fingers {
     ) -> Heard {
         self.down.retain(|(other, _)| *other != id);
         self.down.push((id, at));
+        self.pressed = false;
         match (self.down.len(), &self.on) {
             (1, _) => self.first(hand, panel, at, t),
             (2, On::Playing { .. } | On::Ground { .. }) => {
@@ -94,6 +117,7 @@ impl Fingers {
         let grip = near.or(anywhere).unwrap_or(at);
         self.on = On::Playing {
             off: (grip.0 - at.0, grip.1 - at.1),
+            still: Some(at),
         };
         hand.by_finger();
         let press = Press {
@@ -111,15 +135,25 @@ impl Fingers {
         };
         finger.1 = at;
         let first = self.down[0].0 == id;
-        match &self.on {
-            On::Playing { .. } if first => hand.moved(panel, self.first_at(), Modifiers::default(), t),
+        let wide = self.apart();
+        match &mut self.on {
+            On::Playing { still: Some(from), .. } if first && far(*from, at) <= SLOP => Heard::default(),
+            On::Playing { off, still } if first => {
+                // From here on, less what it took to be a slide.
+                if let Some(from) = still.take() {
+                    let part = SLOP / far(from, at);
+                    off.0 -= (at.0 - from.0) * part;
+                    off.1 -= (at.1 - from.1) * part;
+                }
+                hand.moved(panel, self.first_at(), Modifiers::default(), t)
+            }
             On::Ground { at: from } if first && far(*from, at) > TAP_PX => {
                 self.on = On::Over;
                 Heard::default()
             }
             // Wider apart is wider, which is a lower Q.
             On::Spreading { address, from, apart } => Heard {
-                changes: panel.set(address, from * apart / self.apart()),
+                changes: panel.set(address, *from * *apart / wide),
                 ..Heard::default()
             },
             _ => Heard::default(),
@@ -132,9 +166,10 @@ impl Fingers {
         let at = self.first_at();
         self.down.retain(|(finger, _)| *finger != id);
         let done = std::mem::replace(&mut self.on, On::Over);
+        self.pressed = first && matches!(done, On::Playing { still: Some(_), .. } | On::Ground { .. });
         let heard = match done {
             On::Playing { .. } if first => hand.release(panel, at, Button::Left, t),
-            On::Ground { at: (x, y) } if first => {
+            On::Ground { at: (x, y) } if first && !self.presses => {
                 let button = Button::Left;
                 let mut changes = panel.pointer(Pointer::DoubleClick { x, y, button }, t);
                 changes.extend(panel.pointer(Pointer::Up { x, y, button }, t));
@@ -191,7 +226,7 @@ impl Fingers {
     fn first_at(&self) -> Point {
         let at = self.down.first().map_or((0.0, 0.0), |(_, at)| *at);
         match self.on {
-            On::Playing { off } => (at.0 + off.0, at.1 + off.1),
+            On::Playing { off, .. } => (at.0 + off.0, at.1 + off.1),
             _ => at,
         }
     }

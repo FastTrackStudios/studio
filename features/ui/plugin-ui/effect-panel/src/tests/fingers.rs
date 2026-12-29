@@ -90,6 +90,35 @@ fn a_finger_anywhere_on_the_compressors_picture_moves_its_threshold() {
     assert!((-16.0..-5.0).contains(&comp.held["threshold"]), "{}", comp.held["threshold"]);
 }
 
+#[test]
+fn a_press_leaves_the_handle_alone_and_is_the_pages() {
+    let mut comp = Played::new("comp", Place::Phone, &[("threshold", -20.0)]);
+    comp.fingers = Fingers::for_presses();
+    comp.down(1, (200.0, 120.0));
+    let moved = comp.moved(1, (203.0, 122.0)) + comp.up(1);
+    assert_eq!((moved, comp.held["threshold"]), (0, -20.0), "a thumb is never quite still");
+    assert!(comp.fingers.was_a_press());
+    comp.down(1, (200.0, 120.0));
+    assert!(comp.moved(1, (200.0, 160.0)) > 0);
+    comp.up(1);
+    assert!(!comp.fingers.was_a_press(), "it was a slide");
+}
+
+#[test]
+fn where_a_press_is_the_pages_it_adds_no_band() {
+    let mut eq = Played::new("eq", Place::Tablet, &[]);
+    eq.fingers = Fingers::for_presses();
+    let at = empty(&eq);
+    assert_eq!(eq.down(1, at) + eq.up(1), 0);
+    assert!(eq.fingers.was_a_press());
+    // Two fingers are none.
+    eq.down(1, at);
+    eq.down(2, (at.0 + 40.0, at.1));
+    eq.up(2);
+    eq.up(1);
+    assert!(!eq.fingers.was_a_press());
+}
+
 /// Where the EQ's picture has nothing but its ground.
 fn empty(eq: &Played) -> (f64, f64) {
     let (w, h) = eq.panel.size();

@@ -75,7 +75,7 @@ pub(super) fn Deck(
     });
     let turns: Vec<Option<effect_face::phone::Set>> = pages.iter().map(|(_, page)| page.sets.clone()).collect();
     rsx! {
-        div { class: "pf-tabs", role: "tablist",
+        div { class: "pf-tabs", role: "tablist", "data-phone-tabs": "",
             for ((place, name), sets) in names.into_iter().zip(turns) {
                 button { key: "{place}", role: "tab", "data-phone-page": "{name}", aria_selected: "{place == at}", class: if place == at { "on" },
                     onclick: {

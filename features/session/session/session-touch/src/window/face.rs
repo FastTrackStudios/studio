@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use effect_panel::window::use_faces_provider;
 use face_library::{Library, Origin};
+use headless_window::find_matching;
 
 use super::*;
 
@@ -59,7 +60,7 @@ impl Opened {
         if size.0 > size.1 {
             opened.window.wheel((640.0, 250.0), 6.0, 200.0);
         }
-        opened.tap(&format!("[data-touch-effect='{name}']"));
+        opened.tap(&is("touch-effect", name));
         NOW.with_borrow_mut(|now| now.1.clear());
         opened
     }
@@ -95,9 +96,48 @@ impl Opened {
         self.window.settle(t + 40.0);
     }
 
+    /// Where `selector` is on the page, in sight or not.
+    fn laid_out(&self, selector: &str) -> Option<(f32, f32, f32, f32)> {
+        let tree = self.window.tree();
+        find_matching(&tree, selector, None).map(|at| tree.elements[at].rect)
+    }
+
+    /// To the page called `name`, the tabs slid along to it as a thumb does;
+    /// whether there is one.
+    fn turn_to(&mut self, name: &str) -> bool {
+        let tab = is("phone-page", name);
+        for _ in 0..12 {
+            let Some((x, y, w, h)) = self.laid_out(&tab) else { return false };
+            let (deck, _, wide, _) = self.window.find("[data-phone-tabs]").expect("the pages' names");
+            if x >= deck && x + w <= deck + wide {
+                self.tap(&tab);
+                return true;
+            }
+            let by = if x < deck { 1.0 } else { -1.0 };
+            let at = self.later();
+            let from = (deck + wide / 2.0, y + h / 2.0);
+            self.window.down(from, at);
+            for n in 1..=8_u8 {
+                let to = (from.0 + by * 15.0 * f32::from(n), from.1);
+                self.window.move_to(to, true, at + 16.0 * f64::from(n));
+            }
+            self.window.up((from.0 + by * 120.0, from.1), at + 400.0);
+            for n in 0..20 {
+                self.window.settle(at + 400.0 + 4.0 * f64::from(n));
+            }
+        }
+        panic!("the tab {name} can't be slid to");
+    }
+
     fn is_there(&self, selector: &str) -> bool {
         self.window.find(selector).is_some()
     }
+}
+
+/// What has `value` as its `data-<attribute>`: a selector's own space is a
+/// step into what it found.
+fn is(attribute: &str, value: &str) -> String {
+    format!("[data-{attribute}={}]", value.replace(' ', "\u{a0}"))
 }
 
 /// The compressor's own value of `key`, now.
@@ -133,20 +173,22 @@ fn every_page_of_every_face_is_there_for_a_thumb() {
             let mut opened = Opened::of(Box::leak(Box::new([processor])), name, size);
             let mut drawn = 0;
             for page in &phone.pages {
-                let tab = format!("[data-phone-page='{}']", page.name);
-                // (Some are there only while the effect is set for them.)
-                if !opened.is_there(&tab) {
+                if !opened.turn_to(&page.name) {
+                    assert!(!page.when.is_empty(), "{effect}: there is no page {}", page.name);
                     continue;
                 }
-                opened.tap(&tab);
                 let file = page.name.to_lowercase().replace(' ', "-");
                 keep(&mut opened.window, &format!("face-{effect}-{file}-{}.png", size.0));
                 for cell in &page.cells {
                     let at = effect_face::phone::of_two(&cell.at, [1, 1]);
                     let there = ["knob", "key"]
                         .iter()
-                        .find_map(|kind| opened.window.find(&format!("[data-phone-{kind}='{at}']")));
-                    let Some((x, _, w, h)) = there else { continue };
+                        .find_map(|kind| opened.laid_out(&is(&format!("phone-{kind}"), &at)));
+                    let Some((x, _, w, h)) = there else {
+                        let hides = !cell.when.is_empty() || !page.when.is_empty();
+                        assert!(hides, "{effect}, {}: there is no {at}", page.name);
+                        continue;
+                    };
                     let inside = x >= 0.0 && x + w <= size.0 as f32 + 0.5;
                     assert!(inside && w >= 44.0 && h >= 44.0, "{effect}, {}: {at} {x} {w} {h}", page.name);
                     drawn += 1;
@@ -171,19 +213,19 @@ fn a_compressor_fills_the_phone_with_its_picture_and_eight_knobs() {
         for id in ["threshold", "ratio", "attack", "release", "knee", "makeup", "mix"] {
             let (x, top, w, h) = comp
                 .window
-                .find(&format!("[data-phone-knob='comp/{id}']"))
+                .find(&is("phone-knob", &format!("comp/{id}")))
                 .unwrap_or_else(|| panic!("{id}"));
             assert!(x >= 0.0 && f64::from(x + w) <= wide + 0.5 && w >= 80.0, "{id}: {x} {w}");
             assert!(top >= y + h && top + h <= foot, "{id}: without scrolling, {top} {h} over {foot}");
         }
-        assert!(comp.is_there("[data-phone-key='comp/style']"));
+        assert!(comp.is_there("[data-phone-key=comp/style]"));
     }
 }
 
 #[test]
 fn a_knob_turns_under_a_thumb_says_so_and_goes_back() {
     let mut comp = Opened::new(PHONE);
-    let knob = "[data-phone-knob='comp/threshold']";
+    let knob = "[data-phone-knob=comp/threshold]";
     let end = comp.hold(knob, (0.0, -60.0));
     assert!(comp.is_there("[data-phone-says]"), "its value, where the thumb isn't");
     keep(&mut comp.window, "face-comp-turning-402.png");
@@ -214,7 +256,7 @@ fn a_knob_turns_under_a_thumb_says_so_and_goes_back() {
 #[test]
 fn the_threshold_is_dragged_in_the_picture() {
     let mut comp = Opened::new(PHONE);
-    comp.tap("[data-phone-knob='comp/ratio']");
+    comp.tap("[data-phone-knob=comp/ratio]");
     let before = value("threshold");
     // Its line, wherever on it.
     let (x, y, w, h) = comp.window.find("[data-phone-picture]").expect("its picture");
@@ -242,27 +284,27 @@ fn the_threshold_is_dragged_in_the_picture() {
 #[test]
 fn a_choice_is_a_sheet_from_below_and_bands_have_their_own_page() {
     let mut comp = Opened::new(PHONE);
-    comp.tap("[data-phone-key='comp/style']");
+    comp.tap("[data-phone-key=comp/style]");
     let (_, y, w, h) = comp.window.find("[data-phone-sheet]").expect("the styles");
     assert!(y > 200.0 && w > 400.0 && h > 200.0, "{y} {w} {h}");
     keep(&mut comp.window, "face-comp-styles-402.png");
     comp.tap("[data-phone-away]");
     assert!(!comp.is_there("[data-phone-sheet]"));
     for page in ["Shape", "Time", "Side chain", "Key EQ", "Levels", "Engine"] {
-        comp.tap(&format!("[data-phone-page='{page}']"));
+        assert!(comp.turn_to(page), "{page}");
         keep(
             &mut comp.window,
             &format!("face-comp-{}-402.png", page.to_lowercase().replace(' ', "-")),
         );
     }
-    comp.tap("[data-phone-page='Shape']");
-    comp.tap("[data-phone-key='comp/bands']");
-    comp.tap("[data-phone-choice]:nth-child(4)");
+    assert!(comp.turn_to("Shape"));
+    comp.tap("[data-phone-key=comp/bands]");
+    comp.tap("[data-phone-choice=4]");
     assert_eq!(value("bands"), Some(3.0));
-    assert!(comp.is_there("[data-phone-band='4']") && !comp.is_there("[data-phone-band='5']"));
-    comp.tap("[data-phone-band='2']");
+    assert!(comp.is_there("[data-phone-band=4]") && !comp.is_there("[data-phone-band=5]"));
+    comp.tap("[data-phone-band=2]");
     keep(&mut comp.window, "face-comp-bands-402.png");
-    let end = comp.hold("[data-phone-knob='comp/mb_threshold_2']", (30.0, 0.0));
+    let end = comp.hold("[data-phone-knob=comp/mb_threshold_2]", (30.0, 0.0));
     comp.let_go(end);
     assert!(value("mb_threshold_2").is_some());
     // A press on another band in the picture is that band.
@@ -272,13 +314,13 @@ fn a_choice_is_a_sheet_from_below_and_bands_have_their_own_page() {
     comp.window.up((x + w * 0.95, y + h * 0.9), at + 5.0);
     comp.window.settle(at + 20.0);
     comp.window.settle(at + 40.0);
-    assert!(comp.is_there("[data-phone-knob='comp/mb_threshold_4']"));
+    assert!(comp.is_there("[data-phone-knob=comp/mb_threshold_4]"));
 }
 
 #[test]
 fn held_still_a_knobs_value_is_typed_at_the_top() {
     let mut comp = Opened::new(PHONE);
-    let at = comp.window.middle("[data-phone-knob='comp/ratio']").expect("a ratio");
+    let at = comp.window.middle("[data-phone-knob=comp/ratio]").expect("a ratio");
     comp.window.down(at, 1_000.0);
     // As long as a thumb rests on it: this page's clock is the computer's.
     let began = std::time::Instant::now();
@@ -295,6 +337,6 @@ fn a_phone_on_its_side_has_the_picture_beside_the_knobs() {
     let mut comp = Opened::new(SIDEWAYS);
     keep(&mut comp.window, "face-comp-sideways.png");
     let (left, _, wide, _) = comp.window.find("[data-phone-picture]").expect("its picture");
-    let (x, ..) = comp.window.find("[data-phone-knob='comp/threshold']").expect("its threshold");
+    let (x, ..) = comp.window.find("[data-phone-knob=comp/threshold]").expect("its threshold");
     assert!(left + wide <= x + 1.0, "{left} {wide} {x}");
 }

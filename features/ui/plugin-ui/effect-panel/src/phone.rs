@@ -221,10 +221,12 @@ fn use_package(effect: &str) -> Result<Arc<Package>, Element> {
     package.ok_or_else(|| instead(&faces, effect))
 }
 
-/// `effect`'s live picture alone, in the whole of its box (0.6 as high as
-/// wide fits it): a finger takes the nearest handle, a tap on empty ground
-/// adds a band where there can be one, two fingers spread it. What is held
-/// is said at its top. `only`: the band meant, from 1.
+/// `effect`'s live picture alone, as wide as its box and from its top, which
+/// is right for one 0.56 to 0.63 as high as wide: a finger takes the nearest
+/// handle, a tap on empty ground adds a band where there can be one, two
+/// fingers spread it. What is held is said at its top. `only`: the band
+/// meant, from 1. `on_press`: a press without a slide, which then adds no
+/// band; `on_take`: the parameters a finger took hold of.
 #[component]
 pub fn PhonePicture(
     effect: String,
@@ -234,6 +236,8 @@ pub fn PhonePicture(
     only: Option<u32>,
     on_change: EventHandler<Vec<Change>>,
     on_hold: Option<EventHandler<bool>>,
+    on_press: Option<EventHandler<()>>,
+    on_take: Option<EventHandler<Vec<String>>>,
 ) -> Element {
     let held = use_held_tempo(held);
     let wired = use_wired(on_change, on_hold);
@@ -257,7 +261,7 @@ pub fn PhonePicture(
     rsx! {
         style { {STYLE} }
         div { class: "pf", "data-phone-picture-of": "{effect}",
-            Picture { package: Shared(package), held, files, live, wired }
+            Picture { package: Shared(package), held, files, live, wired, on_press, on_take }
         }
     }
 }
@@ -403,8 +407,24 @@ pub fn PhoneFace(
 
 /// The picture with the fingers on it, and at its top what they hold.
 #[component]
-fn Picture(package: Shared, held: Held, files: effect_face::Files, live: Option<Callback<(), Feeds>>, wired: Wired) -> Element {
-    let fingers = use_hook(|| Rc::new(RefCell::new(Fingers::default())));
+fn Picture(
+    package: Shared,
+    held: Held,
+    files: effect_face::Files,
+    live: Option<Callback<(), Feeds>>,
+    wired: Wired,
+    on_press: Option<EventHandler<()>>,
+    on_take: Option<EventHandler<Vec<String>>>,
+) -> Element {
+    let fingers = use_hook(|| {
+        let fingers = if on_press.is_some() {
+            Fingers::for_presses()
+        } else {
+            Fingers::default()
+        };
+        Rc::new(RefCell::new(fingers))
+    });
+    let touched = Rc::clone(&fingers);
     let seen = wired.seen.read().clone();
     let face = &package.0.face;
     let Some(phone) = face.manifest().phone.as_ref() else {
@@ -434,6 +454,10 @@ fn Picture(package: Shared, held: Held, files: effect_face::Files, live: Option<
             };
             let mut says = wired.says;
             if *says.peek() != holds {
+                if let Some(on_take) = on_take.filter(|_| !holds.is_empty()) {
+                    let parameters = wired.playing.act(|_, panel, _| written(panel, &holds));
+                    on_take.call(parameters.unwrap_or_default());
+                }
                 says.set(holds);
             }
         }
@@ -443,14 +467,14 @@ fn Picture(package: Shared, held: Held, files: effect_face::Files, live: Option<
     let heard = wired.clone();
     rsx! {
         div { class: "pf-drawn",
-            div { class: "pf-fades",
+            div { class: "pf-fades", div { class: "pf-scene", style: "padding-bottom:{TALL * 100.0}%;", div { class: "pf-whole",
                 for key in [drawn_key(&package.0)] {
                     Drawn { key: "{key}", package: package.clone(), held: held.clone(), live, files: files.clone(), playing: wired.playing.clone(), by_fingers: true, on_heard: {
                     let heard = heard.clone();
                     move |last| heard.hear(last)
                 } }
                 }
-            }
+            } } }
             div { class: "pf-fingers", "data-phone-picture": "", "data-pointer-capture": "",
                 onpointerdown: move |event: PointerEvent| {
                     event.prevent_default();
@@ -464,7 +488,13 @@ fn Picture(package: Shared, held: Held, files: effect_face::Files, live: Option<
                     let finger = (event.pointer_id(), to.designed(at.x, at.y));
                     moved(&mut |fingers, played, t| fingers.moved(played, finger, t));
                 },
-                onpointerup: move |event: PointerEvent| up(&mut |fingers, played, t| fingers.up(played, event.pointer_id(), t)),
+                onpointerup: move |event: PointerEvent| {
+                    up(&mut |fingers, played, t| fingers.up(played, event.pointer_id(), t));
+                    let pressed = touched.borrow().was_a_press();
+                    if let Some(on_press) = on_press.filter(|_| pressed) {
+                        on_press.call(());
+                    }
+                },
                 onpointercancel: move |_| cancel(&mut |fingers, played, t| fingers.cancel(played, t)),
             }
             if let Some(Said { band, values }) = said {
@@ -479,6 +509,14 @@ fn Picture(package: Shared, held: Held, files: effect_face::Files, live: Option<
             }
         }
     }
+}
+
+/// The parameters that the controls `addresses` write.
+fn written(panel: &PanelSurface, addresses: &[String]) -> Vec<String> {
+    let controls = addresses.iter().filter_map(|address| panel.package().face.control(address));
+    controls
+        .flat_map(|control| control.writes.iter().map(|(id, _)| id.clone()))
+        .collect()
 }
 
 /// What is said of what a finger holds.

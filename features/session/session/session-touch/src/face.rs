@@ -157,16 +157,28 @@ pub fn BlockFace(id: BlockId, #[props(default)] before: Option<Element>, on_macr
     }
 }
 
-/// The live picture of block `id`'s effect alone, to play with a finger:
-/// 0.6 as high as wide fits it. `only`: the band it is about, from 1.
+/// The live picture of block `id`'s effect alone, to play with a finger, as
+/// wide as its box and 0.56 to 0.63 as high. `only`: the band it is about,
+/// from 1. `on_press`: a press without a slide. `on_take`: a finger took hold
+/// of these parameters of the block.
 #[component]
-pub fn BlockPicture(id: BlockId, only: Option<u32>) -> Element {
+pub fn BlockPicture(
+    id: BlockId,
+    only: Option<u32>,
+    on_press: Option<Callback<()>>,
+    on_take: Option<Callback<(BlockId, Vec<String>)>>,
+) -> Element {
     let Wired {
         shown,
         live,
         on_change,
         on_hold,
     } = use_block(id);
+    let took = use_callback(move |of: Vec<String>| {
+        if let Some(on_take) = on_take {
+            on_take.call((id, of));
+        }
+    });
     let Some(shown) = shown() else {
         return rsx! {};
     };
@@ -174,6 +186,16 @@ pub fn BlockPicture(id: BlockId, only: Option<u32>) -> Element {
         return rsx! {};
     };
     rsx! {
-        PhonePicture { effect, held: shown.held(), files: shown.files(), live, only, on_change, on_hold }
+        PhonePicture {
+            effect,
+            held: shown.held(),
+            files: shown.files(),
+            live,
+            only,
+            on_change,
+            on_hold,
+            on_press,
+            on_take: on_take.map(|_| took),
+        }
     }
 }
