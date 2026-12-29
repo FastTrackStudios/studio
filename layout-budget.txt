@@ -51,6 +51,7 @@
    1 benchmark-scenarios
   10 block-faces
    4 browser
+  19 card-canvas
   61 carrier
    8 carrier-conformance
   12 carrier-fake
