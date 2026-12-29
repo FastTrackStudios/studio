@@ -40,6 +40,14 @@ pub(crate) use lanes::TakeLanes;
 /// How close to an item's edge a press trims it instead of moving it, in pixels.
 pub const EDGE_PX: f64 = 6.0;
 
+/// Whether `item` has edges to take, `near` seconds either side of each:
+/// drawn narrower than the two together it's only moved, or no press on a
+/// cut-up track would move anything with the whole song in view.
+#[must_use]
+pub fn has_edges(item: &Item, near: f64) -> bool {
+    item.end() - item.position >= 2.0 * near
+}
+
 /// The shortest an item is trimmed to, and the shortest stretch a drag
 /// selects or swipes, in seconds.
 pub const SHORTEST: f64 = 0.01;
@@ -287,7 +295,8 @@ pub fn press(
         .filter(|item| at.seconds >= item.position - near && at.seconds <= item.end() + near)
         .filter(|item| lanes.under(item, lane, here))
         .max_by(|a, b| lanes::Depth::of(a).against(lanes::Depth::of(b)));
-    let edge = hit.and_then(|item| {
+    let wide = hit.filter(|item| has_edges(item, near));
+    let edge = wide.and_then(|item| {
         if (at.seconds - item.position).abs() <= near {
             Some(ItemEdge::Start)
         } else if (at.seconds - item.end()).abs() <= near {
@@ -298,7 +307,7 @@ pub fn press(
     });
     // A fade handle: the top of the item, where a fade ends (at the item's
     // edge when there's no fade yet), before the edge's trim.
-    let fade = hit.filter(|_| at.across <= FADE_HANDLE_ACROSS).and_then(|item| {
+    let fade = wide.filter(|_| at.across <= FADE_HANDLE_ACROSS).and_then(|item| {
         if (at.seconds - (item.position + item.fade_in.seconds)).abs() <= near {
             Some(ItemEdge::Start)
         } else if (at.seconds - (item.end() - item.fade_out.seconds)).abs() <= near {

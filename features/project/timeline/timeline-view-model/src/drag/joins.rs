@@ -48,17 +48,21 @@ fn between(a: &Item, b: &Item) -> Option<(ItemId, ItemId, f64, f64)> {
 }
 
 /// The join of `item` with a neighbour that `at` seconds is on, `near`
-/// either side of it.
+/// either side of it: less by short items, which keep room between their
+/// joins to be moved by, and none by one that [has no
+/// edges](super::has_edges).
 #[must_use]
 pub fn at(project: &ProjectState, item: &Item, at: f64, near: f64) -> Option<Join> {
     let others = project
         .items
         .on(item.track)
         .filter(|other| other.id != item.id && other.lane == item.lane);
+    let long = |item: &Item| item.end() - item.position;
     others
-        .filter_map(|other| between(item, other))
-        .find(|(_, _, start, end)| at >= start.min(*end) - near && at <= start.max(*end) + near)
-        .map(|(before, after, start, end)| {
+        .filter(|other| super::has_edges(item, near) && super::has_edges(other, near))
+        .filter_map(|other| between(item, other).map(|join| (join, near.min(long(item).min(long(other)) / 8.0))))
+        .find(|((_, _, start, end), near)| at >= start.min(*end) - near && at <= start.max(*end) + near)
+        .map(|((before, after, start, end), near)| {
             let edge = near.min((end - start) / 4.0);
             let part = if end - start <= TOUCHING {
                 Part::Middle
