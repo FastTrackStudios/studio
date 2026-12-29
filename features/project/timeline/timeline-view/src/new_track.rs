@@ -5,7 +5,7 @@ use crate::prelude::*;
 
 /// A dashed plus; `on_press` adds the track.
 #[component]
-pub fn NewTrack(on_press: EventHandler<()>) -> Element {
+pub fn NewTrackBelow(on_press: EventHandler<()>) -> Element {
     rsx! {
         document::Style { ".fts-new-track:hover {{ border-color: #6b7079; border-style: solid; background: #24262b; }}" }
         div {

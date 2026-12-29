@@ -63,7 +63,7 @@ pub use arrangement_view::{ArrangementView, ItemPictures, PictureMaker, ProjectP
 pub use arrangement_view::{Driver, lanes_for};
 pub use found::Found;
 pub use meter::{ArrangementMeter, ArrangementReport};
-pub use new_track::NewTrack;
+pub use new_track::NewTrackBelow;
 pub use tcp::{EnvcpRow, TrackPanel, TrackRow};
 
 /// What can be pointed at in the arrangement and its track panel, by name:

@@ -877,7 +877,7 @@ fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
         div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
             timeline_view::ArrangementView {
                 top_bar: barred.then(|| rsx! {}),
-                below_tracks: barred.then(|| rsx! { timeline_view::NewTrack { on_press: add_track } }),
+                below_tracks: barred.then(|| rsx! { timeline_view::NewTrackBelow { on_press: add_track } }),
                 on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
                 project,
                 timeline,
