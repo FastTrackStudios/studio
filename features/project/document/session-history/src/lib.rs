@@ -1621,16 +1621,20 @@ impl SessionHistory {
             let is_here = inner.folder.as_ref().is_some_and(|open| Self::key(&open.path) == key);
             (inner.kept.files.clone(), is_here.then(|| inner.doc.version()))
         };
-        // What's open written whole first: reopening the same folder reads
-        // its history file from a second handle, which a write still on
-        // the writer's thread would hold locked.
-        self.write_all();
-        // Read again over edits the disk refused, they'd be gone.
-        if open_here.is_some()
-            && let Some(open) = &self.inner().folder
-            && Self::key(&open.path) == key
-        {
-            open.check()?;
+        if open_here.is_some() {
+            // What's open written whole first: reopening the same folder reads
+            // its history file from a second handle, which a write still on
+            // the writer's thread would hold locked.
+            self.write_all();
+            // Read again over edits the disk refused, they'd be gone.
+            if let Some(open) = &self.inner().folder
+                && Self::key(&open.path) == key
+            {
+                open.check()?;
+            }
+        } else {
+            // Written while the other is read, and waited for as it's left.
+            self.inner().keep();
         }
         let (inner, opened) = Self::read(folder, asked, &before)?;
         gone.into_iter().for_each(|gone| gone.keep_beside(&inner));
