@@ -119,7 +119,7 @@ impl Rig {
             max_block: max_block.min(signal_dsp::MAX_BLOCK),
             port: None,
             factories: &factories,
-            host: &DiskHost,
+            host: &DiskHost(studio_utils::home::locate),
         };
         let mut built = Vec::with_capacity(patches.patches.len());
         for (name, chain) in &patches.patches {

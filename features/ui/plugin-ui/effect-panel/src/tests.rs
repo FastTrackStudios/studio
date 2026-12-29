@@ -897,9 +897,12 @@ fn the_amps_pickers_choose_its_capture_and_cabinet() {
     let changes = pro.click(picker, 0.0);
     assert_eq!(changes, vec![Change::Pick("amp/choose_amp".into())]);
     // A file chosen: the amp's state with its capture, the cabinet kept.
-    let Some(Change::State(Some(state))) =
-        view::choose_file(&pro.package().face, "amp/choose_amp", "rig-library/guitar/models/AC30.nam", &files)
-    else {
+    let Some(Change::State(Some(state))) = view::choose_file(
+        &pro.package().face,
+        "amp/choose_amp",
+        Some("rig-library/guitar/models/AC30.nam"),
+        &files,
+    ) else {
         panic!("a state")
     };
     assert!(state.contains("AC30.nam") && state.contains("irs/2x12.wav"), "{state}");
@@ -914,7 +917,7 @@ fn the_capture_players_picker_writes_its_asset() {
     let chosen = view::choose_file(
         &pro.package().face,
         "nam/choose",
-        "rig-library/guitar/models/AC30.nam",
+        Some("rig-library/guitar/models/AC30.nam"),
         &effect_face::Files::default(),
     );
     assert_eq!(chosen, Some(Change::Asset(Some("rig-library/guitar/models/AC30.nam".into()))));
@@ -967,6 +970,30 @@ fn a_picker_offers_the_accepted_files_by_name() {
     let names: Vec<&str> = offered.iter().map(|o| o.name.as_str()).collect();
     assert_eq!(names, vec!["AC30", "Deluxe Reverb"]);
     assert_eq!(offered[1].path, "rig-library/guitar/models/Deluxe Reverb.nam");
+}
+
+#[test]
+fn a_list_of_files_is_narrowed_by_name_before_folder() {
+    use crate::files::{Offered, matching, place, stepped};
+    let file = |path: &str| Offered {
+        name: crate::view::file_name(path),
+        path: path.into(),
+    };
+    let offered = [
+        file("rig-library/guitar/british/Clean.nam"),
+        file("rig-library/guitar/models/British 30.nam"),
+        file("rig-library/bass/models/Round.nam"),
+    ];
+    let found = |typed: &str| matching(&offered, typed).into_iter().map(|file| file.name).collect::<Vec<_>>();
+    assert_eq!(found(""), ["Clean", "British 30", "Round"]);
+    assert_eq!(found(" BRIT"), ["British 30", "Clean"]);
+    assert!(found("nothing").is_empty());
+    assert_eq!(place(&offered[1].path), "guitar / models");
+    assert_eq!(place("alone.wav"), "");
+    assert_eq!(
+        [stepped(0, -1, 3), stepped(1, 1, 3), stepped(2, 1, 3), stepped(0, 10, 0)],
+        [0, 2, 2, 0]
+    );
 }
 
 #[test]

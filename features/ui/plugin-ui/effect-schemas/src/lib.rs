@@ -502,6 +502,23 @@ pub fn cab() -> Schema {
     }
 }
 
+/// The drum trigger's schema version.
+pub const DRUM_TRIGGER_VERSION: u32 = 1;
+
+/// The drum trigger (`drum-trigger`): how it finds a hit is its algorithm,
+/// which no face is made for; besides the levels, what it hears and every
+/// hit it found over the last seconds.
+#[must_use]
+pub fn drum_trigger() -> Schema {
+    Schema {
+        effect: "drum-trigger".into(),
+        version: DRUM_TRIGGER_VERSION,
+        parameters: drum_trigger::parameters(),
+        algorithm: None,
+        feeds: listed(&[LEVEL_FEEDS, &["input_trace", "sidechain", "hit_levels", "hit_velocities"]]),
+    }
+}
+
 /// The microphones' schema version.
 pub const MIC_MODELING_VERSION: u32 = 1;
 
@@ -564,6 +581,7 @@ pub fn all() -> Vec<Schema> {
         nam(),
         cab(),
         mic_modeling(),
+        drum_trigger(),
     ]
 }
 

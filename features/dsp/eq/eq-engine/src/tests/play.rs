@@ -24,6 +24,9 @@ architect::rt::count_allocations!();
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 256;
+/// Blocks enough for a look at the readings to have run out, and one more
+/// with nobody looking.
+const PAST_A_LOOK: u64 = (dsp_core::audio::watched::look_frames(48_000.0) / FRAMES + 2) as u64;
 const FORMAT: Format = Format {
     max_frames: FRAMES,
     channels: 2,
@@ -705,13 +708,15 @@ fn a_reader_sees_a_bands_gain_move_and_nothing_is_measured_unread() {
     assert_eq!(feeds.len(), 3 + 3 * eq::BANDS);
     assert!(feeds.contains(&("band_gain_4".into(), vec![4.0])));
 
-    // Unread for a second, it stops measuring: a new gain isn't seen.
-    play_tone(&mut eq, &mut rig, 100, 200, 1_000.0, 0.5);
+    // Unread for longer than a look lasts, it stops measuring: a new gain
+    // isn't seen.
+    play_tone(&mut eq, &mut rig, 100, PAST_A_LOOK, 1_000.0, 0.5);
+    let after = 100 + PAST_A_LOOK;
     let gain = eq::band_position(3, id::BAND_GAIN).unwrap();
     controller.set_index(gain as u32, eq::parameters()[gain].normalize(-2.0)).unwrap();
-    play_tone(&mut eq, &mut rig, 300, 4, 1_000.0, 0.5);
+    play_tone(&mut eq, &mut rig, after, 4, 1_000.0, 0.5);
     assert_eq!(reader.read().gain_db[3], 4.0, "nothing measured since");
-    play_tone(&mut eq, &mut rig, 304, 1, 1_000.0, 0.5);
+    play_tone(&mut eq, &mut rig, after + 4, 1, 1_000.0, 0.5);
     assert!((reader.read().gain_db[3] + 2.0).abs() < 1e-3, "measured again once read");
 }
 

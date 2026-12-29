@@ -30,6 +30,7 @@ mod eclipse_saturation;
 mod eclipse_sound;
 mod eclipse_strip;
 mod eclipse_transient;
+mod eclipse_trigger;
 mod eclipse_tuning;
 mod eclipse_unison;
 pub mod hardware;
@@ -56,6 +57,7 @@ pub use self::eclipse_pitch::pitch;
 pub use self::eclipse_reverb::reverb;
 pub use self::eclipse_saturation::saturation;
 pub use self::eclipse_transient::transient;
+pub use self::eclipse_trigger::drum_trigger;
 pub use self::eclipse_tuning::pitch_correction;
 pub use self::eclipse_unison::unison;
 
@@ -82,6 +84,7 @@ pub fn all() -> Vec<Pro> {
         nam(),
         cab(),
         mic_modeling(),
+        drum_trigger(),
     ]
 }
 
