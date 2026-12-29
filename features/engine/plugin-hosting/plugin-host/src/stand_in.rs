@@ -1,8 +1,14 @@
-//! A VST2 no host here plays, played by the VST3 of the same plug-in, with
-//! the VST2's chunk turned into the VST3's state.
+//! A VST2 no host here plays, played by the VST3 of the same plug-in, or by
+//! its Audio Unit where it has no VST3, with the VST2's chunk turned into
+//! that one's state.
 //!
-//! - **Which VST3:** the one whose name is the VST2's, alone or after its
-//!   maker (`FabFilter Pro-C 3.vst` is FabFilter's `Pro-C 3`).
+//! - **Which one:** the one whose name is the VST2's, alone or after its
+//!   maker (`FabFilter Pro-C 3.vst` is FabFilter's `Pro-C 3`). A VST3 before
+//!   an Audio Unit.
+//! - **An Audio Unit** (Neural DSP's Parallax X is installed as a VST2 and
+//!   an Audio Unit, no VST3): its class info with the chunk under
+//!   `jucePluginState`, where JUCE's Audio Units keep the very bytes their
+//!   VST2s do, and under `vstdata`, Apple's own name for a VST2's chunk.
 //! - **FabFilter's** (`FFBS`): a VST2's chunk is its values (`FFBS`, a
 //!   version, a count, that many floats) and then its preset (`FC3p`,
 //!   `FQ4p`…: its name, author, notes). The VST3 keeps the values as its
@@ -20,35 +26,49 @@
 //! - **Anything else:** the chunk as the component's state, as it is. A
 //!   plug-in that refuses it starts at its defaults.
 
-use alloc::{string::String, vec::Vec};
+use alloc::{format, string::String, vec::Vec};
 
 use crate::{Descriptor, Format, PluginId, State};
 
-/// The VST3 that plays a VST2, and its state.
+/// The VST3 or Audio Unit that plays a VST2, and its state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StandIn {
     pub id: PluginId,
-    /// The VST2's chunk as the VST3's state; none without a chunk.
+    /// The VST2's chunk as its state; none without a chunk.
     pub state: Option<State>,
 }
 
-/// The VST3 of `plugins` that stands in for VST2 `wanted`, with `chunk`
-/// (its saved state) as the VST3's; none for anything but a VST2, or when
-/// no VST3 is named as it is.
+/// The plug-in of `plugins` that stands in for VST2 `wanted`, with `chunk`
+/// (its saved state) as its own: the VST3 of its name, else the Audio Unit.
+/// None for anything but a VST2, or when neither is named as it is.
 #[must_use]
 pub fn stand_in(wanted: &PluginId, chunk: Option<&[u8]>, plugins: &[Descriptor]) -> Option<StandIn> {
     if wanted.format != Format::Vst {
         return None;
     }
     let name = squeezed(vst2_name(&wanted.id));
-    let vst3 = plugins
-        .iter()
-        .filter(|plugin| plugin.id.format == Format::Vst3)
-        .find(|plugin| name == squeezed(&plugin.name) || name == squeezed(&[plugin.vendor.as_str(), plugin.name.as_str()].concat()))?;
+    let named_so = |format| {
+        plugins
+            .iter()
+            .filter(|plugin| plugin.id.format == format)
+            .find(|plugin| name == squeezed(&plugin.name) || name == squeezed(&[plugin.vendor.as_str(), plugin.name.as_str()].concat()))
+    };
+    let id = named_so(Format::Vst3).or_else(|| named_so(Format::Au))?.id.clone();
     Some(StandIn {
-        state: chunk.map(|chunk| vst3_state(chunk, &vst3.id.id)),
-        id: vst3.id.clone(),
+        state: chunk.map(|chunk| stand_in_state(chunk, &id)),
+        id,
     })
+}
+
+/// `chunk`, a VST2's (or what its stand-in saved since), as the state of
+/// `playing`, the plug-in standing in for it.
+#[must_use]
+pub fn stand_in_state(chunk: &[u8], playing: &PluginId) -> State {
+    match playing.format {
+        Format::Vst3 => vst3_state(chunk, &playing.id),
+        Format::Au => au_state(chunk, &playing.id),
+        Format::Clap | Format::Vst | Format::Lv2 | Format::Js | Format::BuiltIn => State(chunk.to_vec()),
+    }
 }
 
 /// A VST2's name, from its file: `FabFilter Pro-C 3.vst` is
@@ -96,6 +116,43 @@ pub fn vst3_state(chunk: &[u8], class: &str) -> State {
         Some(id) => State::vst3(&wrapper_state(chunk, id), &[]),
         None => State::vst3(chunk, &[]),
     }
+}
+
+/// `chunk`, a VST2's, as the state of the Audio Unit of codes `id`
+/// (`aumf.NPAX.NDSP`): its class info, a property list. What that Audio
+/// Unit saved itself (a binary property list) is its state already.
+fn au_state(chunk: &[u8], id: &str) -> State {
+    if chunk.starts_with(b"bplist00") {
+        return State(chunk.to_vec());
+    }
+    let mut info = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
+         <key>name</key><string>Untitled</string><key>version</key><integer>0</integer>",
+    );
+    for (key, code) in ["type", "subtype", "manufacturer"].iter().zip(id.split('.')) {
+        let code = code.bytes().fold(0u32, |code, byte| code << 8 | u32::from(byte));
+        info.push_str(&format!("<key>{key}</key><integer>{code}</integer>"));
+    }
+    let data = base64(chunk);
+    for key in ["jucePluginState", "vstdata"] {
+        info.push_str(&format!("<key>{key}</key><data>{data}</data>"));
+    }
+    info.push_str("</dict></plist>");
+    State(info.into_bytes())
+}
+
+/// `bytes` as a property list's `<data>` holds them.
+fn base64(bytes: &[u8]) -> String {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for three in bytes.chunks(3) {
+        let group = (0..3).fold(0u32, |group, at| group << 8 | u32::from(three.get(at).copied().unwrap_or(0)));
+        for at in 0..4 {
+            let letter = LETTERS[(group >> (18 - 6 * at)) as usize & 63];
+            text.push(if at <= three.len() { letter as char } else { '=' });
+        }
+    }
+    text
 }
 
 /// What closes the values in a FabFilter VST3's component state.

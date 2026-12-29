@@ -847,7 +847,8 @@ fn remake_scanning(mix: &Mutex<Mix>, project: &ProjectRef) {
             let id = node.made.kind.processor();
             if host.find(id.clone()).is_none()
                 && (id.format != plugin_host::Format::Vst
-                    || plugin_host::stand_in(&id, None, shelf.get_or_insert_with(|| host.plugins())).is_none())
+                    || plugin_host::stand_in(&id, None, shelf.get_or_insert_with(|| host.plugins()))
+                        .is_none_or(|found| crate::effects::waits_for_a_vst3(&found.id, scanning)))
             {
                 if !scanning {
                     missing.push(*slot);

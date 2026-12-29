@@ -37,6 +37,8 @@ struct Scan {
     slow: Option<Slow>,
     done: AtomicBool,
     gain_found: AtomicBool,
+    /// The gain is an Audio Unit, known before the scan is done, and no VST3.
+    audio_unit: bool,
     generation: Mutex<u64>,
     changed: Condvar,
     wanted: Mutex<Vec<String>>,
@@ -106,7 +108,8 @@ struct Scanning {
 
 impl Scanning {
     fn found(&self, id: PluginId) -> Result<PluginId, PluginError> {
-        match self.scan.scanning() && !self.scan.gain_found.load(Ordering::SeqCst) && id.format != Format::Vst {
+        let known = matches!(id.format, Format::Vst | Format::Au);
+        match self.scan.scanning() && !self.scan.gain_found.load(Ordering::SeqCst) && !known {
             true => Err(PluginError::Scanning { id: id.to_string() }),
             false => Ok(as_the_fakes(id)),
         }
@@ -117,20 +120,20 @@ impl Scanning {
     }
 }
 
-/// The gain's VST3 is the fake's gain.
+/// The gain's VST3 and Audio Unit are the fake's gain.
 fn as_the_fakes(id: PluginId) -> PluginId {
     let gain = plugin_host_fake::gain();
-    match id.format == Format::Vst3 && id.id == gain.id {
+    match matches!(id.format, Format::Vst3 | Format::Au) && id.id == gain.id {
         true => gain,
         false => id,
     }
 }
 
-/// The gain as a VST3.
-fn gain_vst3(plugins: &[Descriptor]) -> Option<Descriptor> {
+/// The gain as a plug-in of `format`.
+fn gain_as(format: Format, plugins: &[Descriptor]) -> Option<Descriptor> {
     let gain = plugins.iter().find(|plugin| plugin.id == plugin_host_fake::gain())?;
     Some(Descriptor {
-        id: PluginId::new(Format::Vst3, gain.id.id.clone()),
+        id: PluginId::new(format, gain.id.id.clone()),
         ..gain.clone()
     })
 }
@@ -140,12 +143,14 @@ impl PluginHost for Scanning {
         self.host.scan(formats)
     }
     fn plugins(&self) -> Vec<Descriptor> {
+        let found = self.host.plugins();
+        if self.scan.audio_unit {
+            return gain_as(Format::Au, &found).into_iter().collect();
+        }
         if self.scan.scanning() && !self.scan.gain_found.load(Ordering::SeqCst) {
             return Vec::new();
         }
-        let mut plugins = self.host.plugins();
-        plugins.extend(gain_vst3(&plugins));
-        plugins
+        found.iter().cloned().chain(gain_as(Format::Vst3, &found)).collect()
     }
     fn describe(&self, id: PluginId) -> Result<Descriptor, PluginError> {
         let described = self.found(id).and_then(|id| self.host.describe(id));
@@ -380,6 +385,30 @@ fn a_vst2_waits_on_the_scan_and_is_made_by_its_vst3_when_it_is_found() {
         "{:?}",
         engine.effects().into_iter().map(|report| report.status).collect::<Vec<_>>()
     );
+}
+
+/// The system names its Audio Units at once. A VST2 whose Audio Unit is
+/// there still waits: the scan may find its VST3, which goes first.
+#[test]
+fn a_vst2_with_only_an_audio_unit_is_made_by_it_once_the_scan_is_done() {
+    let scan = Arc::new(Scan {
+        audio_unit: true,
+        ..Scan::default()
+    });
+    let engine = engine_holding(&scan, &PluginId::new(Format::Vst, "Gain.vst"), "VST: Gain (Example)");
+    assert!(waiting(&engine), "its VST3 may still be found");
+    scan.finish();
+    let began = std::time::Instant::now();
+    while !ready(&engine) && began.elapsed() < Duration::from_secs(10) {
+        std::thread::yield_now();
+    }
+    let host = engine.plugin_host().unwrap();
+    assert!(
+        ready(&engine),
+        "{:?}",
+        engine.effects().into_iter().map(|report| report.status).collect::<Vec<_>>()
+    );
+    assert!((0..16).any(|id| host.instance(InstanceId(id)).is_ok()), "made by its Audio Unit");
 }
 
 /// A VST2 played by its VST3: its own chunk, given to it live, is turned

@@ -99,3 +99,15 @@ fn its_sound_fully_dry_is_its_input_and_a_block_never_allocates() {
     let heard = architect::rt::assert_no_alloc(|| (1..200).map(|n| run(&mut rig, n)).last().unwrap());
     assert!((heard - 0.25).abs() < 1e-3, "fully dry: {heard}");
 }
+
+/// What a VST2's chunk is turned into for the Audio Unit standing in for it
+/// is a class info an Audio Unit takes; another unit's is refused.
+#[test]
+fn a_vst2s_chunk_is_taken_as_a_class_info() {
+    let host = host();
+    let instance = host.instantiate(delay()).unwrap();
+    let as_delay = plugin_host::stand_in_state(b"VC2!<x/>", &delay());
+    host.load_state(instance, as_delay).expect("its own codes");
+    let another = plugin_host::stand_in_state(b"VC2!<x/>", &PluginId::new(Format::Au, "aumf.NPAX.NDSP"));
+    assert!(host.load_state(instance, another).is_err(), "another unit's");
+}

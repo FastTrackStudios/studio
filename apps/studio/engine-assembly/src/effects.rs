@@ -382,10 +382,11 @@ pub fn one_block(name: &str) -> signal::Chain {
 }
 
 /// Plug-in `id` with its `state`, when the host has it; else, for a VST2
-/// (no host here plays one), the VST3 of the same plug-in with the VST2's
-/// chunk as its state ([`plugin_host::stand_in`]); else why not. A VST3
-/// not found yet while the plug-ins are being scanned may still be: the
-/// slot is made again as the scan finds more ([`PluginError::Scanning`]).
+/// (no host here plays one), the VST3 of the same plug-in, or its Audio
+/// Unit, with the VST2's chunk as its state ([`plugin_host::stand_in`]);
+/// else why not. A VST3 not found yet while the plug-ins are being scanned
+/// may still be (its Audio Unit, known from the start, waits for that):
+/// the slot is made again as the scan finds more ([`PluginError::Scanning`]).
 ///
 /// [`PluginError::Scanning`]: plugin_host::PluginError::Scanning
 fn found_or_stood_in(
@@ -398,26 +399,31 @@ fn found_or_stood_in(
         Ok(_) => return Ok((id, state.map(plugin_host::State))),
         Err(missing) => missing,
     };
-    let Some(found) = plugin_host::stand_in(&id, state.as_deref(), &host.plugins()) else {
-        let scanning = id.format == Format::Vst && hosting.catalog.as_deref().is_some_and(plugin_host::PluginCatalog::scanning);
-        return Err(if scanning {
-            plugin_host::PluginError::Scanning { id: id.to_string() }
-        } else {
-            missing
-        });
+    let scanning = id.format == Format::Vst && hosting.catalog.as_deref().is_some_and(plugin_host::PluginCatalog::scanning);
+    let found = match plugin_host::stand_in(&id, state.as_deref(), &host.plugins()) {
+        Some(found) if !waits_for_a_vst3(&found.id, scanning) => found,
+        _ if scanning => return Err(plugin_host::PluginError::Scanning { id: id.to_string() }),
+        _ => return Err(missing),
     };
-    tracing::info!(vst2 = %id, vst3 = %found.id, "a VST2 played by its VST3");
+    tracing::info!(vst2 = %id, stand_in = %found.id, "a VST2 played by its VST3 or Audio Unit");
     host.describe(found.id.clone())?;
     Ok((found.id, found.state))
 }
 
+/// Whether `stand_in`, found for a VST2 while the scan still goes, may give
+/// way to a VST3 found later: an Audio Unit is known from the start.
+pub(crate) fn waits_for_a_vst3(stand_in: &PluginId, scanning: bool) -> bool {
+    scanning && stand_in.format == Format::Au
+}
+
 /// `bytes`, the state kept for a block of plug-in `wanted`, as `playing`
 /// (the plug-in its instance is) takes it: a VST2's chunk as the state of
-/// the VST3 standing in for it.
+/// the one standing in for it.
 pub(crate) fn state_for(wanted: &PluginId, playing: &PluginId, bytes: Vec<u8>) -> plugin_host::State {
-    match (wanted.format, playing.format) {
-        (Format::Vst, Format::Vst3) => plugin_host::vst3_state(&bytes, &playing.id),
-        _ => plugin_host::State(bytes),
+    if wanted.format == Format::Vst {
+        plugin_host::stand_in_state(&bytes, playing)
+    } else {
+        plugin_host::State(bytes)
     }
 }
 

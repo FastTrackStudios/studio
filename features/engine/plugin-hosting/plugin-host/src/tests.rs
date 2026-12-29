@@ -509,6 +509,44 @@ fn a_fabfilter_chunk_is_split_into_its_vst3_values_and_preset() {
     assert_eq!(controller, &chunk[20..], "its preset, the controller's");
 }
 
+/// Parallax X: a VST2 and an Audio Unit, no VST3. Its songs were silent
+/// where it was asked for as a VST2.
+#[test]
+fn a_vst2_with_no_vst3_is_played_by_its_audio_unit() {
+    let parallax = PluginId::new(Format::Vst, "Parallax X.vst");
+    let mut shelf = shelf();
+    shelf.push(installed(Format::Au, "aumf.NPAX.NDSP", "Neural DSP", "Parallax X"));
+    shelf.push(installed(Format::Au, "aumf.FC3p.FabF", "FabFilter", "Pro-C 3"));
+    let found = stand_in(&parallax, Some(b"VC2!<x/>"), &shelf).expect("Parallax X's Audio Unit");
+    assert_eq!(found.id, PluginId::new(Format::Au, "aumf.NPAX.NDSP"));
+    let state = alloc::string::String::from_utf8(found.state.expect("its state").0).expect("a property list's text");
+    for (key, value) in [
+        ("type", "<integer>1635085670</integer>"),
+        ("subtype", "<integer>1313882456</integer>"),
+        ("manufacturer", "<integer>1313100624</integer>"),
+        ("version", "<integer>0</integer>"),
+        ("jucePluginState", "<data>VkMyITx4Lz4=</data>"),
+        ("vstdata", "<data>VkMyITx4Lz4=</data>"),
+    ] {
+        assert!(state.contains(&alloc::format!("<key>{key}</key>{value}")), "{key} in {state}");
+    }
+    assert_eq!(
+        stand_in(&PluginId::new(Format::Vst, "FabFilter Pro-C 3.vst"), None, &shelf).map(|found| found.id.format),
+        Some(Format::Vst3),
+        "the VST3 where there is one"
+    );
+}
+
+/// Its state given back is the one the Audio Unit saved (a binary property
+/// list), not taken for a VST2's chunk again.
+#[test]
+fn what_the_audio_unit_saved_itself_is_its_state_as_it_is() {
+    let playing = PluginId::new(Format::Au, "aumf.NPAX.NDSP");
+    assert_eq!(stand_in_state(b"bplist00\xd1", &playing), State(b"bplist00\xd1".to_vec()));
+    let vst3 = PluginId::new(Format::Vst3, "B0A765D64EFE42FA8C7EFA87BF5DA0A9");
+    assert_eq!(stand_in_state(&fabfilter_chunk(), &vst3), vst3_state(&fabfilter_chunk(), &vst3.id));
+}
+
 /// Edited in its VST3's window, the VST2's block keeps what the VST3 saved:
 /// opened again, that isn't taken for a VST2's chunk and wrapped once more.
 #[test]
