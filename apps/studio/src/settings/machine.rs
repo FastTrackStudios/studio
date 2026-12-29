@@ -431,14 +431,33 @@ pub(super) fn Plugins(folders: Vec<String>) -> Element {
         all.into_iter().map(|p| p.display().to_string()).collect::<Vec<_>>()
     });
     let add = folders.clone();
-    let scan = move |_| {
+    let mut timeouts = use_signal(Vec::<String>::new);
+    let startup = engine.clone();
+    use_future(move || {
+        let engine = startup.clone();
+        async move {
+            let Some(engine) = engine else { return };
+            loop {
+                if let Some(paths) = engine.plugin_timeouts() {
+                    timeouts.set(paths);
+                    break;
+                }
+                futures_timer::Delay::new(std::time::Duration::from_millis(250)).await;
+            }
+        }
+    });
+    let scan = use_callback(move |retry: Option<String>| {
         let Some(engine) = engine.clone() else { return };
         if busy() {
             return;
         }
         busy.set(true);
         report.set(String::new());
-        let task = std::thread::spawn(move || engine.rescan_plugins());
+        let worker = engine.clone();
+        let task = std::thread::spawn(move || match retry {
+            Some(path) => worker.retry_plugin(path),
+            None => worker.rescan_plugins(),
+        });
         spawn(async move {
             while !task.is_finished() {
                 futures_timer::Delay::new(std::time::Duration::from_millis(150)).await;
@@ -452,7 +471,12 @@ pub(super) fn Plugins(folders: Vec<String>) -> Element {
                         found.failed.len(),
                         found.blocked.len()
                     );
+                    let paths = engine.plugin_timeouts().unwrap_or_default();
+                    timeouts.set(paths.clone());
                     for failure in found.failed {
+                        if paths.contains(&failure.path) {
+                            continue;
+                        }
                         text.push_str(&format!("\n{} — {}", failure.path, failure.why));
                     }
                     for id in found.blocked {
@@ -464,7 +488,7 @@ pub(super) fn Plugins(folders: Vec<String>) -> Element {
                 Err(_) => "Scan stopped unexpectedly".into(),
             });
         });
-    };
+    });
     rsx! {
         Group {title:"CLAP and VST3",
             Field {label:"Standard folders",div {style:"line-height:20px;overflow-wrap:anywhere;",for folder in standard {div {"{folder}"}}}}
@@ -488,7 +512,13 @@ pub(super) fn Plugins(folders: Vec<String>) -> Element {
                     path.set(String::new());
                 },"Add"}
             }
-            Field {label:"Catalog",Press {style:BUTTON,disabled:busy(),onclick:scan,if busy(){"Scanning…"}else{"Rescan plug-ins"}}}
+            Field {label:"Catalog",Press {style:BUTTON,disabled:busy(),onclick:move |_|scan.call(None),if busy(){"Scanning…"}else{"Rescan plug-ins"}}}
+            for bundle in timeouts() {
+                div {key:"{bundle}",style:"display:flex;align-items:center;gap:8px;padding:6px 14px;",
+                    span {style:"flex:1;overflow-wrap:anywhere;","{bundle} — didn't answer while scanning"}
+                    Press {style:BUTTON,disabled:busy(),onclick:move |_|scan.call(Some(bundle.clone())),"Try again"}
+                }
+            }
             Note {"Rescan to use changed folders now. Session also scans at startup."}
             div {style:"padding:6px 14px;white-space:pre-wrap;overflow-wrap:anywhere;color:{DIM};","{report}"}
         }

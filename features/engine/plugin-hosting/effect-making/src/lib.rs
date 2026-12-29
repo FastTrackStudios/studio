@@ -33,7 +33,7 @@ pub struct Hosting {
     pub prepare_apart: Option<Arc<dyn Fn(&plugin_host::PluginId) -> bool + Send + Sync>>,
     /// Rebuild the CLAP and VST3 catalogues after search folders change.
     #[allow(clippy::type_complexity)]
-    pub rescan: Option<Arc<dyn Fn(Vec<PathBuf>) -> plugin_host::ScanReport + Send + Sync>>,
+    pub rescan: Option<Arc<dyn Fn(Vec<PathBuf>, Option<PathBuf>) -> plugin_host::ScanReport + Send + Sync>>,
     pub host: PluginHostRef,
     /// An instance's sound at a rate, for an engine that renders so: a
     /// render's copy of the song shares its live engine's host and still

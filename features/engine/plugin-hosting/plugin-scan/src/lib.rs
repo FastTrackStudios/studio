@@ -209,6 +209,12 @@ fn walk(folder: &Path, extension: &str, depth: usize, found: &mut Vec<PathBuf>) 
     }
 }
 
+const TIMEOUT: &str = "didn't answer while scanning";
+
+fn timed_out(failure: &ScanFailure) -> bool {
+    failure.why == TIMEOUT || (failure.why.starts_with("it took longer than ") && failure.why.ends_with(" s to read"))
+}
+
 /// How one helper run went.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ran {
@@ -252,6 +258,7 @@ pub fn read_bundle(program: &Path, format: Format, bundle: &Path, timeout: Durat
     let mut command = Command::new(program);
     command
         .arg("scan")
+        .env("FTS_SANDBOX_PARENT", std::process::id().to_string())
         .arg(format.prefix())
         .arg(bundle)
         .stdin(Stdio::piped())
@@ -272,7 +279,7 @@ pub fn read_bundle(program: &Path, format: Format, bundle: &Path, timeout: Durat
     let heard = heard.recv_timeout(timeout);
     let status = end(&mut child);
     match heard {
-        Err(_) => Ran::Crashed(format!("it took longer than {} s to read", timeout.as_secs())),
+        Err(_) => Ran::Crashed(TIMEOUT.into()),
         Ok(Some(line)) => match serde_json::from_str::<ScanReport>(&line) {
             Ok(report) => Ran::Read(report),
             Err(why) => Ran::Crashed(format!("the scan helper's answer didn't read: {why}")),
@@ -317,6 +324,9 @@ fn end(child: &mut std::process::Child) -> std::io::Result<std::process::ExitSta
 pub struct ScanCatalog {
     setup: Setup,
     kept: Mutex<BTreeMap<PathBuf, Kept>>,
+    // Only failures in the latest scan of the configured folders. The
+    // cache can also have entries from folders no longer in use.
+    timeouts: Mutex<Vec<(Format, Vec<String>)>>,
     /// Names of plug-ins wanted now (a project's): their bundles go first.
     wanted: Mutex<Vec<Wanted>>,
     progress: Mutex<Watch>,
@@ -346,6 +356,7 @@ impl ScanCatalog {
         ScanCatalog {
             setup,
             kept: Mutex::new(kept),
+            timeouts: Mutex::default(),
             wanted: Mutex::new(Vec::new()),
             progress: Mutex::new(Watch::default()),
             changed: Condvar::new(),
@@ -373,26 +384,41 @@ impl ScanCatalog {
     /// [`watch`](Self::watch) counts it. The whole report comes back in
     /// the bundles' order, as `scan`'s does.
     pub fn scan_each(&self, format: Format, each: &(dyn Fn(&ScanReport) + Sync)) -> ScanReport {
+        self.collect(format, self.folders(format), each, &|_| false)
+    }
+
+    /// Explicit rescan. Try again refreshes one bundle, keeping other
+    /// unchanged entries. A full rescan ignores all prior answers.
+    pub fn rescan(&self, format: Format, folders: &[PathBuf], retry: Option<&Path>) -> ScanReport {
+        self.collect(format, folders, &|_| {}, &|bundle| retry.is_none_or(|one| one == bundle))
+    }
+
+    /// Bundles to offer Try again for, including timeouts from earlier builds.
+    pub fn timeouts(&self) -> Vec<String> {
+        lock(&self.timeouts).iter().flat_map(|(_, paths)| paths.iter().cloned()).collect()
+    }
+
+    fn collect(
+        &self,
+        format: Format,
+        folders: &[PathBuf],
+        each: &(dyn Fn(&ScanReport) + Sync),
+        refresh: &dyn Fn(&Path) -> bool,
+    ) -> ScanReport {
         self.note(|watch| watch.scanning += 1);
-        let queue = Mutex::new(
-            bundles_in(format, self.folders(format))
-                .into_iter()
-                .enumerate()
-                .collect::<VecDeque<_>>(),
-        );
+        let queue = Mutex::new(bundles_in(format, folders).into_iter().enumerate().collect::<VecDeque<_>>());
         let read = Mutex::new(Vec::new());
         let take = |place: usize, kept: Kept| {
             each(&kept.report);
             self.note(|watch| watch.generation += 1);
             lock(&read).push((place, kept.report));
         };
-        self.take_known(&queue, &take);
+        self.take_known(&queue, &take, refresh);
         // All known: no turn is waited for, and nothing is written.
         if !lock(&queue).is_empty() {
-            let _turn = self.wait_for_turn(&queue, &take);
+            let _turn = self.wait_for_turn(&queue, &take, refresh);
             self.read_the_rest(format, &queue, &take);
         }
-        self.note(|watch| watch.scanning -= 1);
         let mut read = read.into_inner().unwrap_or_else(PoisonError::into_inner);
         read.sort_by_key(|(place, _)| *place);
         let mut report = ScanReport::default();
@@ -400,14 +426,26 @@ impl ScanCatalog {
             report.found.extend(read.found);
             report.failed.extend(read.failed);
         }
+        let paths = report
+            .failed
+            .iter()
+            .filter(|failure| timed_out(failure))
+            .map(|failure| failure.path.clone())
+            .collect();
+        {
+            let mut timeouts = lock(&self.timeouts);
+            timeouts.retain(|(of, _)| *of != format);
+            timeouts.push((format, paths));
+        }
+        self.note(|watch| watch.scanning -= 1);
         report
     }
 
     /// Each queued bundle that's kept and hasn't changed, taken off `queue`
     /// and given to `take`.
-    fn take_known(&self, queue: &Queue, take: &(dyn Fn(usize, Kept) + Sync)) {
+    fn take_known(&self, queue: &Queue, take: &(dyn Fn(usize, Kept) + Sync), refresh: &dyn Fn(&Path) -> bool) {
         let mut known = Vec::new();
-        lock(queue).retain(|(place, bundle)| match self.known(bundle) {
+        lock(queue).retain(|(place, bundle)| match self.known(bundle).filter(|_| !refresh(bundle)) {
             Some(kept) => {
                 known.push((*place, kept));
                 false
@@ -423,7 +461,7 @@ impl ScanCatalog {
     /// another scan has it, what that one reads is taken from the cache as
     /// it's written, and nothing left to read is the end of the wait.
     /// `None` with no turns to take, or where files can't be locked.
-    fn wait_for_turn(&self, queue: &Queue, take: &(dyn Fn(usize, Kept) + Sync)) -> Option<File> {
+    fn wait_for_turn(&self, queue: &Queue, take: &(dyn Fn(usize, Kept) + Sync), refresh: &dyn Fn(&Path) -> bool) -> Option<File> {
         let path = self.setup.turn.as_deref()?;
         let _ = path.parent().map(std::fs::create_dir_all);
         let turn = File::options().create(true).append(true).open(path).ok()?;
@@ -439,7 +477,7 @@ impl ScanCatalog {
             if written != seen {
                 seen = written;
                 self.take_in_cache();
-                self.take_known(queue, take);
+                self.take_known(queue, take, refresh);
             }
             if mine || lock(queue).is_empty() {
                 return Some(turn);
@@ -626,6 +664,10 @@ impl ScanCatalog {
 }
 
 impl plugin_host::PluginCatalog for Background {
+    fn timeouts(&self) -> Vec<String> {
+        self.0.timeouts()
+    }
+
     fn generation(&self) -> u64 {
         self.0.watch().generation
     }
@@ -756,10 +798,10 @@ mod tests {
 
     #[test]
     fn a_helper_that_hangs_is_killed_at_its_time() {
-        let program = helper("hang", "sleep 30");
+        let program = helper("hang", "exec sleep 30");
         let started = std::time::Instant::now();
         let ran = read_bundle(&program, Format::Vst3, Path::new("/x.vst3"), Duration::from_millis(300));
-        assert!(matches!(ran, Ran::Crashed(ref why) if why.contains("longer")), "{ran:?}");
+        assert!(matches!(ran, Ran::Crashed(ref why) if why == TIMEOUT), "{ran:?}");
         assert!(started.elapsed() < Duration::from_secs(10));
     }
 
