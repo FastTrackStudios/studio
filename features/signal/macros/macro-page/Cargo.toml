@@ -1,0 +1,25 @@
+[package]
+name = "macro-page"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A track's effects as macros: every macro by phase as cells to slide, one of them looked at closely with what it moves, and the picture of its effect over them. One page for a phone and for the FX window"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+# Whose macros they are, and what turning one writes.
+effect-chains.workspace = true
+macro-cells.workspace = true
+macro-sets.workspace = true
+parameters.workspace = true
+project.workspace = true
+signal.workspace = true
+
+[dev-dependencies]
+# The page drawn and touched with no screen.
+headless-window.workspace = true
+track.workspace = true

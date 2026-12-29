@@ -69,7 +69,7 @@ fn build(inherited: &signal::Chain, settings: &Settings, rate: SampleRate, built
         serde_json::from_str(&settings.rack).map_err(|e| e.to_string())?
     };
     let mut rack = Rack::empty();
-    if chain.lanes.len() != 1 || chain.inputs != 2 || chain.outputs != 2 || !chain.macros.is_empty() {
+    if chain.lanes.len() != 1 || chain.inputs != 2 || chain.outputs != 2 || !chain.macros_are_in_the_values() {
         return Err("Parallel or mapped master".into());
     }
     let layer = &mut chain.lanes[0];

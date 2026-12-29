@@ -1,0 +1,5 @@
+// A bass, its amp, or the bass on a synth. On the folder a macro moves every
+// layer in it that is heard.
+name Bass
+profiles (bass)
+macros (bass-even bass-gate low-cut bass-weight bass-growl bass-clank bass-drive bass-mud bass-thick regions sub punch drive bass-fizz duck peaks)

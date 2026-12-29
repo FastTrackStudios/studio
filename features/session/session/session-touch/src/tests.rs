@@ -598,6 +598,9 @@ fn a_compressors_figure_is_the_deepest_just_now_and_its_picture_keeps_every_peak
     let mut came = vec![-60.0; 480];
     came[241] = -2.0;
     let feeds = vec![("gain_reduction_trace".to_owned(), by.clone()), ("input_trace".to_owned(), came)];
+    assert_eq!(crate::live::glow(&feeds), 0.0, "an old peak no longer lights the tile");
+    assert_eq!(crate::live::glow(&[("gain_reduction_trace".into(), vec![0.0, -6.0])]), 0.5);
+    assert_eq!(crate::live::glow(&[]), 0.0);
     let turned = Turned::of(&feeds).expect("it turns down");
     assert_eq!(turned.says(), "-3.3 dB");
     assert!(turned.by.len() <= 160 && turned.by.contains(&-12.0), "one point wide, and drawn");
@@ -611,4 +614,64 @@ fn a_compressors_figure_is_the_deepest_just_now_and_its_picture_keeps_every_peak
         None,
         "an effect that doesn't"
     );
+}
+
+/// The first turn of a macro brings its effect in: one drag, one step.
+#[test]
+fn a_macros_first_turn_is_taken_back_whole() {
+    let song = a_song();
+    let sets = macro_sets::Sets::factory();
+    let owner = Owner::Track(KICK);
+    let page = |song: &ProjectState| sets.page(&macro_sets::Place::of(song, owner).expect("there"));
+    let first = page(&song);
+    let punch = first.cell("Punch").expect("a kick's");
+    assert!(punch.adds.is_some());
+    let mut history = History::default();
+    let mut made = song.clone();
+    history.hold(true);
+    for to in [0.2, 0.4, 0.7] {
+        let actions = page(&made)
+            .cell("Punch")
+            .expect("it stays")
+            .turned(&made, owner, Normalized::new(to));
+        for action in actions {
+            history.did(&made, &action);
+            made = after(made, [action]);
+        }
+    }
+    history.hold(false);
+    let turned = made.clone();
+    made = after(made, history.step(true));
+    assert_eq!(made.effects, song.effects, "nothing of it is left");
+    assert!(history.step(true).is_empty(), "it was one step");
+    made = after(made, history.step(false));
+    assert_eq!(made.effects, turned.effects, "and it can be had again");
+}
+
+#[test]
+fn the_strips_to_go_to_are_the_last_ones_the_buses_and_the_folders() {
+    let song = a_song();
+    let named = |used: &[StripId], shown| -> Vec<(&str, Vec<(String, usize)>)> {
+        let all = crate::strips::to_go_to(&song, used, Some(shown));
+        let named = |strips: Vec<crate::strips::To>| strips.into_iter().map(|to| (to.name, to.deep)).collect();
+        all.into_iter().map(|(of, strips)| (of, named(strips))).collect()
+    };
+    let is = |names: &[(&str, usize)]| names.iter().map(|(name, deep)| ((*name).to_owned(), *deep)).collect::<Vec<_>>();
+    let buses = ("Buses", is(&[("Master", 0), ("Vox mon", 0)]));
+    let tracks = ("Tracks", is(&[("Drums", 0), ("Kick", 1), ("Vox", 0)]));
+    assert_eq!(named(&[], VOX.into()), [buses.clone(), tracks.clone()]);
+    // Not the one that shows, nor one that's gone.
+    let used = [VOX.into(), StripId::MASTER, TrackId(99).into(), KICK.into()];
+    let last = ("Last used", is(&[("Master", 0), ("Kick", 0)]));
+    assert_eq!(named(&used, VOX.into()), [last, buses, tracks]);
+}
+
+#[test]
+fn a_strip_worked_on_is_one_of_the_last_five() {
+    let mut place = crate::FxPlace::default();
+    for n in [1, 2, 3, 2, 4, 5, 6, 7, 8] {
+        place = place.chosen(TrackId(n).into());
+    }
+    let used: Vec<StripId> = [8, 7, 6, 5, 4, 2].map(|n| TrackId(n).into()).into();
+    assert_eq!(place.used, used, "the last five and the one shown");
 }
