@@ -85,7 +85,7 @@ impl Shares {
     fn reached(folder: PathBuf, reach: Reach) -> Shares {
         let (links, problem) = match read(&folder.join(LINKS)) {
             Ok(links) => (links, None),
-            // Not written over, and nobody is let in by it.
+            // Nobody is let in by it.
             Err(why) => (Links::default(), Some(format!("the listen links can't be read: {why}"))),
         };
         Shares(Arc::new(Inner {

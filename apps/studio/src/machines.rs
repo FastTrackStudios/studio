@@ -30,13 +30,17 @@ use carrier::{ConnectionAction, Invite, Network, PeerId};
 pub(crate) use elsewhere_view::Pairing;
 use elsewhere_view::{Line, There};
 use home_machine::desk::{News, Offered, Open, Say};
+use listen_link::Wanted;
 use media::{MediaId, MediaPeaks};
 use serde::Serialize;
 use session::Author;
 use sound_stream::{Counts, Hearing, Speaker};
-use studio_assembly::remote::{
-    self, Remote,
-    journey::{Arrives, Journey, Listens, Way},
+use studio_assembly::{
+    remote::{
+        self, Remote,
+        journey::{Arrives, Journey, Listens, Way},
+    },
+    shares::{Shared, Shares},
 };
 use studio_engine::Engine;
 use telemetry::metric;
@@ -50,6 +54,8 @@ use crate::{
 /// This Session among the person's computers.
 pub(crate) struct Machines {
     remote: Remote,
+    /// Links for whoever may only listen.
+    shares: Shares,
     engine: Arc<Engine>,
     /// This computer's own session, shared here.
     local: Arc<dyn Network>,
@@ -119,12 +125,29 @@ pub(crate) enum Do {
     Listen {
         closely: bool,
     },
+    /// A link that lets whoever has it hear this computer, and nothing else:
+    /// a day unless `hours` says otherwise.
+    ShareSound {
+        #[serde(default)]
+        label: String,
+        #[serde(default)]
+        password: Option<String>,
+        #[serde(default)]
+        hours: Option<u32>,
+    },
+    /// That link is good no more: whoever listens by it is cut off.
+    EndLink {
+        number: u32,
+    },
 }
 
 /// Everything a screen or an agent is told.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct Shown {
     pub home: remote::Status,
+    /// The links that are still good, and what's wrong with them.
+    pub links: Vec<Shared>,
+    pub links_problem: Option<String>,
     pub pairing: Option<Pairing>,
     pub problem: Option<String>,
     pub there: Option<There>,
@@ -230,9 +253,11 @@ pub(crate) fn machines() -> Option<&'static Arc<Machines>> {
 /// Session runs: other computers can be paired with and gone to, and come
 /// here if that was left on. `invite` is into its own session on `local`.
 pub(crate) fn start(engine: &Arc<Engine>, local: &Arc<dyn Network>, invite: &Invite, places: launcher_home::Places, folder: PathBuf) {
+    let shares = Shares::new(folder.clone());
     let remote = Remote::new(folder, crate::agent_devices::host_name());
     let machines = Arc::new(Machines {
         remote,
+        shares,
         engine: Arc::clone(engine),
         local: Arc::clone(local),
         here: Arc::new(here::Here::new(Arc::clone(engine), places)),
@@ -293,6 +318,7 @@ impl Machines {
                 Ok(door.through(machines.local.connect(&invite, peer)?))
             }),
         });
+        self.shares.offer(self.engine.outgoing.clone(), rate);
     }
 
     /// Do it. What takes a while is done apart, and [`shown`](Self::shown)
@@ -333,6 +359,12 @@ impl Machines {
                 }
                 self.say(self.remote.forget(&key));
             }
+            Do::ShareSound { label, password, hours } => apart(move || {
+                let lasts = hours.map(|hours| Duration::from_secs(u64::from(hours) * 3_600));
+                let given = machines.shares.give(&Wanted { label, password, lasts });
+                machines.say(given.map(drop));
+            }),
+            Do::EndLink { number } => self.say(self.shares.end(number)),
         }
     }
 
@@ -394,9 +426,12 @@ impl Machines {
 
     pub(crate) fn shown(&self) -> Shown {
         let home = self.remote.status();
+        let (links, links_problem) = self.shares.all();
         let now = self.now();
         Shown {
             home,
+            links,
+            links_problem,
             pairing: now.pairing.clone(),
             problem: now.problem.clone(),
             there: now.visit.as_ref().map(|visit| visit.shown(now.listens)),

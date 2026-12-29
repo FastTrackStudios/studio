@@ -32,7 +32,10 @@ pub(crate) fn use_shown() -> Signal<Option<Shown>> {
 fn label(shown: &Shown) -> String {
     match shown.there.as_ref().filter(|there| there.inside) {
         Some(there) => format!("Engine: {}   ·   {}", there.name, line(there)),
-        None => "Engine: This computer".into(),
+        None => match shown.links.iter().map(|link| link.listening).sum::<usize>() {
+            0 => "Engine: This computer".into(),
+            heard => format!("Engine: This computer   ·   {heard} listening"),
+        },
     }
 }
 

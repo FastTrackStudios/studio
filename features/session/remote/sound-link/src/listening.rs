@@ -98,6 +98,11 @@ impl Listening {
         }
     }
 
+    /// Nobody listens any more: nothing of how it went is told.
+    pub fn forget(&self) {
+        self.tell(|told| *told = Told::default());
+    }
+
     /// From now on.
     pub fn choose(&self, listens: Listens) {
         *self.listens.lock().unwrap_or_else(PoisonError::into_inner) = listens;

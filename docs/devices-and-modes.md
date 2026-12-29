@@ -692,6 +692,37 @@ transport over them on a wide screen.
 | Taking turns with the page | `apps/studio-web/src/elsewhere.rs`, `elsewhere/sitting.rs` |
 | Decoding and playing | `web/engine/far-sound-module`, `web/engine/js/far-sound*.js` |
 
+### A link to listen, and only to listen
+
+Settings, Devices & Sharing, **Listen links**: a link is made, copied and sent.
+Whoever opens it presses once and hears this computer's finished mix, about a
+second and a half behind, so a bad line isn't heard.
+
+- **Each link has an endpoint of its own**, apart from the one the person's own
+  computers know, and it answers `fts/session/listen/1` alone: the song, the desk
+  and the pairing aren't behind it. With no link made there is no such endpoint.
+- **What's in it**: that endpoint's key, a secret of 128 bits, and whether a
+  password is asked for. It stands after the `#`, which no browser sends to a
+  server. It names no song, person or computer.
+- **Getting in** takes a proof made of the secret, the password and the caller's
+  own key (`listen_link::Key::proof`): neither is ever said, and one overheard is
+  no use to anyone else. A wrong one costs a second, whoever tries.
+- **What they're sent** is the sound. Where the song is and how long this computer
+  has been on are taken out of it (`sound_link::guests`).
+- **It ends** after a day unless an hour or a week was chosen, or at once with
+  **End**: whoever listens is cut off and told. Ten may listen by one, and there
+  may be twenty links. How many listen is on each link's line and in the Engine
+  chip.
+- The links are kept in `<data>/studio/listen-links.json`, for its user alone, and
+  answered again when Session starts. Quit Session and nobody hears anything.
+
+| Part | Where |
+|---|---|
+| What a link is, its proof, its end | `features/session/remote/listen-link` |
+| Who is let in, and what they're sent | `features/session/remote/sound-link/src/guests.rs` |
+| The links of this computer | `apps/studio/desktop-assembly/src/shares.rs`, `apps/studio/src/settings/links.rs` |
+| The page (`session.fasttrackstudio.app/listen`) | `apps/studio-web/src/listen.rs`, `apps/studio-web/web-assembly/src/elsewhere/by_link.rs` |
+
 ### On the iPhone
 
 The Session app does it as the desktop's window does (it is the same program:

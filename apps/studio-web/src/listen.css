@@ -1,0 +1,11 @@
+.listen { min-height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px;
+    padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom)); color: #E5E7EB; font: 16px/1.5 system-ui, sans-serif; text-align: center; }
+#main:has(.listen) { height: 100%; }
+.listen h1 { margin: 0; font-size: 22px; font-weight: 600; }
+.listen p { margin: 0; min-height: 3em; max-width: 34ch; color: #9CA3AF; }
+.listen button { min-width: 160px; min-height: 56px; padding: 0 28px; border: 0; border-radius: 28px; background: #2E9BFF; color: #04121F; font: 600 18px system-ui, sans-serif; cursor: pointer; }
+.listen[data-listen=on] button { background: #26282D; color: #E5E7EB; }
+.listen button:disabled { opacity: .5; }
+.listen button:focus-visible, .listen input:focus-visible { outline: 2px solid #8EC3FF; outline-offset: 2px; }
+.listen label { display: flex; flex-direction: column; gap: 8px; color: #9CA3AF; }
+.listen input { width: 240px; min-height: 44px; box-sizing: border-box; padding: 0 14px; border: 1px solid #363C46; border-radius: 10px; background: #101216; color: #F3F5F8; font-size: 16px; }
