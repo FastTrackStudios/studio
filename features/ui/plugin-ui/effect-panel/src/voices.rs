@@ -27,8 +27,10 @@ pub fn unison_voices(inputs: &CurveInputs) -> Vec<Series> {
         (part * spread, part * detune)
     });
     let gap = |x: f64| (x, f64::NAN);
+    // A point is a line long enough not to be rounded away: 0.4 px.
+    const POINT: f64 = 0.2;
     vec![
-        Series::new("each", at.clone().flat_map(|(x, y)| [(x, y), (x + 1e-3, y), gap(x)]).collect()),
+        Series::new("each", at.clone().flat_map(|(x, y)| [(x, y), (x + POINT, y), gap(x)]).collect()),
         Series::new("stems", at.flat_map(|(x, y)| [(x, 0.0), (x, y), gap(x)]).collect()),
     ]
 }
