@@ -21,6 +21,11 @@ fn main() -> ExitCode {
         }
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(unix)]
+    if let Err(why) = watch_parent(&args) {
+        eprintln!("sandboxed-plugin: {why}");
+        return ExitCode::FAILURE;
+    }
     let ran = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["serve"] => studio_sandbox_assembly::serve(false),
         ["serve", "--offline"] => studio_sandbox_assembly::serve(true),
@@ -38,4 +43,28 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// A plug-in can block even the first read of the engine's pipe, or hang
+/// in a destructor. Check the original parent independently and bypass
+/// foreign exit handlers. The launcher supplies its pid in case it died
+/// before exec. On Linux the scan supervisor watches stdin itself and
+/// needs to stay alive long enough to reap the reader and its bridges.
+#[cfg(unix)]
+fn watch_parent(args: &[String]) -> std::io::Result<()> {
+    use rustix::process::{Signal, getpid, getppid, kill_process};
+    if cfg!(target_os = "linux") && args.first().is_some_and(|mode| mode == "scan") {
+        return Ok(());
+    }
+    let Ok(parent) = std::env::var("FTS_SANDBOX_PARENT") else {
+        return Ok(());
+    };
+    let parent = parent.parse::<i32>().map_err(std::io::Error::other)?;
+    std::thread::Builder::new().name("sandbox parent".into()).spawn(move || {
+        while getppid().is_some_and(|pid| pid.as_raw_nonzero().get() == parent) {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        let _ = kill_process(getpid(), Signal::KILL);
+    })?;
+    Ok(())
 }
