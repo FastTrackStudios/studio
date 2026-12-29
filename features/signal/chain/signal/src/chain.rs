@@ -35,6 +35,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::block::Block;
+use crate::notes::Notes;
 
 const fn two() -> u16 {
     2
@@ -113,6 +114,11 @@ pub struct Layer {
     /// track's every piece.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub midi_hits: Vec<MidiHit>,
+    /// Which notes its blocks are played, and how: a split, a strength
+    /// layer, an octave up. Hits ([`trigger`](Self::trigger),
+    /// [`midi_hits`](Self::midi_hits)) are found in all of them.
+    #[serde(default, skip_serializing_if = "Notes::is_all")]
+    pub notes: Notes,
     /// How a chain view shows this layer's blocks: the id of the form
     /// factor its faces are drawn in (`pedal` for a pedalboard, `rack_2u`
     /// for a rack, `lane` for a strip: the `face` kit's ids). `None`: the

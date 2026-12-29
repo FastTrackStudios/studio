@@ -100,7 +100,8 @@ pub enum RigError {
     /// Its interface isn't there: worth another look in a while.
     #[error("the rig didn't start: {why}")]
     NoDevice { why: String },
-    /// The session refused an edit of the profile (its track or fx is gone).
+    /// The session refused an edit of the profile (its track or fx is gone),
+    /// or the patch's chain did.
     #[error("the session refused it: {why}")]
     Refused { why: String },
 }
@@ -112,6 +113,9 @@ impl From<PatchesError> for RigError {
             PatchesError::NoPatch { id } => RigError::NoPatch { id },
             PatchesError::Unbuilt { patch, block, why } => RigError::Unbuilt { patch, block, why },
             PatchesError::TakesNoSound { patch, block } => RigError::TakesNoSound { patch, block },
+            PatchesError::Refused { patch, why } => RigError::Refused {
+                why: alloc::format!("{patch}: {why}"),
+            },
             PatchesError::Busy => RigError::Busy,
         }
     }

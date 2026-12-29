@@ -1306,6 +1306,7 @@ mod patches {
 }
 
 mod delay_times;
+mod notes;
 mod old_data;
 
 #[test]
