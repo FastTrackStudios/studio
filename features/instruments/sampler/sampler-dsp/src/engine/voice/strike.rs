@@ -123,12 +123,12 @@ mod tests {
 
     #[test]
     fn a_gain_is_the_voices_and_stays_when_its_level_is_set_again() {
-        let half = Some(StrikeShape { gain: 0.5, ..PLAIN });
-        let (whole, halved) = (played(None, voice(0.8), 100), played(half, voice(0.8), 100));
+        let half = StrikeShape { gain: 0.5, ..PLAIN };
+        let (whole, halved) = (played(None, voice(0.8), 100), played(Some(half), voice(0.8), 100));
         assert!(whole.iter().zip(&halved).all(|(a, b)| (a * 0.5 - b).abs() < 1e-4));
         let mut voice = voice(0.8);
         let level = voice.level;
-        half.expect("a shape").give(&mut voice);
+        half.give(&mut voice);
         assert_eq!(voice.level, level * 0.5);
     }
 

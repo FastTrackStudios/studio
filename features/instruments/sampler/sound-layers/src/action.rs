@@ -2,10 +2,11 @@
 
 use alloc::{string::String, vec::Vec};
 
+use note_range::{Span, Strength};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{Hit, Instrument, Layer, LayerId, LayerSettings, LayersError, Length, MicRoute, OnHits, Part, PartId, Source, Span, Strength};
+use crate::{Hit, Instrument, Layer, LayerId, LayerSettings, LayersError, Length, MicRoute, OnHits, Part, PartId, Source};
 
 /// One edit. A new part or layer goes to a place in its list, counted from
 /// 0; past the end is the end.

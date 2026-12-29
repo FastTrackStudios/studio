@@ -23371,6 +23371,7 @@ dependencies = [
 name = "sound-layers"
 version = "26.12.3"
 dependencies = [
+ "note-range",
  "schemars",
  "serde",
  "serde_json",
@@ -23387,6 +23388,7 @@ dependencies = [
  "dsp-core",
  "hound",
  "midi",
+ "note-range",
  "processor",
  "processor-conformance",
  "sample-stream",

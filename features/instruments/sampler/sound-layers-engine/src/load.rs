@@ -10,14 +10,16 @@ use crate::{plan::Plan, slot::Slot};
 /// More keys than this and a layer loads its pack whole.
 const FEW_KEYS: u8 = 24;
 
+/// The file of the pack of that name; `None`: there is no such pack.
+pub type FindPack = Box<dyn Fn(&str) -> Option<PathBuf> + Send>;
+
 /// How the player is set up, for good.
 pub struct Setup {
     /// Frames a second.
     pub rate: u32,
     /// The longest block.
     pub max_frames: u32,
-    /// The file of the pack of that name; `None`: there is no such pack.
-    pub find: Box<dyn Fn(&str) -> Option<PathBuf> + Send>,
+    pub find: FindPack,
 }
 
 /// What one hit of a layer plays, as the instrument asks for it.

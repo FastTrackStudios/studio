@@ -99,7 +99,7 @@
   15 delay-view
   14 desk-items
    4 desk-view
-   8 deterministic
+   9 deterministic
    7 device-input
    8 device-link
    0 device-relay
@@ -316,7 +316,7 @@
    1 notation-conformance
    0 notation-fake
   23 notation-view
-   0 note-range
+   2 note-range
    4 notes-view
    7 null-device
    7 offline-device
@@ -406,8 +406,8 @@
   13 rpp-to-project
   24 sample-stream
   22 sampler
-  13 sampler-bank
-  16 sampler-dsp
+  14 sampler-bank
+  17 sampler-dsp
   11 sampler-engine
    0 sampler-pack-builder
    0 sandboxed-plugin
@@ -494,6 +494,8 @@
    7 song-structure
    9 song-template
   10 sound-card
+   1 sound-layers
+   0 sound-layers-engine
   13 sound-link
    1 sound-space
   18 sound-stream

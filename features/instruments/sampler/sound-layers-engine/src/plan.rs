@@ -1,6 +1,7 @@
 //! An instrument as numbers: what the real-time side reads.
 
-use sound_layers::{Cut, Instrument, Layer, LayerSettings, MicRoute, Part, Setting, Span, Strength};
+use note_range::{Span, Strength};
+use sound_layers::{Cut, Instrument, Layer, LayerSettings, MicRoute, Part, Setting};
 
 use crate::load::Seat;
 

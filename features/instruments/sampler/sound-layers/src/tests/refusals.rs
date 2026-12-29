@@ -1,9 +1,11 @@
 use alloc::{string::String, vec};
 
+use note_range::{Span, Strength};
+
 use super::{CRACK, KICK, SHELL, SNARE, done, hit, kit, pack};
 use crate::{
     Action, Hit, Instrument, LayerChange, LayerId, LayerSettings, LayersError, Length, MAX_LAYERS, MAX_PARTS, MicRoute, OUTPUTS, OnHits,
-    Part, PartChange, PartId, Setting, Source, Span, Strength,
+    Part, PartChange, PartId, Setting, Source,
 };
 
 fn refused(action: &Action) -> LayersError {

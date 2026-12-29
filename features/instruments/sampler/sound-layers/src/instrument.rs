@@ -2,10 +2,11 @@
 
 use alloc::{string::String, vec::Vec};
 
+use note_range::{Span, Strength, TOP};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{LayersError, Setting, Span, Strength, span::TOP};
+use crate::{LayersError, Setting};
 
 /// The most parts an instrument has.
 pub const MAX_PARTS: usize = 64;

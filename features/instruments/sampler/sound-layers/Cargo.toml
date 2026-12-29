@@ -10,6 +10,7 @@ description = "An instrument made of layered sounds, a drum kit or a keyboard: i
 kind = "contract"
 
 [dependencies]
+note-range.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true

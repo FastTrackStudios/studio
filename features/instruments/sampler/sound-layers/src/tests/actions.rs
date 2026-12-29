@@ -1,9 +1,10 @@
 use alloc::{string::String, vec, vec::Vec};
 
+use note_range::{Span, Strength};
+
 use super::{CRACK, KICK, SHELL, SNARE, done, hit, kit, pack, packs};
 use crate::{
     Action, Hit, HitSound, Instrument, LayerChange, LayerId, LayerSettings, Length, MicRoute, OnHits, Part, PartChange, PartId, Source,
-    Span, Strength,
 };
 
 fn names(instrument: &Instrument) -> Vec<&str> {
@@ -36,6 +37,7 @@ fn parts_move_and_go() {
 
 #[test]
 fn each_part_setting_is_what_it_was_set_to_and_nothing_else_changes() {
+    type ByHand = fn(&mut Part);
     let strength = Strength {
         bend: 0.4,
         softest: 10,
@@ -47,7 +49,7 @@ fn each_part_setting_is_what_it_was_set_to_and_nothing_else_changes() {
         on: true,
         output: 2,
     };
-    let wanted: [(PartChange, fn(&mut Part)); 7] = [
+    let wanted: [(PartChange, ByHand); 7] = [
         (PartChange::Name("Piccolo".into()), |part| part.name = "Piccolo".into()),
         (PartChange::LevelDb(-6.0), |part| part.level_db = -6.0),
         (PartChange::Pan(0.25), |part| part.pan = 0.25),

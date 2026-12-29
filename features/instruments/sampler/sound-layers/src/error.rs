@@ -2,7 +2,9 @@
 
 use alloc::string::String;
 
-use crate::{LayerId, PartId, Span, Strength};
+use note_range::{Span, Strength};
+
+use crate::{LayerId, PartId};
 
 /// A setting with a lowest and a highest value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

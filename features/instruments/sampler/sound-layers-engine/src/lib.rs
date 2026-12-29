@@ -36,7 +36,7 @@ use sound_layers::{Cut, Instrument, MAX_LAYERS};
 use time::Block;
 
 pub use file::{FileError, open, save};
-pub use load::{Setup, Trouble, Why};
+pub use load::{FindPack, Setup, Trouble, Why};
 
 use load::Seats;
 use plan::Plan;

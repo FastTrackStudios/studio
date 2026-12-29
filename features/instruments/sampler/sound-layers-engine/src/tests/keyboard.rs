@@ -1,7 +1,8 @@
 //! The same player under a keyboard: held notes, splits, the pedal.
 
 use midi::MidiEvent;
-use sound_layers::{Action, Hit, Instrument, LayerChange, LayerSettings, Part, Span};
+use note_range::Span;
+use sound_layers::{Action, Hit, Instrument, LayerChange, LayerSettings, Part};
 
 use super::support::{DRUM, FIRST, LONG, Packs, SECOND, done, hit, off_by, pack_named, peak, set, strike};
 

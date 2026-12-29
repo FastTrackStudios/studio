@@ -14,6 +14,7 @@ architect = { workspace = true, features = ["rt"] }
 audio.workspace = true
 dsp-core.workspace = true
 midi.workspace = true
+note-range.workspace = true
 processor.workspace = true
 sampler-bank.workspace = true
 # How a strike is shaped, and its voices, given back to be freed on the control side.

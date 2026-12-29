@@ -1,7 +1,9 @@
 use alloc::{string::String, vec};
 
+use note_range::{Span, Strength};
+
 use super::{CRACK, SNARE, done, kit, pack};
-use crate::{Action, FORMAT, Instrument, LayerChange, LayerSettings, LayersError, Length, MicRoute, OnHits, PartChange, Saved, Span};
+use crate::{Action, FORMAT, Instrument, LayerChange, LayerSettings, LayersError, Length, MicRoute, OnHits, PartChange, Saved};
 
 /// A kit with something set everywhere.
 fn set_up() -> Instrument {
@@ -77,7 +79,7 @@ fn a_file_of_the_first_format_still_opens() {
             ..LayerSettings::default()
         }
     );
-    assert_eq!((&layer.hits, kit.parts[0].strength), (&OnHits::Every, crate::Strength::default()));
+    assert_eq!((&layer.hits, kit.parts[0].strength), (&OnHits::Every, Strength::default()));
 }
 
 #[test]

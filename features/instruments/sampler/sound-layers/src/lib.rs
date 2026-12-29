@@ -19,7 +19,6 @@ mod error;
 mod history;
 mod instrument;
 mod saved;
-mod span;
 #[cfg(test)]
 mod tests;
 
@@ -31,4 +30,3 @@ pub use instrument::{
     Source,
 };
 pub use saved::{FORMAT, Saved};
-pub use span::{Span, Strength};

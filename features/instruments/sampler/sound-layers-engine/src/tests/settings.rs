@@ -1,6 +1,7 @@
 //! What each setting does to a strike, against the same strike without it.
 
-use sound_layers::{LayerChange, Length, MicRoute, PartChange, Span, Strength};
+use note_range::{Span, Strength};
+use sound_layers::{LayerChange, Length, MicRoute, PartChange};
 
 use super::support::{DRUM, FIRST, HEAD, LONG, Packs, SECOND, drum_of, off_by, peak, set, set_part, strike, struck};
 
