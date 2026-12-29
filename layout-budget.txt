@@ -157,6 +157,7 @@
   76 eq
   45 eq-dsp
   11 eq-engine
+   0 eq-regions
   18 eq-view
    8 event-dsp
    8 event-report
