@@ -87,6 +87,9 @@ impl PanelSurface {
         let view = DocumentView::new(Surface::from_scene(package.scene.clone()), package.catalog.clone(), EmbedHost::Mcp);
         let mut embed = Embed::new(view, EmbedHost::Mcp);
         embed.register_curve("comp.bands", crate::bands::curves);
+        for (name, curve) in crate::levels::CURVES {
+            embed.register_curve(*name, *curve);
+        }
         embed.register_curve("sat.bend", crate::bend::bend);
         embed.register_curve("sat.heard", crate::bend::heard);
         embed.register_curve("sat.emphasis", crate::bend::emphasis);

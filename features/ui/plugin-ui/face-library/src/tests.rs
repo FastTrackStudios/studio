@@ -201,14 +201,19 @@ fn every_factory_file_is_carried_in_the_binary() {
     let mut on_disk = Vec::new();
     walk(&factory(), &factory(), &mut on_disk);
     on_disk.sort();
-    let mut carried: Vec<String> = factory::FILES.iter().map(|(path, _)| (*path).to_string()).collect();
+    let mut carried: Vec<String> = factory::FILES
+        .iter()
+        .copied()
+        .flatten()
+        .map(|(path, _)| (*path).to_string())
+        .collect();
     carried.sort();
-    assert_eq!(carried, on_disk, "list each factory file in src/factory.rs");
+    assert_eq!(carried, on_disk, "list each factory file in src/factory/<effect>.rs");
 }
 
 #[test]
 fn the_carried_factory_unpacks_and_loads() {
-    let at = factory::unpacked(factory::FILES, &scratch("unpacked")).unwrap();
+    let at = factory::unpacked(&factory::FILES.concat(), &scratch("unpacked")).unwrap();
     let library = Library::open(vec![(at, Origin::Factory)], effect_schemas::all());
     assert!(library.refused().is_empty(), "{:#?}", library.refused());
     assert!(library.pro("comp").is_some());
