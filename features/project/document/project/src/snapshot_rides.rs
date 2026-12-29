@@ -6,7 +6,7 @@ use alloc::{
     vec::Vec,
 };
 use automation::{Automation, AutomationItemAction as Edit, AutomationItemId, AutomationItems, EnvelopeId, ModeOwner, PoolId};
-use mix_snapshot::{Category, Recall, Rides, Snapshot, SnapshotAction as Action};
+use mix_snapshot::{Category, Recall, Rides, Snapshot, SnapshotAction as Action, SnapshotId};
 use parameters::{Address, Holder};
 
 /// Whether `target` is of a send or an effect made since the snapshot, which
@@ -39,6 +39,19 @@ impl ProjectState {
             None => false,
         }
     }
+    /// The snapshot last taken or gone back to, and whether the mix still is
+    /// as it says: nothing of it to put back, and nothing made since.
+    pub fn at_snapshot(&self) -> Option<(SnapshotId, bool)> {
+        let id = self.snapshots.head?;
+        let snapshot = self.snapshots.get(id)?;
+        let back = mix_snapshot::go_back(snapshot, None, None, self.mix());
+        let rides = snapshot.rides.as_ref().is_none_or(|rides| *rides == self.capture_rides(snapshot));
+        Some((
+            id,
+            rides && back.changes.is_empty() && back.missing.is_empty() && back.newer.is_empty(),
+        ))
+    }
+
     fn capture_rides(&self, snapshot: &Snapshot) -> Rides {
         let envelopes: Vec<_> = self
             .automation
