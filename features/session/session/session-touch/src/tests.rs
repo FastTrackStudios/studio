@@ -791,3 +791,31 @@ fn a_macros_first_turn_is_taken_back_whole() {
     made = after(made, history.step(false));
     assert_eq!(made.effects, turned.effects, "and it can be had again");
 }
+
+#[test]
+fn the_strips_to_go_to_are_the_last_ones_the_buses_and_the_folders() {
+    let song = a_song();
+    let named = |used: &[StripId], shown| -> Vec<(&str, Vec<(String, usize)>)> {
+        let all = crate::strips::to_go_to(&song, used, Some(shown));
+        let named = |strips: Vec<crate::strips::To>| strips.into_iter().map(|to| (to.name, to.deep)).collect();
+        all.into_iter().map(|(of, strips)| (of, named(strips))).collect()
+    };
+    let is = |names: &[(&str, usize)]| names.iter().map(|(name, deep)| ((*name).to_owned(), *deep)).collect::<Vec<_>>();
+    let buses = ("Buses", is(&[("Master", 0), ("Vox mon", 0)]));
+    let tracks = ("Tracks", is(&[("Drums", 0), ("Kick", 1), ("Vox", 0)]));
+    assert_eq!(named(&[], VOX.into()), [buses.clone(), tracks.clone()]);
+    // Not the one that shows, nor one that's gone.
+    let used = [VOX.into(), StripId::MASTER, TrackId(99).into(), KICK.into()];
+    let last = ("Last used", is(&[("Master", 0), ("Kick", 0)]));
+    assert_eq!(named(&used, VOX.into()), [last, buses, tracks]);
+}
+
+#[test]
+fn a_strip_worked_on_is_one_of_the_last_five() {
+    let mut place = crate::FxPlace::default();
+    for n in [1, 2, 3, 2, 4, 5, 6, 7, 8] {
+        place = place.chosen(TrackId(n).into());
+    }
+    let used: Vec<StripId> = [8, 7, 6, 5, 4, 2].map(|n| TrackId(n).into()).into();
+    assert_eq!(place.used, used, "the last five and the one shown");
+}

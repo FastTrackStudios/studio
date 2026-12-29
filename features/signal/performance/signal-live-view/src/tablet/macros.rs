@@ -198,8 +198,8 @@ fn RigCells(
                 let patch = id_of(&rig.profile.peek().playing_id(), "");
                 let name = id.strip_prefix(&patch);
                 match (turn, name) {
-                    (Turn::Took, _) => rig.hold(true),
-                    (Turn::Let, _) => rig.hold(false),
+                    (Turn::Took, _) => rig.hold_knob(true),
+                    (Turn::Let, _) => rig.hold_knob(false),
                     (Turn::To(to), Some(name)) => rig.set_macro(name, to),
                     (Turn::Rest, Some(name)) => rig.set_macro(name, rig.macro_rest(name)),
                     (_, None) => {}

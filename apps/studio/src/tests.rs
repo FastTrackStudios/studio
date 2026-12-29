@@ -19,9 +19,9 @@ mod ignition_alone;
 #[cfg(feature = "window")]
 mod kept_view;
 mod keys;
+mod laptop;
 mod late_parts;
 mod launcher;
-mod laptop;
 mod layout;
 mod library;
 #[cfg(feature = "showcase")]

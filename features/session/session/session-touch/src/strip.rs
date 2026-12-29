@@ -15,6 +15,7 @@ use crate::effect::EffectPage;
 use crate::frame::{Frame, FxDepth, FxPlace, beside};
 use crate::icon::{I, Icon};
 use crate::macros::{MacrosPage, Side, Sides};
+use crate::sheet::Showing;
 use crate::slide::{Slide, Slides};
 
 /// Where the FX page is; an [`crate::EffectWindow`] has one of its own.
@@ -22,16 +23,39 @@ use crate::slide::{Slide, Slides};
 pub(crate) struct Fx(pub Signal<FxPlace>);
 
 impl Fx {
-    /// To `at` on the same strip.
+    /// To `at` on the same strip, which is worked on then.
     pub fn go(self, at: FxDepth) {
+        self.uses();
         let Fx(mut fx) = self;
         fx.write().at = at;
     }
 
-    /// To all of `strip`; to none, an effect's window goes away.
+    /// To all of `strip`, on the way to another or not; to none, an effect's
+    /// window goes away.
     pub fn show(self, strip: Option<StripId>) {
         let Fx(mut fx) = self;
-        fx.set(FxPlace { strip, at: FxDepth::All });
+        let used = fx.peek().used.clone();
+        fx.set(FxPlace {
+            strip,
+            at: FxDepth::All,
+            used,
+        });
+    }
+
+    /// To all of `strip`, chosen.
+    pub fn choose(self, strip: StripId) {
+        let Fx(mut fx) = self;
+        let place = fx.peek().chosen(strip);
+        fx.set(place);
+    }
+
+    /// The strip shown is worked on.
+    pub fn uses(self) {
+        let Fx(mut fx) = self;
+        let strip = fx.peek().strip;
+        if let Some(strip) = strip.filter(|strip| fx.peek().used.first() != Some(strip)) {
+            fx.write().uses(strip);
+        }
     }
 }
 
@@ -41,7 +65,7 @@ pub(crate) fn FxPage(width: f64) -> Element {
     let Fx(fx) = use_context();
     let side = use_signal(|| Side::Macros);
     let framed = try_use_context::<Frame>().is_some();
-    let FxPlace { strip, at } = fx();
+    let FxPlace { strip, at, .. } = fx();
     let Some(id) = strip else { return rsx! {} };
     let name = match at {
         FxDepth::Effect { block, .. } => return rsx! { EffectPage { key: "{block.0}", strip: id, id: block, width } },
@@ -61,13 +85,13 @@ pub(crate) fn FxPage(width: f64) -> Element {
 pub(crate) fn Head(id: StripId, strip: Whole, side: Signal<Side>) -> Element {
     let touch = use_context::<Touch>();
     let fx = use_context::<Fx>();
-    let framed = try_use_context::<Frame>().is_some();
+    let frame = try_use_context::<Frame>();
     let step = move |by: isize| fx.show(Some(beside(&touch.project.peek(), id, by)));
     rsx! {
         div { class: "st-in-head",
-            if framed {
+            if let Some(Frame { mut shows, .. }) = frame {
                 button { class: "st-step", "data-touch": "strip-before", aria_label: "The strip before", onclick: move |_| step(-1), Icon { name: I::Out, size: 22 } }
-                span { class: "st-whose", "{strip.name}" }
+                button { class: "st-whose", "data-touch": "strips", aria_haspopup: "dialog", onclick: move |_| shows.set(Some(Showing::Strips)), "{strip.name}" }
                 button { class: "st-step", "data-touch": "strip-after", aria_label: "The strip after", onclick: move |_| step(1), Icon { name: I::Into, size: 22 } }
                 Sides { side }
             } else {

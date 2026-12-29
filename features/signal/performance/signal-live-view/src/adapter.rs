@@ -890,7 +890,7 @@ impl Rig {
 
     /// A finger takes a knob, or lets go of it: till then it is one step to
     /// undo.
-    pub fn hold(&self, held: bool) {
+    pub fn hold_knob(&self, held: bool) {
         self.live.history.borrow_mut().hold(held);
     }
 

@@ -209,6 +209,16 @@
 .st .st-in-head .st-up.framed { padding-left: 16px; color: var(--ink); }
 .st-in-head .st-up .of { font-size: 15px; font-weight: 600; color: var(--ink-3); }
 .st .st-in-head .st-key { flex: none; width: 52px; height: 48px; }
+.st .st-in-head button.st-whose { height: 48px; }
+/* The strips to go to: the last ones beside each other, the others in their folders. */
+.st-to { display: flex; flex-direction: column; padding: 0 12px 8px; }
+.st-to .of { flex: none; width: 100%; padding: 6px 2px; font-size: 12px; font-weight: 500; color: var(--ink-3); }
+.st .st-to button { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; border-radius: 11px; font-size: 16px; font-weight: 500; text-align: left; }
+.st-to button i { flex: none; width: 8px; height: 8px; border-radius: 4px; }
+.st-to .n { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st .st-to button[aria-current=true] { background: var(--surface-2); }
+.st-to.few { flex-flow: row wrap; gap: 6px; }
+.st .st-to.few button { background: var(--surface-2); }
 /* Macros, or the effects themselves. */
 .st-sides { flex: none; display: flex; height: 36px; padding: 3px; border-radius: 12px; background: var(--surface); }
 .st .st-sides button { height: 36px; padding: 0 11px; border-radius: 10px; font-size: 14px; font-weight: 650; color: var(--ink-2); }

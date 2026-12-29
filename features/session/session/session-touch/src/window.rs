@@ -858,6 +858,7 @@ fn the_next_song_opens_on_the_page_the_last_was_on() {
         tap(&mut window, "[data-touch=mode]", 10.0);
         tap(&mut window, "[data-touch-mode=Live]", 20.0);
         tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 30.0);
+        tap(&mut window, "[data-touch-side=Effects]", 35.0);
         tap(&mut window, "[data-touch-effect=Compressor]", 40.0);
         tap(&mut window, "[data-touch=songs]", 50.0);
         tap(&mut window, "[data-touch-song-open=false]", 60.0);
@@ -1154,4 +1155,23 @@ fn a_tap_on_a_macro_shows_it_close_up_and_back_goes_out_again() {
     tap(&mut window, "[data-touch-side=Effects]", 900.0);
     assert!(window.find("[data-touch-folder=Tone]").is_some(), "the effects by phase");
     keep(&mut window, "macros-effects-402.png");
+}
+
+/// From the kick to any strip there is, and back to one of the last.
+#[test]
+fn any_strip_is_two_taps_away_on_the_fx_page() {
+    let mut window = opened(Page::Tracks, false);
+    tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
+    tap(&mut window, "[data-touch=strips]", 300.0);
+    assert!(window.find("[data-touch-to-in=Buses] [data-touch-to=Master]").is_some());
+    keep(&mut window, "go-to-402.png");
+    tap(&mut window, "[data-touch-to-in=Buses] [data-touch-to=Master]", 500.0);
+    assert!(window.find("[data-touch-whole=Master]").is_some());
+    assert!(
+        window.find("[data-touch=strips]").is_some() && window.find("[data-touch-to-in]").is_none(),
+        "the list is gone"
+    );
+    tap(&mut window, "[data-touch=strips]", 700.0);
+    tap(&mut window, "[data-touch-to-in=\"Last used\"] [data-touch-to=Bass]", 900.0);
+    assert!(window.find("[data-touch-whole=Bass]").is_some());
 }

@@ -8,6 +8,7 @@ use crate::frame::{Frame, Slots};
 use crate::icon::{I, Icon};
 use crate::mix::BusSheet;
 use crate::places::MarkerSheet;
+use crate::strips::StripSheet;
 
 /// The sheet that's up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +20,8 @@ pub(crate) enum Showing {
     Marker(MarkId),
     /// What the mixer's levels go into.
     Buses,
+    /// The strips the FX page can go to.
+    Strips,
 }
 
 /// The one that's up.
@@ -31,6 +34,7 @@ pub(crate) fn Sheets(slots: Slots, also: Vec<String>, on_also: Callback<usize>, 
         Some(Showing::Line) => rsx! { LineBox { extra } },
         Some(Showing::Marker(id)) => rsx! { MarkerSheet { key: "{id.0}", id } },
         Some(Showing::Buses) => rsx! { BusSheet {} },
+        Some(Showing::Strips) => rsx! { StripSheet {} },
     }
 }
 

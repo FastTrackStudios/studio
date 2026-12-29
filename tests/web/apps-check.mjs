@@ -702,6 +702,7 @@ async function run() {
     const inside = await js(`document.querySelector(".st-rows [data-touch-strip=Bells]") && "Bells"`);
     await tap(`[data-touch-strip=${inside}] [data-touch=effects]`);
     check(`${tag}: FX on a track shows its effects`, (await until(`!!document.querySelector("[data-session-touch=Fx] [data-touch-whole=${inside}]")`, 3000)) === true);
+    check(`${tag}: as macros first`, (await until(`!!document.querySelector("[data-session-touch=Fx] [data-macro-page] [data-macro]")`, 3000)) === true);
     await tap("[data-touch=leave]");
     check(`${tag}: Back from there is the page it was pressed on`, (await until(`!!document.querySelector("[data-session-touch=Tracks]")`, 3000)) === true);
 

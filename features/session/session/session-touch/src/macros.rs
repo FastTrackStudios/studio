@@ -37,7 +37,10 @@ pub(crate) fn Sides(side: Signal<Side>) -> Element {
 pub(crate) fn MacrosPage(id: StripId, width: f64, name: Option<String>, side: Signal<Side>) -> Element {
     let touch = use_context::<Touch>();
     let fx = use_context::<Fx>();
-    let run = use_callback(move |action: ProjectAction| touch.run.call(action.into()));
+    let run = use_callback(move |action: ProjectAction| {
+        fx.uses();
+        touch.run.call(action.into());
+    });
     // Beside the cells it has half of it.
     let own = if width >= macro_page::BESIDE {
         (width * 0.48).round()
