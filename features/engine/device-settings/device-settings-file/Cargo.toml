@@ -10,6 +10,7 @@ description = "This device's settings kept in one Styx file in the config folder
 kind = "impl"
 
 [dependencies]
+audio-device.workspace = true
 device-settings.workspace = true
 render-ahead.workspace = true
 key-bindings.workspace = true

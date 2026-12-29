@@ -66,6 +66,17 @@ pub struct Choice {
 }
 
 impl Choice {
+    /// Whether what it plays on is the system's default.
+    fn is_default_output(&self) -> bool {
+        self.output.trim().is_empty()
+    }
+
+    /// Whether what it records from is the system's default: said outright,
+    /// or nothing chosen at all (beside an output it's that one's own).
+    fn is_default_input(&self) -> bool {
+        is_the_systems(&self.input) || (self.input.trim().is_empty() && self.is_default_output())
+    }
+
     /// The buffer the device is asked for, for an engine of `block` frames.
     fn buffer_for(&self, block: u32) -> u32 {
         if self.buffer == 0 { block } else { self.buffer }
@@ -299,6 +310,27 @@ impl SoundCard {
     /// The devices and buffer it opens.
     pub fn choice(&self) -> &Choice {
         &self.choice
+    }
+
+    /// The device it plays on and the one it records from, as [`offered`]
+    /// lists them. No input while none is open: an interface that isn't
+    /// there, or the machine has none.
+    #[must_use]
+    pub fn opened(&self) -> (String, Option<String>) {
+        let output = if self.choice.is_default_output() {
+            SYSTEM_DEFAULT.to_owned()
+        } else {
+            self.name()
+        };
+        let input = self.input.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let input = input.filter(|_| !self.lost.no_input.load(Relaxed)).map(|(name, _)| {
+            if self.choice.is_default_input() {
+                SYSTEM_DEFAULT.to_owned()
+            } else {
+                name
+            }
+        });
+        (output, input)
     }
 
     /// Whether the output's device went from under it, or it rests since it
@@ -684,15 +716,14 @@ pub fn device_names() -> (Vec<String>, Vec<String>) {
 pub fn offered() -> (Vec<String>, Vec<String>) {
     let host = cpal::default_host();
     let pipewire = host.id().name().eq_ignore_ascii_case("pipewire");
-    let named = |devices: Option<Vec<cpal::Device>>| -> Vec<(String, cpal::DeviceDirection)> {
-        let devices = devices.unwrap_or_default();
-        let listening = |device: &cpal::Device| pipewire && device.id().is_ok_and(|id| listens(id.id()));
-        let real = devices.iter().filter(|device| !listening(device));
-        let about = real.filter_map(|device| device.description().ok());
-        about.map(|about| (about.to_string(), about.direction())).collect()
+    let named = |device: cpal::Device| {
+        let about = device.description().ok()?;
+        Some((about.to_string(), about.direction()))
     };
-    let outputs = named(host.output_devices().ok().map(Iterator::collect));
-    let inputs = named(host.input_devices().ok().map(Iterator::collect));
+    let listening = |device: &cpal::Device| pipewire && device.id().is_ok_and(|id| listens(id.id()));
+    let outputs = host.output_devices().into_iter().flatten().filter_map(named).collect();
+    let inputs = host.input_devices().into_iter().flatten().filter(|device| !listening(device));
+    let inputs = inputs.filter_map(named).collect();
     if pipewire {
         // A device to play on is listed both ways (what it plays can be
         // heard back): one that only plays is another program's sound.
@@ -1210,6 +1241,27 @@ mod tests {
         assert_eq!(to_choose(Vec::new(), |_| true), [SYSTEM_DEFAULT], "none plugged in");
         assert!(listens("echo-cancel-capture") && listens("input.loopback-7-1"));
         assert!(!listens("alsa_input.usb-Galaxy.multichannel-input") && !listens("echo-cancel-source"));
+    }
+
+    #[test]
+    fn the_input_open_is_the_systems_default_only_when_that_was_chosen_or_nothing_was() {
+        let choice = |output: &str, input: &str| Choice {
+            output: output.into(),
+            input: input.into(),
+            ..Default::default()
+        };
+        assert!(choice("", "").is_default_output() && choice("", "").is_default_input());
+        assert!(choice("Galaxy 32", SYSTEM_DEFAULT).is_default_input());
+        assert!(!choice("Galaxy 32", "").is_default_input(), "the interface's own");
+        assert!(!choice("", "Galaxy 32").is_default_input());
+        // The name of one that was open stays with it, and isn't open.
+        let mut card = SoundCard::choosing(choice("", "Galaxy 32"));
+        card.input = Arc::new(Mutex::new(Some((SYSTEM_DEFAULT.to_owned(), 2))));
+        card.lost.no_input.store(true, Relaxed);
+        assert_eq!(card.opened(), (SYSTEM_DEFAULT.to_owned(), None), "the interface is off");
+        card.input = Arc::new(Mutex::new(Some(("Galaxy 32".to_owned(), 32))));
+        card.lost.no_input.store(false, Relaxed);
+        assert_eq!(card.opened().1.as_deref(), Some("Galaxy 32"));
     }
 
     #[test]

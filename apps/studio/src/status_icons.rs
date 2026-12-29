@@ -63,8 +63,8 @@ pub struct Reading {
     pub lost: bool,
     /// The MIDI ports and each one's settings.
     pub ports: midi_device::MidiState,
-    /// The devices it can play on.
-    pub outputs: Vec<String>,
+    /// The devices it can play on, each with whether it's open.
+    pub outputs: Vec<(String, bool)>,
     /// The devices tracks can record from, each with whether it's open.
     pub inputs: Vec<(String, bool)>,
     /// The MIDI inputs, and messages heard on the ports; none before they open.

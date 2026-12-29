@@ -262,7 +262,10 @@ fn read_text(text: &str, before: &DeviceSettings) -> (DeviceSettings, Vec<String
             "plugin_folders" => group(value).map(|v| settings.plugin_folders = v),
             "effect_looks" => group(value).map(|v| settings.effect_looks = v),
             "midi" => group(value).map(|v| settings.midi = v),
-            "recording" => group(value).map(|v| settings.recording = v),
+            "recording" => group(value).map(|v| {
+                settings.recording = v;
+                of_the_default_input(&mut settings.recording.inputs);
+            }),
             "export_defaults" => group(value).map(|v| settings.export_defaults = v),
             "editing" => group(value).map(|v| settings.editing = v),
             "recovery" => group(value).map(|v| settings.recovery = v),
@@ -285,6 +288,22 @@ fn read_text(text: &str, before: &DeviceSettings) -> (DeviceSettings, Vec<String
         settings.export_defaults = before.export_defaults.clone();
     }
     (settings, unread)
+}
+
+/// What a person called the default input's channels, on a PipeWire computer
+/// that called the device `default_input` then: theirs still.
+fn of_the_default_input(inputs: &mut std::collections::BTreeMap<String, String>) {
+    let of = |channel: &str| {
+        channel
+            .strip_prefix("default_input ")
+            .map(|n| format!("{} {n}", audio_device::SYSTEM_DEFAULT))
+    };
+    let before: Vec<String> = inputs.keys().filter(|channel| of(channel).is_some()).cloned().collect();
+    for channel in before {
+        if let (Some(now), Some(label)) = (of(&channel), inputs.remove(&channel)) {
+            inputs.entry(now).or_insert(label);
+        }
+    }
 }
 
 fn group<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, String> {

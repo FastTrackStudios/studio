@@ -21,7 +21,7 @@ mod looks;
 mod machine;
 mod pages;
 use actions::Request;
-use audio_device::{SYSTEM_DEFAULT, is_the_systems};
+use audio_device::SYSTEM_DEFAULT;
 use dioxus::prelude::*;
 pub use looks::Installed;
 use machine::Apply;
@@ -668,16 +668,9 @@ enum Listing {
     Input,
 }
 
-/// The output that's open, as the list names it: the system's default when
-/// that was chosen, or when none was and that is what opened.
-pub(crate) fn output_open(saved: &audio_device::OutputChoice, reading: &Reading) -> Option<String> {
-    if reading.device.is_empty() || reading.device == "null" {
-        return None;
-    }
-    if saved.is_system_default() || is_the_systems(&reading.device) {
-        return Some(SYSTEM_DEFAULT.to_owned());
-    }
-    reading.outputs.iter().find(|name| reading.device.contains(name.as_str())).cloned()
+/// The one of `devices` that's open.
+fn the_open(devices: &[(String, bool)]) -> Option<String> {
+    devices.iter().find(|(_, open)| *open).map(|(name, _)| name.clone())
 }
 
 /// Audio, as one form: each setting once, a label and its control, and what
@@ -685,8 +678,8 @@ pub(crate) fn output_open(saved: &audio_device::OutputChoice, reading: &Reading)
 #[component]
 fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: EventHandler<AudioChange>) -> Element {
     let mut popup = use_context::<Popups>().open;
-    let output = output_open(&saved, &reading);
-    let input = reading.inputs.iter().find(|(_, open)| *open).map(|(name, _)| name.clone());
+    let output = the_open(&reading.outputs);
+    let input = the_open(&reading.inputs);
     let open_mark = popup().map(|open| open.mark);
     // A field's list, as the kit's menu under it: the one chosen ticked.
     let mut list = move |which: Listing, names: Vec<String>, on: Option<String>, at: (f64, f64, f64)| {
@@ -733,7 +726,8 @@ fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: Eve
             reading.device.clone()
         }
     });
-    let input_names: Vec<String> = reading.inputs.iter().map(|(name, _)| name.clone()).collect();
+    let names = |devices: &[(String, bool)]| -> Vec<String> { devices.iter().map(|(name, _)| name.clone()).collect() };
+    let (output_names, input_names) = (names(&reading.outputs), names(&reading.inputs));
     let (dot, state) = running(&reading);
     let guard = reading.guard;
     let preroll = reading.seek_preroll;
@@ -747,8 +741,8 @@ fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: Eve
             }
             Field { label: "Output",
                 Select { value: output_shown, open: open_mark == Some("output"), mark: "output", ontoggle: {
-                    let (names, on) = (reading.outputs.clone(), output.clone());
-                    move |at| list(Listing::Output, names.clone(), on.clone(), at)
+                    let on = output.clone();
+                    move |at| list(Listing::Output, output_names.clone(), on.clone(), at)
                 } }
             }
             Field { label: "Input",
