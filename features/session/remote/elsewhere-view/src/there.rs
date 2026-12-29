@@ -69,8 +69,8 @@ impl There {
     }
 
     /// Whether [`line`] is worth a row of the song's page. A gap in the sound
-    /// isn't, nor a tap that's missing: the mark says it, and a row that comes for a second moves what
-    /// a thumb was about to press.
+    /// isn't, nor a tap that's missing: the page's sign says it, and a row
+    /// that comes for a second moves what a thumb was about to press.
     #[must_use]
     pub fn wants_a_row(&self) -> bool {
         !self.is_heard() && !self.is_late() && !self.asks_for_a_tap()
