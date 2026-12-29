@@ -174,6 +174,23 @@ mod tests {
     }
 
     #[test]
+    fn a_voice_that_ends_sooner_by_itself_still_does() {
+        let short = || {
+            let mut voice = voice(1.0);
+            voice.release_hold = 60;
+            voice.pending_fade = 10;
+            voice
+        };
+        let end = Some(StrikeShape {
+            end: Some((200, 50)),
+            ..PLAIN
+        });
+        let alone = played(None, short(), 300);
+        assert!(alone[50] != 0.0 && alone[80..].iter().all(|s| *s == 0.0));
+        assert_eq!(played(end, short(), 300), alone);
+    }
+
+    #[test]
     fn a_strike_is_shaped_as_it_starts_and_the_ones_before_are_left_alone() {
         let mut pool = VoicePool::new();
         pool.spawn(voice(1.0));

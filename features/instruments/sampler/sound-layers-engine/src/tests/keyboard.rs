@@ -138,16 +138,15 @@ fn a_flood_from_the_wheel_never_leaves_a_key_sounding() {
     let mut player = packs.player();
     player.play(&late);
     player.block(&[strike(0, 60, 100)]);
-    for step in 0..12u8 {
-        let wheel: Vec<_> = (0..60u8)
-            .map(|n| MidiEvent {
-                offset: u32::from(n),
-                bytes: [0xe0, n, 64 + step % 2],
-            })
-            .collect();
-        player.block(&wheel);
+    // Before the strike itself plays: nothing that waits has gone yet.
+    for step in 0..6u8 {
+        let wheel = (0..60u8).map(|n| MidiEvent {
+            offset: u32::from(n),
+            bytes: [0xe0, n, 64 + step % 2],
+        });
+        let last = (step == 5).then_some(MidiEvent::note_off(100, 0, 60));
+        player.block(&wheel.chain(last).collect::<Vec<_>>());
     }
-    player.block(&[MidiEvent::note_off(0, 0, 60)]);
     player.main(9_600, &[]);
     assert_eq!(peak(&player.main(4_800, &[])), 0.0);
 }
