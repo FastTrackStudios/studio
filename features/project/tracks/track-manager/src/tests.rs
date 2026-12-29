@@ -281,10 +281,7 @@ fn mounted(selected: Vec<TrackId>) -> (Headless, Sent) {
 fn the_table_draws_the_songs_tracks_and_a_switch_sends_its_action() {
     let (mut window, sent) = mounted(vec![]);
     let tree = window.tree().snapshot();
-    assert!(
-        tree.contains("Track Manager") && tree.contains(&format!("{} tracks", golden().tracks.len())),
-        "{tree}"
-    );
+    assert!(tree.contains(&format!("{} tracks", golden().tracks.len())), "{tree}");
     assert!(window.find("[data-track-row=\"1\"]").is_some(), "the guide's row");
     assert!(tree.contains("Shaker"), "names drawn");
     let mute = window

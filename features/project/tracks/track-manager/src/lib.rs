@@ -21,6 +21,7 @@ use dioxus::prelude::*;
 use project::ProjectState;
 use timeline_view_model::gesture::TrackPress;
 use track::TrackId;
+use window_parts::Field;
 
 const STYLE: &str = include_str!("track_manager.css");
 
@@ -45,13 +46,11 @@ pub fn TrackManager(project: ProjectState, selected: Vec<TrackId>, execute: Even
         style { {STYLE} }
         div { class: "fts-tm", "data-track-manager": "",
             div { class: "fts-tm-head",
-                span { class: "fts-tm-title", "Track Manager" }
-                input {
-                    class: "fts-tm-filter",
-                    "data-track-filter": "",
+                Field {
+                    value: filter(),
                     placeholder: "Filter by name",
-                    value: "{filter}",
-                    oninput: move |event| filter.set(event.value()),
+                    oninput: move |typed| filter.set(typed),
+                    "data-track-filter": "",
                 }
                 span { class: "fts-tm-count", "{count}" }
                 if picked > 0 {

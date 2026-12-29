@@ -20,6 +20,7 @@ mixer-view-model.workspace = true
 mixer-view.workspace = true
 # What a gesture sends: a named action, one `execute` each.
 actions.workspace = true
+window-parts.workspace = true
 dioxus.workspace = true
 
 [dev-dependencies]

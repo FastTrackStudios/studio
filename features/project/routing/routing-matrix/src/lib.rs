@@ -28,6 +28,7 @@ use mixer_view_model::{inserts::Ask, sends};
 use project::ProjectState;
 use routing::SendId;
 use track::TrackId;
+use window_parts::{Field, Tick};
 
 const STYLE: &str = include_str!("routing_matrix.css");
 
@@ -227,21 +228,18 @@ pub fn RoutingMatrix(project: ProjectState, execute: EventHandler<Vec<Action>>) 
             onmouseup: let_go,
             onmouseleave: move |_| held.set(None),
             div { class: "fts-rm-head",
-                input {
-                    class: "fts-rm-filter",
-                    "data-routing-filter": "",
+                Field {
+                    value: filter(),
                     placeholder: "Filter by name",
-                    value: "{filter}",
-                    oninput: move |event| filter.set(event.value()),
-                    // Typed here, never the cells' keys.
-                    onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
+                    oninput: move |typed| filter.set(typed),
+                    "data-routing-filter": "",
                 }
-                button {
-                    class: if all() { "fts-rm-all on" } else { "fts-rm-all" },
+                Tick {
+                    on: all(),
+                    label: "Every track",
+                    ontick: move |every| all.set(every),
                     "data-routing-all": "{all}",
                     title: "A column for every track, not only for folders and buses",
-                    onclick: move |_| all.toggle(),
-                    "Every track"
                 }
                 span { class: "fts-rm-count", "{count}" }
             }

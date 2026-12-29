@@ -20558,6 +20558,7 @@ dependencies = [
  "project",
  "routing",
  "track",
+ "window-parts",
 ]
 
 [[package]]
@@ -27098,6 +27099,7 @@ dependencies = [
  "timeline",
  "timeline-view-model",
  "track",
+ "window-parts",
 ]
 
 [[package]]
