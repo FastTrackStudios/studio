@@ -17,6 +17,14 @@
 //!
 //! Process-wide and lock-free: windows share one keyboard focus at a time,
 //! and the check sits on every key press.
+//!
+//! What lies [`Over`] a window (a menu, a dialog, an effect's window) is
+//! asked for beside it, window by window: its keys that edit are what's on
+//! top's, whoever has the focus.
+
+mod over;
+
+pub use over::{Covers, Open, Over};
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 

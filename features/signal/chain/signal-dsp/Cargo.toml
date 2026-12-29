@@ -16,6 +16,8 @@ default = ["std", "fx", "nam", "offline"]
 std = ["plugin-processors/std", "dsp-core/std"]
 # The plugins' effects as blocks (plugin-processors). Gain is always there.
 fx = ["std", "plugin-processors/files", "plugin-processors/gate", "plugin-processors/saturate", "plugin-processors/eq", "plugin-processors/comp", "plugin-processors/delay", "plugin-processors/reverb", "plugin-processors/trigger", "plugin-processors/transient"]
+# Files from this computer's disk, found in its Signal home too (`DiskHost`).
+disk = ["std", "dep:studio-utils"]
 # Offline blocks' analyses (the vocal leveler's, the aligner's search), run on
 # the control thread. Their apply stages are always there.
 offline = ["std", "dep:vocal-leveling-dsp"]
@@ -34,6 +36,8 @@ plugin-processors = { workspace = true, default-features = false }
 nam = { workspace = true, optional = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+# Where the Signal home is, and what a name in it stands for (`disk`).
+studio-utils = { workspace = true, optional = true }
 tracing = { workspace = true, features = ["std"] }
 vocal-leveling-dsp = { workspace = true, optional = true }
 

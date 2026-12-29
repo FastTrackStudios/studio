@@ -175,8 +175,8 @@ impl WorkingCopy {
     pub fn opened_on(&self, profile: &Profile) -> bool {
         match &self.song {
             Some(song) => same_rig(song, profile),
-            // The library's is filled in as it's opened.
-            None => same_rig(&self.saved.borrow(), &filled(profile.clone())),
+            // The library's is filled in, its files found here, as it's opened.
+            None => same_rig(&self.saved.borrow(), &filled(placed(profile.clone(), &self.home, Places::resolve))),
         }
     }
 

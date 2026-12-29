@@ -189,6 +189,7 @@ pub fn FolderPickHere() -> Element {
             "data-testid": "folder-pick",
             style: "position:absolute; inset:0; z-index:60; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.55);",
             onclick: move |_| close(),
+            components::OnTop { on_close: move |()| close() }
             div {
                 style: "width:560px; max-width:94%; height:520px; max-height:90%; display:flex; flex-direction:column; border:1px solid {RIM}; \
                         border-radius:12px; background:{GROUND}; color:{INK}; overflow:hidden;",

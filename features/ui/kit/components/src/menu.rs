@@ -268,6 +268,7 @@ pub fn Menu(
     on_pick: EventHandler<usize>,
     on_close: EventHandler<()>,
 ) -> Element {
+    crate::use_on_top(on_close);
     let searches = !finds.is_empty();
     let native = try_use_context::<NativeMenus>().filter(|_| !searches);
     // A press anywhere in the window since it opened, but on it: shut.
@@ -393,10 +394,10 @@ pub fn Menu(
                 "Escape" => on_close.call(()),
                 key => {
                     let now = asked.peek().clone();
-                    if !searches || !keeps(&now, key, shortcut) {
+                    if !keeps(&now, key, shortcut) {
                         return;
                     }
-                    if let Some(spelt) = typed(&now, key, shortcut) {
+                    if let Some(spelt) = typed(&now, key, shortcut).filter(|_| searches) {
                         find(spelt);
                     }
                 }

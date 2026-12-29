@@ -9,6 +9,7 @@
 //! Integer renders optionally add triangular dither at the final rounding step.
 
 use std::collections::BTreeSet;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use render::{
@@ -137,12 +138,21 @@ pub fn on_disk(folder: &str, path: &str) -> PathBuf {
 ///
 /// The folder or file couldn't be made, or a file type not written yet.
 pub fn write(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenError> {
+    make_folder(path)?;
     write_audio(path, samples, format, true, false)
 }
 
 /// Publish a bounce only if nobody else took this name while it rendered.
 pub(crate) fn write_new(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenError> {
+    make_folder(path)?;
     write_audio(path, samples, format, false, false)
+}
+
+/// The folder `path` goes in, made where there's none.
+fn make_folder(path: &Path) -> Result<(), ListenError> {
+    path.parent()
+        .map_or(Ok(()), connected_drives::make_for_files)
+        .map_err(|why| ListenError::Failed { why })
 }
 
 fn supported(format: Format) -> bool {
@@ -186,6 +196,9 @@ fn aiff(mut out: impl std::io::Write, spec: hound::WavSpec, samples: &[f32], qua
     out.flush()
 }
 
+/// `samples` as `path`, in a folder that's there: written beside it under a
+/// name of its own and on the disk before it takes `path`'s, so a disk that
+/// fills up or goes leaves no half file of that name.
 fn write_audio(path: &Path, samples: &[f32], format: Format, replace: bool, dither: bool) -> Result<(), ListenError> {
     let failed = |why: String| ListenError::Failed {
         why: format!("{}: {why}", path.display()),
@@ -195,10 +208,8 @@ fn write_audio(path: &Path, samples: &[f32], format: Format, replace: bool, dith
             why: "Choose WAV or integer AIFF".into(),
         });
     }
-    if let Some(parent) = path.parent() {
-        connected_drives::make_for_files(parent).map_err(|why| ListenError::Failed { why })?;
-    }
-    let mut part = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new("."))).map_err(|why| failed(why.to_string()))?;
+    let folder = path.parent().unwrap_or(Path::new("."));
+    let mut part = beside().tempfile_in(folder).map_err(|why| failed(why.to_string()))?;
     let (bits, float) = match format.sample {
         Sample::Int16 => (16, false),
         Sample::Int24 => (24, false),
@@ -249,13 +260,36 @@ fn write_audio(path: &Path, samples: &[f32], format: Format, replace: bool, dith
         })();
         written.map_err(|why| failed(why.to_string()))?;
     }
-    if replace {
-        part.persist(path)
-    } else {
-        part.persist_noclobber(path)
-    }
-    .map(drop)
-    .map_err(|why| failed(why.error.to_string()))
+    on_the_disk(part.as_file()).map_err(|why| failed(why.to_string()))?;
+    let named = if replace { part.persist(path) } else { named_new(part, path) };
+    named.map(drop).map_err(|why| failed(why.error.to_string()))
+}
+
+/// How a render is begun: a temporary file is its owner's alone, and what
+/// it becomes is for whoever may read the folder, as any new file there.
+fn beside() -> tempfile::Builder<'static, 'static> {
+    let mut part = tempfile::Builder::new();
+    #[cfg(unix)]
+    part.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+    part
+}
+
+/// All of `file` on its disk; a share that can't be asked for that (`EINVAL`,
+/// or `ENOTSUP`: 45 on macOS, 95 on Linux) keeps it as it keeps any file.
+fn on_the_disk(file: &std::fs::File) -> std::io::Result<()> {
+    file.sync_all().or_else(|why| {
+        let cant_be_asked = cfg!(unix) && matches!(why.raw_os_error(), Some(22 | 45 | 95));
+        if cant_be_asked { Ok(()) } else { Err(why) }
+    })
+}
+
+/// `part` as `path`, which nobody has. A stick's file system may not know
+/// how to refuse a name that's taken: then it's looked for.
+fn named_new(part: tempfile::NamedTempFile, path: &Path) -> Result<std::fs::File, tempfile::PersistError> {
+    part.persist_noclobber(path).or_else(|refused| {
+        let taken = refused.error.kind() == ErrorKind::AlreadyExists || path.symlink_metadata().is_ok();
+        if taken { Err(refused) } else { refused.file.persist(path) }
+    })
 }
 
 /// A 32-bit float WAV file's samples, interleaved, as [`tapped`] wrote it.
@@ -393,32 +427,126 @@ pub(crate) fn over_no_media<'a>(song: &render::SongNow, paths: impl IntoIterator
     }
 }
 
-/// Every file `request` makes of the song as it is, in order.
+/// The files `request` makes of `song`, each under the name it gets. In the
+/// song's folder a render made before is made again; anywhere else what's
+/// there is somebody's, and the new ones are `Name (2)`, all with one number.
 ///
 /// # Errors
 ///
-/// The plan's refusals; a file the song plays in the way; a file type not
-/// written yet; the mix or the disk
-/// failing; [`ListenError::Cancelled`] when the job was asked to stop (the
-/// file being written is left unwritten).
-pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -> Result<Vec<RenderedFile>, ListenError> {
-    let song = mix.song();
-    let files = render::plan(request, song.song()).map_err(ListenError::Render)?;
-    let paths: Vec<PathBuf> = files.iter().map(|file| on_disk(&song.folder, &file.path)).collect();
-    over_no_media(&song, paths.iter().map(PathBuf::as_path))?;
-    if !supported(request.format) {
-        return write(Path::new(""), &[], request.format).map(|()| Vec::new());
+/// The plan's refusals.
+pub(crate) fn planned(song: &render::SongNow, request: &RenderRequest) -> Result<Vec<render::PlannedFile>, ListenError> {
+    let mut files = render::plan(request, song.song()).map_err(ListenError::Render)?;
+    if render::is_whole(&request.naming.folder) {
+        let free = |n: &u32| {
+            files
+                .iter()
+                .all(|file| Path::new(&numbered(&file.path, *n)).symlink_metadata().is_err())
+        };
+        let n = (1..).find(free).expect("some number is free");
+        for file in &mut files {
+            file.path = numbered(&file.path, n);
+        }
     }
+    Ok(files)
+}
+
+/// `path` as the `n`th of its name: `Mix.wav`, `Mix (2).wav`.
+fn numbered(path: &str, n: u32) -> String {
+    match path.rsplit_once('.') {
+        Some((name, extension)) if n > 1 => format!("{name} ({n}).{extension}"),
+        _ => path.to_owned(),
+    }
+}
+
+/// The folders `files` go in made ready: there, writable, with the room.
+/// Asked before a render starts, so what's in the way is said at once and
+/// not once the song has been heard to its end.
+///
+/// # Errors
+///
+/// A file the song plays in the way; a whole path whose folder's parent
+/// isn't there (a drive that's away: its folders are never made in its
+/// stead); a folder that can't be made or written to, or is too full.
+pub(crate) fn places(song: &render::SongNow, request: &RenderRequest, files: &[render::PlannedFile]) -> Result<(), ListenError> {
+    let paths: Vec<PathBuf> = files.iter().map(|file| on_disk(&song.folder, &file.path)).collect();
+    over_no_media(song, paths.iter().map(PathBuf::as_path))?;
     let mut outputs = std::collections::BTreeMap::<&Path, u64>::new();
-    for (path, file) in paths.iter().zip(&files) {
+    for (path, file) in paths.iter().zip(files) {
         let folder = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
         let bytes = outputs.entry(folder).or_default();
         *bytes = bytes.saturating_add(crate::space::wav(file.frames(request.format.sample_rate), request.format));
     }
+    let whole = render::is_whole(&request.naming.folder);
     for (folder, bytes) in outputs {
-        connected_drives::make_for_files(folder).map_err(|why| ListenError::Failed { why })?;
+        if let Some(why) = connected_drives::away_for_files(folder) {
+            return Err(ListenError::Failed { why });
+        }
+        let failed = |why: std::io::Error| ListenError::Failed {
+            why: match why.kind() {
+                ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => format!("{} can't be written to", folder.display()),
+                _ => format!("{}: {why}", folder.display()),
+            },
+        };
+        if whole && !folder.is_dir() && !folder.parent().is_some_and(Path::is_dir) {
+            return Err(failed(std::io::Error::other("there's no such folder")));
+        }
+        std::fs::create_dir_all(folder).map_err(failed)?;
         crate::space::require(folder, bytes).map_err(|why| ListenError::Failed { why })?;
+        takes_files(folder).map_err(failed)?;
     }
+    Ok(())
+}
+
+/// What to say when something wasn't written in `folder`, which took files
+/// before: `why`, unless it has gone or takes none any more, its drive
+/// unplugged. Nothing is made in its place.
+pub(crate) fn unwritten(folder: &Path, why: ListenError) -> ListenError {
+    if why == ListenError::Cancelled || takes_files(folder).is_ok() {
+        return why;
+    }
+    let what = if folder.is_dir() { "can't be written to" } else { "isn't there" };
+    ListenError::Failed {
+        why: format!("{} {what} any more. Is its drive still connected?", folder.display()),
+    }
+}
+
+/// Whether a file can be made in `folder`, found out by making one.
+fn takes_files(folder: &Path) -> std::io::Result<()> {
+    let trial = folder.join(format!(".render-{}", std::process::id()));
+    std::fs::File::create(&trial)?;
+    std::fs::remove_file(trial)
+}
+
+/// Every file `request` makes of the song as it is, in order.
+///
+/// # Errors
+///
+/// The plan's refusals, and as [`render_planned`].
+pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -> Result<Vec<RenderedFile>, ListenError> {
+    let song = mix.song();
+    let files = planned(&song, request)?;
+    render_planned(mix, request, &song, &files, work)
+}
+
+/// `files`, the ones [`planned`] for `request` of `song`, in order.
+///
+/// # Errors
+///
+/// A file the song plays in the way; a file type not written yet; the mix
+/// or the disk failing, or gone; [`ListenError::Cancelled`] when the job was
+/// asked to stop (the file being written is left unwritten).
+pub(crate) fn render_planned(
+    mix: &dyn Mixdown,
+    request: &RenderRequest,
+    song: &render::SongNow,
+    files: &[render::PlannedFile],
+    work: &mut Work<'_>,
+) -> Result<Vec<RenderedFile>, ListenError> {
+    if !supported(request.format) {
+        return write_audio(Path::new(""), &[], request.format, true, false).map(|()| Vec::new());
+    }
+    places(song, request, files)?;
+    let replaces = !render::is_whole(&request.naming.folder);
     work.total(files.iter().map(|file| file.frames(mix.rate())).sum());
     let tail_s = f64::from(request.tail_ms) / 1000.0;
     let mut done = Vec::new();
@@ -441,7 +569,8 @@ pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -
         }
         let path = on_disk(&song.folder, &file.path);
         let written = channels(stereo, request.format);
-        write_audio(&path, &written, request.format, true, request.dither)?;
+        write_audio(&path, &written, request.format, replaces, request.dither)
+            .map_err(|why| unwritten(path.parent().unwrap_or(Path::new("")), why))?;
         let count = match request.format.channels {
             render::Channels::Mono => 1,
             render::Channels::Stereo => 2,
@@ -456,6 +585,19 @@ pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -
         });
     }
     Ok(done)
+}
+
+/// A render on a shared folder could be read by the one who made it alone.
+#[cfg(unix)]
+#[test]
+fn a_render_can_be_read_by_whoever_reads_the_files_beside_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let (render, other) = (dir.path().join("mix.wav"), dir.path().join("other.txt"));
+    write_audio(&render, &[0.; 8], Format::default(), true, false).unwrap();
+    std::fs::write(&other, "").unwrap();
+    let mode = |path: &Path| path.metadata().unwrap().permissions().mode();
+    assert_eq!(mode(&render), mode(&other));
 }
 
 #[test]

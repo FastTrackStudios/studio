@@ -99,12 +99,17 @@ impl Engine {
 
     /// The document that comes next is another song's, opened in place of
     /// this one: it starts at its own start, not where this one was left.
-    /// `then` is done with it.
-    pub(crate) fn comes_in_place(&self, another: bool, then: Option<OnceInPlace>) {
+    /// `opened`: from its own file, not into the song open. `then` is done
+    /// with it.
+    pub(crate) fn comes_in_place(&self, another: bool, opened: bool, then: Option<OnceInPlace>) {
         let transport = self.transport.clone();
+        let song_transport = opened.then(|| self.song_transport.clone());
         self.in_place.wait(Box::new(move || {
             if another && let Err(why) = transport.execute(TransportAction::SeekNow { seconds: 0.0 }) {
                 tracing::warn!(%why, "the song opened where the last one was left, not at its start");
+            }
+            if let Some(song) = song_transport {
+                song.opened();
             }
             if let Some(then) = then {
                 then();

@@ -221,7 +221,8 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     }
     knobs(b, &mut deck, root);
     LOOK.header(b, root, g.on, "Microphone", POWER);
-    LOOK.window(b, root, g.on, "Microphone");
+    let heading = LOOK.window(b, root, g.on, "Microphone");
+    LOOK.rest(b, heading, g.on);
     let bar = LOOK.footer(b, root, g.on);
     foot(b, &mut deck, bar);
     finish(b, g, root, above);

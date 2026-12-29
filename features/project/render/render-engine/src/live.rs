@@ -2,7 +2,7 @@
 //! engine keeps ([`Renders`], the last few), what a render's thread tells
 //! its report ([`Watcher`]: each block's peaks and the master's meter, each
 //! file measured as written), and how a report starts ([`report_for`]) and
-//! is kept beside its files ([`saved_path`]).
+//! is kept ([`kept_path`]).
 
 use std::{
     sync::{Arc, Mutex, PoisonError, atomic::AtomicBool},
@@ -135,6 +135,22 @@ pub fn saved_path(report: &RenderReport, extension: &str) -> Option<String> {
     let first = &report.files.first()?.path;
     let stem = first.rsplit_once('.').map_or(first.as_str(), |(stem, _)| stem);
     Some(format!("{stem}.render.{extension}"))
+}
+
+/// Where a finished render's report is kept, from the song's folder: beside
+/// its files in there; for files elsewhere, in the song's `Renders`, named
+/// for their folder (`Renders/Song (Desktop).render.json`). A person's
+/// desktop gets the sound alone, and the song still knows where it went.
+#[must_use]
+pub fn kept_path(report: &RenderReport) -> Option<String> {
+    let beside = saved_path(report, "json")?;
+    if !render::is_whole(&beside) {
+        return Some(beside);
+    }
+    let mut parts = beside.strip_suffix(".render.json")?.rsplit(['/', '\\']);
+    let (name, folder) = (parts.next()?, parts.next().unwrap_or_default());
+    // A song without a folder of its own has nowhere to keep it.
+    (!report.folder.is_empty()).then(|| format!("Renders/{}.render.json", render::safe_name(&format!("{name} ({folder})"))))
 }
 
 /// What a render's thread tells its report as it goes.

@@ -14,6 +14,137 @@ use session::SessionHost as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
+/// The steps that pair `state` with `venue` (`patch_import.import_venue`),
+/// and what comes in with it.
+///
+/// # Errors
+/// No such venue, one that doesn't read, or one with no fixtures.
+pub fn venue_steps(
+    state: &project::ProjectState,
+    venue: &str,
+    profile: Option<&str>,
+) -> Result<(Vec<project::ProjectAction>, serde_json::Value), patch::PatchImportError> {
+    use patch::PatchImportError as E;
+    use show_import::pairing::{self, PairError};
+    // Pairs the session with the venue (`show.venue`, a venue's name
+    // among Studio's or its folder's path): nothing of the rig copied in
+    // (features/lighting/WIRING.md, "A session and its venue"). A copy
+    // an older import made is dropped, its differences reported.
+    let refused = |why: PairError| match why {
+        PairError::NoVenue { venue, known } => E::NoVenue { venue, known },
+        PairError::Unreadable { why, .. } | PairError::Safety { why, .. } => E::Unreadable { why },
+    };
+    let mut actions: Vec<project::ProjectAction> = Vec::new();
+    if let Some(path) = profile
+        && state.show.profile != path
+    {
+        actions.push(show::ShowAction::SetProfile { profile: path.to_string() }.into());
+    }
+    let read = pairing::read(venue, profile.unwrap_or(&state.show.profile)).map_err(refused)?;
+    if read.patch.fixtures().next().is_none() {
+        return Err(E::NothingPatched);
+    }
+    let migration = pairing::migration(state, venue).map_err(refused)?;
+    actions.extend(migration.actions.iter().cloned());
+    // The profile's colours and splits, and its library when the show
+    // has none: the session's own from now on, as before.
+    let mut palettes = Vec::new();
+    for colour in &read.colours {
+        if state.show.palettes.get(colour.kind(), &colour.name).is_none() {
+            palettes.push(colour.name.clone());
+            actions.push(project::ProjectAction::Palette(palette::PaletteAction::AddPalette {
+                palette: colour.clone(),
+            }));
+        }
+    }
+    let library = state.show.library.is_empty() && !read.library.is_empty();
+    if library {
+        actions.push(
+            show::ShowAction::SetLibrary {
+                library: read.library.clone(),
+            }
+            .into(),
+        );
+    }
+    let patch = &read.patch;
+    let read_out = serde_json::json!({
+        "venue": venue,
+        "paired": true,
+        "fixtures": patch.fixtures().count(),
+        "types": read.fixtures.types().map(|t| t.name.clone()).collect::<Vec<_>>(),
+        "groups": patch.groups().iter().map(|g| serde_json::json!({ "name": g.name, "count": g.chans.len() })).collect::<Vec<_>>(),
+        "focus_points": patch.focus_points().iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
+        "roles": patch.bindings().roles.keys().collect::<Vec<_>>(),
+        "palettes": palettes,
+        "library": if library { "the profile's effects, looks and tricks" } else { "the show's own, kept" },
+        "notes": read.notes,
+        "copy_dropped": migration.dropped,
+        "differences": migration.differences,
+        "kept": migration.kept,
+        "left_out": read.unknown.iter().map(|(chan, maker, model)| serde_json::json!({ "chan": chan, "maker": maker, "model": model })).collect::<Vec<_>>(),
+    });
+    Ok((actions, read_out))
+}
+
+/// The steps that give `project` a starting desk from its rig
+/// (`desk_convert.desk_from_rig`; `refresh`, `refresh_desk`), and what they
+/// make.
+///
+/// # Errors
+/// There's a desk already, and it isn't to be refreshed.
+pub fn desk_steps(
+    project: &project::ProjectState,
+    refresh: bool,
+) -> Result<(Vec<project::ProjectAction>, serde_json::Value), actions::Refusal> {
+    use project::ProjectAction;
+    if !refresh && !project.show.desk.columns.is_empty() {
+        return Err(actions::Refusal::Playback(playback::PlaybackError::HasADesk));
+    }
+    let library = light_show::contract::library_from_contract(&project.show.library)
+        .map(|(profile, _)| profile.effects)
+        .unwrap_or_default();
+    let effects: Vec<(String, bool)> = library.iter().map(|(name, recipe)| (name.clone(), recipe.timing.once)).collect();
+    // Each group's FX column only what its fixtures can show.
+    let needs = |name: &str| {
+        let (moves, beam, strobe) = library.get(name).map(show_cook::items::effect_needs).unwrap_or_default();
+        desk_items::Needs { moves, beam, strobe }
+    };
+    let scenes: Vec<String> = project.show.library.scenes.keys().cloned().collect();
+    // From the paired venue's rig, and the palettes it offers with the
+    // show's own (a focus point stays the venue's, not made again).
+    let rig = show_import::pairing::rig(project);
+    let made = desk_items::starting_desk_needing(&rig.patch, &rig.fixtures, &rig.show.palettes, &effects, &needs, &scenes);
+    let mut actions: Vec<ProjectAction> = made
+        .palettes
+        .iter()
+        .map(|palette| ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette.clone() }))
+        .collect();
+    // Its hits' scenes (a colour at full) into the library, with it.
+    if !made.scenes.is_empty() {
+        let mut library = project.show.library.clone();
+        for (name, palettes) in &made.scenes {
+            library.scenes.insert(
+                name.clone(),
+                show::Json(serde_json::to_string(palettes).expect("palettes serialize")),
+            );
+        }
+        actions.push(ProjectAction::Show(show::ShowAction::SetLibrary { library }));
+    }
+    let desk = if refresh {
+        desk_items::refreshed(&project.show.desk, &made.desk)
+    } else {
+        made.desk.clone()
+    };
+    let before: std::collections::BTreeMap<u32, usize> = project.show.desk.columns.iter().map(|c| (c.id.0, c.entries.len())).collect();
+    actions.extend(project.show.desk.actions_to(&desk).into_iter().map(ProjectAction::Desk));
+    let read = serde_json::json!({
+        "columns": desk.columns.iter().map(|c| serde_json::json!({ "column": c.id.0, "name": c.name, "entries": c.entries.len(), "added": c.entries.len() - before.get(&c.id.0).copied().unwrap_or(0) })).collect::<Vec<_>>(),
+        "palettes_made": made.palettes.iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
+        "scenes_made": made.scenes.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>(),
+    });
+    Ok((actions, read))
+}
+
 impl Engine {
     /// [`run`](Self::run)'s lighting actions (its arms, as they were).
     pub(crate) fn run_lighting(&self, action: &actions::Action, request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
@@ -229,48 +360,7 @@ impl Engine {
     /// made. `refresh`: given to the desk there is (what it lacks added,
     /// nothing of its own changed); else refused while there is one.
     fn desk_from_rig(&self, by: session::Author, refresh: bool) -> Result<serde_json::Value, actions::Refusal> {
-        use project::ProjectAction;
-        let project = self.project.state();
-        if !refresh && !project.show.desk.columns.is_empty() {
-            return Err(actions::Refusal::Playback(playback::PlaybackError::HasADesk));
-        }
-        let library = light_show::contract::library_from_contract(&project.show.library)
-            .map(|(profile, _)| profile.effects)
-            .unwrap_or_default();
-        let effects: Vec<(String, bool)> = library.iter().map(|(name, recipe)| (name.clone(), recipe.timing.once)).collect();
-        // Each group's FX column only what its fixtures can show.
-        let needs = |name: &str| {
-            let (moves, beam, strobe) = library.get(name).map(show_cook::items::effect_needs).unwrap_or_default();
-            desk_items::Needs { moves, beam, strobe }
-        };
-        let scenes: Vec<String> = project.show.library.scenes.keys().cloned().collect();
-        // From the paired venue's rig, and the palettes it offers with the
-        // show's own (a focus point stays the venue's, not made again).
-        let rig = show_import::pairing::rig(&project);
-        let made = desk_items::starting_desk_needing(&rig.patch, &rig.fixtures, &rig.show.palettes, &effects, &needs, &scenes);
-        let mut actions: Vec<ProjectAction> = made
-            .palettes
-            .iter()
-            .map(|palette| ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette.clone() }))
-            .collect();
-        // Its hits' scenes (a colour at full) into the library, with it.
-        if !made.scenes.is_empty() {
-            let mut library = project.show.library.clone();
-            for (name, palettes) in &made.scenes {
-                library.scenes.insert(
-                    name.clone(),
-                    show::Json(serde_json::to_string(palettes).expect("palettes serialize")),
-                );
-            }
-            actions.push(ProjectAction::Show(show::ShowAction::SetLibrary { library }));
-        }
-        let desk = if refresh {
-            desk_items::refreshed(&project.show.desk, &made.desk)
-        } else {
-            made.desk.clone()
-        };
-        let before: std::collections::BTreeMap<u32, usize> = project.show.desk.columns.iter().map(|c| (c.id.0, c.entries.len())).collect();
-        actions.extend(project.show.desk.actions_to(&desk).into_iter().map(ProjectAction::Desk));
+        let (actions, made) = desk_steps(&self.project.state(), refresh)?;
         let name = if refresh {
             "desk_convert.refresh_desk"
         } else {
@@ -278,11 +368,7 @@ impl Engine {
         };
         self.project.execute_all(actions).map_err(actions::Refusal::from)?;
         self.record(by, vec![name.to_string()], None);
-        Ok(serde_json::json!({
-            "columns": desk.columns.iter().map(|c| serde_json::json!({ "column": c.id.0, "name": c.name, "entries": c.entries.len(), "added": c.entries.len() - before.get(&c.id.0).copied().unwrap_or(0) })).collect::<Vec<_>>(),
-            "palettes_made": made.palettes.iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
-            "scenes_made": made.scenes.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>(),
-        }))
+        Ok(made)
     }
 
     /// Every lighting item made presses of a desk made for them, the FX
@@ -345,70 +431,12 @@ impl Engine {
     /// default), its fixture types from those Studio carries, as one undo step; what came in,
     /// and what didn't (fixtures whose type Studio doesn't know).
     fn import_venue(&self, by: session::Author, venue: &str, profile: Option<&str>) -> Result<serde_json::Value, patch::PatchImportError> {
-        use patch::PatchImportError as E;
-        use show_import::pairing::{self, PairError};
-        // Pairs the session with the venue (`show.venue`, a venue's name
-        // among Studio's or its folder's path): nothing of the rig copied in
-        // (features/lighting/WIRING.md, "A session and its venue"). A copy
-        // an older import made is dropped, its differences reported.
-        let refused = |why: PairError| match why {
-            PairError::NoVenue { venue, known } => E::NoVenue { venue, known },
-            PairError::Unreadable { why, .. } | PairError::Safety { why, .. } => E::Unreadable { why },
-        };
-        let state = self.project.state();
-        let mut actions: Vec<project::ProjectAction> = Vec::new();
-        if let Some(path) = profile
-            && state.show.profile != path
-        {
-            actions.push(show::ShowAction::SetProfile { profile: path.to_string() }.into());
-        }
-        let read = pairing::read(venue, profile.unwrap_or(&state.show.profile)).map_err(refused)?;
-        if read.patch.fixtures().next().is_none() {
-            return Err(E::NothingPatched);
-        }
-        let migration = pairing::migration(&state, venue).map_err(refused)?;
-        actions.extend(migration.actions.iter().cloned());
-        // The profile's colours and splits, and its library when the show
-        // has none: the session's own from now on, as before.
-        let mut palettes = Vec::new();
-        for colour in &read.colours {
-            if state.show.palettes.get(colour.kind(), &colour.name).is_none() {
-                palettes.push(colour.name.clone());
-                actions.push(project::ProjectAction::Palette(palette::PaletteAction::AddPalette {
-                    palette: colour.clone(),
-                }));
-            }
-        }
-        let library = state.show.library.is_empty() && !read.library.is_empty();
-        if library {
-            actions.push(
-                show::ShowAction::SetLibrary {
-                    library: read.library.clone(),
-                }
-                .into(),
-            );
-        }
+        let (actions, read) = venue_steps(&self.project.state(), venue, profile)?;
         self.project
             .execute_all(actions)
-            .map_err(|why| E::Unreadable { why: why.to_string() })?;
+            .map_err(|why| patch::PatchImportError::Unreadable { why: why.to_string() })?;
         self.record(by, vec!["patch_import.import_venue".to_string()], None);
-        let patch = &read.patch;
-        Ok(serde_json::json!({
-            "venue": venue,
-            "paired": true,
-            "fixtures": patch.fixtures().count(),
-            "types": read.fixtures.types().map(|t| t.name.clone()).collect::<Vec<_>>(),
-            "groups": patch.groups().iter().map(|g| serde_json::json!({ "name": g.name, "count": g.chans.len() })).collect::<Vec<_>>(),
-            "focus_points": patch.focus_points().iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
-            "roles": patch.bindings().roles.keys().collect::<Vec<_>>(),
-            "palettes": palettes,
-            "library": if library { "the profile's effects, looks and tricks" } else { "the show's own, kept" },
-            "notes": read.notes,
-            "copy_dropped": migration.dropped,
-            "differences": migration.differences,
-            "kept": migration.kept,
-            "left_out": read.unknown.iter().map(|(chan, maker, model)| serde_json::json!({ "chan": chan, "maker": maker, "model": model })).collect::<Vec<_>>(),
-        }))
+        Ok(read)
     }
 
     /// A session just opened, paired with its venue: one that copied a

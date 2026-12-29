@@ -1,6 +1,7 @@
 //! Render the running order once. The monitor and file writer use the
 //! same frames, down to the gap following each entry.
 use crate::{files, measure};
+use jobs::{JobId, Jobs as _, JobsRef};
 use render::{AlbumMeasurement, AlbumReport, Hears, Mixdown, Span};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{
@@ -467,12 +468,45 @@ struct Cursor {
     entries: Vec<(Option<u64>, usize)>,
 }
 
+/// Why an album isn't prepared when somebody stopped it.
+const STOPPED: &str = "Stopped before it was ready";
+
 #[derive(Clone)]
 pub struct Album {
     state: Arc<Mutex<State>>,
     requests: Arc<Mutex<rtrb::Producer<Option<Cue>>>>,
     retired: Arc<Mutex<rtrb::Consumer<Cue>>>,
     rate: u32,
+    jobs: Option<JobsRef>,
+}
+
+/// An album being prepared, told as one job, each song a hundredth at a
+/// time. Dropped, it's off the board, however the preparing ended.
+struct Told {
+    jobs: JobsRef,
+    id: JobId,
+}
+
+impl Told {
+    fn stopped(&self) -> bool {
+        self.jobs.is_cancelled(self.id)
+    }
+
+    fn progress(&self, songs: &[(u64, u8)]) {
+        let done = songs.iter().map(|(_, percent)| u64::from(*percent)).sum();
+        // One that is no longer on the board is stopping.
+        let _ = self.jobs.progress(self.id, done, 100 * songs.len() as u64);
+    }
+
+    fn finish(&self) {
+        self.jobs.finish(self.id);
+    }
+}
+
+impl Drop for Told {
+    fn drop(&mut self) {
+        self.finish();
+    }
 }
 
 pub fn album(rate: u32) -> (Album, Monitor) {
@@ -484,6 +518,7 @@ pub fn album(rate: u32) -> (Album, Monitor) {
             requests: Arc::new(Mutex::new(send)),
             retired: Arc::new(Mutex::new(receive)),
             rate,
+            jobs: None,
         },
         Monitor {
             requests,
@@ -712,6 +747,14 @@ impl Album {
         Ok(())
     }
 
+    /// Preparing is then a job of `jobs`: seen from anywhere in the app,
+    /// and stopped there.
+    #[must_use]
+    pub fn with_jobs(mut self, jobs: JobsRef) -> Album {
+        self.jobs = Some(jobs);
+        self
+    }
+
     pub fn prepare(&self, setlist: String, sources: Vec<Source>, reference: Option<String>) -> Result<(), String> {
         self.prepare_remembering(setlist, sources, reference, None)
     }
@@ -753,10 +796,19 @@ impl Album {
         };
         let state = self.state.clone();
         let rate = self.rate;
+        let told = self.jobs.clone().map(|jobs| Told {
+            id: jobs.start("Preparing the album".into(), 100 * sources.len() as u64, true),
+            jobs,
+        });
         let worker = std::thread::Builder::new().name("album".into()).spawn(move || {
+            let told = told;
+            let stopped = || told.as_ref().is_some_and(Told::stopped);
             let render = || -> Result<_, String> {
                 let order = sources.iter().map(|s| (s.entry, (s.gap_ms, s.crossfade_ms))).collect::<Vec<_>>();
                 let worker = |source: Source| -> Result<(), String> {
+                    if stopped() {
+                        return Err(STOPPED.into());
+                    }
                     let title = source.title.clone();
                     let id = source.entry;
                     let song = Prepared::render(source, rate, &cache, |percent| {
@@ -764,12 +816,18 @@ impl Album {
                         if held.revision != revision {
                             return Err("set changed".into());
                         }
+                        if stopped() {
+                            return Err(STOPPED.into());
+                        }
                         if let Some(p) = held.report.progress.iter_mut().find(|p| p.0 == id) {
                             p.1 = percent;
                         }
+                        if let Some(told) = &told {
+                            told.progress(&held.report.progress);
+                        }
                         Ok(())
                     })
-                    .map_err(|e| format!("{title}: {e}"))?;
+                    .map_err(|e| if e == STOPPED { e } else { format!("{title}: {e}") })?;
                     let mut held = state.lock().unwrap();
                     if held.revision != revision {
                         return Err("set changed".into());
@@ -835,6 +893,10 @@ impl Album {
                 let looking = scope.spawn(move || (remember.as_ref().and_then(|lookup| lookup()), remember));
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(render))
                     .unwrap_or_else(|_| Err("album render stopped unexpectedly".into()));
+                // Ready now, however long the recordings are still read.
+                if let Some(told) = &told {
+                    told.finish();
+                }
                 let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
                 if state.revision != revision {
                     return;
@@ -990,6 +1052,49 @@ mod tests {
         assert_eq!((report.error, report.measured.len()), (None, 2));
         assert_eq!(looks.load(std::sync::atomic::Ordering::SeqCst), 0, "not compared yet");
         drop(go);
+    }
+
+    #[test]
+    fn preparing_an_album_is_a_job_that_can_be_stopped_from_anywhere() {
+        let board = Arc::new(jobs_fake::BoardJobs::new());
+        let (album, _monitor) = album(RATE);
+        let album = album.with_jobs(board.clone());
+        let ended = |album: &Album| {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            while album.read().preparing {
+                assert!(std::time::Instant::now() < until, "it is never done");
+                std::thread::park_timeout(std::time::Duration::from_millis(1));
+            }
+            while !board.list().is_empty() {
+                assert!(std::time::Instant::now() < until, "the job is left on the board");
+                std::thread::park_timeout(std::time::Duration::from_millis(1));
+            }
+            album.read()
+        };
+
+        // The first song waits to be read, so it's stopped while it's going on.
+        let (go, held) = std::sync::mpsc::channel::<()>();
+        let mut first = source(1, 0.6);
+        let load = first.load;
+        first.load = Box::new(move || {
+            let _ = held.recv();
+            load()
+        });
+        album.prepare("set".into(), vec![first, source(2, 0.3)], None).unwrap();
+        let jobs = board.list();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(
+            (jobs[0].label.as_str(), jobs[0].total, jobs[0].cancellable),
+            ("Preparing the album", 200, true)
+        );
+        board.cancel(jobs[0].id).unwrap();
+        drop(go);
+        let report = ended(&album);
+        assert_eq!(report.error.as_deref(), Some(STOPPED), "and no song is blamed for it");
+
+        album.prepare("set".into(), vec![source(1, 0.6), source(2, 0.3)], None).unwrap();
+        let report = ended(&album);
+        assert_eq!((report.error, report.measured.len()), (None, 2), "it can be started again");
     }
 
     #[test]

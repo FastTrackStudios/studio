@@ -122,6 +122,7 @@ impl Bounces {
             id,
             job,
             started: Instant::now(),
+            placed: false,
             songs: songs.len(),
             song: 0,
             song_s: 0.0,
@@ -182,6 +183,8 @@ struct Run {
     job: JobId,
     started: Instant,
     /// How many songs there are, and which this is.
+    /// Whether the folder has been there: gone since, it isn't made again.
+    placed: bool,
     songs: usize,
     song: usize,
     /// Seconds of this song to render at most, and rendered.
@@ -245,6 +248,7 @@ impl Run {
                 });
                 self.song(&loaded, request, folder, &name)
             });
+            let made = made.map_err(|why| if self.placed { files::unwritten(folder, why) } else { why });
             // One that fails doesn't keep the others from being made.
             let stop = self.plugin_stopped_export || made == Err(ListenError::Cancelled);
             self.tell(|report| {
@@ -255,6 +259,7 @@ impl Run {
                         BouncePhase::Finished
                     }
                     Err(ListenError::Cancelled) => BouncePhase::Cancelled,
+                    Err(ListenError::Failed { why }) => BouncePhase::Failed { why },
                     Err(why) => BouncePhase::Failed { why: why.to_string() },
                 };
             });
@@ -289,7 +294,10 @@ impl Run {
         if !request.mix && buses.is_empty() {
             return Err(ListenError::Render(render::RenderError::NoTracks));
         }
-        connected_drives::make_for_files(folder).map_err(|why| ListenError::Failed { why })?;
+        if !self.placed {
+            connected_drives::make_for_files(folder).map_err(|why| ListenError::Failed { why })?;
+            self.placed = true;
+        }
         let parts = Parts::in_folder(folder)?;
         let span = song
             .span

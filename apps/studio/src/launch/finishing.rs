@@ -89,7 +89,7 @@ pub fn finish() {
     let last = engine.clone();
     let ended = within(limit, move || {
         crate::screen::pending::drain();
-        super::viewport::finish(&last);
+        crate::kept_view::finish();
         last.finish();
     });
     let saved = ended && engine.safe_to_close() && crate::screen::pending::shown().is_none();
@@ -113,6 +113,25 @@ pub fn finish() {
         }
         _ => {}
     }
+}
+
+/// Whether this Studio opened windows: [`however_it_ends`] listens for
+/// signals from then on.
+#[cfg(target_os = "linux")]
+pub fn had_windows() -> bool {
+    WAKE.load(Ordering::Relaxed) >= 0
+}
+
+/// The last line of a Studio that had windows, everything finished and
+/// dropped: ended without the exit handlers. The graphics driver's own
+/// threads still have the windows kept for it (a closed one's swapchain is
+/// never destroyed), and its handler takes what they use from under them.
+#[cfg(target_os = "linux")]
+pub fn end(well: bool) -> ! {
+    use std::io::Write as _;
+    let _ = std::io::stdout().flush();
+    // SAFETY: ends the process, nothing after it.
+    unsafe { libc::_exit(i32::from(!well)) }
 }
 
 /// `work` done on a thread of its own, waited for `at_most`; whether it was

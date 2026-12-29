@@ -55,18 +55,25 @@ pub fn make(folder: &Path) -> Result<(), String> {
 }
 
 /// Make `folder` for files that are put in it (an export, a setlist), when
-/// nobody has yet. There's no song to know it by: it's away only when what's
-/// there on the way to it is a drive's empty place.
+/// nobody has yet.
 ///
 /// # Errors
 ///
 /// It's on a drive that isn't connected, or can't be made: in words.
 pub fn make_for_files(folder: &Path) -> Result<(), String> {
-    let at = followed(folder);
-    if is_away_by(&at, &device) && !at.ancestors().find(|path| path.exists()).is_some_and(is_lived_in) {
-        return Err(isnt_connected(folder));
+    match away_for_files(folder) {
+        Some(why) => Err(why),
+        None => std::fs::create_dir_all(folder).map_err(|why| format!("{}: {why}", folder.display())),
     }
-    std::fs::create_dir_all(folder).map_err(|why| format!("{}: {why}", folder.display()))
+}
+
+/// [`away`] for a folder files are put in. There's no song to know it by:
+/// it's away only when what's there on the way to it is a drive's empty place.
+#[must_use]
+pub fn away_for_files(folder: &Path) -> Option<String> {
+    let at = followed(folder);
+    let is_away = is_away_by(&at, &device) && !at.ancestors().find(|path| path.exists()).is_some_and(is_lived_in);
+    is_away.then(|| isnt_connected(folder))
 }
 
 /// Whether `there`, which is on this computer's own disk, is a folder

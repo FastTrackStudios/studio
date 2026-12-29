@@ -10,7 +10,6 @@
 //! closes it nor clicks. It closes with the last rig on it.
 
 use std::collections::BTreeSet;
-use std::path::Path;
 use std::sync::{
     Arc, Mutex, PoisonError, Weak,
     atomic::{AtomicBool, Ordering::Relaxed},
@@ -192,8 +191,9 @@ impl SharedCard {
     }
 }
 
-/// The files a rig's blocks name (captures, impulse responses), read from
-/// this machine as they're named.
+/// The files a rig's blocks name (captures, impulse responses), by their
+/// path or their place in the Signal home (as a panel's list of files gives
+/// it), read from this machine as they're named.
 #[derive(Default)]
 struct Files {
     assets: Arc<Assets>,
@@ -211,7 +211,7 @@ impl Files {
             if self.assets.get(&path).is_some() {
                 continue;
             }
-            match std::fs::read(Path::new(&path)) {
+            match std::fs::read(studio_utils::home::located(&path)) {
                 Ok(bytes) => {
                     missing.remove(&path);
                     self.assets.insert(path, bytes);
