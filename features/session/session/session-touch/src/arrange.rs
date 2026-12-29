@@ -67,7 +67,32 @@ pub struct Block {
     pub colour: String,
     pub muted: bool,
     /// The recordings it stands for: its own, and those drawn as one with it.
-    pub waves: Vec<Wave>,
+    pub waves: Vec<Heard>,
+}
+
+/// A [`Wave`] shared by whoever draws it: each step of two fingers asks for
+/// all in sight anew, and compares them with those drawn.
+#[derive(Debug, Clone)]
+pub struct Heard(Rc<Wave>);
+
+impl From<Wave> for Heard {
+    fn from(wave: Wave) -> Heard {
+        Heard(Rc::new(wave))
+    }
+}
+
+impl std::ops::Deref for Heard {
+    type Target = Wave;
+
+    fn deref(&self) -> &Wave {
+        &self.0
+    }
+}
+
+impl PartialEq for Heard {
+    fn eq(&self, other: &Heard) -> bool {
+        Rc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
 }
 
 /// A recording as an item plays it.
@@ -175,7 +200,7 @@ pub fn lanes(project: &ProjectState, shut: &BTreeSet<TrackId>) -> Vec<Lane> {
                 length: item.length,
                 colour: format!("#{:06x}", item.color.or(colour).unwrap_or(0x4d_6f94) & 0xff_ffff),
                 muted: item.muted,
-                waves: Wave::of(item).into_iter().collect(),
+                waves: Wave::of(item).map(Heard::from).into_iter().collect(),
             })
             .collect::<Vec<_>>()
     };
@@ -418,9 +443,6 @@ pub fn ArrangePage(width: f64) -> Element {
         let y = LANE * n as f64 - high();
         (-LANE..DEEP).contains(&y)
     };
-    if let Some(shapes) = touch.shapes {
-        shapes.version.read();
-    }
     let marks = flags(&touch.project.read(), from, to, z);
     let whole = z <= least() * 1.001;
     let tall = RULER + LANE * lanes.len() as f64 + 76.0;
@@ -588,7 +610,7 @@ pub fn ArrangePage(width: f64) -> Element {
 /// What of `block` is in sight, `from` to `to` seconds, as its waveform.
 #[component]
 fn Waveform(block: Block, from: f64, to: f64, zoom: f64, shapes: Shapes) -> Element {
-    // Read here too: this one is drawn again when more is known.
+    // This alone is drawn again when more is known.
     shapes.version.read();
     let step = POINT / zoom;
     // The points stand still in the item as the page moves.

@@ -25,6 +25,8 @@ use crate::show::now_ms;
 const REST_MS: f64 = 500.0;
 /// The meters are read this often, ms.
 const METER_MS: f64 = 45.0;
+/// What came to be known of the recordings is drawn this often, ms.
+const SHAPES_MS: f64 = 250.0;
 
 /// What a thumb's pages need besides the song: the set, and this device.
 #[derive(Clone, PartialEq)]
@@ -150,7 +152,7 @@ pub fn TouchedSession(
         move || {
             let (source, unsaved, latest, there) = (source.clone(), unsaved.clone(), latest.clone(), there.clone());
             async move {
-                let metered = Cell::new(0.0);
+                let (metered, looked) = (Cell::new(0.0), Cell::new(0.0));
                 let mut version = None;
                 loop {
                     crate::browser::next_frame().await;
@@ -172,12 +174,15 @@ pub fn TouchedSession(
                     if *looping.peek() != on.looping {
                         looping.set(on.looping);
                     }
-                    if now - metered.get() > METER_MS {
-                        metered.set(now);
+                    if now - looked.get() > SHAPES_MS {
+                        looked.set(now);
                         let more = there.as_ref().map_or(0, |there| media::PeakStore::version(&*there.shapes));
                         if *known_shapes.peek() != more {
                             known_shapes.set(more);
                         }
+                    }
+                    if now - metered.get() > METER_MS {
+                        metered.set(now);
                         let read = latest.borrow().levels.clone().map(|read| read()).unwrap_or_default();
                         if *levels.peek() != read {
                             levels.set(read);
