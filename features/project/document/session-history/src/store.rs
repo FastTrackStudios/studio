@@ -101,6 +101,27 @@ pub struct Store {
 /// How long opening waits for another's write to end.
 const OPEN_WAITS: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// How often a file another program has is looked at again.
+const OPEN_LOOKS: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// The file at `path`, once no other program has it: one that's closing has
+/// it for a moment longer than the song itself.
+async fn the_file(path: &Path) -> StoreResult<turso::Database> {
+    let end = std::time::Instant::now() + OPEN_WAITS;
+    loop {
+        match turso::Builder::new_local(&path.to_string_lossy()).build().await {
+            Err(why) if is_anothers(&why) && std::time::Instant::now() < end => std::thread::sleep(OPEN_LOOKS),
+            opened => return Ok(opened?),
+        }
+    }
+}
+
+/// Whether another program has the file to itself. The library has no error
+/// of its own for it, only these words.
+fn is_anothers(why: &turso::Error) -> bool {
+    why.to_string().contains("locked by another process")
+}
+
 /// Run `future` to completion here.
 fn run<T>(future: impl std::future::Future<Output = T>) -> T {
     pollster::block_on(future)
@@ -128,7 +149,7 @@ impl Store {
     /// Open the history file at `path`, made if it isn't there.
     pub fn open(path: &Path) -> StoreResult<Store> {
         run(async {
-            let db = turso::Builder::new_local(&path.to_string_lossy()).build().await?;
+            let db = the_file(path).await?;
             let mut conn = db.connect()?;
             // A first save needs just one durable commit for all the tables and their version.
             // Another copy of the song may be keeping a step just now: that's

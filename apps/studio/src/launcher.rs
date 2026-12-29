@@ -105,6 +105,14 @@ impl FolderLocks {
         self.locks().held = Some((folder.to_path_buf(), lock));
     }
 
+    /// Studio begins to close: nobody joins it any more, and one started on
+    /// the song meanwhile waits for it to be let go of.
+    pub(crate) fn closing(&self) {
+        if let Some((_, lock)) = &self.locks().held {
+            lock.closing();
+        }
+    }
+
     /// Nothing is held any more: Studio is closing.
     pub(crate) fn let_go(&self) {
         self.locks().held = None;

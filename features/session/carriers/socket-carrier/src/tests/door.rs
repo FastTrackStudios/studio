@@ -275,6 +275,104 @@ fn a_torn_lock_is_stale_too() {
     assert!(matches!(lock::claim(session.path(), relay.path()), Ok(Claim::Host(_))));
 }
 
+/// A process of its own that's there until its stdin closes.
+fn another_program() -> std::process::Child {
+    std::process::Command::new("cat")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .expect("a process")
+}
+
+/// `folder`'s lock as `pid` has it, held until the file is dropped.
+fn held_by(pid: u32, folder: &Path, socket: &Path, closing: bool) -> std::fs::File {
+    let text = format!("pid {pid}\nsocket {}\n{}", socket.display(), if closing { "closing\n" } else { "" });
+    std::fs::write(folder.join(LOCK), text).expect("a lock");
+    let file = std::fs::File::open(folder.join(LOCK)).expect("the lock");
+    file.lock().expect("held");
+    file
+}
+
+#[test]
+fn a_host_that_begins_to_close_is_neither_joined_nor_opened_twice() {
+    let (session, runtime) = (tempfile::tempdir().expect("a session"), private());
+    let (relay, _) = relay_in(runtime.path(), Admit::default());
+    let Claim::Host(held) = lock::claim(session.path(), relay.path()).expect("claimed") else {
+        panic!("the first hosts");
+    };
+    assert_eq!(lock::closing(session.path()), None, "it isn't yet");
+    held.closing();
+    // Its relay answers still: what it says goes first.
+    assert_eq!(lock::hosted(session.path()), None, "nobody joins it any more");
+    assert_eq!(lock::closing(session.path()).map(|holder| holder.pid), Some(std::process::id()));
+    let other = runtime.path().join("other.sock");
+    let why = lock::claim(session.path(), &other).expect_err("it has the song still");
+    assert_eq!(why.kind(), std::io::ErrorKind::ResourceBusy, "{why}");
+    drop(held);
+    assert!(matches!(lock::claim(session.path(), &other), Ok(Claim::Host(_))), "let go of: free");
+}
+
+#[test]
+fn a_socket_that_takes_a_connection_and_resets_it_is_a_host_that_is_closing() {
+    let (session, runtime) = (tempfile::tempdir().expect("a session"), private());
+    let socket = runtime.path().join("going.sock");
+    // As a host on its way out: whoever connects is sent away unheard.
+    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("a socket");
+    std::thread::spawn(move || {
+        for connection in listener.incoming() {
+            drop(connection);
+        }
+    });
+    let mut other = another_program();
+    let held = held_by(other.id(), session.path(), &socket, false);
+    assert_eq!(lock::hosted(session.path()), None, "a connection alone isn't an answer");
+    assert_eq!(lock::closing(session.path()).map(|holder| holder.pid), Some(other.id()));
+    drop(held);
+    other.kill().expect("ended");
+    other.wait().expect("reaped");
+    assert_eq!(lock::closing(session.path()), None, "gone, it isn't closing any more");
+}
+
+#[test]
+fn whoever_starts_meanwhile_waits_until_the_closing_one_is_gone_and_then_has_the_folder() {
+    let (session, runtime) = (tempfile::tempdir().expect("a session"), private());
+    let mut other = another_program();
+    let pid = other.id();
+    let held = held_by(pid, session.path(), &runtime.path().join("gone.sock"), true);
+    let long = std::time::Duration::from_secs(60);
+    // It ends only once the wait has said so: the wait can't have been for nothing.
+    let closed = lock::until_closed(session.path(), long, |holder| {
+        assert_eq!(holder.pid, pid, "and says who is waited for");
+        other.kill().expect("ended");
+        other.wait().expect("reaped");
+        drop(held);
+    });
+    assert!(closed);
+    let (relay, _) = relay_in(runtime.path(), Admit::default());
+    let Claim::Host(mine) = lock::claim(session.path(), relay.path()).expect("claimed") else {
+        panic!("it's gone");
+    };
+    assert_eq!(mine.took_over.as_ref().map(|holder| holder.pid), Some(pid));
+    assert!(lock::until_closed(session.path(), long, |_| panic!("nobody is closing it")));
+}
+
+#[test]
+fn one_that_never_finishes_closing_is_not_waited_for_for_ever() {
+    let (session, runtime) = (tempfile::tempdir().expect("a session"), private());
+    let _held = held_by(std::process::id(), session.path(), &runtime.path().join("gone.sock"), true);
+    assert!(!lock::until_closed(session.path(), std::time::Duration::ZERO, |_| {}));
+}
+
+#[test]
+fn a_folder_named_like_the_word_is_not_closing() {
+    let (songs, runtime) = (tempfile::tempdir().expect("a folder"), private());
+    let song = songs.path().join("A\nclosing\nsong");
+    std::fs::create_dir(&song).expect("a song");
+    let (relay, _) = relay_in(runtime.path(), Admit::default());
+    let _held = lock::claim(&song, relay.path()).expect("claimed");
+    assert_eq!(lock::hosted(&song).map(|holder| holder.socket), Some(relay.path().to_path_buf()));
+}
+
 #[test]
 fn two_takers_at_the_same_moment_leave_one_host_every_time() {
     let runtime = private();

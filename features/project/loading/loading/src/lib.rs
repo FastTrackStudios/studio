@@ -109,6 +109,16 @@ pub enum Opening {
     /// A song on another computer, which opens it: how far that is isn't
     /// known here.
     Elsewhere,
+    /// A song another of these programs has open and is closing: waited for
+    /// before it's opened here.
+    Waiting,
+}
+
+impl Opening {
+    /// Whether how far along it is can be known here.
+    pub fn is_measured(self) -> bool {
+        !matches!(self, Opening::Elsewhere | Opening::Waiting)
+    }
 }
 
 /// One step a load reports, as it happens.
