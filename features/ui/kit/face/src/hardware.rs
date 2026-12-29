@@ -18,6 +18,7 @@
 use dioxus::prelude::*;
 use face_form::FormFactor;
 use parameters::{Normalized, Parameter, ParameterId, Unit};
+use std::{cell::Cell, rc::Rc};
 
 use crate::registry::FaceProps;
 
@@ -439,6 +440,11 @@ pub fn KnobControl(
     let mut editing = use_signal(|| false);
     let mut draft = use_signal(String::new);
     let position = parameter.normalize(plain);
+    // Where it stands, the turns since it was last drawn included: several
+    // notches can come between two pictures, and each goes on from the one
+    // before it, not from the value still on screen.
+    let stands = use_hook(|| Rc::new(Cell::new(position)));
+    stands.set(position);
     let key = id_text(&parameter.id);
     let id_dbl = parameter.id.clone();
     let id_commit = parameter.id.clone();
@@ -454,7 +460,8 @@ pub fn KnobControl(
         let by = param_step
             .step_count()
             .map_or(if fine { 0.001 } else { 0.01 }, |n| 1. / f64::from(n.saturating_sub(1).max(1)));
-        let to = Normalized::new((position.get() + if up { by } else { -by }).clamp(0., 1.));
+        let to = Normalized::new((stands.get().get() + if up { by } else { -by }).clamp(0., 1.));
+        stands.set(to);
         on_change.call((param_step.id.clone(), param_step.plain(to)));
     };
     let wheel = nudge.clone();
