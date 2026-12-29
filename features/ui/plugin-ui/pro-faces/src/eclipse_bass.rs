@@ -242,7 +242,7 @@ fn controls(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
     deck.knob(b, root, ("harmonics", "Harmonics", "%"), big(fourth), whole());
     deck.knob(b, root, ("boost", "Boost", "%"), big(fifth), whole());
     let place = ((side + 8.0, g.row - 14.0 * k), 26.0 * k);
-    deck.knob(b, root, ("output", "Output", "dB"), place, number(1, true));
+    let output = deck.knob(b, root, ("output", "Output", "dB"), place, number(1, true));
 
     let main = (middle - 68.0 * k, g.row - 24.0 * k, 136.0 * k, 36.0 * k);
     let soft = (middle - 68.0 * k, g.row + 22.0 * k, 136.0 * k, 28.0 * k);
@@ -266,7 +266,10 @@ fn controls(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
         &[],
         false,
     );
-    deck.beside(b, root, ("input", "Input"), 0, measured(1, true));
+    let input = deck.beside(b, root, ("input", "Input"), 0, measured(1, true));
+    for gain in [input, output] {
+        b.controls.get_mut(&gain).expect("a knob").arc_from = Some(0.0);
+    }
     deck.beside(b, root, ("pre_delay", "Delay"), 1, measured(0, false));
     deck.beside(b, root, ("mono", "Mono"), 3, measured(0, false));
 }

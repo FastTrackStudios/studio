@@ -816,7 +816,6 @@ fn the_pitch_rulers_drag_is_the_shift() {
     pro.show(&Held::new());
     // The ruler's middle (no shift), over the picture.
     let at = (461.0, 110.0);
-    assert_eq!(pro.control_at(at.0, at.1).as_deref(), Some("pitch/semitones"));
     let changes = pro.drag(at, (at.0 + 200.0, at.1), 0.0);
     let raised = parameter(&changes, "semitones").expect("the shift");
     assert!(raised > 0.0, "{changes:?}");

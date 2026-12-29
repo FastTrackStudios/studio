@@ -324,16 +324,19 @@ pub fn sound(id: &str, ns: &str, look: eclipse::Theme, high: f64) -> Drawn {
         id,
         84.0,
         |b, window, size| {
+            // A px a dB. A little taller than the window: what fits in it is
+            // not cut to its round corners, and a spectrum goes on past them.
+            let size = (size.0, size.1 + 4.0);
             for (name, body, line) in [
                 ("before", at("#9c9c9c", 0.3), None),
                 ("after", at(look.light, 0.4), Some(look.pale)),
             ] {
-                let heard = b.add(window, draw::frame(name, 0.0, 0.0, size.0, size.1));
+                let heard = b.add(window, draw::frame(name, 0.0, -2.0, size.0, size.1));
                 let area = eclipse::trace(b, heard, size, Some(draw::solid(&body)), None);
                 let mut control = Control::new(ControlKind::Plot {
                     style: PlotStyle::Line,
                     x: Axis::Log { f_min: LOW, f_max: high },
-                    y: PlotRange::linear(-84.0, 0.0),
+                    y: PlotRange::linear(-86.0, 2.0),
                 })
                 .bound(Binding::stream(format!("{ns}/{name}")))
                 .slot(SlotRole::Area, area.0);
