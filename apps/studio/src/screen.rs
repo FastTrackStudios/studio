@@ -5329,6 +5329,12 @@ pub fn App() -> Element {
     // Every press in the window, for an open menu to shut on.
     let mut presses = use_signal(|| 0_u64);
     use_context_provider(|| components::WindowPresses(presses));
+    // What a button in a panel drops over the whole window, and how big that is.
+    use_context_provider(components::WindowMenu::new);
+    let viewport: Option<Viewport> = try_use_context();
+    let given: WindowSize = try_use_context().unwrap_or_default();
+    let room = use_memo(move || viewport.map_or((f64::from(given.0), f64::from(given.1)), |size| (size.0)()));
+    use_context_provider(|| components::WindowRoom(room.into()));
     let over = use_context_provider(|| screen.over.clone());
     // The window's body, focused again when a menu that had the keys goes.
     let mut body = use_signal(|| None::<std::rc::Rc<MountedData>>);
@@ -5470,6 +5476,7 @@ pub fn App() -> Element {
                     move |password: String| screen.choose_link_mode_with(crate::link_mode::Choice::Remote, Some(&password))
                 },
             }
+            components::WindowMenuHere {}
         }
     }
 }

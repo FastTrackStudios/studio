@@ -389,14 +389,28 @@ pub(crate) struct RowAt<'a> {
 /// `input-select` crate's menu (REAPER's: no input, mono, stereo, MIDI by
 /// device and channel with the virtual keyboard, monitoring), the window's
 /// `input_select::Sources` saying what there is and running each choice's
-/// action. Nothing for the master, which records nothing.
+/// action. Nothing for the master, which records nothing. `left` and `top`
+/// are the window's where its size (`window`) is given, and the menu is over
+/// the whole of it; else the box's it's drawn in.
 #[component]
-pub(crate) fn InputList(track: Track, left: f32, top: f32, width: f32, onchosen: EventHandler<()>) -> Element {
+pub(crate) fn InputList(
+    track: Track,
+    left: f32,
+    top: f32,
+    width: f32,
+    #[props(default)] window: Option<(f64, f64)>,
+    onchosen: EventHandler<()>,
+) -> Element {
     let mixer::StripId::Track(id) = track.id else {
         return rsx! {};
     };
+    let layer = if window.is_some() {
+        "position:fixed; inset:0; z-index:200;"
+    } else {
+        "display:contents;"
+    };
     rsx! {
-        div { "data-input-list": "", style: "display:contents;",
+        div { "data-input-list": "", style: layer,
             input_select::InputMenu {
                 track: id,
                 input: track.record_input,
@@ -405,6 +419,7 @@ pub(crate) fn InputList(track: Track, left: f32, top: f32, width: f32, onchosen:
                 left,
                 top,
                 width: width.max(220.0),
+                room: window,
                 onchosen,
             }
         }
