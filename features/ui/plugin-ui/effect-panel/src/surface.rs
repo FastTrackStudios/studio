@@ -9,16 +9,19 @@ use std::sync::Arc;
 
 use effect_face::host::{self, Ask};
 use effect_face::{Held, Refused, Role};
+use eq_regions::Band;
 use face_library::Package;
 use frame::document::proto::NodeId;
 use frame::embed::{Button, DocumentView, Embed, EmbedHost, Handled, Modifiers, PanelLayer, Pointer};
 use frame::surface::proto::{
     Axis, Binding, ButtonMode, Chord, Control, ControlKind, DragMode, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source,
+    TextValue,
 };
 use frame::surface::runtime::{EngineCall, Key, KeyCode, Surface};
 use kurbo::Affine;
 
 use crate::modulation::{self, Ring, Set};
+use crate::names::{Named, Names};
 use crate::rest::{self, Watch};
 use crate::sync;
 use crate::tail::{self, Tail};
@@ -76,6 +79,9 @@ pub struct PanelSurface {
     /// shown at.
     tail: Option<(Tail, Vec<(String, f64)>)>,
     pages: Pages,
+    /// The levels whose highest reading is a number: its control, the value
+    /// that says it is over 0 dB ([`host::over`]), and whether it is.
+    highest: Vec<(NodeId, ParamAddr, bool)>,
     /// Each feed's last frame, and how many times over it came the same.
     fed: BTreeMap<String, (Vec<f64>, u32)>,
     watch: Watch,
@@ -85,6 +91,12 @@ pub struct PanelSurface {
     keys: Vec<HeldKey>,
     /// The control the pointer last pressed: Space and Enter are for it.
     touched: Option<NodeId>,
+    /// What an equaliser's regions and bands are called, where that is said.
+    named: Option<Named>,
+    /// Frame reports each character. The document gets one change when the field closes.
+    typing: Option<(ParamAddr, String)>,
+    /// The band a region was moved by, to be picked when it is on the face.
+    picks: Option<usize>,
 }
 
 impl PanelSurface {
@@ -130,6 +142,13 @@ impl PanelSurface {
             })
             .max()
             .unwrap_or(0);
+        let highest = (embed.runtime().surface().controls.iter())
+            .filter(|(_, c)| c.hold.as_ref().is_some_and(|hold| !hold.lowest))
+            .filter_map(|(node, c)| match &c.binding.as_ref()?.source {
+                Source::Stream { id, .. } => Some((*node, ParamAddr::new(host::over(&id.0)), false)),
+                _ => None,
+            })
+            .collect();
         let mut panel = PanelSurface {
             package,
             embed,
@@ -144,11 +163,15 @@ impl PanelSurface {
             longest_trace,
             tail,
             pages,
+            highest,
             fed: BTreeMap::new(),
             watch,
             pressed: false,
             keys: Vec::new(),
             touched: None,
+            named: None,
+            typing: None,
+            picks: None,
         };
         panel.embed.set_key_ups(true);
         panel.show(&Held::new());
@@ -184,6 +207,66 @@ impl PanelSurface {
             places.clear();
         }
         self.show_tail();
+        self.show_named();
+        if let Some(band) = self.picks.take() {
+            self.pick(band);
+        }
+    }
+
+    /// Picks band `band` of an equaliser, as a press on its handle does:
+    /// what else there is of it (its frequency, its width) is beside it.
+    fn pick(&mut self, band: usize) {
+        if let Some(handle) = self.handle(band) {
+            self.embed.runtime_mut().select(&[handle]);
+            self.stale = true;
+        }
+    }
+
+    /// The handle of an equaliser's band `band`.
+    pub(crate) fn handle(&self, band: usize) -> Option<NodeId> {
+        let frequency = eq::band_id(eq::id::BAND_FREQ, band);
+        let writes = |control: &&effect_face::Control| control.writes.iter().any(|(parameter, _)| *parameter == frequency);
+        let address = &self.package.face.controls().iter().find(writes)?.address;
+        let mut controls = self.embed.runtime().surface().controls.iter();
+        let is_it = |control: &Control| match &control.kind {
+            ControlKind::Handle { x: Some(x), .. } => {
+                matches!(&x.source, Source::Param { addr } if addr.0 == *address) && control.interact.as_ref().is_some_and(|i| i.selectable)
+            }
+            _ => false,
+        };
+        controls.find(|(_, control)| is_it(control)).map(|(node, _)| *node)
+    }
+
+    /// What an equaliser's regions and its bands are called; a face with no
+    /// place for it says nothing.
+    pub fn show_names(&mut self, names: Names) {
+        let news = match &mut self.named {
+            Some(named) => named.set(names),
+            None => {
+                self.named = Some(Named::new(names));
+                true
+            }
+        };
+        if news {
+            self.show_named();
+        }
+    }
+
+    /// Puts the names on the face as the block's values have them.
+    fn show_named(&mut self) {
+        let Some(named) = &mut self.named else { return };
+        let (numbers, texts) = named.news(&self.held);
+        if !texts.is_empty() {
+            let texts = texts.into_iter().map(|(address, text)| TextValue {
+                addr: ParamAddr::new(address),
+                text,
+            });
+            self.embed.runtime_mut().apply_texts(texts);
+            self.stale = true;
+        }
+        if !numbers.is_empty() {
+            self.put(numbers);
+        }
     }
 
     /// Controls at real values, on the face alone.
@@ -440,8 +523,37 @@ impl PanelSurface {
             // one before: then neither is known to have them.
             self.touched = (!mods.alt).then_some(node);
         }
+        let region = match event {
+            Pointer::Down {
+                x,
+                y,
+                button: Button::Left,
+                ..
+            } if self.named.is_some() => self.region_at(x, y),
+            _ => None,
+        };
         let done = self.embed.pointer(event, t);
-        self.done(done)
+        let changes = self.done(done);
+        if let Some(band) = region {
+            self.pick(band);
+        }
+        changes
+    }
+
+    /// The band of the region whose name is at (`x`, `y`), if it has one.
+    fn region_at(&self, x: f64, y: f64) -> Option<usize> {
+        let runtime = self.embed.runtime();
+        if !runtime.open_menus().is_empty() {
+            return None;
+        }
+        let control = runtime.surface().controls.get(&self.embed.hit(x, y)?)?;
+        match &control.binding.as_ref()?.source {
+            Source::Param { addr } => match self.named.as_ref()?.band_of(&addr.0, &self.held)? {
+                Band::Existing(band) => Some(band),
+                Band::Free(_) => None,
+            },
+            _ => None,
+        }
     }
 
     /// Turn to `page` of the face's own `address`.
@@ -681,6 +793,10 @@ impl PanelSurface {
                 }
                 continue;
             }
+            if let EngineCall::SetText { addr, text } = call {
+                self.typing = Some((addr, text));
+                continue;
+            }
             let EngineCall::SetParam { addr, value, .. } = call else { continue };
             let Some(info) = self.package.catalog.param(&addr) else { continue };
             let real = info.range.to_real(value);
@@ -689,6 +805,16 @@ impl PanelSurface {
             {
                 out.extend(changes(edits));
                 continue;
+            }
+            if let Some(named) = &mut self.named {
+                let band = named.band_of(&addr.0, &self.held);
+                if let Some(changes) = named.moved(&addr.0, real, &self.held) {
+                    if let Some(Band::Existing(band) | Band::Free(band)) = band.filter(|_| !changes.is_empty()) {
+                        self.picks = Some(band);
+                    }
+                    out.extend(changes);
+                    continue;
+                }
             }
             if let Some(ring) = Ring::at(&addr.0) {
                 rings.push((ring, (value != info.default).then_some(real)));
@@ -714,10 +840,35 @@ impl PanelSurface {
                 out.extend(self.kept(edits));
             }
         }
+        // Commit can be silent if the last character already set the final text.
+        // Escape instead reports the original value, replacing the draft above.
+        let runtime = self.embed.runtime();
+        let editing = runtime.editing().and_then(|(node, _)| {
+            let binding = runtime.surface().controls.get(&node)?.binding.as_ref()?;
+            match &binding.source {
+                Source::Param { addr } => Some(addr),
+                _ => None,
+            }
+        });
+        if let Some((addr, text)) = self.typing.take_if(|(addr, _)| Some(&*addr) != editing)
+            && let Some(named) = &mut self.named
+            && let Some(changes) = named.typed(&addr.0, &text, &self.held)
+        {
+            if changes.is_empty() {
+                self.show_named();
+            }
+            out.extend(changes);
+        }
         self.move_rings(rings, &mut out);
         // The next move may come before the block is shown again.
         for change in &out {
             change.apply(&mut self.held, &mut None);
+            if let Some(named) = &mut self.named {
+                named.heard(change);
+            }
+        }
+        if !out.is_empty() {
+            self.show_named();
         }
         out
     }
@@ -921,12 +1072,40 @@ impl PanelSurface {
     /// while nothing else changes ([`Self::layer_needs_draw`]).
     pub fn paint_layer(&mut self, layer: PanelLayer, canvas: &mut (impl frame::embed::Canvas + ?Sized), at: Affine, t: f64) {
         self.embed.set_clock(t / 1000.0);
+        if layer == PanelLayer::Moving {
+            self.tell_overs(t);
+        }
         self.embed.sort_layers(t);
         self.embed.paint_layer(layer, canvas, at, t);
         if layer == PanelLayer::Moving {
             (self.stale, self.news) = (false, false);
             self.painted_at = t;
             self.moving = self.moves(t);
+        }
+    }
+
+    /// Each highest reading told whether the number it shows at `t` ms is
+    /// over 0 dB: by the number, so that a peak that is held says it for as
+    /// long as it stands there.
+    fn tell_overs(&mut self, t: f64) {
+        let runtime = self.embed.runtime();
+        let mut told = Vec::new();
+        for (node, addr, was) in &mut self.highest {
+            let Some(control) = runtime.surface().controls.get(node) else {
+                continue;
+            };
+            let shown = runtime.state(*node, control, t).value_text;
+            let over = shown.is_some_and(|number| number.starts_with('+'));
+            if over != *was {
+                *was = over;
+                told.push(ParamValue {
+                    addr: addr.clone(),
+                    value: if over { 1.0 } else { 0.0 },
+                });
+            }
+        }
+        if !told.is_empty() {
+            self.embed.apply_values(told);
         }
     }
 
@@ -945,6 +1124,7 @@ impl PanelSurface {
     /// # Errors
     /// When the PNG can't be encoded.
     pub fn png(&mut self, scale: f64, t: f64) -> Result<Vec<u8>, String> {
+        self.tell_overs(t);
         let mut raster = frame::embed::cpu::Rasterizer::new();
         frame::embed::cpu::snapshot(&mut raster, &mut self.embed, scale, t).png()
     }

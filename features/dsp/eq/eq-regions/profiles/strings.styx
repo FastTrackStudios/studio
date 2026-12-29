@@ -1,0 +1,10 @@
+// Bowed strings, one or a section.
+name Strings
+tracks (string violin viola cello)
+low_cut 50
+regions (
+    {name Mud, low 80, high 300, usual cut}
+    {name Attack, low 500, high 1000, usual sweet}
+    {name String, low 2000, high 5000, usual boost}
+    {name Sparkle, low 7000, high 12000, usual sweet}
+)

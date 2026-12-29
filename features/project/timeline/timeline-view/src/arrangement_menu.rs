@@ -4,7 +4,7 @@ use key_bindings::Command;
 use marker::MarkerAction as M;
 use project::ProjectState;
 use timeline_view_model::fingers::offers::{self, Offer};
-use timeline_view_model::{Edit, tools::Target, track_edits};
+use timeline_view_model::{Edit, editing_ui, tools::Target, track_edits};
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Menu {
@@ -362,6 +362,11 @@ pub fn show(
             let selected = if selection.contains(&id) { selection.to_vec() } else { vec![id] };
             let locked = song.mixer.strip(id).volume_locked;
             let folder = song.tracks.all().iter().any(|t| t.parent.is_some_and(|p| selected.contains(&p)));
+            // On the row itself where they're mostly wanted (`tcp.frame`).
+            let row = mixer_view_model::row_tools::RowTools::of(song);
+            let hits = row.finds_hits(id).then(|| ("Hits", editing_ui::hits(song, id)));
+            let comp = row.can_comp(id).then(|| ("Best comp", editing_ui::best_comp(id)));
+            let tools = hits.into_iter().chain(comp);
             let song = song.clone();
             let choose = move |command| finish(Edit::Together(track_edits::plan(&song, &selected, command)));
             rsx! {
@@ -372,6 +377,9 @@ pub fn show(
                 }
                 if let Some(path)=path && printable{
                     button{class:"fts-track-menu-item",style:button,onclick:move |_|{open.set(None);path.0.call(id)},if back{"Back to print…"}else{"Mix live from here…"}}
+                }
+                for (label,edit) in tools {
+                    button {"data-track-tool":label,class:"fts-track-menu-item",style:button,onclick:move |_|finish(edit.clone()),"{label}"}
                 }
                 for (label,command) in [("Duplicate tracks",Command::DuplicateTracks),("Wrap in folder",Command::WrapTracks),("Dissolve folder",Command::DissolveFolders)] {
                     if folder || command!=Command::DissolveFolders {

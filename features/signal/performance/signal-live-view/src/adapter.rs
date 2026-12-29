@@ -1570,6 +1570,19 @@ impl Rig {
         self.change_block(block, |found| found.state = state);
     }
 
+    /// What block `block` keeps in words under `key` (what a band is called),
+    /// or nothing.
+    pub fn set_text(&self, block: &str, key: String, text: Option<String>) {
+        self.change_block(block, |found| match text {
+            Some(text) => {
+                found.texts.insert(key, text);
+            }
+            None => {
+                found.texts.remove(&key);
+            }
+        });
+    }
+
     /// Move parameter `key` of `block` by `delta` of its range (a stepped one a step).
     pub fn nudge(&self, block: &str, parameter: &Parameter, delta: f64) {
         let key = signal::parameter_key(&parameter.id);

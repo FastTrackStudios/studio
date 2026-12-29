@@ -2309,6 +2309,7 @@ actions! {
         EditBlock "edit_block" Changes,
         SetBlockKey "set_block_key" Changes,
         SetBlockAsset "set_block_asset" Changes,
+        SetBlockText "set_block_text" Changes,
         SetBlockPhase "set_block_phase" Changes,
         SetBlockAnalysis "set_block_analysis" Changes,
         MarkAnalysisStale "mark_analysis_stale" Changes,
