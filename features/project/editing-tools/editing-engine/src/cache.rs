@@ -177,7 +177,7 @@ impl Cache {
         if bytes.len() > BUDGET {
             return None;
         }
-        fs::create_dir_all(path.parent()?).ok()?;
+        make_peaks(&path);
         let tmp = path.with_extension(format!("{}.partial", std::process::id()));
         let mut out = File::create_new(&tmp).ok()?;
         let written = out
@@ -189,6 +189,15 @@ impl Cache {
             return None;
         }
         Some(())
+    }
+}
+
+/// The song's `Peaks` folder made for `file`, and never the song's own again:
+/// its drive may be gone, and one made where it was passes for the song.
+/// Writing the file says when it isn't there.
+fn make_peaks(file: &Path) {
+    if let Some(folder) = file.parent() {
+        let _ = fs::create_dir(folder);
     }
 }
 
@@ -226,10 +235,7 @@ impl Hint {
     }
 
     fn save(&self, key: &Key) {
-        let Some(folder) = self.path.parent() else { return };
-        if fs::create_dir_all(folder).is_err() {
-            return;
-        }
+        make_peaks(&self.path);
         let tmp = self.path.with_extension(format!("{}.partial", std::process::id()));
         let Ok(mut file) = File::create_new(&tmp) else { return };
         let proof = blake3::keyed_hash(&self.stamp, key);
@@ -272,4 +278,18 @@ fn a_reopen_reuses_a_digest_but_not_a_replaced_recording_or_damaged_hint() {
         Cache::default().digest(root, &path, &|| true),
         Some(*blake3::hash(b"bbbb").as_bytes())
     );
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn a_song_whose_drive_has_gone_isnt_made_again_for_its_digests() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("take.wav");
+    fs::write(&path, b"aaaa").unwrap();
+    let song = root.path().join("Songs/River");
+    assert!(Cache::default().digest(&song, &path, &|| true).is_some());
+    assert!(!root.path().join("Songs").exists());
+    fs::create_dir_all(&song).unwrap();
+    assert!(Cache::default().digest(&song, &path, &|| true).is_some());
+    assert_eq!(fs::read_dir(song.join("Peaks")).unwrap().count(), 1, "kept once it's there");
 }

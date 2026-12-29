@@ -64,6 +64,16 @@ pub(crate) fn draw_with_hub(
     screenset: &str,
     hub: Option<Rc<RefCell<crate::hub::Hub>>>,
 ) -> (headless_window::Headless, Screen) {
+    draw_with_home(studio, screenset, hub, None)
+}
+
+/// As [`draw_with_hub`], with Home's folders: a window that opens songs.
+pub(crate) fn draw_with_home(
+    studio: Rc<RefCell<Studio>>,
+    screenset: &str,
+    hub: Option<Rc<RefCell<crate::hub::Hub>>>,
+    home: Option<Rc<crate::launcher::Places>>,
+) -> (headless_window::Headless, Screen) {
     let size = (1600, 900);
     let slot = Rc::new(RefCell::new(None));
     let platform = Platform {
@@ -79,7 +89,7 @@ pub(crate) fn draw_with_hub(
         themes: None,
         keymaps: None,
         control: None,
-        home: None,
+        home,
     };
     let vdom = VirtualDom::new_with_props(
         Shelled,

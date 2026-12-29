@@ -158,8 +158,10 @@ pub fn is_current(peaks: &ReaPeaks, media: &Path) -> bool {
 pub fn write(media: &Path, peaks: &ReaPeaks) -> std::io::Result<PathBuf> {
     let path = cache_path(media)
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("{} has no peaks folder", media.display())))?;
+    // Only the peaks' own folder, never the media's again (its drive may be
+    // gone). One there already is fine; one that can't be made fails below.
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        let _ = std::fs::create_dir(dir);
     }
     // A partial file of this process's own: two processes building the
     // same peaks (a host and a joined window) each move a whole file in.

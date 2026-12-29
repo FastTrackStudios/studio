@@ -836,7 +836,10 @@ impl SessionHistory {
         if !folder.join(HISTORY).exists() && old_studio(folder) {
             return Err(SessionError::OldStudio { path: shown(folder) });
         }
-        fs::create_dir_all(folder).map_err(file_error(folder))?;
+        // Not what it's in: without that its drive is gone, and the song isn't a new one.
+        if !folder.is_dir() {
+            fs::create_dir(folder).map_err(file_error(folder))?;
+        }
         let history = folder.join(HISTORY);
         let had_history = history.exists();
         let store = Store::open(&history).map_err(history_error(&history))?;

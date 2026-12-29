@@ -36,6 +36,17 @@ fn made(folder: &Path) -> SessionHistory {
 }
 
 #[test]
+fn a_song_whose_drive_has_gone_isnt_opened_as_a_new_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let songs = dir.path().join("Songs");
+    let session = SessionHistory::new(1);
+    assert!(session.open(&songs.join("River")).is_err());
+    assert!(!songs.exists(), "nothing is made in its place");
+    fs::create_dir(&songs).unwrap();
+    assert_eq!(session.open(&songs.join("River")).unwrap(), Opened::New);
+}
+
+#[test]
 fn every_step_is_kept_as_it_happens() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("Song");
