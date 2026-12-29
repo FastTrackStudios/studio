@@ -2761,6 +2761,13 @@ pub fn ArrangementView(
             run(Some(gesture::select_item(None, false)));
         }
     });
+    let finger_offers = use_callback(move |offer: Option<(timeline_view_model::tools::Target, ::tool::Point)>| {
+        let mut menu = menu;
+        let next = offer.map(|(target, at)| crate::arrangement_menu::Menu { target, at, rename: false });
+        if *menu.peek() != next {
+            menu.set(next);
+        }
+    });
     let finger_follows = use_callback(move |on: bool| run(Some(Edit::Timeline(timeline::TimelineAction::SetFollow { on }))));
     hand.does(crate::fingers::Does {
         pointing: pointing.clone(),
@@ -2811,6 +2818,7 @@ pub fn ArrangementView(
         playhead: play_position,
         following: follow,
         follow: finger_follows,
+        offer: finger_offers,
     });
     // An agent's pointer: placed in the window as the mouse would be (its
     // timeline terms through the geometry drawn now), then given to the
@@ -3280,7 +3288,7 @@ pub fn ArrangementView(
                 }
                 // An armed track's input list, under its field: the tools'
                 // coordinates back to this box's (`lanes_at`, the other way).
-                {crate::arrangement_menu::show(menu, curve_menu, &project, &timeline.presence, {
+                {crate::arrangement_menu::show(menu, curve_menu, (&project, &timeline), narrow, {
                     use timeline_view_model::tools::Target;
                     let (across, down) = scrolled.get();
                     let left = match menu().map(|menu| menu.target) {

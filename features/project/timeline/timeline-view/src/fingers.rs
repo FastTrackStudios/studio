@@ -14,7 +14,7 @@ use dioxus::html::InteractionLocation as _;
 use timeline::TimelineAction;
 use timeline_view_model::fingers::seen::{Room, Seen, eased};
 use timeline_view_model::fingers::{Fingers, Fling, REST_MS, Said, TWICE_MS, aim};
-use timeline_view_model::tools::SceneRef;
+use timeline_view_model::tools::{SceneRef, Target};
 use tool::{Button, Geometry, Held, Point};
 
 use crate::arrangement_view::Pointing;
@@ -51,6 +51,9 @@ pub(crate) struct Does {
     /// Whether the view follows the playhead, and what sets it.
     pub following: bool,
     pub follow: Callback<bool>,
+    /// The menu of something, at a place in the lanes: as far across as the
+    /// song is, as far down as the lanes' corner. None: no menu.
+    pub offer: Callback<Option<(Target, Point)>>,
 }
 
 /// The fingers on one arrangement, kept from render to render.
@@ -230,6 +233,8 @@ impl Hand {
             Some((place.x - on.x, place.y - on.y))
         });
         self.0.beside.set(beside.unwrap_or_default());
+        // The long press went on to a drag: what it offered isn't wanted.
+        does.offer.call(None);
         (does.pointing.press)(self.holding(at), Held::default(), Button::Left);
     }
 
@@ -356,24 +361,39 @@ fn see(does: &Does, to: impl FnOnce(Seen) -> Seen) {
     }
 }
 
-/// A long press: the item under it selected; on anything else, what the
-/// right button does there (a track's, a section's, an envelope's menu).
+/// A long press: the item under it selected, and its menu; a section's or a
+/// marker's; a place's, where there's nothing. On anything else, what the
+/// right button does there (a track's, an envelope's menu).
 fn rest(does: &Does, at: Point) {
     let Some(on) = (does.lanes_at)(at.x, at.y) else { return };
     let Some(geometry) = (does.geometry)() else { return };
     let under = geometry.at(on);
     let is_on = |kind: &str| under.iter().any(|anchor| anchor.kind == kind);
+    let offer = |target: Target| {
+        let down = at.y - (does.corner)().1;
+        does.offer.call(Some((target, Point { x: on.x, y: down })));
+    };
     if on.x >= 0.0 && on.y >= 0.0 && is_on("item") && !is_on("envelope-lane") {
         // Selected already, it stays as it is, with whatever is beside it.
         if aim::held(&geometry, on).is_none() {
             (does.pointing.press)((at.x, at.y), Held::default(), Button::Left);
             (does.pointing.release)((at.x, at.y), Held::default());
         }
-        return;
+        return offer(Target::Items);
+    }
+    let named = on.y < 0.0 && under.iter().any(|anchor| MARKS.contains(&&*anchor.id));
+    if let Some(mark) = Target::mark_near(&does.scene.borrow(), on.x, aim::REACH).filter(|_| on.x >= 0.0 && named) {
+        return offer(mark);
+    }
+    if on.x >= 0.0 && (named || is_on("ruler") || on.y >= 0.0 && !is_on("envelope-lane")) {
+        return offer(Target::Place((does.snapped)(on.x / seen(does).zoom)));
     }
     (does.pointing.press)((at.x, at.y), Held::default(), Button::Right);
     (does.pointing.release)((at.x, at.y), Held::default());
 }
+
+/// The bands of the sections and the markers.
+const MARKS: [&str; 2] = ["band:regions", "band:markers"];
 
 /// How far across the lanes the playhead goes before the page turns, and
 /// where it's put then.

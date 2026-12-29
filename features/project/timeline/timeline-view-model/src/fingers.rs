@@ -14,6 +14,7 @@
 use tool::Point;
 
 pub mod aim;
+pub mod offers;
 pub mod seen;
 
 /// How long a finger is still on what's selected before a move takes it,

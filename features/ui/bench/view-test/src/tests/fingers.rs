@@ -229,3 +229,53 @@ fn the_playhead_is_followed_until_a_finger_leaves_it_and_again_once_it_is_back()
     view.finger_up(1);
     assert_eq!(edits(&mut view), [Edit::Timeline(TimelineAction::SetFollow { on: true })], "and back in sight");
 }
+
+/// Chosen by finger from the menu that's open.
+fn chosen(view: &mut Mounted, command: &str) {
+    let at = view.middle("data-offer", command).unwrap_or_else(|| panic!("{command} is offered"));
+    view.finger_down(1, at).finger_up(1);
+}
+
+#[test]
+fn a_long_press_on_an_item_offers_what_can_be_done_with_it() {
+    let mut view = opened_whole();
+    let harmony = item::ItemId(1101);
+    let on_it = view.at(26.0, song::HARMONY);
+    view.finger_down(1, on_it).wait(REST_MS + 60).finger_up(1);
+    view.applied();
+    assert!(view.find("data-offer", "command.split_at_cursor").is_none(), "the playhead isn't in it");
+    chosen(&mut view, "command.mute_selected_items");
+    assert!(view.project().items.get(harmony).is_some_and(|item| item.muted), "the keyboard's own mute");
+    assert!(view.find("data-offer", "command.mute_selected_items").is_none(), "and the menu is shut");
+}
+
+#[test]
+fn a_menu_offered_goes_when_the_finger_drags_on_or_taps_beside_it() {
+    let mut view = opened_whole();
+    let on_it = view.at(26.0, song::HARMONY);
+    let shown = |view: &Mounted| view.find("data-offer", "command.duplicate_items").is_some();
+    view.finger_down(1, on_it).wait(REST_MS + 60);
+    assert!(shown(&view));
+    slid(&mut view, 1, on_it, (80.0, 0.0));
+    assert!(!shown(&view), "it's taken along instead");
+    view.finger_up(1);
+    let on_it = view.at(28.0, song::HARMONY);
+    view.finger_down(1, on_it).wait(REST_MS + 60).finger_up(1);
+    assert!(shown(&view), "lifted, it stays");
+    let beside = view.at(6.0, song::HARMONY);
+    view.finger_down(1, beside).finger_up(1);
+    assert!(!shown(&view), "a tap beside it shuts it");
+}
+
+#[test]
+fn a_long_press_on_empty_lanes_offers_a_marker_there() {
+    let mut view = opened_whole();
+    let empty = view.at(6.0, song::HARMONY);
+    let before = view.project().marks.markers().len();
+    view.finger_down(1, empty).wait(REST_MS + 60).finger_up(1);
+    chosen(&mut view, "command.insert_marker");
+    let marks = view.project().marks;
+    assert_eq!(marks.markers().len(), before + 1);
+    let near = marks.markers().iter().any(|marker| (marker.at - 6.0).abs() < 0.5);
+    assert!(near, "where the finger was: {:?}", marks.markers());
+}
