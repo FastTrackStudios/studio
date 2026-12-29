@@ -192,7 +192,7 @@ pub fn Masters(
         }
         if open() {
             components::DropdownRoom { style:"position:absolute;inset:0;background:#0009;display:grid;place-items:center;z-index:3",
-                onkeydown:move |e| {
+                onkeydown:move |e: KeyboardEvent| {
                     e.stop_propagation();
                     if e.key().to_string()=="Escape" { open.set(false) }
                 },

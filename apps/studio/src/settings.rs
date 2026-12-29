@@ -353,7 +353,7 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
     rsx! {
         components::DropdownRoom {
             "data-settings": "",
-            onresize:move |e|if let Ok(size)=e.get_content_box_size(){narrow.set(size.width<710.);stacked.set(size.width<475.);},
+            onresize:move |e: ResizeEvent|if let Ok(size)=e.get_content_box_size(){narrow.set(size.width<710.);stacked.set(size.width<475.);},
             style: "position:relative; flex:1 1 0; min-height:0; min-width:0; display:flex;flex-direction:{stack}; color:{TEXT}; font-family:{FONT}; font-size:13px;",
             nav { style: "flex:none; {nav} padding:10px 8px; border-right:1px solid {RULE}; background:{SIDEBAR}; display:flex; gap:2px;",
                 div {style:"display:flex;flex:none;align-items:center;gap:10px;padding:4px;",
