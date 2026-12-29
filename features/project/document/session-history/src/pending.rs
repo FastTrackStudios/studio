@@ -62,7 +62,9 @@ impl SessionHistory {
         let (Some(_leaving), Some(_switching)) = (at_once(&self.shared.leaving), at_once(&self.shared.switching)) else {
             return false;
         };
-        let Some(prepared) = at_once(&self.shared.prepared) else { return false };
+        let Some(prepared) = at_once(&self.shared.prepared) else {
+            return false;
+        };
         let beside: Vec<SessionHistory> = prepared.values().map(|song| song.doc.clone()).collect();
         drop(prepared);
         std::iter::once(self).chain(&beside).all(SessionHistory::is_whole)
