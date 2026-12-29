@@ -8,6 +8,7 @@ use project::ProjectState;
 use serde_json::{Value, json};
 use std::{path::Path, sync::Arc};
 use track::TrackId;
+use window_parts::{Button, Choices, Field, Item, Tone};
 
 pub(crate) fn load(path: &str) -> Result<ProjectState, String> {
     let file = Path::new(path.trim());
@@ -87,7 +88,7 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
     let current = screen.project;
     let recover = screen.clone();
     let available = use_hook(|| recovery(&recover));
-    let read = move |_| match load(&path.peek()) {
+    let read = use_callback(move |()| match load(&path.peek()) {
         Ok(song) => {
             entries.write().clear();
             archive.set(Vec::new());
@@ -109,7 +110,7 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
             source.set(None);
             problem.set(why);
         }
-    };
+    });
     let target = current.read();
     let song = source();
     let planned = song.as_ref().map(|song| {
@@ -143,111 +144,274 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
                     |id| title(&target, id),
                 )
             };
-            rows.push(rsx!{
-                div {key:"{id.0}",style:"display:flex;align-items:center;gap:12px;border-bottom:1px solid #30343b;padding:4px;",
-                    span {style:"flex:1;", "{left}"}
-                    if !performances() && on && to.is_some(){
-                        button {style:if levels.is_some(){"background:#255db7;"}else{""},onclick:move |_|entries.with_mut(|v|{if v.remove(&id).is_none(){v.insert(id,Default::default());}}),"Match input level"}
-                        if let Some(ref pair)=levels {
-                            for (i,label) in ["Source input RMS dBFS","Target raw RMS dBFS"].into_iter().enumerate(){
-                                span {if i==0{"From"}else{"To"}}
-                                input {style:"width:78px;height:32px;",title:"{label}",placeholder:"dBFS",value:"{pair[i]}",oninput:move |e|entries.with_mut(|v|v.entry(id).or_default()[i]=e.value())}
+            rows.push(rsx! {
+                div { key: "{id.0}", class: "fts-w-row",
+                    span { class: "fts-w-row-name", "{left}" }
+                    if !performances() && on && to.is_some() {
+                        Button {
+                            bar: true,
+                            tone: if levels.is_some() { Tone::Main } else { Tone::Plain },
+                            onpress: move |()| entries.with_mut(|v| if v.remove(&id).is_none() { v.insert(id, Default::default()); }),
+                            "Match input level"
+                        }
+                        if let Some(ref pair) = levels {
+                            for (i , label) in ["Source input RMS dBFS", "Target raw RMS dBFS"].into_iter().enumerate() {
+                                span { class: "fts-w-note", if i == 0 { "From" } else { "To" } }
+                                Field {
+                                    value: pair[i].clone(),
+                                    placeholder: "dBFS",
+                                    title: label,
+                                    aria_label: label,
+                                    style: "width:78px;",
+                                    oninput: move |said| entries.with_mut(|v| v.entry(id).or_default()[i] = said),
+                                }
                             }
-                            if let [Ok(from),Ok(to)]=pair.each_ref().map(|v|v.trim().parse::<f64>()){span { {format!("{:+.2} dB",from-to)} }}
+                            if let [Ok(from), Ok(to)] = pair.each_ref().map(|v| v.trim().parse::<f64>()) {
+                                span { {format!("{:+.2} dB", from - to)} }
+                            }
                         }
                     }
-                    button {style:"width:33%;text-align:left;",onclick:move |_|{search.set(String::new());choosing.set(Some(id));},"{right}"}
+                    Button {
+                        bar: true,
+                        style: "width:33%; justify-content:flex-start; overflow:hidden; text-overflow:ellipsis;",
+                        onpress: move |()| {
+                            search.set(String::new());
+                            choosing.set(Some(id));
+                        },
+                        "{right}"
+                    }
                 }
             });
         }
     }
+    let groups: Vec<String> = song
+        .as_ref()
+        .map(|song| mix::groups(song).into_iter().collect())
+        .unwrap_or_default();
+    let taken: Vec<usize> = groups
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| options.read().groups.as_ref().is_some_and(|taken| taken.contains(*name)))
+        .map(|(n, _)| n)
+        .collect();
+    let looks = [options.read().folders, options.read().colours];
+    let sound = if options.read().native {
+        1
+    } else if options.read().originals {
+        2
+    } else {
+        0
+    };
+    // What applying does, said by its button.
+    let does = if performances() {
+        "Replace items, lanes, takes, fades and rides on matched tracks. Media stays in the source folder. Muted copies go in a new folder."
+    } else {
+        SCOPE
+    };
     rsx! {
-        div {style:"position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center;color:#eee;font-size:13px;",
-            onkeydown:move |e|{e.stop_propagation();if e.key().to_string()=="Escape"{if choosing.peek().is_some(){choosing.set(None);}else{open.set(false);}}},
-            components::OnTop {on_close:move |()|if choosing.peek().is_some(){choosing.set(None);}else{open.set(false);}}
-            div {class:"mix-transfer",style:"background:#181a20;border:1px solid #414651;border-radius:10px;padding:18px;width:840px;max-width:92%;max-height:90%;overflow:auto;display:flex;flex-direction:column;gap:10px;",
-                style {" .mix-transfer button,.mix-transfer input {{background:#282c34;color:#e2e6ec;border:1px solid #454c59;border-radius:4px;padding:6px 10px;}} .mix-transfer button:hover {{background:#394864;}} "}
-                div {style:"display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:16px;",
-                    if performances(){"Copy track items"}else{"Bring in a mix from another song"}
-                    button {onclick:move |_|{
-                        performances.toggle();entries.write().clear();archive.set(Vec::new());choosing.set(None);
-                        mapping.set(if performances(){Mapping::new()}else{source.peek().as_ref().map(|s|{let map=mix::suggest(s,&current.peek());options.set(mix::Options{groups:Some(mix::defaults(s,&current.peek(),&map)),..Default::default()});map}).unwrap_or_default()});
-                    },if performances(){"Switch to mix"}else{"Copy track items…"}}
-                    if let Some(name)=available {
-                        button { onclick:move |_|{
-                            if recovery(&recover).as_ref()!=Some(&name){problem.set("Song changed since the copy".into());return;}
-                            match checked_history(&recover, history::HistoryAction::RestoreHistory{to:history::RestoreTo::Mark{name:name.clone()}}) {
-                                Ok(())=>open.set(false),Err(e)=>problem.set(e)
+        window_parts::Dialog {
+            title: if performances() { "Copy track items" } else { "Bring in a mix from another song" },
+            width: 860,
+            over: 9999,
+            // Escape goes back from the list of tracks first.
+            onclose: move |()| if choosing.peek().is_some() { choosing.set(None) } else { open.set(false) },
+            beside: rsx! {
+                Button {
+                    onpress: move |()| {
+                        performances.toggle();
+                        entries.write().clear();
+                        archive.set(Vec::new());
+                        choosing.set(None);
+                        mapping.set(if performances() {
+                            Mapping::new()
+                        } else {
+                            source.peek().as_ref().map(|s| {
+                                let map = mix::suggest(s, &current.peek());
+                                options.set(mix::Options {
+                                    groups: Some(mix::defaults(s, &current.peek(), &map)),
+                                    ..Default::default()
+                                });
+                                map
+                            }).unwrap_or_default()
+                        });
+                    },
+                    if performances() { "Switch to mix" } else { "Copy track items…" }
+                }
+                if let Some(name) = available {
+                    Button {
+                        onpress: move |()| {
+                            if recovery(&recover).as_ref() != Some(&name) {
+                                problem.set("Song changed since the copy".into());
+                                return;
                             }
-                        },"Undo last mix copy"}
+                            match checked_history(&recover, history::HistoryAction::RestoreHistory { to: history::RestoreTo::Mark { name: name.clone() } }) {
+                                Ok(()) => open.set(false),
+                                Err(e) => problem.set(e),
+                            }
+                        },
+                        "Undo last mix copy"
                     }
-                    button {onclick:move |_|open.set(false),"Cancel"}
                 }
-                div {style:"display:flex;gap:8px;",
-                    input {style:"flex:1;",placeholder:"Source .session path",value:"{path}",oninput:move |e|{path.set(e.value());source.set(None);choosing.set(None);}}
-                    button {onclick:read,"Preview"}
+            },
+            div { style: "flex:none; display:flex; gap:8px;",
+                Field {
+                    value: path(),
+                    placeholder: "Source .session path",
+                    first: true,
+                    style: "flex:1 1 0;",
+                    oninput: move |said| {
+                        path.set(said);
+                        source.set(None);
+                        choosing.set(None);
+                    },
+                    onenter: move |()| read.call(()),
                 }
-                if !problem.read().is_empty(){div {style:"color:#ffb087;","{problem}"}}
-                if let Some(from)=choosing(){
-                    if let Some(song)=&song{ strong {"Match {title(song,from)}"} }
-                    div {style:"display:flex;gap:8px;",
-                        input {placeholder:"Find destination",value:"{search}",oninput:move|e|search.set(e.value())}
-                        button {onclick:move |_|{mapping.write().remove(&from);entries.write().remove(&from);archive.write().retain(|t|*t!=from);choosing.set(None);},"Skip"}
-                        if performances(){button {onclick:move |_|{mapping.write().remove(&from);if !archive.peek().contains(&from){archive.write().push(from);}choosing.set(None);},"Muted copy"}}
-                        button {onclick:move |_|choosing.set(None),"Back"}
+                Button { onpress: move |()| read.call(()), "Preview" }
+            }
+            if !problem.read().is_empty() {
+                div { class: "fts-w-warn", "{problem}" }
+            }
+            if let Some(from) = choosing() {
+                if let Some(song) = &song {
+                    strong { "Match {title(song, from)}" }
+                }
+                div { style: "flex:none; display:flex; gap:8px;",
+                    Field { value: search(), placeholder: "Find destination", first: true, style: "flex:1 1 0;", oninput: move |said| search.set(said) }
+                    Button {
+                        onpress: move |()| {
+                            mapping.write().remove(&from);
+                            entries.write().remove(&from);
+                            archive.write().retain(|t| *t != from);
+                            choosing.set(None);
+                        },
+                        "Skip"
                     }
-                    div {style:"overflow-y:auto;max-height:48vh;display:flex;flex-direction:column;",
-                        for t in target.tracks.all().iter().filter(|t|title(&target,t.id).to_lowercase().contains(&search.read().to_lowercase())){
-                            {let to=t.id;rsx!{button {key:"{to.0}",style:"text-align:left;flex-shrink:0;",onclick:move |_|{archive.write().retain(|t|*t!=from);entries.write().remove(&from);mapping.write().insert(from,to);choosing.set(None);},"{title(&target,to)}"}}}
+                    if performances() {
+                        Button {
+                            onpress: move |()| {
+                                mapping.write().remove(&from);
+                                if !archive.peek().contains(&from) {
+                                    archive.write().push(from);
+                                }
+                                choosing.set(None);
+                            },
+                            "Muted copy"
                         }
                     }
-                } else if let Some(plan)=planned {
-                    if !performances(){
-                        if let Some(song)=&song{
-                            div {style:"display:flex;gap:6px;flex-wrap:wrap;max-height:10vh;overflow:auto;",
-                                for name in mix::groups(song){
-                                    button {key:"{name}",style:if options.read().groups.as_ref().is_some_and(|g|g.contains(&name)){"background:#255db7;"}else{""},onclick:move |_|options.with_mut(|o|{
-                                        let groups=o.groups.get_or_insert_with(Default::default);
-                                        if !groups.remove(&name){groups.insert(name.clone());}
-                                    }),"{name}"}
+                    Button { onpress: move |()| choosing.set(None), "Back" }
+                }
+                div { class: "fts-w-list well", style: "max-height:48vh;",
+                    for t in target.tracks.all().iter().filter(|t| title(&target, t.id).to_lowercase().contains(&search.read().to_lowercase())) {
+                        {
+                            let to = t.id;
+                            rsx! {
+                                Item {
+                                    key: "{to.0}",
+                                    lit: mapping.read().get(&from) == Some(&to),
+                                    onpress: move |()| {
+                                        archive.write().retain(|t| *t != from);
+                                        entries.write().remove(&from);
+                                        mapping.write().insert(from, to);
+                                        choosing.set(None);
+                                    },
+                                    span { class: "fts-w-item-name", "{title(&target, to)}" }
                                 }
                             }
                         }
                     }
-                    div {style:"display:flex;gap:5px;flex-wrap:wrap;",
-                        if !performances(){
-                            button {style:if options.read().folders{"background:#255db7;"}else{""},onclick:move |_|options.with_mut(|o|o.folders=!o.folders),"Folders / buses"}
-                            button {style:if options.read().colours{"background:#255db7;"}else{""},onclick:move |_|options.with_mut(|o|o.colours=!o.colours),"Colours"}
-                            for (mode,name) in ["As saved","Session effects","Original plug-ins"].into_iter().enumerate(){
-                                button {style:if mode==if options.read().native{1}else if options.read().originals{2}else{0}{"background:#255db7;"}else{""},onclick:move |_|options.with_mut(|o|{o.native=mode==1;o.originals=mode==2;}),"{name}"}
+                }
+            } else if let Some(plan) = planned {
+                if !performances() {
+                    if !groups.is_empty() {
+                        Choices {
+                            names: groups.clone(),
+                            lit: taken,
+                            mark: "transfer-group",
+                            onpick: move |n: usize| options.with_mut(|o| {
+                                let Some(name) = groups.get(n) else { return };
+                                let taken = o.groups.get_or_insert_with(Default::default);
+                                if !taken.remove(name) {
+                                    taken.insert(name.clone());
+                                }
+                            }),
+                        }
+                    }
+                    div { style: "flex:none; display:flex; gap:8px; flex-wrap:wrap;",
+                        Choices {
+                            names: vec!["Folders / buses".to_owned(), "Colours".to_owned()],
+                            lit: looks.iter().enumerate().filter(|(_, on)| **on).map(|(n, _)| n).collect::<Vec<_>>(),
+                            mark: "transfer-look",
+                            onpick: move |n: usize| options.with_mut(|o| if n == 0 { o.folders = !o.folders } else { o.colours = !o.colours }),
+                        }
+                        Choices {
+                            names: ["As saved", "Session effects", "Original plug-ins"].map(String::from).to_vec(),
+                            lit: vec![sound],
+                            mark: "transfer-effects",
+                            onpick: move |mode: usize| options.with_mut(|o| {
+                                o.native = mode == 1;
+                                o.originals = mode == 2;
+                            }),
+                        }
+                        Choices {
+                            names: PARTS.map(String::from).to_vec(),
+                            lit: parts().iter().enumerate().filter(|(_, on)| **on).map(|(n, _)| n).collect::<Vec<_>>(),
+                            mark: "transfer-part",
+                            onpick: move |n: usize| parts.with_mut(|p| p[n] = !p[n]),
+                        }
+                    }
+                }
+                div { style: "flex:none; display:flex; align-items:center; justify-content:space-between;",
+                    strong { "Source · {mapping.read().len()} of {rows.len()} matched" }
+                    Button {
+                        bar: true,
+                        onpress: move |()| {
+                            entries.write().clear();
+                            mapping.set(Mapping::new());
+                            archive.set(Vec::new());
+                        },
+                        "Skip all"
+                    }
+                    strong { "Destination" }
+                }
+                div { class: "fts-w-list", style: "height:36vh; min-height:120px;",
+                    for row in rows {
+                        {row}
+                    }
+                }
+                match plan {
+                    Err(why) => rsx! { div { class: "fts-w-warn", "{why}" } },
+                    Ok(plan) => rsx! {
+                        if !plan.notices.is_empty() {
+                            div { class: "fts-w-warn", style: "max-height:14vh; overflow-y:auto;",
+                                for note in &plan.notices {
+                                    div { "{note}" }
+                                }
                             }
                         }
-                        if !performances(){for (i,name) in PARTS.iter().enumerate(){
-                            button {key:"{i}",style:if parts()[i]{"background:#255db7;"}else{""},onclick:move |_|parts.with_mut(|p|p[i]=!p[i]),"{name}"}
-                        }}
-                    }
-                    span {style:"color:#b7bfca;",if performances(){"Replace items, lanes, takes, fades and rides on matched tracks. Media stays in the source folder. Muted copies go in a new folder."}else{"{SCOPE}"}}
-                    div {style:"display:flex;justify-content:space-between;",
-                        strong {"Source · {mapping.read().len()} of {rows.len()} matched"}
-                        button {onclick:move |_|{entries.write().clear();mapping.set(Mapping::new());archive.set(Vec::new());},"Skip all"}
-                        strong {"Destination"}
-                    }
-                    div {style:"height:36vh;min-height:120px;overflow-y:auto;", for row in rows { {row} }}
-                    match plan {
-                        Err(why)=>rsx!{div {style:"color:#ffb087;","{why}"}},
-                        Ok(plan)=>rsx!{
-                            if !plan.notices.is_empty(){div {style:"max-height:14vh;overflow-y:auto;color:#f1c489;",for note in &plan.notices {div {"{note}"}}}}
-                            button {style:"background:#2563cf;",disabled:plan.actions.is_empty(),onclick:move |_|{
-                                let Some(actions)=plan.actions.clone().into_iter().map(crate::studio::named).collect::<Option<Vec<_>>>() else {
-                                    problem.set("Unsupported mix change".into());return
-                                };
-                                let saved=checkpoint(&current.peek(),&plan).and_then(|name|checked_history(&screen,history::HistoryAction::MarkHistory{name}));
-                                if let Err(e)=saved {problem.set(e);return}
-                                screen.run_actions(actions);
-                                open.set(false);
-                            },if plan.actions.len()==1{"Apply 1 change"}else{"Apply {plan.actions.len()} changes"}}
+                        div { class: "fts-w-foot",
+                            Button { onpress: move |()| open.set(false), "Cancel" }
+                            Button {
+                                tone: Tone::Main,
+                                disabled: plan.actions.is_empty(),
+                                title: does,
+                                onpress: move |()| {
+                                    let Some(actions) = plan.actions.clone().into_iter().map(crate::studio::named).collect::<Option<Vec<_>>>() else {
+                                        problem.set("Unsupported mix change".into());
+                                        return;
+                                    };
+                                    let saved = checkpoint(&current.peek(), &plan)
+                                        .and_then(|name| checked_history(&screen, history::HistoryAction::MarkHistory { name }));
+                                    if let Err(e) = saved {
+                                        problem.set(e);
+                                        return;
+                                    }
+                                    screen.run_actions(actions);
+                                    open.set(false);
+                                },
+                                if plan.actions.len() == 1 { "Apply 1 change" } else { "Apply {plan.actions.len()} changes" }
+                            }
                         }
-                    }
+                    },
                 }
             }
         }

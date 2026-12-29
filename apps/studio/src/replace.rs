@@ -640,7 +640,6 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
                 }
             }
             if !review() {
-                div { class: "fts-w-note", "The originals are kept, off and out of the lists, with their settings and automation. Bring them back or delete them at the foot of a strip's effects." }
                 if !prints.is_empty() {
                     if choosing() {
                         div { class: "fts-w-list well", style: "max-height:125px;",
@@ -676,7 +675,13 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
                     div { style: "flex:1;" }
                 }
                 Button { onpress: move |()| open.set(None), "Cancel" }
-                Button { tone: Tone::Main, disabled, onpress: apply, if review() { "Use print" } else { "Replace with ours" } }
+                Button {
+                    tone: Tone::Main,
+                    disabled,
+                    title: "The originals are kept, off and out of the lists, with their settings and automation: brought back or deleted at the foot of a strip's effects",
+                    onpress: apply,
+                    if review() { "Use print" } else { "Replace with ours" }
+                }
             }
         }
         if browsing() {
