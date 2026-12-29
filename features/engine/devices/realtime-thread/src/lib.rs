@@ -192,6 +192,83 @@ pub fn promote_current(role: Role, period: Duration, workgroup: Option<&Arc<Work
     }
 }
 
+/// A thread of this process that another one watches: what takes real-time
+/// scheduling from it once it holds a core for longer than it should.
+#[derive(Clone, Copy, Debug)]
+pub struct Watched {
+    #[cfg(target_os = "macos")]
+    port: libc::thread_act_t,
+}
+
+impl Watched {
+    /// The calling thread.
+    #[must_use]
+    pub fn current() -> Watched {
+        Watched {
+            // SAFETY: the calling thread's own port, borrowed from it.
+            #[cfg(target_os = "macos")]
+            port: unsafe { libc::pthread_mach_thread_np(libc::pthread_self()) },
+        }
+    }
+
+    /// Schedule it like any other thread from now on, whatever it's doing.
+    /// True when the system did (macOS only). The thread must not have ended.
+    pub fn calm(self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            let mut policy = libc::thread_extended_policy { timeshare: 1 };
+            // SAFETY: a thread of this process; `policy` is the flavour's
+            // struct and outlives the call, which only reads it.
+            unsafe {
+                libc::thread_policy_set(
+                    self.port,
+                    libc::THREAD_EXTENDED_POLICY as u32,
+                    (&raw mut policy).cast(),
+                    libc::THREAD_EXTENDED_POLICY_COUNT,
+                ) == 0
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    }
+
+    /// Whether the system schedules it as real-time now (macOS; `false`
+    /// elsewhere, and when the system won't say).
+    #[must_use]
+    pub fn is_realtime(self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            let mut policy = libc::thread_time_constraint_policy {
+                period: 0,
+                computation: 0,
+                constraint: 0,
+                preemptible: 0,
+            };
+            let mut count = libc::THREAD_TIME_CONSTRAINT_POLICY_COUNT;
+            // Asked for its own; set by the kernel when it has none.
+            let mut has_none = 0;
+            // SAFETY: a thread of this process; the kernel writes at most
+            // `count` words of `policy`.
+            let status = unsafe {
+                libc::thread_policy_get(
+                    self.port,
+                    libc::THREAD_TIME_CONSTRAINT_POLICY as u32,
+                    (&raw mut policy).cast(),
+                    &raw mut count,
+                    &raw mut has_none,
+                )
+            };
+            status == 0 && has_none == 0
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    }
+}
+
 /// The other way: the calling thread made a background worker's, so work
 /// that can wait (pictures made for a view) never takes the cores the
 /// window, the GPU's driver and the audio run on. macOS: the background
@@ -476,6 +553,26 @@ mod tests {
         .join()
         .unwrap();
         assert_eq!(got, Granted::Workgroup);
+    }
+
+    /// Another thread takes real-time scheduling from one that's busy.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_real_time_thread_is_calmed_by_another() {
+        let (say, said) = std::sync::mpsc::channel();
+        let (end, ended) = std::sync::mpsc::channel::<()>();
+        let busy = std::thread::spawn(move || {
+            let promoted = promote_current(Role::Worker, Duration::from_micros(5_333), None);
+            say.send(Watched::current()).unwrap();
+            ended.recv().unwrap_err();
+            drop(promoted);
+        });
+        let thread = said.recv().unwrap();
+        assert!(thread.is_realtime());
+        assert!(thread.calm());
+        assert!(!thread.is_realtime());
+        drop(end);
+        busy.join().unwrap();
     }
 
     #[test]
