@@ -12,8 +12,10 @@ the Render window over the window.
 ![A file's charts: its peaks, LUFS-M and LUFS-S over time, LUFS-I and the loudness range, its regions, the readout under the pointer](render/charts.png)
 
 - **Setup:**
-  - what's heard (the master mix, or a stem for each selected track, every
-    track when none is);
+  - what's heard: the master mix, or a file for each selected track (every
+    track when none is). A **stem** goes through the track's folders and the
+    master, so the stems add up to the mix. A **track alone** is the track as it
+    leaves its own fader, before its folder;
   - over what (the whole song, the time selection, a file per region, or
     **Start / end** in seconds for a precise excerpt). A whole song follows
     `=START` and `=END` markers where present. Silence is never trimmed automatically;
