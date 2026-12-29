@@ -596,7 +596,7 @@ impl Engine {
 
     /// The mix, unless it's being changed: for what a window reads at every
     /// frame, which must not wait for that.
-    fn settled_mix(&self) -> Result<std::sync::MutexGuard<'_, Mix>, Settling> {
+    pub(super) fn settled_mix(&self) -> Result<std::sync::MutexGuard<'_, Mix>, Settling> {
         match self.mix.try_lock() {
             Ok(mix) => Ok(mix),
             Err(std::sync::TryLockError::Poisoned(poisoned)) => Ok(poisoned.into_inner()),
