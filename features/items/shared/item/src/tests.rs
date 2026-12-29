@@ -1310,6 +1310,34 @@ fn placing_an_item_moves_it_and_crossfades_it_with_what_it_overlaps() {
 }
 
 #[test]
+fn an_item_put_inside_a_longer_one_keeps_its_own_fades_and_so_does_the_longer() {
+    let track = TrackId(1);
+    let long = Item::new(ItemId(1), track, "audio", 0.0, 60.0);
+    let short = Item::new(ItemId(2), track, "audio", 70.0, 4.0);
+    let items = [long, short]
+        .into_iter()
+        .try_fold(Items::default(), |items, item| items.apply(&AddItem { item }))
+        .expect("two items");
+    let fades = |items: &Items, id| items.get(ItemId(id)).map(|item| (item.fade_in.seconds, item.fade_out.seconds));
+    let place = |id, position| ItemAction::PlaceItem {
+        id: ItemId(id),
+        track,
+        position,
+        copy: None,
+    };
+    // The short one into the long one, or to its start; the long one over the
+    // short one, or to its start.
+    for placed in [place(2, 20.0), place(2, 0.0), place(1, 30.0), place(1, 70.0)] {
+        let after = items.apply(&placed).expect("placed");
+        assert_eq!(
+            (fades(&after, 1), fades(&after, 2)),
+            (Some((0.0, 0.0)), Some((0.0, 0.0))),
+            "{placed:?}"
+        );
+    }
+}
+
+#[test]
 fn a_fades_curve_bends_it_as_reaper_does() {
     // REAPER 7's renders of a constant signal, a 1 s fade in at 48 kHz, at
     // x = 0.1, 0.25, 0.5, 0.75 and 0.9 of the way (fades/renders).

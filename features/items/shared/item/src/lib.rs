@@ -1048,8 +1048,8 @@ impl Items {
     /// What an [`ItemAction::PlaceItem`] is, as the actions that do it:
     /// the item moved there (or its copy added there), then a crossfade
     /// with each item it overlaps on that track, the overlap faded out of
-    /// the earlier and into the later. A fade that wouldn't fit in its item
-    /// is left as it was. Anything else is itself.
+    /// the earlier and into the later. One lying inside the other keeps its
+    /// fades, as does an item a fade wouldn't fit in. Anything else is itself.
     pub fn placing(&self, action: &ItemAction) -> Result<Vec<ItemAction>, ItemError> {
         let ItemAction::PlaceItem { id, track, position, copy } = action else {
             return Ok(alloc::vec![action.clone()]);
@@ -1084,6 +1084,10 @@ impl Items {
             } else {
                 (&landed, other)
             };
+            if earlier.end() >= later.end() || later.position <= earlier.position {
+                // One lies inside the other: neither leads into the other.
+                continue;
+            }
             let fit = |item: &Item, fade_in: f64, fade_out: f64| {
                 (fade_in + fade_out <= item.length).then_some(ItemAction::SetFades {
                     id: item.id,
