@@ -458,7 +458,15 @@ impl Comments {
             }
             CommentAction::RemoveComment { id, by } => {
                 next.own(id, by)?;
-                next.list.retain(|comment| comment.id != *id && comment.to.as_ref() != Some(id));
+                next.list.retain(|comment| comment.id != *id);
+                // A reply has its own author and place, just as when the
+                // original is undone on another device.
+                for reply in &mut next.list {
+                    if reply.to.as_ref() == Some(id) {
+                        reply.to = None;
+                    }
+                }
+                next.sort();
             }
         }
         Ok(next)
@@ -546,8 +554,7 @@ pub enum CommentAction {
     EditComment { id: CommentId, text: String, by: Writer },
     /// Tick a comment off, or open it again. Anyone may.
     SetCommentDone { id: CommentId, done: bool, by: Writer },
-    /// Remove a comment of one's own, with the replies under it; or a reply
-    /// of one's own.
+    /// Remove one's own comment or reply. Replies stay at their original place.
     RemoveComment { id: CommentId, by: Writer },
 }
 

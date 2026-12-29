@@ -1,5 +1,6 @@
 ---
 "session-touch" = "minor"
+"review-view" = "minor"
 "studio-web" = "minor"
 ---
 

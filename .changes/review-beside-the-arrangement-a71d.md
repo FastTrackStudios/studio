@@ -1,6 +1,5 @@
 ---
 "studio" = "minor"
-"review-view" = "minor"
 "key-bindings" = "minor"
 "actions" = "minor"
 "arrangement-canvas" = "patch"

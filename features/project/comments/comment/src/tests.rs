@@ -81,8 +81,10 @@ fn only_its_writer_changes_or_removes_a_comment_and_anyone_ticks_it() {
     assert_eq!(all(&comments.apply(&edit(ana())).unwrap())[0], "Snare gets lost in the chorus");
     let remove = |by| RemoveComment { id: snare.id.clone(), by };
     assert_eq!(comments.apply(&remove(claude())), not_yours);
-    // Its replies go with it, as they answer nothing without it.
-    assert_eq!(all(&comments.apply(&remove(ana())).unwrap()), ["Kick is clicky here"]);
+    let left = comments.apply(&remove(ana())).unwrap();
+    assert_eq!(all(&left), ["Snare up 1.5 dB", "Kick is clicky here"]);
+    let answer = left.get(&louder.id).unwrap();
+    assert_eq!((&answer.by, answer.at, &answer.to), (&louder.by, louder.at, &None));
     // Ticked by its reply too: the two are one thing to do.
     let tick = |id: &CommentId, done| SetCommentDone {
         id: id.clone(),
