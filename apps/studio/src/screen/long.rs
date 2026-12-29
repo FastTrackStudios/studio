@@ -192,21 +192,23 @@ impl Screen {
             Some(before) => editing_ui::still_fit(before, &project, folder, choices),
             None => choices,
         };
-        let why = match asked - choices.len() {
-            0 => None,
-            all if all == asked => Some("The best comp isn't made: the takes were changed while it was worked out".into()),
-            some => Some(format!(
-                "{some} of {asked} places keep the take they had: it was changed while the best comp was worked out"
-            )),
-        };
+        let kept = asked - choices.len();
         if (asked == 0 || !choices.is_empty())
             && let Some(edit) = editing_ui::apply_best_comp(&project, folder, &choices)
         {
             self.run(edit);
         }
-        if why.is_some() {
+        if kept == 0 {
+            return;
+        }
+        if kept == asked {
             let mut refused = self.refused;
-            refused.set(why);
+            refused.set(Some("The best comp isn't made: the takes were changed while it was worked out".into()));
+        } else {
+            let mut told = self.told;
+            told.set(Some(format!(
+                "{kept} of {asked} places keep the take they had: it was changed while the best comp was worked out"
+            )));
         }
     }
 

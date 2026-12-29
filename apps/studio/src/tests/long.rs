@@ -419,7 +419,8 @@ fn a_best_comp_lands_where_the_takes_are_still_as_they_were() {
     song.go_on();
     song.until("the comp", |song| comps(&song.song()).0 == 2);
     assert_eq!(comps(&song.song()).1, [(0.0, 4.0)]);
-    let why = song.refused().unwrap_or_default();
+    let why = song.window.does(|screen| screen.told.peek().clone()).unwrap_or_default();
+    assert_eq!(song.refused(), None, "it landed");
     assert!(why.starts_with("1 of 2 places keep the take they had"), "{why}");
 
     song.best_comp();
