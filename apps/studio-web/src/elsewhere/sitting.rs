@@ -78,6 +78,7 @@ struct Taken {
     there: SongThere,
     /// Which it is, there.
     project: Option<(u64, String)>,
+    began_ms: f64,
     /// All of it has been here, once.
     whole: bool,
     /// The version its chart was read at, and when the song last changed.
@@ -97,6 +98,8 @@ const MOST_ASKED: usize = 4;
 const RESTS_MS: f64 = 700.0;
 /// A computer that's being started is waited for this long.
 const STARTS_WITHIN_MS: f64 = 60_000.0;
+/// A song that's said to have nothing in it is believed after this long.
+const EMPTY_FOR_MS: f64 = 5_000.0;
 /// How often the list and the line are looked at.
 const LOOKS_MS: f64 = 250.0;
 /// The computer whose song was open when the page went away.
@@ -410,6 +413,7 @@ impl Sitting {
                 opened: self.opened.get(),
             },
             project: open.project.clone(),
+            began_ms: crate::show::now_ms(),
             whole: false,
             read: None,
             changed: (0, 0.0),
@@ -527,7 +531,10 @@ impl Sitting {
             return;
         }
         let said = (now.open.project.clone(), now.open.holds);
+        let mut still_opening = now.open.opening.is_some();
         let Some(taken) = &mut now.song else { return };
+        // Opened by hand there, it's named before it's read.
+        still_opening |= said.1 == (0, 0) && now_ms - taken.began_ms < EMPTY_FOR_MS;
         let (version, held, title, plays) = {
             let mut song = taken.there.song.borrow_mut();
             song.tick(now_ms);
@@ -544,7 +551,7 @@ impl Sitting {
         }
         if !taken.whole {
             // What it last said may still be of the song before, or of none.
-            if (&taken.project, held) != (&said.0, said.1) {
+            if still_opening || (&taken.project, held) != (&said.0, said.1) {
                 return;
             }
             taken.whole = true;
