@@ -51,7 +51,7 @@ fn the_eq_pros_manifest_checks() {
     let q = face.control("eq/b3_q").expect("band 3's Q on the graph");
     assert_eq!(q.writes[0].0, "q_3");
     assert!((q.writes[0].1.to_engine(1.0) - ::eq::Q_SCALE).abs() < 1e-9);
-    assert!(face.control("eq/dynthr_24").is_some());
+    assert!(face.control("eq/b24_threshold").is_some());
     // The graph's switch on is the band not bypassed.
     let on = face.control("eq/b3_on").expect("band 3's switch on the graph");
     assert_eq!(on.writes[0].0, "bypass_3");
@@ -266,4 +266,29 @@ fn the_delay_and_reverb_pictures_follow_the_hosts_tempo() {
         "a half note at 60 is 2 s"
     );
     assert_eq!(at(&space, &synced, "reverb/bpm_picture"), 60.0);
+}
+
+/// The EQ and the compressor are drawn for the desk, an iPad and a mixer
+/// strip: the same controls, so what is a parameter at the desk is one there.
+#[test]
+fn a_drawing_for_each_place_checks_as_its_own_face() {
+    for pro in [eq(), comp()] {
+        let schema = effect_schemas::all()
+            .into_iter()
+            .find(|s| s.effect == pro.effect)
+            .expect("a schema");
+        let face = effect_face::load(&manifest(&pro), &schema, pro.effect).unwrap_or_else(|why| panic!("{why}"));
+        let places: Vec<_> = face.manifest().sizes.iter().map(|s| (s.place, s.size.clone())).collect();
+        assert_eq!(
+            places,
+            [
+                (effect_face::Place::Tablet, vec![1180.0, 820.0]),
+                (effect_face::Place::Strip, vec![94.0, 96.0])
+            ]
+        );
+        for drawn in &pro.sizes {
+            let root = drawn.scene.node(drawn.scene.root).expect("a root");
+            assert!(!root.children.is_empty(), "{}: nothing drawn for {}", pro.effect, drawn.place);
+        }
+    }
 }

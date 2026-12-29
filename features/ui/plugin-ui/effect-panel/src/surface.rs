@@ -7,10 +7,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use effect_face::host::{self, Ask};
 use effect_face::{Held, Refused, Role};
 use face_library::Package;
 use frame::document::proto::NodeId;
-use frame::embed::{Button, DocumentView, Embed, EmbedHost, Handled, Modifiers, Pointer};
+use frame::embed::{Button, DocumentView, Embed, EmbedHost, Handled, Modifiers, PanelLayer, Pointer};
 use frame::surface::proto::{Axis, ButtonMode, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, Source};
 use frame::surface::runtime::{EngineCall, Key, KeyCode, Surface};
 use kurbo::Affine;
@@ -20,6 +21,22 @@ use crate::view::{Change, changes};
 
 /// Later than any edit is held back.
 const CLOSING_MS: f64 = 1000.0;
+
+/// How far apart paintings are that only the music asks for: 60 a second,
+/// with a frame of a fast screen to spare.
+const READINGS_MS: f64 = 15.0;
+
+/// What a window has for the header of the face in it
+/// ([`effect_face::host`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HostBar {
+    /// The track the effect is on.
+    pub track: String,
+    /// Its preset's name.
+    pub preset: String,
+    /// The second of the two settings compared is heard.
+    pub on_b: bool,
+}
 
 /// A package, live.
 pub struct PanelSurface {
@@ -31,8 +48,12 @@ pub struct PanelSurface {
     held: Held,
     /// Something changed since the last paint.
     stale: bool,
+    /// A reading came since the last paint.
+    news: bool,
     /// The last paint left something moving.
     moving: bool,
+    /// When (ms) what moves was last painted.
+    painted_at: f64,
     /// Until when (ms) its meters fall by themselves.
     falling_until: f64,
     /// The longest trace in it: how many times the same reading still
@@ -78,7 +99,9 @@ impl PanelSurface {
             local,
             held: Held::new(),
             stale: true,
+            news: false,
             moving: false,
+            painted_at: f64::NEG_INFINITY,
             falling_until: 0.0,
             longest_trace,
             fed: BTreeMap::new(),
@@ -141,6 +164,34 @@ impl PanelSurface {
         self.stale = true;
     }
 
+    /// What the window has for the face's header; `None`: nothing.
+    pub fn show_host(&mut self, bar: Option<&HostBar>) {
+        let is = |on: bool| if on { 1.0 } else { 0.0 };
+        let value = |address: &str, value: f64| ParamValue {
+            addr: ParamAddr::new(address),
+            value,
+        };
+        self.embed.apply_values([
+            value(host::HERE, is(bar.is_some())),
+            value(host::ON_B, is(bar.is_some_and(|b| b.on_b))),
+        ]);
+        let text = |address: &str, text: &str| frame::surface::proto::TextValue {
+            addr: ParamAddr::new(address),
+            text: text.to_owned(),
+        };
+        let bar = bar.cloned().unwrap_or_default();
+        let texts = vec![text(host::TRACK, &bar.track), text(host::PRESET, &bar.preset)];
+        self.embed.runtime_mut().apply_texts(texts);
+        self.stale = true;
+    }
+
+    /// Whether the face draws a header with the window's own things in it.
+    #[must_use]
+    pub fn has_host_header(&self) -> bool {
+        let shows = |c: &frame::surface::proto::Control| matches!(c.binding.as_ref().map(|b| &b.source), Some(Source::Param { addr }) if addr.0 == host::TRACK);
+        self.embed.runtime().surface().controls.values().any(shows)
+    }
+
     /// A frame of the effect's analysis feed `feed` (`gain_reduction`…),
     /// to every meter that shows it.
     pub fn feed(&mut self, feed: &str, values: &[f64], t: f64) {
@@ -160,7 +211,7 @@ impl PanelSurface {
             .map(|stream| rest::falls_for(&stream.kind, values))
             .fold(0.0, f64::max);
         self.falling_until = self.falling_until.max(t + falls);
-        self.stale |= self.is_news(feed, values);
+        self.news |= self.is_news(feed, values);
         for id in ids {
             self.embed.apply_frame(
                 FeedFrame {
@@ -341,6 +392,13 @@ impl PanelSurface {
         self.is_edited() || !runtime.open_menus().is_empty() || runtime.is_drawing()
     }
 
+    /// Items of the face (an EQ's bands) are picked: a key that takes one away
+    /// is theirs.
+    #[must_use]
+    pub fn has_picked(&self) -> bool {
+        !self.embed.runtime().selection().is_empty()
+    }
+
     /// It goes away, another in its place or none: every key held on it is
     /// let go, what was being typed is entered, and what a gesture held
     /// back is given at last.
@@ -395,13 +453,28 @@ impl PanelSurface {
     /// the same picture.
     #[must_use]
     pub fn needs_draw(&self) -> bool {
-        self.stale || self.moving
+        self.stale || self.news || self.moving
+    }
+
+    /// Whether the hand is on it, or something it set off is still under way:
+    /// then every frame counts.
+    fn is_played(&self) -> bool {
+        let runtime = self.embed.runtime();
+        runtime.transitioning() || self.pressed || self.keys.iter().any(|k| k.acts_on()) || self.is_edited()
+    }
+
+    /// Whether what moves should be painted at `t` ms. What the hand does is
+    /// at once; what only the music moves (a level falling between two
+    /// readings) as often as readings come, however fast the screen is.
+    #[must_use]
+    pub fn is_due(&self, t: f64) -> bool {
+        self.stale || (self.needs_draw() && (self.is_played() || t - self.painted_at >= READINGS_MS))
     }
 
     /// Whether something still moves in the picture just painted at `t` ms.
     fn moves(&mut self, t: f64) -> bool {
         let runtime = self.embed.runtime();
-        if runtime.transitioning() || self.pressed || self.keys.iter().any(|k| k.acts_on()) || self.is_edited() || t < self.falling_until {
+        if self.is_played() || t < self.falling_until {
             self.watch.restart();
             return true;
         }
@@ -411,10 +484,7 @@ impl PanelSurface {
         }
         // A meter once fed, or a picture that reads the clock, counts as
         // animating for good: whether it moves is whether it changes.
-        let now = runtime.draw(t, self.embed.page(), &[]);
-        let changing = self.watch.changing(&now, t);
-        runtime.keep(now);
-        changing
+        self.watch.changing(self.embed.layer_stale(PanelLayer::Moving), t)
     }
 
     fn heard(&mut self, calls: Vec<EngineCall>) -> Vec<Change> {
@@ -423,6 +493,8 @@ impl PanelSurface {
             if let EngineCall::Invoke { action } = &call {
                 if self.package.face.files().any(|(key, _)| key == action.0) {
                     out.push(Change::Pick(action.0.clone()));
+                } else if let Some(ask) = Ask::at(&action.0) {
+                    out.push(Change::Ask(ask));
                 }
                 continue;
             }
@@ -515,10 +587,33 @@ impl PanelSurface {
     /// Paint into `canvas` at `at` (a host's transform: its offset and
     /// scale), `t` ms in.
     pub fn paint(&mut self, canvas: &mut (impl frame::embed::Canvas + ?Sized), at: Affine, t: f64) {
-        self.embed.runtime_mut().set_clock(t / 1000.0);
-        self.embed.paint(canvas, at, t);
-        self.stale = false;
-        self.moving = self.moves(t);
+        for layer in [PanelLayer::Under, PanelLayer::Moving, PanelLayer::Over] {
+            self.paint_layer(layer, canvas, at, t);
+        }
+    }
+
+    /// Paint one layer of it, for a host that keeps a picture of each and
+    /// shows them on top of each other: only what moves is drawn again
+    /// while nothing else changes ([`Self::layer_needs_draw`]).
+    pub fn paint_layer(&mut self, layer: PanelLayer, canvas: &mut (impl frame::embed::Canvas + ?Sized), at: Affine, t: f64) {
+        self.embed.set_clock(t / 1000.0);
+        self.embed.sort_layers(t);
+        self.embed.paint_layer(layer, canvas, at, t);
+        if layer == PanelLayer::Moving {
+            (self.stale, self.news) = (false, false);
+            self.painted_at = t;
+            self.moving = self.moves(t);
+        }
+    }
+
+    /// Whether `layer` should be painted at `t` ms.
+    #[must_use]
+    pub fn layer_needs_draw(&mut self, layer: PanelLayer, t: f64) -> bool {
+        if layer == PanelLayer::Moving {
+            return self.is_due(t);
+        }
+        self.embed.sort_layers(t);
+        self.embed.layer_stale(layer)
     }
 
     /// Painted at `scale` device pixels a point, as a PNG.

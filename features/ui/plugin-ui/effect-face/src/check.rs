@@ -90,7 +90,18 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
     if !is_document(&manifest.document) {
         refuse(format!("its document \"{}\" is a .frame file in the package", manifest.document));
     }
-    let size = pair(&manifest.size).filter(|(w, h)| w.is_finite() && h.is_finite() && *w > 0.0 && *h > 0.0);
+    for (n, sized) in manifest.sizes.iter().enumerate() {
+        if !is_document(&sized.document) {
+            refuse(format!("its document \"{}\" is a .frame file in the package", sized.document));
+        }
+        if dimensions(&sized.size).is_none() {
+            refuse(format!("the size of {} is two numbers above zero, (width height)", sized.document));
+        }
+        if manifest.sizes[..n].iter().any(|s| s.place == sized.place) {
+            refuse(format!("{} is a second drawing for the same place", sized.document));
+        }
+    }
+    let size = dimensions(&manifest.size);
     if size.is_none() {
         refuse("its size is two numbers above zero, (width height)".into());
     }
@@ -294,12 +305,10 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
             refuse(format!("it ignores \"{id}\", which {} hasn't got", schema.effect));
         }
     }
-    if manifest.kind == PackageKind::Pro {
-        if !manifest.ignores.is_empty() {
-            refuse("a Pro shows every parameter, so it ignores none".into());
-        }
-        // One without a control isn't refused: the effect got it after the
-        // Pro was made. It's marked as a face's are ([`Face::pro_settings`]).
+    // A parameter without a control isn't refused: the effect got it after the
+    // Pro was made. It's marked as a face's are ([`Face::pro_settings`]).
+    if manifest.kind == PackageKind::Pro && !manifest.ignores.is_empty() {
+        refuse("a Pro shows every parameter, so it ignores none".into());
     }
 
     if !reasons.is_empty() {
@@ -346,6 +355,11 @@ fn algorithm_names(schema: &Schema) -> String {
 fn is_version(text: &str) -> bool {
     let parts: Vec<&str> = text.split('.').collect();
     parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// A size as a manifest writes it, `(width height)`.
+pub fn dimensions(size: &[f64]) -> Option<(f64, f64)> {
+    pair(size).filter(|(w, h)| w.is_finite() && h.is_finite() && *w > 0.0 && *h > 0.0)
 }
 
 fn is_document(path: &str) -> bool {

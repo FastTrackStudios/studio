@@ -1,0 +1,125 @@
+//! `picture <package folder> <out.png> [scale] [click x,y]…`
+//! (`PLACE=tablet` or `strip`: the drawing for that place.)
+use effect_panel::PanelSurface;
+use std::sync::Arc;
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let read = face_library::read_package(args[1].as_ref(), face_library::Origin::Factory, &effect_schemas::all());
+    let place = std::env::var("PLACE").ok().map(|p| match p.as_str() {
+        "tablet" => effect_face::Place::Tablet,
+        "strip" => effect_face::Place::Strip,
+        _ => panic!("PLACE is tablet or strip"),
+    });
+    let mut panel = None;
+    for r in read {
+        match r {
+            Ok(p) => panel = Some(PanelSurface::new(Arc::new(p).at(place))),
+            Err(e) => {
+                eprintln!("{e:#?}");
+                std::process::exit(1)
+            }
+        }
+    }
+    let mut panel = panel.unwrap();
+    let mut held = effect_face::Held::new();
+    if let Ok(text) = std::env::var("HELD") {
+        for pair in text.split_whitespace() {
+            let (k, v) = pair.split_once('=').unwrap();
+            held.insert(k.into(), v.parse().unwrap());
+        }
+    }
+    panel.show(&held);
+    if let Ok(text) = std::env::var("HOST") {
+        let (track, preset) = text.split_once('|').unwrap();
+        panel.show_host(Some(&effect_panel::HostBar {
+            track: track.into(),
+            preset: preset.into(),
+            on_b: false,
+        }));
+    }
+    // A chord's harmonics over a falling floor, as fine as the EQ's feed.
+    let spectrum = |lift: f64| {
+        (0..480)
+            .map(|i| {
+                let hz = 20.0 * 1000f64.powf(i as f64 / 479.0);
+                let floor = -46.0 - 9.0 * (hz / 200.0).log2().max(0.0) - 10.0 * (90.0 / hz).log2().max(0.0)
+                    + (i as f64 * 1.7).sin() * 1.6
+                    + (i as f64 * 0.61).sin() * 2.2;
+                let tones = [82.4, 123.5, 164.8, 246.9, 329.6]
+                    .iter()
+                    .flat_map(|f0| (1..40).map(move |h| (f0 * f64::from(h), f64::from(h))));
+                let peak = tones
+                    .map(|(f, h)| -14.0 - 11.0 * h.log2() - ((hz / f).log2() * 60.0).powi(2))
+                    .fold(floor, f64::max);
+                peak + lift * (-((hz / 3000.0).log2() / 1.2).powi(2)).exp()
+            })
+            .collect::<Vec<f64>>()
+    };
+    // A groove, as the compressor traces it: a hit every half beat over a
+    // sung line, 6 dB taken from what is over the threshold.
+    let point = |i: usize| {
+        let s = i as f64 * 7.2 / 480.0;
+        let hit = |every: f64, off: f64, peak: f64, fall: f64| peak - (s + every - off).rem_euclid(every) * fall;
+        let level = hit(0.5, 0.0, -5.0, 90.0)
+            .max(hit(1.0, 0.25, -9.0, 60.0))
+            .max(-24.0 + 5.0 * (s * 2.1).sin() + 2.0 * (s * 31.0).sin() * (s * 7.0).cos());
+        let over = (level + 24.0).max(0.0);
+        (level, -over * 0.55)
+    };
+    let of = |f: fn((f64, f64)) -> f64| (0..480).map(|i| f(point(i))).collect::<Vec<f64>>();
+    let beats: Vec<f64> = (0..480)
+        .map(|i| {
+            if i % 32 != 0 {
+                0.0
+            } else if i % 128 == 0 {
+                2.0
+            } else {
+                1.0
+            }
+        })
+        .collect();
+    let mut t = 0.0;
+    // Before the clicks, and again after them: what a click opens has heard
+    // nothing yet.
+    let play = |panel: &mut PanelSurface, t: &mut f64| {
+        for _ in 0..30 {
+            let now = *t;
+            panel.feed("spectrum", &spectrum(6.0), now);
+            panel.feed("spectrum_input", &spectrum(0.0), now);
+            panel.feed("output", &[-12.0, -13.5], now);
+            panel.feed("input_trace", &of(|p| p.0), now);
+            panel.feed("output_trace", &of(|p| p.0 + p.1), now);
+            panel.feed("gain_reduction_trace", &of(|p| p.1), now);
+            panel.feed("beat_trace", &beats, now);
+            panel.feed("input", &[-10.0], now);
+            panel.feed("gain_reduction", &[-4.7], now);
+            panel.feed("spectrum_sidechain", &spectrum(3.0), now);
+            for n in 1..=6 {
+                panel.feed(&format!("band_reduction_{n}"), &[-f64::from(n) * 2.0], now);
+            }
+            for n in 1..=24 {
+                let gain = if n == 5 {
+                    -4.4
+                } else {
+                    held.get(&format!("gain_{n}")).copied().unwrap_or(0.0)
+                };
+                panel.feed(&format!("band_gain_{n}"), &[gain], now);
+                panel.feed(&format!("band_trigger_{n}"), &[-24.0], now);
+            }
+            *t += 16.0;
+            panel.poll(*t);
+        }
+    };
+    play(&mut panel, &mut t);
+    for at in &args[4.min(args.len())..] {
+        let (x, y) = at.split_once(',').unwrap();
+        eprintln!("{at}: {:?}", panel.click((x.parse().unwrap(), y.parse().unwrap()), t));
+        t += 900.0;
+    }
+    play(&mut panel, &mut t);
+    let scale = args.get(3).map_or(2.0, |s| s.parse().unwrap());
+    let started = std::time::Instant::now();
+    let png = panel.png(scale, t).unwrap();
+    eprintln!("drawn and encoded in {:?}", started.elapsed());
+    std::fs::write(&args[2], png).unwrap();
+}

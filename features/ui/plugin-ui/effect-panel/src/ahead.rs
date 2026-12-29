@@ -43,8 +43,10 @@ impl Ahead {
             if kept.iter().any(|one| Arc::ptr_eq(&one.package, package)) {
                 return;
             }
-            let id = package.face.id();
-            let mut gone: Vec<Kept> = kept.extract_if(.., |one| one.package.face.id() == id).collect();
+            // (One look has a drawing for each place it is played at.)
+            let drawing = |of: &Package| (of.face.id().to_owned(), of.face.size());
+            let new = drawing(package);
+            let mut gone: Vec<Kept> = kept.extract_if(.., |one| drawing(&one.package) == new).collect();
             if kept.len() >= KEPT {
                 gone.push(kept.remove(0));
             }

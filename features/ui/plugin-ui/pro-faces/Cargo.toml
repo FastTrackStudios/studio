@@ -13,6 +13,7 @@ kind = "ui"
 frame = { workspace = true, features = ["io"] }
 plugin-faces.workspace = true
 parameters.workspace = true
+effect-face.workspace = true
 comp.workspace = true
 gate.workspace = true
 deesser.workspace = true
@@ -30,6 +31,3 @@ pitch-correction.workspace = true
 amp-sim.workspace = true
 nam.workspace = true
 effect-schemas.workspace = true
-
-[dev-dependencies]
-effect-face.workspace = true

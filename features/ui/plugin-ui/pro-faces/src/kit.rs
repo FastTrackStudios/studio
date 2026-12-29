@@ -154,6 +154,17 @@ pub fn move_to(b: &mut Builder<'_>, id: NodeId, x: f64, y: f64) {
     }
 }
 
+/// Draw `id` over everything beside it.
+pub fn to_front(b: &mut Builder<'_>, id: NodeId) {
+    let Some(parent) = b.scene.node(id).and_then(|n| n.parent) else {
+        return;
+    };
+    if let Some(n) = b.scene.node_mut(parent) {
+        n.children.retain(|child| *child != id);
+        n.children.push(id);
+    }
+}
+
 fn size_of(b: &Builder<'_>, id: NodeId) -> (f64, f64) {
     b.scene.node(id).map_or((0.0, 0.0), |n| (n.size.width, n.size.height))
 }
@@ -291,19 +302,6 @@ fn chip(b: &mut Builder<'_>, parent: NodeId, text: &str, (x, y, w, h): (f64, f64
 pub fn segments(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, id: &str, rect: (f64, f64, f64, f64), short: &[&str]) -> NodeId {
     let parameter = sheet.take(id);
     segments_of(b, &parameter, &sheet.address(id), parent, rect, short)
-}
-
-/// A segment per option of a choice already recorded at `address`.
-pub fn segments_again(
-    b: &mut Builder<'_>,
-    sheet: &Sheet,
-    parent: NodeId,
-    address: &str,
-    rect: (f64, f64, f64, f64),
-    short: &[&str],
-) -> NodeId {
-    let parameter = sheet.shown(address);
-    segments_of(b, &parameter, &sheet.address(address), parent, rect, short)
 }
 
 /// A segment per option of the face's own choice `id` (`labels`).
@@ -897,13 +895,18 @@ pub fn line_per_option(
     }
 }
 
-/// The text a choice's option is shortened to on a narrow segment.
-#[must_use]
-pub fn short_name(name: &str) -> &str {
-    match name {
-        "Fairchild 670" => "Fairchild",
-        "Manley Vari-Mu" => "Vari-Mu",
-        "1176 Silver" => "1176 Slv",
-        other => other,
-    }
+/// The contract's parameter `id`, as it is.
+pub fn contract(sheet: &Sheet, id: &str) -> Parameter {
+    sheet
+        .parameters
+        .iter()
+        .find(|p| matches!(&p.id, ParameterId::Name(name) if name == id))
+        .unwrap_or_else(|| panic!("no parameter {id}"))
+        .clone()
+}
+
+/// `@table` from a choice's positions to the same numbers, `0…count-1`.
+pub fn table(count: usize) -> String {
+    let values: Vec<String> = (0..count).map(|v| v.to_string()).collect();
+    format!("@table{{values ({})}}", values.join(" "))
 }

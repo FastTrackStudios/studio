@@ -5,7 +5,10 @@
 //! chain editor sends.
 
 use dioxus::prelude::*;
-use effect_chains::EffectChains;
+use effect_chains::{EffectChains, Owner};
+use effect_face::host::Ask;
+use effect_panel::HostBar;
+use effect_panel::window::HostHeader;
 use face::Registry;
 use face_form::FormFactor;
 use signal::Block;
@@ -20,6 +23,60 @@ struct Compare {
     on_b: bool,
     /// The one not heard; none till the first press, when B begins as A is.
     other: Option<Block>,
+}
+
+/// The other of block `now`'s two settings heard in its place.
+fn flip(owner: Owner, layer: &str, now: &Block, mut compare: Signal<Compare>, execute: Callback<SignalEdit, Result<(), String>>) {
+    let was = compare.peek().clone();
+    // Another effect in its place since: the first's settings aren't its.
+    let other = was.other.filter(|then| then.kind.processor() == now.kind.processor());
+    if let Some(then) = &other
+        && let Some(back) = edit::restore(owner, layer, now, then)
+        && execute.call(back).is_err()
+    {
+        return;
+    }
+    compare.set(Compare {
+        on_b: !was.on_b,
+        other: Some(now.clone()),
+    });
+}
+
+/// The presets saved for the effect `now` is, and which of them it is set
+/// as.
+fn presets_of(library: &signal::Presets, owner: Owner, layer: &str, now: &Block) -> (Vec<(String, String)>, Option<usize>) {
+    let same = (library.blocks.iter()).filter(|preset| preset.block.kind.processor() == now.kind.processor());
+    let mut set = None;
+    let presets = same.enumerate().map(|(i, preset)| {
+        // Whatever it is shown through.
+        let block = Block {
+            face: now.face.clone(),
+            ..preset.block.clone()
+        };
+        if set.is_none() && edit::restore(owner, layer, now, &block).is_none() {
+            set = Some(i);
+        }
+        (preset.id.0.clone(), preset.name.clone())
+    });
+    (presets.collect(), set)
+}
+
+/// The preset `step` on from the one `set`, round and round; from none, the
+/// first or the last.
+fn preset_beside(count: usize, set: Option<usize>, back: bool) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    Some(match (set, back) {
+        (None, false) => 0,
+        (None, true) => last,
+        (Some(at), false) => {
+            if at == last {
+                0
+            } else {
+                at + 1
+            }
+        }
+        (Some(at), true) => at.checked_sub(1).unwrap_or(last),
+    })
 }
 
 /// Block `block` of `chains`, on the track called `track`.
@@ -43,11 +100,58 @@ pub fn EffectWindow(
     tools: Element,
     matched: Option<Callback<(Block, bool), Element>>,
     library: Option<ReadSignal<signal::Presets>>,
+    /// Undo, or with `true` redo.
+    undo: Option<Callback<bool>>,
 ) -> Element {
     let focus = use_signal(Focus::default);
     use_context_provider(|| crate::Holding(hold));
-    let mut compare = use_signal(Compare::default);
+    let compare = use_signal(Compare::default);
     let mut show_presets = use_signal(|| false);
+    // For a face with a header of its own: the window's things in it, and
+    // the window's own bar out of the way until it's asked for.
+    let mut bar = use_signal(HostBar::default);
+    let mut more = use_signal(|| false);
+    let ask = use_callback({
+        let chains = chains.clone();
+        move |ask: Ask| {
+            let Some((owner, layer, now)) = chains.block(block) else { return };
+            match ask {
+                Ask::Undo | Ask::Redo => {
+                    if let Some(undo) = undo {
+                        undo.call(ask == Ask::Redo);
+                    }
+                }
+                Ask::Presets => show_presets.toggle(),
+                Ask::More => more.toggle(),
+                Ask::CompareA | Ask::CompareB => {
+                    if compare.peek().on_b != (ask == Ask::CompareB) {
+                        flip(owner, layer, now, compare, execute);
+                    }
+                }
+                Ask::PresetBefore | Ask::PresetAfter => {
+                    let Some(library) = library else { return };
+                    let (presets, set) = presets_of(&library.peek(), owner, layer, now);
+                    let Some(at) = preset_beside(presets.len(), set, ask == Ask::PresetBefore) else {
+                        // None saved yet: the place to save one.
+                        show_presets.set(true);
+                        return;
+                    };
+                    let level = edit::PresetLevel::Block {
+                        layer: layer.to_owned(),
+                        block: now.id.clone(),
+                    };
+                    let _ = execute.call(edit::load_preset(owner, level, &presets[at].0));
+                }
+            }
+        }
+    });
+    let drawn = use_signal(|| false);
+    let header = use_context_provider(|| HostHeader {
+        bar: bar.into(),
+        ask,
+        drawn,
+        more,
+    });
     let Some((owner, layer, now)) = chains.block(block) else {
         return rsx! { div { "data-effect-gone": "", style: "height:100%; background:#141417;" } };
     };
@@ -74,23 +178,23 @@ pub fn EffectWindow(
     let name = mixer_view_model::inserts::block_name(&now);
     let Compare { on_b, .. } = compare();
 
+    let preset = library.and_then(|library| {
+        let (presets, set) = presets_of(&library.read(), owner, &layer, &now);
+        Some(presets.get(set?)?.1.clone())
+    });
+    let says = HostBar {
+        track: track.clone(),
+        preset: preset.unwrap_or_else(|| "Presets".to_owned()),
+        on_b,
+    };
+    if *bar.peek() != says {
+        bar.set(says);
+    }
+    let own_bar = !header.stands_in();
+
     let flip = {
         let (layer, now) = (layer.clone(), now.clone());
-        move |_| {
-            let was = compare.peek().clone();
-            // Another effect in its place since: the first's settings aren't its.
-            let other = was.other.filter(|then| then.kind.processor() == now.kind.processor());
-            if let Some(then) = &other
-                && let Some(back) = edit::restore(owner, &layer, &now, then)
-                && execute.call(back).is_err()
-            {
-                return;
-            }
-            compare.set(Compare {
-                on_b: !was.on_b,
-                other: Some(now.clone()),
-            });
-        }
+        move |_| flip(owner, &layer, &now, compare, execute)
     };
     let bypass = {
         let (layer, id) = (layer.clone(), now.id.clone());
@@ -109,10 +213,15 @@ pub fn EffectWindow(
     let step = |to: Option<u64>| if to.is_some() { "opacity:1;" } else { "opacity:0.35;" };
 
     let (a, b) = if on_b { ("#71717a", "#60a5fa") } else { ("#60a5fa", "#71717a") };
-    let shade = if bypassed { 0.55 } else { 1.0 };
+    // A face with a header of its own shows by itself that it's off.
+    let heads = *header.drawn.read();
+    let shade = if bypassed && !heads { 0.55 } else { 1.0 };
+    let ground = if heads { "#04060b" } else { "#141417" };
+    let around = if own_bar { "0 8px 8px" } else { "0" };
 
     rsx! {
-        div { "data-effect-window": "{block}", style: "width:100%; height:100%; min-width:0; display:flex; flex-direction:column; background:#141417; color:#e4e4e7;",
+        div { "data-effect-window": "{block}", style: "width:100%; height:100%; min-width:0; display:flex; flex-direction:column; background:{ground}; color:#e4e4e7;",
+            if own_bar {
             div { style: "flex:0 0 40px; display:flex; align-items:center; gap:6px; padding:0 8px;",
                 button { "data-effect-before": "", title: "The effect before", style: "{button} {lit(false)} {step(before)}", onclick: move |_| if let Some(before) = before { onshow.call(before) }, "‹" }
                 button { "data-effect-after": "", title: "The effect after", style: "{button} {lit(false)} {step(after)}", onclick: move |_| if let Some(after) = after { onshow.call(after) }, "›" }
@@ -132,10 +241,11 @@ pub fn EffectWindow(
                 }
                 button { "data-effect-bypass": "{bypassed}", style: "{button} {lit(!bypassed)}", onclick: bypass, if bypassed { "Off" } else { "On" } }
             }
+            }
             if show_presets() && let Some(library)=library{
                 Presets{whose:owner,layer:layer.clone(),block:now.id.clone(),processor:shown.processor.clone(),library,execute,open:show_presets}
             }
-            div { style: "flex:1 1 0; min-height:0; min-width:0; overflow:auto; padding:0 8px 8px; opacity:{shade};",
+            div { style: "flex:1 1 0; min-height:0; min-width:0; overflow:auto; padding:{around}; opacity:{shade};",
                 // Listed, for its key to be heeded: another effect's face is made anew.
                 for processor in [shown.processor.clone()] {
                     MovingFace { key: "{processor}", whose: owner, layer: layer.clone(), block: shown.clone(), registry: registry.clone(), played, focus, execute: turn }
@@ -208,7 +318,7 @@ fn Presets(
     rsx! {
         // A row in the layout. Popovers over a native Frame surface can
         // look correct while sending the press to the canvas underneath.
-        div{style:"flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:0 8px 6px;",
+        div{style:"flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:6px 8px;",
                     onkeydown:move |e|{e.stop_propagation();if e.key().to_string()=="Escape"{open.set(false)}},
                     div{style:"display:flex; gap:4px;",
                         input{"data-preset-name":"",style:"{style} width:170px;",placeholder:"New preset name",value:"{name}",
@@ -226,5 +336,20 @@ fn Presets(
                         }
                     }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::preset_beside;
+
+    #[test]
+    fn presets_go_round_from_the_one_that_is_set() {
+        assert_eq!(preset_beside(0, None, false), None);
+        assert_eq!(preset_beside(3, None, false), Some(0));
+        assert_eq!(preset_beside(3, None, true), Some(2));
+        assert_eq!(preset_beside(3, Some(2), false), Some(0));
+        assert_eq!(preset_beside(3, Some(0), true), Some(2));
+        assert_eq!(preset_beside(3, Some(1), false), Some(2));
     }
 }
