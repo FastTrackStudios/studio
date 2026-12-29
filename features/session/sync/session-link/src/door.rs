@@ -34,6 +34,10 @@ pub trait Home: Send + Sync {
     /// Its number; none for a blank session.
     fn document(&self) -> Option<u64>;
 
+    /// Whether a song is open, in a folder of its own: with none, as when the
+    /// app has just started, there's nothing for a device elsewhere to be in.
+    fn is_open(&self) -> bool;
+
     /// Whether it has all a copy at `version` has; none when `document` isn't
     /// the one open any more.
     fn has(&self, document: u64, version: &Version) -> Option<bool>;
@@ -426,6 +430,7 @@ impl Threshold {
         while let Some(next) = now.held.front() {
             if let (To::Everyone, Some((Some(song), Frame::Version(_)))) = (next.to, &next.whole)
                 && now.waits.is_none()
+                && self.home.is_open()
                 && let Some(open) = self.home.document()
             {
                 self.behind.hears(self.device, *song, open);
@@ -501,14 +506,18 @@ impl Carrier for Threshold {
     fn receive(&self) -> Vec<Event> {
         let mut came = self.inside.receive();
         let mut now = self.now();
-        for event in &came {
+        came.retain(|event| {
             if let Event::Received { from, bytes } = event
                 && bytes.len() <= SAYS_WHICH
                 && let Some((_, Frame::Document(_))) = decode_tagged(bytes)
             {
                 now.sharer = Some(*from);
+                // With no song open there's none to follow to: a device in
+                // the last one keeps it as it was, until it's open again.
+                return self.home.is_open();
             }
-        }
+            true
+        });
         if now.waits.is_some()
             && let Err(why) = self.go_on(&mut now)
         {
@@ -538,6 +547,8 @@ mod tests {
     const NONE: u64 = 0;
     /// One begun since it was opened.
     const NEW: u64 = 9;
+    /// Shared with no song open.
+    const EMPTY: u64 = 10;
 
     /// The song at home: an update of whoever numbered themselves from 100
     /// begins something, unless they were let in.
@@ -546,6 +557,10 @@ mod tests {
     impl Home for Open {
         fn document(&self) -> Option<u64> {
             Some(*self.0.lock().unwrap()).filter(|open| *open != NONE)
+        }
+
+        fn is_open(&self) -> bool {
+            *self.0.lock().unwrap() != EMPTY
         }
 
         fn has(&self, document: u64, version: &Version) -> Option<bool> {
@@ -688,6 +703,21 @@ mod tests {
         assert_eq!((rig.came(), told(&line).len()), (2, 0));
     }
 
+    /// Home started again has no song open at first: a device in the last one
+    /// isn't led out of it before there's one to go to.
+    #[test]
+    fn nobody_is_led_to_a_session_with_no_song_open() {
+        let mut rig = Rig::new();
+        let line = rig.line();
+        for (open, hears) in [(EMPTY, false), (NEXT, true), (EMPTY, false)] {
+            *rig.home.0.lock().unwrap() = open;
+            let shown = encode_for(&Frame::Document(open), Some(open));
+            rig.engine.send(To::Everyone, shown).unwrap();
+            let hears = hears.then_some(Frame::Document(open));
+            assert_eq!(told(&line), Vec::from_iter(hears));
+        }
+    }
+
     /// What a person did before the song reached them is of it, whether they
     /// said they had nothing first or not; a song somebody else began isn't,
     /// however new home's is.
@@ -795,6 +825,9 @@ mod tests {
         *rig.home.0.lock().unwrap() = NEW;
         (0..DOESNT_FOLLOW).for_each(|_| has(NEXT));
         assert!(rig.door.finds_one_behind(), "another one");
+        *rig.home.0.lock().unwrap() = EMPTY;
+        (0..DOESNT_FOLLOW).for_each(|_| has(NEW));
+        assert!(!rig.door.finds_one_behind(), "with no song open it stays where it is");
     }
 
     /// Changes sent before a device first said what it has may be on their

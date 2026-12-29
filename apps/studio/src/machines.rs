@@ -15,7 +15,7 @@ pub(crate) mod account;
 mod here;
 mod shown;
 
-pub(crate) use shown::{Computers, Elsewhere, EngineChip, as_a_set, use_far, use_known, use_shown};
+pub(crate) use shown::{Computers, Elsewhere, EngineChip, as_a_set, open_again, use_far, use_known, use_shown};
 
 use std::{
     path::{Path, PathBuf},
@@ -157,6 +157,8 @@ struct Arriving {
     /// Whether it was said that this Session is older than the one there.
     is_behind: AtomicBool,
     open: Mutex<Open>,
+    /// The song this window is at, once it isn't open there any more.
+    closed: Mutex<Option<(u64, String)>>,
 }
 
 impl Arriving {
@@ -166,6 +168,10 @@ impl Arriving {
 
     fn open(&self) -> Open {
         self.open.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn closed(&self) -> MutexGuard<'_, Option<(u64, String)>> {
+        self.closed.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -183,8 +189,14 @@ impl Arrives for Arriving {
                 let open = open.as_it_is();
                 let mut now = self.open.lock().unwrap_or_else(PoisonError::into_inner);
                 let another = now.project != open.project;
-                *now = open;
+                let was = std::mem::replace(&mut *now, open);
+                let is_open = now.project.is_some();
                 drop(now);
+                if is_open {
+                    *self.closed() = None;
+                } else if self.is_inside() && was.project.is_some() {
+                    *self.closed() = was.project;
+                }
                 if another && self.is_inside() {
                     self.engine.home_opened_another();
                 }
@@ -366,6 +378,7 @@ impl Machines {
                     was_up: AtomicBool::new(false),
                     is_behind: AtomicBool::new(false),
                     open: Mutex::default(),
+                    closed: Mutex::default(),
                 });
                 let rate = rate_of(&self.engine);
                 let listens = self.now().listens;
@@ -556,6 +569,7 @@ impl Visit {
             open_id: open.project.as_ref().map(|(id, _)| *id),
             open: open.project.map(|(_, name)| name),
             opening: open.opening.or_else(|| self.coming().clone()),
+            closed: self.arrives.closed().clone().filter(|_| self.arrives.is_inside()),
             projects: self.projects.lock().unwrap_or_else(PoisonError::into_inner).clone(),
             inside: self.arrives.is_inside(),
             closely: listens == Listens::Closely,
