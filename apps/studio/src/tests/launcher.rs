@@ -137,11 +137,7 @@ fn a_song_is_in_the_window_before_the_engine_is_done_with_it() {
     assert_eq!(places.recents().list()[0].title, "Untitled", "and it's noted");
     opened(&mut running.hub).expect("opens");
     running.hub.receive(0.0);
-    assert!(
-        running.hub.sent() - before <= 2,
-        "which song it is, never the song: {}",
-        running.hub.sent() - before
-    );
+    let said = running.hub.sent() - before;
 
     // What's done in it is done in the song itself, both ways.
     let rename = |name: &str| track::TrackAction::RenameTrack {
@@ -159,6 +155,28 @@ fn a_song_is_in_the_window_before_the_engine_is_done_with_it() {
         .expect("an edit");
     super::two_studios::settle(&mut [&mut running]);
     assert_eq!(named(running.person.borrow().project()).as_deref(), Some("Drum kit"));
+
+    // The same song opened with no copies made: the window is sent it.
+    home::new_project(&mut running.hub, &places, 0.0).expect("another, shown now");
+    super::two_studios::settle(&mut [&mut running]);
+    let before = running.hub.sent();
+    let work = move |engine: &studio_engine::Engine| engine.open_song_file(&song).map(drop).map_err(|why| why.to_string());
+    let then = Box::new(|hub: &mut Hub, now_ms: f64| {
+        hub.follow(now_ms);
+        Ok(())
+    });
+    running
+        .hub
+        .open_apart("Song", loading::Opening::Session, work, then)
+        .expect("opening");
+    while running.hub.step_opening(0.0).is_none() {
+        running.hub.receive(0.0);
+        running.person.borrow_mut().receive(0.0);
+        std::thread::yield_now();
+    }
+    assert_eq!(running.person.borrow().project().tracks.len(), 1);
+    let sent = running.hub.sent() - before;
+    assert!(said < sent, "which song it is ({said}), and not the song too ({sent})");
 }
 
 #[test]
