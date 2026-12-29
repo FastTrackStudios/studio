@@ -3,7 +3,7 @@
 //! what it says to do is either for the engine (hold a value, trim, glide
 //! back, set the control: [`Written::Engine`]) or for the document: a
 //! finished pass becomes **one** `automation.write_points` (one undo step),
-//! its values thinned in the parameter's space (`curve::thin`), with a point
+//! its values thinned in the parameter's space (`edits::thinned`), with a point
 //! at each edge so the curve outside the pass is as it was
 //! ([`Written::Action`]).
 //!
@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
 use automation::{Automation, AutomationAction, Envelope, Mode, edits};
-use automation_writing::{Context, Effect, Event, OnStop, Phase, Refused, Touch, Transport, Writer, Writing, next};
+use automation_writing::{Context, Effect, Event, OnStop, Phase, Refused, Touch, Transport, UnderWay, Writer, Writing, next};
 use curve::{Point, Shape};
 use parameters::Address;
 
@@ -41,6 +41,8 @@ pub enum Written {
 #[derive(Debug, Clone, Default)]
 struct Open {
     phase: Phase,
+    /// Which pass is being recorded.
+    number: u64,
     /// The pass being recorded: (time, value) in order.
     pass: Option<Vec<(f64, f64)>>,
     /// Where it was, before the pass: what the edges are pinned to.
@@ -63,6 +65,7 @@ struct Inner {
     untouched: BTreeMap<Address, (Touch, f64)>,
     open: BTreeMap<Address, Open>,
     next_touch: u64,
+    passes: u64,
     out: Vec<Written>,
 }
 
@@ -110,6 +113,54 @@ impl AutomationWriter {
             .filter(|(_, open)| matches!(open.phase, Phase::Previewing { .. }))
             .map(|(address, _)| address.clone())
             .collect()
+    }
+
+    /// What's ridden now, in `seen` as it was last asked: only what's new of
+    /// each pass is added, so it can be asked every frame of a long one.
+    /// Answers whether anything of it changed.
+    pub fn under_way(&self, seen: &mut Vec<UnderWay>) -> bool {
+        if !self.is_news(seen) {
+            return false;
+        }
+        let inner = self.lock();
+        seen.retain(|one| inner.open.contains_key(&one.address));
+        for (address, open) in &inner.open {
+            let held = inner.held(address, open);
+            let pass = open.pass.as_ref().map(|_| open.number);
+            let values = open.pass.as_deref().unwrap_or_default();
+            match seen.iter_mut().find(|one| one.address == *address) {
+                Some(one) if one.pass == pass && one.values.len() <= values.len() => {
+                    one.held = held;
+                    let known = one.values.len();
+                    one.values.extend_from_slice(&values[known..]);
+                }
+                one => {
+                    let now = UnderWay {
+                        address: address.clone(),
+                        pass,
+                        held,
+                        values: values.to_vec(),
+                    };
+                    match one {
+                        Some(one) => *one = now,
+                        None => seen.push(now),
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// Whether what's ridden now isn't what `seen` has of it.
+    pub fn is_news(&self, seen: &[UnderWay]) -> bool {
+        let inner = self.lock();
+        seen.len() != inner.open.len()
+            || inner.open.iter().any(|(address, open)| {
+                let pass = open.pass.as_ref().map(|values| (open.number, values.len()));
+                seen.iter()
+                    .find(|one| one.address == *address)
+                    .is_none_or(|one| one.pass.map(|number| (number, one.values.len())) != pass || one.held != inner.held(address, open))
+            })
     }
 
     /// Whether anything is touched or being written.
@@ -185,6 +236,18 @@ impl AutomationWriter {
 }
 
 impl Inner {
+    /// The value a hand holds `address` at, instead of its envelope's.
+    fn held(&self, address: &Address, open: &Open) -> Option<f64> {
+        match open.phase {
+            Phase::Touched { last, .. } => last.filter(|_| self.context(address).mode != Mode::TrimRead),
+            Phase::Latched { last } => Some(last),
+            Phase::Previewing { value } => Some(value),
+            // Nothing's held till it's moved.
+            Phase::Writing => open.last,
+            Phase::Idle => None,
+        }
+    }
+
     fn context(&self, address: &Address) -> Context {
         let mode = self
             .override_mode
@@ -210,6 +273,8 @@ impl Inner {
             match effect {
                 Effect::StartPass => {
                     open.pass = Some(Vec::new());
+                    self.passes += 1;
+                    open.number = self.passes;
                     open.before = self.automation.on(address).cloned();
                     open.returning = None;
                 }
@@ -287,24 +352,15 @@ fn written(before: &Envelope, pass: &[(f64, f64)], returning: Option<f64>, exten
         points.extend(lead_in(before, start));
         points.push(Point::new(start, value));
     }
-    // Thinned in the parameter's space (a gain in dB).
-    let in_space: Vec<Point> = pass
-        .iter()
-        .map(|&(at, value)| Point::new(at, edits::to_space(&before.target, value)))
-        .collect();
+    let played: Vec<Point> = pass.iter().map(|&(at, value)| Point::new(at, value)).collect();
     // The setting is a gain's, in dB.
     let (low, high) = automation::range(&before.target);
     let tolerance = match (high - low) * THINNED {
         along if along.is_finite() && !edits::is_gain(&before.target) => along,
         _ => settings.thin_tolerance,
     };
-    let keep = curve::thin(&in_space, tolerance);
-    points.extend(
-        pass.iter()
-            .zip(keep)
-            .filter(|(_, kept)| *kept)
-            .map(|(&(at, value), _)| Point::new(at, value)),
-    );
+    let keep = edits::thinned(before, &played, tolerance);
+    points.extend(played.into_iter().zip(keep).filter_map(|(point, kept)| kept.then_some(point)));
     match extend {
         OnStop::Nothing => {}
         OnStop::ToEnd => {

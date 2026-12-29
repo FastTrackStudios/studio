@@ -129,6 +129,41 @@ pub struct View {
     pub beats: bool,
 }
 
+impl View {
+    /// The parameter's `value` as this shows it.
+    fn text(&self, value: f64) -> String {
+        let shown = self.clamp(self.law.to_face(value));
+        let decimals = match shown.abs() {
+            v if v >= 100.0 => 0,
+            v if v >= 10.0 => 1,
+            _ => 2,
+        };
+        let text = format!("{shown:.decimals$}");
+        if decimals == 0 {
+            text
+        } else {
+            text.trim_end_matches('0').trim_end_matches('.').to_string()
+        }
+    }
+
+    /// `text` as a number in what this shows, its unit left out: `800`,
+    /// `800 Hz`, `1.2k`, `−20 %`.
+    fn typed(&self, text: &str) -> Option<f64> {
+        let text = text.trim().replace('−', "-");
+        let end = text
+            .find(|c: char| !(c.is_ascii_digit() || "+-.".contains(c)))
+            .unwrap_or(text.len());
+        let (number, unit) = text.split_at(end);
+        let thousands = if unit.trim_start().starts_with(['k', 'K']) { 1000.0 } else { 1.0 };
+        let number: f64 = number.parse().ok()?;
+        Some(self.clamp(number * thousands))
+    }
+
+    fn clamp(&self, shown: f64) -> f64 {
+        shown.clamp(self.range.0.min(self.range.1), self.range.0.max(self.range.1))
+    }
+}
+
 /// A view's time as a note value: while parameter `when` is at `is`, the
 /// length of note-value parameter `note` at the host's tempo, in seconds
 /// or (`seconds` false) milliseconds.
@@ -331,10 +366,7 @@ impl Face {
     /// What every control shows of `held`, in its own units.
     #[must_use]
     pub fn values(&self, held: &Held) -> Vec<(String, f64)> {
-        let views = self.views.iter().map(|v| {
-            let (lo, hi) = (v.range.0.min(v.range.1), v.range.0.max(v.range.1));
-            (v.address.clone(), v.law.to_face(self.viewed(v, held)).clamp(lo, hi))
-        });
+        let views = (self.views.iter()).map(|v| (v.address.clone(), v.clamp(v.law.to_face(self.viewed(v, held)))));
         self.controls
             .iter()
             .map(|c| (c.address.clone(), self.shown(c, held)))
@@ -488,11 +520,20 @@ impl Face {
             .collect()
     }
 
-    /// Control `address`'s readout for `held`: its parameter's own text
+    /// The view at `address`.
+    #[must_use]
+    pub fn view(&self, address: &str) -> Option<&View> {
+        self.views.iter().find(|view| view.address == address)
+    }
+
+    /// Control or view `address`'s readout for `held`: its parameter's own text
     /// when it shows the parameter as it is, else its value in its units
     /// (its label, for a switch or a choice).
     #[must_use]
     pub fn text(&self, address: &str, held: &Held) -> Option<String> {
+        if let Some(view) = self.view(address) {
+            return Some(view.text(self.viewed(view, held)));
+        }
         let c = self.control(address)?;
         if let Some((param, Checked::Same)) = c.writes.first()
             && c.labels.is_empty()
@@ -522,11 +563,21 @@ impl Face {
     /// its readout, or Enter): read as its parameter would read it when it
     /// shows the parameter as it is, else as a number in its units or one of
     /// its labels. On a time (ms or s) a note value (`1/8.`) reads as its
-    /// length at `tempo` (quarter notes a minute, [`tempo`]).
+    /// length at `tempo` (quarter notes a minute, [`tempo`]). Typed into a
+    /// view, it is a number in what the view shows (`800 Hz`, `1.2k`).
     ///
     /// # Errors
     /// No such control, an unbound one, or text that isn't a value of it.
     pub fn typed(&self, address: &str, text: &str, tempo: f64) -> Result<Vec<Edit>, Refused> {
+        if let Some(view) = self.view(address) {
+            let parameter = self.schema.parameter(&view.param);
+            let parameter = parameter.ok_or_else(|| Refused::NoControl { address: address.into() })?;
+            let value = view.typed(text).ok_or_else(|| Refused::Unreadable {
+                label: parameter.name.clone(),
+                text: text.into(),
+            })?;
+            return Ok(vec![(view.param.clone(), parameter.clamp(view.law.to_engine(value)))]);
+        }
         let c = self
             .control(address)
             .ok_or_else(|| Refused::NoControl { address: address.into() })?;

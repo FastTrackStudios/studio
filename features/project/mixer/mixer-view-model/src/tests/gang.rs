@@ -94,6 +94,7 @@ fn of_a_group_half_written_the_rest_keep_their_new_levels() {
     let project = grouped();
     let before = gains(&project);
     let ride = Ride {
+        first: false,
         on: (KICK.into(), Drag::Volume),
         value: before[0] * 0.5,
         envelope: 0.5,
@@ -127,6 +128,7 @@ fn a_ride_is_lifted_as_far_as_the_hand_goes() {
     let project = grouped();
     let level = gains(&project)[0];
     let ride = Ride {
+        first: false,
         on: (KICK.into(), Drag::Volume),
         value: level * 0.01,
         envelope: 0.01,
@@ -151,6 +153,7 @@ fn a_silent_fader_under_a_ride_is_raised_as_its_own() {
     };
     let project = grouped().apply(&silent.into()).expect("down");
     let ride = Ride {
+        first: false,
         on: (KICK.into(), Drag::Volume),
         value: 0.0,
         envelope: 0.5,
@@ -166,6 +169,7 @@ fn a_ridden_pan_takes_its_group_along() {
     use crate::rides::Ride;
     let project = grouped();
     let ride = Ride {
+        first: false,
         on: (KICK.into(), Drag::Pan),
         value: -0.5,
         envelope: -0.5,

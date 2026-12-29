@@ -101,7 +101,7 @@ dependencies = [
 [[package]]
 name = "accesskit_unix"
 version = "0.24.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=795e3a2cc618b2a05e4e082b3350635035532c32#795e3a2cc618b2a05e4e082b3350635035532c32"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
 dependencies = [
  "accesskit",
  "accesskit_atspi_common",
@@ -146,7 +146,7 @@ dependencies = [
 [[package]]
 name = "accesskit_xplat"
 version = "0.2.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=795e3a2cc618b2a05e4e082b3350635035532c32#795e3a2cc618b2a05e4e082b3350635035532c32"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -848,7 +848,7 @@ checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
 [[package]]
 name = "anyrender"
 version = "0.14.0"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=795e3a2cc618b2a05e4e082b3350635035532c32#795e3a2cc618b2a05e4e082b3350635035532c32"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
 dependencies = [
  "kurbo 0.13.1",
  "peniko 0.6.1",
@@ -4040,7 +4040,7 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=795e3a2cc618b2a05e4e082b3350635035532c32#795e3a2cc618b2a05e4e082b3350635035532c32"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -4051,7 +4051,7 @@ dependencies = [
  "color",
  "cssparser",
  "cursor-icon",
- "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=795e3a2cc618b2a05e4e082b3350635035532c32)",
+ "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9)",
  "euclid",
  "html-escape",
  "icu_casemap",
@@ -4091,7 +4091,7 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=795e3a2cc618b2a05e4e082b3350635035532c32#795e3a2cc618b2a05e4e082b3350635035532c32"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -4102,7 +4102,7 @@ dependencies = [
 [[package]]
 name = "blitz-net"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=795e3a2cc618b2a05e4e082b3350635035532c32#795e3a2cc618b2a05e4e082b3350635035532c32"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
 dependencies = [
  "blitz-traits",
  "data-url",
@@ -4114,7 +4114,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=795e3a2cc618b2a05e4e082b3350635035532c32#795e3a2cc618b2a05e4e082b3350635035532c32"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -4131,12 +4131,13 @@ dependencies = [
  "stylo",
  "taffy 0.15.0",
  "usvg 0.48.1",
+ "web-time",
 ]
 
 [[package]]
 name = "blitz-shell"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=795e3a2cc618b2a05e4e082b3350635035532c32#795e3a2cc618b2a05e4e082b3350635035532c32"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -4163,7 +4164,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=795e3a2cc618b2a05e4e082b3350635035532c32#795e3a2cc618b2a05e4e082b3350635035532c32"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.2",
@@ -6406,7 +6407,7 @@ checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=795e3a2cc618b2a05e4e082b3350635035532c32#795e3a2cc618b2a05e4e082b3350635035532c32"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
 
 [[package]]
 name = "deesser"
@@ -8387,6 +8388,8 @@ dependencies = [
  "key-bindings",
  "keyboard-focus",
  "kurbo 0.13.1",
+ "modulation",
+ "modulation-dsp",
  "parameters",
  "plugin-input",
  "reverb",
@@ -15358,6 +15361,7 @@ name = "mixer-view-model"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "automation-writing",
  "comp",
  "curve",
  "deesser",
@@ -18941,6 +18945,7 @@ dependencies = [
  "gate",
  "limiter",
  "modulation",
+ "modulation-dsp",
  "nam",
  "parameters",
  "pitch",
@@ -25007,7 +25012,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=795e3a2cc618b2a05e4e082b3350635035532c32#795e3a2cc618b2a05e4e082b3350635035532c32"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=77dc40520c19cdce4a3b3924e72b7557730b65e9#77dc40520c19cdce4a3b3924e72b7557730b65e9"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",
@@ -26163,6 +26168,7 @@ dependencies = [
  "mixer",
  "mixer-store",
  "mixer-view-model",
+ "parameters",
  "peniko 0.6.1",
  "project",
  "rustc-hash 2.1.3",
@@ -26190,6 +26196,7 @@ dependencies = [
  "action-call",
  "audio-item",
  "automation",
+ "automation-writing",
  "chart",
  "chart-apply",
  "chart-editing",
