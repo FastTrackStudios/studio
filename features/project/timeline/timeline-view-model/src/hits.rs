@@ -283,6 +283,8 @@ enum Handle {
     Flag,
     Foot,
     Marker,
+    /// The marker alone, onto the hit near where it's let go.
+    ToAHit,
     Marquee,
 }
 
@@ -406,11 +408,21 @@ pub fn press(
 }
 
 impl Drag {
+    /// Of a marker with no hit under it (at one of `lone`, where they play)
+    /// only the marker moves: there's nothing heard that is its.
+    #[must_use]
+    pub fn alone_at(mut self, lone: &[f64]) -> Drag {
+        if self.handle == Handle::Flag && lone.iter().any(|at| (at - self.hit).abs() < 1e-6) {
+            self.handle = Handle::ToAHit;
+        }
+        self
+    }
+
     pub fn target(&self, geometry: &Geometry, at: Point) -> Option<f64> {
         let to = self.hit + geometry.to_unit(Along::X, "seconds", at.x)? - self.seconds;
         Some(match self.handle {
             Handle::Flag | Handle::Foot => self.snap.place(self.hit, to),
-            Handle::Marker | Handle::Marquee => to.max(0.),
+            Handle::Marker | Handle::ToAHit | Handle::Marquee => to.max(0.),
         })
     }
 
@@ -466,6 +478,14 @@ impl Drag {
                 ids.into_iter()
                     .map(|event| EngineAsk::Editing(EditingAction::MoveEvent { id: group, event, to })),
             ),
+            Handle::ToAHit => asks.extend(ids.into_iter().map(|id| {
+                EngineAsk::Edit(EditRequest::MoveMarker {
+                    group,
+                    id,
+                    to,
+                    snap: true,
+                })
+            })),
             Handle::Flag | Handle::Foot => {
                 asks.push(EngineAsk::Edit(EditRequest::SetUpLanes { group, reset: false }));
                 if self.handle == Handle::Flag {
@@ -569,6 +589,17 @@ mod gestures {
                 EngineAsk::Editing(EditingAction::MoveEvent { .. })
             ]
         ));
+        // One with no hit under it takes nothing heard with it, and lands
+        // on the hit near where it's let go.
+        let mut one = Selection::default();
+        let alone = drag(get(100., 3., plain, &mut one)).alone_at(&[1.]);
+        let Some(Edit::Engine(asks)) = alone.release(&marks, &geometry, point(125., 3.), &mut one) else {
+            panic!("expected engine edit")
+        };
+        assert!(
+            matches!(asks.as_slice(),[EngineAsk::Edit(EditRequest::MoveMarker{id,to:Shift::By{ms:250.},snap:true,..})] if id.0=="a"),
+            "{asks:?}"
+        );
         assert!(
             matches!(get(100.,3.,Held{shift:true,..plain},&mut selected),Press::Edit(Edit::Engine(a)) if matches!(a.as_slice(),[EngineAsk::Editing(EditingAction::MarkEvents{..})]))
         );

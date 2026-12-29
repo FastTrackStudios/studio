@@ -107,6 +107,8 @@ Click a flag to select it. To select several hits in one group, start in the top
 
 While hits are selected, use **Tab** and **Shift+Tab** to step forward and back. **Shift+Q** shows the grid and strength. **Q** quantizes the selected stretch. **Alt+Q** restores the recorded timing. **Backspace** clears automatic timing first. Press it again to clear hand placements. Click the waveform away from the flag strip to return to item shortcuts.
 
+**Edit → Drum Markers Without a Hit…** lists the markers no mic of their drum hears a stroke begin under, in the order they play, with how far off the hit is that each was probably meant for. A press on a line goes there with the marker selected. **Move to hit** puts it on that hit, **Remove** takes it out, **Keep** approves it so it isn't listed again; each is one undo. While the list is open its markers are lit on their tracks, and dragging one of their flags moves the marker alone (there's nothing heard to take with it), onto the hit near where you let go. A soft stroke, a ghost note, the second stroke of a flam and one in the ring of another are hits; so is another drum loud enough in that mic, which detection is what refuses. For an agent: `edit_read.no_hit` lists them, `edit.move_marker` moves one.
+
 Shading marks fills and protected ranges. At the foot of an edit row, blue marks a changed rate of at least 0.85×, amber marks slower audio and red marks 0.50× or slower. Zoom in to read the rate.
 
 ## Clean Up

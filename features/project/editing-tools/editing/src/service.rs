@@ -29,7 +29,7 @@ use track::{TrackId, Tracks};
 
 use crate::{
     ChangeList, ClassLabel, DetectSettings, EditGroup, EditGroupId, EditOutcome, EditQuery, EditRequest, Editing, EditingError, Event,
-    EventId, GroupTrack, Judged, ListedEvent, Playing, Previewed, RequestError, Settings, Span, Zone, ZoneId, ZoneKind,
+    EventId, GroupTrack, Judged, ListedEvent, NoHits, Playing, Previewed, RequestError, Settings, Span, Zone, ZoneId, ZoneKind,
     request::EventFilter,
     scope::{self, Node},
 };
@@ -476,6 +476,7 @@ pub enum EditAnswer {
     Groove(Vec<GrooveRead>),
     NotesInStep(InStep),
     Judge(Judged),
+    NoHit(NoHits),
     Preview(Previewed),
 }
 
@@ -587,6 +588,7 @@ pub fn read_document(song: &Song, query: &EditQuery) -> Option<Result<EditAnswer
         | EditQuery::NotesInStep { .. }
         | EditQuery::WrittenNotes { .. }
         | EditQuery::Judge { .. }
+        | EditQuery::NoHit { .. }
         | EditQuery::Preview { .. } => return None,
     }))
 }

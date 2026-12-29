@@ -37,6 +37,7 @@ extern crate alloc;
 
 pub mod events;
 pub mod judge;
+pub mod no_hit;
 pub mod passes;
 pub mod placement;
 pub mod plan;
@@ -65,6 +66,7 @@ use track::TrackId;
 
 pub use events::{ClassLabel, Event, EventId, EventMark, Flag, Heard, Origin, Ride, RideKind, TakeKey};
 pub use judge::{Accepted, Judged, Moved, Previewed, Spot, SpotKind, Timing};
+pub use no_hit::{NoHit, NoHits};
 pub use placement::{Cut, Fill, Filled, Piece, Stretched, Take, TakeSwitch};
 pub use playing::Playing;
 pub use preset::{ClassSpec, Preset};

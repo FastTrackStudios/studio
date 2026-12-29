@@ -46,6 +46,7 @@ pub use glue::{GlueFiles, with_glue_files};
 pub mod judge;
 pub mod levels;
 pub mod lines;
+mod no_hit;
 mod passes;
 pub mod pattern;
 pub mod quantize;
@@ -506,6 +507,36 @@ impl EditingEngine {
                     ..made
                 };
                 editing_only(vec![EditingAction::AddEvent { id: group.id, event }])
+            }
+            EditRequest::MoveMarker { id, to, snap, .. } => {
+                let was = group.event(id).ok_or_else(|| editing::EditingError::NoSuchEvent { id: id.clone() })?;
+                let heard = comps::as_cut(song, &group);
+                // Its own mark isn't one to stay clear of.
+                let mut others = heard.group(group.id)?.clone();
+                others.events.retain(|event| event.id != *id);
+                let to = detect::snapped(&self.media, &heard, &others, &was.class, to.from(was.at), *snap)?;
+                let there = |event: &&editing::Event| event.class == was.class && (event.at - to).abs() < editing::events::SAME_STROKE;
+                if let Some(event) = others.events.iter().find(there) {
+                    return Err(editing::EditingError::EventExists { id: event.id.clone() }.into());
+                }
+                let mut event = editing::Event {
+                    at: to,
+                    peak_db: detect::peak_at(&self.media, &heard, &others, &was.class, to),
+                    found_at: Some(was.found_at.unwrap_or(was.at)),
+                    ..was.clone()
+                };
+                if event.origin == editing::Origin::Auto {
+                    event.origin = editing::Origin::Manual;
+                }
+                // What it was marked with was said of where it was.
+                event.flags.clear();
+                editing_only(vec![
+                    EditingAction::RemoveEditEvents {
+                        id: group.id,
+                        ids: vec![id.clone()],
+                    },
+                    EditingAction::AddEvent { id: group.id, event },
+                ])
             }
             EditRequest::Apply { decisions, list, .. } => {
                 let mut edit = Edit::from_decisions(decisions);
@@ -1187,6 +1218,9 @@ impl Editor for EditingEngine {
                     lines: &lines,
                 };
                 Ok(EditAnswer::Judge(judge::judge(&song, &group, &against, &kinds, limit)?))
+            }
+            EditQuery::NoHit { group: id, span, limit } => {
+                Ok(EditAnswer::NoHit(no_hit::no_hit(&self.media, &song, &group(id)?, span, limit)?))
             }
             EditQuery::Preview {
                 request,

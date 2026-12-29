@@ -1241,6 +1241,7 @@ actions! {
         ToggleFxBay "toggle_fx_bay" Changes,
         ToggleTrackManager "toggle_track_manager" Changes,
         ToggleCleanUp "toggle_clean_up" Changes,
+        ToggleNoHitMarkers "toggle_no_hit_markers" Changes,
         ToggleRoutingMatrix "toggle_routing_matrix" Changes,
         OpenSettings "open_settings" Changes,
         OpenAudioSettings "open_audio_settings" Changes,
@@ -1627,6 +1628,7 @@ actions! {
         MarkKinds "mark_kinds" Changes,
         Detect "detect" Changes,
         AddSnappedEvent "add_snapped_event" Changes,
+        MoveMarker "move_marker" Changes,
         Apply "apply" Changes,
         Fix "fix" Changes,
         Plan "plan" Changes,
@@ -1695,6 +1697,7 @@ actions! {
         Scope "scope" Reads,
         WrittenNotes "written_notes" Reads,
         Judge "judge" Reads,
+        NoHit "no_hit" Reads,
         Preview "preview" Reads,
     }
     History("history", project::HistoryAction, project::HistoryAction) {
