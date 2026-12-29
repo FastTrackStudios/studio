@@ -42,6 +42,13 @@ controls {
         unit "%"
         writes ({param mix, law @linear{slope 0.01, at 0}})
     }
+    "delay/unity_center" {
+        label "Unity at Center"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param unity_center})
+    }
     "delay/time_r" {
         label "Time R"
         range (1 4000)

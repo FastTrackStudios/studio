@@ -8,11 +8,14 @@
 //! replaces it. Regenerate after a contract adds a parameter (the
 //! library refuses a Pro that leaves one out).
 
-mod comp;
 mod deesser;
 mod delay;
+mod eclipse;
+mod eclipse_comp;
+mod eclipse_eq;
+mod eclipse_menu;
+mod eclipse_strip;
 mod enhancer;
-mod eq;
 mod gate;
 pub mod hardware;
 mod kit;
@@ -31,10 +34,10 @@ use std::path::Path;
 use frame::document::proto::Scene;
 use parameters::{Parameter, ParameterId, Taper, Unit};
 
-pub use self::comp::comp;
 pub use self::deesser::deesser;
 pub use self::delay::delay;
-pub use self::eq::eq;
+pub use self::eclipse_comp::comp;
+pub use self::eclipse_eq::eq;
 pub use self::gate::gate;
 pub use self::modulation::modulation;
 pub use self::pitch::pitch;
@@ -77,9 +80,11 @@ pub struct Pro {
     pub schema: u32,
     pub scene: Scene,
     pub size: (f64, f64),
+    /// The same controls laid out for other places.
+    pub sizes: Vec<Drawn>,
     pub controls: Vec<ProControl>,
     /// Each meter's Frame stream id and the effect's feed it shows.
-    pub meters: Vec<(String, &'static str)>,
+    pub meters: Vec<(String, String)>,
     /// Its file pickers: a file the block holds (an amp's capture).
     pub files: Vec<ProFile>,
     /// What its pictures read but nobody turns (an echo picture's feedback
@@ -87,6 +92,25 @@ pub struct Pro {
     pub views: Vec<ProView>,
     /// The power switch's address, the block's on/off.
     pub power: Option<String>,
+}
+
+/// A [`Pro`] drawn again for another place, the mapping being the same.
+pub struct Drawn {
+    /// Where it is for, as the manifest says it (`tablet`, `strip`).
+    pub place: &'static str,
+    pub scene: Scene,
+    pub size: (f64, f64),
+}
+
+impl Drawn {
+    pub(crate) const fn tablet(scene: Scene) -> Self {
+        let on = eclipse::Screen::TABLET;
+        Self {
+            place: "tablet",
+            scene,
+            size: (on.w, on.h),
+        }
+    }
 }
 
 /// One view: its address, the parameter it shows, its law (as the
@@ -195,6 +219,10 @@ impl ProControl {
 pub fn write(pro: &Pro, folder: &Path) -> Result<(), String> {
     std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     frame::document::io::save_surface(folder.join("face.frame"), &pro.scene).map_err(|e| format!("face.frame: {e}"))?;
+    for drawn in &pro.sizes {
+        let file = format!("{}.frame", drawn.place);
+        frame::document::io::save_surface(folder.join(&file), &drawn.scene).map_err(|e| format!("{file}: {e}"))?;
+    }
     std::fs::write(folder.join("face.styx"), manifest(pro)).map_err(|e| format!("face.styx: {e}"))
 }
 
@@ -231,6 +259,17 @@ pub fn manifest(pro: &Pro) -> String {
     let _ = writeln!(out, "schema {}", pro.schema);
     let _ = writeln!(out, "document face.frame");
     let _ = writeln!(out, "size ({} {})", pro.size.0, pro.size.1);
+    if !pro.sizes.is_empty() {
+        let _ = writeln!(out, "\nsizes (");
+        for drawn in &pro.sizes {
+            let _ = writeln!(
+                out,
+                "    {{place {0}, document {0}.frame, size ({1} {2})}}",
+                drawn.place, drawn.size.0, drawn.size.1
+            );
+        }
+        let _ = writeln!(out, ")");
+    }
     let _ = writeln!(out, "\ncontrols {{");
     if let Some(power) = &pro.power {
         let _ = writeln!(

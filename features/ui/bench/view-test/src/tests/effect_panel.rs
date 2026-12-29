@@ -3,7 +3,7 @@
 //! and key events. The effect (`tone`) and its three packages are the tests'
 //! own.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -100,6 +100,9 @@ struct Host {
     /// The keys that came as far as the window, going down.
     passed: Rc<RefCell<Vec<String>>>,
     page: Rc<RefCell<Option<Page>>>,
+    /// How often the page was made, and how often the feeds were read.
+    made: Rc<Cell<u32>>,
+    fed: Rc<Cell<u32>>,
 }
 
 /// What the page around the panel is made from, to change while it is up.
@@ -112,6 +115,8 @@ struct Page {
     looks: Signal<Looks>,
     /// How often the library was read again.
     reads: Signal<u64>,
+    /// Moves when there are new readings.
+    beat: Signal<u64>,
 }
 
 #[component]
@@ -121,6 +126,7 @@ fn Root() -> Element {
     let faces = use_faces_provider(|| library.borrow_mut().take().expect("the test's library"));
     let mut shown = use_signal(|| host.block.borrow().clone());
     let open = use_signal(|| true);
+    let beat = use_signal(|| 0u64);
     let focus = use_window_focus();
     let looks = use_signal(Looks::default);
     use_context_provider(|| OpensWith(looks));
@@ -132,6 +138,13 @@ fn Root() -> Element {
         focus,
         looks,
         reads: faces.generation,
+        beat,
+    });
+    host.made.set(host.made.get() + 1);
+    let fed = Rc::clone(&host.fed);
+    let live = use_callback(move |()| {
+        fed.set(fed.get() + 1);
+        vec![("level".to_string(), vec![-(*beat.read() as f64)])]
     });
     let on_change = move |changes: Vec<Change>| {
         let mut block = host.block.borrow_mut();
@@ -148,7 +161,7 @@ fn Root() -> Element {
             if open() && strip {
                 EffectView { effect: "tone", held, face, on_change }
             } else if open() {
-                EffectPanel { effect: "tone", held, face, on_change }
+                EffectPanel { effect: "tone", held, face, live, on_change }
             }
         }
     }
@@ -307,6 +320,17 @@ fn an_open_panel_follows_the_look_chosen_in_the_settings() {
     chose.press(&format!("[data-view=\"{BENCH}\"]"));
     assert_eq!(chose.view(), BENCH);
     assert_eq!(chose.face().as_deref(), Some(BENCH));
+}
+
+#[test]
+fn new_readings_are_read_by_the_panel_and_make_nothing_else_again() {
+    let mut opened = opened("beats", Held::new(), None);
+    let (made, fed) = (opened.host.made.get(), opened.host.fed.get());
+    assert!(fed >= 1, "read as it opens");
+    for n in 1..=3 {
+        opened.page(|mut page| page.beat += 1);
+        assert_eq!((opened.host.made.get(), opened.host.fed.get()), (made, fed + n));
+    }
 }
 
 #[test]

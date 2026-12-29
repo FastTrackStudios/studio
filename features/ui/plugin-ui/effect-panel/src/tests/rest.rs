@@ -1,7 +1,7 @@
 //! Painted while something moves, and not once it's still: a window that
 //! asks before each frame, and paints only when told to.
 
-use frame::embed::Recording;
+use frame::embed::{PanelLayer, Recording};
 use kurbo::Affine;
 
 use super::small;
@@ -107,6 +107,42 @@ fn a_meter_falls_to_rest_after_its_last_reading() {
         })
         .sum();
     assert_eq!(painted, 0);
+}
+
+/// How often what moves is painted in a second of a 240 Hz screen, with
+/// `each` done to the panel before every frame.
+fn painted_in_a_second(panel: &mut PanelSurface, from: f64, mut each: impl FnMut(&mut PanelSurface, u32, f64)) -> u32 {
+    let mut painted = 0;
+    for i in 0..240 {
+        let t = from + f64::from(i) * 1000.0 / 240.0;
+        each(panel, i, t);
+        assert!(panel.needs_draw(), "frames go on while it moves");
+        if panel.layer_needs_draw(PanelLayer::Moving, t) {
+            panel.paint_layer(PanelLayer::Moving, &mut Recording::new(), Affine::IDENTITY, t);
+            painted += 1;
+        }
+    }
+    painted
+}
+
+#[test]
+fn a_falling_level_is_painted_as_often_as_readings_come_and_the_hand_at_once() {
+    let mut window = Window::on(&small::package("rate", &small::BENCH_LOOK));
+    window.wait(100.0);
+    window.panel.feed("input", &[-6.0, -6.0], window.t);
+    let falling = painted_in_a_second(&mut window.panel, window.t, |_, _, _| {});
+    assert!((55..=65).contains(&falling), "{falling} times");
+
+    let t = window.t + 1000.0;
+    let fed = painted_in_a_second(&mut window.panel, t, |panel, i, t| {
+        panel.feed("input", &[-6.0 - f64::from(i % 9), -6.0], t);
+    });
+    assert!((55..=65).contains(&fed), "{fed} times");
+
+    let turned = painted_in_a_second(&mut window.panel, t + 1000.0, |panel, i, _| {
+        panel.show(&[("drive".to_string(), f64::from(i) / 40.0)].into_iter().collect());
+    });
+    assert_eq!(turned, 240);
 }
 
 #[test]

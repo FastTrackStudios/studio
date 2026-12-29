@@ -7,8 +7,13 @@ use super::*;
 use dsp_core::audio::spectrum::spread;
 use std::sync::atomic::AtomicU32;
 
-/// Points across a spectrum, 20 Hz to 20 kHz evenly in octaves.
-pub const SPECTRUM_BINS: usize = 128;
+/// Points across a spectrum, 20 Hz to 20 kHz evenly in octaves: about one
+/// for every two pixels of the graph, so that a tone stands as a peak and
+/// not as a hill.
+pub const SPECTRUM_BINS: usize = 480;
+/// How wide the spectra are smoothed, in octaves: enough to calm the noise
+/// between tones, too little to run two tones into one.
+const SMOOTHED_OCTAVES: f32 = 1.0 / 24.0;
 /// What a level reads when there's nothing to say.
 const SILENT_DB: f32 = -120.0;
 /// How often a reader is taken to look while no sound has played since it
@@ -124,6 +129,7 @@ impl Reader {
                 show_pre: true,
                 show_post: true,
                 show_external: true,
+                smoothing_oct: SMOOTHED_OCTAVES,
                 ..self.analyzer.settings()
             }));
         self.analyzer.tick(hz.clamp(5.0, 240.0));

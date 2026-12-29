@@ -150,6 +150,12 @@ impl Control {
         (self.range.0.min(self.range.1), self.range.0.max(self.range.1))
     }
 
+    /// Whether it only picks what the face shows (a drawer, a page).
+    #[must_use]
+    pub fn is_a_page(&self) -> bool {
+        self.role == Role::Local && !self.labels.is_empty()
+    }
+
     fn clamp(&self, value: f64) -> f64 {
         let (lo, hi) = self.bounds();
         value.clamp(lo, hi)
@@ -229,6 +235,12 @@ impl Face {
     #[must_use]
     pub fn schema(&self) -> &Schema {
         &self.schema
+    }
+
+    /// The same face as its drawing for another place has it, `size` large.
+    #[must_use]
+    pub fn sized(&self, size: (f64, f64)) -> Face {
+        Face { size, ..self.clone() }
     }
 
     /// Its document's size as designed.

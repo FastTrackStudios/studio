@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 mod bands;
 mod levels;
 mod live;
+mod trace;
 use audio::Audio;
 pub use bands::multiband_config;
 use comp::{CompressionStyle, PARAMETER_COUNT, SC_EQ_BANDS, id};
@@ -59,6 +60,8 @@ pub struct CompMeters {
     gr_l: AtomicU32,
     gr_r: AtomicU32,
     history: History,
+    /// The same, finer and longer, with the beats.
+    trace: trace::Trace,
 }
 
 impl Default for CompMeters {
@@ -90,12 +93,14 @@ impl CompMeters {
             gr_l: AtomicU32::new(zero),
             gr_r: AtomicU32::new(zero),
             history: History::default(),
+            trace: trace::Trace::default(),
         }
     }
 
     /// Publish one block's metering snapshot, which began `begun` points of
-    /// the history, from the audio thread (wait-free).
-    fn publish(&self, snap: MeterSnapshot, begun: usize) {
+    /// the history and as many of the trace as `fine` says, `beat` in it,
+    /// from the audio thread (wait-free).
+    fn publish(&self, snap: MeterSnapshot, begun: usize, (fine, beat): (usize, u8)) {
         let in_l = snap.input_db[0] as f32;
         let in_r = snap.input_db[1] as f32;
         let out_l = snap.output_db[0] as f32;
@@ -110,14 +115,13 @@ impl CompMeters {
         self.gr_l.store(gr_l.to_bits(), Ordering::Relaxed);
         self.gr_r.store(gr_r.to_bits(), Ordering::Relaxed);
 
-        self.history.play(
-            begun,
-            history::Point {
-                input_db: in_l.max(in_r),
-                output_db: out_l.max(out_r),
-                reduction_db: if gr_l.abs() >= gr_r.abs() { gr_l } else { gr_r },
-            },
-        );
+        let point = history::Point {
+            input_db: in_l.max(in_r),
+            output_db: out_l.max(out_r),
+            reduction_db: if gr_l.abs() >= gr_r.abs() { gr_l } else { gr_r },
+        };
+        self.history.play(begun, point);
+        self.trace.play(fine, point, beat);
     }
 
     /// Copy the trace on the control side, preserving the sign of the largest gain change.
@@ -665,6 +669,7 @@ pub struct Comp {
     started: bool,
     landing: bool,
     pace: Pace,
+    fine: Pace,
     measuring: Box<live::Measuring>,
     playing: Values,
     tempo: Option<f64>,
@@ -713,6 +718,7 @@ impl Comp {
             false,
             false,
             Pace::new(f64::from(rate.hz())),
+            trace::pace(f64::from(rate.hz())),
             Box::new(live::Measuring::new(f64::from(rate.hz()))),
             values,
             None,
@@ -742,6 +748,7 @@ impl Comp {
             true,
             false,
             Pace::new(rate),
+            trace::pace(rate),
             Box::new(live::Measuring::new(rate)),
             Values::default(),
             None,
@@ -1081,7 +1088,8 @@ impl CompProcessor {
             );
         }
         self.meters.live.went_through_bands(self.stage.multi);
-        self.meters.publish(snapshot, begun);
+        let traced = (self.fine.begun(frames), trace::beat_in(&self.runs, self.stage.rate));
+        self.meters.publish(snapshot, begun, traced);
         self.meters.meter_watch.played(frames as u32);
     }
 }

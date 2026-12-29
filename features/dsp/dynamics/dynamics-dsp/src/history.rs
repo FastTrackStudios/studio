@@ -10,6 +10,10 @@ pub const POINTS: usize = 128;
 /// releases, short enough that one hit is several points wide. A point is
 /// 31.25 ms.
 pub const SECONDS: f64 = 4.0;
+/// The same for a panel that draws its trace across a whole window: a point
+/// is 15 ms, about two pixels.
+pub const FINE_POINTS: usize = 480;
+pub const FINE_SECONDS: f64 = 7.2;
 /// No level at all, dB.
 pub const NO_LEVEL_DB: f32 = -96.0;
 
@@ -24,8 +28,14 @@ pub struct Pace {
 impl Pace {
     #[must_use]
     pub fn new(rate: f64) -> Self {
+        Self::over(rate, SECONDS, POINTS)
+    }
+
+    /// Of a trace of `points` over `seconds`.
+    #[must_use]
+    pub fn over(rate: f64, seconds: f64, points: usize) -> Self {
         Self {
-            point: (rate * SECONDS / POINTS as f64).max(1.0),
+            point: (rate * seconds / points as f64).max(1.0),
             filled: 0.0,
         }
     }
@@ -83,12 +93,12 @@ impl Point {
 
 /// The points, written by the audio thread and read by a panel, both
 /// without waiting.
-pub struct History {
-    points: [[AtomicU32; 3]; POINTS],
+pub struct History<const N: usize = POINTS> {
+    points: [[AtomicU32; 3]; N],
     newest: AtomicUsize,
 }
 
-impl Default for History {
+impl<const N: usize> Default for History<N> {
     fn default() -> Self {
         let Point {
             input_db,
@@ -102,9 +112,9 @@ impl Default for History {
     }
 }
 
-impl History {
+impl<const N: usize> History<N> {
     /// The place of the newest point. A place is a point's for ever; it is
-    /// kept at the place's remainder by [`POINTS`].
+    /// kept at the place's remainder by `N`.
     #[must_use]
     pub fn newest(&self) -> usize {
         self.newest.load(Ordering::Acquire)
@@ -115,7 +125,7 @@ impl History {
     pub fn places(&self, begun: usize) -> core::ops::RangeInclusive<usize> {
         let newest = self.newest.load(Ordering::Relaxed);
         let last = newest + begun;
-        (newest + begun.min(1)).max((last + 1).saturating_sub(POINTS))..=last
+        (newest + begun.min(1)).max((last + 1).saturating_sub(N))..=last
     }
 
     /// Take in a block that began `begun` points. For the audio thread.
@@ -125,7 +135,7 @@ impl History {
         let point = if begun == 0 { self.at(last).and(block) } else { block };
         for place in places {
             let values = [point.input_db, point.output_db, point.reduction_db];
-            for (to, db) in self.points[place % POINTS].iter().zip(values) {
+            for (to, db) in self.points[place % N].iter().zip(values) {
                 to.store(db.to_bits(), Ordering::Relaxed);
             }
         }
@@ -133,7 +143,7 @@ impl History {
     }
 
     fn at(&self, place: usize) -> Point {
-        let [input_db, output_db, reduction_db] = self.points[place % POINTS]
+        let [input_db, output_db, reduction_db] = self.points[place % N]
             .each_ref()
             .map(|db| f32::from_bits(db.load(Ordering::Relaxed)));
         Point {
@@ -145,7 +155,7 @@ impl History {
 
     /// The points, the oldest first. The newest is still being played.
     #[must_use]
-    pub fn read(&self) -> [Point; POINTS] {
+    pub fn read(&self) -> [Point; N] {
         let oldest = self.newest() + 1;
         core::array::from_fn(|i| self.at(oldest + i))
     }
