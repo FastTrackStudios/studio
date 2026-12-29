@@ -434,8 +434,8 @@ impl Sitting {
                         at.name
                     )));
                 }
-                Heard::News(News::Open(open)) if open.is_for_one_behind() => {}
                 Heard::News(News::Open(open)) => {
+                    let open = open.as_it_is();
                     let another = now.song.as_ref().is_some_and(|song| song.project != open.project);
                     now.open = open.clone();
                     drop(now);

@@ -85,7 +85,8 @@ const LOAD_IT_AGAIN: &str = " again: this page is from before an update, and wha
 impl Open {
     /// The same for a page that stays on a song that isn't open any more: one
     /// from before 26.12.4 fetches it afresh only when it hears of another
-    /// project. Every window is told; those that know this don't mind it.
+    /// project. Every window is told; those that know this undo it
+    /// ([`Open::as_it_is`]).
     #[must_use]
     pub fn for_one_behind(mut self) -> Open {
         if let Some((project, name)) = &mut self.project {
@@ -95,9 +96,15 @@ impl Open {
         self
     }
 
+    /// What's open, whether or not it was told [for one
+    /// behind](Self::for_one_behind).
     #[must_use]
-    pub fn is_for_one_behind(&self) -> bool {
-        self.opening.as_ref().is_some_and(|opening| opening.ends_with(LOAD_IT_AGAIN))
+    pub fn as_it_is(mut self) -> Open {
+        if self.opening.as_ref().is_some_and(|opening| opening.ends_with(LOAD_IT_AGAIN)) {
+            self.opening = None;
+            self.project = self.project.map(|(project, name)| (!project, name));
+        }
+        self
     }
 }
 

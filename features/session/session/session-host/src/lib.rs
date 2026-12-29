@@ -279,9 +279,11 @@ impl Host {
     }
 
     /// Whether something done here may never have got to who shares the
-    /// session we joined: they went before they were known to have it.
+    /// session we joined: they went before they were known to have it, or
+    /// it's held here while locked.
     pub fn is_lost(&self) -> bool {
-        self.inner().lost
+        let inner = self.inner();
+        inner.lost || inner.unheard && inner.hold.locked
     }
 
     /// Whether who shares the session we joined went to another song, and
@@ -452,7 +454,7 @@ impl Inner {
 
     fn set_link(&mut self, carrier: CarrierRef) {
         self.drop_link();
-        (self.is_gone, self.unheard, self.lost) = (false, false, false);
+        (self.is_gone, self.unheard, self.lost, self.refused) = (false, false, false, None);
         let mut link = Link::new(self.shared.clone(), carrier);
         link.document = self.document_now();
         self.link = Some(link);
@@ -490,7 +492,7 @@ impl Inner {
     /// Who shares the session is gone: what they aren't known to have may
     /// never get there.
     fn sharer_goes(&mut self) {
-        self.is_gone = self.sharer.take().is_some();
+        self.is_gone |= self.sharer.take().is_some();
         self.lost |= self.unheard;
     }
 
@@ -639,7 +641,7 @@ impl Inner {
         }
         (self.shown, self.refused) = (Some(theirs), None);
         self.announced = self.shared.version();
-        (self.unheard, self.lost) = (false, false);
+        (self.is_gone, self.unheard, self.lost) = (false, false, false);
         // Answered with the whole song.
         self.say_version();
     }
@@ -678,12 +680,10 @@ impl Inner {
 
     /// An update made here, of `document`: sent, or held while locked.
     fn made(&mut self, document: Option<u64>, update: Update) {
+        self.unheard |= self.sharing.is_none();
+        self.lost |= self.unheard && self.is_gone;
         match self.hold.made(update) {
-            Some(update) => {
-                self.unheard |= self.sharing.is_none();
-                self.lost |= self.unheard && self.is_gone;
-                self.send_of(document, To::Everyone, &Frame::Update(update));
-            }
+            Some(update) => self.send_of(document, To::Everyone, &Frame::Update(update)),
             None => self.held_of.1.push(document),
         }
     }
@@ -913,7 +913,9 @@ impl Inner {
                     arrived.said.push(heard_at(said, now_ms));
                 }
                 Frame::Document(document) => {
-                    (self.sharer, self.is_gone) = (Some(from), false);
+                    self.sharer = Some(from);
+                    // With another song than ours, ours stays without them.
+                    self.is_gone &= ours.is_some_and(|ours| ours != document);
                     shown = Some(document);
                 }
                 Frame::Refused(document) => {

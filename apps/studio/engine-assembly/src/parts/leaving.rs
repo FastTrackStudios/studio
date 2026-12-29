@@ -6,6 +6,8 @@
 #[allow(unused_imports)]
 use crate::*;
 
+use std::time::{Duration, Instant};
+
 use session::SessionHost as _;
 
 /// Where a song with no folder is kept, as the app says: its name (none
@@ -76,6 +78,9 @@ pub const NOT_THERE_IN_TIME: &str = "What was done here last may not have got in
 /// another song's.
 pub const CAME_LATE: &str = "Something done in another window or on another device came after its song was left, and isn't in it";
 
+/// How long after it couldn't be kept that's tried again.
+const KEPT_AGAIN: Duration = Duration::from_secs(5);
+
 /// How often what's done meanwhile is added to what's kept beside.
 const TRIES: u32 = 20;
 
@@ -102,6 +107,8 @@ pub(crate) struct Leaving {
     beside: Mutex<Option<NewFolder>>,
     /// What was, and in which folder.
     kept_beside: Mutex<Vec<KeptBeside>>,
+    /// When that couldn't be, last: whoever asks twice a second waits.
+    not_kept: Mutex<Option<Instant>>,
     /// Held while one is saved: asked for twice at once, it's saved once.
     saving: Mutex<()>,
     /// The folder the last such song was given here.
@@ -169,7 +176,11 @@ impl Leaving {
                 to: Some(folder.display().to_string()),
             };
             let when = project_file::When(now_seconds());
-            project_file::ProjectFiles::run(&held, save, when).map_err(|why| why.to_string())?;
+            project_file::ProjectFiles::run(&held, save, when).map_err(|why| {
+                // Nothing in it, or it stays: the next try has another name.
+                let _: Result<(), _> = std::fs::remove_dir(&folder);
+                why.to_string()
+            })?;
             if let Some(home) = &*self.home.lock().unwrap_or_else(PoisonError::into_inner) {
                 (home.saved)(&folder);
             }
@@ -196,9 +207,14 @@ impl Leaving {
     }
 
     /// The song open goes for somebody else's, or as they opened it anew, and
-    /// may have what never got there: kept, and said. True once it is.
+    /// may have what never got there: kept, and said. True once it is; when it
+    /// can't be, it's tried again a while later.
     pub(crate) fn lets_go(&self, session: &SessionHistory) -> bool {
         use sync::SharedDocument as _;
+        let mut not_kept = self.not_kept.lock().unwrap_or_else(PoisonError::into_inner);
+        if not_kept.is_some_and(|at| at.elapsed() < KEPT_AGAIN) {
+            return false;
+        }
         let kept = match session.folder() {
             Some(folder) => Ok(vec![folder]),
             None => {
@@ -213,6 +229,7 @@ impl Leaving {
                     tracing::warn!(folder = %folder.display(), "what was done last may not be in the session's song: kept");
                     self.told.tell(format!("{NOT_THERE_IN_TIME}. It's kept in {}.", folder.display()));
                 }
+                *not_kept = None;
                 true
             }
             Err(why) => {
@@ -220,6 +237,7 @@ impl Leaving {
                 self.told.tell(format!(
                     "{NOT_THERE_IN_TIME}. It couldn't be kept here either: {why}. Save it somewhere."
                 ));
+                *not_kept = Some(Instant::now());
                 false
             }
         }

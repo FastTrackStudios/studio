@@ -270,12 +270,13 @@ impl House for Here {
             tracing::warn!("a page or an app elsewhere didn't follow to the song open here: led to it");
             now.leads = Some(Instant::now());
         }
-        if now.leads.is_some_and(|since| since.elapsed() < LEADS) {
+        if open.opening.is_none() && now.leads.is_some_and(|since| since.elapsed() < LEADS) {
             open.for_one_behind()
         } else {
             open
         }
     }
+
     fn make_move(&self, action: TransportAction) -> Result<(), TransportError> {
         self.engine.played().execute(action)
     }
