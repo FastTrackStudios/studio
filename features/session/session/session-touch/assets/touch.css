@@ -92,7 +92,7 @@
 
 /* A sheet, up from the foot over the page. */
 .st-scrim { position: absolute; inset: 0; z-index: 8; background: rgba(0,0,0,.5); }
-.st-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 9; max-height: 78%; display: flex; flex-direction: column; padding-bottom: var(--st-foot); border-radius: 22px 22px 0 0; background: var(--surface); }
+.st-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 9; max-height: 78%; display: flex; flex-direction: column; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); border-radius: 22px 22px 0 0; background: var(--surface); }
 .st-sheet > .st-scroll { flex: 0 1 auto; }
 .st-sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 60px; padding: 0 8px 0 20px; font-size: 19px; font-weight: 700; }
 .st .st-sheet-head button { width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
