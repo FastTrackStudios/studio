@@ -974,7 +974,13 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         && let Some(socket) = invite.0.strip_prefix("unix:")
     {
         places.locks.share_on(PathBuf::from(socket));
+        // The song started on is held as one opened from Home is: let go when
+        // another is opened, and there to be opened again.
+        if let (Some(folder), Some(lock)) = (&folder, lock.take()) {
+            places.locks.start_with(folder, lock);
+        }
     }
+    let locks = places.locks.clone();
     if joining.is_none() {
         // A session with a folder is joined by the folder; one without (a
         // REAPER project imported, unsaved) by the invite it's shared on.
@@ -1344,6 +1350,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     for key in architect_process_view::host::keys() {
         architect_process_view::host::end(&key);
     }
+    locks.let_go();
     drop(lock);
     ran
 }
