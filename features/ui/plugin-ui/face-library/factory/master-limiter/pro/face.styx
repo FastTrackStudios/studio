@@ -32,6 +32,12 @@ controls {
         labels ("Off" "On")
         local true
     }
+    "master_limiter/width" {
+        label "Width"
+        range (0 200)
+        default 100
+        writes ({param width, law @linear{slope 0.01, at 0}})
+    }
     "master_limiter/in_gain" {
         label "Input"
         range (-12 24)
@@ -53,12 +59,6 @@ controls {
         log true
         unit "ms"
         writes ({param release})
-    }
-    "master_limiter/width" {
-        label "Width"
-        range (0 2)
-        default 1
-        writes ({param width})
     }
     "master_limiter/mono_bass" {
         label "Mono bass"
