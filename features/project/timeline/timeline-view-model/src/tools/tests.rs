@@ -1724,6 +1724,51 @@ fn bending_a_segment_previews_the_curve_then_writes_only_its_shape() {
     assert_eq!(pan_after(&scene, &out), [(1., 0.), (3., 0.5)]);
 }
 
+/// The curve inside the time selection goes up and down as one, the rest
+/// stays; clicked there, it still takes a point.
+#[test]
+fn the_curve_in_the_time_selection_is_dragged_as_one() {
+    let (scene, geometry, mut tool) = pan_lane();
+    scene.borrow_mut().timeline.presence.time_selection = Some(timeline::Range { start: 2.0, end: 4.0 });
+    let none = tool::Held::default();
+    // 3.5 s: after the last point the curve holds 0.5, 15 px above centre.
+    let on = Point { x: 3.5 * PPS, y: 217.0 };
+    let down = Point { x: on.x, y: 226.0 };
+    assert_eq!(tool.input(&geometry, &press(on, none)), Out::Nothing);
+    let Out::Preview { actions, readout } = tool.input(&geometry, &Input::Move { at: down, held: none }) else {
+        panic!("drawn as it goes")
+    };
+    assert_eq!(readout.as_deref(), Some("-15 %"));
+    assert!(matches!(actions.as_slice(), [Act::Draft(draft)] if draft.envelope.points.len() > 2), "{actions:?}");
+    let out = tool.input(&geometry, &Input::Release { at: down, held: none });
+    assert_eq!(
+        pan_after(&scene, &out),
+        [(1.0, 0.0), (2.0, 0.25), (2.0, -0.05), (3.0, 0.2), (4.0, 0.2), (4.0, 0.5)]
+    );
+
+    let _ = tool.input(&geometry, &press(on, none));
+    let clicked = tool.input(&geometry, &Input::Release { at: on, held: none });
+    assert_eq!(pan_after(&scene, &clicked), [(1.0, 0.0), (3.0, 0.5), (3.5, 0.5)]);
+
+    // Ctrl+Shift: its moves get smaller, about the middle of them.
+    let both = tool::Held {
+        ctrl: true,
+        shift: true,
+        ..Default::default()
+    };
+    let _ = tool.input(&geometry, &press(on, both));
+    let half = Point { x: on.x, y: 232.0 };
+    let out = tool.input(&geometry, &Input::Release { at: half, held: both });
+    let scaled = pan_after(&scene, &out);
+    assert_eq!((scaled[1], scaled[2], scaled[3]), ((2.0, 0.25), (2.0, 0.31), (3.0, 0.44)));
+
+    // Outside it, a press on the curve makes a point, as ever.
+    let outside = Point { x: 5.0 * PPS, y: 217.0 };
+    let _ = tool.input(&geometry, &press(outside, none));
+    let out = tool.input(&geometry, &Input::Release { at: outside, held: none });
+    assert_eq!(pan_after(&scene, &out).last(), Some(&(5.0, 0.5)));
+}
+
 #[test]
 fn an_envelope_point_dragged_is_drawn_as_it_goes_then_written_once() {
     let (scene, geometry, mut tool) = pan_lane();

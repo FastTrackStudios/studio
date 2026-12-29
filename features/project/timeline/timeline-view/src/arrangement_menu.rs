@@ -527,20 +527,15 @@ impl CurveMenu {
                 buttons.push((label.into(), Choice::Commit(action(ItemCurve::Capture { envelope, points }))));
             }
         }
-        if let Some(env) = song.automation.get(envelope)
-            && let Some(range) = presence.time_selection
-            && automation::edits::is_gain(&env.target)
-            && !env.points.is_empty()
-            && items::at(song, envelope, seconds).is_none()
-        {
-            sections.push((buttons.len(), "Trim selected time"));
-            for by in [-1., 1., -0.5, 0.5] {
-                let span = automation::Span {
-                    from: range.start,
-                    to: range.end,
-                };
-                if let Some(action) = automation::edits::trim_seconds(env, &song.tempo, span, by) {
-                    buttons.push((format!("{by:+} dB"), Choice::Commit(Edit::Project(action.into()))));
+        if items::at(song, envelope, seconds).is_none() {
+            use timeline_view_model::stretch;
+            for (name, edits) in [
+                ("Selected time", stretch::choices(song, presence, envelope)),
+                ("Copy selected time to", stretch::copies(song, presence, envelope)),
+            ] {
+                if !edits.is_empty() {
+                    sections.push((buttons.len(), name));
+                    buttons.extend(edits.into_iter().map(|(label, edit)| (label, Choice::Commit(edit))));
                 }
             }
         }

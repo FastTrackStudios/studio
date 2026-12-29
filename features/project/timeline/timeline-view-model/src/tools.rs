@@ -1622,6 +1622,9 @@ enum Holding {
     Marquee,
     /// A point the press on the curve made.
     New,
+    /// The curve inside the time selection: all of it goes up or down with
+    /// the hand, or (Ctrl+Shift) its moves get bigger or smaller.
+    Stretch(automation::Span),
     /// A line (Ctrl) drawn from the press to where it's let go.
     Line,
 }
@@ -1652,7 +1655,9 @@ pub const ENVELOPE: &str = "fts.envelope";
 
 /// An envelope lane: a press on a point drags it, a press on the curve
 /// makes one and drags that, each drawn as it goes; Alt+Shift on a point deletes
-/// it, a double-click resets it to the parameter's default; Shift or a double-click off the curve adds one
+/// it, a double-click resets it to the parameter's default; inside the time
+/// selection a drag of the curve takes all of it there up or down
+/// ([`crate::stretch`]); Shift or a double-click off the curve adds one
 /// there; Ctrl draws a line from there to where it's let go
 /// ([`crate::envelope`]'s maths). Times land on the grid, as items do.
 pub struct Envelope {
@@ -1757,6 +1762,14 @@ impl Envelope {
                 };
                 crate::envelope::add_point(&scene.project, held.id, to, lane)
             }
+            Holding::Stretch(span) => scene.project.automation.get(held.id).and_then(|envelope| {
+                let repair = if held.scale {
+                    automation::stretch::Repair::Scale((1. + up * 2.).max(0.))
+                } else {
+                    automation::stretch::Repair::Raise(crate::stretch::raised(envelope, held.from.1, lane)?)
+                };
+                crate::stretch::repaired(&scene.project, held.id, span, repair)
+            }),
             Holding::Marquee => {
                 let env = scene.project.automation.get(held.id);
                 let within = |x: f64, a: f64, b: f64| (a.min(b)..=a.max(b)).contains(&x);
@@ -1933,12 +1946,19 @@ impl Tool for Envelope {
                         Holding::Bend(env.point_ids[next - 1])
                     }
                     None if ctrl && !keys.shift => Holding::Line,
+                    None if !double
+                        && (scale || !keys.shift)
+                        && crate::envelope::on_curve(&scene.project, id, seconds, value, lane.h)
+                        && let Some(span) = crate::stretch::over(&scene.timeline.presence, seconds) =>
+                    {
+                        Holding::Stretch(span)
+                    }
                     None if double => return commit(crate::envelope::add_point(&scene.project, id, seconds, value)),
                     None if !keys.shift && crate::envelope::on_curve(&scene.project, id, seconds, value, lane.h) => Holding::New,
                     None => Holding::Marquee,
                 };
                 // One made on the curve is made where the curve is.
-                let on_the_curve = matches!(holds, Holding::New)
+                let on_the_curve = matches!(holds, Holding::New | Holding::Stretch(_))
                     .then(|| crate::envelope::curve_lane(&scene.project, id, seconds))
                     .flatten();
                 self.holding = Some(Pressed {
@@ -1977,6 +1997,12 @@ impl Tool for Envelope {
                         });
                     }
                     let mut draft = crate::envelope::draft(&scene.project, held.id, &edit, lane)?;
+                    if matches!(held.holds, Holding::Stretch(_)) {
+                        draft.readout = match held.scale {
+                            true => format!("{:.0} %", (1. + (lane - held.from.1) * 2.).max(0.) * 100.),
+                            false => crate::stretch::said(&draft.envelope, crate::stretch::raised(&draft.envelope, held.from.1, lane)?),
+                        };
+                    }
                     if held.fine() {
                         let target = &draft.envelope.target;
                         draft.readout = crate::envelope::precise(target, crate::value_at_lane(target, lane));
@@ -1989,7 +2015,11 @@ impl Tool for Envelope {
                 }
             }
             Input::Release { at, .. } => {
-                let Some(held) = self.holding.take() else { return Out::Nothing };
+                let Some(mut held) = self.holding.take() else { return Out::Nothing };
+                // The curve in the time selection clicked, not dragged: a point there.
+                if matches!(held.holds, Holding::Stretch(_)) && !held.scale && (at.y - held.at.y).abs() < 1. {
+                    held.holds = Holding::New;
+                }
                 if matches!(held.holds, Holding::Item(..)) && held.at == *at {
                     return commit(Some(Edit::Timeline(timeline::TimelineAction::SetEditCursor { at: held.from.0 })));
                 }

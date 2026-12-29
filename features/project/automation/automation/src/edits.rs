@@ -455,30 +455,10 @@ pub fn take_span(envelope: &Envelope, span: Span) -> Vec<Point> {
 /// Offset a section in editing units, retaining the original curve on
 /// both sides. Even a selection entirely inside a ramp has two edges.
 pub fn trim_seconds(envelope: &Envelope, tempo: &tempo_map::TempoMap, seconds: Span, by: f64) -> Option<crate::AutomationAction> {
-    seconds.check().ok()?;
-    if envelope.points.is_empty() || !by.is_finite() || by == 0. {
+    if !by.is_finite() || by == 0. {
         return None;
     }
-    let time = |s| match envelope.time {
-        crate::EnvelopeTime::Seconds => s,
-        crate::EnvelopeTime::Beats => tempo.beats_at(time::Seconds(s)).0,
-    };
-    let span = Span {
-        from: time(seconds.from),
-        to: time(seconds.to),
-    };
-    let mut points = take_span(envelope, span);
-    for point in &mut points {
-        if point.value != 0. || !is_gain(&envelope.target) {
-            point.value = from_space(&envelope.target, to_space(&envelope.target, point.value) + by);
-        }
-    }
-    Some(crate::AutomationAction::PasteSpan {
-        id: envelope.id,
-        points,
-        at: span.from,
-        replace: true,
-    })
+    crate::stretch::repair(envelope, tempo, seconds, crate::stretch::Repair::Raise(by))
 }
 
 /// `points` (from 0) carried from `from` onto `to`'s values, by `convert`.

@@ -49,6 +49,7 @@ pub mod generate;
 mod items;
 pub mod manager;
 mod modes;
+pub mod stretch;
 pub mod timebase;
 
 pub use self::address::OTHER;
