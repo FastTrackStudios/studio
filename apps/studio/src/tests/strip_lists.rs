@@ -563,7 +563,9 @@ fn an_effect_added_from_the_strip_opens_and_its_window_closes() {
 fn a_strip_counts_its_effects_and_its_plus_adds_one() {
     use mixer_view_model::{Edit, inserts};
     let kick = effect_chains::Owner::Track(KICK);
-    let mut song = ProjectState::from_parts([Track::new(KICK, "Kick")], []);
+    // As many strips as leave each no more than its least width.
+    let others = (10..34).map(|id| Track::new(TrackId(id), format!("Track {id}")));
+    let mut song = ProjectState::from_parts([Track::new(KICK, "Kick")].into_iter().chain(others), []);
     let effects = [
         "pitch-correction",
         "eq",
