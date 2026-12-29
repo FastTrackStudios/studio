@@ -580,10 +580,12 @@ fn an_effects_window_leaves_a_small_main_window_in_sight() {
 /// a hand has put somewhere opens there again, over a small one too.
 #[test]
 fn an_effects_window_over_a_small_main_window_leaves_its_strip_in_sight() {
+    // What's drawn here is the main window below its own bar.
+    let bar = (crate::tab_strip::STRIP_H + crate::tab_strip::CONTROL_BAR_H) as u32;
     for size in [(1280, 800), (1440, 900), (3440, 1440)] {
         for track in [1, 6] {
             let song = ProjectState::from_parts((1..=24).map(|id| Track::new(TrackId(id), format!("Track {id}"))), []);
-            let (_room, _cody, mut window, _screen) = mixing_over(song, size);
+            let (_room, _cody, mut window, _screen) = mixing_over(song, (size.0, size.1 - bar));
             let add = format!("[data-fx-add=Track(TrackId({track}))]");
             let (left, _, width, _) = window.find(&add).unwrap_or_else(|| panic!("strip {track} in sight at {size:?}"));
             click(&mut window, &add, 200.0);
