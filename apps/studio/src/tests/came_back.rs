@@ -5,6 +5,7 @@
 
 use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc, time::Duration};
 
+use dioxus::prelude::ReadableExt as _;
 use headless_window::Headless;
 use project::Project as _;
 use studio_engine::Engine;
@@ -28,6 +29,10 @@ fn left_unsaved(folder: &Path) {
     engine.save().unwrap();
     add(&engine, 2, "Snare");
     engine.finish();
+}
+
+fn names(state: project::ProjectState) -> Vec<String> {
+    state.tracks.all().iter().map(|track| track.name.clone()).collect()
 }
 
 struct Opened {
@@ -67,22 +72,41 @@ fn opened(folder: &Path) -> Opened {
 }
 
 impl Opened {
-    /// Two seconds of the window's frames.
+    fn frame(&mut self) {
+        self.at_ms += 16.7;
+        super::common::advance(16.7);
+        let screen = self.screen.clone();
+        self.window.in_runtime(|| screen.tick());
+        self.room.pump();
+        self.window.settle(self.at_ms);
+    }
+
+    /// Two seconds of the window's frames, for what it looks at now and then.
     fn goes_on(&mut self) {
         for _ in 0..120 {
-            self.at_ms += 16.7;
-            super::common::advance(16.7);
-            let screen = self.screen.clone();
-            self.window.in_runtime(|| screen.tick());
-            self.room.pump();
-            self.window.settle(self.at_ms);
+            self.frame();
         }
         let _ = self.window.pixels();
     }
 
+    /// Frames until `there`: what was asked for is worked out on a thread.
+    fn until(&mut self, what: &str, there: impl Fn(&mut Opened) -> bool) {
+        let begun = std::time::Instant::now();
+        while !there(self) {
+            let refused = self.screen.refused.peek().clone();
+            assert!(begun.elapsed() < Duration::from_secs(20), "{what}: refused {refused:?}");
+            self.frame();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        self.goes_on();
+    }
+
     fn press(&mut self, name: &str) {
         click(&mut self.window, &format!("[data-testid={name}]"), self.at_ms);
-        self.goes_on();
+    }
+
+    fn names(&mut self) -> Vec<String> {
+        names(self.cody.borrow().state())
     }
 
     fn shows(&self, name: &str) -> bool {
@@ -92,7 +116,6 @@ impl Opened {
     /// The tracks as the window has them, which the engine must too.
     fn tracks(&mut self) -> Vec<String> {
         self.room.pump();
-        let names = |state: project::ProjectState| state.tracks.all().iter().map(|track| track.name.clone()).collect::<Vec<_>>();
         let here = names(self.cody.borrow().state());
         assert_eq!(here, names(self.engine.project.state()), "window and engine");
         here
@@ -116,10 +139,12 @@ fn unsaved_changes_are_said_and_the_saved_file_is_one_press_and_one_undo() {
     opened.picture("unsaved.png");
 
     opened.press("came-back-go");
+    opened.until("the saved file", |opened| opened.shows("went-back"));
     assert_eq!(opened.tracks(), ["Kick"]);
     assert!(opened.shows("went-back") && !opened.shows("came-back"));
     opened.picture("went-back.png");
     opened.press("went-back-undo");
+    opened.until("undone", |opened| opened.names().len() == 2);
     assert_eq!(opened.tracks(), ["Kick", "Snare"]);
     assert!(!opened.shows("went-back"));
 }
@@ -138,13 +163,14 @@ fn a_file_changed_outside_under_unsaved_changes_is_asked_about() {
     assert!(opened.shows("came-back-ask"), "asked in front of the song");
     opened.picture("asked.png");
     opened.press("choose-mine");
+    opened.until("mine", |opened| opened.names() == ["Kick", "Snare"]);
     assert_eq!(opened.tracks(), ["Kick", "Snare"]);
     assert!(!opened.shows("came-back-ask") && !opened.shows("came-back"));
     // Undone, it's both again.
     let undo = actions::Action::History(project::HistoryAction::Undo);
     let screen = opened.screen.clone();
     opened.window.in_runtime(|| screen.run_action(undo));
-    opened.goes_on();
+    opened.until("undone", |opened| opened.names() == ["Bass", "Snare"]);
     assert_eq!(opened.tracks(), ["Bass", "Snare"]);
 }
 
@@ -155,6 +181,7 @@ fn a_saved_song_says_nothing_and_a_kept_one_no_more() {
     left_unsaved(&folder);
     let mut opened = opened(&folder);
     opened.press("came-back-keep");
+    opened.goes_on();
     assert!(!opened.shows("came-back"));
     assert_eq!(opened.tracks(), ["Kick", "Snare"]);
     opened.engine.save().unwrap();
