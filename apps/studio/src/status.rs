@@ -659,4 +659,16 @@ mod tests {
         let board = board.finish(audio);
         assert!(newest(board.cancel(id).unwrap().jobs()).starts_with("Stopping"));
     }
+
+    #[test]
+    fn what_the_bar_shows_is_stopped_there_unless_nobody_asked_for_it() {
+        let label = |board: &jobs::JobBoard| stoppable(board.jobs()).map(|job| job.label.clone());
+        let (board, _) = jobs::JobBoard::default().start("Peaks for Kick", 20, true);
+        assert_eq!(label(&board), None, "a waveform would stay unread");
+        let (board, comp) = board.start("Best comp, Bass", 100, true);
+        assert_eq!(label(&board).as_deref(), Some("Best comp, Bass"));
+        assert_eq!(label(&board.cancel(comp).unwrap()), None, "it's stopping already");
+        let (board, _) = board.start("Scanning plug-ins", 0, false);
+        assert_eq!(label(&board), None, "not one behind it: that isn't what it says");
+    }
 }
