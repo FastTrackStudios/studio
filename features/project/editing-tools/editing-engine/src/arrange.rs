@@ -304,7 +304,7 @@ impl EditingEngine {
         let outcome = edited.outcome();
         // Never publish a partial plan, even if the last clip was analysed
         // by the long-take fallback rather than a preparation worker.
-        work.step().map_err(|_| nothing("Analysis cancelled"))?;
+        work.step().map_err(|_| ArrangeError::Stopped)?;
         let span = tracing::Span::current();
         span.record("changed", outcome.report.changed);
         span.record("spots", outcome.report.spots.len());

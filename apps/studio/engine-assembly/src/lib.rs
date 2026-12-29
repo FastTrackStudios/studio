@@ -53,6 +53,7 @@ mod quiet;
 pub mod rig;
 mod song_analysis;
 mod song_transport;
+mod stop;
 mod taps;
 
 pub use elsewhere::Away;
@@ -133,6 +134,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use session_history::{Opened, SessionError, SessionHistory};
 pub use session_history::{Pending, folder_for, song_file};
+pub use stop::Stop;
 use set_performance::Performer;
 use setlist::{SetPerformer as _, SetPerformerRef, SetlistStore as _, SetlistStoreRef};
 use setlist_files::{FolderStore, Folders};

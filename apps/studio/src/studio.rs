@@ -32,6 +32,7 @@ use timeline::Timeline;
 use transport::{Transport, TransportRef};
 
 use crate::screen::long::Long;
+use studio_engine::Stop;
 
 /// How far our playhead is from where the others work it out to be before
 /// it's sent again, in seconds.
@@ -223,6 +224,12 @@ impl Apart {
         Apart { long, ..self.clone() }
     }
 
+    /// What tells the engine it's no longer wanted.
+    fn stop(&self) -> Stop {
+        let (long, open, song) = (self.long.clone(), self.open.clone(), self.song);
+        Stop::when(move || long.as_ref().is_some_and(|long| long.stopped()) || open.load(Ordering::Acquire) != song)
+    }
+
     pub(crate) fn stopped(&self) -> bool {
         self.long.as_ref().is_some_and(|long| long.stopped())
     }
@@ -273,6 +280,10 @@ impl Apart {
                 let project = self.project.state();
                 Ok((Some(serde_json::to_value(project).expect("our own values serialize")), None))
             }
+            Action::CompAnalysis(analysis) => Ok((
+                Some(self.engine.analyse_comps(self.project.state(), &analysis, &self.stop())?),
+                None,
+            )),
             Action::EditRead(_) | Action::ArrangeRead(_) => Ok((Some(self.engine.read_edit(self.project.state(), &action)?), None)),
             action => match action.project() {
                 Some(step) => {
@@ -296,12 +307,13 @@ impl Apart {
         let Some((last, before)) = edits.split_last() else {
             return Ok((None, None));
         };
+        let stop = self.stop();
         let one = |song: ProjectState, edit: &Action| match edit.project() {
             Some(step) => Ok(studio_engine::WorkedOut {
                 actions: vec![step],
                 answer: Value::Null,
             }),
-            None => self.prepared(&song, edit).map_or_else(|| self.engine.work_out(song, edit), Ok),
+            None => self.prepared(&song, edit).map_or_else(|| self.engine.work_out(song, edit, &stop), Ok),
         };
         let worked = studio_engine::worked_out(
             last,
@@ -482,7 +494,10 @@ pub trait Recording {
     fn serve(&self, request: Request) -> Result<Option<Value>, Refusal>;
     /// What a computed edit comes to for `project`, for the window to make
     /// on its own copy (its undo's then).
-    fn work_out(&self, project: ProjectState, edit: &Action) -> Result<studio_engine::WorkedOut, Refusal>;
+    /// Until `stop`.
+    fn work_out(&self, project: ProjectState, edit: &Action, stop: &Stop) -> Result<studio_engine::WorkedOut, Refusal>;
+    /// What `project`'s takes are found to be, listened to until `stop`.
+    fn analyse_comps(&self, project: ProjectState, analysis: &actions::CompAnalysisRequest, stop: &Stop) -> Result<Value, Refusal>;
     /// Keep a restore on the same copy as ordinary edits.
     fn restore_window(
         &self,
@@ -568,7 +583,11 @@ impl Recording for studio_engine::Engine {
         self.run(request)
     }
 
-    fn work_out(&self, project: ProjectState, edit: &Action) -> Result<studio_engine::WorkedOut, Refusal> {
+    fn analyse_comps(&self, project: ProjectState, analysis: &actions::CompAnalysisRequest, stop: &Stop) -> Result<Value, Refusal> {
+        studio_engine::Engine::analyse_comps(self, project, analysis, stop)
+    }
+
+    fn work_out(&self, project: ProjectState, edit: &Action, stop: &Stop) -> Result<studio_engine::WorkedOut, Refusal> {
         // Find notes on the same copy as the subsequent note gestures.
         // Apart checks the source items and open song again before commit.
         if let Action::Tuner(request @ vocal_tuning::TuningRequest::AnalyseTakes { items, again: false }) = edit {
@@ -604,7 +623,7 @@ impl Recording for studio_engine::Engine {
                 answer: serde_json::json!({"analysed":analysed,"silent":silent,"unreadable":unreadable}),
             });
         }
-        studio_engine::Engine::work_out(self, project, edit)
+        studio_engine::Engine::work_out(self, project, edit, stop)
     }
 
     fn restore_window(
@@ -1328,7 +1347,7 @@ impl Studio {
             // step of this copy, so this person's undo takes it back.
             Action::Presets(ref preset) if preset.loads() && self.recorder.is_some() => {
                 let engine = self.recorder.as_ref().expect("looked at just now");
-                let loaded = engine.work_out(self.project.state(), &action)?;
+                let loaded = engine.work_out(self.project.state(), &action, &Stop::default())?;
                 if !loaded.actions.is_empty() {
                     let actions = mixer_view_model::loaded(&self.project.state(), loaded.actions);
                     self.project.execute_all(actions)?;

@@ -74,7 +74,7 @@ pub(crate) struct UnderWay {
 pub(super) fn takes_long(action: &Action) -> bool {
     use editing::EditRequest as E;
     match action {
-        Action::CompAnalysis(_) | Action::Tuner(vocal_tuning::TuningRequest::AnalyseTakes { .. }) => true,
+        Action::CompAnalysis(_) | Action::Tuner(vocal_tuning::TuningRequest::AnalyseTakes { .. }) | Action::MediaFinding(_) => true,
         Action::Edit(request) => matches!(
             request,
             E::SetUpKit { .. }
@@ -210,6 +210,12 @@ impl Screen {
                 "{kept} of {asked} places keep the take they had: it was changed while the best comp was worked out"
             )));
         }
+    }
+
+    /// The one asked for last is no longer wanted: false with none.
+    pub(super) fn stop_the_newest(&self) -> bool {
+        let newest = self.long.peek().last().cloned();
+        newest.is_some_and(|newest| self.stop(&newest.long))
     }
 
     /// The loudness being measured is no longer wanted.

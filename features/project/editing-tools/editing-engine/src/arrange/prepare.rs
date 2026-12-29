@@ -186,7 +186,7 @@ impl EditingEngine {
         if running() {
             Ok(())
         } else {
-            Err(super::nothing("Analysis cancelled"))
+            Err(ArrangeError::Stopped)
         }
     }
 }

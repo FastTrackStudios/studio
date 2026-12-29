@@ -1099,12 +1099,7 @@ impl Editor for EditingEngine {
     fn edit(&self, song: Song, request: EditRequest) -> Result<EditOutcome, RequestError> {
         request.check(&song.editing)?;
         let every = matches!(request, EditRequest::Detect { all_takes: true, .. });
-        let label = if every {
-            "Finding hits on all takes".to_owned()
-        } else {
-            format!("Editing: {}", serde_name(&request))
-        };
-        let mut work = Work::start(self.jobs.as_ref(), label, if every { 0 } else { 2 });
+        let mut work = Work::start(self.jobs.as_ref(), label(&song, &request), if every { 0 } else { 2 });
         if !every {
             work.step()?;
         } else {
@@ -1251,11 +1246,17 @@ impl Editor for EditingEngine {
 }
 
 /// A request's name as it is sent (`quantize_events`).
-fn serde_name(request: &EditRequest) -> String {
-    serde_json::to_value(request)
-        .ok()
-        .and_then(|v| v.get("action").and_then(|a| a.as_str()).map(str::to_string))
-        .unwrap_or_default()
+/// What `request` is shown as while it's worked out: what it does, and of
+/// which tracks (`Hits, Drums`).
+fn label(song: &Song, request: &EditRequest) -> String {
+    let folder = match request {
+        EditRequest::SetUpKit { folder, .. } => folder.and_then(|folder| song.tracks.get(folder)).map(|track| &track.name),
+        _ => song.group(request.group()).ok().map(|group| &group.name),
+    };
+    match folder.filter(|name| !name.is_empty()) {
+        Some(name) => format!("{}, {name}", request.called()),
+        None => request.called().to_owned(),
+    }
 }
 
 #[cfg(test)]

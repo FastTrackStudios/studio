@@ -167,21 +167,34 @@ fn measurement(jobs: &[Job]) -> Option<&Job> {
         .find(|job| matches!(job.label.as_str(), "Analysing audio" | "Measuring loudness"))
 }
 
-/// The newest work and how many more there are; empty with none.
-fn newest(jobs: &[Job]) -> String {
+/// The work the bar shows, the newest, and how many more there are.
+fn shown(jobs: &[Job]) -> Option<(&Job, usize)> {
     if let Some(job) = measurement(jobs) {
-        return job_text(job);
+        return Some((job, 0));
     }
     // Each uncached file also has its own cancel button inside the list.
     let batch = jobs.iter().any(|j| j.label == "Loading waveforms");
-    let mut visible = jobs.iter().rev().filter(|j| !batch || !j.label.starts_with("Peaks for "));
-    let Some(job) = visible.next() else { return String::new() };
-    let mut title = job_text(job);
-    let more = visible.count();
-    if more > 0 {
-        title.push_str(&format!("   +{more}"));
+    let mut visible = jobs.iter().rev().filter(|j| !batch || !j.label.starts_with(PEAKS));
+    let job = visible.next()?;
+    Some((job, visible.count()))
+}
+
+/// What a recording's waveform is called while it's read.
+const PEAKS: &str = "Peaks for ";
+
+/// The newest work and how many more there are; empty with none.
+fn newest(jobs: &[Job]) -> String {
+    match shown(jobs) {
+        None => String::new(),
+        Some((job, 0)) => job_text(job),
+        Some((job, more)) => format!("{}   +{more}", job_text(job)),
     }
-    title
+}
+
+/// The work the bar shows, when it's one a person asked for and can stop.
+fn stoppable(jobs: &[Job]) -> Option<&Job> {
+    let (job, _) = shown(jobs)?;
+    (job.cancellable && !job.cancelled && !job.label.starts_with(PEAKS)).then_some(job)
 }
 
 #[derive(Default, Clone, PartialEq, serde::Serialize)]
@@ -349,7 +362,27 @@ fn Activity(quiet: bool) -> Element {
     if quiet && text.is_empty() {
         return rsx! { Ready {} };
     }
-    rsx! {span{style:"flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;","{text}"}}
+    let stop = stoppable(&jobs).map(|job| (job.id, format!("Stop {}", job.label)));
+    rsx! {
+        div { style:"flex:1;min-width:0;display:flex;align-items:center;",
+            span { style:"min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;", "{text}" }
+            if let Some((id, stops)) = stop {
+                div {
+                    key: "{id.0}",
+                    "data-testid": "stop-job",
+                    role: "button",
+                    title: "{stops}",
+                    aria_label: "{stops}",
+                    style: "flex:none;width:32px;height:22px;line-height:22px;text-align:center;font-size:15px;cursor:pointer;",
+                    onclick: move |event| {
+                        event.stop_propagation();
+                        screen.run_action(actions::Action::Jobs(jobs::JobsAction::CancelJob { id }));
+                    },
+                    "×"
+                }
+            }
+        }
+    }
 }
 
 /// "Ready", whole or not at all: with no room beside the notices it wraps to
@@ -360,23 +393,6 @@ fn Ready() -> Element {
         span { "data-testid":"status-ready-room", style:"flex:1;min-width:0;height:18px;line-height:18px;display:flex;flex-wrap:wrap;overflow:hidden;",
             span { style:"width:0;height:18px;" }
             span { "data-testid":"status-ready", style:"flex:none;", "Ready" }
-        }
-    }
-}
-
-#[component]
-fn CancelMeasurement() -> Element {
-    let screen: Screen = use_context();
-    let job = measurement(&screen.status.jobs.read())
-        .filter(|job| job.cancellable && !job.cancelled)
-        .map(|job| job.id);
-    rsx! {
-        if let Some(id) = job {
-            button { "data-testid": "cancel-measurement",
-                style:"flex:none;padding:0 12px;font-size:12px;color:inherit;background:transparent;cursor:pointer;",
-                onclick: move |_| screen.run_action(actions::Action::Jobs(jobs::JobsAction::CancelJob { id })),
-                "Cancel"
-            }
         }
     }
 }
@@ -503,7 +519,6 @@ pub(crate) fn Bar() -> Element {
                     if !stage {
                         crate::steps::LastStep {}
                         crate::came_back::InBar {}
-                        CancelMeasurement {}
                         Readings {}
                         crate::machines::EngineChip {}
                     }

@@ -2512,6 +2512,11 @@ impl Screen {
         if escape && (self.close_top_list() || self.close_top_effect()) {
             return true;
         }
+        // Then, with the arrangement in front, what's still worked out.
+        let in_front = covers.is_none() && matches!(context, key_bindings::Context::Global | key_bindings::Context::Main);
+        if escape && in_front && self.stop_the_newest() {
+            return true;
+        }
         // A held binding (`z`, the zoom tool): run as its key goes down, its
         // release kept for when it comes up; the key goes on to any
         // sequence it starts all the same.
@@ -3863,6 +3868,7 @@ impl Screen {
                 }
             }
             (Ok(_), _) => {}
+            (Err(why), _) if why.is_a_stop() => {}
             (Err(why), _) => {
                 let mut refused = self.refused;
                 refused.set(Some(why.to_string()));
