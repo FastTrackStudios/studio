@@ -227,6 +227,13 @@ pub(crate) struct SongTempo(pub Signal<Option<f64>>);
 #[derive(Clone, Copy)]
 pub(crate) struct SignalKeys(pub Signal<key_bindings::KeyBindings>);
 
+/// The playing patch's blocks whose file isn't on this machine, looked for
+/// again as the rig is edited.
+fn use_missing(rig: &Rig) -> Memo<Vec<crate::rig::Missing>> {
+    let (profile, files) = (rig.profile, rig.live.files.clone());
+    use_memo(move || crate::rig::missing(&profile.read(), |path| files.has(path)))
+}
+
 /// A command's keys as this computer writes them, for a tooltip ("" when
 /// none, or no screen).
 pub(crate) fn key_hint(command: keys::Command) -> String {

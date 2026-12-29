@@ -19,7 +19,8 @@
 # keeps the store paths it had at install time.
 #
 # Builds and installs; it never stops a running Signal. An older <rev> stays
-# where it is, so a running one keeps its files. Env: PROFILE.
+# where it is, so a running one keeps its files. Env: PROFILE;
+# SIGNAL_WITHOUT_CAPTURES=1 on a host with no access to the captures.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -49,6 +50,7 @@ trap 'rm -rf "$tmp"' EXIT
 cp "target/$PROFILE/signal" "$tmp/signal"
 cp -R target/bundle/signal-frame "$tmp/signal-frame"
 cp -R apps/signal/factory "$tmp/factory"
+scripts/signal-factory-check.sh "$tmp/factory"
 cp apps/signal/bundle/ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png "$tmp/icon.png"
 vk="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd: || true)"
 cat > "$tmp/launch" <<EOF

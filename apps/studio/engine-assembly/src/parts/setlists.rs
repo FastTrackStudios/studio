@@ -1100,7 +1100,7 @@ impl set_performance::Engine for SetStage {
         // takes where they belong).
         self.recorder.cut(*self.land_on.lock().unwrap_or_else(PoisonError::into_inner));
         let outgoing = self.session.folder();
-        self.song_transport.opens(true);
+        self.song_transport.opens_in_a_set();
         self.writing.end_rides(&self.project, &self.mix, at);
         // Its players made ready swapped in by the follow its opening makes.
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
@@ -1108,7 +1108,7 @@ impl set_performance::Engine for SetStage {
             .session(folder, loading::Opening::SetlistSong, || self.session.open_in_a_set(folder))
             .map_err(|why| {
                 // The song open stays, its recordings where they were.
-                self.song_transport.opens(false);
+                self.song_transport.stays();
                 self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = None;
                 if let Some(open) = &outgoing {
                     self.media_moves(open);

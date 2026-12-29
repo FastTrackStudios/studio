@@ -3,7 +3,9 @@
 //! Signal's home (`captures/King of Tone/Boost.nam`), or under the user's
 //! home as `~/…` (the NAM library, `~/.config/signal/nam`), so the same
 //! profile plays on every machine it is synced to. A path written by an
-//! older build, absolute in another machine's home, is re-rooted here.
+//! older build, absolute in another machine's home, is re-rooted here, and
+//! one in a folder the built-in rigs no longer name ([`MOVED`]) is found
+//! where the factory library has it.
 
 use std::path::{Path, PathBuf};
 
@@ -15,6 +17,11 @@ pub(crate) const HOME_UNDER_USER: &str = "Library/Application Support/Signal/Stu
 
 /// The NAM library under a user's home.
 const NAM_LIBRARY: &str = ".config/signal/nam";
+
+/// Folders the built-in rigs named and the factory library never had, each
+/// with the one it has the same files in: a rig or a song saved with the
+/// old name plays on a machine that has only the install.
+const MOVED: [(&str, &str); 1] = [("captures/Fender Deluxe Reverb 1965", "captures/Deluxe + AC30")];
 
 /// Signal's home and the user's home on this machine: what a saved path is
 /// relative to.
@@ -46,19 +53,26 @@ impl Places {
             return shown(&self.user.join(rest));
         }
         if !Path::new(saved).has_root() {
-            return if saved.is_empty() {
-                String::new()
-            } else {
-                shown(&self.home.join(saved))
-            };
+            return if saved.is_empty() { String::new() } else { self.at_home(saved) };
         }
         if let Some(rest) = after(saved, HOME_UNDER_USER) {
-            return shown(&self.home.join(rest));
+            return self.at_home(rest);
         }
         if let Some(rest) = after(saved, NAM_LIBRARY) {
             return shown(&self.user.join(NAM_LIBRARY).join(rest));
         }
         saved.to_owned()
+    }
+
+    /// The file `rest` under Signal's home: where it says, unless it isn't
+    /// there and the folder it moved to has it.
+    fn at_home(&self, rest: &str) -> String {
+        let here = self.home.join(rest);
+        let moved = MOVED.iter().find_map(|(was, now)| {
+            let file = Path::new(rest).strip_prefix(was).ok()?;
+            Some(self.home.join(now).join(file)).filter(|moved| !here.exists() && moved.is_file())
+        });
+        shown(&moved.unwrap_or(here))
     }
 
     /// The path `here` as a profile keeps it: relative to Signal's home
@@ -156,6 +170,33 @@ mod tests {
         );
         let library = "/Users/someone/.config/signal/nam/tone3000/Klon.nam";
         assert_eq!(here().resolve(library), "/home/me/.config/signal/nam/tone3000/Klon.nam");
+    }
+
+    #[test]
+    fn a_file_in_a_folder_the_rigs_no_longer_name_is_found_where_it_ships() {
+        let home = std::env::temp_dir().join(format!("signal-places-{}", std::process::id()));
+        let places = Places {
+            home: home.clone(),
+            user: PathBuf::from("/home/me"),
+        };
+        let (was, now) = ("captures/Fender Deluxe Reverb 1965", "captures/Deluxe + AC30");
+        let put = |folder: &str, file: &str| {
+            std::fs::create_dir_all(home.join(folder)).unwrap();
+            std::fs::write(home.join(folder).join(file), "a capture").unwrap();
+        };
+        let at = |folder: &str, file: &str| shown(&home.join(folder).join(file));
+        put(now, "clean.nam");
+        put(now, "both.nam");
+        put(was, "both.nam");
+        let resolve = |file: &str| places.resolve(&format!("{was}/{file}"));
+        assert_eq!(resolve("clean.nam"), at(now, "clean.nam"));
+        // Where it was, when it's there; and neither: as written, to say.
+        assert_eq!(resolve("both.nam"), at(was, "both.nam"));
+        assert_eq!(resolve("gone.nam"), at(was, "gone.nam"));
+        // A song saved on another machine.
+        let mac = format!("/Users/someone/{HOME_UNDER_USER}/{was}/clean.nam");
+        assert_eq!(places.resolve(&mac), at(now, "clean.nam"));
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

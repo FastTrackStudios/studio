@@ -304,6 +304,7 @@ song-fixture = { path = "features/project/document/song-fixture" }
 song-room = { path = "features/session/sync/song-room" }
 song-structure = { path = "features/project/structure/song-structure" }
 song-template = { path = "features/project/track-templates/song-template" }
+song-view = { path = "features/ui/workspace/song-view" }
 sound-layers = { path = "features/instruments/sampler/sound-layers" }
 sound-layers-engine = { path = "features/instruments/sampler/sound-layers-engine" }
 sound-layers-view = { path = "features/instruments/sampler/sound-layers-view" }

@@ -92,7 +92,7 @@ pub fn finish() {
     let last = engine.clone();
     let ended = within(limit, move || {
         crate::screen::pending::drain();
-        super::viewport::finish(&last);
+        crate::kept_view::finish();
         last.finish();
     });
     let saved = ended && engine.safe_to_close() && crate::screen::pending::shown().is_none();
