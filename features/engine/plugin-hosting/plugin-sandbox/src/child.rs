@@ -25,6 +25,7 @@ use serde::Serialize;
 use crate::{
     region::Region,
     serve::{Served, serve},
+    urgency::{Supervisor, Urgency},
     wire::{self, Answer, Asked, Call, CallError, Called, Line, Reply, Request},
 };
 
@@ -44,11 +45,11 @@ struct Serving {
 }
 
 impl Serving {
-    fn start(processor: Box<dyn processor::Processor>, region: Region) -> io::Result<Serving> {
+    fn start(processor: Box<dyn processor::Processor>, region: Region, supervisor: Arc<Supervisor>) -> io::Result<Serving> {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = Arc::clone(&stop);
         let thread = std::thread::Builder::new().name("sandboxed blocks".into()).spawn(move || {
-            let mut served = Served::new(processor, &region);
+            let mut served = Served::new(processor, &region).hurried(Urgency::of_this_thread(&supervisor));
             serve(&region, &mut served, &stopping);
         })?;
         Ok(Serving { stop, thread })
@@ -70,8 +71,9 @@ struct Loaded {
 
 /// What the child hosts: its plug-in, opened by the first instance's load,
 /// and its instances, by the engine's ids for them.
-#[derive(Default)]
 struct Hosted {
+    /// Looks after the threads serving its instances' blocks.
+    supervisor: Arc<Supervisor>,
     opened: Option<(PluginId, Opened)>,
     instances: BTreeMap<InstanceId, Loaded>,
 }
@@ -97,7 +99,11 @@ pub fn run(open: &Open<'_>, from: Box<dyn BufRead + Send>, to: Box<dyn Write + S
         replies: Mutex::new(replies),
         next: AtomicU64::new(1),
     });
-    let mut hosted = Hosted::default();
+    let mut hosted = Hosted {
+        supervisor: Supervisor::start()?,
+        opened: None,
+        instances: BTreeMap::new(),
+    };
     for Asked { instance, request } in requests {
         let answer = hosted.answer(open, &parent, instance, request);
         wire::send(&mut **lock(&to), &answer)?;
@@ -117,7 +123,7 @@ impl Hosted {
                     return Err(PluginError::NoSuchInstance { id });
                 };
                 let loaded = self.instances.get_mut(&id).ok_or(PluginError::NoSuchInstance { id })?;
-                answer(opened, loaded, request)
+                answer(opened, loaded, &self.supervisor, request)
             }
         }
     }
@@ -249,7 +255,7 @@ fn json(value: impl Serialize) -> Answer {
 }
 
 /// One request of an instance, answered by its host.
-fn answer(opened: &Opened, loaded: &mut Loaded, request: Request) -> Answer {
+fn answer(opened: &Opened, loaded: &mut Loaded, supervisor: &Arc<Supervisor>, request: Request) -> Answer {
     let (host, instance) = (&opened.host, loaded.instance);
     match request {
         Request::Load { .. } | Request::Release => unreachable!("Hosted::answer answers loads and releases itself"),
@@ -267,7 +273,7 @@ fn answer(opened: &Opened, loaded: &mut Loaded, request: Request) -> Answer {
         Request::SetOffline { offline } => json(host.set_offline(instance, offline)?),
         Request::OpenEditor => json(host.open_editor(instance)?),
         Request::CloseEditor => json(host.close_editor(instance)?),
-        Request::Sound { region, rate } => sound(opened, loaded, &region, rate),
+        Request::Sound { region, rate } => sound(opened, loaded, supervisor, &region, rate),
         Request::Silence => {
             if let Some(serving) = loaded.serving.take() {
                 serving.stop();
@@ -286,7 +292,7 @@ fn answer(opened: &Opened, loaded: &mut Loaded, request: Request) -> Answer {
 }
 
 /// Serve the instance's blocks from `region`: its latency.
-fn sound(opened: &Opened, loaded: &mut Loaded, region: &Path, rate: f32) -> Answer {
+fn sound(opened: &Opened, loaded: &mut Loaded, supervisor: &Arc<Supervisor>, region: &Path, rate: f32) -> Answer {
     if let Some(serving) = loaded.serving.take() {
         serving.stop();
     }
@@ -296,10 +302,12 @@ fn sound(opened: &Opened, loaded: &mut Loaded, region: &Path, rate: f32) -> Answ
         id: "its block region".into(),
         why: why.to_string(),
     })?;
-    loaded.serving = Some(Serving::start(processor, region).map_err(|why| PluginError::LoadFailed {
-        id: "its block thread".into(),
-        why: why.to_string(),
-    })?);
+    loaded.serving = Some(
+        Serving::start(processor, region, Arc::clone(supervisor)).map_err(|why| PluginError::LoadFailed {
+            id: "its block thread".into(),
+            why: why.to_string(),
+        })?,
+    );
     json(latency)
 }
 

@@ -2,10 +2,15 @@
 //! [`Region`], runs its plug-in's processor over it, writes the sound back
 //! and says it's done.
 //!
-//! The child can wait as it likes (it's not the engine's audio thread): it
-//! spins a little after each block, when the next is likeliest, then
+//! It spins a little after each block, when the next is likeliest, then
 //! yields, then sleeps on the region's `posted` once it has been idle a
 //! while, woken by the next block's post (`Region::sleep_until_posted`).
+//!
+//! **On macOS it sleeps straight after its spin, and runs live blocks in
+//! real time** ([`Urgency`]). A mix has a thread like this for every plug-in
+//! in it, and the engine's real-time threads wait for each in turn. Yielding
+//! for 2 ms a block, at an ordinary priority, the 78 plug-ins of an album
+//! song took every core of an M1 Max from each other.
 
 use std::{
     sync::atomic::{AtomicBool, Ordering},
@@ -21,10 +26,17 @@ use transport::Timeline;
 use crate::{
     region::{Lane, NOTES, Region},
     sandboxed::{Wiring, main_pairs},
+    urgency::Urgency,
 };
 
+/// How often it looks for the next block in a row before it yields.
+const LOOKS: u32 = if cfg!(target_os = "macos") { 200 } else { 2_000 };
 /// Idle this long and the child sleeps until a block is posted.
-const SLEEP_AFTER: Duration = Duration::from_millis(2);
+const SLEEP_AFTER: Duration = if cfg!(target_os = "macos") {
+    Duration::ZERO
+} else {
+    Duration::from_millis(2)
+};
 /// The longest it sleeps before it looks whether it should stop.
 const LOOK_AT_STOP: Duration = Duration::from_millis(10);
 
@@ -41,6 +53,8 @@ pub struct Served {
     /// What the graph compensates the plug-in for, as last told it.
     granted: Option<u32>,
     scratch: Vec<f32>,
+    /// How urgent its thread is; `None` leaves the thread as it is.
+    urgency: Option<Urgency>,
 }
 
 impl Served {
@@ -62,7 +76,16 @@ impl Served {
             number: region.done(),
             granted: None,
             scratch: vec![0.0; shape.max_frames as usize],
+            urgency: None,
         }
+    }
+
+    /// Serving live blocks as urgently as the engine waits for them (it's
+    /// the calling thread's, which serves from here on).
+    #[must_use]
+    pub fn hurried(mut self, urgency: Urgency) -> Served {
+        self.urgency = Some(urgency);
+        self
     }
 
     /// Run the block the engine posted, if there's a new one: whether there
@@ -72,12 +95,15 @@ impl Served {
         if posted == self.number {
             return false;
         }
+        let header = region.header();
+        if let Some(urgency) = &mut self.urgency {
+            urgency.begin(&header);
+        }
         let granted = region.granted();
         if let Some(frames) = granted.filter(|_| granted != self.granted) {
             self.processor.compensate(frames);
             self.granted = granted;
         }
-        let header = region.header();
         let frames = header.frames as usize;
         self.rig.clear_inputs(header.frames);
         // The main's pairs from the lane's channels in order, the key apart.
@@ -131,6 +157,9 @@ impl Served {
         }
         self.number = posted;
         region.finish(posted);
+        if let Some(urgency) = &self.urgency {
+            urgency.end();
+        }
         true
     }
 }
@@ -146,12 +175,80 @@ pub fn serve(region: &Region, served: &mut Served, stop: &AtomicBool) {
             continue;
         }
         looks = looks.saturating_add(1);
-        if looks < 2_000 {
+        if looks < LOOKS {
             std::hint::spin_loop();
         } else if idle_since.elapsed() < SLEEP_AFTER {
             std::thread::yield_now();
         } else {
             region.sleep_until_posted(served.number, LOOK_AT_STOP);
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use crate::region::{Header, Shape};
+
+    /// The thread's own CPU time so far.
+    fn thread_cpu() -> Duration {
+        let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: writes the one timespec it's given.
+        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut now) };
+        Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
+    }
+
+    /// Between two blocks a plug-in's thread leaves the core to the others:
+    /// a mix of 78 had each hold one for 2 ms of every 5.3.
+    #[test]
+    fn a_child_between_blocks_holds_no_core() {
+        const BLOCKS: u32 = 40;
+        let folder = std::env::temp_dir().join(format!("plugin-sandbox-idle-{}", std::process::id()));
+        let shape = Shape {
+            channels: 2,
+            max_frames: 256,
+        };
+        let made = Region::create(&folder, shape).unwrap();
+        let opened = Region::open(made.path()).unwrap();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let stopping = std::sync::Arc::clone(&stop);
+        let child = std::thread::spawn(move || {
+            let mut served = Served::new(Box::new(Through), &opened);
+            let before = thread_cpu();
+            serve(&opened, &mut served, &stopping);
+            thread_cpu() - before
+        });
+        for number in 1..=BLOCKS {
+            made.write_header(&Header {
+                frames: 256,
+                rate: 48_000,
+                start: u64::from(number) * 256,
+                live: true,
+            });
+            made.post(number);
+            while made.done() != number {
+                made.sleep_while_done_is(number - 1, Duration::from_millis(10));
+            }
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        stop.store(true, Ordering::Release);
+        let used = child.join().unwrap();
+        assert!(
+            used < Duration::from_millis(20),
+            "{BLOCKS} blocks 3 ms apart used {used:?} of a core"
+        );
+    }
+
+    /// A processor that does nothing.
+    struct Through;
+
+    impl Processor for Through {
+        fn name(&self) -> &'static str {
+            "through"
+        }
+        fn ports(&self) -> &[processor::Port] {
+            &[]
+        }
+        fn process(&mut self, _: &Block, _: &processor::Inputs<'_>, _: &mut processor::Outputs<'_>) {}
     }
 }

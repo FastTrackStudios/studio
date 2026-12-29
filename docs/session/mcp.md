@@ -262,6 +262,19 @@ Click the bottom bar or press **F8** to see the list. **Escape** closes
 it. A new write fault opens the list once. Closing it leaves the warning
 available until writing succeeds. Live mode hides routine activity.
 
+## What a song came back with
+
+A song closed with changes that weren't saved comes back with them.
+`project_file.get_song_file` says so in `came_back`: `unsaved` is when the last
+of them was made, `outside` when something else last wrote the file, and with
+both the person is asked which one they want (`before` is the step with the
+song as it was here, `file_kept_as` the version the file was kept as).
+`project_history.restore_history` goes back, and undo takes it back again:
+`{"to": "saved_file"}` to the file as it is on disk, `{"to": {"step":
+{"revision": 12}}}` to a step, `{"to": {"version": {"name": "…"}}}` to a
+version the file keeps, the version open staying the one open. Saving keeps
+everything as it is.
+
 ## Made, not yet on the disk
 
 An edit is answered once it's in the song's history file, which takes a few

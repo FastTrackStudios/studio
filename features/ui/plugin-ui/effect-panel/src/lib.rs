@@ -14,6 +14,7 @@
 
 pub mod ahead;
 mod bands;
+mod bend;
 pub mod files;
 pub mod hand;
 pub mod repeats;
