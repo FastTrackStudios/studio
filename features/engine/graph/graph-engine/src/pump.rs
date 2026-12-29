@@ -52,8 +52,10 @@ impl GraphProcessor {
         }
     }
 
-    /// Length of the declared tail if every running audio output, including
-    /// independent hardware sends, is quiet. Only between whole blocks.
+    /// Length of the declared tail if nothing moves any more: every running
+    /// audio output holds one value, to [`SILENCE`]. An amp model's isn't
+    /// zero when it hears nothing. What the device is given is the caller's
+    /// to check. Only between whole blocks.
     pub fn quiet_tail(&self, frames: u32) -> Option<u64> {
         if self.held || frames > self.max_frames {
             return None;
@@ -67,7 +69,7 @@ impl GraphProcessor {
             for audio in node.outputs.iter().filter_map(|b| b.get::<Audio>()) {
                 if !audio
                     .iter_channels()
-                    .all(|c| c[..frames as usize].iter().all(|s| s.abs() <= SILENCE))
+                    .all(|c| c[..frames as usize].iter().all(|s| (s - c[0]).abs() <= SILENCE))
                 {
                     return None;
                 }

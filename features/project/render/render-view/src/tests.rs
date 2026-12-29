@@ -277,6 +277,33 @@ fn drawn(page: Page, report: Option<RenderReport>, selected: usize) -> String {
     dioxus_ssr::render(&dom)
 }
 
+/// A folder a render can't go in, a selection that isn't there: the reason
+/// stands right before the button that was pressed, not only elsewhere.
+#[test]
+fn a_refused_render_says_why_beside_its_button() {
+    #[allow(non_snake_case)]
+    #[component]
+    fn Host(refused: Option<String>) -> Element {
+        rsx! { RenderWindow { page: Page::Setup, report: None, selected: 0, tracks: Vec::new(), refused, close_when_done: false, back_when_done: false, on: move |_: Ask| {} } }
+    }
+    let page = |refused: Option<render::RenderError>| {
+        let mut dom = VirtualDom::new_with_props(
+            Host,
+            HostProps {
+                refused: refused.map(|why| why.to_string()),
+            },
+        );
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    };
+    let html = page(Some(render::RenderError::FolderOutside));
+    let (_, after) = html.split_once("data-render-refused").expect("the reason");
+    let (said, _) = after.split_once("data-render-button=\"render\"").expect("the button after it");
+    assert!(said.contains("Renders go in a folder beside the song"), "{said}");
+    assert!(!said.contains("data-choice"), "in the buttons' row: {said}");
+    assert!(!page(None).contains("data-render-refused"), "nothing refused, nothing said");
+}
+
 #[test]
 fn a_finished_render_shows_its_numbers_its_meter_and_what_to_do_next() {
     let html = drawn(

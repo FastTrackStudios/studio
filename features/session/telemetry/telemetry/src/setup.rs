@@ -8,7 +8,10 @@ use std::collections::HashMap;
 use opentelemetry::{KeyValue, global, trace::TracerProvider};
 use opentelemetry_otlp::{MetricExporter, SpanExporter, WithExportConfig, WithHttpConfig};
 use opentelemetry_sdk::{Resource, metrics::SdkMeterProvider, propagation::TraceContextPropagator, trace::SdkTracerProvider};
-use tracing_subscriber::{EnvFilter, Layer, filter::LevelFilter, fmt::format::FmtSpan, layer::SubscriberExt, util::SubscriberInitExt};
+use tracing_subscriber::{
+    EnvFilter, Layer, filter::LevelFilter, fmt::MakeWriter, fmt::format::FmtSpan, layer::SubscriberExt, registry::LookupSpan,
+    util::SubscriberInitExt,
+};
 
 use crate::crash;
 use crate::privacy::{self, Consent};
@@ -22,8 +25,8 @@ pub struct Telemetry {
 #[error("couldn't set up the OTLP exporter: {0}")]
 pub struct TelemetryError(#[from] opentelemetry_otlp::ExporterBuildError);
 
-/// Spans and events are printed to stderr, one line per span when it
-/// closes; `RUST_LOG` chooses how much.
+/// Events at info and above are printed to stderr. With `RUST_LOG` set it
+/// chooses how much is, and each span is printed too when it closes.
 ///
 /// Spans at info and above, and every metric, are also exported over OTLP
 /// (HTTP). Where to is [`destination`]'s decision:
@@ -47,11 +50,7 @@ pub struct TelemetryError(#[from] opentelemetry_otlp::ExporterBuildError);
 /// [`EXPORT_TIMEOUT`], so even quitting offline waits that long at most.
 pub fn init(service: &'static str) -> Result<Telemetry, TelemetryError> {
     // RUST_LOG decides what's printed. It doesn't change what's exported.
-    let printed = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_FILTER));
-    let console = tracing_subscriber::fmt::layer()
-        .with_writer(std::io::stderr)
-        .with_span_events(FmtSpan::CLOSE)
-        .with_filter(printed);
+    let console = printed(EnvFilter::try_from_default_env().ok(), std::io::stderr);
     // What a watched thread (a window's) ran, for its late frames to name.
     let registry = tracing_subscriber::registry().with(console).with(crate::hitch::Watch);
 
@@ -167,9 +166,24 @@ pub fn init(service: &'static str) -> Result<Telemetry, TelemetryError> {
     })
 }
 
+/// What's printed `to` a person's terminal or the system's journal: what
+/// `RUST_LOG` `asked` for, each span's end with it. Not asked, events alone:
+/// a window ends hundreds of spans a second, and an idle Session printed
+/// 70 KB of them and more.
+fn printed<S, W>(asked: Option<EnvFilter>, to: W) -> impl Layer<S>
+where
+    S: tracing::Subscriber + for<'span> LookupSpan<'span>,
+    W: for<'writer> MakeWriter<'writer> + Send + Sync + 'static,
+{
+    let ends = if asked.is_some() { FmtSpan::CLOSE } else { FmtSpan::NONE };
+    tracing_subscriber::fmt::layer()
+        .with_writer(to)
+        .with_span_events(ends)
+        .with_filter(asked.unwrap_or_else(|| EnvFilter::new(DEFAULT_FILTER)))
+}
+
 /// What's printed when `RUST_LOG` isn't set: info, but not the document
-/// library's own span closes. Loro instruments its internals at info, and
-/// a long-running Studio printed every one: 250 MB in 35 minutes headless.
+/// library's own. Loro instruments its internals at info.
 pub const DEFAULT_FILTER: &str = "info,loro_internal=warn,loro=warn";
 
 /// `level`, with the dependencies that instrument their insides at it
@@ -337,6 +351,45 @@ mod tests {
 
     fn key(text: &str) -> super::IngestKey {
         super::IngestKey(text.to_string())
+    }
+
+    /// What's printed, kept instead.
+    #[derive(Clone, Default)]
+    struct Paper(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Paper {
+        fn write(&mut self, line: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("one writer at a time").write(line)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// What's printed while a span with an event in it runs and ends.
+    fn lines(asked: Option<&str>) -> Vec<String> {
+        use tracing_subscriber::layer::SubscriberExt;
+
+        let paper = Paper::default();
+        let to = paper.clone();
+        let printed = super::printed(asked.map(tracing_subscriber::EnvFilter::new), move || to.clone());
+        tracing::subscriber::with_default(tracing_subscriber::registry().with(printed), || {
+            tracing::info_span!("a_tick").in_scope(|| tracing::info!("the song is open"));
+        });
+        let text = String::from_utf8(paper.0.lock().expect("nobody writes now").clone()).expect("words");
+        text.lines().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_span_that_ends_is_printed_only_when_rust_log_asks() {
+        let unasked = lines(None);
+        assert_eq!(unasked.len(), 1, "the event alone: {unasked:?}");
+        assert!(unasked[0].contains("the song is open"), "{unasked:?}");
+        let asked = lines(Some("info"));
+        assert_eq!(asked.len(), 2, "the event and the span's end: {asked:?}");
+        assert!(asked[1].contains("a_tick") && asked[1].contains("close"), "{asked:?}");
+        assert_eq!(lines(Some("warn")), [""; 0], "RUST_LOG still chooses how much");
     }
 
     /// Where telemetry goes: off when asked, else the collector the

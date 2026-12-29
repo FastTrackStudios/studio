@@ -84,7 +84,12 @@ fn Load() -> Element {
         }},
         other => {
             let text = other.and_then(Result::err).unwrap_or_else(|| "Measuring microphones…".into());
-            rsx! {div{style:"padding:20px;background:#20242a;color:white;","{text} " button{onclick:move |_|open.set(false),"Close"}}}
+            rsx! {
+                div { class: "fts-w-box", style: "width:420px;",
+                    window_parts::Head { title: "Align microphones", onclose: move |()| open.set(false) }
+                    div { class: "fts-w-note", "{text}" }
+                }
+            }
         }
     }
 }

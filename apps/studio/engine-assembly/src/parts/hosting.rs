@@ -405,19 +405,7 @@ impl Engine {
                             .enumerate()
                             .filter(|(_, parameter)| keeps(filter.as_deref(), &parameter.name))
                             .map(|(index, parameter)| {
-                                // By its number (normalized), or by its id (plain).
-                                let by_name = || {
-                                    block
-                                        .params
-                                        .get(&signal::parameter_key(&parameter.id))
-                                        .map(|plain| parameter.normalize(*plain).get())
-                                };
-                                let value = block
-                                    .params
-                                    .get(&index.to_string())
-                                    .copied()
-                                    .or_else(by_name)
-                                    .map_or_else(|| parameter.normalize(parameter.default), parameters::Normalized::new);
+                                let value = parameter.normalize(block.held(&contract, index).unwrap_or(parameter.default));
                                 let text = parameter.text(parameter.plain(value));
                                 ParameterListing::of(index as u32, parameter, value, text, *choices)
                             })

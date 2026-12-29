@@ -1,11 +1,11 @@
-//! Modulation profiles — the five circuits, and what each one modulates.
+//! Modulation profiles — the six families of circuits, and what each one modulates.
 //!
 //! Modulation is usually sold as a pedalboard: chorus, flanger, phaser,
 //! tremolo, wah, rotary, a dozen names. Underneath there are only three
 //! things you can modulate, and which one a box moves decides almost
 //! everything about how it sounds.
 //!
-//! Chorus · Flanger · Vibrato · Tremolo · Wah
+//! Chorus · Flanger · Phaser · Vibrato · Tremolo · Wah
 //!
 //! - **Chorus** modulates *delay time* and mixes the result back with the dry
 //!   signal. The pitch wobble is a side effect of the delay moving; the
@@ -14,6 +14,10 @@
 //!   feedback. The comb notches are sparse enough to hear individually, and
 //!   the feedback is what turns them into a resonant sweep — it is not a
 //!   "deeper chorus", it is a different filter.
+//! - **Phaser** delays nothing. Allpass filters turn the phase, more with
+//!   every octave, and against the dry sound that leaves a few notches,
+//!   spread evenly to the ear where a flanger's crowd towards the top. The
+//!   filters' frequency is what moves.
 //! - **Vibrato** is the same delay modulation with the dry signal *removed*.
 //!   No comb, no thickening: just pitch. That is why it is here as its own
 //!   circuit and not as a chorus with the mix turned up.
@@ -34,15 +38,16 @@
 
 use crate::{AnalogStyle, EffectType, EngineType, TremMode, WahMode, WahSource};
 
-/// Which of the three chains a profile runs.
+/// Which of the four chains a profile runs.
 ///
-/// Not a cosmetic distinction: the three are different processors with
+/// Not a cosmetic distinction: the four are different processors with
 /// different state, and the plugin dispatches on this every block.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Chain {
     Delay,
     Tremolo,
     Wah,
+    Phaser,
 }
 
 /// The circuit a profile is, and how it is configured.
@@ -57,6 +62,8 @@ pub enum Circuit {
     /// Filter modulation. `source` is what drives the cutoff, `filter` is
     /// what the cutoff is doing.
     Wah { source: WahSource, filter: WahMode },
+    /// Notches from allpass filters, their frequency modulated.
+    Phaser,
 }
 
 impl Circuit {
@@ -66,6 +73,7 @@ impl Circuit {
             Self::Delay { .. } => Chain::Delay,
             Self::Tremolo { .. } => Chain::Tremolo,
             Self::Wah { .. } => Chain::Wah,
+            Self::Phaser => Chain::Phaser,
         }
     }
 }
@@ -111,8 +119,11 @@ pub enum Character {
     Resonance,
     /// Envelope sensitivity, 0..1.
     Sensitivity,
-    /// Cascaded filter stages, 1..4.
+    /// Cascaded filter stages, 1..4. A phaser's are pairs of allpasses, so
+    /// each is a notch.
     Stages,
+    /// The middle of a phaser's sweep, in Hz.
+    Centre,
     /// How much of the cutoff comes from the pattern rather than the
     /// envelope, 0..1.
     Pattern,
@@ -688,6 +699,104 @@ pub static PROFILES: &[Profile] = &[
     },
 ];
 
+/// The circuits added since the `profile` parameter's list was closed: songs
+/// have its choice as a share of [`PROFILES`]' length, so that never grows.
+/// The `circuit_added` parameter picks these, by their place here from 1:
+/// only append, up to [`ADDED_PLACES`].
+pub static ADDED: &[Profile] = &[
+    Profile {
+        id: "phaser",
+        name: "Phaser",
+        // Two notches two and a half octaves apart, and nothing fed back:
+        // the classic four stages. The mix is all the way up because that is
+        // where the notches are deepest.
+        voicing: Voicing {
+            rate_hz: 0.4,
+            depth: 0.6,
+            mix: 1.0,
+            knobs: [
+                k(Character::Stages, 2.0),
+                k(Character::Centre, 700.0),
+                k(Character::Feedback, 0.0),
+                k(Character::Width, 0.3),
+            ],
+            ..Voicing::base(Circuit::Phaser)
+        },
+        voice: "Two notches, slow and wide apart. It breathes rather than sweeps.",
+    },
+    Profile {
+        id: "phaser_deep",
+        name: "Deep Phaser",
+        // Four notches and enough fed back that what is between them rings.
+        voicing: Voicing {
+            rate_hz: 0.18,
+            depth: 0.7,
+            mix: 1.0,
+            knobs: [
+                k(Character::Stages, 4.0),
+                k(Character::Centre, 900.0),
+                k(Character::Feedback, 0.55),
+                k(Character::Width, 0.5),
+            ],
+            ..Voicing::base(Circuit::Phaser)
+        },
+        voice: "Four notches with a ring between them, turning slowly. The one that is heard moving.",
+    },
+];
+
+/// How many positions the `circuit_added` parameter has: none, and this many
+/// less one circuits. Never changes, for the reason [`ADDED`] is there.
+pub const ADDED_PLACES: u32 = 16;
+
+/// The families of [`ADDED`].
+pub static ADDED_CATEGORIES: &[Category] = &[Category {
+    id: "phaser",
+    label: "Phaser",
+    badge: "PHAS",
+    profiles: &["phaser", "phaser_deep"],
+}];
+
+/// Every circuit: [`PROFILES`], then [`ADDED`]. One's place here is its
+/// number wherever the two lists are one.
+pub fn circuits() -> impl Iterator<Item = &'static Profile> + Clone {
+    PROFILES.iter().chain(ADDED)
+}
+
+/// Where a circuit is among [`circuits`].
+#[must_use]
+pub fn circuit_index(id: &str) -> Option<usize> {
+    circuits().position(|p| p.id == id)
+}
+
+/// Circuit number `number`, or the last.
+#[must_use]
+pub fn circuit(number: usize) -> &'static Profile {
+    PROFILES
+        .get(number)
+        .unwrap_or_else(|| &ADDED[(number - PROFILES.len()).min(ADDED.len() - 1)])
+}
+
+/// The number, among [`circuits`], of the one these two parameters pick.
+#[must_use]
+pub fn picked(profile: f64, added: f64) -> usize {
+    // A number is never under 0 here, and rounds by adding a half.
+    let place = |value: f64, last: usize| ((value.max(0.0) + 0.5) as usize).min(last);
+    match place(added, ADDED.len()) {
+        0 => place(profile, PROFILES.len() - 1),
+        n => PROFILES.len() - 1 + n,
+    }
+}
+
+/// The `profile` and `circuit_added` values that pick circuit number
+/// `circuit`. An added one leaves `profile` where it was (`None`).
+#[must_use]
+pub fn picking(circuit: usize) -> (Option<f64>, f64) {
+    match circuit.checked_sub(PROFILES.len()) {
+        None => (Some(circuit as f64), 0.0),
+        Some(n) => (None, (n.min(ADDED.len() - 1) + 1) as f64),
+    }
+}
+
 /// The rail: thickening first, then the two that only move one thing.
 pub static CATEGORIES: &[Category] = &[
     Category {
@@ -736,7 +845,7 @@ pub static CATEGORIES: &[Category] = &[
 
 #[must_use]
 pub fn profile_by_id(id: &str) -> Option<&'static Profile> {
-    PROFILES.iter().find(|p| p.id == id)
+    circuits().find(|p| p.id == id)
 }
 
 #[must_use]
