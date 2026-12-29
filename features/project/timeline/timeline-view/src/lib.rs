@@ -40,6 +40,7 @@ pub struct PreviewMenu {
 pub mod arrangement_view;
 pub mod builder;
 mod canvas;
+mod cut_name;
 mod found;
 mod geometry;
 mod levelled;
