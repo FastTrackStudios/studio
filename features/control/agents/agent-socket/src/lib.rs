@@ -842,6 +842,23 @@ pub struct Client {
 /// answer (a frozen window, a render that runs long).
 pub const ANSWER_WITHIN: Duration = Duration::from_secs(120);
 
+/// The same for what plays a song or an album through before it answers.
+const PLAYED_THROUGH_WITHIN: Duration = Duration::from_secs(1800);
+
+/// The contracts whose actions do: a render, a measured mix, an export.
+const PLAYS_THROUGH: &[&str] = &["listen", "mix_read", "project_export"];
+
+/// How long the client waits for `request`'s answer; none: as long as it takes.
+fn waits_for(request: &Value) -> Option<Duration> {
+    let action = request.pointer("/run/action").and_then(Value::as_str);
+    if action == Some("project_file.save_session") {
+        return None;
+    }
+    let contract = action.and_then(|action| action.split_once('.')).map(|(contract, _)| contract);
+    let played = request.get("deliver_album").is_some() || contract.is_some_and(|contract| PLAYS_THROUGH.contains(&contract));
+    Some(if played { PLAYED_THROUGH_WITHIN } else { ANSWER_WITHIN })
+}
+
 impl Client {
     /// Connect to the Studio on `card`, with its pass.
     pub fn connect(card: &Card) -> io::Result<Client> {
@@ -909,15 +926,7 @@ impl Client {
         if let Some(song) = song {
             request["song"] = json!(song);
         }
-        // Full albums can take longer than an interactive request.
-        let timeout = if request.pointer("/run/action").and_then(Value::as_str) == Some("project_file.save_session") {
-            None
-        } else if request.get("deliver_album").is_some() {
-            Some(Duration::from_secs(1800))
-        } else {
-            Some(ANSWER_WITHIN)
-        };
-        lines.0.get_ref().set_read_timeout(timeout)?;
+        lines.0.get_ref().set_read_timeout(waits_for(&request))?;
         writeln!(lines.1, "{request}")?;
         loop {
             let mut line = String::new();

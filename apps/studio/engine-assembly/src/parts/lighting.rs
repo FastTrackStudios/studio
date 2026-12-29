@@ -422,7 +422,8 @@ impl Engine {
     /// its loudness measured from nothing. Run by the
     /// engine on each new open ([`song_opened_if_new`](Self::song_opened_if_new)).
     pub fn song_opened(&self) {
-        if let Some(folder) = self.session.folder() {
+        let followed = self.followed_open.load(std::sync::atomic::Ordering::Acquire) == self.session.opens();
+        if !followed && let Some(folder) = self.session.folder() {
             self.media_in(&folder);
         }
         self.pair_opened();

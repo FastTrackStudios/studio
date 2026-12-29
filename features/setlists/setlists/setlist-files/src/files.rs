@@ -6,8 +6,12 @@
 use std::fs::File;
 use std::io::{ErrorKind, Result, Write as _};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use text_files::Files;
+
+/// The coarsest a disk keeps a folder's time (a memory stick's 2 s), and some.
+const SETTLED: Duration = Duration::from_secs(3);
 
 /// The disk.
 #[derive(Debug, Clone, Copy, Default)]
@@ -16,6 +20,22 @@ pub struct Disk;
 impl Files for Disk {
     fn entries(&self, folder: &Path) -> Result<Vec<PathBuf>> {
         std::fs::read_dir(folder)?.map(|entry| entry.map(|entry| entry.path())).collect()
+    }
+
+    fn listed(&self, folder: &Path) -> Result<Vec<(PathBuf, Option<bool>)>> {
+        std::fs::read_dir(folder)?
+            .map(|entry| {
+                let entry = entry?;
+                // A link is what it leads to, which can come and go.
+                let kind = entry.file_type().ok().filter(|kind| !kind.is_symlink());
+                Ok((entry.path(), kind.map(|kind| kind.is_dir())))
+            })
+            .collect()
+    }
+
+    fn changed(&self, folder: &Path) -> Option<SystemTime> {
+        let changed = std::fs::metadata(folder).ok()?.modified().ok()?;
+        changed.elapsed().is_ok_and(|past| past > SETTLED).then_some(changed)
     }
 
     fn is_file(&self, path: &Path) -> bool {

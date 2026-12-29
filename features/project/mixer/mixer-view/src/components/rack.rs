@@ -213,13 +213,7 @@ pub(super) fn InsertRack(
         x + width >= -room.0 && x <= 2.0 * room.0.max(width)
     };
     let of = |owners: Vec<Owner>| Rack {
-        columns: owners
-            .into_iter()
-            .map(|owner| Column {
-                owner,
-                rows: mixer_view_model::fx_rows(&project, owner),
-            })
-            .collect(),
+        columns: owners.into_iter().map(|owner| Column::of(&project, owner)).collect(),
         width,
         open: open(),
     };
@@ -256,6 +250,7 @@ pub(super) fn InsertRack(
                 }
                 Some(Does::List(insert)) => list.set(Some((Listed::Insert(insert), was.at.0 - left, was.at.1 + ROW - down()))),
                 Some(Does::Add(owner)) => list.set(Some((Listed::Add(owner), was.at.0 - left, was.at.1 + ROW - down()))),
+                Some(Does::Originals(owner)) => list.set(Some((Listed::Originals(owner), was.at.0 - left, was.at.1 + ROW - down()))),
                 None => {}
             }
         }
@@ -319,6 +314,13 @@ pub(super) fn InsertRack(
                                             div { "data-fx-slot-list": "{row.name}", style: "flex:0 0 {MORE_W}px; text-align:center; color:{faint};", "⋮" }
                                         }
                                     }
+                                    if column.originals > 0 {
+                                        div {
+                                            "data-fx-originals": "{column.originals}",
+                                            style: "position:absolute; left:0; right:0; top:{tops[column.rows.len()]}px; height:{ROW}px; padding-left:18px; box-sizing:border-box; line-height:{ROW}px; border-bottom:1px solid {rule}; font-size:11px; color:{faint}; overflow:hidden; white-space:nowrap;",
+                                            {mixer_view_model::originals::count_words(column.originals)}
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -348,6 +350,7 @@ pub(super) fn InsertRack(
                             match rack_menu.at(on.x, on.y) {
                                 Some(Spot::Lamp(insert) | Spot::Name(insert) | Spot::More(insert)) => list.set(Some((Listed::Insert(insert), on.x - at, on.y + ROW - down()))),
                                 Some(Spot::Add(owner)) => list.set(Some((Listed::Add(owner), on.x - at, on.y + ROW - down()))),
+                                Some(Spot::Originals(owner)) => list.set(Some((Listed::Originals(owner), on.x - at, on.y + ROW - down()))),
                                 None => {}
                             }
                         },
@@ -397,6 +400,7 @@ pub(super) fn InsertRack(
                         .filter(|(id,_)|*id!="fts:master-limiter" || !project.effects.chain(owner).is_some_and(|c|c.lanes.iter().flat_map(|l|&l.blocks).any(|b|b.kind.processor().id=="master-limiter")))
                         .filter_map(|(kind,label)|inserts::add(&project,owner,kind).map(|(block,edit)|Row::Pick{label:(*label).into(),checked:false,edit:Ask::Added(block,edit)})).collect(),
                         Listed::Add(owner) => inserts::add_menu(&project, owner, &kept),
+                        Listed::Originals(owner) => mixer_view_model::originals::menu(&project, owner),
                     };
                     rsx! {
                         AskList {
@@ -428,13 +432,15 @@ pub(super) fn InsertRack(
 enum Listed {
     Insert(BlockId),
     Add(Owner),
+    /// What ours took the place of.
+    Originals(Owner),
 }
 
 impl Listed {
     fn owner(self, project: &ProjectState) -> Option<Owner> {
         match self {
             Listed::Insert(insert) => project.effects.block(insert.0).map(|(owner, ..)| owner),
-            Listed::Add(owner) => Some(owner),
+            Listed::Add(owner) | Listed::Originals(owner) => Some(owner),
         }
     }
 }
