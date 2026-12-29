@@ -177,8 +177,9 @@ impl Shares {
     ///
     /// # Errors
     ///
-    /// It has ended already, or that couldn't be kept: it's cut off all the
-    /// same, until the app is started again.
+    /// It has ended already, or that couldn't be kept: whoever listens is cut
+    /// off all the same, but it's answered again when the app next starts or
+    /// its sound changes.
     pub fn end(&self, number: u32) -> Result<(), String> {
         // Forgotten first: it isn't answered anew meanwhile.
         let forgotten = self.change(|links| links.end(number));
@@ -220,7 +221,7 @@ impl Shares {
         };
         let mut apart = [0; 4];
         getrandom::fill(&mut apart).map_err(|why| why.to_string())?;
-        let (number, lasts, key) = (given.number, given.lasts(seconds()), SecretKey::from_bytes(&given.endpoint));
+        let (number, until, key) = (given.number, given.until, SecretKey::from_bytes(&given.endpoint));
         let _tap = mix.read();
         let guests = Guests::new(Arc::new(Tap { mix, rate }), given, MOST_LISTENERS, u32::from_le_bytes(apart));
         now.answered.insert(
@@ -248,13 +249,16 @@ impl Shares {
                         shares.now().problem = Some(format!("a listen link can't be reached yet: {why}"));
                     }
                 }
+                if seconds() >= until {
+                    return shares.is_up(number);
+                }
                 let again = Duration::from_secs(LOOKS);
                 if tokio::time::timeout(again, guests.ended()).await.is_ok() {
                     return;
                 }
             };
             let answering = tokio::spawn(guests.clone().answer(endpoint));
-            shares.goes_out(number, &guests, lasts, answering).await;
+            shares.goes_out(number, &guests, until, answering).await;
         });
         tracing::info!(number, "a link lets whoever has it hear this machine");
         Ok(())
@@ -262,18 +266,22 @@ impl Shares {
 
     /// The link `number` ends as its time is up, unless a person ends it
     /// before.
-    async fn goes_out(&self, number: u32, guests: &Guests, lasts: Duration, answering: tokio::task::JoinHandle<()>) {
+    async fn goes_out(&self, number: u32, guests: &Guests, until: u64, answering: tokio::task::JoinHandle<()>) {
         let mut answering = answering;
         // Not one long sleep: a computer that slept meanwhile looks at the clock again.
-        let until = seconds() + lasts.as_secs();
-        while seconds() < until {
-            let looks = Duration::from_secs((until - seconds()).min(LOOKS));
+        while let left @ 1.. = until.saturating_sub(seconds()) {
+            let looks = Duration::from_secs(left.min(LOOKS));
             if tokio::time::timeout(looks, &mut answering).await.is_ok() {
                 return;
             }
         }
         guests.end();
         let _: Result<(), _> = answering.await;
+        self.is_up(number);
+    }
+
+    /// The time of the link `number` is up: it's forgotten.
+    fn is_up(&self, number: u32) {
         self.now().answered.remove(&number);
         if let Err(why) = self.change(|links| {
             links.tidy(seconds());

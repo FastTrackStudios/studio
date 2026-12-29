@@ -19,6 +19,8 @@ pub enum Going {
     #[default]
     Quiet,
     Calling,
+    /// Called for a while: a link that ended before has nobody to say so.
+    Nobody,
     /// The browser waits for another press.
     Muted,
     /// Heard, this many tenths of a second after it's played.
@@ -39,6 +41,7 @@ impl Going {
         match self {
             Going::Quiet => "Someone shares what they hear with you.".into(),
             Going::Calling => "Calling…".into(),
+            Going::Nobody => "Nobody answers: the link may have ended, or Session isn't open there. It's tried again by itself.".into(),
             Going::Muted => "Press again to hear it.".into(),
             Going::Heard(None) => "You're listening.".into(),
             Going::Heard(Some(tenths)) => format!("You're listening, {}.{} s behind.", tenths / 10, tenths % 10),
@@ -53,7 +56,10 @@ impl Going {
     /// Whether pressing again stops it.
     #[must_use]
     pub fn goes_on(&self) -> bool {
-        matches!(self, Going::Calling | Going::Muted | Going::Heard(_) | Going::Lost | Going::Full)
+        matches!(
+            self,
+            Going::Calling | Going::Nobody | Going::Muted | Going::Heard(_) | Going::Lost | Going::Full
+        )
     }
 }
 
@@ -82,8 +88,14 @@ mod page {
 
     const STYLE: &str = include_str!("listen.css");
 
-    /// How it goes with `guest`, who asked for it; `was_heard` once it was.
-    fn how(guest: &Guest, was_heard: &mut bool) -> Going {
+    /// How often it's looked how things go, and how many looks without a sound
+    /// are too many: about fifteen seconds.
+    const LOOKS: Duration = Duration::from_millis(200);
+    const PATIENCE: u32 = 75;
+
+    /// How it goes with `guest`, who asked for it: `was_heard` once it was, and
+    /// `silent` for so many looks.
+    fn how(guest: &Guest, was_heard: &mut bool, silent: u32) -> Going {
         let told = guest.told();
         match told.refused {
             Some(Refused::NotLetIn) => return Going::WrongPassword,
@@ -95,7 +107,11 @@ mod page {
             return Going::Cannot(format!("This browser can't play {} Hz.", told.rate));
         }
         if !told.sounds {
-            return if *was_heard { Going::Lost } else { Going::Calling };
+            return match (silent > PATIENCE, *was_heard) {
+                (true, _) => Going::Nobody,
+                (false, true) => Going::Lost,
+                (false, false) => Going::Calling,
+            };
         }
         if guest.sounds() == Some(false) {
             return Going::Muted;
@@ -139,15 +155,20 @@ mod page {
                     Ok(ready) => guest.set(Some(Rc::new(ready))),
                     Err(why) => going.set(Going::Cannot(format!("This browser can't listen: {why}"))),
                 }
-                let mut was_heard = false;
+                let (mut was_heard, mut silent) = (false, 0);
                 loop {
-                    after(Duration::from_millis(200)).await;
+                    after(LOOKS).await;
                     if !going.peek().goes_on() {
-                        was_heard = false;
+                        (was_heard, silent) = (false, 0);
                         continue;
                     }
                     let Some(guest) = guest.peek().clone() else { continue };
-                    let now = how(&guest, &mut was_heard);
+                    let now = how(&guest, &mut was_heard, silent);
+                    silent = if matches!(now, Going::Calling | Going::Lost | Going::Nobody) {
+                        silent + 1
+                    } else {
+                        0
+                    };
                     if !now.goes_on() {
                         guest.stop();
                     }
@@ -230,7 +251,14 @@ mod tests {
         for stopped in [Going::Quiet, Going::Over, Going::WrongPassword, Going::Cannot("no".into())] {
             assert!(!stopped.goes_on(), "{stopped:?}");
         }
-        for on in [Going::Calling, Going::Muted, Going::Heard(None), Going::Lost, Going::Full] {
+        for on in [
+            Going::Calling,
+            Going::Nobody,
+            Going::Muted,
+            Going::Heard(None),
+            Going::Lost,
+            Going::Full,
+        ] {
             assert!(on.goes_on(), "{on:?}");
         }
     }
