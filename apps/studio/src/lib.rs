@@ -131,6 +131,7 @@ pub mod show_follow;
 pub mod showcase;
 pub mod signal_live;
 pub mod song_views;
+mod songs_drive;
 pub mod stage;
 pub mod stage_pane;
 mod status;
