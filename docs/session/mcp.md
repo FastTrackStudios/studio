@@ -632,13 +632,17 @@ controls to narrow a saved version. A selected folder includes its children.
 Automation includes the strips’ envelopes, pooled curves and placements.
 Recalling part of a shared curve leaves the other tracks playing their edit.
 
+The snapshot last stored or recalled is marked "The mix is here", or "The mix
+has changed since" once a setting it keeps is moved, or a track, send or effect
+is added.
+
 A recall leaves what was made since the snapshot as it is: its tracks, sends
 and effects, and their automation. The bottom line and the list of steps say
 how many: "Back to “Mix 1”, 2 newer tracks left as they are". An agent's
 answer names them in `newer` (`tracks`, `sends`, `effects`), and in `missing`
 what the snapshot has and the song no longer does. A track's output is one of
 its settings and is put back, unless it goes to a track made since. Compare
-and Match A/B play the mix as it was: effects and sends made since are off for
+and Compare A/B play the mix as it was: effects and sends made since are off for
 that long, and `switched_off` names the effects. A track made since goes on
 playing.
 
@@ -648,9 +652,11 @@ of track 7 via `mix_snapshot.recall_snapshot` with
 `{"id":1,"scope":[7],"only":["volume","automation"]}`.
 Omit scope and only to restore all the settings kept in that snapshot.
 
-Match A/B renders up to 12 seconds at the cursor from two offline copies,
-one current and one with the saved version recalled. It turns the louder
-excerpt down to match the quieter one. Both buttons restart at the cursor.
+Compare A/B renders up to 12 seconds from two offline copies, one current and
+one with the saved version recalled: of the loop when one is on, never past
+its end (a loop shorter than a second is repeated to fill one), else from the
+cursor. It turns the louder excerpt down to match the quieter one. Both
+buttons start the excerpt again.
 Use `mixer_view.mix_versions` with `{"operation":"prepare","id":1}`,
 then `{"operation":"status"}` for the original integrated LUFS readings.
 Use operations `a`, `b`, `stop`, `show` and `close` for the monitor and window.

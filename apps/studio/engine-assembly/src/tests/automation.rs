@@ -1757,3 +1757,75 @@ fn master_mute_closes_and_returns_at_the_written_times() {
     );
     assert!(muted[0] > 0. && muted[24000] == 0. && muted[47000] > 0.);
 }
+
+#[test]
+fn choosing_a_mix_while_playing_leaves_other_tracks_alone_and_undo_restores_it() {
+    use mix_snapshot::{SnapshotAction, SnapshotId};
+    let engine = playing(256);
+    for id in [1, 2] {
+        run(
+            &engine,
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(id), "Track"),
+            }
+            .into(),
+        );
+    }
+    let set = |id, gain| {
+        run(
+            &engine,
+            mixer::MixerAction::SetVolume {
+                id: TrackId(id).into(),
+                gain,
+            }
+            .into(),
+        )
+    };
+    let take = |id, track, name: &str| {
+        run(
+            &engine,
+            SnapshotAction::TakeSnapshot {
+                id: SnapshotId(id),
+                name: name.into(),
+                scope: Some([TrackId(track)].into()),
+                only: None,
+                parent: None,
+            }
+            .into(),
+        )
+    };
+    take(1, 1, "Drums: first");
+    set(1, 0.5);
+    take(2, 1, "Drums: softer");
+    take(3, 2, "Drums: other scope");
+    set(2, 0.75);
+    let choices = engine.project.state().choices();
+    assert_eq!(choices.len(), 1);
+    assert_eq!(
+        choices[0].versions,
+        [(SnapshotId(1), "first".into()), (SnapshotId(2), "softer".into())]
+    );
+    assert_eq!(choices[0].active, Some(SnapshotId(2)));
+    set(1, 0.25);
+    assert_eq!(engine.project.state().choices()[0].active, None);
+    left_of(&engine, 256);
+    run(
+        &engine,
+        SnapshotAction::RecallSnapshot {
+            id: SnapshotId(1),
+            scope: None,
+            only: None,
+        }
+        .into(),
+    );
+    left_of(&engine, 256);
+    assert!(engine.transport.state().playing);
+    let gains = || {
+        let song = engine.project.state();
+        [1, 2].map(|id| song.mixer.strip(TrackId(id)).gain)
+    };
+    assert_eq!(gains(), [1.0, 0.75]);
+    assert_eq!(engine.project.state().choices()[0].active, Some(SnapshotId(1)));
+    run(&engine, ProjectAction::History(project::HistoryAction::Undo));
+    assert_eq!(gains(), [0.25, 0.75]);
+}

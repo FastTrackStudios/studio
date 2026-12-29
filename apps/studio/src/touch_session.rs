@@ -249,9 +249,11 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     };
     #[expect(clippy::cast_possible_truncation, reason = "a page's width in pixels")]
     let across = width as f32;
+    let peaks = use_hook(|| screen.peak_store().map(|(store, _)| store));
+    let shapes = session_touch::review::use_shapes(peaks, screen.peaks.into());
     let me = crate::review::use_writer(&screen);
     let slots = Slots {
-        review: Some(rsx! { session_touch::review::ReviewHere { width, me } }),
+        review: Some(rsx! { session_touch::review::ReviewHere { width, me, shapes } }),
         arrange: Some(rsx! { crate::touch_arrange::Arrange {} }),
         tracks: Some(rsx! { crate::touch_arrange::Tracks {} }),
         chart: Some(rsx! {

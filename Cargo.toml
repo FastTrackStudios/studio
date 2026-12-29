@@ -97,6 +97,7 @@ bass-enhancer-engine = { path = "features/dsp/bass-enhancer/bass-enhancer-engine
 bass-enhancer-view = { path = "features/dsp/bass-enhancer/bass-enhancer-view" }
 benchmark-scenarios = { path = "features/engine/benchmark/benchmark-scenarios" }
 block-faces = { path = "features/ui/kit/block-faces" }
+card-canvas = { path = "features/ui/kit/card-canvas" }
 carrier = { path = "features/session/carriers/carrier" }
 carrier-conformance = { path = "features/session/carriers/carrier-conformance" }
 carrier-fake = { path = "features/session/carriers/carrier-fake" }
@@ -916,8 +917,9 @@ anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "77dc
 # vendored copy (vendor/accesskit_unix/FTS-PATCH.md there).
 accesskit_unix = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "77dc40520c19cdce4a3b3924e72b7557730b65e9" }
 # Vendor branch fix/frame-grab-per-device: the frame grab (a shot is the
-# presented frame) plus a rasterizer per window device, on fts/shared-encodings.
-anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", rev = "1fde79cb93748f9f3a2f5329a6069cd4c4d868e4" }
+# presented frame) plus a rasterizer per window device, on fts/shared-encodings;
+# and a layer that is all post pass skips vello (perf/nothing-painted-nothing-rendered).
+anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", rev = "b387c5e4d4cd3b45f8022795349365ccc0a48fc4" }
 anyrender_vello_hybrid = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 # Branch `fix/uikit-return-key`: the on-screen keyboard's Return is Enter, and a
 # hardware keyboard's keys are key events.

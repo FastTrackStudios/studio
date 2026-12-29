@@ -571,6 +571,13 @@ impl ProjectState {
     /// them. Opening a project runs these and its building actions as one
     /// step, so it's one undo.
     pub fn clearing_actions(&self) -> Vec<ProjectAction> {
+        // A compare is ended first: what goes is what the song has then.
+        if let Some((id, _)) = &self.snapshots.comparing {
+            let end = ProjectAction::from(SnapshotAction::CompareSnapshot { id: *id });
+            if let Ok(ended) = self.apply(&end) {
+                return core::iter::once(end).chain(ended.clearing_actions()).collect();
+            }
+        }
         let mut actions: Vec<ProjectAction> = self.extras_clearing_actions();
         actions.extend(self.snapshots.all().map(|(id, _)| SnapshotAction::DeleteSnapshot { id }.into()));
         actions.extend(self.show.lists.iter().map(|list| ShowAction::RemoveList { list: list.id }.into()));
