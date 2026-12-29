@@ -12,6 +12,7 @@ kind = "impl"
 [dependencies]
 limiter.workspace = true
 dynamics-dsp.workspace = true
+dsp-core = { workspace = true, features = ["audio"] }
 parameters.workspace = true
 processor.workspace = true
 audio.workspace = true

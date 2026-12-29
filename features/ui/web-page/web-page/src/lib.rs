@@ -22,6 +22,11 @@ pub struct Config {
     /// docs/apps.md). None: this site has no demo.
     #[serde(default)]
     pub demo: Option<DemoConfig>,
+    /// The account server a browser is put on its person's account at
+    /// (docs/devices-and-modes.md, section 12), where it isn't the app's own
+    /// domain's; empty: none.
+    #[serde(default)]
+    pub account: Option<String>,
 }
 
 /// The demo's space, and where Drive's API for it is (config.json: a bare

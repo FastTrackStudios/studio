@@ -24,7 +24,6 @@ pub type FindPack = Box<dyn Fn(&str) -> Option<PathBuf> + Send>;
 
 /// Packs named by their file, as a song names a sampler's: its place in the
 /// Signal home, the same on every computer, or a path on this one.
-#[must_use]
 pub fn on_this_computer() -> FindPack {
     Box::new(|pack| sampler_dsp::assets::on_disk(Path::new(pack)).ok().filter(|file| file.is_file()))
 }

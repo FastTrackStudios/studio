@@ -374,7 +374,8 @@ fn undo_waits_for_an_edit_run_by_name_and_then_takes_it_back() {
     until(&mut window, "the edit", |window| working(window) == 0);
     assert_eq!(position(&studio), 1.5);
     undo(&mut window).expect("undone now");
-    assert_eq!(position(&studio), 1.0, "the edit taken back, not the take");
+    // The edit taken back, on the window's worker, not the take.
+    until(&mut window, "the undo", |_| position(&studio) == 1.0);
 }
 
 #[test]
@@ -562,7 +563,8 @@ fn an_in_place_save_does_not_refuse_undo_while_the_drive_is_busy() {
     window
         .does(|screen| screen.run_request(project::HistoryAction::Undo.into()))
         .expect("undo while saving");
-    assert_eq!(studio.borrow().state(), before);
+    // Taken back on the window's worker, while the drive is still busy.
+    until(&mut window, "the undo", |_| studio.borrow().state() == before);
     assert!(matches!(done.try_recv(), Err(mpsc::TryRecvError::Empty)));
     hold.go_on();
     done.recv_timeout(LONG).unwrap().unwrap();

@@ -286,8 +286,8 @@ pub(crate) fn List() -> Element {
                         key: "{index}",
                         "data-testid": "step-{index}",
                         title: if line.undone { "Taken back. Press to bring it again" } else { "Press for the song as it was after this step" },
-                        style: "flex:none; display:flex; align-items:baseline; gap:10px; padding:6px 12px; text-align:left; cursor:pointer; \
-                                color:inherit; background:{row(at == Some(index), &chrome)}; opacity:{fade(line.undone)};",
+                        style: "flex:none; display:flex; align-items:baseline; gap:10px; padding:6px 12px 6px 9px; text-align:left; cursor:pointer; \
+                                color:inherit; {row(at == Some(index), &chrome)}; opacity:{fade(line.undone)};",
                         onclick: {
                             let (screen, all) = (screen.clone(), all.clone());
                             move |_: MouseEvent| go_to(&screen, &all, Some(index))
@@ -302,7 +302,7 @@ pub(crate) fn List() -> Element {
                 }
                 button {
                     "data-testid": "step-start",
-                    style: "flex:none; padding:6px 12px; text-align:left; cursor:pointer; color:{chrome.text_dim.css()}; background:{row(at.is_none(), &chrome)};",
+                    style: "flex:none; padding:6px 12px 6px 9px; text-align:left; cursor:pointer; color:{chrome.text_dim.css()}; {row(at.is_none(), &chrome)};",
                     onclick: move |_| go_to(&start, &first, None),
                     "As it was when these began"
                 }
@@ -316,9 +316,17 @@ fn fade(undone: bool) -> &'static str {
     if undone { "0.45" } else { "1" }
 }
 
-/// The row the song is at is lifted.
+/// The row the song is at has a bar in the accent on a deeper ground, one
+/// the words are made to be read on.
 fn row(here: bool, chrome: &theme::look::Chrome) -> String {
-    if here { chrome.selected.css() } else { "transparent".to_owned() }
+    if !here {
+        return "background:transparent; border-left:3px solid transparent".to_owned();
+    }
+    format!(
+        "background:{}; border-left:3px solid {}",
+        chrome.surface_sunken.css(),
+        chrome.accent.css()
+    )
 }
 
 fn who(by: By, chrome: &theme::look::Chrome) -> String {

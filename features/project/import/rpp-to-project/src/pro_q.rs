@@ -167,8 +167,18 @@ fn add_band(values: &mut Values, index: usize, b: &[f64], tilt: f64) -> Result<(
     set(BAND_SHAPE, shape);
     // Host automation quantization can store a nominal 20 Hz cut at
     // 19.9995 Hz. Accept the last millihertz at this boundary only.
+    // Bands go up to 30 kHz there and 24 kHz here. The rest of the EQ is
+    // worth more than the last 6 kHz: a 12 dB per octave cut moved from
+    // 26 to 24 kHz takes 0.2 dB more at 16 kHz.
     let hz = b[2].exp2();
-    set(BAND_FREQ, if (19.999..20.0).contains(&hz) { 20.0 } else { hz });
+    set(
+        BAND_FREQ,
+        match hz {
+            19.999..20.0 => 20.0,
+            24_000.0..30_001.0 => 24_000.0,
+            _ => hz,
+        },
+    );
     set(BAND_GAIN, b[3]);
     set(BAND_Q, eq::Q_SCALE * 0.025 * 1600_f64.powf(b[4]));
     set(BAND_SLOPE, b[6]);
@@ -269,6 +279,22 @@ mod tests {
         bytes[offset..offset + 4].copy_from_slice(&19.9995_f32.log2().to_le_bytes());
         assert!(decode(&bytes).unwrap().contains(&(eq::band_id(BAND_FREQ, 2), 20.0)));
         bytes[offset..offset + 4].copy_from_slice(&19.99_f32.log2().to_le_bytes());
+        assert!(decode(&bytes).is_err());
+    }
+
+    #[test]
+    fn a_band_above_our_range_moves_to_its_top_and_the_others_stay() {
+        let mut bytes = state();
+        let before = decode(&bytes).unwrap();
+        let offset = 12 + (2 * STRIDE + 2) * 4;
+        let moved = eq::band_id(BAND_FREQ, 2);
+        for hz in [26_067.9_f32, 30_000.0] {
+            bytes[offset..offset + 4].copy_from_slice(&hz.log2().to_le_bytes());
+            let after = decode(&bytes).unwrap();
+            assert!(after.contains(&(moved.clone(), 24_000.0)));
+            assert!(after.iter().zip(&before).all(|(a, b)| a == b || a.0 == moved));
+        }
+        bytes[offset..offset + 4].copy_from_slice(&40_000_f32.log2().to_le_bytes());
         assert!(decode(&bytes).is_err());
     }
 

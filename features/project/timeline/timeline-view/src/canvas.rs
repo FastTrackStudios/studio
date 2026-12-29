@@ -536,8 +536,8 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         // (In its lane, in its take's colour, faint where it doesn't play;
         // and what plays again in the head over the lanes.)
         let (mut band, mut sounds, mut in_lane) = (None, true, None);
-        if let (Some(lane), Some(TrackLanes { plays, .. })) = (item.lane, below.lanes.get(&*item.track_guid)) {
-            sounds = plays.contains(&lane);
+        if let (Some(lane), Some(stack)) = (item.lane, below.lanes.get(&*item.track_guid)) {
+            sounds = stack.sounds(lane, item);
             match lane_height.get(&row) {
                 Some((head, each)) => {
                     let Some(n) = below
@@ -904,6 +904,16 @@ pub(crate) struct TrackLanes {
     pub order: Vec<comping::LaneId>,
     pub plays: Vec<comping::LaneId>,
     pub comp: Vec<comping::Area>,
+}
+
+impl TrackLanes {
+    /// Whether any of `item`, on `lane`, is heard: its lane plays, and a
+    /// comp takes a passage from it, not only from its lane elsewhere.
+    fn sounds(&self, lane: comping::LaneId, item: &Item) -> bool {
+        let (start, end) = (item.position.as_seconds(), item.position.as_seconds() + item.length.as_seconds());
+        let taken = |area: &comping::Area| area.lane == lane && area.start < end && start < area.end;
+        self.plays.contains(&lane) && (self.comp.is_empty() || self.comp.iter().any(taken))
+    }
 }
 
 /// Each track with take lanes, by its guid.

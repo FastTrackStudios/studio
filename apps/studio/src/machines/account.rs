@@ -9,8 +9,9 @@ use std::{sync::Arc, time::Duration};
 
 use dioxus::prelude::*;
 use drive_access::SignIn;
+use elsewhere_view::sentence;
 use home_machine::machines::Machine;
-use studio_assembly::remote::account::Signed;
+use studio_assembly::remote::account::{Page, Signed};
 
 use super::{Do, Machines, Shown, apart, machines};
 
@@ -41,18 +42,27 @@ const CLIENT: &str = "session";
 const SERVER: &str = "https://auth.fasttrackstudio.app";
 
 /// The account server, `named` in the environment or ours; none: nobody
-/// signs in, as on a phone, which has no way to the browser and back yet.
+/// signs in.
 fn server(named: Option<String>) -> Option<SignIn> {
-    let ours = (!cfg!(target_os = "ios")).then(|| SERVER.to_owned());
-    let issuer = named.or(ours).filter(|server| !server.is_empty())?;
+    let issuer = named.unwrap_or_else(|| SERVER.to_owned());
+    if issuer.is_empty() {
+        return None;
+    }
     Some(SignIn {
         issuer,
         client_id: CLIENT.into(),
     })
 }
 
+/// Why a phone that can't show the page to sign in on says it couldn't.
+pub(crate) const NO_PAGE: &str = "the sign-in page couldn't be shown";
+
 /// Called once, apart: opening the line waits on the network.
 pub(super) fn start(machines: &Machines) {
+    #[cfg(target_os = "ios")]
+    if !crate::phone::ios_sign_in::is_there() {
+        return;
+    }
     if let Some(server) = server(std::env::var("STUDIO_ACCOUNT_SERVER").ok()) {
         machines.say(machines.remote.on_account(server));
     }
@@ -62,7 +72,7 @@ pub(super) fn act(machines: &Arc<Machines>, ask: Ask) {
     let machines = Arc::clone(machines);
     apart(move || match ask {
         // What went wrong is said beside the button (`Signed::problem`).
-        Ask::SignIn { offer } => _ = machines.remote.sign_in(open_page, offer),
+        Ask::SignIn { offer } => _ = machines.remote.sign_in(PAGE, offer),
         Ask::SignOut => machines.say(machines.remote.sign_out()),
         Ask::Confirm => {
             let page = machines.shown().home.account.and_then(|signed| signed.confirm_at);
@@ -73,10 +83,17 @@ pub(super) fn act(machines: &Arc<Machines>, ask: Ask) {
     });
 }
 
+/// How the account's page is shown.
 #[cfg(target_os = "ios")]
-fn open_page(_page: &str) -> Result<(), String> {
-    Err("signing in isn't in this app yet".into())
-}
+const PAGE: Page = Page::Sheet {
+    back: crate::phone::ios_sign_in::BACK,
+    show: crate::phone::ios_sign_in::show,
+};
+#[cfg(not(target_os = "ios"))]
+const PAGE: Page = Page::Browser(open_page);
+
+#[cfg(target_os = "ios")]
+use crate::phone::ios_sign_in::open as open_page;
 
 #[cfg(not(target_os = "ios"))]
 fn open_page(page: &str) -> Result<(), String> {
@@ -87,6 +104,25 @@ pub(crate) fn ask(ask: Ask) {
     if let Some(machines) = machines() {
         machines.act(Do::Account { ask });
     }
+}
+
+/// What's said in the account's place on a phone that couldn't show the page
+/// to sign in on: another press would do no better.
+pub(super) fn by_code_only(signed: &Signed) -> Option<String> {
+    (signed.problem.as_deref() == Some(NO_PAGE)).then(|| format!("{} Add a computer with the code it shows.", sentence(NO_PAGE)))
+}
+
+/// The account as the list of computers shows it on a phone; none while a
+/// code is the only way.
+pub(super) fn listed(signed: &Signed) -> Option<elsewhere_view::Account> {
+    by_code_only(signed).is_none().then(|| elsewhere_view::Account {
+        signed_in: signed
+            .signed_in
+            .then(|| signed.address.clone().unwrap_or_else(|| "Signed in".into())),
+        signing_in: signed.signing_in,
+        unconfirmed: signed.confirm_at.is_some(),
+        says: words(signed),
+    })
 }
 
 /// The account's devices, by name.
@@ -136,18 +172,12 @@ pub(crate) fn words(signed: &Signed) -> String {
     match (&signed.problem, signed.signed_in) {
         _ if signed.signing_in => "Waiting for your browser: log in there, then come back.".into(),
         _ if signed.lapsed => {
-            "Your devices aren't let in: your account couldn't be reached for a week. They are again once this computer is online.".into()
+            "Your devices aren't let in: your account couldn't be reached for a week. They are again once this device is online.".into()
         }
         (Some(why), true) => format!("{} Your devices go on as they were.", sentence(why)),
         (Some(why), false) => sentence(why),
         (None, _) => String::new(),
     }
-}
-
-fn sentence(words: &str) -> String {
-    let mut letters = words.chars();
-    let first = letters.next().map(|letter| letter.to_uppercase().to_string());
-    format!("{}{}.", first.unwrap_or_default(), letters.as_str())
 }
 
 /// Over the window's foot when a device has come on the account, until the
@@ -218,6 +248,23 @@ mod tests {
             ..signed
         };
         assert_eq!(words(&removed), "This device was removed from your account.");
+    }
+
+    #[test]
+    fn a_phone_that_cant_show_the_page_offers_the_code_alone() {
+        let closed = Signed {
+            problem: Some("the sign-in page was closed".into()),
+            ..Signed::default()
+        };
+        let list = listed(&closed).expect("it can be pressed again");
+        assert_eq!(list.says, "The sign-in page was closed.");
+        let none = Signed {
+            problem: Some(NO_PAGE.into()),
+            ..Signed::default()
+        };
+        assert_eq!(listed(&none), None);
+        let says = by_code_only(&none).expect("what's left");
+        assert_eq!(says, "The sign-in page couldn't be shown. Add a computer with the code it shows.");
     }
 
     #[test]

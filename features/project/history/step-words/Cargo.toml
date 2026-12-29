@@ -23,3 +23,6 @@ signal.workspace = true
 # What the arrangement calls an envelope.
 timeline-view-model.workspace = true
 track.workspace = true
+
+[dev-dependencies]
+comping.workspace = true

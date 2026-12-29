@@ -34,6 +34,10 @@ pub trait Home: Send + Sync {
     /// Its number; none for a blank session.
     fn document(&self) -> Option<u64>;
 
+    /// Whether a song is open, in a folder of its own: with none, as when the
+    /// app has just started, there's nothing for a device elsewhere to be in.
+    fn is_open(&self) -> bool;
+
     /// Whether it has all a copy at `version` has; none when `document` isn't
     /// the one open any more.
     fn has(&self, document: u64, version: &Version) -> Option<bool>;
@@ -290,7 +294,34 @@ pub struct Door {
     /// The document each device was found to hold: it may come back with
     /// what it did while the line was down.
     known: Arc<Mutex<BTreeMap<u64, u64>>>,
+    behind: Arc<Behind>,
 }
+
+/// Which song each device went on saying it has after another was opened, and
+/// how often: it doesn't follow, and what's done there reaches nobody.
+#[derive(Default)]
+struct Behind(Mutex<BTreeMap<u64, (u64, u32)>>);
+
+impl Behind {
+    /// `device` told everyone it has `song`, with `open` the one open.
+    fn hears(&self, device: u64, song: u64, open: u64) {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if song == open {
+            all.remove(&device);
+            return;
+        }
+        if all.len() >= REMEMBERED && !all.contains_key(&device) {
+            all.pop_first();
+        }
+        let said = all.entry(device).or_insert((song, 0));
+        *said = (song, if said.0 == song { said.1.saturating_add(1) } else { 1 });
+    }
+}
+
+/// How often a device says it has another song before it's taken for one that
+/// doesn't follow: it says so every two seconds, and one that does is there by
+/// the first or second.
+const DOESNT_FOLLOW: u32 = 4;
 
 /// The most bytes a frame saying which song it is has, with its tag: longer
 /// ones aren't looked into.
@@ -314,7 +345,21 @@ impl Door {
         Door {
             home,
             known: Arc::default(),
+            behind: Arc::default(),
         }
+    }
+
+    /// Whether a device was found, since this was last asked, that stays on a
+    /// song that isn't open any more and was told so again and again.
+    #[must_use]
+    pub fn finds_one_behind(&self) -> bool {
+        let mut all = self.behind.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut found = false;
+        for (_, times) in all.values_mut().filter(|(_, times)| (DOESNT_FOLLOW..u32::MAX).contains(times)) {
+            // Once for each song.
+            (*times, found) = (u32::MAX, true);
+        }
+        found
     }
 
     /// `inside`, a carrier into the session, for the device it was made for.
@@ -331,6 +376,7 @@ impl Door {
             home: Arc::clone(&self.home),
             device,
             known: Arc::clone(&self.known),
+            behind: Arc::clone(&self.behind),
             now: Mutex::new(Now {
                 copy: match known {
                     Some(of) => Copy::of(PeerId(device)).known(of),
@@ -370,6 +416,7 @@ struct Threshold {
     home: HomeRef,
     device: u64,
     known: Arc<Mutex<BTreeMap<u64, u64>>>,
+    behind: Arc<Behind>,
     now: Mutex<Now>,
 }
 
@@ -381,6 +428,13 @@ impl Threshold {
     /// Pass on what waits, up to a frame that has to wait longer.
     fn go_on(&self, now: &mut Now) -> Result<(), CarrierError> {
         while let Some(next) = now.held.front() {
+            if let (To::Everyone, Some((Some(song), Frame::Version(_)))) = (next.to, &next.whole)
+                && now.waits.is_none()
+                && self.home.is_open()
+                && let Some(open) = self.home.document()
+            {
+                self.behind.hears(self.device, *song, open);
+            }
             let heard = match &next.whole {
                 Some((tag, frame)) => now.copy.heard(&*self.home, *tag, frame),
                 None => Heard::Passes,
@@ -452,14 +506,18 @@ impl Carrier for Threshold {
     fn receive(&self) -> Vec<Event> {
         let mut came = self.inside.receive();
         let mut now = self.now();
-        for event in &came {
+        came.retain(|event| {
             if let Event::Received { from, bytes } = event
                 && bytes.len() <= SAYS_WHICH
                 && let Some((_, Frame::Document(_))) = decode_tagged(bytes)
             {
                 now.sharer = Some(*from);
+                // With no song open there's none to follow to: a device in
+                // the last one keeps it as it was, until it's open again.
+                return self.home.is_open();
             }
-        }
+            true
+        });
         if now.waits.is_some()
             && let Err(why) = self.go_on(&mut now)
         {
@@ -489,6 +547,8 @@ mod tests {
     const NONE: u64 = 0;
     /// One begun since it was opened.
     const NEW: u64 = 9;
+    /// Shared with no song open.
+    const EMPTY: u64 = 10;
 
     /// The song at home: an update of whoever numbered themselves from 100
     /// begins something, unless they were let in.
@@ -497,6 +557,10 @@ mod tests {
     impl Home for Open {
         fn document(&self) -> Option<u64> {
             Some(*self.0.lock().unwrap()).filter(|open| *open != NONE)
+        }
+
+        fn is_open(&self) -> bool {
+            *self.0.lock().unwrap() != EMPTY
         }
 
         fn has(&self, document: u64, version: &Version) -> Option<bool> {
@@ -639,6 +703,21 @@ mod tests {
         assert_eq!((rig.came(), told(&line).len()), (2, 0));
     }
 
+    /// Home started again has no song open at first: a device in the last one
+    /// isn't led out of it before there's one to go to.
+    #[test]
+    fn nobody_is_led_to_a_session_with_no_song_open() {
+        let mut rig = Rig::new();
+        let line = rig.line();
+        for (open, hears) in [(EMPTY, false), (NEXT, true), (EMPTY, false)] {
+            *rig.home.0.lock().unwrap() = open;
+            let shown = encode_for(&Frame::Document(open), Some(open));
+            rig.engine.send(To::Everyone, shown).unwrap();
+            let hears = hears.then_some(Frame::Document(open));
+            assert_eq!(told(&line), Vec::from_iter(hears));
+        }
+    }
+
     /// What a person did before the song reached them is of it, whether they
     /// said they had nothing first or not; a song somebody else began isn't,
     /// however new home's is.
@@ -724,6 +803,31 @@ mod tests {
         assert_eq!((rig.came(), told(&line).len()), (1, 0), "of the last song still, and it says so");
         say(&line, Some(NEXT), Frame::Version(device.version()));
         assert_eq!((rig.came(), told(&line)), (0, vec![Frame::Refused(NEXT)]));
+    }
+
+    /// A page from before it could follow goes on with the last song: found
+    /// once for each. One that follows, though not at once, isn't.
+    #[test]
+    fn a_device_that_stays_on_the_last_song_is_found_once() {
+        let mut rig = Rig::new();
+        let line = rig.line();
+        let has = |song| say(&line, Some(song), Frame::Version(Version::NOTHING));
+        has(SONG);
+        *rig.home.0.lock().unwrap() = NEXT;
+        (0..DOESNT_FOLLOW - 1).for_each(|_| has(SONG));
+        has(NEXT);
+        (0..DOESNT_FOLLOW - 1).for_each(|_| has(SONG));
+        assert!(!rig.door.finds_one_behind());
+        has(SONG);
+        assert!(rig.door.finds_one_behind());
+        (0..DOESNT_FOLLOW).for_each(|_| has(SONG));
+        assert!(!rig.door.finds_one_behind(), "once");
+        *rig.home.0.lock().unwrap() = NEW;
+        (0..DOESNT_FOLLOW).for_each(|_| has(NEXT));
+        assert!(rig.door.finds_one_behind(), "another one");
+        *rig.home.0.lock().unwrap() = EMPTY;
+        (0..DOESNT_FOLLOW).for_each(|_| has(NEW));
+        assert!(!rig.door.finds_one_behind(), "with no song open it stays where it is");
     }
 
     /// Changes sent before a device first said what it has may be on their

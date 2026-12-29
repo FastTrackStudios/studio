@@ -593,6 +593,9 @@ impl Mixing for TappedCopy {
     fn losses(&self) -> &[String] {
         self.copy.losses()
     }
+    fn warnings(&self) -> Vec<String> {
+        self.copy.warnings()
+    }
     fn render(&mut self, frames: u64, out: &mut Vec<f32>) -> Result<(), String> {
         self.copy.render(frames, out)
     }
@@ -623,6 +626,9 @@ impl Mixing for Copy {
                 Some(((owner == Chain::Master).then_some(id), block.shown_name().to_owned()))
             })
             .collect()
+    }
+    fn warnings(&self) -> Vec<String> {
+        failures::without_speaker(&self.engine.project.state())
     }
     /// The next `frames` frames. The first time, the graph's latency is
     /// played and dropped first, as the old engine's render did (its

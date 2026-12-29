@@ -154,3 +154,25 @@ fn a_comps_playing_row_draws_its_passages_not_every_take_over_the_others() {
         "each take whole in its lane"
     );
 }
+
+/// A take the comp takes nothing from is faint in its lane, though its lane
+/// plays elsewhere in the song: what's heard stands out.
+#[test]
+fn a_take_the_comp_takes_nothing_from_is_faint_though_its_lane_plays_elsewhere() {
+    let later = ItemId(7);
+    let mut song = comped();
+    song.push(add(Item {
+        lane: Some(LaneId(2)),
+        ..Item::new(later, BASS, "audio", 14.0, 4.0)
+    }));
+    let project = ProjectState::default().apply_all(&song).expect("the song");
+    let peaks: media::PeakStoreRef = std::sync::Arc::new(media::FakePeakStore::new());
+    let lanes = crate::lanes_for(&project, &theme::Look::fts(), &peaks, false, (&[], &[BASS]));
+    let faint = |id: ItemId| {
+        let guid = timeline_view_model::item_guid(id);
+        let mut in_lane = lanes.items.iter().filter(|item| *item.id == *guid && !item.plays);
+        in_lane.next().expect("it's in its lane").values.flag_of("item.muted")
+    };
+    assert!(!faint(EARLY) && !faint(LATE), "both are heard");
+    assert!(faint(later), "nothing is taken from it");
+}

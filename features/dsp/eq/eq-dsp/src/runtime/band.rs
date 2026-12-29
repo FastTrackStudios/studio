@@ -70,6 +70,8 @@ pub struct Band {
     /// [`crate::design::fractional`]). Zero for every band that lands on an
     /// integer, which is most of them.
     pub fractional_order: f64,
+    /// Designed as the engine before did ([`design::old_sloped_filter`]).
+    pub old_curve: bool,
     pub enabled: bool,
     /// Stereo placement: which part of the image this band filters.
     pub placement: Placement,
@@ -158,6 +160,7 @@ impl Band {
             q: 0.707,
             order: 2,
             fractional_order: 0.0,
+            old_curve: false,
             enabled: true,
             gain_q_interaction: 0.0,
             placement: Placement::default(),
@@ -253,7 +256,12 @@ impl Band {
             }
         };
 
-        let sos = design::sloped_filter(
+        let design = if self.old_curve {
+            design::old_sloped_filter
+        } else {
+            design::sloped_filter
+        };
+        let sos = design(
             self.filter_type,
             self.freq_hz,
             effective_q,

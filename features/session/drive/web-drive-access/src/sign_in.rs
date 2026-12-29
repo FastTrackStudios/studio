@@ -16,7 +16,14 @@ use sha2::{Digest, Sha256};
 const TOKENS: &str = "drive:auth";
 #[cfg(target_arch = "wasm32")]
 const PENDING: &str = "drive:auth-pending";
+/// The login [`begin_once`] went for: apart, for the page's own may be
+/// under way in another tab.
+#[cfg(target_arch = "wasm32")]
+const PENDING_ONCE: &str = "device:auth-pending";
 const SCOPE: &str = "openid email profile offline_access";
+/// Of a login used at once: nothing to renew it by.
+#[cfg(target_arch = "wasm32")]
+const SCOPE_ONCE: &str = "openid email profile";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Tokens {
@@ -173,7 +180,7 @@ pub enum Login {
 }
 
 /// The issuer's page that signs in and comes back to `redirect_uri`.
-fn authorize_url(issuer: &SignIn, redirect_uri: &str, attempt: &Attempt, login: Login) -> String {
+fn authorize_url(issuer: &SignIn, redirect_uri: &str, attempt: &Attempt, login: Login, scope: &str) -> String {
     let prompt = match login {
         Login::Kept => "",
         Login::Afresh => "&prompt=login",
@@ -183,7 +190,7 @@ fn authorize_url(issuer: &SignIn, redirect_uri: &str, attempt: &Attempt, login: 
         issuer.issuer.trim_end_matches('/'),
         enc(&issuer.client_id),
         enc(redirect_uri),
-        enc(SCOPE),
+        enc(scope),
         enc(&attempt.challenge()),
         enc(&attempt.state)
     )
@@ -287,6 +294,8 @@ fn base64_url(bytes: &[u8]) -> String {
     out
 }
 
+#[cfg(target_arch = "wasm32")]
+pub use page::{Once, begin_once, finish_once, go_back};
 pub use page::{begin, begin_with, finish, fresh, has_signed_in, is_callback, sign_out, signed_in};
 
 /// The address the kept sign-in is of, if its token says it.
@@ -319,7 +328,7 @@ mod page {
     use wasm_bindgen::{JsCast as _, JsValue};
     use wasm_bindgen_futures::JsFuture;
 
-    use super::{After, Attempt, Fresh, Login, PENDING, Pending, TOKENS, Tokens};
+    use super::{After, Attempt, Fresh, Login, PENDING, PENDING_ONCE, Pending, TOKENS, Tokens};
 
     fn window() -> Option<web_sys::Window> {
         web_sys::window()
@@ -401,6 +410,16 @@ mod page {
 
     /// [`begin`], and the person logs in there as `login` says.
     pub fn begin_with(issuer: &SignIn, callback: &str, home: &str, login: Login) {
+        go(issuer, callback, home, login, super::SCOPE, PENDING);
+    }
+
+    /// Go to the issuer for one login made now, back to `callback`, where
+    /// [`finish_once`] has it. The page's own sign-in stays what it was.
+    pub fn begin_once(issuer: &SignIn, callback: &str, home: &str) {
+        go(issuer, callback, home, Login::Afresh, super::SCOPE_ONCE, PENDING_ONCE);
+    }
+
+    fn go(issuer: &SignIn, callback: &str, home: &str, login: Login, scope: &str, kept_as: &str) {
         let Some(attempt) = Attempt::new(random) else { return };
         let Some(window) = window() else { return };
         let return_to = window
@@ -409,7 +428,7 @@ mod page {
             .ok()
             .filter(|href| !href.is_empty())
             .unwrap_or_else(|| home.to_owned());
-        let url = super::authorize_url(issuer, &format!("{}{callback}", origin()), &attempt, login);
+        let url = super::authorize_url(issuer, &format!("{}{callback}", origin()), &attempt, login, scope);
         let pending = Pending {
             state: attempt.state,
             verifier: attempt.verifier,
@@ -418,7 +437,7 @@ mod page {
             client_id: issuer.client_id.clone(),
         };
         if let Ok(json) = serde_json::to_string(&pending) {
-            set(PENDING, &json);
+            set(kept_as, &json);
         }
         let _ = window.location().assign(&url);
     }
@@ -463,29 +482,79 @@ mod page {
     ///
     /// Declined, not this browser's sign-in, or the issuer refused.
     pub async fn finish(callback: &str, home: &str) -> Result<(), String> {
-        let pending: Option<Pending> = get(PENDING).and_then(|json| serde_json::from_str(&json).ok());
-        let search = window().and_then(|window| window.location().search().ok()).unwrap_or_default();
-        let code = super::parse_callback(&search, pending.as_ref().map(|pending| pending.state.as_str()))?;
+        let pending = pending(PENDING);
+        let code = super::parse_callback(&search(), pending.as_ref().map(|pending| pending.state.as_str()))?;
         let pending = pending.ok_or("this browser didn't start that sign-in")?;
-        let body = super::code_body(&code, &format!("{}{callback}", origin()), &pending.client_id, &pending.verifier);
+        let mut tokens = trade(&pending, &code, callback).await?;
+        tokens.sign_in = random().unwrap_or_default();
+        save(&tokens);
+        remove(PENDING);
+        go_back(&pending.back(callback, home));
+        Ok(())
+    }
+
+    /// A login made for one thing: kept nowhere.
+    pub struct Once {
+        pub token: String,
+        /// The account's address, if the login says it.
+        pub email: Option<String>,
+    }
+
+    /// On the callback page: the login [`begin_once`] went for, or why
+    /// there's none, and the address it began at. None: the issuer came
+    /// back with something else.
+    pub async fn finish_once(callback: &str, home: &str) -> Option<(Result<Once, String>, String)> {
+        let search = search();
+        let pending = pending(PENDING_ONCE)?;
+        if super::query_param(&search, "state").as_deref() != Some(pending.state.as_str()) {
+            return None;
+        }
+        remove(PENDING_ONCE);
+        let login = match super::parse_callback(&search, Some(&pending.state)) {
+            Ok(code) => trade(&pending, &code, callback).await.map(|tokens| Once {
+                email: super::claim(&tokens.access_token, "email"),
+                token: tokens.access_token,
+            }),
+            Err(why) => Err(why),
+        };
+        Some((login, pending.back(callback, home)))
+    }
+
+    /// The page at `to` in this one's place, which isn't gone back to.
+    pub fn go_back(to: &str) {
+        if let Some(window) = window() {
+            let _ = window.location().replace(to);
+        }
+    }
+
+    fn search() -> String {
+        window().and_then(|window| window.location().search().ok()).unwrap_or_default()
+    }
+
+    fn pending(kept_as: &str) -> Option<Pending> {
+        serde_json::from_str(&get(kept_as)?).ok()
+    }
+
+    impl Pending {
+        /// Where it began; `home` when that was the callback page itself.
+        fn back(self, callback: &str, home: &str) -> String {
+            if self.return_to.contains(callback) {
+                home.to_owned()
+            } else {
+                self.return_to
+            }
+        }
+    }
+
+    /// The tokens the issuer gives for `code`.
+    async fn trade(pending: &Pending, code: &str, callback: &str) -> Result<Tokens, String> {
+        let body = super::code_body(code, &format!("{}{callback}", origin()), &pending.client_id, &pending.verifier);
         let (status, answer) = token_request(&pending.issuer, &body).await.ok_or("the issuer can't be reached")?;
         if status != 200 {
             return Err(super::refusal(status, &answer));
         }
-        let mut tokens =
-            super::tokens_from(&pending.issuer, &pending.client_id, &answer, None, now()).ok_or("the issuer sent no access token")?;
-        tokens.sign_in = random().unwrap_or_default();
-        save(&tokens);
-        remove(PENDING);
-        let back = if pending.return_to.contains(callback) {
-            home.to_owned()
-        } else {
-            pending.return_to
-        };
-        if let Some(window) = window() {
-            let _ = window.location().replace(&back);
-        }
-        Ok(())
+        super::tokens_from(&pending.issuer, &pending.client_id, &answer, None, now())
+            .ok_or_else(|| "the issuer sent no access token".into())
     }
 
     /// Whether a sign-in is kept here: one that may only need renewing. None
@@ -621,6 +690,7 @@ mod tests {
             "https://next.fasttrackstudio.app/studio/auth/callback",
             &attempt(),
             Login::Kept,
+            SCOPE,
         );
         assert!(url.starts_with("https://auth.fasttrackstudio.app/oauth2/authorize?response_type=code&client_id=drive&redirect_uri=https%3A%2F%2Fnext.fasttrackstudio.app%2Fstudio%2Fauth%2Fcallback"));
         assert!(url.contains("code_challenge_method=S256") && url.contains(&format!("state={}", "b".repeat(64))));

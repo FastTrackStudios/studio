@@ -257,6 +257,20 @@ fn an_old_parametric_block_renders_as_before() {
     );
 }
 
+/// A slope turned today is today's: only the ones a song was saved with keep
+/// the old curve. The other way round, the old one is really another curve.
+#[test]
+fn a_slope_set_since_is_the_new_one() {
+    let old = old_parametric(None);
+    let mut turned = old.clone();
+    turned.params.insert("slope_12".into(), 4.5);
+    let new = crate::legacy::read_old(old.clone());
+    let [old, turned, new] = [old, turned, new].map(|block| render(&chain(block, Vec::new())));
+    assert_eq!(hash(&turned), hash(&new));
+    let furthest = old.iter().zip(&new).map(|(old, new)| (old - new).abs()).fold(0.0, f32::max);
+    assert!(furthest > 0.01, "{furthest}");
+}
+
 #[test]
 fn a_macro_on_an_old_id_renders_as_before() {
     check(

@@ -66,6 +66,18 @@ pub struct Signed {
     pub problem: Option<String>,
 }
 
+/// How the person is shown the account server's page, and comes back.
+pub enum Page {
+    /// In the system's browser, which comes back to this program: opens it.
+    Browser(fn(&str) -> Result<(), String>),
+    /// Over the app, as a phone's system does it: shows it, waits, and
+    /// answers the address it ended at, which begins with `back`.
+    Sheet {
+        back: &'static str,
+        show: fn(&str) -> Result<String, String>,
+    },
+}
+
 /// How seldom the machines are written down when only the time has changed.
 const KEPT_EVERY: Duration = Duration::from_secs(60 * 60);
 
@@ -126,8 +138,7 @@ impl Remote {
         })
     }
 
-    /// Sign in on the system's browser, which `open` shows a page in, and
-    /// put this device on the account; `offers` is whether the account's
+    /// Sign in on the account server's `page`, and put this device on the account; `offers` is whether the account's
     /// others may open its projects. Takes until the person has logged in
     /// there, or five minutes. When only the address had to be confirmed
     /// ([`Signed::confirm_at`]), the login of before still does.
@@ -135,7 +146,7 @@ impl Remote {
     /// # Errors
     ///
     /// Why this device isn't on the account, in words.
-    pub fn sign_in(&self, open: impl FnOnce(&str) -> Result<(), String>, offers: bool) -> Result<(), String> {
+    pub fn sign_in(&self, page: Page, offers: bool) -> Result<(), String> {
         let account = self.account()?;
         let runtime = self.runtime()?;
         let waited = {
@@ -153,8 +164,14 @@ impl Remote {
                 let mut talk = account.talk();
                 (talk.signing_in, talk.unconfirmed) = (true, None);
             }
-            let by_browser = sign_in::by_browser_with(&account.server, Login::Afresh, open).await;
-            by_browser.map_err(|why| Refused::NotAsked { why })?;
+            let done = match page {
+                Page::Browser(open) => sign_in::by_browser_with(&account.server, Login::Afresh, open).await,
+                Page::Sheet { back, show } => {
+                    let show = |page: String| async move { show(&page) };
+                    sign_in::by_sheet_with(&account.server, back, Login::Afresh, show).await
+                }
+            };
+            done.map_err(|why| Refused::NotAsked { why })?;
             self.introduce().await
         });
         let waits = account.talk().unconfirmed.is_some();
