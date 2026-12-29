@@ -13,9 +13,14 @@ use window_parts::{Button, Choices, Dialog, Item, Tone, look};
 /// How often a measurement still going is looked at.
 const LOOK: std::time::Duration = std::time::Duration::from_millis(100);
 
-/// The master's loudness column of the mixer, the song `length` seconds.
+/// The master's loudness column of the mixer, the song `length` seconds:
+/// folded to its edge or not, where it folds (`on_fold`).
 #[component]
-pub(crate) fn LoudnessHere(length: ReadSignal<f64>) -> Element {
+pub(crate) fn LoudnessHere(
+    length: ReadSignal<f64>,
+    #[props(default)] folded: bool,
+    #[props(default)] on_fold: Option<EventHandler<bool>>,
+) -> Element {
     let screen: Screen = use_context();
     let (project, transport, compared) = (screen.project, screen.transport, screen.compared);
     let playing = use_memo(move || transport.read().playing);
@@ -124,6 +129,8 @@ pub(crate) fn LoudnessHere(length: ReadSignal<f64>) -> Element {
         }
         mixer_view::MasterLoudness {
             painted:true,
+            folded,
+            on_fold,
             on_history:move|()|master_history.set(true),
             on_overview:move|()|overview.set(true),
             on_snapshots:move|()|snapshots.set(true),

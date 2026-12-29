@@ -321,7 +321,7 @@ pub(crate) fn start(
     for_others: bool,
 ) {
     let machines = Arc::new(Machines {
-        remote: Remote::new(folder.clone(), crate::agent_devices::host_name()),
+        remote: Remote::new(folder.clone(), crate::this_device::name()),
         folder,
         engine: Arc::clone(engine),
         local: Arc::clone(local),

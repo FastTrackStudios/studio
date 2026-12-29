@@ -155,7 +155,10 @@ fn a_value_at_frame_n_is_heard_from_frame_n() {
     let to = parameters[0].normalize(-6.0);
     // Frame 700: inside the third block, not on a block's edge.
     let at = 700u64;
+    host.set_value(instance, ParameterId::Number(0), parameters[0].normalize(0.0))
+        .unwrap();
     host.set_value_at(instance, ParameterId::Number(0), to, at).unwrap();
+    host.save_state(instance).unwrap(); // Leave the scheduled change on its clock.
     let out = run(&mut sound, &vec![0.5; 4 * BLOCK as usize], 0);
     let factor = sound::gain_factor(-6.0, false);
     assert_eq!(out[at as usize - 1], 0.5, "the frame before keeps 0 dB");
@@ -337,6 +340,23 @@ fn a_gesture_at_its_editor_comes_back_as_its_own_change() {
         ]
     );
     assert_eq!(host.value(instance, gain), Ok(to));
+}
+
+#[test]
+fn saving_an_active_editor_without_another_block_flushes_its_gesture_once() {
+    let host = host();
+    let (instance, mut sound) = running(&host, gain());
+    run(&mut sound, &vec![0.0; BLOCK as usize], 0);
+    host.open_editor(instance).unwrap();
+    let state = host.save_state(instance).unwrap();
+    let changes = host.changes(instance).unwrap();
+    assert_eq!(changes.len(), 3);
+    let expected = host.parameters(instance).unwrap()[0].normalize(-12.0);
+    let restored = host.instantiate(gain()).unwrap();
+    host.load_state(restored, state).unwrap();
+    assert_eq!(host.value(restored, ParameterId::Number(0)), Ok(expected));
+    run(&mut sound, &vec![0.0; BLOCK as usize], BLOCK as u64);
+    assert!(host.changes(instance).unwrap().is_empty());
 }
 
 #[test]

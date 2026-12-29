@@ -212,7 +212,7 @@ pub(crate) fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resu
         Some((song, Then::GoesOn)) => goes_on = Some(song),
         _ => {}
     }
-    let remote = Remote::new(folder.clone(), crate::agent_devices::host_name());
+    let remote = Remote::new(folder.clone(), crate::this_device::name());
     remote.offer(remote::Offer {
         house: keeper.clone(),
         sound: remote::silence(),

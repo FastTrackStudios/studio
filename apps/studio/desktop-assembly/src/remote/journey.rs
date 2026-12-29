@@ -133,7 +133,7 @@ impl Remote {
             })
         };
         let journey = Journey {
-            desk: Arc::new(Desk::open(endpoint.clone(), home.clone(), hear)),
+            desk: Arc::new(Desk::open(endpoint.clone(), home.clone(), self.0.name.clone(), hear)),
             tunnels: Tunnels::new(endpoint.clone(), home.clone(), Traffic::default()),
             endpoint,
             home,

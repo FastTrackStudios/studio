@@ -276,7 +276,7 @@ impl Elsewhere {
             Arc::new(move |news| heard.lock().unwrap_or_else(PoisonError::into_inner).push_back(news))
         };
         Ok(Visit {
-            desk: Desk::open(endpoint.clone(), home.clone(), hear),
+            desk: Desk::open(endpoint.clone(), home.clone(), self.name(), hear),
             tunnels: Tunnels::new(endpoint.clone(), home.clone(), Traffic::default()),
             heard,
             listening: Arc::default(),
