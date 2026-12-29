@@ -30,6 +30,15 @@ pub enum Row<E = Edit> {
 /// mixer short enough to still show the button that opens it.
 pub const MOST: usize = 10;
 
+/// Between the first and the last name of a list folded away.
+const TO: &str = " … ";
+
+/// The track or effect a row is about: what it says up to the remark after
+/// two spaces (`Room  in Verb`).
+fn about(label: &str) -> &str {
+    label.split("  ").next().unwrap_or(label)
+}
+
 /// `rows` no more than `most` to a list: more are put in lists of that many,
 /// each named by its first and last (`Kick … Snare`), and those again.
 #[must_use]
@@ -42,8 +51,19 @@ pub fn folded<E>(rows: Vec<Row<E>>, most: usize) -> Vec<Row<E>> {
     let mut rows = rows.into_iter().peekable();
     while rows.peek().is_some() {
         let some: Vec<Row<E>> = rows.by_ref().take(most).collect();
-        let named = |row: Option<&Row<E>>| row.map(Row::label).unwrap_or_default().to_owned();
-        lists.push(Row::Sub(format!("{} … {}", named(some.first()), named(some.last())), some));
+        // A list of lists runs from its first list's first to its last's last.
+        let first = some.first().map(Row::label).unwrap_or_default();
+        let last = some.last().map(Row::label).unwrap_or_default();
+        let first = about(first.split(TO).next().unwrap_or(first));
+        let last = about(last.rsplit(TO).next().unwrap_or(last));
+        lists.push(Row::Sub(
+            if first == last {
+                first.to_owned()
+            } else {
+                format!("{first}{TO}{last}")
+            },
+            some,
+        ));
     }
     folded(lists, most)
 }

@@ -28,3 +28,4 @@ pitch-correction.workspace = true
 amp-sim.workspace = true
 nam.workspace = true
 mic-modeling.workspace = true
+drum-trigger.workspace = true

@@ -245,7 +245,7 @@ pub(super) fn control(face: &FaceProps, name: &str, snap: bool) -> Element {
     } else {
         label.to_owned()
     };
-    let (default, low, high) = (parameter.default, parameter.min, parameter.max);
+    let default = parameter.default;
     let callback = face.on_change;
     let solo = name.starts_with("focus_");
     let others = if solo {
@@ -270,9 +270,14 @@ pub(super) fn control(face: &FaceProps, name: &str, snap: bool) -> Element {
     let options = (0..steps).map(|i| parameter.text(parameter.min + f64::from(i))).collect::<Vec<_>>();
     let parse = move |s: String| parameter.parse(&s).ok();
     rsx! {
-        Field { key: "{name}", label, plain, options, default, low, high,
+        Field { key: "{name}", label, plain, options, default,
             parse: Callback::new(parse), change: EventHandler::new(set) }
     }
+}
+
+/// A value as its field says it: to two decimals, a zero without its sign.
+fn typed_as(plain: f64) -> String {
+    format!("{}", (plain * 100.0).round() / 100.0 + 0.0)
 }
 
 #[component]
@@ -281,8 +286,6 @@ fn Field(
     plain: f64,
     options: Vec<String>,
     default: f64,
-    low: f64,
-    high: f64,
     parse: Callback<String, Option<f64>>,
     change: EventHandler<f64>,
 ) -> Element {
@@ -317,7 +320,7 @@ fn Field(
                     }
                 }
             } else {
-                input { style, aria_label: "{label}", r#type: "number", step: "any", min: "{low}", max: "{high}", value: "{plain}",
+                input { style, aria_label: "{label}", r#type: "text", inputmode: "decimal", value: "{typed_as(plain)}",
                     onchange: move |evt| if let Some(v) = parse.call(evt.value()) { change.call(v); }
                 }
             }
@@ -439,6 +442,8 @@ mod tests {
             let html = dioxus_ssr::render_element(rsx! { Fixture { mode } });
             assert!(html.contains("Solo") && html.contains("Spectral Density"));
             assert_eq!(html.contains("Linear Phase Resolution"), mode == 2.);
+            // The app's window draws no text in a field of the "number" kind.
+            assert!(html.contains("inputmode=\"decimal\"") && !html.contains("type=\"number\""));
             if let Ok(dir) = std::env::var("EQ_PANEL_CAPTURE") {
                 std::fs::write(
                     format!("{dir}/panel-{mode}.html"),
@@ -447,6 +452,12 @@ mod tests {
                 .unwrap();
             }
         }
+    }
+
+    #[test]
+    fn a_field_says_its_value_to_two_decimals() {
+        let said = [1_000., 0.300_000_012, 349.228_231, -0.001, -4.5].map(typed_as);
+        assert_eq!(said, ["1000", "0.3", "349.23", "0", "-4.5"]);
     }
 
     /// Every band but the first two bypassed and not in use; a bell drawn

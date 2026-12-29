@@ -11,7 +11,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use home_machine::desk::{Hand, House, Offered, Open, project_id};
+use home_machine::{
+    desk::{Hand, House, Offered, Open, project_id},
+    effects::{Packed, Reading},
+};
 use launcher_home::files::Disk;
 use media::{MediaId, MediaPeaks};
 use mixer::Levels;
@@ -113,11 +116,7 @@ impl Here {
 
     fn open_folder(&self, folder: PathBuf, copy: bool) -> Result<(), String> {
         let folder = if copy {
-            let name = folder.file_name().map(|name| format!("{} copy", name.to_string_lossy()));
-            std::fs::create_dir_all(&self.places.songs).map_err(|why| why.to_string())?;
-            let to = launcher_home::new_project_folder(&self.places.songs, name.as_deref());
-            copy_folder(&folder, &to).map_err(|why| format!("the song couldn't be copied: {why}"))?;
-            to
+            copied(&folder, &self.places.songs)?
         } else if self.engine.session_folder().as_deref() == Some(&folder) {
             return Ok(());
         } else {
@@ -315,12 +314,30 @@ impl House for Here {
     fn peaks(&self, media: &MediaId, _fine: bool) -> Option<MediaPeaks> {
         media::PeakStore::peaks(&*self.engine.peaks, media.clone()).map(|peaks| (*peaks).clone())
     }
+
+    fn effects(&self, slots: &[u64]) -> Reading {
+        let shows = |slot: &u64| Some((*slot, self.engine.effect_feeds(*slot).ok()?.map(|feeds| Packed::of(&feeds))));
+        Reading {
+            clock: self.engine.transport.now(),
+            effects: slots.iter().filter_map(shows).collect(),
+        }
+    }
 }
 
 fn name_of(folder: &Path) -> String {
     folder
         .file_name()
         .map_or_else(|| "a song".into(), |name| name.to_string_lossy().into_owned())
+}
+
+/// The song in `folder` as a new one in `songs`, which is made if nobody has
+/// yet, and never where its drive goes: where the copy is.
+fn copied(folder: &Path, songs: &Path) -> Result<PathBuf, String> {
+    launcher_home::drive::make(songs)?;
+    let name = folder.file_name().map(|name| format!("{} copy", name.to_string_lossy()));
+    let to = launcher_home::new_project_folder(songs, name.as_deref());
+    copy_folder(folder, &to).map_err(|why| format!("the song couldn't be copied: {why}"))?;
+    Ok(to)
 }
 
 /// A song's folder and all that's in it, in a new folder; without the lock of
@@ -359,5 +376,22 @@ mod tests {
         assert!(there("Song.session") && there("Media/bass.wav") && !there(".lock"));
         assert!(copy_folder(&from, &root.join("Song copy")).is_err(), "never over one that's there");
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn no_copy_is_made_where_the_songs_drive_goes() {
+        let root = tempfile::tempdir().unwrap();
+        let (river, songs) = (root.path().join("River"), root.path().join("Songs"));
+        std::fs::create_dir(&river).unwrap();
+        std::fs::write(river.join("River.session"), "a song").unwrap();
+        let gone = Path::new("/mnt/A drive that never was/Songs");
+        assert_eq!(
+            copied(&river, gone).unwrap_err(),
+            "The drive “A drive that never was” isn’t connected: /mnt/A drive that never was/Songs"
+        );
+        assert!(!gone.exists());
+        let copy = copied(&river, &songs).unwrap();
+        assert_eq!(copy, songs.join("River copy"), "a first song makes the folder");
+        assert!(copy.join("River.session").is_file());
     }
 }

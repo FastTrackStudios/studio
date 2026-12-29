@@ -12,13 +12,14 @@ use signal::{Block, ChainAction};
 use crate::inserts::{Ask, block_name, effects, removed, step};
 use crate::list::Row;
 
-/// One kept effect, and the one of ours in its place.
-#[derive(Debug, Clone, Copy)]
+/// One kept effect, and what's of ours in its place: one effect, or a few
+/// in a row where the original did the work of several.
+#[derive(Debug, Clone)]
 pub struct Original<'a> {
     pub owner: Owner,
     pub layer: &'a str,
     pub block: &'a Block,
-    pub ours: &'a Block,
+    pub ours: Vec<&'a Block>,
 }
 
 /// Every one the song keeps, chain by chain in order.
@@ -31,14 +32,14 @@ pub fn all(project: &ProjectState) -> Vec<Original<'_>> {
 #[must_use]
 pub fn on(project: &ProjectState, owner: Owner) -> Vec<Original<'_>> {
     let lanes = project.effects.chain(owner).map_or(&[][..], |chain| &chain.lanes);
-    let ours = || lanes.iter().flat_map(|lane| &lane.blocks);
+    let all = || lanes.iter().flat_map(|lane| &lane.blocks);
     lanes
         .iter()
         .flat_map(|lane| lane.blocks.iter().map(move |block| (lane.name.as_str(), block)))
         .filter(|(_, block)| block.unloaded)
         .filter_map(|(layer, block)| {
-            let ours = ours().find(|ours| ours.replaces.as_ref() == Some(&block.id))?;
-            Some(Original { owner, layer, block, ours })
+            let ours: Vec<&Block> = all().filter(|ours| ours.replaces.as_ref() == Some(&block.id)).collect();
+            (!ours.is_empty()).then_some(Original { owner, layer, block, ours })
         })
         .collect()
 }
@@ -48,7 +49,9 @@ pub fn on(project: &ProjectState, owner: Owner) -> Vec<Original<'_>> {
 pub fn of(project: &ProjectState, id: BlockId) -> Option<Original<'_>> {
     let (owner, ..) = project.effects.block(id.0)?;
     let id = id.0.to_string();
-    on(project, owner).into_iter().find(|kept| kept.ours.id == id)
+    on(project, owner)
+        .into_iter()
+        .find(|kept| kept.ours.iter().any(|ours| ours.id == id))
 }
 
 /// Whether `block` is one that `owner`'s chain only keeps.
@@ -68,15 +71,15 @@ fn brought_back(project: &ProjectState, originals: &[Original<'_>]) -> Ask {
             },
         )];
         let lanes = project.effects.chain(kept.owner).map_or(&[][..], |chain| &chain.lanes);
-        let layer = lanes.iter().find(|lane| lane.blocks.iter().any(|block| block.id == kept.ours.id));
-        back.extend(layer.map(|layer| {
-            effects(
+        back.extend(kept.ours.iter().filter_map(|ours| {
+            let layer = lanes.iter().find(|lane| lane.blocks.iter().any(|block| block.id == ours.id))?;
+            Some(effects(
                 kept.owner,
                 ChainAction::RemoveBlock {
                     layer: layer.name.clone(),
-                    block: kept.ours.id.clone(),
+                    block: ours.id.clone(),
                 },
-            )
+            ))
         }));
         back
     });
@@ -216,6 +219,23 @@ mod tests {
             block: "12".into(),
         };
         assert_eq!(slots(&after.apply(&effects(VOCAL, off)).expect("allowed"), VOCAL), [11, 2]);
+    }
+
+    #[test]
+    fn one_that_two_of_ours_replaced_comes_back_alone() {
+        let (before, after) = replaced();
+        let mut second = Block::signal("21", "limiter");
+        second.replaces = Some("1".into());
+        let add = ChainAction::AddBlock {
+            layer: signal::MAIN.into(),
+            block: second,
+            at: Some(1),
+        };
+        let after = after.apply(&effects(VOCAL, add)).expect("allowed");
+        assert_eq!((slots(&after, VOCAL), on(&after, VOCAL).len()), (vec![11, 21, 12], 2));
+        assert_eq!(of(&after, BlockId(21)).map(|kept| kept.block.id.as_str()), Some("1"));
+        assert_eq!(slots(&picked(&after, VOCAL, "Bring back EQ"), VOCAL), [1, 12]);
+        assert_eq!(picked(&after, VOCAL, "Whole song: bring back 3 originals").effects, before.effects);
     }
 
     #[test]

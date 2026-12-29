@@ -35,10 +35,11 @@ pub(crate) fn plays_in(project: &ProjectState, item: &Item, (from, to): (f64, f6
         None => false,
         Some(Choice::Lane(playing)) => playing == lane,
         Some(Choice::Comp(id)) => comping.comp(id).is_some_and(|comp| {
-            comp.areas
-                .iter()
-                .filter(|area| area.lane == lane)
-                .any(|area| area.start.max(item.position).max(from) < area.end.min(item.end()).min(to))
+            let (from, to) = (from.max(item.position), to.min(item.end()));
+            // In time order, never overlapping: a comped kit has thousands.
+            let first = comp.areas.partition_point(|area| area.end <= from);
+            let mut there = comp.areas[first..].iter().take_while(|area| area.start < to);
+            from < to && there.any(|area| area.lane == lane)
         }),
     }
 }
@@ -148,8 +149,16 @@ fn same_take(project: &ProjectState, member: &GroupTrack, item: &Item, mic: &Gro
     named.or_else(|| theirs.get(number)).map(|(id, _)| *id)
 }
 
+/// An item on a mic of a kit: whether it's heard, once asked, and whether
+/// it goes along.
+struct Piece<'a> {
+    item: &'a Item,
+    heard: Option<bool>,
+    goes: bool,
+}
+
 /// The items of each lane of some tracks, in time order.
-type Rows<'a> = BTreeMap<(TrackId, Option<LaneId>), Vec<&'a Item>>;
+type Rows<'a, T> = BTreeMap<(TrackId, Option<LaneId>), Vec<T>>;
 
 /// What's edited along with `ids`: their item groups' other items, and on
 /// the other tracks of their edit groups the items over the same stretch
@@ -167,33 +176,30 @@ fn followers(project: &ProjectState, ids: &BTreeSet<ItemId>, cuts: Option<&[f64]
         .map(|item| item.id)
         .collect();
     media_edits(project, &named, &mut going);
-    let kits: BTreeMap<TrackId, &EditGroup> = named
-        .iter()
-        .filter_map(|item| Some((item.track, project.editing.group_of(item.track)?)))
+    let mut picked: Rows<'_, &Item> = BTreeMap::new();
+    for item in named {
+        picked.entry((item.track, item.lane)).or_default().push(item);
+    }
+    let kits: BTreeMap<TrackId, &EditGroup> = picked
+        .keys()
+        .filter_map(|(track, _)| Some((*track, project.editing.group_of(*track)?)))
         .collect();
     let mics: BTreeSet<TrackId> = kits.values().flat_map(|kit| kit.tracks.iter().map(|member| member.track)).collect();
-    let mut rows: Rows<'_> = BTreeMap::new();
+    let mut rows: Rows<'_, Piece<'_>> = BTreeMap::new();
     for item in all.filter(|item| mics.contains(&item.track)) {
-        rows.entry((item.track, item.lane)).or_default().push(item);
+        let (heard, goes) = (None, false);
+        rows.entry((item.track, item.lane)).or_default().push(Piece { item, heard, goes });
     }
     for row in rows.values_mut() {
-        row.sort_by(|a, b| a.position.total_cmp(&b.position));
+        row.sort_by(|a, b| a.item.position.total_cmp(&b.item.position));
     }
-    for item in named {
-        if let Some(kit) = kits.get(&item.track) {
-            // Only the outside pieces may have different ends on a
-            // different microphone. Interior pieces agree within SAME.
-            if let Some(at) = cuts
-                && !crosses(at, item, SAME)
-                && let Some(row) = rows.get(&(item.track, item.lane))
-                && row.first().is_some_and(|first| first.id != item.id)
-                && row.last().is_some_and(|last| last.id != item.id)
-            {
-                continue;
-            }
-            going.extend(on_the_other_mics(project, kit, &rows, item));
+    for ((track, lane), mut items) in picked {
+        if let Some(kit) = kits.get(&track) {
+            items.sort_by(|a, b| a.position.total_cmp(&b.position));
+            on_the_other_mics(project, kit, &mut rows, (track, lane), &items, cuts);
         }
     }
+    going.extend(rows.into_values().flatten().filter(|piece| piece.goes).map(|piece| piece.item.id));
     going
 }
 
@@ -248,42 +254,64 @@ fn media_edits(project: &ProjectState, named: &[&Item], going: &mut BTreeSet<Ite
     }
 }
 
-/// `item`'s moment on the other mics of `kit`: the item there with the same
-/// edges. A mic may start later or ring on longer than another: the first
-/// on a lane starts, and the last ends, where it does.
-fn on_the_other_mics(project: &ProjectState, kit: &EditGroup, rows: &Rows<'_>, item: &Item) -> Vec<ItemId> {
-    let Some(member) = kit.tracks.iter().find(|member| member.track == item.track) else {
-        return Vec::new();
+/// Marks the moments of `items`, in time order on one `row` of `kit`, on its
+/// other mics: the items there with the same edges. A mic may start later or
+/// ring on longer than another: the first on a lane starts, and the last
+/// ends, where it does.
+fn on_the_other_mics(
+    project: &ProjectState,
+    kit: &EditGroup,
+    rows: &mut Rows<'_, Piece<'_>>,
+    row: (TrackId, Option<LaneId>),
+    items: &[&Item],
+    cuts: Option<&[f64]>,
+) {
+    let Some(member) = kit.tracks.iter().find(|member| member.track == row.0) else {
+        return;
     };
-    let is = |one: Option<&&Item>, other: &Item| one.is_some_and(|one| one.id == other.id);
+    let ends = rows.get(&row).and_then(|own| Some((own.first()?.item.id, own.last()?.item.id)));
+    let Some((first, last)) = ends else { return };
+    let asked: Vec<(&Item, bool)> = items
+        .iter()
+        // Only the outside pieces may have different ends on a different
+        // microphone. Interior pieces agree within SAME.
+        .filter(|item| cuts.is_none_or(|at| crosses(at, item, SAME)) || item.id == first || item.id == last)
+        .map(|item| (*item, plays(project, item)))
+        .collect();
+    let part = role(member, row.1);
     let near = |a: f64, b: f64| (a - b).abs() < SAME;
-    let (part, playing) = (role(member, item.lane), plays(project, item));
-    let own = rows.get(&(item.track, item.lane)).map_or(&[][..], Vec::as_slice);
-    let (first, last) = (is(own.first(), item), is(own.last(), item));
-    let mut found = Vec::new();
-    for other in kit.tracks.iter().filter(|other| other.track != item.track) {
-        let lanes = rows
-            .range((other.track, None)..)
-            .take_while(|((track, _), _)| *track == other.track);
-        let take = (part == Role::Take).then(|| same_take(project, member, item, other)).flatten();
+    for other in kit.tracks.iter().filter(|other| other.track != row.0) {
+        let take = (part == Role::Take).then(|| same_take(project, member, items[0], other)).flatten();
         let alike = |lane: Option<LaneId>| role(other, lane) == part && (part != Role::Take || lane == take);
-        for (_, row) in lanes.filter(|((_, lane), _)| alike(*lane)) {
-            // A kit with no lanes of its own yet plays its recordings.
-            let recordings = playing && member.lanes.is_none() && other.lanes.is_none();
-            let whole = part != Role::Take || recordings;
-            let same = |there: &&&Item| {
-                let starts = near(there.position, item.position) || (whole && first && is(row.first(), there));
-                let ends = near(there.end(), item.end()) || (whole && last && is(row.last(), there));
-                let over = there.position < item.end() && there.end() > item.position;
-                starts && ends && over && plays(project, there) == playing
-            };
-            // Those that start there; the first, wherever it starts.
-            let from = row.partition_point(|there| there.position <= item.position - SAME);
-            let to = row.partition_point(|there| there.position < item.position + SAME);
-            let sooner = row.first().filter(|_| from > 0);
-            let later = row.first().filter(|_| from == 0 && to == 0);
-            found.extend(row[from..to].iter().chain(sooner).chain(later).filter(same).map(|there| there.id));
+        let lanes = rows
+            .range_mut((other.track, None)..)
+            .take_while(|((track, _), _)| *track == other.track);
+        for (_, theirs) in lanes.filter(|((_, lane), _)| alike(*lane)) {
+            let end = theirs.len() - 1;
+            // Both in time order: walked once together.
+            let mut from = 0;
+            for &(item, playing) in &asked {
+                // A kit with no lanes of its own yet plays its recordings.
+                let recordings = playing && member.lanes.is_none() && other.lanes.is_none();
+                let whole = part != Role::Take || recordings;
+                from += theirs[from..]
+                    .iter()
+                    .take_while(|there| there.item.position <= item.position - SAME)
+                    .count();
+                let starting = theirs[from..].iter().take_while(|there| there.item.position < item.position + SAME);
+                let to = from + starting.count();
+                // Those that start there; the first, wherever it starts.
+                for n in core::iter::once(0).chain(from.max(1)..to) {
+                    let piece = &mut theirs[n];
+                    let there = piece.item;
+                    let starts = near(there.position, item.position) || (whole && item.id == first && n == 0);
+                    let ends = near(there.end(), item.end()) || (whole && item.id == last && n == end);
+                    let over = there.position < item.end() && there.end() > item.position;
+                    if !piece.goes && starts && ends && over {
+                        piece.goes = *piece.heard.get_or_insert_with(|| plays(project, there)) == playing;
+                    }
+                }
+            }
         }
     }
-    found
 }

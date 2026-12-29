@@ -108,7 +108,6 @@ pub(crate) fn lanes(
             .filter(|(id, _)| matches!(track.id, mixer::StripId::Track(own) if own == *id))
             .map(|(_, typed)| typed);
         let at = crate::tcp::RowAt {
-            index: i as u32,
             height: *height,
             depth: heads.depths.get(i).copied().unwrap_or(0),
             selected: track.selected,

@@ -209,22 +209,32 @@ fn row_tint(look: &Look, own: Option<Color>) -> Color {
     own.map_or(ground, |_| ground.mix(look.track(own), look.tracks.tint))
 }
 
+/// How big `number` is, and where it starts: its box centred in the rail (an
+/// em of Inter is about 0.6 of the size across a digit).
+fn number_place(number: &str, indent: f32) -> (f32, f32) {
+    let size = if number.len() < 3 { 11.0 } else { 9.0 };
+    (size, indent + (20.0 - 0.6 * size * number.len() as f32) / 2.0)
+}
+
 /// `track`'s fields for `tcp.row`: what the spec lists for it.
 pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
     let own = track.color.map(painted::rgb);
     let colour = look.track(own);
     let indent = at.depth.min(3) as f32 * INDENT;
-    let number = (at.index + 1).to_string();
-    // The number's box, centred in the rail (an em of Inter is about 0.6
-    // of the size across a digit).
-    let number_w = 0.6 * 11.0 * number.len() as f32;
+    // Its place among all the song's tracks, as its strip says it: the same
+    // with a folder shut over it. The master has none.
+    let number = match track.id {
+        mixer::StripId::Track(_) => (track.index + 1).to_string(),
+        mixer::StripId::Master(_) => String::new(),
+    };
+    let (number_size, number_x) = number_place(&number, indent);
     let name = match at.renaming {
         Some(typed) => format!("{typed}|"),
         None => track.name.clone(),
     };
     let values = Values::new()
         .text("track.name", &track.name)
-        .num("track.number", f64::from(at.index + 1))
+        .num("track.number", f64::from(track.index + 1))
         .color("track.color", colour)
         .flag("track.has_color", own.is_some())
         .flag("track.selected", at.selected)
@@ -255,8 +265,8 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .num("track.receives", f64::from(track.receive_count))
         .num("row.indent", f64::from(indent))
         .text("row.number", &number)
-        .num("row.number_size", 11.0)
-        .num("row.number_x", f64::from(indent + (20.0 - number_w) / 2.0))
+        .num("row.number_size", number_size.into())
+        .num("row.number_x", number_x.into())
         .num("row.icon_kind", icon_kind(track).number())
         .text("row.name", &name)
         .num("row.name_size", 11.0)
@@ -342,14 +352,12 @@ impl ByHeight {
 pub(crate) fn row_targets(
     look: &Look,
     track: &Track,
-    index: u32,
     height: f32,
     depth: u32,
     selected: bool,
     collapsed: bool,
 ) -> Vec<(String, kurbo::Rect)> {
     let at = RowAt {
-        index,
         height,
         depth,
         selected,
@@ -369,7 +377,6 @@ pub(crate) fn row_targets(
 /// Where a row is and what it shows beyond its track.
 #[derive(Clone, Copy)]
 pub(crate) struct RowAt<'a> {
-    pub(crate) index: u32,
     pub(crate) height: f32,
     pub(crate) depth: u32,
     pub(crate) selected: bool,
@@ -426,7 +433,6 @@ pub(crate) fn InputList(
 #[component]
 pub fn TrackRow(
     track: Track,
-    #[props(default)] index: u32,
     /// The row's height (the line under it is one more).
     #[props(default = 70.0)]
     height: f32,
@@ -472,7 +478,6 @@ pub fn TrackRow(
     let mut choosing_input = use_signal(|| false);
     let width = panel_width(&look);
     let at = RowAt {
-        index,
         height,
         depth,
         selected,
@@ -739,7 +744,6 @@ pub fn TrackPanel(
                         TrackRow {
                             key: "{guid}",
                             track: track.clone(),
-                            index: track.index,
                             height: track.height.map_or(height, |own| own as f32),
                             depth: depths.get(i).copied().unwrap_or(0),
                             selected: track.selected,
@@ -856,7 +860,6 @@ mod tests {
                     each(
                         track,
                         RowAt {
-                            index: 0,
                             height,
                             depth,
                             selected: false,
@@ -980,7 +983,7 @@ mod tests {
         let look = Look::fts();
         let mut track = Track::new(track::TrackId(1), 0, "Kick");
         track.armed = true;
-        let targets = row_targets(&look, &track, 0, 70.0, 0, false, false);
+        let targets = row_targets(&look, &track, 70.0, 0, false, false);
         let input = targets.into_iter().find(|(name, _)| name == "input").map(|(_, at)| at);
         let input = input.expect("an armed row's input");
         assert_eq!((input.x0, input.x1), (91.0, 246.0), "short of the button");
@@ -991,6 +994,33 @@ mod tests {
         let part = ::theme::spec::part("tcp.row").expect("the spec's row");
         for name in CONTROLS {
             assert!(part.targets.contains(name), "@{name} is not in the spec's tcp.row");
+        }
+    }
+
+    /// A row's number is its strip's, whatever is folded away over it, and
+    /// three digits stay inside the rail.
+    #[test]
+    fn a_rows_number_is_its_strips_and_fits_the_rail() {
+        let look = Look::fts();
+        let tracks = (1..=191).map(|id| track::Track::new(track::TrackId(id), format!("Input {id}")));
+        let song = project::ProjectState::from_parts(tracks, []);
+        let strips = mixer_view_model::strips(&song, None);
+        let at = RowAt {
+            height: 70.0,
+            depth: 0,
+            selected: false,
+            collapsed: false,
+            renaming: None,
+            hover: None,
+        };
+        for strip in [&strips[8], &strips[82], &strips[190]] {
+            let values = row_values(&look, strip, at);
+            let number = (strip.index + 1).to_string();
+            let same = |values: Values| values.key() == row_values(&look, strip, at).key();
+            assert!(same(values.clone().text("row.number", &number)), "{number}");
+            let (size, x) = number_place(&number, 0.0);
+            assert!(same(values.num("row.number_size", size.into()).num("row.number_x", x.into())));
+            assert!(x >= 0.0 && x + 0.6 * size * number.len() as f32 <= 20.0, "{number}: {size} at {x}");
         }
     }
 
@@ -1005,7 +1035,6 @@ mod tests {
             &look,
             &track,
             RowAt {
-                index: 0,
                 height: 70.0,
                 depth: 0,
                 selected: false,

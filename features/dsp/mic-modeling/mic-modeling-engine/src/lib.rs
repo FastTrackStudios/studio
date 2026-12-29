@@ -364,7 +364,7 @@ pub fn installed(folder: PathBuf) -> Models {
 pub enum MicError {
     #[error("the mic modeller has no parameter {id:?}")]
     NoSuchParameter { id: ParameterId },
-    #[error("no model of mic {mic} at {rate} Hz is installed, nor of the default mic")]
+    #[error("not installed: no model of this microphone at {rate} Hz")]
     NoModel { mic: usize, rate: u32 },
     #[error("too many new mics are on their way: try after the next block")]
     Busy,

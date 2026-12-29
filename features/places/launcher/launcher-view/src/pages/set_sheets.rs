@@ -886,9 +886,8 @@ fn Tempo(value: Option<f64>, on_done: EventHandler<Option<f64>>) -> Element {
         label { onclick: move |event| event.stop_propagation(),
             span { "Tempo" }
             input {
-                r#type: "number",
-                min: "30",
-                max: "300",
+                r#type: "text",
+                inputmode: "decimal",
                 "data-set-field": "Tempo",
                 value: "{text}",
                 oninput: move |event| text.set(event.value()),
