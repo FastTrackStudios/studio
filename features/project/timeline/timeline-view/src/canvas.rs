@@ -181,12 +181,14 @@ pub(crate) fn lanes(
                 ),
                 strip: track.guid.clone(),
             });
+        let by_height = crate::tcp::ByHeight::of_row(look, track, at.depth);
         let head = Some(arrangement_canvas::Head {
             strip: Some(track.guid.clone()),
             page: "tcp.row",
             key: key_of(head_values.key()),
             values: head_values,
             meter,
+            at_height: Some(Arc::new(move |values, height| by_height.put(values, height as f32))),
         });
         // Its take lanes when they're shown, stacked under its head (what
         // plays, at the track's own height: old Studio's lane stack), and
@@ -263,6 +265,7 @@ pub(crate) fn lanes(
         values: Values::new(),
         key: 0,
         meter: None,
+        at_height: None,
     });
     lanes.under.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
     for item in items.iter().filter(|item| !item.take_marks.is_empty()) {
@@ -1207,6 +1210,7 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
         key: key_of(head_values.key()),
         values: head_values,
         meter: None,
+        at_height: None,
     });
     lanes.rows.push(Row {
         top,
