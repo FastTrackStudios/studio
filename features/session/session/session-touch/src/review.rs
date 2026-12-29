@@ -6,7 +6,7 @@ use review_view::{Review, ReviewPage, Shapes};
 use crate::Touch;
 
 #[component]
-pub fn ReviewHere(width: f64, me: ReadSignal<Writer>) -> Element {
+pub fn ReviewHere(width: f64, me: ReadSignal<Writer>, shapes: Option<Shapes>) -> Element {
     let touch = use_context::<Touch>();
     let frame = use_context::<crate::Frame>();
     let playhead = use_memo(move || (frame.scrub)().unwrap_or_else(|| (touch.playhead)()));
@@ -23,12 +23,16 @@ pub fn ReviewHere(width: f64, me: ReadSignal<Writer>) -> Element {
         me,
         run,
         go,
-        shapes: touch.shapes.map(|s| Shapes {
-            of: s.of,
-            version: s.version,
-        }),
+        shapes,
         today,
         rest: None,
     });
     rsx! { ReviewPage { width } }
+}
+
+/// The same peak store as the arrangement, updated as recordings arrive.
+pub fn use_shapes(store: Option<media::PeakStoreRef>, version: ReadSignal<u64>) -> Option<Shapes> {
+    let available = store.is_some();
+    let of = use_callback(move |id: media::MediaId| store.as_ref().and_then(|store| media::PeakStore::peaks(&**store, id)));
+    available.then_some(Shapes { of, version })
 }

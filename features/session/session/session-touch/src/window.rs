@@ -5,8 +5,10 @@ use std::cell::{Cell, RefCell};
 
 use dioxus::prelude::*;
 use headless_window::Headless;
+use media::{Decoded, MediaId, MediaPeaks};
 use mixer::{Levels, StripId};
 use project::{ProjectAction, ProjectState};
+use std::sync::Arc;
 use timeline_view_model::Edit;
 use transport::TransportAction;
 
@@ -105,6 +107,9 @@ fn Held(
     notch: f64,
     #[props(default)] recording: bool,
 ) -> Element {
+    let known = use_signal(|| 0_u64);
+    let of = use_callback(|id: MediaId| Some(recorded(&id)));
+    let shapes = Some(review_view::Shapes { of, version: known.into() });
     let me = use_signal(|| comment::Writer::person(1, "Ada"));
     let mut project = use_signal(|| {
         let mut project = with_effects();
@@ -237,7 +242,7 @@ fn Held(
                         key: "{n}",
                         page, width, wide,
                         slots: crate::Slots {
-                            review: (page == Page::Review).then(|| rsx! { crate::review::ReviewHere { width, me } }),
+                            review: (page == Page::Review).then(|| rsx! { crate::review::ReviewHere { width, me, shapes } }),
                             // Exercise the frame with a host slot that can open FX.
                             // The timeline's own rows and fingers run in view-test.
                             tracks: Some(rsx! { crate::upright::MixPage {} }),
@@ -1129,4 +1134,17 @@ fn a_browser_that_waits_for_a_press_says_so_in_words() {
         window.find("[data-touch=line]").expect("the sign").2
     };
     assert!(sign(true, PHONE) > sign(false, PHONE) + 50.0, "its words beside it");
+}
+
+/// A made-up recording: beats that die away, slower the longer its name.
+fn recorded(media: &MediaId) -> Arc<MediaPeaks> {
+    const HZ: u32 = 4_000;
+    let beats = 0.5 / (1.0 + (media.0.len() % 3) as f32);
+    let heard = (0..HZ * 60)
+        .map(|n| {
+            let at = n as f32 / HZ as f32 * beats;
+            (1.0 - at.fract()).powi(3) * if n % 2 == 0 { 0.8 } else { -0.8 }
+        })
+        .collect();
+    Arc::new(MediaPeaks::of(&Decoded::new(HZ, HZ, vec![heard])))
 }
