@@ -180,7 +180,8 @@ impl Deck<'_> {
         address
     }
 
-    fn turned(
+    /// A knob of any form.
+    pub fn turned(
         &mut self,
         b: &mut Builder<'_>,
         parent: NodeId,

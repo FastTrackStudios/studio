@@ -487,6 +487,22 @@ pub fn cab() -> Schema {
     }
 }
 
+/// The microphones' schema version.
+pub const MIC_MODELING_VERSION: u32 = 1;
+
+/// The microphones (`mic-modeling`): which are modelled, how each is turned
+/// and how the two are heard together. No algorithm of its own.
+#[must_use]
+pub fn mic_modeling() -> Schema {
+    Schema {
+        effect: "mic-modeling".into(),
+        version: MIC_MODELING_VERSION,
+        parameters: mic_modeling::parameters(),
+        algorithm: None,
+        feeds: listed(&[LEVEL_FEEDS]),
+    }
+}
+
 /// Live pitch correction's schema version.
 pub const PITCH_CORRECTION_VERSION: u32 = 1;
 
@@ -532,6 +548,7 @@ pub fn all() -> Vec<Schema> {
         amp_sim(),
         nam(),
         cab(),
+        mic_modeling(),
     ]
 }
 

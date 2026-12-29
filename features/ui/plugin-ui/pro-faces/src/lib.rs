@@ -22,6 +22,7 @@ mod eclipse_heat;
 mod eclipse_levels;
 mod eclipse_limiter;
 mod eclipse_menu;
+mod eclipse_mic;
 mod eclipse_modulation;
 mod eclipse_pitch;
 mod eclipse_reverb;
@@ -49,6 +50,7 @@ pub use self::eclipse_delay::delay;
 pub use self::eclipse_eq::eq;
 pub use self::eclipse_gate::gate;
 pub use self::eclipse_limiter::{limiter, master_limiter};
+pub use self::eclipse_mic::mic_modeling;
 pub use self::eclipse_modulation::modulation;
 pub use self::eclipse_pitch::pitch;
 pub use self::eclipse_reverb::reverb;
@@ -79,6 +81,7 @@ pub fn all() -> Vec<Pro> {
         amp_sim(),
         nam(),
         cab(),
+        mic_modeling(),
     ]
 }
 
