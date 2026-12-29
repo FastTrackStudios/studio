@@ -188,6 +188,12 @@ impl Options {
         self.path.is_none() && self.setlists.is_empty() && self.join.is_none() && !self.stage_desk && !self.headless
     }
 
+    /// Whether the latest session opens by itself: Session handed nothing,
+    /// but on a phone, whose way in is Home.
+    fn opens_into_the_daw(&self, product: Product) -> bool {
+        product == Product::Session && !cfg!(feature = "phone") && self.handed_nothing()
+    }
+
     fn parse(args: &[String]) -> Result<Options, String> {
         let mut options = Options {
             path: None,
@@ -668,7 +674,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // else a new empty one.
     // Opened by itself, that one may not open: a new session is, in its place.
     let mut instead_in: Option<PathBuf> = None;
-    if product() == Product::Session && options.handed_nothing() && signal.is_none() {
+    if options.opens_into_the_daw(product()) && signal.is_none() {
         let config = studio_config::load(env, &crate::library::platform(), &crate::library::read_file)
             .map_err(|why| format!("the configuration: {why}"))?;
         if !config
@@ -2086,7 +2092,12 @@ mod tests {
     fn session_handed_nothing_opens_the_latest_session_else_a_new_one() {
         let mut windowed = parsed(&[]).unwrap();
         windowed.headless = false;
-        assert!(windowed.handed_nothing());
+        assert_eq!(
+            windowed.opens_into_the_daw(Product::Session),
+            !cfg!(feature = "phone"),
+            "a phone opens Home"
+        );
+        assert!(!windowed.opens_into_the_daw(Product::Studio));
         for handed in [
             &["Songs/Demo"][..],
             &["--setlist", "recital"],
@@ -2095,11 +2106,11 @@ mod tests {
         ] {
             let mut options = parsed(handed).unwrap();
             options.headless = false;
-            assert!(!options.handed_nothing(), "{handed:?}");
+            assert!(!options.opens_into_the_daw(Product::Session), "{handed:?}");
         }
         let mut headless = parsed(&[]).unwrap();
         headless.headless = true;
-        assert!(!headless.handed_nothing(), "headless (an agent's) opens nothing it wasn't handed");
+        assert!(!headless.opens_into_the_daw(Product::Session), "headless (an agent's) opens nothing it wasn't handed");
         let latest = PathBuf::from("/songs/Demo");
         assert_eq!(
             super::session_to_open(Some(latest.clone()), || unreachable!("the latest is there")),
