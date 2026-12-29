@@ -3,8 +3,10 @@
 use dioxus::{dioxus_vdom::use_hook_with_cleanup, prelude::*};
 use std::{cell::RefCell, rc::Rc};
 
+type Dialog = (Rc<()>, EventHandler<()>);
+
 #[derive(Clone, Default)]
-struct Dialogs(Rc<RefCell<Vec<(Rc<()>, EventHandler<()>)>>>);
+struct Dialogs(Rc<RefCell<Vec<Dialog>>>);
 
 /// The window's body, which takes a key pressed while nothing has the focus.
 #[derive(Clone, Default)]
@@ -69,6 +71,7 @@ pub(crate) fn use_dialogs() {
 
 #[component]
 pub(crate) fn Escape(close: EventHandler<()>) -> Element {
+    components::use_on_top(close);
     let dialogs = try_use_context::<Dialogs>();
     let id = Rc::new(());
     let instance = id.clone();
@@ -86,6 +89,28 @@ pub(crate) fn Escape(close: EventHandler<()>) -> Element {
         },
     );
     rsx! {}
+}
+
+/// A panel that Escape closes while it floats and the keyboard is in it:
+/// with the keyboard anywhere else, Escape is the window's own.
+#[component]
+pub(crate) fn Floats(children: Element) -> Element {
+    crate::screen::use_dialog_keys();
+    let floating = try_use_context::<dock::host::Floating>();
+    rsx! {
+        div {
+            style: "flex:1 1 0; width:100%; height:100%; min-width:0; min-height:0; display:flex; flex-direction:column; outline:none;",
+            tabindex: "0",
+            onkeydown: move |event| {
+                if let Some(dock::host::Floating(close)) = floating && event.key().to_string() == "Escape" {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    close.call(());
+                }
+            },
+            {children}
+        }
+    }
 }
 
 // A new dialog can reuse the old scope number before keyup.

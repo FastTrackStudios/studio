@@ -14,6 +14,8 @@ use session::SessionHost as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
+type EffectFeeds = Vec<(String, Vec<f64>)>;
+
 impl Engine {
     /// [`run`](Self::run)'s hosting actions (its arms, as they were).
     pub(crate) fn run_hosting(&self, action: &actions::Action, request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
@@ -615,18 +617,31 @@ impl Engine {
     /// into and out of it (`input`, `output`, dB) where it hasn't its own.
     /// Whoever's effect it is: a track's, a bus's, the master's, one in a
     /// parallel lane. Reading is what keeps it measuring: ask only for a
-    /// panel that's drawn. `None`: the engine plays no such slot.
+    /// panel that's drawn. `None`: the engine plays no such slot. While the
+    /// song is on another machine it's that one's, as it's heard here.
     ///
     /// # Errors
     ///
     /// [`Settling`]: ask again at the next frame.
-    pub fn effect_feeds(&self, slot: u64) -> Result<Option<Vec<(String, Vec<f64>)>>, Settling> {
+    pub fn effect_feeds(&self, slot: u64) -> Result<Option<EffectFeeds>, Settling> {
+        if let Some(there) = self.elsewhere.effect_feeds(slot) {
+            return Ok(there);
+        }
         let mix = self.settled_mix()?;
+        let id = slot.to_string();
+        let own = effect_making::block_feed(&id, "");
         if let Some(node) = mix.effects.get(&Effect::Block(slot)) {
             let (read, controller) = (node.feeds.clone().filter(|_| node.on), node.controller.clone());
             drop(mix);
             let Some(controller) = controller else { return Ok(None) };
             let mut feeds = read.map(|read| read()).unwrap_or_default();
+            // One run as a chain of itself alone (a block with a file, or an
+            // algorithm) has them under its name.
+            for (name, _) in &mut feeds {
+                if let Some(plain) = name.strip_prefix(&own) {
+                    *name = plain.to_owned();
+                }
+            }
             for (name, db) in ["input", "output"].into_iter().zip(controller.levels()) {
                 if !feeds.iter().any(|(fed, _)| fed == name) {
                     feeds.push((name.into(), db.map(f64::from).to_vec()));
@@ -635,13 +650,11 @@ impl Engine {
             return Ok(Some(feeds));
         }
         // In a chain the engine runs whole: its feeds, by the block's name.
-        let id = slot.to_string();
         let read = mix.effects.values().find_map(|node| {
-            let runs = node.blocks.iter().any(|block| *block == id);
+            let runs = node.blocks.contains(&id);
             runs.then(|| node.feeds.clone()).flatten()
         });
         drop(mix);
-        let own = effect_making::block_feed(&id, "");
         Ok(read.map(|read| {
             let feeds = read().into_iter();
             feeds

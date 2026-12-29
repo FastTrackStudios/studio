@@ -348,7 +348,7 @@ fn a_studio_started_while_the_last_one_closes_opens_the_song_itself() {
         let said = root.path().join(format!("said {round}.txt"));
         assert_eq!(last.ask(json!({ "cmd": "quit" }))["ok"], true);
         let next = spawn(&song, &places, &said);
-        let mut next = Studio::driving("the next", next, &[said.clone()]);
+        let mut next = Studio::driving("the next", next, std::slice::from_ref(&said));
         let words = std::fs::read_to_string(&said).unwrap_or_default();
         next.shows(json!({ "tracks": ["Click", "Bass", "Keys"] }));
         assert_eq!(

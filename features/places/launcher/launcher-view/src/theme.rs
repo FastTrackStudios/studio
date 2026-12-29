@@ -181,13 +181,19 @@ const LEAD_TABS: &str = "
 .ln-tabs .tab.lead.blue[aria-current=\"page\"], .ln-tabs .tab.lead.green[aria-current=\"page\"], .ln-tabs .tab.lead.orange[aria-current=\"page\"] { background: var(--accent-soft); }
 ";
 
+/// Where the tokens are set: the page, and again on the parts round a page
+/// (the sidebar, the foot and its sheets, the strip over a song in a wide
+/// browser window). The mixer's own sheet, there while
+/// a song is on screen, sets `--accent` on the page to a grey of its own.
+const FRAME: &str = ":root, .ln-side, .ln-foot, .ln-sheet, [data-strip]";
+
 /// The sheet that sets `app`'s tokens over `style.css`'s: empty for Studio.
 #[must_use]
 pub fn css(app: App) -> String {
     let Some(p) = palette(app) else { return String::new() };
     let (main, main_ink, main_hover) = main_button(app, p);
     format!(
-        ":root {{
+        "{FRAME} {{
   --desk: {desk}; --sheet: {sheet}; --surface: {surface}; --surface-2: {surface_2};
   --rule: {rule}; --rule-soft: {rule_soft}; --pill: {pill};
   --ink: {ink}; --ink-2: {ink_2}; --ink-3: {ink_3};

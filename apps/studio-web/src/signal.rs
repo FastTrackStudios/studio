@@ -28,7 +28,9 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use launcher_model::navigation::Tab;
-use signal_live_view::{AudioDevice, AudioHere, AudioPanel, LinkState, Live, LiveLink, LiveRef, Practice, RigHere, RigMode, RigState};
+use signal_live_view::{
+    AskFile, AudioDevice, AudioHere, AudioPanel, FileAsked, LinkState, Live, LiveLink, LiveRef, Practice, RigHere, RigMode, RigState,
+};
 use signal_performance::Profile;
 use studio_web_assembly::LinkedRig;
 
@@ -136,6 +138,8 @@ struct Started {
     place: String,
     /// The profile it plays, when it isn't the page's (a machine's own, in live mode).
     profile: Option<Profile>,
+    /// The files its blocks name that aren't on the site or in Drive.
+    missing: Vec<String>,
     /// The worklet's node, for a practice rig.
     #[cfg(target_arch = "wasm32")]
     rig: Option<wasm_bindgen::JsValue>,
@@ -416,6 +420,21 @@ fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<
         })
     });
     use_context_provider(|| AudioHere(panel.into()));
+    // A file of the player's own for a block whose file isn't on the site or
+    // in Drive: kept in this browser, and the rig loaded again with it.
+    let on_ask = use_callback(move |asked: FileAsked| {
+        spawn(async move {
+            match choose(&asked).await {
+                Ok(true) => {
+                    on_load.call(false);
+                    on_load.call(true);
+                }
+                Ok(false) => {}
+                Err(why) => (asked.chosen)(Err(why)),
+            }
+        });
+    });
+    use_context_provider(|| AskFile(on_ask));
     // Made again as the rig's state changes (the sidebar reads it once, the
     // page holds its `Live`): a one-item list keyed by the state, the way
     // Dioxus remounts for certain.
@@ -524,11 +543,8 @@ fn SignalPage(tab: Tab, profile: Profile, started: Option<Started>, here: RigHer
             Some(now) => now
                 .screen
                 .get_or_init(|| {
-                    Rc::new(Live::held(
-                        now.linked.clone(),
-                        now.place.clone(),
-                        now.profile.clone().unwrap_or_else(|| profile.clone()),
-                    ))
+                    let profile = now.profile.clone().unwrap_or_else(|| profile.clone());
+                    Rc::new(Live::held(now.linked.clone(), now.place.clone(), profile).without(now.missing.clone()))
                 })
                 .clone(),
             None => Rc::new(Live::unplugged(profile.clone())),
@@ -665,7 +681,7 @@ async fn start(profile: &Profile, library: Option<&Library>, engine: Option<crat
         Some(engine) => Some(engine.opened().await?),
         None => None,
     };
-    let (rig, rate) = web::start(profile, library, into.as_ref()).await?;
+    let (rig, web::Made { rate, missing }) = web::start(profile, library, into.as_ref()).await?;
     if let Some(engine) = &engine {
         engine.keep_inputs(signal_track());
     }
@@ -679,6 +695,7 @@ async fn start(profile: &Profile, library: Option<&Library>, engine: Option<crat
         screen: Rc::default(),
         place: "This browser".to_owned(),
         profile: None,
+        missing,
         rig: Some(rig),
         stopped: Rc::default(),
         engine,
@@ -690,6 +707,30 @@ async fn start(profile: &Profile, library: Option<&Library>, engine: Option<crat
 #[cfg(not(target_arch = "wasm32"))]
 async fn start(_profile: &Profile, _library: Option<&Library>, _engine: Option<crate::engine::EnginePlayer>) -> Result<Started, String> {
     Err("only a browser starts a rig this way".into())
+}
+
+/// The browser's dialog for the file `asked` for, and the one picked kept
+/// here in its place. Whether one was.
+///
+/// # Errors
+///
+/// It isn't a file the block plays, or the browser didn't keep it.
+#[cfg(target_arch = "wasm32")]
+async fn choose(asked: &FileAsked) -> Result<bool, String> {
+    let Some(bytes) = web::pick(asked.kind).await else {
+        return Ok(false);
+    };
+    asked.plays(&bytes)?;
+    if studio_web_assembly::choose_file(&asked.missing, bytes).await {
+        Ok(true)
+    } else {
+        Err("this browser doesn't keep files (a private window?)".to_owned())
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn choose(_asked: &FileAsked) -> Result<bool, String> {
+    Err("only a browser asks this way".into())
 }
 
 /// The input and its channel, from the worklet's rig (practice).
@@ -821,6 +862,7 @@ fn carry_remote(link: Rc<Remote>, mut started: Signal<Option<Started>>, mut live
                     screen: Rc::default(),
                     place: link.place.clone(),
                     profile: serde_json::from_value(value).ok(),
+                    missing: Vec::new(),
                     rig: None,
                     stopped: Rc::default(),
                     engine: None,
@@ -852,6 +894,9 @@ fn carry_remote(link: Rc<Remote>, mut started: Signal<Option<Started>>, mut live
 #[cfg(target_arch = "wasm32")]
 mod web {
     //! The page's side of `apps/signal/web-assembly/js/signal_rig.js`.
+
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     use drive_access::{DocPath, DriveAccess as _};
     use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
@@ -923,6 +968,30 @@ mod web {
         JsFuture::from(response.array_buffer().ok()?).await.ok()
     }
 
+    /// The file of `kind` a person picks in the browser's dialog; none when
+    /// it's closed without one. Asked for as they press, or it isn't shown.
+    pub async fn pick(kind: &str) -> Option<Vec<u8>> {
+        let input = web_sys::window()?.document()?.create_element("input").ok()?;
+        input.set_attribute("type", "file").ok()?;
+        // A phone greys out an ending it doesn't know, without the second.
+        let accept = if kind == "wav" {
+            ".wav,audio/wav"
+        } else {
+            ".nam,application/octet-stream"
+        };
+        input.set_attribute("accept", accept).ok()?;
+        let answered = Promise::new(&mut |done, _| {
+            for event in ["change", "cancel"] {
+                let _ = input.add_event_listener_with_callback(event, &done);
+            }
+        });
+        input.dyn_ref::<web_sys::HtmlElement>()?.click();
+        JsFuture::from(answered).await.ok()?;
+        let file = Reflect::get_u32(&Reflect::get(&input, &"files".into()).ok()?, 0).ok()?;
+        let bytes = ask(&file, "arrayBuffer", &[]).await.ok()?;
+        Some(Uint8Array::new(&bytes).to_vec())
+    }
+
     /// A path as a URL's path: each segment encoded (the captures' names have spaces and `+`).
     fn url_path(path: &str) -> String {
         path.split('/')
@@ -931,9 +1000,16 @@ mod web {
             .join("/")
     }
 
+    /// What loading a profile found: the context's rate, and the files its
+    /// blocks name that aren't on the site or in Drive.
+    pub struct Made {
+        pub rate: u32,
+        pub missing: Vec<String>,
+    }
+
     /// The worklet's rig made, the instrument in, `profile` loaded with
-    /// its files from the site or Drive; and the context's rate.
-    pub async fn start(profile: &Profile, library: Option<&Library>, engine: Option<&JsValue>) -> Result<(JsValue, u32), String> {
+    /// its files from the site or Drive.
+    pub async fn start(profile: &Profile, library: Option<&Library>, engine: Option<&JsValue>) -> Result<(JsValue, Made), String> {
         let class = rig_class().await?;
         let options = Object::new();
         Reflect::set(&options, &"base".into(), &signal_base().into()).map_err(said)?;
@@ -945,11 +1021,11 @@ mod web {
         let rig = ask(&class, "create", &[options.into()])
             .await
             .map_err(|why| format!("No instrument: {why}"))?;
-        let rate = made(&rig, profile, library, engine).await;
-        if rate.is_err() {
+        let made = made(&rig, profile, library, engine).await;
+        if made.is_err() {
             close(&rig);
         }
-        Ok((rig, rate?))
+        Ok((rig, made?))
     }
 
     /// `rig` ended: its input, its module and its context let go of.
@@ -958,7 +1034,7 @@ mod web {
         let _ = call(rig, "close", &[]);
     }
 
-    async fn made(rig: &JsValue, profile: &Profile, library: Option<&Library>, engine: Option<&JsValue>) -> Result<u32, String> {
+    async fn made(rig: &JsValue, profile: &Profile, library: Option<&Library>, engine: Option<&JsValue>) -> Result<Made, String> {
         if let Some(engine) = engine {
             call(engine, "mountSignal", &[rig.clone(), super::SIGNAL_INPUT.into()])?;
             if let Some(root) = web_sys::window()
@@ -973,12 +1049,18 @@ mod web {
             .await
             .map_err(|why| format!("no instrument input. Plug one in and let this page use the microphone ({why})"))?;
         let library = library.cloned();
+        let missing: Rc<RefCell<Vec<String>>> = Rc::default();
+        let gone = missing.clone();
         let fetch_bytes = Closure::<dyn FnMut(JsValue) -> Promise>::new(move |path: JsValue| {
-            let library = library.clone();
+            let (library, gone) = (library.clone(), gone.clone());
             future_to_promise(async move {
-                let path = path.as_string().unwrap_or_default();
-                // A file that isn't there: the block passes its sound through.
-                Ok(match source_of(&path) {
+                let named = path.as_string().unwrap_or_default();
+                // The one chosen here in its place first.
+                if let Some(chosen) = studio_web_assembly::chosen_file(&named).await {
+                    return Ok(Uint8Array::from(chosen.as_slice()).buffer().into());
+                }
+                // A file that isn't there: the block passes its sound through, and says so.
+                let bytes = match source_of(&named) {
                     Source::Site(path) => site_bytes(&format!("{}{}", signal_base(), url_path(&path)))
                         .await
                         .unwrap_or(JsValue::NULL),
@@ -989,7 +1071,11 @@ mod web {
                         },
                         _ => JsValue::NULL,
                     },
-                })
+                };
+                if bytes.is_null() {
+                    gone.borrow_mut().push(named);
+                }
+                Ok(bytes)
             })
         });
         let loaded = ask(rig, "load", &[json(profile)?, fetch_bytes.as_ref().clone()]).await;
@@ -1001,7 +1087,10 @@ mod web {
             .map_err(said)?
             .as_f64()
             .unwrap_or(48_000.0);
-        Ok(rate as u32)
+        Ok(Made {
+            rate: rate as u32,
+            missing: missing.take(),
+        })
     }
 
     /// A device as `SignalRig.devices()` lists it.

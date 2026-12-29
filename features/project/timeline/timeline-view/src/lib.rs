@@ -40,10 +40,12 @@ pub struct PreviewMenu {
 pub mod arrangement_view;
 pub mod builder;
 mod canvas;
+mod cut_name;
 mod found;
 mod geometry;
 mod levelled;
 mod meter;
+mod new_track;
 mod presence;
 mod score;
 mod slots;
@@ -62,6 +64,7 @@ pub use arrangement_view::{ArrangementView, ItemPictures, PictureMaker, ProjectP
 pub use arrangement_view::{Driver, lanes_for};
 pub use found::Found;
 pub use meter::{ArrangementMeter, ArrangementReport};
+pub use new_track::NewTrackBelow;
 pub use tcp::{EnvcpRow, TrackPanel, TrackRow};
 
 /// What can be pointed at in the arrangement and its track panel, by name:

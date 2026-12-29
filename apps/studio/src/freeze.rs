@@ -51,6 +51,7 @@ pub(crate) fn Dialog(track: TrackId, mut open: Signal<Option<TrackId>>) -> Eleme
     rsx! {
         div {style:"position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center;color:#eee;font-size:13px;",
             onkeydown:move |e|{e.stop_propagation();if e.key().to_string()=="Escape"&&!working(){open.set(None);}},
+            components::OnTop {on_close:move |()|if !working(){open.set(None);}}
             div {style:"background:#181a20;border:1px solid #414651;border-radius:10px;padding:20px;width:370px;display:flex;flex-direction:column;gap:16px;",
                 strong {style:"font-size:16px;","{label} · {name}"}
                 if !thaw {
@@ -131,10 +132,10 @@ pub(crate) fn LoadWarning() -> Element {
             return;
         }
         let current = watch.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().overloaded_track());
-        if let Some(track) = *dismissed.peek() {
-            if current.is_some_and(|(id, _)| id == track) {
-                return;
-            }
+        if let Some(track) = *dismissed.peek()
+            && current.is_some_and(|(id, _)| id == track)
+        {
+            return;
         }
         if dismissed.peek().is_some() {
             dismissed.set(None);

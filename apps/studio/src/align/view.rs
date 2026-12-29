@@ -13,13 +13,7 @@ pub(crate) fn Window() -> Element {
 fn Choose() -> Element {
     let screen: Screen = use_context();
     let mut open = screen.align;
-    let mode = use_signal(|| {
-        !samples::groups(
-            &screen.project.peek(),
-            &screen.timeline.peek().presence.tracks.iter().copied().collect::<Vec<_>>(),
-        )
-        .is_empty()
-    });
+    let mode = use_signal(|| !samples::groups(&screen.project.peek(), &screen.timeline.peek().presence.tracks).is_empty());
     rsx! {div{style:"position:absolute;inset:0;z-index:800;background:#080a0ec9;display:flex;align-items:center;justify-content:center;",
         crate::dialogs::Escape {close:move |_|open.set(false)}
         if mode(){samples::Panel{mode}}else{Load{}}
@@ -84,7 +78,12 @@ fn Load() -> Element {
         }},
         other => {
             let text = other.and_then(Result::err).unwrap_or_else(|| "Measuring microphones…".into());
-            rsx! {div{style:"padding:20px;background:#20242a;color:white;","{text} " button{onclick:move |_|open.set(false),"Close"}}}
+            rsx! {
+                div { class: "fts-w-box", style: "width:420px;",
+                    window_parts::Head { title: "Align microphones", onclose: move |()| open.set(false) }
+                    div { class: "fts-w-note", "{text}" }
+                }
+            }
         }
     }
 }

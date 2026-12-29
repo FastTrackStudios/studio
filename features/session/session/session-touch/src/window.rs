@@ -29,6 +29,29 @@ thread_local! {
     static CLOCK: Cell<f64> = const { Cell::new(0.0) };
     // layout:allow(static) how often the closed song was asked for
     static AGAIN: Cell<u32> = const { Cell::new(0) };
+    // layout:allow(static) how often an effect was asked what it measures
+    static ASKED: Cell<u32> = const { Cell::new(0) };
+}
+
+/// What every effect measures here: a bass's low end and its harmonics, and
+/// four notes a compressor turns down by up to 9 dB.
+fn playing_feeds() -> crate::Feeds {
+    let across = |of: fn(f64) -> f64| (0..480).map(|n| of(f64::from(n) / 479.0)).collect::<Vec<_>>();
+    vec![
+        (
+            "spectrum".to_owned(),
+            across(|t| {
+                let peaks = [(0.2, 60.0), (0.3, 48.0), (0.37, 38.0), (0.5, 22.0)];
+                let hill = peaks.map(|(at, tall)| tall * (-((t - at) * 26.0_f64).powi(2)).exp());
+                -86.0 + 22.0 * (1.0 - t) + hill.iter().sum::<f64>()
+            }),
+        ),
+        ("input_trace".to_owned(), across(|t| -8.0 - 40.0 * (t * 4.0).fract())),
+        (
+            "gain_reduction_trace".to_owned(),
+            across(|t| -9.0 * (1.0 - (t * 4.0).fract()).powi(2)),
+        ),
+    ]
 }
 
 /// The band's song, a compressor and an EQ on the bass.
@@ -46,7 +69,7 @@ fn with_effects() -> ProjectState {
 }
 
 #[component]
-fn Held(page: Page, wide: bool, #[props(default)] far: Option<Far>) -> Element {
+fn Held(page: Page, size: (u32, u32), #[props(default)] far: Option<Far>, #[props(default)] by_reference: bool) -> Element {
     let mut project = use_signal(with_effects);
     let playhead = use_signal(|| 5.0_f64);
     let playing = use_signal(|| true);
@@ -75,11 +98,13 @@ fn Held(page: Page, wide: bool, #[props(default)] far: Option<Far>) -> Element {
             .to_vec()
     });
     let song = use_signal(|| 1_usize);
+    let mut beat = use_signal(|| 0_u64);
     let run = use_callback(move |edit: Edit| {
         NOW.with_borrow_mut(|now| now.1.push(edit.clone()));
         if let Edit::Project(action) = &edit {
             let next = project.peek().apply(action).expect("applies");
             project.set(next.clone());
+            beat += 1;
             NOW.with_borrow_mut(|now| now.0 = next);
         }
     });
@@ -90,6 +115,12 @@ fn Held(page: Page, wide: bool, #[props(default)] far: Option<Far>) -> Element {
     let known = use_signal(|| 0_u64);
     let shaped = use_callback(|media: MediaId| Some(recorded(&media)));
     let again = use_callback(|()| AGAIN.set(AGAIN.get() + 1));
+    let fed = use_callback(|_: effect_chains::BlockId| {
+        ASKED.set(ASKED.get() + 1);
+        Some(playing_feeds())
+    });
+    let mut by_reference = use_signal(|| by_reference);
+    let hear = use_callback(move |by| by_reference.set(by));
     use_context_provider(|| Touch {
         project: project.into(),
         playhead: playhead.into(),
@@ -105,6 +136,10 @@ fn Held(page: Page, wide: bool, #[props(default)] far: Option<Far>) -> Element {
         record: Some(record),
         recording: off.into(),
         far: far.into(),
+        heard: Some(crate::Heard {
+            by_reference: by_reference.into(),
+            hear,
+        }),
         again,
         shapes: Some(crate::Shapes {
             of: shaped,
@@ -122,9 +157,13 @@ fn Held(page: Page, wide: bool, #[props(default)] far: Option<Far>) -> Element {
                 hz.iter().map(|hz| gain * (-(hz / at).log2().powi(2)).exp()).collect()
             },
         },
+        live: Some(crate::Live {
+            of: fed,
+            beat: beat.into(),
+        }),
         now_ms: || CLOCK.get(),
     });
-    let width = f64::from(if wide { TABLET.0 } else { PHONE.0 });
+    let (width, wide) = (f64::from(size.0), size.0 > PHONE.0);
     rsx! {
         style { {TOKENS} }
         TouchSession { page, width, wide }
@@ -150,9 +189,18 @@ fn opened(page: Page, wide: bool) -> Headless {
 
 fn opened_far(page: Page, wide: bool, far: Option<Far>) -> Headless {
     let kind = far.as_ref().map_or("", |far| if far.cut { "-cut" } else { "-far" });
+    let size = if wide { TABLET } else { PHONE };
     let mut window = Headless::new(
-        VirtualDom::new_with_props(Held, HeldProps { page, wide, far }),
-        if wide { TABLET } else { PHONE },
+        VirtualDom::new_with_props(
+            Held,
+            HeldProps {
+                page,
+                size,
+                far,
+                by_reference: false,
+            },
+        ),
+        size,
         0.0,
     );
     window.settle(0.0);
@@ -216,8 +264,50 @@ fn far(cut: bool) -> Far {
         says: if cut { "Lost" } else { "38 ms" }.into(),
         cut,
         heard: !cut,
+        asks: false,
         closed: None,
     }
+}
+
+/// By its reference no fader changes anything heard: every page says so, and
+/// one press gives the tracks. Then both stay in reach, to compare.
+#[test]
+fn a_song_heard_by_its_reference_says_so_and_a_press_gives_its_tracks() {
+    let by_reference = |page, size| {
+        let props = HeldProps {
+            page,
+            size,
+            far: None,
+            by_reference: true,
+        };
+        let mut window = Headless::new(VirtualDom::new_with_props(Held, props), size, 0.0);
+        window.settle(10.0);
+        window
+    };
+    for (page, size, name) in [
+        (Page::Mixer, PHONE, "mixer-reference-402.png"),
+        (Page::Play, PHONE, "play-reference-402.png"),
+        (Page::Arrange, SIDEWAYS, "arrange-reference-sideways.png"),
+        (Page::Mixer, TABLET, "mixer-reference-820.png"),
+    ] {
+        let mut window = by_reference(page, size);
+        let heard = |window: &Headless, by: &str| window.find(&format!("[data-touch-heard-by={by}]")).is_some();
+        assert!(heard(&window, "reference"), "{page:?}");
+        let facts = window.find("[data-touch-tempo]").is_some_and(|(_, _, wide, _)| wide > 0.0);
+        assert_eq!(facts, size == TABLET, "the song's facts where there's room: {page:?}");
+        keep(&mut window, name);
+        tap(&mut window, "[data-touch-hear=Tracks]", 0.0);
+        window.settle(200.0);
+        assert!(heard(&window, "tracks"), "{page:?}");
+        tap(&mut window, "[data-touch-hear=Reference]", 400.0);
+        window.settle(600.0);
+        assert!(heard(&window, "reference"), "{page:?}");
+    }
+    let window = opened(Page::Mixer, false);
+    assert!(
+        window.find("[data-touch-heard-by]").is_none(),
+        "its tracks from the start: nothing to say"
+    );
 }
 
 #[test]
@@ -282,7 +372,7 @@ fn while_the_line_is_down_every_page_says_so_and_nothing_pressed_is_made() {
     assert_eq!(pressed(far(false)), (1, true));
     assert_eq!(pressed(far(true)), (0, false), "not made, and not shown as if it were");
     let late = Far {
-        says: "Sound is late".into(),
+        says: "No sound".into(),
         heard: false,
         ..far(false)
     };
@@ -363,11 +453,19 @@ fn an_effect_opens_from_its_strip_and_fills_the_page() {
         !asked.is_empty() && asked.iter().all(|asked| asked.contains("threshold")),
         "{asked:?}"
     );
+    // What it does to the sound, as it does it.
+    let (_, _, wide, high) = window.find("[data-touch-turned]").expect("how far it turns down");
+    assert!(wide > 370.0 && high > 100.0, "{wide} x {high}");
     // Off, and on again.
+    let asked_before = ASKED.get();
     tap(&mut window, "[data-touch-switch=On]", 700.0);
+    assert!(ASKED.get() > asked_before, "asked again as time goes by");
     assert!(asked_of_effects().last().is_some_and(|asked| asked.contains("bypass: true")));
     tap(&mut window, "[data-touch=back-out]", 900.0);
     assert!(window.find("[data-touch-effect=EQ]").is_some(), "back at the strip");
+    let asked_before = ASKED.get();
+    tap(&mut window, "[data-touch-switch=Effects]", 1_000.0);
+    assert_eq!(ASKED.get(), asked_before, "nobody looks: it measures nothing");
     tap(&mut window, "[data-touch=back-out]", 1_100.0);
     assert!(window.find("[data-touch-master]").is_some(), "back at the mixer");
 }
@@ -379,6 +477,7 @@ fn an_eqs_bands_are_dots_on_its_curve() {
     tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
     tap(&mut window, "[data-touch-effect=EQ]", 300.0);
     tap(&mut window, "[data-touch=new-band]", 500.0);
+    assert!(window.find("[data-touch-heard]").is_some(), "the sound under its curve");
     let dot = window.middle("[data-touch-dot=3]").expect("a new band's dot");
     window.down(dot, 700.0);
     for n in 1..9_u8 {
@@ -467,8 +566,9 @@ fn a_phone_on_its_side_keeps_its_transport_in_sight() {
     for page in [Page::Play, Page::Mixer, Page::Arrange] {
         let props = HeldProps {
             page,
-            wide: true,
+            size: SIDEWAYS,
             far: None,
+            by_reference: false,
         };
         let mut window = Headless::new(VirtualDom::new_with_props(Held, props), SIDEWAYS, 0.0);
         window.settle(0.0);
@@ -479,5 +579,31 @@ fn a_phone_on_its_side_keeps_its_transport_in_sight() {
             y + high <= 402.0 - 76.0 && x + wide <= 874.0 && high >= 48.0,
             "{page:?}: {x} {y} {wide} {high}"
         );
+    }
+}
+
+#[test]
+fn a_phone_on_its_side_has_an_effects_picture_beside_its_controls() {
+    for (effect, picture, control) in [
+        ("Compressor", "[data-touch-turned]", "[data-touch-slide=threshold]"),
+        ("EQ", "[data-touch-curve]", "[data-touch-slide=freq_1]"),
+    ] {
+        let props = HeldProps {
+            page: Page::Mixer,
+            size: SIDEWAYS,
+            far: None,
+            by_reference: false,
+        };
+        let mut window = Headless::new(VirtualDom::new_with_props(Held, props), SIDEWAYS, 0.0);
+        window.settle(0.0);
+        window.settle(50.0);
+        tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
+        window.wheel((640.0, 250.0), 6.0, 200.0);
+        window.settle(250.0);
+        tap(&mut window, &format!("[data-touch-effect={effect}]"), 300.0);
+        keep(&mut window, &format!("native-{effect}-sideways.png").to_lowercase());
+        let (left, top, wide, _) = window.find(picture).expect("its picture");
+        let (x, y, ..) = window.find(control).expect("its first control");
+        assert!(left + wide <= x && (top - y).abs() < 60.0, "{effect}: {left} {top} {wide}, {x} {y}");
     }
 }

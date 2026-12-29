@@ -982,13 +982,22 @@ impl Studio {
         &self.midi_selection
     }
 
+    /// The arrangement as it was left the last time this song was open
+    /// here: this person's view of it, no action and no history step, and
+    /// what they had selected is told to nobody till they select again.
     #[cfg(feature = "window")]
-    pub(crate) fn restore_arrangement(&mut self, restored: Timeline) {
-        // Apply the first-open defaults before replacing them with the
-        // user's choices. No action, history step or peer update.
+    pub(crate) fn arrange_as(&mut self, left: &song_view::Arrangement) {
+        // The folders that open shut first, then those opened by hand.
         self.shut_on_open(&self.project());
-        self.private_selection = Some(restored.presence.clone());
-        self.timeline = restored;
+        left.put_on(&mut self.timeline);
+        self.prune();
+        self.private_selection = Some(self.timeline.presence.clone());
+    }
+
+    /// The folders that open shut, those this window has seen.
+    #[cfg(feature = "window")]
+    pub(crate) fn folders_met(&self) -> &std::collections::HashSet<track::TrackId> {
+        &self.shut_once
     }
 
     pub fn timeline(&self) -> &Timeline {
@@ -1236,12 +1245,8 @@ impl Studio {
             let state = self.project.state();
             studio_engine::unless_compared(&state, std::slice::from_ref(&project))?;
             // The window owns this undo step. Give its caller the same
-            // missing tracks, sends and effects as a standalone engine.
-            let report = if let project::ProjectAction::Snapshot(snapshot) = &project {
-                studio_engine::snapshot_report(&state, snapshot)
-            } else {
-                None
-            };
+            // report as a standalone engine.
+            let report = studio_engine::edit_report(&state, &project);
             let mut actions = studio_engine::with_following_edits(&state, vec![project]);
             if let Some(edit) = edit {
                 edit.mark("document");
@@ -1683,7 +1688,7 @@ impl Studio {
         if self.grouped.is_some() || self.dragging {
             return;
         }
-        let told = self.steps.read(project);
+        let told = self.steps.read(project, self.clock);
         let Some(telling) = self.telling.as_ref().filter(|_| !told.is_empty()) else {
             return;
         };
@@ -1910,7 +1915,9 @@ static SHUT_ON_OPEN: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new
 
 /// The folders of `project` at the top level, named in `names` (any case,
 /// at any depth), or holding the whole of a chart (an item of their own
-/// with its text), that `seen` hasn't had yet, now in it.
+/// with its text), that `seen` hasn't had yet, now in it. A folder with the
+/// whole song in it stays open, and those in it are the top level: shut, the
+/// song would be one row.
 fn shut_on_open(project: &ProjectState, names: &[String], seen: &mut std::collections::HashSet<track::TrackId>) -> Vec<track::TrackId> {
     let tracks = project.tracks.all();
     let holds_chart = |track: track::TrackId| {
@@ -1919,11 +1926,23 @@ fn shut_on_open(project: &ProjectState, names: &[String], seen: &mut std::collec
             .on(track)
             .any(|item| item.data.contains_key(midi_conventions::chart::SOURCE))
     };
+    let inside = |folder: Option<track::TrackId>| tracks.iter().filter(move |track| track.parent == folder);
+    let mut top = None;
+    loop {
+        let mut rows = inside(top);
+        let (Some(only), None) = (rows.next(), rows.next()) else { break };
+        // A chart's row is the whole chart. Seen before, what's made in it
+        // since isn't for this to shut.
+        if inside(Some(only.id)).next().is_none() || holds_chart(only.id) || !seen.insert(only.id) {
+            break;
+        }
+        top = Some(only.id);
+    }
     tracks
         .iter()
-        .filter(|track| tracks.iter().any(|inside| inside.parent == Some(track.id)))
+        .filter(|track| inside(Some(track.id)).next().is_some())
         .filter(|track| {
-            track.parent.is_none() || names.iter().any(|name| name.eq_ignore_ascii_case(track.name.trim())) || holds_chart(track.id)
+            track.parent == top || names.iter().any(|name| name.eq_ignore_ascii_case(track.name.trim())) || holds_chart(track.id)
         })
         .filter(|track| seen.insert(track.id))
         .map(|track| track.id)
@@ -1980,6 +1999,43 @@ mod shut_tests {
                 *SHUT_ON_OPEN
             );
         }
+    }
+
+    /// A mix with one folder over all of it (a REAPER project's output
+    /// headroom) opened as one row.
+    #[test]
+    fn a_folder_with_the_whole_song_in_it_stays_open() {
+        let inside = |id: u64, name: &str, parent: Option<u64>| track::Track {
+            parent: parent.map(track::TrackId),
+            ..track::Track::new(track::TrackId(id), name)
+        };
+        let mut tracks = vec![
+            inside(1, "Headroom", None),
+            inside(2, "Drums", Some(1)),
+            inside(3, "Kick", Some(2)),
+            inside(4, "Vocals", Some(1)),
+            inside(5, "Lead", Some(4)),
+            inside(6, "Guide", Some(1)),
+        ];
+        let mut project = ProjectState {
+            tracks: track::Tracks::from_tracks(tracks.clone()),
+            ..ProjectState::default()
+        };
+        let mut seen = std::collections::HashSet::new();
+        assert_eq!(
+            shut_on_open(&project, &[], &mut seen),
+            [track::TrackId(2), track::TrackId(4)],
+            "a row for each family in it"
+        );
+        tracks.push(inside(7, "Snare", Some(6)));
+        project.tracks = track::Tracks::from_tracks(tracks.clone());
+        assert!(shut_on_open(&project, &[], &mut seen).is_empty(), "one made in it later stays open");
+        tracks.push(inside(8, "Another", None));
+        project.tracks = track::Tracks::from_tracks(tracks);
+        assert!(
+            shut_on_open(&project, &[], &mut seen).is_empty(),
+            "nor does it shut when it isn't the only one any more"
+        );
     }
 
     #[test]

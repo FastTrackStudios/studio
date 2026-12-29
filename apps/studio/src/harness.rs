@@ -208,6 +208,21 @@ impl Harness {
     /// The session in `folder` opened by an offline engine, shared on a
     /// relay on 127.0.0.1.
     pub fn open(folder: &Path, options: Options) -> Result<Harness, String> {
+        Harness::on(options, |engine| {
+            engine.open(folder).map(drop).map_err(|why| format!("{}: {why}", folder.display()))
+        })
+    }
+
+    /// The same with no song open: the project the engine starts with.
+    ///
+    /// # Errors
+    /// The engine or the relay can't be started.
+    pub fn with_none(options: Options) -> Result<Harness, String> {
+        Harness::on(options, |_| Ok(()))
+    }
+
+    /// The engine as `opens` leaves it, before anyone joins.
+    fn on(options: Options, opens: impl FnOnce(&Engine) -> Result<(), String>) -> Result<Harness, String> {
         NOW_MS.with(|now| now.set(0.0));
         // What the windows' thread does, counted (with `crate::counts::Counting` installed).
         crate::counts::watch_this_thread();
@@ -222,7 +237,7 @@ impl Harness {
             .transport
             .execute(TransportAction::SetMetronome { on: false })
             .map_err(|why| why.to_string())?;
-        engine.open(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
+        opens(&engine)?;
         let engine = Arc::new(engine);
         let traffic = studio_assembly::Traffic::default();
         let network = Network {

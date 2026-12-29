@@ -58,6 +58,21 @@ pub(crate) fn held_drafts(track: &mut Track, drafts: mixer_store::Drafts) {
             *value = draft;
         }
     }
+    if let Some(send) = &mut track.send
+        && let Some(draft) = drafts.get(&track.guid, Held::Send(send.id))
+    {
+        send.gain = draft;
+    }
+}
+
+/// The control of strip `guid` in the hand, as its page's `ui.pressed` names
+/// it: the page says its value beside it. A strip moved along with the one
+/// under the pointer says its own.
+pub(crate) fn pressed(guid: &str, drafts: mixer_store::Drafts) -> &'static str {
+    [(Held::Volume, Control::Fader), (Held::Pan, Control::Pan)]
+        .into_iter()
+        .find(|(held, _)| drafts.in_hand(guid, *held))
+        .map_or("", |(_, control)| control.name())
 }
 
 /// A strip's width: the pack's `mcp.strip` as it drew it.
@@ -73,6 +88,28 @@ pub fn strip_width(look: &Look) -> f32 {
 pub(crate) fn level_label(gain: f64) -> String {
     let db = if gain > 0.0 { 20.0 * gain.log10() } else { f64::NEG_INFINITY };
     if db.is_finite() { format!("{db:.1}") } else { "-inf".to_owned() }
+}
+
+/// What a strip's sends section says in `room` pixels: where the send it
+/// shows goes, and how many more there are where there's room for both. A
+/// name too long is cut after what fits: a few letters of its start say more
+/// than one from each end.
+fn send_label(send: &mixer_view_model::StripSend, room: f64) -> String {
+    let fits = |text: &str| {
+        matches!(
+            ::theme::pages::fit_label(text, room, 9.0, 9.0, 0.0).0,
+            std::borrow::Cow::Borrowed(_)
+        )
+    };
+    if send.others > 0 {
+        let all = format!("{} +{}", send.name, send.others);
+        if fits(&all) {
+            return all;
+        }
+    }
+    let ends = send.name.char_indices().map(|(at, letter)| at + letter.len_utf8());
+    let end = ends.take_while(|end| fits(&send.name[..*end])).last().unwrap_or(0);
+    send.name[..end].trim_end().to_owned()
 }
 
 /// A meter reading (amplitude) as a meter's travel, 0 to 1: the meters'
@@ -93,6 +130,9 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
     // inset and tighter tracking on the compact face. Keep the full name
     // in track.name for editing and themes that supply their own layout.
     let (name, size) = ::theme::pages::fit_label(&track.name, f64::from(strip_width(look)) - 2., 11., 9., -0.4);
+    // A tall strip has a section for its sends, a short one the space
+    // beside its routing.
+    let send_room = if height >= 480.0 { 36.0 } else { 26.0 };
     let values = Values::new()
         .text("track.name", &track.name)
         .text("track.label", &name)
@@ -162,6 +202,15 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
         )
         .text("track.output", &track.output)
         .text(
+            "track.send_name",
+            &track.send.as_ref().map(|send| send_label(send, send_room)).unwrap_or_default(),
+        )
+        .text(
+            "track.send_level",
+            &track.send.as_ref().map(|send| level_label(send.gain)).unwrap_or_default(),
+        )
+        .flag("track.send_quiet", track.send.as_ref().is_some_and(|send| send.muted))
+        .text(
             "track.automation",
             mixer_view_model::modes::mode_label(track.automation_mode).unwrap_or("Trim"),
         )
@@ -218,7 +267,7 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
     // The size the strip was painted at (layout's), once it has been.
     let mut painted = use_signal(|| (f64::from(width), f64::from(height)));
     let size = *painted.read();
-    let values = strip_values(&look, &track, size.1 as f32, levels, hover());
+    let values = strip_values(&look, &track, size.1 as f32, levels, hover()).text("ui.pressed", pressed(&track.guid, drafts));
     // Where its hit areas are at that size: the boxes scripts point at.
     let places = look.pages.places(STRIP, size, &values);
     let ink = ::theme::pages::paint_of(look.chrome.text);
@@ -439,6 +488,7 @@ mod tests {
         };
         track.armed = true;
         track.record_input = Some(mixer::Input::Audio { channel: 0 });
+        track.send = Some(to_the_verb());
         let values = strip_values(&look, &track, 900.0, Levels::default(), None);
         let places = look.pages.places(STRIP, (86.0, 900.0), &values);
         let missing: Vec<&str> = Control::ALL
@@ -457,6 +507,163 @@ mod tests {
         assert!(readout(&track).contains("\"0.0\""), "unity reads 0.0");
         track.volume = 0.5;
         assert!(readout(&track).contains("\"-6.0\""), "half the gain reads -6.0");
+    }
+
+    /// `track`'s strip at `height`, its `pressed` control in the hand, as
+    /// its page draws it.
+    fn drawn(track: &Track, pressed: &str, height: f64) -> String {
+        let look = ::theme::Look::fts();
+        let values = strip_values(&look, track, height as f32, Levels::default(), None).text("ui.pressed", pressed);
+        look.pages
+            .draw(STRIP, (86.0, height), &values, "k", look.chrome.text, &mut |_, _| {})
+            .expect("drawn")
+            .svg
+    }
+
+    /// The fader's level stands at its rail on a low strip and a tall one,
+    /// held or not, and says it again beside the cap in the hand. The pan's
+    /// value is there only while it's held.
+    #[test]
+    fn a_strip_says_its_faders_level_always_and_its_pan_while_held() {
+        let mut track = Track::new(track::TrackId(1), 0, "Kick");
+        (track.volume, track.pan) = (0.25, -0.3);
+        for height in [340.0, 479.0, 480.0, 800.0] {
+            let levels = |pressed| drawn(&track, pressed, height).matches(">-12.0</text>").count();
+            assert_eq!((levels(""), levels("fader")), (1, 2), "the fader, {height} px");
+            let pan = |pressed| drawn(&track, pressed, height).contains("L30");
+            assert!(pan("pan") && !pan(""), "the pan, {height} px");
+        }
+    }
+
+    /// The level is typed over where it stands: beside the fader's rail,
+    /// not over it, inside its strip.
+    #[test]
+    fn the_level_at_the_fader_is_pressed_beside_its_rail() {
+        let look = ::theme::Look::fts();
+        let track = Track::new(track::TrackId(1), 0, "Kick");
+        for height in [340.0, 479.0, 480.0, 800.0] {
+            let values = strip_values(&look, &track, height as f32, Levels::default(), None);
+            let places = look.pages.places(STRIP, (86.0, height), &values);
+            let at = |name: &str| places.target(name).unwrap_or_else(|| panic!("@{name}, {height} px"));
+            let (readout, fader) = (at("readout"), at("fader"));
+            assert!(fader.x1 <= readout.x0 && readout.x1 <= 86.0, "{readout:?} {fader:?}");
+            assert_eq!(readout.y0, fader.y0, "at the top of its travel, {height} px");
+        }
+    }
+
+    /// The fader's own 0 is where a cap at 0 dB stands, and the meter's
+    /// scale has its 0 on the lowest strip that has a scale.
+    #[test]
+    fn a_strip_marks_0_for_its_fader_and_for_its_meter() {
+        let at_unity = 1.0 - mixer_view_model::fader::fader_position(1.0);
+        let page = include_str!("../../../../../ui/themes/fts/themes/console/strip.frame");
+        let mark = page.lines().find(|line| line.contains("name=\"Tick\"")).expect("the fader's 0");
+        let share = mark
+            .split("ph * ")
+            .nth(1)
+            .and_then(|rest| rest.split(' ').next())
+            .expect("its place");
+        assert!(
+            (share.parse::<f64>().expect("a number") - at_unity).abs() < 1e-6,
+            "{share} is {at_unity}"
+        );
+        let track = Track {
+            volume: 0.25,
+            ..Track::new(track::TrackId(1), 0, "Kick")
+        };
+        for height in [340.0, 479.0, 480.0, 800.0] {
+            let zeros = drawn(&track, "", height).matches(">0</text>").count();
+            assert_eq!(zeros, 2, "the meter's and the fader's, {height} px");
+        }
+        assert_eq!(drawn(&track, "", 190.0 + 40.0).matches(">0</text>").count(), 1, "the meter's");
+    }
+
+    /// The automation's mode says what it is, beside the gain on a short
+    /// strip: a sign and "Auto", so "Trim" isn't read as a gain.
+    #[test]
+    fn a_short_strip_says_its_mode_is_the_automations() {
+        let track = Track::new(track::TrackId(1), 0, "Kick");
+        let svg = drawn(&track, "", 340.0);
+        for says in [">Auto</text>", ">Trim</text>", ">Gain</text>"] {
+            assert!(svg.contains(says), "{says}");
+        }
+    }
+
+    fn to_the_verb() -> mixer_view_model::StripSend {
+        mixer_view_model::StripSend {
+            id: routing::SendId(1),
+            name: "Verb".into(),
+            gain: 0.5,
+            muted: false,
+            others: 0,
+        }
+    }
+
+    /// The sends section of a tall strip says where its send goes and how
+    /// loud, in two areas side by side; with none it is one button.
+    #[test]
+    fn a_tall_strip_says_where_its_send_goes_and_how_loud() {
+        let look = ::theme::Look::fts();
+        let mut track = Track::new(track::TrackId(1), 0, "Kick");
+        let (at, size) = (900.0, (86.0, 900.0));
+        let values = |track: &Track| strip_values(&look, track, at, Levels::default(), None);
+        let none = look.pages.places(STRIP, size, &values(&track));
+        assert_eq!(none.target("send-level"), None);
+        assert_eq!(none.target("sends").expect("its button").width(), 74.0);
+        track.send = Some(mixer_view_model::StripSend {
+            others: 2,
+            ..to_the_verb()
+        });
+        let values = values(&track);
+        let places = look.pages.places(STRIP, size, &values);
+        let (to, level) = (
+            places.target("sends").expect("where"),
+            places.target("send-level").expect("how loud"),
+        );
+        assert!(to.x1 <= level.x0 && to.y0 == level.y0 && level.x1 <= 80.0, "{to:?} {level:?}");
+        let drawn = look.pages.draw(STRIP, size, &values, "k", look.chrome.text, &mut |_, _| {});
+        let svg = drawn.expect("drawn").svg;
+        assert!(svg.contains("Verb +2</text>") && svg.contains("-6.0</text>"));
+    }
+
+    /// A name too long for its strip keeps its start, and the count of the
+    /// others only where the name leaves room.
+    #[test]
+    fn a_send_is_named_by_its_first_letters() {
+        let said = |name: &str, others, room| {
+            let send = mixer_view_model::StripSend {
+                name: name.into(),
+                others,
+                ..to_the_verb()
+            };
+            send_label(&send, room)
+        };
+        assert_eq!(said("Verb", 2, 36.0), "Verb +2");
+        assert_eq!(said("Verb", 2, 26.0), "Verb", "no room for the count");
+        let cut = said("Clean delay", 1, 26.0);
+        assert!(cut.starts_with("Clea") && "Clean delay".starts_with(&cut), "{cut}");
+        assert_eq!(said("", 0, 26.0), "");
+    }
+
+    /// A short strip says it either side of its routing, over nothing else.
+    #[test]
+    fn a_short_strip_says_its_send_beside_its_routing() {
+        let look = ::theme::Look::fts();
+        let mut track = Track::new(track::TrackId(1), 0, "Kick");
+        track.send = Some(to_the_verb());
+        for height in [300.0, 479.0] {
+            let values = strip_values(&look, &track, height as f32, Levels::default(), None);
+            let places = look.pages.places(STRIP, (86.0, height), &values);
+            let at = |name: &str| places.target(name).unwrap_or_else(|| panic!("@{name}, {height} px"));
+            let (to, dots, level) = (at("sends"), at("routing"), at("send-level"));
+            assert!(to.x1 <= dots.x0 && dots.x1 <= level.x0, "{to:?} {dots:?} {level:?}");
+            for other in ["fx", "automation", "trim", "mute", "solo"].map(at) {
+                assert!(
+                    level.intersect(other).is_zero_area() && to.intersect(other).is_zero_area(),
+                    "{other:?}"
+                );
+            }
+        }
     }
 
     /// The input is named on a tall strip and dropped on a short one (FTS's

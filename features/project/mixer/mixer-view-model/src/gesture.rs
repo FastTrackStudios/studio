@@ -197,7 +197,7 @@ pub fn set_icon(strip: &Strip, icon: Option<String>) -> Option<Edit> {
 }
 
 /// The value a held control has when it's grabbed on `strip`: its gain,
-/// pan, width or trim (dB).
+/// pan, width, trim (dB) or its send's level.
 pub fn grabbed(control: crate::hit::Drag, strip: &Strip) -> f64 {
     use crate::hit::Drag;
     match control {
@@ -205,6 +205,7 @@ pub fn grabbed(control: crate::hit::Drag, strip: &Strip) -> f64 {
         Drag::Pan => strip.pan,
         Drag::Width => strip.width,
         Drag::Trim => strip.trim,
+        Drag::Send(_) => strip.send.as_ref().map_or(1.0, |send| send.gain),
     }
 }
 
@@ -213,7 +214,7 @@ pub fn grabbed(control: crate::hit::Drag, strip: &Strip) -> f64 {
 pub fn dragged(control: crate::hit::Drag, grab: f64, grab_y: f32, y: f32, fine: bool, feel: Feel) -> f64 {
     use crate::hit::Drag;
     match control {
-        Drag::Volume => drag_gain(grab, grab_y, y, fine, feel),
+        Drag::Volume | Drag::Send(_) => drag_gain(grab, grab_y, y, fine, feel),
         Drag::Pan => drag_pan_value(grab, grab_y, y, fine, feel),
         Drag::Width => drag_width_value(grab, grab_y, y, fine, feel),
         Drag::Trim => drag_trim_value(grab, grab_y, y, fine, feel),
@@ -229,11 +230,13 @@ pub fn set(control: crate::hit::Drag, id: StripId, value: f64) -> Option<Edit> {
         Drag::Pan => Some(set_pan(id, value)),
         Drag::Width => Some(set_width(id, value)),
         Drag::Trim => trim_of(id, value),
+        Drag::Send(send) => Some(crate::sends::set_level(send, value)),
     }
 }
 
 /// What a double-click on a continuous control puts back: the fader to
-/// 0 dB, the pan to the centre, the width to as recorded, the trim to 0.
+/// 0 dB, the pan to the centre, the width to as recorded, the trim to 0, a
+/// send to 0 dB.
 pub fn reset(control: crate::hit::Drag, strip: &Strip) -> Option<Edit> {
     use crate::hit::Drag;
     match control {
@@ -241,6 +244,7 @@ pub fn reset(control: crate::hit::Drag, strip: &Strip) -> Option<Edit> {
         Drag::Pan => Some(set_pan(strip.id, 0.0)),
         Drag::Width => Some(set_width(strip.id, 1.0)),
         Drag::Trim => set_trim(strip, 0.0),
+        Drag::Send(send) => Some(crate::sends::set_level(send, 1.0)),
     }
 }
 

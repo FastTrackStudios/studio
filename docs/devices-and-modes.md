@@ -616,19 +616,27 @@ chip at the right of the status bar.
 |---|---|---|
 | `fts/session/sound/1` | the finished mix, lossless, each frame with home's clock and its place in the song | `sound-stream`, `sound-link` |
 | `fts/session/document/1` | the session itself, as any window's | `iroh-carrier` |
-| `fts/session/desk/1` | the transport's moves, a control while a hand holds it, what home's transport and meters are, its projects, waveforms | `home-machine`, `home-link` |
+| `fts/session/desk/1` | the transport's moves, a control while a hand holds it, what home's transport and meters are, its projects, waveforms, what an effect shows of itself | `home-machine`, `home-link` |
 | `fts/session/pairing/1` | the code, once | `home-link` |
 
 - **The window asks its own engine as ever**, and that answers with what's
   **heard** here: the playhead, the meters and a ride's place are those of the
   frame leaving this computer's speakers, not of the one home is making
   (`apps/studio/engine-assembly/src/elsewhere.rs`). Its own mix is let go of.
+- **An effect's window shows the effect at home**: its spectrum, its gain
+  reduction, its tail. They're asked for only while a window is open, all in one
+  question, at most twenty times a second and never before the last answer is
+  in (`home_machine::effects`). An older home doesn't answer, and the window
+  stands still as it did. A page in a browser asks the same way
+  (`elsewhere_view::Song::effect_feeds`).
 - **When the line drops** home goes on and keeps the song. The window says
   "Connection lost" and joins again by itself. A move of the transport made
   meanwhile is refused, never kept for later; an edit goes there once it's back.
   That's said of the line alone: when nothing at all has come over it for five
-  seconds (`home_link::desk`). Sound that doesn't come over a line that's up
-  "is late", and every control works on: a busy home makes none for seconds.
+  seconds (`home_link::desk`). While sound doesn't come over a line
+  that's up the window says "No sound" and "Waiting for sound…" (a phone's page
+  the first alone, so nothing moves under a thumb), and every control works on:
+  a busy home makes none for seconds.
 - **Home started again** opened its song anew: every device goes on in that at
   once. What was done on one while home was away, or just before, may not be in
   it (`session_host::Host::is_lost`): it's kept beside, in "Not taken in", and

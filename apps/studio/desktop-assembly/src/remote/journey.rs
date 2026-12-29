@@ -7,7 +7,10 @@ use std::{
 };
 
 use home_link::desk::{self as line, Desk, Heard};
-use home_machine::desk::{Answer, Ask, News, Offered, Open, Say};
+use home_machine::{
+    desk::{Answer, Ask, News, Offered, Open, Say},
+    effects::Reading,
+};
 use iroh::{Endpoint, EndpointAddr, EndpointId};
 use iroh_carrier::{Traffic, Tunnels};
 use media::{MediaId, MediaPeaks};
@@ -31,6 +34,8 @@ pub trait Arrives: Send + Sync + 'static {
     fn sounds(&self, speaker: Speaker, hearing: Hearing);
     /// What a recording asked for looks like; none when home can't say yet.
     fn shows(&self, media: MediaId, peaks: Option<MediaPeaks>);
+    /// What the effects asked about show; none when home doesn't say.
+    fn shows_effects(&self, reading: Option<Reading>);
 }
 
 /// How the desk's line is.
@@ -189,6 +194,19 @@ impl Journey {
                     }
                 }
             }
+        });
+    }
+
+    /// Ask what the effects of `slots` show: told to
+    /// [`Arrives::shows_effects`].
+    pub fn look_into(&self, slots: Vec<u64>) {
+        let (desk, arrives) = (Arc::clone(&self.desk), Arc::clone(&self.arrives));
+        self.runtime.spawn(async move {
+            let reading = match desk.ask(Ask::Effects { slots }).await {
+                Ok(Answer::Effects(reading)) => Some(reading),
+                _ => None,
+            };
+            arrives.shows_effects(reading);
         });
     }
 

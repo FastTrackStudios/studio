@@ -13,6 +13,7 @@ use project::{ProjectAction, ProjectState};
 use signal::{Block, ChainAction, parameter_key};
 
 use crate::icon::{I, Icon};
+use crate::live::{self, Reduction, Spectrum, turns_down};
 use crate::mix::TWICE_MS;
 use crate::slide::{Slide, Slides};
 use crate::strip::{AllEffects, Inside, Switch, Within, whole};
@@ -73,13 +74,41 @@ const FIRST: &[(&str, &[&str])] = &[
     ),
     (
         "fts:reverb",
-        &["mix", "decay", "size", "predelay", "tone", "damping", "width", "profile"],
+        &[
+            "mix",
+            "decay",
+            "decay_time",
+            "decay_div",
+            "size",
+            "predelay",
+            "pre_div",
+            "tone",
+            "damping",
+            "width",
+            "profile",
+        ],
     ),
     ("fts:modulation", &["rate", "depth", "mix", "output", "profile"]),
     ("fts:transient", &["attack", "sustain", "attack_time", "sustain_time", "output"]),
 ];
 /// How many of an effect's controls show at first, where [`FIRST`] says none.
 const FEW: usize = 10;
+
+/// The controls that do nothing but while another of their effect's is at one
+/// of its places: a time is a part of the most there is, or in seconds, or a
+/// note, and only one of them is heard. (Processor, control, the other, its
+/// place.)
+const ONLY_WHILE: &[(&str, &str, &str, usize)] = &[
+    ("fts:reverb", "decay", "decay_mode", 0),
+    ("fts:reverb", "decay_time", "decay_mode", 1),
+    ("fts:reverb", "decay_div", "decay_mode", 2),
+    ("fts:reverb", "predelay", "pre_sync", 0),
+    ("fts:reverb", "pre_div", "pre_sync", 1),
+    ("fts:delay", "time_l", "time_sync", 0),
+    ("fts:delay", "time_r", "time_sync", 0),
+    ("fts:delay", "div_l", "time_sync", 1),
+    ("fts:delay", "div_r", "time_sync", 1),
+];
 
 /// Each kind of effect's colour; an EQ's is its bands' ([`pitch_colour`]).
 /// One not named here has the app's.
@@ -116,9 +145,12 @@ const CUTS: [usize; 2] = [3, 4];
 const REACH: f64 = 40.0;
 /// The curve's height, px.
 const TALL: f64 = 214.0;
-/// From this width on, the curve has the controls beside it: a phone on its
+/// From this width on, the picture has the controls beside it: a phone on its
 /// side has no room for them under it.
 const BESIDE: f64 = 660.0;
+/// The pictures' colours: a stylesheet's don't reach into one in the phone app.
+pub(crate) const INK: &str = "#edf0f4";
+pub(crate) const GRID: &str = "#272e38";
 /// The curve's points.
 const POINTS: usize = 120;
 
@@ -224,7 +256,8 @@ impl Shown {
         };
         let others = all.iter().filter(|key| !first.contains(key) && self.is_shown(key, band));
         let others = others.cloned().collect();
-        (first.into_iter().filter(|key| all.contains(key)).collect(), others)
+        let first = first.into_iter().filter(|key| all.contains(key) && self.is_heard(key));
+        (first.collect(), others)
     }
 
     /// Whether the control does anything as the effect is set: not another
@@ -235,7 +268,14 @@ impl Shown {
             let of = key.rsplit_once('_').and_then(|(_, n)| n.parse::<usize>().ok());
             return !models && of.is_none_or(|of| Some(of) == band) && !key.starts_with("analyzer_");
         }
-        !(key.starts_with("mb_") || key.starts_with("split_")) || self.value("bands", 0.0) >= 0.5
+        self.is_heard(key) && (!(key.starts_with("mb_") || key.starts_with("split_")) || self.value("bands", 0.0) >= 0.5)
+    }
+
+    /// Whether what control `key` needs is as it needs it ([`ONLY_WHILE`]).
+    fn is_heard(&self, key: &str) -> bool {
+        let processor = self.block.kind.processor().to_string();
+        let mut needs = ONLY_WHILE.iter().filter(|(of, control, ..)| *of == processor && *control == key);
+        needs.all(|(_, _, other, place)| self.value(other, 0.0).round() as usize == *place)
     }
 
     fn model(&self) -> usize {
@@ -396,7 +436,8 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
     };
     let colour = effect.colour();
     let curve = effect.is_eq() && effect.model() == 0;
-    let beside = curve && width >= BESIDE;
+    let turns_down = touch.live.is_some() && turns_down(&effect).is_some();
+    let beside = (curve || turns_down) && width >= BESIDE;
     let row = if beside { width / 2.0 } else { width } - 24.0;
     let (first, others) = effect.keys(on());
     rsx! {
@@ -421,8 +462,11 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
                     p { class: "st-none", "Its controls open on {away}" }
                 }
                 if curve {
-                    Curve { effect: effect.clone(), band: on(), width: row, on_band: move |n| band.set(Some(n)) }
+                    Curve { effect: effect.clone(), id, band: on(), width: row, on_band: move |n| band.set(Some(n)) }
                     Bands { effect: effect.clone(), band: on(), on_band: move |n| band.set(Some(n)) }
+                }
+                if turns_down {
+                    Reduction { effect: effect.clone(), id, width: row, tall: if beside { TALL } else { live::TALL } }
                 }
                 Slides {
                     on_slide: move |(key, at): (String, f64)| {
@@ -539,7 +583,7 @@ struct Grab {
 
 /// The EQ's curve, its bands dots to move.
 #[component]
-fn Curve(effect: Shown, band: Option<usize>, width: f64, on_band: EventHandler<usize>) -> Element {
+fn Curve(effect: Shown, id: BlockId, band: Option<usize>, width: f64, on_band: EventHandler<usize>) -> Element {
     let touch = use_context::<Touch>();
     let mut grab = use_signal(|| None::<Grab>);
     let mut tapped = use_signal(|| None::<(f64, usize)>);
@@ -617,13 +661,14 @@ fn Curve(effect: Shown, band: Option<usize>, width: f64, on_band: EventHandler<u
                 }
             },
             onpointercancel: move |_| { let_go(); },
+            Spectrum { id, width, tall: TALL }
             svg { width: "{width}", height: "{TALL}", view_box: "0 0 {width} {TALL}",
                 for hz in [100.0, 1_000.0, 10_000.0] {
-                    line { key: "{hz}", x1: "{graph.x(hz)}", x2: "{graph.x(hz)}", y1: "0", y2: "{TALL}", class: "grid" }
+                    line { key: "{hz}", x1: "{graph.x(hz)}", x2: "{graph.x(hz)}", y1: "0", y2: "{TALL}", stroke: GRID }
                 }
-                line { x1: "0", x2: "{width}", y1: "{middle}", y2: "{middle}", class: "grid" }
-                path { d: "{line}L{width} {middle}L0 {middle}Z", class: "under" }
-                path { d: "{line}", class: "line" }
+                line { x1: "0", x2: "{width}", y1: "{middle}", y2: "{middle}", stroke: GRID }
+                path { d: "{line}L{width} {middle}L0 {middle}Z", fill: INK, fill_opacity: "0.1" }
+                path { d: "{line}", fill: "none", stroke: INK, stroke_width: "3" }
             }
             for (hz, says) in [(100.0, "100"), (1_000.0, "1k"), (10_000.0, "10k")] {
                 span { key: "t{hz}", class: "hz num", style: "left:{graph.x(hz) + 5.0}px", "{says}" }

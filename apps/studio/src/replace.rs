@@ -50,6 +50,12 @@ impl Choice {
         }
     }
 }
+/// Whether `insert` is one to replace with ours: a plug-in. One of ours that
+/// doesn't run lacks a file, and its window is where that is chosen.
+pub(crate) fn offers(song: &ProjectState, insert: BlockId) -> bool {
+    let block = song.effects.block(insert.0);
+    block.is_some_and(|(_, _, block)| matches!(block.kind, signal::BlockKind::Plugin(_)))
+}
 pub(crate) struct Plan {
     pub actions: Vec<actions::Action>,
     pub lines: Vec<String>,
@@ -239,6 +245,19 @@ fn counterpart(old: &Block, ride: &automation::Envelope) -> Option<ParameterId> 
 fn change(owner: Owner, action: ChainAction) -> ProjectAction {
     EffectsAction { owner, action }.into()
 }
+/// Ours, `native`, in the place of `old`, at its defaults.
+fn stand_in(old: &Block, native: &str, id: u64) -> Block {
+    let mut block = Block::signal(id.to_string(), native);
+    block.replaces = Some(old.id.clone());
+    block.name = inserts::effect_name(&format!("fts:{native}")).into();
+    block.wet = old.wet;
+    block.bypass = old.bypass;
+    block.pins = old.pins.clone();
+    block.key = old.key.clone();
+    block.phase = old.phase;
+    block.module = old.module.clone();
+    block
+}
 fn offline(owner: Owner, layer: &str, block: &str, unloaded: bool) -> ProjectAction {
     change(
         owner,
@@ -296,24 +315,32 @@ fn preview_running(
         return Err("Choose one track and a WAV for a print".into());
     }
     if choice.restore {
-        let (owner, layer, block) = selected.ok_or("Choose a replacement")?;
+        let (owner, _, block) = selected.ok_or("Choose a replacement")?;
         let original = block
             .replaces
             .as_ref()
             .and_then(|id| song.effects.block(id.parse().ok()?))
             .filter(|(where_, _, b)| *where_ == owner && b.unloaded)
             .ok_or("Original no longer offline on this chain")?;
-        edits.push(change(
-            owner,
-            ChainAction::RemoveBlock {
-                layer: layer.into(),
-                block: block.id.clone(),
-            },
-        ));
+        // Every one of ours that stands in for it, not only the one chosen.
+        let mut names = Vec::new();
+        for lane in song.effects.chain(owner).map_or(&[][..], |chain| &chain.lanes) {
+            for ours in lane.blocks.iter().filter(|ours| ours.replaces == block.replaces) {
+                names.push(ours.name.as_str());
+                edits.push(change(
+                    owner,
+                    ChainAction::RemoveBlock {
+                        layer: lane.name.clone(),
+                        block: ours.id.clone(),
+                    },
+                ));
+            }
+        }
         edits.push(offline(owner, original.1, &original.2.id, false));
         lines.push(format!(
             "Exact settings · restore {} and its automation · remove {}",
-            original.2.name, block.name
+            original.2.name,
+            names.join(" and ")
         ));
     } else {
         for chain in song.effects.chains() {
@@ -359,8 +386,15 @@ fn preview_running(
                     if choice.print.is_some() {
                         continue;
                     }
-                    let shown = texts.and_then(|texts| shown::read(&processor.id, texts));
-                    let Some(native) = shown.as_ref().map(|found| found.native).or_else(|| substitute(&processor.id)) else {
+                    // Only one effect can be mixed with the sound before it.
+                    let shown = texts
+                        .and_then(|texts| shown::read(&processor.id, texts))
+                        .filter(|found| found.ours.len() == 1 || old.wet >= 1.);
+                    let natives: Vec<&str> = match &shown {
+                        Some(found) => found.ours.iter().map(|ours| ours.native).collect(),
+                        None => substitute(&processor.id).into_iter().collect(),
+                    };
+                    if natives.is_empty() {
                         let why = match processor.id.as_str() {
                             "ABCDEF019182FAEB5374536C54524732" => {
                                 xml::trigger(&state(old)).unwrap_or_else(|| "Unknown sampler settings".into())
@@ -369,36 +403,39 @@ fn preview_running(
                             "56535453744C616C6974746C65616C74" => {
                                 "Its settings can be read only while it runs, and only its Transpose mode has an equivalent".into()
                             }
+                            id if shown::wanted(id) && texts.is_none() => "Its settings can be read only while it runs".into(),
                             _ => "no equivalent".into(),
                         };
                         lines.push(format!("{label} · Differs, listen · {why}, keep original or use a track print"));
                         continue;
                     };
-                    let mut block = Block::signal(number.to_string(), native);
-                    number += 1;
-                    block.replaces = Some(old.id.clone());
-                    block.name = inserts::effect_name(&format!("fts:{native}")).into();
-                    block.wet = old.wet;
-                    block.bypass = old.bypass;
-                    block.pins = old.pins.clone();
-                    block.key = old.key.clone();
-                    block.phase = old.phase.clone();
-                    block.module = old.module.clone();
-                    let mut details = match &shown {
-                        Some(found) => found.carry(&mut block),
-                        None => settings(old, &mut block),
-                    };
+                    let mut blocks: Vec<Block> = natives.iter().zip(number..).map(|(native, id)| stand_in(old, native, id)).collect();
+                    number += blocks.len() as u64;
                     let mut partial = false;
-                    for (key, value) in &old.params {
-                        if native == "eq" && key == "556" && (0.0..=1.0).contains(value) {
-                            let db = 72.0 * value - 36.0;
-                            block.params.insert("output_gain".into(), db);
-                            details.push_str(&format!(" · output {db:.2} dB"));
-                        } else {
-                            partial = true;
-                            details.push_str(&format!(" · original only {key}={value}"));
+                    let mut details = match &shown {
+                        // What it shows while it runs has every value in it.
+                        Some(found) => {
+                            for (n, block) in blocks.iter_mut().enumerate() {
+                                found.carry(n, block);
+                            }
+                            found.details.clone()
                         }
-                    }
+                        None => {
+                            let block = &mut blocks[0];
+                            let mut details = settings(old, block);
+                            for (key, value) in &old.params {
+                                if natives[0] == "eq" && key == "556" && (0.0..=1.0).contains(value) {
+                                    let db = 72.0 * value - 36.0;
+                                    block.params.insert("output_gain".into(), db);
+                                    details.push_str(&format!(" · output {db:.2} dB"));
+                                } else {
+                                    partial = true;
+                                    details.push_str(&format!(" · original only {key}={value}"));
+                                }
+                            }
+                            details
+                        }
+                    };
                     for ride in song.automation.envelopes().iter().filter(|e| e.target.holder == Holder::Slot(id)) {
                         let result = if counterpart(old, ride).is_some() {
                             "copied"
@@ -410,19 +447,22 @@ fn preview_running(
                     }
                     let judgment = match &shown {
                         Some(found) if !partial => found.finding,
-                        _ => comparison(native, &block, partial),
+                        _ => comparison(natives[0], &blocks[0], partial),
                     };
-                    lines.push(format!("{label} → {} #{} · {judgment} · {details}", block.name, block.id));
+                    let names: Vec<String> = blocks.iter().map(|block| format!("{} #{}", block.name, block.id)).collect();
+                    lines.push(format!("{label} → {} · {judgment} · {details}", names.join(" and ")));
                     edits.push(offline(owner, &layer.name, &old.id, true));
-                    placed.push((old, owner, owner, block.id.clone()));
-                    edits.push(change(
-                        owner,
-                        ChainAction::AddBlock {
-                            layer: layer.name.clone(),
-                            block,
-                            at: Some(at as u32),
-                        },
-                    ));
+                    for (block, at) in blocks.into_iter().zip(at as u32..) {
+                        placed.push((old, owner, owner, block.id.clone()));
+                        edits.push(change(
+                            owner,
+                            ChainAction::AddBlock {
+                                layer: layer.name.clone(),
+                                block,
+                                at: Some(at),
+                            },
+                        ));
+                    }
                 }
             }
         }
@@ -561,7 +601,10 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
     let button = "background:#323842;color:#eee;padding:7px 12px;border-radius:4px;";
     rsx! {
         div {style:"position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center;color:#eee;font-size:13px;",
-            onkeydown:move|e|{e.stop_propagation();if e.key().to_string()=="Escape"{open.set(None);}},
+            tabindex:"0",
+            onmounted:move|e|async move{let _=e.set_focus(true).await;},
+            onkeydown:move|e|{e.stop_propagation();if e.key().to_string()=="Escape"{e.prevent_default();open.set(None);}},
+            crate::dialogs::Escape {close:move |()|open.set(None)}
             div {style:"background:#181a20;border:1px solid #414651;border-radius:8px;padding:20px;width:660px;max-width:90vw;max-height:84vh;display:flex;flex-direction:column;gap:12px;",
                 strong{style:"font-size:17px;","Replace with ours · Preview"}
                 if !review(){
@@ -794,6 +837,70 @@ mod tests {
         assert_eq!(ours.params["mix"], 0.3);
     }
     #[test]
+    fn a_mastering_chain_becomes_two_of_ours_and_either_brings_it_back() {
+        let packed = "5653545A424F5A4F7A6F6E6500000000";
+        let add = |id: &str, kind| {
+            change(
+                Owner::Master,
+                ChainAction::AddBlock {
+                    layer: signal::MAIN.into(),
+                    block: Block::new(id, kind),
+                    at: None,
+                },
+            )
+        };
+        let plug_in = signal::BlockKind::from_processor(&PluginId::new(Format::Vst3, packed), packed);
+        let ride = AutomationAction::AddEnvelope {
+            envelope: Envelope::new(EnvelopeId(1), Address::new(Holder::Slot(1), automation::SLOT_BYPASS)),
+        };
+        let song = ProjectState::from_parts([], [])
+            .apply_all(&[add("1", plug_in), add("2", signal::BlockKind::Signal("gate".into())), ride.into()])
+            .unwrap();
+        let every = Choice {
+            every: true,
+            ..Default::default()
+        };
+        assert!(preview(&song, &[], &every).unwrap().lines[0].contains("only while it runs"));
+        let texts = shown::mastering::shown_with_an_eq_band_and_the_limiter();
+        let running = BTreeMap::from([(1, texts)]);
+        let plan = preview_running(&song, &[], &running, &every).unwrap();
+        assert!(plan.lines[0].contains("→ EQ #3 and Limiter #4"), "{:?}", plan.lines);
+        let after = apply(&song, plan);
+        let order = |song: &ProjectState| {
+            let lanes = &song.effects.chain(Owner::Master).unwrap().lanes;
+            let blocks = lanes[0].blocks.iter().filter(|block| !block.unloaded);
+            blocks.map(|block| block.id.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(order(&after), ["3", "4", "2"]);
+        // The ride of its bypass is on both.
+        assert_eq!(after.automation.envelopes().len(), 3);
+        for chosen in [3, 4] {
+            let back = Choice::for_insert(&after, Some(BlockId(chosen)));
+            assert!(back.restore);
+            let back = apply(&after, preview(&after, &[], &back).unwrap());
+            assert_eq!(order(&back), ["1", "2"]);
+        }
+        // Mixed with the sound before it: two in a row can't be.
+        let mut mixed = song.effects.block(1).unwrap().2.clone();
+        mixed.wet = 0.5;
+        let song = ProjectState::from_parts([], [])
+            .apply_all(&[change(
+                Owner::Master,
+                ChainAction::AddBlock {
+                    layer: signal::MAIN.into(),
+                    block: mixed,
+                    at: None,
+                },
+            )])
+            .unwrap();
+        let kept = preview_running(&song, &[], &running, &every).unwrap();
+        assert!(
+            kept.actions.is_empty() && kept.lines[0].contains("no equivalent"),
+            "{:?}",
+            kept.lines
+        );
+    }
+    #[test]
     fn an_insert_named_is_replaced_though_it_runs() {
         let song = fixture();
         let named = Choice::for_insert(&song, Some(BlockId(2)));
@@ -819,6 +926,23 @@ mod tests {
         block.params.extend([("type1".into(), 0.), ("mix".into(), 0.)]);
         assert!(comparison("mic-modeling", &block, false).contains("Close in tests"));
         assert!(comparison("mic-modeling", &block, true).contains("Differs"));
+    }
+
+    /// A press on an insert that doesn't run: a plug-in is to be replaced,
+    /// one of ours opens its window, where the file it lacks is chosen.
+    #[test]
+    fn only_a_plug_in_is_offered_ours_in_its_place() {
+        let mut song = fixture();
+        for (id, kind) in [("7", "nam"), ("8", "cab"), ("9", "amp-sim")] {
+            let add = ChainAction::AddBlock {
+                layer: signal::MAIN.into(),
+                block: Block::signal(id, kind),
+                at: None,
+            };
+            song = song.apply_all(&[change(Owner::Track(TrackId(1)), add)]).unwrap();
+        }
+        let offered: Vec<u64> = (1..=10).filter(|id| offers(&song, BlockId(*id))).collect();
+        assert_eq!(offered, [1, 2, 3, 4]);
     }
 
     #[test]

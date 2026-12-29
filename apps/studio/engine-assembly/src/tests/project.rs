@@ -837,3 +837,43 @@ fn a_headless_rename_and_its_colour_undo_as_one_step() {
     run(HistoryAction::Redo.into());
     assert_eq!(engine.project.state(), after);
 }
+
+/// Asked for one at a time or several at once: no two tracks in a folder
+/// end up called the same, and undo takes the numbered one out whole.
+#[test]
+fn a_track_added_beside_one_of_its_name_is_numbered() {
+    let engine = studio_parts::start(Config {
+        output: Output::Offline,
+        ..Config::default()
+    })
+    .unwrap();
+    let by = session::Author::LOCAL;
+    let add = |id| {
+        actions::Action::from(TrackAction::AddTrack {
+            track: track::Track::new(TrackId(id), "Drum samples"),
+        })
+    };
+    let names = || {
+        let song = engine.project.state();
+        song.tracks.all().iter().map(|track| track.name.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(engine.run(actions::Request { by, action: add(1) }).unwrap(), None);
+    assert_eq!(
+        engine.run(actions::Request { by, action: add(2) }).unwrap(),
+        Some(serde_json::json!({ "id": 2, "name": "Drum samples 2" })),
+        "whoever added it is told"
+    );
+    assert_eq!(names(), ["Drum samples", "Drum samples 2"]);
+    engine
+        .run_batch(actions::Batch {
+            by,
+            actions: vec![add(3), add(4)],
+            if_revision: None,
+            label: None,
+        })
+        .unwrap();
+    assert_eq!(names(), ["Drum samples", "Drum samples 2", "Drum samples 3", "Drum samples 4"]);
+    let undo = HistoryAction::Undo.into();
+    engine.run(actions::Request { by, action: undo }).unwrap();
+    assert_eq!(names(), ["Drum samples", "Drum samples 2"]);
+}

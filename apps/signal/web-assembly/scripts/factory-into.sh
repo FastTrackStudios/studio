@@ -3,8 +3,9 @@
 # <out>/factory/profiles/Worship.json and each capture and IR it names, from
 # apps/signal/factory (the captures: scripts/signal-factory-captures.sh, the
 # private FastTrackStudios/signal-factory-captures, as the macOS app bundles
-# them). Without the captures it copies the profile alone and says so: the
-# page plays the rig with its amps passing the guitar through.
+# them). A file the profile names that isn't there is an error; with no
+# access to the captures, SIGNAL_WITHOUT_CAPTURES=1 copies the profile alone
+# (its amps pass the guitar through).
 #
 #   apps/signal/web-assembly/scripts/factory-into.sh <out>
 set -euo pipefail
@@ -18,8 +19,7 @@ if [ ! -d "$factory/captures" ]; then
   bash "$here/scripts/signal-factory-captures.sh" || true
 fi
 if [ ! -d "$factory/captures" ]; then
-  echo "WARN: no factory captures: the web rig's amps pass the guitar through" >&2
-  exit 0
+  exec bash "$here/scripts/signal-factory-check.sh" "$out"
 fi
 count=0
 while IFS= read -r name; do
@@ -28,3 +28,4 @@ while IFS= read -r name; do
   count=$((count + 1))
 done < <(grep -o '"{captures}/[^"]*"' "$factory/profiles/Worship.json" | sed 's|^"{captures}/||; s|"$||' | sort -u)
 echo "factory: Worship and its $count captures in $out"
+bash "$here/scripts/signal-factory-check.sh" "$out"

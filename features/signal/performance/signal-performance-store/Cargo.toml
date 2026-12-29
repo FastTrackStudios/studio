@@ -13,6 +13,8 @@ kind = "impl"
 signal-performance.workspace = true
 # A block's files (its capture, its asset): src/places.rs.
 signal.workspace = true
+# A file named by its place in the Signal home: `RigFiles::has`.
+studio-utils.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 thiserror = { workspace = true, features = ["std"] }

@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use elsewhere_view::{Do, Known};
-use launcher_model::device_mode::DeviceMode;
+use launcher_model::device_mode::{DeviceMode, Mode};
 use launcher_model::navigation::Tab;
 use launcher_model::{RowKind, RunningOrder};
 use project::ProjectState;
@@ -63,11 +63,11 @@ pub fn set_songs(order: &RunningOrder) -> Vec<SetSong> {
         .collect()
 }
 
+/// A browser records nothing yet: no page of takes, by an address either.
 fn page_of(tab: Tab) -> Page {
     match tab {
         Tab::Mixer => Page::Mixer,
         Tab::Editor => Page::Arrange,
-        Tab::SessionFx => Page::Record,
         _ => Page::Play,
     }
 }
@@ -128,6 +128,7 @@ pub fn TouchedSession(
     let mut looping = use_signal(|| false);
     let mut levels = use_signal(Vec::new);
     let mut known_shapes = use_signal(|| 0_u64);
+    let mut beat = use_signal(|| 0_u64);
     let mut songs = use_signal(|| touch.songs.clone());
     let mut open = use_signal(|| song.song);
     if *songs.peek() != touch.songs {
@@ -187,6 +188,8 @@ pub fn TouchedSession(
                         if *levels.peek() != read {
                             levels.set(read);
                         }
+                        // What an open effect shows is asked with it.
+                        beat += 1;
                     }
                     let rested = unsaved.borrow().as_ref().is_some_and(|(.., at)| now - at > REST_MS);
                     if rested {
@@ -254,6 +257,7 @@ pub fn TouchedSession(
             says: there.mark(),
             cut: there.is_cut_off(),
             heard: there.is_heard(),
+            asks: there.asks_for_a_tap(),
             closed: there.to_open_again().map(|(_, song)| session_touch::Closed {
                 song: song.clone(),
                 opens: there.opening.is_some(),
@@ -261,6 +265,16 @@ pub fn TouchedSession(
             }),
         })
     }));
+    // The page's own set, by its references: its tracks are one press away.
+    let Touched { width, mode, on_mode, .. } = touch;
+    let by_reference = use_memo(use_reactive!(|mode| mode.hears_references()));
+    let hear = use_callback(move |reference: bool| {
+        on_mode.call(DeviceMode {
+            mode: Mode::Full,
+            reference,
+            ..mode
+        });
+    });
     let asks = line;
     let again = use_callback(move |()| {
         let Some((known, on)) = &asks else { return };
@@ -273,6 +287,10 @@ pub fn TouchedSession(
     let shapes = there.as_ref().map(|there| there.shapes.clone());
     let looks = shapes.is_some();
     let shaped = use_callback(move |id: media::MediaId| shapes.as_ref().and_then(|shapes| media::PeakStore::peaks(&**shapes, id)));
+    // What an effect shows of itself is that computer's to say too: the page's own engine keeps it to itself.
+    let measures = there.as_ref().map(|there| there.song.clone());
+    let live = measures.is_some();
+    let measured = use_callback(move |id: effect_chains::BlockId| measures.as_ref()?.borrow_mut().effect_feeds(id.0, now_ms()));
     use_context_provider(|| Touch {
         project: shown.into(),
         playhead: playhead.into(),
@@ -289,6 +307,10 @@ pub fn TouchedSession(
         record: None,
         recording: recording.into(),
         far: far.into(),
+        heard: crate::product::get().plays_tracks().then(|| session_touch::Heard {
+            by_reference: by_reference.into(),
+            hear,
+        }),
         again,
         shapes: looks.then(|| session_touch::Shapes {
             of: shaped,
@@ -302,9 +324,12 @@ pub fn TouchedSession(
             },
             response: eq_view::registered::response,
         },
+        live: live.then(|| session_touch::Live {
+            of: measured,
+            beat: beat.into(),
+        }),
         now_ms,
     });
-    let Touched { width, mode, on_mode, .. } = touch;
     let extra = match line {
         Some((known, on)) => rsx! { Elsewhere { known, on, always: true } },
         None => rsx! { launcher_view::ModeSwitch { mode, on_mode } },
@@ -315,11 +340,12 @@ pub fn TouchedSession(
     }
 }
 
-/// The song's line to its computer: `always`, or while it's no longer heard.
+/// The song's line to its computer: `always`, or while there's more to it
+/// than the mark by the song's name says.
 #[component]
 fn Elsewhere(known: ReadSignal<Known>, on: EventHandler<Do>, always: bool) -> Element {
     let known = known.read();
-    let Some(there) = known.there.clone().filter(|there| always || !there.is_heard()) else {
+    let Some(there) = known.there.clone().filter(|there| always || there.wants_a_row()) else {
         return rsx! {};
     };
     rsx! {

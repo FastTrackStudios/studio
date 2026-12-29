@@ -17,6 +17,8 @@ pub struct Far {
     pub cut: bool,
     /// All is well. Without this and not `cut`, only the sound isn't here.
     pub heard: bool,
+    /// Only a press is missing to hear it: this browser waits for one.
+    pub asks: bool,
     /// The song isn't open there any more (its Session was started again);
     /// what's drawn is how it last was.
     pub closed: Option<Closed>,
@@ -112,6 +114,8 @@ pub fn use_gate() -> Down {
 pub fn Mark(far: Far) -> Element {
     let state = if far.cut {
         "far cut"
+    } else if far.asks {
+        "far asks"
     } else if far.heard {
         "far"
     } else {

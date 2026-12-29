@@ -232,6 +232,7 @@ dependencies = [
  "key-bindings",
  "keyboard-focus",
  "serde_json",
+ "window-parts",
 ]
 
 [[package]]
@@ -942,6 +943,7 @@ dependencies = [
  "app-shell",
  "dioxus",
  "dioxus-ssr",
+ "headless-window",
  "value-drag",
  "web-time",
 ]
@@ -949,7 +951,7 @@ dependencies = [
 [[package]]
 name = "app-shell"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=bedba8b10ee0747690a7243d86a64c3eb8037517#bedba8b10ee0747690a7243d86a64c3eb8037517"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=8703a29344d5c48bf48cdbb7fb140abd065dbd95#8703a29344d5c48bf48cdbb7fb140abd065dbd95"
 dependencies = [
  "dioxus",
  "futures-channel",
@@ -964,7 +966,7 @@ dependencies = [
 [[package]]
 name = "app-shell-native"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/app-shell?rev=bedba8b10ee0747690a7243d86a64c3eb8037517#bedba8b10ee0747690a7243d86a64c3eb8037517"
+source = "git+https://github.com/FastTrackStudios/app-shell?rev=8703a29344d5c48bf48cdbb7fb140abd065dbd95#8703a29344d5c48bf48cdbb7fb140abd065dbd95"
 dependencies = [
  "anyrender",
  "anyrender_vello",
@@ -996,6 +998,8 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry 0.31.0",
  "tracing-subscriber",
+ "wayland-backend",
+ "wayland-client",
 ]
 
 [[package]]
@@ -5402,6 +5406,7 @@ version = "26.12.3"
 dependencies = [
  "dioxus",
  "dioxus-primitives",
+ "keyboard-focus",
  "lucide-dioxus",
  "theme",
 ]
@@ -8392,6 +8397,7 @@ dependencies = [
  "modulation",
  "modulation-dsp",
  "parameters",
+ "pitch",
  "plugin-input",
  "reverb",
  "serde_json",
@@ -8415,6 +8421,7 @@ dependencies = [
  "eq",
  "gate",
  "limiter",
+ "mic-modeling",
  "modulation",
  "nam",
  "pitch",
@@ -8774,6 +8781,27 @@ dependencies = [
  "env_filter",
  "jiff 1.0.3",
  "log",
+]
+
+[[package]]
+name = "envelope-manager"
+version = "26.12.3"
+dependencies = [
+ "actions",
+ "automation",
+ "curve",
+ "dioxus",
+ "effect-chains",
+ "mixer",
+ "mixer-view-model",
+ "parameters",
+ "project",
+ "routing",
+ "signal",
+ "timeline",
+ "timeline-view-model",
+ "track",
+ "window-parts",
 ]
 
 [[package]]
@@ -9670,7 +9698,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=d31e15a7fc084b595177d6d0899e2ccd228c8c35#d31e15a7fc084b595177d6d0899e2ccd228c8c35"
+source = "git+https://github.com/FastTrackStudios/frame?rev=1e98a0274bae4069dc779eef5b6b0c2963304d0d#1e98a0274bae4069dc779eef5b6b0c2963304d0d"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -12760,6 +12788,9 @@ dependencies = [
 [[package]]
 name = "keyboard-focus"
 version = "26.12.3"
+dependencies = [
+ "dioxus",
+]
 
 [[package]]
 name = "keyboard-types"
@@ -15325,6 +15356,7 @@ dependencies = [
  "dioxus",
  "mixer",
  "mixer-view-model",
+ "routing",
  "tracing",
  "track",
 ]
@@ -15348,6 +15380,7 @@ dependencies = [
  "mixer-store",
  "mixer-view-model",
  "project",
+ "routing",
  "signal",
  "strip-art",
  "theme",
@@ -18646,6 +18679,7 @@ dependencies = [
  "processor",
  "processor-conformance",
  "realtime-thread",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "time 26.12.3",
@@ -18948,6 +18982,7 @@ dependencies = [
  "frame",
  "gate",
  "limiter",
+ "mic-modeling",
  "modulation",
  "modulation-dsp",
  "nam",
@@ -21708,6 +21743,7 @@ dependencies = [
  "audio-item",
  "comp",
  "comping",
+ "delay",
  "dioxus",
  "effect-chains",
  "eq",
@@ -21720,6 +21756,7 @@ dependencies = [
  "parameters",
  "progress-view-model",
  "project",
+ "reverb",
  "routing",
  "signal",
  "song-key",
@@ -22290,6 +22327,7 @@ dependencies = [
  "project",
  "reference-playback",
  "reverb",
+ "rfd",
  "saturation",
  "serde",
  "serde_json",
@@ -22410,6 +22448,7 @@ dependencies = [
  "song-base-project",
  "song-key",
  "sound-card",
+ "studio-utils",
  "synth-dsp",
  "synth-engine",
  "tempfile",
@@ -22440,6 +22479,7 @@ dependencies = [
  "serde_json",
  "signal",
  "signal-dsp",
+ "tempfile",
  "test-plugins",
  "tracing",
  "tracing-subscriber",
@@ -22478,6 +22518,7 @@ dependencies = [
  "serde_json",
  "signal",
  "signal-dsp",
+ "studio-utils",
  "tracing",
  "vocal-leveling-dsp",
 ]
@@ -22636,6 +22677,7 @@ dependencies = [
  "chart",
  "chart-editing",
  "dioxus",
+ "effect-panel",
  "futures-timer",
  "launcher-model",
  "launcher-view",
@@ -22693,6 +22735,7 @@ dependencies = [
  "signal",
  "signal-performance",
  "signal-performance-conformance",
+ "studio-utils",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
@@ -23401,6 +23444,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "song-view"
+version = "26.12.3"
+dependencies = [
+ "dock-model",
+ "facet-json",
+ "item",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "timeline",
+ "track",
+]
+
+[[package]]
 name = "sound-card"
 version = "26.12.3"
 dependencies = [
@@ -24037,6 +24094,7 @@ dependencies = [
  "comping",
  "components",
  "crash-report",
+ "curve",
  "desk-items",
  "desk-view",
  "deterministic",
@@ -24063,6 +24121,7 @@ dependencies = [
  "effect-panel",
  "effect-schemas",
  "elsewhere-view",
+ "envelope-manager",
  "eq-view",
  "face",
  "face-form",
@@ -24197,6 +24256,7 @@ dependencies = [
  "song-base",
  "song-notes-lens",
  "song-template",
+ "song-view",
  "sound-layers",
  "sound-layers-view",
  "sound-stream",
@@ -24248,6 +24308,7 @@ dependencies = [
  "wgpu 30.0.2",
  "wgpu_context",
  "which-key",
+ "window-parts",
  "workspace",
 ]
 
@@ -24359,6 +24420,7 @@ dependencies = [
  "synth",
  "synth-dsp",
  "synth-engine",
+ "system-motion",
  "system-video-decoder",
  "system-video-writer",
  "tempfile",
@@ -24641,6 +24703,7 @@ dependencies = [
  "strip-meter",
  "studio-config",
  "studio-mcp",
+ "studio-utils",
  "surface-host",
  "sync",
  "synth",
@@ -24769,6 +24832,7 @@ dependencies = [
  "dioxus",
  "drive-access",
  "effect-chains",
+ "effect-panel",
  "elsewhere-view",
  "eq-view",
  "futures-channel",
@@ -25703,6 +25767,15 @@ dependencies = [
  "pkg-config",
  "toml 1.2.3+spec-1.1.0",
  "version-compare",
+]
+
+[[package]]
+name = "system-motion"
+version = "26.12.3"
+dependencies = [
+ "objc2-app-kit 0.3.2",
+ "tracing",
+ "zbus",
 ]
 
 [[package]]
@@ -29982,6 +30055,15 @@ name = "winapi-x86_64-pc-windows-gnu"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
+
+[[package]]
+name = "window-parts"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "dioxus-ssr",
+ "keyboard-focus",
+]
 
 [[package]]
 name = "windows"

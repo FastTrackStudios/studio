@@ -188,6 +188,10 @@ pub struct Host {
     /// A window of its own size rather than the whole screen (a window
     /// opens borderless fullscreen unless this says so).
     pub windowed: bool,
+    /// The arrangement has the window's bar (snapping, the grid, the zoom as
+    /// sliders) and its New track, as an installed Session's, in place of its
+    /// own templates and zoom buttons.
+    pub window_bar: bool,
     /// Where the arrangement's waveforms come from, if anywhere.
     pub peaks: Option<media::PeakStoreRef>,
     /// Whether each item's media is here, if anyone says.
@@ -213,6 +217,7 @@ impl Host {
             bench: Rc::new(RefCell::new(None)),
             presents: false,
             windowed: false,
+            window_bar: false,
             peaks: None,
             media: None,
             pictures: None,
@@ -224,6 +229,11 @@ impl Host {
     /// The same host, the views drawn in `look` from the start.
     pub fn with_look(self, look: std::sync::Arc<theme::Look>) -> Host {
         Host { look: Some(look), ..self }
+    }
+
+    /// The same host, the arrangement with the window's bar.
+    pub fn with_window_bar(self) -> Host {
+        Host { window_bar: true, ..self }
     }
 
     /// The same host, the video panel showing what `pictures` says.
@@ -858,9 +868,16 @@ fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
     let (running, pointing, holding) = (bench.clone(), bench.clone(), bench.clone());
     let execute = use_callback(move |edit: Edit| running.run(edit));
     let published = bench.geometry.clone();
+    let (barred, adding) = (bench.host.window_bar, bench.clone());
+    let add_track = use_callback(move |()| {
+        let edit = timeline_view_model::gesture::add_track(&adding.project.peek());
+        let _ = adding.run(edit);
+    });
     rsx! {
         div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
             timeline_view::ArrangementView {
+                top_bar: barred.then(|| rsx! {}),
+                below_tracks: barred.then(|| rsx! { timeline_view::NewTrackBelow { on_press: add_track } }),
                 on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
                 project,
                 timeline,

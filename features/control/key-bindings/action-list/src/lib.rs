@@ -13,17 +13,15 @@ mod model;
 mod tests;
 
 pub use model::{
-    ActionRow, Ask, Catalogued, HELD, MousePlace, Shortcut, Showing, args, filtered, held_words, mouse_places, pressed, rows, words,
+    ActionRow, Ask, Catalogued, HELD, MousePlace, Shortcut, Showing, action_words, args, filtered, held_words, key_words, mouse_places,
+    pressed, rows, words,
 };
 
 use dioxus::prelude::*;
 use key_bindings::{Modifiers, MouseBinding};
+use window_parts::{Button, Choices, Field, Parts, Tick, Tone};
 
 const STYLE: &str = include_str!("action_list.css");
-
-/// Held while the filter or a key capture has the keyboard: the window's
-/// keys stand aside.
-static TYPING: keyboard_focus::Flag = keyboard_focus::Flag::new();
 
 /// The most rows drawn at once: a filter finds the rest.
 const MOST_ROWS: usize = 250;
@@ -36,24 +34,50 @@ enum Tab {
 }
 
 /// The Action List over `rows` (every action, its keys) and `mouse` (the
-/// mouse map by place); every change asked of `ask`.
+/// mouse map by place); every change asked of `ask`. What `children` give
+/// sits in the head (whose key set it is).
 #[component]
-pub fn ActionList(rows: Vec<ActionRow>, mouse: Vec<MousePlace>, ask: EventHandler<Ask>) -> Element {
-    use_drop(|| TYPING.set(false));
+pub fn ActionList(
+    rows: Vec<ActionRow>,
+    mouse: Vec<MousePlace>,
+    ask: EventHandler<Ask>,
+    /// The search has the keyboard as the list opens.
+    #[props(default)]
+    typing: bool,
+    /// Escape in the search, where the list can be closed by it.
+    onclose: Option<EventHandler<()>>,
+    children: Element,
+) -> Element {
     let mut tab = use_signal(|| Tab::Actions);
-    let on = |which: Tab| if tab() == which { "fts-al-tab on" } else { "fts-al-tab" };
     rsx! {
+        Parts {}
         style { {STYLE} }
-        div { class: "fts-al", "data-action-list": "",
+        div {
+            class: "fts-al",
+            "data-action-list": "",
+            onkeydown: move |event| {
+                if let Some(onclose) = onclose && event.key().to_string() == "Escape" {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    onclose.call(());
+                }
+            },
             div { class: "fts-al-head",
-                span { class: "fts-al-title", "Action List" }
-                div { class: on(Tab::Actions), "data-action-list-tab": "actions", onclick: move |_| tab.set(Tab::Actions), "Actions" }
-                div { class: on(Tab::Mouse), "data-action-list-tab": "mouse", onclick: move |_| tab.set(Tab::Mouse), "Mouse Modifiers" }
+                Choices {
+                    mark: "action-list-tab",
+                    names: vec!["Actions".to_owned(), "Mouse".to_owned()],
+                    lit: vec![usize::from(tab() == Tab::Mouse)],
+                    onpick: move |n| tab.set(if n == 0 { Tab::Actions } else { Tab::Mouse }),
+                }
                 div { class: "fts-al-spacer" }
-                div { class: "fts-al-button", "data-action-list-reset-all": "", title: "Undo every change of yours, keys and mouse", onclick: move |_| ask.call(Ask::ResetAll), "Reset all" }
+                Button { bar: true, "data-action-list-reset-all": "", title: "Undo every change of yours, keys and mouse",
+                    onpress: move |()| ask.call(Ask::ResetAll),
+                    "Reset all"
+                }
+                {children}
             }
             match tab() {
-                Tab::Actions => rsx! { Actions { rows, ask } },
+                Tab::Actions => rsx! { Actions { rows, ask, typing } },
                 Tab::Mouse => rsx! { Mouse { mouse, ask } },
             }
         }
@@ -61,50 +85,57 @@ pub fn ActionList(rows: Vec<ActionRow>, mouse: Vec<MousePlace>, ask: EventHandle
 }
 
 /// Every action, filtered as typed, with its keys: add keys by pressing
-/// them, take keys away, run it.
+/// them, take keys away, run it. The arrows walk the list from the search
+/// and Enter runs the row they're on.
 #[component]
-fn Actions(rows: Vec<ActionRow>, ask: EventHandler<Ask>) -> Element {
+fn Actions(rows: Vec<ActionRow>, ask: EventHandler<Ask>, typing: bool) -> Element {
     let mut showing = use_signal(Showing::default);
     let mut capturing = use_signal(|| Option::<String>::None);
-    let shown = filtered(&rows, &showing.read());
+    let mut at = use_signal(|| 0_usize);
+    let shown: Vec<ActionRow> = filtered(&rows, &showing.read()).into_iter().cloned().collect();
     let total = shown.len();
-    let count = format!("{total} actions");
+    let last = total.min(MOST_ROWS).saturating_sub(1);
+    let lit = (!showing.read().query.trim().is_empty() || at() > 0).then(|| at().min(last));
+    let named = showing.read().everything;
+    let entered = lit.and_then(|n| shown.get(n)).map(Ask::run);
     rsx! {
-        div { class: "fts-al-bar",
-            input {
-                class: "fts-al-filter",
+        div {
+            class: "fts-al-bar",
+            onkeydown: move |event| {
+                let now = at.peek().min(last);
+                match event.key().to_string().as_str() {
+                    "ArrowDown" => at.set((now + 1).min(last)),
+                    "ArrowUp" => at.set(now.saturating_sub(1)),
+                    _ => return,
+                }
+                event.prevent_default();
+                event.stop_propagation();
+            },
+            Field {
+                style: "flex:0 1 320px;",
                 "data-action-filter": "",
                 placeholder: "Find an action or a key",
-                value: "{showing.read().query}",
-                onkeydown: move |e| e.stop_propagation(),
-                onkeyup: move |e| e.stop_propagation(),
-                onfocusin: move |_| TYPING.set(true),
-                onfocusout: move |_| TYPING.set(false),
-                oninput: move |event| showing.write().query = event.value(),
+                value: showing.read().query.clone(),
+                first: typing,
+                oninput: move |text| {
+                    showing.write().query = text;
+                    at.set(0);
+                },
+                onenter: move |()| if let Some(run) = entered.clone() { ask.call(run) },
             }
-            label { class: "fts-al-check",
-                input {
-                    r#type: "checkbox",
-                    "data-action-bound-only": "",
-                    checked: showing.read().bound_only,
-                    onchange: move |event| showing.write().bound_only = event.checked(),
-                }
-                "With keys only"
+            Tick { "data-action-bound-only": "", label: "With keys only", on: showing.read().bound_only,
+                ontick: move |on| showing.write().bound_only = on,
             }
-            label { class: "fts-al-check", title: "Also the actions scripts and agents use (`session do`): reads, and ones that need more than a name",
-                input {
-                    r#type: "checkbox",
-                    "data-action-everything": "",
-                    checked: showing.read().everything,
-                    onchange: move |event| showing.write().everything = event.checked(),
-                }
-                "Scripting actions too"
+            Tick { "data-action-everything": "", label: "Scripting actions too", on: named,
+                title: "Also the actions scripts and agents use (`session do`): reads, and ones that need more than a name",
+                ontick: move |on| showing.write().everything = on,
             }
-            span { class: "fts-al-count", "{count}" }
+            div { class: "fts-al-spacer" }
+            span { class: "fts-al-count", "{total}" }
         }
         div { class: "fts-al-rows",
-            for row in shown.into_iter().take(MOST_ROWS).cloned() {
-                ActionLine { key: "{row.name}", capturing: capturing() == Some(row.name.clone()), row, ask, on_capture: move |name| capturing.set(name) }
+            for (n, row) in shown.into_iter().take(MOST_ROWS).enumerate() {
+                ActionLine { key: "{row.key()}", capturing: capturing() == Some(row.key()), lit: lit == Some(n), named, row, ask, on_capture: move |name| capturing.set(name) }
             }
             if total > MOST_ROWS {
                 div { class: "fts-al-more", "{total - MOST_ROWS} more: type to find them" }
@@ -116,21 +147,45 @@ fn Actions(rows: Vec<ActionRow>, ask: EventHandler<Ask>) -> Element {
     }
 }
 
-/// One action's line: its name, its keys, and its buttons; while
+/// While it's there the keyboard is a key capture's: the window's keys stand
+/// aside.
+#[component]
+fn HoldsKeyboard() -> Element {
+    use_hook(|| std::rc::Rc::new(keyboard_focus::claim()));
+    rsx! {}
+}
+
+/// One action's line: what it does, its keys, and its buttons; while
 /// `capturing`, the next key pressed is bound to it.
 #[component]
-fn ActionLine(row: ActionRow, capturing: bool, ask: EventHandler<Ask>, on_capture: EventHandler<Option<String>>) -> Element {
+fn ActionLine(
+    row: ActionRow,
+    capturing: bool,
+    lit: bool,
+    /// Its name shown beside what it does: what a script calls it.
+    named: bool,
+    ask: EventHandler<Ask>,
+    on_capture: EventHandler<Option<String>>,
+) -> Element {
     let name = row.name.clone();
-    let (bind_name, run_name, capture_name) = (name.clone(), name.clone(), name.clone());
+    let capture_key = row.key();
+    let (runs, twice) = (Ask::run(&row), Ask::run(&row));
+    let (bind_run, bind_said) = (row.run.clone(), (!args(&row.run).is_empty()).then(|| row.said.clone()));
     rsx! {
-        div { class: "fts-al-row", "data-action": "{name}",
-            span { class: "fts-al-name", "{name}" }
-            span { class: "fts-al-effect {row.effect}", "{row.effect}" }
+        div {
+            class: if lit { "fts-al-row lit" } else { "fts-al-row" },
+            "data-action": "{name}",
+            div { class: "fts-al-name", title: "{row.key()}", ondoubleclick: move |_| ask.call(twice.clone()),
+                span { class: "fts-al-said", "{row.said}" }
+                if named { span { class: "fts-al-program", "{row.key()}" } }
+            }
             div { class: "fts-al-keys",
                 for shortcut in row.shortcuts.iter().cloned() {
+                    // No key of its own: the same keys can be there twice, in two places.
                     ShortcutChip { shortcut, ask }
                 }
                 if capturing {
+                    HoldsKeyboard {}
                     div {
                         class: "fts-al-capture",
                         "data-action-capture": "",
@@ -138,11 +193,7 @@ fn ActionLine(row: ActionRow, capturing: bool, ask: EventHandler<Ask>, on_captur
                         onmounted: move |event| async move {
                             let _ = event.data().set_focus(true).await;
                         },
-                        onfocusin: move |_| TYPING.set(true),
-                        onfocusout: move |_| {
-                            TYPING.set(false);
-                            on_capture.call(None);
-                        },
+                        onfocusout: move |_| on_capture.call(None),
                         onkeydown: move |event| {
                             event.prevent_default();
                             event.stop_propagation();
@@ -154,17 +205,23 @@ fn ActionLine(row: ActionRow, capturing: bool, ask: EventHandler<Ask>, on_captur
                             }
                             let held = Modifiers { ctrl: held.ctrl(), alt: held.alt(), shift: held.shift(), meta: held.meta() };
                             if let Some(keys) = pressed(&key, held) {
-                                ask.call(Ask::bind(&bind_name, keys));
+                                ask.call(Ask::bind_call(bind_run.clone(), bind_said.clone(), keys));
                                 on_capture.call(None);
                             }
                         },
                         "Press keys… (Esc: cancel)"
                     }
-                } else {
-                    div { class: "fts-al-add", "data-action-add-keys": "{name}", title: "Bind keys to this", onclick: move |_| on_capture.call(Some(capture_name.clone())), "+ Keys" }
                 }
             }
-            div { class: "fts-al-button", "data-action-run": "{name}", title: "Run it now", onclick: move |_| ask.call(Ask::Run { name: run_name.clone() }), "Run" }
+            if !capturing {
+                div { class: "fts-al-acts",
+                    Button { bar: true, tone: Tone::Quiet, "data-action-add-keys": "{name}", title: "Bind keys to this",
+                        onpress: move |()| on_capture.call(Some(capture_key.clone())),
+                        "+ Keys"
+                    }
+                    Button { bar: true, "data-action-run": "{name}", title: "Run it now", onpress: move |()| ask.call(runs.clone()), "Run" }
+                }
+            }
         }
     }
 }
@@ -175,17 +232,13 @@ fn ActionLine(row: ActionRow, capturing: bool, ask: EventHandler<Ask>, on_captur
 fn ShortcutChip(shortcut: Shortcut, ask: EventHandler<Ask>) -> Element {
     let (keys, context) = (shortcut.keys.clone(), shortcut.context.clone());
     let (reset_keys, reset_context) = (keys.clone(), context.clone());
-    let said = if shortcut.args.is_empty() {
-        shortcut.keys.to_string()
-    } else {
-        format!("{} · {}", shortcut.keys, shortcut.args)
-    };
+    let said = key_words(&shortcut.keys);
     let class = if shortcut.yours { "fts-al-chip yours" } else { "fts-al-chip" };
     rsx! {
         span { class, "data-shortcut": "{shortcut.keys}",
             "{said}"
             if shortcut.yours {
-                span { class: "fts-al-chip-x", title: "Back to the keymap's", onclick: move |_| ask.call(Ask::Reset { keys: reset_keys.clone(), context: reset_context.clone() }), "↺" }
+                span { class: "fts-al-chip-x back", title: "Back to the keymap's", onclick: move |_| ask.call(Ask::Reset { keys: reset_keys.clone(), context: reset_context.clone() }), "↺" }
             }
             span { class: "fts-al-chip-x", title: "Take these keys away", onclick: move |_| ask.call(Ask::Unbind { keys: keys.clone(), context: context.clone() }), "×" }
         }

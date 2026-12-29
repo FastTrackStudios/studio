@@ -27,6 +27,8 @@
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
 use dsp_core::Glide;
+pub use dsp_core::audio::sides::Reader;
+use dsp_core::audio::sides::{self, Tap};
 use dsp_core::audio::{AudioConfig, Processor as _};
 use parameters::{Automated, Normalized, Parameter, ParameterId};
 use pitch::{MAX_SEMITONES, PARAMETER_COUNT, id};
@@ -201,6 +203,10 @@ pub struct Pitch {
     automated: Automated,
     /// The mix and the output on their way to where they're set.
     glides: [Glide; 2],
+    /// What its panel draws, while one is open.
+    #[control]
+    shown: Reader,
+    tap: Tap,
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
@@ -224,6 +230,7 @@ impl Pitch {
         let frames = max_frames as usize;
         let chain = chain(&values, rate, max_frames);
         let declared = chain.latency().min(RING - 1);
+        let (tap, shown) = sides::sides(f64::from(rate.hz()));
         Pitch::pair(
             (values, pitch::parameters()),
             (rate, max_frames),
@@ -241,11 +248,19 @@ impl Pitch {
             0,
             Automated::new(pitch::parameters()),
             [Glide::new(f64::from(rate.hz())); 2],
+            shown,
+            tap,
         )
     }
 }
 
 impl PitchController {
+    /// What its panel reads while it is open.
+    #[must_use]
+    pub fn reader(&self) -> Reader {
+        self.shown.lock().clone()
+    }
+
     /// Set parameter `id` to `value` (normalized), heard from the next block.
     ///
     /// # Errors
@@ -437,6 +452,10 @@ impl Processor for PitchProcessor {
                     *into = *from as f32;
                 }
             }
+        }
+        if self.tap.is_watched() {
+            self.tap.before(input.channel(0)[..frames].iter().copied());
+            self.tap.after(self.left[..frames].iter().map(|sample| *sample as f32), frames);
         }
     }
 }

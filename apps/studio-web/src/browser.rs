@@ -145,13 +145,43 @@ pub fn use_width() -> Signal<f64> {
     use_side(inner_width)
 }
 
+/// The page's width, the same way: the window's, or (`keeps_clear`) what a
+/// phone's notch leaves of it.
+pub fn use_page_width(keeps_clear: bool) -> Signal<f64> {
+    use_side(if keeps_clear { clear_width } else { inner_width })
+}
+
 /// A finger is what points at this page (a phone, a tablet).
 pub fn touched() -> bool {
+    matches("(pointer: coarse)")
+}
+
+/// The person asked their system, or this browser, for less motion.
+pub fn less_motion() -> bool {
+    matches("(prefers-reduced-motion: reduce)")
+}
+
+/// Whether the media query `asked` holds for this page now.
+#[cfg_attr(not(target_arch = "wasm32"), expect(unused_variables, reason = "there's no browser to ask"))]
+fn matches(asked: &str) -> bool {
     #[cfg(target_arch = "wasm32")]
     {
         web_sys::window()
-            .and_then(|window| window.match_media("(pointer: coarse)").ok().flatten())
+            .and_then(|window| window.match_media(asked).ok().flatten())
             .is_some_and(|query| query.matches())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
+/// This page is an app on an iPhone's or iPad's Home Screen, which keeps its
+/// storage apart from the browser's (no other system's says so, nor does it).
+pub fn on_home_screen() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window().is_some_and(|window| {
+            js_sys::Reflect::get(&window.navigator(), &"standalone".into()).is_ok_and(|alone| alone.as_bool() == Some(true))
+        })
     }
     #[cfg(not(target_arch = "wasm32"))]
     false
@@ -196,6 +226,26 @@ fn inner_width() -> f64 {
     }
     #[cfg(not(target_arch = "wasm32"))]
     1440.0
+}
+
+fn clear_width() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let style = web_sys::window().and_then(|window| {
+            let page = window.document()?.document_element()?;
+            window.get_computed_style(&page).ok()?
+        });
+        let side = |name| pixels(&style.as_ref()?.get_property_value(name).ok()?);
+        inner_width() - side("--notch-left").unwrap_or(0.0) - side("--notch-right").unwrap_or(0.0)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    inner_width()
+}
+
+/// A length CSS computed (`59px`), as a number.
+#[cfg(any(target_arch = "wasm32", test))]
+fn pixels(length: &str) -> Option<f64> {
+    length.trim().strip_suffix("px")?.parse().ok()
 }
 
 fn inner_height() -> f64 {
@@ -297,7 +347,13 @@ impl Drop for Cancel {
 
 #[cfg(test)]
 mod tests {
-    use super::home_for;
+    use super::{home_for, pixels};
+
+    #[test]
+    fn the_notchs_sides_are_read_as_the_browser_says_them() {
+        assert_eq!((pixels(" 59px"), pixels("0px")), (Some(59.0), Some(0.0)));
+        assert_eq!(pixels(""), None, "a page without them");
+    }
 
     #[test]
     fn home_is_a_named_route_on_a_domain_of_its_own_and_the_apps_folder_otherwise() {

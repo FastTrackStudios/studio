@@ -18,6 +18,9 @@ use crate::studio::Source;
 const KEPT: usize = 100;
 /// How long an agent's step is offered an Undo on the bottom line, seconds.
 const FRESH: i64 = 60;
+/// How long after the song changed the step that did it may be heard of,
+/// seconds: made on another thread, and the window's a frame behind.
+const LATE: i64 = 10;
 
 /// Who made a step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +90,10 @@ pub struct Steps {
     lines: Vec<Line>,
     /// The song the last line left, or as it was opened.
     seen: Option<ProjectState>,
+    /// The song before it last changed with no step made, and when: one made
+    /// apart ([`crate::studio::Apart`]) can be in the song read before the
+    /// window hears it was made.
+    unsaid: Option<(ProjectState, i64)>,
     /// Made since `seen`. Mostly one; more when the song is read behind.
     made: Vec<Made>,
 }
@@ -111,15 +118,23 @@ impl Steps {
         self.made.push(Made { by, way, at });
     }
 
-    /// The song as it is now: what was made since the last time is
-    /// described by what it changed. What came from elsewhere (another
-    /// computer) is not a step of this window's. Answers what's to be told
-    /// to the song's history.
-    pub(crate) fn read(&mut self, now: &ProjectState) -> Vec<Told> {
+    /// The song as it is now, `at` (seconds): what was made since the last
+    /// time is described by what it changed. What came from elsewhere
+    /// (another computer) is not a step of this window's. Answers what's to
+    /// be told to the song's history.
+    pub(crate) fn read(&mut self, now: &ProjectState, at: i64) -> Vec<Told> {
         let mut told = Vec::new();
         let made = std::mem::take(&mut self.made);
-        if !made.is_empty() {
-            let said = self.seen.as_ref().and_then(|seen| step_words::said(seen, now));
+        if made.is_empty() {
+            let changed = self.seen.take().filter(|seen| !seen.same_as(now));
+            self.unsaid = changed.map(|seen| (seen, at)).or(self.unsaid.take());
+        } else {
+            let unsaid = self.unsaid.take().filter(|(_, changed)| at - changed <= LATE);
+            let said = self
+                .seen
+                .as_ref()
+                .and_then(|seen| step_words::said(seen, now))
+                .or_else(|| step_words::said(&unsaid?.0, now));
             let kind = said.as_ref().map_or_else(Default::default, |said| said.kind);
             let track = said.as_ref().and_then(|said| said.track).map(|track| track.0);
             let words = said.map_or_else(|| "A setting changed".to_owned(), |said| said.words);
@@ -204,15 +219,25 @@ impl Shown {
 
 /// Take the song to where it was after line `to`.
 fn go_to(screen: &Screen, lines: &[Line], to: Option<usize>) {
-    let steps = steps_to(lines, to);
+    go(screen, steps_to(lines, to));
+}
+
+/// `steps` back (below 0) or forward through the undo, one after the other:
+/// one asked for while the last is still being worked out is refused.
+pub(crate) fn go(screen: &Screen, steps: i64) {
     let way = if steps < 0 {
         project::HistoryAction::Undo
     } else {
         project::HistoryAction::Redo
     };
-    for _ in 0..steps.unsigned_abs() {
-        screen.run_action(way.into());
-    }
+    let screen = screen.clone();
+    spawn(async move {
+        for _ in 0..steps.unsigned_abs() {
+            if !screen.edits_done().await || screen.answered(|screen| screen.run_action(way.into())).is_err() {
+                return;
+            }
+        }
+    });
 }
 
 /// The last step, on the bottom line: an agent's in the accent's colour
@@ -266,45 +291,47 @@ pub(crate) fn List() -> Element {
     let (lines, all, first) = (shown.lines.clone(), shown.lines.clone(), shown.lines.clone());
     let at = lines.iter().rposition(|line| !line.undone);
     rsx! {
-        div {
-            "data-testid": "steps",
-            style: "position:absolute; bottom:22px; right:0; width:min(560px,100%); max-height:65%; display:flex; flex-direction:column; \
-                    z-index:66; background:{chrome.surface_raised.css()}; color:{chrome.text.css()}; \
-                    border:1px solid {chrome.border.css()}; font-size:13px;",
-            div { style: "display:flex; align-items:center; gap:12px; flex:none; padding:4px 12px;",
-                span { "Steps" }
-                span { style: "flex:1; font-size:12px; color:{chrome.text_dim.css()};", "Press one to go back to it" }
-                button {
-                    title: "Close", style: "color:inherit; padding:4px 8px;",
-                    onclick: move |_| open.set(false),
-                    "\u{d7}"
-                }
-            }
-            div { style: "flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column;",
-                for (index, line) in lines.into_iter().enumerate().rev() {
+        components::InFront {
+            div {
+                "data-testid": "steps",
+                style: "position:absolute; bottom:22px; right:0; width:min(560px,100%); max-height:65%; display:flex; flex-direction:column; \
+                        z-index:66; background:{chrome.surface_raised.css()}; color:{chrome.text.css()}; \
+                        border:1px solid {chrome.border.css()}; font-size:13px;",
+                div { style: "display:flex; align-items:center; gap:12px; flex:none; padding:4px 12px;",
+                    span { "Steps" }
+                    span { style: "flex:1; font-size:12px; color:{chrome.text_dim.css()};", "Press one to go back to it" }
                     button {
-                        key: "{index}",
-                        "data-testid": "step-{index}",
-                        title: if line.undone { "Taken back. Press to bring it again" } else { "Press for the song as it was after this step" },
-                        style: "flex:none; display:flex; align-items:baseline; gap:10px; padding:6px 12px 6px 9px; text-align:left; cursor:pointer; \
-                                color:inherit; {row(at == Some(index), &chrome)}; opacity:{fade(line.undone)};",
-                        onclick: {
-                            let (screen, all) = (screen.clone(), all.clone());
-                            move |_: MouseEvent| go_to(&screen, &all, Some(index))
-                        },
-                        span {
-                            style: "flex:0 0 44px; font-size:12px; color:{who(line.by, &chrome)};",
-                            {line.by.name()}
-                        }
-                        span { style: "flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", title: "{line.words}", "{line.words}" }
-                        span { style: "flex:none; font-size:12px; color:{chrome.text_dim.css()};", {ago(shown.now - line.at)} }
+                        title: "Close", style: "color:inherit; padding:4px 8px;",
+                        onclick: move |_| open.set(false),
+                        "\u{d7}"
                     }
                 }
-                button {
-                    "data-testid": "step-start",
-                    style: "flex:none; padding:6px 12px 6px 9px; text-align:left; cursor:pointer; color:{chrome.text_dim.css()}; {row(at.is_none(), &chrome)};",
-                    onclick: move |_| go_to(&start, &first, None),
-                    "As it was when these began"
+                div { style: "flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column;",
+                    for (index, line) in lines.into_iter().enumerate().rev() {
+                        button {
+                            key: "{index}",
+                            "data-testid": "step-{index}",
+                            title: if line.undone { "Taken back. Press to bring it again" } else { "Press for the song as it was after this step" },
+                            style: "flex:none; display:flex; align-items:baseline; gap:10px; padding:6px 12px 6px 9px; text-align:left; cursor:pointer; \
+                                    color:inherit; {row(at == Some(index), &chrome)}; opacity:{fade(line.undone)};",
+                            onclick: {
+                                let (screen, all) = (screen.clone(), all.clone());
+                                move |_: MouseEvent| go_to(&screen, &all, Some(index))
+                            },
+                            span {
+                                style: "flex:0 0 44px; font-size:12px; color:{who(line.by, &chrome)};",
+                                {line.by.name()}
+                            }
+                            span { style: "flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", title: "{line.words}", "{line.words}" }
+                            span { style: "flex:none; font-size:12px; color:{chrome.text_dim.css()};", {ago(shown.now - line.at)} }
+                        }
+                    }
+                    button {
+                        "data-testid": "step-start",
+                        style: "flex:none; padding:6px 12px 6px 9px; text-align:left; cursor:pointer; color:{chrome.text_dim.css()}; {row(at.is_none(), &chrome)};",
+                        onclick: move |_| go_to(&start, &first, None),
+                        "As it was when these began"
+                    }
                 }
             }
         }
@@ -358,26 +385,26 @@ mod tests {
     #[test]
     fn each_step_is_listed_with_who_made_it_and_undo_takes_back_the_last() {
         let mut steps = Steps::default();
-        assert!(steps.read(&song(1.0)).is_empty(), "the song opened is no step");
+        assert!(steps.read(&song(1.0), 0).is_empty(), "the song opened is no step");
         steps.made(By::You, Way::New, 1);
-        steps.read(&song(0.5));
+        steps.read(&song(0.5), 0);
         steps.made(By::Agent, Way::New, 2);
-        let told = steps.read(&song(0.25));
+        let told = steps.read(&song(0.25), 0);
         assert_eq!((told[0].by, told[0].track), (By::Agent, Some(1)));
         let (mine, theirs) = ("Snare: volume 0.0 \u{2192} -6.0 dB", "Snare: volume -6.0 \u{2192} -12.0 dB");
         assert_eq!(read(&steps), [(By::You, mine, false), (By::Agent, theirs, false)]);
         steps.made(By::You, Way::Undo, 3);
-        let told = steps.read(&song(0.5));
+        let told = steps.read(&song(0.5), 0);
         assert_eq!(told[0].words, format!("Undo: {theirs}"));
         assert_eq!(read(&steps), [(By::You, mine, false), (By::Agent, theirs, true)]);
         steps.made(By::You, Way::Redo, 4);
-        steps.read(&song(0.25));
+        steps.read(&song(0.25), 0);
         assert_eq!(read(&steps)[1], (By::Agent, theirs, false));
         // A step made after an undo ends what was taken back.
         steps.made(By::You, Way::Undo, 5);
-        steps.read(&song(0.5));
+        steps.read(&song(0.5), 0);
         steps.made(By::You, Way::New, 6);
-        steps.read(&song(1.0));
+        steps.read(&song(1.0), 0);
         assert_eq!(
             read(&steps),
             [(By::You, mine, false), (By::You, "Snare: volume -6.0 \u{2192} 0.0 dB", false)]
@@ -387,12 +414,30 @@ mod tests {
     #[test]
     fn what_another_computer_changed_is_not_a_step_of_this_windows() {
         let mut steps = Steps::default();
-        steps.read(&song(1.0));
-        steps.read(&song(0.5));
+        steps.read(&song(1.0), 0);
+        steps.read(&song(0.5), 0);
         assert!(steps.lines().is_empty());
         steps.made(By::You, Way::New, 1);
-        steps.read(&song(0.25));
+        steps.read(&song(0.25), 0);
         assert_eq!(read(&steps), [(By::You, "Snare: volume -6.0 \u{2192} -12.0 dB", false)]);
+    }
+
+    #[test]
+    fn a_step_heard_of_after_the_song_has_it_still_says_what_it_did() {
+        let mut steps = Steps::default();
+        steps.read(&song(1.0), 0);
+        // Made on another thread: the song read has it, the window doesn't
+        // know yet.
+        steps.read(&song(0.5), 100);
+        steps.made(By::You, Way::New, 101);
+        steps.read(&song(0.5), 101);
+        let mine = (By::You, "Snare: volume 0.0 \u{2192} -6.0 dB", false);
+        assert_eq!(read(&steps), [mine]);
+        // One that changes nothing isn't given what somebody else did.
+        steps.read(&song(0.25), 200);
+        steps.made(By::You, Way::New, 300);
+        steps.read(&song(0.25), 300);
+        assert_eq!(read(&steps), [mine, (By::You, "A setting changed", false)]);
     }
 
     #[test]

@@ -546,13 +546,16 @@ pub fn main_as(product: Product) -> ExitCode {
             .ok()
             .or_else(|| remembered.as_ref().and_then(|last| last.env(name)))
     };
-    match run(&args, &env) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(why) => {
-            eprintln!("{}: {why}", product.name().to_lowercase());
-            ExitCode::FAILURE
-        }
+    let ended = run(&args, &env);
+    if let Err(why) = &ended {
+        eprintln!("{}: {why}", product.name().to_lowercase());
     }
+    #[cfg(all(target_os = "linux", feature = "window"))]
+    if finishing::had_windows() {
+        drop(_telemetry);
+        finishing::end(ended.is_ok());
+    }
+    if ended.is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
 fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
@@ -725,9 +728,17 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         .as_ref()
         .map_or_else(studio_assembly::network, studio_assembly::LocalNetwork::network);
     // A copy kept in a song's folder isn't that song: refused here, before
-    // its folder is claimed or whoever has the song open is joined.
-    if let Some(path) = options.path.as_deref().filter(|_| options.import_to.is_none()) {
-        studio_engine::refuse_in_another_songs_folder(path).map_err(|why| why.to_string())?;
+    // its folder is claimed or whoever has the song open is joined. A window
+    // starts with none, and asks what's wanted of it.
+    let mut asks = None;
+    if let Some(path) = options.path.as_deref().filter(|_| options.import_to.is_none())
+        && let Err(why) = studio_engine::refuse_in_another_songs_folder(path)
+    {
+        if options.headless || options.drive || studio_engine::song_it_is_beside(path).is_none() {
+            return Err(why.to_string());
+        }
+        eprintln!("studio: {why}");
+        asks = options.path.take();
     }
     // The launcher: a session folder hosted on this machine already is
     // joined, not opened twice.
@@ -873,6 +884,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         crate::library::platform().data_dir.as_deref(),
         env,
     ));
+    places.asks.replace(asks);
     if joining.is_none()
         && let Some(folder) = &folder
     {
@@ -1306,8 +1318,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             engine.load_remaining();
         }
         #[cfg(feature = "window")]
-        if native_song && let Some(first) = platforms.first() {
-            viewport::keep(&engine, first);
+        if product() == Product::Session
+            && !options.headless
+            && joining.is_none()
+            && let (Some(first), Some(views)) = (platforms.first(), crate::kept_view::folder())
+        {
+            crate::kept_view::keep(&engine, &first.studio, views, native_song);
         }
     }
     let ran = if options.drive {
@@ -2383,6 +2399,3 @@ mod tests {
 }
 
 mod recovery;
-
-#[cfg(feature = "window")]
-pub(crate) mod viewport;

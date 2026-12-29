@@ -181,7 +181,9 @@ pub enum Normalize {
 /// Where the files go and what they're called.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Naming {
-    /// Beside the song's file.
+    /// Counted from the song's folder (`Renders`), or a whole path
+    /// (`/home/me/Desktop`, `D:\Mixes`): any folder one can write to. A file
+    /// already there is kept and the new one is `Name (2)`.
     #[serde(default = "renders")]
     pub folder: String,
     /// The name, wildcards and all (see the crate's page).
@@ -298,7 +300,8 @@ pub enum Hears {
 /// One file a render makes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PlannedFile {
-    /// `folder/name.extension`, beside the song's file.
+    /// `folder/name.extension`, counted from the song's folder unless the
+    /// folder asked for is a whole path ([`is_whole`]).
     pub path: String,
     /// Seconds: the range's start…
     pub from: f64,
@@ -330,6 +333,14 @@ pub fn safe_name(name: &str) -> String {
         })
         .collect();
     if name.is_empty() { "Mix".to_string() } else { name }
+}
+
+/// Whether `path` is a whole one, on any system (`/mixes`, `D:\mixes`,
+/// `\\server\mixes`), rather than one counted from the song's folder.
+#[must_use]
+pub fn is_whole(path: &str) -> bool {
+    let on_a_drive = matches!(path.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic());
+    path.starts_with('/') || path.starts_with("\\\\") || on_a_drive
 }
 
 /// What the wildcards stand for in one file.
@@ -482,7 +493,8 @@ pub fn plan(request: &RenderRequest, song: Song) -> Result<Vec<PlannedFile>, Ren
             let extension = request.format.file_type.extension();
             let folder = request.naming.folder.trim_end_matches('/');
             let place = |name: &str| {
-                if folder.is_empty() {
+                // The root (`/`) is a folder too.
+                if request.naming.folder.is_empty() {
                     format!("{name}.{extension}")
                 } else {
                     format!("{folder}/{name}.{extension}")
@@ -537,7 +549,8 @@ pub fn check(request: &RenderRequest) -> Result<(), RenderError> {
     if request.naming.pattern.trim().is_empty() {
         return Err(RenderError::EmptyName);
     }
-    if request.naming.folder.split('/').any(|part| part == "..") || request.naming.folder.starts_with('/') {
+    let folder = &request.naming.folder;
+    if !is_whole(folder) && folder.split(['/', '\\']).any(|part| part == "..") {
         return Err(RenderError::FolderOutside);
     }
     Ok(())
@@ -713,7 +726,7 @@ pub enum RenderError {
     Target { normalize: Normalize },
     #[error("a render needs a name")]
     EmptyName,
-    #[error("renders go in a folder beside the song")]
+    #[error("a folder counted from the song's can't go above it: give its whole path")]
     FolderOutside,
     #[error("{path} is a sound file the song plays: give the render another name or folder")]
     OverMedia { path: String },

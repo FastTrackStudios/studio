@@ -202,22 +202,6 @@ const BIG_ICON_TOP: f32 = 58.0;
 const BIG_ICON_LEAST: f32 = 56.0;
 const BIG_ICON_MOST: f32 = 160.0;
 
-fn track_icon(track: &Track, height: f32, indent: f32, width: f32) -> Option<IconPlace> {
-    // A take stack adds waveform rows, not space for the track artwork.
-    let height = if track.lane_count > 1 { height.min(70.) } else { height };
-    placed_icon(
-        height,
-        indent,
-        width,
-        if track.is_folder { FOLDER_ICON_MOST } else { BIG_ICON_MOST },
-    )
-}
-
-pub(crate) fn name_start(height: f32, depth: u32, look: &Look, track: &Track) -> f32 {
-    let indent = depth.min(3) as f32 * INDENT;
-    line_lead(track_icon(track, height, indent, panel_width(look)), indent)
-}
-
 /// What's behind a row's words: the panel's ground, tinted by the track's
 /// own colour, if it has one.
 fn row_tint(look: &Look, own: Option<Color>) -> Color {
@@ -225,24 +209,32 @@ fn row_tint(look: &Look, own: Option<Color>) -> Color {
     own.map_or(ground, |_| ground.mix(look.track(own), look.tracks.tint))
 }
 
+/// How big `number` is, and where it starts: its box centred in the rail (an
+/// em of Inter is about 0.6 of the size across a digit).
+fn number_place(number: &str, indent: f32) -> (f32, f32) {
+    let size = if number.len() < 3 { 11.0 } else { 9.0 };
+    (size, indent + (20.0 - 0.6 * size * number.len() as f32) / 2.0)
+}
+
 /// `track`'s fields for `tcp.row`: what the spec lists for it.
 pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
     let own = track.color.map(painted::rgb);
     let colour = look.track(own);
     let indent = at.depth.min(3) as f32 * INDENT;
-    let number = (at.index + 1).to_string();
-    // The number's box, centred in the rail (an em of Inter is about 0.6
-    // of the size across a digit).
-    let number_w = 0.6 * 11.0 * number.len() as f32;
+    // Its place among all the song's tracks, as its strip says it: the same
+    // with a folder shut over it. The master has none.
+    let number = match track.id {
+        mixer::StripId::Track(_) => (track.index + 1).to_string(),
+        mixer::StripId::Master(_) => String::new(),
+    };
+    let (number_size, number_x) = number_place(&number, indent);
     let name = match at.renaming {
         Some(typed) => format!("{typed}|"),
         None => track.name.clone(),
     };
-    let icon = track_icon(track, at.height, indent, panel_width(look));
-    let (icon_x, icon_y, icon_size) = icon.map_or((0.0, 0.0, 0.0), |icon| (icon.x, icon.y, icon.size));
-    Values::new()
+    let values = Values::new()
         .text("track.name", &track.name)
-        .num("track.number", f64::from(at.index + 1))
+        .num("track.number", f64::from(track.index + 1))
         .color("track.color", colour)
         .flag("track.has_color", own.is_some())
         .flag("track.selected", at.selected)
@@ -273,16 +265,9 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .num("track.receives", f64::from(track.receive_count))
         .num("row.indent", f64::from(indent))
         .text("row.number", &number)
-        .num("row.number_size", 11.0)
-        .num("row.number_x", f64::from(indent + (20.0 - number_w) / 2.0))
-        .num("row.number_baseline", f64::from(at.height / 2.0 + 4.0))
-        .flag("row.has_number", true)
-        .flag("row.icon", icon.is_some())
-        .num("row.icon_x", f64::from(icon_x))
-        .num("row.icon_y", f64::from(icon_y))
-        .num("row.icon_size", f64::from(icon_size))
+        .num("row.number_size", number_size.into())
+        .num("row.number_x", number_x.into())
         .num("row.icon_kind", icon_kind(track).number())
-        .num("row.lead", f64::from(line_lead(icon, indent)))
         .text("row.name", &name)
         .num("row.name_size", 11.0)
         .text("row.input", &input_text(track))
@@ -294,7 +279,72 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         )
         .flag("ui.automation", true)
         .text("ui.hover", at.hover.unwrap_or(""))
-        .text("ui.pressed", "")
+        .text("ui.pressed", "");
+    ByHeight::of(track, indent, panel_width(look)).put(values, at.height)
+}
+
+/// The lowest folder's row with room for its number under the mark that
+/// folds it (which ends 14 px down), and where the number stands then.
+const FOLDER_NUMBER_FROM: f32 = 24.0;
+const FOLDER_NUMBER_AT: f32 = 23.0;
+
+/// What a row's number, icon and name's start stand by besides its height:
+/// the rows' zoom changes that with nothing else of the track.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ByHeight {
+    folder: bool,
+    /// Whether it has more take lanes than one.
+    lanes: bool,
+    indent: f32,
+    panel: f32,
+}
+
+impl ByHeight {
+    fn of(track: &Track, indent: f32, panel: f32) -> ByHeight {
+        ByHeight {
+            folder: track.is_folder,
+            lanes: track.lane_count > 1,
+            indent,
+            panel,
+        }
+    }
+
+    /// Those of `track`'s row, `depth` folders in.
+    pub(crate) fn of_row(look: &Look, track: &Track, depth: u32) -> ByHeight {
+        ByHeight::of(track, depth.min(3) as f32 * INDENT, panel_width(look))
+    }
+
+    /// `values` with them where a row `height` tall has them.
+    pub(crate) fn put(self, values: Values, height: f32) -> Values {
+        let icon = self.icon(height);
+        let (x, y, size) = icon.map_or((0.0, 0.0, 0.0), |icon| (icon.x, icon.y, icon.size));
+        values
+            .num("row.number_baseline", f64::from(self.number_baseline(height)))
+            .flag("row.has_number", !self.folder || height >= FOLDER_NUMBER_FROM)
+            .flag("row.icon", icon.is_some())
+            .num("row.icon_x", f64::from(x))
+            .num("row.icon_y", f64::from(y))
+            .num("row.icon_size", f64::from(size))
+            .num("row.lead", f64::from(line_lead(icon, self.indent)))
+    }
+
+    /// Its number's, in the rail's middle, and on a low folder's row under
+    /// the mark that folds it.
+    fn number_baseline(self, height: f32) -> f32 {
+        let middle = height / 2.0 + 4.0;
+        if self.folder {
+            middle.max((height - 2.0).min(FOLDER_NUMBER_AT))
+        } else {
+            middle
+        }
+    }
+
+    fn icon(self, height: f32) -> Option<IconPlace> {
+        // A take stack adds waveform rows, not space for the track artwork.
+        let height = if self.lanes { height.min(70.) } else { height };
+        let most = if self.folder { FOLDER_ICON_MOST } else { BIG_ICON_MOST };
+        placed_icon(height, self.indent, self.panel, most)
+    }
 }
 
 /// Where a row's hit areas are (`@number`, `@mute`…), as the pack's
@@ -302,14 +352,12 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
 pub(crate) fn row_targets(
     look: &Look,
     track: &Track,
-    index: u32,
     height: f32,
     depth: u32,
     selected: bool,
     collapsed: bool,
 ) -> Vec<(String, kurbo::Rect)> {
     let at = RowAt {
-        index,
         height,
         depth,
         selected,
@@ -329,7 +377,6 @@ pub(crate) fn row_targets(
 /// Where a row is and what it shows beyond its track.
 #[derive(Clone, Copy)]
 pub(crate) struct RowAt<'a> {
-    pub(crate) index: u32,
     pub(crate) height: f32,
     pub(crate) depth: u32,
     pub(crate) selected: bool,
@@ -371,7 +418,6 @@ pub(crate) fn InputList(track: Track, left: f32, top: f32, width: f32, onchosen:
 #[component]
 pub fn TrackRow(
     track: Track,
-    #[props(default)] index: u32,
     /// The row's height (the line under it is one more).
     #[props(default = 70.0)]
     height: f32,
@@ -417,7 +463,6 @@ pub fn TrackRow(
     let mut choosing_input = use_signal(|| false);
     let width = panel_width(&look);
     let at = RowAt {
-        index,
         height,
         depth,
         selected,
@@ -684,7 +729,6 @@ pub fn TrackPanel(
                         TrackRow {
                             key: "{guid}",
                             track: track.clone(),
-                            index: track.index,
                             height: track.height.map_or(height, |own| own as f32),
                             depth: depths.get(i).copied().unwrap_or(0),
                             selected: track.selected,
@@ -795,13 +839,12 @@ mod tests {
         folder.is_folder = true;
         for track in [&plain, &armed, &folder] {
             for height in [
-                12.0, 24.0, 40.0, 57.0, 58.0, 64.0, 70.0, 93.0, 94.0, 119.0, 120.0, 121.0, 160.0, 300.0,
+                12.0, 24.0, 38.0, 40.0, 57.0, 58.0, 64.0, 70.0, 93.0, 94.0, 119.0, 120.0, 121.0, 160.0, 300.0,
             ] {
                 for depth in 0..=20 {
                     each(
                         track,
                         RowAt {
-                            index: 0,
                             height,
                             depth,
                             selected: false,
@@ -813,6 +856,24 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The rows' zoom draws a row taller than it was laid out: its icon, its
+    /// number and its name's start go where a row that tall has them.
+    #[test]
+    fn a_zoomed_row_is_a_row_of_that_height() {
+        let look = Look::fts();
+        every_row(|track, at| {
+            let laid_out = RowAt { height: 47.0, ..at };
+            let zoomed = ByHeight::of_row(&look, track, at.depth).put(row_values(&look, track, laid_out), at.height);
+            assert_eq!(
+                zoomed.key(),
+                row_values(&look, track, at).key(),
+                "{} px, {} deep",
+                at.height,
+                at.depth
+            );
+        });
     }
 
     #[test]
@@ -829,11 +890,35 @@ mod tests {
                     "{at_height} {width} {name:?}",
                     at_height = at.height
                 );
-                if at.height >= 40. {
-                    assert!(name.y1 <= places.target("volume").unwrap().y0);
+                // From 38 px a row has a line for its name alone, and every
+                // control still under it inside the row.
+                if at.height >= 38. {
+                    let volume = places.target("volume").unwrap();
+                    assert!(name.y1 <= volume.y0 && volume.y1 <= f64::from(at.height));
                 }
             }
         });
+    }
+
+    /// A folder's number is under the mark that folds it, never through it:
+    /// a whole song is seen in rows about 29 px high.
+    #[test]
+    fn a_low_folders_number_is_clear_of_its_mark() {
+        let row = |folder| ByHeight {
+            folder,
+            lanes: false,
+            indent: 0.0,
+            panel: 343.0,
+        };
+        // The mark's foot, and how far the number's digits rise.
+        let (foot, digits) = (|height: f32| 3.0 + 11.0 * (height / 24.0).min(1.0), 8.0);
+        for height in [24.0, 29.0, 36.0, 48.0, 90.0] {
+            let baseline = row(true).number_baseline(height);
+            assert!(baseline - digits >= foot(height) - 0.01, "{height}: {baseline}");
+            assert!(baseline <= height - 2.0, "{height}: {baseline}");
+        }
+        assert_eq!(row(true).number_baseline(90.0), 49.0, "in the middle where there's room");
+        assert_eq!(row(false).number_baseline(29.0), 18.5, "a track's is always");
     }
 
     /// The automation button was drawn over the inline icon (#1672).
@@ -883,7 +968,7 @@ mod tests {
         let look = Look::fts();
         let mut track = Track::new(track::TrackId(1), 0, "Kick");
         track.armed = true;
-        let targets = row_targets(&look, &track, 0, 70.0, 0, false, false);
+        let targets = row_targets(&look, &track, 70.0, 0, false, false);
         let input = targets.into_iter().find(|(name, _)| name == "input").map(|(_, at)| at);
         let input = input.expect("an armed row's input");
         assert_eq!((input.x0, input.x1), (91.0, 246.0), "short of the button");
@@ -894,6 +979,33 @@ mod tests {
         let part = ::theme::spec::part("tcp.row").expect("the spec's row");
         for name in CONTROLS {
             assert!(part.targets.contains(name), "@{name} is not in the spec's tcp.row");
+        }
+    }
+
+    /// A row's number is its strip's, whatever is folded away over it, and
+    /// three digits stay inside the rail.
+    #[test]
+    fn a_rows_number_is_its_strips_and_fits_the_rail() {
+        let look = Look::fts();
+        let tracks = (1..=191).map(|id| track::Track::new(track::TrackId(id), format!("Input {id}")));
+        let song = project::ProjectState::from_parts(tracks, []);
+        let strips = mixer_view_model::strips(&song, None);
+        let at = RowAt {
+            height: 70.0,
+            depth: 0,
+            selected: false,
+            collapsed: false,
+            renaming: None,
+            hover: None,
+        };
+        for strip in [&strips[8], &strips[82], &strips[190]] {
+            let values = row_values(&look, strip, at);
+            let number = (strip.index + 1).to_string();
+            let same = |values: Values| values.key() == row_values(&look, strip, at).key();
+            assert!(same(values.clone().text("row.number", &number)), "{number}");
+            let (size, x) = number_place(&number, 0.0);
+            assert!(same(values.num("row.number_size", size.into()).num("row.number_x", x.into())));
+            assert!(x >= 0.0 && x + 0.6 * size * number.len() as f32 <= 20.0, "{number}: {size} at {x}");
         }
     }
 
@@ -908,7 +1020,6 @@ mod tests {
             &look,
             &track,
             RowAt {
-                index: 0,
                 height: 70.0,
                 depth: 0,
                 selected: false,

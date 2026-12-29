@@ -27,41 +27,6 @@ fn key_of(parts: impl std::hash::Hash) -> u64 {
     hasher.finish()
 }
 
-/// The shared part of long sibling names. Only the recorded row needs
-/// this, never scrolling, hit testing or the rename editor.
-fn shared_names(tracks: &[Track]) -> HashMap<(Option<&str>, &str), &str> {
-    let mut shared = HashMap::new();
-    for track in tracks {
-        let name = track.name.as_str();
-        let Some((end, _)) = name.char_indices().nth(5) else { continue };
-        shared
-            .entry((track.parent_guid.as_deref(), &name[..end]))
-            .and_modify(|other: &mut &str| {
-                let n = other
-                    .chars()
-                    .zip(name.chars())
-                    .take_while(|(a, b)| a == b)
-                    .map(|(c, _)| c.len_utf8())
-                    .sum::<usize>();
-                *other = &other[..n];
-            })
-            .or_insert(name);
-    }
-    shared
-}
-
-fn distinct_name(name: &str, prefix: &str, room: usize) -> Option<String> {
-    if name.chars().count() <= room || prefix.chars().count() < room || prefix == name {
-        return None;
-    }
-    let keep = room.saturating_sub(4).min(4);
-    Some(format!(
-        "{}…{}",
-        name.chars().take(keep).collect::<String>(),
-        name[prefix.len()..].trim_start()
-    ))
-}
-
 /// The lanes for `tracks` laid out as `plan` says, with `items` on them.
 /// `bars` is each bar's start and length, seconds, with its beats.
 #[allow(clippy::too_many_arguments)]
@@ -82,8 +47,8 @@ pub(crate) fn lanes(
     let _span = tracing::info_span!("arrangement.lanes", rows = plan.len(), items = items.len()).entered();
     let mut lanes = Lanes::empty(look.pages.clone());
     lanes.ink = ::theme::pages::paint_of(look.chrome.text);
+    let shared = crate::cut_name::shared(tracks);
     // Each track's row, by its index among the tracks.
-    let shared = shared_names(tracks);
     let mut row_of = vec![None; tracks.len()];
     // Each row whose take lanes show: how tall each lane is.
     let mut lane_height: HashMap<usize, (f64, f64)> = HashMap::new();
@@ -143,7 +108,6 @@ pub(crate) fn lanes(
             .filter(|(id, _)| matches!(track.id, mixer::StripId::Track(own) if own == *id))
             .map(|(_, typed)| typed);
         let at = crate::tcp::RowAt {
-            index: i as u32,
             height: *height,
             depth: heads.depths.get(i).copied().unwrap_or(0),
             selected: track.selected,
@@ -152,24 +116,17 @@ pub(crate) fn lanes(
             hover: None,
         };
         let mut head_values = crate::tcp::row_values(look, track, at);
+        let places = look
+            .pages
+            .places("tcp.row", (f64::from(heads.width), f64::from(*height)), &head_values);
         if renaming.is_none()
-            && let Some((end, _)) = track.name.char_indices().nth(5)
-            && let Some(prefix) = shared.get(&(track.parent_guid.as_deref(), &track.name[..end]))
+            && let Some(room) = places.target("name").map(|name| name.width())
+            && let Some(cut) = crate::cut_name::cut(&track.name, shared[i], room)
         {
-            let lead = crate::tcp::name_start(at.height, at.depth, look, track);
-            let right = if (22.0..40.0).contains(height) {
-                131.0
-            } else {
-                (heads.width - 6.0).min(288.0)
-            };
-            if let Some(label) = distinct_name(&track.name, prefix, ((right - lead) / 6.4) as usize) {
-                head_values = head_values.text("row.name", &label);
-            }
+            head_values = head_values.text("row.name", &cut);
         }
         // Where its page puts the meter, in the slot's ink.
-        let meter = look
-            .pages
-            .places("tcp.row", (f64::from(heads.width), f64::from(*height)), &head_values)
+        let meter = places
             .slots
             .into_iter()
             .find(|(name, _, _)| name == "meter")
@@ -181,12 +138,14 @@ pub(crate) fn lanes(
                 ),
                 strip: track.guid.clone(),
             });
+        let by_height = crate::tcp::ByHeight::of_row(look, track, at.depth);
         let head = Some(arrangement_canvas::Head {
             strip: Some(track.guid.clone()),
             page: "tcp.row",
             key: key_of(head_values.key()),
             values: head_values,
             meter,
+            at_height: Some(Arc::new(move |values, height| by_height.put(values, height as f32))),
         });
         // Its take lanes when they're shown, stacked under its head (what
         // plays, at the track's own height: old Studio's lane stack), and
@@ -263,6 +222,7 @@ pub(crate) fn lanes(
         values: Values::new(),
         key: 0,
         meter: None,
+        at_height: None,
     });
     lanes.under.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
     for item in items.iter().filter(|item| !item.take_marks.is_empty()) {
@@ -524,6 +484,28 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         .map(|(folder, mut peaks)| (folder, folder_scale(&mut peaks)))
         .collect();
     let mut gates = kit_gate::Gates::default();
+    // Where each track with a muted clip is heard: what's under that has no
+    // name of its own to show through.
+    let muted: std::collections::HashSet<&str> = items.iter().filter(|item| item.muted).map(|item| &*item.track_guid).collect();
+    let mut heard: HashMap<&str, Vec<(f64, f64)>> = HashMap::new();
+    for item in items.iter().filter(|item| !item.muted && muted.contains(&*item.track_guid)) {
+        // Of its take lanes, only what plays lies over the rest.
+        let plays = item
+            .lane
+            .zip(below.lanes.get(&*item.track_guid))
+            .is_none_or(|(lane, lanes)| lanes.plays.contains(&lane));
+        if plays {
+            let start = item.position.as_seconds();
+            heard
+                .entry(&*item.track_guid)
+                .or_default()
+                .push((start, start + item.length.as_seconds()));
+        }
+    }
+    let heard: HashMap<&str, timeline_view_model::cover::Heard> = heard
+        .into_iter()
+        .map(|(track, clips)| (track, clips.into_iter().collect()))
+        .collect();
     // Folded rows are appended in span order. Advance before any culling.
     let mut folded = spans.iter();
     for item in items {
@@ -562,6 +544,11 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         {
             band = Some((1.0, (head - 3.0).max(1.0)));
         }
+        let covered = item.muted
+            && heard.get(&*item.track_guid).is_some_and(|heard| {
+                let start = item.position.as_seconds();
+                heard.over_name(start, start + item.length.as_seconds())
+            });
         let colour = index.get(&*item.track_guid).and_then(|i| tracks[*i].color);
         // Offline: its media isn't here and there's nothing of it to draw.
         // Peaks the session carries draw as a waveform (the golden session
@@ -595,7 +582,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                     item.position.as_seconds().to_bits(),
                     item.length.as_seconds().to_bits(),
                     &item.label,
-                    item.muted,
+                    (item.muted, covered),
                     item.selected,
                     &item.kind,
                 ),
@@ -606,7 +593,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                     item.fade_in.to_bits(),
                     (item.level.key(), waves.map_or(0, |w| w.scale.to_bits())),
                     item.lane.map(|lane| lane.0),
-                    item.warp.as_ref().map(|warp| key_of(format!("{warp:?}"))),
+                    (item.looped, item.warp.as_ref().map(|warp| key_of(format!("{warp:?}")))),
                 ),
                 (
                     row,
@@ -698,6 +685,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                         Arc::new(timeline_lanes::waveform::PeaksWave {
                             peaks,
                             warp: item.plays(),
+                            looped: item.looped,
                             length: item.length.as_seconds(),
                         }),
                         timeline_view_model::level::Level {
@@ -817,6 +805,13 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                         .then(|| key_of((page, &item.label, colour, item.selected, item.muted, offline, &item.kind)));
                     mine.push(shown(values, Some((1.0, (head - 3.0).max(1.0))), true, (run, alike(None))));
                 }
+            }
+            // Under what's heard: no name of its own, so not drawn from a
+            // page shared with those that have one.
+            None if covered => {
+                let mut under = shown(values.text("item.name", ""), band, sounds, (None, None));
+                under.name = Arc::default();
+                mine.push(under);
             }
             None => mine.push(shown(values, band, sounds, (run, alike(None)))),
         }
@@ -1207,6 +1202,7 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
         key: key_of(head_values.key()),
         values: head_values,
         meter: None,
+        at_height: None,
     });
     lanes.rows.push(Row {
         top,
@@ -1263,6 +1259,7 @@ fn folded_wave(
             Arc::new(timeline_lanes::waveform::PeaksWave {
                 peaks,
                 warp: item.plays(),
+                looped: item.looped,
                 length: item.length.as_seconds(),
             }),
             timeline_view_model::level::Level {
@@ -1445,18 +1442,4 @@ fn folder_scale_ignores_spectral_blocks_after_the_peak_ladder() {
         levels: vec![level(160), level(48000), level(4294967181)],
     };
     assert_eq!(folder_level(&peaks).unwrap().samples_per_peak, 48000);
-}
-
-#[test]
-fn abbreviated_siblings_keep_the_part_that_differs() {
-    let mut left = Track::new(track::TrackId(1), 0, "Chœur backing Left");
-    let mut right = Track::new(track::TrackId(2), 1, "Chœur backing Right");
-    left.parent_guid = Some("folder".into());
-    right.parent_guid = left.parent_guid.clone();
-    let tracks = [left, right, Track::new(track::TrackId(3), 2, "Chœur solo")];
-    let shared = shared_names(&tracks);
-    let prefix = shared[&(Some("folder"), "Chœur")];
-    assert_eq!(distinct_name(&tracks[0].name, prefix, 8).as_deref(), Some("Chœu…Left"));
-    assert_eq!(distinct_name(&tracks[1].name, prefix, 24), None);
-    assert_eq!(distinct_name(&tracks[2].name, shared[&(None, "Chœur")], 7), None);
 }

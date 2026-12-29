@@ -393,6 +393,7 @@ pub fn Menu(
     let menu = items(&following, hearing());
     let colour = dot(following.health());
     rsx! {
+        components::OnTop { on_close: move |()| open.set(false) }
         div { style: "position:absolute; inset:0; z-index:40;", onclick: move |_| open.set(false) }
         div {
             style: "position:absolute; top:4px; right:8px; z-index:41; width:300px; padding:6px; background:{BAR_BG}; border:1px solid {RULE}; \

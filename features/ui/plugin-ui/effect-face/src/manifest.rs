@@ -227,7 +227,7 @@ pub struct FileSpec {
     /// The extensions it offers, lowercase, without the dot (`nam`, `wav`).
     pub accepts: Vec<String>,
     /// The file is the block's asset (a capture player's capture, a
-    /// cabinet's impulse response).
+    /// cabinet's impulse response), or its whole state where that is a path.
     #[facet(default)]
     pub asset: bool,
     /// The file is this field of the block's state, as JSON (the amp

@@ -34,7 +34,7 @@ system-video-writer.workspace = true
 # Signal's core (`signal`): a chain built and run, a live rig's patches;
 # and Signal's home and files (`rig`).
 signal-engine.workspace = true
-signal-dsp.workspace = true
+signal-dsp = { workspace = true, features = ["disk"] }
 signal-performance.workspace = true
 signal-performance-store.workspace = true
 # REAPER projects and old Studio's songs (`import`): what the engine asks,
@@ -153,6 +153,8 @@ setlist-files.workspace = true
 # The platform's audio session: AVAudioSession on iOS, none elsewhere.
 audio-session.workspace = true
 audio-session-none.workspace = true
+# Whether this machine is set to less motion.
+system-motion.workspace = true
 
 [target.'cfg(target_os = "ios")'.dependencies]
 audio-session-ios.workspace = true

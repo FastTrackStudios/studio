@@ -1,6 +1,9 @@
 use super::*;
 use device_settings::{EditingDefaults, ExportDefaults, RecordingDefaults, RecoveryDefaults};
 
+/// What a setting that's on or off is a [`Choice`] of.
+const ON_OFF: &[(u32, &str)] = &[(0, "Off"), (1, "On")];
+
 #[component]
 fn Choice(
     label: &'static str,
@@ -11,6 +14,17 @@ fn Choice(
     #[props(default)] flag: bool,
 ) -> Element {
     let apply = use_context::<Apply>().0;
+    // On or off is a switch, on every page.
+    if options == ON_OFF {
+        return rsx! {
+            Field{label,
+                Toggle{mark:field,on:value!=0,ontoggle:move |on:bool|{
+                    let value=if flag{json!(on)}else{json!(u32::from(on))};
+                    apply.call(json!({(group):{(field):value}}));
+                }}
+            }
+        };
+    }
     rsx! {
         Field{label,
             Segments{mark:field,values:options.iter().map(|p|p.0).collect::<Vec<_>>(),on:Some(value),
@@ -102,7 +116,7 @@ pub(super) fn Export(p: ExportDefaults) -> Element {
             Choice{label:"Level",group:"export_defaults",field:"level",value:p.level,options:&[(0,"As mixed"),(1,"−14 LUFS"),(2,"Peak −1 dBFS")]}
             Text{label:"Render folder",group:"export_defaults",field:"folder",value:p.folder,default:"Renders",hint:"Renders"}
             Text{label:"File name",group:"export_defaults",field:"pattern",value:p.pattern,default:"$project",hint:"$project"}
-            Note{"Use $project, $track, $tracknumber or $region."}
+            Note{"Use $project, $track, $tracknumber or $region. The folder is in the song's, or a whole path (~ is your home)."}
         }
     }
 }
@@ -147,7 +161,7 @@ pub(super) fn Recording(p: RecordingDefaults, song: recording::RecordingSettings
 pub(super) fn Edits(p: EditingDefaults) -> Element {
     rsx! {
         Group{title:"Arrangement",
-            Choice{label:"Snap",group:"editing",field:"snap",flag:true,value:u32::from(p.snap),options:&[(0,"Off"),(1,"On")]}
+            Choice{label:"Snap",group:"editing",field:"snap",flag:true,value:u32::from(p.snap),options:ON_OFF}
             Choice{label:"Ripple",group:"editing",field:"ripple",value:p.ripple,options:&[(0,"Off"),(1,"Track"),(2,"All tracks")]}
             Choice{label:"Double-click an item",group:"editing",field:"item_open",value:p.item_open,options:&[(0,"Open editor"),(1,"Select only")]}
         }
@@ -155,7 +169,7 @@ pub(super) fn Edits(p: EditingDefaults) -> Element {
             Choice{label:"Split fade",group:"editing",field:"fade_ms",value:p.fade_ms,options:&[(0,"None"),(2,"2 ms"),(5,"5 ms"),(10,"10 ms"),(20,"20 ms")]}
             Choice{label:"Crossfade",group:"editing",field:"crossfade_ms",value:p.crossfade_ms,options:&[(2,"2 ms"),(5,"5 ms"),(10,"10 ms"),(20,"20 ms"),(50,"50 ms")]}
             Choice{label:"Fade shape",group:"editing",field:"shape",value:p.shape,options:&[(0,"Equal power"),(1,"Linear"),(2,"S-curve")]}
-            Choice{label:"Auto-crossfade",group:"editing",field:"auto_crossfade",flag:true,value:u32::from(p.auto_crossfade),options:&[(0,"Off"),(1,"On")]}
+            Choice{label:"Auto-crossfade",group:"editing",field:"auto_crossfade",flag:true,value:u32::from(p.auto_crossfade),options:ON_OFF}
         }
     }
 }

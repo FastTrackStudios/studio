@@ -127,6 +127,13 @@ impl MixerRemote {
             .is_some_and(|(left, top, w, h)| x >= left && y >= top && x < left + w && y < top + h)
     }
 
+    /// The strips' box in the window as it was last laid out: left, top,
+    /// width, height; none while no mixer is drawn.
+    #[must_use]
+    pub fn surface(&self) -> Option<(f64, f64, f64, f64)> {
+        self.0.borrow().surface
+    }
+
     pub(crate) fn serve(&self, feed: Feed, scroll: Scroll) {
         let mut served = self.0.borrow_mut();
         served.feed = Some(feed);

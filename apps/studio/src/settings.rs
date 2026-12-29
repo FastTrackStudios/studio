@@ -209,9 +209,32 @@ pub fn SettingsWindow() -> Element {
         looks: source.looks.clone(),
     };
     let on_audio = move |change: AudioChange| source.change(change);
+    #[cfg(feature = "window")]
+    let windows: Option<app_shell::ui::Windows> = try_use_context();
+    let close = use_callback(move |()| {
+        #[cfg(feature = "window")]
+        if let Some(windows) = &windows {
+            windows.0.close(&app_shell::WindowId::new(WINDOW));
+        }
+    });
+    // Its cross, Escape and Ctrl+W close the window; a field and an open
+    // list take their Escape first.
+    let onkeydown = move |event: KeyboardEvent| {
+        if closes(&event.key(), event.modifiers()) {
+            event.prevent_default();
+            close.call(());
+        }
+    };
     rsx! {
-        div { style: "position:absolute; inset:0; display:flex; flex-direction:column; background:{GROUND}; font-family:{FONT}; overflow:hidden;",
-            TitleStrip {}
+        div {
+            style: "position:absolute; inset:0; display:flex; flex-direction:column; background:{GROUND}; font-family:{FONT}; overflow:hidden; outline:none;",
+            tabindex: "0",
+            onmounted: move |event: MountedEvent| async move {
+                let _ = event.set_focus(true).await;
+            },
+            onkeydown,
+            window_parts::Parts {}
+            TitleStrip { onclose: close }
             div { style: "flex:1 1 0; min-height:0; display:flex;",
                 Settings { read, on_audio, section, view }
             }
@@ -220,21 +243,46 @@ pub fn SettingsWindow() -> Element {
     }
 }
 
-/// The strip along the window's top: its lights' room, its title, and a
-/// grip that moves the window (a double press zooms it).
+/// A key that closes the window: Escape, or Ctrl+W (⌘W on a Mac).
+fn closes(key: &Key, held: Modifiers) -> bool {
+    match key {
+        Key::Named(NamedKey::Escape) => true,
+        Key::Character(typed) => typed.eq_ignore_ascii_case("w") && (held.ctrl() || held.meta()),
+        _ => false,
+    }
+}
+
+/// A Mac draws its own lights on the window; elsewhere it has no frame, and
+/// the strip has the cross.
+const CROSS: bool = cfg!(all(feature = "window", not(target_os = "macos")));
+
+/// The strip along the window's top: its lights' room, its title, a grip
+/// that moves the window (a double press zooms it) and its cross.
 #[component]
-fn TitleStrip() -> Element {
+fn TitleStrip(onclose: EventHandler<()>) -> Element {
+    // As wide as the cross's own place: the title stays in the middle.
+    let left = if CROSS { 36 } else { 0 };
     let title = rsx! {
         div { style: "flex:1 1 0; min-width:0; height:{STRIP_H}px; display:flex; align-items:center; justify-content:center; \
                       font-size:13px; font-weight:600; color:{DIM};",
             "Settings"
         }
     };
-    let style = format!("flex:none; height:{STRIP_H}px; display:flex; border-bottom:1px solid {RULE}; background:{SIDEBAR};");
+    let style = format!("flex:1 1 0; min-width:0; height:{STRIP_H}px; display:flex; padding-left:{left}px; box-sizing:border-box;");
     #[cfg(feature = "window")]
-    return rsx! { app_shell::ui::DragArea { style, {title} } };
+    let grip = rsx! { app_shell::ui::DragArea { style, {title} } };
     #[cfg(not(feature = "window"))]
-    rsx! { div { style, {title} } }
+    let grip = rsx! { div { style, {title} } };
+    rsx! {
+        div { style: "flex:none; height:{STRIP_H}px; display:flex; align-items:center; border-bottom:1px solid {RULE}; background:{SIDEBAR};",
+            {grip}
+            if CROSS {
+                div { "data-settings-close": "", style: "flex:none; width:36px; display:flex; justify-content:center;",
+                    window_parts::Close { onpress: onclose }
+                }
+            }
+        }
+    }
 }
 
 /// Settings: the sections, and the chosen one's page.
@@ -303,25 +351,21 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
     };
     let hardware = use_callback(change);
     use_context_provider(|| hardware);
-    // The open dropdown, and where this root is in the window (what the
-    // window's coordinates a field gives are measured from).
-    let mut popup = use_context_provider(|| Popups(Signal::new(None))).0;
-    let mut origin = use_signal(|| (0.0f64, 0.0f64));
+    let Popups { open: mut popup, mut root } = use_context_provider(|| Popups {
+        open: Signal::new(None),
+        root: Signal::new(None),
+    });
     rsx! {
         div {
             "data-settings": "",
             onresize:move |e|if let Ok(size)=e.get_content_box_size(){narrow.set(size.width<710.);stacked.set(size.width<475.);},
             style: "position:relative; flex:1 1 0; min-height:0; min-width:0; display:flex;flex-direction:{stack}; color:{TEXT}; font-family:{FONT}; font-size:13px;",
-            onmounted: move |event| async move {
-                if let Ok(rect) = event.data().get_client_rect().await {
-                    origin.set((rect.origin.x, rect.origin.y));narrow.set(rect.size.width<710.);stacked.set(rect.size.width<475.);
-                }
-            },
+            onmounted: move |event| root.set(Some(event.data())),
             if let Some(open) = popup() {
                 components::Menu {
                     rows: open.rows.clone(),
-                    left: open.at.0 - origin().0,
-                    top: open.at.1 - origin().1,
+                    left: open.at.0,
+                    top: open.at.1,
                     width: open.width,
                     on_pick: move |n: usize| (open.pick)(n),
                     on_close: move |()| popup.set(None),
@@ -387,7 +431,7 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                             Section::Devices=>rsx!{machine::Sharing{} machine::Computers{}},
                             Section::Keyboard=>rsx!{
                                 Group {title:"Bindings",
-                                    Field {label:"Key set",if prefs().key_bindings.reaper.is_some() {"REAPER"} else {"Studio"} }
+                                    Field {label:"Key set",if prefs().key_bindings.reaper.is_some() {"REAPER"} else {"Session"} }
                                     Field {label:"Keys and mouse",Press {style:BUTTON,onclick:move |_|command.set(Some(key_bindings::Command::ToggleActionList)),"Open Action List…"}}
                                     Note {"Import REAPER keyboard and mouse files in the Action List."}
                                 }
@@ -602,15 +646,19 @@ struct Popup {
     /// Which field asked (its chevron points up while it's open).
     mark: &'static str,
     rows: Vec<components::MenuRow>,
-    /// Where, in the window: the field's foot, its left.
+    /// Where, in Settings: the field's left and its foot.
     at: (f64, f64),
     width: f64,
     pick: Rc<dyn Fn(usize)>,
 }
 
-/// The open dropdown, if one is: the pages ask for it, the root draws it.
+/// The open dropdown, if one is: the pages ask for it, the root draws it, and
+/// a field measures itself against the root.
 #[derive(Clone, Copy)]
-struct Popups(Signal<Option<Popup>>);
+struct Popups {
+    open: Signal<Option<Popup>>,
+    root: Signal<Option<Rc<MountedData>>>,
+}
 
 /// Which device list is open, if either.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -623,7 +671,7 @@ enum Listing {
 /// it costs (the latency) beside the buffer that sets it.
 #[component]
 fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: EventHandler<AudioChange>) -> Element {
-    let mut popup = use_context::<Popups>().0;
+    let mut popup = use_context::<Popups>().open;
     let output = reading.outputs.iter().find(|name| reading.device.contains(name.as_str())).cloned();
     let input = reading.inputs.iter().find(|(_, open)| *open).map(|(name, _)| name.clone());
     let open_mark = popup().map(|open| open.mark);
@@ -829,12 +877,15 @@ fn Press(
     children: Element,
 ) -> Element {
     let mut focused = use_signal(|| false);
-    let ring = if focused() { "2px solid #8ec3ff" } else { "none" };
+    let mut pointed = use_signal(|| false);
+    let ring = if focused() && !pointed() { "2px solid #8ec3ff" } else { "none" };
     rsx! {
         button {
             tabindex:"0", style:"{style};outline:{ring};outline-offset:1px;",
-            onfocus:move |_|focused.set(true),onblur:move |_|focused.set(false),
-            onkeydown:move |e|if activates(&e){onclick.call(());},
+            // A press with the pointer shows no ring: only the keyboard's place does.
+            onmousedown:move |_|pointed.set(true),
+            onfocus:move |_|focused.set(true),onblur:move |_|{focused.set(false);pointed.set(false);},
+            onkeydown:move |e|{pointed.set(false);if activates(&e){onclick.call(());}},
             onclick:move |_|onclick.call(()),
             ondoubleclick:move |_|if let Some(reset)=reset_on_double { reset.call(()); },
             ..attributes,
@@ -854,7 +905,7 @@ fn Toggle(on: bool, mark: &'static str, ontoggle: EventHandler<bool>) -> Element
             "data-settings-on": "{on}",
             style: "display:flex;align-items:center;justify-content:{align};box-sizing:border-box;padding:2px;flex:none;width:38px;height:22px; border-radius:11px; background:{track}; border:1px solid {RULE}; cursor:pointer;",
             onclick: move |_| ontoggle.call(!on),
-            reset_on_double:move |_|ontoggle.call(matches!(mark,"following"|"seek-preroll")),
+            reset_on_double:move |_|ontoggle.call(matches!(mark,"following"|"seek-preroll") || default_pick(mark)==1),
             div { style: "flex:none;width:16px; height:16px; border-radius:8px; background:#ffffff;" }
         }
     }
@@ -885,12 +936,24 @@ fn Field(#[props(into)] label: String, #[props(default)] dim: bool, children: El
 
 #[component]
 /// A dropdown's face: the value chosen and a chevron; pressed, it says
-/// where its foot is in the window and how wide it is (`(left, foot,
+/// where its foot is in Settings and how wide it is (`(left, foot,
 /// width)`), for its list to drop there.
 fn Select(value: String, open: bool, mark: &'static str, ontoggle: EventHandler<(f64, f64, f64)>) -> Element {
     let hardware = use_context::<Callback<AudioChange>>();
-    let mut width = use_signal(|| 300.0f64);
-    let mut position = use_signal(|| (0., 0.));
+    let root = use_context::<Popups>().root;
+    let mut face = use_signal(|| None::<Rc<MountedData>>);
+    // Measured at the press: as it's mounted nothing is laid out yet (every
+    // side is 0), and later the page is scrolled and the window resized.
+    let toggle = move || {
+        spawn(async move {
+            let (Some(root), Some(face)) = (root.peek().clone(), face.peek().clone()) else {
+                return;
+            };
+            if let (Ok(root), Ok(face)) = (root.get_client_rect().await, face.get_client_rect().await) {
+                ontoggle.call((face.min_x() - root.min_x(), face.max_y() - root.min_y(), face.width()));
+            }
+        });
+    };
     let mut focused = use_signal(|| false);
     let chevron = if open { "M4 10l4-4 4 4" } else { "M4 6l4 4 4-4" };
     let border = if open || focused() { ACCENT } else { RULE };
@@ -898,9 +961,7 @@ fn Select(value: String, open: bool, mark: &'static str, ontoggle: EventHandler<
         button {
             aria_label:mark, tabindex:"0",
             onfocus:move |_|focused.set(true),onblur:move |_|focused.set(false),
-            onkeydown:move |e| if activates(&e) {
-                ontoggle.call((position().0,position().1,width()));
-            },
+            onkeydown:move |e| if activates(&e) {toggle();},
             "data-settings-device": "{mark}",
             ondoubleclick:move |_|{
 
@@ -908,16 +969,8 @@ fn Select(value: String, open: bool, mark: &'static str, ontoggle: EventHandler<
             },
             style: "color:{TEXT};font-size:13px;text-align:left;flex:1 1 0; min-width:0; max-width:380px; height:28px; display:flex; align-items:center; gap:8px; padding:0 10px; \
                     border-radius:7px; border:1px solid {border}; background:{GROUND}; cursor:pointer;",
-            onmounted: move |event| async move {
-                if let Ok(rect) = event.data().get_client_rect().await {
-                    width.set(rect.size.width);
-                    position.set((rect.origin.x,rect.origin.y+30.));
-                }
-            },
-            onclick: move |event| {
-                let (client, inside) = (event.client_coordinates(), event.element_coordinates());
-                ontoggle.call((client.x - inside.x, client.y - inside.y + 30.0, width()));
-            },
+            onmounted: move |event| face.set(Some(event.data())),
+            onclick: move |_| toggle(),
             span { style: "flex:1 1 0; min-width:0; white-space:nowrap; overflow:hidden;", "{value}" }
             svg { key: "{open}", width: "14", height: "14", view_box: "0 0 16 16", style: "flex:none; width:14px; height:14px;",
                 path { d: chevron, fill: "none", stroke: DIM, stroke_width: "1.6", stroke_linecap: "round", stroke_linejoin: "round" }
@@ -1158,6 +1211,38 @@ mod tests {
         assert_eq!(search_page("Export", &matches_for("export"), Section::General), Section::Export);
         assert!(matches_for("unknown preference").is_empty());
         assert!(!field_matches("Input", ""));
+    }
+
+    #[test]
+    fn its_cross_escape_and_ctrl_w_close_the_window() {
+        let w = Key::Character("w".into());
+        assert!(closes(&Key::Named(NamedKey::Escape), Modifiers::empty()));
+        assert!(closes(&w, Modifiers::CONTROL) && closes(&w, Modifiers::META));
+        assert!(!closes(&w, Modifiers::empty()), "typed in a field");
+        #[component]
+        fn Strip() -> Element {
+            let shut = use_context::<Rc<Cell<u32>>>();
+            rsx! {
+                window_parts::Parts {}
+                div { style: "width:700px; height:120px; background:{GROUND}; font-family:{FONT};",
+                    TitleStrip { onclose: move |()| shut.set(shut.get() + 1) }
+                }
+            }
+        }
+        let shut = Rc::new(Cell::new(0_u32));
+        let dom = VirtualDom::new(Strip).with_root_context(shut.clone());
+        let mut window = headless_window::Headless::new(dom, (700, 120), 0.0);
+        window.settle(20.0);
+        if let Some(file) = std::env::var_os("SETTINGS_STRIP_PNG") {
+            headless_window::write_png(std::path::Path::new(&file), &window.pixels()).unwrap();
+        }
+        if CROSS {
+            let at = window.middle("[data-settings-close]").expect("its cross");
+            window.down(at, 40.0);
+            window.up(at, 60.0);
+            window.settle(80.0);
+            assert_eq!(shut.get(), 1);
+        }
     }
 
     #[test]
