@@ -45,7 +45,12 @@ pub(crate) fn request(screen: &Screen) -> bool {
         return true;
     }
     let mut prompt = screen.closing;
-    if prompt.peek().is_some() {
+    // The red button's own quit can be asked once more after the window
+    // closed and took its page down: a page that's gone has nothing to ask.
+    let Ok(asking) = prompt.try_peek().map(|prompt| prompt.is_some()) else {
+        return true;
+    };
+    if asking {
         return false;
     }
     if !waiting(screen) {
