@@ -351,6 +351,15 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
         let colour = colours.get(&id).copied().flatten();
         let Some((top, height)) = row(id) else { continue };
         let (mut y, mut h) = (top + 1.0, height - 3.0);
+        // On no lane, over open ones: in the head, as it's drawn.
+        if item.lane.is_none()
+            && let Some((_, order, _)) = laid.take_lanes.iter().find(|(shown, _, _)| *shown == id)
+        {
+            let (head, each) = timeline_view_model::drag::lane_stack(height, order.len());
+            if each >= arrangement_canvas::LANE_MIN_PX {
+                h = head - 3.0;
+            }
+        }
         if let (Some(lane), Some(own)) = (item.lane, laid.lanes.get(&*item.track_guid)) {
             let shown = laid.take_lanes.iter().find(|(shown, _, _)| *shown == id);
             if span.is_some() && !own.comp.is_empty() {

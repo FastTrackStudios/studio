@@ -5174,7 +5174,7 @@ pub fn App() -> Element {
     // outside `App` (app-shell's top bar), so `App`'s scope would leave
     // them dropped under a reader, and warn on every render (#1402).
     let sets = use_hook(move || Signal::new_in_scope(screensets(&starting), ScopeId::ROOT));
-    let class = use_window_class();
+    let class = use_window_class(sets);
     let dock = use_dock_provider(sets, class, catalog());
     use_hook({
         let screen = screen.clone();
@@ -6472,6 +6472,36 @@ mod input_menu_tests {
 }
 
 #[cfg(test)]
+mod wide_tests {
+    use super::{FormClass, Screensets, carry_over, holds, layout, wide_layout};
+    use dock_model::dockspace::{Shown, Side};
+    use dock_model::screenset::Screenset;
+
+    fn on(name: &str) -> Screensets {
+        let holds = holds(name).expect("this window shows it");
+        Screensets::new(vec![
+            Screenset::new(name)
+                .with(FormClass::Desk, layout(holds))
+                .with(FormClass::Wide, wide_layout(holds)),
+        ])
+    }
+
+    #[test]
+    fn the_mixer_opened_on_a_desk_stays_when_the_window_gets_wide() {
+        let mut sets = on("Session");
+        sets.current(FormClass::Desk).set_shown(Side::Bottom, Shown::Open);
+        sets.current(FormClass::Desk).set_edge_size(Side::Bottom, 512.0);
+        carry_over(&mut sets, FormClass::Desk, FormClass::Wide);
+        let wide = sets.current(FormClass::Wide).edges.get_mut(Side::Bottom).clone();
+        assert_eq!((wide.shown, wide.size), (Shown::Open, 512.0));
+        // And back, shut meanwhile.
+        sets.current(FormClass::Wide).set_shown(Side::Bottom, Shown::Hidden);
+        carry_over(&mut sets, FormClass::Wide, FormClass::Desk);
+        assert_eq!(sets.current(FormClass::Desk).edges.get_mut(Side::Bottom).shown, Shown::Hidden);
+    }
+}
+
+#[cfg(test)]
 mod faces_tests {
     use super::{Faces, faces_shown};
 
@@ -6963,8 +6993,9 @@ pub struct Viewport(pub Signal<(f64, f64)>);
 /// The dock's form class, followed as the window is resized: an ultrawide
 /// ([`FormClass::desk_window`]) shows each screenset's wide layout, any
 /// other desk window its desk one. Each class keeps its own working copy
-/// (a divider dragged), so turning wide and back loses nothing.
-fn use_window_class() -> Signal<FormClass> {
+/// (a divider dragged), so turning wide and back loses nothing; where the
+/// two are laid out alike, what was open stays open ([`carry_over`]).
+fn use_window_class(mut sets: Signal<Screensets>) -> Signal<FormClass> {
     let viewport: Option<Viewport> = try_use_context();
     let given: Option<WindowSize> = try_use_context();
     let measured = move || match (viewport, given) {
@@ -6975,12 +7006,32 @@ fn use_window_class() -> Signal<FormClass> {
     // In the root's scope, as the screensets are ([`App`]).
     let mut class = use_hook(move || Signal::new_in_scope(measured(), ScopeId::ROOT));
     use_effect(move || {
-        let now = measured();
-        if *class.peek() != now {
+        let (was, now) = (*class.peek(), measured());
+        if was != now {
+            carry_over(&mut sets.write(), was, now);
             class.set(now);
         }
     });
     class
+}
+
+/// Whether an ultrawide shows a screenset holding `holds` its own way.
+fn apart_when_wide(holds: Holds) -> bool {
+    holds.centre == "arrangement" && matches!(holds.under, Some(("mixer", _)))
+}
+
+/// The window went from `was` to `now`: a screenset both show alike keeps
+/// what's on screen (the mixer opened, a divider dragged), where each class
+/// starting from its own copy would shut it.
+fn carry_over(sets: &mut Screensets, was: FormClass, now: FormClass) {
+    let alike = sets
+        .active_set()
+        .and_then(|set| holds(&set.name))
+        .is_some_and(|holds| !apart_when_wide(holds));
+    if alike {
+        let shown = sets.current(was).clone();
+        *sets.current(now) = shown;
+    }
 }
 
 /// The mixer's width beside the arrangement on an ultrawide, logical px:
@@ -6993,14 +7044,9 @@ pub const MIXER_BESIDE: f32 = 1070.0;
 /// Studio's main window, `apps/studio/src/stage.rs:126-131`); any other
 /// screenset as on a desk.
 pub fn wide_layout(holds: Holds) -> Dockspace {
-    let Holds {
-        centre: "arrangement",
-        under: Some(("mixer", _)),
-        ..
-    } = holds
-    else {
+    if !apart_when_wide(holds) {
         return layout(holds);
-    };
+    }
     let mut space = layout(Holds { under: None, ..holds });
     let arrangement = space
         .of_kind("arrangement")
