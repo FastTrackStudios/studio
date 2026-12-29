@@ -1,0 +1,24 @@
+[package]
+name = "sound-layers-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A drum kit on screen: the kit as it stands on stage, each drum's layered sounds with their settings, and the sounds there are to choose from"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+face.workspace = true
+face-form.workspace = true
+keyboard-focus.workspace = true
+note-range.workspace = true
+parameters.workspace = true
+serde_json.workspace = true
+sound-layers.workspace = true
+
+[dev-dependencies]
+# The kit in a window without a screen: clicks, drags and pictures (tests/).
+headless-window.workspace = true

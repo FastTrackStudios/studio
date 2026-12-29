@@ -35,6 +35,7 @@ fn chain_made((controller, processor, feeds): (signal_engine::SlotParameters, si
         }),
         chords: None,
         state: None,
+        strike: None,
         instance: None,
     }
 }

@@ -327,7 +327,7 @@ fn a_chain_of_every_processor_has_a_face_for_each_and_says_which_are_generic() {
         .collect();
     // In a 2U rack: the reverb's drawn space, the modulation's Frame face,
     // and the hardware of the EQ, compressor, de-esser, gate, master limiter, drive, delay, the
-    // amp (and the NAM player) and the cabinet.
+    // amp (and the NAM player) and the cabinet; of a drum kit, what is in it.
     assert_eq!(
         own,
         [
@@ -344,7 +344,8 @@ fn a_chain_of_every_processor_has_a_face_for_each_and_says_which_are_generic() {
             "fts:reverb",
             "fts:amp-sim",
             "fts:cab",
-            "fts:nam"
+            "fts:nam",
+            "fts:layers"
         ],
         "generic: {generic:?}"
     );
