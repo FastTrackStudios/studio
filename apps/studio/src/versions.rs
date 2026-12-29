@@ -167,7 +167,8 @@ fn Panel() -> Element {
     let status = screen.matched.read();
     rsx! {
         div{"data-mix-versions":"open",tabindex:0,style:"position:absolute;z-index:605;right:20px;bottom:65px;max-height:78%;width:670px;max-width:92%;overflow:auto;padding:16px;border:1px solid #46464b;border-radius:6px;background:#202024;color:#eee;font:13px sans-serif;box-shadow:0 8px 30px #0009;display:flex;flex-direction:column;gap:12px;",
-            onkeydown:move|e|{e.stop_propagation();if e.key().to_string()=="Escape"{command.call((Op::Close,None))}},
+            // Escape is the panel's. The rest are the window's, which leaves a field being typed in alone: undo takes a recall back.
+            onkeydown:move|e|if e.key().to_string()=="Escape"{e.stop_propagation();command.call((Op::Close,None))},
             div{style:"display:flex;align-items:center;gap:6px;",
                 strong{style:"flex:1;","Mix snapshots"}
                 button{style:if selected(){btn}else{&blue},onclick:move |_|selected.set(false),"Whole mix"}

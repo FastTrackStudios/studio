@@ -618,8 +618,18 @@ fn snapshot_window_recalls_only_ticked_kinds_in_one_undo() {
     click(&mut window, "[data-version-recall=1]", 400.);
     assert_eq!(strip().pan, b.pan);
     assert_eq!(strip().gain, 1.);
-    window.in_runtime(|| screen.run_action(project::HistoryAction::Undo.into()));
-    assert_eq!(strip(), b);
+    window.press("ctrl+z", 500.);
+    settle(&mut window, 520.);
+    assert_eq!(strip(), b, "undo is the window's, with the panel clicked last");
+    // A name being typed is the field's: M is no marker, and nothing is undone.
+    click(&mut window, "[data-version-name]", 600.);
+    let song = studio.borrow().project();
+    window.key("m", 700.);
+    settle(&mut window, 720.);
+    assert_eq!(studio.borrow().project(), song);
+    window.key("Escape", 800.);
+    settle(&mut window, 820.);
+    assert!(window.find("[data-mix-versions]").is_none());
 }
 
 #[test]
