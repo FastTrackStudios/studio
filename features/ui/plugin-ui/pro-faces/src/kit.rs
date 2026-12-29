@@ -502,20 +502,6 @@ pub fn strip_again(
     root
 }
 
-/// The controls in `root`'s subtree (a segmented row's cells too) shown
-/// only while choice `address` is one of `values`.
-pub fn only_when_any(b: &mut Builder<'_>, root: NodeId, address: &str, values: &[f64]) {
-    let mut stack = vec![root];
-    while let Some(id) = stack.pop() {
-        if let Some(control) = b.controls.get_mut(&id) {
-            control.show_if = Some(frame::surface::proto::Condition::any_of(address.to_string(), values));
-        }
-        if let Some(n) = b.scene.node(id) {
-            stack.extend(n.children.iter().copied());
-        }
-    }
-}
-
 /// A vertical bar meter on stream `stream`, channel `channel`; `reduction`
 /// reads a gain-reduction stream, empty at no reduction.
 pub fn meter(

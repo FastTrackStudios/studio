@@ -1232,6 +1232,7 @@ controls {
         label "Mod 1 Step 1"
         range (-100 100)
         default 100
+        bipolar true
         unit "%"
         writes ({param mod_step_1_1, law @linear{slope 0.01, at 0}})
     }
@@ -1260,6 +1261,7 @@ controls {
         label "Mod 1 Step 2"
         range (-100 100)
         default -40
+        bipolar true
         unit "%"
         writes ({param mod_step_2_1, law @linear{slope 0.01, at 0}})
     }
@@ -1288,6 +1290,7 @@ controls {
         label "Mod 1 Step 3"
         range (-100 100)
         default 20
+        bipolar true
         unit "%"
         writes ({param mod_step_3_1, law @linear{slope 0.01, at 0}})
     }
@@ -1316,6 +1319,7 @@ controls {
         label "Mod 1 Step 4"
         range (-100 100)
         default -60
+        bipolar true
         unit "%"
         writes ({param mod_step_4_1, law @linear{slope 0.01, at 0}})
     }
@@ -1344,6 +1348,7 @@ controls {
         label "Mod 1 Step 5"
         range (-100 100)
         default 80
+        bipolar true
         unit "%"
         writes ({param mod_step_5_1, law @linear{slope 0.01, at 0}})
     }
@@ -1372,6 +1377,7 @@ controls {
         label "Mod 1 Step 6"
         range (-100 100)
         default -20
+        bipolar true
         unit "%"
         writes ({param mod_step_6_1, law @linear{slope 0.01, at 0}})
     }
@@ -1400,6 +1406,7 @@ controls {
         label "Mod 1 Step 7"
         range (-100 100)
         default 50
+        bipolar true
         unit "%"
         writes ({param mod_step_7_1, law @linear{slope 0.01, at 0}})
     }
@@ -1428,6 +1435,7 @@ controls {
         label "Mod 1 Step 8"
         range (-100 100)
         default -80
+        bipolar true
         unit "%"
         writes ({param mod_step_8_1, law @linear{slope 0.01, at 0}})
     }
@@ -1456,6 +1464,7 @@ controls {
         label "Mod 1 Step 9"
         range (-100 100)
         default 90
+        bipolar true
         unit "%"
         writes ({param mod_step_9_1, law @linear{slope 0.01, at 0}})
     }
@@ -1484,6 +1493,7 @@ controls {
         label "Mod 1 Step 10"
         range (-100 100)
         default -30
+        bipolar true
         unit "%"
         writes ({param mod_step_10_1, law @linear{slope 0.01, at 0}})
     }
@@ -1512,6 +1522,7 @@ controls {
         label "Mod 1 Step 11"
         range (-100 100)
         default 40
+        bipolar true
         unit "%"
         writes ({param mod_step_11_1, law @linear{slope 0.01, at 0}})
     }
@@ -1540,6 +1551,7 @@ controls {
         label "Mod 1 Step 12"
         range (-100 100)
         default -50
+        bipolar true
         unit "%"
         writes ({param mod_step_12_1, law @linear{slope 0.01, at 0}})
     }
@@ -1568,6 +1580,7 @@ controls {
         label "Mod 1 Step 13"
         range (-100 100)
         default 70
+        bipolar true
         unit "%"
         writes ({param mod_step_13_1, law @linear{slope 0.01, at 0}})
     }
@@ -1596,6 +1609,7 @@ controls {
         label "Mod 1 Step 14"
         range (-100 100)
         default 10
+        bipolar true
         unit "%"
         writes ({param mod_step_14_1, law @linear{slope 0.01, at 0}})
     }
@@ -1624,6 +1638,7 @@ controls {
         label "Mod 1 Step 15"
         range (-100 100)
         default -70
+        bipolar true
         unit "%"
         writes ({param mod_step_15_1, law @linear{slope 0.01, at 0}})
     }
@@ -1652,6 +1667,7 @@ controls {
         label "Mod 1 Step 16"
         range (-100 100)
         default 30
+        bipolar true
         unit "%"
         writes ({param mod_step_16_1, law @linear{slope 0.01, at 0}})
     }
@@ -1865,6 +1881,7 @@ controls {
         label "Mod 2 Step 1"
         range (-100 100)
         default 100
+        bipolar true
         unit "%"
         writes ({param mod_step_1_2, law @linear{slope 0.01, at 0}})
     }
@@ -1893,6 +1910,7 @@ controls {
         label "Mod 2 Step 2"
         range (-100 100)
         default -40
+        bipolar true
         unit "%"
         writes ({param mod_step_2_2, law @linear{slope 0.01, at 0}})
     }
@@ -1921,6 +1939,7 @@ controls {
         label "Mod 2 Step 3"
         range (-100 100)
         default 20
+        bipolar true
         unit "%"
         writes ({param mod_step_3_2, law @linear{slope 0.01, at 0}})
     }
@@ -1949,6 +1968,7 @@ controls {
         label "Mod 2 Step 4"
         range (-100 100)
         default -60
+        bipolar true
         unit "%"
         writes ({param mod_step_4_2, law @linear{slope 0.01, at 0}})
     }
@@ -1977,6 +1997,7 @@ controls {
         label "Mod 2 Step 5"
         range (-100 100)
         default 80
+        bipolar true
         unit "%"
         writes ({param mod_step_5_2, law @linear{slope 0.01, at 0}})
     }
@@ -2005,6 +2026,7 @@ controls {
         label "Mod 2 Step 6"
         range (-100 100)
         default -20
+        bipolar true
         unit "%"
         writes ({param mod_step_6_2, law @linear{slope 0.01, at 0}})
     }
@@ -2033,6 +2055,7 @@ controls {
         label "Mod 2 Step 7"
         range (-100 100)
         default 50
+        bipolar true
         unit "%"
         writes ({param mod_step_7_2, law @linear{slope 0.01, at 0}})
     }
@@ -2061,6 +2084,7 @@ controls {
         label "Mod 2 Step 8"
         range (-100 100)
         default -80
+        bipolar true
         unit "%"
         writes ({param mod_step_8_2, law @linear{slope 0.01, at 0}})
     }
@@ -2089,6 +2113,7 @@ controls {
         label "Mod 2 Step 9"
         range (-100 100)
         default 90
+        bipolar true
         unit "%"
         writes ({param mod_step_9_2, law @linear{slope 0.01, at 0}})
     }
@@ -2117,6 +2142,7 @@ controls {
         label "Mod 2 Step 10"
         range (-100 100)
         default -30
+        bipolar true
         unit "%"
         writes ({param mod_step_10_2, law @linear{slope 0.01, at 0}})
     }
@@ -2145,6 +2171,7 @@ controls {
         label "Mod 2 Step 11"
         range (-100 100)
         default 40
+        bipolar true
         unit "%"
         writes ({param mod_step_11_2, law @linear{slope 0.01, at 0}})
     }
@@ -2173,6 +2200,7 @@ controls {
         label "Mod 2 Step 12"
         range (-100 100)
         default -50
+        bipolar true
         unit "%"
         writes ({param mod_step_12_2, law @linear{slope 0.01, at 0}})
     }
@@ -2201,6 +2229,7 @@ controls {
         label "Mod 2 Step 13"
         range (-100 100)
         default 70
+        bipolar true
         unit "%"
         writes ({param mod_step_13_2, law @linear{slope 0.01, at 0}})
     }
@@ -2229,6 +2258,7 @@ controls {
         label "Mod 2 Step 14"
         range (-100 100)
         default 10
+        bipolar true
         unit "%"
         writes ({param mod_step_14_2, law @linear{slope 0.01, at 0}})
     }
@@ -2257,6 +2287,7 @@ controls {
         label "Mod 2 Step 15"
         range (-100 100)
         default -70
+        bipolar true
         unit "%"
         writes ({param mod_step_15_2, law @linear{slope 0.01, at 0}})
     }
@@ -2285,6 +2316,7 @@ controls {
         label "Mod 2 Step 16"
         range (-100 100)
         default 30
+        bipolar true
         unit "%"
         writes ({param mod_step_16_2, law @linear{slope 0.01, at 0}})
     }
@@ -2498,6 +2530,7 @@ controls {
         label "Mod 3 Step 1"
         range (-100 100)
         default 100
+        bipolar true
         unit "%"
         writes ({param mod_step_1_3, law @linear{slope 0.01, at 0}})
     }
@@ -2526,6 +2559,7 @@ controls {
         label "Mod 3 Step 2"
         range (-100 100)
         default -40
+        bipolar true
         unit "%"
         writes ({param mod_step_2_3, law @linear{slope 0.01, at 0}})
     }
@@ -2554,6 +2588,7 @@ controls {
         label "Mod 3 Step 3"
         range (-100 100)
         default 20
+        bipolar true
         unit "%"
         writes ({param mod_step_3_3, law @linear{slope 0.01, at 0}})
     }
@@ -2582,6 +2617,7 @@ controls {
         label "Mod 3 Step 4"
         range (-100 100)
         default -60
+        bipolar true
         unit "%"
         writes ({param mod_step_4_3, law @linear{slope 0.01, at 0}})
     }
@@ -2610,6 +2646,7 @@ controls {
         label "Mod 3 Step 5"
         range (-100 100)
         default 80
+        bipolar true
         unit "%"
         writes ({param mod_step_5_3, law @linear{slope 0.01, at 0}})
     }
@@ -2638,6 +2675,7 @@ controls {
         label "Mod 3 Step 6"
         range (-100 100)
         default -20
+        bipolar true
         unit "%"
         writes ({param mod_step_6_3, law @linear{slope 0.01, at 0}})
     }
@@ -2666,6 +2704,7 @@ controls {
         label "Mod 3 Step 7"
         range (-100 100)
         default 50
+        bipolar true
         unit "%"
         writes ({param mod_step_7_3, law @linear{slope 0.01, at 0}})
     }
@@ -2694,6 +2733,7 @@ controls {
         label "Mod 3 Step 8"
         range (-100 100)
         default -80
+        bipolar true
         unit "%"
         writes ({param mod_step_8_3, law @linear{slope 0.01, at 0}})
     }
@@ -2722,6 +2762,7 @@ controls {
         label "Mod 3 Step 9"
         range (-100 100)
         default 90
+        bipolar true
         unit "%"
         writes ({param mod_step_9_3, law @linear{slope 0.01, at 0}})
     }
@@ -2750,6 +2791,7 @@ controls {
         label "Mod 3 Step 10"
         range (-100 100)
         default -30
+        bipolar true
         unit "%"
         writes ({param mod_step_10_3, law @linear{slope 0.01, at 0}})
     }
@@ -2778,6 +2820,7 @@ controls {
         label "Mod 3 Step 11"
         range (-100 100)
         default 40
+        bipolar true
         unit "%"
         writes ({param mod_step_11_3, law @linear{slope 0.01, at 0}})
     }
@@ -2806,6 +2849,7 @@ controls {
         label "Mod 3 Step 12"
         range (-100 100)
         default -50
+        bipolar true
         unit "%"
         writes ({param mod_step_12_3, law @linear{slope 0.01, at 0}})
     }
@@ -2834,6 +2878,7 @@ controls {
         label "Mod 3 Step 13"
         range (-100 100)
         default 70
+        bipolar true
         unit "%"
         writes ({param mod_step_13_3, law @linear{slope 0.01, at 0}})
     }
@@ -2862,6 +2907,7 @@ controls {
         label "Mod 3 Step 14"
         range (-100 100)
         default 10
+        bipolar true
         unit "%"
         writes ({param mod_step_14_3, law @linear{slope 0.01, at 0}})
     }
@@ -2890,6 +2936,7 @@ controls {
         label "Mod 3 Step 15"
         range (-100 100)
         default -70
+        bipolar true
         unit "%"
         writes ({param mod_step_15_3, law @linear{slope 0.01, at 0}})
     }
@@ -2918,6 +2965,7 @@ controls {
         label "Mod 3 Step 16"
         range (-100 100)
         default 30
+        bipolar true
         unit "%"
         writes ({param mod_step_16_3, law @linear{slope 0.01, at 0}})
     }
@@ -3131,6 +3179,7 @@ controls {
         label "Mod 4 Step 1"
         range (-100 100)
         default 100
+        bipolar true
         unit "%"
         writes ({param mod_step_1_4, law @linear{slope 0.01, at 0}})
     }
@@ -3159,6 +3208,7 @@ controls {
         label "Mod 4 Step 2"
         range (-100 100)
         default -40
+        bipolar true
         unit "%"
         writes ({param mod_step_2_4, law @linear{slope 0.01, at 0}})
     }
@@ -3187,6 +3237,7 @@ controls {
         label "Mod 4 Step 3"
         range (-100 100)
         default 20
+        bipolar true
         unit "%"
         writes ({param mod_step_3_4, law @linear{slope 0.01, at 0}})
     }
@@ -3215,6 +3266,7 @@ controls {
         label "Mod 4 Step 4"
         range (-100 100)
         default -60
+        bipolar true
         unit "%"
         writes ({param mod_step_4_4, law @linear{slope 0.01, at 0}})
     }
@@ -3243,6 +3295,7 @@ controls {
         label "Mod 4 Step 5"
         range (-100 100)
         default 80
+        bipolar true
         unit "%"
         writes ({param mod_step_5_4, law @linear{slope 0.01, at 0}})
     }
@@ -3271,6 +3324,7 @@ controls {
         label "Mod 4 Step 6"
         range (-100 100)
         default -20
+        bipolar true
         unit "%"
         writes ({param mod_step_6_4, law @linear{slope 0.01, at 0}})
     }
@@ -3299,6 +3353,7 @@ controls {
         label "Mod 4 Step 7"
         range (-100 100)
         default 50
+        bipolar true
         unit "%"
         writes ({param mod_step_7_4, law @linear{slope 0.01, at 0}})
     }
@@ -3327,6 +3382,7 @@ controls {
         label "Mod 4 Step 8"
         range (-100 100)
         default -80
+        bipolar true
         unit "%"
         writes ({param mod_step_8_4, law @linear{slope 0.01, at 0}})
     }
@@ -3355,6 +3411,7 @@ controls {
         label "Mod 4 Step 9"
         range (-100 100)
         default 90
+        bipolar true
         unit "%"
         writes ({param mod_step_9_4, law @linear{slope 0.01, at 0}})
     }
@@ -3383,6 +3440,7 @@ controls {
         label "Mod 4 Step 10"
         range (-100 100)
         default -30
+        bipolar true
         unit "%"
         writes ({param mod_step_10_4, law @linear{slope 0.01, at 0}})
     }
@@ -3411,6 +3469,7 @@ controls {
         label "Mod 4 Step 11"
         range (-100 100)
         default 40
+        bipolar true
         unit "%"
         writes ({param mod_step_11_4, law @linear{slope 0.01, at 0}})
     }
@@ -3439,6 +3498,7 @@ controls {
         label "Mod 4 Step 12"
         range (-100 100)
         default -50
+        bipolar true
         unit "%"
         writes ({param mod_step_12_4, law @linear{slope 0.01, at 0}})
     }
@@ -3467,6 +3527,7 @@ controls {
         label "Mod 4 Step 13"
         range (-100 100)
         default 70
+        bipolar true
         unit "%"
         writes ({param mod_step_13_4, law @linear{slope 0.01, at 0}})
     }
@@ -3495,6 +3556,7 @@ controls {
         label "Mod 4 Step 14"
         range (-100 100)
         default 10
+        bipolar true
         unit "%"
         writes ({param mod_step_14_4, law @linear{slope 0.01, at 0}})
     }
@@ -3523,6 +3585,7 @@ controls {
         label "Mod 4 Step 15"
         range (-100 100)
         default -70
+        bipolar true
         unit "%"
         writes ({param mod_step_15_4, law @linear{slope 0.01, at 0}})
     }
@@ -3551,6 +3614,7 @@ controls {
         label "Mod 4 Step 16"
         range (-100 100)
         default 30
+        bipolar true
         unit "%"
         writes ({param mod_step_16_4, law @linear{slope 0.01, at 0}})
     }
@@ -3764,6 +3828,7 @@ controls {
         label "Mod 5 Step 1"
         range (-100 100)
         default 100
+        bipolar true
         unit "%"
         writes ({param mod_step_1_5, law @linear{slope 0.01, at 0}})
     }
@@ -3792,6 +3857,7 @@ controls {
         label "Mod 5 Step 2"
         range (-100 100)
         default -40
+        bipolar true
         unit "%"
         writes ({param mod_step_2_5, law @linear{slope 0.01, at 0}})
     }
@@ -3820,6 +3886,7 @@ controls {
         label "Mod 5 Step 3"
         range (-100 100)
         default 20
+        bipolar true
         unit "%"
         writes ({param mod_step_3_5, law @linear{slope 0.01, at 0}})
     }
@@ -3848,6 +3915,7 @@ controls {
         label "Mod 5 Step 4"
         range (-100 100)
         default -60
+        bipolar true
         unit "%"
         writes ({param mod_step_4_5, law @linear{slope 0.01, at 0}})
     }
@@ -3876,6 +3944,7 @@ controls {
         label "Mod 5 Step 5"
         range (-100 100)
         default 80
+        bipolar true
         unit "%"
         writes ({param mod_step_5_5, law @linear{slope 0.01, at 0}})
     }
@@ -3904,6 +3973,7 @@ controls {
         label "Mod 5 Step 6"
         range (-100 100)
         default -20
+        bipolar true
         unit "%"
         writes ({param mod_step_6_5, law @linear{slope 0.01, at 0}})
     }
@@ -3932,6 +4002,7 @@ controls {
         label "Mod 5 Step 7"
         range (-100 100)
         default 50
+        bipolar true
         unit "%"
         writes ({param mod_step_7_5, law @linear{slope 0.01, at 0}})
     }
@@ -3960,6 +4031,7 @@ controls {
         label "Mod 5 Step 8"
         range (-100 100)
         default -80
+        bipolar true
         unit "%"
         writes ({param mod_step_8_5, law @linear{slope 0.01, at 0}})
     }
@@ -3988,6 +4060,7 @@ controls {
         label "Mod 5 Step 9"
         range (-100 100)
         default 90
+        bipolar true
         unit "%"
         writes ({param mod_step_9_5, law @linear{slope 0.01, at 0}})
     }
@@ -4016,6 +4089,7 @@ controls {
         label "Mod 5 Step 10"
         range (-100 100)
         default -30
+        bipolar true
         unit "%"
         writes ({param mod_step_10_5, law @linear{slope 0.01, at 0}})
     }
@@ -4044,6 +4118,7 @@ controls {
         label "Mod 5 Step 11"
         range (-100 100)
         default 40
+        bipolar true
         unit "%"
         writes ({param mod_step_11_5, law @linear{slope 0.01, at 0}})
     }
@@ -4072,6 +4147,7 @@ controls {
         label "Mod 5 Step 12"
         range (-100 100)
         default -50
+        bipolar true
         unit "%"
         writes ({param mod_step_12_5, law @linear{slope 0.01, at 0}})
     }
@@ -4100,6 +4176,7 @@ controls {
         label "Mod 5 Step 13"
         range (-100 100)
         default 70
+        bipolar true
         unit "%"
         writes ({param mod_step_13_5, law @linear{slope 0.01, at 0}})
     }
@@ -4128,6 +4205,7 @@ controls {
         label "Mod 5 Step 14"
         range (-100 100)
         default 10
+        bipolar true
         unit "%"
         writes ({param mod_step_14_5, law @linear{slope 0.01, at 0}})
     }
@@ -4156,6 +4234,7 @@ controls {
         label "Mod 5 Step 15"
         range (-100 100)
         default -70
+        bipolar true
         unit "%"
         writes ({param mod_step_15_5, law @linear{slope 0.01, at 0}})
     }
@@ -4184,6 +4263,7 @@ controls {
         label "Mod 5 Step 16"
         range (-100 100)
         default 30
+        bipolar true
         unit "%"
         writes ({param mod_step_16_5, law @linear{slope 0.01, at 0}})
     }
@@ -4397,6 +4477,7 @@ controls {
         label "Mod 6 Step 1"
         range (-100 100)
         default 100
+        bipolar true
         unit "%"
         writes ({param mod_step_1_6, law @linear{slope 0.01, at 0}})
     }
@@ -4425,6 +4506,7 @@ controls {
         label "Mod 6 Step 2"
         range (-100 100)
         default -40
+        bipolar true
         unit "%"
         writes ({param mod_step_2_6, law @linear{slope 0.01, at 0}})
     }
@@ -4453,6 +4535,7 @@ controls {
         label "Mod 6 Step 3"
         range (-100 100)
         default 20
+        bipolar true
         unit "%"
         writes ({param mod_step_3_6, law @linear{slope 0.01, at 0}})
     }
@@ -4481,6 +4564,7 @@ controls {
         label "Mod 6 Step 4"
         range (-100 100)
         default -60
+        bipolar true
         unit "%"
         writes ({param mod_step_4_6, law @linear{slope 0.01, at 0}})
     }
@@ -4509,6 +4593,7 @@ controls {
         label "Mod 6 Step 5"
         range (-100 100)
         default 80
+        bipolar true
         unit "%"
         writes ({param mod_step_5_6, law @linear{slope 0.01, at 0}})
     }
@@ -4537,6 +4622,7 @@ controls {
         label "Mod 6 Step 6"
         range (-100 100)
         default -20
+        bipolar true
         unit "%"
         writes ({param mod_step_6_6, law @linear{slope 0.01, at 0}})
     }
@@ -4565,6 +4651,7 @@ controls {
         label "Mod 6 Step 7"
         range (-100 100)
         default 50
+        bipolar true
         unit "%"
         writes ({param mod_step_7_6, law @linear{slope 0.01, at 0}})
     }
@@ -4593,6 +4680,7 @@ controls {
         label "Mod 6 Step 8"
         range (-100 100)
         default -80
+        bipolar true
         unit "%"
         writes ({param mod_step_8_6, law @linear{slope 0.01, at 0}})
     }
@@ -4621,6 +4709,7 @@ controls {
         label "Mod 6 Step 9"
         range (-100 100)
         default 90
+        bipolar true
         unit "%"
         writes ({param mod_step_9_6, law @linear{slope 0.01, at 0}})
     }
@@ -4649,6 +4738,7 @@ controls {
         label "Mod 6 Step 10"
         range (-100 100)
         default -30
+        bipolar true
         unit "%"
         writes ({param mod_step_10_6, law @linear{slope 0.01, at 0}})
     }
@@ -4677,6 +4767,7 @@ controls {
         label "Mod 6 Step 11"
         range (-100 100)
         default 40
+        bipolar true
         unit "%"
         writes ({param mod_step_11_6, law @linear{slope 0.01, at 0}})
     }
@@ -4705,6 +4796,7 @@ controls {
         label "Mod 6 Step 12"
         range (-100 100)
         default -50
+        bipolar true
         unit "%"
         writes ({param mod_step_12_6, law @linear{slope 0.01, at 0}})
     }
@@ -4733,6 +4825,7 @@ controls {
         label "Mod 6 Step 13"
         range (-100 100)
         default 70
+        bipolar true
         unit "%"
         writes ({param mod_step_13_6, law @linear{slope 0.01, at 0}})
     }
@@ -4761,6 +4854,7 @@ controls {
         label "Mod 6 Step 14"
         range (-100 100)
         default 10
+        bipolar true
         unit "%"
         writes ({param mod_step_14_6, law @linear{slope 0.01, at 0}})
     }
@@ -4789,6 +4883,7 @@ controls {
         label "Mod 6 Step 15"
         range (-100 100)
         default -70
+        bipolar true
         unit "%"
         writes ({param mod_step_15_6, law @linear{slope 0.01, at 0}})
     }
@@ -4817,6 +4912,7 @@ controls {
         label "Mod 6 Step 16"
         range (-100 100)
         default 30
+        bipolar true
         unit "%"
         writes ({param mod_step_16_6, law @linear{slope 0.01, at 0}})
     }
@@ -5030,6 +5126,7 @@ controls {
         label "Mod 7 Step 1"
         range (-100 100)
         default 100
+        bipolar true
         unit "%"
         writes ({param mod_step_1_7, law @linear{slope 0.01, at 0}})
     }
@@ -5058,6 +5155,7 @@ controls {
         label "Mod 7 Step 2"
         range (-100 100)
         default -40
+        bipolar true
         unit "%"
         writes ({param mod_step_2_7, law @linear{slope 0.01, at 0}})
     }
@@ -5086,6 +5184,7 @@ controls {
         label "Mod 7 Step 3"
         range (-100 100)
         default 20
+        bipolar true
         unit "%"
         writes ({param mod_step_3_7, law @linear{slope 0.01, at 0}})
     }
@@ -5114,6 +5213,7 @@ controls {
         label "Mod 7 Step 4"
         range (-100 100)
         default -60
+        bipolar true
         unit "%"
         writes ({param mod_step_4_7, law @linear{slope 0.01, at 0}})
     }
@@ -5142,6 +5242,7 @@ controls {
         label "Mod 7 Step 5"
         range (-100 100)
         default 80
+        bipolar true
         unit "%"
         writes ({param mod_step_5_7, law @linear{slope 0.01, at 0}})
     }
@@ -5170,6 +5271,7 @@ controls {
         label "Mod 7 Step 6"
         range (-100 100)
         default -20
+        bipolar true
         unit "%"
         writes ({param mod_step_6_7, law @linear{slope 0.01, at 0}})
     }
@@ -5198,6 +5300,7 @@ controls {
         label "Mod 7 Step 7"
         range (-100 100)
         default 50
+        bipolar true
         unit "%"
         writes ({param mod_step_7_7, law @linear{slope 0.01, at 0}})
     }
@@ -5226,6 +5329,7 @@ controls {
         label "Mod 7 Step 8"
         range (-100 100)
         default -80
+        bipolar true
         unit "%"
         writes ({param mod_step_8_7, law @linear{slope 0.01, at 0}})
     }
@@ -5254,6 +5358,7 @@ controls {
         label "Mod 7 Step 9"
         range (-100 100)
         default 90
+        bipolar true
         unit "%"
         writes ({param mod_step_9_7, law @linear{slope 0.01, at 0}})
     }
@@ -5282,6 +5387,7 @@ controls {
         label "Mod 7 Step 10"
         range (-100 100)
         default -30
+        bipolar true
         unit "%"
         writes ({param mod_step_10_7, law @linear{slope 0.01, at 0}})
     }
@@ -5310,6 +5416,7 @@ controls {
         label "Mod 7 Step 11"
         range (-100 100)
         default 40
+        bipolar true
         unit "%"
         writes ({param mod_step_11_7, law @linear{slope 0.01, at 0}})
     }
@@ -5338,6 +5445,7 @@ controls {
         label "Mod 7 Step 12"
         range (-100 100)
         default -50
+        bipolar true
         unit "%"
         writes ({param mod_step_12_7, law @linear{slope 0.01, at 0}})
     }
@@ -5366,6 +5474,7 @@ controls {
         label "Mod 7 Step 13"
         range (-100 100)
         default 70
+        bipolar true
         unit "%"
         writes ({param mod_step_13_7, law @linear{slope 0.01, at 0}})
     }
@@ -5394,6 +5503,7 @@ controls {
         label "Mod 7 Step 14"
         range (-100 100)
         default 10
+        bipolar true
         unit "%"
         writes ({param mod_step_14_7, law @linear{slope 0.01, at 0}})
     }
@@ -5422,6 +5532,7 @@ controls {
         label "Mod 7 Step 15"
         range (-100 100)
         default -70
+        bipolar true
         unit "%"
         writes ({param mod_step_15_7, law @linear{slope 0.01, at 0}})
     }
@@ -5450,6 +5561,7 @@ controls {
         label "Mod 7 Step 16"
         range (-100 100)
         default 30
+        bipolar true
         unit "%"
         writes ({param mod_step_16_7, law @linear{slope 0.01, at 0}})
     }
@@ -5663,6 +5775,7 @@ controls {
         label "Mod 8 Step 1"
         range (-100 100)
         default 100
+        bipolar true
         unit "%"
         writes ({param mod_step_1_8, law @linear{slope 0.01, at 0}})
     }
@@ -5691,6 +5804,7 @@ controls {
         label "Mod 8 Step 2"
         range (-100 100)
         default -40
+        bipolar true
         unit "%"
         writes ({param mod_step_2_8, law @linear{slope 0.01, at 0}})
     }
@@ -5719,6 +5833,7 @@ controls {
         label "Mod 8 Step 3"
         range (-100 100)
         default 20
+        bipolar true
         unit "%"
         writes ({param mod_step_3_8, law @linear{slope 0.01, at 0}})
     }
@@ -5747,6 +5862,7 @@ controls {
         label "Mod 8 Step 4"
         range (-100 100)
         default -60
+        bipolar true
         unit "%"
         writes ({param mod_step_4_8, law @linear{slope 0.01, at 0}})
     }
@@ -5775,6 +5891,7 @@ controls {
         label "Mod 8 Step 5"
         range (-100 100)
         default 80
+        bipolar true
         unit "%"
         writes ({param mod_step_5_8, law @linear{slope 0.01, at 0}})
     }
@@ -5803,6 +5920,7 @@ controls {
         label "Mod 8 Step 6"
         range (-100 100)
         default -20
+        bipolar true
         unit "%"
         writes ({param mod_step_6_8, law @linear{slope 0.01, at 0}})
     }
@@ -5831,6 +5949,7 @@ controls {
         label "Mod 8 Step 7"
         range (-100 100)
         default 50
+        bipolar true
         unit "%"
         writes ({param mod_step_7_8, law @linear{slope 0.01, at 0}})
     }
@@ -5859,6 +5978,7 @@ controls {
         label "Mod 8 Step 8"
         range (-100 100)
         default -80
+        bipolar true
         unit "%"
         writes ({param mod_step_8_8, law @linear{slope 0.01, at 0}})
     }
@@ -5887,6 +6007,7 @@ controls {
         label "Mod 8 Step 9"
         range (-100 100)
         default 90
+        bipolar true
         unit "%"
         writes ({param mod_step_9_8, law @linear{slope 0.01, at 0}})
     }
@@ -5915,6 +6036,7 @@ controls {
         label "Mod 8 Step 10"
         range (-100 100)
         default -30
+        bipolar true
         unit "%"
         writes ({param mod_step_10_8, law @linear{slope 0.01, at 0}})
     }
@@ -5943,6 +6065,7 @@ controls {
         label "Mod 8 Step 11"
         range (-100 100)
         default 40
+        bipolar true
         unit "%"
         writes ({param mod_step_11_8, law @linear{slope 0.01, at 0}})
     }
@@ -5971,6 +6094,7 @@ controls {
         label "Mod 8 Step 12"
         range (-100 100)
         default -50
+        bipolar true
         unit "%"
         writes ({param mod_step_12_8, law @linear{slope 0.01, at 0}})
     }
@@ -5999,6 +6123,7 @@ controls {
         label "Mod 8 Step 13"
         range (-100 100)
         default 70
+        bipolar true
         unit "%"
         writes ({param mod_step_13_8, law @linear{slope 0.01, at 0}})
     }
@@ -6027,6 +6152,7 @@ controls {
         label "Mod 8 Step 14"
         range (-100 100)
         default 10
+        bipolar true
         unit "%"
         writes ({param mod_step_14_8, law @linear{slope 0.01, at 0}})
     }
@@ -6055,6 +6181,7 @@ controls {
         label "Mod 8 Step 15"
         range (-100 100)
         default -70
+        bipolar true
         unit "%"
         writes ({param mod_step_15_8, law @linear{slope 0.01, at 0}})
     }
@@ -6083,6 +6210,7 @@ controls {
         label "Mod 8 Step 16"
         range (-100 100)
         default 30
+        bipolar true
         unit "%"
         writes ({param mod_step_16_8, law @linear{slope 0.01, at 0}})
     }
