@@ -657,3 +657,33 @@ fn a_patch_change_item_switches_the_tracks_rig_as_the_song_plays() {
     assert_eq!(rig.playing(), wanted, "a sound the rig hasn't changes nothing");
     assert_eq!(engine.effects_made(), made, "nothing made again");
 }
+
+/// Played through a limiter whose true-peak switch looks 47 frames ahead, a
+/// live rig is heard that much later, and its round trip says so: with the
+/// switch off, it's the device's alone.
+#[test]
+fn a_rigs_round_trip_counts_what_its_patch_holds_back() {
+    let heard = |on: bool| {
+        let mut limiter = Block::signal("limiter", "limiter");
+        limiter.params.insert("true_peak".into(), f64::from(u8::from(on)));
+        let patches = signal::Patches {
+            patches: vec![("a/a".into(), Chain::serial("a", vec![limiter]))],
+            playing: "a/a".into(),
+        };
+        let engine = offline();
+        let rig = engine.start_rig("Bass", &patches, 0).expect("the rig starts");
+        let mut out = Vec::new();
+        engine.render_into(u64::from(RATE) / 2, &mut out).unwrap();
+        let left: Vec<f32> = out.iter().step_by(2).copied().collect();
+        (rig.health().round_trip_frames, left)
+    };
+    let ((device, now), (total, later)) = (heard(false), heard(true));
+    assert_eq!(total, device + 47);
+    let loudest = now.iter().fold(0.0f32, |loudest, s| loudest.max(s.abs()));
+    assert!(loudest > 0.01, "the riff is heard");
+    // Past the rig's fade in, which the one that looks ahead plays 47 frames early.
+    let off = (4_800..now.len() - 47)
+        .map(|k| (later[k + 47] - now[k]).abs())
+        .fold(0.0f32, f32::max);
+    assert!(off < 1e-3 * loudest, "the same riff, 47 frames later: {off} of {loudest}");
+}

@@ -856,7 +856,7 @@ mod web {
     use drive_access::{DocPath, DriveAccess as _};
     use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
     use serde::Deserialize;
-    use signal_performance::Profile;
+    use signal_performance::{LiveRig as _, Profile};
     use studio_web_assembly::{LinkedRigState, RigCommand};
     use wasm_bindgen::prelude::*;
     use wasm_bindgen_futures::{JsFuture, future_to_promise};
@@ -1074,6 +1074,13 @@ mod web {
         Ok(Reflect::get(&result, &"ms".into()).is_ok_and(|ms| !ms.is_null() && !ms.is_undefined()))
     }
 
+    /// The browser's part of the round trip, frames: measured, or what it
+    /// says of its output (an input's it doesn't say).
+    fn device_frames(rig: &JsValue, rate: u32) -> u32 {
+        let ms = latency(rig).map_or(0.0, |says| says.measured_ms.unwrap_or(says.base_ms + says.output_ms));
+        (ms / 1_000.0 * f64::from(rate)).round() as u32
+    }
+
     /// The link, until unloaded: about 30 times a second the pages' calls
     /// sent in order; the rig's state 3 times a second and its latest
     /// frames (the tuner's) 10 times.
@@ -1099,7 +1106,8 @@ mod web {
                     };
                     match command {
                         RigCommand::State => {
-                            if let Ok(state) = serde_json::from_str::<LinkedRigState>(&text) {
+                            if let Ok(mut state) = serde_json::from_str::<LinkedRigState>(&text) {
+                                state.round_trip_frames += device_frames(&rig, started.linked.rate());
                                 started.linked.heard_state(&state);
                             }
                         }

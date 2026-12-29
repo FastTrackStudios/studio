@@ -232,6 +232,8 @@ struct Patch {
     /// It was stopped with sound left in it, which it would play when it's
     /// next picked: to be built again ([`PatchesControl::freshen`]).
     stale: Arc<AtomicBool>,
+    /// How late its sound was behind its input as it last ran, frames.
+    late: usize,
 }
 
 /// One lane of a patch: its blocks, where its sound comes from and goes.
@@ -436,6 +438,7 @@ impl Patch {
             left: !on,
         };
         if let [lane] = self.lanes.as_mut_slice() {
+            self.late = latency(&lane.stages);
             run_stages(&mut lane.stages, block, told, run, work);
             // The patch's level.
             let gain = if lane.mute { 0.0 } else { lane.gain };
@@ -458,6 +461,7 @@ impl Patch {
             }
         }
         let latest = self.line_up();
+        self.late = latest;
         silence(&mut self.out, frames);
         for at in 0..self.order.len() {
             let i = self.order[at];
@@ -655,6 +659,8 @@ pub struct PatchesControl {
     make: MakeBlock,
     /// The output's peak since it was last read, as `f32` bits.
     peak: Arc<AtomicU32>,
+    /// How late the patch playing is, frames.
+    late: Arc<AtomicU32>,
     /// Blocks the rig processed.
     blocks: Arc<AtomicU64>,
     /// The instrument muted into the chain (the tuner's), tails ringing on.
@@ -761,6 +767,13 @@ impl PatchesControl {
             (built.collect)();
         }
         f32::from_bits(self.peak.swap(0, Relaxed))
+    }
+
+    /// How late the patch playing is behind the instrument, frames: what its
+    /// blocks that are switched on hold the sound back by, as of the last
+    /// block played (0 before the first).
+    pub fn latency(&self) -> u32 {
+        self.late.load(Relaxed)
     }
 
     /// Blocks processed so far.
@@ -1016,6 +1029,7 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
         tempo: None,
         fresh: true,
         stale,
+        late: 0,
     };
     Ok((patch, built))
 }
@@ -1118,6 +1132,7 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
     }
     let wanted = Arc::new(AtomicUsize::new(first));
     let peak = Arc::new(AtomicU32::new(0));
+    let late = Arc::new(AtomicU32::new(0));
     let blocks = Arc::new(AtomicU64::new(0));
     let muted = Arc::new(AtomicBool::new(false));
     let panics = Arc::new(Panics::default());
@@ -1136,6 +1151,7 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
         making,
         make,
         peak: peak.clone(),
+        late: late.clone(),
         blocks: blocks.clone(),
         muted: muted.clone(),
         tempo: tempo.clone(),
@@ -1151,6 +1167,7 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
         lengths,
         wanted,
         peak,
+        late,
         blocks,
         tempo,
         transport: 0.0,
@@ -1182,6 +1199,7 @@ pub struct PatchesProcessor {
     lengths: Lengths,
     wanted: Arc<AtomicUsize>,
     peak: Arc<AtomicU32>,
+    late: Arc<AtomicU32>,
     blocks: Arc<AtomicU64>,
     tempo: Arc<AtomicU64>,
     /// The transport's tempo, where the rig is on a track: bpm, 0 while unheard.
@@ -1464,6 +1482,7 @@ impl PatchesProcessor {
         for (n, patch) in self.patches.iter_mut().enumerate() {
             patch.sound(n == self.playing, block, told, &mut through);
         }
+        self.late.store(self.patches[self.playing].late as u32, Relaxed);
         for patch in &mut self.retired {
             patch.sound(false, block, told, &mut through);
         }

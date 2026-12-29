@@ -436,7 +436,7 @@ impl LiveRig for CardRig {
         DeviceHealth {
             xruns: status.xruns,
             input_dropped: status.input_dropped,
-            round_trip_frames: status.latency.input_frames + status.latency.output_frames,
+            round_trip_frames: status.latency.input_frames + status.latency.output_frames + self.control.latency(),
         }
     }
     fn rate(&self) -> u32 {

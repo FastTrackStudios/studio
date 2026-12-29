@@ -957,6 +957,8 @@ fn two_tracks_stay_aligned_when_a_limiters_true_peak_switch_turns_while_playing(
     let (on, off) = ([value_of(&parameters, at, 1.0)], [value_of(&parameters, at, 0.0)]);
     stays_aligned("fts:limiter", &on, &off, (47, 0));
     stays_aligned("fts:limiter", &off, &on, (0, 47));
+    // A song whose limiter says nothing of the switch has it on, as before.
+    stays_aligned("fts:limiter", &[], &off, (47, 0));
 }
 
 #[test]
