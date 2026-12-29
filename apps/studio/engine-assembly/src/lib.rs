@@ -54,6 +54,7 @@ pub mod rig;
 mod song_analysis;
 mod song_differences;
 mod song_transport;
+mod stop;
 mod taps;
 
 pub use elsewhere::Away;
@@ -138,6 +139,7 @@ use set_performance::Performer;
 use setlist::{SetPerformer as _, SetPerformerRef, SetlistStore as _, SetlistStoreRef};
 use setlist_files::{FolderStore, Folders};
 use sound_card::SoundCard;
+pub use stop::Stop;
 use sync::SharedDocumentRef;
 use video_item::{VideoItemAction, VideoItemError, keep_linked};
 use vocal_tuning::{Tuner as _, TunerRef, TuningAction};
@@ -1062,6 +1064,7 @@ fn start_shared(
         faders: BTreeMap::new(),
         pre_faders: BTreeMap::new(),
         trims: BTreeMap::new(),
+        phases: BTreeMap::new(),
         sends: BTreeMap::new(),
         meters: meters.clone(),
         players: BTreeMap::new(),

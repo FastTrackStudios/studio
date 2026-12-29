@@ -623,9 +623,11 @@ of track 7 via `mix_snapshot.recall_snapshot` with
 `{"id":1,"scope":[7],"only":["volume","automation"]}`.
 Omit scope and only to restore all the settings kept in that snapshot.
 
-Match A/B renders up to 12 seconds at the cursor from two offline copies,
-one current and one with the saved version recalled. It turns the louder
-excerpt down to match the quieter one. Both buttons restart at the cursor.
+Match A/B renders up to 12 seconds from two offline copies, one current and
+one with the saved version recalled: of the loop when one is on, never past
+its end (a loop shorter than a second is repeated to fill one), else from the
+cursor. It turns the louder excerpt down to match the quieter one. Both
+buttons start the excerpt again.
 Use `mixer_view.mix_versions` with `{"operation":"prepare","id":1}`,
 then `{"operation":"status"}` for the original integrated LUFS readings.
 Use operations `a`, `b`, `stop`, `show` and `close` for the monitor and window.
