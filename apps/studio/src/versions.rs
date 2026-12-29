@@ -167,7 +167,7 @@ fn Panel() -> Element {
     let status = screen.matched.read();
     rsx! {
         div{"data-mix-versions":"open",tabindex:0,style:"position:absolute;z-index:605;right:20px;bottom:65px;max-height:78%;width:670px;max-width:92%;overflow:auto;padding:16px;border:1px solid #46464b;border-radius:6px;background:#202024;color:#eee;font:13px sans-serif;box-shadow:0 8px 30px #0009;display:flex;flex-direction:column;gap:12px;",
-            // Escape is the panel's. The rest are the window's, which leaves a field being typed in alone: undo takes a recall back.
+            // Escape is the panel's, what is typed the field's. The rest are the window's: undo takes a recall back.
             onkeydown:move|e|if e.key().to_string()=="Escape"{e.stop_propagation();command.call((Op::Close,None))},
             div{style:"display:flex;align-items:center;gap:6px;",
                 strong{style:"flex:1;","Mix snapshots"}
@@ -184,7 +184,8 @@ fn Panel() -> Element {
                 }
             }
             div{style:"display:flex;gap:8px;",
-                input{"data-version-name":"yes",style:"{btn}flex:1;background:#151518;",placeholder:"Snapshot name",value:"{name}",oninput:move|e|name.set(e.value())}
+                input{"data-version-name":"yes",style:"{btn}flex:1;background:#151518;",placeholder:"Snapshot name",value:"{name}",oninput:move|e|name.set(e.value()),
+                    onkeydown:move|e|if e.key().to_string()!="Escape"{e.stop_propagation()}}
                 button{"data-keep-version":"yes",style:blue.as_str(),disabled:invalid||name().trim().is_empty(),onclick:move |_|{edit.call(store.clone());name.set(String::new())},if duplicate{"Replace"}else{"Store"}}
             }
             for (id,title) in versions.into_iter().rev(){
