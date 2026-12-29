@@ -25,6 +25,7 @@ use frame::surface::widgets::Builder;
 
 use crate::Drawn;
 use crate::eclipse::{self, Screen, Theme};
+use crate::eclipse_deck::Room;
 
 /// A picture for a phone, drawn by `inside` in the whole of its place.
 pub(crate) fn picture(name: &str, id: &str, inside: impl FnOnce(&mut Builder<'_>, NodeId)) -> Drawn {
@@ -43,6 +44,16 @@ pub(crate) fn picture(name: &str, id: &str, inside: impl FnOnce(&mut Builder<'_>
         place: "phone",
         scene: plugin_faces::face::stable_ids(scene, id),
         size: (on.w, on.h),
+    }
+}
+
+/// The room of a picture that has nothing beside it: all of its place.
+pub(crate) fn room() -> Room {
+    let on = Screen::PHONE;
+    Room {
+        right: on.w,
+        pane: on.w,
+        ..Room::new(on)
     }
 }
 
