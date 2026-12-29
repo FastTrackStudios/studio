@@ -113,6 +113,12 @@ impl Plugin for GainDelay {
 
 impl DefaultPluginFactory for GainDelay {
     fn get_descriptor() -> PluginDescriptor {
+        if std::env::var_os("FTS_TEST_HANG_ON_DESCRIPTOR").is_some() {
+            println!("test plug-in entered descriptor");
+            loop {
+                std::thread::park();
+            }
+        }
         use clack_plugin::plugin::features::{AUDIO_EFFECT, STEREO};
         PluginDescriptor::new("com.fasttrackstudio.test.gain-delay", "FTS Test Gain Delay")
             .with_vendor("FastTrackStudio")

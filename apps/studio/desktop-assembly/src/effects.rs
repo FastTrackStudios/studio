@@ -332,7 +332,7 @@ pub fn routed(
     });
     let refresh = {
         let (clap, vst3) = (clap.clone(), vst3.clone());
-        move |folders: Vec<PathBuf>| {
+        move |folders: Vec<PathBuf>, retry: Option<PathBuf>| {
             let folders = plugin_scan::tested::readable(folders);
             let mut vst = self::vst3_folders();
             for folder in &folders {
@@ -340,15 +340,8 @@ pub fn routed(
                     vst.push(folder.clone());
                 }
             }
-            let fresh = plugin_scan::ScanCatalog::new(plugin_scan::Setup {
-                program: helper("sandboxed-plugin"),
-                folders: vec![(Format::Clap, folders), (Format::Vst3, vst)],
-                cache: None,
-                timeout: std::time::Duration::from_secs(30),
-                turn: Some(scan_turn()),
-            });
-            let mut report = clap.end_scan(fresh.scan(Format::Clap));
-            let other = vst3.end_scan(fresh.scan(Format::Vst3));
+            let mut report = clap.end_scan(scan.rescan(Format::Clap, &folders, retry.as_deref()));
+            let other = vst3.end_scan(scan.rescan(Format::Vst3, &vst, retry.as_deref()));
             report.found.extend(other.found);
             report.failed.extend(other.failed);
             report.blocked.extend(other.blocked);

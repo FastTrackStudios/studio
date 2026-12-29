@@ -152,7 +152,6 @@ impl Theme {
     /// The compressor.
     pub const YELLOW: Self = Self::of("#ffc928", "#fff0c2");
     /// Saturation.
-    #[expect(dead_code, reason = "saturation is not drawn in Eclipse yet")]
     pub const RED: Self = Self::of("#ff4b3e", "#ffb9b0");
     /// Delay.
     pub const BLUE: Self = Self::of("#4aa8ff", "#a9d4ff");
@@ -1131,19 +1130,32 @@ impl Theme {
             let (none, full) = (at(self.light, 0.0), at(self.light, 0.9 * alpha));
             draw::linear(
                 90.0,
+                // Said to both ends: a window fills up what is before the
+                // first with something else.
                 &[
+                    (0.0, &none),
                     (u(0.0), &none),
                     (u(0.42), &full),
                     (0.5, &at(self.light, alpha)),
                     (u(0.58), &full),
                     (u(1.0), &none),
+                    (1.0, &none),
                 ],
             )
         };
         // Its middle is white hot, whatever the band's colour.
         let hot = |alpha: f64| {
             let none = at(WHITE, 0.0);
-            draw::linear(90.0, &[(u(0.42), &none), (0.5, &at(WHITE, alpha)), (u(0.58), &none)])
+            draw::linear(
+                90.0,
+                &[
+                    (0.0, &none),
+                    (u(0.42), &none),
+                    (0.5, &at(WHITE, alpha)),
+                    (u(0.58), &none),
+                    (1.0, &none),
+                ],
+            )
         };
         let (mut tinted, mut light) = (vec![spill], vec![spill]);
         let lines = falloff(4.0, 2.5, GLOW, 0.8)

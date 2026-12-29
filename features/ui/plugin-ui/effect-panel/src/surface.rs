@@ -85,6 +85,12 @@ impl PanelSurface {
         for (name, curve) in crate::levels::CURVES {
             embed.register_curve(*name, *curve);
         }
+        embed.register_curve("sat.bend", crate::bend::bend);
+        embed.register_curve("sat.heard", crate::bend::heard);
+        embed.register_curve("sat.emphasis", crate::bend::emphasis);
+        embed.register_curve("sat.steps", crate::bend::steps);
+        embed.register_curve("sat.wave", crate::bend::wave);
+        embed.register_curve("sat.envelope", crate::bend::envelope);
         let (w, h) = package.face.size();
         embed.set_size(w, h);
         embed.register_curve(crate::repeats::NAME, crate::repeats::repeats);
