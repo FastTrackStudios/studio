@@ -586,6 +586,9 @@ pub struct Screen {
     taps: Rc<RefCell<crate::live::Taps>>,
     /// The signal presets the engine keeps, looked at every [`PRESETS_EVERY_FRAMES`].
     pub presets: Signal<signal::Presets>,
+    /// Whether the effect window last left had its own bars out: the next
+    /// one opened begins so.
+    effect_bars: Signal<bool>,
     /// The files the look is drawn from (a pack read from disk), as last
     /// seen, and when they were last looked at: a change to any redraws
     /// the window in them ([`THEME_EVERY_MS`]).
@@ -871,6 +874,7 @@ impl Screen {
             live: Signal::new(None),
             live_beat: Signal::new(0),
             taps: Rc::default(),
+            effect_bars: Signal::new(false),
             presets: Signal::new(platform.hub.as_ref().map(|hub| hub.borrow().engine().presets()).unwrap_or_default()),
             theme_files: Rc::default(),
             theme_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
@@ -7893,6 +7897,10 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         played
     });
     let owner = chains.block(block()).map(|(owner, ..)| owner);
+    let mut left = screen.effect_bars;
+    let bars = use_signal(|| *left.peek());
+    use_context_provider(|| signal_view::window::OwnBars(bars));
+    use_effect(move || left.set(bars()));
     // Undo can remove the focused button with its insert. Without a focused
     // ancestor the next keystroke goes to the webview, outside the keymap.
     let home = try_use_context::<components::WindowKeys>();

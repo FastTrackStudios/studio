@@ -32,7 +32,7 @@ Run it from the devenv shell of any worktree, on any host. The PR must be ready
    |---|---|---|
    | `local/fmt` | rustfmt on the `.rs` files the PR touches | a file that was clean (or is new) isn't |
    | `local/check` | `cargo check --workspace --all-targets --locked` | it fails |
-   | `local/clippy` | `cargo clippy -D warnings` on the packages `cargo rail plan` names | a finding is in a file the PR touches |
+   | `local/clippy` | `cargo clippy -- --no-deps -D warnings` on the packages `cargo rail plan` names | compilation fails or a finding is in a file the PR touches |
    | `local/layout` | `scripts/layout-gate.py` | the layout is worse than `layout-baseline.txt` |
    | `local/lockfile` | `scripts/lockfile-budget.py` | `Cargo.lock` has more outside packages, or more of them in several versions, than `lockfile-budget.txt` |
    | `local/scripts` | the gates' own tests | one fails |

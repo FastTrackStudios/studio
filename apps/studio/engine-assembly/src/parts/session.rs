@@ -361,7 +361,7 @@ impl Engine {
             let opened = {
                 // A recording just stopping is put in its song first.
                 let _step = self.recording_step();
-                self.session.open(folder)
+                self.session.open(path)
             };
             // One that doesn't open leaves the song open its own media.
             let opened = opened.inspect_err(|_| self.media_in(&was))?;
@@ -429,7 +429,8 @@ impl Engine {
         Ok(how)
     }
 
-    /// Write the session's text, `<folder>/<name>.session`. Gives the file.
+    /// Write the session's text, in the file it was opened from
+    /// (`<folder>/<name>.session` for a new one). Gives the file.
     /// What was done in a plug-in's window still open, or not yet kept, is
     /// kept first.
     pub fn save(&self) -> Result<std::path::PathBuf, OpenError> {

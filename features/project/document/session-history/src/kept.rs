@@ -926,8 +926,7 @@ impl SessionHistory {
     /// Save as a session in `folder`, the song kept as it is: the folder's
     /// history begins with the whole document.
     fn save_as(&self, folder: &Path) -> Result<PathBuf, ProjectFileError> {
-        let text = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
-        if folder.join(crate::HISTORY).exists() || text.exists() || crate::old_studio(folder) {
+        if folder.join(crate::HISTORY).exists() || crate::song_file(folder).exists() || crate::old_studio(folder) {
             return Err(ProjectFileError::AlreadyThere {
                 path: folder.display().to_string(),
             });
@@ -1017,7 +1016,7 @@ impl SessionHistory {
     fn saved_text(path: &str) -> Result<String, ProjectFileError> {
         let path = Path::new(path);
         let file = if path.is_dir() {
-            path.join(format!("{}.{EXTENSION}", name_of(path)))
+            crate::song_file(path)
         } else {
             path.to_path_buf()
         };
@@ -1043,15 +1042,10 @@ impl ProjectFiles for SessionHistory {
                 name: None,
                 path: Some(path),
             } => {
-                crate::refuse_in_another_songs_folder(Path::new(path))
-                    .map_err(|_| ProjectFileError::InAnotherSongsFolder { path: path.clone() })?;
-                let folder = PathBuf::from(path);
-                let folder = if path.ends_with(FILE_EXTENSION) {
-                    folder.parent().map(Path::to_path_buf).unwrap_or_default()
-                } else {
-                    folder
-                };
-                self.open(&folder).map_err(disk_error)?;
+                self.open(Path::new(path)).map_err(|why| match why {
+                    crate::SessionError::InAnotherSongsFolder { .. } => ProjectFileError::InAnotherSongsFolder { path: path.clone() },
+                    why => disk_error(why),
+                })?;
                 return Ok(FileDone::Done);
             }
             ProjectFileAction::OpenSession { name: Some(name), .. } => {
@@ -1095,10 +1089,10 @@ impl ProjectFiles for SessionHistory {
                 let path = std::path::absolute(&file).map_err(disk(Path::new(&file)))?;
                 let path = path.as_path();
                 let folder = path.parent().unwrap_or(Path::new(""));
-                let own = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
+                let own = crate::song_file(folder);
                 let unsaved = folder.join(crate::HISTORY).exists();
                 let there = || ProjectFileError::AlreadyThere { path: file.clone() };
-                if path != own && (unsaved || own.exists()) {
+                if path != own && crate::own_file::is_a_songs(folder) {
                     return Err(ProjectFileError::InAnotherSongsFolder { path: file });
                 }
                 if path == own {

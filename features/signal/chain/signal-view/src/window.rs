@@ -16,6 +16,13 @@ use signal_view_model::{Catalog, SignalEdit, chain_view, edit};
 
 use crate::{BlockFace, Focus};
 
+/// Whether an effect's window has its own bars out beside a face with a head
+/// of its own. Provided by what shows one effect after another in the same
+/// place, where the next is to be as the last was left; without it each
+/// begins with them away.
+#[derive(Clone, Copy)]
+pub struct OwnBars(pub Signal<bool>);
+
 /// The other of an effect's two settings, kept while its window is open.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Compare {
@@ -110,7 +117,8 @@ pub fn EffectWindow(
     // For a face with a header of its own: the window's things in it, and
     // the window's own bar out of the way until it's asked for.
     let mut bar = use_signal(HostBar::default);
-    let mut more = use_signal(|| false);
+    let away = use_signal(|| false);
+    let mut more = try_use_context::<OwnBars>().map_or(away, |bars| bars.0);
     let ask = use_callback({
         let chains = chains.clone();
         move |ask: Ask| {

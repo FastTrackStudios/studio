@@ -1077,7 +1077,7 @@ impl agent_socket::Host for Host {
             return Err("Window unavailable".into());
         };
         let choice: crate::replace::Choice = serde_json::from_value(args.clone()).map_err(|e| format!("Invalid selection {e}"))?;
-        if !choice.restore {
+        if choice.needs_missing() {
             // Only the socket worker can wait for the current graph.
             self.engine
                 .wait_for_plugins(std::time::Duration::from_secs(10))

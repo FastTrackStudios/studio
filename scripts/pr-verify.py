@@ -18,8 +18,8 @@ What it does, for PR <n> (the first six steps are what `pr-merge` runs; the rest
         fmt       the .rs files the PR touches are rustfmt-clean (the tree isn't: a file that was
                   already unformatted is reported, not red)
         check     cargo check --workspace --all-targets --locked
-        clippy    cargo clippy -D warnings on the packages `cargo rail plan` names, red only for a
-                  finding in a file the PR touches (main has older ones: reported, not red)
+        clippy    cargo clippy on the packages `cargo rail plan` names, excluding dependencies.
+                  A failed build or a finding in a file the PR touches is red.
         layout    scripts/layout-gate.py
         lockfile  scripts/lockfile-budget.py: Cargo.lock has no more outside packages than lockfile-budget.txt
         scripts   the gates' own tests
@@ -185,10 +185,14 @@ def judge_fmt(files: list[FmtFile]) -> tuple[str, str, str]:
 
 
 def judge_clippy(messages: list[dict], exit_code: int, changed: set[str], strict: bool = False) -> tuple[str, str, str]:
-    """(state, description, detail). Red for a finding in a changed file (any, when strict), or a run that failed saying nothing."""
+    """A failed compilation can hide later findings, even in an untouched crate."""
     mine, elsewhere = [], 0
+    failed = []
     for message in messages:
         body = message.get("message", {})
+        if body.get("level") == "error" and "could not compile" in body.get("message", ""):
+            failed.append(body["message"])
+            continue
         spans = [s for s in body.get("spans", []) if s.get("is_primary")]
         if body.get("level") not in ("warning", "error") or not spans:
             continue
@@ -196,6 +200,8 @@ def judge_clippy(messages: list[dict], exit_code: int, changed: set[str], strict
             mine.append(body.get("rendered") or body.get("message", ""))
         else:
             elsewhere += 1
+    if failed or any(m.get("reason") == "build-finished" and m.get("success") is False for m in messages):
+        return "failure", "Clippy could not finish compiling the selected packages", "\n".join(failed + mine)
     if mine:
         return "failure", f"{len(mine)} finding(s) in the files this PR touches, {elsewhere} elsewhere (not red)", "\n".join(mine)
     if exit_code != 0 and elsewhere == 0:
@@ -613,8 +619,8 @@ class Checks:
             step.state, step.description = "success", "no Rust package touched"
             return
         selection = ["--workspace"] if kind == "workspace" else [arg for n in names for arg in ("-p", self.spec(n))]
-        self.run.note += f"\n**Clippy** ran on {'the whole workspace' if kind == 'workspace' else f'{len(names)} package(s)'} ({why}), red only for findings in the files this PR touches."
-        argv = [*self.prefix, "cargo", "clippy", *selection, "--all-targets", "--locked", "--message-format=json", "--", "-D", "warnings"]
+        self.run.note += f"\n**Clippy** ran on {'the whole workspace' if kind == 'workspace' else f'{len(names)} package(s)'} ({why}), excluding dependencies. Failed builds and findings in changed files are red."
+        argv = [*self.prefix, "cargo", "clippy", *selection, "--all-targets", "--locked", "--message-format=json", "--", "--no-deps", "-D", "warnings"]
         messages: list[dict] = []
         log = self.logs / "clippy.log"
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -627,7 +633,12 @@ class Checks:
                 except ValueError:
                     out.write(line)
                     sys.stdout.write(line)
+                    # Cargo writes this summary on stderr outside its JSON stream.
+                    if line.startswith("error: could not compile "):
+                        messages.append({"message": {"level": "error", "message": line.strip()}})
                     continue
+                if message.get("reason") == "build-finished":
+                    messages.append(message)
                 if message.get("reason") == "compiler-message":
                     messages.append(message)
                     rendered = message.get("message", {}).get("rendered") or ""
