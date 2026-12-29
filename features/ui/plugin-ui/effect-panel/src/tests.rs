@@ -313,7 +313,7 @@ fn a_new_block_shows_its_pro_and_a_knob_writes(effect: &str, knob: &str, param: 
 
 #[test]
 fn the_gate_shows_its_pro() {
-    a_new_block_shows_its_pro_and_a_knob_writes("gate", "gate/length", "length", "gate-pro.png");
+    a_new_block_shows_its_pro_and_a_knob_writes("gate", "gate/attack", "attack", "gate-pro.png");
 }
 
 #[test]

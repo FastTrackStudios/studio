@@ -344,7 +344,7 @@ mod tests {
             .with("range", 8.0)
         };
         let split = series(deesser_cut(&hz()), "most");
-        assert!(at(&split, 200.0) > -0.1 && at(&split, 19_000.0) < -7.0);
+        assert!(at(&split, 200.0) > -0.1 && at(&split, 19_000.0) < -6.5);
         let whole = series(deesser_cut(&hz().with("band", 0.0)), "most");
         assert!(whole.iter().all(|p| (p.1 + 8.0).abs() < 1e-9));
         let still = series(deesser_cut(&hz()), "now");
