@@ -586,9 +586,9 @@ fn moved_of(long: f64, shut: bool) -> (usize, usize) {
             y: 40.0,
         };
         let scene = scene.borrow();
-        let grab = super::folded_grab(&scene, &geometry, at, tool::Held::default())
+        let grab = super::folded_grab(&scene, &geometry, at, crate::bindings::Held::NONE)
             .map(|(grab, _)| grab)
-            .or_else(|| super::taken(&scene, &geometry, at, tool::Held::default()));
+            .or_else(|| super::taken(&scene, &geometry, at, crate::bindings::Held::NONE));
         matches!(grab, Some(Grab::Move { .. }))
     });
     let moved = taken.filter(|moved| *moved).count();
