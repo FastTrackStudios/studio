@@ -60,7 +60,8 @@ impl Engine {
                 self.execute(EngineAction::Project(project)).map(|()| None).map_err(Refusal::from)
             }
             // A snapshot put back says what it has that the song no longer
-            // does: gone, or its number another's now. That was left alone.
+            // does (gone, or its number another's now), which was left alone,
+            // and the effects added since, which it switched off.
             Action::MixSnapshot(snapshot) => {
                 let report = snapshot_report(&self.project.state(), snapshot);
                 self.execute(EngineAction::Project(ProjectAction::Snapshot(snapshot.clone())))?;
@@ -621,7 +622,9 @@ pub(crate) fn outcome_actions(outcome: &EditOutcome) -> Vec<ProjectAction> {
     comping.chain(items).chain(editing).collect()
 }
 
-/// What a snapshot `action` puts back that `state` doesn't have; nothing when
+/// What a snapshot `action` leaves otherwise than its mix alone would say:
+/// what it has that `state` doesn't (`missing`), and each effect added since,
+/// which it switches off (`switched_off`). Nothing when there's neither, when
 /// it's refused, or puts nothing back.
 #[must_use]
 pub fn snapshot_report(state: &ProjectState, action: &mix_snapshot::SnapshotAction) -> Option<serde_json::Value> {
@@ -632,7 +635,19 @@ pub fn snapshot_report(state: &ProjectState, action: &mix_snapshot::SnapshotActi
         return None;
     }
     let (_, recall) = state.snapshots.apply(action, state.mix()).ok()?;
-    (!recall.missing.is_empty()).then(|| serde_json::json!({ "missing": recall.missing }))
+    let mut report = serde_json::Map::new();
+    if !recall.missing.is_empty() {
+        report.insert("missing".into(), serde_json::json!(recall.missing));
+    }
+    let off = recall.switched_off.iter().filter_map(|id| {
+        let (owner, _, block) = state.effects.block(id.0)?;
+        Some(serde_json::json!({ "effect": id, "owner": owner, "name": block.name }))
+    });
+    let off: Vec<_> = off.collect();
+    if !off.is_empty() {
+        report.insert("switched_off".into(), off.into());
+    }
+    (!report.is_empty()).then(|| report.into())
 }
 
 /// The comping of an item's own takes, by the item: which of them is heard.
