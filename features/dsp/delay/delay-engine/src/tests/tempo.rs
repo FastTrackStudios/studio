@@ -219,12 +219,12 @@ fn the_feeds_have_every_repeat_at_the_songs_tempo() {
     // The track isn't played any more, another being soloed: nothing of it
     // stays on the picture.
     for _ in 0..40 {
-        controller.feeds();
+        let _ = controller.feeds();
     }
     assert_eq!(loudest(feed("spectrum_wet")), -120.0);
     assert!(rows(&feed("repeats")).all(|r| r.lit_db[0] < -60.0));
     run(60);
-    controller.feeds();
+    let _ = controller.feeds();
     run(60);
     assert!(loudest(feed("spectrum_wet")) > -30.0, "and it is back");
 }
