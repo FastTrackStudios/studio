@@ -207,7 +207,16 @@ pub fn export_album_progress(
         .songs()
         .enumerate()
         .map(|(i, (stats, frames))| Song {
-            losses: stats.losses.iter().map(|loss| format!("{} · {loss}", stats.title)).collect(),
+            losses: stats
+                .losses
+                .iter()
+                .cloned()
+                .chain(stats.unavailable.iter().map(|(slot, name)| match slot {
+                    Some(_) => format!("Master: {name} isn't running, its sound passes through"),
+                    None => name.clone(),
+                }))
+                .map(|loss| format!("{} · {loss}", stats.title))
+                .collect(),
             tags: Tags {
                 track: i as u32 + 1,
                 title: stats.title.clone(),

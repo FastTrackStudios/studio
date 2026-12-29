@@ -3,6 +3,7 @@
 use super::*;
 use device_settings::PluginFailure;
 use std::{
+    collections::BTreeSet,
     sync::{
         Condvar,
         atomic::{AtomicU64, Ordering},
@@ -102,11 +103,94 @@ fn place(state: &ProjectState, owner: Chain) -> String {
     }
 }
 
+/// Whose effects are heard in what's rendered: a mix's, or one track's by
+/// itself. What nobody hears there isn't said.
+pub(super) struct Heard {
+    tracks: BTreeSet<TrackId>,
+    master: bool,
+}
+
+impl Heard {
+    pub fn in_the_mix(state: &ProjectState) -> Heard {
+        let unheard = crate::quiet::unheard_tracks(state);
+        let tracks = state.tracks.all().iter().map(|track| track.id);
+        Heard {
+            tracks: tracks.filter(|id| !unheard.contains(id)).collect(),
+            master: true,
+        }
+    }
+
+    pub fn in_track(state: &ProjectState, track: TrackId) -> Heard {
+        Heard {
+            tracks: crate::quiet::tracks_heard_in(state, track),
+            master: false,
+        }
+    }
+
+    fn hears(&self, state: &ProjectState, owner: Chain) -> bool {
+        match owner {
+            Chain::Track(id) => self.tracks.contains(&id),
+            Chain::Item(id) => state
+                .items
+                .get(id)
+                .is_some_and(|item| !item.muted && self.tracks.contains(&item.track)),
+            Chain::Master => self.master,
+            // What's recorded through, and what only the room hears.
+            Chain::Input(_) | Chain::Monitoring => false,
+        }
+    }
+}
+
+/// An effect heard in a render that didn't run.
+pub(super) struct NotRun {
+    pub slot: u64,
+    pub owner: Chain,
+    pub name: String,
+    /// Where it is, what it is, why, and what's heard instead.
+    pub said: String,
+}
+
+/// Of `slots` (each with why it isn't running), those `heard` hears, as
+/// `state` has them. One that's switched off is as silent running.
+pub(super) fn not_run(state: &ProjectState, slots: &[(u64, String)], heard: &Heard) -> Vec<NotRun> {
+    let one = |(slot, why): &(u64, String)| {
+        let (owner, layer, block) = state.effects.block(*slot)?;
+        let chain = state.effects.chain(owner)?;
+        let off = chain.lanes.iter().any(|lane| lane.name == layer && chain.is_block_off(lane, block));
+        if off || block.unloaded || !heard.hears(state, owner) {
+            return None;
+        }
+        let name = block.shown_name().to_owned();
+        let place = place(state, owner);
+        // What plays instead, where the reason doesn't say it.
+        let instead = match why.as_str() {
+            why if why.contains("silent until") || why.contains("Using the front capsule") => "",
+            _ => ", its sound passes through",
+        };
+        Some(NotRun {
+            slot: *slot,
+            owner,
+            said: format!("{place}: {name} isn't running ({why}){instead}"),
+            name,
+        })
+    };
+    slots.iter().filter_map(one).collect()
+}
+
+/// What an export of `project` as it is now would go without: every effect
+/// heard in it that isn't running (`slots`, [`Engine::pending_or_missing`]),
+/// in the words the export's own report uses.
+#[must_use]
+pub fn left_out_of_an_export(project: &ProjectState, slots: &[(u64, String)]) -> Vec<String> {
+    let missing = not_run(project, slots, &Heard::in_the_mix(project));
+    missing.into_iter().map(|one| one.said).collect()
+}
+
 /// The amps of `state` that play without their speaker: the microphone
 /// pack each names isn't on this computer.
-pub(super) fn without_speaker(state: &ProjectState) -> Vec<String> {
+pub(super) fn without_speaker(state: &ProjectState, heard: &Heard) -> Vec<String> {
     let mut said = Vec::new();
-    for owned in state.effects.chains() {
+    for owned in state.effects.chains().iter().filter(|owned| heard.hears(state, owned.owner)) {
         for block in owned.chain.lanes.iter().flat_map(|lane| &lane.blocks) {
             let on = !block.bypass && block.params.get("cab").is_none_or(|cab| *cab >= 0.5);
             if !on || block.kind.processor().to_string() != "fts:bass-channel" {

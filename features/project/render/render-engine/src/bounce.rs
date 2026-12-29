@@ -427,6 +427,9 @@ impl Run {
             self.plugin_stopped_export = result.is_err() && !playing.losses().is_empty();
             let mut passed = result?;
             passed.losses = files::said(&*playing);
+            passed.stem_losses = (0..points.len())
+                .map(|point| [playing.losses().to_vec(), playing.tapped_warnings(point)].concat())
+                .collect();
             passed.peaks.remove(0);
             return Ok(passed);
         }
@@ -533,7 +536,8 @@ struct Length {
 
 /// What a pass came to: its length, and each bus's highest sample.
 struct Passed {
-    /// Only for separate passes. A tapped pass reports one shared timeline.
+    /// What each stem plays without; what stopped on the way is all of theirs
+    /// in a tapped pass, one shared timeline.
     stem_losses: Vec<Vec<String>>,
     losses: Vec<String>,
     frames: u64,

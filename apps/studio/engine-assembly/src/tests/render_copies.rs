@@ -743,3 +743,50 @@ fn a_playing_mute_and_unmute_match_an_effect_kept_running() {
     assert!(samples[2048..3072].iter().all(|s| s.abs() < 1e-6));
     assert!(samples[1023..].windows(2).all(|w| (w[1] - w[0]).abs() < 0.01));
 }
+
+/// An export with a plug-in or a model missing said nothing: only the log
+/// had it. Each is named with its track now, before and after; what nobody
+/// hears there is not.
+#[test]
+fn an_export_names_each_effect_it_is_heard_without() {
+    use render::Mixdown as _;
+
+    let host = host();
+    let song = Song::new("left-out", 128, Some(&host));
+    for (track, name) in [(1, "Lead"), (2, "Old take"), (3, "Bass")] {
+        song.track(track, name, None);
+        song.audio(track, track, 0., &[0.5; 4096]);
+        song.effect(Owner::Track(TrackId(track)), 10 + track, "clap:com.example.not-here", &[]);
+    }
+    song.act(mixer::MixerAction::SetMute {
+        id: mixer::StripId::Track(TrackId(2)),
+        muted: true,
+    });
+    let state = song.engine().project.state();
+    let slots = song.engine().pending_or_missing().expect("settled");
+    let without = |place: &str, slot: u64| {
+        let name = state.effects.block(slot).expect("there").2.shown_name();
+        format!("{place}: {name} isn't running (not on this computer), its sound passes through")
+    };
+    let (lead, bass) = (without("Lead", 11), without("Bass", 13));
+    assert_eq!(crate::left_out_of_an_export(&state, &slots), [lead.clone(), bass.clone()], "before");
+
+    let mut copy = song.engine().mixdown.start(&render::Hears::Master, 0., 1.).unwrap();
+    copy.render(2048, &mut Vec::new()).unwrap();
+    assert_eq!(copy.warnings(), [lead.clone(), bass.clone()], "and after");
+    assert_eq!(
+        copy.unavailable(),
+        [(None, lead.clone()), (None, bass.clone())],
+        "on the album page too"
+    );
+    drop(copy);
+
+    let points = [1, 3].map(|track| render::Point::post_fader(TrackId(track)));
+    let mut copy = song.engine().mixdown.start_tapped(&points, 0., 1., 2048).unwrap();
+    copy.render(2048, &mut Vec::new()).unwrap();
+    assert_eq!(
+        [copy.tapped_warnings(0), copy.tapped_warnings(1)],
+        [[lead], [bass]],
+        "a stem names its own"
+    );
+}

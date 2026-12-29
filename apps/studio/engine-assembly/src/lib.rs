@@ -46,6 +46,7 @@ pub mod load_feed;
 pub use guard::BufferGuard;
 mod meters;
 mod mixdown;
+pub use mixdown::failures::left_out_of_an_export;
 mod monitor;
 mod parts;
 mod peaks;

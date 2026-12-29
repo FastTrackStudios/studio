@@ -625,6 +625,10 @@ impl Mixing for TappedCopy {
 }
 
 impl render::TappedMixing for TappedCopy {
+    fn tapped_warnings(&self, point: usize) -> Vec<String> {
+        let Some(point) = self.points.get(point) else { return Vec::new() };
+        self.copy.goes_without(|state| failures::Heard::in_track(state, point.track))
+    }
     fn tapped(&mut self, frames: usize) -> Vec<Vec<f32>> {
         self.points
             .iter()
@@ -633,25 +637,42 @@ impl render::TappedMixing for TappedCopy {
     }
 }
 
+impl Copy {
+    /// The effects `heard` in it that didn't run. This private render is
+    /// finished, so no other graph owns the lock.
+    fn not_run(&self, heard: impl Fn(&ProjectState) -> failures::Heard) -> Vec<failures::NotRun> {
+        let state = self.engine.project.state();
+        let slots = self.engine.pending_or_missing().unwrap_or_default();
+        failures::not_run(&state, &slots, &heard(&state))
+    }
+
+    /// What `heard` in it played without: effects that didn't run, amps
+    /// without their speaker.
+    fn goes_without(&self, heard: impl Fn(&ProjectState) -> failures::Heard) -> Vec<String> {
+        let mut said: Vec<String> = self.not_run(&heard).into_iter().map(|one| one.said).collect();
+        let state = self.engine.project.state();
+        said.extend(failures::without_speaker(&state, &heard(&state)));
+        said
+    }
+}
+
 impl Mixing for Copy {
     fn losses(&self) -> &[String] {
         &self.failures.losses
     }
     fn unavailable(&self) -> Vec<(Option<u64>, String)> {
-        // This private render is finished, so no other graph owns the lock.
-        // Only master slots can be addressed by the album's insert host.
-        let missing = self.engine.not_running().unwrap_or_default();
-        let effects = self.engine.project.state().effects;
-        missing
+        // Only master slots can be addressed by the album's insert host,
+        // which knows them by name.
+        self.not_run(failures::Heard::in_the_mix)
             .into_iter()
-            .filter_map(|(id, _)| {
-                let (owner, _, block) = effects.block(id)?;
-                Some(((owner == Chain::Master).then_some(id), block.shown_name().to_owned()))
+            .map(|one| match one.owner {
+                Chain::Master => (Some(one.slot), one.name),
+                _ => (None, one.said),
             })
             .collect()
     }
     fn warnings(&self) -> Vec<String> {
-        failures::without_speaker(&self.engine.project.state())
+        self.goes_without(failures::Heard::in_the_mix)
     }
     /// The next `frames` frames. The first time, its run-up ([`run_up`]) and
     /// the graph's latency are played and dropped first, as the old engine's render did (its
