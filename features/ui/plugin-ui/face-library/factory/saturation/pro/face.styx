@@ -6,12 +6,17 @@ name "Saturation"
 version 1.0.0
 author FastTrackStudios
 license CC-BY-4.0
-description "Every part of the saturator: the profile and its circuit, the emphasis EQ, up to six bands with their styles and colour, eight modulation sources with 16 steps each, the 50-route matrix and six XY pads."
+description "Every part of the saturator: the curve it plays and the harmonics that makes, its profiles and their circuit with the emphasis, up to six bands with their styles, eight modulation sources with 16 steps each, 50 routes and six pads."
 kind pro
 effect saturation
 schema 1
 document face.frame
-size (1200 820)
+size (1040 660)
+
+sizes (
+    {place tablet, document tablet.frame, size (1180 820)}
+    {place strip, document strip.frame, size (94 96)}
+)
 
 controls {
     "sat/on" {
@@ -20,11 +25,39 @@ controls {
         default 1
         bypass true
     }
-    "sat/page" {
-        label "Page"
-        range (0 4)
+    "sat/drawer" {
+        label "Drawer"
+        range (0 2)
         default 0
-        labels ("Main" "Multiband" "Modulation" "Matrix" "XY Pads")
+        labels ("Closed" "Modulation" "Engine")
+        local true
+    }
+    "sat/picker" {
+        label "List"
+        range (0 2)
+        default 0
+        labels ("Closed" "Profiles" "Styles")
+        local true
+    }
+    "sat/curve" {
+        label "Curve"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        local true
+    }
+    "sat/band" {
+        label "Band"
+        range (0 5)
+        default 0
+        labels ("1" "2" "3" "4" "5" "6")
+        local true
+    }
+    "sat/point" {
+        label "Emphasis point"
+        range (0 5)
+        default 0
+        labels ("1" "2" "3" "4" "5" "6")
         local true
     }
     "sat/mb_enabled" {
@@ -33,428 +66,6 @@ controls {
         default 0
         labels ("Off" "On")
         writes ({param mb_enabled})
-    }
-    "sat/mb_bypass" {
-        label "Bypass all"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param mb_bypass})
-    }
-    "sat/mb_channels" {
-        label "Channels"
-        range (0 1)
-        default 0
-        labels ("Left / Right" "Mid / Side")
-        writes ({param mb_channels})
-    }
-    "sat/mb_input" {
-        label "MB Input"
-        range (-36 36)
-        default 0
-        unit "dB"
-        writes ({param mb_input})
-    }
-    "sat/mb_input_pan" {
-        label "Input balance"
-        range (-100 100)
-        default 0
-        unit "%"
-        writes ({param mb_input_pan, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mb_output" {
-        label "MB Output"
-        range (-36 36)
-        default 0
-        unit "dB"
-        writes ({param mb_output})
-    }
-    "sat/mb_output_pan" {
-        label "Output balance"
-        range (-100 100)
-        default 0
-        unit "%"
-        writes ({param mb_output_pan, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mb_mix" {
-        label "Global Mix"
-        range (0 100)
-        default 100
-        unit "%"
-        writes ({param mb_mix, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mb_auto_gain" {
-        label "Global Auto-Gain"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param mb_auto_gain})
-    }
-    "sat/mb_unrestricted" {
-        label "Unrestricted feedback"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param mb_unrestricted})
-    }
-    "sat/mb_oversample" {
-        label "Oversampling"
-        range (0 5)
-        default 2
-        labels ("Off (1x)" "2x" "4x" "8x" "16x" "32x")
-        writes ({param mb_oversample})
-    }
-    "sat/mb_offline_os" {
-        label "Offline Quality"
-        range (0 4)
-        default 0
-        labels ("Match Realtime" "4x HQ" "8x HQ" "16x HQ" "32x HQ")
-        writes ({param mb_offline_os})
-    }
-    "sat/profile" {
-        label "Space"
-        range (0 16)
-        default 0
-        labels ("Triode" "Pentode" "Tape" "Hot Tape" "Transformer" "Transistor" "Fuzz" "Clip" "Bitcrush" "Deluxe" "Bluebox" "Bluebox Low" "Bluebox High" "Bluebox Alt" "Bluebox Alt Low" "Bluebox Alt High" "Deluxe Parallel")
-        writes ({param profile})
-    }
-    "sat/drive" {
-        label "Drive"
-        range (0 100)
-        default 25
-        unit "%"
-        writes ({param drive, law @linear{slope 0.01, at 0}})
-    }
-    "sat/q_point" {
-        label "Bias"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param q_point, law @linear{slope 0.01, at 0}})
-    }
-    "sat/sag" {
-        label "Sag"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param sag, law @linear{slope 0.01, at 0}})
-    }
-    "sat/tilt" {
-        label "Tilt"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param tilt, law @linear{slope 0.01, at 0}})
-    }
-    "sat/chara" {
-        label "Character A"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param chara, law @linear{slope 0.01, at 0}})
-    }
-    "sat/charb" {
-        label "Character B"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param charb, law @linear{slope 0.01, at 0}})
-    }
-    "sat/output" {
-        label "Output"
-        range (-24 12)
-        default 0
-        unit "dB"
-        writes ({param output})
-    }
-    "sat/mix" {
-        label "Mix"
-        range (0 100)
-        default 100
-        unit "%"
-        writes ({param mix, law @linear{slope 0.01, at 0}})
-    }
-    "sat/eshape_1" {
-        label "Emph Shape"
-        range (0 2)
-        default 0
-        labels ("Bell" "Low Shelf" "High Shelf")
-        writes ({param eshape_1})
-    }
-    "sat/efreq_1" {
-        label "Emph Freq"
-        range (20 20000)
-        default 80
-        log true
-        unit "Hz"
-        writes ({param efreq_1})
-    }
-    "sat/egain_1" {
-        label "Emph Gain"
-        range (-12 12)
-        default 0
-        unit "dB"
-        writes ({param egain_1})
-    }
-    "sat/eq_1" {
-        label "Emph Q"
-        range (0.1 18)
-        default 0.707
-        log true
-        writes ({param eq_1})
-    }
-    "sat/eshape_2" {
-        label "Emph Shape"
-        range (0 2)
-        default 0
-        labels ("Bell" "Low Shelf" "High Shelf")
-        writes ({param eshape_2})
-    }
-    "sat/efreq_2" {
-        label "Emph Freq"
-        range (20 20000)
-        default 250
-        log true
-        unit "Hz"
-        writes ({param efreq_2})
-    }
-    "sat/egain_2" {
-        label "Emph Gain"
-        range (-12 12)
-        default 0
-        unit "dB"
-        writes ({param egain_2})
-    }
-    "sat/eq_2" {
-        label "Emph Q"
-        range (0.1 18)
-        default 0.707
-        log true
-        writes ({param eq_2})
-    }
-    "sat/eshape_3" {
-        label "Emph Shape"
-        range (0 2)
-        default 0
-        labels ("Bell" "Low Shelf" "High Shelf")
-        writes ({param eshape_3})
-    }
-    "sat/efreq_3" {
-        label "Emph Freq"
-        range (20 20000)
-        default 700
-        log true
-        unit "Hz"
-        writes ({param efreq_3})
-    }
-    "sat/egain_3" {
-        label "Emph Gain"
-        range (-12 12)
-        default 0
-        unit "dB"
-        writes ({param egain_3})
-    }
-    "sat/eq_3" {
-        label "Emph Q"
-        range (0.1 18)
-        default 0.707
-        log true
-        writes ({param eq_3})
-    }
-    "sat/eshape_4" {
-        label "Emph Shape"
-        range (0 2)
-        default 0
-        labels ("Bell" "Low Shelf" "High Shelf")
-        writes ({param eshape_4})
-    }
-    "sat/efreq_4" {
-        label "Emph Freq"
-        range (20 20000)
-        default 1800
-        log true
-        unit "Hz"
-        writes ({param efreq_4})
-    }
-    "sat/egain_4" {
-        label "Emph Gain"
-        range (-12 12)
-        default 0
-        unit "dB"
-        writes ({param egain_4})
-    }
-    "sat/eq_4" {
-        label "Emph Q"
-        range (0.1 18)
-        default 0.707
-        log true
-        writes ({param eq_4})
-    }
-    "sat/eshape_5" {
-        label "Emph Shape"
-        range (0 2)
-        default 0
-        labels ("Bell" "Low Shelf" "High Shelf")
-        writes ({param eshape_5})
-    }
-    "sat/efreq_5" {
-        label "Emph Freq"
-        range (20 20000)
-        default 4500
-        log true
-        unit "Hz"
-        writes ({param efreq_5})
-    }
-    "sat/egain_5" {
-        label "Emph Gain"
-        range (-12 12)
-        default 0
-        unit "dB"
-        writes ({param egain_5})
-    }
-    "sat/eq_5" {
-        label "Emph Q"
-        range (0.1 18)
-        default 0.707
-        log true
-        writes ({param eq_5})
-    }
-    "sat/eshape_6" {
-        label "Emph Shape"
-        range (0 2)
-        default 0
-        labels ("Bell" "Low Shelf" "High Shelf")
-        writes ({param eshape_6})
-    }
-    "sat/efreq_6" {
-        label "Emph Freq"
-        range (20 20000)
-        default 10000
-        log true
-        unit "Hz"
-        writes ({param efreq_6})
-    }
-    "sat/egain_6" {
-        label "Emph Gain"
-        range (-12 12)
-        default 0
-        unit "dB"
-        writes ({param egain_6})
-    }
-    "sat/eq_6" {
-        label "Emph Q"
-        range (0.1 18)
-        default 0.707
-        log true
-        writes ({param eq_6})
-    }
-    "sat/mb_band_count" {
-        label "Band Count"
-        range (0 5)
-        default 0
-        labels ("1" "2" "3" "4" "5" "6")
-        writes ({param mb_band_count})
-    }
-    "sat/mb_xover_mode" {
-        label "Crossover Mode"
-        range (0 1)
-        default 0
-        labels ("Minimum Phase" "Linear Phase")
-        writes ({param mb_xover_mode})
-    }
-    "sat/mb_xover_slope" {
-        label "Crossover Slope"
-        range (0 4)
-        default 2
-        labels ("6 dB/oct" "12 dB/oct" "24 dB/oct" "36 dB/oct" "48 dB/oct")
-        writes ({param mb_xover_slope})
-    }
-    "sat/band" {
-        label "Band"
-        range (0 5)
-        default 0
-        labels ("Band 1" "Band 2" "Band 3" "Band 4" "Band 5" "Band 6")
-        local true
-    }
-    "sat/mb_xover_1" {
-        label "Crossover 1 Freq"
-        range (20 20000)
-        default 120
-        log true
-        unit "Hz"
-        writes ({param mb_xover_1})
-    }
-    "sat/mb_slope_1" {
-        label "Split 1 slope"
-        range (0 5)
-        default 0
-        labels ("Global" "6 dB/oct" "12 dB/oct" "24 dB/oct" "36 dB/oct" "48 dB/oct")
-        writes ({param mb_slope_1})
-    }
-    "sat/mb_xover_2" {
-        label "Crossover 2 Freq"
-        range (20 20000)
-        default 450
-        log true
-        unit "Hz"
-        writes ({param mb_xover_2})
-    }
-    "sat/mb_slope_2" {
-        label "Split 2 slope"
-        range (0 5)
-        default 0
-        labels ("Global" "6 dB/oct" "12 dB/oct" "24 dB/oct" "36 dB/oct" "48 dB/oct")
-        writes ({param mb_slope_2})
-    }
-    "sat/mb_xover_3" {
-        label "Crossover 3 Freq"
-        range (20 20000)
-        default 1600
-        log true
-        unit "Hz"
-        writes ({param mb_xover_3})
-    }
-    "sat/mb_slope_3" {
-        label "Split 3 slope"
-        range (0 5)
-        default 0
-        labels ("Global" "6 dB/oct" "12 dB/oct" "24 dB/oct" "36 dB/oct" "48 dB/oct")
-        writes ({param mb_slope_3})
-    }
-    "sat/mb_xover_4" {
-        label "Crossover 4 Freq"
-        range (20 20000)
-        default 5000
-        log true
-        unit "Hz"
-        writes ({param mb_xover_4})
-    }
-    "sat/mb_slope_4" {
-        label "Split 4 slope"
-        range (0 5)
-        default 0
-        labels ("Global" "6 dB/oct" "12 dB/oct" "24 dB/oct" "36 dB/oct" "48 dB/oct")
-        writes ({param mb_slope_4})
-    }
-    "sat/mb_xover_5" {
-        label "Crossover 5 Freq"
-        range (20 20000)
-        default 12000
-        log true
-        unit "Hz"
-        writes ({param mb_xover_5})
-    }
-    "sat/mb_slope_5" {
-        label "Split 5 slope"
-        range (0 5)
-        default 0
-        labels ("Global" "6 dB/oct" "12 dB/oct" "24 dB/oct" "36 dB/oct" "48 dB/oct")
-        writes ({param mb_slope_5})
     }
     "sat/mb_style_1" {
         label "Band 1 Style"
@@ -1218,12 +829,219 @@ controls {
         unit "dB"
         writes ({param mb_presence_6})
     }
-    "sat/source" {
-        label "Source"
-        range (0 7)
+    "sat/eshape_1" {
+        label "Emph Shape"
+        range (0 2)
         default 0
-        labels ("Source 1" "Source 2" "Source 3" "Source 4" "Source 5" "Source 6" "Source 7" "Source 8")
-        local true
+        labels ("Bell" "Low Shelf" "High Shelf")
+        writes ({param eshape_1})
+    }
+    "sat/efreq_1" {
+        label "Emph Freq"
+        range (20 20000)
+        default 80
+        log true
+        unit "Hz"
+        writes ({param efreq_1})
+    }
+    "sat/egain_1" {
+        label "Emph Gain"
+        range (-12 12)
+        default 0
+        unit "dB"
+        writes ({param egain_1})
+    }
+    "sat/eq_1" {
+        label "Emph Q"
+        range (0.1 18)
+        default 0.707
+        log true
+        writes ({param eq_1})
+    }
+    "sat/eshape_2" {
+        label "Emph Shape"
+        range (0 2)
+        default 0
+        labels ("Bell" "Low Shelf" "High Shelf")
+        writes ({param eshape_2})
+    }
+    "sat/efreq_2" {
+        label "Emph Freq"
+        range (20 20000)
+        default 250
+        log true
+        unit "Hz"
+        writes ({param efreq_2})
+    }
+    "sat/egain_2" {
+        label "Emph Gain"
+        range (-12 12)
+        default 0
+        unit "dB"
+        writes ({param egain_2})
+    }
+    "sat/eq_2" {
+        label "Emph Q"
+        range (0.1 18)
+        default 0.707
+        log true
+        writes ({param eq_2})
+    }
+    "sat/eshape_3" {
+        label "Emph Shape"
+        range (0 2)
+        default 0
+        labels ("Bell" "Low Shelf" "High Shelf")
+        writes ({param eshape_3})
+    }
+    "sat/efreq_3" {
+        label "Emph Freq"
+        range (20 20000)
+        default 700
+        log true
+        unit "Hz"
+        writes ({param efreq_3})
+    }
+    "sat/egain_3" {
+        label "Emph Gain"
+        range (-12 12)
+        default 0
+        unit "dB"
+        writes ({param egain_3})
+    }
+    "sat/eq_3" {
+        label "Emph Q"
+        range (0.1 18)
+        default 0.707
+        log true
+        writes ({param eq_3})
+    }
+    "sat/eshape_4" {
+        label "Emph Shape"
+        range (0 2)
+        default 0
+        labels ("Bell" "Low Shelf" "High Shelf")
+        writes ({param eshape_4})
+    }
+    "sat/efreq_4" {
+        label "Emph Freq"
+        range (20 20000)
+        default 1800
+        log true
+        unit "Hz"
+        writes ({param efreq_4})
+    }
+    "sat/egain_4" {
+        label "Emph Gain"
+        range (-12 12)
+        default 0
+        unit "dB"
+        writes ({param egain_4})
+    }
+    "sat/eq_4" {
+        label "Emph Q"
+        range (0.1 18)
+        default 0.707
+        log true
+        writes ({param eq_4})
+    }
+    "sat/eshape_5" {
+        label "Emph Shape"
+        range (0 2)
+        default 0
+        labels ("Bell" "Low Shelf" "High Shelf")
+        writes ({param eshape_5})
+    }
+    "sat/efreq_5" {
+        label "Emph Freq"
+        range (20 20000)
+        default 4500
+        log true
+        unit "Hz"
+        writes ({param efreq_5})
+    }
+    "sat/egain_5" {
+        label "Emph Gain"
+        range (-12 12)
+        default 0
+        unit "dB"
+        writes ({param egain_5})
+    }
+    "sat/eq_5" {
+        label "Emph Q"
+        range (0.1 18)
+        default 0.707
+        log true
+        writes ({param eq_5})
+    }
+    "sat/eshape_6" {
+        label "Emph Shape"
+        range (0 2)
+        default 0
+        labels ("Bell" "Low Shelf" "High Shelf")
+        writes ({param eshape_6})
+    }
+    "sat/efreq_6" {
+        label "Emph Freq"
+        range (20 20000)
+        default 10000
+        log true
+        unit "Hz"
+        writes ({param efreq_6})
+    }
+    "sat/egain_6" {
+        label "Emph Gain"
+        range (-12 12)
+        default 0
+        unit "dB"
+        writes ({param egain_6})
+    }
+    "sat/eq_6" {
+        label "Emph Q"
+        range (0.1 18)
+        default 0.707
+        log true
+        writes ({param eq_6})
+    }
+    "sat/mb_xover_1" {
+        label "Crossover 1 Freq"
+        range (20 20000)
+        default 120
+        log true
+        unit "Hz"
+        writes ({param mb_xover_1})
+    }
+    "sat/mb_xover_2" {
+        label "Crossover 2 Freq"
+        range (20 20000)
+        default 450
+        log true
+        unit "Hz"
+        writes ({param mb_xover_2})
+    }
+    "sat/mb_xover_3" {
+        label "Crossover 3 Freq"
+        range (20 20000)
+        default 1600
+        log true
+        unit "Hz"
+        writes ({param mb_xover_3})
+    }
+    "sat/mb_xover_4" {
+        label "Crossover 4 Freq"
+        range (20 20000)
+        default 5000
+        log true
+        unit "Hz"
+        writes ({param mb_xover_4})
+    }
+    "sat/mb_xover_5" {
+        label "Crossover 5 Freq"
+        range (20 20000)
+        default 12000
+        log true
+        unit "Hz"
+        writes ({param mb_xover_5})
     }
     "sat/mod_kind_1" {
         label "Mod 1 Source"
@@ -1231,47 +1049,6 @@ controls {
         default 0
         labels ("XLFO" "Env Gen" "Env Follower" "MIDI")
         writes ({param mod_kind_1})
-    }
-    "sat/mod_mode_1" {
-        label "Mod 1 Mode"
-        range (0 8)
-        default 0
-        labels ("Sine" "Triangle" "Saw Up" "Saw Down" "Square" "Random S&H" "16-Step" "Input" "Side chain")
-        writes ({param mod_mode_1})
-    }
-    "sat/mod_trigger_1" {
-        label "Mod 1 MIDI trigger"
-        range (0 2)
-        default 0
-        labels ("Off" "Retrigger" "Legato")
-        writes ({param mod_trigger_1})
-    }
-    "sat/mod_cc_1" {
-        label "Mod 1 Controller"
-        range (0 127)
-        default 1
-        writes ({param mod_cc_1})
-    }
-    "sat/mod_random_1" {
-        label "Mod 1 Randomness"
-        range (0 100)
-        default 0
-        unit "%"
-        writes ({param mod_random_1, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mod_curve_1" {
-        label "Mod 1 Response"
-        range (0 5)
-        default 0
-        labels ("Linear" "Square" "Square root" "S curve" "Inverse" "Switch")
-        writes ({param mod_curve_1})
-    }
-    "sat/mod_transients_1" {
-        label "Mod 1 Transients"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param mod_transients_1})
     }
     "sat/mod_sync_1" {
         label "Mod 1 Sync"
@@ -1287,13 +1064,6 @@ controls {
         labels ("1/1" "1/1D" "1/1T" "1/2" "1/2D" "1/2T" "1/4" "1/4D" "1/4T" "1/8" "1/8D" "1/8T" "1/16" "1/16D" "1/16T" "1/32" "1/32D" "1/32T" "1/64" "1/64D" "1/64T")
         writes ({param mod_note_1})
     }
-    "sat/mod_period_1" {
-        label "Mod 1 Period"
-        range (0 4)
-        default 0
-        labels ("×1" "×2" "×4" "×8" "×16")
-        writes ({param mod_period_1})
-    }
     "sat/mod_rate_1" {
         label "Mod 1 Rate"
         range (0.02 40)
@@ -1302,20 +1072,12 @@ controls {
         unit "Hz"
         writes ({param mod_rate_1})
     }
-    "sat/mod_offset_1" {
-        label "Mod 1 Rate offset"
-        range (-100 100)
+    "sat/mod_mode_1" {
+        label "Mod 1 Mode"
+        range (0 8)
         default 0
-        unit "%"
-        writes ({param mod_offset_1, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mod_balance_1" {
-        label "Mod 1 Balance"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param mod_balance_1, law @linear{slope 0.01, at 0}})
+        labels ("Sine" "Triangle" "Saw Up" "Saw Down" "Square" "Random S&H" "16-Step" "Input" "Side chain")
+        writes ({param mod_mode_1})
     }
     "sat/mod_attack_1" {
         label "Mod 1 Attack / Phase"
@@ -1330,6 +1092,18 @@ controls {
         default 35
         unit "%"
         writes ({param mod_release_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_length_1" {
+        label "Mod 1 Steps"
+        range (1 16)
+        default 16
+        writes ({param mod_length_1})
+    }
+    "sat/mod_cc_1" {
+        label "Mod 1 Controller"
+        range (0 127)
+        default 1
+        writes ({param mod_cc_1})
     }
     "sat/mod_delay_1" {
         label "Mod 1 Delay"
@@ -1366,6 +1140,56 @@ controls {
         unit "dB"
         writes ({param mod_threshold_1})
     }
+    "sat/mod_transients_1" {
+        label "Mod 1 Transients"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mod_transients_1})
+    }
+    "sat/mod_trigger_1" {
+        label "Mod 1 MIDI trigger"
+        range (0 2)
+        default 0
+        labels ("Off" "Retrigger" "Legato")
+        writes ({param mod_trigger_1})
+    }
+    "sat/mod_curve_1" {
+        label "Mod 1 Response"
+        range (0 5)
+        default 0
+        labels ("Linear" "Square" "Square root" "S curve" "Inverse" "Switch")
+        writes ({param mod_curve_1})
+    }
+    "sat/mod_neutral_1" {
+        label "Mod 1 Neutral sustain"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mod_neutral_1})
+    }
+    "sat/mod_random_1" {
+        label "Mod 1 Randomness"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param mod_random_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_offset_1" {
+        label "Mod 1 Rate offset"
+        range (-100 100)
+        default 0
+        unit "%"
+        writes ({param mod_offset_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_balance_1" {
+        label "Mod 1 Balance"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param mod_balance_1, law @linear{slope 0.01, at 0}})
+    }
     "sat/mod_attack_shape_1" {
         label "Mod 1 Attack slope"
         range (0 100)
@@ -1390,18 +1214,12 @@ controls {
         unit "%"
         writes ({param mod_release_shape_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_neutral_1" {
-        label "Mod 1 Neutral sustain"
-        range (0 1)
+    "sat/mod_period_1" {
+        label "Mod 1 Period"
+        range (0 4)
         default 0
-        labels ("Off" "On")
-        writes ({param mod_neutral_1})
-    }
-    "sat/mod_length_1" {
-        label "Mod 1 Steps"
-        range (1 16)
-        default 16
-        writes ({param mod_length_1})
+        labels ("×1" "×2" "×4" "×8" "×16")
+        writes ({param mod_period_1})
     }
     "sat/mod_snap_1" {
         label "Mod 1 Snap"
@@ -1417,19 +1235,19 @@ controls {
         unit "%"
         writes ({param mod_step_1_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_1_1" {
-        label "Mod 1 Step 1 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_1_1})
-    }
     "sat/mod_glide_1_1" {
         label "Mod 1 Step 1 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_1_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_1_1" {
+        label "Mod 1 Step 1 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_1_1})
     }
     "sat/mod_variation_1_1" {
         label "Mod 1 Step 1 Variation"
@@ -1445,19 +1263,19 @@ controls {
         unit "%"
         writes ({param mod_step_2_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_2_1" {
-        label "Mod 1 Step 2 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_2_1})
-    }
     "sat/mod_glide_2_1" {
         label "Mod 1 Step 2 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_2_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_2_1" {
+        label "Mod 1 Step 2 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_2_1})
     }
     "sat/mod_variation_2_1" {
         label "Mod 1 Step 2 Variation"
@@ -1473,19 +1291,19 @@ controls {
         unit "%"
         writes ({param mod_step_3_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_3_1" {
-        label "Mod 1 Step 3 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_3_1})
-    }
     "sat/mod_glide_3_1" {
         label "Mod 1 Step 3 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_3_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_3_1" {
+        label "Mod 1 Step 3 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_3_1})
     }
     "sat/mod_variation_3_1" {
         label "Mod 1 Step 3 Variation"
@@ -1501,19 +1319,19 @@ controls {
         unit "%"
         writes ({param mod_step_4_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_4_1" {
-        label "Mod 1 Step 4 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_4_1})
-    }
     "sat/mod_glide_4_1" {
         label "Mod 1 Step 4 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_4_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_4_1" {
+        label "Mod 1 Step 4 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_4_1})
     }
     "sat/mod_variation_4_1" {
         label "Mod 1 Step 4 Variation"
@@ -1529,19 +1347,19 @@ controls {
         unit "%"
         writes ({param mod_step_5_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_5_1" {
-        label "Mod 1 Step 5 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_5_1})
-    }
     "sat/mod_glide_5_1" {
         label "Mod 1 Step 5 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_5_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_5_1" {
+        label "Mod 1 Step 5 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_5_1})
     }
     "sat/mod_variation_5_1" {
         label "Mod 1 Step 5 Variation"
@@ -1557,19 +1375,19 @@ controls {
         unit "%"
         writes ({param mod_step_6_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_6_1" {
-        label "Mod 1 Step 6 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_6_1})
-    }
     "sat/mod_glide_6_1" {
         label "Mod 1 Step 6 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_6_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_6_1" {
+        label "Mod 1 Step 6 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_6_1})
     }
     "sat/mod_variation_6_1" {
         label "Mod 1 Step 6 Variation"
@@ -1585,19 +1403,19 @@ controls {
         unit "%"
         writes ({param mod_step_7_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_7_1" {
-        label "Mod 1 Step 7 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_7_1})
-    }
     "sat/mod_glide_7_1" {
         label "Mod 1 Step 7 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_7_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_7_1" {
+        label "Mod 1 Step 7 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_7_1})
     }
     "sat/mod_variation_7_1" {
         label "Mod 1 Step 7 Variation"
@@ -1613,19 +1431,19 @@ controls {
         unit "%"
         writes ({param mod_step_8_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_8_1" {
-        label "Mod 1 Step 8 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_8_1})
-    }
     "sat/mod_glide_8_1" {
         label "Mod 1 Step 8 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_8_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_8_1" {
+        label "Mod 1 Step 8 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_8_1})
     }
     "sat/mod_variation_8_1" {
         label "Mod 1 Step 8 Variation"
@@ -1641,19 +1459,19 @@ controls {
         unit "%"
         writes ({param mod_step_9_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_9_1" {
-        label "Mod 1 Step 9 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_9_1})
-    }
     "sat/mod_glide_9_1" {
         label "Mod 1 Step 9 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_9_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_9_1" {
+        label "Mod 1 Step 9 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_9_1})
     }
     "sat/mod_variation_9_1" {
         label "Mod 1 Step 9 Variation"
@@ -1669,19 +1487,19 @@ controls {
         unit "%"
         writes ({param mod_step_10_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_10_1" {
-        label "Mod 1 Step 10 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_10_1})
-    }
     "sat/mod_glide_10_1" {
         label "Mod 1 Step 10 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_10_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_10_1" {
+        label "Mod 1 Step 10 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_10_1})
     }
     "sat/mod_variation_10_1" {
         label "Mod 1 Step 10 Variation"
@@ -1697,19 +1515,19 @@ controls {
         unit "%"
         writes ({param mod_step_11_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_11_1" {
-        label "Mod 1 Step 11 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_11_1})
-    }
     "sat/mod_glide_11_1" {
         label "Mod 1 Step 11 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_11_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_11_1" {
+        label "Mod 1 Step 11 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_11_1})
     }
     "sat/mod_variation_11_1" {
         label "Mod 1 Step 11 Variation"
@@ -1725,19 +1543,19 @@ controls {
         unit "%"
         writes ({param mod_step_12_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_12_1" {
-        label "Mod 1 Step 12 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_12_1})
-    }
     "sat/mod_glide_12_1" {
         label "Mod 1 Step 12 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_12_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_12_1" {
+        label "Mod 1 Step 12 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_12_1})
     }
     "sat/mod_variation_12_1" {
         label "Mod 1 Step 12 Variation"
@@ -1753,19 +1571,19 @@ controls {
         unit "%"
         writes ({param mod_step_13_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_13_1" {
-        label "Mod 1 Step 13 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_13_1})
-    }
     "sat/mod_glide_13_1" {
         label "Mod 1 Step 13 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_13_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_13_1" {
+        label "Mod 1 Step 13 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_13_1})
     }
     "sat/mod_variation_13_1" {
         label "Mod 1 Step 13 Variation"
@@ -1781,19 +1599,19 @@ controls {
         unit "%"
         writes ({param mod_step_14_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_14_1" {
-        label "Mod 1 Step 14 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_14_1})
-    }
     "sat/mod_glide_14_1" {
         label "Mod 1 Step 14 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_14_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_14_1" {
+        label "Mod 1 Step 14 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_14_1})
     }
     "sat/mod_variation_14_1" {
         label "Mod 1 Step 14 Variation"
@@ -1809,19 +1627,19 @@ controls {
         unit "%"
         writes ({param mod_step_15_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_15_1" {
-        label "Mod 1 Step 15 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_15_1})
-    }
     "sat/mod_glide_15_1" {
         label "Mod 1 Step 15 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_15_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_15_1" {
+        label "Mod 1 Step 15 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_15_1})
     }
     "sat/mod_variation_15_1" {
         label "Mod 1 Step 15 Variation"
@@ -1837,19 +1655,19 @@ controls {
         unit "%"
         writes ({param mod_step_16_1, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_16_1" {
-        label "Mod 1 Step 16 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_16_1})
-    }
     "sat/mod_glide_16_1" {
         label "Mod 1 Step 16 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_16_1, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_16_1" {
+        label "Mod 1 Step 16 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_16_1})
     }
     "sat/mod_variation_16_1" {
         label "Mod 1 Step 16 Variation"
@@ -1865,47 +1683,6 @@ controls {
         labels ("XLFO" "Env Gen" "Env Follower" "MIDI")
         writes ({param mod_kind_2})
     }
-    "sat/mod_mode_2" {
-        label "Mod 2 Mode"
-        range (0 8)
-        default 0
-        labels ("Sine" "Triangle" "Saw Up" "Saw Down" "Square" "Random S&H" "16-Step" "Input" "Side chain")
-        writes ({param mod_mode_2})
-    }
-    "sat/mod_trigger_2" {
-        label "Mod 2 MIDI trigger"
-        range (0 2)
-        default 0
-        labels ("Off" "Retrigger" "Legato")
-        writes ({param mod_trigger_2})
-    }
-    "sat/mod_cc_2" {
-        label "Mod 2 Controller"
-        range (0 127)
-        default 1
-        writes ({param mod_cc_2})
-    }
-    "sat/mod_random_2" {
-        label "Mod 2 Randomness"
-        range (0 100)
-        default 0
-        unit "%"
-        writes ({param mod_random_2, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mod_curve_2" {
-        label "Mod 2 Response"
-        range (0 5)
-        default 0
-        labels ("Linear" "Square" "Square root" "S curve" "Inverse" "Switch")
-        writes ({param mod_curve_2})
-    }
-    "sat/mod_transients_2" {
-        label "Mod 2 Transients"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param mod_transients_2})
-    }
     "sat/mod_sync_2" {
         label "Mod 2 Sync"
         range (0 1)
@@ -1920,13 +1697,6 @@ controls {
         labels ("1/1" "1/1D" "1/1T" "1/2" "1/2D" "1/2T" "1/4" "1/4D" "1/4T" "1/8" "1/8D" "1/8T" "1/16" "1/16D" "1/16T" "1/32" "1/32D" "1/32T" "1/64" "1/64D" "1/64T")
         writes ({param mod_note_2})
     }
-    "sat/mod_period_2" {
-        label "Mod 2 Period"
-        range (0 4)
-        default 0
-        labels ("×1" "×2" "×4" "×8" "×16")
-        writes ({param mod_period_2})
-    }
     "sat/mod_rate_2" {
         label "Mod 2 Rate"
         range (0.02 40)
@@ -1935,20 +1705,12 @@ controls {
         unit "Hz"
         writes ({param mod_rate_2})
     }
-    "sat/mod_offset_2" {
-        label "Mod 2 Rate offset"
-        range (-100 100)
+    "sat/mod_mode_2" {
+        label "Mod 2 Mode"
+        range (0 8)
         default 0
-        unit "%"
-        writes ({param mod_offset_2, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mod_balance_2" {
-        label "Mod 2 Balance"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param mod_balance_2, law @linear{slope 0.01, at 0}})
+        labels ("Sine" "Triangle" "Saw Up" "Saw Down" "Square" "Random S&H" "16-Step" "Input" "Side chain")
+        writes ({param mod_mode_2})
     }
     "sat/mod_attack_2" {
         label "Mod 2 Attack / Phase"
@@ -1963,6 +1725,18 @@ controls {
         default 35
         unit "%"
         writes ({param mod_release_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_length_2" {
+        label "Mod 2 Steps"
+        range (1 16)
+        default 16
+        writes ({param mod_length_2})
+    }
+    "sat/mod_cc_2" {
+        label "Mod 2 Controller"
+        range (0 127)
+        default 1
+        writes ({param mod_cc_2})
     }
     "sat/mod_delay_2" {
         label "Mod 2 Delay"
@@ -1999,6 +1773,56 @@ controls {
         unit "dB"
         writes ({param mod_threshold_2})
     }
+    "sat/mod_transients_2" {
+        label "Mod 2 Transients"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mod_transients_2})
+    }
+    "sat/mod_trigger_2" {
+        label "Mod 2 MIDI trigger"
+        range (0 2)
+        default 0
+        labels ("Off" "Retrigger" "Legato")
+        writes ({param mod_trigger_2})
+    }
+    "sat/mod_curve_2" {
+        label "Mod 2 Response"
+        range (0 5)
+        default 0
+        labels ("Linear" "Square" "Square root" "S curve" "Inverse" "Switch")
+        writes ({param mod_curve_2})
+    }
+    "sat/mod_neutral_2" {
+        label "Mod 2 Neutral sustain"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mod_neutral_2})
+    }
+    "sat/mod_random_2" {
+        label "Mod 2 Randomness"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param mod_random_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_offset_2" {
+        label "Mod 2 Rate offset"
+        range (-100 100)
+        default 0
+        unit "%"
+        writes ({param mod_offset_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_balance_2" {
+        label "Mod 2 Balance"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param mod_balance_2, law @linear{slope 0.01, at 0}})
+    }
     "sat/mod_attack_shape_2" {
         label "Mod 2 Attack slope"
         range (0 100)
@@ -2023,18 +1847,12 @@ controls {
         unit "%"
         writes ({param mod_release_shape_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_neutral_2" {
-        label "Mod 2 Neutral sustain"
-        range (0 1)
+    "sat/mod_period_2" {
+        label "Mod 2 Period"
+        range (0 4)
         default 0
-        labels ("Off" "On")
-        writes ({param mod_neutral_2})
-    }
-    "sat/mod_length_2" {
-        label "Mod 2 Steps"
-        range (1 16)
-        default 16
-        writes ({param mod_length_2})
+        labels ("×1" "×2" "×4" "×8" "×16")
+        writes ({param mod_period_2})
     }
     "sat/mod_snap_2" {
         label "Mod 2 Snap"
@@ -2050,19 +1868,19 @@ controls {
         unit "%"
         writes ({param mod_step_1_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_1_2" {
-        label "Mod 2 Step 1 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_1_2})
-    }
     "sat/mod_glide_1_2" {
         label "Mod 2 Step 1 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_1_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_1_2" {
+        label "Mod 2 Step 1 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_1_2})
     }
     "sat/mod_variation_1_2" {
         label "Mod 2 Step 1 Variation"
@@ -2078,19 +1896,19 @@ controls {
         unit "%"
         writes ({param mod_step_2_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_2_2" {
-        label "Mod 2 Step 2 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_2_2})
-    }
     "sat/mod_glide_2_2" {
         label "Mod 2 Step 2 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_2_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_2_2" {
+        label "Mod 2 Step 2 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_2_2})
     }
     "sat/mod_variation_2_2" {
         label "Mod 2 Step 2 Variation"
@@ -2106,19 +1924,19 @@ controls {
         unit "%"
         writes ({param mod_step_3_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_3_2" {
-        label "Mod 2 Step 3 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_3_2})
-    }
     "sat/mod_glide_3_2" {
         label "Mod 2 Step 3 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_3_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_3_2" {
+        label "Mod 2 Step 3 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_3_2})
     }
     "sat/mod_variation_3_2" {
         label "Mod 2 Step 3 Variation"
@@ -2134,19 +1952,19 @@ controls {
         unit "%"
         writes ({param mod_step_4_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_4_2" {
-        label "Mod 2 Step 4 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_4_2})
-    }
     "sat/mod_glide_4_2" {
         label "Mod 2 Step 4 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_4_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_4_2" {
+        label "Mod 2 Step 4 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_4_2})
     }
     "sat/mod_variation_4_2" {
         label "Mod 2 Step 4 Variation"
@@ -2162,19 +1980,19 @@ controls {
         unit "%"
         writes ({param mod_step_5_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_5_2" {
-        label "Mod 2 Step 5 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_5_2})
-    }
     "sat/mod_glide_5_2" {
         label "Mod 2 Step 5 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_5_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_5_2" {
+        label "Mod 2 Step 5 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_5_2})
     }
     "sat/mod_variation_5_2" {
         label "Mod 2 Step 5 Variation"
@@ -2190,19 +2008,19 @@ controls {
         unit "%"
         writes ({param mod_step_6_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_6_2" {
-        label "Mod 2 Step 6 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_6_2})
-    }
     "sat/mod_glide_6_2" {
         label "Mod 2 Step 6 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_6_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_6_2" {
+        label "Mod 2 Step 6 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_6_2})
     }
     "sat/mod_variation_6_2" {
         label "Mod 2 Step 6 Variation"
@@ -2218,19 +2036,19 @@ controls {
         unit "%"
         writes ({param mod_step_7_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_7_2" {
-        label "Mod 2 Step 7 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_7_2})
-    }
     "sat/mod_glide_7_2" {
         label "Mod 2 Step 7 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_7_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_7_2" {
+        label "Mod 2 Step 7 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_7_2})
     }
     "sat/mod_variation_7_2" {
         label "Mod 2 Step 7 Variation"
@@ -2246,19 +2064,19 @@ controls {
         unit "%"
         writes ({param mod_step_8_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_8_2" {
-        label "Mod 2 Step 8 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_8_2})
-    }
     "sat/mod_glide_8_2" {
         label "Mod 2 Step 8 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_8_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_8_2" {
+        label "Mod 2 Step 8 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_8_2})
     }
     "sat/mod_variation_8_2" {
         label "Mod 2 Step 8 Variation"
@@ -2274,19 +2092,19 @@ controls {
         unit "%"
         writes ({param mod_step_9_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_9_2" {
-        label "Mod 2 Step 9 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_9_2})
-    }
     "sat/mod_glide_9_2" {
         label "Mod 2 Step 9 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_9_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_9_2" {
+        label "Mod 2 Step 9 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_9_2})
     }
     "sat/mod_variation_9_2" {
         label "Mod 2 Step 9 Variation"
@@ -2302,19 +2120,19 @@ controls {
         unit "%"
         writes ({param mod_step_10_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_10_2" {
-        label "Mod 2 Step 10 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_10_2})
-    }
     "sat/mod_glide_10_2" {
         label "Mod 2 Step 10 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_10_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_10_2" {
+        label "Mod 2 Step 10 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_10_2})
     }
     "sat/mod_variation_10_2" {
         label "Mod 2 Step 10 Variation"
@@ -2330,19 +2148,19 @@ controls {
         unit "%"
         writes ({param mod_step_11_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_11_2" {
-        label "Mod 2 Step 11 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_11_2})
-    }
     "sat/mod_glide_11_2" {
         label "Mod 2 Step 11 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_11_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_11_2" {
+        label "Mod 2 Step 11 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_11_2})
     }
     "sat/mod_variation_11_2" {
         label "Mod 2 Step 11 Variation"
@@ -2358,19 +2176,19 @@ controls {
         unit "%"
         writes ({param mod_step_12_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_12_2" {
-        label "Mod 2 Step 12 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_12_2})
-    }
     "sat/mod_glide_12_2" {
         label "Mod 2 Step 12 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_12_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_12_2" {
+        label "Mod 2 Step 12 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_12_2})
     }
     "sat/mod_variation_12_2" {
         label "Mod 2 Step 12 Variation"
@@ -2386,19 +2204,19 @@ controls {
         unit "%"
         writes ({param mod_step_13_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_13_2" {
-        label "Mod 2 Step 13 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_13_2})
-    }
     "sat/mod_glide_13_2" {
         label "Mod 2 Step 13 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_13_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_13_2" {
+        label "Mod 2 Step 13 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_13_2})
     }
     "sat/mod_variation_13_2" {
         label "Mod 2 Step 13 Variation"
@@ -2414,19 +2232,19 @@ controls {
         unit "%"
         writes ({param mod_step_14_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_14_2" {
-        label "Mod 2 Step 14 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_14_2})
-    }
     "sat/mod_glide_14_2" {
         label "Mod 2 Step 14 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_14_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_14_2" {
+        label "Mod 2 Step 14 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_14_2})
     }
     "sat/mod_variation_14_2" {
         label "Mod 2 Step 14 Variation"
@@ -2442,19 +2260,19 @@ controls {
         unit "%"
         writes ({param mod_step_15_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_15_2" {
-        label "Mod 2 Step 15 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_15_2})
-    }
     "sat/mod_glide_15_2" {
         label "Mod 2 Step 15 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_15_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_15_2" {
+        label "Mod 2 Step 15 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_15_2})
     }
     "sat/mod_variation_15_2" {
         label "Mod 2 Step 15 Variation"
@@ -2470,19 +2288,19 @@ controls {
         unit "%"
         writes ({param mod_step_16_2, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_16_2" {
-        label "Mod 2 Step 16 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_16_2})
-    }
     "sat/mod_glide_16_2" {
         label "Mod 2 Step 16 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_16_2, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_16_2" {
+        label "Mod 2 Step 16 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_16_2})
     }
     "sat/mod_variation_16_2" {
         label "Mod 2 Step 16 Variation"
@@ -2498,47 +2316,6 @@ controls {
         labels ("XLFO" "Env Gen" "Env Follower" "MIDI")
         writes ({param mod_kind_3})
     }
-    "sat/mod_mode_3" {
-        label "Mod 3 Mode"
-        range (0 8)
-        default 0
-        labels ("Sine" "Triangle" "Saw Up" "Saw Down" "Square" "Random S&H" "16-Step" "Input" "Side chain")
-        writes ({param mod_mode_3})
-    }
-    "sat/mod_trigger_3" {
-        label "Mod 3 MIDI trigger"
-        range (0 2)
-        default 0
-        labels ("Off" "Retrigger" "Legato")
-        writes ({param mod_trigger_3})
-    }
-    "sat/mod_cc_3" {
-        label "Mod 3 Controller"
-        range (0 127)
-        default 1
-        writes ({param mod_cc_3})
-    }
-    "sat/mod_random_3" {
-        label "Mod 3 Randomness"
-        range (0 100)
-        default 0
-        unit "%"
-        writes ({param mod_random_3, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mod_curve_3" {
-        label "Mod 3 Response"
-        range (0 5)
-        default 0
-        labels ("Linear" "Square" "Square root" "S curve" "Inverse" "Switch")
-        writes ({param mod_curve_3})
-    }
-    "sat/mod_transients_3" {
-        label "Mod 3 Transients"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param mod_transients_3})
-    }
     "sat/mod_sync_3" {
         label "Mod 3 Sync"
         range (0 1)
@@ -2553,13 +2330,6 @@ controls {
         labels ("1/1" "1/1D" "1/1T" "1/2" "1/2D" "1/2T" "1/4" "1/4D" "1/4T" "1/8" "1/8D" "1/8T" "1/16" "1/16D" "1/16T" "1/32" "1/32D" "1/32T" "1/64" "1/64D" "1/64T")
         writes ({param mod_note_3})
     }
-    "sat/mod_period_3" {
-        label "Mod 3 Period"
-        range (0 4)
-        default 0
-        labels ("×1" "×2" "×4" "×8" "×16")
-        writes ({param mod_period_3})
-    }
     "sat/mod_rate_3" {
         label "Mod 3 Rate"
         range (0.02 40)
@@ -2568,20 +2338,12 @@ controls {
         unit "Hz"
         writes ({param mod_rate_3})
     }
-    "sat/mod_offset_3" {
-        label "Mod 3 Rate offset"
-        range (-100 100)
+    "sat/mod_mode_3" {
+        label "Mod 3 Mode"
+        range (0 8)
         default 0
-        unit "%"
-        writes ({param mod_offset_3, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mod_balance_3" {
-        label "Mod 3 Balance"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param mod_balance_3, law @linear{slope 0.01, at 0}})
+        labels ("Sine" "Triangle" "Saw Up" "Saw Down" "Square" "Random S&H" "16-Step" "Input" "Side chain")
+        writes ({param mod_mode_3})
     }
     "sat/mod_attack_3" {
         label "Mod 3 Attack / Phase"
@@ -2596,6 +2358,18 @@ controls {
         default 35
         unit "%"
         writes ({param mod_release_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_length_3" {
+        label "Mod 3 Steps"
+        range (1 16)
+        default 16
+        writes ({param mod_length_3})
+    }
+    "sat/mod_cc_3" {
+        label "Mod 3 Controller"
+        range (0 127)
+        default 1
+        writes ({param mod_cc_3})
     }
     "sat/mod_delay_3" {
         label "Mod 3 Delay"
@@ -2632,6 +2406,56 @@ controls {
         unit "dB"
         writes ({param mod_threshold_3})
     }
+    "sat/mod_transients_3" {
+        label "Mod 3 Transients"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mod_transients_3})
+    }
+    "sat/mod_trigger_3" {
+        label "Mod 3 MIDI trigger"
+        range (0 2)
+        default 0
+        labels ("Off" "Retrigger" "Legato")
+        writes ({param mod_trigger_3})
+    }
+    "sat/mod_curve_3" {
+        label "Mod 3 Response"
+        range (0 5)
+        default 0
+        labels ("Linear" "Square" "Square root" "S curve" "Inverse" "Switch")
+        writes ({param mod_curve_3})
+    }
+    "sat/mod_neutral_3" {
+        label "Mod 3 Neutral sustain"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mod_neutral_3})
+    }
+    "sat/mod_random_3" {
+        label "Mod 3 Randomness"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param mod_random_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_offset_3" {
+        label "Mod 3 Rate offset"
+        range (-100 100)
+        default 0
+        unit "%"
+        writes ({param mod_offset_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_balance_3" {
+        label "Mod 3 Balance"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param mod_balance_3, law @linear{slope 0.01, at 0}})
+    }
     "sat/mod_attack_shape_3" {
         label "Mod 3 Attack slope"
         range (0 100)
@@ -2656,18 +2480,12 @@ controls {
         unit "%"
         writes ({param mod_release_shape_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_neutral_3" {
-        label "Mod 3 Neutral sustain"
-        range (0 1)
+    "sat/mod_period_3" {
+        label "Mod 3 Period"
+        range (0 4)
         default 0
-        labels ("Off" "On")
-        writes ({param mod_neutral_3})
-    }
-    "sat/mod_length_3" {
-        label "Mod 3 Steps"
-        range (1 16)
-        default 16
-        writes ({param mod_length_3})
+        labels ("×1" "×2" "×4" "×8" "×16")
+        writes ({param mod_period_3})
     }
     "sat/mod_snap_3" {
         label "Mod 3 Snap"
@@ -2683,19 +2501,19 @@ controls {
         unit "%"
         writes ({param mod_step_1_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_1_3" {
-        label "Mod 3 Step 1 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_1_3})
-    }
     "sat/mod_glide_1_3" {
         label "Mod 3 Step 1 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_1_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_1_3" {
+        label "Mod 3 Step 1 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_1_3})
     }
     "sat/mod_variation_1_3" {
         label "Mod 3 Step 1 Variation"
@@ -2711,19 +2529,19 @@ controls {
         unit "%"
         writes ({param mod_step_2_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_2_3" {
-        label "Mod 3 Step 2 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_2_3})
-    }
     "sat/mod_glide_2_3" {
         label "Mod 3 Step 2 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_2_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_2_3" {
+        label "Mod 3 Step 2 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_2_3})
     }
     "sat/mod_variation_2_3" {
         label "Mod 3 Step 2 Variation"
@@ -2739,19 +2557,19 @@ controls {
         unit "%"
         writes ({param mod_step_3_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_3_3" {
-        label "Mod 3 Step 3 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_3_3})
-    }
     "sat/mod_glide_3_3" {
         label "Mod 3 Step 3 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_3_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_3_3" {
+        label "Mod 3 Step 3 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_3_3})
     }
     "sat/mod_variation_3_3" {
         label "Mod 3 Step 3 Variation"
@@ -2767,19 +2585,19 @@ controls {
         unit "%"
         writes ({param mod_step_4_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_4_3" {
-        label "Mod 3 Step 4 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_4_3})
-    }
     "sat/mod_glide_4_3" {
         label "Mod 3 Step 4 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_4_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_4_3" {
+        label "Mod 3 Step 4 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_4_3})
     }
     "sat/mod_variation_4_3" {
         label "Mod 3 Step 4 Variation"
@@ -2795,19 +2613,19 @@ controls {
         unit "%"
         writes ({param mod_step_5_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_5_3" {
-        label "Mod 3 Step 5 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_5_3})
-    }
     "sat/mod_glide_5_3" {
         label "Mod 3 Step 5 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_5_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_5_3" {
+        label "Mod 3 Step 5 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_5_3})
     }
     "sat/mod_variation_5_3" {
         label "Mod 3 Step 5 Variation"
@@ -2823,19 +2641,19 @@ controls {
         unit "%"
         writes ({param mod_step_6_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_6_3" {
-        label "Mod 3 Step 6 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_6_3})
-    }
     "sat/mod_glide_6_3" {
         label "Mod 3 Step 6 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_6_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_6_3" {
+        label "Mod 3 Step 6 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_6_3})
     }
     "sat/mod_variation_6_3" {
         label "Mod 3 Step 6 Variation"
@@ -2851,19 +2669,19 @@ controls {
         unit "%"
         writes ({param mod_step_7_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_7_3" {
-        label "Mod 3 Step 7 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_7_3})
-    }
     "sat/mod_glide_7_3" {
         label "Mod 3 Step 7 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_7_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_7_3" {
+        label "Mod 3 Step 7 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_7_3})
     }
     "sat/mod_variation_7_3" {
         label "Mod 3 Step 7 Variation"
@@ -2879,19 +2697,19 @@ controls {
         unit "%"
         writes ({param mod_step_8_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_8_3" {
-        label "Mod 3 Step 8 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_8_3})
-    }
     "sat/mod_glide_8_3" {
         label "Mod 3 Step 8 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_8_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_8_3" {
+        label "Mod 3 Step 8 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_8_3})
     }
     "sat/mod_variation_8_3" {
         label "Mod 3 Step 8 Variation"
@@ -2907,19 +2725,19 @@ controls {
         unit "%"
         writes ({param mod_step_9_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_9_3" {
-        label "Mod 3 Step 9 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_9_3})
-    }
     "sat/mod_glide_9_3" {
         label "Mod 3 Step 9 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_9_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_9_3" {
+        label "Mod 3 Step 9 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_9_3})
     }
     "sat/mod_variation_9_3" {
         label "Mod 3 Step 9 Variation"
@@ -2935,19 +2753,19 @@ controls {
         unit "%"
         writes ({param mod_step_10_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_10_3" {
-        label "Mod 3 Step 10 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_10_3})
-    }
     "sat/mod_glide_10_3" {
         label "Mod 3 Step 10 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_10_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_10_3" {
+        label "Mod 3 Step 10 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_10_3})
     }
     "sat/mod_variation_10_3" {
         label "Mod 3 Step 10 Variation"
@@ -2963,19 +2781,19 @@ controls {
         unit "%"
         writes ({param mod_step_11_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_11_3" {
-        label "Mod 3 Step 11 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_11_3})
-    }
     "sat/mod_glide_11_3" {
         label "Mod 3 Step 11 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_11_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_11_3" {
+        label "Mod 3 Step 11 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_11_3})
     }
     "sat/mod_variation_11_3" {
         label "Mod 3 Step 11 Variation"
@@ -2991,19 +2809,19 @@ controls {
         unit "%"
         writes ({param mod_step_12_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_12_3" {
-        label "Mod 3 Step 12 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_12_3})
-    }
     "sat/mod_glide_12_3" {
         label "Mod 3 Step 12 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_12_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_12_3" {
+        label "Mod 3 Step 12 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_12_3})
     }
     "sat/mod_variation_12_3" {
         label "Mod 3 Step 12 Variation"
@@ -3019,19 +2837,19 @@ controls {
         unit "%"
         writes ({param mod_step_13_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_13_3" {
-        label "Mod 3 Step 13 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_13_3})
-    }
     "sat/mod_glide_13_3" {
         label "Mod 3 Step 13 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_13_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_13_3" {
+        label "Mod 3 Step 13 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_13_3})
     }
     "sat/mod_variation_13_3" {
         label "Mod 3 Step 13 Variation"
@@ -3047,19 +2865,19 @@ controls {
         unit "%"
         writes ({param mod_step_14_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_14_3" {
-        label "Mod 3 Step 14 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_14_3})
-    }
     "sat/mod_glide_14_3" {
         label "Mod 3 Step 14 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_14_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_14_3" {
+        label "Mod 3 Step 14 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_14_3})
     }
     "sat/mod_variation_14_3" {
         label "Mod 3 Step 14 Variation"
@@ -3075,19 +2893,19 @@ controls {
         unit "%"
         writes ({param mod_step_15_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_15_3" {
-        label "Mod 3 Step 15 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_15_3})
-    }
     "sat/mod_glide_15_3" {
         label "Mod 3 Step 15 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_15_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_15_3" {
+        label "Mod 3 Step 15 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_15_3})
     }
     "sat/mod_variation_15_3" {
         label "Mod 3 Step 15 Variation"
@@ -3103,19 +2921,19 @@ controls {
         unit "%"
         writes ({param mod_step_16_3, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_16_3" {
-        label "Mod 3 Step 16 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_16_3})
-    }
     "sat/mod_glide_16_3" {
         label "Mod 3 Step 16 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_16_3, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_16_3" {
+        label "Mod 3 Step 16 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_16_3})
     }
     "sat/mod_variation_16_3" {
         label "Mod 3 Step 16 Variation"
@@ -3131,47 +2949,6 @@ controls {
         labels ("XLFO" "Env Gen" "Env Follower" "MIDI")
         writes ({param mod_kind_4})
     }
-    "sat/mod_mode_4" {
-        label "Mod 4 Mode"
-        range (0 8)
-        default 0
-        labels ("Sine" "Triangle" "Saw Up" "Saw Down" "Square" "Random S&H" "16-Step" "Input" "Side chain")
-        writes ({param mod_mode_4})
-    }
-    "sat/mod_trigger_4" {
-        label "Mod 4 MIDI trigger"
-        range (0 2)
-        default 0
-        labels ("Off" "Retrigger" "Legato")
-        writes ({param mod_trigger_4})
-    }
-    "sat/mod_cc_4" {
-        label "Mod 4 Controller"
-        range (0 127)
-        default 1
-        writes ({param mod_cc_4})
-    }
-    "sat/mod_random_4" {
-        label "Mod 4 Randomness"
-        range (0 100)
-        default 0
-        unit "%"
-        writes ({param mod_random_4, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mod_curve_4" {
-        label "Mod 4 Response"
-        range (0 5)
-        default 0
-        labels ("Linear" "Square" "Square root" "S curve" "Inverse" "Switch")
-        writes ({param mod_curve_4})
-    }
-    "sat/mod_transients_4" {
-        label "Mod 4 Transients"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param mod_transients_4})
-    }
     "sat/mod_sync_4" {
         label "Mod 4 Sync"
         range (0 1)
@@ -3186,13 +2963,6 @@ controls {
         labels ("1/1" "1/1D" "1/1T" "1/2" "1/2D" "1/2T" "1/4" "1/4D" "1/4T" "1/8" "1/8D" "1/8T" "1/16" "1/16D" "1/16T" "1/32" "1/32D" "1/32T" "1/64" "1/64D" "1/64T")
         writes ({param mod_note_4})
     }
-    "sat/mod_period_4" {
-        label "Mod 4 Period"
-        range (0 4)
-        default 0
-        labels ("×1" "×2" "×4" "×8" "×16")
-        writes ({param mod_period_4})
-    }
     "sat/mod_rate_4" {
         label "Mod 4 Rate"
         range (0.02 40)
@@ -3201,20 +2971,12 @@ controls {
         unit "Hz"
         writes ({param mod_rate_4})
     }
-    "sat/mod_offset_4" {
-        label "Mod 4 Rate offset"
-        range (-100 100)
+    "sat/mod_mode_4" {
+        label "Mod 4 Mode"
+        range (0 8)
         default 0
-        unit "%"
-        writes ({param mod_offset_4, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mod_balance_4" {
-        label "Mod 4 Balance"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param mod_balance_4, law @linear{slope 0.01, at 0}})
+        labels ("Sine" "Triangle" "Saw Up" "Saw Down" "Square" "Random S&H" "16-Step" "Input" "Side chain")
+        writes ({param mod_mode_4})
     }
     "sat/mod_attack_4" {
         label "Mod 4 Attack / Phase"
@@ -3229,6 +2991,18 @@ controls {
         default 35
         unit "%"
         writes ({param mod_release_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_length_4" {
+        label "Mod 4 Steps"
+        range (1 16)
+        default 16
+        writes ({param mod_length_4})
+    }
+    "sat/mod_cc_4" {
+        label "Mod 4 Controller"
+        range (0 127)
+        default 1
+        writes ({param mod_cc_4})
     }
     "sat/mod_delay_4" {
         label "Mod 4 Delay"
@@ -3265,6 +3039,56 @@ controls {
         unit "dB"
         writes ({param mod_threshold_4})
     }
+    "sat/mod_transients_4" {
+        label "Mod 4 Transients"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mod_transients_4})
+    }
+    "sat/mod_trigger_4" {
+        label "Mod 4 MIDI trigger"
+        range (0 2)
+        default 0
+        labels ("Off" "Retrigger" "Legato")
+        writes ({param mod_trigger_4})
+    }
+    "sat/mod_curve_4" {
+        label "Mod 4 Response"
+        range (0 5)
+        default 0
+        labels ("Linear" "Square" "Square root" "S curve" "Inverse" "Switch")
+        writes ({param mod_curve_4})
+    }
+    "sat/mod_neutral_4" {
+        label "Mod 4 Neutral sustain"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mod_neutral_4})
+    }
+    "sat/mod_random_4" {
+        label "Mod 4 Randomness"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param mod_random_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_offset_4" {
+        label "Mod 4 Rate offset"
+        range (-100 100)
+        default 0
+        unit "%"
+        writes ({param mod_offset_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_balance_4" {
+        label "Mod 4 Balance"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param mod_balance_4, law @linear{slope 0.01, at 0}})
+    }
     "sat/mod_attack_shape_4" {
         label "Mod 4 Attack slope"
         range (0 100)
@@ -3289,18 +3113,12 @@ controls {
         unit "%"
         writes ({param mod_release_shape_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_neutral_4" {
-        label "Mod 4 Neutral sustain"
-        range (0 1)
+    "sat/mod_period_4" {
+        label "Mod 4 Period"
+        range (0 4)
         default 0
-        labels ("Off" "On")
-        writes ({param mod_neutral_4})
-    }
-    "sat/mod_length_4" {
-        label "Mod 4 Steps"
-        range (1 16)
-        default 16
-        writes ({param mod_length_4})
+        labels ("×1" "×2" "×4" "×8" "×16")
+        writes ({param mod_period_4})
     }
     "sat/mod_snap_4" {
         label "Mod 4 Snap"
@@ -3316,19 +3134,19 @@ controls {
         unit "%"
         writes ({param mod_step_1_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_1_4" {
-        label "Mod 4 Step 1 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_1_4})
-    }
     "sat/mod_glide_1_4" {
         label "Mod 4 Step 1 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_1_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_1_4" {
+        label "Mod 4 Step 1 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_1_4})
     }
     "sat/mod_variation_1_4" {
         label "Mod 4 Step 1 Variation"
@@ -3344,19 +3162,19 @@ controls {
         unit "%"
         writes ({param mod_step_2_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_2_4" {
-        label "Mod 4 Step 2 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_2_4})
-    }
     "sat/mod_glide_2_4" {
         label "Mod 4 Step 2 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_2_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_2_4" {
+        label "Mod 4 Step 2 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_2_4})
     }
     "sat/mod_variation_2_4" {
         label "Mod 4 Step 2 Variation"
@@ -3372,19 +3190,19 @@ controls {
         unit "%"
         writes ({param mod_step_3_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_3_4" {
-        label "Mod 4 Step 3 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_3_4})
-    }
     "sat/mod_glide_3_4" {
         label "Mod 4 Step 3 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_3_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_3_4" {
+        label "Mod 4 Step 3 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_3_4})
     }
     "sat/mod_variation_3_4" {
         label "Mod 4 Step 3 Variation"
@@ -3400,19 +3218,19 @@ controls {
         unit "%"
         writes ({param mod_step_4_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_4_4" {
-        label "Mod 4 Step 4 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_4_4})
-    }
     "sat/mod_glide_4_4" {
         label "Mod 4 Step 4 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_4_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_4_4" {
+        label "Mod 4 Step 4 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_4_4})
     }
     "sat/mod_variation_4_4" {
         label "Mod 4 Step 4 Variation"
@@ -3428,19 +3246,19 @@ controls {
         unit "%"
         writes ({param mod_step_5_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_5_4" {
-        label "Mod 4 Step 5 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_5_4})
-    }
     "sat/mod_glide_5_4" {
         label "Mod 4 Step 5 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_5_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_5_4" {
+        label "Mod 4 Step 5 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_5_4})
     }
     "sat/mod_variation_5_4" {
         label "Mod 4 Step 5 Variation"
@@ -3456,19 +3274,19 @@ controls {
         unit "%"
         writes ({param mod_step_6_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_6_4" {
-        label "Mod 4 Step 6 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_6_4})
-    }
     "sat/mod_glide_6_4" {
         label "Mod 4 Step 6 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_6_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_6_4" {
+        label "Mod 4 Step 6 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_6_4})
     }
     "sat/mod_variation_6_4" {
         label "Mod 4 Step 6 Variation"
@@ -3484,19 +3302,19 @@ controls {
         unit "%"
         writes ({param mod_step_7_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_7_4" {
-        label "Mod 4 Step 7 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_7_4})
-    }
     "sat/mod_glide_7_4" {
         label "Mod 4 Step 7 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_7_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_7_4" {
+        label "Mod 4 Step 7 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_7_4})
     }
     "sat/mod_variation_7_4" {
         label "Mod 4 Step 7 Variation"
@@ -3512,19 +3330,19 @@ controls {
         unit "%"
         writes ({param mod_step_8_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_8_4" {
-        label "Mod 4 Step 8 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_8_4})
-    }
     "sat/mod_glide_8_4" {
         label "Mod 4 Step 8 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_8_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_8_4" {
+        label "Mod 4 Step 8 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_8_4})
     }
     "sat/mod_variation_8_4" {
         label "Mod 4 Step 8 Variation"
@@ -3540,19 +3358,19 @@ controls {
         unit "%"
         writes ({param mod_step_9_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_9_4" {
-        label "Mod 4 Step 9 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_9_4})
-    }
     "sat/mod_glide_9_4" {
         label "Mod 4 Step 9 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_9_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_9_4" {
+        label "Mod 4 Step 9 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_9_4})
     }
     "sat/mod_variation_9_4" {
         label "Mod 4 Step 9 Variation"
@@ -3568,19 +3386,19 @@ controls {
         unit "%"
         writes ({param mod_step_10_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_10_4" {
-        label "Mod 4 Step 10 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_10_4})
-    }
     "sat/mod_glide_10_4" {
         label "Mod 4 Step 10 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_10_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_10_4" {
+        label "Mod 4 Step 10 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_10_4})
     }
     "sat/mod_variation_10_4" {
         label "Mod 4 Step 10 Variation"
@@ -3596,19 +3414,19 @@ controls {
         unit "%"
         writes ({param mod_step_11_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_11_4" {
-        label "Mod 4 Step 11 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_11_4})
-    }
     "sat/mod_glide_11_4" {
         label "Mod 4 Step 11 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_11_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_11_4" {
+        label "Mod 4 Step 11 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_11_4})
     }
     "sat/mod_variation_11_4" {
         label "Mod 4 Step 11 Variation"
@@ -3624,19 +3442,19 @@ controls {
         unit "%"
         writes ({param mod_step_12_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_12_4" {
-        label "Mod 4 Step 12 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_12_4})
-    }
     "sat/mod_glide_12_4" {
         label "Mod 4 Step 12 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_12_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_12_4" {
+        label "Mod 4 Step 12 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_12_4})
     }
     "sat/mod_variation_12_4" {
         label "Mod 4 Step 12 Variation"
@@ -3652,19 +3470,19 @@ controls {
         unit "%"
         writes ({param mod_step_13_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_13_4" {
-        label "Mod 4 Step 13 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_13_4})
-    }
     "sat/mod_glide_13_4" {
         label "Mod 4 Step 13 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_13_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_13_4" {
+        label "Mod 4 Step 13 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_13_4})
     }
     "sat/mod_variation_13_4" {
         label "Mod 4 Step 13 Variation"
@@ -3680,19 +3498,19 @@ controls {
         unit "%"
         writes ({param mod_step_14_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_14_4" {
-        label "Mod 4 Step 14 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_14_4})
-    }
     "sat/mod_glide_14_4" {
         label "Mod 4 Step 14 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_14_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_14_4" {
+        label "Mod 4 Step 14 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_14_4})
     }
     "sat/mod_variation_14_4" {
         label "Mod 4 Step 14 Variation"
@@ -3708,19 +3526,19 @@ controls {
         unit "%"
         writes ({param mod_step_15_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_15_4" {
-        label "Mod 4 Step 15 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_15_4})
-    }
     "sat/mod_glide_15_4" {
         label "Mod 4 Step 15 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_15_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_15_4" {
+        label "Mod 4 Step 15 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_15_4})
     }
     "sat/mod_variation_15_4" {
         label "Mod 4 Step 15 Variation"
@@ -3736,19 +3554,19 @@ controls {
         unit "%"
         writes ({param mod_step_16_4, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_16_4" {
-        label "Mod 4 Step 16 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_16_4})
-    }
     "sat/mod_glide_16_4" {
         label "Mod 4 Step 16 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_16_4, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_16_4" {
+        label "Mod 4 Step 16 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_16_4})
     }
     "sat/mod_variation_16_4" {
         label "Mod 4 Step 16 Variation"
@@ -3764,47 +3582,6 @@ controls {
         labels ("XLFO" "Env Gen" "Env Follower" "MIDI")
         writes ({param mod_kind_5})
     }
-    "sat/mod_mode_5" {
-        label "Mod 5 Mode"
-        range (0 8)
-        default 0
-        labels ("Sine" "Triangle" "Saw Up" "Saw Down" "Square" "Random S&H" "16-Step" "Input" "Side chain")
-        writes ({param mod_mode_5})
-    }
-    "sat/mod_trigger_5" {
-        label "Mod 5 MIDI trigger"
-        range (0 2)
-        default 0
-        labels ("Off" "Retrigger" "Legato")
-        writes ({param mod_trigger_5})
-    }
-    "sat/mod_cc_5" {
-        label "Mod 5 Controller"
-        range (0 127)
-        default 1
-        writes ({param mod_cc_5})
-    }
-    "sat/mod_random_5" {
-        label "Mod 5 Randomness"
-        range (0 100)
-        default 0
-        unit "%"
-        writes ({param mod_random_5, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mod_curve_5" {
-        label "Mod 5 Response"
-        range (0 5)
-        default 0
-        labels ("Linear" "Square" "Square root" "S curve" "Inverse" "Switch")
-        writes ({param mod_curve_5})
-    }
-    "sat/mod_transients_5" {
-        label "Mod 5 Transients"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param mod_transients_5})
-    }
     "sat/mod_sync_5" {
         label "Mod 5 Sync"
         range (0 1)
@@ -3819,13 +3596,6 @@ controls {
         labels ("1/1" "1/1D" "1/1T" "1/2" "1/2D" "1/2T" "1/4" "1/4D" "1/4T" "1/8" "1/8D" "1/8T" "1/16" "1/16D" "1/16T" "1/32" "1/32D" "1/32T" "1/64" "1/64D" "1/64T")
         writes ({param mod_note_5})
     }
-    "sat/mod_period_5" {
-        label "Mod 5 Period"
-        range (0 4)
-        default 0
-        labels ("×1" "×2" "×4" "×8" "×16")
-        writes ({param mod_period_5})
-    }
     "sat/mod_rate_5" {
         label "Mod 5 Rate"
         range (0.02 40)
@@ -3834,20 +3604,12 @@ controls {
         unit "Hz"
         writes ({param mod_rate_5})
     }
-    "sat/mod_offset_5" {
-        label "Mod 5 Rate offset"
-        range (-100 100)
+    "sat/mod_mode_5" {
+        label "Mod 5 Mode"
+        range (0 8)
         default 0
-        unit "%"
-        writes ({param mod_offset_5, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mod_balance_5" {
-        label "Mod 5 Balance"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param mod_balance_5, law @linear{slope 0.01, at 0}})
+        labels ("Sine" "Triangle" "Saw Up" "Saw Down" "Square" "Random S&H" "16-Step" "Input" "Side chain")
+        writes ({param mod_mode_5})
     }
     "sat/mod_attack_5" {
         label "Mod 5 Attack / Phase"
@@ -3862,6 +3624,18 @@ controls {
         default 35
         unit "%"
         writes ({param mod_release_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_length_5" {
+        label "Mod 5 Steps"
+        range (1 16)
+        default 16
+        writes ({param mod_length_5})
+    }
+    "sat/mod_cc_5" {
+        label "Mod 5 Controller"
+        range (0 127)
+        default 1
+        writes ({param mod_cc_5})
     }
     "sat/mod_delay_5" {
         label "Mod 5 Delay"
@@ -3898,6 +3672,56 @@ controls {
         unit "dB"
         writes ({param mod_threshold_5})
     }
+    "sat/mod_transients_5" {
+        label "Mod 5 Transients"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mod_transients_5})
+    }
+    "sat/mod_trigger_5" {
+        label "Mod 5 MIDI trigger"
+        range (0 2)
+        default 0
+        labels ("Off" "Retrigger" "Legato")
+        writes ({param mod_trigger_5})
+    }
+    "sat/mod_curve_5" {
+        label "Mod 5 Response"
+        range (0 5)
+        default 0
+        labels ("Linear" "Square" "Square root" "S curve" "Inverse" "Switch")
+        writes ({param mod_curve_5})
+    }
+    "sat/mod_neutral_5" {
+        label "Mod 5 Neutral sustain"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mod_neutral_5})
+    }
+    "sat/mod_random_5" {
+        label "Mod 5 Randomness"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param mod_random_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_offset_5" {
+        label "Mod 5 Rate offset"
+        range (-100 100)
+        default 0
+        unit "%"
+        writes ({param mod_offset_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_balance_5" {
+        label "Mod 5 Balance"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param mod_balance_5, law @linear{slope 0.01, at 0}})
+    }
     "sat/mod_attack_shape_5" {
         label "Mod 5 Attack slope"
         range (0 100)
@@ -3922,18 +3746,12 @@ controls {
         unit "%"
         writes ({param mod_release_shape_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_neutral_5" {
-        label "Mod 5 Neutral sustain"
-        range (0 1)
+    "sat/mod_period_5" {
+        label "Mod 5 Period"
+        range (0 4)
         default 0
-        labels ("Off" "On")
-        writes ({param mod_neutral_5})
-    }
-    "sat/mod_length_5" {
-        label "Mod 5 Steps"
-        range (1 16)
-        default 16
-        writes ({param mod_length_5})
+        labels ("×1" "×2" "×4" "×8" "×16")
+        writes ({param mod_period_5})
     }
     "sat/mod_snap_5" {
         label "Mod 5 Snap"
@@ -3949,19 +3767,19 @@ controls {
         unit "%"
         writes ({param mod_step_1_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_1_5" {
-        label "Mod 5 Step 1 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_1_5})
-    }
     "sat/mod_glide_1_5" {
         label "Mod 5 Step 1 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_1_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_1_5" {
+        label "Mod 5 Step 1 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_1_5})
     }
     "sat/mod_variation_1_5" {
         label "Mod 5 Step 1 Variation"
@@ -3977,19 +3795,19 @@ controls {
         unit "%"
         writes ({param mod_step_2_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_2_5" {
-        label "Mod 5 Step 2 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_2_5})
-    }
     "sat/mod_glide_2_5" {
         label "Mod 5 Step 2 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_2_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_2_5" {
+        label "Mod 5 Step 2 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_2_5})
     }
     "sat/mod_variation_2_5" {
         label "Mod 5 Step 2 Variation"
@@ -4005,19 +3823,19 @@ controls {
         unit "%"
         writes ({param mod_step_3_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_3_5" {
-        label "Mod 5 Step 3 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_3_5})
-    }
     "sat/mod_glide_3_5" {
         label "Mod 5 Step 3 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_3_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_3_5" {
+        label "Mod 5 Step 3 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_3_5})
     }
     "sat/mod_variation_3_5" {
         label "Mod 5 Step 3 Variation"
@@ -4033,19 +3851,19 @@ controls {
         unit "%"
         writes ({param mod_step_4_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_4_5" {
-        label "Mod 5 Step 4 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_4_5})
-    }
     "sat/mod_glide_4_5" {
         label "Mod 5 Step 4 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_4_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_4_5" {
+        label "Mod 5 Step 4 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_4_5})
     }
     "sat/mod_variation_4_5" {
         label "Mod 5 Step 4 Variation"
@@ -4061,19 +3879,19 @@ controls {
         unit "%"
         writes ({param mod_step_5_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_5_5" {
-        label "Mod 5 Step 5 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_5_5})
-    }
     "sat/mod_glide_5_5" {
         label "Mod 5 Step 5 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_5_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_5_5" {
+        label "Mod 5 Step 5 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_5_5})
     }
     "sat/mod_variation_5_5" {
         label "Mod 5 Step 5 Variation"
@@ -4089,19 +3907,19 @@ controls {
         unit "%"
         writes ({param mod_step_6_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_6_5" {
-        label "Mod 5 Step 6 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_6_5})
-    }
     "sat/mod_glide_6_5" {
         label "Mod 5 Step 6 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_6_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_6_5" {
+        label "Mod 5 Step 6 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_6_5})
     }
     "sat/mod_variation_6_5" {
         label "Mod 5 Step 6 Variation"
@@ -4117,19 +3935,19 @@ controls {
         unit "%"
         writes ({param mod_step_7_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_7_5" {
-        label "Mod 5 Step 7 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_7_5})
-    }
     "sat/mod_glide_7_5" {
         label "Mod 5 Step 7 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_7_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_7_5" {
+        label "Mod 5 Step 7 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_7_5})
     }
     "sat/mod_variation_7_5" {
         label "Mod 5 Step 7 Variation"
@@ -4145,19 +3963,19 @@ controls {
         unit "%"
         writes ({param mod_step_8_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_8_5" {
-        label "Mod 5 Step 8 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_8_5})
-    }
     "sat/mod_glide_8_5" {
         label "Mod 5 Step 8 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_8_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_8_5" {
+        label "Mod 5 Step 8 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_8_5})
     }
     "sat/mod_variation_8_5" {
         label "Mod 5 Step 8 Variation"
@@ -4173,19 +3991,19 @@ controls {
         unit "%"
         writes ({param mod_step_9_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_9_5" {
-        label "Mod 5 Step 9 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_9_5})
-    }
     "sat/mod_glide_9_5" {
         label "Mod 5 Step 9 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_9_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_9_5" {
+        label "Mod 5 Step 9 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_9_5})
     }
     "sat/mod_variation_9_5" {
         label "Mod 5 Step 9 Variation"
@@ -4201,19 +4019,19 @@ controls {
         unit "%"
         writes ({param mod_step_10_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_10_5" {
-        label "Mod 5 Step 10 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_10_5})
-    }
     "sat/mod_glide_10_5" {
         label "Mod 5 Step 10 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_10_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_10_5" {
+        label "Mod 5 Step 10 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_10_5})
     }
     "sat/mod_variation_10_5" {
         label "Mod 5 Step 10 Variation"
@@ -4229,19 +4047,19 @@ controls {
         unit "%"
         writes ({param mod_step_11_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_11_5" {
-        label "Mod 5 Step 11 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_11_5})
-    }
     "sat/mod_glide_11_5" {
         label "Mod 5 Step 11 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_11_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_11_5" {
+        label "Mod 5 Step 11 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_11_5})
     }
     "sat/mod_variation_11_5" {
         label "Mod 5 Step 11 Variation"
@@ -4257,19 +4075,19 @@ controls {
         unit "%"
         writes ({param mod_step_12_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_12_5" {
-        label "Mod 5 Step 12 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_12_5})
-    }
     "sat/mod_glide_12_5" {
         label "Mod 5 Step 12 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_12_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_12_5" {
+        label "Mod 5 Step 12 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_12_5})
     }
     "sat/mod_variation_12_5" {
         label "Mod 5 Step 12 Variation"
@@ -4285,19 +4103,19 @@ controls {
         unit "%"
         writes ({param mod_step_13_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_13_5" {
-        label "Mod 5 Step 13 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_13_5})
-    }
     "sat/mod_glide_13_5" {
         label "Mod 5 Step 13 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_13_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_13_5" {
+        label "Mod 5 Step 13 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_13_5})
     }
     "sat/mod_variation_13_5" {
         label "Mod 5 Step 13 Variation"
@@ -4313,19 +4131,19 @@ controls {
         unit "%"
         writes ({param mod_step_14_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_14_5" {
-        label "Mod 5 Step 14 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_14_5})
-    }
     "sat/mod_glide_14_5" {
         label "Mod 5 Step 14 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_14_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_14_5" {
+        label "Mod 5 Step 14 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_14_5})
     }
     "sat/mod_variation_14_5" {
         label "Mod 5 Step 14 Variation"
@@ -4341,19 +4159,19 @@ controls {
         unit "%"
         writes ({param mod_step_15_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_15_5" {
-        label "Mod 5 Step 15 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_15_5})
-    }
     "sat/mod_glide_15_5" {
         label "Mod 5 Step 15 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_15_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_15_5" {
+        label "Mod 5 Step 15 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_15_5})
     }
     "sat/mod_variation_15_5" {
         label "Mod 5 Step 15 Variation"
@@ -4369,19 +4187,19 @@ controls {
         unit "%"
         writes ({param mod_step_16_5, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_16_5" {
-        label "Mod 5 Step 16 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_16_5})
-    }
     "sat/mod_glide_16_5" {
         label "Mod 5 Step 16 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_16_5, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_16_5" {
+        label "Mod 5 Step 16 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_16_5})
     }
     "sat/mod_variation_16_5" {
         label "Mod 5 Step 16 Variation"
@@ -4397,47 +4215,6 @@ controls {
         labels ("XLFO" "Env Gen" "Env Follower" "MIDI")
         writes ({param mod_kind_6})
     }
-    "sat/mod_mode_6" {
-        label "Mod 6 Mode"
-        range (0 8)
-        default 2
-        labels ("Sine" "Triangle" "Saw Up" "Saw Down" "Square" "Random S&H" "16-Step" "Input" "Side chain")
-        writes ({param mod_mode_6})
-    }
-    "sat/mod_trigger_6" {
-        label "Mod 6 MIDI trigger"
-        range (0 2)
-        default 0
-        labels ("Off" "Retrigger" "Legato")
-        writes ({param mod_trigger_6})
-    }
-    "sat/mod_cc_6" {
-        label "Mod 6 Controller"
-        range (0 127)
-        default 1
-        writes ({param mod_cc_6})
-    }
-    "sat/mod_random_6" {
-        label "Mod 6 Randomness"
-        range (0 100)
-        default 0
-        unit "%"
-        writes ({param mod_random_6, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mod_curve_6" {
-        label "Mod 6 Response"
-        range (0 5)
-        default 0
-        labels ("Linear" "Square" "Square root" "S curve" "Inverse" "Switch")
-        writes ({param mod_curve_6})
-    }
-    "sat/mod_transients_6" {
-        label "Mod 6 Transients"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param mod_transients_6})
-    }
     "sat/mod_sync_6" {
         label "Mod 6 Sync"
         range (0 1)
@@ -4452,13 +4229,6 @@ controls {
         labels ("1/1" "1/1D" "1/1T" "1/2" "1/2D" "1/2T" "1/4" "1/4D" "1/4T" "1/8" "1/8D" "1/8T" "1/16" "1/16D" "1/16T" "1/32" "1/32D" "1/32T" "1/64" "1/64D" "1/64T")
         writes ({param mod_note_6})
     }
-    "sat/mod_period_6" {
-        label "Mod 6 Period"
-        range (0 4)
-        default 0
-        labels ("×1" "×2" "×4" "×8" "×16")
-        writes ({param mod_period_6})
-    }
     "sat/mod_rate_6" {
         label "Mod 6 Rate"
         range (0.02 40)
@@ -4467,20 +4237,12 @@ controls {
         unit "Hz"
         writes ({param mod_rate_6})
     }
-    "sat/mod_offset_6" {
-        label "Mod 6 Rate offset"
-        range (-100 100)
-        default 0
-        unit "%"
-        writes ({param mod_offset_6, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mod_balance_6" {
-        label "Mod 6 Balance"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param mod_balance_6, law @linear{slope 0.01, at 0}})
+    "sat/mod_mode_6" {
+        label "Mod 6 Mode"
+        range (0 8)
+        default 2
+        labels ("Sine" "Triangle" "Saw Up" "Saw Down" "Square" "Random S&H" "16-Step" "Input" "Side chain")
+        writes ({param mod_mode_6})
     }
     "sat/mod_attack_6" {
         label "Mod 6 Attack / Phase"
@@ -4495,6 +4257,18 @@ controls {
         default 35
         unit "%"
         writes ({param mod_release_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_length_6" {
+        label "Mod 6 Steps"
+        range (1 16)
+        default 16
+        writes ({param mod_length_6})
+    }
+    "sat/mod_cc_6" {
+        label "Mod 6 Controller"
+        range (0 127)
+        default 1
+        writes ({param mod_cc_6})
     }
     "sat/mod_delay_6" {
         label "Mod 6 Delay"
@@ -4531,6 +4305,56 @@ controls {
         unit "dB"
         writes ({param mod_threshold_6})
     }
+    "sat/mod_transients_6" {
+        label "Mod 6 Transients"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mod_transients_6})
+    }
+    "sat/mod_trigger_6" {
+        label "Mod 6 MIDI trigger"
+        range (0 2)
+        default 0
+        labels ("Off" "Retrigger" "Legato")
+        writes ({param mod_trigger_6})
+    }
+    "sat/mod_curve_6" {
+        label "Mod 6 Response"
+        range (0 5)
+        default 0
+        labels ("Linear" "Square" "Square root" "S curve" "Inverse" "Switch")
+        writes ({param mod_curve_6})
+    }
+    "sat/mod_neutral_6" {
+        label "Mod 6 Neutral sustain"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mod_neutral_6})
+    }
+    "sat/mod_random_6" {
+        label "Mod 6 Randomness"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param mod_random_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_offset_6" {
+        label "Mod 6 Rate offset"
+        range (-100 100)
+        default 0
+        unit "%"
+        writes ({param mod_offset_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_balance_6" {
+        label "Mod 6 Balance"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param mod_balance_6, law @linear{slope 0.01, at 0}})
+    }
     "sat/mod_attack_shape_6" {
         label "Mod 6 Attack slope"
         range (0 100)
@@ -4555,18 +4379,12 @@ controls {
         unit "%"
         writes ({param mod_release_shape_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_neutral_6" {
-        label "Mod 6 Neutral sustain"
-        range (0 1)
+    "sat/mod_period_6" {
+        label "Mod 6 Period"
+        range (0 4)
         default 0
-        labels ("Off" "On")
-        writes ({param mod_neutral_6})
-    }
-    "sat/mod_length_6" {
-        label "Mod 6 Steps"
-        range (1 16)
-        default 16
-        writes ({param mod_length_6})
+        labels ("×1" "×2" "×4" "×8" "×16")
+        writes ({param mod_period_6})
     }
     "sat/mod_snap_6" {
         label "Mod 6 Snap"
@@ -4582,19 +4400,19 @@ controls {
         unit "%"
         writes ({param mod_step_1_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_1_6" {
-        label "Mod 6 Step 1 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_1_6})
-    }
     "sat/mod_glide_1_6" {
         label "Mod 6 Step 1 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_1_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_1_6" {
+        label "Mod 6 Step 1 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_1_6})
     }
     "sat/mod_variation_1_6" {
         label "Mod 6 Step 1 Variation"
@@ -4610,19 +4428,19 @@ controls {
         unit "%"
         writes ({param mod_step_2_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_2_6" {
-        label "Mod 6 Step 2 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_2_6})
-    }
     "sat/mod_glide_2_6" {
         label "Mod 6 Step 2 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_2_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_2_6" {
+        label "Mod 6 Step 2 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_2_6})
     }
     "sat/mod_variation_2_6" {
         label "Mod 6 Step 2 Variation"
@@ -4638,19 +4456,19 @@ controls {
         unit "%"
         writes ({param mod_step_3_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_3_6" {
-        label "Mod 6 Step 3 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_3_6})
-    }
     "sat/mod_glide_3_6" {
         label "Mod 6 Step 3 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_3_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_3_6" {
+        label "Mod 6 Step 3 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_3_6})
     }
     "sat/mod_variation_3_6" {
         label "Mod 6 Step 3 Variation"
@@ -4666,19 +4484,19 @@ controls {
         unit "%"
         writes ({param mod_step_4_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_4_6" {
-        label "Mod 6 Step 4 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_4_6})
-    }
     "sat/mod_glide_4_6" {
         label "Mod 6 Step 4 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_4_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_4_6" {
+        label "Mod 6 Step 4 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_4_6})
     }
     "sat/mod_variation_4_6" {
         label "Mod 6 Step 4 Variation"
@@ -4694,19 +4512,19 @@ controls {
         unit "%"
         writes ({param mod_step_5_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_5_6" {
-        label "Mod 6 Step 5 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_5_6})
-    }
     "sat/mod_glide_5_6" {
         label "Mod 6 Step 5 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_5_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_5_6" {
+        label "Mod 6 Step 5 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_5_6})
     }
     "sat/mod_variation_5_6" {
         label "Mod 6 Step 5 Variation"
@@ -4722,19 +4540,19 @@ controls {
         unit "%"
         writes ({param mod_step_6_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_6_6" {
-        label "Mod 6 Step 6 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_6_6})
-    }
     "sat/mod_glide_6_6" {
         label "Mod 6 Step 6 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_6_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_6_6" {
+        label "Mod 6 Step 6 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_6_6})
     }
     "sat/mod_variation_6_6" {
         label "Mod 6 Step 6 Variation"
@@ -4750,19 +4568,19 @@ controls {
         unit "%"
         writes ({param mod_step_7_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_7_6" {
-        label "Mod 6 Step 7 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_7_6})
-    }
     "sat/mod_glide_7_6" {
         label "Mod 6 Step 7 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_7_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_7_6" {
+        label "Mod 6 Step 7 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_7_6})
     }
     "sat/mod_variation_7_6" {
         label "Mod 6 Step 7 Variation"
@@ -4778,19 +4596,19 @@ controls {
         unit "%"
         writes ({param mod_step_8_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_8_6" {
-        label "Mod 6 Step 8 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_8_6})
-    }
     "sat/mod_glide_8_6" {
         label "Mod 6 Step 8 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_8_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_8_6" {
+        label "Mod 6 Step 8 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_8_6})
     }
     "sat/mod_variation_8_6" {
         label "Mod 6 Step 8 Variation"
@@ -4806,19 +4624,19 @@ controls {
         unit "%"
         writes ({param mod_step_9_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_9_6" {
-        label "Mod 6 Step 9 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_9_6})
-    }
     "sat/mod_glide_9_6" {
         label "Mod 6 Step 9 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_9_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_9_6" {
+        label "Mod 6 Step 9 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_9_6})
     }
     "sat/mod_variation_9_6" {
         label "Mod 6 Step 9 Variation"
@@ -4834,19 +4652,19 @@ controls {
         unit "%"
         writes ({param mod_step_10_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_10_6" {
-        label "Mod 6 Step 10 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_10_6})
-    }
     "sat/mod_glide_10_6" {
         label "Mod 6 Step 10 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_10_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_10_6" {
+        label "Mod 6 Step 10 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_10_6})
     }
     "sat/mod_variation_10_6" {
         label "Mod 6 Step 10 Variation"
@@ -4862,19 +4680,19 @@ controls {
         unit "%"
         writes ({param mod_step_11_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_11_6" {
-        label "Mod 6 Step 11 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_11_6})
-    }
     "sat/mod_glide_11_6" {
         label "Mod 6 Step 11 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_11_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_11_6" {
+        label "Mod 6 Step 11 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_11_6})
     }
     "sat/mod_variation_11_6" {
         label "Mod 6 Step 11 Variation"
@@ -4890,19 +4708,19 @@ controls {
         unit "%"
         writes ({param mod_step_12_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_12_6" {
-        label "Mod 6 Step 12 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_12_6})
-    }
     "sat/mod_glide_12_6" {
         label "Mod 6 Step 12 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_12_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_12_6" {
+        label "Mod 6 Step 12 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_12_6})
     }
     "sat/mod_variation_12_6" {
         label "Mod 6 Step 12 Variation"
@@ -4918,19 +4736,19 @@ controls {
         unit "%"
         writes ({param mod_step_13_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_13_6" {
-        label "Mod 6 Step 13 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_13_6})
-    }
     "sat/mod_glide_13_6" {
         label "Mod 6 Step 13 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_13_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_13_6" {
+        label "Mod 6 Step 13 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_13_6})
     }
     "sat/mod_variation_13_6" {
         label "Mod 6 Step 13 Variation"
@@ -4946,19 +4764,19 @@ controls {
         unit "%"
         writes ({param mod_step_14_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_14_6" {
-        label "Mod 6 Step 14 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_14_6})
-    }
     "sat/mod_glide_14_6" {
         label "Mod 6 Step 14 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_14_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_14_6" {
+        label "Mod 6 Step 14 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_14_6})
     }
     "sat/mod_variation_14_6" {
         label "Mod 6 Step 14 Variation"
@@ -4974,19 +4792,19 @@ controls {
         unit "%"
         writes ({param mod_step_15_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_15_6" {
-        label "Mod 6 Step 15 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_15_6})
-    }
     "sat/mod_glide_15_6" {
         label "Mod 6 Step 15 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_15_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_15_6" {
+        label "Mod 6 Step 15 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_15_6})
     }
     "sat/mod_variation_15_6" {
         label "Mod 6 Step 15 Variation"
@@ -5002,19 +4820,19 @@ controls {
         unit "%"
         writes ({param mod_step_16_6, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_16_6" {
-        label "Mod 6 Step 16 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_16_6})
-    }
     "sat/mod_glide_16_6" {
         label "Mod 6 Step 16 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_16_6, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_16_6" {
+        label "Mod 6 Step 16 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_16_6})
     }
     "sat/mod_variation_16_6" {
         label "Mod 6 Step 16 Variation"
@@ -5030,47 +4848,6 @@ controls {
         labels ("XLFO" "Env Gen" "Env Follower" "MIDI")
         writes ({param mod_kind_7})
     }
-    "sat/mod_mode_7" {
-        label "Mod 7 Mode"
-        range (0 8)
-        default 1
-        labels ("Sine" "Triangle" "Saw Up" "Saw Down" "Square" "Random S&H" "16-Step" "Input" "Side chain")
-        writes ({param mod_mode_7})
-    }
-    "sat/mod_trigger_7" {
-        label "Mod 7 MIDI trigger"
-        range (0 2)
-        default 0
-        labels ("Off" "Retrigger" "Legato")
-        writes ({param mod_trigger_7})
-    }
-    "sat/mod_cc_7" {
-        label "Mod 7 Controller"
-        range (0 127)
-        default 1
-        writes ({param mod_cc_7})
-    }
-    "sat/mod_random_7" {
-        label "Mod 7 Randomness"
-        range (0 100)
-        default 0
-        unit "%"
-        writes ({param mod_random_7, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mod_curve_7" {
-        label "Mod 7 Response"
-        range (0 5)
-        default 0
-        labels ("Linear" "Square" "Square root" "S curve" "Inverse" "Switch")
-        writes ({param mod_curve_7})
-    }
-    "sat/mod_transients_7" {
-        label "Mod 7 Transients"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param mod_transients_7})
-    }
     "sat/mod_sync_7" {
         label "Mod 7 Sync"
         range (0 1)
@@ -5085,13 +4862,6 @@ controls {
         labels ("1/1" "1/1D" "1/1T" "1/2" "1/2D" "1/2T" "1/4" "1/4D" "1/4T" "1/8" "1/8D" "1/8T" "1/16" "1/16D" "1/16T" "1/32" "1/32D" "1/32T" "1/64" "1/64D" "1/64T")
         writes ({param mod_note_7})
     }
-    "sat/mod_period_7" {
-        label "Mod 7 Period"
-        range (0 4)
-        default 0
-        labels ("×1" "×2" "×4" "×8" "×16")
-        writes ({param mod_period_7})
-    }
     "sat/mod_rate_7" {
         label "Mod 7 Rate"
         range (0.02 40)
@@ -5100,20 +4870,12 @@ controls {
         unit "Hz"
         writes ({param mod_rate_7})
     }
-    "sat/mod_offset_7" {
-        label "Mod 7 Rate offset"
-        range (-100 100)
-        default 0
-        unit "%"
-        writes ({param mod_offset_7, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mod_balance_7" {
-        label "Mod 7 Balance"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param mod_balance_7, law @linear{slope 0.01, at 0}})
+    "sat/mod_mode_7" {
+        label "Mod 7 Mode"
+        range (0 8)
+        default 1
+        labels ("Sine" "Triangle" "Saw Up" "Saw Down" "Square" "Random S&H" "16-Step" "Input" "Side chain")
+        writes ({param mod_mode_7})
     }
     "sat/mod_attack_7" {
         label "Mod 7 Attack / Phase"
@@ -5128,6 +4890,18 @@ controls {
         default 35
         unit "%"
         writes ({param mod_release_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_length_7" {
+        label "Mod 7 Steps"
+        range (1 16)
+        default 16
+        writes ({param mod_length_7})
+    }
+    "sat/mod_cc_7" {
+        label "Mod 7 Controller"
+        range (0 127)
+        default 1
+        writes ({param mod_cc_7})
     }
     "sat/mod_delay_7" {
         label "Mod 7 Delay"
@@ -5164,6 +4938,56 @@ controls {
         unit "dB"
         writes ({param mod_threshold_7})
     }
+    "sat/mod_transients_7" {
+        label "Mod 7 Transients"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mod_transients_7})
+    }
+    "sat/mod_trigger_7" {
+        label "Mod 7 MIDI trigger"
+        range (0 2)
+        default 0
+        labels ("Off" "Retrigger" "Legato")
+        writes ({param mod_trigger_7})
+    }
+    "sat/mod_curve_7" {
+        label "Mod 7 Response"
+        range (0 5)
+        default 0
+        labels ("Linear" "Square" "Square root" "S curve" "Inverse" "Switch")
+        writes ({param mod_curve_7})
+    }
+    "sat/mod_neutral_7" {
+        label "Mod 7 Neutral sustain"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mod_neutral_7})
+    }
+    "sat/mod_random_7" {
+        label "Mod 7 Randomness"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param mod_random_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_offset_7" {
+        label "Mod 7 Rate offset"
+        range (-100 100)
+        default 0
+        unit "%"
+        writes ({param mod_offset_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_balance_7" {
+        label "Mod 7 Balance"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param mod_balance_7, law @linear{slope 0.01, at 0}})
+    }
     "sat/mod_attack_shape_7" {
         label "Mod 7 Attack slope"
         range (0 100)
@@ -5188,18 +5012,12 @@ controls {
         unit "%"
         writes ({param mod_release_shape_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_neutral_7" {
-        label "Mod 7 Neutral sustain"
-        range (0 1)
+    "sat/mod_period_7" {
+        label "Mod 7 Period"
+        range (0 4)
         default 0
-        labels ("Off" "On")
-        writes ({param mod_neutral_7})
-    }
-    "sat/mod_length_7" {
-        label "Mod 7 Steps"
-        range (1 16)
-        default 16
-        writes ({param mod_length_7})
+        labels ("×1" "×2" "×4" "×8" "×16")
+        writes ({param mod_period_7})
     }
     "sat/mod_snap_7" {
         label "Mod 7 Snap"
@@ -5215,19 +5033,19 @@ controls {
         unit "%"
         writes ({param mod_step_1_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_1_7" {
-        label "Mod 7 Step 1 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_1_7})
-    }
     "sat/mod_glide_1_7" {
         label "Mod 7 Step 1 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_1_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_1_7" {
+        label "Mod 7 Step 1 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_1_7})
     }
     "sat/mod_variation_1_7" {
         label "Mod 7 Step 1 Variation"
@@ -5243,19 +5061,19 @@ controls {
         unit "%"
         writes ({param mod_step_2_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_2_7" {
-        label "Mod 7 Step 2 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_2_7})
-    }
     "sat/mod_glide_2_7" {
         label "Mod 7 Step 2 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_2_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_2_7" {
+        label "Mod 7 Step 2 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_2_7})
     }
     "sat/mod_variation_2_7" {
         label "Mod 7 Step 2 Variation"
@@ -5271,19 +5089,19 @@ controls {
         unit "%"
         writes ({param mod_step_3_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_3_7" {
-        label "Mod 7 Step 3 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_3_7})
-    }
     "sat/mod_glide_3_7" {
         label "Mod 7 Step 3 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_3_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_3_7" {
+        label "Mod 7 Step 3 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_3_7})
     }
     "sat/mod_variation_3_7" {
         label "Mod 7 Step 3 Variation"
@@ -5299,19 +5117,19 @@ controls {
         unit "%"
         writes ({param mod_step_4_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_4_7" {
-        label "Mod 7 Step 4 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_4_7})
-    }
     "sat/mod_glide_4_7" {
         label "Mod 7 Step 4 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_4_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_4_7" {
+        label "Mod 7 Step 4 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_4_7})
     }
     "sat/mod_variation_4_7" {
         label "Mod 7 Step 4 Variation"
@@ -5327,19 +5145,19 @@ controls {
         unit "%"
         writes ({param mod_step_5_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_5_7" {
-        label "Mod 7 Step 5 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_5_7})
-    }
     "sat/mod_glide_5_7" {
         label "Mod 7 Step 5 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_5_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_5_7" {
+        label "Mod 7 Step 5 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_5_7})
     }
     "sat/mod_variation_5_7" {
         label "Mod 7 Step 5 Variation"
@@ -5355,19 +5173,19 @@ controls {
         unit "%"
         writes ({param mod_step_6_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_6_7" {
-        label "Mod 7 Step 6 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_6_7})
-    }
     "sat/mod_glide_6_7" {
         label "Mod 7 Step 6 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_6_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_6_7" {
+        label "Mod 7 Step 6 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_6_7})
     }
     "sat/mod_variation_6_7" {
         label "Mod 7 Step 6 Variation"
@@ -5383,19 +5201,19 @@ controls {
         unit "%"
         writes ({param mod_step_7_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_7_7" {
-        label "Mod 7 Step 7 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_7_7})
-    }
     "sat/mod_glide_7_7" {
         label "Mod 7 Step 7 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_7_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_7_7" {
+        label "Mod 7 Step 7 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_7_7})
     }
     "sat/mod_variation_7_7" {
         label "Mod 7 Step 7 Variation"
@@ -5411,19 +5229,19 @@ controls {
         unit "%"
         writes ({param mod_step_8_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_8_7" {
-        label "Mod 7 Step 8 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_8_7})
-    }
     "sat/mod_glide_8_7" {
         label "Mod 7 Step 8 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_8_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_8_7" {
+        label "Mod 7 Step 8 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_8_7})
     }
     "sat/mod_variation_8_7" {
         label "Mod 7 Step 8 Variation"
@@ -5439,19 +5257,19 @@ controls {
         unit "%"
         writes ({param mod_step_9_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_9_7" {
-        label "Mod 7 Step 9 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_9_7})
-    }
     "sat/mod_glide_9_7" {
         label "Mod 7 Step 9 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_9_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_9_7" {
+        label "Mod 7 Step 9 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_9_7})
     }
     "sat/mod_variation_9_7" {
         label "Mod 7 Step 9 Variation"
@@ -5467,19 +5285,19 @@ controls {
         unit "%"
         writes ({param mod_step_10_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_10_7" {
-        label "Mod 7 Step 10 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_10_7})
-    }
     "sat/mod_glide_10_7" {
         label "Mod 7 Step 10 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_10_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_10_7" {
+        label "Mod 7 Step 10 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_10_7})
     }
     "sat/mod_variation_10_7" {
         label "Mod 7 Step 10 Variation"
@@ -5495,19 +5313,19 @@ controls {
         unit "%"
         writes ({param mod_step_11_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_11_7" {
-        label "Mod 7 Step 11 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_11_7})
-    }
     "sat/mod_glide_11_7" {
         label "Mod 7 Step 11 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_11_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_11_7" {
+        label "Mod 7 Step 11 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_11_7})
     }
     "sat/mod_variation_11_7" {
         label "Mod 7 Step 11 Variation"
@@ -5523,19 +5341,19 @@ controls {
         unit "%"
         writes ({param mod_step_12_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_12_7" {
-        label "Mod 7 Step 12 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_12_7})
-    }
     "sat/mod_glide_12_7" {
         label "Mod 7 Step 12 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_12_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_12_7" {
+        label "Mod 7 Step 12 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_12_7})
     }
     "sat/mod_variation_12_7" {
         label "Mod 7 Step 12 Variation"
@@ -5551,19 +5369,19 @@ controls {
         unit "%"
         writes ({param mod_step_13_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_13_7" {
-        label "Mod 7 Step 13 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_13_7})
-    }
     "sat/mod_glide_13_7" {
         label "Mod 7 Step 13 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_13_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_13_7" {
+        label "Mod 7 Step 13 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_13_7})
     }
     "sat/mod_variation_13_7" {
         label "Mod 7 Step 13 Variation"
@@ -5579,19 +5397,19 @@ controls {
         unit "%"
         writes ({param mod_step_14_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_14_7" {
-        label "Mod 7 Step 14 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_14_7})
-    }
     "sat/mod_glide_14_7" {
         label "Mod 7 Step 14 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_14_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_14_7" {
+        label "Mod 7 Step 14 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_14_7})
     }
     "sat/mod_variation_14_7" {
         label "Mod 7 Step 14 Variation"
@@ -5607,19 +5425,19 @@ controls {
         unit "%"
         writes ({param mod_step_15_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_15_7" {
-        label "Mod 7 Step 15 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_15_7})
-    }
     "sat/mod_glide_15_7" {
         label "Mod 7 Step 15 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_15_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_15_7" {
+        label "Mod 7 Step 15 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_15_7})
     }
     "sat/mod_variation_15_7" {
         label "Mod 7 Step 15 Variation"
@@ -5635,19 +5453,19 @@ controls {
         unit "%"
         writes ({param mod_step_16_7, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_16_7" {
-        label "Mod 7 Step 16 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_16_7})
-    }
     "sat/mod_glide_16_7" {
         label "Mod 7 Step 16 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_16_7, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_16_7" {
+        label "Mod 7 Step 16 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_16_7})
     }
     "sat/mod_variation_16_7" {
         label "Mod 7 Step 16 Variation"
@@ -5663,47 +5481,6 @@ controls {
         labels ("XLFO" "Env Gen" "Env Follower" "MIDI")
         writes ({param mod_kind_8})
     }
-    "sat/mod_mode_8" {
-        label "Mod 8 Mode"
-        range (0 8)
-        default 3
-        labels ("Sine" "Triangle" "Saw Up" "Saw Down" "Square" "Random S&H" "16-Step" "Input" "Side chain")
-        writes ({param mod_mode_8})
-    }
-    "sat/mod_trigger_8" {
-        label "Mod 8 MIDI trigger"
-        range (0 2)
-        default 0
-        labels ("Off" "Retrigger" "Legato")
-        writes ({param mod_trigger_8})
-    }
-    "sat/mod_cc_8" {
-        label "Mod 8 Controller"
-        range (0 127)
-        default 1
-        writes ({param mod_cc_8})
-    }
-    "sat/mod_random_8" {
-        label "Mod 8 Randomness"
-        range (0 100)
-        default 0
-        unit "%"
-        writes ({param mod_random_8, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mod_curve_8" {
-        label "Mod 8 Response"
-        range (0 5)
-        default 0
-        labels ("Linear" "Square" "Square root" "S curve" "Inverse" "Switch")
-        writes ({param mod_curve_8})
-    }
-    "sat/mod_transients_8" {
-        label "Mod 8 Transients"
-        range (0 1)
-        default 0
-        labels ("Off" "On")
-        writes ({param mod_transients_8})
-    }
     "sat/mod_sync_8" {
         label "Mod 8 Sync"
         range (0 1)
@@ -5718,13 +5495,6 @@ controls {
         labels ("1/1" "1/1D" "1/1T" "1/2" "1/2D" "1/2T" "1/4" "1/4D" "1/4T" "1/8" "1/8D" "1/8T" "1/16" "1/16D" "1/16T" "1/32" "1/32D" "1/32T" "1/64" "1/64D" "1/64T")
         writes ({param mod_note_8})
     }
-    "sat/mod_period_8" {
-        label "Mod 8 Period"
-        range (0 4)
-        default 0
-        labels ("×1" "×2" "×4" "×8" "×16")
-        writes ({param mod_period_8})
-    }
     "sat/mod_rate_8" {
         label "Mod 8 Rate"
         range (0.02 40)
@@ -5733,20 +5503,12 @@ controls {
         unit "Hz"
         writes ({param mod_rate_8})
     }
-    "sat/mod_offset_8" {
-        label "Mod 8 Rate offset"
-        range (-100 100)
-        default 0
-        unit "%"
-        writes ({param mod_offset_8, law @linear{slope 0.01, at 0}})
-    }
-    "sat/mod_balance_8" {
-        label "Mod 8 Balance"
-        range (0 100)
-        default 50
-        bipolar false
-        unit "%"
-        writes ({param mod_balance_8, law @linear{slope 0.01, at 0}})
+    "sat/mod_mode_8" {
+        label "Mod 8 Mode"
+        range (0 8)
+        default 3
+        labels ("Sine" "Triangle" "Saw Up" "Saw Down" "Square" "Random S&H" "16-Step" "Input" "Side chain")
+        writes ({param mod_mode_8})
     }
     "sat/mod_attack_8" {
         label "Mod 8 Attack / Phase"
@@ -5761,6 +5523,18 @@ controls {
         default 35
         unit "%"
         writes ({param mod_release_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_length_8" {
+        label "Mod 8 Steps"
+        range (1 16)
+        default 16
+        writes ({param mod_length_8})
+    }
+    "sat/mod_cc_8" {
+        label "Mod 8 Controller"
+        range (0 127)
+        default 1
+        writes ({param mod_cc_8})
     }
     "sat/mod_delay_8" {
         label "Mod 8 Delay"
@@ -5797,6 +5571,56 @@ controls {
         unit "dB"
         writes ({param mod_threshold_8})
     }
+    "sat/mod_transients_8" {
+        label "Mod 8 Transients"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mod_transients_8})
+    }
+    "sat/mod_trigger_8" {
+        label "Mod 8 MIDI trigger"
+        range (0 2)
+        default 0
+        labels ("Off" "Retrigger" "Legato")
+        writes ({param mod_trigger_8})
+    }
+    "sat/mod_curve_8" {
+        label "Mod 8 Response"
+        range (0 5)
+        default 0
+        labels ("Linear" "Square" "Square root" "S curve" "Inverse" "Switch")
+        writes ({param mod_curve_8})
+    }
+    "sat/mod_neutral_8" {
+        label "Mod 8 Neutral sustain"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mod_neutral_8})
+    }
+    "sat/mod_random_8" {
+        label "Mod 8 Randomness"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param mod_random_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_offset_8" {
+        label "Mod 8 Rate offset"
+        range (-100 100)
+        default 0
+        unit "%"
+        writes ({param mod_offset_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_balance_8" {
+        label "Mod 8 Balance"
+        range (0 100)
+        default 50
+        bipolar false
+        unit "%"
+        writes ({param mod_balance_8, law @linear{slope 0.01, at 0}})
+    }
     "sat/mod_attack_shape_8" {
         label "Mod 8 Attack slope"
         range (0 100)
@@ -5821,18 +5645,12 @@ controls {
         unit "%"
         writes ({param mod_release_shape_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_neutral_8" {
-        label "Mod 8 Neutral sustain"
-        range (0 1)
+    "sat/mod_period_8" {
+        label "Mod 8 Period"
+        range (0 4)
         default 0
-        labels ("Off" "On")
-        writes ({param mod_neutral_8})
-    }
-    "sat/mod_length_8" {
-        label "Mod 8 Steps"
-        range (1 16)
-        default 16
-        writes ({param mod_length_8})
+        labels ("×1" "×2" "×4" "×8" "×16")
+        writes ({param mod_period_8})
     }
     "sat/mod_snap_8" {
         label "Mod 8 Snap"
@@ -5848,19 +5666,19 @@ controls {
         unit "%"
         writes ({param mod_step_1_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_1_8" {
-        label "Mod 8 Step 1 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_1_8})
-    }
     "sat/mod_glide_1_8" {
         label "Mod 8 Step 1 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_1_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_1_8" {
+        label "Mod 8 Step 1 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_1_8})
     }
     "sat/mod_variation_1_8" {
         label "Mod 8 Step 1 Variation"
@@ -5876,19 +5694,19 @@ controls {
         unit "%"
         writes ({param mod_step_2_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_2_8" {
-        label "Mod 8 Step 2 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_2_8})
-    }
     "sat/mod_glide_2_8" {
         label "Mod 8 Step 2 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_2_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_2_8" {
+        label "Mod 8 Step 2 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_2_8})
     }
     "sat/mod_variation_2_8" {
         label "Mod 8 Step 2 Variation"
@@ -5904,19 +5722,19 @@ controls {
         unit "%"
         writes ({param mod_step_3_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_3_8" {
-        label "Mod 8 Step 3 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_3_8})
-    }
     "sat/mod_glide_3_8" {
         label "Mod 8 Step 3 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_3_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_3_8" {
+        label "Mod 8 Step 3 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_3_8})
     }
     "sat/mod_variation_3_8" {
         label "Mod 8 Step 3 Variation"
@@ -5932,19 +5750,19 @@ controls {
         unit "%"
         writes ({param mod_step_4_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_4_8" {
-        label "Mod 8 Step 4 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_4_8})
-    }
     "sat/mod_glide_4_8" {
         label "Mod 8 Step 4 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_4_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_4_8" {
+        label "Mod 8 Step 4 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_4_8})
     }
     "sat/mod_variation_4_8" {
         label "Mod 8 Step 4 Variation"
@@ -5960,19 +5778,19 @@ controls {
         unit "%"
         writes ({param mod_step_5_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_5_8" {
-        label "Mod 8 Step 5 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_5_8})
-    }
     "sat/mod_glide_5_8" {
         label "Mod 8 Step 5 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_5_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_5_8" {
+        label "Mod 8 Step 5 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_5_8})
     }
     "sat/mod_variation_5_8" {
         label "Mod 8 Step 5 Variation"
@@ -5988,19 +5806,19 @@ controls {
         unit "%"
         writes ({param mod_step_6_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_6_8" {
-        label "Mod 8 Step 6 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_6_8})
-    }
     "sat/mod_glide_6_8" {
         label "Mod 8 Step 6 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_6_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_6_8" {
+        label "Mod 8 Step 6 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_6_8})
     }
     "sat/mod_variation_6_8" {
         label "Mod 8 Step 6 Variation"
@@ -6016,19 +5834,19 @@ controls {
         unit "%"
         writes ({param mod_step_7_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_7_8" {
-        label "Mod 8 Step 7 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_7_8})
-    }
     "sat/mod_glide_7_8" {
         label "Mod 8 Step 7 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_7_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_7_8" {
+        label "Mod 8 Step 7 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_7_8})
     }
     "sat/mod_variation_7_8" {
         label "Mod 8 Step 7 Variation"
@@ -6044,19 +5862,19 @@ controls {
         unit "%"
         writes ({param mod_step_8_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_8_8" {
-        label "Mod 8 Step 8 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_8_8})
-    }
     "sat/mod_glide_8_8" {
         label "Mod 8 Step 8 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_8_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_8_8" {
+        label "Mod 8 Step 8 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_8_8})
     }
     "sat/mod_variation_8_8" {
         label "Mod 8 Step 8 Variation"
@@ -6072,19 +5890,19 @@ controls {
         unit "%"
         writes ({param mod_step_9_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_9_8" {
-        label "Mod 8 Step 9 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_9_8})
-    }
     "sat/mod_glide_9_8" {
         label "Mod 8 Step 9 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_9_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_9_8" {
+        label "Mod 8 Step 9 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_9_8})
     }
     "sat/mod_variation_9_8" {
         label "Mod 8 Step 9 Variation"
@@ -6100,19 +5918,19 @@ controls {
         unit "%"
         writes ({param mod_step_10_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_10_8" {
-        label "Mod 8 Step 10 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_10_8})
-    }
     "sat/mod_glide_10_8" {
         label "Mod 8 Step 10 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_10_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_10_8" {
+        label "Mod 8 Step 10 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_10_8})
     }
     "sat/mod_variation_10_8" {
         label "Mod 8 Step 10 Variation"
@@ -6128,19 +5946,19 @@ controls {
         unit "%"
         writes ({param mod_step_11_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_11_8" {
-        label "Mod 8 Step 11 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_11_8})
-    }
     "sat/mod_glide_11_8" {
         label "Mod 8 Step 11 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_11_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_11_8" {
+        label "Mod 8 Step 11 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_11_8})
     }
     "sat/mod_variation_11_8" {
         label "Mod 8 Step 11 Variation"
@@ -6156,19 +5974,19 @@ controls {
         unit "%"
         writes ({param mod_step_12_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_12_8" {
-        label "Mod 8 Step 12 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_12_8})
-    }
     "sat/mod_glide_12_8" {
         label "Mod 8 Step 12 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_12_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_12_8" {
+        label "Mod 8 Step 12 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_12_8})
     }
     "sat/mod_variation_12_8" {
         label "Mod 8 Step 12 Variation"
@@ -6184,19 +6002,19 @@ controls {
         unit "%"
         writes ({param mod_step_13_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_13_8" {
-        label "Mod 8 Step 13 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_13_8})
-    }
     "sat/mod_glide_13_8" {
         label "Mod 8 Step 13 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_13_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_13_8" {
+        label "Mod 8 Step 13 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_13_8})
     }
     "sat/mod_variation_13_8" {
         label "Mod 8 Step 13 Variation"
@@ -6212,19 +6030,19 @@ controls {
         unit "%"
         writes ({param mod_step_14_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_14_8" {
-        label "Mod 8 Step 14 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_14_8})
-    }
     "sat/mod_glide_14_8" {
         label "Mod 8 Step 14 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_14_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_14_8" {
+        label "Mod 8 Step 14 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_14_8})
     }
     "sat/mod_variation_14_8" {
         label "Mod 8 Step 14 Variation"
@@ -6240,19 +6058,19 @@ controls {
         unit "%"
         writes ({param mod_step_15_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_15_8" {
-        label "Mod 8 Step 15 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_15_8})
-    }
     "sat/mod_glide_15_8" {
         label "Mod 8 Step 15 Glide"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_glide_15_8, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mod_shape_15_8" {
+        label "Mod 8 Step 15 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_15_8})
     }
     "sat/mod_variation_15_8" {
         label "Mod 8 Step 15 Variation"
@@ -6268,13 +6086,6 @@ controls {
         unit "%"
         writes ({param mod_step_16_8, law @linear{slope 0.01, at 0}})
     }
-    "sat/mod_shape_16_8" {
-        label "Mod 8 Step 16 Shape"
-        range (0 3)
-        default 0
-        labels ("Linear" "Square" "Square root" "Sine")
-        writes ({param mod_shape_16_8})
-    }
     "sat/mod_glide_16_8" {
         label "Mod 8 Step 16 Glide"
         range (0 100)
@@ -6282,19 +6093,19 @@ controls {
         unit "%"
         writes ({param mod_glide_16_8, law @linear{slope 0.01, at 0}})
     }
+    "sat/mod_shape_16_8" {
+        label "Mod 8 Step 16 Shape"
+        range (0 3)
+        default 0
+        labels ("Linear" "Square" "Square root" "Sine")
+        writes ({param mod_shape_16_8})
+    }
     "sat/mod_variation_16_8" {
         label "Mod 8 Step 16 Variation"
         range (0 100)
         default 0
         unit "%"
         writes ({param mod_variation_16_8, law @linear{slope 0.01, at 0}})
-    }
-    "sat/routes" {
-        label "Routes"
-        range (0 4)
-        default 0
-        labels ("Routes 1–10" "Routes 11–20" "Routes 21–30" "Routes 31–40" "Routes 41–50")
-        local true
     }
     "sat/mod_src_1" {
         label "Slot 1 Source"
@@ -8184,7 +7995,357 @@ controls {
         labels ("Off" "On")
         writes ({param pad_bipolar_6})
     }
+    "sat/q_point" {
+        label "Bias"
+        range (-100 100)
+        default 0
+        unit "%"
+        writes ({param q_point, law @linear{slope 0.005, at 0.5}})
+    }
+    "sat/sag" {
+        label "Sag"
+        range (-100 100)
+        default 0
+        unit "%"
+        writes ({param sag, law @linear{slope 0.005, at 0.5}})
+    }
+    "sat/tilt" {
+        label "Tilt"
+        range (-100 100)
+        default 0
+        unit "%"
+        writes ({param tilt, law @linear{slope 0.005, at 0.5}})
+    }
+    "sat/chara" {
+        label "Character A"
+        range (-100 100)
+        default 0
+        unit "%"
+        writes ({param chara, law @linear{slope 0.005, at 0.5}})
+    }
+    "sat/charb" {
+        label "Character B"
+        range (-100 100)
+        default 0
+        unit "%"
+        writes ({param charb, law @linear{slope 0.005, at 0.5}})
+    }
+    "sat/drive" {
+        label "Drive"
+        range (0 100)
+        default 25
+        unit "%"
+        writes ({param drive, law @linear{slope 0.01, at 0}})
+    }
+    "sat/profile" {
+        label "Space"
+        range (0 16)
+        default 0
+        labels ("Triode" "Pentode" "Tape" "Hot Tape" "Transformer" "Transistor" "Fuzz" "Clip" "Bitcrush" "Deluxe" "Bluebox" "Bluebox Low" "Bluebox High" "Bluebox Alt" "Bluebox Alt Low" "Bluebox Alt High" "Deluxe Parallel")
+        writes ({param profile})
+    }
+    "sat/mb_band_count" {
+        label "Band Count"
+        range (0 5)
+        default 0
+        labels ("1" "2" "3" "4" "5" "6")
+        writes ({param mb_band_count})
+    }
+    "sat/mb_channels" {
+        label "Channels"
+        range (0 1)
+        default 0
+        labels ("Left / Right" "Mid / Side")
+        writes ({param mb_channels})
+    }
+    "sat/mb_oversample" {
+        label "Oversampling"
+        range (0 5)
+        default 2
+        labels ("Off (1x)" "2x" "4x" "8x" "16x" "32x")
+        writes ({param mb_oversample})
+    }
+    "sat/mix" {
+        label "Mix"
+        range (0 100)
+        default 100
+        unit "%"
+        writes ({param mix, law @linear{slope 0.01, at 0}})
+    }
+    "sat/output" {
+        label "Output"
+        range (-24 12)
+        default 0
+        unit "dB"
+        writes ({param output})
+    }
+    "sat/mb_mix" {
+        label "Global Mix"
+        range (0 100)
+        default 100
+        unit "%"
+        writes ({param mb_mix, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mb_output" {
+        label "MB Output"
+        range (-36 36)
+        default 0
+        unit "dB"
+        writes ({param mb_output})
+    }
+    "sat/mb_auto_gain" {
+        label "Global Auto-Gain"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mb_auto_gain})
+    }
+    "sat/mod_page" {
+        label "Modulation"
+        range (0 2)
+        default 0
+        labels ("Sources" "Routes" "Pads")
+        local true
+    }
+    "sat/source" {
+        label "Source"
+        range (0 7)
+        default 0
+        labels ("1" "2" "3" "4" "5" "6" "7" "8")
+        local true
+    }
+    "sat/step_row" {
+        label "Each step"
+        range (0 2)
+        default 0
+        labels ("Glide" "Glide shape" "Variation")
+        local true
+    }
+    "sat/routes" {
+        label "Routes"
+        range (0 4)
+        default 0
+        labels ("1–10" "11–20" "21–30" "31–40" "41–50")
+        local true
+    }
+    "sat/mb_xover_mode" {
+        label "Crossover Mode"
+        range (0 1)
+        default 0
+        labels ("Minimum Phase" "Linear Phase")
+        writes ({param mb_xover_mode})
+    }
+    "sat/mb_xover_slope" {
+        label "Crossover Slope"
+        range (0 4)
+        default 2
+        labels ("6 dB/oct" "12 dB/oct" "24 dB/oct" "36 dB/oct" "48 dB/oct")
+        writes ({param mb_xover_slope})
+    }
+    "sat/mb_offline_os" {
+        label "Offline Quality"
+        range (0 4)
+        default 0
+        labels ("Match Realtime" "4x HQ" "8x HQ" "16x HQ" "32x HQ")
+        writes ({param mb_offline_os})
+    }
+    "sat/mb_unrestricted" {
+        label "Unrestricted feedback"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mb_unrestricted})
+    }
+    "sat/mb_slope_1" {
+        label "Split 1 slope"
+        range (0 5)
+        default 0
+        labels ("Global" "6 dB/oct" "12 dB/oct" "24 dB/oct" "36 dB/oct" "48 dB/oct")
+        writes ({param mb_slope_1})
+    }
+    "sat/mb_slope_2" {
+        label "Split 2 slope"
+        range (0 5)
+        default 0
+        labels ("Global" "6 dB/oct" "12 dB/oct" "24 dB/oct" "36 dB/oct" "48 dB/oct")
+        writes ({param mb_slope_2})
+    }
+    "sat/mb_slope_3" {
+        label "Split 3 slope"
+        range (0 5)
+        default 0
+        labels ("Global" "6 dB/oct" "12 dB/oct" "24 dB/oct" "36 dB/oct" "48 dB/oct")
+        writes ({param mb_slope_3})
+    }
+    "sat/mb_slope_4" {
+        label "Split 4 slope"
+        range (0 5)
+        default 0
+        labels ("Global" "6 dB/oct" "12 dB/oct" "24 dB/oct" "36 dB/oct" "48 dB/oct")
+        writes ({param mb_slope_4})
+    }
+    "sat/mb_slope_5" {
+        label "Split 5 slope"
+        range (0 5)
+        default 0
+        labels ("Global" "6 dB/oct" "12 dB/oct" "24 dB/oct" "36 dB/oct" "48 dB/oct")
+        writes ({param mb_slope_5})
+    }
+    "sat/mb_input" {
+        label "MB Input"
+        range (-36 36)
+        default 0
+        unit "dB"
+        writes ({param mb_input})
+    }
+    "sat/mb_input_pan" {
+        label "Input balance"
+        range (-100 100)
+        default 0
+        unit "%"
+        writes ({param mb_input_pan, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mb_output_pan" {
+        label "Output balance"
+        range (-100 100)
+        default 0
+        unit "%"
+        writes ({param mb_output_pan, law @linear{slope 0.01, at 0}})
+    }
+    "sat/mb_bypass" {
+        label "Bypass all"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param mb_bypass})
+    }
+}
+
+views {
+    "sat/pad_X_1_both" { param pad_X_1, law @linear{slope 0.005, at 0.5}, range (-100 100) }
+    "sat/pad_Y_1_both" { param pad_Y_1, law @linear{slope 0.005, at 0.5}, range (-100 100) }
+    "sat/pad_X_2_both" { param pad_X_2, law @linear{slope 0.005, at 0.5}, range (-100 100) }
+    "sat/pad_Y_2_both" { param pad_Y_2, law @linear{slope 0.005, at 0.5}, range (-100 100) }
+    "sat/pad_X_3_both" { param pad_X_3, law @linear{slope 0.005, at 0.5}, range (-100 100) }
+    "sat/pad_Y_3_both" { param pad_Y_3, law @linear{slope 0.005, at 0.5}, range (-100 100) }
+    "sat/pad_X_4_both" { param pad_X_4, law @linear{slope 0.005, at 0.5}, range (-100 100) }
+    "sat/pad_Y_4_both" { param pad_Y_4, law @linear{slope 0.005, at 0.5}, range (-100 100) }
+    "sat/pad_X_5_both" { param pad_X_5, law @linear{slope 0.005, at 0.5}, range (-100 100) }
+    "sat/pad_Y_5_both" { param pad_Y_5, law @linear{slope 0.005, at 0.5}, range (-100 100) }
+    "sat/pad_X_6_both" { param pad_X_6, law @linear{slope 0.005, at 0.5}, range (-100 100) }
+    "sat/pad_Y_6_both" { param pad_Y_6, law @linear{slope 0.005, at 0.5}, range (-100 100) }
 }
 
 meters {
+    "sat/in" input
+    "sat/out" output
+    "sat/heard" spectrum_input
+    "sat/spectrum" spectrum
+    "sat/transfer" transfer
+    "sat/reach" reach
+    "sat/harmonics" harmonics
+    "sat/transfer_band_1" transfer_band_1
+    "sat/transfer_band_2" transfer_band_2
+    "sat/transfer_band_3" transfer_band_3
+    "sat/transfer_band_4" transfer_band_4
+    "sat/transfer_band_5" transfer_band_5
+    "sat/transfer_band_6" transfer_band_6
+    "sat/reach_band_1" reach_band_1
+    "sat/reach_band_2" reach_band_2
+    "sat/reach_band_3" reach_band_3
+    "sat/reach_band_4" reach_band_4
+    "sat/reach_band_5" reach_band_5
+    "sat/reach_band_6" reach_band_6
+    "sat/harmonics_band_1" harmonics_band_1
+    "sat/harmonics_band_2" harmonics_band_2
+    "sat/harmonics_band_3" harmonics_band_3
+    "sat/harmonics_band_4" harmonics_band_4
+    "sat/harmonics_band_5" harmonics_band_5
+    "sat/harmonics_band_6" harmonics_band_6
+    "sat/band_input_1" band_input_1
+    "sat/band_input_2" band_input_2
+    "sat/band_input_3" band_input_3
+    "sat/band_input_4" band_input_4
+    "sat/band_input_5" band_input_5
+    "sat/band_input_6" band_input_6
+    "sat/band_drive_1" band_drive_1
+    "sat/band_drive_2" band_drive_2
+    "sat/band_drive_3" band_drive_3
+    "sat/band_drive_4" band_drive_4
+    "sat/band_drive_5" band_drive_5
+    "sat/band_drive_6" band_drive_6
+    "sat/source_1" source_1
+    "sat/source_2" source_2
+    "sat/source_3" source_3
+    "sat/source_4" source_4
+    "sat/source_5" source_5
+    "sat/source_6" source_6
+    "sat/source_7" source_7
+    "sat/source_8" source_8
+    "sat/source_phase_1" source_phase_1
+    "sat/source_phase_2" source_phase_2
+    "sat/source_phase_3" source_phase_3
+    "sat/source_phase_4" source_phase_4
+    "sat/source_phase_5" source_phase_5
+    "sat/source_phase_6" source_phase_6
+    "sat/source_phase_7" source_phase_7
+    "sat/source_phase_8" source_phase_8
+    "sat/source_input_1" source_input_1
+    "sat/source_input_2" source_input_2
+    "sat/source_input_3" source_input_3
+    "sat/source_input_4" source_input_4
+    "sat/source_input_5" source_input_5
+    "sat/source_input_6" source_input_6
+    "sat/source_input_7" source_input_7
+    "sat/source_input_8" source_input_8
+    "sat/slot_1" slot_1
+    "sat/slot_2" slot_2
+    "sat/slot_3" slot_3
+    "sat/slot_4" slot_4
+    "sat/slot_5" slot_5
+    "sat/slot_6" slot_6
+    "sat/slot_7" slot_7
+    "sat/slot_8" slot_8
+    "sat/slot_9" slot_9
+    "sat/slot_10" slot_10
+    "sat/slot_11" slot_11
+    "sat/slot_12" slot_12
+    "sat/slot_13" slot_13
+    "sat/slot_14" slot_14
+    "sat/slot_15" slot_15
+    "sat/slot_16" slot_16
+    "sat/slot_17" slot_17
+    "sat/slot_18" slot_18
+    "sat/slot_19" slot_19
+    "sat/slot_20" slot_20
+    "sat/slot_21" slot_21
+    "sat/slot_22" slot_22
+    "sat/slot_23" slot_23
+    "sat/slot_24" slot_24
+    "sat/slot_25" slot_25
+    "sat/slot_26" slot_26
+    "sat/slot_27" slot_27
+    "sat/slot_28" slot_28
+    "sat/slot_29" slot_29
+    "sat/slot_30" slot_30
+    "sat/slot_31" slot_31
+    "sat/slot_32" slot_32
+    "sat/slot_33" slot_33
+    "sat/slot_34" slot_34
+    "sat/slot_35" slot_35
+    "sat/slot_36" slot_36
+    "sat/slot_37" slot_37
+    "sat/slot_38" slot_38
+    "sat/slot_39" slot_39
+    "sat/slot_40" slot_40
+    "sat/slot_41" slot_41
+    "sat/slot_42" slot_42
+    "sat/slot_43" slot_43
+    "sat/slot_44" slot_44
+    "sat/slot_45" slot_45
+    "sat/slot_46" slot_46
+    "sat/slot_47" slot_47
+    "sat/slot_48" slot_48
+    "sat/slot_49" slot_49
+    "sat/slot_50" slot_50
 }
