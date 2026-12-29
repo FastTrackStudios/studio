@@ -320,6 +320,7 @@ fn run_document(
         Action::ProjectFile(
             project_file::ProjectFileAction::OpenSession { path: Some(_), .. }
             | project_file::ProjectFileAction::NewSession(_)
+            | project_file::ProjectFileAction::OpenAsItsOwnSong { .. }
             | project_file::ProjectFileAction::ImportOldSession { .. },
         ) => Err(needs_the_song_open(&action, folder)),
         Action::ProjectFile(file) => {

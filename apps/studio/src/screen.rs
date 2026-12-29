@@ -485,6 +485,12 @@ pub struct Screen {
     /// last laid out (a float's bounds are measured from its left).
     panels_across: Rc<Cell<Option<(f32, f32)>>>,
     pinned_effects: Signal<Vec<u64>>,
+    /// The body's size, px: what a layout put back fits in (`looks`).
+    #[cfg(feature = "window")]
+    size: Rc<Cell<(f32, f32)>>,
+    /// The panels put back as they were left, while nobody moved them.
+    #[cfg(feature = "window")]
+    fitted: Rc<RefCell<Option<looks::Fitted>>>,
     removed_windows: Rc<RefCell<Vec<(u64, signal::BlockKind)>>>,
     /// The mixer shown: an agent's pointer on it, its scroll
     /// (`mixer_view.*`), where its strips are.
@@ -589,7 +595,7 @@ pub struct Screen {
     /// (None: no engine here, or no panel), read every [`LIVE_EVERY_FRAMES`].
     pub live: Signal<Option<signal_view::Live>>,
     /// Counts those reads: a panel with feeds of its own reads them again.
-    live_beat: Signal<u64>,
+    pub(crate) live_beat: Signal<u64>,
     taps: Rc<RefCell<crate::live::Taps>>,
     /// The signal presets the engine keeps, looked at every [`PRESETS_EVERY_FRAMES`].
     pub presets: Signal<signal::Presets>,
@@ -841,6 +847,10 @@ impl Screen {
             chart_keys: notation_view::WindowKeys::default(),
             stage_keyed: Rc::new(Cell::new(crate::stage_pane::KEY)),
             effect_places: Rc::default(),
+            #[cfg(feature = "window")]
+            size: Rc::default(),
+            #[cfg(feature = "window")]
+            fitted: Rc::default(),
             panels_across: Rc::default(),
             removed_windows: Rc::default(),
             pinned_effects: Signal::new(Vec::new()),
@@ -3207,6 +3217,7 @@ impl Screen {
             }
         }
         let action = match edit {
+            Edit::Project(action) if self.rides_a_send(&action) => return,
             Edit::Project(action) => match named(action) {
                 Some(action) => action,
                 None => {
@@ -4313,6 +4324,11 @@ impl Screen {
             let _span = tracing::info_span!("ui.step_opening").entered();
             self.platform.hub.as_ref().and_then(|hub| hub.borrow_mut().step_opening(now))
         };
+        // The song file this was started on, another song's folder around it.
+        if let Some(file) = self.platform.home.as_ref().and_then(|places| places.asks.take()) {
+            let mut asked = self.status.own_song;
+            asked.set(crate::own_song::asked(&file));
+        }
         let stepped = match (&self.platform.hub, &self.platform.home) {
             (Some(hub), Some(places)) => crate::machines::step(&mut hub.borrow_mut(), places, now, opened.as_ref()),
             _ => Ok(false),
@@ -4334,6 +4350,8 @@ impl Screen {
         // First: the engine moved to another song (or session), every
         // window follows before any takes in what arrived.
         self.follow_sets(now);
+        #[cfg(feature = "window")]
+        crate::kept_view::follow(self, now);
         self.follow_song_view();
         self.turn_page();
         let song = self.platform.studio.borrow().songs();
@@ -4609,6 +4627,21 @@ impl Screen {
         }
         let mut beat = self.live_beat;
         beat += 1;
+    }
+
+    /// A send's level or pan picked or typed while the song plays: on its
+    /// envelope when its track writes, as a wheel's or a key's is. False
+    /// for a change like any other, and with no engine here.
+    pub(crate) fn rides_a_send(&self, action: &project::ProjectAction) -> bool {
+        if !self.transport.peek().playing {
+            return false;
+        }
+        let at = f64::from(*self.playhead.peek());
+        let ride = mixer_view_model::sends::ridden(&self.project.peek(), action, at);
+        ride.is_some_and(|(address, value)| {
+            let ride = WritingAction::UntouchedValue { address, value, at: None };
+            self.run_on_engine(Action::AutomationWriting(ride)).is_ok()
+        })
     }
 
     /// `action` run by the engine (its own span, with where it came from):
@@ -5287,6 +5320,8 @@ pub fn App() -> Element {
         let screen = screen.clone();
         move || screen.attach(dock)
     });
+    #[cfg(feature = "window")]
+    looks::use_measured(&screen);
 
     // ⌘, and ⌘⇧,: Settings.
     let open_settings = use_open_settings_on(&screen);
@@ -5410,6 +5445,7 @@ pub fn App() -> Element {
             // A folder chosen (missing files, an imported song's first save).
             crate::folder_pick::FolderPickHere {}
             crate::came_back::Ask {}
+            crate::own_song::Ask {}
             {close_prompt}
             // The title bar's menus (the clock's units, the tempo's note,
             // the timebase, the count-in's bars).
@@ -6050,6 +6086,14 @@ fn catalog() -> Catalog {
             floating(140.0, 100.0, 1080.0, 600.0),
             Chrome::Bare,
             |_| rsx! { crate::dialogs::Floats { crate::bays::TrackManagerHere {} } },
+        ),
+        kind(
+            key_bindings::command::ENVELOPE_MANAGER,
+            "Envelope Manager",
+            "ENVS",
+            floating(200.0, 120.0, 720.0, 560.0),
+            Chrome::Bare,
+            |_| rsx! { crate::bays::EnvelopeManagerHere {} },
         ),
         kind(
             key_bindings::command::CLEAN_UP,
@@ -6891,6 +6935,8 @@ fn answered(answer: Result<Option<serde_json::Value>, actions::Refusal>) -> Opti
 
 pub(crate) mod item_views;
 mod lag;
+#[cfg(feature = "window")]
+mod looks;
 pub(crate) mod pending;
 
 /// A keyboard reversal of one validated pair. The writer and the next
@@ -8034,6 +8080,8 @@ fn EffectTools(id: u64) -> Element {
     let mut pins = screen.pinned_effects;
     let pinned = pins.read().contains(&id);
     let mut open = use_signal(|| false);
+    // Where the list of sources opens: under its button, in the window.
+    let mut under = use_signal(|| (0., 0.));
     let mut filter = use_signal(String::new);
     let project = screen.project;
     // The limiter precedes the fader. An imported post-gain can undo
@@ -8090,12 +8138,20 @@ fn EffectTools(id: u64) -> Element {
             }
         }
         if let Some((title,rows))=visible(){
-            div{style:"position:relative; display:flex;",
-                button{style:"{style} max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;",onclick:move |_|{filter.set(String::new());open.toggle();},"{title}"}
-                if open(){
+            button{"data-key-from":"",style:"{style} max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;",onclick:move |e|{
+                    let (at,inside)=(e.client_coordinates(),e.element_coordinates());
+                    under.set((at.x-inside.x,at.y-inside.y+30.));
+                    filter.set(String::new());
+                    open.toggle();
+                },"{title}"}
+            if open(){
+                // The list is a child of the layer that catches a press
+                // beside it. Next to it, in a window that clips what it
+                // holds, the layer was above the list for the pointer: no
+                // row could be picked and the wheel did nothing.
+                div{style:"position:fixed; inset:0; z-index:90;",onmousedown:move |_|open.set(false),
                     components::OnTop{on_close:move |()|open.set(false)}
-                    div{style:"position:fixed; inset:0; z-index:90;",onmousedown:move |_|open.set(false)}
-                    div{style:"position:absolute; z-index:91; top:30px; right:0; width:245px; padding:5px; background:#202024; box-shadow:0 6px 20px #0009;",
+                    div{"data-key-list":"",style:"position:absolute; left:clamp(0px,{under().0}px,100vw - 255px); top:clamp(0px,{under().1}px,100vh - 284px); width:245px; padding:5px; background:#202024; box-shadow:0 6px 20px #0009;",onmousedown:move |e|e.stop_propagation(),
                         input{style:"{style} width:100%; box-sizing:border-box;", placeholder:"Find source track", value:"{filter}",
                             onmounted:move |e|async move{let _=e.set_focus(true).await;},
                             oninput:move |e|filter.set(e.value()),
@@ -8108,7 +8164,7 @@ fn EffectTools(id: u64) -> Element {
                         div{style:"max-height:240px;overflow:auto;",
                             for row in rows{
                                 match row{
-                                    Row::Pick{label,checked,edit}=>rsx!{button{style:"{style} display:block; width:100%; text-align:left;",onclick:move |_|pick.call(edit.clone()),if checked{"✓ "}"{label}"}},
+                                    Row::Pick{label,checked,edit}=>rsx!{button{"data-key-row":"{label}",style:"{style} display:block; width:100%; box-sizing:border-box; text-align:left;",onclick:move |_|pick.call(edit.clone()),if checked{"✓ "}"{label}"}},
                                     Row::Dim(why)=>rsx!{div{style:"font-size:12px; color:#999; padding:6px;","{why}"}},
                                     _=>rsx!{}
                                 }
@@ -8418,12 +8474,6 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
         use_context_provider(|| pictures);
     }
     let project = screen.project.read().clone();
-    #[cfg(feature = "window")]
-    {
-        let drawn = screen.timeline;
-        // Picking a track need not change any hit rectangles.
-        use_effect(move || crate::launch::viewport::drawn(&drawn.read()));
-    }
     let timeline = screen.timeline.read().clone();
     // The Session and the Collaborate windows leave out the key and chord
     // bands, for the lanes' room; the editing ones keep them.
@@ -9369,11 +9419,11 @@ pub(crate) fn use_body() -> (f32, f32) {
     match (viewport, given) {
         (Some(Viewport(size)), _) => {
             let (w, h) = size();
-            (w as f32, (h as f32 - SHELL_TOP_BAR - 22.).max(0.0))
+            (w as f32, (h as f32 - SHELL_TOP_BAR - STATUS_LINE).max(0.0))
         }
         (None, given) => {
             let WindowSize(w, h) = given.unwrap_or_default();
-            (w as f32, (h as f32 - 22.).max(0.))
+            (w as f32, (h as f32 - STATUS_LINE).max(0.))
         }
     }
 }
@@ -9381,6 +9431,9 @@ pub(crate) fn use_body() -> (f32, f32) {
 /// What's over a native window's body, px: the title strip of tabs (the
 /// shell's top bar, a Mac's own 28) and the control bar under it (Logic's).
 const SHELL_TOP_BAR: f32 = (crate::tab_strip::STRIP_H + crate::tab_strip::CONTROL_BAR_H) as f32;
+
+/// The line along the window's bottom, px.
+const STATUS_LINE: f32 = 22.0;
 
 /// The song's lyrics, as its chart has them (each bar's words, at each time
 /// the bar plays), lit at the playhead; under the chart in Chart and Lyrics.

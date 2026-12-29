@@ -118,7 +118,7 @@ fn measure(engine: &Engine, song: &ProjectState, tracks: &[TrackId], reference: 
         let id = file.point.track;
         let mut reader = hound::WavReader::open(file.path).map_err(|e| e.to_string())?;
         let pcm = reader.samples::<f32>().collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
-        let audio: Vec<f32> = pcm.chunks_exact(2).map(|s| 0.5 * (s[0] + s[1])).collect();
+        let audio: Vec<f32> = pcm.as_chunks::<2>().0.iter().map(|s| 0.5 * (s[0] + s[1])).collect();
         mics.push(Mic {
             id,
             attack: hit(&audio),

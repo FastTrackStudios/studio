@@ -180,6 +180,41 @@ pub fn use_tempo(bpm: impl Fn() -> Option<f64> + 'static) {
     });
 }
 
+/// Whether whoever looks at the window has asked their system for less
+/// motion ([`effect_face::host::LESS_MOTION`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LessMotion(pub bool);
+
+/// How often a window looks whether less motion is wanted.
+const MOTION_LOOKED_AT: Duration = Duration::from_millis(500);
+
+/// Tell every panel below whether less motion is wanted, `less()`: the
+/// system's answer, which it can't tell a page of, so it's looked at now
+/// and then and an open panel follows the setting. A window drawn headless
+/// isn't told, and moves whatever this machine is set to.
+pub fn use_less_motion(less: impl Fn() -> bool + Clone + 'static) {
+    let mut shared = use_context_provider(|| Signal::new(LessMotion(less())));
+    use_future(move || {
+        let less = less.clone();
+        async move {
+            loop {
+                let now = LessMotion(less());
+                if *shared.peek() != now {
+                    shared.set(now);
+                }
+                futures_timer::Delay::new(MOTION_LOOKED_AT).await;
+            }
+        }
+    });
+}
+
+/// Whether less motion is wanted in this window ([`use_less_motion`]): what
+/// reads it is drawn again when that changes.
+#[must_use]
+pub fn less_motion() -> bool {
+    try_consume_context::<Signal<LessMotion>>().is_some_and(|less| less.read().0)
+}
+
 /// The look every effect below opens with ([`Looks`]), kept current by its
 /// host: open panels change as it does. Without one, the factory's.
 #[derive(Clone, Copy)]
@@ -327,6 +362,8 @@ struct Played {
     /// Held while text on the face is typed into: the window's own keys
     /// stand aside.
     typing: Option<keyboard_focus::Claim>,
+    /// The window's it's in: its hand is heard outside the runtime.
+    keyboard: keyboard_focus::Keyboard,
     /// What was done, until the drawing hands it on.
     heard: Heard,
     /// Has the drawing hand on what was done, and the window draw it.
@@ -342,6 +379,7 @@ impl Played {
             started: Instant::now(),
             pressed: (0.0, 0.0),
             typing: None,
+            keyboard: keyboard_focus::Keyboard::here(),
             heard: Heard::default(),
             update,
         }
@@ -357,7 +395,7 @@ impl Played {
         let t = self.t();
         let done = act(&mut self.hand, &mut self.panel, t);
         if self.panel.is_edited() {
-            self.typing.get_or_insert_with(keyboard_focus::claim);
+            self.typing.get_or_insert_with(|| self.keyboard.claim());
         } else {
             self.typing = None;
         }
@@ -1045,6 +1083,12 @@ fn Drawn(
             host.drawn.set(has_header);
         }
     });
+    let less = less_motion();
+    let mut less_shown = use_signal(|| false);
+    if *less_shown.peek() != less {
+        played.borrow_mut().panel.show_less_motion(less);
+        less_shown.set(less);
+    }
     let mut shown: Signal<Option<Held>> = use_signal(|| None);
     if shown.peek().as_ref() != Some(&held) {
         played.borrow_mut().panel.show(&held);

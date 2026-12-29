@@ -157,6 +157,190 @@ fn a_render_in_the_background_reports_its_files_as_they_go_and_is_kept_beside_th
     assert!(html.contains("<td>Bass.wav</td>") && html.contains("<td>Keys.wav</td>"));
 }
 
+/// A folder given as a whole path gets the sound alone; the song keeps the
+/// report, so another start of the app still finds the render.
+#[test]
+fn a_render_elsewhere_leaves_its_report_with_the_song() {
+    let (dir, desktop) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let engine = RenderEngine::new(song(dir.path()));
+    let to = desktop.path().join("Mixes").display().to_string();
+    let asked = |folder: &str| {
+        mix(RenderRequest {
+            naming: Naming {
+                folder: folder.into(),
+                pattern: "Mix".into(),
+            },
+            ..RenderRequest::default()
+        })
+    };
+    let started = engine.start_render(asked(&to)).unwrap();
+    engine.wait_render(started.id);
+    let done = engine.read_render(Some(started.id), false, None).unwrap();
+    assert_eq!(done.phase, Phase::Finished);
+    assert_eq!(done.files[0].path, format!("{to}/Mix.wav"));
+    let there: Vec<_> = std::fs::read_dir(&to).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    assert_eq!(there, ["Mix.wav"], "the sound alone");
+    assert_eq!(done.saved.as_deref(), Some("Renders/Mix (Mixes).render.json"));
+
+    let later = RenderEngine::new(song(dir.path()));
+    let listed = later.list_renders();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].files[0].path, done.files[0].path, "where it went");
+    let opened = later.open_render("Renders/Mix (Mixes).render.json".into()).unwrap();
+    assert!(!opened.files[0].series.peaks.is_empty());
+}
+
+/// A passage is named as the whole song unless a name is typed, and so is the
+/// next mix: neither takes the place of the one before in the song's own
+/// `Renders`, and Past renders lists each with a file that's there.
+#[test]
+fn a_render_never_takes_the_place_of_the_one_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = RenderEngine::new(song(dir.path()));
+    let render = |range: Range| {
+        let started = engine
+            .start_render(mix(RenderRequest {
+                range,
+                ..RenderRequest::default()
+            }))
+            .unwrap();
+        engine.wait_render(started.id);
+        let done = engine.read_render(Some(started.id), false, None).unwrap();
+        assert_eq!(done.phase, Phase::Finished);
+        done.files[0].path.clone()
+    };
+    let bytes = |path: &str| std::fs::read(dir.path().join(path)).unwrap();
+    assert_eq!(render(Range::WholeSong), "Renders/Song.wav");
+    let whole = bytes("Renders/Song.wav");
+    assert_eq!(render(Range::Span { from: 1.0, to: 2.0 }), "Renders/Song (2).wav");
+    assert_eq!(render(Range::WholeSong), "Renders/Song (3).wav");
+    assert!(bytes("Renders/Song.wav") == whole, "the first is as it was");
+    assert!(bytes("Renders/Song (2).wav").len() < whole.len());
+    let past = RenderEngine::new(song(dir.path())).list_renders();
+    let mut listed: Vec<_> = past.iter().map(|report| report.files[0].path.as_str()).collect();
+    listed.sort_unstable();
+    assert_eq!(listed, ["Renders/Song (2).wav", "Renders/Song (3).wav", "Renders/Song.wav"]);
+}
+
+/// Outside the song's folder a file of that name is somebody's: it's kept,
+/// and every file of the new render has the same number.
+#[test]
+fn a_file_already_elsewhere_is_kept() {
+    let (dir, desktop) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let engine = RenderEngine::new(song(dir.path()));
+    let to = desktop.path().display().to_string();
+    std::fs::write(desktop.path().join("Keys.wav"), "another song's").unwrap();
+    let stems = RenderRequest {
+        source: Source::Stems {
+            tracks: [TrackId(1), TrackId(2)].into(),
+        },
+        naming: Naming {
+            folder: to.clone(),
+            pattern: "$track".into(),
+        },
+        ..RenderRequest::default()
+    };
+    let paths = |n: &str| [format!("{to}/Bass{n}.wav"), format!("{to}/Keys{n}.wav")];
+    for n in [" (2)", " (3)"] {
+        let started = engine.start_render(mix(stems.clone())).unwrap();
+        assert_eq!(started.files.iter().map(|file| file.path.clone()).collect::<Vec<_>>(), paths(n));
+        engine.wait_render(started.id);
+        let done = engine.read_render(Some(started.id), false, None).unwrap();
+        assert_eq!(done.phase, Phase::Finished);
+        assert!(paths(n).iter().all(|path| std::path::Path::new(path).is_file()));
+    }
+    assert_eq!(std::fs::read_to_string(desktop.path().join("Keys.wav")).unwrap(), "another song's");
+    assert!(!desktop.path().join("Bass.wav").exists());
+}
+
+/// A song whose keys are only heard once the drive at `drive` has gone.
+struct Unplugged {
+    song: Arc<Tones>,
+    drive: std::path::PathBuf,
+}
+
+impl render::Mixdown for Unplugged {
+    fn rate(&self) -> u32 {
+        self.song.rate()
+    }
+    fn song(&self) -> render::SongNow {
+        self.song.song()
+    }
+    fn start(&self, hears: &render::Hears, from: f64, upto: f64) -> Result<Box<dyn render::Mixing>, String> {
+        if matches!(hears, render::Hears::Solo { tracks } if tracks.contains(&TrackId(2))) {
+            std::fs::rename(&self.drive, self.drive.with_extension("away")).unwrap();
+        }
+        self.song.start(hears, from, upto)
+    }
+}
+
+/// A stick pulled out part way: the render says so in words, makes nothing
+/// where the stick was, and what's on the stick is whole.
+#[test]
+fn a_drive_that_goes_part_way_ends_the_render_in_words() {
+    let (dir, places) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let drive = places.path().join("USB");
+    std::fs::create_dir(&drive).unwrap();
+    let engine = RenderEngine::new(Arc::new(Unplugged {
+        song: song(dir.path()),
+        drive: drive.clone(),
+    }));
+    let to = drive.join("Mixes").display().to_string();
+    let started = engine
+        .start_render(mix(RenderRequest {
+            source: Source::Stems {
+                tracks: [TrackId(1), TrackId(2)].into(),
+            },
+            naming: Naming {
+                folder: to.clone(),
+                pattern: "$track".into(),
+            },
+            ..RenderRequest::default()
+        }))
+        .unwrap();
+    engine.wait_render(started.id);
+    let after = engine.read_render(Some(started.id), false, None).unwrap();
+    assert_eq!(
+        after.status(),
+        format!("Failed: {to} isn't there any more. Is its drive still connected?")
+    );
+    assert!(!drive.exists(), "nothing made where the stick was");
+    let left: Vec<_> = std::fs::read_dir(drive.with_extension("away").join("Mixes"))
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .collect();
+    assert_eq!(left.iter().map(std::fs::DirEntry::file_name).collect::<Vec<_>>(), ["Bass.wav"]);
+    let bass = hound::WavReader::open(left[0].path()).unwrap();
+    assert_eq!(bass.duration(), 3 * support::RATE, "whole");
+}
+
+/// What's in the way is said when a render is asked for, and nothing is made.
+#[test]
+fn a_folder_that_cant_take_the_files_is_said_before_the_render_starts() {
+    let (dir, away) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let engine = RenderEngine::new(song(dir.path()));
+    let start = |folder: &std::path::Path| {
+        engine.start_render(mix(RenderRequest {
+            naming: Naming {
+                folder: folder.display().to_string(),
+                pattern: "Mix".into(),
+            },
+            ..RenderRequest::default()
+        }))
+    };
+    let no_drive = away.path().join("USB/Mixes");
+    let why = start(&no_drive).unwrap_err().to_string();
+    assert!(why.contains("USB") && why.contains("no such folder"), "{why}");
+    assert!(!away.path().join("USB").exists(), "no folder made where the drive goes");
+    // A file where the folder would be: nobody can write in it.
+    let file = away.path().join("notes.txt");
+    std::fs::write(&file, "mine").unwrap();
+    let why = start(&file).unwrap_err().to_string();
+    assert!(why.contains("notes.txt"), "{why}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
+    assert!(engine.list_renders().is_empty(), "none was started");
+}
+
 #[test]
 fn a_render_cancelled_stops_and_writes_no_file() {
     let dir = tempfile::tempdir().unwrap();

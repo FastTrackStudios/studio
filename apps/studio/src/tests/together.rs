@@ -534,7 +534,7 @@ fn every_step_says_what_it_did_and_who_made_it() {
     gain_to(1, 0.5);
     ann.borrow_mut().drag(false);
     let mine = (By::You, "Drums: volume 0.0 \u{2192} -6.0 dB".to_owned(), false);
-    assert_eq!(listed(), [mine.clone()], "a drag is one step");
+    assert_eq!(listed().as_slice(), std::slice::from_ref(&mine), "a drag is one step");
 
     ann.borrow().source.set(Source::Socket);
     let step = |action| run(&ann, action).expect("a step");

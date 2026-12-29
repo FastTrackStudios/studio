@@ -10,14 +10,17 @@ use std::time::{Duration, Instant};
 
 use session::SessionHost as _;
 
+type ChooseFolder = dyn Fn(Option<&str>) -> PathBuf + Send + Sync;
+type ClaimFolder = dyn Fn(&Path) -> Result<(), String> + Send + Sync;
+
 /// Where a song with no folder is kept, as the app says: its name (none
 /// known: none) to the folder it takes, and told once it's there.
 pub struct UntitledHome {
     /// The new folder for a song called this.
-    pub folder: Box<dyn Fn(Option<&str>) -> PathBuf + Send + Sync>,
+    pub folder: Box<ChooseFolder>,
     /// Claims that folder for this Studio, before a song that stays open is
     /// saved in it; or why it can't be.
-    pub claim: Box<dyn Fn(&Path) -> Result<(), String> + Send + Sync>,
+    pub claim: Box<ClaimFolder>,
     /// The song has been saved in it.
     pub saved: Box<dyn Fn(&Path) + Send + Sync>,
 }

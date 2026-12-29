@@ -155,6 +155,8 @@ setlist-files.workspace = true
 # The platform's audio session: AVAudioSession on iOS, none elsewhere.
 audio-session.workspace = true
 audio-session-none.workspace = true
+# Whether this machine is set to less motion.
+system-motion.workspace = true
 
 [target.'cfg(target_os = "ios")'.dependencies]
 audio-session-ios.workspace = true

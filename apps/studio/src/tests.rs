@@ -16,6 +16,8 @@ mod gestures;
 mod harness;
 #[cfg(feature = "showcase")]
 mod ignition_alone;
+#[cfg(feature = "window")]
+mod kept_view;
 mod keys;
 mod late_parts;
 mod launcher;
@@ -34,6 +36,7 @@ mod old_live_doc;
 mod old_session_sync;
 mod open_over;
 mod overlap;
+mod own_song;
 #[cfg(feature = "showcase")]
 mod phone;
 mod progress;

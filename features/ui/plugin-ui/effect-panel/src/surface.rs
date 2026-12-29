@@ -298,6 +298,19 @@ impl PanelSurface {
         self.stale = true;
     }
 
+    /// Whether `less` motion is wanted: then what only decorates stands
+    /// still ([`host::LESS_MOTION`]). Where nobody says, it moves.
+    pub fn show_less_motion(&mut self, less: bool) {
+        self.embed.apply_values([ParamValue {
+            addr: ParamAddr::new(host::LESS_MOTION),
+            value: if less { 1.0 } else { 0.0 },
+        }]);
+        if let Some((tail, _)) = &mut self.tail {
+            tail.runs_off = !less;
+        }
+        self.stale = true;
+    }
+
     /// Whether the face draws a header with the window's own things in it.
     #[must_use]
     pub fn has_host_header(&self) -> bool {

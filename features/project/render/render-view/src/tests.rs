@@ -228,6 +228,12 @@ fn a_set_or_the_mix_with_its_buses_is_a_bounce() {
         (asked.songs, asked.mix, asked.stems, asked.tail_ms),
         (BounceSongs::Open, true, true, 0)
     );
+    assert_eq!(asked.folder, None, "its own: Renders");
+    let elsewhere = Setup {
+        folder: " /mixes ".into(),
+        ..buses
+    };
+    assert_eq!(elsewhere.bounce().unwrap().folder.as_deref(), Some("/mixes"));
     let album = Setup {
         songs: Songs::Set,
         ..Setup::default()
@@ -335,10 +341,10 @@ fn a_refused_render_says_why_beside_its_button() {
         dom.rebuild_in_place();
         dioxus_ssr::render(&dom)
     };
-    let html = page(Some(render::RenderError::FolderOutside));
+    let html = page(Some(render::RenderError::NoRegions));
     let (_, after) = html.split_once("data-render-refused").expect("the reason");
     let (said, _) = after.split_once("data-render-button=\"render\"").expect("the button after it");
-    assert!(said.contains("Renders go in a folder beside the song"), "{said}");
+    assert!(said.contains("The song has no regions"), "{said}");
     assert!(!said.contains("data-choice"), "in the buttons' row: {said}");
     assert!(!page(None).contains("data-render-refused"), "nothing refused, nothing said");
 }
@@ -407,6 +413,12 @@ fn a_past_render_is_named_by_its_first_file_and_its_loudness() {
         crate::past_line(&past),
         "Mix.wav and 1 more · -14.0 LUFS-I, peak +3.5 · WAV: 24bit PCM, 44100Hz, 2ch, 2116kbps"
     );
+    let elsewhere = FileReport {
+        path: "/home/me/Desktop/Mix.wav".into(),
+        ..file(true)
+    };
+    let said = crate::past_line(&report(Phase::Finished, vec![elsewhere]));
+    assert!(said.starts_with("Mix.wav · ") && said.ends_with(" · in /home/me/Desktop"), "{said}");
 }
 
 #[test]
@@ -508,6 +520,41 @@ fn a_solo_is_said_before_the_master_is_rendered() {
     assert!(!setup_with(Vec::new()).contains("data-render-soloed"));
     assert!(setup_with(names(&["Kick", "Snare"])).contains("Solo: Kick, Snare<"));
     assert!(setup_with(names(&["Kick", "Snare", "Bass", "Vox"])).contains("Solo: Kick, Snare and 2 more"));
+}
+
+/// Back from a render goes on with the form as it was left: it was made anew
+/// from Settings, and a second render in 32-bit float came out in 24-bit.
+#[test]
+fn back_from_a_render_the_form_is_as_it_was_left() {
+    thread_local! {
+        static SHOWN: std::cell::RefCell<(Page, Setup)> = std::cell::RefCell::new((Page::Setup, Setup::default()));
+    }
+    #[allow(non_snake_case)]
+    fn Host() -> Element {
+        let (page, defaults) = SHOWN.with_borrow(Clone::clone);
+        let report = report(Phase::Finished, vec![file(true)]);
+        rsx! { RenderWindow { defaults, page, report, selected: 0, tracks: Vec::new(), close_when_done: false, back_when_done: false, on: move |_: Ask| {} } }
+    }
+    let lit = |dom: &VirtualDom, name: &str| dioxus_ssr::render(dom).contains(&format!("data-choice=\"{name}\" data-lit=\"true\""));
+    // The form as somebody left it, then what Settings says from there on.
+    SHOWN.set((
+        Page::Setup,
+        Setup {
+            sample: Sample::Float32,
+            over: Over::TimeSelection,
+            ..Setup::default()
+        },
+    ));
+    let mut dom = VirtualDom::new(Host);
+    dom.rebuild_in_place();
+    assert!(lit(&dom, "32-bit float") && lit(&dom, "Time selection"));
+    for page in [Page::Status, Page::Setup] {
+        SHOWN.set((page, Setup::default()));
+        dom.mark_dirty(ScopeId::APP);
+        dom.render_immediate(&mut dioxus::dioxus_vdom::NoOpMutations);
+        assert_eq!(dioxus_ssr::render(&dom).contains("data-choice"), page == Page::Setup);
+    }
+    assert!(lit(&dom, "32-bit float") && lit(&dom, "Time selection"));
 }
 
 /// The mix with its buses is always the whole song: said where the bounds

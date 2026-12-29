@@ -36,7 +36,7 @@ fn matched(name: String, data: [Vec<f32>; 2], rate: u32) -> Result<Pair, String>
     let (_, trim) = mix_variants::trims(&levels.map(Some));
     let samples = std::array::from_fn(|n| {
         let gain = mix_variants::db_to_gain(trim[n]) as f32;
-        data[n].chunks_exact(2).map(|f| [f[0] * gain, f[1] * gain]).collect()
+        data[n].as_chunks::<2>().0.iter().map(|f| [f[0] * gain, f[1] * gain]).collect()
     });
     Ok(Pair { name, levels, samples })
 }

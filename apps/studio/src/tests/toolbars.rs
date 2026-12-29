@@ -179,6 +179,39 @@ pub(super) mod drawn {
         headless_window::write_png(&out.join(name), &window.pixels()).expect("pictured");
     }
 
+    /// The bar with the hits' grid and strength lies over the lanes: its
+    /// buttons are pressed with the mouse, and the hits selected under it
+    /// stay as they are.
+    #[test]
+    fn the_quantise_bar_is_used_with_the_mouse() {
+        use timeline_view_model::hits::{Quantize, Selection};
+        let (_room, studio) = person();
+        let (mut window, screen) = drawn((1600, 900), studio, "Session");
+        let (mut picked, mut settings) = (screen.hit_selection, screen.hit_quantize);
+        let hits = Selection {
+            ids: vec![editing::EventId::new("kick-1"), editing::EventId::new("kick-2")],
+            ..Selection::default()
+        };
+        window.in_runtime(|| {
+            picked.set(hits.clone());
+            settings.write().open = true;
+        });
+        window.settle(100.0);
+        let _ = window.pixels();
+        click(&mut window, "[data-quantise-grid=8]", 200.0);
+        click(&mut window, "[data-quantise-strength=75]", 300.0);
+        let now = window.in_runtime(|| (*settings.peek(), picked.peek().clone()));
+        let asked = Quantize {
+            grid: 8,
+            strength: 0.75,
+            open: true,
+        };
+        assert_eq!(now, (asked, hits), "eighths at 75 %, the same hits selected");
+        click(&mut window, "[data-quantise-close]", 400.0);
+        assert!(!window.in_runtime(|| settings.peek().open), "its cross closes it");
+        assert!(window.find("[data-quantise-bar]").is_none());
+    }
+
     #[test]
     fn the_mode_is_changed_on_the_track_toolbar_and_a_rail_button_adds_its_tracks() {
         let (_room, cody) = person();

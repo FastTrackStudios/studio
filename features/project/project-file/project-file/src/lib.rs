@@ -271,6 +271,15 @@ impl ProjectFile {
                     title,
                 };
             }
+            ProjectFileAction::OpenAsItsOwnSong { path } => {
+                if path.trim().is_empty() {
+                    return Err(ProjectFileError::OpenWhat);
+                }
+                next.opening = Opening::Opening {
+                    step: OpenStep::Opening,
+                    title: title_of(path),
+                };
+            }
             ProjectFileAction::SaveSession { to } => {
                 let song = next.song.as_mut().ok_or(ProjectFileError::NoSong)?;
                 match (&song.path, to) {
@@ -628,6 +637,12 @@ pub enum ProjectFileAction {
         #[serde(default)]
         path: Option<String>,
     },
+    /// Leave the song open and open the `.session` at `path` as a song of its
+    /// own, whichever folder it's in: a copy of it in a new folder beside
+    /// that one, its media named where it is, never copied. The file itself
+    /// stays as it is. For one that's refused as in another song's folder
+    /// ([`ProjectFileError::InAnotherSongsFolder`]). Answers the new file.
+    OpenAsItsOwnSong { path: String },
     /// Save the song to its own file, or to `to` and leave its own alone (an
     /// untitled song's first save with `to` names it). A copy goes in a folder
     /// of its own (`Mix two/Mix two.session`), never in another song's.
@@ -812,8 +827,10 @@ pub enum ProjectFileError {
     NoSuchTemplate { name: String },
     #[error("{path} is already there: open it, or save the new one elsewhere")]
     AlreadyThere { path: String },
-    #[error("{path} is in another song's folder, and a folder opens as its own song: put it in a folder of its own")]
-    InAnotherSongsFolder { path: String },
+    #[error(
+        "{path} is in the folder of the song {song:?}, and a folder opens as its one song: put it in a folder of its own (`project_file.open_as_its_own_song` opens a copy of it in one)"
+    )]
+    InAnotherSongsFolder { path: String, song: String },
     #[error("{path} couldn't be read or written: {why}")]
     Disk { path: String, why: String },
     /// What this store can't do yet, and what it waits on.
