@@ -7913,7 +7913,6 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
                 && let signal::BlockKind::Signal(kind) = &insert.kind
             {
                 let (width, height) = match kind.as_str() {
-                    "master-limiter" => (shown.w, 320.),
                     "mic-modeling" => (shown.w, 390.),
                     "bass-channel" => (shown.w, 620.),
                     "layers" => KIT_WINDOW,

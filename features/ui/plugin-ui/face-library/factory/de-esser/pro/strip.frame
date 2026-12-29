@@ -1,0 +1,26 @@
+<Document id="c6776682-eaf4-5fd3-b6c6-98939da7f8ab">
+  <Page name="Surface" id="68f24013-b2bb-5392-980f-a1678719d71f">
+    <Frame name="De-esser in a strip" id="b36ad774-1f0e-55fd-8c5e-0b5167ea9179" w=94 h=96>
+      <Frame name="picture" id="91ee65e4-1831-5775-bafe-23a5573d68b0" x=6 y=4 w=81 h=70 radius=9 clip=true fill="#111111">
+        <Frame name="going in" id="c09aed73-2eb5-5025-a9a7-b5a3b24a5d05" x=-243 w=324 h=70 control={{"between":{"series":"output"},"kind":{"Curve":{"inputs":[{"name":"input","source":{"Feed":{"id":"deesser/in_trace"}}},{"name":"output","source":{"Feed":{"id":"deesser/out_trace"}}},{"name":"reduction","source":{"Feed":{"id":"deesser/gr_trace"}}}],"provider":"dynamics.history","series":"input","style":{"Area":{"baseline":-1000.0}},"x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":2.0,"min":-44.0}}},"slots":[{"node":"d7e312ea-7897-5ad7-902d-c5ee0427e214","role":"Area"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="area" id="d7e312ea-7897-5ad7-902d-c5ee0427e214" w=324 h=70 fill="#ffc92880" />
+        </Frame>
+        <Frame name="coming out" id="b6428fed-7ec6-5ff3-96b0-cdcf8f065b80" x=-243 w=324 h=70 control={{"kind":{"Curve":{"inputs":[{"name":"input","source":{"Feed":{"id":"deesser/in_trace"}}},{"name":"output","source":{"Feed":{"id":"deesser/out_trace"}}},{"name":"reduction","source":{"Feed":{"id":"deesser/gr_trace"}}}],"provider":"dynamics.history","series":"output","style":{"Area":{"baseline":-1000.0}},"x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":2.0,"min":-44.0}}},"slots":[{"node":"e80ebc5a-0745-55ef-9181-0c28ca964422","role":"Area"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="area" id="e80ebc5a-0745-55ef-9181-0c28ca964422" w=324 h=70 fill="#3a3a3a" />
+        </Frame>
+        <Frame name="reduction" id="217e9973-4c00-55c4-a062-7ebae6e40464" x=-243 w=324 h=70 control={{"kind":{"Curve":{"inputs":[{"name":"input","source":{"Feed":{"id":"deesser/in_trace"}}},{"name":"output","source":{"Feed":{"id":"deesser/out_trace"}}},{"name":"reduction","source":{"Feed":{"id":"deesser/gr_trace"}}}],"provider":"dynamics.history","series":"reduction","style":{"Area":{"baseline":1000.0}},"x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":0.0,"min":-16.0}}},"slots":[{"node":"edf536ad-bd5c-5f35-8c78-bed4363349c9","role":"Trace"},{"node":"73fb7857-6751-577a-a17e-400a0bea58cc","role":"Trace"},{"node":"8397c7ed-15a6-56a2-a166-2e9846a721bc","role":"Trace"},{"node":"c4faa1b5-5807-557a-9b18-638a424d6bf9","role":"Trace"},{"node":"637b3596-f113-508c-8226-82909b3160cd","role":"Trace"},{"node":"35bcdabf-5d9f-5ef7-83da-bdb4d530bdd9","role":"Trace"},{"node":"0ba39cd0-71c2-5f50-92dc-747deb0847f9","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="line" id="edf536ad-bd5c-5f35-8c78-bed4363349c9" w=324 h=70 stroke="#ffc92807" stroke-weight=9.600000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="73fb7857-6751-577a-a17e-400a0bea58cc" w=324 h=70 stroke="#ffc9280e" stroke-weight=8.000000000000002 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="8397c7ed-15a6-56a2-a166-2e9846a721bc" w=324 h=70 stroke="#ffc9281f" stroke-weight=6.400000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="c4faa1b5-5807-557a-9b18-638a424d6bf9" w=324 h=70 stroke="#ffc92835" stroke-weight=4.800000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="637b3596-f113-508c-8226-82909b3160cd" w=324 h=70 stroke="#ffc92849" stroke-weight=3.200000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="35bcdabf-5d9f-5ef7-83da-bdb4d530bdd9" w=324 h=70 stroke="#ffc92844" stroke-weight=1.6000000000000014 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="0ba39cd0-71c2-5f50-92dc-747deb0847f9" w=324 h=70 stroke="#fff0c2" stroke-weight=1.2 stroke-cap="round" stroke-join="round" />
+        </Frame>
+      </Frame>
+      <Frame name="reduction" id="0502d02e-0e13-544a-8b6d-662785ccadea" x=6 y=78 w=79 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"deesser/gr"}}},"format":{"decimals":1,"minus":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":1000.0,"lowest":true},"kind":"Readout","slots":[{"node":"b663b7a2-90d1-5c5e-8cb1-91033045851b","role":"Value"}],"tint_shades":false,"to_edges":false}}>
+        <Text name="value" id="b663b7a2-90d1-5c5e-8cb1-91033045851b" x=17 y=0.8499999999999996 w=62 h=14 fill="#ffc928" font="Instrument Sans" size=10 weight=450 letter-spacing=0.6 text-align="right" />
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

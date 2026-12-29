@@ -13,6 +13,8 @@ kind = "impl"
 transient.workspace = true
 transient-dsp.workspace = true
 dsp-core.workspace = true
+# What the panel draws while it is open.
+dynamics-dsp.workspace = true
 parameters.workspace = true
 processor.workspace = true
 audio.workspace = true
