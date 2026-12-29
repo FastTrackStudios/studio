@@ -1,0 +1,315 @@
+//! A song opened again looks as it was left on this computer
+//! (`crate::kept_view`): in a new start of the app and in the same one,
+//! edited meanwhile or not. One never opened here, another song in its
+//! place and a file that doesn't read look as they always did.
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use dock_model::dockspace::{Shown, Side};
+use project::Project as _;
+use timeline::{Pick, TimelineAction, View};
+use track::{Track, TrackAction, TrackId};
+
+use super::common::{self, Window};
+use super::two_studios::Running;
+use crate::hub::Hub;
+use crate::launcher::{self as home, Places};
+use crate::screen::Screen;
+use crate::studio::Studio;
+
+const DRUMS: TrackId = TrackId(1);
+const KICK: TrackId = TrackId(2);
+const KEYS: TrackId = TrackId(3);
+const PIANO: TrackId = TrackId(4);
+
+/// Session started on this computer, its window drawn.
+struct App {
+    engine: Arc<studio_engine::Engine>,
+    hub: Rc<RefCell<Hub>>,
+    person: Rc<RefCell<Studio>>,
+    places: Rc<Places>,
+    window: Window,
+}
+
+fn views(computer: &Path) -> PathBuf {
+    computer.join("state/Views")
+}
+
+impl App {
+    /// Started on nothing, or on `song` as a double-click on it does: its
+    /// window comes once it's read.
+    fn start(computer: &Path, song: Option<&Path>) -> App {
+        let places = Rc::new(super::launcher::places(computer));
+        let network = Arc::new(carrier_fake::FakeNetwork::new());
+        let mut running = Running::on(network, common::engine(), 1, carrier::ConnectionAction::Share);
+        if let Some(song) = song {
+            running.engine.open(song).expect("the song opens");
+        }
+        super::two_studios::settle(&mut [&mut running]);
+        crate::kept_view::keep(&running.engine, &running.person, views(computer), song.is_some());
+        let Running { engine, hub, person, .. } = running;
+        let hub = Rc::new(RefCell::new(hub));
+        let window = Window::open_sized(person.clone(), Some(hub.clone()), home::PROJECT, Some((1600, 1000)));
+        let mut app = App {
+            engine,
+            hub,
+            person,
+            places,
+            window,
+        };
+        app.frames(4);
+        app
+    }
+
+    fn frames(&mut self, n: usize) {
+        for _ in 0..n {
+            self.window.tick();
+        }
+    }
+
+    /// Until the window has all of the engine's song and shows it.
+    fn arrives(&mut self) {
+        for _ in 0..2_000 {
+            self.window.tick();
+            let here = self.person.borrow().version() == self.engine.shared().version();
+            if here && !self.hub.borrow().opening_in_window() {
+                return self.frames(4);
+            }
+            std::thread::yield_now();
+        }
+        panic!("the song never arrived");
+    }
+
+    /// `song` opened from Home.
+    fn open(&mut self, song: &Path) {
+        home::open_project(&mut self.hub.borrow_mut(), &self.places, song, common::now_ms()).expect("opening");
+        self.arrives();
+    }
+
+    /// A new song: drums and keys, each in its folder.
+    fn new_song(&mut self) -> PathBuf {
+        let song = home::new_project(&mut self.hub.borrow_mut(), &self.places, common::now_ms()).expect("a new song");
+        self.arrives();
+        for (id, name, parent) in [
+            (DRUMS, "Drums", None),
+            (KICK, "Kick", Some(DRUMS)),
+            (KEYS, "Keys", None),
+            (PIANO, "Piano", Some(KEYS)),
+        ] {
+            let track = Track {
+                parent,
+                ..Track::new(id, name)
+            };
+            self.engine
+                .project
+                .execute_all(vec![TrackAction::AddTrack { track }.into()])
+                .expect("a track");
+        }
+        self.arrives();
+        song
+    }
+
+    fn does(&mut self, action: TimelineAction) {
+        self.window.does(|screen| screen.run_action(action.into()));
+        self.frames(1);
+    }
+
+    /// The drums opened, the kick selected with its takes shown, zoomed in
+    /// and scrolled both ways, the mixer open and high.
+    fn work(&mut self) {
+        for action in [
+            TimelineAction::FoldTrack {
+                track: DRUMS,
+                folded: false,
+            },
+            TimelineAction::ShowLanes { track: KICK, shown: true },
+            TimelineAction::SelectTracks {
+                tracks: vec![KICK],
+                how: Pick::Only,
+            },
+            TimelineAction::SetZoom { zoom: 222.0 },
+            TimelineAction::ScrollTo { at: 12.5 },
+            TimelineAction::ScrollTracks { top: 60.0 },
+        ] {
+            self.does(action);
+        }
+        self.window.does(|screen| screen.toggle_panel("mixer")).expect("the mixer opens");
+        self.window.does(|screen| {
+            let dock = screen.shown_dock().expect("a dock");
+            dock.edit(|space| space.set_edge_size(Side::Bottom, 512.0));
+        });
+        self.frames(2);
+    }
+
+    /// The app ends.
+    fn quit(self) {
+        crate::kept_view::finish_here();
+    }
+
+    fn view(&self) -> View {
+        self.person.borrow().timeline().view.clone()
+    }
+
+    fn selected(&self) -> Vec<TrackId> {
+        self.person.borrow().timeline().presence.tracks.clone()
+    }
+
+    /// The mixer's height, if it's open.
+    fn mixer(&self) -> Option<f32> {
+        let look = |screen: &Screen| {
+            let space = screen.shown_dock().expect("a dock").space();
+            let mixer = space.of_kind("mixer").next().expect("a mixer").id;
+            let front = space
+                .edges
+                .bottom
+                .root
+                .as_ref()?
+                .stacks()
+                .iter()
+                .any(|stack| stack.active_tab() == Some(mixer));
+            (front && space.edges.bottom.shown == Shown::Open).then_some(space.edges.bottom.size)
+        };
+        self.window
+            .dom
+            .in_scope(dioxus::prelude::ScopeId::ROOT, || look(&self.window.screen))
+    }
+
+    #[track_caller]
+    fn is_as_left(&self) {
+        let view = self.view();
+        assert_eq!((view.zoom, view.scroll, view.top), (222.0, 12.5, 60.0), "zoomed and scrolled");
+        assert_eq!(view.folded, [KEYS], "the drums open, the keys shut");
+        assert_eq!(view.lanes_shown, [KICK]);
+        assert_eq!(self.selected(), [KICK]);
+        assert_eq!(self.mixer(), Some(512.0), "the mixer open, as high");
+    }
+
+    /// As a song never opened here: each folder shut, nothing selected.
+    #[track_caller]
+    fn is_as_new(&self) {
+        let view = self.view();
+        assert_eq!((view.folded, view.lanes_shown), (vec![DRUMS, KEYS], Vec::new()));
+        assert!(self.selected().is_empty());
+    }
+
+    /// The same, in an app just started.
+    #[track_caller]
+    fn starts_as_new(&self) {
+        self.is_as_new();
+        let (view, new) = (self.view(), View::default());
+        assert_eq!((view.zoom, view.scroll, view.top), (new.zoom, new.scroll, new.top));
+        assert_eq!(self.mixer(), None);
+    }
+}
+
+/// The owner's every start: the song named, its window drawn once it's
+/// read. It isn't the song's: not a byte of it changes, nothing to undo.
+#[test]
+fn a_song_looks_as_it_was_left_when_session_starts_again() {
+    let computer = tempfile::tempdir().expect("a folder");
+    let mut app = App::start(computer.path(), None);
+    let song = app.new_song();
+    app.starts_as_new();
+    app.work();
+    app.quit();
+
+    let mut app = App::start(computer.path(), Some(&song));
+    app.is_as_left();
+    let held = app.engine.shared().version();
+    app.frames(60);
+    app.is_as_left();
+    assert_eq!(app.engine.shared().version(), held, "nothing was done to the song");
+    let kept: Vec<_> = std::fs::read_dir(views(computer.path())).expect("a folder").collect();
+    assert_eq!(kept.len(), 1, "one file, on this computer");
+    let beside = std::fs::read_dir(&song).expect("the song's folder").flatten();
+    assert!(
+        !beside
+            .map(|file| file.file_name())
+            .any(|name| name.to_string_lossy().contains("View")),
+        "nothing in the song's folder"
+    );
+}
+
+/// From song to song in one run, an edit made in the first since.
+#[test]
+fn a_song_gone_back_to_looks_as_it_was_left() {
+    let computer = tempfile::tempdir().expect("a folder");
+    let mut app = App::start(computer.path(), None);
+    let river = app.new_song();
+    app.work();
+    app.new_song();
+    app.is_as_new();
+    app.open(&river);
+    app.is_as_left();
+    app.engine
+        .project
+        .execute_all(vec![
+            TrackAction::RemoveTrack { id: PIANO }.into(),
+            TrackAction::RemoveTrack { id: KEYS }.into(),
+        ])
+        .expect("the keys go");
+    app.arrives();
+    app.new_song();
+    app.open(&river);
+    assert_eq!(
+        (app.view().zoom, app.view().folded),
+        (222.0, Vec::new()),
+        "what's still there is as it was"
+    );
+    assert_eq!(app.selected(), [KICK]);
+}
+
+#[test]
+fn another_song_in_the_same_place_is_new() {
+    let computer = tempfile::tempdir().expect("a folder");
+    let mut app = App::start(computer.path(), None);
+    let song = app.new_song();
+    app.work();
+    app.quit();
+    std::fs::remove_dir_all(&song).expect("the song goes");
+
+    let mut app = App::start(computer.path(), None);
+    assert_eq!(app.new_song(), song, "another in its place");
+    app.is_as_new();
+    app.quit();
+    App::start(computer.path(), Some(&song)).starts_as_new();
+}
+
+#[test]
+fn a_file_that_does_not_read_is_no_view_and_is_written_again() {
+    let computer = tempfile::tempdir().expect("a folder");
+    let mut app = App::start(computer.path(), None);
+    let song = app.new_song();
+    app.work();
+    app.quit();
+    let file = std::fs::read_dir(views(computer.path()))
+        .expect("views")
+        .flatten()
+        .next()
+        .expect("one")
+        .path();
+    std::fs::write(&file, b"{\"format\":1,\"held\":[1").expect("damaged");
+
+    let mut app = App::start(computer.path(), Some(&song));
+    app.starts_as_new();
+    app.work();
+    app.quit();
+    App::start(computer.path(), Some(&song)).is_as_left();
+}
+
+/// A computer that lets nothing be written there: Session works all the
+/// same.
+#[cfg(unix)]
+#[test]
+fn a_view_that_cannot_be_written_is_no_error() {
+    let computer = tempfile::tempdir().expect("a folder");
+    std::fs::write(computer.path().join("state"), b"a file where the folder would be").expect("in the way");
+    let mut app = App::start(computer.path(), None);
+    let song = app.new_song();
+    app.work();
+    app.quit();
+    App::start(computer.path(), Some(&song)).starts_as_new();
+}

@@ -546,9 +546,15 @@ impl Engine {
         self.session.once_written(then);
     }
 
-    /// Location and version of the read-only opening display.
-    pub fn picture_cache(&self) -> Option<(std::path::PathBuf, String)> {
-        self.session.picture_cache()
+    /// Whether the song open has all that a copy of it at `version` had: not,
+    /// it's another song. `Pending` while it's being changed; never waits.
+    pub fn has_version(&self, version: &sync::Version) -> std::task::Poll<bool> {
+        self.session.has(version)
+    }
+
+    /// This computer's folder for what was worked out of songs' files.
+    pub fn reads_folder(&self) -> Option<std::path::PathBuf> {
+        self.session.reads_folder()
     }
 
     /// The session folder open, if one is.

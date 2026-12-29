@@ -310,6 +310,8 @@ kurbo.workspace = true
 # out again (`Hub::route_stage`).
 stage-link.workspace = true
 dock-model.workspace = true
+# How each song's window was left on this computer (`kept_view.rs`).
+song-view.workspace = true
 dioxus.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true

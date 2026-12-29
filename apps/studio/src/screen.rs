@@ -482,6 +482,9 @@ pub struct Screen {
     /// Effect floats keep their last rectangle while closed.
     effect_places: Rc<RefCell<std::collections::HashMap<u64, dock_model::dockspace::Rect>>>,
     pinned_effects: Signal<Vec<u64>>,
+    /// The body's size, px: what a layout put back fits in (`looks`).
+    #[cfg(feature = "window")]
+    size: Rc<Cell<(f32, f32)>>,
     removed_windows: Rc<RefCell<Vec<(u64, signal::BlockKind)>>>,
     /// The mixer shown: an agent's pointer on it, its scroll
     /// (`mixer_view.*`), where its strips are.
@@ -833,6 +836,8 @@ impl Screen {
             chart_keys: notation_view::WindowKeys::default(),
             stage_keyed: Rc::new(Cell::new(crate::stage_pane::KEY)),
             effect_places: Rc::default(),
+            #[cfg(feature = "window")]
+            size: Rc::default(),
             removed_windows: Rc::default(),
             pinned_effects: Signal::new(Vec::new()),
             mixer_remote: mixer_view::MixerRemote::default(),
@@ -4231,6 +4236,8 @@ impl Screen {
         // First: the engine moved to another song (or session), every
         // window follows before any takes in what arrived.
         self.follow_sets(now);
+        #[cfg(feature = "window")]
+        crate::kept_view::follow(self, now);
         self.follow_song_view();
         self.turn_page();
         let song = self.platform.studio.borrow().songs();
@@ -5184,6 +5191,8 @@ pub fn App() -> Element {
         let screen = screen.clone();
         move || screen.attach(dock)
     });
+    #[cfg(feature = "window")]
+    looks::use_measured(&screen);
 
     // ⌘, and ⌘⇧,: Settings.
     let open_settings = use_open_settings_on(&screen);
@@ -6762,6 +6771,8 @@ fn answered(answer: Result<Option<serde_json::Value>, actions::Refusal>) -> Opti
 
 pub(crate) mod item_views;
 mod lag;
+#[cfg(feature = "window")]
+mod looks;
 pub(crate) mod pending;
 
 /// A keyboard reversal of one validated pair. The writer and the next
@@ -8245,12 +8256,6 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
         use_context_provider(|| pictures);
     }
     let project = screen.project.read().clone();
-    #[cfg(feature = "window")]
-    {
-        let drawn = screen.timeline;
-        // Picking a track need not change any hit rectangles.
-        use_effect(move || crate::launch::viewport::drawn(&drawn.read()));
-    }
     let timeline = screen.timeline.read().clone();
     // The Session and the Collaborate windows leave out the key and chord
     // bands, for the lanes' room; the editing ones keep them.
@@ -9193,11 +9198,11 @@ pub(crate) fn use_body() -> (f32, f32) {
     match (viewport, given) {
         (Some(Viewport(size)), _) => {
             let (w, h) = size();
-            (w as f32, (h as f32 - SHELL_TOP_BAR - 22.).max(0.0))
+            (w as f32, (h as f32 - SHELL_TOP_BAR - STATUS_LINE).max(0.0))
         }
         (None, given) => {
             let WindowSize(w, h) = given.unwrap_or_default();
-            (w as f32, (h as f32 - 22.).max(0.))
+            (w as f32, (h as f32 - STATUS_LINE).max(0.))
         }
     }
 }
@@ -9205,6 +9210,9 @@ pub(crate) fn use_body() -> (f32, f32) {
 /// What's over a native window's body, px: the title strip of tabs (the
 /// shell's top bar, a Mac's own 28) and the control bar under it (Logic's).
 const SHELL_TOP_BAR: f32 = (crate::tab_strip::STRIP_H + crate::tab_strip::CONTROL_BAR_H) as f32;
+
+/// The line along the window's bottom, px.
+const STATUS_LINE: f32 = 22.0;
 
 /// The song's lyrics, as its chart has them (each bar's words, at each time
 /// the bar plays), lit at the playhead; under the chart in Chart and Lyrics.

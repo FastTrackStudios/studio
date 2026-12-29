@@ -982,13 +982,22 @@ impl Studio {
         &self.midi_selection
     }
 
+    /// The arrangement as it was left the last time this song was open
+    /// here: this person's view of it, no action and no history step, and
+    /// what they had selected is told to nobody till they select again.
     #[cfg(feature = "window")]
-    pub(crate) fn restore_arrangement(&mut self, restored: Timeline) {
-        // Apply the first-open defaults before replacing them with the
-        // user's choices. No action, history step or peer update.
+    pub(crate) fn arrange_as(&mut self, left: &song_view::Arrangement) {
+        // The folders that open shut first, then those opened by hand.
         self.shut_on_open(&self.project());
-        self.private_selection = Some(restored.presence.clone());
-        self.timeline = restored;
+        left.put_on(&mut self.timeline);
+        self.prune();
+        self.private_selection = Some(self.timeline.presence.clone());
+    }
+
+    /// The folders that open shut, those this window has seen.
+    #[cfg(feature = "window")]
+    pub(crate) fn folders_met(&self) -> &std::collections::HashSet<track::TrackId> {
+        &self.shut_once
     }
 
     pub fn timeline(&self) -> &Timeline {

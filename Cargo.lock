@@ -23393,6 +23393,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "song-view"
+version = "26.12.3"
+dependencies = [
+ "dock-model",
+ "facet-json",
+ "item",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "timeline",
+ "track",
+]
+
+[[package]]
 name = "sound-card"
 version = "26.12.3"
 dependencies = [
