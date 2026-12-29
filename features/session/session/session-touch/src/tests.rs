@@ -9,6 +9,7 @@ use marker::{MarkId, Marker, MarkerAction, Region};
 use media::{Decoded, MediaId, MediaPeaks};
 use mixer::{Levels, MixerAction, StripId};
 use mixer_view_model::Edit;
+use parameters::{Normalized, ParameterId};
 use progress_view_model::song;
 use project::{ProjectAction, ProjectState};
 use routing::{RoutingAction, Send, SendId};
@@ -452,6 +453,30 @@ fn a_strips_pan_and_an_effects_controls_are_taken_back() {
         made = after(made, history.step(true));
         assert_eq!(&made, before);
     }
+}
+
+/// An older song has an effect's values under numbers: a row shows what
+/// plays, and puts back to where it starts, not to what the song had.
+#[test]
+fn an_older_songs_effect_shows_what_plays() {
+    let song = a_song();
+    let (id, add) = mixer_view_model::inserts::add(&song, Owner::Track(VOX), "fts:comp").expect("offered");
+    let Edit::Project(add) = add else { panic!("one action") };
+    let song = after(song, [add]);
+    let shown = |song: &ProjectState| Shown::of(song, id, |_| comp::parameters()).expect("there");
+    let list = comp::parameters();
+    let ratio = list
+        .iter()
+        .position(|has| has.id == ParameterId::name("ratio"))
+        .expect("it has one");
+    let older = after(song.clone(), [shown(&song).set(&ratio.to_string(), 0.5)]);
+    let plays = list[ratio].plain(Normalized::new(0.5));
+    assert_ne!(plays, list[ratio].default);
+    assert_eq!(shown(&older).value("ratio", 0.0), plays);
+    let back = shown(&older).reset("ratio").expect("it isn't where it starts");
+    let back = after(older, [back]);
+    assert_eq!(shown(&back).value("ratio", 0.0), list[ratio].default);
+    assert_eq!(shown(&back).reset("ratio"), None);
 }
 
 #[test]
