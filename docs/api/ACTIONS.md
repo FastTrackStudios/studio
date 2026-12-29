@@ -1524,7 +1524,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `measure_mix` | MIX_MEASURE (and `balance`, by [`balance`]). | reads |  | 1.0 |
 | `measure_sections` | AUTOMATION_SECTIONS. | reads |  | 1.0 |
 | `render_points` | LISTEN_RENDER. | reads |  | 1.0 |
-| `render_mix` | MIX_RENDER. | reads |  | 1.0 |
+| `render_mix` | Renders files and answers once they're written, which takes minutes for a long song: [`ListenAction::StartRender`] answers at once and says how far it is. | reads |  | 1.0 |
 | `open_live_tap` | LISTEN_LIVE `on: true`. | reads | `keep_s`?, `point` | 1.0 |
 | `close_live_tap` | LISTEN_LIVE `on: false`. | reads | `point` | 1.0 |
 | `read_live_taps` | LISTEN_LIVE_READ. | reads |  | 1.0 |
