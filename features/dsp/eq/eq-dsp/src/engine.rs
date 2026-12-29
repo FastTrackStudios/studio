@@ -58,6 +58,8 @@ struct BandSlot {
     /// effective-order resolution).
     shape: crate::design::slope::FilterShape,
     slope: ResolvedSlope,
+    /// See [`FtsEq::keep_old_curves`].
+    old_curve: bool,
     placement: crate::Placement,
     stream: crate::Stream,
     /// Frequency / gain / Q in their own units. These used to be read out of
@@ -135,6 +137,7 @@ impl BandSlot {
         enabled: false,
         shape: crate::design::slope::FilterShape::Bell,
         slope: ResolvedSlope { order: 2, fraction: 0.0 },
+        old_curve: false,
         placement: crate::Placement::Stereo,
         stream: crate::Stream::Both,
         freq_hz: 1000.0,
@@ -921,6 +924,20 @@ impl FtsEq {
         self.store_band(index, config);
         self.store_dynamics(index, dynamics);
         self.sync_band_prepared(index, Some(filter));
+    }
+
+    /// Which bands (the first is bit 0) keep the curves of the engine before:
+    /// a cut between two whole slopes and the Flat Tilt, whose designs
+    /// changed. For a song saved with that engine, which must not change by
+    /// itself. A band's next settings are designed that way.
+    pub fn keep_old_curves(&mut self, bands: u32) {
+        for (index, (slot, cache)) in self.bands.iter_mut().zip(&mut self.canonical_cache).enumerate() {
+            let old = index < 32 && bands >> index & 1 == 1;
+            if slot.old_curve != old {
+                slot.old_curve = old;
+                *cache = None;
+            }
+        }
     }
 
     /// Apply both legacy host parameter groups with one synchronization.

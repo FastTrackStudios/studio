@@ -32,6 +32,7 @@ project-document.workspace = true
 sync.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+account-devices.workspace = true
 home-link.workspace = true
 home-machine.workspace = true
 iroh.workspace = true

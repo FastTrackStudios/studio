@@ -24002,6 +24002,7 @@ dependencies = [
  "blitz-dom",
  "blitz-shell",
  "blitz-traits",
+ "block2 0.6.2",
  "browser",
  "carrier",
  "carrier-fake",
@@ -24022,6 +24023,7 @@ dependencies = [
  "dioxus-native-dom",
  "dioxus-ssr",
  "dirs",
+ "dispatch2",
  "dmx-out",
  "dock",
  "dock-model",
@@ -24398,6 +24400,7 @@ dependencies = [
  "automation-writing",
  "base64 0.22.1",
  "bass-channel",
+ "bass-channel-dsp",
  "bass-channel-engine",
  "bass-enhancer",
  "bass-enhancer-engine",
@@ -24804,6 +24807,7 @@ dependencies = [
 name = "studio-web-assembly"
 version = "26.12.3"
 dependencies = [
+ "account-devices",
  "architect",
  "carrier",
  "drive-access",
