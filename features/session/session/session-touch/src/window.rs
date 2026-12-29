@@ -1116,7 +1116,8 @@ fn review_shares_the_section_bar_and_transport() {
         "[data-review-write]",
         "[data-review-reply]",
         "[data-review-pin]",
-        "[data-touch-section]",
+        "[data-touch-progress-section]",
+        "[data-touch-through]",
         "[data-touch=play]",
     ] {
         assert!(window.find(selector).is_some(), "missing {selector}");
