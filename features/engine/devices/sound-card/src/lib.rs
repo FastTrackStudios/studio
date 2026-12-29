@@ -686,7 +686,9 @@ pub fn offered() -> (Vec<String>, Vec<String>) {
     let pipewire = host.id().name().eq_ignore_ascii_case("pipewire");
     let named = |devices: Option<Vec<cpal::Device>>| -> Vec<(String, cpal::DeviceDirection)> {
         let devices = devices.unwrap_or_default();
-        let about = devices.iter().filter_map(|device| device.description().ok());
+        let listening = |device: &cpal::Device| pipewire && device.id().is_ok_and(|id| listens(id.id()));
+        let real = devices.iter().filter(|device| !listening(device));
+        let about = real.filter_map(|device| device.description().ok());
         about.map(|about| (about.to_string(), about.direction())).collect()
     };
     let outputs = named(host.output_devices().ok().map(Iterator::collect));
@@ -701,6 +703,13 @@ pub fn offered() -> (Vec<String>, Vec<String>) {
     } else {
         (to_choose(outputs, |_| true), to_choose(inputs, |_| true))
     }
+}
+
+/// Whether PipeWire's node called `node` is where one of its own modules
+/// listens (an echo canceller, a loopback, a filter): it has a name, as a
+/// device does, and is none. The names are the modules' own.
+fn listens(node: &str) -> bool {
+    node == "echo-cancel-capture" || node.starts_with("input.")
 }
 
 /// An open device's name as a person reads it: PipeWire's stand-in for the
@@ -1199,6 +1208,8 @@ mod tests {
             [SYSTEM_DEFAULT, "Galaxy 32 via USB", "Microphone"]
         );
         assert_eq!(to_choose(Vec::new(), |_| true), [SYSTEM_DEFAULT], "none plugged in");
+        assert!(listens("echo-cancel-capture") && listens("input.loopback-7-1"));
+        assert!(!listens("alsa_input.usb-Galaxy.multichannel-input") && !listens("echo-cancel-source"));
     }
 
     #[test]
