@@ -1269,7 +1269,8 @@ impl Screen {
     pub fn run_action(&self, action: Action) {
         if needs_written_song(&action) && self.history_wait(wait_for_disk(&action)) != Ok(false) {
             let screen = self.clone();
-            spawn(async move {
+            // The list or menu it was picked in may be gone by then.
+            dioxus::core::spawn_forever(async move {
                 if screen.await_history(wait_for_disk(&action)).await {
                     screen.run_action(action);
                 }
