@@ -68,7 +68,7 @@ impl There {
         match self.delay_ms {
             _ if self.to_open_again().is_some() => "Closed".into(),
             _ if self.is_cut_off() => "Lost".into(),
-            _ if self.is_late() => "Sound is late".into(),
+            _ if self.is_late() => "No sound".into(),
             Some(ms) if self.sounds => format!("{ms} ms"),
             _ => self.name.clone(),
         }
@@ -132,9 +132,6 @@ pub fn line(there: &There) -> String {
                 (_, Some(name)) => return format!("Opening {name}…"),
                 (None, None) => return "No song open there".into(),
                 (Some(_), None) => {}
-            }
-            if there.is_late() {
-                return "Sound is late".into();
             }
             if !there.sounds {
                 return "Waiting for sound…".into();
@@ -208,7 +205,7 @@ pub(crate) mod tests {
         assert_eq!(line(&silent), "Waiting for sound…");
         assert!(!silent.is_cut_off() && !silent.is_late(), "it hasn't come yet");
         let late = There { sounds: false, ..there() };
-        assert_eq!((line(&late).as_str(), late.mark().as_str()), ("Sound is late", "Sound is late"));
+        assert_eq!((line(&late).as_str(), late.mark().as_str()), ("Waiting for sound…", "No sound"));
         assert!(!late.is_cut_off() && !late.is_heard(), "every press gets there");
         let late_and_gone = There {
             line: Line::Dropped,

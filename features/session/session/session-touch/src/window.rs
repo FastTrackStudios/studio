@@ -282,7 +282,7 @@ fn while_the_line_is_down_every_page_says_so_and_nothing_pressed_is_made() {
     assert_eq!(pressed(far(false)), (1, true));
     assert_eq!(pressed(far(true)), (0, false), "not made, and not shown as if it were");
     let late = Far {
-        says: "Sound is late".into(),
+        says: "No sound".into(),
         heard: false,
         ..far(false)
     };

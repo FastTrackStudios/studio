@@ -15,7 +15,8 @@
 .st-head .of { font-size: 13px; font-weight: 600; color: var(--ink-3); flex: none; }
 .st-head .title > svg { flex: none; color: var(--ink-3); }
 /* The line to the computer that plays the song, and its loss. */
-.st-head .far { flex: none; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-3); }
+/* As wide for "No sound" as for the delay: the song's name stays where it is. */
+.st-head .far { flex: none; min-width: 72px; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-3); white-space: nowrap; }
 .st-head .far i { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
 .st-head .far.waits i { background: var(--warn); }
 .st-head .far.cut { color: var(--err-strong); }
