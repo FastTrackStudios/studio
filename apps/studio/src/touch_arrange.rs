@@ -59,11 +59,12 @@ pub fn Arrange() -> Element {
 }
 
 /// The arrangement's track panel by finger, across the whole page: its rows,
-/// folders and controls, with no lanes beside them.
+/// folders and controls, with no lanes beside them. Record arm is among them
+/// while `recording`, the frame's mode for it.
 #[component]
-pub fn Tracks() -> Element {
+pub fn Tracks(recording: ReadSignal<bool>) -> Element {
     rsx! {
-        ArrangementHere { phone: true, only_tracks: true }
+        ArrangementHere { phone: true, only_tracks: true, arm: recording() }
     }
 }
 

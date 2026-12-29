@@ -262,7 +262,10 @@ impl Host {
 
     /// The same host, the arrangement a phone's page of tracks.
     pub fn with_tracks_alone(self) -> Host {
-        Host { tracks_alone: true, ..self }
+        Host {
+            tracks_alone: true,
+            ..self
+        }
     }
 
     /// The same host, the video panel showing what `pictures` says.
@@ -905,7 +908,10 @@ fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
     rsx! {
         div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
             timeline_view::ArrangementView {
-                finger_rows: bench.host.tracks_alone,
+                rows_for: match bench.host.tracks_alone {
+                    true => timeline_view::tcp::RowsFor::Fingers { arm: false },
+                    false => timeline_view::tcp::RowsFor::Mouse,
+                },
                 only_tracks: bench.host.tracks_alone,
                 toolbar: !bench.host.tracks_alone,
                 top_bar: barred.then(|| rsx! {}),

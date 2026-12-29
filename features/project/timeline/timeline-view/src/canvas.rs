@@ -122,7 +122,7 @@ pub(crate) fn lanes(
             .pages
             .places(heads.rows.page(), (f64::from(heads.width), f64::from(*height)), &head_values);
         if renaming.is_none()
-            && let Some(room) = places.target("name").map(|name| heads.rows.name_room(name.width(), heads.width))
+            && let Some(room) = places.target("name").map(|name| heads.rows.name_room(name.width()))
             && let Some(cut) = crate::cut_name::cut(&track.name, shared[i], room)
         {
             head_values = head_values.text("row.name", &cut);

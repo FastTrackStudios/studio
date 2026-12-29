@@ -279,10 +279,11 @@ fn take_lanes_comp_areas_and_points_are_placed_and_points_off_screen_are_not() {
     assert_eq!(painted.placed, 4, "{painted:?}");
 }
 
-#[test]
-fn a_heads_meter_is_two_bars_from_its_strips_levels() {
+/// One row `height` tall in a panel `panel` wide, its head drawn by `page`
+/// with a meter, and a painter that has been told its levels.
+fn metered(page: &'static str, values: Values, (panel, height): (f64, f64)) -> (Lanes, Painter, crate::Levels) {
     let mut lanes = Lanes::empty(Pages::fts());
-    lanes.panel = 280.0;
+    lanes.panel = panel;
     let meter = crate::MeterSlot {
         rect: kurbo::Rect::new(270.0, 2.0, 274.0, 68.0),
         ink: peniko::Color::WHITE,
@@ -290,15 +291,15 @@ fn a_heads_meter_is_two_bars_from_its_strips_levels() {
     };
     let head = crate::Head {
         strip: None,
-        page: "tcp.row",
-        values: Values::new(),
+        page,
+        values,
         key: 7,
         meter: Some(meter),
         at_height: None,
     };
     lanes.rows.push(Row {
         top: 0.0,
-        height: 71.0,
+        height: height + 1.0,
         page: "lane.track",
         values: Values::new(),
         key: 1,
@@ -314,6 +315,12 @@ fn a_heads_meter_is_two_bars_from_its_strips_levels() {
     // The lanes laid out (where each head's meter is), then the moving
     // layer over them: the meters are drawn there, never in the lanes.
     painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new());
+    (lanes, painter, levels)
+}
+
+#[test]
+fn a_heads_meter_is_two_bars_from_its_strips_levels() {
+    let (lanes, mut painter, levels) = metered("tcp.row", Values::new(), (280.0, 70.0));
     let commands = |painter: &mut Painter| {
         let mut scene = anyrender::Scene::new();
         painter.paint_moving(&lanes, &camera(0.0, 100.0), None, 1.0, &mut scene);
@@ -322,6 +329,30 @@ fn a_heads_meter_is_two_bars_from_its_strips_levels() {
     let silent = commands(&mut painter);
     levels.set("7", (0.5, 0.25));
     assert_eq!(commands(&mut painter), silent + 2, "left and right, each a bar");
+    levels.set("7", (0.0, 0.0));
+    assert_eq!(commands(&mut painter), silent, "nothing at silence");
+}
+
+/// A finger's row has its level along a line, under the fader's mark.
+#[test]
+fn a_level_along_a_line_is_one_bar_and_the_mark_it_reaches_over_it() {
+    let values = Values::new()
+        .num("track.fader", 0.5)
+        .num("track.volume", 1.0)
+        .num("track.depth", 0.0)
+        .flag("track.folder", false)
+        .flag("ui.recording", false);
+    let (lanes, mut painter, levels) = metered("tcp.finger", values, (402.0, 60.0));
+    let commands = |painter: &mut Painter| {
+        let mut scene = anyrender::Scene::new();
+        painter.paint_moving(&lanes, &camera(0.0, 100.0), None, 1.0, &mut scene);
+        scene.commands.len()
+    };
+    let silent = commands(&mut painter);
+    levels.set("7", (0.1, 0.3));
+    assert_eq!(commands(&mut painter), silent + 1, "short of the mark: the louder side, one bar");
+    levels.set("7", (0.9, 0.3));
+    assert_eq!(commands(&mut painter), silent + 2, "past it: the mark again, over the bar");
     levels.set("7", (0.0, 0.0));
     assert_eq!(commands(&mut painter), silent, "nothing at silence");
 }

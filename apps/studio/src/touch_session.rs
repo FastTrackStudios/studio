@@ -13,7 +13,7 @@ use launcher_model::RowKind;
 use launcher_model::navigation::Tab;
 use launcher_model::phone_page::SessionPage;
 use launcher_view::InLauncher;
-use session_touch::{Kept, Page, SetSong, Slots, Touch, TouchSession};
+use session_touch::{Kept, Mode, Page, SetSong, Slots, Touch, TouchSession};
 use setlist::PerformAction;
 use timeline_view_model::Edit;
 
@@ -251,9 +251,11 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     };
     #[expect(clippy::cast_possible_truncation, reason = "a page's width in pixels")]
     let across = width as f32;
+    let first = use_hook(kept);
+    let mut records = use_signal(|| first.mode == Mode::Record);
     let slots = Slots {
         arrange: Some(rsx! { crate::touch_arrange::Arrange {} }),
-        tracks: Some(rsx! { crate::touch_arrange::Tracks {} }),
+        tracks: Some(rsx! { crate::touch_arrange::Tracks { recording: records } }),
         chart: Some(rsx! {
             div { "data-home-chart": "live", style: "position:absolute; inset:0; overflow-y:auto;",
                 crate::screen::ChartSheet { width: across, height: None, stand: false, bare: true }
@@ -271,7 +273,11 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
             TouchSession {
                 page: page_of(page), width, wide: width > launcher_view::PHONE_WIDTH,
                 slots, also, on_also,
-                kept: use_hook(kept), on_kept: keep,
+                kept: first,
+                on_kept: move |now: Kept| {
+                    records.set(now.mode == Mode::Record);
+                    keep(now);
+                },
                 on_page: move |page| if let Some(tab) = tab_of(page) { press.call(Press::Tab(tab)) },
                 on_back: move |()| press.call(Press::Back),
                 extra: rsx! { crate::machines::Elsewhere { always: true } },

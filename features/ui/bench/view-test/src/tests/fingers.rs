@@ -7,7 +7,7 @@ use item::ItemAction;
 use project::ProjectAction;
 use timeline::TimelineAction;
 use timeline_view_model::Edit;
-use timeline_view_model::fingers::{HOLD_MS, REST_MS};
+use timeline_view_model::fingers::{HOLD_MS, REST_MS, TWICE_MS};
 use track::TrackId;
 use transport::TransportAction;
 use view_fixtures::song;
@@ -99,7 +99,12 @@ fn two_fingers_spread_sideways_zoom_the_time_about_themselves() {
         view.finger_moved(2, (right.0 + out, right.1));
     }
     let after = view.timeline().view;
-    assert!((after.zoom / before.zoom - 2.0).abs() < 0.05, "twice as far apart: {} from {}", after.zoom, before.zoom);
+    assert!(
+        (after.zoom / before.zoom - 2.0).abs() < 0.05,
+        "twice as far apart: {} from {}",
+        after.zoom,
+        before.zoom
+    );
     assert_eq!(after.rows, before.rows, "the tracks stay as tall");
     let middle = view.at(8.0, song::BASS).0;
     assert!(
@@ -119,7 +124,8 @@ fn two_fingers_spread_up_and_down_make_the_tracks_taller() {
     view.finger_down(1, above).finger_down(2, below);
     for step in 1..=10 {
         let out = 3.0 * step as f32;
-        view.finger_moved(1, (above.0, above.1 - out)).finger_moved(2, (below.0, below.1 + out));
+        view.finger_moved(1, (above.0, above.1 - out))
+            .finger_moved(2, (below.0, below.1 + out));
     }
     let after = view.timeline().view;
     assert!((after.rows / before.rows - 1.5).abs() < 0.05, "{} from {}", after.rows, before.rows);
@@ -131,7 +137,9 @@ fn a_tap_places_the_playhead_and_a_scroll_does_not() {
     let mut view = opened_whole();
     let at = view.at(6.0, song::HARMONY);
     view.finger_down(1, at).finger_up(1);
-    let placed = edits(&mut view).into_iter().any(|edit| matches!(edit, Edit::Transport(TransportAction::Seek { .. })));
+    let placed = edits(&mut view)
+        .into_iter()
+        .any(|edit| matches!(edit, Edit::Transport(TransportAction::Seek { .. })));
     assert!(placed, "the playhead is placed");
     assert!((view.playhead() - 6.0).abs() < 0.5, "where the finger was: {}", view.playhead());
     view.finger_down(1, at);
@@ -188,10 +196,18 @@ fn two_taps_bring_an_item_near_and_two_more_go_back() {
     };
     twice(&mut view);
     let near = view.timeline().view;
-    assert!(near.zoom > before.zoom, "16 s of it across the lanes: {} from {}", near.zoom, before.zoom);
+    assert!(
+        near.zoom > before.zoom,
+        "16 s of it across the lanes: {} from {}",
+        near.zoom,
+        before.zoom
+    );
     twice(&mut view);
     let back = view.timeline().view;
-    assert!((back.zoom - before.zoom).abs() < 0.01 && (back.scroll - before.scroll).abs() < 0.05, "{back:?}, not {before:?}");
+    assert!(
+        (back.zoom - before.zoom).abs() < 0.01 && (back.scroll - before.scroll).abs() < 0.05,
+        "{back:?}, not {before:?}"
+    );
 }
 
 #[test]
@@ -247,54 +263,50 @@ fn track_menu(view: &Mounted) -> Option<(f32, f32, f32, f32)> {
 }
 
 #[test]
-fn the_page_of_tracks_is_the_panel_across_it_with_every_control_for_a_finger() {
+fn the_page_of_tracks_is_the_panel_across_it_with_every_button_for_a_finger() {
     let view = tracks_page(1200);
-    let (x, y, w, h) = row(&view, song::DRUMS);
-    assert_eq!((x, y, w), (0.0, 0.0, 402.0), "from the top, from side to side");
-    assert!(h >= 56.0, "{h}");
-    for control in ["arm", "volume", "fx", "mute", "solo"] {
+    assert_eq!(row(&view, song::DRUMS), (0.0, 0.0, 402.0, 60.0), "from the top, from side to side");
+    for control in ["fx", "mute", "solo"] {
         let (_, _, w, h) = view
             .anchor(&format!("tcp:{}@{control}", song::BASS.0))
             .unwrap_or_else(|| panic!("no {control}"));
         assert!(w >= 44.0 && h >= 44.0, "{control}: {w} by {h}");
     }
+    assert!(
+        view.anchor(&format!("tcp:{}@arm", song::BASS.0)).is_none(),
+        "no record out of its mode"
+    );
 }
 
 #[test]
-fn rows_zoomed_low_beside_the_lanes_are_still_tall_enough_on_the_page_of_tracks() {
-    let mut view = tracks_page(1200);
-    view.run(Edit::Timeline(TimelineAction::SetRows { rows: 0.5 })).expect("the rows, low");
-    let (_, _, _, h) = row(&view, song::BASS);
-    assert!((h - 56.0).abs() < 0.01, "{h}");
-    assert_eq!(view.timeline().view.rows, 0.5, "the zoom is what it was set to");
+fn the_rows_zoom_beside_the_lanes_changes_nothing_on_the_page_of_tracks() {
+    for rows in [0.5, 2.0] {
+        let mut view = tracks_page(1200);
+        view.run(Edit::Timeline(TimelineAction::SetRows { rows })).expect("the rows' zoom");
+        let (_, y, _, h) = row(&view, song::KICK);
+        assert!((y - 61.0).abs() < 0.01 && (h - 60.0).abs() < 0.01, "at {rows}: {y}, {h}");
+        assert_eq!(view.timeline().view.rows, rows, "the zoom is what it was set to");
+    }
 }
 
 #[test]
-fn a_tap_on_mute_mutes_and_one_on_a_name_or_a_number_selects_the_track() {
+fn a_tap_on_mute_mutes_and_one_on_a_name_or_its_level_selects_the_track() {
     let mut view = tracks_page(1200);
     let (at, steps) = (on_control(&view, song::BASS, "mute"), undoable(&view));
     view.finger_down(1, at).finger_up(1);
     assert!(strip(&view, song::BASS).muted);
     assert_eq!(undoable(&view), steps + 1);
-    for (track, part) in [(song::KICK, "name"), (song::KEYS, "number")] {
-        let at = on_control(&view, track, part);
+    for (track, part) in [(song::KICK, "name"), (song::KEYS, "volume")] {
+        let (at, before) = (on_control(&view, track, part), strip(&view, track));
         view.finger_down(1, at).finger_up(1);
         assert_eq!(view.timeline().presence.tracks, [track], "{part}");
+        assert_eq!(strip(&view, track), before, "{part}: its volume is what it was");
     }
 }
 
 #[test]
-fn a_tap_on_the_volume_changes_nothing() {
-    let mut view = tracks_page(1200);
-    let (at, before) = (on_control(&view, song::KICK, "volume"), strip(&view, song::KICK));
-    view.finger_down(1, at).finger_up(1);
-    assert_eq!(strip(&view, song::KICK), before);
-    assert_eq!(edits(&mut view), []);
-}
-
-#[test]
 fn a_scroll_that_begins_on_a_button_or_the_volume_changes_neither() {
-    for control in ["arm", "volume", "fx", "mute", "solo", "name"] {
+    for control in ["volume", "fx", "mute", "solo", "name"] {
         let mut view = tracks_page(500);
         let (at, before) = (on_control(&view, song::BASS, control), view.project());
         view.finger_down(1, at);
@@ -307,35 +319,80 @@ fn a_scroll_that_begins_on_a_button_or_the_volume_changes_neither() {
 }
 
 #[test]
-fn held_first_the_volume_turns_with_the_finger_as_one_step() {
+fn a_finger_along_the_name_or_its_level_takes_the_volume_with_it_as_one_step() {
+    let after = ["name", "volume"].map(|part| {
+        let mut view = tracks_page(500);
+        let at = on_control(&view, song::KICK, part);
+        let (was, steps) = (strip(&view, song::KICK).gain, undoable(&view));
+        view.finger_down(1, at);
+        slid(&mut view, 1, at, (-80.0, 10.0));
+        view.finger_up(1);
+        let now = strip(&view, song::KICK).gain;
+        assert!(now > 0.0 && now < was, "{part}: to the left is quieter, {was} to {now}");
+        assert_eq!(undoable(&view), steps + 1, "{part}: one step to undo");
+        assert_eq!(view.timeline().view.top, 0.0, "{part}: and the tracks stayed");
+        now
+    });
+    assert!((after[0] - after[1]).abs() < 1e-6, "the same from either: {after:?}");
+}
+
+#[test]
+fn a_finger_that_brings_the_volume_back_changes_nothing() {
     let mut view = tracks_page(500);
-    let at = on_control(&view, song::KICK, "volume");
-    let (gain, steps) = (strip(&view, song::KICK).gain, undoable(&view));
-    view.finger_down(1, at).wait(HOLD_MS as u64 + 20);
-    slid(&mut view, 1, at, (0.0, -60.0));
+    let at = on_control(&view, song::KICK, "name");
+    let (before, steps) = (strip(&view, song::KICK), undoable(&view));
+    view.finger_down(1, at);
+    for by in [-20.0, -30.0, -70.0, -30.0] {
+        view.finger_moved(1, (at.0 + by, at.1));
+    }
     view.finger_up(1);
-    assert!(strip(&view, song::KICK).gain > gain, "up is louder");
-    assert_eq!(undoable(&view), steps + 1, "one step to undo");
-    assert_eq!(view.timeline().view.top, 0.0, "and the tracks stayed");
+    // It was taken at 20 and turned from 30: there again, it's where it was.
+    assert_eq!((strip(&view, song::KICK), undoable(&view)), (before, steps));
+}
+
+#[test]
+fn two_taps_on_a_level_put_it_at_nought_and_two_on_two_tracks_do_not() {
+    let mut view = tracks_page(1200);
+    let half = |id| Edit::Project(ProjectAction::Mixer(mixer::MixerAction::SetVolume { id, gain: 0.5 }));
+    for track in [song::KEYS, song::VOCAL] {
+        view.run(half(track.into())).expect("a volume");
+    }
+    let at = on_control(&view, song::KEYS, "name");
+    view.finger_down(1, at).finger_up(1).finger_down(1, at).finger_up(1);
+    assert_eq!(strip(&view, song::KEYS).gain, 1.0);
+    // One row's foot and the next one's top, as near as two taps on one.
+    let (x, y, _, _) = row(&view, song::VOCAL);
+    let (over, under) = ((x + 60.0, y - 8.0), (x + 60.0, y + 8.0));
+    view.wait(TWICE_MS as u64 + 50);
+    view.finger_down(1, over).finger_up(1).finger_down(1, under).finger_up(1);
+    assert_eq!(strip(&view, song::VOCAL).gain, 0.5);
+    assert_eq!(view.timeline().presence.tracks, [song::VOCAL], "each a tap of its own");
 }
 
 #[test]
 fn a_long_press_and_a_drag_move_a_track_and_leave_no_menu() {
     let mut view = tracks_page(1200);
-    // From a button, which isn't pressed.
-    let from = on_control(&view, song::BASS, "mute");
+    // From its level, which isn't turned.
+    let (from, before) = (on_control(&view, song::BASS, "volume"), strip(&view, song::BASS));
     let to = row(&view, song::DRUMS).1 + 5.0;
     view.finger_down(1, from).wait(REST_MS + 60);
     assert!(track_menu(&view).is_some(), "the track's menu, while the finger rests");
     slid(&mut view, 1, from, (0.0, to - from.1));
     assert!(track_menu(&view).is_none(), "put away by the drag");
     let gesture = view.gesture();
-    assert!(matches!(gesture, Some(timeline::Gesture::Tracks { .. })), "where it would land: {gesture:?}");
+    assert!(
+        matches!(gesture, Some(timeline::Gesture::Tracks { .. })),
+        "where it would land: {gesture:?}"
+    );
     assert!(view.find("data-drop-line", "").is_some(), "and the line there");
     view.finger_up(1);
     let project = view.project();
-    assert_eq!(project.tracks.all().first().map(|track| track.id), Some(song::BASS), "over the first");
-    assert!(!strip(&view, song::BASS).muted);
+    assert_eq!(
+        project.tracks.all().first().map(|track| track.id),
+        Some(song::BASS),
+        "over the first"
+    );
+    assert_eq!(strip(&view, song::BASS), before);
     assert!(view.find("data-drop-line", "").is_none(), "let go: no line");
     assert!(track_menu(&view).is_none());
 }
@@ -358,7 +415,7 @@ fn a_track_dragged_straight_up_from_the_right_goes_into_no_track() {
 #[test]
 fn a_track_s_menu_has_rows_for_a_finger_and_a_tap_beside_it_closes_it() {
     let mut view = tracks_page(1200);
-    let at = on_control(&view, song::BASS, "name");
+    let at = on_control(&view, song::BASS, "volume");
     view.finger_down(1, at).wait(REST_MS + 60).finger_up(1);
     let (_, _, _, h) = track_menu(&view).expect("still open once the finger's lifted");
     assert!(h >= 44.0, "{h}");

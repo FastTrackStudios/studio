@@ -52,55 +52,52 @@ pub enum RowsFor {
     /// The desktop's rows (`tcp.row`).
     #[default]
     Mouse,
-    /// A phone's: the same controls, each with room for a finger
-    /// (`tcp.finger`).
-    Fingers,
+    /// A phone's: the controls with room for a finger (`tcp.finger`).
+    Fingers {
+        /// Whether record arm is among them: in the recording mode.
+        arm: bool,
+    },
 }
 
-/// The narrowest panel with every control in a finger's row; in a narrower
-/// one the page has the name over mute and solo.
-const FINGER_WIDE: f32 = 300.0;
-/// What a finger's row keeps clear beside its name, inside the name's box.
-const FINGER_NAME_CLEAR: f64 = 18.0;
+/// How big a finger's row writes a name, px.
+const FINGER_NAME_SIZE: f64 = 17.0;
 
 impl RowsFor {
     /// The page that draws a row.
     pub(crate) const fn page(self) -> &'static str {
         match self {
             RowsFor::Mouse => "tcp.row",
-            RowsFor::Fingers => "tcp.finger",
+            RowsFor::Fingers { .. } => "tcp.finger",
         }
     }
 
-    /// How big a name's letters are in a panel `width` wide.
-    fn name_size(self, width: f32) -> f64 {
+    /// Whether a row has record arm.
+    const fn has_arm(self) -> bool {
+        match self {
+            RowsFor::Mouse => true,
+            RowsFor::Fingers { arm } => arm,
+        }
+    }
+
+    /// How big a name's letters are.
+    const fn name_size(self) -> f64 {
         match self {
             RowsFor::Mouse => NAME_SIZE,
-            RowsFor::Fingers if width >= FINGER_WIDE => 15.0,
-            RowsFor::Fingers => 12.0,
+            RowsFor::Fingers { .. } => FINGER_NAME_SIZE,
         }
     }
 
     /// The room a name's box `room` wide has for it, as wide as it would be
     /// for the desktop's letters ([`crate::cut_name`]'s).
-    pub(crate) fn name_room(self, room: f64, width: f32) -> f64 {
-        match self {
-            RowsFor::Mouse => room,
-            RowsFor::Fingers => (room - FINGER_NAME_CLEAR).max(0.0) * NAME_SIZE / self.name_size(width),
-        }
+    pub(crate) fn name_room(self, room: f64) -> f64 {
+        room * NAME_SIZE / self.name_size()
     }
 
-    /// The least a row is tall where the rows are all there is: the page's
-    /// own height for fingers, for a mouse as low as the rows' zoom has it.
-    pub(crate) fn least_height(self, look: &Look) -> f32 {
-        match self {
-            RowsFor::Mouse => 0.0,
-            RowsFor::Fingers => look
-                .pages
-                .theme_of(self.page())
-                .and_then(|theme| theme.authored_size(self.page()))
-                .map_or(56.0, |(_, h)| h as f32),
-        }
+    /// A row's height as its page is drawn.
+    pub(crate) fn height(self, look: &Look) -> f32 {
+        let page = self.page();
+        let drawn = look.pages.theme_of(page).and_then(|theme| theme.authored_size(page));
+        drawn.map_or(70.0, |(_, h)| h as f32)
     }
 }
 
@@ -117,10 +114,7 @@ fn less(look: &Look, width: f32) -> f32 {
 /// drawn, less the line under it.
 #[must_use]
 pub fn row_height(look: &Look) -> f32 {
-    look.pages
-        .theme_of("tcp.row")
-        .and_then(|t| t.authored_size("tcp.row"))
-        .map_or(70.0, |(_, h)| h as f32)
+    RowsFor::Mouse.height(look)
 }
 
 /// What a row's controls are called in a page (`@name`) and to a script
@@ -344,10 +338,10 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .num("row.number_x", number_x.into())
         .num("row.icon_kind", icon_kind(track).number())
         .text("row.name", &name)
-        .num("row.name_size", at.rows.name_size(at.width))
+        .num("row.name_size", at.rows.name_size())
         .text("row.input", &input_text(track))
         .flag("row.renaming", at.renaming.is_some())
-        .flag("ui.recording", true)
+        .flag("ui.recording", at.rows.has_arm())
         .text(
             "track.automation",
             mixer_view_model::modes::mode_label(track.automation_mode).unwrap_or("Trim"),
@@ -1040,80 +1034,93 @@ mod tests {
         });
     }
 
-    /// A phone's rows, by themselves and beside the lanes: every control is
-    /// inside the row, over no other and as wide as a finger, and the name
-    /// keeps room to be read.
+    /// A phone's rows: every button is inside the row, over no other and as
+    /// big as a finger; the name keeps room to be read, and the level under
+    /// it is a line, not a knob.
     #[test]
     fn a_fingers_rows_have_their_controls_inside_and_apart() {
         const FINGER: f64 = 44.0;
         let look = Look::fts();
+        let height = RowsFor::Fingers { arm: false }.height(&look);
+        assert_eq!(height, 60.0);
         let plain = Track::new(track::TrackId(1), 0, "Kick");
-        let mut armed = plain.clone();
-        armed.armed = true;
         let mut folder = plain.clone();
         folder.is_folder = true;
-        let every = ["arm", "volume", "fx", "mute", "solo"];
-        for (width, controls) in [
-            (402.0, &every[..]),
-            (375.0, &every[..]),
-            (320.0, &every[..]),
-            (150.0, &every[3..]),
-            (120.0, &every[3..]),
-            (110.0, &every[3..]),
-        ] {
-            for (track, height, depth) in [&plain, &armed, &folder]
-                .into_iter()
-                .flat_map(|track| [56.0, 70.0].map(|height| (track, height)))
-                .flat_map(|(track, height)| (0..=3).map(move |depth| (track, height, depth)))
-            {
-                let said = format!(
-                    "{width} by {height} px, level {depth}, armed {}, folder {}",
-                    track.armed, track.is_folder
+        for (width, track, arm, depth) in [402.0, 375.0, 320.0]
+            .into_iter()
+            .flat_map(|width| [&plain, &folder].map(|track| (width, track)))
+            .flat_map(|(width, track)| [false, true].map(|arm| (width, track, arm)))
+            .flat_map(|(width, track, arm)| (0..=4).map(move |depth| (width, track, arm, depth)))
+        {
+            let said = format!("{width} px, level {depth}, record {arm}, folder {}", track.is_folder);
+            let targets = row_targets(&look, RowsFor::Fingers { arm }, track, (width, height), depth, false, false);
+            let of = |name: &str| targets.iter().find(|(each, _)| each == name).map(|(_, at)| *at);
+            for (name, there) in [
+                ("folder", track.is_folder),
+                ("arm", arm),
+                ("fx", true),
+                ("mute", true),
+                ("solo", true),
+            ] {
+                let button = of(name);
+                assert_eq!(button.is_some(), there, "@{name}, {said}");
+                let small = button.is_some_and(|at| at.width() < FINGER || at.height() < FINGER);
+                assert!(!small, "@{name} {button:?} is as big as a finger, {said}");
+            }
+            let (name, level) = (of("name").expect("a name"), of("volume").expect("a level"));
+            assert!(name.width() >= 48.0, "its name is read: {name:?}, {said}");
+            assert!(level.width() > level.height() * 2.0, "a line: {level:?}, {said}");
+            assert_eq!(name.x0, level.x0, "one block, {said}");
+            for (n, (one, a)) in targets.iter().enumerate() {
+                assert!(
+                    a.x0 >= 0.0 && a.y0 >= 0.0 && a.x1 <= f64::from(width) && a.y1 <= f64::from(height),
+                    "@{one} {a:?} is in the row, {said}"
                 );
-                let targets = row_targets(&look, RowsFor::Fingers, track, (width, height), depth, false, false);
-                let of = |name: &str| targets.iter().find(|(each, _)| each == name).map(|(_, at)| *at);
-                for name in every {
-                    assert_eq!(of(name).is_some(), controls.contains(&name), "@{name}, {said}");
-                }
-                assert_eq!(of("folder").is_some(), track.is_folder, "{said}");
-                let name = of("name").expect("a name");
-                assert!(name.width() >= 48.0, "its name is read: {name:?}, {said}");
-                for (n, (one, a)) in targets.iter().enumerate() {
-                    assert!(
-                        a.x0 >= 0.0 && a.y0 >= 0.0 && a.x1 <= f64::from(width) && a.y1 <= f64::from(height),
-                        "@{one} {a:?} is in the row, {said}"
-                    );
-                    if !matches!(one.as_str(), "name" | "number") {
-                        assert!(a.width() >= FINGER, "@{one} {a:?} is as wide as a finger, {said}");
-                    }
-                    for (other, b) in &targets[n + 1..] {
-                        assert!(a.intersect(*b).is_zero_area(), "@{one} {a:?} over @{other} {b:?}, {said}");
-                    }
+                for (other, b) in &targets[n + 1..] {
+                    assert!(a.intersect(*b).is_zero_area(), "@{one} {a:?} over @{other} {b:?}, {said}");
                 }
             }
         }
     }
 
-    /// The width the letters change at is the page's own.
+    /// The level and the fader's mark over it, where the canvas paints them.
     #[test]
-    fn a_fingers_row_has_every_control_from_the_width_its_name_is_large_at() {
+    fn a_fingers_row_says_where_its_level_and_its_faders_mark_are() {
         let look = Look::fts();
-        let track = Track::new(track::TrackId(1), 0, "Kick");
-        let shows_volume = |width: f32| {
-            let targets = row_targets(&look, RowsFor::Fingers, &track, (width, 56.0), 0, false, false);
-            targets.iter().any(|(name, _)| name == "volume")
-        };
-        assert!(shows_volume(FINGER_WIDE) && !shows_volume(FINGER_WIDE - 1.0));
-        assert_eq!(RowsFor::Fingers.name_size(FINGER_WIDE), 15.0);
-        assert_eq!(RowsFor::Fingers.name_size(FINGER_WIDE - 1.0), 12.0);
-        assert_eq!(RowsFor::Fingers.least_height(&look), 56.0);
+        let rows = RowsFor::Fingers { arm: false };
+        let mut track = Track::new(track::TrackId(1), 0, "Kick");
+        let mut marks = Vec::new();
+        for gain in [0.0, 1.0] {
+            track.volume = gain;
+            let at = RowAt {
+                rows,
+                width: 402.0,
+                height: 60.0,
+                depth: 0,
+                selected: false,
+                collapsed: false,
+                renaming: None,
+                hover: None,
+            };
+            let places = look.pages.places(rows.page(), (402.0, 60.0), &row_values(&look, &track, at));
+            let of = |name: &str| places.slots.iter().find(|(each, ..)| each == name).map(|(_, at, _)| *at);
+            let (line, mark) = (of("meter").expect("a level"), of("mark").expect("a mark"));
+            assert_eq!((line.x0, line.x1, line.height()), (20.0, 266.0, 3.0));
+            assert_eq!((mark.width(), mark.height()), (3.0, 11.0));
+            assert!(mark.x0 >= line.x0 && mark.x1 <= line.x1, "{mark:?} on {line:?}");
+            marks.push(mark.x0);
+        }
+        assert!(
+            marks[0] == 20.0 && marks[1] > 100.0,
+            "silence at the left, 0 dB well along: {marks:?}"
+        );
     }
 
     #[test]
     fn the_desktops_rows_are_tcp_row_unless_told() {
-        assert_eq!(RowsFor::default().page(), "tcp.row");
-        assert_eq!(RowsFor::default().name_room(131.0, 343.0), 131.0, "its names are cut as they were");
-        assert_eq!(RowsFor::default().least_height(&Look::fts()), 0.0, "and its rows as low as they were");
+        let desktops = RowsFor::default();
+        assert_eq!((desktops.page(), desktops.has_arm()), ("tcp.row", true));
+        assert_eq!(desktops.name_room(131.0), 131.0, "its names are cut as they were");
     }
 
     /// A folder's number is under the mark that folds it, never through it:

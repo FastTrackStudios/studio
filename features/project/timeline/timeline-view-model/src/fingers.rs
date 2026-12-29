@@ -2,14 +2,17 @@
 //!
 //! [`Fingers`] is told of each finger that comes, moves and goes, and says
 //! what it is ([`Said`]): a tap, two taps, a rest, a scroll and the fling it
-//! ends in, a pinch, or a hold on what's selected. It knows nothing of what
-//! is drawn; the view says whether what's under the first finger can be
-//! taken (`holds`), and does what's said with the tools the mouse uses.
+//! ends in, a pinch, a hold on what's selected, or a level slid along its
+//! line. It knows nothing of what is drawn; the view says how what's under
+//! the first finger can be taken ([`Holds`]), and does what's said with the
+//! tools the mouse uses.
 //!
 //! **A scroll never moves an item.** What's under a finger is taken only
 //! when the view says it can be (it's selected) *and* the finger was still
 //! on it for [`HOLD_MS`]; a finger that moves sooner scrolls, whatever it
-//! came down on. A second finger lets go of what was held, unchanged.
+//! came down on. A level is taken only by a finger that sets off along its
+//! line; one that sets off up or down scrolls. A second finger lets go of
+//! what was held, unchanged.
 
 use tool::Point;
 
@@ -35,10 +38,25 @@ const NEAREST_PX: f64 = 32.0;
 /// line, until it has gone [`LEAVES_PX`] off it.
 const STRAIGHT: f64 = 2.5;
 const LEAVES_PX: f64 = 36.0;
+/// A finger that sets off this much more across than down goes along a
+/// level's line.
+const ALONG: f64 = 1.5;
 /// What a lifted finger's speed is taken from, milliseconds before.
 const RECENT_MS: f64 = 90.0;
 /// The slowest that flings, pixels a millisecond.
 const FLINGS: f64 = 0.12;
+
+/// How what's under the first finger can be taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Holds {
+    /// Only after a rest ([`REST_MS`]).
+    #[default]
+    Rested,
+    /// It's selected: once the finger has been still on it for [`HOLD_MS`].
+    Still,
+    /// It's a level along a line: at once, by a finger that goes along it.
+    Along,
+}
 
 /// What the fingers just said, at places in the window.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -60,6 +78,9 @@ pub enum Said {
     },
     /// What's selected is taken, where the finger came down on it.
     Took(Point),
+    /// A level is taken, by the finger that came down here and goes along
+    /// its line.
+    Slid(Point),
     /// It's held here now.
     Moved(Point),
     /// It's let go here.
@@ -95,12 +116,12 @@ enum Line {
 enum Doing {
     #[default]
     Nothing,
-    /// One is down since `since`, not moved yet. `holds`: it can take what's
-    /// under it. `stops`: it stopped a fling, and is no tap.
+    /// One is down since `since`, not moved yet. `holds`: how it can take
+    /// what's under it. `stops`: it stopped a fling, and is no tap.
     Waiting {
         at: Point,
         since: f64,
-        holds: bool,
+        holds: Holds,
         stops: bool,
     },
     Scrolling {
@@ -153,9 +174,9 @@ fn far(a: Point, b: Point) -> f64 {
 
 impl Fingers {
     /// The fingers down now, one of them just come, at `now` milliseconds.
-    /// `holds`: what's under the first is selected, and can be taken;
-    /// `stops`: the lanes were still flying, and this finger caught them.
-    pub fn down(&mut self, fingers: &[Point], now: f64, holds: bool, stops: bool) -> Said {
+    /// `holds`: how what's under the first can be taken; `stops`: the lanes
+    /// were still flying, and this finger caught them.
+    pub fn down(&mut self, fingers: &[Point], now: f64, holds: Holds, stops: bool) -> Said {
         self.turn = self.turn.wrapping_add(1);
         let was = self.doing;
         match *fingers {
@@ -208,11 +229,17 @@ impl Fingers {
         };
         match self.doing {
             Doing::Waiting { at, since, holds, .. } if far(at, first) > STILL_PX => {
-                if holds && now - since >= HOLD_MS {
-                    self.doing = Doing::Holding { at: first };
-                    return Said::Took(at);
-                }
                 let (across, down) = ((first.x - at.x).abs(), (first.y - at.y).abs());
+                let taken = match holds {
+                    Holds::Still if now - since >= HOLD_MS => Some(Said::Took(at)),
+                    Holds::Along if across > down * ALONG => Some(Said::Slid(at)),
+                    Holds::Rested | Holds::Still | Holds::Along => None,
+                };
+                if let Some(taken) = taken {
+                    self.doing = Doing::Holding { at: first };
+                    self.tapped = None;
+                    return taken;
+                }
                 let line = if across > down * STRAIGHT {
                     Line::Across(0.0)
                 } else if down > across * STRAIGHT {
@@ -435,7 +462,7 @@ mod tests {
 
     /// One finger down at `at` and dragged to `to` in ten moves, the first
     /// `still` ms after it came, each 8 ms on: all it said.
-    fn dragged(fingers: &mut Fingers, (at, to): (Point, Point), still: f64, holds: bool) -> Vec<Said> {
+    fn dragged(fingers: &mut Fingers, (at, to): (Point, Point), still: f64, holds: Holds) -> Vec<Said> {
         let mut said = vec![fingers.down(&[at], 0.0, holds, false)];
         for n in 1..=10 {
             let along = f64::from(n) / 10.0;
@@ -455,7 +482,7 @@ mod tests {
     #[test]
     fn a_finger_that_moves_at_once_scrolls_and_never_takes_what_is_selected() {
         let mut fingers = Fingers::default();
-        let said = dragged(&mut fingers, (p(200.0, 300.0), p(80.0, 180.0)), 20.0, true);
+        let said = dragged(&mut fingers, (p(200.0, 300.0), p(80.0, 180.0)), 20.0, Holds::Still);
         assert!(!said.iter().any(|said| matches!(said, Said::Took(_) | Said::Moved(_))), "{said:?}");
         let by = scrolled(&said);
         assert!(by.x < -90.0 && by.y < -90.0, "both ways: {by:?}");
@@ -465,7 +492,7 @@ mod tests {
     #[test]
     fn a_finger_still_on_what_is_selected_takes_it_from_where_it_came_down() {
         let mut fingers = Fingers::default();
-        let said = dragged(&mut fingers, (p(200.0, 300.0), p(300.0, 300.0)), HOLD_MS, true);
+        let said = dragged(&mut fingers, (p(200.0, 300.0), p(300.0, 300.0)), HOLD_MS, Holds::Still);
         assert_eq!(said.iter().filter(|said| matches!(said, Said::Took(_))).count(), 1);
         assert!(said.contains(&Said::Took(p(200.0, 300.0))), "{said:?}");
         assert!(!said.iter().any(|said| matches!(said, Said::Scrolled(_))));
@@ -475,22 +502,58 @@ mod tests {
     #[test]
     fn as_long_a_wait_on_what_is_not_selected_still_scrolls() {
         let mut fingers = Fingers::default();
-        let said = dragged(&mut fingers, (p(200.0, 300.0), p(300.0, 300.0)), HOLD_MS * 2.0, false);
+        let said = dragged(&mut fingers, (p(200.0, 300.0), p(300.0, 300.0)), HOLD_MS * 2.0, Holds::Rested);
         assert!(!said.iter().any(|said| matches!(said, Said::Took(_))));
         assert_eq!(scrolled(&said).x, 80.0, "all but the step that told it from a tap");
     }
 
     #[test]
+    fn a_finger_along_a_level_takes_it_at_once_and_one_down_it_scrolls() {
+        let mut fingers = Fingers::default();
+        // Along, as a thumb goes: not quite level.
+        let said = dragged(&mut fingers, (p(100.0, 300.0), p(180.0, 330.0)), 0.0, Holds::Along);
+        assert_eq!(said.iter().filter(|said| matches!(said, Said::Slid(_))).count(), 1);
+        assert!(said.contains(&Said::Slid(p(100.0, 300.0))), "{said:?}");
+        assert!(!said.iter().any(|said| matches!(said, Said::Scrolled(_))), "{said:?}");
+        assert_eq!(fingers.up(0, 100.0), Said::LetGo(p(180.0, 330.0)));
+        // Down, leaning, and evenly both ways, however long it was still.
+        for (to, still) in [(p(105.0, 200.0), 0.0), (p(150.0, 200.0), 0.0), (p(180.0, 380.0), HOLD_MS * 2.0)] {
+            let mut fingers = Fingers::default();
+            let said = dragged(&mut fingers, (p(100.0, 300.0), to), still, Holds::Along);
+            let taken = |said: &Said| matches!(said, Said::Slid(_) | Said::Took(_) | Said::Moved(_));
+            assert!(!said.iter().any(taken), "to {to:?}: {said:?}");
+            assert!(scrolled(&said).y.abs() > 60.0, "to {to:?}: {said:?}");
+        }
+    }
+
+    #[test]
+    fn a_long_press_on_a_level_and_a_drag_along_it_take_what_a_long_press_does() {
+        let mut fingers = Fingers::default();
+        let Said::Wait(turn) = fingers.down(&[p(50.0, 50.0)], 0.0, Holds::Along, false) else {
+            panic!("it waits");
+        };
+        assert_eq!(fingers.rested(turn), Said::Rested(p(50.0, 50.0)));
+        assert_eq!(
+            fingers.moved(&[p(90.0, 50.0)], 600.0),
+            Said::Took(p(50.0, 50.0)),
+            "the track, not its level"
+        );
+    }
+
+    #[test]
     fn a_second_finger_lets_go_of_what_was_held_unchanged() {
         let mut fingers = Fingers::default();
-        dragged(&mut fingers, (p(200.0, 300.0), p(300.0, 300.0)), HOLD_MS, true);
-        assert_eq!(fingers.down(&[p(300.0, 300.0), p(100.0, 300.0)], 400.0, false, false), Said::Dropped);
+        dragged(&mut fingers, (p(200.0, 300.0), p(300.0, 300.0)), HOLD_MS, Holds::Still);
+        assert_eq!(
+            fingers.down(&[p(300.0, 300.0), p(100.0, 300.0)], 400.0, Holds::Rested, false),
+            Said::Dropped
+        );
     }
 
     #[test]
     fn a_nearly_level_scroll_keeps_its_row_until_it_means_to_leave_it() {
         let mut fingers = Fingers::default();
-        let level = dragged(&mut fingers, (p(300.0, 300.0), p(100.0, 320.0)), 0.0, false);
+        let level = dragged(&mut fingers, (p(300.0, 300.0), p(100.0, 320.0)), 0.0, Holds::Rested);
         assert_eq!(scrolled(&level).y, 0.0);
         let mut said = Vec::new();
         for n in 1..=10 {
@@ -502,7 +565,7 @@ mod tests {
     #[test]
     fn a_finger_that_stops_before_it_lifts_flings_nothing() {
         let mut fingers = Fingers::default();
-        dragged(&mut fingers, (p(300.0, 300.0), p(100.0, 300.0)), 0.0, false);
+        dragged(&mut fingers, (p(300.0, 300.0), p(100.0, 300.0)), 0.0, Holds::Rested);
         assert_eq!(fingers.up(0, 400.0), Said::Nothing);
     }
 
@@ -510,7 +573,7 @@ mod tests {
     fn two_taps_near_and_soon_are_two_and_others_are_one_each() {
         let mut fingers = Fingers::default();
         let mut tap = |at: Point, now: f64| {
-            fingers.down(&[at], now, false, false);
+            fingers.down(&[at], now, Holds::Rested, false);
             fingers.up(0, now + 60.0)
         };
         assert_eq!(tap(p(50.0, 50.0), 0.0), Said::Tapped(p(50.0, 50.0)));
@@ -523,14 +586,14 @@ mod tests {
     #[test]
     fn a_finger_that_catches_a_fling_is_no_tap() {
         let mut fingers = Fingers::default();
-        fingers.down(&[p(50.0, 50.0)], 0.0, false, true);
+        fingers.down(&[p(50.0, 50.0)], 0.0, Holds::Rested, true);
         assert_eq!(fingers.up(0, 60.0), Said::Nothing);
     }
 
     #[test]
     fn a_long_press_says_so_once_and_moved_on_takes_what_is_under_it() {
         let mut fingers = Fingers::default();
-        let Said::Wait(turn) = fingers.down(&[p(50.0, 50.0)], 0.0, false, false) else {
+        let Said::Wait(turn) = fingers.down(&[p(50.0, 50.0)], 0.0, Holds::Rested, false) else {
             panic!("it waits");
         };
         assert_eq!(fingers.moved(&[p(54.0, 51.0)], 100.0), Said::Nothing, "a fingertip rolls");
@@ -544,11 +607,11 @@ mod tests {
     #[test]
     fn an_old_wait_is_nothing_to_the_next_finger() {
         let mut fingers = Fingers::default();
-        let Said::Wait(turn) = fingers.down(&[p(50.0, 50.0)], 0.0, false, false) else {
+        let Said::Wait(turn) = fingers.down(&[p(50.0, 50.0)], 0.0, Holds::Rested, false) else {
             panic!("it waits");
         };
         fingers.up(0, 60.0);
-        fingers.down(&[p(50.0, 50.0)], 400.0, false, false);
+        fingers.down(&[p(50.0, 50.0)], 400.0, Holds::Rested, false);
         assert_eq!(fingers.rested(turn), Said::Nothing);
     }
 
@@ -556,8 +619,8 @@ mod tests {
     /// down, and how far the middle went.
     fn pinched(from: [Point; 2], to: [Point; 2]) -> (f64, f64, Point) {
         let mut fingers = Fingers::default();
-        fingers.down(&from[..1], 0.0, false, false);
-        fingers.down(&from, 10.0, false, false);
+        fingers.down(&from[..1], 0.0, Holds::Rested, false);
+        fingers.down(&from, 10.0, Holds::Rested, false);
         let (mut across, mut down, mut slid) = (1.0, 1.0, p(0.0, 0.0));
         for n in 1..=10 {
             let along = f64::from(n) / 10.0;
@@ -595,11 +658,15 @@ mod tests {
     #[test]
     fn a_pinch_let_go_by_one_finger_scrolls_on_with_the_other() {
         let mut fingers = Fingers::default();
-        fingers.down(&[p(100.0, 300.0)], 0.0, false, false);
-        fingers.down(&[p(100.0, 300.0), p(200.0, 300.0)], 10.0, false, false);
+        fingers.down(&[p(100.0, 300.0)], 0.0, Holds::Rested, false);
+        fingers.down(&[p(100.0, 300.0), p(200.0, 300.0)], 10.0, Holds::Rested, false);
         fingers.moved(&[p(80.0, 300.0), p(220.0, 300.0)], 20.0);
         assert_eq!(fingers.up(1, 30.0), Said::Nothing);
-        assert_eq!(fingers.moved(&[p(220.0, 300.0)], 40.0), Said::Nothing, "no leap to the other finger");
+        assert_eq!(
+            fingers.moved(&[p(220.0, 300.0)], 40.0),
+            Said::Nothing,
+            "no leap to the other finger"
+        );
         assert_eq!(fingers.moved(&[p(210.0, 290.0)], 48.0), Said::Scrolled(p(-10.0, -10.0)));
     }
 

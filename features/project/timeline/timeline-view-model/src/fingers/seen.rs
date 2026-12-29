@@ -81,7 +81,11 @@ impl Seen {
             ..self
         });
         Seen {
-            across: if by.x == 0.0 || !room.has_lanes() { self.across } else { kept.across },
+            across: if by.x == 0.0 || !room.has_lanes() {
+                self.across
+            } else {
+                kept.across
+            },
             down: if by.y == 0.0 { self.down } else { kept.down },
             ..self
         }
@@ -264,7 +268,10 @@ mod tests {
         let (wider, taller) = (near.zoom / SEEN.zoom, near.rows / SEEN.rows);
         let left = item.x * wider - near.across;
         let right = left + item.w * wider;
-        assert!(left > 0.0 && right < ROOM.width && right - left > ROOM.width * 0.8, "{left} to {right}");
+        assert!(
+            left > 0.0 && right < ROOM.width && right - left > ROOM.width * 0.8,
+            "{left} to {right}"
+        );
         let top = item.y * taller - near.down;
         assert!(top > 0.0 && top + item.h * taller < ROOM.height, "{top}");
         assert_eq!(near.towards(SEEN, 1.0), SEEN);
@@ -287,7 +294,10 @@ mod tests {
         assert_eq!(on, Seen { down: 420.0, ..SEEN });
         let at = |y: f64| p(100.0, y);
         assert_eq!(SEEN.pinched((2.0, 1.0), (at(200.0), at(200.0)), &tracks), SEEN);
-        assert_eq!(SEEN.pinched((1.0, 2.0), (at(200.0), at(170.0)), &tracks), Seen { down: 430.0, ..SEEN });
+        assert_eq!(
+            SEEN.pinched((1.0, 2.0), (at(200.0), at(170.0)), &tracks),
+            Seen { down: 430.0, ..SEEN }
+        );
         assert_eq!(SEEN.whole(&tracks), SEEN);
         let item = Rect {
             x: 0.0,

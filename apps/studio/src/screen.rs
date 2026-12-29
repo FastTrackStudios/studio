@@ -44,6 +44,7 @@ use session_people as people;
 use timeline::Timeline;
 use timeline::Tool;
 use timeline_view::ArrangementView;
+use timeline_view::tcp::RowsFor;
 use timeline_view_model::Edit;
 use timeline_view_model::people::Someone;
 use transport::{Transport, TransportAction, TransportState};
@@ -8522,10 +8523,16 @@ pub fn input_action(sent: input_select::Sent) -> Action {
 /// The arrangement with no dock around it (Home's Session tab): `tcp`
 /// is the track panel's width, the look's own when `None`. On a
 /// `phone`'s page the window's toolbars, the pointer's line and the key's
-/// lane leave their room to the tracks, whose rows are for fingers; with
-/// `only_tracks` the panel is all there is, as wide as the page.
+/// lane leave their room to the tracks. With `only_tracks` the panel is all
+/// there is, as wide as the page, its rows for fingers: record arm among
+/// their buttons with `arm`.
 #[component]
-pub fn ArrangementHere(tcp: Option<f32>, #[props(default)] phone: bool, #[props(default)] only_tracks: bool) -> Element {
+pub fn ArrangementHere(
+    tcp: Option<f32>,
+    #[props(default)] phone: bool,
+    #[props(default)] only_tracks: bool,
+    #[props(default)] arm: bool,
+) -> Element {
     let screen: Screen = use_context();
     // Its knobs where the envelopes, or this hand, have them.
     let tracks_alone = use_memo(|| None);
@@ -8652,7 +8659,7 @@ pub fn ArrangementHere(tcp: Option<f32>, #[props(default)] phone: bool, #[props(
             },
             add_effect: desk.then_some(add_effect),
             track_panel_width: tcp,
-            finger_rows: phone,
+            rows_for: if only_tracks { RowsFor::Fingers { arm } } else { RowsFor::Mouse },
             only_tracks,
             // The window's title bar carries its commands (`WindowButtons`);
             // the toolbars are the window's (`toolbars.rs`).
@@ -9294,7 +9301,8 @@ fn ParameterEnvelopeMenu() -> Element {
     let Some(descriptor) = catalog.get(&processor) else {
         return rsx! {};
     };
-    let Some((address, parameter)) = mixer_view_model::effect_rides::panel_parameter(&song, request.slot, &request.key, &descriptor.parameters)
+    let Some((address, parameter)) =
+        mixer_view_model::effect_rides::panel_parameter(&song, request.slot, &request.key, &descriptor.parameters)
     else {
         return rsx! {};
     };

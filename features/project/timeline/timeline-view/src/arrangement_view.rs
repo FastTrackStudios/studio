@@ -150,13 +150,10 @@ pub enum ArrangeRowKind {
 /// column**, extended from "same pitch" to "same plan": both sides walk
 /// this list, so an envelope lane's envcp row is exactly as tall as the
 /// lane it controls, the way REAPER ties `envcp` height to the lane.
-///
-/// No track is shorter than `least`, whatever its own height or the rows'
-/// zoom.
 pub fn plan_rows(
     tracks: &[Track],
     lanes: &HashMap<String, Vec<EnvelopeLaneView>>,
-    (row_h, rows, least): (f32, f32, f32),
+    (row_h, rows): (f32, f32),
     takes: &HashMap<String, usize>,
 ) -> Vec<(ArrangeRowKind, f32, f32)> {
     let mut out = Vec::new();
@@ -166,7 +163,7 @@ pub fn plan_rows(
         // (old Studio's lane stack: the view model's `lane_stack`).
         let count = takes.get(&track.guid).copied().unwrap_or(0);
         // Its own height (saved with the song) times the rows' zoom, or the look's.
-        let own = track.height.map_or(row_h, |height| height as f32 * rows).max(least);
+        let own = track.height.map_or(row_h, |height| height as f32 * rows);
         let row_h = own * (1.0 + timeline_view_model::drag::TAKE_LANE_SHARE as f32 * count as f32);
         out.push((ArrangeRowKind::Track(i), top, row_h));
         top += row_h + 1.0;
@@ -179,6 +176,14 @@ pub fn plan_rows(
         }
     }
     out
+}
+
+/// The plan of the track panel by itself: a row for each of so many
+/// `tracks`, each `tall`. Envelope and take lanes are for beside the lanes.
+fn panel_plan(tracks: usize, tall: f32) -> Vec<(ArrangeRowKind, f32, f32)> {
+    (0..tracks)
+        .map(|i| (ArrangeRowKind::Track(i), i as f32 * (tall + 1.0), tall))
+        .collect()
 }
 
 /// How many take lanes each track shows, by its guid: what its row grows by.
@@ -474,12 +479,13 @@ pub fn ArrangementView(
     /// mouse would.
     #[props(default)]
     pointer: Option<crate::AgentPointer>,
-    /// The track panel's rows are for fingers (a phone's): drawn by, and
-    /// pressed where, the look's `tcp.finger` says instead of `tcp.row`.
+    /// Who the track panel's rows are for: which of the look's pages draws
+    /// them, and says where they're pressed.
     #[props(default)]
-    finger_rows: bool,
+    rows_for: RowsFor,
     /// Only the track panel, as wide as the view: no lanes beside it, no
-    /// ruler and no bands over it.
+    /// ruler and no bands over it, and nothing painted behind it. Every row
+    /// is as tall as its page is drawn, whatever the rows' zoom.
     #[props(default)]
     only_tracks: bool,
 ) -> Element {
@@ -493,7 +499,6 @@ pub fn ArrangementView(
     let follow_ink = if follow_automation { "#ffffff" } else { "#969eab" };
     let look = use_look();
     use_context_provider(painted::PageCache::default);
-    let rows_for = if finger_rows { RowsFor::Fingers } else { RowsFor::Mouse };
     // The ruler over the lanes, when there are lanes.
     let ruler_h = if only_tracks { 0.0 } else { RULER_H };
     // A track's name being typed: this window's only, never sent.
@@ -1143,18 +1148,19 @@ pub fn ArrangementView(
                 .collect();
         }
     }
-    // With only the tracks to see, a row is never too low to press, however
-    // low the rows' zoom has it beside the lanes. The zoom itself stays.
-    let least = if only_tracks { rows_for.least_height(&look) } else { 0.0 };
-    let plan = plan_rows(&tracks, &env_lanes_snapshot, (row_h, view.rows as f32, least), &take_counts);
-    // The canvas's rows, at the look's height: its camera scales them.
-    let least_laid = least / (view.rows as f32).max(f32::EPSILON);
-    let base_plan = plan_rows(
-        &tracks,
-        &env_lanes_snapshot,
-        (crate::tcp::row_height(&look), 1.0, least_laid),
-        &take_counts,
-    );
+    // With only the tracks to see, the rows' zoom (kept for the lanes)
+    // changes nothing: what the canvas's camera scales by is taken out.
+    let (plan, base_plan) = if only_tracks {
+        let tall = rows_for.height(&look);
+        let rows = (view.rows as f32).max(f32::EPSILON);
+        (panel_plan(tracks.len(), tall), panel_plan(tracks.len(), tall / rows))
+    } else {
+        // The canvas's rows, at the look's height: its camera scales them.
+        (
+            plan_rows(&tracks, &env_lanes_snapshot, (row_h, view.rows as f32), &take_counts),
+            plan_rows(&tracks, &env_lanes_snapshot, (crate::tcp::row_height(&look), 1.0), &take_counts),
+        )
+    };
 
     // Where each ridden control's lane is, on the canvas's rows.
     let ride_rows: Vec<RideRow> = base_plan
@@ -1411,7 +1417,7 @@ pub fn ArrangementView(
     let layout = use_hook(|| Rc::new(crate::builder::Layout::default()));
     // The height a panel row's hit areas are laid out at: a finger's row's
     // own, as it's drawn; a mouse's the look's at the rows' zoom.
-    let laid_h = move |height: f32| if finger_rows { height } else { row_h };
+    let laid_h = move |height: f32| if rows_for == RowsFor::Mouse { row_h } else { height };
     // Each panel row's hit areas, by its track, with what they were laid
     // out from: laid out again only when its row changed.
     let row_targets_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(HashMap::<track::TrackId, RowTargets>::new())));
@@ -1544,7 +1550,10 @@ pub fn ArrangementView(
                     (key_and_chords || !bands_open, key_and_chords && bands_open),
                     &lanes.bars,
                 );
-                if !only_tracks {
+                if only_tracks {
+                    // What's behind the page shows through, under the last row too.
+                    lanes.foot = None;
+                } else {
                     (lanes.bands, lanes.marks, lanes.drops) =
                         timeline_lanes::bands::bands(&look, &shown.shown(!bands_open), f64::from(ruler_h), f64::from(MARKER_BAND_H));
                 }
@@ -2095,7 +2104,11 @@ pub fn ArrangementView(
     // The tool bar's picture (the ruler, the bands and the corner are the
     // canvas's).
     let header = crate::toolbars::ground(&look, w.max(1.0), HEADER_H);
-    let lanes_ground = look.arrange.ground.css();
+    let lanes_ground = if only_tracks {
+        "transparent".to_owned()
+    } else {
+        look.arrange.ground.css()
+    };
 
     let zoom_view = view.clone();
     let zoom_in_view = view.clone();
@@ -3883,7 +3896,7 @@ type WheelFn = std::rc::Rc<dyn Fn(At, (f64, f64), ::tool::Held) -> Acts>;
 #[derive(Clone)]
 pub(crate) struct Pointing {
     pub(crate) press: PressFn,
-    double: PressFn,
+    pub(crate) double: PressFn,
     pub(crate) release: ReleaseFn,
     pub(crate) motion: MoveFn,
     wheel: WheelFn,

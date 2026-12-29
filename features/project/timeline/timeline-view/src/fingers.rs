@@ -13,7 +13,7 @@ use std::time::Duration;
 use dioxus::html::InteractionLocation as _;
 use timeline::TimelineAction;
 use timeline_view_model::fingers::seen::{Room, Seen, eased};
-use timeline_view_model::fingers::{Fingers, Fling, REST_MS, Said, TWICE_MS, aim};
+use timeline_view_model::fingers::{Fingers, Fling, Holds, REST_MS, Said, TWICE_MS, aim};
 use timeline_view_model::tools::SceneRef;
 use tool::{Button, Geometry, Held, Point};
 
@@ -73,12 +73,28 @@ struct Kept {
     /// The furthest left it goes, in the window: a track's drag stays on
     /// the panel.
     least: Cell<f64>,
+    /// The track's level it slides, while it does.
+    slide: Cell<Option<Slide>>,
+    /// The level the last tap was on: another there is two on it.
+    tapped: Cell<Option<aim::Level>>,
     /// The view before two taps brought an item near, and as they left it.
     near: Cell<Option<(Seen, Seen)>>,
     /// The tap that waits to be sure it's only one.
     waits: Cell<u32>,
     /// A finger has taken the view from the playhead since it came down.
     left: Cell<bool>,
+}
+
+/// A track's level under a finger that goes along its line: the desktop's
+/// own drag of a volume, up as far as the finger has gone to the right.
+#[derive(Clone, Copy)]
+struct Slide {
+    level: aim::Level,
+    /// Where a mouse pressed for it, in the window.
+    on: (f64, f64),
+    /// Where across the finger was when it began: the level goes on from
+    /// what it was, and never leaps to the finger.
+    from: Option<f64>,
 }
 
 /// The fingers down now, in the window.
@@ -114,7 +130,11 @@ impl Hand {
         // Ours: no page under it scrolls, and no mouse is made of it.
         event.prevent_default();
         let (down, caught) = (points(event), self.stops());
-        let holds = down.len() == 1 && down.first().is_some_and(|at| self.held(*at).is_some());
+        let holds = match *down {
+            [at] if self.level(at).is_some() => Holds::Along,
+            [at] if self.held(at).is_some() => Holds::Still,
+            _ => Holds::Rested,
+        };
         if down.len() == 1 {
             self.0.left.set(false);
         }
@@ -161,6 +181,14 @@ impl Hand {
         aim::held(&(does.geometry)()?, on)
     }
 
+    /// The track's level a finger at `at` can slide, and where that is in
+    /// the lanes' own coordinates.
+    fn level(&self, at: Point) -> Option<(aim::Level, Point)> {
+        let does = self.doing()?;
+        let on = (does.lanes_at)(at.x, at.y).filter(|on| on.x < 0.0)?;
+        Some((aim::level(&(does.geometry)()?, on)?, on))
+    }
+
     fn act(&self, said: Said) {
         let Some(does) = self.doing() else { return };
         match said {
@@ -191,23 +219,38 @@ impl Hand {
                 self.0.left.set(self.0.left.get() || away);
             }
             Said::Took(at) => self.take(&does, at),
+            Said::Slid(at) => self.slide(&does, at),
             Said::Moved(at) => {
                 (does.pointing.motion)(self.holding(at), Held::default(), true);
             }
             Said::LetGo(at) => {
-                (does.pointing.release)(self.holding(at), Held::default());
+                let to = self.holding(at);
+                // A level where it was is let go of, with nothing to undo.
+                if self.0.slide.get().is_some_and(|slide| slide.on == to) {
+                    (does.drop_it)();
+                } else {
+                    (does.pointing.release)(to, Held::default());
+                }
             }
             Said::Dropped => (does.drop_it)(),
             Said::Rested(at) => rest(&does, at),
             Said::Tapped(at) => self.tap(&does, at),
             Said::TappedTwice(at) => {
                 self.0.waits.set(self.0.waits.get().wrapping_add(1));
-                self.bring_near(&does, at);
+                if !self.reset(&does, at) {
+                    self.bring_near(&does, at);
+                }
             }
         }
     }
 
+    /// Where a mouse would have what's held, for a finger at `at`.
     fn holding(&self, at: Point) -> (f64, f64) {
+        if let Some(slide) = self.0.slide.get() {
+            let from = slide.from.unwrap_or(at.x);
+            self.0.slide.set(Some(Slide { from: Some(from), ..slide }));
+            return (slide.on.0, slide.on.1 - slide.level.turned(at.x - from));
+        }
         let (x, y) = self.0.beside.get();
         ((at.x + x).max(self.0.least.get()), at.y + y)
     }
@@ -229,6 +272,7 @@ impl Hand {
             }
             (None, None) => ((0.0, 0.0), (0.0, 0.0), f64::NEG_INFINITY),
         };
+        self.0.slide.set(None);
         self.0.beside.set(beside);
         self.0.least.set(least);
         (does.pointing.press)((at.x + press.0, at.y + press.1), Held::default(), Button::Left);
@@ -239,7 +283,32 @@ impl Hand {
         }
     }
 
+    /// The level under the finger pressed as a mouse would press its knob.
+    fn slide(&self, does: &Does, at: Point) {
+        let Some((level, on)) = self.level(at) else {
+            // Gone since the finger came down: nothing is held.
+            self.0.fingers.borrow_mut().cancelled();
+            return;
+        };
+        let on = (at.x + level.on.x - on.x, at.y + level.on.y - on.y);
+        self.0.slide.set(Some(Slide { level, on, from: None }));
+        (does.pointing.press)(on, Held::default(), Button::Left);
+    }
+
+    /// A track's level tapped twice: back to 0 dB, as the desktop's volume
+    /// clicked twice. False when the two taps weren't on one.
+    fn reset(&self, does: &Does, at: Point) -> bool {
+        let first = self.0.tapped.take();
+        let Some((level, on)) = self.level(at).filter(|(level, _)| first == Some(*level)) else {
+            return false;
+        };
+        let place = (at.x + level.on.x - on.x, at.y + level.on.y - on.y);
+        (does.pointing.double)(place, Held::default(), Button::Left);
+        true
+    }
+
     fn tap(&self, does: &Does, at: Point) {
+        self.0.tapped.set(self.level(at).map(|(level, _)| level));
         let Some(on) = (does.lanes_at)(at.x, at.y) else { return };
         let Some(geometry) = (does.geometry)() else { return };
         // The track panel's buttons: pressed and let go.
@@ -297,7 +366,15 @@ impl Hand {
         let hand = self.clone();
         self.on_the_way(move |ms| {
             let (Some(does), now) = (hand.doing(), fling.gone(ms)) else {
-                return (Seen { zoom: 1.0, rows: 1.0, across: 0.0, down: 0.0 }, true);
+                return (
+                    Seen {
+                        zoom: 1.0,
+                        rows: 1.0,
+                        across: 0.0,
+                        down: 0.0,
+                    },
+                    true,
+                );
             };
             let was = seen(&does);
             let by = Point {
@@ -378,8 +455,10 @@ fn rest(does: &Does, at: Point) {
         }
         return;
     }
-    (does.pointing.press)((at.x, at.y), Held::default(), Button::Right);
-    (does.pointing.release)((at.x, at.y), Held::default());
+    let to = aim::rested(&geometry, on);
+    let place = (at.x + to.x - on.x, at.y + to.y - on.y);
+    (does.pointing.press)(place, Held::default(), Button::Right);
+    (does.pointing.release)(place, Held::default());
     menu_by_finger(does);
 }
 
