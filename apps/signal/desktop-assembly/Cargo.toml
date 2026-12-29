@@ -71,6 +71,8 @@ drum-trigger-engine.workspace = true
 nam-engine.workspace = true
 amp-sim-engine.workspace = true
 synth-engine.workspace = true
+# A kit or a keyboard of layered sounds, from packs on this computer.
+sound-layers-engine.workspace = true
 # The synth's sound: its oscillators, filter and envelopes.
 synth-dsp.workspace = true
 # The keys a rig's layers play.
@@ -117,3 +119,6 @@ signal-performance-conformance.workspace = true
 # tests/web_live.rs: a rig with no sound card.
 signal-performance-fake.workspace = true
 tempfile = "3"
+# tests/on_disk.rs: a kit, and a pack for it made there.
+sound-layers.workspace = true
+sample-stream = { workspace = true, features = ["engine"] }

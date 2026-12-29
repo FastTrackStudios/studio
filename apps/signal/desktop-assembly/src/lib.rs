@@ -32,6 +32,7 @@ mod card;
 pub mod device;
 mod host;
 mod keyboards;
+mod on_disk;
 mod own_song;
 mod pedal;
 mod relay;

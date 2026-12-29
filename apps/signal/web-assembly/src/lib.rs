@@ -21,6 +21,7 @@
 
 pub mod command;
 pub mod effects;
+mod on_disk;
 pub mod rig;
 
 #[cfg(target_arch = "wasm32")]

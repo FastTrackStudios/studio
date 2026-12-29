@@ -1,9 +1,12 @@
 //! Blocks that take their state while they play, and which patches have
 //! theirs loaded.
 
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicU32, Ordering::Relaxed},
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU32, Ordering::Relaxed},
+    },
 };
 
 use audio::Audio;
@@ -18,6 +21,8 @@ use crate::patches::{Loads, MadeBlock, MakeBlock, Making};
 struct Level {
     level: Arc<AtomicU32>,
     held: bool,
+    /// How many blocks it was run for.
+    runs: Arc<AtomicU32>,
 }
 
 const PORTS: &[Port] = &[Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
@@ -33,6 +38,7 @@ impl Processor for Level {
         let (Some(midi), Some(output)) = (inputs.get::<Midi>(0), outputs.get_mut::<Audio>(0)) else {
             return;
         };
+        self.runs.fetch_add(1, Relaxed);
         for event in midi.as_slice() {
             self.held = event.started_note().is_some();
         }
@@ -41,34 +47,46 @@ impl Processor for Level {
     }
 }
 
-/// What every block was given, in order: its id and its state.
+/// What every block was given, in order: its id and its state. And how many
+/// blocks each has run for.
 #[derive(Clone, Default)]
-struct Given(Arc<Mutex<Vec<(String, Option<String>)>>>);
+struct Given {
+    states: Arc<Mutex<Vec<(String, Option<String>)>>>,
+    runs: Arc<Mutex<BTreeMap<String, Arc<AtomicU32>>>>,
+}
 
 impl Given {
     fn take(&self) -> Vec<(String, Option<String>)> {
-        std::mem::take(&mut *self.0.lock().expect("the log"))
+        std::mem::take(&mut *self.states.lock().expect("the log"))
+    }
+
+    /// How often each has run since this was last asked.
+    fn runs(&self) -> Vec<(String, u32)> {
+        let runs = self.runs.lock().expect("the log");
+        runs.iter().map(|(id, runs)| (id.clone(), runs.swap(0, Relaxed))).collect()
     }
 
     /// Makes [`Level`]s. One takes any state that's a number, or none.
     fn make(&self) -> MakeBlock {
-        let given = self.clone();
+        let log = self.clone();
         Arc::new(move |block: &Block, making: Making| {
             let level = Arc::new(AtomicU32::new(0));
-            let (set, given, id) = (level.clone(), given.clone(), block.id.clone());
+            let (set, given, id) = (level.clone(), log.clone(), block.id.clone());
             let take = move |state: Option<&str>| {
                 let level = state.map_or(Ok(0.0), str::parse::<f32>);
                 if let Ok(level) = level {
                     set.store(level.to_bits(), Relaxed);
-                    given.0.lock().expect("the log").push((id.clone(), state.map(str::to_owned)));
+                    given.states.lock().expect("the log").push((id.clone(), state.map(str::to_owned)));
                 }
                 level.is_ok()
             };
             if !making.far {
                 take(block.state.as_deref());
             }
+            let runs = Arc::<AtomicU32>::default();
+            log.runs.lock().expect("the log").insert(block.id.clone(), runs.clone());
             Ok(MadeBlock {
-                processor: Box::new(Level { level, held: false }),
+                processor: Box::new(Level { level, held: false, runs }),
                 parameters: Box::new(|_| None),
                 most_latency: 0,
                 collect: Box::new(|| {}),
@@ -129,7 +147,7 @@ fn states(given: &[(String, Option<String>)]) -> Vec<(&str, bool)> {
 #[test]
 fn only_the_patches_a_step_away_and_the_one_ringing_on_are_loaded() {
     let given = Given::default();
-    let mut played = rig(&given, Loads::Near, &["a", "b", "c", "d", "e"]);
+    let mut played = rig(&given, Loads::Near, &["a", "b", "c", "d", "e", "f"]);
     assert_eq!(states(&given.take()), [("a", true), ("b", true)]);
 
     assert!(played.control.play("d"));
@@ -149,6 +167,13 @@ fn only_the_patches_a_step_away_and_the_one_ringing_on_are_loaded() {
     let now = given.take();
     assert_eq!(states(&now), [("b", true), ("e", false)], "`a` and `c` are beside it, `d` rings on");
     assert_eq!(now[0].1.as_deref(), Some("0.25"));
+
+    assert!(played.control.play("f"));
+    assert_eq!(
+        states(&given.take()),
+        [("a", false), ("c", false), ("e", true), ("f", true)],
+        "`b` and `d` ring on"
+    );
 }
 
 /// Made again while it's far, it isn't loaded either.
@@ -163,4 +188,32 @@ fn a_far_patch_made_again_waits_too() {
     assert_eq!(given.take(), []);
     assert!(played.control.play("c"));
     assert_eq!(states(&given.take()), [("c", true), ("d", true)]);
+}
+
+/// What it's given it takes as it runs, and it lets go then of what it had:
+/// one at rest runs too, one of them each block, and isn't heard.
+#[test]
+fn those_at_rest_take_their_turns_unheard() {
+    let given = Given::default();
+    let mut played = rig(&given, Loads::Near, &["a", "b", "c", "d"]);
+    for _ in 0..12 {
+        assert_eq!(played.hear(&[]), 0.0);
+    }
+    assert_eq!(
+        given.runs(),
+        [("a", 12), ("b", 4), ("c", 4), ("d", 4)].map(|(id, runs)| (id.to_owned(), runs))
+    );
+
+    assert!(played.control.bypass("a", "a", true));
+    played.later();
+    given.runs();
+    assert_eq!(played.hear(&[down(60)]), 0.0);
+    for _ in 0..7 {
+        assert_eq!(played.hear(&[]), 0.0);
+    }
+    assert_eq!(
+        given.runs().iter().map(|(_, runs)| *runs).collect::<Vec<_>>(),
+        [2, 2, 2, 2],
+        "switched off, it rests as well"
+    );
 }

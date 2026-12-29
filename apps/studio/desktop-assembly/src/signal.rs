@@ -124,6 +124,7 @@ pub fn build(patches: &Patches, making: Making, make_block: MakeBlock) -> Result
             parameters,
             most_latency,
             collect,
+            state,
             ..
         } = make_block(
             block,
@@ -140,7 +141,7 @@ pub fn build(patches: &Patches, making: Making, make_block: MakeBlock) -> Result
             parameters,
             most_latency,
             collect,
-            state: None,
+            state,
         })
     });
     signal_engine::patches::build(

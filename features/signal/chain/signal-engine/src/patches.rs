@@ -117,7 +117,7 @@ pub type TakeState = Box<dyn Fn(Option<&str>) -> bool + Send + Sync>;
 pub enum Loads {
     /// Every one: a switch may come at any frame.
     All,
-    /// The one playing, the one before it (it rings on) and the ones beside
+    /// The one playing, those left last (they ring on) and the ones beside
     /// it in the rig's order. Another is silent until it's loaded.
     Near,
 }
@@ -277,6 +277,9 @@ struct Stage {
     holds: usize,
     /// Its values change its latency: it's told which to play with.
     told: bool,
+    /// It takes its state while it plays, or is given a turn to
+    /// ([`PatchesProcessor::give_a_turn`]).
+    takes_state: bool,
     /// What goes past it, as late as what goes through it.
     past: Wait,
     /// The sound going through it or past it, and what it rings on with.
@@ -300,6 +303,21 @@ impl Stage {
             self.missed && !run.left
         };
         block.start != self.heard_to || missed
+    }
+
+    /// Run on silence, unheard: it takes what it was given. Real-time safe.
+    fn take_a_turn(&mut self, block: &Block) {
+        let told = std::mem::take(&mut self.told_of_change);
+        if let Some(heard) = self.midi.filter(|_| !told).and_then(|port| self.buffers.input::<Midi>(port)) {
+            heard.clear();
+        }
+        if let Some(timeline) = self.timeline.and_then(|port| self.buffers.input::<Timeline>(port)) {
+            timeline.clear();
+        }
+        if let Some(input) = self.input.and_then(|port| self.buffers.input::<Audio>(port)) {
+            input.channels_mut().for_each(|channel| channel.fill(0.0));
+        }
+        self.buffers.run(self.processor.as_mut(), block);
     }
 
     /// It plays `notes` from its next block on; those it played are left in
@@ -866,8 +884,8 @@ pub struct PatchesControl {
     making: Making,
     make: MakeBlock,
     loads: Loads,
-    /// The patch that played before the one playing.
-    before: AtomicUsize,
+    /// The patches that played before the one playing, the last one first.
+    before: [AtomicUsize; TAILS],
     /// The output's peak since it was last read, as `f32` bits.
     peak: Arc<AtomicU32>,
     /// How late the patch playing is, frames.
@@ -922,14 +940,16 @@ impl PatchesControl {
         if at >= tables.len() {
             return false;
         }
-        let before = self.wanted.swap(at, Relaxed);
-        if before != at {
-            self.before.store(before, Relaxed);
+        let mut left = self.wanted.swap(at, Relaxed);
+        if left != at {
+            for before in &self.before {
+                left = before.swap(left, Relaxed);
+            }
         }
         if self.loads == Loads::Near {
-            let playing = (at, self.before.load(Relaxed));
+            let before = self.before.each_ref().map(|before| before.load(Relaxed));
             for (place, built) in tables.iter_mut().enumerate() {
-                built.come_near(is_near(place, playing));
+                built.come_near(is_near(place, at, before));
             }
         }
         true
@@ -1024,11 +1044,15 @@ impl PatchesControl {
     /// The output's peak since the last read, linear.
     ///
     /// Read as often as a meter is drawn, so it also tends the blocks of the
-    /// patch playing: what they're done with is freed, and what they had no
-    /// room for is sent again.
+    /// patch playing, and those that take their state in any patch: what
+    /// they're done with is freed, and what they had no room for is sent
+    /// again.
     pub fn take_peak(&self) -> f32 {
-        if let Some(built) = self.tables().get(self.wanted.load(Relaxed)) {
-            (built.collect)();
+        let playing = self.wanted.load(Relaxed);
+        for (at, built) in self.tables().iter().enumerate() {
+            if at == playing || built.takes.iter().any(Option::is_some) {
+                (built.collect)();
+            }
         }
         f32::from_bits(self.peak.swap(0, Relaxed))
     }
@@ -1317,10 +1341,10 @@ impl Built {
     }
 }
 
-/// Whether the patch at `place` is one that sounds or is a step away, with
-/// `playing` the one that plays and the one before it.
-const fn is_near(place: usize, playing: (usize, usize)) -> bool {
-    place.abs_diff(playing.0) <= 1 || place == playing.1
+/// Whether the patch at `place` may sound or is a step away: `playing` does,
+/// and those of `before` ring on.
+fn is_near(place: usize, playing: usize, before: [usize; TAILS]) -> bool {
+    place.abs_diff(playing) <= 1 || before.contains(&place)
 }
 
 /// `chain`'s blocks in the order [`Built`] keeps them.
@@ -1505,6 +1529,7 @@ fn build_stages(
             asked,
             holds: latency as usize,
             told: most_latency > 0,
+            takes_state: state.is_some(),
             past: Wait::up_to(most_latency.max(latency) as usize),
             ring: Ringing::new(!block.bypass, &lengths),
             running: !block.bypass,
@@ -1546,7 +1571,7 @@ pub fn build_loading(
     let mut tables = Vec::new();
     let first = patches.playing_place();
     for (at, (id, chain)) in patches.patches.iter().enumerate() {
-        let far = loads == Loads::Near && !is_near(at, (first, first));
+        let far = loads == Loads::Near && !is_near(at, first, [first; TAILS]);
         let (patch, table) = build_patch(id, chain, Making { far, ..making }, &format, &make)?;
         built.push(Box::new(patch));
         tables.push(table);
@@ -1581,7 +1606,7 @@ pub fn build_loading(
         making,
         make,
         loads,
-        before: AtomicUsize::new(first),
+        before: std::array::from_fn(|_| AtomicUsize::new(first)),
         peak: peak.clone(),
         late: late.clone(),
         lined_up: lined_up.clone(),
@@ -1616,6 +1641,7 @@ pub fn build_loading(
         down: Keys::default(),
         taps,
         pending: None,
+        turns: 0,
     };
     Ok((control, processor))
 }
@@ -1659,6 +1685,8 @@ pub struct PatchesProcessor {
     taps: rtrb::Producer<f32>,
     /// A switch a `patch` value asked for: at which frame, to which place.
     pending: Option<(u64, usize)>,
+    /// How many turns were given ([`Self::give_a_turn`]).
+    turns: usize,
 }
 
 impl PatchesProcessor {
@@ -1742,6 +1770,25 @@ impl PatchesProcessor {
             } else {
                 self.give_back(Change::Patch(old));
             }
+        }
+    }
+
+    /// A block that takes its state does so as it runs, and what that
+    /// replaced goes back to be freed then. So of those that rest, in a patch
+    /// left or switched off, one is run each block, in turn. Real-time safe.
+    fn give_a_turn(&mut self, block: &Block) {
+        let resting = |patch: &'_ mut Box<Patch>| {
+            let at_rest = !patch.running;
+            let stages = patch.lanes.iter_mut().flat_map(|lane| &mut lane.stages);
+            stages.filter(move |stage| stage.takes_state && (at_rest || !stage.running))
+        };
+        let count = self.patches.iter_mut().flat_map(resting).count();
+        if count == 0 {
+            return;
+        }
+        self.turns = self.turns.wrapping_add(1);
+        if let Some(stage) = self.patches.iter_mut().flat_map(resting).nth(self.turns % count) {
+            stage.take_a_turn(block);
         }
     }
 
@@ -1872,6 +1919,7 @@ impl Processor for PatchesProcessor {
                 out,
             ),
         };
+        self.give_a_turn(block);
         let peak = if silent || self.out_level < 1.0 {
             self.fade_out(silent, frames, out)
         } else {

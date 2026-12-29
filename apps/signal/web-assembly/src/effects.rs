@@ -7,7 +7,8 @@
 //!   bytes the page fetched (from Drive) before it loaded the rig, by the
 //!   path the block names.
 //! - **plug-in hosting** (CLAP, VST3, AU): none in a browser.
-//! - **the sampler and the guide**: their recordings are folders on disk.
+//! - **the sampler, the guide and the kits** (`layers`): their recordings
+//!   are files on disk. A desktop's rig makes the kits (`crate::on_disk`).
 //!   The synth is made here: a layer's block that plays its keys.
 //! - **mic-modeling**: its models are private files in a folder (`$FTS_MIC_MODELS`).
 //!
@@ -381,6 +382,7 @@ fn built_in(name: &str, block: &Block, assets: &Assets, making: Making) -> Resul
                 .map_err(|_| "its generator wasn't taken")?;
             made!((controller, processor), collect)
         }
+        "layers" => crate::on_disk::layers(block, making),
         "signal" => {
             let text = block.state.as_deref().ok_or("its state holds no chain")?;
             let chain: signal::Chain = serde_json::from_str(text).map_err(|why| why.to_string())?;

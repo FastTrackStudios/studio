@@ -57,7 +57,7 @@ impl AssetRef {
 }
 
 /// Signal's own instruments, by name.
-pub const INSTRUMENTS: &[&str] = &["synth", "sampler", "guide"];
+pub const INSTRUMENTS: &[&str] = &["synth", "sampler", "layers", "guide"];
 
 /// What a block is.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
