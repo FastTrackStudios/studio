@@ -182,9 +182,10 @@ const LEAD_TABS: &str = "
 ";
 
 /// Where the tokens are set: the page, and again on the parts round a page
-/// (the sidebar, the foot and its sheets). The mixer's own sheet, there while
+/// (the sidebar, the foot and its sheets, the strip over a song in a wide
+/// browser window). The mixer's own sheet, there while
 /// a song is on screen, sets `--accent` on the page to a grey of its own.
-const FRAME: &str = ":root, .ln-side, .ln-foot, .ln-sheet";
+const FRAME: &str = ":root, .ln-side, .ln-foot, .ln-sheet, [data-strip]";
 
 /// The sheet that sets `app`'s tokens over `style.css`'s: empty for Studio.
 #[must_use]

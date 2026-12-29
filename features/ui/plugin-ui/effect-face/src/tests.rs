@@ -422,6 +422,30 @@ fn a_file_picker_writes_the_blocks_asset_or_its_state() {
     );
 }
 
+/// A capture player's capture may be its asset or, as the presets have it,
+/// its whole state: shown and chosen where it is.
+#[test]
+fn a_picker_of_the_blocks_file_finds_it_in_its_state_too() {
+    let face = files_face();
+    let files = |asset: Option<&str>, state: Option<&str>| Files {
+        asset: asset.map(str::to_string),
+        state: state.map(str::to_string),
+    };
+    let state = |path: &str| Some(FileEdit::State(Some(path.into())));
+    let asset = |path: &str| Some(FileEdit::Asset(Some(path.into())));
+    for (held, shown, chosen) in [
+        (files(None, Some("/amps/a.nam")), Some("/amps/a.nam"), state("b.nam")),
+        (files(Some("c.nam"), Some("/amps/a.nam")), Some("c.nam"), asset("b.nam")),
+        (files(Some("c.nam"), None), Some("c.nam"), asset("b.nam")),
+        (files(None, None), None, asset("b.nam")),
+        (files(None, Some("")), None, asset("b.nam")),
+        (files(None, Some("{}")), None, asset("b.nam")),
+    ] {
+        assert_eq!(face.file("nam/choose", &held).as_deref(), shown, "{held:?}");
+        assert_eq!(face.choose("nam/choose", "b.nam", &held), chosen, "{held:?}");
+    }
+}
+
 #[test]
 fn a_file_picker_says_where_its_file_goes() {
     let text = AMP.replace("state amp }", "}").replace("kind pro", "kind face\nalgorithm control");
