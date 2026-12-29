@@ -842,6 +842,14 @@ impl Engine {
     pub fn take_told(&self) -> Option<String> {
         self.session
             .take_recovery()
+            .or_else(|| {
+                self.writing
+                    .missing_states
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .pop_first()
+                    .map(|(_, message)| message)
+            })
             .or_else(|| self.leaving.told.0.lock().unwrap_or_else(PoisonError::into_inner).pop_front())
     }
 }
