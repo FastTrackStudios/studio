@@ -130,7 +130,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let songs = root.path().join("Songs");
         std::os::unix::fs::symlink("/Volumes/A drive that never was/Songs", &songs).unwrap();
-        assert!(is_away(&songs) && is_away(&songs.join("Plague")));
+        assert!(is_away(&songs) && is_away(&songs.join("River")));
         std::fs::remove_file(&songs).unwrap();
         std::os::unix::fs::symlink("Elsewhere", &songs).unwrap();
         assert!(!is_away(&songs), "not on a drive at all");

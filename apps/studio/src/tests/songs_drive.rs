@@ -80,14 +80,14 @@ fn songs_on_a_drive_that_isnt_connected_are_said_to_be_and_found_again() {
     let root = tempfile::tempdir().unwrap();
     let drive = root.path().join("The drive/Songs");
     let engine = engine();
-    engine.new_session(&drive.join("Plague")).unwrap();
+    engine.new_session(&drive.join("River")).unwrap();
     engine.save().unwrap();
     engine.new_session(&root.path().join("Here/Now")).unwrap();
     // Where the songs are kept, as this computer reaches it: away.
     let songs = root.path().join("Songs");
     std::os::unix::fs::symlink("/Volumes/A drive that never was/Songs", &songs).unwrap();
     let places = super::launcher::places(root.path());
-    places.note(&songs.join("Plague"), 1);
+    places.note(&songs.join("River"), 1);
     assert!(places.last_is_away());
 
     let mut room = Room::new(engine.clone(), 0);
