@@ -661,19 +661,34 @@ opening (a launch argument, a link, a move) ends, so a place or tab of another
 app's is Home or the set's first tab on every platform; `Where` keeps its app
 across every move. `tests_apps.rs` in launcher-model checks each app's set.
 
-**Session under a thumb (2026-12-24).** On a phone and a tablet the Session
-set is four pages of its own, not the desktop's: **Play** (the section now,
-bars left, the sections to jump to, the transport, the section looped),
-**Mixer** (a row a strip, the whole row the fader; groups first, their tracks
-behind; or how much of each goes to a monitor), **Arrange** (scrolled and
-zoomed, not edited) and **Record** (arm, takes, undo; the phone app's only: a
-browser doesn't record yet). They are `session-touch`
-(`features/session/session/session-touch`), filled by its host:
-`apps/studio-web/src/session_touched.rs` on the web (up to 900 px wide, or
-1400 where a finger points) and `apps/studio/src/touch_session.rs` in the phone
-app. The desktop's pages are as they were. On a wider page in a browser an
-effect pressed in the mixer is shown at the page's right with the same page
-(`session_touch::EffectWindow`), the mixer beside it.
+**Session under a thumb (2026-12-24; one frame round every page, 2026-12-29).**
+On a phone and a tablet the Session set has pages of its own, all in one frame
+(`session_touch::frame`, `bars`):
+
+- **Top row**: Back, the song (pressed: the set's songs), the mode, the
+  position `26.3.89` (pressed: shows or hides the transport) and the line to
+  the song's computer (pressed: what it is, and leaving it).
+- **Foot**: six pages and nothing else, chosen by the mode. Mix has Play · TCP
+  · Arrange · Mix · FX · Review, Record has Play · TCP · Takes · Review (where
+  the host records: a browser doesn't yet), Live has Play · Songs · Chart ·
+  Lyrics · Mix · FX. A page nobody fills isn't in it.
+- **Between them**, over the foot: the transport, and over that the song's
+  sections (a press goes to one, a finger along them to a bar). Each can be
+  hidden; the frame remembers both, and the mode.
+- **Under the mode**: the modes, the pages this foot hasn't, the reference or
+  the tracks, Redo, the app's other pages and Settings.
+
+A page is a slot (`session_touch::Slots`): the host gives its element, else
+today's own page stands there. **Mix** is upright strips scrolled sideways with
+the master fixed at the right. **FX** is a page with a track
+(`Frame::open_fx`): reached from a track's FX button, Back goes from the effect
+out to the page it was pressed on.
+
+The hosts are `apps/studio-web/src/session_touched.rs` on the web (up to 900 px
+wide, or 1400 where a finger points) and `apps/studio/src/touch_session.rs` in
+the phone app. The desktop's pages are as they were. On a wider page in a
+browser an effect pressed in the mixer is shown at the page's right with the
+same page (`session_touch::EffectWindow`), the mixer beside it.
 
 **Phone navigation in the split apps (owner, 2026-12-10; the Overview
 landing superseded 2026-12-15 by "No launchers": each app opens into its

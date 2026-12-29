@@ -18,11 +18,10 @@ use project::ProjectState;
 use time::Seconds;
 use timeline_view_model::level::Level;
 use track::TrackId;
-use transport::TransportAction;
 
 use crate::icon::{I, Icon};
 use crate::mix::colour_of;
-use crate::{NowBar, Touch, places, play};
+use crate::{Touch, places, play};
 
 /// A lane's height, px.
 const LANE: f64 = 62.0;
@@ -442,7 +441,7 @@ pub fn ArrangePage(width: f64) -> Element {
     let mut go = move |seconds: f64| {
         if is_tap((touch.now_ms)(), *moved.peek()) {
             follow.set(true);
-            touch.run.call(TransportAction::Seek { seconds }.into());
+            play::seek(touch, seconds);
         }
     };
     // Drawn half a page either side of what's in sight; told in half pages.
@@ -597,6 +596,7 @@ pub fn ArrangePage(width: f64) -> Element {
             }
         }
         div { class: "st-zoom",
+            places::Flag {}
             if !follow() {
                 button { "data-touch": "follow", aria_label: "Go to the playhead and follow it", onclick: move |_| follow.set(true), Icon { name: I::Follow, size: 22 } }
             }
@@ -618,7 +618,6 @@ pub fn ArrangePage(width: f64) -> Element {
                 Icon { name: I::Whole, size: 22 }
             }
         }
-        NowBar {}
     }
 }
 

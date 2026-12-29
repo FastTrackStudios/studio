@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
 use launcher_model::loaded::{Browse, Loaded, Play};
-use launcher_model::navigation::{App, More, Opened, Tab, Where};
+use launcher_model::navigation::{App, More, Opened, Tab, TabSet, Where};
 use launcher_model::phone_page::{PhonePage, RigPage, SessionPage};
 use launcher_model::{Does, Launcher, RunningOrder, SessionFacts, SongSheet};
 use setlist::{EntryId, Hearing, PerformAction, SetlistId};
@@ -1050,6 +1050,7 @@ pub fn LauncherPanel() -> Element {
     // The mode Ignition's first tab is put in when asked (a gallery's page).
     let mut ignition_start = use_signal(|| None::<launcher_model::ignition::Mode>);
     use_context_provider(|| IgnitionStart(ignition_start));
+    use_context_provider(session_touch::Stay::new);
     // Whether Ignition's tabs show the visualizer: one choice for the
     // Ignition tabs together (no other tab has it).
     let visualizer = use_signal(|| true);
@@ -1338,6 +1339,11 @@ pub fn LauncherPanel() -> Element {
                     go(here.step_song(by, songs));
                 }
             }
+            // A window's own layout has no way back on a phone: its pages stay.
+            Does::PlaySetlist { on: Some(_), .. } if cfg!(feature = "phone") => {
+                let here = at.peek().clone();
+                go(Where { sheet: false, ..here });
+            }
             does => act(&screen, does),
         }
     };
@@ -1361,7 +1367,8 @@ pub fn LauncherPanel() -> Element {
             }
         });
     }
-    // The set playing on to its next song: Home's chart and lyrics follow.
+    // The set playing on to its next song, or gone to another on Session's
+    // own pages: Home follows, or its next page would bring the old one back.
     {
         let screen = screen.clone();
         let mut go = go.clone();
@@ -1377,7 +1384,9 @@ pub fn LauncherPanel() -> Element {
             else {
                 return;
             };
-            if (matches!(here.tab(), Some(Tab::Chart | Tab::Lyrics)) || here.drives_the_engine()) && here.song != n {
+            let follows =
+                matches!(here.tab(), Some(Tab::Chart | Tab::Lyrics)) || here.set() == Some(TabSet::Session) || here.drives_the_engine();
+            if follows && here.song != n {
                 go(Where { song: n, ..here });
             }
         });
@@ -1481,7 +1490,7 @@ pub fn LauncherPanel() -> Element {
     });
     rsx! {
         // The desktop's title bar has the set's switcher (setlist-bar); a phone's has none.
-        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone"), foot: !alone, touch: crate::touch_session::is_touched(width()).then_some(launcher_view::TouchTabs { records: true }) }
+        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone"), foot: !alone, touch: crate::touch_session::is_touched(width()) }
         crate::songs_drive::Away { away: songs_away }
     }
 }
@@ -1948,7 +1957,7 @@ pub fn starts_on_launcher(path: Option<&Path>, setlists: &[String], stage_desk: 
 /// `tab=chart|lyrics|setlist` and `song=N` (its place among the set's
 /// songs), comma-separated. Anything else: none.
 fn starting_at(asked: &str) -> Option<Where> {
-    use launcher_model::navigation::{Place, TabSet};
+    use launcher_model::navigation::Place;
     let field = |name: &str| asked.split(',').find_map(|part| part.trim().strip_prefix(name)?.strip_prefix('='));
     // Any tab of the pill's sets, by its name ("chart", "ignition"); `set=`
     // says whose when two share one ("fx" is Session's, `set=ignition`

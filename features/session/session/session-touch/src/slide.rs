@@ -5,7 +5,7 @@
 use dioxus::prelude::*;
 
 use crate::Touch;
-use crate::mix::{Goes, TWICE_MS, dragged, goes};
+use crate::mix::{Goes, TWICE_MS, dragged, goes, leaves, use_hold};
 
 /// A finger on one.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,10 +37,15 @@ pub(crate) fn Slides(on_slide: EventHandler<(String, f64)>, on_reset: EventHandl
     };
     use_context_provider(|| finger);
     let Finger { mut held, mut tapped } = finger;
-    let mut let_go = move |up: bool| {
+    let hold = use_hold();
+    let mut let_go = move |event: &PointerEvent, up: bool| {
+        // Another finger's: this one is still on it.
+        if held.peek().as_ref().is_none_or(|now| now.pointer != event.pointer_id()) {
+            return;
+        }
         let Some(now) = held.write().take() else { return };
         if now.moving {
-            touch.held.call(false);
+            hold.ends();
             return;
         }
         let at = (touch.now_ms)();
@@ -53,12 +58,6 @@ pub(crate) fn Slides(on_slide: EventHandler<(String, f64)>, on_reset: EventHandl
             on_reset.call(now.id);
         }
     };
-    // Gone with a finger still on it: that drag is over.
-    use_drop(move || {
-        if held.peek().as_ref().is_some_and(|now| now.moving) {
-            touch.held.call(false);
-        }
-    });
     rsx! {
         div {
             class: "st-slides",
@@ -69,6 +68,8 @@ pub(crate) fn Slides(on_slide: EventHandler<(String, f64)>, on_reset: EventHandl
                 }
                 let at = event.client_coordinates();
                 if now.moving {
+                    // The finger is the row's: it scrolls nothing.
+                    event.prevent_default();
                     on_slide.call((now.id, dragged(now.from, at.x - now.x, now.width)));
                     return;
                 }
@@ -84,13 +85,14 @@ pub(crate) fn Slides(on_slide: EventHandler<(String, f64)>, on_reset: EventHandl
                         now.moving = true;
                         now.x = at.x;
                         held.set(Some(now));
-                        touch.held.call(true);
+                        hold.begins();
+                        event.prevent_default();
                     }
                 }
             },
-            onpointerup: move |_| let_go(true),
-            onpointercancel: move |_| let_go(false),
-            onpointerleave: move |_| let_go(false),
+            onpointerup: move |event| let_go(&event, true),
+            onpointercancel: move |event| let_go(&event, false),
+            onpointerleave: move |event| if leaves(&event) { let_go(&event, false) },
             {children}
         }
     }
@@ -120,11 +122,12 @@ pub(crate) fn Slide(
             style: "{colour}",
             "data-touch-slide": "{id}",
             "data-touch-value": "{text}",
+            "data-pointer-capture": "",
             role: "slider",
             aria_label: "{name}",
             aria_valuetext: "{text}",
             onpointerdown: move |event: PointerEvent| {
-                if held.peek().is_some() {
+                if held.peek().is_some() && !event.is_primary() {
                     return;
                 }
                 let down = event.client_coordinates();
