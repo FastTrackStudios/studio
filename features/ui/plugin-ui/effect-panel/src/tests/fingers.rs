@@ -78,12 +78,16 @@ fn a_finger_beside_the_threshold_takes_it_and_it_goes_as_far_as_the_finger() {
 }
 
 #[test]
-fn a_finger_far_from_a_handle_takes_nothing() {
+fn a_finger_anywhere_on_the_compressors_picture_moves_its_threshold() {
     let mut comp = Played::new("comp", Place::Phone, &[("threshold", -4.0)]);
     let (_, y) = comp.panel.grip_near((200.0, 60.0), 400.0).expect("the threshold's line");
     assert!(y < 100.0, "near the top: {y}");
-    let changes = comp.down(1, (200.0, 200.0)) + comp.moved(1, (200.0, 150.0)) + comp.up(1);
-    assert_eq!((changes, comp.holds.len()), (0, 0));
+    comp.down(1, (200.0, 200.0));
+    assert_eq!(comp.panel.touched(), ["comp/threshold"]);
+    assert_eq!(comp.held["threshold"], -4.0, "it doesn't come to the finger");
+    comp.moved(1, (200.0, 220.0));
+    comp.up(1);
+    assert!((-16.0..-5.0).contains(&comp.held["threshold"]), "{}", comp.held["threshold"]);
 }
 
 /// Where the EQ's picture has nothing but its ground.

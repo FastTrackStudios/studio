@@ -496,7 +496,7 @@ fn said(holds: &[String], shown: Shown<'_>, phone: &Phone) -> Option<Said> {
 
 /// A value typed: at the top of the page, where a keyboard doesn't cover it.
 #[component]
-fn Typing(name: String, now: String, address: String, text: String, typing: Signal<Option<(String, String)>>, wired: Wired) -> Element {
+fn Typing(name: String, now: String, address: String, text: String, mut typing: Signal<Option<(String, String)>>, wired: Wired) -> Element {
     let _keyboard = use_hook(|| Rc::new(keyboard_focus::claim()));
     let enter = {
         let (wired, address) = (wired.clone(), address.clone());

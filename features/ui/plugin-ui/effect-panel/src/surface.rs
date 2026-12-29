@@ -486,11 +486,15 @@ impl PanelSurface {
     }
 
     /// Where to take hold of the handle nearest to `(x, y)`, if one is
-    /// within `reach` of it: designed coordinates, as every point here.
+    /// within `reach` of it: designed coordinates, as every point here. A
+    /// finger is surer across than up and down, where it covers what it
+    /// means.
     #[must_use]
     pub fn grip_near(&self, (x, y): (f64, f64), reach: f64) -> Option<(f64, f64)> {
         /// A handle longer than this is a line, held anywhere along it.
         const LINE: f64 = 60.0;
+        /// How much less a distance up or down counts than one across.
+        const UP: f64 = 0.35;
         let runtime = self.embed.runtime();
         let handles = (runtime.surface().controls.iter())
             .filter(|(node, control)| matches!(control.kind, ControlKind::Handle { .. }) && runtime.is_shown(**node));
@@ -504,9 +508,10 @@ impl PanelSurface {
                 }
             };
             let outside = |at: f64, from: f64, long: f64| (from - at).max(at - from - long).max(0.0);
-            let away = outside(x, b.x, b.width).hypot(outside(y, b.y, b.height));
+            let (across, up) = (outside(x, b.x, b.width), outside(y, b.y, b.height));
             let grip = (on(x, b.x, b.width), on(y, b.y, b.height));
-            (away <= reach).then_some((away, (grip.0 - x).hypot(grip.1 - y), grip))
+            let middle = (grip.0 - x).abs() + (grip.1 - y).abs() * UP;
+            (across.hypot(up) <= reach).then_some((across + up * UP, middle, grip))
         });
         let nearest = grips.min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
         nearest.map(|(_, _, grip)| grip)

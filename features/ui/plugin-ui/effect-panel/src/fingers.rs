@@ -1,7 +1,8 @@
 //! Fingers on an effect's picture, as a phone has it. The first takes the
-//! handle nearest to it and moves it from where it stood; on the picture's
-//! empty ground a tap adds what the picture adds there (an EQ's band). A
-//! second finger spreads the picked band: wider apart, wider.
+//! handle nearest to it and moves it from where it stood: from anywhere on
+//! the picture, except where a tap on its empty ground adds something (an
+//! EQ's band), which takes only what is within a thumb's reach. A second
+//! finger spreads the picked band: wider apart, wider.
 
 use frame::embed::{Button, Modifiers, Pointer};
 
@@ -34,7 +35,7 @@ enum On {
     Nothing,
     /// The first plays the picture, `off` from where it touches.
     Playing { off: Point },
-    /// The first came down on empty ground.
+    /// The first came down on ground that adds something.
     Ground { at: Point },
     /// Two spread the control `address`, which was at `from` when they were
     /// `apart`.
@@ -83,12 +84,14 @@ impl Fingers {
     }
 
     fn first(&mut self, hand: &mut Hand, panel: &mut PanelSurface, at: Point, t: f64) -> Heard {
-        let grip = panel.grip_near(at, REACH);
-        if grip.is_none() && panel.is_ground(at.0, at.1) {
+        let near = panel.grip_near(at, REACH);
+        let far_from_all = near.is_none() && panel.is_ground(at.0, at.1);
+        if far_from_all && panel.takes_double_click(at.0, at.1) {
             self.on = On::Ground { at };
             return Heard::default();
         }
-        let grip = grip.unwrap_or(at);
+        let anywhere = far_from_all.then(|| panel.grip_near(at, f64::INFINITY)).flatten();
+        let grip = near.or(anywhere).unwrap_or(at);
         self.on = On::Playing {
             off: (grip.0 - at.0, grip.1 - at.1),
         };
@@ -131,7 +134,7 @@ impl Fingers {
         let done = std::mem::replace(&mut self.on, On::Over);
         let heard = match done {
             On::Playing { .. } if first => hand.release(panel, at, Button::Left, t),
-            On::Ground { at: (x, y) } if first && panel.takes_double_click(x, y) => {
+            On::Ground { at: (x, y) } if first => {
                 let button = Button::Left;
                 let mut changes = panel.pointer(Pointer::DoubleClick { x, y, button }, t);
                 changes.extend(panel.pointer(Pointer::Up { x, y, button }, t));
