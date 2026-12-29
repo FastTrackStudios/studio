@@ -277,7 +277,7 @@ pub(crate) fn EnvelopeManagerHere() -> Element {
     let asking = screen.clone();
     let parameters = use_callback(move |id: effect_chains::BlockId| {
         let song = asking.project.peek();
-        let (_, _, block) = song.effects.block(id)?;
+        let (_, _, block) = song.effects.block(id.0)?;
         let kind = block.kind.processor().to_string();
         known
             .borrow_mut()
