@@ -136,6 +136,11 @@ pub fn Pages(
     #[props(default)]
     progress: Option<Element>,
     #[props(default)] playing: bool,
+    /// A song open with no set: its name. Its transport is shown as a set's
+    /// song's is, and Play asks `on_play`.
+    #[props(default)]
+    own_song: Option<String>,
+    #[props(default)] on_play: Option<EventHandler<()>>,
     /// The song's arrangement, on a wide window under the stage.
     #[props(default)]
     arrangement: Option<Element>,
@@ -192,11 +197,15 @@ pub fn Pages(
         .filter(|_| linked)
         .and_then(|LinkChip(chip, _)| linked_output(chip.read().as_ref()))
         .unwrap_or(output);
-    // Something to play: a set's song.
-    let playing = launcher
-        .is_some_and(|launcher| launcher.at.read().drives_the_engine())
-        .then_some(playing);
-    tell(shell, page, busk, stage, &venue, output.clone(), launcher, playing);
+    // Something to play: a set's song, or one open on its own.
+    let playing = (own_song.is_some() || launcher.is_some_and(|launcher| launcher.at.read().drives_the_engine())).then_some(playing);
+    let names = own_song
+        .clone()
+        .map(|song| (song, String::new()))
+        .or_else(|| launcher.map(InLauncher::names))
+        .unwrap_or_default();
+    tell(shell, page, busk, stage, &venue, output.clone(), names, playing);
+    let alone = own_song.is_some();
     let pressed = use_callback(move |press: ShellPress| {
         let mut home = shell.home;
         match press {
@@ -240,6 +249,13 @@ pub fn Pages(
                 send.call(BuskPress::Hold(Hold::BlackOut));
             }
             ShellPress::Safety => safety.toggle(),
+            ShellPress::Play if alone => {
+                if let Some(on_play) = on_play {
+                    on_play.call(());
+                }
+            }
+            // No set: no song before it or after it.
+            ShellPress::Song(_) if alone => {}
             ShellPress::Play => ask_launcher(launcher, Press::PlaySong),
             ShellPress::Song(by) => ask_launcher(launcher, Press::Step(by)),
             ShellPress::Section(by) => ask_launcher(launcher, Press::Section(by)),
@@ -352,10 +368,9 @@ fn tell(
     stage: Signal<bool>,
     venue: &Option<String>,
     output: Output,
-    launcher: Option<InLauncher>,
+    (song, set): (String, String),
     playing: Option<bool>,
 ) {
-    let (song, set) = launcher.map(InLauncher::names).unwrap_or_default();
     let note = try_use_context::<crate::shell::StripNote>().and_then(|note| note.0.read().clone());
     let now = busk.read();
     let strip = Strip {
