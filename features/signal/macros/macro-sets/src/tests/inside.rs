@@ -111,6 +111,7 @@ fn a_parallel_copy_on_its_own_track_is_turned_by_its_fader() {
         .called("Squash");
     let thick = song.cell(&sets, "Kick", "Thick");
     assert!(thick.adds.is_none());
+    assert_eq!(thick.shown.expect("the parallel compressor").block.0, 1);
     assert_eq!(elsewhere(&thick), BTreeSet::from([owner(&song, "Kick Squash")]));
     assert!(close(thick.knob.value.get(), 0.5 / 0.9), "{:?}", thick.knob.value);
     song.turn(&sets, "Kick", "Thick", 1.0);

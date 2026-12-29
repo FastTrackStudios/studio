@@ -7,7 +7,7 @@ use effect_chains::{BlockId, EffectsAction, Owner, new_chain};
 use eq_regions::{Profile, Region};
 use parameters::{Normalized, Unit, strip};
 use project::{ProjectAction, ProjectState};
-use signal::{BYPASS, Block, Chain, ChainAction, Macro, Phase, family, reading};
+use signal::{BYPASS, Block, Chain, ChainAction, Macro, MacroTarget, Phase, family, reading};
 
 use crate::Sets;
 use crate::aim::{Aim, Control, fader, own_strip};
@@ -234,7 +234,16 @@ impl<'a> Offers<'a> {
             let recipe = sets.recipe(&knob.origin).filter(|recipe| !recipe.shares);
             for target in &knob.targets {
                 if let Some(recipe) = recipe {
-                    effects.keep(&target.block, &recipe.effect);
+                    // A parallel return at full wet is controlled by its
+                    // fader. The fader target has no block id, but its
+                    // processor still belongs to this recipe after storing.
+                    if target.is_strip() && recipe.moves.iter().any(|m| m.param == crate::library::LEVEL) {
+                        if let Some(block) = target.on.and_then(|on| effects.on(on, &recipe.effect)) {
+                            effects.keep(&block.id, &recipe.effect);
+                        }
+                    } else {
+                        effects.keep(&target.block, &recipe.effect);
+                    }
                 }
             }
         }
@@ -275,7 +284,10 @@ impl<'a> Offers<'a> {
             let adds = found.is_empty() || recipe.effect == EQ;
             return if adds { self.added(recipe) } else { None };
         };
-        let knob = knob_of(recipe, aims, found.iter().all(|found| found.is_asleep) && !found.is_empty());
+        let mut knob = knob_of(recipe, aims, found.iter().all(|found| found.is_asleep) && !found.is_empty());
+        if knob.targets.iter().all(MacroTarget::is_strip) && recipe.shows.is_none() {
+            knob.shows = found.first().map(|effect| effect.block.id.clone());
+        }
         Some(self.cell(knob, Some(recipe.phase.into()), recipe.shows.as_deref(), false))
     }
 

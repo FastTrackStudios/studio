@@ -1264,7 +1264,7 @@ fn a_page_left_with_a_finger_on_it_ends_its_drag() {
     let mut window = opened(Page::Mix, false);
     assert_eq!(left(&mut window, "[data-touch-fader]", (0.0, 30.0)), [true, false]);
     let mut window = opened(Page::Tracks, false);
-    tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
+    to_the_basss_effects(&mut window, 100.0);
     tap(&mut window, "[data-touch-effect=EQ]", 300.0);
     tap(&mut window, "[data-touch=new-band]", 500.0);
     assert_eq!(left(&mut window, "[data-touch-dot=3]", (-20.0, -10.0)), [true, false]);
