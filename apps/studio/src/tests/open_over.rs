@@ -13,7 +13,7 @@ use components::Covers;
 use dioxus::prelude::*;
 use headless_window::Headless;
 use item::ItemId;
-use project::{Project as _, ProjectState};
+use project::ProjectState;
 use track::{Track, TrackId};
 
 use crate::screen::Screen;
