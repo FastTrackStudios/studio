@@ -209,3 +209,33 @@ fn a_state_being_tried_is_heard_and_the_song_doesnt_have_it() {
     edit(&engine, &text(&set(&kit, LayerChange::LevelDb(-6.0))));
     assert!((strike() / as_it_was - 0.501).abs() < 0.01);
 }
+
+/// A kit in a patch of a rig, the rig on a track: an edit is heard in the
+/// note that is down. Built again, the patch would leave it as it was.
+#[test]
+fn a_kit_in_a_rig_on_a_track_is_followed_in_the_note_it_plays() {
+    let pack = Pack::new();
+    let kit = pack.kit();
+    let rig = |kit: &Instrument| {
+        let mut block = signal::Block::signal("kit", "layers");
+        block.state = Some(text(kit));
+        let patches = vec![("a".to_owned(), signal::Chain::serial("patch", vec![block]))];
+        let playing = "a".into();
+        serde_json::to_string(&signal::Patches { patches, playing }).expect("plain data")
+    };
+    // The first note is down from 24,000 to 36,000; the edit comes at 28,672.
+    let heard = |now: &Instrument| {
+        let engine = engine_with("fts:signal", Some(rig(&kit)));
+        play(&engine);
+        engine.render_wav(56 * 512).unwrap();
+        edit(&engine, &rig(now));
+        let after = left(engine.render_wav(15 * 512).unwrap());
+        after[4_000..7_000].iter().fold(0.0_f32, |most, sample| most.max(sample.abs()))
+    };
+    let (as_it_was, quieter) = (heard(&kit), heard(&set(&kit, LayerChange::LevelDb(-12.0))));
+    assert!(as_it_was > 0.01, "it sounds");
+    assert!(
+        (quieter / as_it_was - 0.251).abs() < 0.01,
+        "12 dB quieter: {quieter} of {as_it_was}"
+    );
+}
