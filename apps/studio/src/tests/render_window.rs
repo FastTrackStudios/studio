@@ -156,6 +156,9 @@ fn an_album_is_made_on_the_page_of_the_librarys_songs() {
     let _ = window.pixels();
     click(&mut window, "[data-album-start]", 100.0);
     assert!(window.find("[data-album-songs]").is_some(), "its songs are chosen next");
+    click(&mut window, "[data-album-name]", 200.0);
+    window.key("Q", 250.0);
+    window.settle(260.0);
     for (at_ms, song) in [
         (300.0, "second-cut"),
         (500.0, "first-cut"),
@@ -170,11 +173,10 @@ fn an_album_is_made_on_the_page_of_the_librarys_songs() {
     let sets: setlist::Setlists = serde_json::from_value(made.expect("read").expect("an answer")).expect("the setlists");
     let album = sets.setlists().next().expect("the album");
     let songs: Vec<&str> = album.songs().filter_map(|entry| entry.song()).map(|id| id.0.as_str()).collect();
-    assert_eq!(
-        (album.name.as_str(), songs),
-        ("New album", vec!["first-cut", "second-cut"]),
-        "as pressed: one taken out, and put last"
-    );
+    // Typed where the press put the caret, and never confirmed with Return.
+    assert!(album.name.contains('Q'), "named {:?}, as typed", album.name);
+    assert_eq!(album.name.replace('Q', ""), "New album");
+    assert_eq!(songs, ["first-cut", "second-cut"], "as pressed: one song taken out, and put last");
     assert_eq!(album.details.kind, setlist::Kind::Studio);
 }
 
