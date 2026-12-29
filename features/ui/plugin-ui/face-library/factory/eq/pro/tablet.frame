@@ -242,8 +242,8 @@
           <Rectangle name="peak" id="3f04fdb5-e642-577c-9fef-62a9c68567a1" x=17 w=6 h=1.5 fill="#ffffff" />
         </Frame>
       </Frame>
-      <Frame name="peak" id="93caa54a-fa5b-518d-8006-32667f4aaff1" x=1129.04 y=52 w=40 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"eq/out"}}},"format":{"decimals":1,"minus":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":3000.0,"lowest":false},"kind":"Readout","slots":[{"node":"098cf8b1-c145-5ca1-b60e-89999e69db78","role":"Value"}],"tint_shades":false,"to_edges":false}}>
-        <Text name="value" id="098cf8b1-c145-5ca1-b60e-89999e69db78" x=-2 y=0.23500000000000032 w=42 h=15 fill="#e4e4e4" font="Instrument Sans" size=11 weight=450 letter-spacing=0.6599999999999999 text-align="center" />
+      <Frame name="peak" id="93caa54a-fa5b-518d-8006-32667f4aaff1" x=1129.04 y=52 w=40 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"eq/out"}}},"format":{"decimals":1,"marks":[{"at":-120.0,"label":"−∞"}],"minus":true,"sign":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":3000.0,"lowest":false},"kind":"Readout","slots":[{"node":"098cf8b1-c145-5ca1-b60e-89999e69db78","role":"Value"}],"tint_shades":false,"to_edges":false}}>
+        <Text name="value" id="098cf8b1-c145-5ca1-b60e-89999e69db78" x=-2 y=0.23500000000000032 w=42 h=15 fill="#e4e4e4" font="Instrument Sans" size=11 weight=450 letter-spacing=0.6599999999999999 text-align="center" motion={[{"input":"or(param(eq/out/over),0)","target":{"fill":{"colors":["#e4e4e4","#ffbc71"]}}}]} />
       </Frame>
       <Text name="level" id="57a1e79e-4621-5be1-9fa6-d056774f8ad6" x=1096.16 y=141.70527777777778 w=32 h=16 fill="#626262" font="Instrument Sans" size=11.5 weight=450 letter-spacing=0.69 text-align="right">−10</Text>
       <Text name="level" id="1358cc39-f5c0-5932-97e8-dcb1b55d86b4" x=1096.16 y=219.48305555555555 w=32 h=16 fill="#626262" font="Instrument Sans" size=11.5 weight=450 letter-spacing=0.69 text-align="right">−20</Text>
