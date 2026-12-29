@@ -25,6 +25,8 @@ use track::TrackId;
 pub(crate) struct Choice {
     block: Option<u64>,
     matching: bool,
+    /// Every plug-in from another maker in the song, running here or not.
+    every: bool,
     pub restore: bool,
     track: Option<u64>,
     print: Option<String>,
@@ -32,6 +34,11 @@ pub(crate) struct Choice {
     confirm: Option<String>,
 }
 impl Choice {
+    /// Whether it is about the inserts that don't run here, so that the
+    /// engine has to say which: not when inserts are named, or all of them.
+    pub fn needs_missing(&self) -> bool {
+        !self.restore && !self.every && self.block.is_none()
+    }
     pub fn for_insert(song: &ProjectState, id: Option<BlockId>) -> Self {
         let block = id.map(|id| id.0);
         let restore = block
@@ -73,6 +80,16 @@ pub(crate) fn substitute(id: &str) -> Option<&'static str> {
         file if file.to_ascii_lowercase().starts_with("reatune.") => "pitch-correction",
         _ => return None,
     })
+}
+
+/// Whether `block` is a plug-in from outside: not one of ours, nor a script
+/// that runs in our own engine.
+fn from_outside(block: &Block) -> bool {
+    use plugin_host::Format;
+    match block.kind.processor().format {
+        Format::Clap | Format::Vst | Format::Vst3 | Format::Au | Format::Lv2 => true,
+        Format::Js | Format::BuiltIn => false,
+    }
 }
 
 fn state(old: &Block) -> Vec<u8> {
@@ -235,7 +252,7 @@ fn offline(owner: Owner, layer: &str, block: &str, unloaded: bool) -> ProjectAct
 }
 
 pub(crate) fn plan(engine: &studio_engine::Engine, song: &ProjectState, choice: &Choice) -> Result<Plan, String> {
-    if choice.restore {
+    if !choice.needs_missing() {
         return preview(song, &[], choice);
     }
     let slots = engine.not_running().ok_or("Engine busy. Preview again")?;
@@ -252,6 +269,9 @@ pub(crate) fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Cho
     let selected = choice.block.map(|id| song.effects.block(id).ok_or("No such insert")).transpose()?;
     if choice.matching && selected.is_none() {
         return Err("Choose an insert to match".into());
+    }
+    if choice.every && (selected.is_some() || choice.print.is_some()) {
+        return Err("Choose every insert, or one".into());
     }
     if choice.track.is_some() != choice.print.is_some() || choice.print.is_some() && (selected.is_some() || choice.restore) {
         return Err("Choose one track and a WAV for a print".into());
@@ -284,7 +304,14 @@ pub(crate) fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Cho
                 // Right to left keeps insertion indices valid for the whole song.
                 for (at, old) in layer.blocks.iter().enumerate().rev() {
                     let Ok(id) = old.id.parse::<u64>() else { continue };
-                    if chain.chain.is_block_off(layer, old) || !slots.iter().any(|(slot, _)| *slot == id) {
+                    // Named, or every one: running or not, switched off or
+                    // not. Else what's missing here and would be heard.
+                    let wanted = if choice.needs_missing() {
+                        !chain.chain.is_block_off(layer, old) && slots.iter().any(|(slot, _)| *slot == id)
+                    } else {
+                        !old.unloaded && from_outside(old)
+                    };
+                    if !wanted {
                         continue;
                     }
                     let processor = old.kind.processor();
@@ -332,6 +359,7 @@ pub(crate) fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Cho
                     block.replaces = Some(old.id.clone());
                     block.name = inserts::effect_name(&format!("fts:{native}")).into();
                     block.wet = old.wet;
+                    block.bypass = old.bypass;
                     block.pins = old.pins.clone();
                     block.key = old.key.clone();
                     block.phase = old.phase.clone();
@@ -401,7 +429,16 @@ pub(crate) fn preview(song: &ProjectState, slots: &[(u64, String)], choice: &Cho
         }
     }
     if lines.is_empty() {
-        lines.push("No active missing inserts in this selection".into())
+        lines.push(
+            if choice.every {
+                "Every insert is ours already"
+            } else if selected.is_some() {
+                "This insert is ours already"
+            } else {
+                "No active missing inserts in this selection"
+            }
+            .into(),
+        )
     }
     serde_json::to_vec(choice).map_err(|e| e.to_string())?.hash(&mut hash);
     lines.hash(&mut hash);
@@ -494,7 +531,7 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
         _ => error.set("Preview changed. Reopen and review.".into()),
     };
     let selected = choice.block;
-    let matching = choice.matching;
+    let (matching, every) = (choice.matching, choice.every);
     let button = "background:#323842;color:#eee;padding:7px 12px;border-radius:4px;";
     rsx! {
         div {style:"position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center;color:#eee;font-size:13px;",
@@ -508,7 +545,8 @@ pub fn Dialog(choice: Choice, mut open: Signal<Option<Choice>>) -> Element {
                                 button{style:button,disabled:matching==all,onclick:move |_|{picked.set(None);open.set(Some(Choice{block:selected,matching:all,..Default::default()}));},"{label}"}
                             }
                         }
-                        button{style:button,disabled:selected.is_none(),onclick:move |_|{picked.set(None);open.set(Some(Choice::default()));},"Only inserts not running here"}
+                        button{style:button,disabled:selected.is_none()&&!every,onclick:move |_|{picked.set(None);open.set(Some(Choice::default()));},"Only inserts not running here"}
+                        button{"data-testid":"replace-every",style:button,disabled:every,onclick:move |_|{picked.set(None);open.set(Some(Choice{every:true,..Default::default()}));},"Every plug-in from another maker"}
                     }
                 }
                 div{style:"overflow-y:auto;min-height:70px;max-height:44vh;",
@@ -639,6 +677,72 @@ mod tests {
         }
         assert_eq!(after.effects, song.effects);
         assert_eq!(after.automation, song.automation);
+    }
+    #[test]
+    fn every_plug_in_from_outside_is_replaced_in_one_step_running_or_not() {
+        let mut song = fixture();
+        let owner = Owner::Track(TrackId(1));
+        let mut script = Block::new(
+            "8",
+            signal::BlockKind::from_processor(&PluginId::new(Format::Js, "gain.jsfx"), "gain"),
+        );
+        script.wet = 1.;
+        for block in [Block::signal("7", "eq"), script] {
+            song = song
+                .apply_all(&[change(
+                    owner,
+                    ChainAction::AddBlock {
+                        layer: signal::MAIN.into(),
+                        block,
+                        at: None,
+                    },
+                )])
+                .unwrap();
+        }
+        song = song
+            .apply_all(&[change(
+                owner,
+                ChainAction::BypassBlock {
+                    layer: signal::MAIN.into(),
+                    block: "2".into(),
+                    bypass: true,
+                },
+            )])
+            .unwrap();
+        let every = Choice {
+            every: true,
+            ..Default::default()
+        };
+        assert!(!every.needs_missing());
+        // The engine names none as missing: they all run.
+        let after = apply(&song, preview(&song, &[], &every).unwrap());
+        let block = |id: u64| after.effects.block(id).unwrap().2;
+        for id in [1, 2, 3] {
+            let ours = after.effects.chains()[0].chain.lanes[0]
+                .blocks
+                .iter()
+                .find(|b| b.replaces == Some(id.to_string()))
+                .unwrap();
+            assert!(block(id).unloaded, "{id}");
+            assert_eq!(ours.bypass, id == 2, "{id}");
+        }
+        // One with nothing of ours to take its place stays, as do ours.
+        for id in [4, 7, 8] {
+            assert_eq!(block(id), song.effects.block(id).unwrap().2, "{id}");
+        }
+        let again = preview(&after, &[], &every).unwrap();
+        assert!(again.actions.is_empty());
+        assert!(again.lines[0].contains("no equivalent"), "{:?}", again.lines);
+    }
+    #[test]
+    fn an_insert_named_is_replaced_though_it_runs() {
+        let song = fixture();
+        let named = Choice::for_insert(&song, Some(BlockId(2)));
+        let plan = preview(&song, &[], &named).unwrap();
+        assert_eq!(plan.lines.len(), 1);
+        let after = apply(&song, plan);
+        assert!(after.effects.block(2).unwrap().2.unloaded);
+        assert!(!after.effects.block(1).unwrap().2.unloaded);
     }
     #[test]
     fn grades_describe_evidence_and_only_unavailable_instances_change() {

@@ -189,16 +189,18 @@ fn step(touch: Touch, song: &Song, seconds: f64) {
 #[component]
 pub fn PlayPage(wide: bool) -> Element {
     rsx! {
-        NowBlock {}
-        if wide {
-            div { class: "st-two", style: "margin-top:12px",
-                div { class: "st-pane", div { class: "st-scroll", Sections {} } }
-                div { class: "st-pane", div { class: "st-scroll", div { class: "st-sections", Songs {} } } }
+        div { class: "st-play",
+            NowBlock {}
+            if wide {
+                div { class: "st-two",
+                    div { class: "st-pane", div { class: "st-scroll", Sections {} } }
+                    div { class: "st-pane", div { class: "st-scroll", div { class: "st-sections", Songs {} } } }
+                }
+            } else {
+                div { class: "st-scroll", Sections {} }
             }
-        } else {
-            div { class: "st-scroll", Sections {} }
+            Transport {}
         }
-        Transport {}
     }
 }
 

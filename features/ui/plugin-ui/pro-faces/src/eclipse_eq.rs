@@ -161,9 +161,12 @@ fn build(b: &mut Builder<'_>, g: Graph, root: NodeId, sheet: &mut Sheet) {
     sheet.map("range", eq::id::DB_RANGE, contract(sheet, eq::id::DB_RANGE), "");
     sheet.local("drawer", "Drawer", &["Closed", "Band", "Engine"]);
 
+    // What stands still comes before the first thing that moves, or after the
+    // last: only what is between them is drawn again with the music.
     LOOK.well(b, root, (g.w, g.head, g.bottom));
-    spectrum(b, g, root);
     grid(b, g, root);
+    spectrum(b, g, root);
+    grid_end(b, g, root);
     let mut window = draw::frame("graph", 0.0, g.head, g.w, g.bottom - g.head);
     window.clips_content = true;
     let window = b.add(root, window);
@@ -297,17 +300,38 @@ fn grid(b: &mut Builder<'_>, g: Graph, root: NodeId) {
             }
         }
     }
-    for i in -4..=6_i32 {
-        let y = g.zero + f64::from(i) * g.tall / 4.0;
-        if i != 0 && y < g.bottom {
-            b.add(root, draw::rect("line", 0.0, y - 0.5, g.right, 1.0, hair(0.05)));
-        }
+    for (name, y, colour, alpha) in levels(g) {
+        b.add(root, draw::rect(name, 0.0, y - 0.5, g.right, 1.0, draw::solid(&at(colour, alpha))));
     }
-    b.add(
-        root,
-        draw::rect("zero", 0.0, g.zero - 0.5, g.right, 1.0, draw::solid(&at(eclipse::RIM, 0.24))),
-    );
 }
+
+/// The grid's lines across: name, height, colour and strength.
+fn levels(g: Graph) -> impl Iterator<Item = (&'static str, f64, &'static str, f64)> {
+    (-4..=6_i32).filter_map(move |i| {
+        let y = g.zero + f64::from(i) * g.tall / 4.0;
+        match i {
+            0 => Some(("zero", y, eclipse::RIM, 0.24)),
+            _ => (y < g.bottom).then_some(("line", y, eclipse::HAIR, 0.05)),
+        }
+    })
+}
+
+/// The grid's right end, where the spectrum melts away over it: as strong
+/// again as the melting took from it.
+fn grid_end(b: &mut Builder<'_>, g: Graph, root: NodeId) {
+    for (name, y, colour, alpha) in levels(g) {
+        let back = draw::linear(90.0, &[(0.0, &at(colour, 0.0)), (1.0, &at(colour, alpha))]);
+        b.add(root, draw::rect(name, g.right - MELT, y - 0.5, MELT, 1.0, back));
+    }
+    // The one line down that stands there.
+    let x = across().to_unit(20_000.0) * g.right;
+    let gone = 1.0 - (g.right - x) / MELT;
+    let tall = g.bottom - g.head;
+    b.add(root, draw::rect("line", x - 0.5, g.head, 1.0, tall, hair(0.042 * gone)));
+}
+
+/// How far from its right end the spectrum melts away.
+const MELT: f64 = 70.0;
 
 /// What goes in as a line, what comes out as a body of light.
 fn spectrum(b: &mut Builder<'_>, g: Graph, root: NodeId) {
@@ -339,7 +363,7 @@ fn spectrum(b: &mut Builder<'_>, g: Graph, root: NodeId) {
     while y < g.bottom {
         let ground = LOOK.ground_at((g.w, g.head, g.bottom), (g.right - 30.0, y + SLICE / 2.0));
         let melt = draw::linear(90.0, &[(0.0, &format!("{ground}00")), (1.0, &format!("{ground}ff"))]);
-        b.add(root, draw::rect("melt", g.right - 70.0, y, 70.0, SLICE.min(g.bottom - y), melt));
+        b.add(root, draw::rect("melt", g.right - MELT, y, MELT, SLICE.min(g.bottom - y), melt));
         y += SLICE;
     }
 }
@@ -578,18 +602,6 @@ fn scales(b: &mut Builder<'_>, g: Graph, root: NodeId) {
         b.controls.insert(holder, control);
     }
     let tall = g.bottom - g.loud;
-    for i in 1..9 {
-        let y = g.loud + f64::from(i) * tall / 9.0;
-        eclipse::text(
-            b,
-            root,
-            "level",
-            &format!("−{}", i * 10),
-            (g.on.side(48.0), y),
-            30.0,
-            figures("0", small(eclipse::FAINT, TextAlign::Right)),
-        );
-    }
     let shown = eclipse::Span {
         floor: -90.0,
         zoom: None,
@@ -606,6 +618,19 @@ fn scales(b: &mut Builder<'_>, g: Graph, root: NodeId) {
         eclipse::TEXT,
         false,
     );
+    // After the meters, whose light may reach them.
+    for i in 1..9 {
+        let y = g.loud + f64::from(i) * tall / 9.0;
+        eclipse::text(
+            b,
+            root,
+            "level",
+            &format!("−{}", i * 10),
+            (g.on.side(48.0), y),
+            30.0,
+            figures("0", small(eclipse::FAINT, TextAlign::Right)),
+        );
+    }
 }
 
 /// A gain on the graph: a shelf stands at half of its own.
@@ -627,10 +652,12 @@ fn handles(b: &mut Builder<'_>, g: Graph, plot: NodeId, each: NodeId) -> NodeId 
         max: 12.0 * OVER,
     };
     let middle = g.tall * OVER;
+    let readings = b.add(plot, draw::frame("band {n} reading", 0.0, 0.0, g.right, middle * 2.0));
+    b.controls.insert(readings, bands());
+    reading(b, g, readings);
     // Over the curves.
     crate::kit::to_front(b, each);
     b.controls.insert(each, bands());
-    reading(b, g, each);
     let handle = b.add(
         each,
         draw::frame("band {n} handle", (g.right - side) / 2.0, middle - side / 2.0, side, side),

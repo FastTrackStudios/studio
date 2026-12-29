@@ -149,7 +149,8 @@ pub fn Cut(down: Down) -> Element {
                 b { "Not connected to {far.name}" }
                 span {
                     if (down.refused)() { "Nothing was changed. " }
-                    "Trying again…"
+                    // The second once it has taken a while (the style's).
+                    span { class: "tries", span { "Trying again…" } span { "Still trying. Is it on, and online?" } }
                 }
             }
         };
