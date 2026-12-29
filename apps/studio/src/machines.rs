@@ -196,6 +196,12 @@ impl Arriving {
     fn closed(&self) -> MutexGuard<'_, Option<(u64, String)>> {
         self.closed.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// What the song this window is at there is called, closed there or not.
+    fn song(&self) -> Option<String> {
+        let project = self.open().project.or_else(|| self.closed().clone());
+        project.filter(|_| self.is_inside()).map(|(_, name)| name)
+    }
 }
 
 impl Arrives for Arriving {
@@ -265,6 +271,11 @@ static HERE: OnceLock<Arc<Machines>> = OnceLock::new();
 /// This Session's, once it runs; none in the other apps.
 pub(crate) fn machines() -> Option<&'static Arc<Machines>> {
     HERE.get()
+}
+
+/// What the song in this window is called, while it's another computer's.
+pub(crate) fn song_there() -> Option<String> {
+    machines()?.visit()?.arrives.song()
 }
 
 /// Session runs: other computers can be paired with and gone to, and come
