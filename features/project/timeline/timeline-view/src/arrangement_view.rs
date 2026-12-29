@@ -2473,7 +2473,9 @@ pub fn ArrangementView(
                 };
                 let Some(geometry) = drawn_geometry() else { return Vec::new() };
                 let over_panel = !held && !pressed && at.is_some_and(|point| point.x < 0.);
-                let on = at.filter(|_| over_panel).and_then(|at| Some((at, timeline_view_model::tools::row_control_at(&geometry, at)?)));
+                let on = at
+                    .filter(|_| over_panel)
+                    .and_then(|at| Some((at, timeline_view_model::tools::row_control_at(&geometry, at)?)));
                 let on_id = on.as_ref().map(|(_, (control, _))| control.id.to_string());
                 if *row_on.borrow() != on_id {
                     row_on.replace(on_id);
