@@ -139,7 +139,13 @@ fn Pair(pairing: Option<Pairing>, on: EventHandler<Do>) -> Element {
             div { class: "ew-code",
                 input { id: "ew-code", "data-pair-code": "", value: "{typed}", placeholder: "Code", autocapitalize: "characters", autocomplete: "off", spellcheck: "false", enterkeyhint: "go",
                     oninput: move |event| typed.set(event.value()),
-                    onkeydown: move |event| if event.key() == Key::Enter && !trying { send(); },
+                    onkeydown: move |event| {
+                        // A field's keys are its own, never the window's shortcuts.
+                        event.stop_propagation();
+                        if event.key().to_string() == "Enter" && !trying {
+                            send();
+                        }
+                    },
                 }
                 button { r#type: "button", class: "ew-do main", "data-pair-go": "", disabled: trying, onclick: move |_| send(), if trying { "Pairing…" } else { "Pair" } }
             }
