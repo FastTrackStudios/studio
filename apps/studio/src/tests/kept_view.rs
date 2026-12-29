@@ -226,7 +226,8 @@ impl App {
         self.is_as_new();
         let view = self.view();
         assert_eq!((view.scroll, view.top), (0.0, 0.0), "from its start");
-        assert!(view.zoom < 30.0, "its minute across: {}", view.zoom);
+        let whole = self.window.geometry().visible.w / 60.0;
+        assert!((view.zoom - whole).abs() < 0.1, "its minute across: {} of {whole}", view.zoom);
         assert_eq!(self.mixer(), None);
     }
 }
