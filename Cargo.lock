@@ -5403,6 +5403,7 @@ version = "26.12.3"
 dependencies = [
  "dioxus",
  "dioxus-primitives",
+ "keyboard-focus",
  "lucide-dioxus",
  "theme",
 ]
