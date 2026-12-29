@@ -419,6 +419,8 @@ pub struct Screen {
     /// What the open song is called: its folder's name, or the project
     /// file's it was opened from. None until it has one.
     pub song_name: Signal<Option<String>>,
+    /// The folder [`song_name`](Self::song_name) was read in.
+    song_named: Rc<RefCell<Option<std::path::PathBuf>>>,
     #[cfg(feature = "window")]
     pub(crate) closing: Signal<Option<crate::closing::Prompt>>,
     /// The folder chooser, while it is open.
@@ -795,6 +797,7 @@ impl Screen {
             kept_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             media_look: Rc::default(),
             song_name: Signal::new(None),
+            song_named: Rc::default(),
             #[cfg(feature = "window")]
             closing: Signal::new(None),
             picking: Signal::new(None),
@@ -3811,12 +3814,17 @@ impl Screen {
     /// The open song's name, as its tab shows it.
     fn follow_song_name(&self) {
         let Some(hub) = &self.platform.hub else { return };
-        // The source already tells us whether this is a directory. Even
-        // checking its metadata can block a frame on a busy volume.
+        // Looked up once a song: even checking a folder's metadata can block
+        // a frame on a busy volume.
         let name = {
             let hub = hub.borrow();
-            match hub.session_folder() {
-                Some(folder) => folder.file_name().map(|name| name.to_string_lossy().into_owned()),
+            let folder = hub.session_folder();
+            if folder.is_some() && *self.song_named.borrow() == folder {
+                return;
+            }
+            self.song_named.borrow_mut().clone_from(&folder);
+            match folder {
+                Some(folder) => Some(studio_engine::song_name(&folder)),
                 None => hub
                     .engine()
                     .imported_from()
@@ -3914,7 +3922,12 @@ impl Screen {
     }
 
     pub(crate) fn choose_project(&self) {
-        let at = std::env::home_dir().unwrap_or_else(|| self.folder_to_start_in());
+        let near = self.folder_to_start_in();
+        // Nothing open and no songs kept yet: the person's own folder.
+        let at = match std::env::home_dir() {
+            Some(home) if near.parent().is_none() => home,
+            _ => near,
+        };
         let mut picking = self.picking;
         picking.set(Some(crate::folder_pick::Pick {
             what: crate::folder_pick::For::OpenProject,
@@ -3926,12 +3939,7 @@ impl Screen {
     pub fn folder_picked(&self, what: &crate::folder_pick::For, folder: &std::path::Path) {
         match what {
             crate::folder_pick::For::OpenProject => {
-                let path = if folder.extension().is_some_and(|e| e.eq_ignore_ascii_case("session")) {
-                    folder.parent().unwrap_or(folder)
-                } else {
-                    folder
-                };
-                crate::launcher::press_open(self, &path.display().to_string());
+                crate::launcher::press_open(self, &folder.display().to_string());
             }
             crate::folder_pick::For::BassPresets(chosen)
             | crate::folder_pick::For::Masters(chosen)

@@ -24417,6 +24417,7 @@ dependencies = [
  "jobs",
  "jsfx-host",
  "key-bindings",
+ "launcher-home",
  "launcher-model",
  "libc",
  "light-effect-library",

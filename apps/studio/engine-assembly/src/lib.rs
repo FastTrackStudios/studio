@@ -63,6 +63,7 @@ pub use parts::gain_staging::gain_staged;
 pub use parts::health::ProcessorMeter;
 pub(crate) use parts::hosting::Hosted;
 pub use parts::hosting::{EffectReport, Settling};
+pub use parts::import_export::song_name;
 pub(crate) use parts::leaving::Windows;
 pub use parts::leaving::{ANOTHER_SONG_IN_IT, CAME_LATE, NOT_IN_THE_SONG, NOT_OF_THE_SONG, Unkept, UntitledHome};
 pub use parts::lighting::LightingHold;

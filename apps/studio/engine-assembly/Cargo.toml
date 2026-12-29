@@ -262,6 +262,8 @@ thiserror = { workspace = true, features = ["std"] }
 audio-files = { path = "../../../features/project/media/audio-files", default-features = false, features = ["write"] }
 hound.workspace = true
 tracing.workspace = true
+# What the song in a folder is called.
+launcher-home.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["fs"] }

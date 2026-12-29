@@ -13,6 +13,8 @@ kind = "library"
 launcher-model.workspace = true
 project.workspace = true
 setlist.workspace = true
+# What a session folder is called.
+song.workspace = true
 signal.workspace = true
 chart.workspace = true
 chart-editing.workspace = true
@@ -31,4 +33,3 @@ serde_json.workspace = true
 [dev-dependencies]
 # The store the keeper is run on, and its songs.
 setlist-fake.workspace = true
-song.workspace = true
