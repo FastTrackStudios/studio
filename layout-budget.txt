@@ -211,7 +211,7 @@
   21 key-profiles
    4 key-sequence
   34 keyboard-focus
-  15 keyflow-annotate
+  16 keyflow-annotate
    0 keyflow-app
    1 keyflow-desktop-assembly
    2 keyflow-drive
@@ -407,7 +407,7 @@
   13 rpp-to-project
   24 sample-stream
   22 sampler
-  14 sampler-bank
+  15 sampler-bank
   19 sampler-dsp
   11 sampler-engine
    0 sampler-pack-builder
@@ -495,8 +495,8 @@
    7 song-structure
    9 song-template
   10 sound-card
-  23 sound-layers
-  10 sound-layers-engine
+  24 sound-layers
+  11 sound-layers-engine
   16 sound-layers-view
   13 sound-link
    1 sound-space
