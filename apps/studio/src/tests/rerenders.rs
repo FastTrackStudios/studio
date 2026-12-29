@@ -407,13 +407,13 @@ fn a_measurement_stays_visible_and_cancellable_during_other_jobs() {
         window.does(|s| s.status.sample(s, false));
         window.settle();
         let html = window.html();
-        assert!(html.contains("cancel-measurement"));
+        assert!(html.contains("stop-job"));
         assert!(html.contains(&format!("{label}  37%")));
         window.does(|s| s.run_action(actions::Action::Jobs(jobs::JobsAction::CancelJob { id })));
         assert!(board.is_cancelled(id));
         window.does(|s| s.status.sample(s, false));
         window.settle();
-        assert!(!window.html().contains("cancel-measurement"));
+        assert!(!window.html().contains("stop-job"));
         board.finish(id);
         board.finish(other);
     }

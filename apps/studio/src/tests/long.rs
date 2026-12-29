@@ -15,7 +15,7 @@ use item_editing::{ArrangeRequest, On};
 use mixer::{MixerAction, StripId};
 use project::{HistoryAction, Project as _, ProjectAction, ProjectState, lanes::LaneAction, lanes::Owner};
 use project_file::ProjectFileAction;
-use studio_engine::Engine;
+use studio_engine::{Engine, Stop};
 use track::{Track, TrackAction, TrackId};
 
 use super::common::{Room, Window, engine};
@@ -23,6 +23,8 @@ use crate::studio::{Recording, Studio};
 
 const LONG: Duration = Duration::from_secs(60);
 const BASS: TrackId = TrackId(1);
+/// What the bottom line calls it.
+const LISTENING: &str = "Best comp, Bass";
 
 /// The engine, but what takes long is done only when it's let go on: the
 /// second take is the best everywhere, and items land a second later.
@@ -33,19 +35,34 @@ struct Slow {
 }
 
 impl Slow {
-    fn listen(&self) {
+    fn listen(&self, stop: &Stop) -> Result<(), Refusal> {
+        let jobs = &self.engine.jobs;
+        let job = jobs.start(LISTENING.into(), 100, true);
+        let _ = jobs.progress(job, 35, 100);
         // The test may have stopped listening.
         let _ = self.began.send(());
-        let _ = self.go.lock().expect("one at a time").recv_timeout(LONG);
+        let go = self.go.lock().expect("one at a time");
+        let begun = Instant::now();
+        let heard = loop {
+            if stop.unwanted() || jobs.is_cancelled(job) {
+                break Err(Refusal::Edit(editing::RequestError::Cancelled));
+            }
+            let let_go = go.recv_timeout(Duration::from_millis(1));
+            if let_go != Err(mpsc::RecvTimeoutError::Timeout) || begun.elapsed() > LONG {
+                break Ok(());
+            }
+        };
+        jobs.finish(job);
+        heard
     }
 }
 
 impl Recording for Slow {
     fn serve(&self, request: actions::Request) -> Result<Option<serde_json::Value>, Refusal> {
-        let Action::CompAnalysis(_) = request.action else {
-            return Recording::serve(&*self.engine, request);
-        };
-        self.listen();
+        Recording::serve(&*self.engine, request)
+    }
+    fn analyse_comps(&self, _: ProjectState, _: &actions::CompAnalysisRequest, stop: &Stop) -> Result<serde_json::Value, Refusal> {
+        self.listen(stop)?;
         let choice = |start: f64| BestCompChoice {
             stretch: Stretch { start, end: start + 4.0 },
             take: Take("Take 2".into()),
@@ -55,10 +72,10 @@ impl Recording for Slow {
             phrases: 2,
             choices: vec![choice(0.0), choice(4.0)],
         };
-        Ok(Some(serde_json::to_value(best).expect("an answer serializes")))
+        Ok(serde_json::to_value(best).expect("an answer serializes"))
     }
-    fn work_out(&self, song: ProjectState, _: &Action) -> Result<studio_engine::WorkedOut, Refusal> {
-        self.listen();
+    fn work_out(&self, song: ProjectState, _: &Action, stop: &Stop) -> Result<studio_engine::WorkedOut, Refusal> {
+        self.listen(stop)?;
         let later = ArrangeRequest::NudgeItems {
             on: On::items(vec![ItemId(11)]),
             by: 1.0,
@@ -219,6 +236,12 @@ impl Song {
         }
     }
 
+    /// The bottom line as it is now: it looks a few times a second.
+    fn bottom_line(&mut self) {
+        self.window.does(|screen| screen.status.sample(screen, false));
+        self.frame();
+    }
+
     fn refused(&mut self) -> Option<String> {
         self.window.does(|screen| screen.refused.peek().clone())
     }
@@ -353,12 +376,36 @@ fn an_undo_with_nothing_done_since_stops_it_and_the_next_one_begins_at_once() {
     // Asked for again while the first is still at it.
     song.best_comp();
     song.go_on();
-    song.go_on();
     song.until("the comp", |song| comps(&song.song()).0 == 2);
     for _ in 0..50 {
         song.frame();
     }
     assert_eq!((comps(&song.song()).0, song.working()), (2, 0), "one of them, not both");
+}
+
+/// The bottom line says what's worked out and how far it is, with a × beside
+/// it; that and Escape stop it, and nothing is said to have gone wrong.
+#[test]
+fn it_is_shown_and_stopped_from_the_bottom_line_or_with_escape() {
+    let mut song = Song::open();
+    for escape in [false, true] {
+        song.best_comp();
+        song.bottom_line();
+        let html = song.window.html();
+        assert!(html.contains("Best comp, Bass  35%"), "{html}");
+        assert!(html.contains("stop-job"), "{html}");
+        if escape {
+            let key = crate::keys::chord("Escape", false, false, false, false).expect("a key");
+            assert!(song.window.does(|screen| screen.key(key, false, false)), "it stops that");
+        } else {
+            let id = song.room.engine.jobs.list()[0].id;
+            song.does(jobs::JobsAction::CancelJob { id }).unwrap();
+        }
+        song.until("over", |song| song.room.engine.jobs.list().is_empty() && song.working() == 0);
+        song.bottom_line();
+        assert!(!song.window.html().contains("stop-job"));
+        assert_eq!((comps(&song.song()), song.refused()), ((1, vec![]), None));
+    }
 }
 
 /// Items that are listened to are cut by the engine's thread, not by the

@@ -497,7 +497,9 @@ pub trait Recording {
     /// Until `stop`.
     fn work_out(&self, project: ProjectState, edit: &Action, stop: &Stop) -> Result<studio_engine::WorkedOut, Refusal>;
     /// What `project`'s takes are found to be, listened to until `stop`.
-    fn analyse_comps(&self, project: ProjectState, analysis: &actions::CompAnalysisRequest, stop: &Stop) -> Result<Value, Refusal>;
+    fn analyse_comps(&self, _project: ProjectState, _analysis: &actions::CompAnalysisRequest, _stop: &Stop) -> Result<Value, Refusal> {
+        Err(refused("Nothing listens to takes here"))
+    }
     /// Keep a restore on the same copy as ordinary edits.
     fn restore_window(
         &self,

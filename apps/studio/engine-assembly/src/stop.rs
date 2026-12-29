@@ -15,6 +15,11 @@ impl Stop {
         Stop(Some(Arc::new(unwanted)))
     }
 
+    #[must_use]
+    pub fn unwanted(&self) -> bool {
+        self.0.as_ref().is_some_and(|unwanted| unwanted())
+    }
+
     /// `jobs`, with each job asked to stop once this says so.
     pub(crate) fn among(&self, jobs: &JobsRef) -> JobsRef {
         match &self.0 {
