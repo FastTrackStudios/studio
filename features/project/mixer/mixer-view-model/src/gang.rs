@@ -52,6 +52,31 @@ pub fn selected(project: &ProjectState, picked: &[TrackId], asked: Edit, alone: 
     edit(project, asked, alone)
 }
 
+/// `drag` of strip `id` put back to where it starts, as `asked` has it, and
+/// of every other `picked` strip when it's one of them: each to where it
+/// starts, as one step. (A drag moves the others as far as the one under the
+/// hand; put back so, one raised from -9 dB would raise the rest by 9.)
+#[must_use]
+pub fn put_back(project: &ProjectState, picked: &[TrackId], id: StripId, drag: Drag, asked: Edit) -> Edit {
+    let start = match drag {
+        Drag::Volume | Drag::Width => 1.0,
+        Drag::Pan | Drag::Trim => 0.0,
+        Drag::Send(_) => return asked,
+    };
+    let StripId::Track(track) = id else { return asked };
+    if picked.len() < 2 || !picked.contains(&track) {
+        return edit(project, asked, false);
+    }
+    // One locked refuses only when it's the one asked for.
+    let moves = |other: &TrackId| drag != Drag::Volume || *other == track || !project.mixer.strip(*other).volume_locked;
+    let each = picked.iter().copied().filter(moves);
+    let all = each.filter_map(|other| match crate::gesture::set(drag, other.into(), start)? {
+        Edit::Project(action) => Some(action),
+        _ => None,
+    });
+    Edit::Together(all.collect())
+}
+
 fn moves(project: &ProjectState, asked: &MixerAction, picked: &[TrackId]) -> Vec<MixerAction> {
     if let MixerAction::SetTrim { id, db } = *asked
         && picked.contains(&id)

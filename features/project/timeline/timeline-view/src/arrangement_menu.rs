@@ -18,13 +18,15 @@ const BUTTON: &str = "flex-shrink:0;border:0;border-radius:5px;text-align:left;p
 const LIT: &str = ".fts-track-menu-item { background: transparent; color: inherit; }
 .fts-track-menu-item:hover { background: #2f6fea; color: #ffffff; }";
 
+/// The menu `open`, at its point from `origin` in a layer of `size`: the
+/// `whole` window, or the arrangement's box where the window doesn't say how
+/// big it is.
 pub fn show(
     mut open: Signal<Option<Menu>>,
     curve: Signal<CurveMenu>,
     song: &ProjectState,
     presence: &timeline::Presence,
-    origin: (f32, f32),
-    size: (f32, f32),
+    (origin, size, whole): ((f32, f32), (f32, f32), bool),
     run: impl Fn(Option<Edit>) + Copy + 'static,
 ) -> Element {
     let Some(menu) = open() else { return rsx! {} };
@@ -360,6 +362,11 @@ pub fn show(
                 song.marks.marker(id).map(|m| &m.name)
             };
             let Some(name) = name else { return rsx! {} };
+            let section = song.marks.region(id).filter(|_| region);
+            let section = section.map(|section| timeline::Range {
+                start: section.start,
+                end: section.end,
+            });
             let mut change = move |action: M| finish(Edit::Project(action.into()));
             let colour = move |color| {
                 if region {
@@ -376,6 +383,12 @@ pub fn show(
                 }}}
             } else {
                 rsx! {
+                    if let Some(range)=section {
+                        button {"data-section-loop":"yes",class:"fts-track-menu-item",style:button,onclick:move |_|{
+                            open.set(None);
+                            for edit in timeline_view_model::gesture::looped(range){run(Some(edit))}
+                        },"Loop"}
+                    }
                     button {class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{rename:true,..menu})),"Rename…"}
                     div {style:"display:flex;gap:5px;padding:5px 9px;",
                         for rgb in [0xd66666,0xe1a753,0x76bf85,0x559bea,0x9875dc,0xcd77aa] {
@@ -388,8 +401,9 @@ pub fn show(
             }
         }
     };
+    let layer = if whole { "position:fixed" } else { "position:absolute" };
     rsx! {
-        div {style:"position:absolute;left:0;top:0;width:100%;height:100%;z-index:200;",
+        div {style:"{layer};inset:0;z-index:200;",
             onmousedown:move |_|open.set(None),
             onkeydown:move |e|{if !matches!(target,Target::Curve(..)){e.stop_propagation();if e.key().to_string()=="Escape"{open.set(None)}}},
             components::OnTop {on_close:move |()|open.set(None)}
