@@ -1,8 +1,8 @@
 //! Which effect nodes a project's chains are (`ProjectState::effects`, a
 //! `signal::Chain` per owner), read from the chains alone.
 //!
-//! - **A plain chain** (one layer, nothing but blocks in order: no macro
-//!   something has to run for (`Chain::macros_are_in_the_values`), routing, hit detection, modules, mix phases, layer gain or mute, and
+//! - **A plain chain** (one layer, macros already applied to block values
+//!   or no macros, no routing, hit detection, layer gain or mute, and
 //!   every block id a slot's number) is one node per block, keyed by the
 //!   block's id ([`Effect::Block`]), as a track's effects always were: a
 //!   hosted plug-in, an instrument at the head, a gate with a key, each
@@ -68,9 +68,6 @@ pub fn plain(chain: &Chain) -> Option<&Layer> {
         && layer.trigger.is_none()
         && layer.midi_hits.is_empty()
         && layer.notes.is_all()
-        && layer.modules.is_empty()
-        && layer.trims.is_empty()
-        && layer.bypass_phases.is_empty()
         && layer.gain_db == 0.0
         && !layer.mute
         && layer.blocks.iter().all(|block| block_number(block).is_some());
@@ -89,7 +86,14 @@ fn block_run<'s>(owner: Owner, chain: &Chain, layer: &Layer, block: &'s Block) -
     Run {
         owner,
         block: Cow::Borrowed(block),
-        on: !chain.is_block_off(layer, block),
+        // The whole phase fades once, after its last insert. The
+        // processors in it keep running at their compensated delays.
+        on: !chain.bypass
+            && !block.is_off()
+            && !block
+                .module
+                .as_deref()
+                .is_some_and(|id| layer.module(id).is_some_and(|module| module.bypass)),
         wet: block.wet,
     }
 }

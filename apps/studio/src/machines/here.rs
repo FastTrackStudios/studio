@@ -258,11 +258,23 @@ const COUNTS: Duration = Duration::from_millis(500);
 const LEADS: Duration = Duration::from_secs(8);
 
 impl House for Here {
+    fn library(&self) -> Vec<home_machine::desk::Listing> {
+        songs::library(&self.places, self.open_now().project)
+    }
+
     fn projects(&self) -> Vec<Offered> {
         songs::offered(&self.places).into_iter().map(|(_, offered)| offered).collect()
     }
 
     fn open(&self, project: u64, copy: bool) -> Result<Open, String> {
+        // Another device may have opened the same row since this desk listed it.
+        // Join it without stopping playback or seeking back to the beginning.
+        if !copy {
+            let open = self.what_is_open();
+            if open.opening.is_none() && open.project.as_ref().is_some_and(|(id, _)| *id == project) {
+                return Ok(open);
+            }
+        }
         self.opened(songs::find(&self.places, project)?, copy)
     }
 

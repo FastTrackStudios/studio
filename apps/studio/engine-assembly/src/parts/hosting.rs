@@ -22,6 +22,17 @@ const WINDOW_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 type EffectFeeds = Vec<(String, Vec<f64>)>;
 
 impl Engine {
+    /// Phase runs by last block, with input and output RMS in dBFS.
+    pub fn phase_levels(&self) -> Vec<(u64, signal::Phase, [f64; 2])> {
+        self.mix
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .phases
+            .iter()
+            .map(|(run, c)| (run.last, run.phase, c.levels()))
+            .collect()
+    }
+
     /// [`run`](Self::run)'s hosting actions (its arms, as they were).
     pub(crate) fn run_hosting(&self, action: &actions::Action, request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
         use actions::{Action, ActionError, Refusal};

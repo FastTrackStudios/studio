@@ -206,6 +206,7 @@ pub(crate) fn asked_ahead(role: &Role, project: &ProjectState, live: &BTreeSet<T
             .iter()
             .find(|s| s.id == *send)
             .is_some_and(|s| ahead(s.from)),
+        Role::Phase(run) => effect_track(project, &Effect::Block(run.last)).is_some_and(ahead),
         Role::Effect(effect) => effect_track(project, effect).is_some_and(ahead),
         _ => false,
     }

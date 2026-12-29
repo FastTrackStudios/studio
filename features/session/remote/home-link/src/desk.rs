@@ -141,12 +141,42 @@ impl Desk {
     }
 }
 
+/// Read the rows on a separate desk line. No song or audio stream is joined.
+/// Older homes can still list their projects, without matching copies by id.
+pub async fn library(endpoint: Endpoint, home: EndpointAddr, name: String) -> Result<Vec<home_machine::desk::Listing>, AskError> {
+    let read = async {
+        let desk = Desk::open(endpoint, home, name, Arc::new(|_| {}));
+        while desk.way() == Way::Trying {
+            time::sleep(Duration::from_millis(50)).await;
+        }
+        if desk.way() == Way::NotLetIn {
+            return Err(AskError::Refused("this device is no longer paired".into()));
+        }
+        match desk.ask(Ask::Library).await {
+            Ok(Answer::Library(rows)) => Ok(rows),
+            Err(AskError::Older) => match desk.ask(Ask::Projects).await? {
+                Answer::Projects(rows) => Ok(rows.into_iter().map(Into::into).collect()),
+                _ => Err(AskError::Older),
+            },
+            Err(why) => Err(why),
+            _ => Err(AskError::Older),
+        }
+    };
+    time::timeout(Duration::from_secs(10), read)
+        .await
+        .unwrap_or(Err(AskError::NotThere))
+}
+
 impl Drop for Desk {
     fn drop(&mut self) {
         let mut now = self.0.now();
         now.left = true;
-        now.line = None;
+        let line = now.line.take();
         drop(now);
+        // Cancellation can win the select in keep before it closes the connection.
+        if let Some((connection, _)) = line {
+            connection.close(DONE.into(), b"left");
+        }
         self.0.left.notify_one();
     }
 }

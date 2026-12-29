@@ -44,13 +44,19 @@ pub fn HomeView(home: Launcher, phone: bool, lights: bool, on_press: EventHandle
     let shelf_sets: Vec<(usize, &SetlistCard)> = home.loose().filter(|(n, _)| !listed(*n)).collect();
     let signed_out = use_sign_in();
     let also = try_use_context::<AlsoOnHome>();
-    let nothing = next.is_none() && home.recent.is_empty() && home.setlists.is_empty() && home.shows.is_empty() && home.records.is_empty();
+    let unified = try_use_context::<crate::OtherSessions>().is_some();
+    let nothing = !unified
+        && next.is_none()
+        && home.recent.is_empty()
+        && home.setlists.is_empty()
+        && home.shows.is_empty()
+        && home.records.is_empty();
     let tools = Some(rsx! {
         // Realtime is the lights': only an app with them offers it.
         if lights {
             OpenRealtime { on_press }
         }
-        if !phone {
+        if !phone && !unified {
             NewProject { on_press }
         }
     });
@@ -101,6 +107,18 @@ pub fn HomeView(home: Launcher, phone: bool, lights: bool, on_press: EventHandle
                                     span { class: "chev", Icon { name: I::ChevRight, size: 16 } }
                                 }
                             }
+                        }
+                    }
+                    if unified {
+                        super::sessions::SessionsView {
+                            embedded: true,
+                            records: vec![],
+                            sessions: home.sessions.clone(),
+                            here: home.sessions.iter().map(|card| home.session_here(card)).collect::<Vec<_>>(),
+                            folder: home.songs_folder.clone(),
+                            today: home.today,
+                            phone,
+                            on_press,
                         }
                     }
                     if let Some(AlsoOnHome(also)) = also {
