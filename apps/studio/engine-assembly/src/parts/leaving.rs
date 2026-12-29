@@ -56,6 +56,10 @@ impl session_link::door::Home for SongOpen {
     fn lets_in(&self, document: u64, authors: &[u64]) {
         self.0.lets_in(document, authors);
     }
+
+    fn author(&self) -> u64 {
+        self.0.author()
+    }
 }
 
 /// How what's said of a copy that was refused begins.

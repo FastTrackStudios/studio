@@ -155,6 +155,10 @@ struct Inner {
     /// holds, and what to do once another song was sent to everyone here.
     home: Option<(HomeRef, Arc<dyn Fn() + Send + Sync>)>,
     copies: std::collections::BTreeMap<PeerId, session_link::door::Copy>,
+    /// Joined, who sent us their first steps in this document themselves
+    /// before the song had come: who shares it hears who they are, or what
+    /// we pass on of theirs could be any song's.
+    began: (Option<u64>, std::collections::BTreeSet<u64>),
     /// Who shares the session we joined doesn't take our copy for their song:
     /// the one it was refused as.
     let_go: Arc<AtomicBool>,
@@ -197,6 +201,7 @@ impl Host {
             held_of: Default::default(),
             home: None,
             copies: std::collections::BTreeMap::new(),
+            began: Default::default(),
             let_go: Arc::default(),
             not_of: None,
             sharer: None,
@@ -264,6 +269,7 @@ impl Host {
     pub fn starts_afresh(&self) {
         let mut inner = self.inner();
         inner.is_let_go();
+        inner.began = Default::default();
         if inner.document_now() != inner.shown {
             // It never had their song's name: they say it again, and ours
             // follows.
@@ -482,10 +488,46 @@ impl Inner {
         if matches!(frame, Frame::Update(_)) && is_refused {
             return;
         }
+        if matches!(frame, Frame::Update(_) | Frame::Version(_)) {
+            self.say_authors(document, to);
+        }
         if let Some(link) = &mut self.link {
             link.document = document;
             link.send(to, frame);
         }
+    }
+
+    /// Joined: whose first steps in `document` are ours to pass on, said
+    /// before anything of it is.
+    fn say_authors(&mut self, document: Option<u64>, to: To) {
+        let Some((home, _)) = self.home.as_ref().filter(|_| self.sharing.is_none()) else {
+            return;
+        };
+        let mut authors = vec![home.author()];
+        if self.began.0 == document {
+            authors.extend(&self.began.1);
+        }
+        if let Some(link) = &mut self.link {
+            link.document = document;
+            link.send(to, &Frame::Authors(authors));
+        }
+    }
+
+    /// `update`, of what's open, came from `from`: remembered when that's
+    /// whose first steps it has.
+    fn may_have_begun(&mut self, from: PeerId, document: Option<u64>, update: &Update) {
+        let Some((home, _)) = self.home.as_ref().filter(|_| self.sharing.is_none() && self.sharer != Some(from)) else {
+            return;
+        };
+        let Some(open) = document else { return };
+        let begins = home.begins(open, update).authors;
+        if begins.is_empty() || !begins.iter().all(|author| session_link::door::is_by(*author, from)) {
+            return;
+        }
+        if self.began.0 != document {
+            self.began = (document, Default::default());
+        }
+        self.began.1.extend(begins);
     }
 
     fn say_version(&mut self) {
@@ -669,7 +711,7 @@ impl Inner {
             }
             Frame::Session(said) => said.by.peer() == from.0,
             // Which song is open isn't a guest's to say.
-            Frame::Document(_) | Frame::Refused(_) => false,
+            Frame::Document(_) | Frame::Refused(_) | Frame::Authors(_) => false,
         }
     }
 
@@ -759,6 +801,8 @@ impl Inner {
             arrived.frames += 1;
             match frame {
                 Frame::Update(update) => {
+                    let document = self.link.as_ref().and_then(|link| link.document);
+                    self.may_have_begun(from, document, &update);
                     if let Some(update) = self.hold.arrived(update) {
                         updates.push(update);
                     } else {
@@ -803,7 +847,7 @@ impl Inner {
                         Err(why) => tracing::debug!(error = %why, "a version that isn't one, dropped"),
                     }
                 }
-                Frame::Version(_) => {}
+                Frame::Version(_) | Frame::Authors(_) => {}
                 Frame::Session(said) => {
                     let said = match standing {
                         Standing::Member => said,
