@@ -66,8 +66,7 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
         Line::Control(control) => Some(control),
         Line::Track(_) => None,
     });
-    let count = controls.clone().count();
-    let count = format!("{count} {}", if count == 1 { "parameter" } else { "parameters" });
+    let count = counted(controls.clone().count(), listed.len());
     // The bar's length and place, when there's more than fits.
     let thumb = (end > 0.0).then(|| {
         let length = (room() * room() / (listed.len() as f64 * LINE)).max(24.0);
@@ -226,6 +225,16 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
                 }
             }
         }
+    }
+}
+
+/// How much is listed: its parameters, or its tracks with every one shut.
+fn counted(parameters: usize, lines: usize) -> String {
+    match (parameters, lines) {
+        (0, 1) => "1 track".to_owned(),
+        (0, 2..) => format!("{lines} tracks"),
+        (1, _) => "1 parameter".to_owned(),
+        _ => format!("{parameters} parameters"),
     }
 }
 

@@ -187,3 +187,9 @@ fn two_hundred_tracks_are_searched_at_once() {
     assert!(controls(&found).len() >= 200);
     assert!(took < std::time::Duration::from_millis(500), "{took:?}");
 }
+
+#[test]
+fn a_list_of_shut_tracks_is_counted_in_tracks() {
+    let said = [(0, 0), (0, 1), (0, 40), (1, 2), (12, 17)].map(|(parameters, lines)| super::counted(parameters, lines));
+    assert_eq!(said, ["0 parameters", "1 track", "40 tracks", "1 parameter", "12 parameters"]);
+}
