@@ -37,6 +37,24 @@ impl There {
         self.line == Line::Up && self.sounds && self.opening.is_none()
     }
 
+    /// Whether what's done here gets there no more: the line dropped, or its
+    /// sound just stopped coming (the first sign that it has).
+    #[must_use]
+    pub fn is_cut_off(&self) -> bool {
+        let went_quiet = !self.sounds && self.delay_ms.is_some() && self.rates_differ.is_none();
+        self.inside && (self.line != Line::Up || went_quiet)
+    }
+
+    /// The line in a word, where there's no room for [`line`].
+    #[must_use]
+    pub fn mark(&self) -> String {
+        match self.delay_ms {
+            _ if self.is_cut_off() => "Lost".into(),
+            Some(ms) if self.sounds => format!("{ms} ms"),
+            _ => self.name.clone(),
+        }
+    }
+
     /// A computer being called, before anything's known of it.
     #[must_use]
     pub fn called(key: String, name: String) -> There {
@@ -78,6 +96,7 @@ pub fn line(there: &There) -> String {
         Line::Connecting => "Connecting…".into(),
         Line::Dropped => "Connection lost · Joining again…".into(),
         Line::NotLetIn => "Not let in there".into(),
+        Line::Up if there.is_cut_off() => "Connection lost · Joining again…".into(),
         Line::Up if !there.inside => match &there.opening {
             Some(name) => format!("Opening {name}…"),
             None => "Connected".into(),
@@ -154,8 +173,17 @@ pub(crate) mod tests {
             ..looked_at
         };
         assert_eq!(line(&opening), "Opening Another…");
-        let silent = There { sounds: false, ..there() };
+        let silent = There {
+            sounds: false,
+            delay_ms: None,
+            ..there()
+        };
         assert_eq!(line(&silent), "Waiting for sound…");
+        assert!(!silent.is_cut_off(), "it hasn't come yet");
+        let went = There { sounds: false, ..there() };
+        assert_eq!(line(&went), "Connection lost · Joining again…");
+        assert_eq!((went.is_cut_off(), went.mark().as_str()), (true, "Lost"));
+        assert_eq!((there().is_cut_off(), there().mark().as_str()), (false, "62 ms"));
         let dropped = There {
             line: Line::Dropped,
             ..there()

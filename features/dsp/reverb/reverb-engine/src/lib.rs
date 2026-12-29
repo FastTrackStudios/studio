@@ -353,6 +353,9 @@ pub struct Reverb {
     /// The tail last worked out ([`ReverbController::tail`]).
     #[control]
     tails: Tails,
+    /// The same without the decay bands, for a panel to stand them on.
+    #[control]
+    tails_without_bands: Tails,
     chain: Box<ReverbChain>,
     /// The values `chain` was made with, or last had written in.
     playing: Values,
@@ -418,6 +421,7 @@ impl Reverb {
             returns,
             collector,
             spectra,
+            Tails::default(),
             Tails::default(),
             chain,
             values,

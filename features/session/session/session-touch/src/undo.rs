@@ -3,6 +3,7 @@
 //! one step however many edits it made.
 
 use comping::{Choice, CompingAction};
+use marker::MarkerAction;
 use mixer::{MixerAction, StripId};
 use project::lanes::LaneAction;
 use project::{ProjectAction, ProjectState};
@@ -46,6 +47,19 @@ pub fn inverse(project: &ProjectState, action: &ProjectAction) -> Option<Project
             _ => return None,
         }
         .into(),
+        ProjectAction::Marker(action) => {
+            let mark = |id| project.marks.markers().iter().find(|mark| mark.id == id).cloned();
+            match action {
+                MarkerAction::AddMarker { marker } => MarkerAction::RemoveMarker { id: marker.id },
+                MarkerAction::RemoveMarker { id } => MarkerAction::AddMarker { marker: mark(*id)? },
+                MarkerAction::RenameMarker { id, .. } => MarkerAction::RenameMarker {
+                    id: *id,
+                    name: mark(*id)?.name,
+                },
+                _ => return None,
+            }
+            .into()
+        }
         ProjectAction::Lanes(LaneAction {
             owner,
             action: CompingAction::PlayLane { .. },

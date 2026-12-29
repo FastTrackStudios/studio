@@ -72,7 +72,7 @@ fn the_card_says_the_song_the_stage_the_file_how_far_and_its_problems() {
         states,
         ["done", "done", "working", "waiting", "waiting", "skipped", "waiting", "waiting"]
     );
-    assert_eq!(card.percent, (loaded().fraction() * 100.0).round() as u32);
+    assert_eq!(card.percent, Some((loaded().fraction() * 100.0).round() as u32));
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn the_card_has_no_problem_line_until_there_is_one_and_says_ready_once_finished(
     let progress = Progress::began("Song", Opening::Session, 0.0);
     assert_eq!(Card::of(&progress, 4).problems, None);
     let finished = progress.apply(&Report::Finished, 1.0).unwrap();
-    assert_eq!((Card::of(&finished, 4).stage, Card::of(&finished, 4).percent), ("Ready", 100));
+    assert_eq!((Card::of(&finished, 4).stage, Card::of(&finished, 4).percent), ("Ready", Some(100)));
 }
 
 #[test]
@@ -157,4 +157,24 @@ fn every_colour_in_the_style_is_a_theme_variable_with_a_fallback() {
             assert!(line.contains("var(--"), "line {}: a colour not from the theme: {line}", n + 1);
         }
     }
+}
+
+#[test]
+fn a_song_another_computer_opens_says_who_does_and_no_number() {
+    let working = Report::Working {
+        stage: Stage::Reading,
+        name: "Studio".into(),
+    };
+    let progress = Progress::began("Unbreakable", Opening::Elsewhere, 0.0)
+        .apply(&working, 1.0)
+        .unwrap();
+    let card = Card::of(&progress, PROBLEMS_SHOWN);
+    assert_eq!((card.stage, card.item.as_str()), ("Opened by your other computer", "Studio"));
+    assert!(card.percent.is_none() && card.rows.is_empty());
+    let drawn = drawn(Some(progress));
+    let (_, drawn) = drawn.split_once("</style>").expect("the card, after its style");
+    assert!(
+        drawn.contains("Studio") && !drawn.contains('%') && !drawn.contains("stages"),
+        "{drawn}"
+    );
 }

@@ -629,7 +629,9 @@ chip at the right of the status bar.
 - **A song takes nothing but changes to itself.** Home looks at what a copy says
   it holds and at what it sends before any of it goes on (`session_link::door`),
   and its history looks again (`SessionHistory`), whatever song it's said to be
-  for and however old the device's Session is. A copy that holds another song is
+  for and however old the device's Session is. A song is only begun by whoever
+  does it in the copy it comes from, which says who they are: what others began
+  is another song, however small. A copy that holds another song is
   told so: it's kept beside, in a project called "Not taken in", its person is
   told where, and the song is fetched again. A page in a browser has nowhere to
   keep one and says that its last changes are gone.
@@ -696,6 +698,11 @@ there is a set of one, on the Session tabs, with the line under its name.
   song plays on at home, where others may hear it, and is heard again where it
   is by then (`devices/sound_taken.rs`). A song of the phone's own waits for
   Play after five seconds.
+- **The line down** is on every page: the mark beside the song's name, and a red
+  band over the page, which is dimmed. A press then changes nothing here or
+  there, and the band says so (`session-touch`'s `far.rs`). The first sign is
+  the sound: 1.5 s without any counts as down, before the line itself is known
+  to be, and it counts as down until the sound is back.
 - **The phone plays one rate** (48 kHz). A song at another is converted to it,
   and the line says so ("44.1 → 48 kHz"): `sound-stream`'s `convert.rs`, a
   windowed sinc of 128 frames, flat to 20 kHz. So does a computer whose sound

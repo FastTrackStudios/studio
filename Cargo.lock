@@ -8983,6 +8983,7 @@ dependencies = [
  "effect-face",
  "effect-schemas",
  "frame",
+ "reverb",
  "tracing",
 ]
 
@@ -21692,11 +21693,13 @@ dependencies = [
 name = "session-touch"
 version = "26.12.3"
 dependencies = [
+ "audio-item",
  "comping",
  "dioxus",
  "headless-window",
  "item",
  "marker",
+ "media",
  "mixer",
  "mixer-view-model",
  "progress-view-model",
@@ -21705,6 +21708,7 @@ dependencies = [
  "song-key",
  "tempo-map",
  "time 26.12.3",
+ "timeline-lanes",
  "timeline-view-model",
  "track",
  "transport",
@@ -24710,6 +24714,7 @@ dependencies = [
  "launcher-view",
  "lighting-item",
  "lyrics-view",
+ "media",
  "mixer",
  "notation-view",
  "palette 26.12.3",

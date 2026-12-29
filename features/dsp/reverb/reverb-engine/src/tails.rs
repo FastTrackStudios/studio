@@ -9,10 +9,10 @@ use reverb_dsp::{ReverbChain, Tail};
 use time::SampleRate;
 
 use crate::{
-    DECAY_MODE, DECAY_NOTE, DECAY_TIME, DUCK, GATE, GATE_HOLD, GATE_NOTE, GATE_SYNC, MIX, POST_EQ, POST_EQ_MORE, PREDELAY, PREDELAY_NOTE,
-    PREDELAY_SYNC, Values, WET_GAIN, WIDTH, chain, rebuilds, sync_at,
+    DECAY_EQ, DECAY_EQ_MORE, DECAY_MODE, DECAY_NOTE, DECAY_TIME, DUCK, GATE, GATE_HOLD, GATE_NOTE, GATE_SYNC, MIX, POST_EQ, POST_EQ_MORE,
+    PREDELAY, PREDELAY_NOTE, PREDELAY_SYNC, Values, WET_GAIN, WIDTH, chain, rebuilds, sync_at,
 };
-use reverb::{AlgorithmType, POST_EQ_BANDS};
+use reverb::{AlgorithmType, DECAY_BANDS, POST_EQ_BANDS};
 
 /// What a tail is worked out for: only what shapes it, so a control that
 /// doesn't (Mix, the post EQ, mostly the pre-delay) asks for nothing.
@@ -52,6 +52,15 @@ impl Asked {
             tempo: tempo.filter(|_| mode == 2.0 || synced),
             format,
         }
+    }
+
+    /// The same without its decay bands: what they are heard against.
+    pub(crate) fn without_bands(mut self) -> Asked {
+        let still = Values::default();
+        for at in (DECAY_EQ..DECAY_EQ + 4 * DECAY_BANDS).chain(DECAY_EQ_MORE..DECAY_EQ_MORE + 2 * DECAY_BANDS) {
+            self.values.0[at] = still.0[at];
+        }
+        self
     }
 
     /// Work it out, on `spare` if it can be set to this in place.

@@ -1107,7 +1107,10 @@ pub fn Studio(ready: Ready) -> Element {
         "top:8px; padding:4px 10px; font:11px system-ui, sans-serif;"
     };
     #[cfg(feature = "session-pages")]
-    let away_notice = rsx! { crate::elsewhere::Notice { known: away.known, silent: away.silent } };
+    let away_notice = {
+        let touched = session_touched(width()) && matches!(tab, Some(Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx));
+        rsx! { crate::elsewhere::Notice { known: away.known, silent: away.silent, touched } }
+    };
     #[cfg(not(feature = "session-pages"))]
     let away_notice = rsx! {};
     let note_passes = session_touched(width());

@@ -73,6 +73,21 @@ pub(crate) fn pressed(asked: elsewhere_view::Do) {
     });
 }
 
+/// The line to the computer the song is on, for a phone's pages.
+pub(crate) fn use_far() -> Memo<Option<session_touch::Far>> {
+    let known = use_known();
+    use_memo(move || {
+        let known = known.read();
+        let there = known.there.as_ref().filter(|there| there.inside)?;
+        Some(session_touch::Far {
+            name: there.name.clone(),
+            says: there.mark(),
+            cut: there.is_cut_off(),
+            heard: there.is_heard(),
+        })
+    })
+}
+
 /// The list of them on a phone's Home.
 #[component]
 pub(crate) fn Computers() -> Element {
