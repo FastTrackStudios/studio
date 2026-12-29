@@ -281,7 +281,7 @@ fn another_song(run: &mut Run) {
     run.tap("[data-touch=songs]");
     run.until("the songs", Duration::from_secs(5), |run| run.has("[data-session-touch=Songs]"));
     let was = run.song();
-    run.tap("[data-touch-song][aria-current=false]");
+    run.tap("[data-touch-song-open=false]");
     run.until("the song picked", Duration::from_secs(20), |run| run.song() != was);
     run.run_for(Duration::from_millis(500));
     let picked = run.song();

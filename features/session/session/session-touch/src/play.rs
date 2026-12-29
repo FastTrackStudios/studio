@@ -356,6 +356,7 @@ pub fn Songs() -> Element {
                 key: "{n}",
                 class: "st-song",
                 "data-touch-song": "{song.title}",
+                "data-touch-song-open": "{n == open}",
                 aria_current: if n == open { "true" } else { "false" },
                 onclick: move |_| {
                     // Listed over another page: back to it.

@@ -854,7 +854,7 @@ fn the_next_song_opens_on_the_page_the_last_was_on() {
         tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 30.0);
         tap(&mut window, "[data-touch-effect=Compressor]", 40.0);
         tap(&mut window, "[data-touch=songs]", 50.0);
-        tap(&mut window, "[data-touch-song][aria-current=false]", 60.0);
+        tap(&mut window, "[data-touch-song-open=false]", 60.0);
         window.settle(70.0);
         assert!(shown(&window, Page::Songs), "browser {browser}: still the songs");
         assert!(window.find("[data-touch-tab=Songs]").is_some(), "browser {browser}: still Live");
