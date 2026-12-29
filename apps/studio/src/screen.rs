@@ -8385,7 +8385,8 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         // A clip is on a track, which says what plays in it.
         Some(effect_chains::Owner::Item(item)) => {
             let on = moved.peek().items.get(item).map(|item| item.track);
-            on.map(|track| tracks.names(track).into_iter().map(str::to_owned).collect()).unwrap_or_default()
+            on.map(|track| tracks.names(track).into_iter().map(str::to_owned).collect())
+                .unwrap_or_default()
         }
         Some(effect_chains::Owner::Master | effect_chains::Owner::Monitoring) | None => Vec::new(),
     };
