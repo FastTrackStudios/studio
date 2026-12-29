@@ -107,7 +107,8 @@ fn keep(screen: &Screen) {
     shown.said.set(None);
 }
 
-const BUTTON: &str = "flex:none;height:18px;align-self:center;padding:0 9px;border-radius:4px;font-size:12px;color:#fff;background:#2563c4;cursor:pointer;";
+const BUTTON: &str =
+    "flex:none;height:18px;align-self:center;padding:0 9px;border-radius:4px;font-size:12px;color:#fff;background:#2563c4;cursor:pointer;";
 const CLOSE: &str = "flex:none;width:24px;font-size:14px;color:inherit;background:transparent;cursor:pointer;";
 
 /// In the status line.

@@ -325,9 +325,7 @@ fn a_window_goes_back_to_the_saved_file_and_to_what_was_here_as_the_song_does() 
     let session = opened(&folder);
     let window = window_of(&session);
     let go = |session: &SessionHistory, window: &SessionHistory, to| {
-        session
-            .restore_window(to, By::default(), history::When(7), window, window)
-            .unwrap();
+        session.restore_window(to, By::default(), history::When(7), window, window).unwrap();
     };
     go(&session, &window, RestoreTo::SavedFile);
     assert_eq!(gains(&session), (1., 1.));
