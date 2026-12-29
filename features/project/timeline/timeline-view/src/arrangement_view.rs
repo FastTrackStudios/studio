@@ -754,6 +754,14 @@ pub fn ArrangementView(
     });
     let writer = try_use_context::<timeline_view_model::tools::PanelWriter>();
     scene.borrow_mut().writer = writer.clone();
+    // The host keeps its driver and the driver this scene: a writer left in
+    // it would keep the window, its song and its engine once it's closed.
+    use_drop({
+        let scene = scene.clone();
+        move || {
+            let _writer = scene.borrow_mut().writer.take();
+        }
+    });
     let release_knob = use_callback(move |()| {
         if let Some(writer) = &writer {
             (writer.touch)(None);
