@@ -22,7 +22,7 @@
 //! - [`go_back`]: a snapshot put back onto a song that went on since:
 //!   [`recall`], but the tracks, sends and effects made after it was taken
 //!   ([`Newer`]) are left as they are. `recall` is for hearing the mix as it
-//!   was (a compare, a variant), where they are off.
+//!   was (a compare, a variant), where newer sends and effects are off.
 //! - [`differences`]: what differs between two snapshots, or a snapshot and
 //!   the mix (`MIX_DIFF`), as typed values.
 //! - [`MixSnapshots`] and [`SnapshotAction`]: the song's snapshots in their
