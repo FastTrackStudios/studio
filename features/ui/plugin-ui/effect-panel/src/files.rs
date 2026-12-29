@@ -65,3 +65,30 @@ pub fn in_signal_home(accepts: &[String]) -> Vec<Offered> {
     let roots: Vec<PathBuf> = studio_utils::home::signal_home().into_iter().collect();
     under(&roots, accepts, |path| studio_utils::home::stored(&path.to_string_lossy()))
 }
+
+/// The files of `offered` with `typed` in their name or where they are, the
+/// ones named so before the ones only found by their folder.
+#[must_use]
+pub fn matching(offered: &[Offered], typed: &str) -> Vec<Offered> {
+    let typed = typed.trim().to_lowercase();
+    let holds = |text: &str| text.to_lowercase().contains(&typed);
+    let (mut named, others): (Vec<&Offered>, Vec<&Offered>) = offered.iter().partition(|file| holds(&file.name));
+    named.extend(others.into_iter().filter(|file| holds(&file.path)));
+    named.into_iter().cloned().collect()
+}
+
+/// Where the file at `path` is, as a list says it beside its name: the last
+/// two folders it is in.
+#[must_use]
+pub fn place(path: &str) -> String {
+    let mut folders: Vec<&str> = path.split(['/', '\\']).filter(|part| !part.is_empty()).collect();
+    folders.pop();
+    let from = folders.len().saturating_sub(2);
+    folders[from..].join(" / ")
+}
+
+/// `by` rows on from row `at` of `rows`, stopping at the ends.
+#[must_use]
+pub fn stepped(at: usize, by: isize, rows: usize) -> usize {
+    at.saturating_add_signed(by).min(rows.saturating_sub(1))
+}

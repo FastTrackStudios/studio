@@ -29,6 +29,7 @@ mod cab;
 mod comp;
 mod de_esser;
 mod delay;
+mod drum_trigger;
 mod eq;
 mod gate;
 mod limiter;
@@ -51,6 +52,7 @@ pub const FILES: &[Files] = &[
     comp::FILES,
     de_esser::FILES,
     delay::FILES,
+    drum_trigger::FILES,
     eq::FILES,
     gate::FILES,
     limiter::FILES,

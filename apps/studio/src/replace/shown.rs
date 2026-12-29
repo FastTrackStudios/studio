@@ -1,6 +1,8 @@
-//! Two plug-ins that save their settings packed. What they show while they
-//! run, each parameter's text in the plug-in's own order, is read instead.
+//! Plug-ins that save their settings packed. What they show while they run,
+//! each parameter's text in the plug-in's own order, is read instead.
 use signal::Block;
+
+pub(super) mod mastering;
 
 const LIMITER: &str = "565354444C4420646576696C6C6F6364";
 const VOICE: &str = "56535453744C616C6974746C65616C74";
@@ -14,58 +16,84 @@ const GRANULAR: f64 = 2.;
 const VOICE_OVER_DB: f64 = 1.4;
 
 pub(super) fn wanted(id: &str) -> bool {
-    matches!(id, LIMITER | VOICE)
+    matches!(id, LIMITER | VOICE | mastering::CHAIN)
 }
 
-/// Our effect in the place of one of them.
-pub(super) struct Match {
+/// One of our effects, set.
+pub(super) struct Ours {
     pub native: &'static str,
-    params: Vec<(&'static str, f64)>,
+    params: Vec<(String, f64)>,
+}
+
+impl Ours {
+    fn new<K: Into<String>>(native: &'static str, params: impl IntoIterator<Item = (K, f64)>) -> Ours {
+        Ours {
+            native,
+            params: params.into_iter().map(|(key, value)| (key.into(), value)).collect(),
+        }
+    }
+}
+
+/// What's of ours in the place of one of them.
+pub(super) struct Match {
+    /// One effect, or a few in the order the sound passes them.
+    pub ours: Vec<Ours>,
     /// Switched off in the plug-in itself.
     off: bool,
     /// What comparing the two on the same audio showed.
     pub finding: &'static str,
-    details: String,
+    pub details: String,
 }
 
 impl Match {
-    pub fn carry(&self, new: &mut Block) -> String {
-        new.params
-            .extend(self.params.iter().map(|(key, value)| ((*key).to_owned(), *value)));
+    /// Set `new`, the one in the place of `ours` number `at`.
+    pub fn carry(&self, at: usize, new: &mut Block) {
+        new.params.extend(self.ours[at].params.iter().cloned());
         new.bypass |= self.off;
-        self.details.clone()
+    }
+}
+
+/// The number text `at` starts with, if it's within the two ends.
+fn number(texts: &[String], at: usize, low: f64, high: f64) -> Option<f64> {
+    let text = texts.get(at)?.split_whitespace().next()?;
+    text.parse::<f64>().ok().filter(|v| (low..=high).contains(v))
+}
+
+fn switch(texts: &[String], at: usize) -> Option<bool> {
+    match texts.get(at)?.as_str() {
+        "On" => Some(true),
+        "Off" => Some(false),
+        _ => None,
     }
 }
 
 /// `None` where ours can't do what the plug-in is set to, or its texts
 /// aren't the ones known.
 pub(super) fn read(id: &str, texts: &[String]) -> Option<Match> {
-    let number = |at: usize, low: f64, high: f64| {
-        let text = texts.get(at)?.split_whitespace().next()?;
-        text.parse::<f64>().ok().filter(|v| (low..=high).contains(v))
-    };
-    let switch = |at: usize| match texts.get(at)?.as_str() {
-        "On" => Some(true),
-        "Off" => Some(false),
-        _ => None,
-    };
+    let number = |at, low, high| number(texts, at, low, high);
+    let switch = |at| switch(texts, at);
+    if id == mastering::CHAIN {
+        return mastering::read(texts);
+    }
     let off = switch(0)?;
     match id {
         LIMITER => {
             let (crush, crunch, mix) = (number(1, 0., 10.)?, number(2, 0., 10.)?, number(3, 0., 100.)?);
             let dark = number(4, 500., 20_000.)?;
             Some(Match {
-                native: "saturation",
-                params: vec![
-                    ("profile", PARALLEL_LIMITER),
-                    ("drive", crush / 10.),
-                    ("chara", crunch / 10.),
-                    // 20 kHz at 0 down to 500 Hz at 1, by octaves.
-                    ("charb", (20_000. / dark).ln() / 40_f64.ln()),
-                    ("mix", mix / 100.),
-                    ("sag", f64::from(switch(5)?)),
-                    ("output", 0.),
-                ],
+                ours: vec![Ours::new(
+                    "saturation",
+                    [
+                        ("profile", PARALLEL_LIMITER),
+                        ("drive", crush / 10.),
+                        ("chara", crunch / 10.),
+                        // 20 kHz at 0 down to 500 Hz at 1, by octaves.
+                        ("charb", (20_000. / dark).ln() / 40_f64.ln()),
+                        ("mix", mix / 100.),
+                        ("sag", f64::from(switch(5)?)),
+                        ("output", 0.),
+                    ],
+                )],
                 off,
                 finding: "Close in two tests (0.6 dB) · the top octaves can be up to 3 dB darker",
                 details: "All settings carried, read while it runs".into(),
@@ -89,14 +117,16 @@ pub(super) fn read(id: &str, texts: &[String]) -> Option<Match> {
             // the sound.
             let share = mix * mix / (mix * mix + (1. - mix) * (1. - mix));
             Some(Match {
-                native: "pitch",
-                params: vec![
-                    ("semitones", pitch.round()),
-                    ("cents", 100. * (pitch - pitch.round())),
-                    ("algo", GRANULAR),
-                    ("mix", mix),
-                    ("output", -VOICE_OVER_DB * share),
-                ],
+                ours: vec![Ours::new(
+                    "pitch",
+                    [
+                        ("semitones", pitch.round()),
+                        ("cents", 100. * (pitch - pitch.round())),
+                        ("algo", GRANULAR),
+                        ("mix", mix),
+                        ("output", -VOICE_OVER_DB * share),
+                    ],
+                )],
                 off,
                 finding: "Close in two tests (0.1 dB) · listen to how smooth the voice stays",
                 details: if left.is_empty() {
@@ -120,8 +150,9 @@ mod tests {
 
     fn block(id: &str, list: &[&str]) -> Block {
         let found = read(id, &texts(list)).unwrap();
-        let mut block = Block::signal("1", found.native);
-        found.carry(&mut block);
+        assert_eq!(found.ours.len(), 1);
+        let mut block = Block::signal("1", found.ours[0].native);
+        found.carry(0, &mut block);
         block
     }
 

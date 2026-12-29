@@ -17,9 +17,12 @@ mod bands;
 mod bend;
 pub mod files;
 pub mod hand;
+mod hits;
 pub mod levels;
 mod microphones;
 pub mod modulation;
+#[cfg(feature = "window")]
+mod picker;
 pub mod repeats;
 mod rest;
 pub mod surface;

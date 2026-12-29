@@ -1734,7 +1734,6 @@ pub fn ArrangementView(
                                 _ => std::sync::Arc::new(crate::tcp::row_targets(
                                     &look,
                                     &tracks[*i],
-                                    *i as u32,
                                     row_h,
                                     depths[*i],
                                     tracks[*i].selected,
@@ -1748,7 +1747,7 @@ pub fn ArrangementView(
                             tracks[*i].id,
                             *top,
                             *height,
-                            std::sync::Arc::new(crate::tcp::row_targets(&look, &tracks[*i], *i as u32, row_h, 0, false, false)),
+                            std::sync::Arc::new(crate::tcp::row_targets(&look, &tracks[*i], row_h, 0, false, false)),
                         )),
                     },
                     ArrangeRowKind::EnvelopeLane { .. } => None,
