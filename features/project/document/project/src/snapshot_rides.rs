@@ -43,13 +43,56 @@ impl ProjectState {
     /// as it says: nothing of it to put back, and nothing made since.
     pub fn at_snapshot(&self) -> Option<(SnapshotId, bool)> {
         let id = self.snapshots.head?;
-        let snapshot = self.snapshots.get(id)?;
+        Some((id, self.matches_snapshot(id)))
+    }
+
+    /// Versions of each decision, with the one heard now in its own scope.
+    pub fn choices(&self) -> Vec<mix_snapshot::Choice> {
+        self.snapshots.choices(|id| self.matches_snapshot(id))
+    }
+
+    fn matches_snapshot(&self, id: SnapshotId) -> bool {
+        let Some(snapshot) = self.snapshots.get(id) else { return false };
         let back = mix_snapshot::go_back(snapshot, None, None, self.mix());
-        let rides = snapshot.rides.as_ref().is_none_or(|rides| *rides == self.capture_rides(snapshot));
-        Some((
-            id,
-            rides && back.changes.is_empty() && back.missing.is_empty() && back.newer.is_empty(),
-        ))
+        if !back.changes.is_empty() || !back.missing.is_empty() || !back.newer.is_empty() {
+            return false;
+        }
+        let Some(saved) = &snapshot.rides else { return true };
+        let now = self.capture_rides(snapshot);
+        if saved.envelopes.len() != now.envelopes.len() {
+            return false;
+        }
+        // Send, envelope, item and pool numbers can change during recall.
+        // Compare what plays, independent of the lane's appearance and arm.
+        saved.envelopes.iter().all(|lane| {
+            let mut target = lane.target.clone();
+            if let Holder::Send(id) = &mut target.holder
+                && let Some(send) = back.renumbered.get(&routing::SendId(*id))
+            {
+                *id = send.0;
+            }
+            let Some(actual) = now.envelopes.iter().find(|e| e.target == target) else {
+                return false;
+            };
+            let a = saved.items.items().iter().filter(|i| i.envelope == lane.id);
+            let b = now.items.items().iter().filter(|i| i.envelope == actual.id);
+            lane.points == actual.points
+                && lane.time == actual.time
+                && lane.scaling == actual.scaling
+                && lane.bypassed == actual.bypassed
+                && a.clone().count() == b.clone().count()
+                && a.zip(b).all(|(a, b)| {
+                    let pools = saved.items.pool(a.pool).zip(now.items.pool(b.pool));
+                    let same = pools.is_some_and(|(x, y)| x.length == y.length && x.points == y.points);
+                    same && *a
+                        == automation::AutomationItem {
+                            id: a.id,
+                            envelope: a.envelope,
+                            pool: a.pool,
+                            ..*b
+                        }
+                })
+        })
     }
 
     fn capture_rides(&self, snapshot: &Snapshot) -> Rides {

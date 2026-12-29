@@ -147,7 +147,10 @@ fn Panel() -> Element {
     let invalid = only.is_empty() || scope.as_ref().is_some_and(BTreeSet::is_empty);
     let next = SnapshotId(song.snapshots.all().map(|(id, _)| id.0).max().unwrap_or(0) + 1);
     let versions = song.snapshots.all().map(|(id, s)| (id, s.name.clone())).collect::<Vec<_>>();
-    let here = song.at_snapshot();
+    let here = use_memo({
+        let project = screen.project;
+        move || project.read().at_snapshot()
+    })();
     let duplicate = song.snapshots.named(name().trim()).is_some();
     let command = use_callback({
         let screen = screen.clone();
