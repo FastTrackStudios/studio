@@ -1,0 +1,26 @@
+<Document id="6d760236-71ff-5836-a191-e42257a1e327">
+  <Page name="Surface" id="7c4b2c62-c757-517c-9e80-6eb2a224dc0b">
+    <Frame name="Gate in a strip" id="5afa8b58-bf00-53cc-9a10-2ab2480612bc" w=94 h=96>
+      <Frame name="picture" id="4b042de9-235c-5c59-8700-5509e306fbdb" x=6 y=4 w=81 h=70 radius=9 clip=true fill="#111111">
+        <Frame name="going in" id="c0d14d49-79bc-589b-8366-437ae3aeeaa0" x=-243 w=324 h=70 control={{"between":{"series":"output"},"kind":{"Curve":{"inputs":[{"name":"input","source":{"Feed":{"id":"gate/in_trace"}}},{"name":"output","source":{"Feed":{"id":"gate/out_trace"}}},{"name":"reduction","source":{"Feed":{"id":"gate/gr_trace"}}}],"provider":"dynamics.history","series":"input","style":{"Area":{"baseline":-1000.0}},"x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":2.0,"min":-44.0}}},"slots":[{"node":"cfdb326e-71a8-52b7-ad47-6ded33d7834c","role":"Area"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="area" id="cfdb326e-71a8-52b7-ad47-6ded33d7834c" w=324 h=70 fill="#ffc92880" />
+        </Frame>
+        <Frame name="coming out" id="69339dd0-3374-59e0-b31d-90ebe9ee6ba2" x=-243 w=324 h=70 control={{"kind":{"Curve":{"inputs":[{"name":"input","source":{"Feed":{"id":"gate/in_trace"}}},{"name":"output","source":{"Feed":{"id":"gate/out_trace"}}},{"name":"reduction","source":{"Feed":{"id":"gate/gr_trace"}}}],"provider":"dynamics.history","series":"output","style":{"Area":{"baseline":-1000.0}},"x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":2.0,"min":-44.0}}},"slots":[{"node":"3148efac-cf2b-5932-a2b3-8bae6650f6f9","role":"Area"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="area" id="3148efac-cf2b-5932-a2b3-8bae6650f6f9" w=324 h=70 fill="#3a3a3a" />
+        </Frame>
+        <Frame name="reduction" id="9dcfecc5-adab-5703-80d4-cfd6f02ece3a" x=-243 w=324 h=70 control={{"kind":{"Curve":{"inputs":[{"name":"input","source":{"Feed":{"id":"gate/in_trace"}}},{"name":"output","source":{"Feed":{"id":"gate/out_trace"}}},{"name":"reduction","source":{"Feed":{"id":"gate/gr_trace"}}}],"provider":"dynamics.history","series":"reduction","style":{"Area":{"baseline":1000.0}},"x":{"Linear":{"max":1.0,"min":0.0}},"y":{"curve":"Linear","max":0.0,"min":-60.0}}},"slots":[{"node":"b40d7f6f-1de2-576c-b00e-7f352fd502d3","role":"Trace"},{"node":"fd237725-61e5-54bf-8e60-dc95e3de0344","role":"Trace"},{"node":"379aabb8-27cd-514b-a9af-4c3d4a6997fd","role":"Trace"},{"node":"4bcee053-9780-53c5-8e4a-c4ed138d6bb8","role":"Trace"},{"node":"d04cc18a-d882-5ea7-ad9d-6317bc6513d8","role":"Trace"},{"node":"94cc114b-8f49-555c-9527-8d99265148db","role":"Trace"},{"node":"5a8f59b4-8a5b-57b9-ac86-468929f45555","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="line" id="b40d7f6f-1de2-576c-b00e-7f352fd502d3" w=324 h=70 stroke="#ffc92807" stroke-weight=9.600000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="fd237725-61e5-54bf-8e60-dc95e3de0344" w=324 h=70 stroke="#ffc9280e" stroke-weight=8.000000000000002 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="379aabb8-27cd-514b-a9af-4c3d4a6997fd" w=324 h=70 stroke="#ffc9281f" stroke-weight=6.400000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="4bcee053-9780-53c5-8e4a-c4ed138d6bb8" w=324 h=70 stroke="#ffc92835" stroke-weight=4.800000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="d04cc18a-d882-5ea7-ad9d-6317bc6513d8" w=324 h=70 stroke="#ffc92849" stroke-weight=3.200000000000001 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="94cc114b-8f49-555c-9527-8d99265148db" w=324 h=70 stroke="#ffc92844" stroke-weight=1.6000000000000014 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="5a8f59b4-8a5b-57b9-ac86-468929f45555" w=324 h=70 stroke="#fff0c2" stroke-weight=1.2 stroke-cap="round" stroke-join="round" />
+        </Frame>
+      </Frame>
+      <Frame name="reduction" id="1439cd2b-5bd1-584c-ad6d-43e039837b96" x=6 y=78 w=79 h=16 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"gate/gr"}}},"format":{"decimals":1,"minus":true,"style":"Number","unit":""},"hold":{"fall":24.0,"hold_ms":1000.0,"lowest":true},"kind":"Readout","slots":[{"node":"fb8b3bda-37ea-5cae-8514-5c6ee87a7d4c","role":"Value"}],"tint_shades":false,"to_edges":false}}>
+        <Text name="value" id="fb8b3bda-37ea-5cae-8514-5c6ee87a7d4c" x=17 y=0.8499999999999996 w=62 h=14 fill="#ffc928" font="Instrument Sans" size=10 weight=450 letter-spacing=0.6 text-align="right" />
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

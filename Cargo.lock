@@ -8384,6 +8384,7 @@ dependencies = [
  "serde_json",
  "studio-utils",
  "tracing",
+ "transient-dsp",
  "uuid",
  "web-time",
 ]
@@ -26981,6 +26982,7 @@ dependencies = [
  "architect",
  "audio",
  "dsp-core",
+ "dynamics-dsp",
  "parameters",
  "processor",
  "processor-conformance",

@@ -9,11 +9,11 @@ use frame::surface::widgets::Builder;
 
 use limiter::id;
 
-use parameters::{Parameter, ParameterId};
+use parameters::{Parameter, ParameterId, Unit};
 
 use crate::eclipse::{self, Screen, Theme, at, number};
 use crate::eclipse_deck::{Deck, Room, dashed, finish, ground, hair, shown_while, slotted, whole};
-use crate::eclipse_levels::{Drawing, Levels, TRACES, one_row};
+use crate::eclipse_levels::{Drawing, Levels, TRACES, bead, button, one_row};
 use crate::eclipse_menu::Above;
 use crate::kit::Sheet;
 use crate::{Drawn, Pro};
@@ -103,6 +103,10 @@ fn face(kind: Kind) -> Pro {
 
 fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet, kind: Kind) {
     sheet.local_as("pane", Parameter::toggle(ParameterId::name("pane"), "Curve", true));
+    if kind.master {
+        let wide = Parameter::new("width", "Width", Unit::Percent, 0.0, 200.0, 100.0);
+        sheet.map("width", "width", wide, "@linear{slope 0.01, at 0}");
+    }
     let shown = format!("{}/pane", kind.ns);
     let top = g.head + 20.0;
     let zero = top + (g.bottom - top) * TOP / (TOP + SPAN);
@@ -159,19 +163,23 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet, kind: Ki
     deck.knob(b, root, (id::INPUT, "Input", "dB"), big(0), number(1, true));
     deck.knob(b, root, (id::CEILING, "Ceiling", "dB"), big(1), number(1, false));
     deck.knob(b, root, (id::RELEASE, "Release", "ms"), big(2), whole());
-    // A word at a knob's shoulder, clear of the knob and of its light.
+    // A switch at a knob's shoulder, clear of the knob and of its light.
+    let switch = |b: &mut Builder<'_>, address: String, name: &str, at| {
+        button(b, LOOK, root, name, &address, at);
+    };
     let at_shoulder = |column: usize, w: f64| {
         let (w, h) = (w * g.on.pick(1.0, 1.2), 22.0 * g.on.pick(1.0, 1.3));
         let x = columns[column] * g.right + g.big * 0.72 + 16.0;
         (x, g.row - g.big - h * 0.55, w, h)
     };
     if kind.master {
-        deck.knob(b, root, ("width", "Width", "%"), big(3), whole());
+        let width = deck.knob(b, root, ("width", "Width", "%"), big(3), whole());
+        b.controls.get_mut(&width).expect("a knob").arc_from = Some(100.0);
         deck.knob(b, root, ("mono_bass", "Mono bass", "Hz"), big(4), whole().mark(0.0, "Off"));
-        deck.word(b, root, ("match", "Match"), at_shoulder(0, 54.0));
+        switch(b, deck.own("match"), "Match", at_shoulder(0, 54.0));
     } else {
         deck.knob(b, root, (id::CHARACTER, "Character", "%"), big(3), whole());
-        deck.word(b, root, (id::TRUE_PEAK, "True peak"), at_shoulder(1, 74.0));
+        switch(b, deck.own(id::TRUE_PEAK), "True peak", at_shoulder(1, 74.0));
     }
     LOOK.header(b, root, g.on, kind.name, &format!("{}/on", kind.ns));
     LOOK.window(b, root, g.on, kind.name);
@@ -264,7 +272,7 @@ impl<'a> Shape<'a> {
         let lit = self.levels.lit(b, holder, self.size, (5.0, 3.0, 1.0), 1.4);
         drawing.traced(b, holder, "lit", lit);
         let holder = b.add(plot, draw::frame("now", 0.0, 0.0, self.size.0, self.size.1));
-        let dot = crate::eclipse_levels::bead(b, holder, LOOK, (self.size.0 / 2.0, self.size.1 / 2.0));
+        let dot = bead(b, holder, LOOK, (self.size.0 / 2.0, self.size.1 / 2.0));
         let control = slotted(drawing.curve("now", PlotStyle::Line, []), SlotRole::Marker, [dot]);
         b.controls.insert(holder, control);
     }

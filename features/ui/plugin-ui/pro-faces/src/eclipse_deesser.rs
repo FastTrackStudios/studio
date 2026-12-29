@@ -3,6 +3,7 @@
 //! right how loud that was against the threshold, and how much it took.
 
 use frame::document::proto::NodeId;
+use frame::feed::proto::ValueFormat;
 use frame::surface::kit::draw;
 use frame::surface::proto::{Axis, Condition, CurveInput, DragMode, HandleAxis, PlotRange};
 use frame::surface::widgets::Builder;
@@ -290,7 +291,8 @@ fn controls(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
     let k = g.k;
     let [first, second, middle, fourth, fifth, side] = g.columns;
     let big = |x: f64| ((x, g.row), g.big);
-    let hertz = eclipse::number(0, false);
+    // In kHz from 1 kHz up.
+    let hertz = ValueFormat::default();
     deck.knob(b, root, ("threshold", "Threshold", "dB"), big(first), number(1, false));
     deck.knob(b, root, ("range", "Range", "dB"), big(second), number(1, false));
     deck.knob(b, root, ("hp", "From", "Hz"), big(fourth), hertz.clone());

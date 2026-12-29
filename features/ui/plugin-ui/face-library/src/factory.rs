@@ -484,7 +484,33 @@ pub const FILES: &[(&str, &[u8])] = &[
     ),
     ("comp/vari-mu/face.styx", include_bytes!("../factory/comp/vari-mu/face.styx")),
     ("de-esser/pro/face.frame", include_bytes!("../factory/de-esser/pro/face.frame")),
+    (
+        "de-esser/pro/face.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/de-esser/pro/face.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "de-esser/pro/face.frame.assets/manifest.json",
+        include_bytes!("../factory/de-esser/pro/face.frame.assets/manifest.json"),
+    ),
     ("de-esser/pro/face.styx", include_bytes!("../factory/de-esser/pro/face.styx")),
+    ("de-esser/pro/strip.frame", include_bytes!("../factory/de-esser/pro/strip.frame")),
+    (
+        "de-esser/pro/strip.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/de-esser/pro/strip.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "de-esser/pro/strip.frame.assets/manifest.json",
+        include_bytes!("../factory/de-esser/pro/strip.frame.assets/manifest.json"),
+    ),
+    ("de-esser/pro/tablet.frame", include_bytes!("../factory/de-esser/pro/tablet.frame")),
+    (
+        "de-esser/pro/tablet.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/de-esser/pro/tablet.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "de-esser/pro/tablet.frame.assets/manifest.json",
+        include_bytes!("../factory/de-esser/pro/tablet.frame.assets/manifest.json"),
+    ),
     ("delay/analog/face.frame", include_bytes!("../factory/delay/analog/face.frame")),
     (
         "delay/analog/face.frame.assets/f0d52c2f97abf8af7d0a0f182a071cf8f9edc91f74a4e7535bef91996296917c.wgsl",
@@ -678,9 +704,107 @@ pub const FILES: &[(&str, &[u8])] = &[
     ("eq/ssl-g/face.frame", include_bytes!("../factory/eq/ssl-g/face.frame")),
     ("eq/ssl-g/face.styx", include_bytes!("../factory/eq/ssl-g/face.styx")),
     ("gate/pro/face.frame", include_bytes!("../factory/gate/pro/face.frame")),
+    (
+        "gate/pro/face.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/gate/pro/face.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "gate/pro/face.frame.assets/manifest.json",
+        include_bytes!("../factory/gate/pro/face.frame.assets/manifest.json"),
+    ),
     ("gate/pro/face.styx", include_bytes!("../factory/gate/pro/face.styx")),
+    ("gate/pro/strip.frame", include_bytes!("../factory/gate/pro/strip.frame")),
+    (
+        "gate/pro/strip.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/gate/pro/strip.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "gate/pro/strip.frame.assets/manifest.json",
+        include_bytes!("../factory/gate/pro/strip.frame.assets/manifest.json"),
+    ),
+    ("gate/pro/tablet.frame", include_bytes!("../factory/gate/pro/tablet.frame")),
+    (
+        "gate/pro/tablet.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/gate/pro/tablet.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "gate/pro/tablet.frame.assets/manifest.json",
+        include_bytes!("../factory/gate/pro/tablet.frame.assets/manifest.json"),
+    ),
     ("limiter/pro/face.frame", include_bytes!("../factory/limiter/pro/face.frame")),
+    (
+        "limiter/pro/face.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/limiter/pro/face.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "limiter/pro/face.frame.assets/manifest.json",
+        include_bytes!("../factory/limiter/pro/face.frame.assets/manifest.json"),
+    ),
     ("limiter/pro/face.styx", include_bytes!("../factory/limiter/pro/face.styx")),
+    ("limiter/pro/strip.frame", include_bytes!("../factory/limiter/pro/strip.frame")),
+    (
+        "limiter/pro/strip.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/limiter/pro/strip.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "limiter/pro/strip.frame.assets/manifest.json",
+        include_bytes!("../factory/limiter/pro/strip.frame.assets/manifest.json"),
+    ),
+    ("limiter/pro/tablet.frame", include_bytes!("../factory/limiter/pro/tablet.frame")),
+    (
+        "limiter/pro/tablet.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/limiter/pro/tablet.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "limiter/pro/tablet.frame.assets/manifest.json",
+        include_bytes!("../factory/limiter/pro/tablet.frame.assets/manifest.json"),
+    ),
+    (
+        "master-limiter/pro/face.frame",
+        include_bytes!("../factory/master-limiter/pro/face.frame"),
+    ),
+    (
+        "master-limiter/pro/face.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!(
+            "../factory/master-limiter/pro/face.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"
+        ),
+    ),
+    (
+        "master-limiter/pro/face.frame.assets/manifest.json",
+        include_bytes!("../factory/master-limiter/pro/face.frame.assets/manifest.json"),
+    ),
+    (
+        "master-limiter/pro/face.styx",
+        include_bytes!("../factory/master-limiter/pro/face.styx"),
+    ),
+    (
+        "master-limiter/pro/strip.frame",
+        include_bytes!("../factory/master-limiter/pro/strip.frame"),
+    ),
+    (
+        "master-limiter/pro/strip.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!(
+            "../factory/master-limiter/pro/strip.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"
+        ),
+    ),
+    (
+        "master-limiter/pro/strip.frame.assets/manifest.json",
+        include_bytes!("../factory/master-limiter/pro/strip.frame.assets/manifest.json"),
+    ),
+    (
+        "master-limiter/pro/tablet.frame",
+        include_bytes!("../factory/master-limiter/pro/tablet.frame"),
+    ),
+    (
+        "master-limiter/pro/tablet.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!(
+            "../factory/master-limiter/pro/tablet.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"
+        ),
+    ),
+    (
+        "master-limiter/pro/tablet.frame.assets/manifest.json",
+        include_bytes!("../factory/master-limiter/pro/tablet.frame.assets/manifest.json"),
+    ),
     (
         "modulation/chorus/face.frame",
         include_bytes!("../factory/modulation/chorus/face.frame"),
@@ -969,7 +1093,36 @@ pub const FILES: &[(&str, &[u8])] = &[
     ("saturation/pro/face.frame", include_bytes!("../factory/saturation/pro/face.frame")),
     ("saturation/pro/face.styx", include_bytes!("../factory/saturation/pro/face.styx")),
     ("transient/pro/face.frame", include_bytes!("../factory/transient/pro/face.frame")),
+    (
+        "transient/pro/face.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/transient/pro/face.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "transient/pro/face.frame.assets/manifest.json",
+        include_bytes!("../factory/transient/pro/face.frame.assets/manifest.json"),
+    ),
     ("transient/pro/face.styx", include_bytes!("../factory/transient/pro/face.styx")),
+    ("transient/pro/strip.frame", include_bytes!("../factory/transient/pro/strip.frame")),
+    (
+        "transient/pro/strip.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/transient/pro/strip.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "transient/pro/strip.frame.assets/manifest.json",
+        include_bytes!("../factory/transient/pro/strip.frame.assets/manifest.json"),
+    ),
+    (
+        "transient/pro/tablet.frame",
+        include_bytes!("../factory/transient/pro/tablet.frame"),
+    ),
+    (
+        "transient/pro/tablet.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf",
+        include_bytes!("../factory/transient/pro/tablet.frame.assets/f23dc224928ed16f52176960723e3ef6bd9f32f62c4f1499776a8993b0976ee0.ttf"),
+    ),
+    (
+        "transient/pro/tablet.frame.assets/manifest.json",
+        include_bytes!("../factory/transient/pro/tablet.frame.assets/manifest.json"),
+    ),
     (
         "bass-enhancer/pro/face.frame",
         include_bytes!("../factory/bass-enhancer/pro/face.frame"),

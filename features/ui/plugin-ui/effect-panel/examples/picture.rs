@@ -90,7 +90,8 @@ fn main() {
             // What it listens for: four esses a phrase over a quiet rest.
             Some("de-esser") => {
                 let ess = [(0.42, 0.17, 1.0), (1.02, 0.1, 0.72), (1.55, 0.22, 0.95), (2.2, 0.08, 0.6)];
-                let phrase = s.rem_euclid(2.6);
+                // It ends in the middle of one.
+                let phrase = (s + 2.115).rem_euclid(2.6);
                 let loud = ess
                     .iter()
                     .map(|(at, w, g)| g * (-2.2 * ((phrase - at) / w).powi(2)).exp())

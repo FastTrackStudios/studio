@@ -5,8 +5,8 @@
 //! |---|---|---|
 //! | [`GATE_SHAPE`] | `attack`, `hold`, `release` (ms), `range` (dB), `drum` (0 or 1: `release` is its length), `shift` (ms, where the axis has 0) | `shape` |
 //! | [`GATE_HISTORY`] | feed `reduction`, `range`; `threshold`, `hysteresis` | `open` (0 shut to 1), `opens` and `closes` (dB) |
-//! | [`LIMITER_CURVE`] | `ceiling` (dB), `character`; `level` | `curve`, `unity`, `lit`, `now` |
-//! | [`TRANSIENT_HIT`] | `attack`, `sustain` (dB), `attack_time`, `sustain_time` (ms), `shift` (ms, where the axis has the hit) | `gain`, `before`, `after` (dB) |
+//! | [`LIMITER_CURVE`] | `ceiling` (dB), `character` (%); `level` | `curve`, `unity`, `lit`, `now` |
+//! | [`TRANSIENT_HIT`] | `attack`, `sustain` (dB), `attack_time`, `sustain_time` (ms), `shift` (ms, where the axis has the hit), `floor` (dB, where `after` ends) | `gain`, `before`, `after` (dB) |
 //! | [`DEESSER_CUT`] | `range` (dB), `split` (Hz), `band` (0 all, 1 over the split), `from`, `to` (Hz); `reduction` (≤ 0), feed `spectrum` | `most`, `now`, `heard`, `caught`, `listens`, `edges` |
 
 use frame::surface::runtime::{CurveInputs, Series};
@@ -80,7 +80,7 @@ pub fn gate_history(inputs: &CurveInputs) -> Vec<Series> {
 /// How loud a peak comes out of a limiter that goes in `x` loud: held to
 /// the ceiling, and rounded off under it as far as its character says.
 pub fn limiter_curve(inputs: &CurveInputs) -> Vec<Series> {
-    let (ceiling, character) = (inputs.or("ceiling", -0.3), inputs.or("character", 0.5));
+    let (ceiling, character) = (inputs.or("ceiling", -0.3), inputs.or("character", 50.0) / 100.0);
     let out = |x: f64| {
         let held = 10.0_f64.powf((x - ceiling) / 20.0).min(1.0);
         ceiling + db(held + (held.sin() - held) * character)
@@ -123,14 +123,12 @@ pub fn deesser_cut(inputs: &CurveInputs) -> Vec<Series> {
     };
     let (a, b) = (inputs.or("from", 4500.0), inputs.or("to", 11_000.0));
     let (from, to) = (a.min(b), a.max(b));
+    let (listens, edges) = between(from, to);
     let mut series = vec![
         Series::new("most", cut(inputs.or("range", 6.0))),
         Series::new("now", cut(inputs.or("reduction", 0.0).min(0.0))),
-        Series::new("listens", vec![(from, FAR), (to, FAR)]),
-        Series::new(
-            "edges",
-            [from, to].into_iter().flat_map(|x| [(x, -FAR), (x, FAR), (x, f64::NAN)]).collect(),
-        ),
+        Series::new("listens", listens),
+        Series::new("edges", edges),
     ];
     if let Some(heard) = inputs.feeds.get("spectrum") {
         let step = if xs.len() > 1 { (xs[1] / xs[0]).sqrt() } else { 1.01 };
@@ -141,6 +139,12 @@ pub fn deesser_cut(inputs: &CurveInputs) -> Vec<Series> {
         series.push(Series::new("caught", caught.filter_map(at).collect()));
     }
     series
+}
+
+/// A line down at each of two places, and what is between them.
+fn between(from: f64, to: f64) -> (Vec<(f64, f64)>, Vec<(f64, f64)>) {
+    let edge = |x: f64| [(x, -FAR), (x, FAR), (x, f64::NAN)];
+    (vec![(from, FAR), (to, FAR)], [from, to].into_iter().flat_map(edge).collect())
 }
 
 /// One drum in a room through the transient designer itself: what it adds
@@ -156,21 +160,24 @@ pub fn transient_hit(inputs: &CurveInputs) -> Vec<Series> {
         sustain_ms: inputs.or("sustain_time", 150.0),
         ..Settings::default()
     });
-    let begins = inputs.or("shift", 0.0);
+    let (begins, floor) = (inputs.or("shift", 0.0), inputs.or("floor", -FAR));
     let hit = |ms: f64| 0.95 * (-ms / 45.0).exp() + 0.05 * (-ms / 420.0).exp();
-    let (mut gain, mut before, mut after) = (vec![(begins, 0.0)], vec![(begins, -FAR)], vec![(begins, -FAR)]);
-    let mut tick = 0_u32;
+    let (mut gain, mut before, mut after) = (vec![(begins, 0.0)], vec![(begins, -FAR)], Vec::new());
+    // The gain at the two samples a point is between.
+    let (mut ticks, mut was, mut is) = (0_u32, 0.0, 0.0);
     for x in inputs.xs().into_iter().filter(|x| *x > begins) {
-        let mut ms = f64::from(tick) * 1000.0 / RATE;
-        while ms < x - begins {
-            shaper.tick(hit(ms), hit(ms));
-            tick += 1;
-            ms = f64::from(tick) * 1000.0 / RATE;
+        let at = (x - begins) * RATE / 1000.0;
+        while f64::from(ticks) < at {
+            let level = hit(f64::from(ticks) * 1000.0 / RATE);
+            shaper.tick(level, level);
+            ticks += 1;
+            (was, is) = (is, shaper.gain_db());
         }
-        let (level, by) = (db(hit(x - begins)), shaper.gain_db());
+        let (level, by) = (db(hit(x - begins)), is + (was - is) * (f64::from(ticks) - at));
         gain.push((x, by));
         before.push((x, level));
-        after.push((x, level + by));
+        let left = level + by;
+        after.push((x, if left > floor { left } else { f64::NAN }));
     }
     vec![
         Series::new("gain", gain),
@@ -235,11 +242,13 @@ mod tests {
         while gate.gain() > 0.999 {
             gate.process_sample(0.0);
         }
+        let mut played = 0;
         for ms in [60.0, 120.0, 240.0, 480.0] {
-            let mut gate = gate;
-            for _ in 0..(ms * RATE / 1000.0) as usize {
+            let until = (ms * RATE / 1000.0) as usize;
+            for _ in played..until {
                 gate.process_sample(0.0);
             }
+            played = until;
             let shown = at(&line, SHIFT + 2.0 * OPENED + 40.0 + ms);
             assert!((shown - db(gate.gain())).abs() < 0.6, "{ms} ms: {shown} and {}", db(gate.gain()));
         }
@@ -294,7 +303,7 @@ mod tests {
         for character in [0.0, 0.5, 1.0] {
             let inputs = CurveInputs::new(Axis::Linear { min: -30.0, max: 12.0 })
                 .with("ceiling", -3.0)
-                .with("character", character);
+                .with("character", character * 100.0);
             let line = series(limiter_curve(&inputs), "curve");
             for level in [-12.0, -4.0, 6.0] {
                 let mut limiter = Limiter::new(

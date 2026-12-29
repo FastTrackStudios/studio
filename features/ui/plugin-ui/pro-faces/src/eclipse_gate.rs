@@ -359,7 +359,7 @@ impl<'a> Shape<'a> {
             .map(|range| {
                 let floor = 10.0_f64.powf(-range / 20.0);
                 let level = -20.0 * (floor + (1.0 - floor) * left).log10() / DEEP;
-                format!("({:.5} {:.1})", level.max(0.0) + 1e-6 * range, sign * range)
+                format!("({:.7} {:.1})", level.max(0.0) + 1e-6 * range, sign * range)
             })
             .collect();
         let law = format!("@curve{{points ({})}}", points.join(" "));

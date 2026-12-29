@@ -6,12 +6,17 @@ name "Gate"
 version 1.0.0
 author FastTrackStudios
 license CC-BY-4.0
-description "Every part of the gate: its style, the drum source it is voiced for, debleed and ghost notes, the Classic envelope and key, with the keyed level and the attenuation live."
+description "Every part of the gate: what it let through and what it cut away as it was just played, the levels it opens and closes at, its times, its two styles and what it listens to."
 kind pro
 effect gate
 schema 1
 document face.frame
-size (1000 560)
+size (1040 660)
+
+sizes (
+    {place tablet, document tablet.frame, size (1180 820)}
+    {place strip, document strip.frame, size (94 96)}
+)
 
 controls {
     "gate/on" {
@@ -20,12 +25,26 @@ controls {
         default 1
         bypass true
     }
-    "gate/style" {
-        label "Style"
+    "gate/reduction" {
+        label "Reduction"
+        range (0 80)
+        default 80
+        unit "dB"
+        writes ({param reduction, law @linear{slope -1, at 0}})
+    }
+    "gate/pane" {
+        label "Shape"
         range (0 1)
-        default 0
-        labels ("Classic" "Drum")
-        writes ({param style})
+        default 1
+        labels ("Off" "On")
+        local true
+    }
+    "gate/scale" {
+        label "Scale"
+        range (0 2)
+        default 1
+        labels ("30 dB" "60 dB" "90 dB")
+        local true
     }
     "gate/threshold" {
         label "Threshold"
@@ -34,26 +53,42 @@ controls {
         unit "dB"
         writes ({param threshold})
     }
-    "gate/output" {
-        label "Output"
-        range (-48 6)
-        default 0
+    "gate/range" {
+        label "Range"
+        range (0 90)
+        default 90
         unit "dB"
-        writes ({param output})
+        writes ({param range})
     }
-    "gate/mode" {
-        label "Mode"
-        range (0 3)
-        default 0
-        labels ("Kick" "Snare Top" "Snare Bottom" "Toms")
-        writes ({param mode})
+    "gate/attack" {
+        label "Attack"
+        range (0.01 50)
+        default 0.5
+        log true
+        unit "ms"
+        writes ({param attack})
     }
-    "gate/reduction" {
-        label "Reduction"
-        range (-80 0)
-        default -80
+    "gate/release" {
+        label "Release"
+        range (5 2000)
+        default 100
+        log true
+        unit "ms"
+        writes ({param release})
+    }
+    "gate/hysteresis" {
+        label "Hysteresis"
+        range (0 12)
+        default 4
         unit "dB"
-        writes ({param reduction})
+        writes ({param hysteresis})
+    }
+    "gate/hold" {
+        label "Hold"
+        range (0 500)
+        default 10
+        unit "ms"
+        writes ({param hold})
     }
     "gate/length" {
         label "Length"
@@ -68,12 +103,26 @@ controls {
         default 0
         writes ({param debleed})
     }
-    "gate/ghost" {
-        label "Ghost"
+    "gate/output" {
+        label "Output"
+        range (-48 6)
+        default 0
+        unit "dB"
+        writes ({param output})
+    }
+    "gate/style" {
+        label "Style"
         range (0 1)
         default 0
-        labels ("Off" "On")
-        writes ({param ghost})
+        labels ("Classic" "Drum")
+        writes ({param style})
+    }
+    "gate/mode" {
+        label "Mode"
+        range (0 3)
+        default 0
+        labels ("Kick" "Snare Top" "Snare Bottom" "Toms")
+        writes ({param mode})
     }
     "gate/key" {
         label "Key"
@@ -89,49 +138,26 @@ controls {
         labels ("Off" "On")
         writes ({param sidechain})
     }
-    "gate/attack" {
-        label "Attack"
-        range (0.01 50)
-        default 0.5
-        log true
-        unit "ms"
-        writes ({param attack})
-    }
-    "gate/hold" {
-        label "Hold"
-        range (0 500)
-        default 10
-        unit "ms"
-        writes ({param hold})
-    }
-    "gate/release" {
-        label "Release"
-        range (5 2000)
-        default 100
-        log true
-        unit "ms"
-        writes ({param release})
-    }
-    "gate/range" {
-        label "Range"
-        range (0 90)
-        default 90
-        unit "dB"
-        writes ({param range})
-    }
-    "gate/hysteresis" {
-        label "Hysteresis"
-        range (0 12)
-        default 4
-        unit "dB"
-        writes ({param hysteresis})
+    "gate/ghost" {
+        label "Ghost"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param ghost})
     }
 }
 
+views {
+    "gate/range_stands" { param range, law @curve{points ((0.00000 0.0) (0.01344 2.0) (0.02564 4.0) (0.03656 6.0) (0.04622 8.0) (0.05464 10.0) (0.06189 12.0) (0.06807 14.0) (0.07328 16.0) (0.07763 18.0) (0.08123 20.0) (0.08418 22.0) (0.08660 24.0) (0.08856 26.0) (0.09015 28.0) (0.09143 30.0) (0.09246 32.0) (0.09329 34.0) (0.09395 36.0) (0.09448 38.0) (0.09491 40.0) (0.09524 42.0) (0.09551 44.0) (0.09573 46.0) (0.09590 48.0) (0.09604 50.0) (0.09615 52.0) (0.09623 54.0) (0.09630 56.0) (0.09636 58.0) (0.09640 60.0) (0.09644 62.0) (0.09647 64.0) (0.09649 66.0) (0.09651 68.0) (0.09653 70.0) (0.09654 72.0) (0.09655 74.0) (0.09656 76.0) (0.09657 78.0) (0.09657 80.0) (0.09658 82.0) (0.09658 84.0) (0.09659 86.0) (0.09659 88.0) (0.09659 90.0))}, range (0 1) }
+    "gate/reduction_stands" { param reduction, law @curve{points ((0.00000 -0.0) (0.02222 -2.0) (0.04445 -4.0) (0.06667 -6.0) (0.08890 -8.0) (0.11112 -10.0) (0.13335 -12.0) (0.15557 -14.0) (0.17779 -16.0) (0.20002 -18.0) (0.22224 -20.0) (0.24447 -22.0) (0.26669 -24.0) (0.28891 -26.0) (0.31114 -28.0) (0.33336 -30.0) (0.35559 -32.0) (0.37781 -34.0) (0.40004 -36.0) (0.42226 -38.0) (0.44448 -40.0) (0.46671 -42.0) (0.48893 -44.0) (0.51116 -46.0) (0.53338 -48.0) (0.55561 -50.0) (0.57783 -52.0) (0.60005 -54.0) (0.62228 -56.0) (0.64450 -58.0) (0.66673 -60.0) (0.68895 -62.0) (0.71118 -64.0) (0.73340 -66.0) (0.75562 -68.0) (0.77785 -70.0) (0.80007 -72.0) (0.82230 -74.0) (0.84452 -76.0) (0.86674 -78.0) (0.88897 -80.0))}, range (0 1) }
+}
+
 meters {
-    "gate/in_history" input_history
-    "gate/gr_history" gain_reduction_history
+    "gate/in_trace" input_trace
+    "gate/out_trace" output_trace
+    "gate/gr_trace" gain_reduction_trace
+    "gate/gr" gain_reduction
+    "gate/held" sidechain
     "gate/in" input
     "gate/out" output
-    "gate/gr" gain_reduction
 }

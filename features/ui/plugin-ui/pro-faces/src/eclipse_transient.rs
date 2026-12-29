@@ -4,7 +4,7 @@
 
 use frame::document::proto::NodeId;
 use frame::surface::kit::draw;
-use frame::surface::proto::{Axis, Condition, DragMode, HandleAxis, PlotRange, PlotStyle, SlotRole};
+use frame::surface::proto::{Axis, Condition, CurveInput, DragMode, HandleAxis, PlotRange};
 use frame::surface::widgets::Builder;
 use parameters::{Parameter, ParameterId};
 
@@ -28,6 +28,8 @@ const TIMES: Axis = Axis::Log { f_min: 1.6, f_max: 1600.0 };
 const BEGINS: f64 = 2.0;
 /// What the pane shows either side of its line, dB.
 const MOST: f64 = 26.0;
+/// How far down it shows the hit itself, dB.
+const QUIET: f64 = -54.0;
 /// The lane's middle under the header, and half its height, for 12 dB.
 const LANE: (f64, f64) = (54.0, 37.0);
 
@@ -157,7 +159,8 @@ impl<'a> Shape<'a> {
                 param("sustain", id::SUSTAIN),
                 param("attack_time", id::ATTACK_TIME),
                 param("sustain_time", id::SUSTAIN_TIME),
-                frame::surface::proto::CurveInput::constant("shift", BEGINS),
+                CurveInput::constant("shift", BEGINS),
+                CurveInput::constant("floor", QUIET),
             ],
             x: TIMES,
             y,
@@ -175,7 +178,7 @@ impl<'a> Shape<'a> {
         b.add(window, draw::circle("light", g.pane * 0.28, middle, 190.0, glow));
         let plot = b.add(window, draw::frame("hit", 0.0, self.top, self.size.0, self.size.1));
         // The hit, faint behind: as it was, and as it comes out.
-        let hit = self.drawing(PlotRange::linear(-54.0, 26.0));
+        let hit = self.drawing(PlotRange::linear(QUIET, 26.0));
         let body = eclipse::vertical(&at("#b0b0b0", 0.3), &at("#6e6e6e", 0.04));
         hit.body(b, plot, "before", -1000.0, body);
         hit.line(b, plot, "after", (draw::solid(&at("#d2d2d2", 0.4)), 1.0), None);

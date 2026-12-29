@@ -7809,7 +7809,6 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
                 && let signal::BlockKind::Signal(kind) = &insert.kind
             {
                 let height = match kind.as_str() {
-                    "master-limiter" => 320.,
                     "mic-modeling" => 390.,
                     "bass-channel" => 620.,
                     _ => shown.h,
