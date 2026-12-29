@@ -9,6 +9,7 @@
 //! Integer renders optionally add triangular dither at the final rounding step.
 
 use std::collections::BTreeSet;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use render::{
@@ -209,7 +210,8 @@ fn write_audio(path: &Path, samples: &[f32], format: Format, replace: bool, dith
             why: "Choose WAV or integer AIFF".into(),
         });
     }
-    let mut part = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new("."))).map_err(|why| failed(why.to_string()))?;
+    let folder = path.parent().unwrap_or(Path::new("."));
+    let mut part = beside().tempfile_in(folder).map_err(|why| failed(why.to_string()))?;
     let (bits, float) = match format.sample {
         Sample::Int16 => (16, false),
         Sample::Int24 => (24, false),
@@ -265,6 +267,15 @@ fn write_audio(path: &Path, samples: &[f32], format: Format, replace: bool, dith
     named.map(drop).map_err(|why| failed(why.error.to_string()))
 }
 
+/// How a render is begun: a temporary file is its owner's alone, and what
+/// it becomes is for whoever may read the folder, as any new file there.
+fn beside() -> tempfile::Builder<'static, 'static> {
+    let mut part = tempfile::Builder::new();
+    #[cfg(unix)]
+    part.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+    part
+}
+
 /// All of `file` on its disk; a share that can't be asked for that (`EINVAL`,
 /// or `ENOTSUP`: 45 on macOS, 95 on Linux) keeps it as it keeps any file.
 fn on_the_disk(file: &std::fs::File) -> std::io::Result<()> {
@@ -278,7 +289,7 @@ fn on_the_disk(file: &std::fs::File) -> std::io::Result<()> {
 /// how to refuse a name that's taken: then it's looked for.
 fn named_new(part: tempfile::NamedTempFile, path: &Path) -> Result<std::fs::File, tempfile::PersistError> {
     part.persist_noclobber(path).or_else(|refused| {
-        let taken = refused.error.kind() == std::io::ErrorKind::AlreadyExists || path.symlink_metadata().is_ok();
+        let taken = refused.error.kind() == ErrorKind::AlreadyExists || path.symlink_metadata().is_ok();
         if taken { Err(refused) } else { refused.file.persist(path) }
     })
 }
@@ -470,7 +481,10 @@ pub(crate) fn places(song: &render::SongNow, request: &RenderRequest, files: &[r
     let whole = render::is_whole(&request.naming.folder);
     for (folder, bytes) in outputs {
         let failed = |why: std::io::Error| ListenError::Failed {
-            why: format!("{}: {why}", folder.display()),
+            why: match why.kind() {
+                ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => format!("{} can't be written to", folder.display()),
+                _ => format!("{}: {why}", folder.display()),
+            },
         };
         if whole && !folder.is_dir() && !folder.parent().is_some_and(Path::is_dir) {
             return Err(failed(std::io::Error::other("there's no such folder")));
@@ -570,6 +584,19 @@ pub(crate) fn render_planned(
         });
     }
     Ok(done)
+}
+
+/// A render on a shared folder could be read by the one who made it alone.
+#[cfg(unix)]
+#[test]
+fn a_render_can_be_read_by_whoever_reads_the_files_beside_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let (render, other) = (dir.path().join("mix.wav"), dir.path().join("other.txt"));
+    write_audio(&render, &[0.; 8], Format::default(), true, false).unwrap();
+    std::fs::write(&other, "").unwrap();
+    let mode = |path: &Path| path.metadata().unwrap().permissions().mode();
+    assert_eq!(mode(&render), mode(&other));
 }
 
 #[test]
