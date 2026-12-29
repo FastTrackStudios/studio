@@ -60,13 +60,15 @@ impl Played {
     }
 
     /// A block with these messages at its start: what sounds at its end.
+    /// Nothing is allocated in it.
     pub fn hear(&mut self, messages: &[[u8; 3]]) -> f32 {
         let midi = self.buffers.input::<Midi>(1).expect("the rig takes MIDI");
         midi.clear();
         for bytes in messages {
             assert!(midi.push(MidiEvent { offset: 0, bytes: *bytes }));
         }
-        self.buffers.run(&mut self.rig, &Block::new(self.block * 128, 128, making().rate));
+        let block = Block::new(self.block * 128, 128, making().rate);
+        architect::rt::assert_no_alloc(|| self.buffers.run(&mut self.rig, &block));
         self.block += 1;
         self.buffers.output::<Audio>(0).expect("an output").channel(0)[127]
     }

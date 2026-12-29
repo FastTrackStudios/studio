@@ -47,16 +47,19 @@ impl Processor for Level {
     }
 }
 
-/// What every block was given, in order: its id and its state. And how many
-/// blocks each has run for.
+/// A block's id and the state it was given.
+type State = (String, Option<String>);
+
+/// What every block was given, in order, and how many blocks each has run
+/// for.
 #[derive(Clone, Default)]
 struct Given {
-    states: Arc<Mutex<Vec<(String, Option<String>)>>>,
+    states: Arc<Mutex<Vec<State>>>,
     runs: Arc<Mutex<BTreeMap<String, Arc<AtomicU32>>>>,
 }
 
 impl Given {
-    fn take(&self) -> Vec<(String, Option<String>)> {
+    fn take(&self) -> Vec<State> {
         std::mem::take(&mut *self.states.lock().expect("the log"))
     }
 
@@ -140,7 +143,7 @@ fn a_state_it_cant_follow_leaves_it_as_it_was_until_its_made_again() {
     assert_eq!(played.later(), 0.5, "the old one rings on");
 }
 
-fn states(given: &[(String, Option<String>)]) -> Vec<(&str, bool)> {
+fn states(given: &[State]) -> Vec<(&str, bool)> {
     given.iter().map(|(id, state)| (id.as_str(), state.is_some())).collect()
 }
 
