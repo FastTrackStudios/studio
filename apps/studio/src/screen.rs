@@ -5415,7 +5415,11 @@ pub fn App() -> Element {
     let last = use_callback(move |()| {
         let address = window.platform.studio.borrow().touched_control.clone();
         address
-            .map(|address| mixer_view_model::passes::envelope_rows(&window.project.peek(), address))
+            .map(|address| {
+                let song = window.project.peek();
+                let parameter = parameter_at(&song, &address);
+                mixer_view_model::passes::envelope_rows(&song, address, parameter.as_ref())
+            })
             .unwrap_or_default()
     });
     use_context_provider(|| timeline_view::LastTouchedMenu(last));
@@ -5467,8 +5471,9 @@ pub fn App() -> Element {
                 continue;
             };
             for parameter in listed.into_iter().filter(|p| p.automatable) {
-                let address = parameters::Address::new(parameters::Holder::Slot(fx.slot.0), parameter.id);
-                if let Some(action) = timeline_view_model::envelope::reveal(&song, address) {
+                let address = parameters::Address::new(parameters::Holder::Slot(fx.slot.0), parameter.id.clone());
+                let unwritten = song.unwritten(&address, Some(&parameter));
+                if let Some(action) = timeline_view_model::envelope::reveal(&song, address, unwritten) {
                     rows.push((format!("{} / {}", fx.name, parameter.name), action));
                 }
             }
@@ -8117,27 +8122,41 @@ impl KnobTouches {
     }
 }
 
-/// An effect's face's edit: a knob turned while the song plays, on a track
-/// that writes, goes on its envelope instead of on the block.
-fn turn_signal(screen: &Screen, touches: &std::cell::RefCell<KnobTouches>, edit: signal_view_model::SignalEdit) -> Result<(), String> {
+/// What the effect in slot `block` says of its parameters, in their order:
+/// nothing for one that isn't ours.
+fn parameters_in(project: &ProjectState, block: u64) -> Vec<parameters::Parameter> {
     thread_local! {
         static CATALOG: signal_view_model::Catalog = signal_view::builtin::catalog(Vec::new());
     }
+    let known = project
+        .effects
+        .block(block)
+        .map(|(_, _, block)| signal_view_model::processor_of(block));
+    known
+        .and_then(|id| CATALOG.with(|catalog| Some(catalog.get(&id)?.parameters.clone())))
+        .unwrap_or_default()
+}
+
+/// What the effect `address` is on says of that parameter.
+pub(crate) fn parameter_at(project: &ProjectState, address: &parameters::Address) -> Option<parameters::Parameter> {
+    let parameters::Holder::Slot(block) = address.holder else {
+        return None;
+    };
+    let mut known = parameters_in(project, block);
+    let place = mixer_view_model::effect_rides::place_of(&known, &address.parameter)?;
+    Some(known.swap_remove(place))
+}
+
+/// An effect's face's edit: a knob turned while the song plays, on a track
+/// that writes, goes on its envelope instead of on the block.
+fn turn_signal(screen: &Screen, touches: &std::cell::RefCell<KnobTouches>, edit: signal_view_model::SignalEdit) -> Result<(), String> {
     let edits = match edit {
         signal_view_model::SignalEdit::Effects(action) => vec![action],
         signal_view_model::SignalEdit::Together(actions) => actions,
         edit => return run_signal(screen, edit),
     };
     let project = screen.project.peek().clone();
-    let parameters = |block: u64| {
-        let known = project
-            .effects
-            .block(block)
-            .map(|(_, _, block)| signal_view_model::processor_of(block));
-        known
-            .and_then(|id| CATALOG.with(|catalog| Some(catalog.get(&id)?.parameters.clone())))
-            .unwrap_or_default()
-    };
+    let parameters = |block: u64| parameters_in(&project, block);
     let mut ride = |address: parameters::Address, value| {
         screen.touch_control(address.clone());
         screen.transport.peek().playing && touches.borrow_mut().ride(screen, address, value)
@@ -9541,7 +9560,7 @@ fn ParameterEnvelopeMenu() -> Element {
     else {
         return rsx! {};
     };
-    let rows = mixer_view_model::passes::envelope_rows(&song, address);
+    let rows = mixer_view_model::passes::envelope_rows(&song, address, Some(parameter));
     let (x, y) = (request.x, request.y);
     use mixer_view_model::list::Row;
     rsx! {
@@ -9564,7 +9583,7 @@ fn ParameterEnvelopeMenu() -> Element {
                                 }
                             },if checked {"✓ "}"{label}"}
                         },
-                        Row::Dim(label)=>rsx!{span {"{label}"}},
+                        Row::Dim(label)=>rsx!{span {style:"padding:5px;color:#9aa1ab;","{label}"}},
                         _=>rsx!{},
                     }
                 }

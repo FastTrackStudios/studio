@@ -14,7 +14,8 @@ use face_library::Package;
 use frame::document::proto::NodeId;
 use frame::embed::{Button, DocumentView, Embed, EmbedHost, Handled, Modifiers, PanelLayer, Pointer};
 use frame::surface::proto::{
-    Axis, Binding, ButtonMode, Control, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source, TextValue,
+    Axis, Binding, ButtonMode, Chord, Control, ControlKind, DragMode, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source,
+    TextValue,
 };
 use frame::surface::runtime::{EngineCall, Key, KeyCode, Surface};
 use kurbo::Affine;
@@ -1004,11 +1005,24 @@ impl PanelSurface {
 
     /// The effect's parameter that the control at `(x, y)` moves, by its own
     /// id: what is automated by a right press there. Of a point that moves
-    /// two, a band's in the EQ, its height: the gain.
+    /// two, a band's in the EQ, its height: the gain. Of one that only
+    /// slides across now, a cut's, its frequency.
     #[must_use]
     pub fn drives_at(&self, x: f64, y: f64) -> Option<String> {
+        let runtime = self.embed.runtime();
+        let slides_across = |control: &Control| {
+            let rules = control.interact.iter().flat_map(|interact| &interact.drag);
+            // As a drag with no key held has it: the first that holds.
+            rules
+                .filter(|rule| rule.chord == Chord::NONE)
+                .find(|rule| rule.when.as_ref().is_none_or(|when| runtime.holds(when)))
+                .is_some_and(|rule| rule.mode == DragMode::XOnly)
+        };
         let mut addresses = self.controls_at(x, y).filter_map(|control| match &control.kind {
-            ControlKind::Handle { x, y, .. } => address_of(y.as_ref().or(x.as_ref()).or(control.binding.as_ref())?),
+            ControlKind::Handle { x, y, .. } => {
+                let (first, then) = if slides_across(control) { (x, y) } else { (y, x) };
+                address_of(first.as_ref().or(then.as_ref()).or(control.binding.as_ref())?)
+            }
             _ => address_of(control.binding.as_ref()?),
         });
         addresses.find_map(|address| {

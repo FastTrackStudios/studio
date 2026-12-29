@@ -2340,7 +2340,7 @@ fn envelope_keys_start_at_the_cursor_and_extend_in_time_order() {
     let shape = crate::envelope::key(project, set, "3", Default::default()).unwrap();
     let shaped = crate::envelope::draft(project, EnvelopeId(7), &shape, 0.).unwrap();
     assert!(shaped.envelope.points.iter().all(|p| p.shape == curve::Shape::SlowStartEnd));
-    assert!(crate::envelope::reveal(project, shaped.envelope.target).is_none());
+    assert!(crate::envelope::reveal(project, shaped.envelope.target, None).is_none());
 }
 
 #[test]

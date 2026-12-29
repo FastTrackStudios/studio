@@ -4,13 +4,14 @@ use std::rc::Rc;
 use actions::Action;
 use automation::{Automation, AutomationAction, Envelope, EnvelopeId, Target};
 use curve::Point;
+use effect_chains::BlockId;
 use mixer::StripId;
 use parameters::{Address, Holder, Parameter, ParameterId, Unit};
-use project::{ProjectAction, ProjectState};
+use project::{ProjectAction, ProjectState, Unwritten};
 use timeline::TimelineAction;
 use track::{Track, TrackAction, TrackId};
 
-use crate::{Asked, Control, Line, Switch, gone_to, lines, pointed, removed, switched};
+use crate::{Asked, Control, Line, Switch, gone_to, lines, pointed, removed, switched, unwritten};
 
 /// `count` tracks, the first three with a ride on the volume, the second's
 /// lane hidden, and a lane of the third's pan with nothing on it.
@@ -35,13 +36,18 @@ fn song(count: u64) -> ProjectState {
     song
 }
 
-fn listed(song: &ProjectState, asked: &Asked) -> Vec<Line> {
+/// What every effect here has: 60 knobs.
+fn knobs() -> impl Fn(BlockId) -> Option<Rc<Vec<Parameter>>> {
     let many: Rc<Vec<Parameter>> = Rc::new(
         (0..60)
             .map(|n| Parameter::new(n, format!("Knob {n}"), Unit::Percent, 0.0, 1.0, 0.0))
             .collect(),
     );
-    lines(song, asked, &|_| Some(many.clone()))
+    move |_| Some(many.clone())
+}
+
+fn listed(song: &ProjectState, asked: &Asked) -> Vec<Line> {
+    lines(song, asked, &knobs())
 }
 
 fn names(lines: &[Line]) -> Vec<String> {
@@ -110,11 +116,11 @@ fn one_switch_does_one_lane_and_the_headings_all_of_them_as_one_step() {
     };
     // The one that's hidden is shown; then all are, and all go.
     assert_eq!(
-        switched(&song, Switch::Show, all.iter().copied()),
+        switched(&song, Switch::Show, all.iter().copied(), &knobs()),
         [shown(2, true), lanes_up.clone()]
     );
-    assert_eq!(switched(&song, Switch::Show, [all[0]]), [shown(1, false)]);
-    let clear = switched(&song, Switch::Clear, all.iter().copied());
+    assert_eq!(switched(&song, Switch::Show, [all[0]], &knobs()), [shown(1, false)]);
+    let clear = switched(&song, Switch::Clear, all.iter().copied(), &knobs());
     assert_eq!(clear.len(), 3, "{clear:?}");
     // One with no envelope gets one, armed.
     let everything = Asked {
@@ -124,16 +130,83 @@ fn one_switch_does_one_lane_and_the_headings_all_of_them_as_one_step() {
     };
     let lines = listed(&song, &everything);
     let pan = controls(&lines)[0];
-    let made = switched(&song, Switch::Arm, [pan]);
+    let made = switched(&song, Switch::Arm, [pan], &knobs());
     assert!(
         matches!(&made[..], [Action::Automation(AutomationAction::Automate { address, .. }), then] if *then == lanes_up && *address == pan.address),
         "{made:?}"
     );
-    assert!(switched(&song, Switch::Bypass, [pan]).is_empty());
+    assert!(switched(&song, Switch::Bypass, [pan], &knobs()).is_empty());
     assert!(matches!(
-        gone_to(&song, all[1]).last(),
+        gone_to(&song, all[1], &knobs()).last(),
         Some(Action::Timeline(TimelineAction::SelectTracks { tracks, .. })) if *tracks == [TrackId(2)]
     ));
+}
+
+/// A mute's moves aren't written while the song plays: its lane is shown to
+/// draw on, not armed, and there's nothing to arm.
+#[test]
+fn a_control_whose_moves_are_not_written_gets_a_lane_that_is_not_armed() {
+    let song = song(1);
+    let everything = Asked {
+        words: "guitar 1 mute".into(),
+        all: true,
+        ..Asked::default()
+    };
+    let lines = listed(&song, &everything);
+    let mute = controls(&lines)[0];
+    assert_eq!(unwritten(&song, &mute.address, &knobs()), Some(Unwritten::SetOnly));
+    assert!(!Switch::Arm.can(mute, Some(Unwritten::SetOnly)));
+    assert!(switched(&song, Switch::Arm, [mute], &knobs()).is_empty());
+    let shown = switched(&song, Switch::Show, [mute], &knobs());
+    assert!(
+        matches!(&shown[..], [Action::Automation(AutomationAction::AddEnvelope { envelope }), Action::Timeline(_)]
+            if envelope.visible && !envelope.armed && envelope.target == mute.address),
+        "{shown:?}"
+    );
+}
+
+/// No curve moves an effect whose chain plays as one: its parameters get no
+/// lane, and one automated before can still be cleared or removed.
+#[test]
+fn an_effect_in_a_chain_with_two_layers_gets_no_lane() {
+    let plain = with_effects(&[3.into()]);
+    let with_another_layer = effect_chains::EffectsAction {
+        owner: effect_chains::Owner::Track(TrackId(1)),
+        action: signal::ChainAction::AddLayer {
+            layer: signal::Layer {
+                name: "Parallel".into(),
+                ..Default::default()
+            },
+            at: None,
+        },
+    };
+    let as_one = plain.apply(&with_another_layer.into()).expect("a second layer");
+    let asked = |words: &str| Asked {
+        words: words.into(),
+        all: true,
+        ..Asked::default()
+    };
+    let before = listed(&plain, &asked("knob 42"));
+    assert_eq!(unwritten(&plain, &controls(&before)[0].address, &knobs()), None);
+    let lines = listed(&as_one, &asked("knob 42"));
+    let knob = controls(&lines)[0];
+    let why = unwritten(&as_one, &knob.address, &knobs());
+    assert_eq!(why, Some(Unwritten::InChain));
+    assert_eq!(Switch::ALL.map(|which| which.can(knob, why)), [false; 4]);
+    for which in Switch::ALL {
+        assert!(switched(&as_one, which, [knob], &knobs()).is_empty(), "{which:?}");
+    }
+    assert!(matches!(
+        gone_to(&as_one, knob, &knobs())[..],
+        [Action::Timeline(TimelineAction::SelectTracks { .. })]
+    ));
+    let lines = listed(&as_one, &asked("knob 3"));
+    let automated = controls(&lines)
+        .into_iter()
+        .find(|control| control.envelope.is_some())
+        .expect("knob 3");
+    let can = Switch::ALL.map(|which| which.can(automated, why));
+    assert_eq!(can, [true, automated.armed, true, true], "shown, bypassed and cleared, not armed");
 }
 
 /// An effect of ours in another's place: the original keeps its ride, which

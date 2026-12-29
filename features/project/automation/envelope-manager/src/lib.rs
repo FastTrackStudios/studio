@@ -10,7 +10,8 @@
 //!
 //! An envelope whose effect hasn't the parameter (any more) moves nothing:
 //! its line says so, and has it pointed at another of the track's effects'
-//! parameters, or removed.
+//! parameters, or removed. One of an effect whose chain plays as one can't
+//! be automated: its line says so, and it's given no lane.
 //!
 //! Only the lines in sight are drawn, so a song of 200 tracks lists as fast
 //! as a small one.
@@ -19,16 +20,16 @@ mod model;
 #[cfg(test)]
 mod tests;
 
-pub use model::{Asked, Control, Heading, Line, Switch, gone_to, lines, pointed, removed, switched};
+pub use model::{Asked, Control, Heading, Line, Switch, gone_to, lines, pointed, removed, switched, unwritten};
 
 use std::rc::Rc;
 
 use actions::Action;
 use dioxus::prelude::*;
 use effect_chains::BlockId;
-use mixer_view_model::modes;
+use mixer_view_model::{modes, passes};
 use parameters::Parameter;
-use project::ProjectState;
+use project::{ProjectState, Unwritten};
 use timeline_view_model::envelope_name;
 use window_parts::{Button, Choices, Field, Parts, Tone};
 
@@ -108,7 +109,7 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
     let heads = Switch::ALL.map(|which| {
         let of: Vec<&Control> = controls
             .clone()
-            .filter(|control| control.envelope.is_some() && which.can(control))
+            .filter(|control| control.envelope.is_some() && which.can(control, None))
             .collect();
         (which, !of.is_empty() && of.iter().all(|control| which.of(control)), of.len())
     });
@@ -180,7 +181,7 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
                                         Line::Control(control) if control.envelope.is_some() => Some(control),
                                         _ => None,
                                     });
-                                    let actions = switched(&project, which, controls);
+                                    let actions = switched(&project, which, controls, &|block| parameters.call(block));
                                     if !actions.is_empty() {
                                         execute.call(actions);
                                     }
@@ -244,13 +245,14 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
                                     key: "{control.address:?}",
                                     y,
                                     control: control.clone(),
+                                    unwritten: unwritten(&project, &control.address, &|block| parameters.call(block)),
                                     on_switch: {
                                         let (project, control) = (project.clone(), control.clone());
-                                        move |which| execute.call(switched(&project, which, [&control]))
+                                        move |which| execute.call(switched(&project, which, [&control], &|block| parameters.call(block)))
                                     },
                                     on_go: {
                                         let (project, control) = (project.clone(), control.clone());
-                                        move |()| execute.call(gone_to(&project, &control))
+                                        move |()| execute.call(gone_to(&project, &control, &|block| parameters.call(block)))
                                     },
                                     on_point: {
                                         let envelope = control.envelope;
@@ -342,6 +344,7 @@ fn TrackLine(y: f64, heading: Heading, on_turn: EventHandler<()>) -> Element {
 fn ControlLine(
     y: f64,
     control: Control,
+    unwritten: Option<Unwritten>,
     on_switch: EventHandler<Switch>,
     on_go: EventHandler<()>,
     on_point: EventHandler<()>,
@@ -361,6 +364,10 @@ fn ControlLine(
             button { class: "c-name", title: "Go to its lane", onclick: move |_| on_go.call(()), "{control.name}" }
             if control.gone {
                 span { class: "gone", "not in the effect any more" }
+            } else if unwritten == Some(Unwritten::Locked) {
+                span { class: "why", "fader locked" }
+            } else if unwritten == Some(Unwritten::InChain) {
+                span { class: "why", title: passes::PLAYS_AS_ONE, "its chain plays as one" }
             }
             span { class: "c-points", "{points}" }
             if control.gone {
@@ -372,7 +379,7 @@ fn ControlLine(
             for which in Switch::ALL.into_iter().filter(|_| !control.gone) {
                 span { class: "c-switch",
                     if which == Switch::Clear {
-                        if which.can(&control) {
+                        if which.can(&control, unwritten) {
                             Button {
                                 bar: true,
                                 tone: Tone::Quiet,
@@ -387,7 +394,7 @@ fn ControlLine(
                             class: format!("switch {}{}", which.name(), if which.of(&control) { " on" } else { "" }),
                             "data-switch": "{which.name()}",
                             "data-on": "{which.of(&control)}",
-                            disabled: !which.can(&control),
+                            disabled: !which.can(&control, unwritten),
                             title: said(which, which.of(&control)),
                             onclick: move |_| on_switch.call(which),
                         }
