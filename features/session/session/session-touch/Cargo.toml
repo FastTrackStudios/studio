@@ -31,8 +31,15 @@ media.workspace = true
 audio-item.workspace = true
 timeline-lanes.workspace = true
 transport.workspace = true
+# A strip's effects and their controls.
+effect-chains.workspace = true
+signal.workspace = true
+parameters.workspace = true
 
 [dev-dependencies]
 # The pages drawn and touched, over the fixtures' band.
 headless-window.workspace = true
+# An effect's own controls.
+comp.workspace = true
+eq.workspace = true
 view-fixtures.workspace = true
