@@ -202,6 +202,11 @@ pub struct Host {
     pub item_pictures: Option<timeline_view::ItemPictures>,
     /// The look the views start in (else the default, FTS's).
     pub look: Option<std::sync::Arc<theme::Look>>,
+    /// An effect's name pressed in the mixer: the host shows it. None: a
+    /// press does nothing.
+    pub on_effect: Option<Callback<effect_chains::BlockId>>,
+    /// The mixer has the master's strip at its right, as an installed Session's.
+    pub master: bool,
 }
 
 /// What the video panel shows at a playhead, in seconds.
@@ -223,6 +228,8 @@ impl Host {
             pictures: None,
             item_pictures: None,
             look: None,
+            on_effect: None,
+            master: false,
         }
     }
 
@@ -234,6 +241,19 @@ impl Host {
     /// The same host, the arrangement with the window's bar.
     pub fn with_window_bar(self) -> Host {
         Host { window_bar: true, ..self }
+    }
+
+    /// The same host, an effect pressed in the mixer shown by `on_effect`.
+    pub fn with_effects(self, on_effect: Callback<effect_chains::BlockId>) -> Host {
+        Host {
+            on_effect: Some(on_effect),
+            ..self
+        }
+    }
+
+    /// The same host, the mixer with the master's strip.
+    pub fn with_master(self) -> Host {
+        Host { master: true, ..self }
     }
 
     /// The same host, the video panel showing what `pictures` says.
@@ -1124,6 +1144,38 @@ fn VideoPanelHere() -> Element {
     }
 }
 
+/// What the mixer's inserts reach outside it: `open` shows one. What only an
+/// installed Session does is refused on the window's line.
+fn use_inserts(bench: &Bench, open: Callback<effect_chains::BlockId>) {
+    let mut refused = bench.refused;
+    let mut away = move || refused.set(Some("Do this in the installed Session: it isn't here yet.".to_owned()));
+    let unavailable = use_signal(Vec::new);
+    let replace = use_callback(move |_| away());
+    let transfer = use_callback(move |()| away());
+    let freeze = use_callback(move |_| away());
+    let stage = use_callback(move |_| away());
+    use_context_provider(|| mixer_view::InsertsHost {
+        refused,
+        unavailable: unavailable.into(),
+        why_not: None,
+        song: bench.project.into(),
+        timeline: bench.timeline.into(),
+        replace,
+        compare: None,
+        scope: None,
+        show_only: None,
+        previews: None,
+        punch: None,
+        versions: None,
+        transfer,
+        print_path: None,
+        freeze,
+        presets: bench.presets.into(),
+        open,
+        stage,
+    });
+}
+
 #[component]
 fn MixerPanelHere() -> Element {
     let bench: Bench = use_context();
@@ -1146,8 +1198,35 @@ fn MixerPanelHere() -> Element {
     use_context_provider(|| bench.renders.faces.clone());
     let mut guis = mixer_view::controls::use_embedded_fx_guis();
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
+    // What shows an effect may take room beside the mixer: its strip stays.
+    let remote = use_hook(mixer_view::MixerRemote::default);
+    if let Some(open) = bench.host.on_effect {
+        let remote = remote.clone();
+        let shown = use_callback(move |block: effect_chains::BlockId| {
+            let track = match project_signal.peek().effects.block(block.0) {
+                Some((effect_chains::Owner::Track(track), ..)) => Some(track),
+                _ => None,
+            };
+            remote.keep(track);
+            open.call(block);
+        });
+        use_inserts(&bench, shown);
+    }
+    // One rack's height for the tracks and the master.
+    let inserts_shown = use_signal(Vec::new);
+    use_context_provider(|| mixer_view::InsertsShown(inserts_shown));
     let published = bench.mixer_geometry.clone();
-    rsx! { mixer_view::MixerPanel { project, timeline: Some(timeline), execute, on_geometry: move |geometry| *published.borrow_mut() = Some(geometry), meter: Some(bench.mixer_meter.clone()) } }
+    let tracks = rsx! { mixer_view::MixerPanel { project: project.clone(), timeline: Some(timeline.clone()), execute, on_geometry: move |geometry| *published.borrow_mut() = Some(geometry), meter: Some(bench.mixer_meter.clone()), remote } };
+    if !bench.host.master {
+        return tracks;
+    }
+    let width = mixer_view::components::strip::strip_width(&theme::current::use_look());
+    rsx! {
+        div { style: "flex:1 1 0; min-width:0; height:100%;", {tracks} }
+        div { "data-master": "", style: "flex:0 0 {width}px; width:{width}px; height:100%; border-left:1px solid rgba(255,255,255,0.12);",
+            mixer_view::MixerPanel { project, timeline: Some(timeline), execute, meter: Some(bench.mixer_meter.clone()), master: true }
+        }
+    }
 }
 
 #[component]

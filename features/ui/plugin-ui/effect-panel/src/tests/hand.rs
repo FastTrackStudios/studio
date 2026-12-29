@@ -451,7 +451,10 @@ fn a_file_is_asked_for_as_the_button_comes_up() {
     let picks = [Change::Pick("amp/choose_amp".into())];
     assert_eq!(asked(hand.release(&mut panel, at, Button::Left, 20.0)), picks);
     assert_eq!(asked(hand.release(&mut panel, at, Button::Left, 40.0)), [], "once");
-    // A press the system took away, or whose panel went, asks for nothing.
+    // A press let go beside the button, one the system took away, or one
+    // whose panel went asks for nothing.
+    let _ = hand.press(&mut panel, press, 500.0);
+    assert_eq!(asked(hand.release(&mut panel, (1.0, 1.0), Button::Left, 520.0)), []);
     let _ = hand.press(&mut panel, press, 1000.0);
     assert_eq!(asked(hand.cancel(&mut panel, 1020.0)), []);
     assert_eq!(asked(hand.release(&mut panel, at, Button::Left, 1040.0)), []);

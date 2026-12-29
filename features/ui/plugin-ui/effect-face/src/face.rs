@@ -348,16 +348,16 @@ impl Face {
         state.get(field)?.as_str().map(str::to_string).filter(|p| !p.is_empty())
     }
 
-    /// The block's change for `path` chosen in picker `key`, on a block
-    /// holding `files`: its asset, or its state with that one field set (the
-    /// rest of the state kept).
+    /// The block's change for `path` chosen in picker `key` (`None`: no file),
+    /// on a block holding `files`: its asset, or its state with that one field
+    /// set (the rest of the state kept).
     #[must_use]
-    pub fn choose(&self, key: &str, path: &str, files: &Files) -> Option<FileEdit> {
+    pub fn choose(&self, key: &str, path: Option<&str>, files: &Files) -> Option<FileEdit> {
         let spec = self.manifest.files.get(key)?;
         if spec.asset {
             // Where the block keeps it, so it never holds two.
             let in_state = files.asset.as_deref().is_none_or(str::is_empty) && files.path_in_state().is_some();
-            let path = Some(path.to_string());
+            let path = path.map(str::to_string);
             return Some(if in_state { FileEdit::State(path) } else { FileEdit::Asset(path) });
         }
         let field = spec.state.as_ref()?;
@@ -367,7 +367,12 @@ impl Face {
             .and_then(|s| serde_json::from_str(s).ok())
             .filter(serde_json::Value::is_object)
             .unwrap_or_else(|| serde_json::json!({}));
-        state[field.as_str()] = serde_json::Value::String(path.to_string());
+        match path {
+            Some(path) => state[field.as_str()] = serde_json::Value::String(path.to_string()),
+            None => {
+                state.as_object_mut()?.remove(field);
+            }
+        }
         Some(FileEdit::State(Some(state.to_string())))
     }
 

@@ -132,6 +132,9 @@ fn settings(was: &Block, now: &Block) -> String {
         .keys()
         .chain(now.params.keys().filter(|key| !was.params.contains_key(*key)));
     let changed: Vec<&String> = keys.filter(|key| was.params.get(*key) != now.params.get(*key)).collect();
+    if let Some(said) = band(&changed, was, now) {
+        return format!("{name} {said}");
+    }
     match changed.as_slice() {
         [] => format!("{name} settings"),
         [one] => {
@@ -147,6 +150,39 @@ fn settings(was: &Block, now: &Block) -> String {
             }
         }
         many => format!("{name}, {} settings", many.len()),
+    }
+}
+
+/// What happened to one band of an EQ, when it's all that changed
+/// (`freq_3`, `gain_3`…): a point moved sets two or more settings at once.
+fn band(changed: &[&String], was: &Block, now: &Block) -> Option<String> {
+    let (_, number_of) = changed.first()?.rsplit_once('_')?;
+    number_of.parse::<u8>().ok()?;
+    let what: Vec<&str> = changed
+        .iter()
+        .map(|key| key.rsplit_once('_').filter(|(_, band)| *band == number_of).map(|(what, _)| what))
+        .collect::<Option<_>>()?;
+    let value = |block: &Block, what: &str| block.params.get(&format!("{what}_{number_of}")).copied();
+    let at = |block: &Block| value(block, "freq").map(hertz);
+    let on = |block: &Block| value(block, "on").is_some_and(|on| on > 0.5);
+    let gain = |block: &Block| value(block, "gain").unwrap_or_default();
+    Some(match (what.as_slice(), on(was), on(now)) {
+        (_, false, true) if gain(now) != 0.0 => format!("band added at {}, {} dB", at(now)?, number(gain(now))),
+        (_, false, true) => format!("band added at {}", at(now)?),
+        (_, true, false) => format!("band at {} removed", at(was)?),
+        (["gain"], ..) => format!("band at {}, {} \u{2192} {} dB", at(now)?, number(gain(was)), number(gain(now))),
+        (["freq"], ..) => format!("band {} \u{2192} {}", at(was)?, at(now)?),
+        (["freq", "gain"] | ["gain", "freq"], ..) => format!("band moved to {}, {} dB", at(now)?, number(gain(now))),
+        _ => format!("band at {} changed", at(now)?),
+    })
+}
+
+/// "250 Hz", "1.2 kHz".
+fn hertz(value: f64) -> String {
+    if value >= 1_000.0 {
+        format!("{} kHz", number(value / 1_000.0))
+    } else {
+        format!("{} Hz", number(value))
     }
 }
 

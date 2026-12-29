@@ -41,6 +41,8 @@ use drum_trigger::{DetectAlgorithm, PARAMETER_COUNT, VelocityCurve, id};
 use drum_trigger_dsp::{TriggerChain, VelocityMapper};
 use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::playable;
+use dynamics_dsp::history::Point;
+use dynamics_dsp::panel::{self, Tap};
 use midi::{Midi, MidiEvent};
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Events, Inputs, Outputs, Port, Processor};
@@ -273,6 +275,32 @@ pub struct Trigger {
     /// latency, written at `at`.
     lines: [Vec<f32>; 2],
     at: usize,
+    /// What its panel draws, while one is open.
+    #[control]
+    shown: Reader,
+    tap: Tap,
+}
+
+/// A panel's end: how loud what the detector hears was, and every hit.
+#[derive(Clone)]
+pub struct Reader(panel::Reader);
+
+impl Reader {
+    /// Look: `input_trace` (dB, the oldest first) and `sidechain` (now) are
+    /// what the detector hears; `hit_levels` how loud each hit was where it
+    /// was found, silence between them, and `hit_velocities` the note it
+    /// played (1 to 127, 0 between them).
+    #[must_use]
+    pub fn feeds(&self) -> Vec<(String, Vec<f64>)> {
+        let feeds = self.0.feeds().into_iter();
+        let feeds = feeds.filter_map(|(name, values)| match name.as_str() {
+            "input_trace" | "sidechain" => Some((name, values)),
+            "output_trace" => Some(("hit_levels".into(), values)),
+            "gain_reduction_trace" => Some(("hit_velocities".into(), values)),
+            _ => None,
+        });
+        feeds.collect()
+    }
 }
 
 const PORTS: &[Port] = &[
@@ -373,6 +401,8 @@ impl Trigger {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         let latencies = algorithm_latencies(rate, max_frames);
         let most = most_latency(rate, &latencies) as usize;
+        let (tap, reader) = panel::tap(f64::from(rate.hz()));
+        let shown = Reader(reader);
         Trigger::pair(
             (values, drum_trigger::parameters()),
             (rate, max_frames),
@@ -385,6 +415,8 @@ impl Trigger {
             None,
             [vec![0.0; most], vec![0.0; most]],
             0,
+            shown,
+            tap,
         )
     }
 }
@@ -466,6 +498,12 @@ impl TriggerController {
     pub fn most_latency(&self) -> u32 {
         let rate = self.format.lock().0;
         most_latency(rate, &self.control_latencies.lock())
+    }
+
+    /// What its panel reads while it is open.
+    #[must_use]
+    pub fn reader(&self) -> Reader {
+        self.shown.lock().clone()
     }
 
     /// Free the chains that have come back. Returns how many.
@@ -585,14 +623,22 @@ impl Processor for TriggerProcessor {
         }
         let length = self.lines[0].len();
         let right_channel = 1.min(input.channels() - 1);
+        // With no panel open neither is taken in.
+        let watched = self.tap.is_watched();
+        let (mut loudest, mut hardest) = (0.0_f64, 0_u8);
         for k in 0..(frames as usize).min(input.frames()) {
             let (left, right) = (input.channel(0)[k], input.channel(right_channel)[k]);
-            if let Some(hit) = self.chain.detect_tick(f64::from(playable(left)), f64::from(playable(right))) {
+            let heard = self.chain.hears(f64::from(playable(left)), f64::from(playable(right)));
+            if watched {
+                loudest = loudest.max(heard.abs());
+            }
+            if let Some(hit) = self.chain.found(heard) {
                 // Its onset was `found` frames ago: played `delay` late, it
                 // lands here (or, while a longer latency waits for the
                 // graph, as soon as it can).
                 let at = (k as u32 + delay).saturating_sub(found);
                 let velocity = velocity(hit);
+                hardest = hardest.max(velocity);
                 let on = Pending {
                     at,
                     note,
@@ -638,6 +684,17 @@ impl Processor for TriggerProcessor {
                     }
                 }
             }
+        }
+        if watched {
+            let input_db = panel::db(loudest as f32);
+            let hit = hardest > 0;
+            let point = Point {
+                input_db,
+                output_db: if hit { input_db } else { Point::default().output_db },
+                // A trace's third is what is taken away, said the other way.
+                reduction_db: -f32::from(hardest),
+            };
+            self.tap.play(input.frames().min(frames as usize), point);
         }
     }
 }

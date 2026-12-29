@@ -4,15 +4,11 @@
 
 use std::sync::Arc;
 
-use dsp_core::audio::watched::Watched;
+use dsp_core::audio::watched::{Watched, look_frames};
 
 use crate::history::{NO_LEVEL_DB, Pace, Point};
 use crate::trace::{NONE, Trace, pace};
 
-/// How much sound a look lasts for: more than the engine ever renders ahead
-/// in one go (2 s), and the slowest panel's wait. A look that ran out while
-/// its panel was open would empty the history on screen.
-const LOOK_SECONDS: f64 = 3.0;
 /// How many of the trace's points the level now is the loudest of.
 const HEARD_POINTS: usize = 4;
 
@@ -40,7 +36,7 @@ pub fn tap(rate: f64) -> (Tap, Reader) {
     let shared = Arc::new(Shared {
         trace: Trace::default(),
         watched: Watched::default(),
-        look: (LOOK_SECONDS * rate) as u32,
+        look: look_frames(rate),
     });
     let tap = Tap {
         shared: Arc::clone(&shared),

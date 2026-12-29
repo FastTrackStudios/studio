@@ -282,10 +282,10 @@ pub fn label(library: &Library, looks: &Looks, effect: &str, face: Option<&str>,
     })
 }
 
-/// The block's change for `path` chosen in `face`'s picker `key`, on a block
-/// holding `files`.
+/// The block's change for `path` chosen in `face`'s picker `key` (`None`: no
+/// file), on a block holding `files`.
 #[must_use]
-pub fn choose_file(face: &Face, key: &str, path: &str, files: &effect_face::Files) -> Option<Change> {
+pub fn choose_file(face: &Face, key: &str, path: Option<&str>, files: &effect_face::Files) -> Option<Change> {
     Some(match face.choose(key, path, files)? {
         effect_face::FileEdit::Asset(asset) => Change::Asset(asset),
         effect_face::FileEdit::State(state) => Change::State(state),

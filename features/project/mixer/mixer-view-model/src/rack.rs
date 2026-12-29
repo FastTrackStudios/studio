@@ -127,6 +127,15 @@ impl Rack {
         })
     }
 
+    /// The row a point is on, whatever part of it: its left, top, width and
+    /// height.
+    #[must_use]
+    pub fn row_at(&self, x: f64, y: f64) -> Option<[f64; 4]> {
+        let (index, column) = self.column(x)?;
+        let top = self.tops(column).into_iter().find(|top| (*top..top + ROW).contains(&y))?;
+        Some([index as f64 * self.width, top, self.width, ROW])
+    }
+
     /// The column at `x` and the gap between its rows nearest `y`: 0 over
     /// the first, their count under the last.
     #[must_use]
@@ -247,6 +256,14 @@ mod tests {
             .into_iter()
             .map(|row| row.name)
             .collect()
+    }
+
+    #[test]
+    fn a_point_is_told_which_row_it_is_on() {
+        let rack = rack(&song(), Vec::new());
+        assert_eq!(rack.row_at(90.0, 5.0), Some([86.0, 0.0, 86.0, ROW]), "the snare's first");
+        assert_eq!(rack.row_at(40.0, ROW + 1.0), Some([0.0, ROW, 86.0, ROW]));
+        assert_eq!(rack.row_at(40.0, 40.0 * ROW), None);
     }
 
     #[test]

@@ -166,6 +166,9 @@ pub struct Dock {
     menu: Signal<Option<Menu>>,
     sheet: Signal<Option<InstanceId>>,
     mounts: CopyValue<HashMap<Mount, Rc<MountedData>>>,
+    /// How wide and high the host is, once it's drawn: what a floating
+    /// window opens inside of.
+    room: CopyValue<Option<(f32, f32)>>,
     /// The arrange key is held: every panel can be grabbed and dragged.
     held: Signal<bool>,
     /// Arrange is turned on (a touch screen has no key to hold).
@@ -193,6 +196,7 @@ pub fn use_dock_provider(sets: Signal<Screensets>, class: Signal<FormClass>, cat
         menu: Signal::new(None),
         sheet: Signal::new(None),
         mounts: CopyValue::new(HashMap::new()),
+        room: CopyValue::new(None),
         held: Signal::new(false),
         latched: Signal::new(false),
         arrangeable: CopyValue::new(true),
@@ -511,7 +515,11 @@ impl Dock {
     /// Opens a new `kind` panel where the kind lives.
     pub fn open(&self, kind: &str) -> Option<InstanceId> {
         let k = *self.catalog.read().get(kind)?;
-        let id = self.edit(|d| d.add(Panel::new(k.kind), k.home).ok())?;
+        let home = match (k.home, *self.room.peek()) {
+            (Place::Float(bounds), Some(room)) => Place::Float(inside(bounds, room)),
+            (home, _) => home,
+        };
+        let id = self.edit(|d| d.add(Panel::new(k.kind), home).ok())?;
         if k.chrome == Chrome::Bare {
             self.edit(|d| set_chrome(d, id, Chrome::Bare));
         }
@@ -553,6 +561,13 @@ impl Dock {
             r.size.height as f32,
         ))
     }
+}
+
+/// `bounds` moved, then made smaller, until a host `w` by `h` shows all of
+/// it: a window that opens past the edge has its buttons out of reach.
+pub(crate) fn inside(bounds: Rect, (w, h): (f32, f32)) -> Rect {
+    let (width, height) = (bounds.w.min(w), bounds.h.min(h));
+    Rect::new(bounds.x.min(w - width), bounds.y.min(h - height), width, height)
 }
 
 /// Draws every stack holding only `id` with `chrome`: a bare kind opened
@@ -608,6 +623,10 @@ pub fn DockHost() -> Element {
                     font-size:13px;",
             tabindex: "0",
             onmounted: move |e| dock.mount(Mount::Host, e.data()),
+            onresize: move |e| if let Ok(size) = e.get_content_box_size() {
+                let mut room = dock.room;
+                room.set(Some((size.width as f32, size.height as f32)));
+            },
             // No keys of its own: holding to arrange and ⌘1–9 are the
             // app's keymap's (`workspace.set_arranging`, `command.recall_screenset`).
             onblur: move |_| dock.set_arranging(false),

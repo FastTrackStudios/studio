@@ -255,7 +255,8 @@ impl Hub {
     /// as soon as it's the session's document every window is given its copy
     /// and `then` done, on the window's thread ([`Hub::step_opening`]). Its
     /// effects and its audio at the playhead are made meanwhile, and the
-    /// rest of its audio after ([`Engine::open_song_in_window`]).
+    /// rest of its audio after ([`Engine::open_song_in_window`]). `locked`:
+    /// the song's folder, and the locks it's to be taken in first.
     ///
     /// # Errors
     ///
@@ -265,6 +266,7 @@ impl Hub {
         name: &str,
         opening: loading::Opening,
         path: std::path::PathBuf,
+        locked: Option<(crate::launcher::FolderLocks, std::path::PathBuf)>,
         then: crate::opening::Then,
     ) -> Result<(), String> {
         if let Some(going) = &self.opening {
@@ -273,9 +275,15 @@ impl Hub {
         let (handing, coming) = self.handing(true);
         let host = self.host.clone();
         let work = move |engine: &Arc<Engine>| {
-            let opened = engine.open_song_in_window(&path, handing(engine));
-            host.announce();
-            opened.map(drop).map_err(|why| why.to_string())
+            let open = || {
+                let opened = engine.open_song_in_window(&path, handing(engine));
+                host.announce();
+                opened.map(drop).map_err(|why| why.to_string())
+            };
+            match &locked {
+                Some((locks, folder)) => locks.opening(folder, open),
+                None => open(),
+            }
         };
         self.opening = Some(crate::opening::InWindow::start(
             &self.engine,

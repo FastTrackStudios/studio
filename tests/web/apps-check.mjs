@@ -278,6 +278,36 @@ async function run() {
     check(`${tag}: Back after a reload goes on to ${first}`, !!further, further ?? (await js(`location.href`)));
   };
 
+  // The desktop's mixer in a browser: the song's name over it, the master's
+  // strip, and an effect put on a track, which opens beside the mixer.
+  const effectWalk = async (app, tag) => {
+    check(`${tag}: the song's name stands over its pages`, !!(await js(`document.querySelector("[data-strip-title]")?.innerText`)));
+    check(`${tag}: the mixer has the master's strip`, await js(`!!document.querySelector("[data-master] canvas")`));
+    // The last strip there's room for: what opens takes its place.
+    const strip = await js(`(() => {
+      const room = document.querySelector("[data-master]").getBoundingClientRect().left + 1;
+      const add = [...document.querySelectorAll("[data-fx-add^=Track]")].filter((e) => e.getBoundingClientRect().right <= room).at(-1);
+      add.click();
+      return add.dataset.fxAdd;
+    })()`);
+    const row = await until(`(() => { const e = [...document.querySelectorAll("*")].find((e) => !e.children.length && e.textContent.trim() === "Compressor"); const r = e?.getBoundingClientRect(); return r?.width && [r.x + r.width / 2, r.y + r.height / 2]; })()`, 5000);
+    if (row) for (const type of ["mousePressed", "mouseReleased"]) await page("Input.dispatchMouseEvent", { type, x: row[0], y: row[1], button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
+    const shown = `document.querySelector("[data-effect-window]")`;
+    check(`${tag}: an effect put on a track opens`, (await until(`${shown}?.innerText.includes("Threshold")`, 8000)) === true, row ? "" : "no list of effects");
+    const edges = await js(`[document.querySelector("[data-session-view]")?.getBoundingClientRect().right, ${shown}?.getBoundingClientRect().left]`);
+    check(`${tag}: beside the mixer, not over it`, edges[0] <= edges[1], edges.join(" "));
+    const [left, right, room] = (await until(`(() => {
+      const at = document.querySelector(${JSON.stringify(`[data-fx-add="${strip}"]`)})?.getBoundingClientRect();
+      const room = document.querySelector("[data-master]").getBoundingClientRect().left + 1;
+      return at && at.left >= 0 && at.right <= room && [at.left, at.right, room];
+    })()`, 3000)) || [];
+    check(`${tag}: its strip still in view`, right <= room, `${strip} ${left} ${right} of ${room}`);
+    await wait(400);
+    await shot(`${app.name}-desktop-effect`);
+    await press("[data-effect-window] [data-touch=shut]");
+    check(`${tag}: and is put away`, (await until(`!${shown}`, 3000)) === true);
+  };
+
   // Run before the page's own code: `ear()` is the peak of what reaches the
   // speakers now, once something is joined to them.
   const EAR = `if (window === top) {
@@ -734,6 +764,7 @@ async function run() {
               await wait(400);
             }
             await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
+            if (app.name === "session" && tab === "Mixer") await effectWalk(app, tag);
           }
         }
 

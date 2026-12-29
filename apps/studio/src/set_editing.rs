@@ -98,6 +98,10 @@ pub fn use_keeping(screen: &Screen, shown: Shown) -> Keeping {
     });
     if use_hook(|| keeping.on().is_some()) {
         use_context_provider(|| Editing { shelf: shelf.into(), act });
+        // Read at once, on their thread: a window that opens on no page of
+        // its own (Ignition over a song, or with nothing open) goes nowhere
+        // before a set is looked at from its sheet.
+        use_hook(|| keeping.read());
     }
     keeping
 }
