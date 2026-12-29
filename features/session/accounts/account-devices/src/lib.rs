@@ -130,13 +130,16 @@ pub enum Refused {
     NotOnAccount,
     /// The account takes devices once its person has shown that its mail
     /// address is theirs.
-    #[error("confirm your mail address on your account's profile page first, then sign in here again")]
+    #[error("confirm your mail address first: your account takes no devices until then")]
     Unconfirmed,
     /// The account server doesn't keep such a list yet.
     #[error("the account server can't connect devices yet")]
     NotThereYet,
     #[error("the account server refused: {why}")]
     Other { why: String },
+    /// It never came to asking.
+    #[error("{why}")]
+    NotAsked { why: String },
 }
 
 impl Refused {

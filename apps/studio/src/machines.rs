@@ -328,7 +328,8 @@ impl Machines {
                 if self.visit().is_some_and(|visit| visit.key == key && !visit.arrives.is_inside()) {
                     self.now().visit = None;
                 }
-                self.say(self.remote.forget(&key));
+                // One of the account's is taken off it, which asks the server.
+                apart(move || machines.say(machines.remote.forget(&key)));
             }
         }
     }

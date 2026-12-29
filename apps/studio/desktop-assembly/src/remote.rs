@@ -273,12 +273,18 @@ impl Remote {
     }
 
     /// Know nothing of the machine whose key is `key` any more, and end what
-    /// it does here now.
+    /// it does here now. One of the account's is taken off the account, or
+    /// it would be known again by the next minute.
     ///
     /// # Errors
     ///
-    /// It couldn't be kept, in words.
+    /// It couldn't be kept, or is still on the account, in words.
     pub fn forget(&self, key: &str) -> Result<(), String> {
+        let on_account = |machine: &Machine| machine.key == key && machine.by_account.is_some();
+        let on_account = self.now().machines.known.iter().any(on_account);
+        if on_account {
+            self.remove(key)?;
+        }
         self.change(|machines| _ = machines.forget(key))?;
         self.now()
             .lines

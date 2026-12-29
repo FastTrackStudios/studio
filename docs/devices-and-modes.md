@@ -721,6 +721,11 @@ computer for a trial).
   always asks for a fresh login. Beside the button is the switch that lets the
   account's other devices open this computer's projects, on unless it's turned
   off there, and one line that says what that means.
+- **The account's mail address has to be confirmed**: until then it takes no
+  devices. The window says so in the place of the sign-in, with a button that
+  opens the account's profile page, where the code is sent and typed in, and one
+  that then connects this computer with the login already made (good for ten
+  minutes; after that the browser asks again).
 - **A device on the account has the rights of a paired one**: it may listen and
   edit. Only the account's own; never an organisation's or anyone else's.
 - **A device speaks by its own key**, the one its connections prove

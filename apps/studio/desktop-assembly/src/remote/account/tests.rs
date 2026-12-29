@@ -115,3 +115,30 @@ fn a_sign_in_is_sent_only_where_nobody_else_can_read_it() {
         assert!(!is_safe(server), "{server}");
     }
 }
+
+#[test]
+fn an_account_with_an_unconfirmed_address_says_where_to_confirm_it_until_the_person_gives_up() {
+    let (_folder, remote) = remote();
+    assert_eq!(remote.status().account.unwrap().confirm_at, None);
+    remote.hold_login(remote.account().unwrap(), &remote.runtime().unwrap());
+    let account = remote.status().account.unwrap();
+    assert_eq!(account.confirm_at.as_deref(), Some("http://127.0.0.1:9/account/profile"));
+    assert!(!account.signed_in);
+
+    remote.sign_out().unwrap();
+    assert_eq!(remote.status().account, Some(Signed::default()));
+}
+
+#[test]
+fn a_device_of_the_account_is_forgotten_only_once_the_server_has_taken_it_off() {
+    let (folder, remote) = remote();
+    hears(&remote, &devices(&[ME, "laptop"]));
+    remote.change(|machines| machines.let_in("desk", "The desk", Rights::OWN)).unwrap();
+
+    let why = remote.forget("laptop").unwrap_err();
+    assert!(why.starts_with("it's still on your account"), "{why}");
+    assert_eq!(kept(&folder).may("laptop"), Rights::OWN);
+    // One paired with a code is nobody else's business.
+    remote.forget("desk").unwrap();
+    assert_eq!(kept(&folder).may("desk"), Rights::default());
+}

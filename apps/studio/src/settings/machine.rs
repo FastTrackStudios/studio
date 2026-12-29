@@ -347,6 +347,25 @@ fn Offer(label: String, on: bool, listening: bool) -> Element {
     }
 }
 
+/// Logged in, but the account takes no devices until its address is
+/// confirmed: what to do, and the buttons that do it.
+#[component]
+fn Unconfirmed(words: String, offer: bool) -> Element {
+    rsx! {
+        div {"data-testid":"account-unconfirmed",
+            style:"margin:4px 14px 12px;padding:12px 14px;border:1px solid {WARN};border-radius:8px;display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:19px;",
+            div {style:"color:{WARN};font-weight:600;","{words}"}
+            div {"1. Open your account page, press Send a code, and type in the code from the mail. Nothing else in your account changes."}
+            div {"2. Come back here and connect this computer."}
+            div {style:"display:flex;flex-wrap:wrap;",
+                Press {"data-testid":"account-confirm",style:"{BUTTON}background:{ACCENT};border-color:{ACCENT};color:white;",onclick:move|()|account::ask(Ask::Confirm),"Confirm my address…"}
+                Press {"data-testid":"account-confirmed",style:BUTTON,onclick:move|()|account::ask(Ask::SignIn{offer}),"I've confirmed it: connect"}
+                Press {"data-testid":"account-cancel",style:BUTTON,onclick:move|()|account::ask(Ask::SignOut),"Cancel"}
+            }
+        }
+    }
+}
+
 /// Signed in with the account, or how to; and the devices that are.
 #[component]
 fn YourDevices(devices: Vec<home_machine::machines::Machine>) -> Element {
@@ -374,6 +393,8 @@ fn YourDevices(devices: Vec<home_machine::machines::Machine>) -> Element {
                     }
                 }
                 Note {"Every device signed in with your account is here by itself. One you remove, or sign out, is let in no more."}
+            } else if signed.confirm_at.is_some() {
+                Unconfirmed {words,offer:offer()}
             } else {
                 Field {label:"Let your devices open this computer's projects",
                     Toggle {mark:"offer-signed-in",on:offer(),ontoggle:move|on|offer.set(on)}

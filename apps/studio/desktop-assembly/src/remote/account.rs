@@ -16,7 +16,7 @@ use drive_access::SignIn;
 use home_link::hello;
 use home_machine::machines::Machines;
 use iroh::EndpointId;
-use tokio::task::JoinHandle;
+use tokio::{runtime::Runtime, task::JoinHandle};
 use web_drive_access::{
     native::{self, Native, Safe, Turn},
     sign_in::{self, Login},
@@ -42,6 +42,9 @@ struct Talk {
     kept: Option<Instant>,
     every_minute: Option<JoinHandle<()>>,
     signing_in: bool,
+    /// Logged in then, to an account that takes no devices until its
+    /// person has confirmed the address: that login is held on to.
+    unconfirmed: Option<Instant>,
     problem: Option<String>,
 }
 
@@ -54,6 +57,9 @@ pub struct Signed {
     pub address: Option<String>,
     /// The browser is open for it.
     pub signing_in: bool,
+    /// The page to confirm the account's mail address on. Until that's done
+    /// the account takes no devices, and signing in here goes no further.
+    pub confirm_at: Option<String>,
     /// The server hasn't answered for so long that the account's devices
     /// aren't let in.
     pub lapsed: bool,
@@ -62,6 +68,9 @@ pub struct Signed {
 
 /// How seldom the machines are written down when only the time has changed.
 const KEPT_EVERY: Duration = Duration::from_secs(60 * 60);
+
+/// How long the server takes a login for one of now.
+const LOGIN_LASTS: Duration = Duration::from_secs(10 * 60);
 
 impl Remote {
     /// This device's person may sign in at `server`. If they had, its other
@@ -98,8 +107,12 @@ impl Remote {
 
     /// None where nobody can sign in.
     pub(super) fn signed(&self) -> Option<Signed> {
-        let talk = self.0.account.get()?.talk();
+        let at = self.0.account.get()?;
+        let talk = at.talk();
         let (signing_in, problem) = (talk.signing_in, talk.problem.clone());
+        let confirm_at = talk
+            .unconfirmed
+            .map(|_| format!("{}/account/profile", at.server.issuer.trim_end_matches('/')));
         drop(talk);
         let now = self.now();
         let account = now.machines.account.as_ref();
@@ -107,6 +120,7 @@ impl Remote {
             signed_in: account.is_some(),
             address: account.and_then(|account| account.address.clone()),
             signing_in,
+            confirm_at,
             lapsed: account.is_some_and(|account| account.lapsed),
             problem,
         })
@@ -115,7 +129,8 @@ impl Remote {
     /// Sign in on the system's browser, which `open` shows a page in, and
     /// put this device on the account; `offers` is whether the account's
     /// others may open its projects. Takes until the person has logged in
-    /// there, or five minutes.
+    /// there, or five minutes. When only the address had to be confirmed
+    /// ([`Signed::confirm_at`]), the login of before still does.
     ///
     /// # Errors
     ///
@@ -123,36 +138,74 @@ impl Remote {
     pub fn sign_in(&self, open: impl FnOnce(&str) -> Result<(), String>, offers: bool) -> Result<(), String> {
         let account = self.account()?;
         let runtime = self.runtime()?;
-        {
+        let waited = {
             let mut talk = account.talk();
-            (talk.signing_in, talk.problem) = (true, None);
-        }
+            talk.problem = None;
+            talk.signing_in = talk.unconfirmed.is_none();
+            talk.unconfirmed.is_some()
+        };
         let done = runtime.block_on(async {
-            sign_in::by_browser_with(&account.server, Login::Afresh, open).await?;
+            if waited {
+                let done = self.introduce().await;
+                if done != Err(Refused::LogInAgain) {
+                    return done;
+                }
+                let mut talk = account.talk();
+                (talk.signing_in, talk.unconfirmed) = (true, None);
+            }
+            let by_browser = sign_in::by_browser_with(&account.server, Login::Afresh, open).await;
+            by_browser.map_err(|why| Refused::NotAsked { why })?;
             self.introduce().await
         });
-        // The tokens have done what they were for.
-        if done.is_ok() {
-            account.held.clear();
-        } else {
-            sign_in::sign_out();
+        let waits = account.talk().unconfirmed.is_some();
+        match &done {
+            // The tokens have done what they were for.
+            Ok(()) => _ = account.held.clear(),
+            Err(_) if waits => {}
+            Err(Refused::Unconfirmed) => self.hold_login(account, &runtime),
+            Err(_) => sign_in::sign_out(),
         }
+        let done = done.map_err(|why| match why {
+            Refused::Unconfirmed if waits => "your mail address isn't confirmed yet".into(),
+            why => why.to_string(),
+        });
         {
             let mut talk = account.talk();
             (talk.signing_in, talk.problem) = (false, done.clone().err());
+            if done.is_ok() {
+                talk.unconfirmed = None;
+            }
         }
         done?;
         self.ask_every_minute()?;
         self.turn_on(offers)
     }
 
-    async fn introduce(&self) -> Result<(), String> {
-        let token = sign_in::fresh_token(0.0).await.ok_or("the sign-in ran out: try again")?;
+    /// Keep the login made just now for when the address is confirmed, and
+    /// no longer than the server takes it.
+    fn hold_login(&self, account: &Account, runtime: &Runtime) {
+        let since = Instant::now();
+        account.talk().unconfirmed = Some(since);
+        let remote = self.clone();
+        runtime.spawn(async move {
+            tokio::time::sleep(LOGIN_LASTS).await;
+            let still = move |account: &Account| account.talk().unconfirmed == Some(since);
+            // Telling the server waits, for which a task may not.
+            _ = tokio::task::spawn_blocking(move || match remote.0.account.get() {
+                Some(account) if still(account) => account.let_login_go(),
+                _ => {}
+            })
+            .await;
+        });
+    }
+
+    async fn introduce(&self) -> Result<(), Refused> {
+        let token = sign_in::fresh_token(0.0).await.ok_or(Refused::LogInAgain)?;
         let address = sign_in::email().await;
         self.apply(|machines| machines.leaving = false);
         self.ask(Some(token), |me, sign, at| me.introduce(sign, at))
             .await
-            .map_err(|why| why.at_introduction().to_string())?;
+            .map_err(Refused::at_introduction)?;
         self.apply(|machines| {
             if let Some(account) = &mut machines.account {
                 account.address = address;
@@ -174,7 +227,7 @@ impl Remote {
             machines.leaving = machines.account.is_some();
             machines.leave_account();
         });
-        account.talk().problem = None;
+        account.let_login_go();
         let remote = self.clone();
         self.runtime()?.spawn(async move {
             remote.ask_again().await;
@@ -387,6 +440,18 @@ impl Remote {
 impl Account {
     fn talk(&self) -> MutexGuard<'_, Talk> {
         self.talk.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The login that waited for its address isn't waited for any more.
+    fn let_login_go(&self) {
+        let waited = {
+            let mut talk = self.talk();
+            talk.problem = None;
+            talk.unconfirmed.take().is_some()
+        };
+        if waited {
+            sign_in::sign_out();
+        }
     }
 }
 

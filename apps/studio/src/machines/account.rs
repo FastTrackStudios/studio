@@ -23,6 +23,8 @@ pub(crate) enum Ask {
         offer: bool,
     },
     SignOut,
+    /// Open the page the account's mail address is confirmed on.
+    Confirm,
     /// Take the device `key` off the account.
     Remove {
         key: String,
@@ -56,6 +58,10 @@ pub(super) fn act(machines: &Arc<Machines>, ask: Ask) {
         // What went wrong is said beside the button (`Signed::problem`).
         Ask::SignIn { offer } => _ = machines.remote.sign_in(open_page, offer),
         Ask::SignOut => machines.say(machines.remote.sign_out()),
+        Ask::Confirm => {
+            let page = machines.shown().home.account.and_then(|signed| signed.confirm_at);
+            machines.say(page.map_or(Ok(()), |page| open_page(&page)));
+        }
         Ask::Remove { key } => machines.say(machines.remote.remove(&key)),
         Ask::Seen => machines.remote.seen(),
     });
