@@ -101,12 +101,11 @@ pub fn set_gain(project: &ProjectState, row: &Row, bus: Option<TrackId>, gain: f
     match (bus, row.send, track_of(row.id)) {
         (Some(_), Some(id), _) => RoutingAction::SetSendLevel { id, gain }.into(),
         (Some(bus), None, Some(from)) => {
-            let id = SendId(project.routing.sends().iter().map(|send| send.id.0).max().unwrap_or(0) + 1);
+            // Beside the track's own way out, whatever else it has: made with
+            // nothing said, the track's only send would be taken for its output.
+            let send = Send::to_track(project.next_send(), from, bus).beside();
             RoutingAction::AddSend {
-                send: Send {
-                    gain,
-                    ..Send::to_track(id, from, bus)
-                },
+                send: Send { gain, ..send },
             }
             .into()
         }

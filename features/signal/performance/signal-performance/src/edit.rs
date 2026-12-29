@@ -359,10 +359,10 @@ impl Profile {
         }
         if from == target {
             let s = &mut self.stacks[from];
-            let opens = s.patches[s.playing_patch].id.clone();
+            let opens = s.patches.get(s.playing_patch).map(|q| q.id.clone());
             let moved = s.patches.remove(p);
             s.patches.insert(to.min(s.patches.len()), moved);
-            s.playing_patch = s.patches.iter().position(|q| q.id == opens).unwrap_or(0);
+            s.playing_patch = opens.and_then(|opens| s.patches.iter().position(|q| q.id == opens)).unwrap_or(0);
             return Ok(about(into.clone(), Some(patch.clone())));
         }
         if self.stacks[from].patches.len() < 2 {

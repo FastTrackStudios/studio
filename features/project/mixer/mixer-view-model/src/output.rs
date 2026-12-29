@@ -6,7 +6,7 @@
 //! sends.
 
 use project::{ProjectAction, ProjectState};
-use routing::{Channels, Destination, RoutingAction, Send, SendId, Tap};
+use routing::{Channels, Destination, RoutingAction, Send, SendId};
 use track::{Track, TrackAction, TrackId};
 
 use crate::Edit;
@@ -34,41 +34,18 @@ pub enum Output {
     Nowhere,
 }
 
-/// Whether `send` is a track's way out: said to be, or (where nobody said)
-/// as it could be.
-fn is_way_out(send: &Send) -> bool {
-    send.output.unwrap_or_else(|| could_be(send))
-}
-
-/// Whether `send` could be a track's way out: its sound, after the fader,
-/// onto the other end's first pair (or the sound card), not muted.
-fn could_be(send: &Send) -> bool {
-    let whole = match send.to {
-        Destination::Track { channels, .. } => channels.start == 0,
-        Destination::Hardware { .. } => true,
-    };
-    send.audio.is_some() && !send.muted && send.tap == Tap::PostFader && whole
-}
-
 /// Where `track`'s sound goes: its folder or the master, else its way out
-/// ([`is_way_out`]). Of several, the one made as it; else the first that
-/// passes the sound on as loud as it is, as an effect's send seldom does.
+/// ([`routing::way_out`]).
 #[must_use]
 pub fn output(project: &ProjectState, track: TrackId) -> Output {
     if project.routing.parent_send(track) {
         return Output::Parent;
     }
-    let ways = project.routing.sends_from(track).filter(|send| is_way_out(send));
-    let way = ways.min_by_key(|send| (send.output != Some(true), !as_loud(send)));
+    let way = routing::way_out(project.routing.sends_from(track));
     way.map_or(Output::Nowhere, |send| match send.to {
         Destination::Track { track, .. } => Output::Bus { send: send.id, track },
         Destination::Hardware { outputs } => Output::Card { send: send.id, outputs },
     })
-}
-
-/// Whether `send` passes the sound on as loud as it is.
-fn as_loud(send: &Send) -> bool {
-    (send.gain - 1.0).abs() < 1e-9
 }
 
 /// What the output button says: the folder's, the bus's or the outputs' name.
@@ -101,7 +78,7 @@ enum To {
 /// one (a quieter one there is an effect's, and stays beside it).
 fn put(project: &ProjectState, tracks: &[TrackId], to: To) -> Vec<ProjectAction> {
     let mut actions: Vec<ProjectAction> = Vec::new();
-    let mut fresh = sends::fresh(project);
+    let mut fresh = project.next_send();
     for from in tracks.iter().copied().filter(|from| To::Bus(*from) != to) {
         let now = match output(project, from) {
             Output::Bus { send, .. } | Output::Card { send, .. } => Some(send),
@@ -114,7 +91,7 @@ fn put(project: &ProjectState, tracks: &[TrackId], to: To) -> Vec<ProjectAction>
                 (To::Card(pair), Destination::Hardware { outputs }) => outputs == pair,
                 _ => false,
             };
-            lands && (its_way(send) || could_be(send) && as_loud(send))
+            lands && (its_way(send) || send.could_be_output() && send.as_loud())
         };
         let sends = || project.routing.sends_from(from);
         let there = sends().filter(goes_there).min_by_key(|send| !its_way(send));
@@ -167,7 +144,7 @@ fn put(project: &ProjectState, tracks: &[TrackId], to: To) -> Vec<ProjectAction>
 /// `tracks` put on a new bus at the end of the song, as one step.
 #[must_use]
 pub fn new_bus(project: &ProjectState, tracks: &[TrackId]) -> Edit {
-    let bus = Track::new(crate::fresh_track(project), crate::fresh_name(project, "Bus"));
+    let bus = Track::new(project.next_track(), crate::fresh_name(project, "Bus"));
     let id = bus.id;
     let add = ProjectAction::Track(TrackAction::AddTrack { track: bus });
     Edit::Together([vec![add], put(project, tracks, To::Bus(id))].concat())
@@ -176,7 +153,7 @@ pub fn new_bus(project: &ProjectState, tracks: &[TrackId]) -> Edit {
 /// Send alongside each dry output. Start with the return down, so adding
 /// it before inserting an effect never doubles the level of the dry mix.
 fn parallel(project: &ProjectState, tracks: &[TrackId], effect: Option<&str>) -> Edit {
-    let id = crate::fresh_track(project);
+    let id = project.next_track();
     let track = Track::new(id, crate::fresh_name(project, effect.map_or("Return", crate::inserts::effect_name)));
     let mut actions = vec![
         ProjectAction::Track(TrackAction::AddTrack { track }),
@@ -197,7 +174,7 @@ fn parallel(project: &ProjectState, tracks: &[TrackId], effect: Option<&str>) ->
         }
         actions.push(ProjectAction::Effects(insert));
     }
-    actions.extend(tracks.iter().zip(sends::free_ids(project)).map(|(&from, send)| {
+    actions.extend(tracks.iter().zip(project.next_sends()).map(|(&from, send)| {
         ProjectAction::Routing(RoutingAction::AddSend {
             send: Send::to_track(send, from, id).beside(),
         })
@@ -275,7 +252,8 @@ fn ways(project: &ProjectState, track: TrackId, picked: &[TrackId], most: usize)
             To::Parent,
         ),
     ];
-    let is_bus = |id: TrackId| project.routing.receives(id).any(is_way_out);
+    let goes_out = |send: &Send| send.output.unwrap_or_else(|| send.could_be_output());
+    let is_bus = |id: TrackId| project.routing.receives(id).any(goes_out);
     let on = |id: TrackId| matches!(now, Output::Bus { track, .. } if track == id);
     let buses = sends::targets(project, track)
         .into_iter()
@@ -367,6 +345,8 @@ pub fn finds(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<
 
 #[cfg(test)]
 mod tests {
+    use routing::Tap;
+
     use super::*;
 
     fn id(n: u64) -> TrackId {
@@ -414,7 +394,7 @@ mod tests {
         let before = song();
         for name in ["Delay", "Reverb", "Compressor"] {
             let after = done(&before, &picked(&menu(&before, id(3), &[id(2), id(3)]), name));
-            let to = crate::fresh_track(&before);
+            let to = before.next_track();
             assert_eq!(after.routing.receives(to).count(), 2);
             assert!(after.mixer.strip(to).gain > 0.0);
             let chain = after.effects.chain(effect_chains::Owner::Track(to)).unwrap();
@@ -768,7 +748,7 @@ pub fn hardware(project: &ProjectState, strip: mixer::StripId, start: u32, count
         if main {
             return put(project, &[id], To::Card(outputs));
         }
-        let send = Send::new(sends::fresh(project), id, Destination::Hardware { outputs }).beside();
+        let send = Send::new(project.next_send(), id, Destination::Hardware { outputs }).beside();
         return vec![RoutingAction::AddSend { send }.into()];
     }
     let mut next = project.mixer.master_outputs.clone();

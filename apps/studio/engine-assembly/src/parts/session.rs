@@ -895,3 +895,18 @@ fn whole_paths(state: &ProjectState, at: impl Fn(&str) -> Option<std::path::Path
         .map(Into::into)
         .collect()
 }
+
+impl OpenError {
+    /// A refused file can have an older, readable history. Only a copy may
+    /// use it. Called on the opening thread while the folder is held.
+    pub fn refused_song(&self, path: &Path) -> Option<(&'static str, Option<ProjectState>)> {
+        use session_history::ReadFailure;
+        let Self::Session(why) = self else { return None };
+        let reason = match why.read_failure()? {
+            ReadFailure::Newer => "This song needs a newer version of Session.",
+            ReadFailure::Damaged => "Session couldn’t read part of this song.",
+            ReadFailure::Drive => return None,
+        };
+        Some((reason, SessionHistory::readable_history(path)))
+    }
+}
