@@ -157,7 +157,6 @@ impl Theme {
     /// Delay.
     pub const BLUE: Self = Self::of("#4aa8ff", "#a9d4ff");
     /// Reverb.
-    #[expect(dead_code, reason = "the reverb is not drawn in Eclipse yet")]
     pub const PURPLE: Self = Self::of("#a678ff", "#d9c6ff");
     /// Chorus and what else moves the sound.
     #[expect(dead_code, reason = "modulation is not drawn in Eclipse yet")]
@@ -1375,4 +1374,39 @@ pub fn asleep(b: &mut Builder<'_>, handle: &Handle, on: &str) {
             ..Motion::new(Target::Opacity).input(format!("norm({on})"))
         });
     }
+}
+
+/// The handle `handle` draws in `grip`, faint at rest while `nothing` holds
+/// and `always` doesn't: while its item changes nothing. It is drawn for
+/// each, one of them shown: with a motion it would count as moving, and be
+/// drawn again with every reading.
+pub fn quiet(
+    b: &mut Builder<'_>,
+    grip: NodeId,
+    nothing: Condition,
+    always: Condition,
+    handle: impl Fn(&mut Builder<'_>, NodeId) -> Handle,
+) -> Handle {
+    let only = |b: &mut Builder<'_>, node: NodeId, when: Condition| {
+        let mut shown = Control::new(ControlKind::Readout);
+        shown.show_if = Some(when);
+        b.controls.insert(node, shown);
+    };
+    let size = b.scene.node(grip).map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
+    let holder = |b: &mut Builder<'_>, parent: NodeId| b.add(parent, draw::frame("drawn", 0.0, 0.0, size.0, size.1));
+    let idle = holder(b, grip);
+    only(b, idle, nothing.clone());
+    for (when, opacity) in [(always.clone().negated(), 0.42), (always, 1.0)] {
+        let own = holder(b, idle);
+        only(b, own, when);
+        let drawn = handle(b, own);
+        for (node, opacity, visible) in [(drawn.rest, opacity, true), (drawn.picked, 1.0, false)] {
+            if let Some(n) = b.scene.node_mut(node) {
+                (n.opacity, n.visible) = (opacity, visible);
+            }
+        }
+    }
+    let drawn = handle(b, grip);
+    only(b, drawn.rest, nothing.negated());
+    drawn
 }

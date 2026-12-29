@@ -430,6 +430,39 @@ fn its_spectra_survive_a_new_profile_and_are_taken_without_allocating() {
     }
 }
 
+/// The level of the reverb alone is what rings on when the sound that went
+/// in is over, and silence once nothing plays.
+#[test]
+fn the_reverbs_own_level_is_heard_after_the_sound_and_falls_in_silence() {
+    let (controller, reverb) = Reverb::new(RATE, FRAMES);
+    let mut rig = Rig::new(&reverb, &FORMAT);
+    let mut reverb = reverb;
+    let level = || {
+        let feeds = controller.feeds(0.02);
+        feeds.into_iter().find(|(name, _)| name == "wet").expect("a feed").1
+    };
+    assert_eq!(level(), [-120.0, -120.0]);
+    let mut block = Block::new(0, 128, RATE);
+    for i in 0..40 {
+        rig.clear_inputs(128);
+        // A click, and nothing after it.
+        if i == 0 {
+            for c in 0..2 {
+                rig.input::<Audio>(0).unwrap().channel_mut(c)[0] = 1.0;
+            }
+        }
+        rig.run(&mut reverb, &block);
+        block = block.next();
+    }
+    let rings = level();
+    assert!(rings.iter().all(|db| (-80.0..0.0).contains(db)), "{rings:?}");
+    assert_eq!(level(), rings, "between blocks it holds");
+    for _ in 0..20 {
+        let _ = level();
+    }
+    assert_eq!(level(), [-120.0, -120.0], "nothing plays any more");
+}
+
 /// What a panel is handed, by its feeds' names: each at its length, and a
 /// tail that holds at the top of the scale.
 #[test]
@@ -439,12 +472,16 @@ fn its_feeds_are_the_spectra_and_the_tail_and_a_held_tail_is_finite() {
         ("spectrum", 128),
         ("spectrum_input", 128),
         ("spectrum_wet", 128),
+        ("wet", 2),
+        ("tail_span", 2),
+        ("tail_plain", 128),
         ("tail_curve", 128),
         ("tail_seconds", 1),
     ];
     let settled = || {
         let _ = controller.feeds(0.02);
         controller.tails.lock().clone().wait();
+        controller.tails_without_bands.lock().clone().wait();
         controller.feeds(0.02)
     };
     let of = |name: &str| settled().into_iter().find(|(id, _)| id == name).expect("a feed").1;

@@ -7,6 +7,7 @@
 //! | `Version` | "here is what I have" | the next one, a heartbeat later, does the job |
 //! | `Session` | someone joining, their presence, leaving | the next one replaces it |
 //! | `Document` | which document the session is of, from who shares it | the next one, a heartbeat later, does the job |
+//! | `Authors` | who a copy's first steps in it are by, from a copy that isn't the sharer's | said again with every version |
 //! | `Refused` | a copy's changes aren't taken: it holds another song ([`crate::door`]) | it's led to let go of it all the same |
 //!
 //! The first byte says which; an update and a version are the document's
@@ -42,6 +43,9 @@ const SHOWN: u8 = 5;
 /// A copy's changes weren't taken into this document: 8 bytes, little-endian.
 /// Dropped by a program from before it.
 const REFUSED: u8 = 6;
+/// Whose first steps a copy has: 8 bytes each, little-endian. Dropped by a
+/// program from before it.
+const AUTHORS: u8 = 7;
 
 /// One message between the copies of a session.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,6 +64,10 @@ pub enum Frame {
     /// Whoever this is sent to holds another song under this document's name:
     /// nothing it sends is taken until it has let go of it.
     Refused(u64),
+    /// Who did something in the sender's copy itself: its own agents, and
+    /// whoever sent it their first steps themselves. Others' beginnings it
+    /// passes on are another song's.
+    Authors(Vec<u64>),
 }
 
 /// Session actions, and who they're by.
@@ -77,6 +85,7 @@ impl Frame {
             Frame::Session(said) => (SESSION, serde_json::to_vec(said).expect("session actions are plain data")),
             Frame::Document(document) => (SHOWN, document.to_le_bytes().to_vec()),
             Frame::Refused(document) => (REFUSED, document.to_le_bytes().to_vec()),
+            Frame::Authors(authors) => (AUTHORS, authors.iter().flat_map(|author| author.to_le_bytes()).collect()),
         };
         [&[kind][..], &body].concat()
     }
@@ -90,16 +99,23 @@ impl Frame {
             SESSION => serde_json::from_slice(body).ok().map(Frame::Session),
             SHOWN => body.try_into().ok().map(|document| Frame::Document(u64::from_le_bytes(document))),
             REFUSED => body.try_into().ok().map(|document| Frame::Refused(u64::from_le_bytes(document))),
+            AUTHORS => {
+                let (authors, rest) = body.as_chunks::<8>();
+                rest.is_empty()
+                    .then(|| Frame::Authors(authors.iter().map(|author| u64::from_le_bytes(*author)).collect()))
+            }
             _ => None,
         }
     }
 }
 
-/// `frame`'s bytes, an update or a version tagged with `document` (the
-/// document it's of) when it's known; the others never are.
+/// `frame`'s bytes, an update, a version or who did something tagged with
+/// `document` (the document it's of) when it's known; the others never are.
 pub fn encode_for(frame: &Frame, document: Option<u64>) -> Vec<u8> {
     match (frame, document) {
-        (Frame::Update(_) | Frame::Version(_), Some(document)) => [&[DOCUMENT][..], &document.to_le_bytes(), &frame.encode()].concat(),
+        (Frame::Update(_) | Frame::Version(_) | Frame::Authors(_), Some(document)) => {
+            [&[DOCUMENT][..], &document.to_le_bytes(), &frame.encode()].concat()
+        }
         _ => frame.encode(),
     }
 }

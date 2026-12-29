@@ -92,7 +92,7 @@ impl Plan {
 
 /// How far ahead of the strike the earliest layer is, on or off: switching
 /// one off moves nothing.
-fn lead(instrument: &Instrument, rate: f64) -> u32 {
+pub(crate) fn lead(instrument: &Instrument, rate: f64) -> u32 {
     let shifts = instrument
         .parts
         .iter()

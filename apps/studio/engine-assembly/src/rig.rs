@@ -236,6 +236,7 @@ pub fn make_block(built_ins: BuiltInsRef) -> MakeBlock {
                 most_latency: 0,
                 collect: Box::new(|| {}),
                 chords: None,
+                state: None,
                 instance: None,
             });
         }
@@ -298,6 +299,7 @@ impl RigPatches {
             most_latency: 0,
             collect: Box::new(|| {}),
             chords: None,
+            state: None,
             instance: None,
         })
     }
@@ -431,6 +433,7 @@ pub(crate) fn make(block: &signal::Block, built_ins: &BuiltInsRef, making: Makin
             most_latency: MOST_HELD_BACK,
             collect: Box::new(move || freshen(&stale)),
             chords: None,
+            state: None,
             instance: None,
         },
     ))

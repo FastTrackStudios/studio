@@ -17,6 +17,7 @@
 extern crate alloc;
 
 mod algorithm;
+pub mod live;
 mod maths;
 pub mod profiles;
 
