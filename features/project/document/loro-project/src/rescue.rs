@@ -1177,9 +1177,10 @@ fn whole_chain(then: &signal::Chain, homes: &Homes, kept: impl Fn(&signal::Block
             .filter_map(|block| block_home(block, homes).or_else(|| kept(block)))
             .collect();
     }
-    for target in chain.macros.iter_mut().flat_map(|knob| &mut knob.targets) {
-        target.block = block_id_home(&target.block, homes);
-    }
+    chain.follow_copies(
+        |id| Some(block_id_home(id, homes)),
+        |owner| Some(homes.chain_owner(owner.into()).into()),
+    );
     chain
 }
 

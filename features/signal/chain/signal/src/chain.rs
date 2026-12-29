@@ -30,11 +30,11 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use parameters::Normalized;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::block::Block;
+use crate::macros::Macro;
 use crate::notes::Notes;
 
 const fn two() -> u16 {
@@ -282,62 +282,6 @@ impl Phase {
 pub struct PhaseTrim {
     pub phase: Phase,
     pub gain_db: f32,
-}
-
-/// A macro knob: one of the chain's macro parameters, driving block
-/// parameters by id (never a block's internals), so it works the same on
-/// a compiled-in block and on its CLAP.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct Macro {
-    pub name: String,
-    pub targets: Vec<MacroTarget>,
-    /// Where the knob is, 0 to 1. A target in [`MacroMode::Set`] follows it.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub value: Normalized,
-}
-
-fn is_zero(value: &Normalized) -> bool {
-    value.get() == 0.0
-}
-
-/// One parameter a macro moves.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct MacroTarget {
-    /// The layer, by name.
-    pub lane: String,
-    /// The block, by id.
-    pub block: String,
-    /// The parameter, by id.
-    pub param: String,
-    #[serde(default)]
-    pub mode: MacroMode,
-    /// `Set`: the plain value at macro 0 and at macro 1 (either way
-    /// round). `Modulate`: the normalized offset at macro 0 and at 1.
-    pub min: f32,
-    pub max: f32,
-}
-
-impl MacroTarget {
-    /// The value a `Set` target takes with the knob at `value`: along its
-    /// range, linearly.
-    #[must_use]
-    pub fn at(&self, value: Normalized) -> f32 {
-        #[allow(clippy::cast_possible_truncation)]
-        let k = value.get() as f32;
-        self.min + (self.max - self.min) * k
-    }
-}
-
-/// How a macro drives its parameter.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum MacroMode {
-    /// It sets the parameter's value.
-    #[default]
-    Set,
-    /// It offsets the parameter's own value, which is kept
-    /// (`CLAP_EVENT_PARAM_MOD` on a CLAP backend).
-    Modulate,
 }
 
 impl Chain {

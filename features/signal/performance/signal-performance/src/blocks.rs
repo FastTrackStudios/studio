@@ -417,11 +417,13 @@ mod tests {
             mode: signal::MacroMode::default(),
             min: 0.0,
             max: 1.0,
+            ..Default::default()
         };
         chain.macros = alloc::vec![Macro {
             name: "Space".into(),
             targets: alloc::vec![target("verb"), target("amp")],
-            value: parameters::Normalized::new(0.0)
+            value: parameters::Normalized::new(0.0),
+            ..Default::default()
         }];
         chain
     }

@@ -28,6 +28,7 @@ fn target(param: &str, mode: MacroMode, min: f32, max: f32) -> MacroTarget {
         mode,
         min,
         max,
+        ..Default::default()
     }
 }
 

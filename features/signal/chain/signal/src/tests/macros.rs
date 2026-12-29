@@ -1,0 +1,345 @@
+//! Macros through a middle: no change until one is turned, no jump after a
+//! parameter was set by hand, and what reaches outside the chain.
+
+use alloc::vec;
+use alloc::vec::Vec;
+
+use parameters::{Normalized, Taper};
+
+use crate::*;
+
+fn half() -> Normalized {
+    Normalized::new(0.5)
+}
+
+fn knob(at: f64) -> Normalized {
+    Normalized::new(at)
+}
+
+/// A compressor's threshold from -10 at 0 to -50 at 1, at -20 with the knob
+/// at `at`.
+fn threshold(at: Normalized) -> MacroTarget {
+    MacroTarget {
+        lane: MAIN.into(),
+        block: "1".into(),
+        param: "threshold".into(),
+        min: -10.0,
+        max: -50.0,
+        middle: Some(Middle { knob: at, value: -20.0 }),
+        ..MacroTarget::default()
+    }
+}
+
+fn chain(targets: Vec<MacroTarget>, value: Normalized) -> Chain {
+    let comp = Block::signal("1", "comp").param("threshold", -20.0);
+    let eq = Block::signal("2", "eq").param("gain_3", 0.0).param("on_3", 0.0);
+    Chain {
+        macros: vec![Macro {
+            name: "Punch".into(),
+            targets,
+            value,
+            ..Macro::default()
+        }],
+        ..Chain::serial("Kick", vec![comp, eq])
+    }
+}
+
+fn turn(chain: &Chain, to: f64) -> Chain {
+    chain
+        .apply(&ChainAction::SetMacro {
+            name: "Punch".into(),
+            value: knob(to),
+        })
+        .expect("it turns")
+}
+
+fn now(chain: &Chain, block: &str, param: &str) -> f64 {
+    chain.lanes[0].block(block).expect("there").params[param]
+}
+
+/// Asked for in any order: the ends are the ends, the middle is the very
+/// value it was made at, and it never turns back on the way.
+#[test]
+fn it_goes_from_end_to_end_through_what_was_set() {
+    for (min, max, at, value, taper) in [
+        (-10.0_f32, -50.0_f32, 0.25, -20.1, Taper::Linear),
+        (0.0, 20.0, 0.5, 3.7, Taper::Linear),
+        (50.0, 800.0, 0.3, 123.456, Taper::Logarithmic),
+        (800.0, 50.0, 0.7, 123.456, Taper::Logarithmic),
+        (0.0, 1.0, 0.0, 0.0, Taper::Linear),
+        (0.0, 1.0, 1.0, 1.0, Taper::Linear),
+    ] {
+        let target = MacroTarget {
+            min,
+            max,
+            taper,
+            middle: Some(Middle { knob: knob(at), value }),
+            ..MacroTarget::default()
+        };
+        assert_eq!(target.value_at(knob(at)).to_bits(), value.to_bits(), "{target:?}");
+        let near = |a: f64, b: f32| (a - f64::from(b)).abs() < 1e-3;
+        assert!(near(target.value_at(Normalized::MIN), min) || at == 0.0, "{target:?}");
+        assert!(near(target.value_at(Normalized::MAX), max) || at == 1.0, "{target:?}");
+        let path: Vec<f64> = (0..=100).map(|n| target.value_at(knob(f64::from(n) / 100.0))).collect();
+        let up = max > min;
+        assert!(
+            path.windows(2).all(|two| if up { two[0] <= two[1] } else { two[0] >= two[1] }),
+            "{target:?}: {path:?}"
+        );
+    }
+}
+
+/// A value past an end by hand is that end: a knob that only makes a thing
+/// louder can't start by making it quieter.
+#[test]
+fn a_value_past_an_end_is_that_end() {
+    let target = MacroTarget {
+        middle: Some(Middle {
+            knob: half(),
+            value: -60.0,
+        }),
+        ..threshold(half())
+    };
+    assert_eq!(target.value_at(half()), -60.0);
+    assert_eq!(target.value_at(Normalized::MAX), -60.0);
+    assert_eq!(target.value_at(Normalized::MIN), -10.0);
+}
+
+#[test]
+fn putting_one_in_changes_no_parameter() {
+    let before = chain(Vec::new(), Normalized::MIN);
+    let macros = Macro {
+        name: "Weight".into(),
+        targets: vec![threshold(knob(0.25))],
+        value: knob(0.25),
+        ..Macro::default()
+    };
+    let put = |knob: Macro, at| before.apply(&ChainAction::PutMacro { knob, at });
+    let after = put(macros.clone(), None).expect("put in");
+    assert_eq!(after.lanes, before.lanes);
+    assert_eq!(after.macros.last(), Some(&macros));
+    assert!(after.macros_are_in_the_values());
+    assert_eq!(
+        after.clone().with_running_macros().macros.len(),
+        1,
+        "one with no targets is the owner's own"
+    );
+    let names = |chain: &Chain| chain.macros.iter().map(|knob| knob.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&put(macros.clone(), Some(0)).expect("put in")), ["Weight", "Punch"]);
+    // One of that name is replaced where it is.
+    let named = Macro {
+        name: "Punch".into(),
+        ..macros.clone()
+    };
+    let replaced = after.apply(&ChainAction::PutMacro { knob: named, at: None }).expect("put in");
+    assert_eq!(names(&replaced), ["Punch", "Weight"]);
+    assert_eq!(replaced.macros[0].targets.len(), 1);
+    let moved = replaced
+        .apply(&ChainAction::MoveMacro {
+            name: "Punch".into(),
+            to: 1,
+        })
+        .expect("moved");
+    assert_eq!(names(&moved), ["Weight", "Punch"]);
+    // Two targets on one parameter, a block that isn't there, a value that
+    // is no number.
+    let twice = Macro {
+        targets: vec![threshold(half()), threshold(half())],
+        ..macros.clone()
+    };
+    assert!(matches!(put(twice, None), Err(SignalError::TargetExists { .. })));
+    let gone = Macro {
+        targets: vec![MacroTarget {
+            block: "9".into(),
+            ..threshold(half())
+        }],
+        ..macros.clone()
+    };
+    assert!(matches!(put(gone, None), Err(SignalError::NoSuchBlock { .. })));
+    let endless = Macro {
+        targets: vec![MacroTarget {
+            middle: Some(Middle {
+                knob: half(),
+                value: f64::NAN,
+            }),
+            ..threshold(half())
+        }],
+        ..macros
+    };
+    assert!(put(endless, None).is_err());
+}
+
+/// Turned where it is, nothing moves; turned away and back, the value is the
+/// one that was there, to the bit.
+#[test]
+fn turned_back_it_is_what_it_was() {
+    let before = chain(vec![threshold(knob(0.25))], knob(0.25));
+    assert_eq!(turn(&before, 0.25), before);
+    let away = turn(&before, 0.9);
+    assert!(now(&away, "1", "threshold") < -40.0);
+    assert_eq!(turn(&away, 0.25), before);
+}
+
+/// The threshold set by hand while the knob is somewhere: the next turn goes
+/// on from that value, and that's what the knob comes back to there.
+#[test]
+fn a_parameter_set_by_hand_moves_the_middle() {
+    let turned = turn(&chain(vec![threshold(knob(0.25))], knob(0.25)), 0.5);
+    let by_hand = turned
+        .apply(&ChainAction::SetBlockParameter {
+            layer: MAIN.into(),
+            block: "1".into(),
+            parameter: "threshold".into(),
+            value: -12.0,
+        })
+        .expect("set");
+    assert_eq!(by_hand.macros, turned.macros, "setting it knows nothing of macros");
+    let nudged = turn(&by_hand, 0.501);
+    assert!(
+        (now(&nudged, "1", "threshold") - -12.0).abs() < 0.1,
+        "no jump: {}",
+        now(&nudged, "1", "threshold")
+    );
+    assert_eq!(now(&turn(&nudged, 0.5), "1", "threshold"), -12.0);
+    assert_eq!(now(&turn(&nudged, 1.0), "1", "threshold"), -50.0);
+    assert_eq!(now(&turn(&nudged, 0.0), "1", "threshold"), -10.0);
+}
+
+/// A value that went through a 32-bit float on its way isn't one set by
+/// hand.
+#[test]
+fn a_rounded_value_is_not_a_new_middle() {
+    let mut turned = turn(&chain(vec![threshold(knob(0.25))], knob(0.25)), 0.613);
+    let rounded = now(&turned, "1", "threshold") as f32;
+    turned.lanes[0].blocks[0].params.insert("threshold".into(), f64::from(rounded));
+    assert_eq!(
+        turn(&turned, 0.7).macros[0].targets[0].middle,
+        Some(Middle {
+            knob: knob(0.25),
+            value: -20.0
+        })
+    );
+}
+
+/// An EQ band that isn't on: on with the first turn, off again back where it
+/// was.
+#[test]
+fn a_switch_is_thrown_by_the_first_turn() {
+    let on = MacroTarget {
+        block: "2".into(),
+        param: "on_3".into(),
+        min: 0.0,
+        max: 1.0,
+        middle: Some(Middle { knob: half(), value: 0.0 }),
+        switch: true,
+        ..threshold(half())
+    };
+    let before = chain(vec![on], half());
+    for to in [0.0, 0.49, 0.51, 1.0] {
+        assert_eq!(now(&turn(&before, to), "2", "on_3"), 1.0, "{to}");
+    }
+    assert_eq!(turn(&turn(&before, 0.7), 0.5), before);
+}
+
+/// Another track's effect and a strip's own control: kept by the chain,
+/// answered as something to set, and never taken for a block of its own.
+#[test]
+fn what_is_outside_is_said_not_set() {
+    let theirs = MacroTarget {
+        on: Some(Owner::Track(7)),
+        ..threshold(half())
+    };
+    let width = MacroTarget {
+        param: "width".into(),
+        min: 0.0,
+        max: 2.0,
+        middle: Some(Middle { knob: half(), value: 1.0 }),
+        ..MacroTarget::default()
+    };
+    let before = chain(vec![theirs.clone(), width.clone()], half());
+    assert!(before.macros_are_in_the_values());
+    let turned = before
+        .turned("Punch", knob(1.0), |target| Some(if target.is_strip() { 1.0 } else { -20.0 }))
+        .expect("turned");
+    assert_eq!(turned.chain.lanes, before.lanes, "its own block 1 isn't theirs");
+    let set: Vec<(bool, f64)> = turned.outside.iter().map(|(target, to)| (target.is_strip(), *to)).collect();
+    assert_eq!(set, [(false, -50.0), (true, 2.0)]);
+    // One that's gone is left out.
+    let half = before
+        .turned("Punch", knob(1.0), |target| target.is_strip().then_some(1.0))
+        .expect("turned");
+    assert_eq!(half.outside.len(), 1);
+    // Taking out or renaming its own leaves theirs.
+    let without = before
+        .apply(&ChainAction::RemoveBlock {
+            layer: MAIN.into(),
+            block: "1".into(),
+        })
+        .expect("taken out");
+    assert_eq!(without.macros[0].targets, [theirs.clone(), width.clone()]);
+    let off = before
+        .apply(&ChainAction::UnassignMacro {
+            name: "Punch".into(),
+            lane: MAIN.into(),
+            block: "1".into(),
+            param: "threshold".into(),
+            on: Some(Owner::Track(7)),
+        })
+        .expect("let go");
+    assert_eq!(off.macros[0].targets, [width]);
+}
+
+/// A copy of a folder and the tracks in it moves the copies; what wasn't
+/// copied it still moves.
+#[test]
+fn a_copy_moves_the_copies() {
+    let on = |track, block: &str| MacroTarget {
+        on: Some(Owner::Track(track)),
+        block: block.into(),
+        ..threshold(half())
+    };
+    let mut copy = chain(vec![threshold(half()), on(7, "70"), on(8, "80")], half());
+    copy.macros[0].shows = Some("70".into());
+    copy.follow_copies(
+        |block| match block {
+            "1" => Some("101".into()),
+            "70" => Some("170".into()),
+            _ => None,
+        },
+        |owner| (owner == Owner::Track(7)).then_some(Owner::Track(17)),
+    );
+    let names: Vec<_> = copy.macros[0].targets.iter().map(|t| (t.on, t.block.as_str())).collect();
+    assert_eq!(
+        names,
+        [(None, "101"), (Some(Owner::Track(17)), "170"), (Some(Owner::Track(8)), "80")]
+    );
+    assert_eq!(copy.macros[0].shows.as_deref(), Some("170"));
+}
+
+/// A chain written before macros had a middle reads and writes the same, and
+/// still needs something to run it.
+#[test]
+fn one_written_before_is_what_it_was() {
+    let written = serde_json::json!({
+        "name": "Drive",
+        "targets": [{"lane": "Main", "block": "1", "param": "drive", "mode": "set", "min": 0.0, "max": 1.0}],
+        "value": 0.25,
+    });
+    let read: Macro = serde_json::from_value(written.clone()).expect("a macro");
+    assert_eq!(serde_json::to_value(&read).expect("json"), written);
+    let chain = Chain {
+        macros: vec![read],
+        ..Chain::serial("Bass", vec![Block::signal("1", "saturation")])
+    };
+    assert!(!chain.macros_are_in_the_values());
+    assert_eq!(chain.clone().with_running_macros(), chain);
+}
+
+#[test]
+fn it_goes_back_to_where_it_was_made() {
+    let mut knob = chain(vec![threshold(knob(0.25))], knob(0.8)).macros.remove(0);
+    assert_eq!(knob.rest(), Normalized::new(0.25));
+    knob.rest = Some(Normalized::new(0.3));
+    assert_eq!(knob.rest(), Normalized::new(0.3));
+    assert_eq!(Macro::default().rest(), half());
+}

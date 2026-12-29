@@ -34,7 +34,7 @@ fn chain() -> Chain {
     chain.macros.push(Macro {
         name: "Punch".into(),
         targets: vec![target("Main", "rescue.gate", "threshold")],
-        value: Normalized::MIN,
+        ..Default::default()
     });
     chain
 }
@@ -47,6 +47,7 @@ fn target(lane: &str, block: &str, param: &str) -> MacroTarget {
         mode: MacroMode::Set,
         min: -40.0,
         max: -10.0,
+        ..Default::default()
     }
 }
 
@@ -807,6 +808,7 @@ fn macros_add_rename_assign_set_unassign_and_remove() {
         lane: s("Main"),
         block: s("rescue.gate"),
         param: s("threshold"),
+        on: None,
     });
     assert!(unassigned.macros[0].targets.is_empty());
     assert!(matches!(
@@ -814,7 +816,8 @@ fn macros_add_rename_assign_set_unassign_and_remove() {
             name: s("Punch"),
             lane: s("Main"),
             block: s("tone.eq"),
-            param: s("x")
+            param: s("x"),
+            on: None,
         }),
         SignalError::NoSuchTarget { .. }
     ));
@@ -1324,6 +1327,7 @@ mod patches {
 }
 
 mod delay_times;
+mod macros;
 mod notes;
 mod old_data;
 

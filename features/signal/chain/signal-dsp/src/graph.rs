@@ -17,7 +17,7 @@ use crate::layer_notes::LayerNotes;
 use crate::param::MACROS;
 use crate::platform::Platforms;
 use crate::session::{HitCursor, Session, SessionHit};
-use crate::state::{BlockSpec, LaneSpec, MacroMode, Phase, Preset};
+use crate::state::{BlockSpec, LaneSpec, MacroMode, MacroTarget, Phase, Preset};
 
 /// What a graph is built for.
 pub struct BuildOptions<'a> {
@@ -798,14 +798,19 @@ pub fn build(preset: &Preset, opts: &BuildOptions<'_>) -> (Graph, BuildReport) {
     }
 
     let mut macros: [Vec<MacroBinding>; MACROS] = core::array::from_fn(|_| Vec::new());
+    // Those whose values are in the blocks already have nothing to run: they
+    // take no place among the eight.
     for (m, spec) in preset.macros.iter().enumerate() {
+        if !spec.targets.is_empty() && spec.targets.iter().all(MacroTarget::is_in_the_value) {
+            continue;
+        }
         let Some(bindings) = macros.get_mut(m) else {
             report
                 .warnings
                 .push(alloc::format!("macro {} beyond the {MACROS} macros: ignored", spec.name));
             continue;
         };
-        for t in &spec.targets {
+        for t in spec.targets.iter().filter(|target| !target.is_in_the_value()) {
             let Some(lane) = lanes_here.iter().position(|l| l.name == t.lane) else {
                 // A lane of another port: not this instance's.
                 continue;

@@ -555,6 +555,11 @@ impl ProjectState {
                 next.let_go_of_replaced(&self.effects);
                 next = next.settle(&self.tracks);
             }
+            // It may move other tracks' effects and faders with its own.
+            ProjectAction::Effects(EffectsAction {
+                owner,
+                action: signal::ChainAction::SetMacro { name, value },
+            }) => next = self.turn_macro(*owner, name, *value)?,
             ProjectAction::Effects(action) => {
                 next.effects = self
                     .effects

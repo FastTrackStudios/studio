@@ -175,9 +175,10 @@ fn a_macro_on_a_block_that_is_gone_doesnt_take_the_chain_with_it() {
                 mode: signal::MacroMode::default(),
                 min: 0.0,
                 max: 1.0,
+                ..Default::default()
             })
             .collect(),
-        value: Default::default(),
+        ..Default::default()
     };
     let mut chain = Chain::serial(owner_name(T1), vec![eq("1"), eq("2")]);
     chain.macros = vec![knob("Gone", &["9"]), knob("Half", &["1", "9"]), knob("Empty", &[])];
@@ -380,11 +381,12 @@ fn a_preset_loaded_onto_another_track_leaves_the_one_it_was_saved_from() {
         mode: signal::MacroMode::Set,
         min: 0.0,
         max: 1.0,
+        ..Default::default()
     };
     saved.macros.push(signal::Macro {
         name: "Drive".into(),
         targets: vec![target],
-        value: Default::default(),
+        ..Default::default()
     });
     let mut wide = new_chain(T2);
     (wide.inputs, wide.outputs) = (4, 4);
@@ -471,4 +473,84 @@ fn loading_the_same_chain_again_keeps_the_destinations_automation_numbers() {
     let once = before.loaded(T2, preset.clone(), 4).unwrap();
     let twice = once.loaded(T2, preset, 6).unwrap();
     assert_eq!(once, twice);
+}
+
+/// Track 1's folder macro: track 2's effect, and track 2's width.
+fn reaching() -> EffectChains {
+    let theirs = signal::MacroTarget {
+        lane: MAIN.into(),
+        block: "4".into(),
+        param: "output_gain".into(),
+        min: -6.0,
+        max: 6.0,
+        on: Some(T2.into()),
+        ..Default::default()
+    };
+    let width = signal::MacroTarget {
+        param: "width".into(),
+        max: 2.0,
+        on: Some(T2.into()),
+        ..Default::default()
+    };
+    let knob = Macro {
+        name: "Size".into(),
+        targets: vec![theirs, width],
+        ..Default::default()
+    };
+    let put = EffectsAction {
+        owner: T1,
+        action: C::PutMacro { knob, at: None },
+    };
+    chains().apply(&add(T2, "4"), there).unwrap().apply(&put, there).unwrap()
+}
+
+/// How many things track 1's macro moves; none when it's gone with them.
+fn moved(chains: &EffectChains) -> usize {
+    chains.chain(T1).unwrap().macros.iter().map(|knob| knob.targets.len()).sum()
+}
+
+#[test]
+fn a_macro_on_another_tracks_effect_is_kept_while_that_is_there() {
+    let chains = reaching();
+    assert_eq!(moved(&chains), 2);
+    let again = EffectChains::from_parts(chains.chains().to_vec(), there);
+    assert_eq!(again, chains, "read back whole");
+    // Another edit there leaves it.
+    let bypass = EffectsAction {
+        owner: T2,
+        action: C::BypassBlock {
+            layer: MAIN.into(),
+            block: "4".into(),
+            bypass: true,
+        },
+    };
+    assert_eq!(moved(&chains.apply(&bypass, there).unwrap()), 2);
+    // Taken out, its number may be another effect's next.
+    let out = EffectsAction {
+        owner: T2,
+        action: C::RemoveBlock {
+            layer: MAIN.into(),
+            block: "4".into(),
+        },
+    };
+    assert_eq!(moved(&chains.apply(&out, there).unwrap()), 1);
+    // The track itself gone: nothing left to move, and no knob.
+    let without = EffectChains::from_parts(chains.chains().to_vec(), |owner| owner != T2);
+    assert!(without.chain(T1).unwrap().macros.is_empty());
+}
+
+/// Another effect under the number one had isn't what the macro moved.
+#[test]
+fn an_effect_put_in_anothers_place_is_let_go_of() {
+    let replace = EffectsAction {
+        owner: T2,
+        action: C::ReplaceBlock {
+            layer: MAIN.into(),
+            block: "4".into(),
+            kind: BlockKind::Signal("reverb".into()),
+            name: String::new(),
+            state: None,
+        },
+    };
+    assert_eq!(moved(&reaching().apply(&replace, there).unwrap()), 1);
 }

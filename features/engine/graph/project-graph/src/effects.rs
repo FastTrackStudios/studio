@@ -1,8 +1,8 @@
 //! Which effect nodes a project's chains are (`ProjectState::effects`, a
 //! `signal::Chain` per owner), read from the chains alone.
 //!
-//! - **A plain chain** (one layer, nothing but blocks in order: no macros,
-//!   routing, hit detection, modules, mix phases, layer gain or mute, and
+//! - **A plain chain** (one layer, nothing but blocks in order: no macro
+//!   something has to run for (`Chain::macros_are_in_the_values`), routing, hit detection, modules, mix phases, layer gain or mute, and
 //!   every block id a slot's number) is one node per block, keyed by the
 //!   block's id ([`Effect::Block`]), as a track's effects always were: a
 //!   hosted plug-in, an instrument at the head, a gate with a key, each
@@ -62,7 +62,7 @@ fn block_number(block: &Block) -> Option<u64> {
 /// The layer of `chain` when it is plain: its blocks are nodes of their own.
 pub fn plain(chain: &Chain) -> Option<&Layer> {
     let [layer] = chain.lanes.as_slice() else { return None };
-    let plain = chain.macros.is_empty()
+    let plain = chain.macros_are_in_the_values()
         && layer.to.is_none()
         && layer.sends.is_empty()
         && layer.trigger.is_none()
@@ -95,9 +95,10 @@ fn block_run<'s>(owner: Owner, chain: &Chain, layer: &Layer, block: &'s Block) -
 }
 
 /// The whole of `chain` as one node. What its blocks are shown through is
-/// left out: another view picked is no other chain to run.
+/// left out: another view picked is no other chain to run. So are the
+/// macros whose values are in its blocks.
 fn chain_run(owner: Owner, chain: &Chain) -> Run<'static> {
-    let mut running = chain.clone().without_views();
+    let mut running = chain.clone().without_views().with_running_macros();
     running.bypass = false;
     Run {
         owner,

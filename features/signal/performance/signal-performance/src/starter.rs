@@ -191,8 +191,10 @@ pub(crate) fn macros_for(blocks: &[Block]) -> Vec<signal::Macro> {
                     mode: signal::MacroMode::Set,
                     min,
                     max,
+                    ..Default::default()
                 }],
                 value: parameters::Normalized::new(at),
+                ..Default::default()
             })
         })
         .collect()

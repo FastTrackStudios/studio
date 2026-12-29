@@ -275,6 +275,8 @@ pub const SETS: &[Set] = &[
             "effects.assign_macro",
             "effects.unassign_macro",
             "effects.set_macro",
+            "effects.put_macro",
+            "effects.move_macro",
             "effects.rename_chain",
             "effects.bypass_chain",
             "effects.replace_chain",

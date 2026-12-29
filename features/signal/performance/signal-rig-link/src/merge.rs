@@ -207,6 +207,7 @@ mod tests {
             name: name.into(),
             targets: Vec::new(),
             value: parameters::Normalized::new(value),
+            ..Default::default()
         };
         let with = |reverb: f64, delay: f64| Chain {
             macros: vec![knob("Reverb", reverb), knob("Delay", delay)],
@@ -278,11 +279,13 @@ mod tests {
             mode: signal::MacroMode::default(),
             min: 0.0,
             max: 1.0,
+            ..Default::default()
         };
         let knob = |targets: Vec<signal::MacroTarget>| signal::Macro {
             name: "Delay".into(),
             targets,
             value: parameters::Normalized::new(0.5),
+            ..Default::default()
         };
         let mut was = chain(0.3, 0.2);
         was.macros = vec![knob(vec![target("delay")])];
