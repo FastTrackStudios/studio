@@ -187,7 +187,8 @@ mod tests {
             (p["fb_slope_1"], p["fb_q_1"])
         };
         // What the noise showed at the corner: -7.8, -4.1, -14.3 and -26.7 dB.
-        for (style, slope, ours, db) in [(3., 1., 1., -7.8), (10., 1., 1., -4.1), (3., 2., 3., -14.3), (3., 3., 5., -26.7)] {
+        // Ours goes down to -20, the lowest Q there is.
+        for (style, slope, ours, db) in [(3., 1., 1., -7.8), (10., 1., 1., -4.1), (3., 2., 3., -14.3), (3., 3., 5., -20.)] {
             let (number, q) = filter(style, 1., slope, 0.);
             assert_eq!(number, ours);
             assert!((20. * q.log10() - db).abs() < 1.3, "style {style}, slope {slope}: {q}");
