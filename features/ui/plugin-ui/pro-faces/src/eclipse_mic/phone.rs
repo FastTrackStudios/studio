@@ -9,9 +9,9 @@ use crate::eclipse_levels::handle;
 use crate::eclipse_phone::{Deck as Pages, cells, picture};
 
 /// How far a picture reaches from its middle.
-const REACH: f64 = 82.0;
+const REACH: f64 = 69.0;
 /// The line it is turned on: how far under that, and how long.
-const TURN: (f64, f64) = (32.0, 148.0);
+const TURN: (f64, f64) = (28.0, 148.0);
 
 pub(super) fn drawn() -> Drawn {
     picture("Microphones on a phone", "fts.mic-modeling.pro", |b, root, g| {
@@ -25,7 +25,7 @@ pub(super) fn drawn() -> Drawn {
             zoom: None,
         };
         let half = g.w / 2.0;
-        let middle = (g.bottom - TURN.0) / 2.0;
+        let middle = REACH + 14.0;
         b.add(root, draw::rect("between", half - 0.5, 16.0, 1.0, g.bottom - 32.0, hair(0.1)));
         for (i, one) in BOTH.iter().enumerate() {
             let x = half * (i as f64 + 0.5);
@@ -71,27 +71,18 @@ pub(super) fn controls() -> Phone {
             (id::SOURCE, "Made with"),
         ],
     ));
-    let mut second = own(&BOTH[1]);
-    second.extend(cells(NS, &[(id::DUAL, "Two mixed"), (id::STEREO_180, "Back to back")]));
-    let turned = |on: f64| When::is(at(id::STEREO_180), &[on]);
-    second.extend(
-        [
-            (id::MIX, "Mix", 0.0),
-            (id::ALIGN, "Align", 0.0),
-            (id::PAN, "Pan", 1.0),
-            (id::WIDTH, "Width", 1.0),
-        ]
-        .map(|(id, name, on)| Cell::new(at(id), name).while_(turned(on))),
-    );
-    let more = cells(
+    let mut second = cells(NS, &[(id::DUAL, "Two mixed"), (id::STEREO_180, "Back to back")]);
+    // The other microphone, its share and its delay are heard only mixed in.
+    let mixed = |cell: Cell| cell.while_(When::is(at(id::DUAL), &[1.0]));
+    second.extend(own(&BOTH[1]).into_iter().map(mixed));
+    let turned = |(id, name, on): (&str, &str, f64)| Cell::new(at(id), name).while_(When::is(at(id::STEREO_180), &[on]));
+    second.extend([(id::MIX, "Mix", 0.0), (id::ALIGN, "Align", 0.0)].map(turned).map(mixed));
+    second.extend([(id::PAN, "Pan", 1.0), (id::WIDTH, "Width", 1.0)].map(turned));
+    let mut more = vec![Cell::new(at(id::SOLO), "Hear").says(&["Both", "First", "Second"])];
+    more.extend(cells(
         NS,
-        &[
-            (id::SOLO, "Hear"),
-            (id::LINK, "As the first"),
-            (id::SWAP, "Front / rear"),
-            (id::PHASE, "Invert"),
-        ],
-    );
+        &[(id::LINK, "As the first"), (id::SWAP, "Front / rear"), (id::PHASE, "Invert")],
+    ));
     Pages {
         look: LOOK,
         bands: Vec::new(),

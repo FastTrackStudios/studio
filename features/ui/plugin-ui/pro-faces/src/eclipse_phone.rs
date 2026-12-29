@@ -8,7 +8,8 @@
 //! 1. Draw its [`picture`] with the effect's own drawing code in the [`Room`]
 //!    it gives ([`Screen::PHONE`]). It stands on the page's own dark ground
 //!    and fades into it at its foot: no well, no header, no knobs, no menus.
-//!    What is dragged keeps clear of the edges by a finger's width.
+//!    What is dragged keeps clear of the edges by a finger's width, and
+//!    levels stand on [`SCALE`].
 //! 2. Put **every** control of the effect on a page of the [`Deck`]
 //!    (`every_control_is_on_a_phone` holds it to that), what is reached for
 //!    first in the first page's first row of four. Names are one or two short
@@ -26,6 +27,11 @@ use frame::surface::widgets::Builder;
 use crate::Drawn;
 use crate::eclipse::{self, Screen, Theme};
 use crate::eclipse_deck::Room;
+
+/// Where 0 dB stands in a picture of levels, and how far under it the end of
+/// its scale is: all of what can be pulled is clear of the picture's edges
+/// and of its foot, which fades.
+pub(crate) const SCALE: (f64, f64) = (22.0, 174.0);
 
 /// The picture for a phone, drawn by `inside` in the whole of its room.
 pub(crate) fn picture(name: &str, id: &str, inside: impl FnOnce(&mut Builder<'_>, NodeId, Room)) -> Drawn {
@@ -146,12 +152,15 @@ pub(crate) fn written(phone: &Phone) -> String {
         for cell in &page.cells {
             let says: Vec<String> = cell.says.iter().map(|name| quoted(name)).collect();
             let says = (!says.is_empty()).then(|| format!(", says ({})", says.join(" ")));
+            let mark = cell.mark.as_ref();
+            let mark = mark.map(|mark| format!(", mark {{at {}, says {}}}", crate::number(mark.at), quoted(&mark.says)));
             let _ = writeln!(
                 out,
-                "            {{at {}, name {}{}{}}}",
+                "            {{at {}, name {}{}{}{}}}",
                 quoted(&cell.at),
                 quoted(&cell.name),
                 says.unwrap_or_default(),
+                mark.unwrap_or_default(),
                 when(&cell.when)
             );
         }

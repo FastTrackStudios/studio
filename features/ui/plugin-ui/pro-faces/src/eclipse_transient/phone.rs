@@ -24,8 +24,8 @@ pub(super) fn drawn() -> Drawn {
         };
         let shape = Shape {
             levels: &levels,
-            top: 4.0,
-            size: (g.w, parted - 8.0),
+            top: 18.0,
+            size: (g.w, parted - 22.0),
         };
         let mut part = |name: &str, h: f64| {
             let mut window = draw::frame(name, 0.0, 0.0, g.w, h);

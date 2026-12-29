@@ -16,7 +16,7 @@ use frame::surface::proto::{
 };
 use frame::surface::widgets::Builder;
 
-use crate::eclipse::{self, Span, Theme, at, set};
+use crate::eclipse::{self, Screen, Span, Theme, at, set};
 use crate::eclipse_deck::{Room, dashed, hair, only_while, sets, shown_while};
 use crate::eclipse_menu::{self as menus, Icon};
 
@@ -79,6 +79,17 @@ impl Levels {
         self.zero - db * self.tall / self.span
     }
 
+    /// How far the picture goes on under the scale's end: on a phone, where
+    /// the sound runs out at its foot.
+    fn beneath(&self) -> f64 {
+        let g = self.room;
+        if g.on == Screen::PHONE {
+            (g.bottom - self.zero - self.tall).max(0.0)
+        } else {
+            0.0
+        }
+    }
+
     fn levels(&self) -> (Axis, PlotRange) {
         (
             Axis::Linear {
@@ -136,16 +147,26 @@ impl Levels {
     /// went in.
     pub fn played(&self, b: &mut Builder<'_>, window: NodeId, from: f64) {
         let g = self.room;
-        let (plot, size) = self.plot(b, window, "plot", from, self.zero - g.head);
+        let beneath = self.beneath();
+        let size = (g.right + 2.0, self.tall * 2.0 + beneath);
+        let plot = b.add(window, draw::frame("plot", -from, self.zero - g.head - self.tall, size.0, size.1));
+        let series = |name: &str, slots: &[(SlotRole, NodeId)]| {
+            let mut control = self.series(name, -1000.0, slots);
+            if let ControlKind::Curve { y, .. } = &mut control.kind {
+                *y = PlotRange::linear(-self.span * (1.0 + beneath / self.tall), self.span);
+            }
+            control
+        };
         let holder = b.add(plot, draw::frame("going in", 0.0, 0.0, size.0, size.1));
-        let taken = eclipse::trace(b, holder, size, Some(draw::solid(&at(self.look.light, 0.4))), None);
+        let taken = draw::solid(&at(self.look.light, if beneath > 0.0 { 0.54 } else { 0.4 }));
+        let taken = eclipse::trace(b, holder, size, Some(taken), None);
         let line = eclipse::trace(b, holder, size, None, Some((draw::solid(&at(self.look.pale, 0.45)), 1.0)));
-        let mut control = self.series("input", -1000.0, &[(SlotRole::Area, taken), (SlotRole::Trace, line)]);
+        let mut control = series("input", &[(SlotRole::Area, taken), (SlotRole::Trace, line)]);
         control.between = Some(CurveRef::series("output"));
         b.controls.insert(holder, control);
 
         let holder = b.add(plot, draw::frame("coming out", 0.0, 0.0, size.0, size.1));
-        let from = (g.head + 60.0 - self.zero + self.tall) / size.1;
+        let from = ((g.head + 60.0 - self.zero + self.tall) / size.1).max(0.0);
         let body = draw::linear(
             180.0,
             &[
@@ -156,7 +177,7 @@ impl Levels {
         );
         let area = eclipse::trace(b, holder, size, Some(body), None);
         let line = eclipse::trace(b, holder, size, None, Some((draw::solid(&at("#e0e0e0", 0.75)), 1.2)));
-        let control = self.series("output", -1000.0, &[(SlotRole::Area, area), (SlotRole::Trace, line)]);
+        let control = series("output", &[(SlotRole::Area, area), (SlotRole::Trace, line)]);
         b.controls.insert(holder, control);
     }
 

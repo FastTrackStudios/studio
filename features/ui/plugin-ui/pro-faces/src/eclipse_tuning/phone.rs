@@ -23,8 +23,8 @@ pub(super) fn drawn() -> Drawn {
             radius: 21.0,
             step: 54.0,
             from: g.w / 2.0 - 3.0 * 54.0,
-            low: g.bottom - 28.0,
-            high: g.bottom - 74.0,
+            low: g.bottom - 64.0,
+            high: g.bottom - 110.0,
         };
         let voice = Voice {
             levels: &levels,

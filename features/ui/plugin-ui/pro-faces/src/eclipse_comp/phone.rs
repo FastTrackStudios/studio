@@ -5,17 +5,15 @@
 use effect_face::phone::{Bands, Cell, Page, Phone, Tint, When};
 
 use super::*;
-use crate::eclipse_phone::{Deck, cells, picture, timed};
+use crate::eclipse_phone::{Deck, SCALE, cells, picture, timed};
 
 impl Room {
     /// The picture's: no window around the levels.
     fn phone(on: Screen) -> Self {
-        // 0 dB stands under the bar of light that is the gain.
-        let zero = 16.0;
         Self {
             right: on.w,
-            zero,
-            tall: on.h - zero,
+            zero: SCALE.0,
+            tall: SCALE.1,
             pane: 0.0,
             ..Self::new(on)
         }
@@ -28,11 +26,14 @@ pub(super) fn drawn() -> Drawn {
         let sheet = &mut Sheet::new(NS, comp::parameters());
         let several = bands::several(sheet);
         let one = shown_while(b, g, root, "one band", several.clone().negated());
-        for i in 1..=5 {
+        for i in 1..=6 {
             let y = g.zero + f64::from(i) * g.tall / 6.0;
             b.add(one, draw::rect("line", 0.0, y - 0.5, g.right, 1.0, hair(0.06)));
         }
-        let plot = b.add(one, draw::frame("plot", 0.0, g.zero - g.tall, g.right + 2.0, g.tall * 2.0));
+        let plot = b.add(
+            one,
+            draw::frame("plot", 0.0, g.zero - g.tall, g.right + 2.0, g.tall * 2.0 + g.beneath()),
+        );
         history(b, g, plot);
         for i in 1..6 {
             let y = g.zero + f64::from(i) * g.tall / 6.0;
@@ -78,7 +79,12 @@ pub(super) fn controls() -> Phone {
         (id::LA2A_GAIN, "Gain"),
         (id::MIX, "Mix"),
         (id::OUTPUT_LEVEL, "Output"),
+        ("bands", "Bands"),
+        (id::MODE, "Mode"),
     ]);
+    // A filter at the end of its range lets everything through.
+    let filters = [("schp", "Key from"), ("sclp", "Key to")];
+    let of_band = |id: &str, name: &str| Cell::new(own(id), name);
     let band = [
         ("threshold", "Threshold"),
         ("ratio", "Ratio"),
@@ -88,14 +94,18 @@ pub(super) fn controls() -> Phone {
         ("knee", "Knee"),
         ("range", "Range"),
         ("mix", "Band mix"),
-        ("mode", "Works"),
+    ]
+    .map(|(id, name)| of_band(id, name));
+    let more = [
+        ("mode", "Mode"),
         ("solo", "Solo"),
         ("mute", "Mute"),
         ("bypass", "Bypass"),
-        ("scsrc", "Listens to"),
-        ("schp", "Key from"),
-        ("sclp", "Key to"),
-    ];
+        ("scsrc", "Key"),
+    ]
+    .map(|(id, name)| of_band(id, name))
+    .into_iter()
+    .chain(filters.map(|(id, name)| of_band(id, name).off(20.0)));
     let splits = (0..comp::CROSSOVERS.len()).map(|i| {
         let fewer: Vec<f64> = (0..=i).map(|n| n as f64).collect();
         let name = format!("Split {}", i + 1);
@@ -114,11 +124,11 @@ pub(super) fn controls() -> Phone {
         (id::RANGE, "Range"),
         (id::DRIVE, "Drive"),
         (id::CHARACTER, "Character"),
-        ("charplace", "Drive is"),
+        ("charplace", "Drive place"),
     ]);
     shape.push(Cell::new(at("bands"), "Bands"));
     shape.extend(of(&[
-        (id::MODE, "Works"),
+        (id::MODE, "Mode"),
         (id::AUTO_MAKEUP, "Auto gain"),
         (id::OUTPUT_LEVEL, "Output"),
     ]));
@@ -130,20 +140,19 @@ pub(super) fn controls() -> Phone {
         (id::ATTACK_SYNC, "Attack note"),
         (id::RELEASE_SYNC, "Release note"),
         (id::HOLD_SYNC, "Hold note"),
-        ("inertiadecay", "Inertia fall"),
+        ("inertiadecay", "Inertia decay"),
     ]));
-    let side = of(&[
-        ("scsrc", "Listens to"),
-        ("schp", "Key from"),
-        ("sclp", "Key to"),
+    let mut side = of(&[("scsrc", "Key")]);
+    side.extend(filters.map(|(id, name)| Cell::new(at(id), name).off(20.0)));
+    side.extend(of(&[
         ("sclevel", "Key level"),
-        ("scaudit", "Hear key"),
+        ("scaudit", "Hear the key"),
         ("ducking", "Ducking"),
         ("link", "Link"),
-        ("linkmode", "Link is"),
-    ]);
+        ("linkmode", "Listens to"),
+    ]));
     let key = [
-        ("scon", "On"),
+        ("scon", "Point"),
         ("scfreq", "Frequency"),
         ("scgain", "Gain"),
         ("scq", "Q"),
@@ -155,44 +164,44 @@ pub(super) fn controls() -> Phone {
         ("oversample", "Oversampling"),
         ("rmsmix", "Peak / RMS"),
         ("feedback", "Feedback"),
-        ("expthresh", "Expand at"),
-        ("expratio", "Expand by"),
-        ("upthresh", "Lift at"),
-        ("upratio", "Lift by"),
-        ("ceiling", "Ceiling"),
-        ("autothr", "Auto thresh."),
+        ("msmode", "Mid / side"),
         ("macro1", "Macro 1"),
         ("macro2", "Macro 2"),
         ("scale", "Scale"),
     ]);
-    let levels = of(&[
-        ("ingain", "Input"),
-        ("inpan", "Input pan"),
-        ("drygain", "Dry"),
-        ("drypan", "Dry pan"),
-        ("wetpan", "Wet pan"),
-        ("mixover", "Mix over"),
-        ("outpan", "Output pan"),
-        ("panmode", "Pans are"),
-        ("msmode", "Mid / side"),
-    ]);
+    let ratio = |id: &str, name: &str| Cell::new(at(id), name).off(1.0);
+    let mut curve = of(&[("expthresh", "Expand at")]);
+    curve.push(ratio("expratio", "Expand by"));
+    curve.extend(of(&[("upthresh", "Lift at")]));
+    curve.push(ratio("upratio", "Lift by"));
+    curve.extend(of(&[("ceiling", "Ceiling"), ("autothr", "Auto thresh.")]));
+    let pan = |id: &str, name: &str| Cell::new(at(id), name).marked(0.0, "C");
+    let levels = vec![
+        Cell::new(at("ingain"), "Input"),
+        pan("inpan", "Input pan"),
+        Cell::new(at("drygain"), "Dry").off(comp::DRY_OFF_DB),
+        pan("drypan", "Dry pan"),
+        Cell::new(at("mixover"), "Mix over"),
+        pan("wetpan", "Wet pan"),
+        Cell::new(at("panmode"), "Pan type"),
+        pan("outpan", "Output pan"),
+    ];
 
     let is_measured = || When::is(at(id::PROFILE), &[measured]);
     let isnt_measured = || When::isnt(at(id::PROFILE), &[measured]);
-    let mut all = whole;
-    all.extend(splits);
     let pages = vec![
         Page::new("Main", main).while_(one()).while_(isnt_measured()),
         Page::new("Main", model).while_(one()).while_(is_measured()),
-        Page::new("Band", band.map(|(id, name)| Cell::new(own(id), name)))
-            .of("Band")
-            .while_(several()),
-        Page::new("All bands", all).while_(several()),
+        Page::new("Band", band).of("Band").while_(several()),
+        Page::new("More of it", more).of("Band").while_(several()),
+        Page::new("All bands", whole).while_(several()),
+        Page::new("Splits", splits).while_(several()),
         Page::new("Shape", shape).while_(one()).while_(isnt_measured()),
         Page::new("Time", time).while_(one()).while_(isnt_measured()),
         Page::new("Side chain", side),
         Page::new("Key EQ", key.map(|(id, name)| Cell::new(format!("{NS}/{id}_{{n}}"), name))).each("Point", 6),
         Page::new("Levels", levels),
+        Page::new("Curve", curve),
         Page::new("Engine", engine),
     ];
     Deck {

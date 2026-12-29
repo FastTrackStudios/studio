@@ -4,7 +4,7 @@
 use effect_face::phone::{Cell, Page, Phone};
 
 use super::*;
-use crate::eclipse_phone::{Deck as Pages, cells, picture};
+use crate::eclipse_phone::{Deck as Pages, SCALE, cells, picture};
 
 pub(super) fn drawn() -> Drawn {
     picture("Drum trigger on a phone", "fts.drum-trigger.pro", |b, root, all| {
@@ -12,8 +12,8 @@ pub(super) fn drawn() -> Drawn {
             look: LOOK,
             ns: NS,
             room: Room { right, ..all },
-            zero: 14.0,
-            tall: all.bottom - 14.0,
+            zero: SCALE.0,
+            tall: SCALE.1,
             span: SPAN,
             zoom: None,
         };
@@ -42,14 +42,9 @@ pub(super) fn controls() -> Phone {
     );
     main.push(Cell::new(format!("{NS}/{}", id::VELOCITY_CURVE), "Curve").says(&CURVES));
     let mut finds = vec![Cell::new(format!("{NS}/{}", id::ALGORITHM), "Finds hits").says(&FINDS)];
-    finds.extend(cells(
-        NS,
-        &[
-            (id::SIDECHAIN_HIGH_PASS, "Low cut"),
-            (id::SIDECHAIN_LOW_PASS, "High cut"),
-            (id::LISTEN, "Listen"),
-        ],
-    ));
+    let filters = [(id::SIDECHAIN_HIGH_PASS, "Low cut"), (id::SIDECHAIN_LOW_PASS, "High cut")];
+    finds.extend(filters.map(|(id, name)| Cell::new(format!("{NS}/{id}"), name).off(0.0)));
+    finds.extend(cells(NS, &[(id::LISTEN, "Listen")]));
     Pages {
         look: LOOK,
         bands: Vec::new(),

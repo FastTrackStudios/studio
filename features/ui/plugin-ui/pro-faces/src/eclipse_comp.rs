@@ -87,6 +87,16 @@ impl Room {
         }
     }
 
+    /// How far the picture goes on under the scale's end: on a phone, where
+    /// the sound runs out at its foot.
+    fn beneath(&self) -> f64 {
+        if self.on == Screen::PHONE {
+            (self.bottom - self.zero - self.tall).max(0.0)
+        } else {
+            0.0
+        }
+    }
+
     /// A drawer's place and size, and how large it is drawn.
     fn tray(&self) -> (f64, f64, f64, f64) {
         (14.0, self.head + 18.0, TRAY.0, TRAY.1)
@@ -289,7 +299,9 @@ fn feed(name: &str, address: &str) -> CurveInput {
 
 /// What went in, what came out and the gain between, as they were played.
 fn history(b: &mut Builder<'_>, g: Room, plot: NodeId) {
-    let size = (g.right + 2.0, g.tall * 2.0);
+    let on_a_phone = g.on == Screen::PHONE;
+    let size = (g.right + 2.0, g.tall * 2.0 + g.beneath());
+    let floor = -60.0 * (1.0 + g.beneath() / g.tall);
     let of = |series: &str, slots: &[(SlotRole, NodeId)]| {
         let mut control = Control::new(ControlKind::Curve {
             provider: "dynamics.history".into(),
@@ -302,7 +314,7 @@ fn history(b: &mut Builder<'_>, g: Room, plot: NodeId) {
             series: Some(series.into()),
             style: PlotStyle::Area { baseline: -1000.0 },
             x: Axis::Linear { min: 0.0, max: 1.0 },
-            y: PlotRange::linear(-60.0, 60.0),
+            y: PlotRange::linear(floor, 60.0),
         });
         control.zoom = Some(spans());
         slots.iter().fold(control, |c, (role, id)| c.slot(*role, id.0))
@@ -314,7 +326,8 @@ fn history(b: &mut Builder<'_>, g: Room, plot: NodeId) {
     }
     // What was taken away: between the two.
     let holder = b.add(plot, draw::frame("going in", 0.0, 0.0, size.0, size.1));
-    let taken = eclipse::trace(b, holder, size, Some(draw::solid(&at(LOOK.light, 0.4))), None);
+    let taken = draw::solid(&at(LOOK.light, if on_a_phone { 0.54 } else { 0.4 }));
+    let taken = eclipse::trace(b, holder, size, Some(taken), None);
     let line = eclipse::trace(b, holder, size, None, Some((draw::solid(&at(LOOK.pale, 0.45)), 1.0)));
     let mut control = of("input", &[(SlotRole::Area, taken), (SlotRole::Trace, line)]);
     control.between = Some(CurveRef::series("output"));
@@ -337,15 +350,18 @@ fn history(b: &mut Builder<'_>, g: Room, plot: NodeId) {
     b.controls
         .insert(holder, of("output", &[(SlotRole::Area, area), (SlotRole::Trace, line)]));
 
-    // The reduction: a curtain of light from the top edge.
+    // The reduction: a curtain of light from the top edge, or on a phone,
+    // whose picture has no edge there, its line alone.
     let holder = b.add(plot, draw::frame("reduction", 0.0, 0.0, size.0, size.1));
+    let (from, to) = if on_a_phone { (0.0, 0.0) } else { (0.02, 0.34) };
     let curtain = draw::linear(
         180.0,
-        &[(down(g.zero), &at(LOOK.light, 0.02)), (down(g.zero + 120.0), &at(LOOK.light, 0.34))],
+        &[(down(g.zero), &at(LOOK.light, from)), (down(g.zero + 120.0), &at(LOOK.light, to))],
     );
     let curtain = eclipse::trace(b, holder, size, Some(curtain), None);
     let light = eclipse::lit_traces(b, holder, size, (4.0, 2.5, 0.8), 1.25, |alpha| draw::solid(&at(LOOK.light, alpha)));
-    let core = eclipse::trace(b, holder, size, None, Some((draw::solid(LOOK.pale), 1.8)));
+    let core = if on_a_phone { (LOOK.light, 2.4) } else { (LOOK.pale, 1.8) };
+    let core = eclipse::trace(b, holder, size, None, Some((draw::solid(core.0), core.1)));
     let mut control = of("reduction", &[(SlotRole::Area, curtain)]);
     if let ControlKind::Curve { style, .. } = &mut control.kind {
         // Down from just over the window's top.

@@ -134,7 +134,8 @@ fn build(b: &mut Builder<'_>, mut g: Room, root: NodeId, sheet: &mut Sheet) {
 /// The note it is brought to, and by how much, in the middle of the pane
 /// `y` under the header.
 fn note(b: &mut Builder<'_>, pane: NodeId, g: Room, y: f64) {
-    let size = g.on.pick(54.0, 64.0);
+    // The longest, a sharp under nought, still inside the pane.
+    let size = g.on.pick(54.0, 64.0).min(g.pane * 0.46);
     let middle = g.pane / 2.0;
     let glow = draw::radial(&[(0.0, &at(LOOK.light, 0.16)), (1.0, &at(LOOK.light, 0.0))]);
     b.add(pane, draw::circle("light", middle, y, g.pane * 0.52, glow));
