@@ -50,8 +50,8 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError},
 };
 
-use loro_project::Begun;
 pub use loro_project::LoroProject;
+use loro_project::{Beginning, Begun};
 use project::{ProjectAction, ProjectError, ProjectState};
 use session_text::TextError;
 use track::{TrackAction, TrackError, Tracks};
@@ -138,9 +138,6 @@ struct Which {
     /// Whether it was blank as somebody else's session was joined: theirs
     /// from its name on, with what was done in it before that arrived.
     joining: bool,
-    /// Whether, while it's `joining`, something of theirs has come in: from
-    /// then on it's no place for another song of theirs.
-    came: bool,
     /// Whether the session is shared from here: what's open has its name,
     /// with nothing in it yet too.
     shared: bool,
@@ -161,7 +158,6 @@ impl Which {
             blank: inner.is_blank(),
             theirs: false,
             joining: false,
-            came: false,
             shared: false,
             left: std::collections::VecDeque::new(),
         }
@@ -178,7 +174,7 @@ impl Which {
             self.id = inner.id;
             self.replaced += 1;
             self.blank = !self.shared;
-            (self.theirs, self.joining, self.came) = (false, false, false);
+            (self.theirs, self.joining) = (false, false);
         }
         self.blank = self.blank && inner.is_blank();
     }
@@ -297,6 +293,9 @@ struct Inner {
     /// Whether nothing was in it as it was opened here: others may have
     /// begun in it as we did, before either heard of the other.
     fresh: bool,
+    /// Authors whose beginnings are this song's: they were looked at as they
+    /// came ([`SessionHistory::lets_in`]).
+    let_in: std::collections::BTreeSet<u64>,
     /// The history's steps and marks, and the song's versions (`kept`).
     kept: kept::Kept,
 }
@@ -914,6 +913,7 @@ impl SessionHistory {
         Ok((
             Inner {
                 fresh: doc.version().len() <= 1,
+                let_in: Default::default(),
                 doc,
                 id: fresh_document(),
                 folder: Some(folder),
@@ -1077,7 +1077,7 @@ impl SessionHistory {
 
     /// What others' changes to `inner`, the open one, are held to. None for
     /// a copy of what somebody else shares: they say what's in it.
-    fn held_to(&self, inner: &Inner) -> Option<Begun> {
+    fn held_to(&self, inner: &Inner) -> Option<(Begun, usize)> {
         let which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
         if which.theirs || which.joining {
             return None;
@@ -1101,19 +1101,23 @@ impl SessionHistory {
     }
 
     /// Our copy of somebody else's session emptied, to be filled by them
-    /// again. Never one that's ours ([`is_a_copy`](Self::is_a_copy)).
-    pub fn begin_again(&self) -> bool {
+    /// again. Never one that's ours ([`is_a_copy`](Self::is_a_copy)), nor one
+    /// that has more by now than it had at `kept`.
+    pub fn begin_again(&self, kept: &Version) -> bool {
         if !self.is_a_copy() {
             return false;
         }
         let last = {
             let mut inner = self.inner();
+            if !inner.doc.is_at(&kept.0) {
+                return false;
+            }
             let mut empty = Inner::empty(fresh_peer());
             empty.id = inner.id;
             let last = std::mem::replace(&mut *inner, empty);
             let mut which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
             which.replaced += 1;
-            (which.blank, which.theirs, which.joining, which.came) = (true, true, false, false);
+            (which.blank, which.theirs, which.joining) = (true, true, false);
             last
         };
         self.changed();
@@ -1121,14 +1125,34 @@ impl SessionHistory {
         true
     }
 
-    /// Whether `update` is of the document open and not another song sent as
-    /// it. None when `document` isn't the one open.
-    pub fn is_of(&self, document: u64, update: &Update) -> Option<bool> {
+    /// What `update` begins rather than changes, of the document open. None
+    /// when `document` isn't that one.
+    pub fn begins_in(&self, document: u64, update: &Update) -> Option<Beginning> {
         let begun = {
             let inner = self.inner();
-            (inner.id == document).then(|| inner.begun())?
+            (inner.id == document).then(|| inner.doc.begun().letting_in(&inner.let_in))?
         };
-        Some(!begun.is_some_and(|begun| begun.is_another(&update.0)))
+        Some(begun.begins(&update.0))
+    }
+
+    /// Whether nothing was in `document`, the one open, as it was opened.
+    pub fn is_new(&self, document: u64) -> bool {
+        let inner = self.inner();
+        inner.id == document && inner.fresh
+    }
+
+    /// What `authors` began is `document`'s, when that's the one open.
+    pub fn lets_in(&self, document: u64, authors: &[u64]) {
+        let mut inner = self.inner();
+        if inner.id == document {
+            inner.let_in.extend(authors);
+        }
+    }
+
+    /// The authors who did more in `update` than what's open has of them.
+    pub fn lacks(&self, update: &Update) -> Vec<u64> {
+        let begun = self.inner().doc.begun();
+        begun.lacks(&update.0)
     }
 
     /// Whether what's open has all of a copy of `document` at `version`; none
@@ -1157,7 +1181,7 @@ impl SessionHistory {
         let mut which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
         which.shared = false;
         if inner.folder.is_none() && !(which.theirs && inner.is_blank()) {
-            (which.joining, which.came) = (inner.is_blank(), false);
+            which.joining = inner.is_blank();
             which.theirs = goes && !which.joining;
         }
     }
@@ -1166,7 +1190,7 @@ impl SessionHistory {
     pub fn is_ours(&self) {
         let _inner = self.inner();
         let mut which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
-        (which.theirs, which.joining, which.came, which.shared) = (false, false, false, false);
+        (which.theirs, which.joining, which.shared) = (false, false, false);
     }
 
     /// `updates` taken in by the open session or the song made ready that
@@ -1256,9 +1280,7 @@ impl SessionHistory {
             }
             let (theirs, joining) = {
                 let which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
-                let joining = which.joining && inner.folder.is_none();
-                // Filled by them already, without its name: the last song.
-                (which.theirs || (joining && which.came), joining && !which.came)
+                (which.theirs, which.joining && inner.folder.is_none())
             };
             if joining || (!theirs && inner.is_blank()) {
                 // Nothing to let go: this one is theirs from now on.
@@ -1881,6 +1903,7 @@ impl Inner {
             id: fresh_document(),
             folder: None,
             fresh: true,
+            let_in: Default::default(),
             kept: kept::Kept::untitled("Untitled", version),
         }
     }
@@ -1940,10 +1963,13 @@ impl Inner {
         taken.map_err(|refused| SyncError::NotAnUpdate { index: refused.index })
     }
 
-    /// What was begun here, when it had been already as it was opened: a
-    /// change that begins elsewhere is another song's.
-    fn begun(&self) -> Option<Begun> {
-        (!self.fresh).then(|| self.doc.begun())
+    /// What was begun here: a change that begins elsewhere is another song's.
+    /// None for an empty one, which has nothing it could be mixed with.
+    fn begun(&self) -> Option<(Begun, usize)> {
+        let begun = self.doc.begun().letting_in(&self.let_in);
+        // Others' first steps in one just begun, never a whole song.
+        let most = if self.fresh { loro_project::A_SONG } else { 1 };
+        (!begun.is_empty()).then_some((begun, most))
     }
 
     /// Append to the history whatever it lacks.
@@ -1956,12 +1982,12 @@ impl Inner {
 }
 
 /// Take out of `updates` whatever is of another song than the one `begun`,
-/// whatever name it came under.
-fn sift(begun: Option<&Begun>, updates: &mut Vec<Update>) -> Result<(), SyncError> {
-    let Some(begun) = begun else { return Ok(()) };
+/// whatever name it came under: what begins as much as is given with it.
+fn sift(begun: Option<&(Begun, usize)>, updates: &mut Vec<Update>) -> Result<(), SyncError> {
+    let Some((begun, most)) = begun else { return Ok(()) };
     let (mut index, mut refused) = (0, None);
     updates.retain(|update| {
-        let is_another = begun.is_another(&update.0);
+        let is_another = begun.begins(&update.0).much >= *most;
         if is_another {
             refused.get_or_insert(index);
             tracing::warn!(
@@ -2309,7 +2335,6 @@ impl sync::SharedDocument for SessionHistory {
 
     fn receive(&self, mut updates: Vec<Update>) -> Result<(), SyncError> {
         let taken = {
-            let is_some = !updates.is_empty();
             let mut sifted = Ok(());
             let mut inner = loop {
                 let (id, begun) = {
@@ -2324,8 +2349,6 @@ impl sync::SharedDocument for SessionHistory {
                 }
             };
             let taken = sifted.and(inner.take_in(updates));
-            let mut which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
-            which.came |= which.joining && is_some;
             taken
         };
         self.changed();

@@ -26,6 +26,8 @@ impl std::fmt::Debug for UntitledHome {
     }
 }
 
+use session_link::door::Beginning;
+
 /// The song open here, as what the others send is held to it: only changes
 /// to it are taken, whatever they say it's of.
 pub(crate) struct SongOpen(pub(crate) SessionHistory);
@@ -39,19 +41,40 @@ impl session_link::door::Home for SongOpen {
         self.0.has_of(document, version)
     }
 
-    fn takes(&self, document: u64, update: &sync::Update) -> bool {
-        self.0.is_of(document, update).unwrap_or(true)
+    fn begins(&self, document: u64, update: &sync::Update) -> Beginning {
+        let begins = self.0.begins_in(document, update).unwrap_or_default();
+        Beginning {
+            authors: begins.authors,
+            much: begins.much,
+        }
+    }
+
+    fn is_new(&self, document: u64) -> bool {
+        self.0.is_new(document)
+    }
+
+    fn lets_in(&self, document: u64, authors: &[u64]) {
+        self.0.lets_in(document, authors);
     }
 }
 
 /// How what's said of a copy that was refused begins.
 pub const NOT_OF_THE_SONG: &str = "What was on this device didn't belong to the song on the other computer";
 
+/// The same of a window at home that was sent another song.
+pub const NOT_IN_THE_SONG: &str = "What was just done in this window isn't in the song: another song's changes had come into it";
+
+/// How often what's done meanwhile is added to what's kept beside.
+const TRIES: u32 = 20;
+
 /// The same of a song opened with another mixed into it.
 pub const ANOTHER_SONG_IN_IT: &str = session_history::ANOTHER_SONG_IN_IT;
 
 /// What a copy that was refused is called where it's kept.
 const KEPT_BESIDE: &str = "Not taken in";
+
+/// A new folder for a name.
+type NewFolder = Box<dyn Fn(&str) -> PathBuf + Send>;
 
 /// What leaving a song needs to know.
 #[derive(Default)]
@@ -63,6 +86,8 @@ pub(crate) struct Leaving {
     /// Where such a song is kept; none, and it isn't (a command that opens
     /// one to look at it).
     home: Mutex<Option<UntitledHome>>,
+    /// Where what a session's computer refused is kept without it.
+    beside: Mutex<Option<NewFolder>>,
     /// Held while one is saved: asked for twice at once, it's saved once.
     saving: Mutex<()>,
     /// The folder the last such song was given here.
@@ -233,33 +258,81 @@ impl Engine {
     }
 
     /// What was refused there kept in a folder of its own, with what the
-    /// `windows` here have, and the song asked for afresh. Nothing is let go
-    /// of until it's kept.
+    /// `windows` here have, each by its author, and the song asked for
+    /// afresh. Nothing is let go of until it's kept.
     ///
     /// # Errors
     ///
     /// Why it isn't kept: it's still what's open.
-    pub fn begin_again(&self, windows: Vec<sync::Update>) -> Result<(), String> {
+    pub fn begin_again(&self, windows: Vec<(u64, sync::Update)>) -> Result<(), String> {
         use sync::SharedDocument as _;
         if !self.session.is_a_copy() {
             if self.is_refused_there() {
                 return Err("the song open here is this computer's own".into());
             }
             // Ours, and only windows here were sent another: they take the
-            // song from us again.
+            // song from us again. What their person did that never got here
+            // is kept beside, with what it was done to.
+            let undone = windows
+                .into_iter()
+                .filter(|(author, all)| self.session.lacks(all).contains(author))
+                .map(|(_, all)| all);
+            for (_, folder) in self.keep_beside(undone.collect())? {
+                self.tell(format!("{NOT_IN_THE_SONG}. It's kept in {}.", folder.display()));
+            }
             self.session.seen_afresh();
             return Ok(());
         }
+        let mut kept = self.session.version();
         let ours = self.session.updates_since(sync::Version::NOTHING).ok().flatten();
-        let held = SessionHistory::new(session_history::fresh_peer());
-        // Whatever of it reads: the rest was never a song.
-        let _ = held.receive(windows.into_iter().chain(ours).collect());
-        if held.version() != SessionHistory::new(session_history::fresh_peer()).version() {
-            let folder = {
-                let home = self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner);
-                let home = home.as_ref().ok_or("there's nowhere to keep it")?;
-                (home.folder)(Some(KEPT_BESIDE))
+        let copies = self.keep_beside(windows.into_iter().map(|(_, all)| all).chain(ours).collect())?;
+        // What was done here meanwhile is kept as well.
+        let mut tries = 0;
+        while !self.session.begin_again(&kept) {
+            let now = self.session.version();
+            let newer = self.session.updates_since(kept).ok().flatten();
+            let (Some((held, _)), true) = (copies.last(), tries < TRIES) else {
+                return Err("it's still being changed".into());
             };
+            if let Some(newer) = newer {
+                held.receive(vec![newer.clone()]).map_err(|why| why.to_string())?;
+                if !held.lacks(&newer).is_empty() {
+                    return Err("the last changes don't go with the rest".into());
+                }
+                held.save().map_err(|why| why.to_string())?;
+            }
+            (kept, tries) = (now, tries + 1);
+        }
+        for (_, folder) in &copies {
+            tracing::warn!(folder = %folder.display(), "the session's computer refused what was here: kept, and the song is asked for again");
+            self.tell(format!(
+                "{NOT_OF_THE_SONG}, so it wasn't put into it. It's kept in {}. The song is fetched again.",
+                folder.display()
+            ));
+        }
+        self.is_theirs();
+        self.session_host.starts_afresh();
+        Ok(())
+    }
+
+    /// `copies` kept in one new folder, or in one each for those that don't
+    /// go together (one without its first steps). None for nothing.
+    fn keep_beside(&self, copies: Vec<sync::Update>) -> Result<Vec<(SessionHistory, PathBuf)>, String> {
+        use sync::SharedDocument as _;
+        let mut left = copies;
+        let mut kept = Vec::new();
+        while !left.is_empty() {
+            let held = SessionHistory::new(session_history::fresh_peer());
+            let empty = held.version();
+            held.receive(left.clone()).map_err(|why| why.to_string())?;
+            left.retain(|copy| !held.lacks(copy).is_empty());
+            if held.version() == empty {
+                if left.is_empty() {
+                    break;
+                }
+                return Err("it doesn't read".into());
+            }
+            let folder = self.place_beside()?;
             let save = project_file::ProjectFileAction::SaveSession {
                 to: Some(folder.display().to_string()),
             };
@@ -268,16 +341,28 @@ impl Engine {
             if let Some(home) = &*self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner) {
                 (home.saved)(&folder);
             }
-            tracing::warn!(folder = %folder.display(), "the session's computer refused what was here: kept, and the song is asked for again");
-            self.tell(format!(
-                "{NOT_OF_THE_SONG}, so it wasn't put into it. It's kept in {}. The song is fetched again.",
-                folder.display()
-            ));
+            kept.push((held, folder));
         }
-        self.session.begin_again();
-        self.is_theirs();
-        self.session_host.starts_afresh();
-        Ok(())
+        Ok(kept)
+    }
+
+    /// A new folder for what a session's computer refused.
+    fn place_beside(&self) -> Result<PathBuf, String> {
+        if let Some(home) = &*self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner) {
+            return Ok((home.folder)(Some(KEPT_BESIDE)));
+        }
+        let beside = self.leaving.beside.lock().unwrap_or_else(PoisonError::into_inner);
+        beside
+            .as_ref()
+            .map(|new| new(KEPT_BESIDE))
+            .ok_or_else(|| "there's nowhere to keep it".into())
+    }
+
+    /// Where what a session's computer refused is kept by an app that keeps
+    /// no other songs: a second window on somebody's session. `new` gives a
+    /// new folder for a name.
+    pub fn keep_refused_in(&self, new: impl Fn(&str) -> PathBuf + Send + 'static) {
+        *self.leaving.beside.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(new));
     }
 
     /// Whether everybody else in the session joined is gone.

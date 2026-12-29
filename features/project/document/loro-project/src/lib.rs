@@ -208,7 +208,7 @@ const UNSTEPPED: &str = "unstepped";
 /// How much done apart is a song of its own rather than the first steps of
 /// two people in an empty one ([`LoroProject::holds_another`]): a track with
 /// its strip is some twenty.
-const A_SONG: usize = 1000;
+pub const A_SONG: usize = 1000;
 
 fn validated(shown: &ProjectState, before: &ProjectState, actions: &[ProjectAction], mending: bool) -> Result<ProjectState, ProjectError> {
     let mut after = shown.apply_all(actions)?;
@@ -863,7 +863,10 @@ impl LoroProject {
     /// Who has done what here, for others' changes to be held to. Taken with
     /// this copy held; the looking, which a large change makes long, isn't.
     pub fn begun(&self) -> Begun {
-        Begun(self.doc.oplog_vv())
+        Begun {
+            has: self.doc.oplog_vv(),
+            let_in: BTreeSet::new(),
+        }
     }
 
     /// Whether another song was mixed into this one: two beginnings, each
@@ -1188,34 +1191,90 @@ pub fn merged(base: &ProjectState, ours: &ProjectState, theirs: &ProjectState) -
 /// What a document held at one moment, by who did it
 /// ([`LoroProject::begun`]).
 #[derive(Debug, Clone)]
-pub struct Begun(VersionVector);
+pub struct Begun {
+    has: VersionVector,
+    /// Authors whose beginnings are the document's though they aren't in it.
+    let_in: BTreeSet<u64>,
+}
+
+/// What a change has that rests on nothing the document has: something done
+/// in an empty copy, or a whole other song, which taking it in would mix with
+/// this one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Beginning {
+    /// Who began something.
+    pub authors: Vec<u64>,
+    /// How many steps they made.
+    pub much: usize,
+}
 
 impl Begun {
-    /// Whether `change` brings the beginning of a document by an author this
-    /// one has nothing of: something done in an empty copy, or a whole other
-    /// song, which taking it in would mix with this one. Not so for an empty
-    /// document, nor for bytes that aren't a change.
-    pub fn is_another(&self, change: &[u8]) -> bool {
-        if self.0.is_empty() {
-            return false;
-        }
+    /// The same, with what `authors` begin taken for the document's.
+    #[must_use]
+    pub fn letting_in(mut self, authors: &BTreeSet<u64>) -> Begun {
+        self.let_in.extend(authors);
+        self
+    }
+
+    /// Whether there's nothing in it.
+    pub fn is_empty(&self) -> bool {
+        self.has.is_empty()
+    }
+
+    /// The authors who did more in `change` than it has of them; nobody for
+    /// bytes that aren't a change.
+    pub fn lacks(&self, change: &[u8]) -> Vec<u64> {
         let Ok(meta) = LoroDoc::decode_import_blob_meta(change, true) else {
-            return false;
+            return Vec::new();
+        };
+        let has = |author| self.has.get(author).copied().unwrap_or(0);
+        let ends = meta.partial_end_vv.iter();
+        ends.filter(|(author, end)| has(author) < **end)
+            .map(|(author, _)| *author)
+            .collect()
+    }
+
+    /// What `change` begins, by authors the document has nothing of; nothing
+    /// for bytes that aren't a change.
+    pub fn begins(&self, change: &[u8]) -> Beginning {
+        let Ok(meta) = LoroDoc::decode_import_blob_meta(change, true) else {
+            return Beginning::default();
         };
         let new: Vec<u64> = meta
             .partial_end_vv
             .iter()
             .map(|(author, _)| *author)
-            .filter(|author| self.0.get(author).is_none() && meta.partial_start_vv.get(author).is_none_or(|from| *from == 0))
+            .filter(|author| {
+                self.has.get(author).is_none()
+                    && !self.let_in.contains(author)
+                    && meta.partial_start_vv.get(author).is_none_or(|from| *from == 0)
+            })
             .collect();
         if new.is_empty() {
-            return false;
+            return Beginning::default();
         }
         // What rests on nothing goes in an empty copy; the rest waits there.
         // Detached: only who did what is read, no song is made of it.
         let apart = LoroDoc::new();
         apart.detach();
-        apart.import(change).is_ok() && new.iter().any(|author| begins(&apart, *author).is_some())
+        if apart.import(change).is_err() {
+            return Beginning::default();
+        }
+        // A song without its first steps, for one that has nothing.
+        if self.is_empty() && apart.is_shallow() {
+            return Beginning {
+                authors: new,
+                much: usize::MAX,
+            };
+        }
+        let authors: Vec<u64> = new.into_iter().filter(|author| begins(&apart, *author).is_some()).collect();
+        let done = apart.oplog_vv();
+        let much = authors
+            .iter()
+            .filter_map(|author| done.get(author))
+            .map(|steps| usize::try_from(*steps).unwrap_or(0))
+            .sum();
+        Beginning { authors, much }
     }
 }
 

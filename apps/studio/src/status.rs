@@ -124,7 +124,10 @@ pub(crate) fn urgent_message(message: &str) -> Option<&'static str> {
         Some("Recording stopped")
     } else if message.contains("couldn't be saved") || message.contains("wasn't kept") {
         Some("Changes not saved")
-    } else if message.starts_with(studio_engine::NOT_OF_THE_SONG) {
+    } else if [studio_engine::NOT_OF_THE_SONG, studio_engine::NOT_IN_THE_SONG]
+        .iter()
+        .any(|begins| message.starts_with(begins))
+    {
         Some("Changes not taken")
     } else if message.starts_with(studio_engine::ANOTHER_SONG_IN_IT) {
         Some("Two songs mixed")

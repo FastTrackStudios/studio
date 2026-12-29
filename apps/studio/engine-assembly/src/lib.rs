@@ -64,7 +64,7 @@ pub use parts::health::ProcessorMeter;
 pub(crate) use parts::hosting::Hosted;
 pub use parts::hosting::{EffectReport, Settling};
 pub(crate) use parts::leaving::Windows;
-pub use parts::leaving::{ANOTHER_SONG_IN_IT, NOT_OF_THE_SONG, Unkept, UntitledHome};
+pub use parts::leaving::{ANOTHER_SONG_IN_IT, NOT_IN_THE_SONG, NOT_OF_THE_SONG, Unkept, UntitledHome};
 pub use parts::lighting::LightingHold;
 pub use parts::media::{kinds, kinds_with};
 pub use parts::media_finding::relinked;

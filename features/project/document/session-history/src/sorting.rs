@@ -95,7 +95,7 @@ pub fn sort_out(song: &Path, to: &Path, text: Option<&Path>) -> Result<SortedOut
     let mut sorted = LoroProject::new(fresh_peer());
     let (mut kept, mut others, mut resting) = (Vec::new(), Vec::new(), 0);
     for row in rows {
-        if sorted.begun().is_another(&row) {
+        if !sorted.begun().is_empty() && !sorted.begun().begins(&row).authors.is_empty() {
             others.push(row.len());
             continue;
         }

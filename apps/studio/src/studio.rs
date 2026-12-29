@@ -855,10 +855,13 @@ impl Studio {
     }
 
     /// What this window has, when the computer whose session it's in refuses
-    /// it: it isn't of the song there.
-    pub fn refused(&self) -> Option<Option<sync::Update>> {
+    /// it: it isn't of the song there. With whose copy it is.
+    pub fn refused(&self) -> Option<(u64, Option<sync::Update>)> {
         let is_refused = self.host.is_refused();
-        is_refused.then(|| self.shared.updates_since(sync::Version::NOTHING).ok().flatten())
+        is_refused.then(|| {
+            let all = self.shared.updates_since(sync::Version::NOTHING);
+            (self.who.author.peer(), all.ok().flatten())
+        })
     }
 
     /// This window's copy is of `document` (the engine's song, as the hub

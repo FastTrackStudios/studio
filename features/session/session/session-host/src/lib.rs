@@ -644,7 +644,7 @@ impl Inner {
             return true;
         };
         let Some((tag, frame)) = decode_tagged(bytes) else { return true };
-        let copy = self.copies.entry(from).or_insert_with(session_link::door::Copy::trusted);
+        let copy = self.copies.entry(from).or_insert_with(|| session_link::door::Copy::trusted(from));
         let Heard::Stays(told) = copy.heard(&*home, tag, &frame) else {
             return true;
         };

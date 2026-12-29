@@ -330,6 +330,121 @@ fn what_was_done_before_the_song_came_is_kept_on_the_device() {
     assert_eq!(home.tracks()[1], ["A1", "A2"]);
 }
 
+/// The song home goes on to is made there, in the same run: it's nobody
+/// else's either, though others may begin in it.
+fn an_old_session_sends_the_last_song_into_one_just_made(from_elsewhere: bool) {
+    let root = tempfile::tempdir().unwrap();
+    let [a, _] = songs(root.path());
+    let network = FakeNetwork::new();
+    let engine = common::engine();
+    engine.open(&a).unwrap();
+    for id in 100..160 {
+        let track = Track::new(TrackId(id), "A");
+        run_on(&engine, TrackAction::AddTrack { track });
+    }
+    let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
+    settle(&mut [&mut home]);
+    let ways = lines(&network, &home, from_elsewhere);
+    let mut old = Old::on(&ways);
+    settle_with(&mut [&mut home], &mut old);
+    assert_eq!(old.names().len(), 61);
+
+    let made = root.path().join("made");
+    home.engine.new_session(&made).unwrap();
+    home.add(1, "B1");
+    settle_with(&mut [&mut home], &mut old);
+    assert_eq!(
+        (home.tracks(), old.names()),
+        ([["B1"], ["B1"]].map(|t| t.map(String::from).to_vec()), vec!["B1".to_owned()])
+    );
+    assert_eq!(on_disk(&home, &made), ["B1"]);
+}
+
+#[test]
+fn an_old_device_elsewhere_sends_the_last_song_into_one_just_made() {
+    an_old_session_sends_the_last_song_into_one_just_made(true);
+}
+
+#[test]
+fn an_old_session_on_this_computer_sends_the_last_song_into_one_just_made() {
+    an_old_session_sends_the_last_song_into_one_just_made(false);
+}
+
+/// What a person does in a window as the song changes, before the next one
+/// has reached it, is in the next one: at home, on a device elsewhere, and
+/// when the change's author begins in a song that was there already.
+#[test]
+fn an_edit_made_before_the_song_reached_the_window_is_in_it() {
+    for from_elsewhere in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let [a, b] = songs(root.path());
+        let network = FakeNetwork::new();
+        let engine = common::engine();
+        engine.open(&a).unwrap();
+        let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
+        settle(&mut [&mut home]);
+        let mut guest = Running::on(
+            lines(&network, &home, from_elsewhere),
+            kept_in(&root.path().join("guest")),
+            2,
+            connect(),
+        );
+        settle(&mut [&mut home, &mut guest]);
+
+        home.engine.open(&b).unwrap();
+        home.hub.follow(0.0);
+        assert!(home.tracks()[0].is_empty(), "its window has nothing of it yet");
+        home.add(7, "early");
+        // The device's window follows its engine, which heard of the song.
+        for _ in 0..20 {
+            guest.engine.link_tick(guest.engine.midi_now_us());
+            guest.hub.receive(0.0);
+            home.hub.receive(0.0);
+            if guest.hub.follow(0.0) {
+                break;
+            }
+        }
+        guest.add(8, "early too");
+        for _ in 0..4 {
+            settle(&mut [&mut home, &mut guest]);
+        }
+        let told: Vec<_> = std::iter::from_fn(|| guest.engine.take_told()).collect();
+        assert_eq!((home.engine.take_told(), told), (None, vec![]));
+        for mut tracks in home.tracks().into_iter().chain(guest.tracks()) {
+            tracks.sort();
+            assert_eq!(tracks, ["B1", "early", "early too"], "from elsewhere: {from_elsewhere}");
+        }
+    }
+}
+
+/// An app that keeps no songs of its own (a second window on somebody's
+/// session) keeps what's refused too, and gets the song.
+#[test]
+fn a_window_that_only_joins_keeps_what_was_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let [a, _] = songs(root.path());
+    let network = FakeNetwork::new();
+    let engine = common::engine();
+    engine.open(&a).unwrap();
+    let mut home = Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share);
+    settle(&mut [&mut home]);
+    let guest_engine = common::engine();
+    let beside = root.path().join("beside");
+    guest_engine.keep_refused_in({
+        let beside = beside.clone();
+        move |name| beside.join(name)
+    });
+    let mut guest = Running::on(lines(&network, &home, true), guest_engine, 2, connect());
+    guest.add(3, "mine");
+    for _ in 0..4 {
+        settle(&mut [&mut home, &mut guest]);
+    }
+    for tracks in home.tracks().into_iter().chain(guest.tracks()) {
+        assert_eq!(tracks, ["A1"]);
+    }
+    assert!(on_disk(&guest, &beside.join("Not taken in")).contains(&"mine".to_owned()));
+}
+
 /// A page in a browser: home opens the next song, and is started again. It
 /// says its copy is over, and nothing of the last song gets into the next.
 #[test]

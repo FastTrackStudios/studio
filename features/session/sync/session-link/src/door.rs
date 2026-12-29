@@ -9,8 +9,9 @@
 //! - A document's number is new each time a song is opened, so nobody holds
 //!   any of it before they were given it. A copy from elsewhere that names it
 //!   for the first time and holds what it doesn't has another song in it.
-//! - A change that brings the beginning of a song is another song's
-//!   ([`Home::takes`]).
+//! - A change that brings the beginning of a song ([`Home::begins`]) is
+//!   another song's, unless whoever sent it made it: what a person does
+//!   before the song has reached them begins in their empty copy.
 //!
 //! Nothing more of the song is taken from such a copy until it has let go of
 //! what it holds. It's told so ([`Frame::Refused`]), keeps what it has beside
@@ -34,11 +35,30 @@ pub trait Home: Send + Sync {
     /// the one open any more.
     fn has(&self, document: u64, version: &Version) -> Option<bool>;
 
-    /// Whether `update` changes it, rather than bringing another song. True
-    /// when `document` isn't the one open any more: whoever keeps that one
-    /// looks for itself.
-    fn takes(&self, document: u64, update: &Update) -> bool;
+    /// What `update` begins rather than changes. Nothing when `document`
+    /// isn't the one open any more: whoever keeps that one looks for itself.
+    fn begins(&self, document: u64, update: &Update) -> Beginning;
+
+    /// Whether the song was begun since it was opened: others may have begun
+    /// in it as we did, before either heard of the other.
+    fn is_new(&self, document: u64) -> bool;
+
+    /// What these authors began goes in, whoever brings it.
+    fn lets_in(&self, document: u64, authors: &[u64]);
 }
+
+/// What a change has that rests on nothing home has.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Beginning {
+    /// Who began something; nobody, when it changes the song.
+    pub authors: Vec<u64>,
+    /// How much they did, in steps of the document.
+    pub much: usize,
+}
+
+/// How much is a song of its own, not a person's first steps in one that
+/// hadn't reached them: a track with its strip is some twenty.
+pub const A_SONG: usize = 1000;
 
 pub type HomeRef = Arc<dyn Home>;
 
@@ -87,24 +107,39 @@ pub struct Copy {
     holds: Holds,
     /// On this computer: each song its own until it shows otherwise.
     trusted: bool,
+    /// Its author in the document: the device's number, whichever its line.
+    who: u64,
+    /// Whether its first word of this song was that it has nothing, or what
+    /// home has; none before it.
+    began_right: Option<bool>,
 }
 
 impl Copy {
     /// A copy on this computer: of each song until it shows otherwise.
     #[must_use]
-    pub fn trusted() -> Copy {
+    pub fn trusted(peer: PeerId) -> Copy {
         Copy {
             trusted: true,
+            ..Copy::of(peer)
+        }
+    }
+
+    /// One of a device elsewhere.
+    #[must_use]
+    pub fn of(peer: PeerId) -> Copy {
+        Copy {
+            who: peer.0 & DEVICE,
             ..Copy::default()
         }
     }
 
     /// One that was found to hold `of`.
-    fn known(of: u64) -> Copy {
+    fn known(self, of: u64) -> Copy {
         Copy {
             of: Some(of),
             holds: Holds::It,
-            trusted: false,
+            began_right: Some(true),
+            ..self
         }
     }
 
@@ -123,7 +158,7 @@ impl Copy {
         if let Holds::SentTo { nobodys } = self.holds
             && tag == Some(nobodys)
         {
-            self.holds = Holds::Unsaid { sent: false };
+            (self.holds, self.began_right) = (Holds::Unsaid { sent: false }, None);
             return Heard::Stays(Some(Frame::Document(open)));
         }
         // Another one's by name: it goes in that one, if it's kept.
@@ -133,12 +168,23 @@ impl Copy {
         if self.of != Some(open) {
             self.of = Some(open);
             self.holds = if self.trusted { Holds::It } else { Holds::default() };
+            self.began_right = None;
         }
         match frame {
-            Frame::Version(version) => self.says(home, open, version),
+            Frame::Version(version) => {
+                if self.began_right.is_none() {
+                    // Nothing is one byte: no authors.
+                    self.began_right = Some(version.0.len() <= 1 || home.has(open, version) == Some(true));
+                }
+                self.says(home, open, version)
+            }
             Frame::Update(update) if !self.is_refused() => {
-                if !home.takes(open, update) {
-                    return self.refuse(open, update.0.len());
+                let begins = home.begins(open, update);
+                if !begins.authors.is_empty() {
+                    if !self.may_begin(home.is_new(open), &begins) {
+                        return self.refuse(open, update.0.len());
+                    }
+                    home.lets_in(open, &begins.authors);
                 }
                 if let Holds::Unsaid { sent } = &mut self.holds {
                     *sent = true;
@@ -147,6 +193,17 @@ impl Copy {
             }
             _ => Heard::Stays(None),
         }
+    }
+
+    /// Whether what it sent, that `begins` something, was done in the song:
+    /// by its own person before the song reached them, or together with
+    /// home's in one just begun. Never another whole song.
+    fn may_begin(&self, is_new: bool, begins: &Beginning) -> bool {
+        let is_small = begins.much < A_SONG;
+        let is_its_own = begins.authors.iter().all(|author| author & DEVICE == self.who);
+        // In an empty new song a person may begin with a whole template.
+        (is_its_own && (is_new || is_small) && self.began_right != Some(false))
+            || (is_new && is_small && (self.trusted || self.began_right == Some(true)))
     }
 
     fn says(&mut self, home: &dyn Home, open: u64, version: &Version) -> Heard {
@@ -223,7 +280,10 @@ impl Door {
             device,
             known: Arc::clone(&self.known),
             now: Mutex::new(Now {
-                copy: known.map_or_else(Copy::default, Copy::known),
+                copy: match known {
+                    Some(of) => Copy::of(PeerId(device)).known(of),
+                    None => Copy::of(PeerId(device)),
+                },
                 ..Now::default()
             }),
         })
@@ -374,10 +434,12 @@ mod tests {
 
     const SONG: u64 = 7;
     const NEXT: u64 = 8;
+    /// One begun since it was opened.
+    const NEW: u64 = 9;
 
-    /// The song at home: an update of whoever numbered themselves from 100 is
-    /// another song's.
-    struct Open(Mutex<u64>, FakeDocument);
+    /// The song at home: an update of whoever numbered themselves from 100
+    /// begins something, unless they were let in.
+    struct Open(Mutex<u64>, FakeDocument, Mutex<Vec<u64>>);
 
     impl Home for Open {
         fn document(&self) -> Option<u64> {
@@ -394,8 +456,21 @@ mod tests {
             })
         }
 
-        fn takes(&self, document: u64, update: &Update) -> bool {
-            Some(document) != self.document() || update.0[1..9] != 100u64.to_le_bytes()
+        fn begins(&self, document: u64, update: &Update) -> Beginning {
+            let author = u64::from_le_bytes(update.0[1..9].try_into().unwrap());
+            let is_another = Some(document) == self.document() && author >= 100 && !self.2.lock().unwrap().contains(&author);
+            let authors = is_another.then_some(author).into_iter().collect();
+            // From 200 on it's a person's first steps.
+            let much = if author < 200 { A_SONG } else { 20 };
+            Beginning { authors, much }
+        }
+
+        fn is_new(&self, document: u64) -> bool {
+            document == NEW
+        }
+
+        fn lets_in(&self, _: u64, authors: &[u64]) {
+            self.2.lock().unwrap().extend(authors);
         }
     }
 
@@ -409,7 +484,7 @@ mod tests {
 
     impl Rig {
         fn new() -> Rig {
-            let home = Arc::new(Open(Mutex::new(SONG), FakeDocument::new(1)));
+            let home = Arc::new(Open(Mutex::new(SONG), FakeDocument::new(1), Mutex::default()));
             home.1.edit(1);
             let network = FakeNetwork::new();
             Rig {
@@ -482,6 +557,54 @@ mod tests {
         let device = FakeDocument::new(5);
         say(&line, Some(SONG), Frame::Update(device.edit(1)));
         assert_eq!((rig.came(), told(&line).len()), (2, 0));
+    }
+
+    /// What a person did before the song reached them is of it, whether they
+    /// said they had nothing first or not; a song somebody else began isn't,
+    /// however new home's is.
+    #[test]
+    fn only_what_its_own_person_did_first_begins_in_the_song() {
+        let home = Open(Mutex::new(SONG), FakeDocument::new(1), Mutex::default());
+        home.1.edit(1);
+        let heard = |copy: &mut Copy, open: u64, author: u64, first: Option<Version>| {
+            *home.0.lock().unwrap() = open;
+            home.2.lock().unwrap().clear();
+            if let Some(first) = first {
+                copy.heard(&home, Some(open), &Frame::Version(first));
+            }
+            let update = FakeDocument::new(author).edit(1);
+            copy.heard(&home, Some(open), &Frame::Update(update)) == Heard::Passes
+        };
+        let (nothing, another) = (
+            || Some(Version::NOTHING),
+            || {
+                let other = FakeDocument::new(100);
+                other.edit(1);
+                Some(other.version())
+            },
+        );
+        for (is_here, copy) in [(true, Copy::trusted as fn(PeerId) -> Copy), (false, Copy::of)] {
+            for first in [None, nothing()] {
+                assert!(heard(&mut copy(PeerId(200 | 3 << 48)), SONG, 200, first.clone()), "its first steps");
+                assert!(heard(&mut copy(PeerId(100)), NEW, 100, first.clone()), "a template in a new song");
+                assert!(
+                    !heard(&mut copy(PeerId(100)), SONG, 100, first.clone()),
+                    "a whole song in one that has some"
+                );
+                assert!(!heard(&mut copy(PeerId(5)), NEW, 100, first), "another's whole song in a new one");
+            }
+            assert!(!heard(&mut copy(PeerId(200)), SONG, 200, another()), "it came with another song");
+            assert!(!heard(&mut copy(PeerId(5)), NEW, 100, another()));
+            assert!(!heard(&mut copy(PeerId(5)), SONG, 200, nothing()), "somebody else's");
+            assert!(heard(&mut copy(PeerId(5)), NEW, 200, nothing()), "two who began together");
+            assert_eq!(heard(&mut copy(PeerId(5)), NEW, 200, None), is_here);
+        }
+        // Brought by another copy, once they were let in.
+        let mut copy = Copy::of(PeerId(5));
+        assert!(heard(&mut copy, SONG, 5, nothing()));
+        home.lets_in(SONG, &[200]);
+        let relayed = FakeDocument::new(200).edit(1);
+        assert_eq!(copy.heard(&home, Some(SONG), &Frame::Update(relayed)), Heard::Passes);
     }
 
     /// What a device did with the line down is news of the song, not another:

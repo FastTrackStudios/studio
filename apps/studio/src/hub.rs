@@ -563,7 +563,10 @@ impl Hub {
             return;
         }
         self.following.refused_ms = Some(now_ms);
-        match self.engine.begin_again(windows.into_iter().flatten().collect()) {
+        match self
+            .engine
+            .begin_again(windows.into_iter().filter_map(|(author, all)| Some((author, all?))).collect())
+        {
             Ok(()) => self.following.refused_ms = None,
             Err(why) => {
                 tracing::error!(%why, "what the other computer refused couldn't be kept here");

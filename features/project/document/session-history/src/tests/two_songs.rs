@@ -402,13 +402,14 @@ fn a_copy_begun_again_is_filled_with_the_same_song() {
     assert!(away.follow(document));
     away.receive_of(document, whole(&home)).unwrap();
     let windows = away.which().0;
-    assert!(away.begin_again());
+    assert!(!away.begin_again(&Version::NOTHING), "it has more than that by now");
+    assert!(away.begin_again(&away.version()));
     assert_eq!((names(&away).len(), away.which()), (0, (windows + 1, Some(document))));
     away.receive_of(document, whole(&home)).unwrap();
     assert_eq!(names(&away), ["B1"]);
     assert!(away.follow(document + 1));
     assert!(names(&away).is_empty());
-    assert!(!home.begin_again(), "one in its folder stays");
+    assert!(!home.begin_again(&home.version()), "one in its folder stays");
 }
 
 /// While it's shared, a new empty song has its name at once: nobody else's
@@ -427,6 +428,52 @@ fn a_new_song_in_a_shared_session_is_nobody_elses() {
     assert!(names(&home).is_empty());
 }
 
+/// `other`'s song in `song`'s, as it was before it was refused.
+fn mix(song: &SessionHistory, other: &SessionHistory) {
+    let all = whole(other);
+    let begins = song.begins_in(song.document(), &all[0]).expect("the one open");
+    song.lets_in(song.document(), &begins.authors);
+    song.receive(all).unwrap();
+}
+
+/// A song made or imported in this run has begun as well: it takes others'
+/// first steps, not a whole song.
+#[test]
+fn a_song_made_today_takes_no_whole_other_song() {
+    let root = tempfile::tempdir().unwrap();
+    let home = song(&root.path().join("B"), "B1");
+    let other = song(&root.path().join("A"), "A1");
+    (100..160).for_each(|id| add_track(&other, id, "track"));
+    assert!(home.receive_of(home.document(), whole(&other)).is_err());
+    assert!(home.receive(whole(&other)).is_err());
+    assert_eq!(names(&home), ["B1"]);
+    let person = SessionHistory::new(8);
+    add_track(&person, 2, "B2");
+    home.receive_of(home.document(), whole(&person)).unwrap();
+    assert_eq!(names(&home).len(), 2);
+    // Opened on another day, not even those, unless they were looked at.
+    let home = reopened(&home);
+    let person = SessionHistory::new(9);
+    add_track(&person, 3, "B3");
+    assert!(home.receive_of(home.document(), whole(&person)).is_err());
+    home.lets_in(home.document(), &[9]);
+    home.receive_of(home.document(), whole(&person)).unwrap();
+    assert_eq!(names(&home).len(), 3);
+}
+
+/// What a person does in a window before the song they joined has come is
+/// kept as its name does.
+#[test]
+fn a_windows_edit_before_the_song_came_is_not_let_go_of() {
+    let joining = SessionHistory::new(2);
+    joining.joins(true);
+    let window = SessionHistory::new(9);
+    add_track(&window, 2, "mine");
+    joining.receive(whole(&window)).unwrap();
+    assert!(joining.follow(70));
+    assert_eq!(names(&joining), ["mine"]);
+}
+
 /// A song that has another mixed into it says so as it's opened, and nothing
 /// is changed; one two people began together doesn't.
 #[test]
@@ -437,8 +484,7 @@ fn a_song_with_another_mixed_into_it_says_so_as_its_opened() {
     tracks(&mixed, 100);
     let other = song(&root.path().join("A"), "A1");
     tracks(&other, 200);
-    // As it was before it was refused: a song just made takes in what others began.
-    mixed.receive(whole(&other)).unwrap();
+    mix(&mixed, &other);
     let before = mixed.state();
     let again = reopened(&mixed);
     assert!(
@@ -474,7 +520,7 @@ fn a_mixed_song_is_sorted_out_beside_it() {
     // Done on a device that hadn't the other song yet.
     let (_, later) = edit_elsewhere(&mixed, 3, "B3");
     let other = song(&root.path().join("A"), "A1");
-    mixed.receive(whole(&other)).unwrap();
+    mix(&mixed, &other);
     mixed.receive(later).unwrap();
     // Done to what the other brought: gone with it.
     let (_, rests) = edit_elsewhere(&mixed, 4, "after");
@@ -506,8 +552,10 @@ fn a_mixed_song_is_sorted_out_beside_it() {
 
     assert!(matches!(sort_out(&folder, &to, None), Err(SortError::NotNew(_))));
     assert!(matches!(sort_out(&folder, &folder.join("in"), None), Err(SortError::Inside(_))));
+    let nothing = root.path().join("nothing");
+    std::fs::create_dir(&nothing).unwrap();
     assert!(matches!(
-        sort_out(root.path(), &root.path().join("none"), None),
+        sort_out(&nothing, &root.path().join("none"), None),
         Err(SortError::File { .. })
     ));
     assert!(!root.path().join("none").exists());
