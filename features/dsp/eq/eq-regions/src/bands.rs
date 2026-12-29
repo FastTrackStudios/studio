@@ -83,6 +83,22 @@ impl<'a> Bands<'a> {
         self.given(band).or_else(|| self.region(band).map(|region| region.name.as_str()))
     }
 
+    /// `region` turned to `gain` dB: the values that change, all of them one
+    /// edit. The gain of its band; with none, a free one is made its band
+    /// first ([`ready`]). Nothing where every band is in use.
+    #[must_use]
+    pub fn turned(&self, region: &Region, gain: f64) -> Vec<(String, f64)> {
+        let (band, mut values) = match self.of(region) {
+            Some(Band::Existing(band)) => (band, Vec::new()),
+            Some(Band::Free(band)) => (band, ready(region, band)),
+            None => return Vec::new(),
+        };
+        let id = eq::band_id(id::BAND_GAIN, band);
+        values.retain(|(parameter, _)| *parameter != id);
+        values.push((id, gain));
+        values
+    }
+
     /// Each band in use in words, from the first: "Mud -3 dB at 280 Hz", and
     /// "Low Cut at 30 Hz" where one has no name and no gain.
     #[must_use]

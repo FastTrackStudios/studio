@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use effect_face::Held;
 use effect_face::named::{self, Of};
-use eq_regions::{BAND_NAME, Band, Bands, PROFILE, Profile, Profiles, Usual, ready};
+use eq_regions::{BAND_NAME, Band, Bands, PROFILE, Profile, Profiles, Usual};
 
 use crate::view::Change;
 
@@ -208,14 +208,7 @@ impl Named {
         let Some(region) = self.profile.regions.get(n) else {
             return Vec::new();
         };
-        let (band, mut values) = match self.bands(held).of(region) {
-            Some(Band::Existing(band)) => (band, Vec::new()),
-            Some(Band::Free(band)) => (band, ready(region, band)),
-            None => return Vec::new(),
-        };
-        let id = eq::band_id(eq::id::BAND_GAIN, band);
-        values.retain(|(parameter, _)| *parameter != id);
-        values.push((id, gain));
+        let values = self.bands(held).turned(region, gain);
         values.into_iter().map(|(id, value)| Change::Parameter { id, value }).collect()
     }
 

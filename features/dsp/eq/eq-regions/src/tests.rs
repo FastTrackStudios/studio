@@ -296,3 +296,21 @@ fn an_eq_is_said_in_words() {
     assert_eq!(said[..3], by_hand);
     assert_eq!(said[3..], ["Low Cut at 30 Hz", "Weight 0 dB at 90 Hz, off"]);
 }
+
+#[test]
+fn a_region_turned_is_its_bands_gain_or_all_a_new_band_needs() {
+    let kick = kick();
+    let held = Held::new().bell(4, 280.0, -3.0);
+    let bands = held.bands(&kick);
+    let of = |name| kick.region(name).expect("a kick has it");
+    assert_eq!(bands.turned(of("Mud"), -5.0), [("gain_5".to_owned(), -5.0)]);
+    let new = bands.turned(of("Click"), 2.0);
+    assert_eq!(
+        new.iter().filter(|(id, _)| id == "gain_1").collect::<Vec<_>>(),
+        [&("gain_1".to_owned(), 2.0)]
+    );
+    let mut then = held.0.clone();
+    then.extend(new);
+    let then = Held(then, held.1.clone());
+    assert_eq!(then.bands(&kick).of(of("Click")), Some(Band::Existing(0)));
+}
