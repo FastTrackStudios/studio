@@ -23,6 +23,8 @@ pub mod keeper;
 pub mod loader;
 #[cfg(test)]
 mod tests_keeper;
+#[cfg(test)]
+mod tests_recent;
 
 use files::SongFiles;
 
@@ -105,6 +107,9 @@ impl Places {
     /// recent list is never a reason an open fails.
     pub fn note(&self, folder: &Path, at: i64) {
         let Some(file) = &self.recent_file else { return };
+        // Named on a command line, it's a path from there: the same project
+        // twice in the list, and found from no other folder.
+        let folder = &std::path::absolute(folder).unwrap_or_else(|_| folder.to_owned());
         let title = session_title(&files::Disk, folder);
         let mut noted = self.noted();
         // No room: one that isn't there goes before one that is.

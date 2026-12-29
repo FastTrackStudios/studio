@@ -617,12 +617,16 @@ impl Engine {
     /// into and out of it (`input`, `output`, dB) where it hasn't its own.
     /// Whoever's effect it is: a track's, a bus's, the master's, one in a
     /// parallel lane. Reading is what keeps it measuring: ask only for a
-    /// panel that's drawn. `None`: the engine plays no such slot.
+    /// panel that's drawn. `None`: the engine plays no such slot. While the
+    /// song is on another machine it's that one's, as it's heard here.
     ///
     /// # Errors
     ///
     /// [`Settling`]: ask again at the next frame.
     pub fn effect_feeds(&self, slot: u64) -> Result<Option<EffectFeeds>, Settling> {
+        if let Some(there) = self.elsewhere.effect_feeds(slot) {
+            return Ok(there);
+        }
         let mix = self.settled_mix()?;
         let id = slot.to_string();
         let own = effect_making::block_feed(&id, "");

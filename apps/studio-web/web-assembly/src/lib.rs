@@ -100,6 +100,27 @@ pub fn unwritten_here() -> kept_drive_access::browser::Browser {
     }
 }
 
+/// Where this browser keeps the files a person chose for Signal's blocks.
+#[cfg(target_arch = "wasm32")]
+const CHOSEN: kept_drive_access::browser::Browser = kept_drive_access::browser::Browser {
+    name: "signal-files",
+    signed_in: || None,
+    work: true,
+};
+
+/// The file a person chose in this browser in the place of `path`, a file a
+/// rig names.
+#[cfg(target_arch = "wasm32")]
+pub async fn chosen_file(path: &str) -> Option<Vec<u8>> {
+    CHOSEN.get(path).await
+}
+
+/// `bytes` kept here in the place of `path`. Whether the browser kept them.
+#[cfg(target_arch = "wasm32")]
+pub async fn choose_file(path: &str, bytes: Vec<u8>) -> bool {
+    CHOSEN.put(path, bytes).await
+}
+
 /// The setlist store the page runs: the org's folders, in memory.
 pub type Store = setlist_files::FolderStore<MemoryFiles>;
 

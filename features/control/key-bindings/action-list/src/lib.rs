@@ -23,10 +23,6 @@ use window_parts::{Button, Choices, Field, Parts, Tick, Tone};
 
 const STYLE: &str = include_str!("action_list.css");
 
-/// Held while a key capture has the keyboard: the window's keys stand
-/// aside.
-static TYPING: keyboard_focus::Flag = keyboard_focus::Flag::new();
-
 /// The most rows drawn at once: a filter finds the rest.
 const MOST_ROWS: usize = 250;
 
@@ -52,7 +48,6 @@ pub fn ActionList(
     onclose: Option<EventHandler<()>>,
     children: Element,
 ) -> Element {
-    use_drop(|| TYPING.set(false));
     let mut tab = use_signal(|| Tab::Actions);
     rsx! {
         Parts {}
@@ -152,6 +147,14 @@ fn Actions(rows: Vec<ActionRow>, ask: EventHandler<Ask>, typing: bool) -> Elemen
     }
 }
 
+/// While it's there the keyboard is a key capture's: the window's keys stand
+/// aside.
+#[component]
+fn HoldsKeyboard() -> Element {
+    use_hook(|| std::rc::Rc::new(keyboard_focus::claim()));
+    rsx! {}
+}
+
 /// One action's line: what it does, its keys, and its buttons; while
 /// `capturing`, the next key pressed is bound to it.
 #[component]
@@ -182,6 +185,7 @@ fn ActionLine(
                     ShortcutChip { shortcut, ask }
                 }
                 if capturing {
+                    HoldsKeyboard {}
                     div {
                         class: "fts-al-capture",
                         "data-action-capture": "",
@@ -189,11 +193,7 @@ fn ActionLine(
                         onmounted: move |event| async move {
                             let _ = event.data().set_focus(true).await;
                         },
-                        onfocusin: move |_| TYPING.set(true),
-                        onfocusout: move |_| {
-                            TYPING.set(false);
-                            on_capture.call(None);
-                        },
+                        onfocusout: move |_| on_capture.call(None),
                         onkeydown: move |event| {
                             event.prevent_default();
                             event.stop_propagation();

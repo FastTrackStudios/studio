@@ -337,6 +337,7 @@ fn run_document(
             };
             doc.close_abandoned(history::When(now_seconds()));
             let state = doc.state();
+            let report = other.project().and_then(|edit| super::project::edit_report(&state, &edit));
             let edits = document_actions(parts, &state, &engine_action).map_err(Refusal::from)?;
             let edits = super::project::with_following_edits(&state, edits);
             project::Project::execute_all(doc, edits).map_err(Refusal::from)?;
@@ -353,7 +354,7 @@ fn run_document(
                 when: history::When(now_seconds()),
                 ..history::NewStep::default()
             });
-            Ok(None)
+            Ok(report)
         }
     }
 }

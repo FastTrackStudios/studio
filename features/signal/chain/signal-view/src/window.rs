@@ -109,6 +109,9 @@ pub fn EffectWindow(
     library: Option<ReadSignal<signal::Presets>>,
     /// Undo, or with `true` redo.
     undo: Option<Callback<bool>>,
+    /// It isn't running: what it plays with isn't on this computer.
+    #[props(default)]
+    missing: bool,
 ) -> Element {
     let focus = use_signal(Focus::default);
     use_context_provider(|| crate::Holding(hold));
@@ -194,6 +197,7 @@ pub fn EffectWindow(
         track: track.clone(),
         preset: preset.unwrap_or_else(|| "Presets".to_owned()),
         on_b,
+        missing,
     };
     if *bar.peek() != says {
         bar.set(says);

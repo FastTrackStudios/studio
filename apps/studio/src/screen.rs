@@ -3217,6 +3217,7 @@ impl Screen {
             }
         }
         let action = match edit {
+            Edit::Project(action) if self.rides_a_send(&action) => return,
             Edit::Project(action) => match named(action) {
                 Some(action) => action,
                 None => {
@@ -4626,6 +4627,21 @@ impl Screen {
         }
         let mut beat = self.live_beat;
         beat += 1;
+    }
+
+    /// A send's level or pan picked or typed while the song plays: on its
+    /// envelope when its track writes, as a wheel's or a key's is. False
+    /// for a change like any other, and with no engine here.
+    pub(crate) fn rides_a_send(&self, action: &project::ProjectAction) -> bool {
+        if !self.transport.peek().playing {
+            return false;
+        }
+        let at = f64::from(*self.playhead.peek());
+        let ride = mixer_view_model::sends::ridden(&self.project.peek(), action, at);
+        ride.is_some_and(|(address, value)| {
+            let ride = WritingAction::UntouchedValue { address, value, at: None };
+            self.run_on_engine(Action::AutomationWriting(ride)).is_ok()
+        })
     }
 
     /// `action` run by the engine (its own span, with where it came from):
@@ -8329,7 +8345,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         // Listed, though there's one: only a list's keys are heeded, and what
         // one effect's window holds (its other setting) isn't the next one's.
         for id in [block()] {
-            signal_view::window::EffectWindow { key: "{id}", library:ReadSignal::from(screen.presets), tools:rsx!{EffectTools{id}}, matched:move |(saved,on_b)|rsx!{crate::versions::EffectMatch{id,saved,on_b}}, chains: chains.clone(), block: id, track: track.clone(), registry: registry.clone(), catalog: catalog(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()), undo }
+            signal_view::window::EffectWindow { key: "{id}", library:ReadSignal::from(screen.presets), tools:rsx!{EffectTools{id}}, matched:move |(saved,on_b)|rsx!{crate::versions::EffectMatch{id,saved,on_b}}, chains: chains.clone(), block: id, track: track.clone(), registry: registry.clone(), catalog: catalog(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()), undo, missing: screen.unavailable_slots.read().contains(&id) }
         }
     }
 }

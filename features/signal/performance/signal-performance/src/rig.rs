@@ -344,6 +344,17 @@ pub trait RigFiles: Send + Sync {
         let _ = path;
         true
     }
+    /// The player's own file at `from` copied among the captures: its path
+    /// there, for a block to name. One that's there already stays.
+    ///
+    /// # Errors
+    ///
+    /// Files aren't kept here, or it couldn't be copied.
+    fn keep_capture(&self, _from: &str) -> Result<String, PresetError> {
+        Err(PresetError::Files {
+            why: "no files are kept here".into(),
+        })
+    }
     /// The names of kind `kind`'s block presets, in order.
     fn presets(&self, kind: &str) -> Vec<String>;
     /// Block preset `name` of kind `kind`.
