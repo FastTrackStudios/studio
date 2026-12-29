@@ -34,6 +34,15 @@ const FORMAT: u32 = 1;
 /// The most a view is read of, bytes: far over any song's.
 pub const AT_MOST: usize = 1024 * 1024;
 
+/// The stretch a song was looped over, seconds, and whether it went round
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Looped {
+    pub start: f64,
+    pub end: f64,
+    pub on: bool,
+}
+
 /// How a song looked.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SongView {
@@ -47,6 +56,9 @@ pub struct SongView {
     /// Whether the metronome clicked.
     #[serde(default)]
     pub click: Option<bool>,
+    /// Its loop; none if it had none.
+    #[serde(default)]
+    pub looped: Option<Looped>,
     pub arrangement: Arrangement,
     /// The panels; none when no window showed the song's.
     #[serde(default)]
@@ -61,6 +73,7 @@ impl SongView {
             held,
             seconds: None,
             click: None,
+            looped: None,
             arrangement,
             panels,
         }
@@ -75,6 +88,8 @@ impl SongView {
         }
         let view: SongView = serde_json::from_slice(text).ok()?;
         let played = view.seconds.is_none_or(|at| at.is_finite() && at >= 0.0);
+        let looped = |of: Looped| of.start.is_finite() && of.end.is_finite() && 0.0 <= of.start && of.start < of.end;
+        let played = played && view.looped.is_none_or(looped);
         (view.format == FORMAT && !view.held.is_empty() && played && view.arrangement.can_be_shown()).then_some(view)
     }
 

@@ -101,6 +101,9 @@ fn what_changed_is_seen_and_what_did_not_is_not() {
 /// could show: the song opens as one never opened here.
 #[test]
 fn a_file_that_makes_no_sense_is_no_view() {
+    fn looped(v: &mut serde_json::Value, start: f64, end: f64) {
+        v["looped"] = serde_json::json!({"start": start, "end": end, "on": true});
+    }
     let text = kept(&left()).text().unwrap();
     assert!(SongView::read(&text).is_some());
     for cut in [0, 1, text.len() / 2, text.len() - 1] {
@@ -116,6 +119,14 @@ fn a_file_that_makes_no_sense_is_no_view() {
     assert_eq!(says(|v| v["format"] = 2.into()), None);
     assert_eq!(says(|v| v["held"] = serde_json::json!([])), None);
     assert_eq!(says(|v| v["seconds"] = (-1.0).into()), None);
+    let chorus = Some(Some(crate::Looped {
+        start: 80.0,
+        end: 100.0,
+        on: true,
+    }));
+    assert_eq!(says(|v| looped(v, 80.0, 100.0)).map(|view| view.looped), chorus);
+    assert_eq!(says(|v| looped(v, 100.0, 80.0)), None, "a loop that ends before it starts");
+    assert_eq!(says(|v| looped(v, -1.0, 80.0)), None);
     assert_eq!(says(|v| v["arrangement"]["across"]["zoom"] = 0.0.into()), None);
     assert_eq!(says(|v| v["arrangement"]["across"]["zoom"] = serde_json::Value::Null), None);
     assert_eq!(says(|v| v["arrangement"]["rows"] = 1e9.into()), None);
