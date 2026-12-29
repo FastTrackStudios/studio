@@ -36,14 +36,16 @@
       <Instance name="@arm" of="arm" w=20 h=20 bind:x="(((w >= 172 ? 86 : w) - 20) / 2)" bind:y="h - 54" bind:visible="!ui.mixing && w >= 22" arg:armed="track.armed" />
       <Instance name="@monitor" of="monitor" w=21 h=20 bind:x="(((w >= 172 ? 86 : w) - 20) / 2) + 20" bind:y="h - 54" bind:visible="!ui.mixing && (w >= 172 ? 86 : w) >= 66 && track.armed" arg:mode="track.monitor" />
       <Frame name="@automation" x=2 y=52 w=28 h=42 bind:visible="h < 480 && w >= 78" fill="#17171b">
-        <!-- The line says it is the automation's mode: "Trim" alone, beside the
-             gain, read as one. -->
-        <Vector name="Small mark" x=8 y=7 w=12 h=10 geometry="M 0 9 L 3 3 L 6 6 L 9 1 L 12 4" stroke-weight=1.2 stroke="#a1a1aa" />
-        <Text name="Small mode" w=28 h=16 y=21 size=9 text-align="center" bind:text="track.automation" bind:fill="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : #d4d4d8)))))"></Text>
+        <!-- Its sign, what it is and the mode, in the gain's three rows: "Trim"
+             beside "Gain" read as one more gain. -->
+        <Vector name="Small mark" x=8 y=5 w=12 h=9 geometry="M 0 8 L 3 3 L 6 5.5 L 9 1 L 12 3.5" stroke-weight=1.2 bind:stroke="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : #d4d4d8)))))" />
+        <Text name="Small auto" w=28 h=12 y=15 size=8 text-align="center" fill="#a1a1aa">Auto</Text>
+        <Text name="Small mode" w=28 h=13 y=26 size=9 text-align="center" bind:text="track.automation" bind:fill="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : #d4d4d8)))))"></Text>
       </Frame>
       <Frame name="@trim" x=56 y=52 w=28 h=42 bind:visible="h < 480 && w >= 84 && track.trim_label != \"\"" fill="#17171b">
-        <Text name="Trim" w=28 h=13 y=8 size=9 text-align="center" fill="#a1a1aa">Gain</Text>
-        <Text name="Gain" w=28 h=13 y=21 size=9 text-align="center" bind:text="track.trim_label" fill="#d4d4d8"></Text>
+        <Vector name="Small gain mark" x=8 y=4 w=12 h=10 geometry="M 1.5 9 A 5 5 0 1 1 10.5 9 M 6 6 L 8.5 3" stroke-weight=1.2 stroke="#a1a1aa" />
+        <Text name="Trim" w=28 h=12 y=15 size=8 text-align="center" fill="#a1a1aa">Gain</Text>
+        <Text name="Gain" w=28 h=13 y=26 size=9 text-align="center" bind:text="track.trim_label" fill="#d4d4d8"></Text>
       </Frame>
       <Frame name="Channel" x=0 y=50 w=86 h=154 bind:w="w" bind:visible="h >= 480">
         <Frame name="@trim" y=0 w=36 h=20 bind:x="6" bind:w="(w - 15) / 2" fill="#0a0a0c">
@@ -74,8 +76,8 @@
           <Text name="Value" w=27 h=20 y=4 size=9 text-align="right" bind:text="track.send_level" bind:fill="track.send_quiet ? #71717a : #e4e4e7"></Text>
         </Frame>
         <Frame name="@automation" y=88 w=36 h=20 bind:x="6" bind:w="(w - 15) / 2" fill="#0a0a0c">
-          <Vector name="Mark" y=5 w=12 h=10 geometry="M 0 9 L 3 3 L 6 6 L 9 1 L 12 4" stroke-weight=1.2 stroke="#a1a1aa" bind:x="pw / 2 - 6" bind:visible="track.automation == \"\"" />
-          <Text name="Mode" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" bind:text="track.automation" bind:fill="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : #d4d4d8)))))"></Text>
+          <Vector name="Mark" x=1.5 y=6.5 w=8 h=7 geometry="M 0 6.5 L 2.2 2.2 L 4.4 4.2 L 6.2 0.5 L 8 2.7" stroke-weight=1.2 bind:stroke="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : #d4d4d8)))))" />
+          <Text name="Mode" x=10 w=25.5 h=20 y=4.5 size=8.5 text-align="center" bind:w="pw - 10.5" bind:text="track.automation" bind:fill="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : #d4d4d8)))))"></Text>
         </Frame>
         <Frame name="@solo-safe" y=88 w=36 h=20 bind:x="9 + (w - 15) / 2" bind:w="(w - 15) / 2" bind:fill="track.solo_safe ? #3f3f46 : #0a0a0c">
           <Vector name="Mark" y=5 w=12 h=10 geometry="M 6 0 L 11 2 L 10 7 L 6 10 L 2 7 L 1 2 Z" stroke-weight=1.2 bind:stroke="track.solo_safe ? #fafafa : #a1a1aa" bind:x="pw / 2 - 6" />
@@ -99,21 +101,35 @@
       <Rectangle name="Name selected line" w=86 h=2 bind:fill="$text.bright" bind:w="w" bind:y="h - 33" bind:visible="track.selected" />
       <Text name="Name" x=1 w=86 h=16 size=11 text-align="center" bind:w="w - 2" bind:y="h - 38 + 13 + track.label_size / 3 - 0.8 * track.label_size - 1" bind:size="track.label_size" bind:visible="track.label_size > 9" bind:text="track.label" bind:fill="track.solo ? #eab308 : track.mute ? #71717a : track.selected ? #e4e4e7 : #a1a1aa">Track</Text>
       <Text name="Long name" letter-spacing=-0.4 x=1 w=86 h=16 size=9 text-align="center" bind:w="w - 2" bind:y="h - 30.2" bind:visible="!(track.label_size > 9)" bind:text="track.label" bind:fill="track.solo ? #eab308 : track.mute ? #71717a : track.selected ? #e4e4e7 : #a1a1aa">Track</Text>
+      <!-- The meter's scale, 0 kept on the lowest strip. The rest show where
+           they are ten pixels from the next. -->
       <Frame name="Scale" w=24 h=200 bind:x="max((((w >= 172 ? 86 : w) - 30) / 2) - 24, 1)" bind:y="h >= 480 ? 284 : 128" bind:h="max(h - (h >= 480 ? 284 : 128) - (ui.mixing ? 41 : (w >= 78 && h >= 340 ? 78 : 60)), 0)" bind:visible="w >= 46 && h > (ui.mixing ? 169 : 188)">
-        <Rectangle name="Tick +6" x=19 w=5 h=1 bind:y="ph * 0.08823529411764708 - 0.5" bind:visible="true" bind:fill="meter.peak >= 0.9117647058823529 ? #f16430c8 : #71717a5a" />
-        <Text name="Mark +6" x=-192.5 w=400 h=12 size=8 text-align="center" bind:y="ph * 0.08823529411764708 - 4.733333333333333" bind:visible="true" bind:fill="meter.peak >= 0.9117647058823529 ? #f16430 : #92929c">+6</Text>
-        <Rectangle name="Tick 0" x=19 w=5 h=1 bind:y="ph * 0.17647058823529416 - 0.5" bind:visible="ph >= 113.5" bind:fill="meter.peak >= 0.8235294117647058 ? #f3841cc8 : #71717a5a" />
-        <Text name="Mark 0" x=-192.5 w=400 h=12 size=8 text-align="center" bind:y="ph * 0.17647058823529416 - 4.733333333333333" bind:visible="ph >= 113.5" bind:fill="meter.peak >= 0.8235294117647058 ? #f3841c : #92929c">0</Text>
-        <Rectangle name="Tick 6" x=19 w=5 h=1 bind:y="ph * 0.2647058823529411 - 0.5" bind:visible="ph >= 57" bind:fill="meter.peak >= 0.7352941176470589 ? #f19f0dc8 : #71717a5a" />
-        <Text name="Mark 6" x=-192.5 w=400 h=12 size=8 text-align="center" bind:y="ph * 0.2647058823529411 - 4.733333333333333" bind:visible="ph >= 57" bind:fill="meter.peak >= 0.7352941176470589 ? #f19f0d : #92929c">6</Text>
-        <Rectangle name="Tick 18" x=19 w=5 h=1 bind:y="ph * 0.4411764705882353 - 0.5" bind:visible="ph >= 28.5" bind:fill="meter.peak >= 0.5588235294117647 ? #bfa820c8 : #71717a5a" />
-        <Text name="Mark 18" x=-192.5 w=400 h=12 size=8 text-align="center" bind:y="ph * 0.4411764705882353 - 4.733333333333333" bind:visible="ph >= 28.5" bind:fill="meter.peak >= 0.5588235294117647 ? #bfa820 : #92929c">18</Text>
-        <Rectangle name="Tick 30" x=19 w=5 h=1 bind:y="ph * 0.6176470588235294 - 0.5" bind:visible="ph >= 57 || (ph < 28.5 && ph >= 19)" bind:fill="meter.peak >= 0.38235294117647056 ? #8eb134c8 : #71717a5a" />
-        <Text name="Mark 30" x=-192.5 w=400 h=12 size=8 text-align="center" bind:y="ph * 0.6176470588235294 - 4.733333333333333" bind:visible="ph >= 57 || (ph < 28.5 && ph >= 19)" bind:fill="meter.peak >= 0.38235294117647056 ? #8eb134 : #92929c">30</Text>
-        <Rectangle name="Tick 42" x=19 w=5 h=1 bind:y="ph * 0.7941176470588236 - 0.5" bind:visible="ph >= 28.5 || (ph < 19 && ph >= 14.5)" bind:fill="meter.peak >= 0.20588235294117646 ? #5cba47c8 : #71717a5a" />
-        <Text name="Mark 42" x=-192.5 w=400 h=12 size=8 text-align="center" bind:y="ph * 0.7941176470588236 - 4.733333333333333" bind:visible="ph >= 28.5 || (ph < 19 && ph >= 14.5)" bind:fill="meter.peak >= 0.20588235294117646 ? #5cba47 : #92929c">42</Text>
-        <Rectangle name="Tick 54" x=19 w=5 h=1 bind:y="ph * 0.9705882352941176 - 0.5" bind:visible="ph >= 57 || (ph < 14.5 && ph >= 11.5)" bind:fill="meter.peak >= 0.029411764705882353 ? #2ac35bc8 : #71717a5a" />
-        <Text name="Mark 54" x=-192.5 w=400 h=12 size=8 text-align="center" bind:y="ph * 0.9705882352941176 - 4.733333333333333" bind:visible="ph >= 57 || (ph < 14.5 && ph >= 11.5)" bind:fill="meter.peak >= 0.029411764705882353 ? #2ac35b : #92929c">54</Text>
+        <Rectangle name="Tick +6" x=19 w=5 h=1 bind:y="ph * 0.08823529411764708 - 0.5" bind:visible="ph >= 113.5" bind:fill="meter.peak >= 0.9117647058823529 ? #f16430c8 : #71717a5a" />
+        <Text name="Mark +6" x=-192.5 w=400 h=12 size=8 text-align="center" bind:y="ph * 0.08823529411764708 - 4.733333333333333" bind:visible="ph >= 113.5" bind:fill="meter.peak >= 0.9117647058823529 ? #f16430 : #92929c">+6</Text>
+        <Rectangle name="Tick 0" x=19 w=5 h=1 bind:y="ph * 0.17647058823529416 - 0.5" bind:visible="true" bind:fill="meter.peak >= 0.8235294117647058 ? #f3841cc8 : #71717a5a" />
+        <Text name="Mark 0" x=-192.5 w=400 h=12 size=8 text-align="center" bind:y="ph * 0.17647058823529416 - 4.733333333333333" bind:visible="true" bind:fill="meter.peak >= 0.8235294117647058 ? #f3841c : #92929c">0</Text>
+        <Rectangle name="Tick 6" x=19 w=5 h=1 bind:y="ph * 0.2647058823529411 - 0.5" bind:visible="ph >= 113.5" bind:fill="meter.peak >= 0.7352941176470589 ? #f19f0dc8 : #71717a5a" />
+        <Text name="Mark 6" x=-192.5 w=400 h=12 size=8 text-align="center" bind:y="ph * 0.2647058823529411 - 4.733333333333333" bind:visible="ph >= 113.5" bind:fill="meter.peak >= 0.7352941176470589 ? #f19f0d : #92929c">6</Text>
+        <Rectangle name="Tick 18" x=19 w=5 h=1 bind:y="ph * 0.4411764705882353 - 0.5" bind:visible="ph >= 38" bind:fill="meter.peak >= 0.5588235294117647 ? #bfa820c8 : #71717a5a" />
+        <Text name="Mark 18" x=-192.5 w=400 h=12 size=8 text-align="center" bind:y="ph * 0.4411764705882353 - 4.733333333333333" bind:visible="ph >= 38" bind:fill="meter.peak >= 0.5588235294117647 ? #bfa820 : #92929c">18</Text>
+        <Rectangle name="Tick 30" x=19 w=5 h=1 bind:y="ph * 0.6176470588235294 - 0.5" bind:visible="ph >= 57" bind:fill="meter.peak >= 0.38235294117647056 ? #8eb134c8 : #71717a5a" />
+        <Text name="Mark 30" x=-192.5 w=400 h=12 size=8 text-align="center" bind:y="ph * 0.6176470588235294 - 4.733333333333333" bind:visible="ph >= 57" bind:fill="meter.peak >= 0.38235294117647056 ? #8eb134 : #92929c">30</Text>
+        <Rectangle name="Tick 42" x=19 w=5 h=1 bind:y="ph * 0.7941176470588236 - 0.5" bind:visible="ph >= 28.5" bind:fill="meter.peak >= 0.20588235294117646 ? #5cba47c8 : #71717a5a" />
+        <Text name="Mark 42" x=-192.5 w=400 h=12 size=8 text-align="center" bind:y="ph * 0.7941176470588236 - 4.733333333333333" bind:visible="ph >= 28.5" bind:fill="meter.peak >= 0.20588235294117646 ? #5cba47 : #92929c">42</Text>
+        <Rectangle name="Tick 54" x=19 w=5 h=1 bind:y="ph * 0.9705882352941176 - 0.5" bind:visible="ph >= 57 || (ph < 28.5 && ph >= 12.6)" bind:fill="meter.peak >= 0.029411764705882353 ? #2ac35bc8 : #71717a5a" />
+        <Text name="Mark 54" x=-192.5 w=400 h=12 size=8 text-align="center" bind:y="ph * 0.9705882352941176 - 4.733333333333333" bind:visible="ph >= 57 || (ph < 28.5 && ph >= 12.6)" bind:fill="meter.peak >= 0.029411764705882353 ? #2ac35b : #92929c">54</Text>
+      </Frame>
+      <!-- The fader's own 0, on the readout's side: its travel is a taper, the
+           meter's is straight decibels, so the scale's 0 isn't where a cap at
+           0 dB stands. -->
+      <Frame name="Unity" w=20 h=200 bind:x="((w >= 172 ? 86 : w) + 30) / 2 - 3" bind:y="h >= 480 ? 284 : 128" bind:h="max(h - (h >= 480 ? 284 : 128) - (ui.mixing ? 41 : (w >= 78 && h >= 340 ? 78 : 60)), 0)" bind:visible="w >= 46 && h > (ui.mixing ? 169 : 188)">
+        <Rectangle name="Tick" w=5 h=1 fill="#a1a1aa" bind:y="ph * 0.2920542 - 0.5" />
+        <Text name="Mark" x=8 w=8 h=12 size=8 text-align="center" fill="#e4e4e7" bind:y="ph * 0.2920542 - 4.733333333333333" bind:visible="w >= 60 && ph >= 78">0</Text>
+      </Frame>
+      <!-- The level its fader is at, over the empty side of the travel: the same
+           row on every strip, and typed over with a press. -->
+      <Frame name="@readout" w=27 h=14 radius=3 bind:x="((w >= 172 ? 86 : w) + 30) / 2" bind:y="h >= 480 ? 284 : 128" bind:visible="w >= 78 && h > (ui.mixing ? 169 : 188)" bind:fill="ui.hover == \"readout\" ? #27272a : #00000000">
+        <Text name="Level" w=26 h=13 y=1 size=9 text-align="center" bind:text="track.volume_label" bind:fill="track.volume <= 0 ? #71717a : #e4e4e7">0.0</Text>
       </Frame>
       <Frame name="Fader" w=30 h=200 bind:x="(((w >= 172 ? 86 : w) - 30) / 2)" bind:y="h >= 480 ? 284 : 128" bind:h="max(h - (h >= 480 ? 284 : 128) - (ui.mixing ? 41 : (w >= 78 && h >= 340 ? 78 : 60)), 0)" bind:visible="h > (ui.mixing ? 169 : 188)">
         <Rectangle name="Groove" x=14.5 y=0.5 w=1 h=100 fill="#050506" bind:h="ph - 1" />
