@@ -3761,6 +3761,50 @@ fn snapshot_rides_recall_detaches_a_shared_pool_and_leaves_unselected_automation
     assert_eq!(a.apply(&compare).unwrap().automation_items, changed.automation_items);
 }
 
+/// At a snapshot: till a fader, a ride or a new track says otherwise, and
+/// again once it's gone back to.
+#[test]
+fn a_mix_is_at_its_snapshot_till_anything_of_it_is_changed() {
+    use automation::{AutomationAction, Envelope};
+    use mix_snapshot::{SnapshotAction as S, SnapshotId};
+    let id = SnapshotId(1);
+    let take = S::TakeSnapshot {
+        id,
+        name: "Before".into(),
+        only: None,
+        scope: None,
+        parent: None,
+    };
+    let ride = AutomationAction::AddEnvelope {
+        envelope: Envelope::new(EnvelopeId(1), Target::Pan(TrackId(1))),
+    };
+    assert_eq!(song().at_snapshot(), None, "none kept");
+    let kept = song().apply(&ride.into()).unwrap().apply(&take.into()).unwrap();
+    assert_eq!(kept.at_snapshot(), Some((id, true)));
+    let point = AutomationAction::AddPoint {
+        id: EnvelopeId(1),
+        point: Point::new(0., 0.25),
+    };
+    let quieter = MixerAction::SetVolume {
+        id: TrackId(1).into(),
+        gain: 0.3,
+    };
+    for change in [ProjectAction::from(point), quieter.into()] {
+        let changed = kept.apply(&change).unwrap();
+        assert_eq!(changed.at_snapshot(), Some((id, false)), "{change:?}");
+        let recall = S::RecallSnapshot {
+            id,
+            scope: None,
+            only: None,
+        };
+        assert_eq!(changed.apply(&recall.into()).unwrap().at_snapshot(), Some((id, true)));
+    }
+    let add = TrackAction::AddTrack {
+        track: Track::new(TrackId(99), "Since"),
+    };
+    assert_eq!(kept.apply(&add.into()).unwrap().at_snapshot(), Some((id, false)));
+}
+
 /// The rides on a send made since go on with it, those kept come back, and a
 /// kept send put back under another number has its own.
 #[test]

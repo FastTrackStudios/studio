@@ -85,4 +85,5 @@
 .fts-w-item.ring { outline: 2px solid #8ec3ff; outline-offset: -2px; }
 .fts-w-item-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fts-w-note { color: #969eab; }
+.fts-w-here { color: #8ec3ff; }
 .fts-w-warn { color: #f59e0b; }

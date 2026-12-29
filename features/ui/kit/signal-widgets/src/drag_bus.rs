@@ -40,9 +40,20 @@ struct Drag {
     /// Whose moves it hears. `None`: anyone's.
     pointer: Option<i32>,
     handler: Handler,
+    /// Kept in the control's scope (an event handler runs in its own
+    /// component's), so it goes with the control. The bus outlives both: a
+    /// foot changes the patch, and the macro held isn't there any more. Its
+    /// handler writes signals that went with it, which panics the app.
+    control: CopyValue<()>,
 }
 
 impl Drag {
+    fn tell(&self, event: DragEvent) {
+        if self.control.try_peek().is_ok() {
+            (self.handler)(event);
+        }
+    }
+
     fn is_of(&self, event: &PointerEvent) -> bool {
         self.pointer.is_none_or(|pointer| pointer == event.pointer_id())
     }
@@ -75,7 +86,11 @@ impl DragBus {
 
     fn start(mut self, pointer: Option<i32>, handler: Handler) {
         self.end();
-        self.active.set(Some(Drag { pointer, handler }));
+        self.active.set(Some(Drag {
+            pointer,
+            handler,
+            control: CopyValue::new(()),
+        }));
     }
 
     /// A drag is live.
@@ -88,7 +103,8 @@ impl DragBus {
     pub fn end(mut self) {
         let drag = self.active.write().take();
         if let Some(drag) = drag {
-            (drag.handler)(DragEvent::End);
+            drag.tell(DragEvent::End);
+            drag.control.manually_drop();
         }
     }
 
@@ -101,7 +117,7 @@ impl DragBus {
         let Some(drag) = drag.filter(|drag| drag.is_of(e)) else { return };
         e.prevent_default();
         let p = e.client_coordinates();
-        (drag.handler)(DragEvent::Move { x: p.x, y: p.y });
+        drag.tell(DragEvent::Move { x: p.x, y: p.y });
     }
 
     /// The root element's `onpointerup` — and its `onpointercancel`: a
@@ -111,5 +127,79 @@ impl DragBus {
         if self.active.read().as_ref().is_some_and(|drag| drag.is_of(e)) {
             self.end();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use dioxus::dioxus_vdom::{NoOpMutations, ScopeId};
+
+    use super::*;
+
+    thread_local! {
+        static BUS: Cell<Option<DragBus>> = const { Cell::new(None) };
+        static ENDS: Cell<u32> = const { Cell::new(0) };
+        static SHOWN: Cell<bool> = const { Cell::new(true) };
+    }
+
+    #[component]
+    fn Root() -> Element {
+        BUS.set(Some(DragBus::provide()));
+        rsx! {
+            if SHOWN.get() {
+                Held {}
+            }
+        }
+    }
+
+    /// A control a finger is on, as a macro's cell is.
+    #[component]
+    fn Held() -> Element {
+        let active = use_signal(|| false);
+        let bus = DragBus::try_use().expect("a bus");
+        use_hook(|| {
+            bus.begin(move |event| {
+                let mut active = active;
+                active.set(matches!(event, DragEvent::Move { .. }));
+                if matches!(event, DragEvent::End) {
+                    ENDS.set(ENDS.get() + 1);
+                }
+            });
+        });
+        rsx! {}
+    }
+
+    /// A control held, `while_held`, then moved and let go.
+    fn held(while_held: impl FnOnce(&mut VirtualDom)) {
+        ENDS.set(0);
+        SHOWN.set(true);
+        let mut dom = VirtualDom::new(Root);
+        dom.rebuild_in_place();
+        while_held(&mut dom);
+        let bus = BUS.take().expect("the screen's bus");
+        dom.in_scope(ScopeId::ROOT, || {
+            let drag = bus.active.peek().clone().expect("a drag");
+            drag.tell(DragEvent::Move { x: 1.0, y: 1.0 });
+            bus.end();
+            assert!(!bus.dragging());
+        });
+    }
+
+    #[test]
+    fn a_control_is_told_its_drag_is_over() {
+        held(|_| {});
+        assert_eq!(ENDS.get(), 1);
+    }
+
+    #[test]
+    fn a_control_gone_while_its_held_is_told_nothing() {
+        held(|dom| {
+            SHOWN.set(false);
+            dom.mark_dirty(ScopeId::APP);
+            dom.render_immediate(&mut NoOpMutations);
+        });
+        assert_eq!(ENDS.get(), 0);
     }
 }

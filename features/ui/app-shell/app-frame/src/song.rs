@@ -101,13 +101,15 @@ pub fn typed_meter(text: &str) -> Option<(u16, u16)> {
     ((1..=64).contains(&top) && [1, 2, 4, 8, 16, 32, 64].contains(&bottom)).then_some((top, bottom))
 }
 
-/// A key's face: a chip, its root and "maj" or "min" small after it; a
-/// dash with none.
+/// A key's face: a chip, its root and "maj" or "min" small after it; with
+/// none, the word alone (a dash on the chip read as a minus button).
 pub fn key_face(name: &str) -> Element {
+    if name.is_empty() {
+        return rsx! { span { style: "font-size:12px; line-height:14px; font-weight:600; color:{DIM};", "Key" } };
+    }
     let (root, quality) = match name.strip_suffix('m') {
-        Some(root) if !root.is_empty() => (root.to_owned(), "min"),
-        _ if name.is_empty() => ("–".to_owned(), ""),
-        _ => (name.to_owned(), "maj"),
+        Some(root) if !root.is_empty() => (root, "min"),
+        _ => (name, "maj"),
     };
     rsx! {
         div { style: "display:flex; align-items:baseline; gap:2px; padding:1px 7px; border-radius:6px; background:{RAISED};",
@@ -385,6 +387,9 @@ pub fn SongDisplay(song: Song, asks: Asks) -> Element {
     } = song;
     // The tempo a drag started from.
     let tempo_from = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(120.0f64)));
+    let tempo = value_drag::tempo_text(shown_bpm(bpm, note));
+    // Six figures (127.25) are drawn smaller: the cell never changes its width.
+    let tempo_size = if tempo.len() > 5 { 15 } else { 17 };
     rsx! {
         Group { mark: "song",
             div {
@@ -405,8 +410,8 @@ pub fn SongDisplay(song: Song, asks: Asks) -> Element {
                 mark: "tempo",
                 place: value_drag::Place::TitleTempo,
                 title: "Drag to change tempo. Hold Shift for fine steps. Double-click to reset or Alt-double-click to type.",
-                shown: format!("{:.0}", shown_bpm(bpm, note)),
-                width: 44,
+                shown: tempo.clone(),
+                width: 58,
                 px: 3.0,
                 ondrag: {
                     let from = tempo_from.clone();
@@ -424,7 +429,7 @@ pub fn SongDisplay(song: Song, asks: Asks) -> Element {
                 onreset: EventHandler::new(move |()| asks.tempo.call(home_bpm)),
                 onheld: asks.held,
                 onleft: asks.typed,
-                span { style: "font-size:17px; line-height:20px; font-weight:600; font-variant-numeric:tabular-nums; color:{INK};", "{shown_bpm(bpm, note):.0}" }
+                span { style: "font-size:{tempo_size}px; line-height:20px; font-weight:600; font-variant-numeric:tabular-nums; color:{INK};", "{tempo}" }
             }
             Divider {}
             TypedFace {

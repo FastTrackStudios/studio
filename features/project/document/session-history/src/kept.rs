@@ -310,6 +310,7 @@ impl Inner {
         if self.kept.switches.iter().any(crossed) {
             self.leave_or_say();
         }
+        self.about_to_change();
         self.doc.execute_all(actions)?;
 
         // One step can be a group of several: undone, it comes to what was
@@ -1200,13 +1201,13 @@ impl ProjectFiles for SessionHistory {
     }
 
     fn read(&self, query: ProjectFileQuery) -> ProjectFileAnswer {
-        let inner = self.inner();
+        let mut inner = self.inner();
         let mut answer = inner.kept.files.answer(&query);
         // What only the document and its files on disk know.
         match &mut answer {
             ProjectFileAnswer::Versions {
                 unsaved: Some(unsaved), ..
-            } => *unsaved = !inner.is_clean(),
+            } => *unsaved = inner.is_saved() != Some(true),
             ProjectFileAnswer::SongFile(Some(song)) => song.came_back = inner.came_back().cloned(),
             _ => {}
         }

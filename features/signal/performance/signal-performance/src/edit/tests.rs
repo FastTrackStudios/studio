@@ -338,6 +338,20 @@ fn a_patch_moves_within_its_stack_or_to_another_and_a_copy_is_named_afresh() {
         },
     );
     assert_eq!(within.stacks[0].patches.last().map(|q| &q.id), Some(&moving.id));
+    // A stack last on a patch that's gone (deleted in another window).
+    let mut past = p.clone();
+    past.stacks[0].playing_patch = past.stacks[0].patches.len();
+    let (within, _) = after(
+        &past,
+        ProfileEdit::MovePatch {
+            stack: a.clone(),
+            patch: moving.id.clone(),
+            into: a.clone(),
+            to: 9,
+            copy: false,
+        },
+    );
+    assert_eq!(within.stacks[0].playing_patch, 0);
     let (across, made) = after(
         &p,
         ProfileEdit::MovePatch {

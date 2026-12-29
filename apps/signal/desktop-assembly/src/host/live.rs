@@ -336,7 +336,7 @@ fn switch_of(profile: &Profile, words: &str) -> Result<signal_performance::Switc
 }
 
 /// `profile`'s patch playing one it has (its first, when it had none).
-fn settle(profile: &mut Profile) {
+pub(super) fn settle(profile: &mut Profile) {
     let has = profile
         .stacks
         .iter()
