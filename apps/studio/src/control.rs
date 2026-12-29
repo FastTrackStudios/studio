@@ -89,6 +89,8 @@ enum Ask {
 enum Answer {
     HistoryReady(u64, Result<bool, &'static str>),
     Saving(mpsc::Receiver<Result<Option<Value>, Refusal>>),
+    /// The song at this path is on its way: whether it opened.
+    Opening(String, mpsc::Receiver<Result<(), String>>),
     Ran(Result<Option<Value>, Refusal>),
     InsertSong(Box<project::ProjectState>),
     Changed,
@@ -269,9 +271,20 @@ impl Slot {
                         }
                     })
                 }
-                Ask::Run(request) => {
-                    Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.timed_request(request.action, job.edit)))
-                }
+                Ask::Run(request) => screen.from(crate::studio::Source::Socket, || match opens(&request.action, platform) {
+                    Some(path) => match screen.socket_open(path) {
+                        Ok(opened) => Answer::Opening(path.to_owned(), opened),
+                        Err(why) => Answer::Ran(Err(Refusal::ProjectFile(why))),
+                    },
+                    None => {
+                        let another = is_another_song(&request.action);
+                        let ran = screen.timed_request(request.action, job.edit);
+                        if let (true, Ok(_), Some(places), Some(hub)) = (another, &ran, &platform.home, &platform.hub) {
+                            places.holds_the_open_song(&hub.borrow());
+                        }
+                        Answer::Ran(ran)
+                    }
+                }),
                 Ask::Freeze(before, edit) => {
                     // Check and commit on the same window turn. The song could
                     // have changed while the offline mix rendered.
@@ -332,6 +345,29 @@ impl Slot {
         }
         served
     }
+}
+
+/// Whether `action` puts a song the engine makes in place of the one open.
+fn is_another_song(action: &actions::Action) -> bool {
+    use project_file::ProjectFileAction as File;
+    matches!(
+        action,
+        actions::Action::ProjectFile(File::NewSession(_) | File::OpenAsItsOwnSong { .. })
+    )
+}
+
+/// The song `action` opens in place of the one open, where the window has
+/// Home to open it from.
+fn opens<'a>(action: &'a actions::Action, platform: &Platform) -> Option<&'a str> {
+    use project_file::ProjectFileAction::OpenSession;
+    let actions::Action::ProjectFile(OpenSession {
+        name: None,
+        path: Some(path),
+    }) = action
+    else {
+        return None;
+    };
+    (!path.is_empty() && platform.home.is_some() && platform.hub.is_some()).then_some(path)
 }
 
 /// What a window is and shows, for `windows`.
@@ -451,6 +487,13 @@ impl Host {
                     why: "Save worker closed before confirmation".into(),
                 }))
             })));
+        }
+        if let Answer::Opening(path, opened) = answer {
+            let opened = opened.recv().unwrap_or_else(|_| Err("the window closed before it was open".into()));
+            return Some(Answer::Ran(match opened {
+                Ok(()) => Ok(serde_json::to_value(project_file::FileDone::Done).ok()),
+                Err(why) => Err(Refusal::ProjectFile(project_file::ProjectFileError::Disk { path, why })),
+            }));
         }
         // A worker handoff has no result yet. Keep timing through Stepped.
         let edit = edit.filter(|_| !matches!(answer, Answer::Apart(..)));
