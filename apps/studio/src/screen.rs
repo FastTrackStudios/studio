@@ -8653,6 +8653,11 @@ pub fn MixerPanelHere() -> Element {
         }
     });
     let unavailable = screen.unavailable_slots;
+    let engine = screen.platform.hub.clone();
+    let why_not = use_callback(move |block: effect_chains::BlockId| {
+        let slots = engine.as_ref()?.borrow().engine().pending_or_missing()?;
+        slots.into_iter().find(|(slot, _)| *slot == block.0).map(|(_, why)| why)
+    });
     let open = use_callback(move |block: effect_chains::BlockId| {
         if opening.project.peek().effects.block(block.0).is_some_and(|(_, _, b)| b.unloaded) {
             let mut refused = opening.refused;
@@ -8685,6 +8690,7 @@ pub fn MixerPanelHere() -> Element {
         show_only: Some(show_only),
         refused: screen.refused,
         unavailable: unavailable.into(),
+        why_not: Some(why_not),
         song: project_now.into(),
         timeline: timeline_now.into(),
         replace,

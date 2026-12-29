@@ -3,7 +3,9 @@
 //! Every button carries its words in `title`, and Blitz draws none of them.
 //! One [`Tips`] in a window's root reads the `title` under the pointer and
 //! draws it, and lights whatever button the pointer is over. No button needs
-//! more than its `title`.
+//! more than its `title`. One surface that takes the presses of many things
+//! drawn under it sets its `title` as the pointer moves, and says in
+//! `data-tip-at` where in itself the one meant is.
 
 use std::time::Duration;
 
@@ -56,7 +58,8 @@ impl Rest {
             (None, None) => true,
             (Some(_), None) | (None, Some(_)) => false,
         };
-        let moved_on = self.shown && self.on.as_ref().map(|was| was.node) != now.as_ref().map(|is| is.node);
+        let what = |named: &Option<Named>| named.as_ref().map(|is| (is.node, is.says.clone()));
+        let moved_on = self.shown && what(&self.on) != what(&now);
         self.rested = match (same, moved_on) {
             (true, _) => self.rested.saturating_add(LOOK_MS),
             (false, true) => REST_MS,
@@ -99,8 +102,18 @@ fn under_the_pointer(doc: &BaseDocument) -> Option<(Named, bool)> {
     let pressed = doc
         .get_mousedown_node_id()
         .is_some_and(|press| doc.node_chain(press).contains(&node));
-    let at = [at.x, at.y, size.width, size.height];
+    let part = found
+        .attr(LocalName::from("data-tip-at"))
+        .and_then(part_of)
+        .unwrap_or([0.0, 0.0, size.width, size.height]);
+    let at = [at.x + part[0], at.y + part[1], part[2], part[3]];
     Some((Named { node, says, at }, pressed))
+}
+
+/// A `data-tip-at`: `left top width height`, px from the element's corner.
+fn part_of(said: &str) -> Option<[f32; 4]> {
+    let mut numbers = said.split_whitespace().map(|number| number.parse().ok());
+    Some([numbers.next()??, numbers.next()??, numbers.next()??, numbers.next()??])
 }
 
 /// The window's tips. One in each window's root, over everything.
@@ -196,6 +209,29 @@ mod tests {
             ..is
         });
         assert_eq!(rest.look(scrolled, false), None);
+    }
+
+    #[test]
+    fn a_surface_says_where_in_itself_the_thing_is() {
+        assert_eq!(part_of("86 20 86 20"), Some([86.0, 20.0, 86.0, 20.0]));
+        assert_eq!(part_of("86 20"), None);
+        assert_eq!(part_of(""), None);
+        let mut rest = Rest::default();
+        let row = |says: &str, y: f32| {
+            Some(Named {
+                node: NodeId::from_u64(1),
+                says: says.into(),
+                at: [0.0, y, 86.0, 20.0],
+            })
+        };
+        for _ in 0..=REST_MS / LOOK_MS {
+            rest.look(row("EQ", 0.0), false);
+        }
+        assert_eq!(
+            rest.look(row("Comp", 20.0), false),
+            row("Comp", 20.0).as_ref(),
+            "the next row's at once"
+        );
     }
 
     #[component]
