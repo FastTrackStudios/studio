@@ -1376,14 +1376,37 @@ pub fn asleep(b: &mut Builder<'_>, handle: &Handle, on: &str) {
     }
 }
 
-/// A handle at rest is small and faint while its item changes nothing:
-/// while `least` (what it does, 0 for nothing, in the runtime's formulas)
-/// is 0.
-pub fn quiet(b: &mut Builder<'_>, handle: &Handle, least: &str) {
-    if let Some(n) = b.scene.node_mut(handle.rest) {
-        n.motion.push(Motion {
-            from: 0.42,
-            ..Motion::new(Target::Opacity).input(least.to_string())
-        });
+/// The handle `handle` draws in `grip`, faint at rest while `nothing` holds
+/// and `always` doesn't: while its item changes nothing. It is drawn for
+/// each, one of them shown: with a motion it would count as moving, and be
+/// drawn again with every reading.
+pub fn quiet(
+    b: &mut Builder<'_>,
+    grip: NodeId,
+    nothing: Condition,
+    always: Condition,
+    handle: impl Fn(&mut Builder<'_>, NodeId) -> Handle,
+) -> Handle {
+    let only = |b: &mut Builder<'_>, node: NodeId, when: Condition| {
+        let mut shown = Control::new(ControlKind::Readout);
+        shown.show_if = Some(when);
+        b.controls.insert(node, shown);
+    };
+    let size = b.scene.node(grip).map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
+    let holder = |b: &mut Builder<'_>, parent: NodeId| b.add(parent, draw::frame("drawn", 0.0, 0.0, size.0, size.1));
+    let idle = holder(b, grip);
+    only(b, idle, nothing.clone());
+    for (when, opacity) in [(always.clone().negated(), 0.42), (always, 1.0)] {
+        let own = holder(b, idle);
+        only(b, own, when);
+        let drawn = handle(b, own);
+        for (node, opacity, visible) in [(drawn.rest, opacity, true), (drawn.picked, 1.0, false)] {
+            if let Some(n) = b.scene.node_mut(node) {
+                (n.opacity, n.visible) = (opacity, visible);
+            }
+        }
     }
+    let drawn = handle(b, grip);
+    only(b, drawn.rest, nothing.negated());
+    drawn
 }

@@ -4,6 +4,7 @@
 //! with where its decay bands stand on it.
 
 use std::collections::VecDeque;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use effect_face::{DEFAULT_TEMPO, Edit, Held, nearest_note, note_beats, tempo};
 use frame::surface::runtime::{CurveInputs, Series};
@@ -21,13 +22,25 @@ pub const RESET: f64 = -1.0;
 /// of how long it rings there with them, s.
 pub const REST: &str = "reverb/rest_";
 pub const RINGS: &str = "reverb/rings_";
+/// The address of how long the tail rings altogether, s.
+pub const OVERALL: &str = "reverb/rings_all";
+/// The address of a number that is another one each time the tail was worked
+/// out anew: what draws it ([`RING_LINE`]) reads this and no feed, and so
+/// stands still while the reverb plays.
+pub const TOLD: &str = "reverb/told";
+const TOLDS: u32 = 1000;
 /// The address of which of [`SHOWN_S`] is shown.
 pub const SHOWN: &str = "reverb/show";
 
-/// The provider's name in a face's document. Its inputs: feeds `tail_curve`
-/// and `tail_past`, value `show`. Its lines, over the frequencies, on the
-/// axis: `ring`, how long each frequency rings; `ridge_0` (now) and on.
+/// The provider of the sound running off, in a face's document. Its inputs:
+/// feed `tail_past`. Its lines, over the frequencies, on the axis: `ridge_0`
+/// (now) and on.
 pub const NAME: &str = "reverb.tail";
+/// The provider of how long each frequency rings, on the axis. Its inputs:
+/// values `show` and `told` ([`TOLD`]).
+pub const RING_LINE: &str = "reverb.ring";
+/// How much farther than its ends a ridge goes on.
+const PAST_THE_END: f64 = 1.1;
 /// How tall the loudest ridge stands on the axis.
 const TALL: f64 = 0.3;
 
@@ -71,7 +84,7 @@ impl Values<'_> {
 
 /// Whether what `address` shows is worked out here.
 pub(crate) fn is_place(address: &str) -> bool {
-    [RING, WAIT].contains(&address) || address.starts_with(REST) || address.starts_with(RINGS)
+    [RING, WAIT, OVERALL, TOLD].contains(&address) || address.starts_with(REST) || address.starts_with(RINGS)
 }
 
 /// Where `seconds` is on the axis up to `shown` seconds.
@@ -94,6 +107,10 @@ struct Moment {
     levels: Vec<f64>,
 }
 
+/// How long the tail rings at each of a spectrum's frequencies, s: the
+/// panel's, and its drawing's.
+type Curve = Arc<RwLock<Vec<f64>>>;
+
 /// A reverb's tail, as its panel has heard it.
 pub(crate) struct Tail {
     parameters: Vec<Parameter>,
@@ -101,8 +118,11 @@ pub(crate) struct Tail {
     span: (f64, f64),
     /// How long it rings at each of a spectrum's frequencies, and how long
     /// without its decay bands.
-    curve: Vec<f64>,
+    curve: Curve,
     plain: Vec<f64>,
+    /// How long it rings altogether, s, and how many times that was told.
+    overall: f64,
+    told: u32,
     /// The latest first.
     past: VecDeque<Moment>,
     /// How many moments there have been.
@@ -114,8 +134,10 @@ impl Tail {
         Tail {
             parameters: reverb::parameters(),
             span: ANY_SPACE,
-            curve: Vec::new(),
+            curve: Curve::default(),
             plain: Vec::new(),
+            overall: 0.0,
+            told: 0,
             past: VecDeque::new(),
             heard: 0,
         }
@@ -128,8 +150,20 @@ impl Tail {
         }
     }
 
-    /// The decay and the pre-delay on the axis, `shown` of [`SHOWN_S`].
-    pub fn places(&self, held: &Held, shown: f64) -> [(&'static str, f64); 2] {
+    /// What [`RING_LINE`] draws of it.
+    pub fn line(&self) -> impl Fn(&CurveInputs) -> Vec<Series> + Send + Sync + 'static {
+        let curve = Arc::clone(&self.curve);
+        move |inputs| {
+            let most = shown_s(inputs.or("show", FIRST_SHOWN as f64));
+            let curve = curve.read().unwrap_or_else(PoisonError::into_inner);
+            let heights = curve.iter().map(|s| height(*s, most).clamp(-0.05, 1.1));
+            vec![Series::new("ring", over_frequencies(heights.collect()))]
+        }
+    }
+
+    /// The decay and the pre-delay on the axis, `shown` of [`SHOWN_S`], and
+    /// what else is known of the tail as a whole.
+    pub fn places(&self, held: &Held, shown: f64) -> [(&'static str, f64); 4] {
         let v = self.values(held);
         let most = shown_s(shown);
         let (shortest, longest) = self.span;
@@ -148,18 +182,25 @@ impl Tail {
         } else {
             v.get(id::PREDELAY) / 1000.0
         };
-        [(RING, ring), (WAIT, wait)].map(|(address, s)| (address, height(s, most).clamp(0.0, 1.0)))
+        let on_the_axis = |s: f64| height(s, most).clamp(0.0, 1.0);
+        [
+            (RING, on_the_axis(ring)),
+            (WAIT, on_the_axis(wait)),
+            (OVERALL, self.overall),
+            (TOLD, f64::from(self.told)),
+        ]
     }
 
     /// Where each decay band stands and how long it rings there, `shown` of
     /// [`SHOWN_S`].
     pub fn bands(&self, held: &Held, shown: f64) -> Vec<(String, f64)> {
         let v = self.values(held);
+        let curve = self.curve();
         (0..DECAY_BANDS)
             .flat_map(move |band| {
                 let hz = v.get(&reverb::band_id(id::DECAY_FREQ, band));
                 let rest = height(at_hz(&self.plain, hz), shown_s(shown));
-                [(REST, rest), (RINGS, at_hz(&self.curve, hz))].map(|(address, value)| (format!("{address}{}", band + 1), value))
+                [(REST, rest), (RINGS, at_hz(&curve, hz))].map(|(address, value)| (format!("{address}{}", band + 1), value))
             })
             .collect()
     }
@@ -178,9 +219,14 @@ impl Tail {
     }
 
     /// The edits for [`RING`] or [`WAIT`] moved to `to`: of what is playing,
-    /// a share, a time or the nearest note.
+    /// a share, a time or the nearest note. None where it already stands: a
+    /// press on what is past the axis's end changes nothing.
     pub fn moved(&self, address: &str, to: f64, held: &Held, shown: f64) -> Option<Vec<Edit>> {
         let v = self.values(held);
+        let mut places = self.places(held, shown).into_iter();
+        if places.any(|(place, at)| place == address && (at - to).abs() < 1e-6) {
+            return Some(Vec::new());
+        }
         let to_s = seconds(to, shown_s(shown));
         let note = |s: f64| nearest_note(s / v.beat_s());
         let (id, value) = match address {
@@ -208,7 +254,11 @@ impl Tail {
     pub fn hear(&mut self, feed: &str, values: &[f64], t: f64, shown: f64) -> Option<Vec<f64>> {
         match (feed, values) {
             ("tail_span", [shortest, longest]) if *shortest > 0.0 && longest > shortest => self.span = (*shortest, *longest),
-            ("tail_curve", curve) => curve.clone_into(&mut self.curve),
+            ("tail_curve", curve) if *curve != **self.curve() => {
+                curve.clone_into(&mut self.curve.write().unwrap_or_else(PoisonError::into_inner));
+                self.told = (self.told + 1) % TOLDS;
+            }
+            ("tail_seconds", [overall]) => self.overall = *overall,
             ("tail_plain", curve) => curve.clone_into(&mut self.plain),
             ("spectrum_wet", levels) if !levels.is_empty() => {
                 self.keep(t, smooth(levels), shown_s(shown) * 1000.0);
@@ -217,6 +267,10 @@ impl Tail {
             _ => {}
         }
         None
+    }
+
+    fn curve(&self) -> std::sync::RwLockReadGuard<'_, Vec<f64>> {
+        self.curve.read().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Keeps `levels`, and of what came before no more than the picture
@@ -242,7 +296,9 @@ impl Tail {
     /// How high each ridge stands now: its moment's level, less what has
     /// died away since.
     fn ridges(&self, t: f64, shown: f64) -> Vec<f64> {
-        let ring: Vec<f64> = (0..POINTS).map(|p| self.rings(p)).collect();
+        let curve = self.curve();
+        // How long it rings at each point, s.
+        let ring: Vec<f64> = (0..POINTS).map(|p| at_hz(&curve, hz_at(p, POINTS)).max(0.01)).collect();
         (0..RIDGES)
             .flat_map(|k| {
                 let age = if k == 0 { 0.0 } else { ridge_s(k, shown) };
@@ -255,11 +311,6 @@ impl Tail {
                 })
             })
             .collect()
-    }
-
-    /// How long it rings at point `p`, s.
-    fn rings(&self, p: usize) -> f64 {
-        at_hz(&self.curve, hz_at(p, POINTS)).max(0.01)
     }
 }
 
@@ -319,35 +370,37 @@ fn smooth(levels: &[f64]) -> Vec<f64> {
         .collect()
 }
 
+/// `values` from the lowest frequency to the highest.
+fn over_frequencies(values: Vec<f64>) -> Vec<(f64, f64)> {
+    let n = values.len();
+    values.into_iter().enumerate().map(|(i, v)| (hz_at(i, n), v)).collect()
+}
+
 /// See [`NAME`].
 #[must_use]
 pub fn tail(inputs: &CurveInputs) -> Vec<Series> {
-    let shown = inputs.or("show", FIRST_SHOWN as f64);
-    let line = |values: Vec<f64>| -> Vec<(f64, f64)> {
-        let n = values.len();
-        values.into_iter().enumerate().map(|(i, v)| (hz_at(i, n), v)).collect()
+    let Some(past) = inputs.feeds.get("tail_past") else {
+        return Vec::new();
     };
-    let mut out = Vec::with_capacity(RIDGES + 1);
-    if let Some(curve) = inputs.feeds.get("tail_curve") {
-        let most = shown_s(shown);
-        let heights = curve.values.iter().map(|s| height(*s, most).clamp(-0.05, 1.1));
-        out.push(Series::new("ring", line(heights.collect())));
-    }
-    if let Some(past) = inputs.feeds.get("tail_past") {
-        for (k, row) in past.values.chunks_exact(POINTS).enumerate() {
-            let foot = ridge_height(k);
-            // Farther off, smaller.
-            let tall = TALL * (1.0 - 0.45 * foot);
-            let seen = row.iter().any(|h| *h > 0.01);
-            let points = if seen {
-                line(row.iter().map(|h| foot + tall * h).collect())
-            } else {
-                Vec::new()
-            };
-            out.push(Series::new(format!("ridge_{k}"), points));
-        }
-    }
-    out
+    let rows = past.values.chunks_exact(POINTS).enumerate();
+    rows.map(|(k, row)| {
+        let foot = ridge_height(k);
+        // Farther off, smaller.
+        let tall = TALL * (1.0 - 0.45 * foot);
+        let seen = row.iter().any(|h| *h > 0.01);
+        let points = if seen {
+            let mut points = over_frequencies(row.iter().map(|h| foot + tall * h).collect());
+            // On past both ends: its outline's sides are out of sight.
+            let (first, last) = (points[0].1, points[POINTS - 1].1);
+            points.insert(0, (LOW_HZ / PAST_THE_END, first));
+            points.push((HIGH_HZ * PAST_THE_END, last));
+            points
+        } else {
+            Vec::new()
+        };
+        Series::new(format!("ridge_{k}"), points)
+    })
+    .collect()
 }
 
 #[cfg(test)]
@@ -355,7 +408,6 @@ mod tests {
     use super::*;
     use frame::surface::proto::Axis;
     use frame::surface::runtime::FeedValues;
-    use std::sync::Arc;
 
     fn held(pairs: &[(&str, f64)]) -> Held {
         pairs.iter().map(|(id, v)| ((*id).to_string(), *v)).collect()
@@ -497,27 +549,58 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_lines_are_on_the_axis() {
-        let mut inputs = CurveInputs::new(Axis::Log {
+    /// Inputs with `show` 8 s.
+    fn inputs() -> CurveInputs {
+        let axis = Axis::Log {
             f_min: LOW_HZ,
             f_max: HIGH_HZ,
-        })
-        .with("show", 1.0);
-        let feed = |values: Vec<f64>| FeedValues {
-            values: Arc::new(values),
-            band: None,
         };
-        inputs.feeds.insert("tail_curve".into(), feed(vec![8.0; 128]));
-        inputs.feeds.insert(
-            "tail_past".into(),
-            feed([vec![1.0; POINTS], vec![0.0; POINTS * (RIDGES - 1)]].concat()),
-        );
-        let all = tail(&inputs);
-        assert_eq!(all.len(), RIDGES + 1);
+        CurveInputs::new(axis).with("show", 1.0)
+    }
+
+    #[test]
+    fn how_long_it_rings_is_on_the_axis_and_told_when_it_changes() {
+        let mut tail = Tail::new();
+        let draw = tail.line();
+        let told = |tail: &Tail| tail.places(&Held::new(), 1.0)[3];
+        let first = told(&tail);
+        assert_eq!(first.0, TOLD);
+        tail.hear("tail_curve", &[8.0; 128], 0.0, 1.0);
+        tail.hear("tail_seconds", &[7.5], 0.0, 1.0);
+        let all = draw(&inputs());
         assert!(all[0].points.iter().all(|p| (p.1 - 1.0).abs() < 1e-9), "8 s is the top");
         assert_eq!((all[0].points[0].0, all[0].points.last().unwrap().0), (LOW_HZ, HIGH_HZ));
-        assert!(all[1].points.iter().all(|p| (p.1 - TALL).abs() < 1e-9));
-        assert!(all[2].points.is_empty(), "nothing there");
+        assert_eq!(tail.places(&Held::new(), 1.0)[2], (OVERALL, 7.5));
+        let then = told(&tail);
+        assert_ne!(then, first);
+        tail.hear("tail_curve", &[8.0; 128], 20.0, 1.0);
+        assert_eq!(told(&tail), then, "the same again is nothing new");
+    }
+
+    #[test]
+    fn a_press_on_what_stands_past_the_axis_changes_nothing() {
+        let mut tail = Tail::new();
+        tail.hear("tail_span", &[0.4, 40.0], 0.0, 1.0);
+        // The first pre-delay is where the axis starts; the decay is far over its end.
+        let now = held(&[(id::PREDELAY, 20.0), (id::DECAY_MODE, 1.0), (id::DECAY_TIME, 30.0)]);
+        assert_eq!(tail.moved(WAIT, 0.0, &now, 1.0), Some(Vec::new()));
+        assert_eq!(tail.moved(RING, 1.0, &now, 1.0), Some(Vec::new()));
+        // Taken down to the foot it is none.
+        let now = held(&[(id::PREDELAY, 80.0)]);
+        assert_eq!(tail.moved(WAIT, 0.0, &now, 1.0), Some(vec![(id::PREDELAY.to_string(), 0.0)]));
+    }
+
+    #[test]
+    fn a_ridge_stands_on_its_place_or_isnt_drawn() {
+        let mut inputs = inputs();
+        let past = FeedValues {
+            values: Arc::new([vec![1.0; POINTS], vec![0.0; POINTS * (RIDGES - 1)]].concat()),
+            band: None,
+        };
+        inputs.feeds.insert("tail_past".into(), past);
+        let all = super::tail(&inputs);
+        assert_eq!(all.len(), RIDGES);
+        assert!(all[0].points.iter().all(|p| (p.1 - TALL).abs() < 1e-9));
+        assert!(all[1].points.is_empty(), "nothing there");
     }
 }

@@ -252,30 +252,26 @@ pub fn reverb() -> Drawn {
         |b, window, (w, h)| {
             // Down to 8 s, and a little under the top.
             let size = (w, h - 8.0);
-            let line = |series: String| own::tail_line(series, CurveInput::constant("show", reverb::live::FIRST_SHOWN as f64));
+            let rings = || own::ringing(CurveInput::constant("show", reverb::live::FIRST_SHOWN as f64));
             let layer = |b: &mut Builder<'_>, name: &str| b.add(window, draw::frame(name, 0.0, 6.0, size.0, size.1));
             let look = own::LOOK;
             let ringing = layer(b, "ringing");
             let area = eclipse::trace(b, ringing, size, Some(draw::solid(&at(look.light, 0.18))), None);
-            b.controls.insert(ringing, line("ring".into()).slot(SlotRole::Area, area.0));
+            b.controls.insert(ringing, rings().slot(SlotRole::Area, area.0));
             // Every third of the ridges: as many as this is tall enough for.
             for k in [9, 6, 3, 0] {
-                let ridge = layer(b, "ridge");
-                let near = 1.0 - f64::from(k) / 14.0;
-                let hides = eclipse::trace(b, ridge, size, Some(draw::solid(&at("#15101c", 0.5))), None);
-                let edge = eclipse::trace(b, ridge, size, None, Some((draw::solid(&at(look.pale, 0.2 + 0.6 * near)), 1.0)));
-                let control = line(format!("ridge_{k}"))
-                    .slot(SlotRole::Area, hides.0)
-                    .slot(SlotRole::Trace, edge.0);
-                b.controls.insert(ridge, control);
+                let near = 1.0 - k as f64 / reverb::live::RIDGES as f64;
+                let drawn = own::Ridge {
+                    hides: draw::solid(&at("#15101c", 0.5)),
+                    line: (draw::solid(&at(look.pale, 0.2 + 0.6 * near)), 1.0),
+                    glow: None,
+                };
+                own::ridge(b, window, (6.0, size.0, size.1), k, drawn);
             }
             let ring = layer(b, "how long it rings");
             let light = eclipse::lit_traces(b, ring, size, (3.5, 1.5, 1.0), 0.8, |alpha| draw::solid(&at(look.light, alpha)));
             let core = eclipse::trace(b, ring, size, None, Some((draw::solid(eclipse::BRIGHT), 1.5)));
-            let control = light
-                .into_iter()
-                .chain([core])
-                .fold(line("ring".into()), |c, id| c.slot(SlotRole::Trace, id.0));
+            let control = light.into_iter().chain([core]).fold(rings(), |c, id| c.slot(SlotRole::Trace, id.0));
             b.controls.insert(ring, control);
         },
         |b, root| {
@@ -285,13 +281,9 @@ pub fn reverb() -> Drawn {
                 ..set(10.0, 450.0, own::LOOK.pale, TextAlign::Right)
             };
             let value = eclipse::text(b, holder, "value", "", (W - 15.0, 8.0), 60.0, light);
-            let format = frame::feed::proto::ValueFormat {
-                unit: Some("s".into()),
-                ..frame::feed::proto::ValueFormat::decimals(2)
-            };
             let control = Control::new(ControlKind::Readout)
-                .bound(Binding::stream("reverb/seconds"))
-                .formatted(format)
+                .bound(own::overall())
+                .formatted(own::seconds())
                 .slot(SlotRole::Value, value.0);
             b.controls.insert(holder, control);
         },

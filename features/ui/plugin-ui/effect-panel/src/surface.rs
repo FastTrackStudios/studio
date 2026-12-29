@@ -88,6 +88,9 @@ impl PanelSurface {
         embed.register_curve(crate::repeats::TAPS, crate::repeats::taps);
         embed.register_curve(tail::NAME, tail::tail);
         let tail = package.face.control(tail::RING).map(|_| (Tail::new(), Vec::new()));
+        if let Some((tail, _)) = &tail {
+            embed.register_curve(tail::RING_LINE, tail.line());
+        }
         let local = package
             .face
             .controls()

@@ -3,7 +3,7 @@
 //! and dying where the line says; the knobs below, and the EQ after it on
 //! the same frequencies.
 
-use frame::document::proto::{NodeId, TextAlign};
+use frame::document::proto::{NodeId, Paint, TextAlign};
 use frame::feed::proto::ValueFormat;
 use frame::surface::kit::draw;
 use frame::surface::proto::{
@@ -54,9 +54,7 @@ pub fn reverb() -> Pro {
         ("wet", "wet"),
         ("spectrum", "spectrum_wet"),
         ("spectrum_in", "spectrum_input"),
-        ("tail_curve", "tail_curve"),
         ("tail_past", "tail_past"),
-        ("seconds", "tail_seconds"),
     ];
     Pro {
         effect: "reverb",
@@ -77,18 +75,66 @@ pub fn reverb() -> Pro {
     }
 }
 
-/// One line of `reverb.tail` over the frequencies, `show` (an input of that
-/// name) seconds high.
-pub(crate) fn tail_line(series: String, show: CurveInput) -> Control {
-    let feeds = ["tail_curve", "tail_past"].map(|name| CurveInput::feed(name, format!("{NS}/{name}")));
-    Control::new(ControlKind::Curve {
+/// How a ridge is drawn: what it hides what is behind it with, its line,
+/// and the light of that.
+pub(crate) struct Ridge {
+    pub hides: Paint,
+    pub line: (Paint, f64),
+    pub glow: Option<(Paint, f64)>,
+}
+
+/// The sound `k` ridges off, in `window`, which clips it at its sides and
+/// foot: `w` wide, its axis `h` tall from `y` down. Its body's outline is
+/// its line, so that each ridge is one shape with every reading; the rest
+/// of the outline is past the window's edges.
+pub(crate) fn ridge(b: &mut Builder<'_>, window: NodeId, (y, w, h): (f64, f64, f64), k: usize, look: Ridge) {
+    const PAST: f64 = 4.0;
+    let size = (w + 2.0 * PAST, h + PAST);
+    let own = b.add(window, draw::frame("ridge", -PAST, y, size.0, size.1));
+    let body = eclipse::trace(b, own, size, Some(look.hides), Some(look.line));
+    let glow = look.glow.map(|glow| eclipse::trace(b, own, size, None, Some(glow)));
+    let past = CurveInput::feed("tail_past", format!("{NS}/tail_past"));
+    let hz = |x: f64| across().from_unit(x / w);
+    let control = Control::new(ControlKind::Curve {
         provider: "reverb.tail".into(),
-        inputs: feeds.into_iter().chain([show]).collect(),
-        series: Some(series),
+        inputs: vec![past],
+        series: Some(format!("ridge_{k}")),
+        style: PlotStyle::Area { baseline: -PAST / h },
+        x: Axis::Log {
+            f_min: hz(-PAST),
+            f_max: hz(w + PAST),
+        },
+        y: PlotRange::linear(-PAST / h, 1.0),
+    });
+    b.controls
+        .insert(own, slotted(control.slot(SlotRole::Area, body.0), SlotRole::Trace, glow));
+}
+
+/// How long each frequency rings, `show` (an input of that name) seconds
+/// high. It reads no feed, so it isn't drawn again while the reverb plays.
+pub(crate) fn ringing(show: CurveInput) -> Control {
+    let told = CurveInput::param("told", format!("{NS}/told"));
+    Control::new(ControlKind::Curve {
+        provider: "reverb.ring".into(),
+        inputs: vec![show, told],
+        series: Some("ring".into()),
         style: PlotStyle::Area { baseline: 0.0 },
         x: across(),
         y: PlotRange::linear(0.0, 1.0),
     })
+}
+
+/// How long the tail rings altogether.
+pub(crate) fn overall() -> Binding {
+    Binding::param(format!("{NS}/rings_all"))
+}
+
+pub(crate) fn seconds() -> ValueFormat {
+    ValueFormat {
+        unit: Some("s".into()),
+        ..ValueFormat::decimals(2)
+    }
+    .mark(reverb::live::FOR_EVER_S, "endless")
 }
 
 pub(crate) fn across() -> Axis {
@@ -200,11 +246,14 @@ fn locals(sheet: &mut Sheet) {
     let place = |id: &str, name: &str| Parameter::new(id, name, Unit::Number { decimals: 3 }, -1.0, 2.0, -1.0);
     sheet.local_as("ring", place("ring", "Decay"));
     sheet.local_as("wait", place("wait", "Pre-delay"));
+    let rings = |id: &str| Parameter::new(id, "Rings", Unit::Seconds, 0.0, reverb::live::FOR_EVER_S, 0.0);
     for n in 1..=DECAY_BANDS {
         sheet.local_as(&format!("rest_{n}"), place(&format!("rest_{n}"), "Band"));
-        let rings = Parameter::new(&*format!("rings_{n}"), "Rings", Unit::Seconds, 0.0, 120.0, 0.0);
-        sheet.local_as(&format!("rings_{n}"), rings);
+        sheet.local_as(&format!("rings_{n}"), rings(&format!("rings_{n}")));
     }
+    sheet.local_as("rings_all", rings("rings_all"));
+    let told = Parameter::new("told", "Told", Unit::Number { decimals: 0 }, 0.0, 1000.0, 0.0);
+    sheet.local_as("told", told);
 }
 
 fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
@@ -381,29 +430,27 @@ impl Field {
         for (i, shown) in SHOWN_S.iter().enumerate() {
             self.times(b, holder, i, *shown);
         }
-        let line = |series: String| tail_line(series, CurveInput::param("show", SHOWN));
+        let rings = || ringing(CurveInput::param("show", SHOWN));
 
         // Under the line it still rings.
         let ringing = self.layer(b, holder, "ringing");
         let body = draw::linear(180.0, &[(0.0, &at(LOOK.light, 0.17)), (1.0, &at(LOOK.light, 0.1))]);
         let area = eclipse::trace(b, ringing, size, Some(body), None);
-        b.controls.insert(ringing, line("ring".into()).slot(SlotRole::Area, area.0));
+        b.controls.insert(ringing, rings().slot(SlotRole::Area, area.0));
 
         // The farthest first: each hides what is behind it.
+        let mut window = draw::frame("sound", 0.0, self.top, size.0, size.1 + 1.0);
+        window.clips_content = true;
+        let window = b.add(holder, window);
         for k in (0..RIDGES).rev() {
-            let ridge = self.layer(b, holder, "ridge");
             let near = 1.0 - k as f64 / RIDGES as f64;
-            let hides = eclipse::trace(b, ridge, size, Some(draw::solid(&at("#15101c", 0.25 + 0.3 * near))), None);
-            let glow = eclipse::trace(b, ridge, size, None, Some((draw::solid(&at(LOOK.light, 0.16 * near)), 4.0)));
-            let edge = eclipse::trace(
-                b,
-                ridge,
-                size,
-                None,
-                Some((draw::solid(&at(LOOK.pale, 0.12 + 0.68 * near * near)), 1.2)),
-            );
-            let control = line(format!("ridge_{k}")).slot(SlotRole::Area, hides.0);
-            b.controls.insert(ridge, slotted(control, SlotRole::Trace, [glow, edge]));
+            let look = Ridge {
+                hides: draw::solid(&at("#15101c", 0.25 + 0.3 * near)),
+                line: (draw::solid(&at(LOOK.pale, 0.12 + 0.68 * near * near)), 1.2),
+                // Farther off it can't be told from the line.
+                glow: (k < 4).then(|| (draw::solid(&at(LOOK.light, 0.16 - 0.04 * k as f64)), 4.0)),
+            };
+            ridge(b, window, (0.0, size.0, size.1), k, look);
         }
 
         // What goes in, on the ground.
@@ -422,7 +469,7 @@ impl Field {
         let ring = self.layer(b, holder, "how long it rings");
         let light = eclipse::lit_traces(b, ring, size, (6.0, 4.0, 0.9), 1.5, |alpha| draw::solid(&at(LOOK.light, alpha)));
         let core = eclipse::trace(b, ring, size, None, Some((draw::solid(eclipse::BRIGHT), 2.2)));
-        let control = slotted(line("ring".into()), SlotRole::Trace, light.into_iter().chain([core]));
+        let control = slotted(rings(), SlotRole::Trace, light.into_iter().chain([core]));
         b.controls.insert(ring, control);
 
         let plot = self.layer(b, holder, "handles");
@@ -439,9 +486,8 @@ impl Field {
             320.0,
             t,
         );
-        // It is most often at the axis's foot, on the ground's line.
-        self.place(b, holder, ("Pre-delay", 13.0), WAIT);
-        let decay = self.place(b, holder, ("Decay", 0.0), RING);
+        self.place(b, holder, "Pre-delay", WAIT);
+        let decay = self.place(b, holder, "Decay", RING);
         only_while(b, decay, timed());
         bands
     }
@@ -480,8 +526,9 @@ impl Field {
     }
 
     /// The handle at the axis's own end that moves `address` along it.
-    /// Its name is `up` from its middle.
-    fn place(self, b: &mut Builder<'_>, holder: NodeId, (name, up): (&str, f64), address: &str) -> NodeId {
+    /// Its name is a little over it: beside it are the line and its bands,
+    /// or the ground.
+    fn place(self, b: &mut Builder<'_>, holder: NodeId, name: &str, address: &str) -> NodeId {
         let g = self.g;
         let plot = self.layer(b, holder, name);
         let side = g.on.pick(28.0, 44.0);
@@ -489,15 +536,7 @@ impl Field {
         let c = side / 2.0;
         let t = set(g.on.pick(11.0, 12.5), 450.0, eclipse::DIM, TextAlign::Right);
         let named = eclipse::width(name, g.on.pick(11.0, 12.5));
-        eclipse::text(
-            b,
-            grip,
-            "name",
-            name,
-            (c - if up == 0.0 { 46.0 } else { 16.0 }, c - up),
-            named + 6.0,
-            t,
-        );
+        eclipse::text(b, grip, "name", name, (c - 16.0, c - 13.0), named + 6.0, t);
         let mut reach = draw::rect("reach", c - 40.0, c - 0.5, 28.0, 1.0, draw::solid(&at(LOOK.pale, 0.4)));
         reach.name = "reach".into();
         b.add(grip, reach);
@@ -589,15 +628,13 @@ impl Field {
                 side,
             ),
         );
-        let drawn = LOOK.handle(b, grip, g.on, side, "{n}", LOOK.light);
-        // One that changes nothing is there to be taken, no more.
-        let (much, alone) = (
-            of(bands.height.0),
-            if bands.page == 0.0 { of(id::DECAY_NOTCH) } else { of(bands.shape) },
-        );
-        // A notch has no rate and a cut no gain: they always do something.
-        let still = format!("clamp(max(abs(norm({much}) - 0.5) * 40, step(0.7, norm({alone}))), 0, 1)");
-        eclipse::quiet(b, &drawn, &still);
+        // One that changes nothing is there to be taken, no more: under half
+        // a dB. (`flat`: a notch has no rate and a cut no gain, they always
+        // do something.)
+        let nothing = Condition::any_of(of(bands.height.0), &[0.0]);
+        let drawn = eclipse::quiet(b, grip, nothing, flat.clone(), |b, holder| {
+            LOOK.handle(b, holder, g.on, side, "{n}", LOOK.light)
+        });
         let control = Control::new(ControlKind::Handle {
             x: Some(Binding::param(of(bands.freq))),
             y: Some(Binding::param(of(bands.height.0))),
@@ -874,10 +911,6 @@ fn controls(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
 
     // A share of what the space can, a time or a note; whichever, how long
     // that rings.
-    let seconds = || ValueFormat {
-        unit: Some("s".into()),
-        ..ValueFormat::decimals(2)
-    };
     let place = ((decay, g.row), g.big);
     for (i, (id, unit, format)) in [
         (id::DECAY, "%", whole()),
@@ -890,7 +923,7 @@ fn controls(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
         let made = deck.knob(b, root, (id, "Decay", unit), place, format);
         only_while(b, made, Condition::any_of(mode.clone(), &[i as f64]));
         if i != 1 {
-            unit_reads(b, made, g, Binding::stream(format!("{NS}/seconds")), seconds());
+            unit_reads(b, made, g, overall(), seconds());
         }
     }
     let shoulder = (g.columns[1] + g.big * 0.72 + 2.0, g.row - g.big - g.on.pick(4.0, 7.0));

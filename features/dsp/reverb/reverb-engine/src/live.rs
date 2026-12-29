@@ -6,7 +6,7 @@ use reverb_dsp::{SpectraFrame, Tail};
 use crate::ReverbController;
 
 /// What a tail that holds for ever reads, s: the top of a panel's scale.
-pub const LONGEST_TAIL_S: f64 = 120.0;
+pub const LONGEST_TAIL_S: f64 = reverb::live::FOR_EVER_S;
 /// What silence reads, dB.
 const SILENT_DB: f64 = -120.0;
 
