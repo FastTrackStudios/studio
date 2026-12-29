@@ -120,7 +120,8 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     let place = ((columns[4] + 8.0, g.row - 14.0 * g.k), 26.0 * g.k);
     deck.knob(b, root, (id::OUTPUT, "Output", "dB"), place, number(1, true));
     LOOK.header(b, root, g.on, "Transient", POWER);
-    LOOK.window(b, root, g.on, "Transient");
+    let heading = LOOK.window(b, root, g.on, "Transient");
+    LOOK.rest(b, heading, g.on);
     let bar = LOOK.footer(b, root, g.on);
     deck.foot_value(
         b,

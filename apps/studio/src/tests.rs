@@ -14,6 +14,8 @@ mod effects_not_running;
 mod gestures;
 #[cfg(feature = "showcase")]
 mod harness;
+#[cfg(feature = "showcase")]
+mod ignition_alone;
 mod keys;
 mod late_parts;
 mod launcher;
