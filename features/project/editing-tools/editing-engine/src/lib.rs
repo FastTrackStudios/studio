@@ -336,9 +336,10 @@ impl EditingEngine {
     ) -> Result<EditOutcome, RequestError> {
         let song = comps::as_cut(song, group);
         work.total += group.tracks.len() as u64;
-        // One on two drums is heard twice.
+        // One on two drums is heard twice. After this one come the end of
+        // the listening and the end of the job.
         let next = || {
-            work.total = work.total.max(work.done + 2);
+            work.total = work.total.max(work.done + 3);
             work.step()
         };
         let (found, unheard) = detect::detect(&self.media, &song, song.group(group.id)?, span, classes, patch, next)?;
