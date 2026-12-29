@@ -160,6 +160,17 @@ impl SamplerBlock {
         }
     }
 
+    /// Give every voice started from now on `shape`: its level, where in
+    /// the recording it begins, how long it lasts. Real-time safe.
+    pub fn shape_strikes(&mut self, shape: Option<sampler_dsp::engine::voice::StrikeShape>) {
+        self.engine.shape_strikes(shape);
+    }
+
+    /// Everything still sounding goes to silence over `frames`. Real-time safe.
+    pub fn fade_sounding(&mut self, frames: usize) {
+        self.engine.fade_sounding(frames);
+    }
+
     /// Keep up to `capacity` finished voices for
     /// [`take_finished_voices`](Self::take_finished_voices) instead of
     /// freeing them where they end. Control side.
@@ -240,7 +251,9 @@ impl SamplerBlock {
         self.engine.note_on_articulated(n, velocity, articulation);
     }
 
-    pub(crate) fn note_on_routed(&mut self, note: u8, velocity: u8, articulation: &mut Option<String>) {
+    /// As [`note_on_articulated`](Self::note_on_articulated), with an articulation made
+    /// beforehand: lent for the call, so nothing is allocated. Real-time safe.
+    pub fn note_on_routed(&mut self, note: u8, velocity: u8, articulation: &mut Option<String>) {
         self.engine
             .note_on_routed(transposed(note, self.params.transpose), velocity, articulation);
     }

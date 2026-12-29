@@ -29,8 +29,8 @@ mod schema;
 
 pub use self::check::{Refusal, check, dimensions};
 pub use self::face::{
-    BYPASS, Control, DEFAULT_TEMPO, Edit, Face, FileEdit, Files, Held, NOTES, Refused, Role, Synced, TEMPO, View, note_beats, tempo,
-    typed_beats,
+    BYPASS, Control, DEFAULT_TEMPO, Edit, Face, FileEdit, Files, Held, NOTES, Refused, Role, Synced, TEMPO, View, nearest_note, note_beats,
+    tempo, typed_beats,
 };
 pub use self::manifest::{Also, Drawing, Law, Manifest, PackageKind, Place, SyncedSpec};
 pub use self::schema::{Algorithms, Schema};
