@@ -44,6 +44,9 @@ pub struct Meters {
     /// Each strip's signal, by guid. Not itself a signal: finding a
     /// strip's subscribes to nothing.
     strips: Rc<RefCell<HashMap<String, Signal<TrackLevels>>>>,
+    /// How many clips each strip had when its lamp was last put out: the
+    /// ones shown are those since.
+    seen: Rc<RefCell<HashMap<String, u64>>>,
     /// What owns every strip's signal: the scope the meters were made in,
     /// so a meter mounted before any frame mentions its strip has one too.
     owner: ScopeId,
@@ -60,6 +63,7 @@ impl Meters {
     pub fn new() -> Self {
         Self {
             strips: Rc::default(),
+            seen: Rc::default(),
             owner: dioxus::dioxus_vdom::current_scope_id(),
         }
     }
@@ -77,6 +81,30 @@ impl Meters {
     /// in a component, it re-renders when that strip's reading moves.
     pub fn levels(&self, guid: &str) -> TrackLevels {
         self.signal(guid).cloned()
+    }
+
+    /// Every strip's clip lamp put out, till it clips again.
+    pub fn clear_clips(&self) {
+        let strips: Vec<_> = self.strips.borrow().iter().map(|(guid, signal)| (guid.clone(), *signal)).collect();
+        for (guid, mut signal) in strips {
+            let shown = signal.peek().clips;
+            if shown > 0 {
+                *self.seen.borrow_mut().entry(guid).or_default() += shown;
+                signal.write().clips = 0;
+            }
+        }
+    }
+
+    /// `levels` with the clips since the strip's lamp was put out.
+    fn since(&self, guid: &str, levels: TrackLevels) -> TrackLevels {
+        let mut seen = self.seen.borrow_mut();
+        // Fewer than were seen: the engine built its graph again, and counts
+        // from nothing.
+        if seen.get(guid).is_some_and(|seen| levels.clips < *seen) {
+            seen.remove(guid);
+        }
+        let clips = levels.clips - seen.get(guid).copied().unwrap_or(0);
+        TrackLevels { clips, ..levels }
     }
 
     /// Index one frame onto `order`: each strip whose reading moved is set,
@@ -101,7 +129,7 @@ impl Meters {
             }
         };
         for (guid, levels) in order.iter().zip(frame) {
-            set(self.signal(guid), *levels);
+            set(self.signal(guid), self.since(guid, *levels));
         }
         // A set, not `order.contains`: a scan per strip is quadratic in
         // the size of the mixer, thirty times a second.
@@ -151,4 +179,41 @@ pub fn MeterFeed(levels: ReadSignal<Vec<(StripId, TrackLevels)>>) -> Element {
     });
 
     rsx! {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clip_lamp_put_out_is_lit_by_the_next_clip_and_not_by_the_last() {
+        let mut dom = VirtualDom::new(|| rsx! {});
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::ROOT, || {
+            let mut meters = Meters::new();
+            let order = ["a".to_owned(), "b".to_owned()];
+            let mut frame = |a: u64, b: u64| {
+                let clips = [a, b].map(|clips| TrackLevels {
+                    clips,
+                    ..TrackLevels::default()
+                });
+                meters.apply(&order, &clips);
+                (meters.levels("a").clips > 0, meters.levels("b").clips > 0, meters.clone())
+            };
+            let (a, b, shown) = frame(3, 1);
+            assert!(a && b);
+            shown.clear_clips();
+            assert_eq!((shown.levels("a").clips, shown.levels("b").clips), (0, 0));
+            let (a, b, _) = frame(3, 1);
+            assert!(!a && !b, "the same clips aren't new ones");
+            let (a, b, shown) = frame(4, 1);
+            assert!(a && !b, "the next one is");
+            shown.clear_clips();
+            // The engine's graph built again: it counts from nothing.
+            let (a, b, _) = frame(0, 0);
+            assert!(!a && !b);
+            let (a, b, _) = frame(1, 0);
+            assert!(a && !b);
+        });
+    }
 }

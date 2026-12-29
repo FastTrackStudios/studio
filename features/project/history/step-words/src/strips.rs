@@ -1,5 +1,6 @@
 //! What changed on the mixer: strips and sends.
 
+use automation::Target;
 use history::ChangeKind;
 use mixer::Strip;
 use mixer_view_model::db_label;
@@ -10,7 +11,15 @@ use crate::{Change, On, shown};
 
 pub(crate) fn changes(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
     if before.mixer != after.mixer {
-        for what in strip(&before.mixer.master, &after.mixer.master) {
+        let mut was = before.mixer.master.clone();
+        let now = &after.mixer.master;
+        if handed_over(before, after, &Target::MasterVolume) {
+            was.gain = now.gain;
+        }
+        if handed_over(before, after, &Target::MasterPan) {
+            was.pan = now.pan;
+        }
+        for what in strip(&was, now) {
             changes.push(Change {
                 on: On::Named("Master"),
                 what,
@@ -19,7 +28,13 @@ pub(crate) fn changes(before: &ProjectState, after: &ProjectState, changes: &mut
         }
         // A track just made or taken away has said so itself.
         for track in after.tracks.all().iter().filter(|track| before.tracks.get(track.id).is_some()) {
-            let (was, now) = (before.mixer.strip(track.id), after.mixer.strip(track.id));
+            let (mut was, now) = (before.mixer.strip(track.id), after.mixer.strip(track.id));
+            if handed_over(before, after, &Target::Volume(track.id)) {
+                was.gain = now.gain;
+            }
+            if handed_over(before, after, &Target::Pan(track.id)) {
+                was.pan = now.pan;
+            }
             let said = strip(&was, &now);
             changes.extend(said.into_iter().map(|what| Change::on(track.id, ChangeKind::Mix, what)));
             if before.mixer.look(track.id) != after.mixer.look(track.id) {
@@ -30,6 +45,17 @@ pub(crate) fn changes(before: &ProjectState, after: &ProjectState, changes: &mut
     if before.routing != after.routing {
         sends(before, after, changes);
     }
+}
+
+/// Whether `target` went to an envelope made in this step, or came back from
+/// one that went. The control's own value is then moved to where it adds
+/// nothing, or back, and is no change anybody hears.
+fn handed_over(before: &ProjectState, after: &ProjectState, target: &Target) -> bool {
+    let ridden = |song: &ProjectState| {
+        let mut envelopes = song.automation.envelopes().iter();
+        envelopes.any(|envelope| Target::from_address(&envelope.target).as_ref() == Some(target))
+    };
+    ridden(before) != ridden(after)
 }
 
 /// A gain as the fader reads it, with its unit once.
