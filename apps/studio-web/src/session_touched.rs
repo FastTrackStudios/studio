@@ -395,6 +395,8 @@ pub fn TouchedSession(
             None => history.borrow_mut().hold(on),
         }
     });
+    // Left with a finger still on a control: that drag is over.
+    use_drop(move || held.call(false));
     let on_open = touch.on_open;
     let go = use_callback(move |n: usize| on_open.call(n));
     let recording = use_signal(|| false);

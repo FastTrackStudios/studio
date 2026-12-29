@@ -76,8 +76,8 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         move || f64::from((screen.playhead)())
     });
     let shown = screen.transport;
-    let playing = use_memo(move || shown.read().playing);
-    let looping = use_memo(move || shown.read().looping);
+    let playing = use_memo(move || shown.read().asked_playing);
+    let looping = use_memo(move || shown.read().asked_looping);
     let recording = use_memo(move || shown.read().recording);
     let songs = use_memo(move || {
         launcher.order.read().as_ref().map_or_else(Vec::new, |order| {

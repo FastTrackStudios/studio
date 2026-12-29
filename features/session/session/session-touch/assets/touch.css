@@ -22,7 +22,7 @@
 .st .st-topbar .sign { flex: none; width: 44px; height: 48px; display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
 .st .st-topbar .sign.good { color: var(--ok); }
 .st .st-topbar .sign.waits { color: var(--warn); }
-.st .st-topbar .sign.asks { color: var(--accent-hover); }
+.st .st-topbar .sign.asks { width: auto; gap: 6px; padding: 0 8px; color: var(--accent-hover); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .st .st-topbar .sign.cut { color: var(--err-strong); }
 
 /* The page's own room, between the bars. */
@@ -128,6 +128,7 @@
 /* A sheet, up from the foot over the page. */
 .st-scrim { position: absolute; inset: 0; z-index: 8; background: rgba(0,0,0,.5); }
 .st-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 9; max-height: 78%; display: flex; flex-direction: column; padding-bottom: calc(12px + var(--st-home)); border-radius: 22px 22px 0 0; background: var(--surface); }
+.st-sheet.types { top: 8px; bottom: auto; padding-bottom: 0; border-radius: 22px; }
 .st-sheet > .st-scroll { flex: 0 1 auto; }
 .st-sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 60px; padding: 0 8px 0 20px; font-size: 19px; font-weight: 700; }
 .st .st-sheet-head button { width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; color: var(--ink-2); }

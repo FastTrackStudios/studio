@@ -5,7 +5,7 @@
 use dioxus::prelude::*;
 
 use crate::Touch;
-use crate::mix::{Goes, TWICE_MS, dragged, goes, leaves};
+use crate::mix::{Goes, TWICE_MS, dragged, goes, leaves, use_hold};
 
 /// A finger on one.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +37,7 @@ pub(crate) fn Slides(on_slide: EventHandler<(String, f64)>, on_reset: EventHandl
     };
     use_context_provider(|| finger);
     let Finger { mut held, mut tapped } = finger;
+    let hold = use_hold();
     let mut let_go = move |event: &PointerEvent, up: bool| {
         // Another finger's: this one is still on it.
         if held.peek().as_ref().is_none_or(|now| now.pointer != event.pointer_id()) {
@@ -44,7 +45,7 @@ pub(crate) fn Slides(on_slide: EventHandler<(String, f64)>, on_reset: EventHandl
         }
         let Some(now) = held.write().take() else { return };
         if now.moving {
-            touch.held.call(false);
+            hold.ends();
             return;
         }
         let at = (touch.now_ms)();
@@ -57,12 +58,6 @@ pub(crate) fn Slides(on_slide: EventHandler<(String, f64)>, on_reset: EventHandl
             on_reset.call(now.id);
         }
     };
-    // Gone with a finger still on it: that drag is over.
-    use_drop(move || {
-        if held.peek().as_ref().is_some_and(|now| now.moving) {
-            touch.held.call(false);
-        }
-    });
     rsx! {
         div {
             class: "st-slides",
@@ -90,7 +85,7 @@ pub(crate) fn Slides(on_slide: EventHandler<(String, f64)>, on_reset: EventHandl
                         now.moving = true;
                         now.x = at.x;
                         held.set(Some(now));
-                        touch.held.call(true);
+                        hold.begins();
                         event.prevent_default();
                     }
                 }
