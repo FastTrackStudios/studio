@@ -15,22 +15,38 @@
 //                   knob at 0 and at 1:
 //   by (a b)        added to the value it has now
 //   times (a b)     times the value it has now
-//   to (a b)        these values
+//   to (a b)        these values. The same twice: it takes that value with the
+//                   first turn, and has its own again where the knob rests
+//   bend true       both ends may lie on the same side of the value it has now
+//   offset true     its change is added to what the parameter is on: for one
+//                   that several macros move
 //   off a           at 0 this value, whatever the others say
+//   param bypass    the effect's switch: 1 is off
 //   param level     how much is heard: the effect's mix, or the fader of the
-//                   track it is alone on
+//                   track it is alone on (EQs beside it don't count)
 //   and of another effect, if it says so (one that isn't there is skipped;
 //   the macro is there when its first is):
 //   effect, when    as above
 //   tracks (a b)    on the tracks inside with one of these words in their name
 //   region Weight   of an EQ: that region's band; param is then a band's (gain)
-//   hz 57           of an EQ: the band at that place
+//   hz 57           of an EQ: the band at that place; with
+//     shape         bell low-shelf high-shelf tilt flat-tilt (left out: bell)
+//     side          mid or side (left out: all of it)
+//     q             how narrow one that is put in is
 //   effect strip    a track's own volume (a gain), pan or width
+// shares            true: its effect stays free for other macros, and may be of
+//                   any phase (one effect that does several things)
+// wakes             true: where no effect that is on fits, one that is switched off
+//                   does. The knob then stands at 0, and a move of its bypass
+//                   (to (0 0)) switches it on with the first turn
 // rest              where the knob stands for what is mixed now (0.5: the
 //                   half). Left out: where the first value lies between its ends
 // shows             the effect whose picture explains it, when not the first
-// adds              the effect as it is put in, doing nothing yet, with the
-//                   first turn where there is none. Left out: never offered then
+// adds              the effect as it is put in with the first turn where there
+//                   is none, doing nothing yet: one that is never quite nothing
+//                   goes in bypassed, and a move switches it on. Left out: the
+//                   macro isn't there without its effect. (A flat EQ goes in by
+//                   itself where the first move is a band's.)
 macros (
     {
         id gate, name Gate, about "Closes between the hits: less bleed"
@@ -69,6 +85,7 @@ macros (
         effect comp, phase tone, family dynamics, reads level
         moves (
             {param threshold, off 0, by (0 -8)}
+            {param ratio, times (1 1.5)}
             {param makeup, off 0, by (0 2)}
         )
         adds (
@@ -127,8 +144,11 @@ macros (
     {
         id drive, name Drive, about "Harmonics: louder without being louder"
         effect saturation, phase tone, family drive, reads level
-        moves ({param drive, off 0, by (0 0.35)})
-        adds ({param drive, value 0} {param mix, value 0.6})
+        moves (
+            {param drive, off 0, by (0 0.35)}
+            {param bypass, to (0 0)}
+        )
+        adds ({param drive, value 0} {param mix, value 0.6} {param bypass, value 1})
     }
     {
         id gain, name Gain, about "How hard the amp is hit"
@@ -146,8 +166,9 @@ macros (
         moves (
             {param boost, off 0, by (0 0.35)}
             {param harmonics, by (0 0.2)}
+            {param bypass, to (0 0)}
         )
-        adds ({param boost, value 0} {param harmonics, value 0})
+        adds ({param boost, value 0} {param harmonics, value 0} {param bypass, value 1})
     }
     {
         id de-ess, name De-ess, about "Takes the hiss off s and t"
@@ -161,14 +182,20 @@ macros (
     {
         id peaks, name Peaks, about "Shaves the highest peaks off"
         effect limiter, phase polish, family dynamics, reads level
-        moves ({param ceiling, off 0, by (0 -6)})
-        adds ({param ceiling, value 0})
+        moves (
+            {param ceiling, off 0, by (0 -6)}
+            {param bypass, to (0 0)}
+        )
+        adds ({param ceiling, value 0} {param bypass, value 1})
     }
     {
         id loud, name Loud, about "Up against the ceiling"
         effect limiter, phase polish, family level, reads level
-        moves ({param in_gain, off 0, by (0 6)})
-        adds ({param in_gain, value 0} {param ceiling, value -1})
+        moves (
+            {param in_gain, off 0, by (0 6)}
+            {param bypass, to (0 0)}
+        )
+        adds ({param in_gain, value 0} {param ceiling, value -1} {param bypass, value 1})
     }
     {
         id finish, name Loud, about "Up against the ceiling"

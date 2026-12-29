@@ -12,7 +12,7 @@ const MIX: &str = "mix";
 /// All of it is, from here on: turning that up does nothing.
 const ALL_WET: f64 = 0.95;
 /// Where a level that is nothing now goes.
-const SOME: [f64; 2] = [0.0, 0.6];
+const SOME: [f64; 2] = [0.0, 0.3];
 
 /// A parameter there is, and where it is.
 #[derive(Debug, Clone)]
@@ -40,12 +40,21 @@ impl Sets {
             return self.parameter_of(found, id);
         }
         let mix = self.parameter_of(found, MIX).filter(|mix| mix.now < ALL_WET);
-        let fader = || fader(found.on?, strip::VOLUME, found.fader?);
+        let fader = || match found.on {
+            Some(on) => fader(on, strip::VOLUME, found.fader?),
+            None => own_strip(strip::VOLUME, found.fader?),
+        };
         mix.or_else(fader)
     }
 
     fn parameter_of(&self, found: &Found<'_>, id: &str) -> Option<Control> {
-        let (_, parameter) = self.parameter(effect_of(found.block)?, id)?;
+        let (parameter, now) = if id == signal::BYPASS {
+            let switch = Parameter::new(id, "Bypass", Unit::Toggle, 0.0, 1.0, 0.0);
+            (switch, found.block.is_on(id)?)
+        } else {
+            let (_, parameter) = self.parameter(effect_of(found.block)?, id)?;
+            (parameter.clone(), self.value(found.block, id)?)
+        };
         Some(Control {
             target: MacroTarget {
                 lane: found.layer.to_owned(),
@@ -54,8 +63,8 @@ impl Sets {
                 on: found.on,
                 ..MacroTarget::default()
             },
-            parameter: parameter.clone(),
-            now: self.value(found.block, id)?,
+            parameter,
+            now,
         })
     }
 }
@@ -81,17 +90,31 @@ pub(crate) fn own_strip(id: &str, now: f64) -> Option<Control> {
 
 impl Control {
     /// As `moved` has it, from here. `None` when that is nowhere: it is at
-    /// the end of what the parameter has.
-    pub fn moved(self, moved: &Move) -> Option<Aim> {
+    /// the end of what the parameter has, or switched so already.
+    pub fn moved(mut self, moved: &Move) -> Option<Aim> {
+        if let Some(to) = moved.switches() {
+            return (self.now != to).then(|| self.switched(to));
+        }
+        (self.target.bend, self.target.offset) = (moved.bend, moved.offset);
         let is_nothing = moved.param == LEVEL && self.now == 0.0;
-        let ends = if is_nothing { SOME } else { moved.ends(self.now) };
+        // A mirrored track is one all the way.
+        let is_mirrored = self.target.is_strip() && moved.param == strip::WIDTH && self.now < 0.0;
+        let ends = match is_mirrored {
+            true => moved.ends(-self.now).map(|end| -end),
+            false if is_nothing => SOME,
+            false => moved.ends(self.now),
+        };
         let is_even_in_ratio = !moved.times.is_empty() || matches!(self.parameter.unit, Unit::Hertz | Unit::Milliseconds | Unit::Seconds);
         self.between(ends, is_even_in_ratio)
     }
 
     /// From the first of `ends` at 0 to the other at 1.
     pub fn between(self, ends: [f64; 2], is_even_in_ratio: bool) -> Option<Aim> {
-        let Self { mut target, parameter, now } = self;
+        let Self {
+            mut target,
+            parameter,
+            now,
+        } = self;
         let [low, high] = ends.map(|end| parameter.clamp(end));
         if (high - low).abs() <= f64::EPSILON * parameter.max.abs().max(1.0) {
             return None;

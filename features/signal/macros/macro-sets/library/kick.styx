@@ -1,4 +1,4 @@
 // A kick: its folder, or one of its mics and samples.
 name Kick
 profiles (kick kick-808 kick-edm)
-macros (low-cut regions gate even punch thick snap drive sub duck peaks room reverb width)
+macros (low-cut kick-gate kick-even kick-mud kick-box kick-punch kick-weight kick-sub kick-knock kick-click kick-crush kick-live kick-clip kick-room)

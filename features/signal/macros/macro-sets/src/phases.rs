@@ -36,7 +36,11 @@ impl Sets {
         let blocks: Vec<(Option<Phase>, &str)> = blocks.map(|block| (self.phase_of(block), block.id.as_str())).collect();
         let of = |phase: Option<Phase>| Folder {
             phase,
-            blocks: blocks.iter().filter(|(other, _)| *other == phase).map(|(_, id)| (*id).to_owned()).collect(),
+            blocks: blocks
+                .iter()
+                .filter(|(other, _)| *other == phase)
+                .map(|(_, id)| (*id).to_owned())
+                .collect(),
         };
         let all = [None].into_iter().chain(Phase::ALL.map(Some)).map(of);
         Folders {
@@ -52,7 +56,10 @@ impl Sets {
     pub fn phase_of(&self, block: &Block) -> Option<Phase> {
         let by_rule = || {
             let effect = effect_of(block)?;
-            let fits = self.phases.iter().find(|rule| rule.effect == effect && self.is_any(&rule.when, block));
+            let fits = self
+                .phases
+                .iter()
+                .find(|rule| rule.effect == effect && self.is_any(&rule.when, block));
             fits.map(|rule| rule.phase.into())
         };
         block.phase.or_else(by_rule)

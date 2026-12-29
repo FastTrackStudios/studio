@@ -1,7 +1,8 @@
-// Everything: the last thing before the speakers.
+// The last thing before the speakers: the folder that everything is in, or
+// the project's own output. The mixing itself is done on the mix bus.
 name Master
-tracks (master)
+tracks (master "master bus" "output headroom" output)
 profile general
 own_only true
-regions (Weight Warmth Presence Air)
-macros (regions glue drive loud finish width)
+own_name true
+macros (bus-weight bus-warmth bus-presence bus-air bus-tilt bus-width master-loud)

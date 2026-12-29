@@ -14584,6 +14584,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "macro-cells"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "futures-timer",
+ "headless-window",
+ "signal",
+]
+
+[[package]]
 name = "macro-modulation"
 version = "26.12.3"
 dependencies = [
@@ -14592,6 +14602,21 @@ dependencies = [
  "parameters",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "macro-page"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "effect-chains",
+ "macro-cells",
+ "macro-sets",
+ "mixer",
+ "parameters",
+ "project",
+ "signal",
+ "track",
 ]
 
 [[package]]
@@ -21794,6 +21819,8 @@ dependencies = [
  "eq",
  "headless-window",
  "item",
+ "macro-page",
+ "macro-sets",
  "marker",
  "media",
  "mixer",
@@ -22677,6 +22704,7 @@ dependencies = [
  "futures-util",
  "key-bindings",
  "kurbo 0.13.1",
+ "macro-cells",
  "parameters",
  "parley 0.12.0",
  "serde_json",

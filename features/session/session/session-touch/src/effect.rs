@@ -500,6 +500,18 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
     }
 }
 
+/// What `effect` shows of itself, `width` logical px wide: an EQ's curve,
+/// its dots to move and `band` marked, or how far it turns the sound down.
+/// `None` for one that has no picture.
+pub(crate) fn picture_of(touch: Touch, effect: Shown, id: BlockId, band: Option<usize>, width: f64) -> Option<Element> {
+    let width = width - 24.0;
+    if effect.is_eq() && effect.model() == 0 {
+        return Some(rsx! { Curve { effect, id, band, width, on_band: move |_| {} } });
+    }
+    let turns_down = touch.live.is_some() && turns_down(&effect).is_some();
+    turns_down.then(|| rsx! { Reduction { effect, id, width, tall: TALL } })
+}
+
 /// The control's own name, without its band's (`B3 Freq`): the page says that.
 fn called(name: &str) -> &str {
     match name.split_once(' ') {

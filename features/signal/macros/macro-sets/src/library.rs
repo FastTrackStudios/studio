@@ -7,15 +7,23 @@ use facet::Facet;
 use parameters::{Parameter, ParameterId, strip};
 use signal::{Block, family, reading};
 
+use crate::bands;
+
 /// The set of a track whose name says nothing.
 pub const GENERAL: &str = "general";
 const MASTER: &str = "master";
 
 const PHASES: &str = include_str!("../library/_phases.styx");
-const MACROS: &str = include_str!("../library/_macros.styx");
+/// The macros, in as many files as they are easier to read in.
+pub(crate) const MACROS: [&str; 4] = [
+    include_str!("../library/_macros.styx"),
+    include_str!("../library/_drums.styx"),
+    include_str!("../library/_bass.styx"),
+    include_str!("../library/_buses.styx"),
+];
 const EFFECTS: &str = include_str!("../library/_effects.styx");
 /// Every set that comes with the app, by its file's name.
-pub(crate) const FACTORY: [(&str, &str); 18] = [
+pub(crate) const FACTORY: [(&str, &str); 19] = [
     ("acoustic-guitar", include_str!("../library/acoustic-guitar.styx")),
     ("backing-vocal", include_str!("../library/backing-vocal.styx")),
     ("bass", include_str!("../library/bass.styx")),
@@ -29,6 +37,7 @@ pub(crate) const FACTORY: [(&str, &str); 18] = [
     ("kick", include_str!("../library/kick.styx")),
     ("lead-vocal", include_str!("../library/lead-vocal.styx")),
     (MASTER, include_str!("../library/master.styx")),
+    ("mix-bus", include_str!("../library/mix-bus.styx")),
     ("rooms", include_str!("../library/rooms.styx")),
     ("snare", include_str!("../library/snare.styx")),
     ("strings", include_str!("../library/strings.styx")),
@@ -148,6 +157,14 @@ pub(crate) struct Recipe {
     pub reads: String,
     #[facet(default)]
     pub when: Vec<When>,
+    /// It takes its effect from no other macro, and in whichever phase that is:
+    /// one that does several things (a whole bass channel) has several.
+    #[facet(default)]
+    pub shares: bool,
+    /// It may take effects that are switched off, where none that is on fits,
+    /// and starts them from 0.
+    #[facet(default)]
+    pub wakes: bool,
     /// Where the knob stands for what is mixed now. Left out: where the first
     /// value lies between its ends.
     #[facet(default)]
@@ -182,9 +199,16 @@ pub(crate) struct Move {
     /// Of an EQ: the band of this region, `param` being a band's (`gain`).
     #[facet(default)]
     pub region: Option<String>,
-    /// Of an EQ: the band at this place, when no region is there.
+    /// Of an EQ: the band at this place, when no region is there; and how one
+    /// that isn't there yet is made. A bell of the whole sound, left out.
     #[facet(default)]
     pub hz: Option<f64>,
+    #[facet(default)]
+    pub shape: Option<String>,
+    #[facet(default)]
+    pub side: Option<String>,
+    #[facet(default)]
+    pub q: Option<f64>,
     #[facet(default)]
     pub by: Vec<f64>,
     #[facet(default)]
@@ -193,9 +217,24 @@ pub(crate) struct Move {
     pub to: Vec<f64>,
     #[facet(default)]
     pub off: Option<f64>,
+    /// Both ends are as they are given, on whichever side of what is set now.
+    #[facet(default)]
+    pub bend: bool,
+    /// Its change is added to what the parameter is on: others move it too.
+    #[facet(default)]
+    pub offset: bool,
 }
 
 impl Move {
+    /// The one value it has as soon as the knob leaves its place, when both
+    /// ends are the same.
+    pub fn switches(&self) -> Option<f64> {
+        match self.to[..] {
+            [from, to] if from == to => Some(to),
+            _ => None,
+        }
+    }
+
     /// The values at both ends, for a parameter that is `now`.
     pub fn ends(&self, now: f64) -> [f64; 2] {
         let pair = |ends: &[f64]| <[f64; 2]>::try_from(ends).ok();
@@ -242,7 +281,11 @@ struct WrittenSet {
     #[facet(default)]
     regions: Vec<String>,
     #[facet(default)]
+    regions_db: Option<f64>,
+    #[facet(default)]
     own_only: bool,
+    #[facet(default)]
+    own_name: bool,
     macros: Vec<String>,
 }
 
@@ -259,9 +302,14 @@ pub struct Set {
     pub(crate) profile: Option<String>,
     /// Only these regions of it; none given, every one.
     pub(crate) regions: Vec<String>,
+    /// How far a region goes up and down, dB.
+    pub(crate) regions_db: f64,
     /// Only its own effects: what is on the tracks in it is theirs. A kick's
     /// folder has the effects of its microphones; a whole kit hasn't.
     pub(crate) own_only: bool,
+    /// Only a track's own name chooses it, not that of a folder it is in: in
+    /// a folder called Output there is everything.
+    pub(crate) own_name: bool,
     /// Its macros by id, `low-cut` and `regions` among them.
     pub(crate) macros: Vec<String>,
 }
@@ -269,6 +317,8 @@ pub struct Set {
 /// An EQ's low cut and its regions, among a set's macros.
 pub(crate) const SET_LOW_CUT: &str = "low-cut";
 pub(crate) const SET_REGIONS: &str = "regions";
+/// How far a region goes up and down, where a set says nothing.
+const REGIONS_DB: f64 = 12.0;
 /// How much of an effect is heard, among a macro's parameters.
 pub(crate) const LEVEL: &str = "level";
 /// A track's strip, among the effects, and what of it a macro can move.
@@ -295,15 +345,21 @@ impl Sets {
     #[must_use]
     pub fn factory() -> Self {
         let phases: WrittenPhases = read(PHASES).expect("the phases read");
-        let macros: WrittenMacros = read(MACROS).expect("the macros read");
+        let macros = MACROS.iter().flat_map(|text| {
+            let file: WrittenMacros = read(text).expect("the macros read");
+            file.macros
+        });
         let effects: WrittenEffects = read(EFFECTS).expect("the effects read");
         let mut sets = Self {
             sets: Vec::new(),
             firsts: effects.effects,
-            recipes: macros.macros,
+            recipes: macros.collect(),
             phases: phases.phases,
             profiles: Profiles::factory(),
-            parameters: effect_schemas::all().into_iter().map(|schema| (schema.effect, schema.parameters)).collect(),
+            parameters: effect_schemas::all()
+                .into_iter()
+                .map(|schema| (schema.effect, schema.parameters))
+                .collect(),
         };
         sets.check_macros().expect("the macros are whole");
         for (id, text) in FACTORY {
@@ -350,7 +406,9 @@ impl Sets {
             tracks,
             profile: written.profile,
             regions: written.regions,
+            regions_db: written.regions_db.unwrap_or(REGIONS_DB),
             own_only: written.own_only,
+            own_name: written.own_name,
             macros: written.macros,
         };
         match self.sets.iter_mut().find(|known| known.id == id) {
@@ -370,21 +428,27 @@ impl Sets {
         self.sets.iter().find(|set| set.id == id)
     }
 
-    /// The set of a track: `chosen` by hand, or the one its name says.
+    /// The set of a track: `chosen` by hand, or the one its name says, `names`
+    /// being its own and then its folders' from the inside out.
     ///
     /// # Panics
     /// Never: there is always the general one.
     #[must_use]
-    pub fn choose<'a>(&self, chosen: Option<&str>, is_master: bool, tracks: impl IntoIterator<Item = &'a str>) -> &Set {
+    pub fn choose<'a>(&self, chosen: Option<&str>, is_master: bool, names: impl IntoIterator<Item = &'a str>) -> &Set {
         let master = || is_master.then(|| self.find(MASTER)).flatten();
-        let by_name = || {
-            let named = eq_regions::nearest(self.sets.iter().map(|set| (set.id.as_str(), set.tracks.as_slice())), tracks);
-            named.and_then(|id| self.find(id))
+        let mut names = names.into_iter();
+        let own = names.next();
+        let named = |set: &'_ &Set, is_own: bool| is_own || !set.own_name;
+        let nearest = |is_own: bool, names: &mut dyn Iterator<Item = &'a str>| {
+            let sets = self.sets.iter().filter(|set| named(set, is_own));
+            let id = eq_regions::nearest(sets.map(|set| (set.id.as_str(), set.tracks.as_slice())), names)?;
+            self.find(id)
         };
         chosen
             .and_then(|id| self.find(id))
             .or_else(master)
-            .or_else(by_name)
+            .or_else(|| nearest(true, &mut own.into_iter()))
+            .or_else(|| nearest(false, &mut names))
             .or_else(|| self.find(GENERAL))
             .expect("the general set is never taken out")
     }
@@ -408,14 +472,21 @@ impl Sets {
     pub(crate) fn value(&self, block: &Block, id: &str) -> Option<f64> {
         let effect = effect_of(block)?;
         let (at, parameter) = self.parameter(effect, id)?;
-        Some(block.held(&self.parameters[effect], at).unwrap_or(parameter.default))
+        let held = block
+            .held(&self.parameters[effect], at)
+            .or_else(|| block.params.get(old_name(effect, id)?).copied());
+        Some(held.unwrap_or(parameter.default))
     }
 
     fn check_macros(&self) -> Result<(), BadFile> {
         for known in &self.firsts {
             if let Some(parameter) = known.first.iter().find(|id| self.parameter(&known.effect, id).is_none()) {
                 let (effect, parameter) = (known.effect.clone(), parameter.clone());
-                return Err(BadFile::NoSuchParameter { id: effect.clone(), effect, parameter });
+                return Err(BadFile::NoSuchParameter {
+                    id: effect.clone(),
+                    effect,
+                    parameter,
+                });
             }
         }
         for recipe in &self.recipes {
@@ -431,19 +502,29 @@ impl Sets {
             if recipe.moves.is_empty() {
                 return Err(BadFile::MovesNothing { id });
             }
+            let words = recipe.moves.iter().flat_map(|moved| moved.shape.iter().chain(&moved.side));
+            if let Some(word) = words.into_iter().find(|word| !bands::is_known(word)) {
+                return Err(BadFile::NoSuchWord { id, word: word.clone() });
+            }
             for moved in recipe.moves.iter().filter(|moved| !moved.is_whole()) {
                 let parameter = moved.param.clone();
                 return Err(BadFile::BadEnds { id, parameter });
             }
-            let moved = recipe.moves.iter().map(|moved| (recipe.effect_of(moved), moved.is_of_a_band(), &moved.param));
-            let moved_when = recipe.moves.iter().flat_map(|moved| fits(&moved.when).map(|param| (recipe.effect_of(moved), false, param)));
+            let moved = recipe
+                .moves
+                .iter()
+                .map(|moved| (recipe.effect_of(moved), moved.is_of_a_band(), &moved.param));
+            let moved_when = recipe
+                .moves
+                .iter()
+                .flat_map(|moved| fits(&moved.when).map(|param| (recipe.effect_of(moved), false, param)));
             let own = recipe.adds.iter().map(|start| &start.param).chain(fits(&recipe.when));
             let own = own.map(|param| (recipe.effect.as_str(), false, param));
             for (effect, is_of_a_band, parameter) in moved.chain(moved_when).chain(own) {
                 let known = match effect {
                     STRIP => STRIP_CONTROLS.contains(&parameter.as_str()),
                     _ if is_of_a_band => self.parameter(effect, &eq::band_id(parameter, 0)).is_some(),
-                    _ => parameter == LEVEL || self.parameter(effect, parameter).is_some(),
+                    _ => parameter == LEVEL || parameter == signal::BYPASS || self.parameter(effect, parameter).is_some(),
                 };
                 if !known {
                     let (effect, parameter) = (effect.to_owned(), parameter.clone());
@@ -465,6 +546,16 @@ pub(crate) fn effect_of(block: &Block) -> Option<&str> {
     match &block.kind {
         signal::BlockKind::Signal(name) => Some(name),
         signal::BlockKind::Plugin(_) => None,
+    }
+}
+
+/// What `id` of `effect` was called before: a block keeps the names it was
+/// saved with, and plays by them until the new one is written.
+fn old_name(effect: &str, id: &str) -> Option<&'static str> {
+    match (effect, id) {
+        ("nam", "input_db") => Some("input"),
+        ("nam", "output_db") => Some("output"),
+        _ => None,
     }
 }
 

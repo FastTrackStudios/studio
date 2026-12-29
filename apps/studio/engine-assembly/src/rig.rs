@@ -86,14 +86,19 @@ pub(crate) fn same_patches(old: Option<&str>, new: Option<&str>) -> bool {
 
 /// Two chains the same but for their blocks' values, bypass and views, the
 /// macros' positions and which notes each layer plays: a change that goes to
-/// the running patch as it is (a view changes nothing in it).
+/// the running patch as it is (a view changes nothing in it). Of the macros
+/// only what something has to run for counts: one that writes its values has
+/// written them, and another colour or place on the page is not heard.
 fn same_but_values(a: &Chain, b: &Chain) -> bool {
     let bare = |chain: &Chain| {
-        let mut chain = chain.clone().without_views();
-        chain
-            .macros
-            .iter_mut()
-            .for_each(|knob| knob.value = parameters::Normalized::new(0.0));
+        let mut chain = chain.clone().without_views().with_running_macros();
+        for knob in &mut chain.macros {
+            *knob = signal::Macro {
+                name: std::mem::take(&mut knob.name),
+                targets: std::mem::take(&mut knob.targets),
+                ..signal::Macro::default()
+            };
+        }
         chain.lanes.iter_mut().for_each(|lane| lane.notes = signal::Notes::default());
         for block in chain.lanes.iter_mut().flat_map(|lane| lane.blocks.iter_mut()) {
             block.params.clear();

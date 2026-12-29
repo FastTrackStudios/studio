@@ -14,7 +14,7 @@ phases (
     {effect mic-modeling, phase rescue}
     {effect pitch-correction, phase rescue}
     {effect eq, phase rescue, when (
-        {called (cut cuts low clean rescue corrective ring notch)}
+        {called (cut cuts low rescue corrective ring notch)}
         {cuts true}
     )}
     {effect eq, phase tone}

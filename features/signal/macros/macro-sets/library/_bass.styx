@@ -1,0 +1,120 @@
+// The macros of a bass. Written as _macros.styx. Every sweep is from the value
+// it has now, and was measured at both ends; what one does to the loudness is
+// said where it isn't matched.
+macros (
+    // ---- the Bass Channel: low, mid and high paths, its EQ, its gate.
+    // One effect with many macros, so every one of them shares it ----
+    {
+        id bass-gate, name Gate, about "Shuts between the notes: hum, hiss and string noise"
+        effect bass-channel, phase rescue, family dynamics, reads level, shares true
+        moves ({param threshold, off -96, by (0 40)})
+    }
+    {
+        id bass-even, name Even, about "Brings loud and quiet notes closer together"
+        effect bass-channel, phase rescue, family dynamics, reads level, shares true
+        when ({fits ({param compression, low 0, high 0.7})})
+        // The low path's own make-up is highest at half way: both ends are
+        // brought back up to it.
+        moves (
+            {param compression, by (-0.5 0.5)}
+            {param low_level, by (5.5 4.5)}
+        )
+    }
+    {
+        id bass-even-full, name Even, about "Brings loud and quiet notes closer together"
+        effect bass-channel, phase rescue, family dynamics, reads level, shares true
+        when ({fits ({param compression, low 0.7, high 1})})
+        moves (
+            {param compression, by (-0.8 0.2)}
+            {param low_level, by (3.4 0)}
+        )
+    }
+    {
+        id bass-weight, name Weight, about "The low end under everything"
+        effect bass-channel, phase tone, family low, reads relative, rest 0.5, shares true
+        // Half matched on purpose: more weight is a little louder.
+        moves (
+            {param low_level, by (-4 3.5)}
+            {param output, by (1.6 -1.6)}
+        )
+    }
+    {
+        id bass-mud, name Mud, about "The cloud around 250 Hz"
+        effect bass-channel, phase tone, family low, reads relative, rest 0.5, shares true
+        moves (
+            {param eq_250, by (-6 4)}
+            {param output, by (1.2 -1)}
+        )
+    }
+    {
+        id bass-thick, name Thick, about "Tight and separate, or thick up into the guitars"
+        effect bass-channel, phase tone, family low, reads relative, rest 0.5, shares true
+        moves (
+            {param low_pass, times (0.6 1.6)}
+            {param output, by (0.5 0.2)}
+        )
+    }
+    {
+        id bass-growl, name Growl, about "The snarl in the middle: what small speakers play of a bass"
+        effect bass-channel, phase tone, family drive, reads relative, rest 0.5, shares true
+        moves (
+            {param mid_level, by (-8 6)}
+            {param eq_1000, by (-4 3)}
+            {param output, by (0.3 -0.8)}
+        )
+    }
+    {
+        id bass-clank, name Clank, about "Pick and strings"
+        effect bass-channel, phase tone, family high, reads relative, rest 0.5, shares true
+        when ({fits ({param high_level, low -48, high -5})})
+        moves (
+            {param high_level, by (-7 5)}
+            {param eq_1500, by (-2 2)}
+            {param output, by (0.8 -1.9)}
+        )
+    }
+    {
+        id bass-clank-open, name Clank, about "Pick and strings"
+        effect bass-channel, phase tone, family high, reads relative, rest 0.5, shares true
+        // The high path is all the way up already: its EQ does it.
+        when ({fits ({param high_level, low -5, high 0})})
+        moves (
+            {param eq_1500, by (-7 7)}
+            {param shelf_high, by (-3 6)}
+            {param high_level, by (-3 0)}
+        )
+    }
+    {
+        id bass-drive, name Drive, about "How hard the amp is hit"
+        effect bass-channel, phase tone, family drive, reads level, shares true
+        moves (
+            {param mid_drive, by (-0.45 0.45)}
+            {param high_drive, by (-0.45 0.45)}
+            {param mid_level, by (2.5 0)}
+            {param high_level, by (4 0)}
+        )
+    }
+    {
+        id bass-fizz, name Fizz, about "The top of the distortion: smooth, or sharp"
+        effect bass-channel, phase polish, family high, reads relative, rest 0.5, shares true
+        // A clean bass has none.
+        when ({fits ({param high_drive, low 0.15, high 1})})
+        moves ({param shelf_high, by (-9 7)})
+    }
+    {
+        id bass-far, name Distance, about "The microphones: at the cone, or back in the room"
+        effect bass-channel, phase depth, family space, reads level, shares true
+        moves (
+            {param a_distance, by (0 1)}
+            {param b_distance, by (0 1)}
+        )
+    }
+    {
+        id bass-dirt, name Dirt, about "The driven layers against the clean one"
+        effect strip, phase tone, family drive, reads relative, rest 0.5
+        moves (
+            {param volume, times (0.4 1.6), tracks (crunch drive sledgehammer dirt grit)}
+            {param volume, times (1.25 0.8), tracks (clean di sub)}
+        )
+    }
+)

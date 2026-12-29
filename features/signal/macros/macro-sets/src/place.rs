@@ -6,7 +6,8 @@ use project::ProjectState;
 use signal::Chain;
 use track::TrackId;
 
-/// A track inside another, however deep, that is heard.
+/// A track inside another, however deep, that is heard; or one beside it that
+/// only its tracks are sent to.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Inside<'a> {
     pub owner: signal::Owner,
@@ -70,7 +71,13 @@ fn names(project: &ProjectState, track: TrackId) -> Vec<&str> {
 }
 
 fn inside(project: &ProjectState, folder: TrackId) -> Vec<Inside<'_>> {
-    let is_in_it = |track: TrackId| track != folder && project.tracks.is_within(track, folder);
+    let is_inside = |track: TrackId| project.tracks.is_within(track, folder);
+    // Beside it, and played by nothing but what is in it: its parallel copy.
+    let is_its_copy = |track: TrackId| {
+        let mut sources = project.routing.receives(track).map(|send| send.from).peekable();
+        !project.tracks.is_within(folder, track) && sources.peek().is_some() && sources.all(is_inside)
+    };
+    let is_in_it = |track: TrackId| track != folder && (is_inside(track) || is_its_copy(track));
     // Muted itself, or by a folder between it and this one. (With this one
     // muted all of it is still its own to set.)
     let is_heard = |track: TrackId| {

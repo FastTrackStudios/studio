@@ -1,7 +1,8 @@
-// Several instruments on one fader.
+// Several tracks on one fader. A bus that is called after an instrument is
+// still a bus: the instrument's own effects sit on its folder, not here.
 name Bus
-tracks (bus buss buses group submix "mix bus" "inst bus" "vox bus" "vocal bus" "guitar bus")
+tracks (bus buss buses group submix "inst bus" "drum bus" "bass bus" "guitar bus" "electric bus" "acoustic bus" "keys bus" "synth bus" "fx bus" "vox bus" "vocal bus" "lead vox bus" "bgv bus")
 profile general
 own_only true
-regions (Weight Box Presence Air)
-macros (low-cut regions glue thick drive duck loud width)
+own_name true
+macros (bus-weight bus-warmth bus-presence bus-air bus-glue bus-thick bus-punch bus-drive bus-width bus-room)

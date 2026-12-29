@@ -1,0 +1,7 @@
+// Everything on one fader, while it is being mixed.
+name "Mix bus"
+tracks ("mix bus" mixbus "two bus" "2 bus")
+profile general
+own_only true
+own_name true
+macros (bus-weight bus-warmth bus-presence bus-air bus-tilt bus-glue bus-thick bus-punch bus-drive bus-width)

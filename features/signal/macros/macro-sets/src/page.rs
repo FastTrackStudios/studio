@@ -7,11 +7,11 @@ use effect_chains::{BlockId, EffectsAction, Owner, new_chain};
 use eq_regions::Profile;
 use parameters::{Normalized, Unit, strip};
 use project::{ProjectAction, ProjectState};
-use signal::{Block, Chain, ChainAction, Macro, MacroTarget, Phase, family, reading};
+use signal::{BYPASS, Block, Chain, ChainAction, Macro, Phase, family, reading};
 
 use crate::Sets;
 use crate::aim::{Aim, Control, fader, own_strip};
-use crate::bands::{EQ, Reserved, band_of, whole_region};
+use crate::bands::{EQ, Read, Reserved, band_of, whole_region};
 use crate::find::{Effects, Found, Wanted};
 use crate::library::{Move, Recipe, SET_LOW_CUT, SET_REGIONS, STRIP, Set};
 use crate::place::Place;
@@ -46,7 +46,8 @@ pub struct Shown {
 pub struct Cell {
     /// As the track has it, or as it is from its first turn on.
     pub knob: Macro,
-    /// Its group: the phase of what it moves.
+    /// Its group: the phase of what it moves, so that switching a phase off
+    /// is what its group says.
     pub phase: Option<Phase>,
     /// The track has it. One that is only offered is written when it's
     /// turned.
@@ -179,7 +180,7 @@ struct Offers<'a> {
     set: &'a Set,
     effects: Effects<'a>,
     /// The track's own EQs that have bands.
-    eqs: Vec<Found<'a>>,
+    eqs: Vec<Read<'a>>,
     profile: &'a Profile,
     reserved: Reserved,
 }
@@ -187,7 +188,7 @@ struct Offers<'a> {
 impl<'a> Offers<'a> {
     fn new(sets: &'a Sets, place: &'a Place<'a>, set: &'a Set) -> Self {
         let effects = Effects::of(sets, place);
-        let eqs: Vec<Found<'a>> = effects.own(EQ).filter(|eq| sets.has_bands(eq.block)).collect();
+        let eqs: Vec<Read<'a>> = effects.own(EQ).filter_map(|eq| sets.read(eq)).collect();
         let profile = Sets::chosen_profile(&eqs).or(set.profile.as_deref());
         let profile = sets.profiles.choose(profile, place.names.iter().copied());
         // A band a macro is about is that macro's, also while it is off.
@@ -210,17 +211,40 @@ impl<'a> Offers<'a> {
     fn made(&mut self, recipe: &Recipe) -> Option<Cell> {
         let own = Wanted {
             effect: &recipe.effect,
-            phase: Some(recipe.phase.into()),
+            phase: (!recipe.shares).then(|| recipe.phase.into()),
             when: &recipe.when,
             tracks: &[],
+            shares: recipe.shares,
+            wakes: recipe.wakes,
         };
         let found = self.effects.find(own, !self.set.own_only);
+        let Some(aims) = self.all_aimed(recipe, &found) else {
+            // A second one is no help where the first is at its end, but for
+            // an EQ with no band left.
+            return if found.is_empty() || recipe.effect == EQ {
+                self.added(recipe)
+            } else {
+                None
+            };
+        };
+        if !recipe.shares {
+            self.effects.take(&found);
+        }
+        let knob = knob_of(recipe, aims, found.iter().all(|found| found.is_asleep) && !found.is_empty());
+        Some(self.cell(knob, Some(recipe.phase.into()), recipe.shows.as_deref()))
+    }
+
+    /// Everything `recipe` moves, `found` being its own effects. `None`
+    /// without its first, which says where the knob stands.
+    fn all_aimed<'b>(&mut self, recipe: &Recipe, found: &[Found<'b>]) -> Option<Vec<Aim>>
+    where
+        'a: 'b,
+    {
         let mut aims: Vec<Aim> = Vec::new();
         for (n, moved) in recipe.moves.iter().enumerate() {
-            let more = self.aimed(recipe, moved, &found);
-            // The first says where the knob stands: nothing without it.
+            let more = self.aimed(recipe, moved, found);
             if n == 0 && more.is_empty() {
-                return self.added(recipe);
+                return None;
             }
             for aim in more {
                 if !aims.iter().any(|other| other.is_same(&aim)) {
@@ -228,13 +252,14 @@ impl<'a> Offers<'a> {
                 }
             }
         }
-        self.effects.take(&found);
-        let knob = knob_of(recipe, aims);
-        Some(self.cell(knob, Some(recipe.phase.into()), recipe.shows.as_deref()))
+        Some(aims)
     }
 
     /// What `moved` of `recipe` moves; `found` are the recipe's own effects.
-    fn aimed(&mut self, recipe: &Recipe, moved: &Move, found: &[Found<'a>]) -> Vec<Aim> {
+    fn aimed<'b>(&mut self, recipe: &Recipe, moved: &Move, found: &[Found<'b>]) -> Vec<Aim>
+    where
+        'a: 'b,
+    {
         let effect = recipe.effect_of(moved);
         if effect == STRIP {
             return self.strips(moved);
@@ -246,30 +271,36 @@ impl<'a> Offers<'a> {
                 phase: None,
                 when: &moved.when,
                 tracks: &moved.tracks,
+                shares: true,
+                wakes: recipe.wakes,
             };
             self.effects.find(wanted, !self.set.own_only)
         };
-        let found = if is_its_own { found.to_vec() } else { elsewhere() };
+        let found: Vec<Found<'b>> = if is_its_own { found.to_vec() } else { elsewhere() };
         if moved.is_of_a_band() {
-            return self.bands(moved, &found);
+            // (Of each track its own.)
+            let mut reserved = std::mem::take(&mut self.reserved);
+            let aims = found.iter().flat_map(|eq| self.band(moved, *eq, &mut reserved)).collect();
+            self.reserved = reserved;
+            return aims;
         }
-        let controls = found.iter().filter_map(|found| self.sets.control(found, &moved.param));
-        controls.filter_map(|control| control.moved(moved)).collect()
+        let aims = found.iter().filter_map(|found| {
+            let aim = self.sets.control(found, &moved.param)?.moved(moved)?;
+            // What it is set to isn't heard: nothing to start from.
+            Some(if found.is_asleep { aim.apart() } else { aim })
+        });
+        aims.collect()
     }
 
-    fn bands(&mut self, moved: &Move, found: &[Found<'a>]) -> Vec<Aim> {
-        let eqs: Vec<Found<'a>> = found.iter().filter(|eq| self.sets.has_bands(eq.block)).copied().collect();
-        // Of each track its own.
-        let mut aims = Vec::new();
-        for eq in eqs {
-            let region = moved.region.as_deref().and_then(|name| self.profile.region(name));
-            aims.extend(match (region, moved.hz) {
-                (Some(region), _) => self.sets.region_moved(&[eq], self.profile, region, moved, &mut self.reserved),
-                (None, Some(hz)) => self.sets.place_moved(&[eq], hz, moved, &mut self.reserved),
-                (None, None) => Vec::new(),
-            });
+    /// The band `moved` is about, of `eq`.
+    fn band(&self, moved: &Move, eq: Found<'_>, reserved: &mut Reserved) -> Vec<Aim> {
+        let Some(eq) = self.sets.read(eq) else { return Vec::new() };
+        let region = moved.region.as_deref().and_then(|name| self.profile.region(name));
+        match (region, moved.hz) {
+            (Some(region), _) => self.sets.region_moved(&[eq], self.profile, region, moved, reserved),
+            (None, Some(hz)) => self.sets.place_moved(&[eq], hz, moved, reserved),
+            (None, None) => Vec::new(),
         }
-        aims
     }
 
     /// The track's own strip, or those inside it that `moved` names.
@@ -293,18 +324,23 @@ impl<'a> Offers<'a> {
     }
 
     /// `recipe` with its effect put in, which does nothing until it's turned.
-    fn added(&self, recipe: &Recipe) -> Option<Cell> {
-        if recipe.adds.is_empty() {
+    fn added(&mut self, recipe: &Recipe) -> Option<Cell> {
+        // A new EQ is flat as it is.
+        let is_flat = recipe.effect == EQ && recipe.moves.first().is_some_and(Move::is_of_a_band);
+        if recipe.adds.is_empty() && !is_flat {
             return None;
         }
         let phase: Phase = recipe.phase.into();
         let mut block = Block::signal(NEW, recipe.effect.as_str());
-        block.phase = Some(phase);
         // It is chosen by its name too: called so, it is found again.
         if !recipe.when.is_empty() {
             block.name.clone_from(&recipe.name);
         }
-        block.params = recipe.adds.iter().map(|start| (start.param.clone(), start.value)).collect();
+        let (switch, values): (Vec<_>, Vec<_>) = recipe.adds.iter().partition(|start| start.param == BYPASS);
+        block.bypass = switch.iter().any(|start| start.value >= 0.5);
+        block.params = values.into_iter().map(|start| (start.param.clone(), start.value)).collect();
+        // Said only where its effect alone doesn't say it.
+        block.phase = Some(phase).filter(|phase| self.sets.phase_of(&block) != Some(*phase));
         let (layer, at) = self.place_of(phase);
         let found = Found {
             on: None,
@@ -312,15 +348,19 @@ impl<'a> Offers<'a> {
             block: &block,
             phase: Some(phase),
             fader: None,
+            is_asleep: false,
         };
-        let own = recipe.moves.iter().filter(|moved| moved.effect.is_none() && !moved.is_of_a_band());
-        let controls = own.filter_map(|moved| self.sets.control(&found, &moved.param)?.moved(moved));
-        let aims: Vec<Aim> = controls.collect();
-        if aims.is_empty() {
-            return None;
-        }
-        let knob = knob_of(recipe, aims);
-        Some(self.with_added(knob, phase, Added { layer: layer.clone(), block, at }))
+        let aims = self.all_aimed(recipe, &[found])?;
+        let knob = knob_of(recipe, aims, false);
+        Some(self.with_added(
+            knob,
+            phase,
+            Added {
+                layer: layer.clone(),
+                block,
+                at,
+            },
+        ))
     }
 
     fn with_added(&self, knob: Macro, phase: Phase, adds: Added) -> Cell {
@@ -367,19 +407,19 @@ impl<'a> Offers<'a> {
                 origin: LOW_CUT.to_owned(),
                 ..Macro::default()
             };
-            (knob, aims, None)
+            (knob, aims)
         })
     }
 
     /// Every region the set shows, a macro each.
     fn regions(&mut self) -> Vec<Cell> {
-        let only = &self.set.regions;
+        let (only, db) = (&self.set.regions, self.set.regions_db);
         let is_shown = |name: &str| only.is_empty() || only.iter().any(|shown| shown.eq_ignore_ascii_case(name));
         let shown: Vec<_> = self.profile.regions.iter().filter(|region| is_shown(&region.name)).collect();
         let cells = shown.into_iter().map(|region| {
             let family = if region.middle() < LOW_END_HZ { family::LOW } else { family::HIGH };
             self.of_an_eq(Phase::Tone, |sets, eqs, profile, reserved| {
-                let aims = sets.region_moved(eqs, profile, region, &whole_region(), reserved);
+                let aims = sets.region_moved(eqs, profile, region, &whole_region(db), reserved);
                 let knob = Macro {
                     name: region.name.clone(),
                     reads: reading::VALUE.to_owned(),
@@ -387,7 +427,7 @@ impl<'a> Offers<'a> {
                     origin: format!("{REGION}{}", region.name),
                     ..Macro::default()
                 };
-                (knob, aims, None)
+                (knob, aims)
             })
         });
         cells.flatten().collect()
@@ -395,20 +435,16 @@ impl<'a> Offers<'a> {
 
     /// The macro `made` comes to on the track's EQs, those of `phase` first;
     /// or on a new one.
-    fn of_an_eq(
-        &mut self,
-        phase: Phase,
-        made: impl Fn(&Sets, &[Found<'_>], &Profile, &mut Reserved) -> (Macro, Vec<Aim>, Option<f64>),
-    ) -> Option<Cell> {
+    fn of_an_eq(&mut self, phase: Phase, made: impl Fn(&Sets, &[Read<'_>], &Profile, &mut Reserved) -> (Macro, Vec<Aim>)) -> Option<Cell> {
         if !self.eqs.is_empty() {
             let mut eqs = self.eqs.clone();
-            eqs.sort_by_key(|eq| eq.phase != Some(phase));
-            let (knob, aims, rest) = made(self.sets, &eqs, self.profile, &mut self.reserved);
-            let knob = standing(knob, aims, rest)?;
+            eqs.sort_by_key(|eq| eq.found.phase != Some(phase));
+            let (knob, aims) = made(self.sets, &eqs, self.profile, &mut self.reserved);
+            let knob = standing(knob, aims, None)?;
             return Some(self.cell(knob, Some(phase), None));
         }
         let mut block = Block::signal(NEW, EQ);
-        block.phase = Some(phase);
+        block.phase = Some(phase).filter(|phase| self.sets.phase_of(&block) != Some(*phase));
         let (layer, at) = self.place_of(phase);
         let found = Found {
             on: None,
@@ -416,10 +452,19 @@ impl<'a> Offers<'a> {
             block: &block,
             phase: Some(phase),
             fader: None,
+            is_asleep: false,
         };
-        let (knob, aims, rest) = made(self.sets, &[found], self.profile, &mut Reserved::default());
-        let knob = standing(knob, aims, rest)?;
-        Some(self.with_added(knob, phase, Added { layer: layer.clone(), block, at }))
+        let (knob, aims) = made(self.sets, &[self.sets.read(found)?], self.profile, &mut Reserved::default());
+        let knob = standing(knob, aims, None)?;
+        Some(self.with_added(
+            knob,
+            phase,
+            Added {
+                layer: layer.clone(),
+                block,
+                at,
+            },
+        ))
     }
 
     /// The macros `chain` has.
@@ -439,13 +484,18 @@ impl<'a> Offers<'a> {
             ids.filter_map(|target| self.effects.with_id(&target.block)).collect()
         };
         if let Some(shows) = shows {
-            let shown = blocks.iter().find(|block| crate::library::effect_of(block) == Some(shows));
+            let moved = blocks.iter().copied().find(|block| crate::library::effect_of(block) == Some(shows));
+            // A fader's: the effect on its track.
+            let tracks = || knob.targets.iter().filter_map(|target| target.on);
+            let shown = moved.or_else(|| tracks().find_map(|on| self.effects.on(on, shows)));
             knob.shows = shown.map(|block| block.id.clone());
         }
         let of_first = blocks.first().and_then(|block| self.sets.phase_of(block));
+        // Of an effect that does several things, each stands where it says.
+        let shares = self.sets.recipe(&knob.origin).is_some_and(|recipe| recipe.shares);
         let is_off = !blocks.is_empty() && blocks.iter().all(|block| self.effects.is_off(&block.id));
         Cell {
-            phase: of_first.or(phase),
+            phase: if shares { phase.or(of_first) } else { of_first.or(phase) },
             is_stored: false,
             adds: None,
             shown: shown(&knob),
@@ -480,18 +530,23 @@ impl<'a> Offers<'a> {
     }
 }
 
-/// Which effect's picture shows what `knob` does.
+/// Which effect's picture shows what `knob` does: the one it says, else the
+/// first it moves.
 fn shown(knob: &Macro) -> Option<Shown> {
-    let moved = knob.targets.iter().filter(|target| !target.is_strip());
-    let is_it = |target: &&MacroTarget| knob.shows.as_ref().is_none_or(|shows| *shows == target.block);
-    let target = moved.clone().find(is_it).or_else(|| moved.clone().next())?;
+    let moved = || knob.targets.iter().filter(|target| !target.is_strip());
+    let first = || moved().next().map(|target| target.block.clone());
+    let block = knob.shows.clone().or_else(first)?;
+    let band = moved()
+        .filter(|target| target.block == block)
+        .find_map(|target| band_of(&target.param));
     Some(Shown {
-        block: BlockId(target.block.parse().ok()?),
-        band: band_of(&target.param),
+        block: BlockId(block.parse().ok()?),
+        band,
     })
 }
 
-fn knob_of(recipe: &Recipe, aims: Vec<Aim>) -> Macro {
+/// `recipe`'s macro; at 0 if it `is_asleep` till it's turned.
+fn knob_of(recipe: &Recipe, aims: Vec<Aim>, is_asleep: bool) -> Macro {
     let knob = Macro {
         name: recipe.name.clone(),
         reads: recipe.reads.clone(),
@@ -500,7 +555,8 @@ fn knob_of(recipe: &Recipe, aims: Vec<Aim>) -> Macro {
         phase: Some(recipe.phase.into()),
         ..Macro::default()
     };
-    standing(knob, aims, recipe.rest).expect("asked with something to move")
+    let rest = if is_asleep { Some(0.0) } else { recipe.rest };
+    standing(knob, aims, rest).expect("asked with something to move")
 }
 
 /// `knob` where the first of `aims` is now, or at `rest`, with all of them:
@@ -513,11 +569,4 @@ fn standing(knob: Macro, aims: Vec<Aim>, rest: Option<f64>) -> Option<Macro> {
         targets: aims.into_iter().map(|aim| aim.at(value)).collect(),
         ..knob
     })
-}
-
-impl Sets {
-    /// Whether the EQ `block` is one with bands, not a hardware model.
-    fn has_bands(&self, block: &Block) -> bool {
-        self.value(block, eq::id::MODEL).is_none_or(|model| model < 0.5)
-    }
 }

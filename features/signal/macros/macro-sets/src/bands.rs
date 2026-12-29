@@ -13,16 +13,25 @@ use crate::library::Move;
 use crate::phases::LOW_CUT_SHAPE;
 
 pub(crate) const EQ: &str = "eq";
-/// How far a region goes up and down, dB.
-const REGION_DB: f64 = 12.0;
 /// The low cut's sweep: from nothing heard, to well into the instrument.
 const LOW_CUT_FROM: f64 = 20.0;
 const LOW_CUT_TO: f64 = 200.0;
-const LOW_CUT_PAST: f64 = 6.0;
+const LOW_CUT_PAST: f64 = 3.0;
 /// A low cut put in: 24 dB an octave.
 const LOW_CUT_SLOPE: f64 = 4.0;
 /// How far a place of its own reaches, in octaves each way.
 const PLACE: f64 = 0.35;
+
+/// Which of `names` a file means by `word`: `low-shelf` is the `Low Shelf`.
+fn index_of(names: &[&str], word: &str) -> Option<usize> {
+    let spoken = if word == "tilt" { "tilt-shelf" } else { word };
+    names.iter().position(|name| name.replace(' ', "-").eq_ignore_ascii_case(spoken))
+}
+
+/// Whether `word` is a band's shape, or a side of the sound.
+pub(crate) fn is_known(word: &str) -> bool {
+    index_of(eq::SHAPES, word).or_else(|| index_of(eq::PLACEMENTS, word)).is_some()
+}
 
 /// The bands no one else may have, by EQ and band.
 #[derive(Debug, Default)]
@@ -49,8 +58,9 @@ pub(crate) fn band_of(param: &str) -> Option<usize> {
 }
 
 /// An EQ read once, by its parameters' own names.
-struct Read<'a> {
-    found: Found<'a>,
+#[derive(Debug, Clone)]
+pub(crate) struct Read<'a> {
+    pub found: Found<'a>,
     values: BTreeMap<String, f64>,
 }
 
@@ -71,30 +81,45 @@ impl Read<'_> {
 }
 
 impl Sets {
-    fn read<'a>(&self, found: Found<'a>) -> Read<'a> {
-        let parameters = self.parameters.get(EQ).into_iter().flatten();
-        let values = parameters.filter_map(|parameter| {
-            let id = signal::parameter_key(&parameter.id);
-            let value = self.value(found.block, &id)?;
-            Some((id, value))
-        });
-        Read {
-            values: values.collect(),
-            found,
+    /// `found` read, when it is an EQ with bands and not a hardware model.
+    /// One saved under its old names isn't: a new name among them would say
+    /// it was set since.
+    pub(crate) fn read<'a>(&self, found: Found<'a>) -> Option<Read<'a>> {
+        let parameters = self.parameters.get(EQ)?;
+        if found.block.params.keys().any(|key| key == "output" || key.starts_with("band.")) {
+            return None;
         }
+        let values = parameters.iter().enumerate().map(|(at, parameter)| {
+            let value = found.block.held(parameters, at).unwrap_or(parameter.default);
+            (signal::parameter_key(&parameter.id), value)
+        });
+        let values: BTreeMap<String, f64> = values.collect();
+        let is_a_model = values.get(id::MODEL).is_some_and(|model| *model > 0.5);
+        (!is_a_model).then_some(Read { found, values })
     }
 
     /// The instrument an EQ among `eqs` was set for, by its id.
-    pub(crate) fn chosen_profile<'a>(eqs: &[Found<'a>]) -> Option<&'a str> {
-        eqs.iter().find_map(|found| found.block.texts.get(PROFILE)).map(String::as_str)
+    pub(crate) fn chosen_profile<'a>(eqs: &[Read<'a>]) -> Option<&'a str> {
+        eqs.iter().find_map(|eq| eq.found.block.texts.get(PROFILE)).map(String::as_str)
     }
 
     /// `region` turned as `moved` says: its band in the first of `eqs` that
     /// has one, or else a free one, made ready for it.
-    pub(crate) fn region_moved(&self, eqs: &[Found<'_>], profile: &Profile, region: &Region, moved: &Move, reserved: &mut Reserved) -> Vec<Aim> {
-        self.band_moved(eqs, moved, reserved, region, |eq| {
+    pub(crate) fn region_moved(
+        &self,
+        read: &[Read<'_>],
+        profile: &Profile,
+        region: &Region,
+        moved: &Move,
+        reserved: &mut Reserved,
+    ) -> Vec<Aim> {
+        self.band_moved(read, moved, reserved, region, &[], |eq| {
             let texts = &eq.found.block.texts;
-            let bands = Bands { values: &eq.values, texts, profile };
+            let bands = Bands {
+                values: &eq.values,
+                texts,
+                profile,
+            };
             match bands.of(region)? {
                 Band::Existing(band) => Some(band),
                 Band::Free(_) => None,
@@ -102,40 +127,63 @@ impl Sets {
         })
     }
 
-    /// The same for the band nearest `hz`, whatever it is called.
-    pub(crate) fn place_moved(&self, eqs: &[Found<'_>], hz: f64, moved: &Move, reserved: &mut Reserved) -> Vec<Aim> {
+    /// The same for the band nearest `hz` that is as `moved` says, whatever
+    /// it is called.
+    pub(crate) fn place_moved(&self, read: &[Read<'_>], hz: f64, moved: &Move, reserved: &mut Reserved) -> Vec<Aim> {
         let region = Region {
             name: String::new(),
             low: hz * 2.0_f64.powf(-PLACE),
             high: hz * 2.0_f64.powf(PLACE),
             usual: Usual::Sweet,
         };
+        let said =
+            |names: &[&str], word: &Option<String>| word.as_deref().and_then(|word| index_of(names, word)).unwrap_or_default() as f64;
+        let (shape, side) = (said(eq::SHAPES, &moved.shape), said(eq::PLACEMENTS, &moved.side));
         let octaves = |eq: &Read<'_>, band: usize| (eq.value(id::BAND_FREQ, band) / hz).log2().abs();
-        self.band_moved(eqs, moved, reserved, &region, |eq| {
-            let near = (0..eq::BANDS).filter(|band| eq.is_used(*band) && octaves(eq, *band) <= PLACE);
-            let bells = near.filter(|band| eq.value(id::BAND_SHAPE, *band) < 0.5);
-            bells.min_by(|a, b| octaves(eq, *a).total_cmp(&octaves(eq, *b)))
-        })
+        let is_it = |eq: &Read<'_>, band: usize| {
+            let is_so = |id: &str, wanted: f64| (eq.value(id, band) - wanted).abs() < 0.5;
+            eq.is_used(band) && octaves(eq, band) <= PLACE && is_so(id::BAND_SHAPE, shape) && is_so(id::BAND_PLACEMENT, side)
+        };
+        let nearest = |eq: &Read<'_>| {
+            let there = (0..eq::BANDS).filter(|band| is_it(eq, *band));
+            there.min_by(|a, b| octaves(eq, *a).total_cmp(&octaves(eq, *b)))
+        };
+        let mut made = vec![(id::BAND_SHAPE, shape), (id::BAND_PLACEMENT, side)];
+        made.extend(moved.q.map(|q| (id::BAND_Q, q * eq::Q_SCALE)));
+        self.band_moved(read, moved, reserved, &region, &made, nearest)
     }
 
+    /// `moved` on the band `existing` finds in the first of `read` that has
+    /// one; or on a free one, which is `region`'s bell but for what `made`
+    /// says.
     fn band_moved(
         &self,
-        eqs: &[Found<'_>],
+        read: &[Read<'_>],
         moved: &Move,
         reserved: &mut Reserved,
         region: &Region,
+        made: &[(&str, f64)],
         existing: impl Fn(&Read<'_>) -> Option<usize>,
     ) -> Vec<Aim> {
-        let read: Vec<Read<'_>> = eqs.iter().map(|found| self.read(*found)).collect();
         let there = read.iter().find_map(|eq| Some((eq, existing(eq)?)));
         if let Some((eq, band)) = there {
             let param = eq::band_id(&moved.param, band);
-            return self.control(&eq.found, &param).and_then(|control| control.moved(moved)).into_iter().collect();
+            return self
+                .control(&eq.found, &param)
+                .and_then(|control| control.moved(moved))
+                .into_iter()
+                .collect();
         }
         let free = read.iter().find_map(|eq| Some((eq, eq.free(reserved)?)));
         let Some((eq, band)) = free else { return Vec::new() };
         reserved.keep(&eq.found.block.id, &eq::band_id(id::BAND_ON, band));
-        self.made_ready(&eq.found, band, ready(region, band), |control| control.moved(moved), &moved.param)
+        let mut values = ready(region, band);
+        for (id, value) in made {
+            let id = eq::band_id(id, band);
+            values.retain(|(other, _)| *other != id);
+            values.push((id, *value));
+        }
+        self.made_ready(&eq.found, band, values, |control| control.moved(moved), &moved.param)
     }
 
     /// `band`, not in use, switched to `values` with the first turn; `moved`
@@ -153,16 +201,19 @@ impl Sets {
         let constants = values.into_iter().filter(|(id, _)| *id != param);
         let constants = constants.filter_map(|(id, value)| Some(self.control(eq, &id)?.switched(value)));
         // (None of it without what the knob does.)
-        turned.map(|turned| std::iter::once(turned).chain(constants).collect()).unwrap_or_default()
+        turned
+            .map(|turned| std::iter::once(turned).chain(constants).collect())
+            .unwrap_or_default()
     }
 
     /// The low cut of the first of `eqs` that has one, or else a free band
     /// that becomes one.
-    pub(crate) fn low_cut_moved(&self, eqs: &[Found<'_>], profile: &Profile, reserved: &mut Reserved) -> Vec<Aim> {
-        let read: Vec<Read<'_>> = eqs.iter().map(|found| self.read(*found)).collect();
+    pub(crate) fn low_cut_moved(&self, read: &[Read<'_>], profile: &Profile, reserved: &mut Reserved) -> Vec<Aim> {
         let to = profile.low_cut.map_or(LOW_CUT_TO, |hz| hz * LOW_CUT_PAST);
         let is_low_cut = |eq: &Read<'_>, band: usize| eq.is_used(band) && eq.value(id::BAND_SHAPE, band).round() == LOW_CUT_SHAPE as f64;
-        let there = read.iter().find_map(|eq| Some((eq, (0..eq::BANDS).find(|band| is_low_cut(eq, *band))?)));
+        let there = read
+            .iter()
+            .find_map(|eq| Some((eq, (0..eq::BANDS).find(|band| is_low_cut(eq, *band))?)));
         if let Some((eq, band)) = there {
             let control = self.control(&eq.found, &eq::band_id(id::BAND_FREQ, band));
             let moved = control.and_then(|control| {
@@ -193,10 +244,10 @@ impl Sets {
 }
 
 /// How a region of the set is turned: as far up as down, flat in the middle.
-pub(crate) fn whole_region() -> Move {
+pub(crate) fn whole_region(db: f64) -> Move {
     Move {
         param: id::BAND_GAIN.to_owned(),
-        to: vec![-REGION_DB, REGION_DB],
+        to: vec![-db, db],
         ..Move::default()
     }
 }

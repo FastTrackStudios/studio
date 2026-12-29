@@ -19,6 +19,7 @@ pub mod frame;
 mod heard;
 pub mod icon;
 pub mod live;
+mod macros;
 pub mod mix;
 pub mod places;
 pub mod play;

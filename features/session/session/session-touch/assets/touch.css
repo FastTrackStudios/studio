@@ -208,6 +208,14 @@
 .st .st-in-head .st-up.plain { padding-left: 16px; color: var(--ink); }
 .st-in-head .st-up .of { font-size: 15px; font-weight: 600; color: var(--ink-3); }
 .st .st-in-head .st-key { flex: none; width: 52px; height: 48px; }
+/* Macros, or the effects themselves. */
+.st-sides { flex: none; display: flex; height: 36px; padding: 3px; border-radius: 12px; background: var(--surface); }
+.st .st-sides button { height: 36px; padding: 0 11px; border-radius: 10px; font-size: 14px; font-weight: 650; color: var(--ink-2); }
+.st .st-sides button[aria-pressed=true] { background: var(--surface-2); color: var(--ink); }
+.st-silence { display: flex; gap: 8px; padding: 0 12px 8px; }
+.st .st-silence .st-key { flex: 1 1 0; height: 48px; }
+.st-folder { padding: 10px 4px 0; font-size: 15px; font-weight: 650; color: var(--ink-3); }
+.st-order { margin: 0; padding: 0 4px; font-size: 14px; color: var(--ink-3); }
 .st-slides { display: grid; gap: 8px; padding: 0 12px 8px; align-content: start; }
 .st-slides .st-fader { height: 58px; }
 .st-off .st-slides, .st-off .st-curve, .st-off .st-turned { opacity: .5; }

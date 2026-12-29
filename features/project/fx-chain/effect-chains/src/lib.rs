@@ -526,14 +526,18 @@ impl EffectChains {
             .flat_map(|owned| blocks(&owned.chain))
             .map(|block| block.id.clone())
             .collect();
-        for owned in &mut self.chains {
-            owned.chain.retarget_outside(|target| {
-                if target.is_strip() {
-                    target.on.is_none_or(|on| there(on.into()))
-                } else {
-                    ids.contains(&target.block)
-                }
-            });
+        let is_there = |target: &signal::MacroTarget| {
+            if target.is_strip() {
+                target.on.is_none_or(|on| there(on.into()))
+            } else {
+                ids.contains(&target.block)
+            }
+        };
+        let is_gone = |target: &signal::MacroTarget| target.is_outside() && !is_there(target);
+        for at in 0..self.chains.len() {
+            if self.chains[at].chain.macros.iter().flat_map(|knob| &knob.targets).any(is_gone) {
+                self.chains[at].chain.retarget_outside(|target| !is_gone(target));
+            }
         }
     }
 

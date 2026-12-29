@@ -241,7 +241,9 @@ fn a_band_that_is_off_comes_on_with_the_first_turn() {
         apart("freq_3", 95.0, 95.0, 400.0),
     ];
     let mut before = chain(targets, half());
-    before.lanes[0].blocks[1].params.extend([("gain_3".into(), 4.0), ("freq_3".into(), 400.0)]);
+    before.lanes[0].blocks[1]
+        .params
+        .extend([("gain_3".into(), 4.0), ("freq_3".into(), 400.0)]);
     let band = |chain: &Chain| ["gain_3", "on_3", "freq_3"].map(|param| now(chain, "2", param));
     for (to, gain) in [(0.0, -12.0), (0.25, -6.0), (0.75, 6.0), (1.0, 12.0)] {
         assert_eq!(band(&turn(&before, to)), [gain, 1.0, 95.0], "{to}");
@@ -250,7 +252,9 @@ fn a_band_that_is_off_comes_on_with_the_first_turn() {
     assert_eq!(turn(&turn(&before, 0.7), 0.5), before);
     // Its frequency and its gain moved by hand are the owner's.
     let mut by_hand = turn(&before, 0.75);
-    by_hand.lanes[0].blocks[1].params.extend([("gain_3".into(), 2.0), ("freq_3".into(), 80.0)]);
+    by_hand.lanes[0].blocks[1]
+        .params
+        .extend([("gain_3".into(), 2.0), ("freq_3".into(), 80.0)]);
     let on = turn(&by_hand, 0.751);
     let [gain, on_3, freq] = band(&on);
     assert!((gain - 2.0).abs() < 0.1, "no jump: {gain}");
@@ -361,4 +365,105 @@ fn it_goes_back_to_where_it_was_made() {
     knob.rest = Some(Normalized::new(0.3));
     assert_eq!(knob.rest(), Normalized::new(0.3));
     assert_eq!(Macro::default().rest(), half());
+}
+
+/// An effect that isn't quite nothing even when it is set to do nothing: it
+/// is off until the knob leaves its place, and off again there.
+#[test]
+fn a_macro_switches_its_effect_on() {
+    let switch = MacroTarget {
+        param: BYPASS.into(),
+        min: 0.0,
+        max: 0.0,
+        middle: Some(Middle {
+            knob: Normalized::MIN,
+            value: 1.0,
+        }),
+        apart: true,
+        ..threshold(Normalized::MIN)
+    };
+    let mut before = chain(vec![threshold(Normalized::MIN), switch], Normalized::MIN);
+    before.lanes[0].blocks[0].bypass = true;
+    let on = turn(&before, 0.1);
+    assert!(!on.lanes[0].blocks[0].bypass);
+    assert!(!on.lanes[0].blocks[0].params.contains_key(BYPASS), "its switch is no parameter");
+    assert_eq!(turn(&on, 0.0), before);
+}
+
+/// Loudest in the middle, a compressor is brought back by a make-up that is
+/// lower there than at either end.
+#[test]
+fn a_bend_goes_the_same_way_on_both_sides() {
+    let makeup = |bend| MacroTarget {
+        param: "makeup".into(),
+        min: 5.5,
+        max: 4.5,
+        middle: Some(Middle { knob: half(), value: 1.0 }),
+        bend,
+        ..threshold(half())
+    };
+    let ends = |target: MacroTarget| [0.0, 0.25, 0.5, 0.75, 1.0].map(|at| target.value_at(knob(at)));
+    assert_eq!(ends(makeup(true)), [5.5, 3.25, 1.0, 2.75, 4.5]);
+    assert_eq!(ends(makeup(false))[4], 1.0, "else the ends hold the middle between them");
+}
+
+/// Two macros on one output gain: each adds its own, in any order, over a
+/// gain somebody sets in between.
+#[test]
+fn macros_that_add_share_a_parameter() {
+    let mut before = chain(Vec::new(), half());
+    before.lanes[0].blocks[0].params.insert("makeup".into(), 2.0);
+    let adds = |name: &str, by: f32| Macro {
+        name: name.into(),
+        targets: vec![MacroTarget {
+            param: "makeup".into(),
+            min: 2.0 - by,
+            max: 2.0 + by,
+            middle: Some(Middle { knob: half(), value: 2.0 }),
+            offset: true,
+            ..threshold(half())
+        }],
+        value: half(),
+        ..Macro::default()
+    };
+    before.macros = vec![adds("Weight", 1.0), adds("Air", 3.0)];
+    let to = |chain: &Chain, name: &str, at: f64| {
+        let name = name.into();
+        chain.apply(&ChainAction::SetMacro { name, value: knob(at) }).expect("it turns")
+    };
+    let gain = |chain: &Chain| now(chain, "1", "makeup");
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-5;
+    let both = to(&to(&before, "Weight", 1.0), "Air", 1.0);
+    let other = to(&to(&before, "Air", 1.0), "Weight", 1.0);
+    assert!(
+        near(gain(&both), 6.0) && near(gain(&other), 6.0),
+        "{} {}",
+        gain(&both),
+        gain(&other)
+    );
+    let mut by_hand = both;
+    by_hand.lanes[0].blocks[0].params.insert("makeup".into(), 0.0);
+    assert!(near(gain(&to(&to(&by_hand, "Weight", 0.5), "Air", 0.5)), -4.0));
+}
+
+/// A patch whose block has gone, or gone to another layer, still turns.
+#[test]
+fn what_is_gone_is_left_alone_and_what_moved_is_found() {
+    let gone = MacroTarget {
+        block: "9".into(),
+        ..threshold(half())
+    };
+    let moved = MacroTarget {
+        lane: "Another".into(),
+        ..threshold(half())
+    };
+    let before = chain(vec![gone, moved], half());
+    let turned = before.turned("Punch", knob(1.0), |_| None).expect("turned");
+    let set: Vec<(&str, &str, f64)> = turned
+        .inside
+        .iter()
+        .map(|(target, to)| (target.lane.as_str(), target.block.as_str(), *to))
+        .collect();
+    assert_eq!(set, [(MAIN, "1", -50.0)]);
+    assert_eq!(now(&turned.chain, "1", "threshold"), -50.0);
 }

@@ -17,9 +17,9 @@
 //! A target names a block of its own chain, or, with [`MacroTarget::on`], one
 //! of another's (a folder's Punch is the compressors on the tracks in it).
 //! With no block it is a strip's own control, by its name in
-//! [`parameters::strip`]: its width. Those
-//! outside the chain are written by whoever holds both
-//! ([`Chain::turned`] says to what).
+//! [`parameters::strip`]: its width. Those outside the chain are written by
+//! whoever holds both ([`Chain::turned`] says to what). Of a block it may name
+//! its switch, too ([`BYPASS`]).
 //!
 //! `Macro`, `MacroTarget` and `MacroMode` moved here from `chain.rs`; what
 //! was added is left out when it holds its default, so a chain written
@@ -33,7 +33,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::action::SignalError;
-use crate::chain::{Chain, Phase};
+use crate::block::Block;
+use crate::chain::{Chain, Layer, Phase};
 use crate::preset::Owner;
 
 /// A macro knob: one of the chain's macro parameters, driving block
@@ -50,8 +51,8 @@ pub struct Macro {
     /// `None`: see [`Macro::rest`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rest: Option<Normalized>,
-    /// How its place is read out ([`reading`]). Empty, or a word this app
-    /// doesn't know: as a level.
+    /// How its place is read out ([`reading`]). Empty: as more or less than at
+    /// rest. A word this app doesn't know: as a level.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reads: String,
     /// The mix phase it belongs to: its group on the macro page.
@@ -73,6 +74,21 @@ pub struct Macro {
 
 fn is_zero(value: &Normalized) -> bool {
     value.get() == 0.0
+}
+
+/// What a target calls its block's switch, [`Block::bypass`]: 1 is bypassed.
+pub const BYPASS: &str = "bypass";
+
+impl Block {
+    /// What a macro's target `param` is on here: what is written for it, or
+    /// the block's switch. `None`: nothing is, it's on its default.
+    #[must_use]
+    pub fn is_on(&self, param: &str) -> Option<f64> {
+        if param == BYPASS {
+            return Some(f64::from(u8::from(self.bypass)));
+        }
+        self.params.get(param).copied()
+    }
 }
 
 /// The words [`Macro::family`] knows.
@@ -179,6 +195,16 @@ pub struct MacroTarget {
     /// comes on, at its frequency, with the first turn.
     #[serde(default, skip_serializing_if = "core::ops::Not::not")]
     pub apart: bool,
+    /// Both ends may be on the same side of the middle: it goes from `min`
+    /// through the middle to `max` whatever they are (a dip that is deepest
+    /// where the knob is). Otherwise the ends hold the middle between them.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub bend: bool,
+    /// It adds how far it has come from its middle to whatever the parameter
+    /// is on, and never sets it: several macros can share a make-up, turned in
+    /// any order.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub offset: bool,
 }
 
 fn is_linear(taper: &Taper) -> bool {
@@ -271,14 +297,28 @@ impl MacroTarget {
         between(self.taper, from, to, share)
     }
 
-    /// The values at 0 and at 1, widened to hold `value`.
+    /// The values at 0 and at 1, widened to hold `value` unless it bends.
     fn ends(&self, value: f64) -> (f64, f64) {
         let (min, max) = (f64::from(self.min), f64::from(self.max));
-        if min <= max {
+        if self.bend {
+            (min, max)
+        } else if min <= max {
             (min.min(value), max.max(value))
         } else {
             (min.max(value), max.min(value))
         }
+    }
+
+    /// What the knob going from `was` to `knob` sets the parameter to, which
+    /// is `now` (`None`: on the default its middle was taken at, or where the
+    /// knob left it).
+    fn turn(&mut self, was: Normalized, knob: Normalized, now: Option<f64>) -> f64 {
+        let Some(now) = now else { return self.value_at(knob) };
+        if self.offset {
+            return now + self.value_at(knob) - self.value_at(was);
+        }
+        *self = self.clone().settled(was, now);
+        self.value_at(knob)
     }
 
     /// This target with its middle where the parameter is `now`, if someone
@@ -320,6 +360,9 @@ fn between(taper: Taper, from: f64, to: f64, share: f64) -> f64 {
 pub struct Turned {
     /// The chain with the knob there, and its own blocks set.
     pub chain: Chain,
+    /// What was set in it, each with the layer it is in, and to what (plain
+    /// values).
+    pub inside: Vec<(MacroTarget, f64)>,
     /// What to set outside the chain, and to what (plain values).
     pub outside: Vec<(MacroTarget, f64)>,
 }
@@ -327,10 +370,11 @@ pub struct Turned {
 impl Chain {
     /// This chain with macro `name` turned to `value`: each target it sets
     /// follows, from where its parameter is now. `now` reads what a target
-    /// outside the chain is on (`None`: it isn't there, and is left alone).
+    /// outside the chain is on. One that isn't there any more, here (in any
+    /// layer) or there (`None`), is left alone.
     ///
     /// # Errors
-    /// [`SignalError::NoSuchMacro`], and what a target names that's gone.
+    /// [`SignalError::NoSuchMacro`].
     pub fn turned(&self, name: &str, value: Normalized, now: impl Fn(&MacroTarget) -> Option<f64>) -> Result<Turned, SignalError> {
         let mut chain = self.clone();
         let at = chain
@@ -340,25 +384,40 @@ impl Chain {
             .ok_or_else(|| SignalError::NoSuchMacro { name: name.into() })?;
         let mut knob = chain.macros[at].clone();
         let was = core::mem::replace(&mut knob.value, value);
-        let mut outside = Vec::new();
+        let (mut inside, mut outside) = (Vec::new(), Vec::new());
         for target in knob.targets.iter_mut().filter(|target| target.mode == MacroMode::Set) {
             if target.is_outside() {
                 if let Some(now) = now(target) {
-                    *target = target.clone().settled(was, now);
-                    outside.push((target.clone(), target.value_at(value)));
+                    let to = target.turn(was, value, Some(now));
+                    outside.push((target.clone(), to));
                 }
                 continue;
             }
-            let block = chain.block_mut(&target.lane, &target.block)?;
-            // One with no value written is on its default, where the middle
-            // was taken.
-            if let Some(now) = block.params.get(&target.param) {
-                *target = target.clone().settled(was, *now);
+            let Some((layer, block)) = chain.moved_block(target) else {
+                continue;
+            };
+            target.lane = layer;
+            let to = target.turn(was, value, block.is_on(&target.param));
+            if target.param == BYPASS {
+                block.bypass = to >= 0.5;
+            } else {
+                block.params.insert(target.param.clone(), to);
             }
-            block.params.insert(target.param.clone(), target.value_at(value));
+            inside.push((target.clone(), to));
         }
         chain.macros[at] = knob;
-        Ok(Turned { chain, outside })
+        Ok(Turned { chain, inside, outside })
+    }
+
+    /// The block `target` moves and its layer: in the one it names, else
+    /// wherever it has gone.
+    fn moved_block(&mut self, target: &MacroTarget) -> Option<(String, &mut Block)> {
+        let has = |layer: &Layer| layer.blocks.iter().any(|block| block.id == target.block);
+        let named = self.lanes.iter().position(|layer| layer.name == target.lane && has(layer));
+        let at = named.or_else(|| self.lanes.iter().position(has))?;
+        let layer = &mut self.lanes[at];
+        let block = layer.blocks.iter_mut().find(|block| block.id == target.block)?;
+        Some((layer.name.clone(), block))
     }
 
     /// `keep` over every target that moves something outside the chain, which

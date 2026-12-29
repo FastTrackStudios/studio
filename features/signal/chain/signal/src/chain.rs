@@ -370,8 +370,15 @@ impl Chain {
     /// itself, its module, its phase or the whole chain switched off.
     #[must_use]
     pub fn is_block_off(&self, layer: &Layer, block: &Block) -> bool {
+        block.bypass || self.is_block_kept_off(layer, block)
+    }
+
+    /// Whether `block` does nothing even with its own switch on: it's
+    /// unloaded, or its module, its phase or the whole chain is off.
+    #[must_use]
+    pub fn is_block_kept_off(&self, layer: &Layer, block: &Block) -> bool {
         self.bypass
-            || block.is_off()
+            || block.unloaded
             || block.phase.is_some_and(|phase| layer.bypass_phases.contains(&phase))
             || block
                 .module

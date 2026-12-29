@@ -47,7 +47,7 @@ pub use self::address::{BlockParameter, SEPARATOR, parameter_id, parameter_key};
 pub use self::block::{AssetRef, Block, BlockKind, Pins, PluginFormat, PluginRef};
 pub use self::chain::{BlockPort, Chain, Layer, LayerSend, MAIN, MidiHit, Module, Phase, PhaseTrim, Trigger};
 pub use self::delay_times::Since;
-pub use self::macros::{Macro, MacroMode, MacroSet, MacroTarget, Middle, Turned, family, reading};
+pub use self::macros::{BYPASS, Macro, MacroMode, MacroSet, MacroTarget, Middle, Turned, family, reading};
 pub use self::notes::{MAX_TRANSPOSE, Notes};
 pub use self::patches::{FADE_MS, HEARD_FRAMES, LAST_PATCH, PATCH, Patches, PatchesError, TAIL_SECONDS};
 pub use self::preset::{

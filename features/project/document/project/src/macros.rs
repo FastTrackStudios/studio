@@ -61,7 +61,7 @@ impl ProjectState {
         // A block's number is one effect's in the whole project, so where it
         // was when the macro was made doesn't matter.
         let (_, _, block) = self.effects.block(target.block.parse().ok()?)?;
-        block.params.get(&target.param).copied()
+        block.is_on(&target.param)
     }
 
     /// The edits that set what a macro of `owner`'s chain moves outside it.
@@ -76,15 +76,22 @@ impl ProjectState {
             }));
         }
         let (owner, layer, block) = self.effects.block(target.block.parse().ok()?)?;
-        Some(Write::Block(EffectsAction {
-            owner,
-            action: ChainAction::SetBlockParameter {
-                layer: layer.into(),
-                block: block.id.clone(),
+        let (layer, block) = (layer.into(), block.id.clone());
+        let action = if target.param == signal::BYPASS {
+            ChainAction::BypassBlock {
+                layer,
+                block,
+                bypass: value >= 0.5,
+            }
+        } else {
+            ChainAction::SetBlockParameter {
+                layer,
+                block,
                 parameter: target.param.clone(),
                 value,
-            },
-        }))
+            }
+        };
+        Some(Write::Block(EffectsAction { owner, action }))
     }
 
     /// The project with macro `name` of `owner`'s chain turned to `value`,

@@ -13,7 +13,13 @@ use crate::library::effect_of;
 use crate::page::Cell;
 
 /// Of an EQ's band, those a hand reaches for, by a band's own names.
-const OF_A_BAND: [&str; 5] = [eq::id::BAND_GAIN, eq::id::BAND_FREQ, eq::id::BAND_Q, eq::id::BAND_DYN_RANGE, eq::id::BAND_DYN_THRESHOLD];
+const OF_A_BAND: [&str; 5] = [
+    eq::id::BAND_GAIN,
+    eq::id::BAND_FREQ,
+    eq::id::BAND_Q,
+    eq::id::BAND_DYN_RANGE,
+    eq::id::BAND_DYN_THRESHOLD,
+];
 const OF_A_CUT: [&str; 2] = [eq::id::BAND_FREQ, eq::id::BAND_SLOPE];
 
 /// One control behind a macro.

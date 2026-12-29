@@ -176,6 +176,7 @@ fn built(chain: &Chain) -> Chain {
     let mut chain = Chain {
         name: String::new(),
         macros: Vec::new(),
+        macro_set: signal::MacroSet::default(),
         ..chain.clone()
     };
     for lane in &mut chain.lanes {
@@ -186,6 +187,7 @@ fn built(chain: &Chain) -> Chain {
         block.bypass = false;
         block.face = None;
         block.name = String::new();
+        block.texts.clear();
         block.module = None;
     }
     chain

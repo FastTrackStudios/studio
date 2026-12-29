@@ -1,0 +1,24 @@
+[package]
+name = "macro-cells"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Macros as flat cells, the whole cell the control: slid sideways to turn, tapped twice to go back to rest, in a page that still scrolls; Signal's macro bar and a phone's macro page draw the same ones"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+# When a tap is too long ago to be the first of two.
+futures-timer.workspace = true
+# The words a macro's reading and its family are kept as.
+signal.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+futures-timer = { workspace = true, features = ["wasm-bindgen"] }
+
+[dev-dependencies]
+# The cells drawn and slid with no screen.
+headless-window.workspace = true
