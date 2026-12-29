@@ -151,6 +151,11 @@ impl Store {
         run(async {
             let db = the_file(path).await?;
             let mut conn = db.connect()?;
+            // A transaction begun to write takes in the database of temporary
+            // tables too. As a file it's made for each song that's opened, and
+            // waited for until it's on the disk, twice: seconds on a busy
+            // drive, for a file that's empty.
+            conn.pragma_update("temp_store", "MEMORY").await?;
             // A first save needs just one durable commit for all the tables and their version.
             // Another copy of the song may be keeping a step just now: that's
             // over in a moment, and no reason not to open it.
@@ -855,6 +860,32 @@ mod tests {
         let opened = Store::open(&path).unwrap();
         other.join().unwrap();
         assert_eq!(opened.meta("a").unwrap().as_deref(), Some("b"));
+    }
+
+    /// The history the test below has a program of its own open.
+    const TO_OPEN: &str = "SESSION_HISTORY_TEST_TO_OPEN";
+
+    /// Opened where no temporary file can be made: none is, so none is
+    /// waited for either.
+    #[test]
+    fn opening_makes_no_temporary_file() {
+        if let Some(path) = std::env::var_os(TO_OPEN) {
+            Store::open(Path::new(&path)).unwrap().append(b"one").unwrap();
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history");
+        // A new history, then one that's there.
+        for updates in [&["one"][..], &["one", "one"]] {
+            let opened = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "store::tests::opening_makes_no_temporary_file"])
+                .env(TO_OPEN, &path)
+                .env("TMPDIR", dir.path().join("not there"))
+                .output()
+                .unwrap();
+            assert!(opened.status.success(), "{}", String::from_utf8_lossy(&opened.stdout));
+            assert_eq!(in_the_file(&path), batch(updates));
+        }
     }
 
     /// The updates another reader of the file at `path` finds: those that are
