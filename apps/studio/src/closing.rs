@@ -5,6 +5,8 @@ use crate::{
 };
 use dioxus::prelude::*;
 use project::ProjectState;
+use window_parts::{Button, Dialog, Tone};
+
 use std::{
     io::{self, Write as _},
     path::{Path, PathBuf},
@@ -21,8 +23,15 @@ pub(crate) fn approved() -> bool {
     LEAVE.load(Ordering::Acquire)
 }
 
+/// A song is mostly written before this: nothing is said till then.
+const SAID_AFTER: Duration = Duration::from_secs(1);
+/// A busy drive is mostly done before this: nothing is asked till then.
+const ASKED_AFTER: Duration = Duration::from_secs(8);
+
 #[derive(Clone)]
 pub(crate) enum Prompt {
+    /// Being written, and nothing said of it yet.
+    Quiet,
     Saving,
     Ask,
     Warning,
@@ -56,16 +65,17 @@ pub(crate) fn request(screen: &Screen) -> bool {
     if !waiting(screen) {
         return true;
     }
-    prompt.set(Some(Prompt::Saving));
+    prompt.set(Some(Prompt::Quiet));
     let screen = screen.clone();
     spawn(async move {
         let start = std::time::Instant::now();
         loop {
             let written = !waiting(&screen) && screen.picking.peek().is_none();
-            let late = screen.unwritten.peek().is_some() || start.elapsed() >= Duration::from_secs(3);
-            let step = next(prompt.peek().as_ref(), written, late);
+            let refused = screen.unwritten.peek().is_some();
+            let step = next(prompt.peek().as_ref(), written, refused, start.elapsed());
             match step {
                 Next::Leave => return leave(prompt),
+                Next::Say => prompt.set(Some(Prompt::Saving)),
                 Next::Ask => prompt.set(Some(Prompt::Ask)),
                 Next::Wait => {}
                 Next::Stop => return,
@@ -80,18 +90,21 @@ pub(crate) fn request(screen: &Screen) -> bool {
 #[derive(Debug, PartialEq)]
 enum Next {
     Leave,
+    Say,
     Ask,
     Wait,
     Stop,
 }
 
-/// A slow drive makes it ask, and the question goes by itself once the
-/// song is written: the window closes, as it was asked to.
-fn next(step: Option<&Prompt>, written: bool, late: bool) -> Next {
+/// A drive that refuses the song, or is too long about it, makes it ask, and
+/// the question goes by itself once the song is written: the window closes,
+/// as it was asked to.
+fn next(step: Option<&Prompt>, written: bool, refused: bool, waited: Duration) -> Next {
     match step {
-        Some(Prompt::Saving | Prompt::Ask | Prompt::Warning) if written => Next::Leave,
-        Some(Prompt::Saving) if late => Next::Ask,
-        Some(Prompt::Saving | Prompt::Ask | Prompt::Warning) => Next::Wait,
+        Some(Prompt::Quiet | Prompt::Saving | Prompt::Ask | Prompt::Warning) if written => Next::Leave,
+        Some(Prompt::Quiet | Prompt::Saving) if refused || waited >= ASKED_AFTER => Next::Ask,
+        Some(Prompt::Quiet) if waited >= SAID_AFTER => Next::Say,
+        Some(Prompt::Quiet | Prompt::Saving | Prompt::Ask | Prompt::Warning) => Next::Wait,
         _ => Next::Stop,
     }
 }
@@ -159,7 +172,35 @@ fn copy(screen: &Screen, parent: PathBuf, original: PathBuf) {
     });
 }
 
-const BUTTON: &str = "padding:8px 14px;border:1px solid #52525b;border-radius:6px;color:white;font-size:14px;background:#303036;";
+/// Over everything else in the window.
+const OVER: u32 = 12_100;
+
+/// The window while it's closing and its song isn't written yet: out of
+/// reach, so nothing more is changed in it, with a small word in the middle
+/// once that takes longer than a moment. Escape stops the closing.
+#[component]
+fn Writing(said: bool, onstop: EventHandler<()>) -> Element {
+    rsx! {
+        components::OnTop { on_close: move |()| onstop.call(()) }
+        div {
+            "data-testid": "closing-writing",
+            style: "position:fixed; inset:0; z-index:{OVER}; display:flex; align-items:center; justify-content:center; outline:none;",
+            tabindex: "0",
+            onmounted: move |event| async move {
+                let _ = event.set_focus(true).await;
+            },
+            onkeydown: move |event: KeyboardEvent| {
+                event.stop_propagation();
+                if event.key() == Key::Named(NamedKey::Escape) {
+                    onstop.call(());
+                }
+            },
+            if said {
+                div { class: "fts-w-box", role: "status", style: "padding:10px 16px;", "Saving\u{2026}" }
+            }
+        }
+    }
+}
 
 #[component]
 pub(crate) fn ConfirmClose() -> Element {
@@ -169,6 +210,9 @@ pub(crate) fn ConfirmClose() -> Element {
     let Some(step) = prompt() else { return rsx! {} };
     if picking.read().is_some() {
         return rsx! {};
+    }
+    if matches!(step, Prompt::Quiet | Prompt::Saving) {
+        return rsx! { Writing { said: matches!(step, Prompt::Saving), onstop: move |()| prompt.set(None) } };
     }
     let original = screen
         .platform
@@ -187,54 +231,55 @@ pub(crate) fn ConfirmClose() -> Element {
             what: For::Recovery(EventHandler::new(move |parent| copy(&screen, parent, original.clone()))),
         }));
     });
+    let onkey = move |event: KeyboardEvent| {
+        let saves = matches!(event.key(), Key::Character(c) if c.eq_ignore_ascii_case("s"))
+            && (event.modifiers().ctrl() || event.modifiers().meta());
+        if saves && matches!(prompt(), Some(Prompt::Ask | Prompt::Failed(_) | Prompt::Saved(..))) {
+            choose.call(());
+        }
+    };
     rsx! {
-        div {role:"dialog", "aria-modal":"true", tabindex:"0",
-            style:"position:absolute;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.6);",
-            onmounted:move |event|async move{let _=event.set_focus(true).await;},
-            onkeydown:move |e:KeyboardEvent|{
-                e.stop_propagation();
-                match e.key(){
-                    Key::Named(NamedKey::Escape) => prompt.set(None),
-                    Key::Character(c) if (e.modifiers().ctrl()||e.modifiers().meta()) && c.eq_ignore_ascii_case("s")
-                        && matches!(prompt(),Some(Prompt::Ask|Prompt::Failed(_)|Prompt::Saved(..)))=>choose.call(()),
-                    _=>{}
-                }
-            },
-            components::OnTop {on_close:move |()|prompt.set(None)}
-            div {style:"display:flex;flex-direction:column;gap:14px;width:560px;max-width:94%;overflow-wrap:anywhere;padding:24px;background:#202024;color:#eee;border-radius:10px;font-size:15px;",
-                strong { "Recent changes haven’t been saved to the original song" }
-                div {style:"color:#c4c4cb;overflow-wrap:anywhere;", "{where_to}" }
-                if !reason.is_empty() { div { "{reason}" } }
-                match step {
-                    Prompt::Saving => rsx!{ "Waiting for the drive…" },
-                    Prompt::Copying(_) => rsx!{
-                        div { "Saving a copy…" }
-                        button {style:BUTTON,onclick:move |_|prompt.set(Some(Prompt::Ask)),"Stop waiting"}
-                    },
-                    Prompt::Warning => rsx!{
-                        div {"Closing now may permanently lose the latest changes to this song."}
-                        div {style:"display:flex;justify-content:flex-end;gap:10px;",
-                            button {style:BUTTON,onclick:move |_|prompt.set(Some(Prompt::Ask)),"Go back"}
-                            button {style:"{BUTTON}background:#a83737;",onclick:move |_|leave(prompt),"Close without saving"}
-                        }
-                    },
-                    other => rsx!{
-                        if let Prompt::Failed(why)=&other { div { "{why}" } }
-                        if let Prompt::Saved(path,_)=&other { div { "{path.display()} was saved." } }
-                        div {"A copy keeps the song edits and links to the original media. It does not copy recordings or undo history."}
-                        div {style:"display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;",
-                            button {style:BUTTON,onclick:move |_|prompt.set(None),"Wait"}
-                            button {style:"{BUTTON}background:#2563c4;",onclick:move |_|choose.call(()),"Save a copy elsewhere…"}
-                            if let Prompt::Saved(_,state)=other {
-                                button {style:BUTTON,onclick:move |_|{
-                                    if *project.peek()==*state {leave(prompt)} else {prompt.set(Some(Prompt::Failed("The song changed after the copy. Save another copy to keep the latest changes.".into())));}
-                                },"Close"}
-                            } else {
-                                button {style:BUTTON,onclick:move |_|prompt.set(Some(Prompt::Warning)),"Close anyway…"}
-                            }
-                        }
+        Dialog { title: "Recent changes haven\u{2019}t been saved to the original song", width: 560, over: OVER, onkey,
+            onclose: move |()| prompt.set(None),
+            div { class: "fts-w-note", style: "overflow-wrap:anywhere;", "{where_to}" }
+            if !reason.is_empty() { div { class: "fts-w-warn", style: "overflow-wrap:anywhere;", "{reason}" } }
+            match step {
+                Prompt::Copying(_) => rsx! {
+                    div { "Saving a copy\u{2026}" }
+                    div { class: "fts-w-foot",
+                        Button { onpress: move |()| prompt.set(Some(Prompt::Ask)), "Stop waiting" }
                     }
-                }
+                },
+                Prompt::Warning => rsx! {
+                    div { "Closing now may permanently lose the latest changes to this song." }
+                    div { class: "fts-w-foot",
+                        Button { onpress: move |()| prompt.set(Some(Prompt::Ask)), "Go back" }
+                        Button { tone: Tone::Danger, onpress: move |()| leave(prompt), "Close without saving" }
+                    }
+                },
+                other => rsx! {
+                    if let Prompt::Failed(why) = &other { div { class: "fts-w-warn", style: "overflow-wrap:anywhere;", "{why}" } }
+                    if let Prompt::Saved(path, _) = &other { div { style: "overflow-wrap:anywhere;", "{path.display()} was saved." } }
+                    div { "A copy keeps the song edits and links to the original media. It does not copy recordings or undo history." }
+                    div { class: "fts-w-foot",
+                        Button { onpress: move |()| prompt.set(None), "Wait" }
+                        if let Prompt::Saved(_, state) = other {
+                            Button { onpress: move |()| {
+                                    if *project.peek() == *state {
+                                        leave(prompt);
+                                    } else {
+                                        let why = "The song changed after the copy. Save another copy to keep the latest changes.";
+                                        prompt.set(Some(Prompt::Failed(why.into())));
+                                    }
+                                },
+                                "Close"
+                            }
+                        } else {
+                            Button { onpress: move |()| prompt.set(Some(Prompt::Warning)), "Close anyway\u{2026}" }
+                        }
+                        Button { tone: Tone::Main, onpress: move |()| choose.call(()), "Save a copy elsewhere\u{2026}" }
+                    }
+                },
             }
         }
     }
@@ -245,16 +290,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_question_goes_once_the_song_is_written() {
-        assert_eq!(next(Some(&Prompt::Saving), false, false), Next::Wait);
-        assert_eq!(next(Some(&Prompt::Saving), false, true), Next::Ask);
-        assert_eq!(next(Some(&Prompt::Ask), false, true), Next::Wait);
-        for asking in [Prompt::Saving, Prompt::Ask, Prompt::Warning] {
-            assert_eq!(next(Some(&asking), true, true), Next::Leave);
+    fn a_moment_says_nothing_a_second_says_saving_and_the_question_goes_once_written() {
+        let secs = Duration::from_secs;
+        let slow = |step: &Prompt, waited| next(Some(step), false, false, waited);
+        assert_eq!(slow(&Prompt::Quiet, Duration::from_millis(900)), Next::Wait);
+        assert_eq!(slow(&Prompt::Quiet, secs(1)), Next::Say);
+        assert_eq!(slow(&Prompt::Saving, secs(7)), Next::Wait);
+        assert_eq!(slow(&Prompt::Saving, secs(8)), Next::Ask);
+        assert_eq!(slow(&Prompt::Ask, secs(60)), Next::Wait);
+        // A drive that says no is asked about at once.
+        assert_eq!(next(Some(&Prompt::Quiet), false, true, secs(0)), Next::Ask);
+        for asking in [Prompt::Quiet, Prompt::Saving, Prompt::Ask, Prompt::Warning] {
+            assert_eq!(next(Some(&asking), true, true, secs(9)), Next::Leave);
         }
         // "Wait" put it away, or a copy is being made: that's the person's.
-        assert_eq!(next(None, true, true), Next::Stop);
-        assert_eq!(next(Some(&Prompt::Copying(Arc::new(()))), true, true), Next::Stop);
+        assert_eq!(next(None, true, true, secs(9)), Next::Stop);
+        assert_eq!(next(Some(&Prompt::Copying(Arc::new(()))), true, true, secs(9)), Next::Stop);
     }
 
     #[test]
