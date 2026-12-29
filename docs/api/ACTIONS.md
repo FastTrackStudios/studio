@@ -1,4 +1,4 @@
-# Every action, version 1.22
+# Every action, version 1.23
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -56,8 +56,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `insert_track` | Add an empty track. | changes |  | 1.20 |
 | `insert_region` | Make a region from the time selection. | changes |  | 1.20 |
 | `next_take` | Play the next take of the selected items. | changes |  | 1.20 |
-| `keep_folder_take` | command.keep_folder_take | changes |  | 1.0 |
-| `rank_folder_take` | command.rank_folder_take | changes | `up` | 1.0 |
+| `keep_folder_take` | Keep the playing take of the selected folder item. | changes |  | 1.0 |
+| `rank_folder_take` | Raise or lower the rating of the playing folder take. | changes | `up` | 1.0 |
 | `previous_take` | Play the previous take of the selected items. | changes |  | 1.20 |
 | `split_selection` | Split items at both ends of the time selection. | changes |  | 1.20 |
 | `group_items` | Group selected items for editing. | changes |  | 1.20 |
@@ -125,6 +125,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `zoom_items` | `z f`: the selected items, across and down (`_SWS_ITEMZOOMMIN`). | changes |  | 1.0 |
 | `zoom_back` | `z u` / `z r`: back and forward through the views zoomed to (40848, 40762). | changes |  | 1.0 |
 | `zoom_forward` | `z r`: forward to the view zoomed back from (40762). | changes |  | 1.0 |
+| `toggle_master_track` | Show or hide the master in the arrangement. | changes |  | 1.0 |
 | `toggle_snap` | Snapping on or off (1157). | changes |  | 1.0 |
 | `recall_screenset` | The workspace's screenset in slot `slot` (40454 to 40463). | changes | `slot` | 1.0 |
 | `toggle_mixer` | The mixer shown in the window it was pressed in, or hidden: the arrangement takes its room (40078). | changes |  | 1.0 |
@@ -139,12 +140,13 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `open_settings` | Settings, on the page it last showed (⌘,; REAPER's Preferences, 40016). | changes |  | 1.0 |
 | `open_audio_settings` | Settings on its Audio page (⌘⇧,; REAPER's audio device settings). | changes |  | 1.0 |
 | `open_render` | The Render window, on its setup (⌘⌥R; REAPER's Render to file, 40015). | changes |  | 1.0 |
-| `insert_media` | command.insert_media | changes |  | 1.0 |
-| `mix_versions` | command.mix_versions | changes |  | 1.0 |
-| `compare_inserts` | command.compare_inserts | changes |  | 1.0 |
-| `spill_mixer` | command.spill_mixer | changes |  | 1.0 |
-| `master_history` | command.master_history | changes |  | 1.0 |
-| `align_tracks` | command.align_tracks | changes |  | 1.0 |
+| `insert_media` | Insert media from the browser at the edit cursor. | changes |  | 1.0 |
+| `print_path` | Choose the live or printed path for the selected track. | changes |  | 1.0 |
+| `mix_versions` | Open the mix versions for comparison or recall. | changes |  | 1.0 |
+| `compare_inserts` | Compare insert settings on the selected strip. | changes |  | 1.0 |
+| `spill_mixer` | Focus the mixer on the selected group of tracks. | changes |  | 1.0 |
+| `master_history` | Show the master loudness history. | changes |  | 1.0 |
+| `align_tracks` | Align the selected microphone tracks by their attacks. | changes |  | 1.0 |
 | `new_project` | A new empty project, in a window with Home (⌘N; 40023). | changes |  | 1.0 |
 | `open_project` | The list of projects to open (⌘O; 40025). | changes |  | 1.0 |
 | `toggle_lights_manual` | Ignition: the lights to manual, or back in sync with the show (⌘⇧L). | changes |  | 1.0 |
@@ -286,6 +288,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `set_volume` | Set a strip's volume as a gain: 1 unchanged, 0 silent, at most 4. | changes | `gain`, `id` | 1.0 |
+| `set_volume_locked` | Lock or unlock a fader. | changes | `id`, `locked` | 1.0 |
 | `set_pan` | Set a strip's pan: −1 hard left, 0 middle, 1 hard right. | changes | `id`, `pan` | 1.0 |
 | `set_mute` | Mute or unmute a strip. | changes | `id`, `muted` | 1.0 |
 | `set_polarity` | Invert a strip's polarity, or not. | changes | `id`, `inverted` | 1.0 |
@@ -696,8 +699,10 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_snap_relative` | Items dragged snap relative to where they were (in grid steps) or absolutely (their start on a line). | changes | `on` | 1.0 |
 | `set_follow` | The arrangement following the playhead, or not. | changes | `on` | 1.0 |
 | `set_concert_pitch` | Show transposing parts at concert pitch, or as their players read them. | changes | `on` | 1.0 |
+| `show_master` | Show or hide the master independently of its lanes. | changes | `on` | 1.0 |
 | `show_all_automation` | Show every track's automation (its envelope lanes and its button for them), or hide it all. | changes | `on` | 1.0 |
 | `show_last_touched` | The host shows the lane for the control this window last moved. | changes |  | 1.0 |
+| `edit_automation_item` | Apply an edit to the automation item in the arrangement. | changes | `edit` | 1.0 |
 | `copy_envelope_points` | Copy the selected points into this window's clipboard. | changes |  | 1.0 |
 | `paste_envelope_points` | Paste the window's copied points at the edit cursor. | changes |  | 1.0 |
 
@@ -735,6 +740,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `scroll_mixer` | The strips scrolled `by` pixels (left below zero): the wheel. | changes | `by` | 1.0 |
 | `scroll_mixer_to` | The strips scrolled so `x` is at the left edge. | changes | `x` | 1.0 |
+| `print_path` | Inspect the downstream prints or switch them in one document step. | changes | `operation`?, `track` | 1.0 |
 | `mix_versions` | The named mix versions window and its level-matched previews. | changes | `id`?, `operation`? | 1.0 |
 | `compare_inserts` | Inspect, store or compare a strip. | changes | `operation`?, `track`? | 1.0 |
 | `show_only` | Show the VCA followers or folder/bus inputs. | changes | `track`?, `vca`? | 1.0 |
@@ -1401,6 +1407,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `add_layer_send` | Copy a layer into another, beside where it goes. | changes | `layer`, `owner`, `send` | 1.0 |
 | `remove_layer_send` | Stop a layer's send to `to`. | destroys | `layer`, `owner`, `to` | 1.0 |
 | `set_layer_trigger` | Detect hits on a layer's input, or stop (`None`). | changes | `layer`, `owner`, `trigger`? | 1.0 |
+| `set_layer_notes` | Which notes reach a layer's blocks, and how it plays them: its keys and strengths with their fades, its octave, its channel. | changes | `layer`, `notes`, `owner` | 1.23 |
 | `bypass_phase` | Switch a phase of a layer off, all its blocks and its make-up. | changes | `bypass`, `layer`, `owner`, `phase` | 1.0 |
 | `set_phase_makeup` | A phase's gain-neutral make-up. | changes | `gain_db`, `layer`, `owner`, `phase` | 1.0 |
 | `bypass_chain` | Switch the whole chain off, or on. | changes | `bypass`, `owner` | 1.0 |
@@ -1745,8 +1752,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `choose_output` | The device (part of its name, or `system default`: the computer's own output), rate and block size; any left out stays. | changes | `buffer_size`?, `output_device`?, `sample_rate`? | 1.0 |
 | `choose_input` | The input device tracks record from (part of its name, or `system default`: the computer's own input). | changes | `input_device` | 1.0 |
 | `set_reference_monitor` | The reference monitor: on or off, the output pair by its first output (from 1; 3: outputs 3-4), or back on the master's own (`master`); any left out stays. | changes | `master`?, `on`?, `outputs`? | 1.0 |
-| `toggle_monitor` | audio_output.toggle_monitor | changes | `control` | 1.0 |
-| `set_monitor` | audio_output.set_monitor | changes | `cut`?, `dim`?, `dim_db`?, `level_db`?, `mode`?, `reference_db`? | 1.0 |
+| `toggle_monitor` | Toggle one listening control on the monitor output. | changes | `control` | 1.0 |
+| `set_monitor` | Set the monitor mode and levels, leaving omitted controls unchanged. | changes | `cut`?, `dim`?, `dim_db`?, `level_db`?, `mode`?, `reference_db`? | 1.0 |
 
 ## dmx_output
 

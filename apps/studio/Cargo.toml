@@ -436,6 +436,8 @@ setlist-conformance.workspace = true
 dioxus-ssr.workspace = true
 # The lossy network the convergence test needs (a fake: tests only).
 carrier-fake.workspace = true
+# A page in a browser beside a real engine (tests/another_song.rs).
+view-shell.workspace = true
 # Seeds for the tests that explore orders and losses (tests/together.rs).
 deterministic.workspace = true
 mixer.workspace = true

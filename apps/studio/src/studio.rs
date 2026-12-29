@@ -854,6 +854,18 @@ impl Studio {
         self.publish_presence(now_ms);
     }
 
+    /// Whether the computer whose session this window is in refuses what it
+    /// has: it isn't of the song there.
+    pub fn is_refused(&self) -> bool {
+        self.host.is_refused()
+    }
+
+    /// All this window has, and whose copy it is; none for nothing.
+    pub fn held(&self) -> Option<(u64, sync::Update)> {
+        let all = self.shared.updates_since(sync::Version::NOTHING);
+        Some((self.who.author.peer(), all.ok()??))
+    }
+
     /// This window's copy is of `document` (the engine's song, as the hub
     /// says): frames of another document are dropped, never merged.
     pub fn set_document(&self, document: Option<u64>) {

@@ -854,6 +854,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             saved: Box::new(move |folder| recents.note(folder, launcher_home::unix_ms())),
         });
     }
+    // Also with somebody else's session joined: what its computer refuses.
+    let songs = config.songs.clone();
+    engine.keep_refused_in(move |name| launcher_home::new_project_folder(&songs, Some(name)));
     // Reference mode, asked for (`--reference`, or `reference true` in the
     // config file): before any song or setlist opens, so none
     // brings its plug-ins in, and each setlist opens in it.

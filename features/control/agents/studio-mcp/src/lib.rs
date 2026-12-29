@@ -308,6 +308,7 @@ pub const SETS: &[Set] = &[
             "effects.add_layer_send",
             "effects.remove_layer_send",
             "effects.set_layer_trigger",
+            "effects.set_layer_notes",
             "effects.set_block_phase",
             "effects.bypass_phase",
             "effects.set_phase_makeup",
