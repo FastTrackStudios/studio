@@ -360,6 +360,11 @@ pub fn show(
                 song.marks.marker(id).map(|m| &m.name)
             };
             let Some(name) = name else { return rsx! {} };
+            let section = song.marks.region(id).filter(|_| region);
+            let section = section.map(|section| timeline::Range {
+                start: section.start,
+                end: section.end,
+            });
             let mut change = move |action: M| finish(Edit::Project(action.into()));
             let colour = move |color| {
                 if region {
@@ -376,6 +381,12 @@ pub fn show(
                 }}}
             } else {
                 rsx! {
+                    if let Some(range)=section {
+                        button {"data-section-loop":"yes",class:"fts-track-menu-item",style:button,onclick:move |_|{
+                            open.set(None);
+                            for edit in timeline_view_model::gesture::looped(range){run(Some(edit))}
+                        },"Loop"}
+                    }
                     button {class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{rename:true,..menu})),"Rename…"}
                     div {style:"display:flex;gap:5px;padding:5px 9px;",
                         for rgb in [0xd66666,0xe1a753,0x76bf85,0x559bea,0x9875dc,0xcd77aa] {
