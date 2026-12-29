@@ -4,7 +4,7 @@
 //! the same over both; only these few reads and writes differ.
 
 use std::fs::File;
-use std::io::{ErrorKind, Result, Write as _};
+use std::io::{Error, ErrorKind, Result, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -56,7 +56,7 @@ impl Files for Disk {
 
     fn write(&self, path: &Path, text: &str) -> Result<()> {
         if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder)?;
+            connected_drives::make_for_files(folder).map_err(Error::other)?;
         }
         // A file beside it, then renamed over it.
         let (writing, mut file) = staging(path)?;
@@ -116,5 +116,18 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "ours");
         assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "half of ano");
         assert_eq!(Disk.entries(folder.path()).unwrap().len(), 2, "nothing of ours is left beside it");
+    }
+
+    #[test]
+    fn nothing_is_made_where_the_setlists_drive_goes() {
+        let gone = Path::new("/mnt/A drive that never was/Setlists");
+        let why = Disk.write(&gone.join("Tour.setlist"), "a tour").unwrap_err();
+        assert_eq!(
+            why.to_string(),
+            "The drive “A drive that never was” isn’t connected: /mnt/A drive that never was/Setlists"
+        );
+        assert!(!gone.exists());
+        let root = tempfile::tempdir().unwrap();
+        Disk.write(&root.path().join("Setlists/Tour.setlist"), "a tour").unwrap();
     }
 }
