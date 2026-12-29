@@ -2,7 +2,7 @@
 //! next name, and each kept one put back, heard against the mix as it is,
 //! kept over, or taken away. A mix put back is one step to undo.
 
-use effect_chains::Owner;
+use effect_chains::{BlockId, Owner};
 use mix_snapshot::{Category, Missing, Snapshot, SnapshotAction, SnapshotId};
 use project::ProjectState;
 
@@ -43,14 +43,13 @@ fn parts(id: SnapshotId, snapshot: &Snapshot) -> Vec<Row> {
 }
 
 /// A track's number survives in the snapshot even if its name is gone.
+fn track_name(project: &ProjectState, id: track::TrackId) -> String {
+    let named = project.tracks.get(id).filter(|t| !t.name.is_empty());
+    named.map_or_else(|| format!("Track #{}", id.0), |t| t.name.clone())
+}
+
 fn missing(project: &ProjectState, snapshot: &Snapshot, gone: Missing) -> String {
-    let track = |id: track::TrackId| {
-        project
-            .tracks
-            .get(id)
-            .filter(|t| !t.name.is_empty())
-            .map_or_else(|| format!("Track #{}", id.0), |t| t.name.clone())
-    };
+    let track = |id| track_name(project, id);
     match gone {
         Missing::Track(id) => track(id),
         Missing::Send(id) => {
@@ -72,16 +71,36 @@ fn missing(project: &ProjectState, snapshot: &Snapshot, gone: Missing) -> String
             } else {
                 &effect.name
             };
-            let place = match effect.chain {
-                Owner::Track(id) => track(id),
-                Owner::Input(id) => format!("{} input", track(id)),
-                Owner::Master => "Master".into(),
-                Owner::Monitoring => "Monitor".into(),
-                Owner::Item(id) => format!("Item #{}", id.0),
-            };
-            format!("{place} · {name} #{}", id.0)
+            effect_at(project, effect.chain, name, id)
         }
     }
+}
+
+/// An effect as the list names it: where it is, its name and its number.
+fn effect_at(project: &ProjectState, owner: Owner, name: &str, id: BlockId) -> String {
+    let track = |id| track_name(project, id);
+    let place = match owner {
+        Owner::Track(id) => track(id),
+        Owner::Input(id) => format!("{} input", track(id)),
+        Owner::Master => "Master".into(),
+        Owner::Monitoring => "Monitor".into(),
+        Owner::Item(id) => format!("Item #{}", id.0),
+    };
+    format!("{place} · {name} #{}", id.0)
+}
+
+/// Each effect added since a mix was kept, which going back to it switches off.
+fn switched_off(project: &ProjectState, ids: Vec<BlockId>) -> Vec<Row> {
+    let named = ids.into_iter().filter_map(|id| {
+        let (owner, _, block) = project.effects.block(id.0)?;
+        let name = if block.name.is_empty() {
+            block.kind.processor().to_string()
+        } else {
+            block.name.clone()
+        };
+        Some(Row::Dim(effect_at(project, owner, &name, id)))
+    });
+    named.collect()
 }
 
 /// What the master's strip offers for the song's kept mixes.
@@ -135,7 +154,12 @@ pub fn menu(project: &ProjectState) -> Vec<Row> {
             if !choices.is_empty() {
                 rows.insert(1, Row::Sub("Recall only".into(), choices));
             }
-            let gone = mix_snapshot::recall(snapshot, None, project.mix()).missing;
+            let recall = mix_snapshot::recall(snapshot, None, project.mix());
+            let off = switched_off(project, recall.switched_off);
+            if !off.is_empty() {
+                rows.insert(0, Row::Sub(format!("Switches off ({})", off.len()), folded(off, MOST)));
+            }
+            let gone = recall.missing;
             if !gone.is_empty() {
                 let label = format!("Missing ({})", gone.len());
                 let details = gone.into_iter().map(|part| Row::Dim(missing(project, snapshot, part))).collect();
@@ -238,6 +262,32 @@ mod tests {
                 .any(|name| name.contains("Track #2") && name.to_lowercase().contains("reverb") && name.ends_with(&format!("#{}", id.0))),
             "{names:?}"
         );
+    }
+
+    #[test]
+    fn a_mix_names_the_effects_added_since_that_it_switches_off() {
+        let kept = picked(&ProjectState::from_parts([Track::new(VOX, "Vox")], []), &["Keep as Mix 1"]);
+        let Some((id, Edit::Project(add))) = crate::inserts::add(&kept, Owner::Track(VOX), "fts:reverb") else {
+            panic!("reverb")
+        };
+        let since = kept.apply(&add).unwrap();
+        let Some(Row::Sub(_, rows)) = menu(&since).pop() else {
+            panic!("Mix 1")
+        };
+        let Row::Sub(label, off) = &rows[0] else {
+            panic!("what it switches off")
+        };
+        assert_eq!(label, "Switches off (1)");
+        assert!(
+            off[0].label().starts_with("Vox · ") && off[0].label().ends_with(&format!("#{}", id.0)),
+            "{off:?}"
+        );
+        // Switched off, there's nothing more to say.
+        let back = picked(&since, &["Mix 1", "Go back to it"]);
+        let Some(Row::Sub(_, rows)) = menu(&back).pop() else {
+            panic!("Mix 1")
+        };
+        assert_eq!(rows[0].label(), "Go back to it");
     }
 
     #[test]

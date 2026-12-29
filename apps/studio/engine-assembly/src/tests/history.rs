@@ -195,6 +195,18 @@ fn a_snapshot_put_back_says_what_the_song_no_longer_has() {
     assert_eq!(recall(), None, "all of it is there");
     run(&engine, "track.remove_track", json!({ "id": 2 }), 5).expect("removed");
     assert_eq!(recall(), Some(json!({ "missing": [{ "track": 2 }] })));
+    // An effect added since is switched off, and named.
+    let gate = json!({ "id": "9", "name": "Hall gate", "kind": { "signal": "gate" } });
+    run(
+        &engine,
+        "effects.add_block",
+        json!({ "owner": { "track": 1 }, "layer": "Main", "block": gate }),
+        5,
+    )
+    .expect("an effect");
+    let off = json!([{ "effect": 9, "owner": { "track": 1 }, "name": "Hall gate" }]);
+    assert_eq!(recall(), Some(json!({ "missing": [{ "track": 2 }], "switched_off": off })));
+    assert_eq!(recall(), Some(json!({ "missing": [{ "track": 2 }] })), "it's off already");
 }
 
 #[test]
