@@ -9,6 +9,10 @@
 #   device    a release .app for a phone, signed by whoever installs it
 #             (a development profile for the phone, as old Studio's
 #             deploy-iphone.sh does)
+#   check     no .app: whether Session, Ignition, Signal and Keyflow (or the
+#             APPS named) compile for a phone at all. Before every release's
+#             tag (`just check-ios`): nothing else builds for iOS until the
+#             bundles do.
 #
 #   LIBRARY=<folder>  a show's `Songs/` and `Setlists/` (Studio's data
 #       folder, e.g. a copy of voyager:/Volumes/dev-drive/studio-data/recital)
@@ -91,9 +95,10 @@ case "$mode" in
     sim) target=aarch64-apple-ios-sim; profile=debug; flags=() ;;
     sim-release) target=aarch64-apple-ios-sim; profile=release; flags=(--release) ;;
     device) target=aarch64-apple-ios; profile=release; flags=(--release) ;;
-    *) echo "usage: $0 sim|sim-release|device" >&2; exit 2 ;;
+    check) ;;
+    *) echo "usage: $0 sim|sim-release|device|check" >&2; exit 2 ;;
 esac
-dx="$(find_dx)"
+[ "$mode" = check ] || dx="$(find_dx)"
 
 bin_ios="$ROOT/target/bin-ios"
 mkdir -p "$bin_ios"
@@ -114,9 +119,32 @@ export CXX_aarch64_apple_ios="$bin_ios/clang++-iphoneos"
 export CC_aarch64_apple_ios_sim="$bin_ios/clang-iphonesimulator"
 export CXX_aarch64_apple_ios_sim="$bin_ios/clang++-iphonesimulator"
 
+# An app's features on a phone. Signal's own default is its agents' side,
+# which is a desktop's (docs/signal/mcp.md).
+features_of() {
+    [ "$1" != signal ] || echo --no-default-features
+    echo --features phone
+}
+
+if [ "$mode" = check ]; then
+    cd "$ROOT"
+    failed=""
+    for app in ${APPS:-session ignition signal keyflow}; do
+        # The package is `<app>-app`, but Ignition's and Studio's.
+        case "$app" in ignition | studio) package="$app" ;; *) package="$app-app" ;; esac
+        echo "=== $app for iOS" >&2
+        # shellcheck disable=SC2046 # words, each an argument
+        cargo check --locked -p "$package" --bin "$app-ios" $(features_of "$app") --target aarch64-apple-ios >&2 || failed="$failed $app"
+    done
+    [ -z "$failed" ] || { echo "ERROR: doesn't compile for iOS:$failed" >&2; exit 1; }
+    echo "every app compiles for iOS"
+    exit 0
+fi
+
 cd "$ROOT/apps/$APP"
+# shellcheck disable=SC2046 # words, each an argument
 DX_NO_RUSTC_WRAPPER=1 "$dx" bundle --platform ios --renderer native --target "$target" \
-    --package-types ios --bin "$APP-ios" --features phone ${flags[@]+"${flags[@]}"} >&2
+    --package-types ios --bin "$APP-ios" $(features_of "$APP") ${flags[@]+"${flags[@]}"} >&2
 
 # Where TestFlight's signing (airlock's sign.sh) takes the .app from.
 out="$ROOT/target/dx/$APP-ios/$profile/ios"

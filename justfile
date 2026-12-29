@@ -605,6 +605,11 @@ install-ignition:
 bundle-ios mode="sim":
     bash scripts/bundle/ios.sh {{mode}}
 
+# Whether every iPhone app compiles for iOS, with no bundle made: on a Mac
+# with Xcode, before a release's tag (`APPS="session signal"` for some).
+check-ios:
+    bash scripts/bundle/ios.sh check
+
 # On a Mac: Apple silicon and Intel in one file, target/studio-connect-ableton/studio-connect-ableton-macos.zip
 studio-connect-ableton-mac:
     command -v rustup >/dev/null && rustup target add aarch64-apple-darwin x86_64-apple-darwin || true
