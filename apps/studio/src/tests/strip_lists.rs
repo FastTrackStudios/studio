@@ -1038,6 +1038,11 @@ fn a_send_on_latch() -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
 /// `action`, and half a second of the engine after it.
 fn played(room: &mut Room, window: &mut Headless, screen: &Screen, action: transport::TransportAction, at_ms: f64) {
     window.in_runtime(|| screen.run_action(action.into()));
+    half_a_second(room, window, screen, at_ms);
+}
+
+/// The song half a second on: it moves only while the engine renders.
+fn half_a_second(room: &mut Room, window: &mut Headless, screen: &Screen, at_ms: f64) {
     room.engine.render_wav(24_000).expect("rendered");
     window.in_runtime(|| screen.tick());
     room.pump();
@@ -1076,6 +1081,7 @@ fn a_send_level_picked_while_the_song_plays_is_written_on_its_envelope() {
     assert!(window.in_runtime(|| screen.transport.peek().playing), "it plays");
     pick_level(&mut window, "-10 dB", 400.0);
     assert_eq!(level(), Some(1.0), "the send itself isn't set");
+    half_a_second(&mut room, &mut window, &screen, 600.0);
     played(&mut room, &mut window, &screen, TransportAction::Stop, 700.0);
     let values = on_its_lane(&room);
     let minus_ten = 10f64.powf(-0.5);
@@ -1129,6 +1135,7 @@ fn a_send_level_dragged_in_the_matrix_while_the_song_plays_is_written_on_its_env
     played(&mut room, &mut window, &screen, TransportAction::Play, 200.0);
     drag(&mut window, 400.0);
     assert_eq!(level(), Some(1.0), "the send itself isn't set");
+    half_a_second(&mut room, &mut window, &screen, 600.0);
     played(&mut room, &mut window, &screen, TransportAction::Stop, 700.0);
     let values = on_its_lane(&room);
     assert!(values.iter().any(|value| *value < 0.9), "down on its lane: {values:?}");
