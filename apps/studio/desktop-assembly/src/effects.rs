@@ -873,7 +873,14 @@ fn built_in(
                 Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
             }
         ),
-        "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
+        "modulation" => made!(
+            modulation_engine::Modulation::new(making.rate, making.max_frames),
+            collect,
+            |controller: &Arc<modulation_engine::ModulationController>| {
+                let reader = modulation_engine::Reader::new(controller);
+                Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
+            }
+        ),
         "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),
         "unison" => made!(unison_engine::Unison::new(making.rate, making.max_frames), latency),
         "pitch-correction" => Ok(pitch_correction_made(making)),

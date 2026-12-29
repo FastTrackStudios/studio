@@ -63,6 +63,7 @@ pub struct WahChain {
 
     transport: TransportInfo,
     env_value: f64,
+    now: f64,
     /// The mix, the place and the amounts, on their way to where they're set.
     glides: Glides,
     sample_rate: f64,
@@ -130,6 +131,7 @@ impl WahChain {
             mix: 1.0,
             transport: TransportInfo::default(),
             env_value: 0.0,
+            now: 0.3,
             glides: Glides::new(48000.0),
             sample_rate: 48000.0,
         }
@@ -147,6 +149,12 @@ impl WahChain {
     pub const fn set_q(&mut self, q: f64) {
         self.filter_l.q = q;
         self.filter_r.q = q;
+    }
+
+    /// Where between its ends (0..1) the filter was on the last sample.
+    #[must_use]
+    pub const fn position(&self) -> f64 {
+        self.now
     }
 
     /// Current detected envelope level (for metering).
@@ -263,6 +271,7 @@ impl Processor for WahChain {
             };
 
             let position = mod_position.clamp(0.0, 1.0);
+            self.now = position;
 
             // Set filter with variable Q tracking
             self.filter_l.set_position_with_env(position, self.env_value);
