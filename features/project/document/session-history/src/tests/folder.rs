@@ -110,6 +110,64 @@ fn a_text_with_no_history_builds_one() {
     assert_eq!(session.state(), ProjectState::default(), "the build is one step");
 }
 
+/// A song from a newer Session, or written by hand: the document doesn't
+/// know an effect's settings, so it keeps one nobody here plays, through an
+/// edit of the same effect, an undo and saves.
+#[test]
+fn an_effects_setting_nobody_here_knows_is_saved_as_the_file_had_it() {
+    use effect_chains::{EffectsAction, Owner};
+    use signal::{Block, ChainAction, MAIN};
+    let on_drums = |action| -> ProjectAction {
+        let owner = Owner::Track(TrackId(1));
+        EffectsAction { owner, action }.into()
+    };
+    let mut limiter = Block::signal("10", "limiter");
+    limiter.params = [("ceiling".into(), -3.0), ("from_the_future".into(), 0.123_456_789)].into();
+    let add = ChainAction::AddBlock {
+        layer: MAIN.into(),
+        block: limiter,
+        at: None,
+    };
+    let theirs = song().apply(&on_drums(add)).expect("their song has the effect");
+    let written = session_text::to_text(&theirs);
+    let setting = "from_the_future 0.123456789";
+    assert!(written.contains(setting), "{written}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("Song.session");
+    fs::write(&file, &written).unwrap();
+    let session = SessionHistory::new(1);
+    assert_eq!(session.open(&folder).unwrap(), Opened::Text);
+    session.save().unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), written, "saved as it came");
+
+    let ceiling = |value| {
+        let changes = [("ceiling".into(), value)].into();
+        on_drums(ChainAction::EditBlock {
+            layer: MAIN.into(),
+            block: "10".into(),
+            changes,
+            editor: None,
+        })
+    };
+    session.execute_all(&[ceiling(-6.0)]).unwrap();
+    session.save().unwrap();
+    let edited = fs::read_to_string(&file).unwrap();
+    assert!(edited.contains("ceiling -6") && edited.contains(setting), "{edited}");
+    session.execute_all(&[undo()]).unwrap();
+    session.save().unwrap();
+    drop(session);
+
+    // From the history, and from the file alone.
+    let reopened = SessionHistory::new(2);
+    assert_eq!(reopened.open(&folder).unwrap(), Opened::History);
+    assert_eq!(reopened.state().effects, theirs.effects);
+    let sent = session_text::from_text(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(sent.effects, theirs.effects);
+}
+
 #[test]
 fn a_folder_renamed_and_sent_without_its_history_is_still_its_song() {
     let dir = tempfile::tempdir().unwrap();

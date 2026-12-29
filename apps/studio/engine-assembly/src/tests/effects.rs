@@ -2399,6 +2399,7 @@ fn a_rolling_bypass_retires_only_on_a_fresh_start() {
 
 mod rigs;
 mod startup;
+mod unread;
 
 #[test]
 fn master_volume_and_named_insert_lanes_are_heard_and_bypass_independently() {

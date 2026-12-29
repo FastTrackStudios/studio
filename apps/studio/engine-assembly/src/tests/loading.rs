@@ -139,6 +139,46 @@ fn opening_a_session_reports_each_file_and_effect_and_its_problems_to_the_end() 
     );
 }
 
+/// The song opens and plays on; what was left out of it is named, with the
+/// name that was probably meant.
+#[test]
+fn a_value_under_a_name_its_effect_doesnt_have_is_said_as_the_song_opens() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("My Song");
+    let making = engine();
+    making.new_session(&folder).unwrap();
+    let mut limiter = effect(10, "fts:limiter");
+    limiter.params.insert("gain_in".into(), 6.0);
+    let actions = vec![
+        TrackAction::AddTrack {
+            track: Track::new(TrackId(1), "Drums"),
+        }
+        .into(),
+        ProjectAction::Effects(EffectsAction {
+            owner: Owner::Track(TrackId(1)),
+            action: ChainAction::AddBlock {
+                layer: MAIN.into(),
+                block: limiter,
+                at: None,
+            },
+        }),
+    ];
+    making.project.execute_all(actions).unwrap();
+    making.save().unwrap();
+    drop(making);
+
+    let engine = engine();
+    engine.open(&folder).unwrap();
+    engine.wait_for_media();
+    let progress = engine.loading.progress().expect("the open was a load");
+    let [(stage, problem)] = progress.problems.as_slice() else {
+        panic!("one thing to say: {:?}", progress.problems)
+    };
+    assert_eq!((*stage, problem.kind), (Stage::Effects, ProblemKind::Unreadable));
+    assert!(problem.item.contains("Drums"), "{problem:?}");
+    assert!(problem.why.contains("gain_in") && problem.why.contains("in_gain"), "{problem:?}");
+}
+
 /// A file's load ends a moment before the mix follows it, and following it
 /// is what counts it. A load finished in that moment waits for it, so it's
 /// never over with a file short. (The mix held here: the moment lasts.)
