@@ -30,6 +30,8 @@ mod batch;
 mod event_line;
 mod export;
 mod pool;
+mod watch;
+pub use watch::{Claim, SoundClock};
 mod pump;
 pub use pump::Pumped;
 
@@ -147,6 +149,7 @@ pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (G
         },
         max_frames: format.max_frames,
         core: Arc::new(Core {
+            clock: None,
             slots: UnsafeCell::new((0..capacity).map(|_| UnsafeCell::new(None)).collect()),
             schedule: UnsafeCell::new(Schedule::default()),
             owner: AtomicBool::new(false),
@@ -1215,6 +1218,7 @@ impl graph::Graph for GraphController {
 /// other). Changes to the schedule are taken in only while the real-time
 /// thread holds everything.
 struct Core {
+    clock: Option<Arc<SoundClock>>,
     /// The processors by slot. The table itself is replaced (grown) only
     /// by [`apply`], while this side holds everything.
     slots: UnsafeCell<Vec<UnsafeCell<Option<Node>>>>,
@@ -1904,6 +1908,10 @@ fn add_lane(input: &mut PortBuffer, samples: &[f32], frames: u32) {
 /// While this runs nothing else touches step `s`, its node, or its feeds,
 /// and nothing writes the nodes its links read.
 unsafe fn run(core: &Core, schedule: &Schedule, s: usize, fill: &Fill<'_>, block: &Block, budget: u64) {
+    let _running = match (&core.clock, fill) {
+        (Some(clock), Fill::Whole | Fill::Live(_)) => Some(clock.claim(schedule.order[s])),
+        _ => None,
+    };
     // SAFETY: this call owns the step and its inputs until processing finishes.
     unsafe { prepare(core, schedule, s, fill, block, |node| process_node(node, block, budget)) }
 }

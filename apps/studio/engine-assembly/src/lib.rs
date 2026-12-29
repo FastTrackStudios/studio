@@ -390,6 +390,8 @@ pub struct Engine {
     /// health reading left off.
     readings: Mutex<(u64, engine_readings::Health)>,
     dropouts: Arc<std::sync::atomic::AtomicU64>,
+    sound_clock: Option<Arc<graph_engine::SoundClock>>,
+    sound_watch: Mutex<parts::health::standstill::Watch>,
     effect_load: Mutex<parts::health::EffectLoad>,
     /// What renders and listens play the song through.
     mixdown: Arc<mixdown::EngineMixdown>,
@@ -638,6 +640,8 @@ fn start_shared(
     };
     let workers = config.workers.unwrap_or_else(graph_engine::workers_for_this_machine);
     let (mut graph, mut player) = graph_engine::graph_with_workers(format, config.capacity, workers);
+    let sound_clock = (!matches!(config.output, Output::Offline)).then(|| player.watch_sound());
+    let callback_clock = sound_clock.clone();
     graph.set_event_block_frames(
         config
             .buffer_guard
@@ -786,6 +790,9 @@ fn start_shared(
     let driver = gaps.driver.clone();
     let ahead = guard.as_ref().map(|g| g.counters.clone());
     let callback = move |block: &Block, late_nanos: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
+        if let Some(clock) = &callback_clock {
+            clock.enter();
+        }
         if promotes_itself && !PROMOTED.replace(true) {
             // Once a thread, on its first block: its own call. A card opened
             // again runs this on another one.
@@ -858,6 +865,9 @@ fn start_shared(
         }
         // What nodes sent to the MIDI ports this block, stamped to it.
         midi_in.after(block.frames, block.rate.hz());
+        if let Some(clock) = &callback_clock {
+            clock.finish();
+        }
     };
     let device_config = audio_device::Config {
         rate: config.rate,
@@ -1287,6 +1297,8 @@ fn start_shared(
         jobs,
         readings: Mutex::new((0, engine_readings::Health::default())),
         dropouts,
+        sound_clock,
+        sound_watch: Mutex::default(),
         effect_load: Mutex::default(),
         mixdown,
         song_listening: Mutex::default(),
