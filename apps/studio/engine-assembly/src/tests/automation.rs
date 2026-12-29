@@ -976,6 +976,14 @@ fn a_ride_is_left_for_the_window_whose_hand_it_was() {
             value: 0.25,
             at: Some(0.3),
         });
+        // Its window is told while the hand is on it, with the lane to draw it on.
+        let mut seen = Vec::new();
+        let made = engine.riding(&mut seen).expect("something new");
+        assert_eq!((seen.len(), &seen[0].address, seen[0].held), (1, &volume, Some(0.25)));
+        assert_eq!(seen[0].values.last().map(|(_, value)| *value), Some(0.25));
+        let song = engine.project.state().automation;
+        assert!(song.on(&volume).is_some() || made.iter().any(|envelope| envelope.target == volume));
+        assert!(engine.riding(&mut seen).is_none(), "told once");
         run(WritingAction::EndTouch { touch, at: Some(0.4) });
     };
     let engine = studio_parts::start(Config {

@@ -110,7 +110,10 @@ pub fn held_selection(
         StripId::Track(track) => project.mixer.strip(track),
         StripId::Master(_) => project.mixer.master,
     };
-    let envelope = |id: StripId| rides.iter().find(|ride| ride.on == (id, drag)).map(|ride| ride.envelope);
+    let envelope = |id: StripId| rides::riding(rides, id, drag);
+    // In read nothing a hand does is kept: it's back on its curve when it's
+    // let go of (trim is the mode that moves the whole curve).
+    let reads = |id: StripId| project.automation.mode_of(crate::modes::owner(id)) == automation::Mode::Read;
     let plain = |id: StripId, value: f64| Moved {
         id,
         seen: value,
@@ -138,7 +141,7 @@ pub fn held_selection(
                     Moved {
                         id,
                         seen,
-                        own: Some(own.min(mixer::MAX_GAIN)),
+                        own: (!reads(id)).then(|| own.min(mixer::MAX_GAIN)),
                         told: (level > 0.0).then(|| seen / level),
                     }
                 }

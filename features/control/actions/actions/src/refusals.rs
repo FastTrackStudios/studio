@@ -644,7 +644,7 @@ reasons! {
         Refused: NotATime EmptyStretch NoStretch PhraseTooShort;
     }
     history::HistoryError {
-        NotFound: NoSuchMark NoSuchStep;
+        NotFound: NoSuchMark NoSuchStep NoSuchVersion NoSavedFile;
         Conflict: Stale Ahead StepOpen NoOpenStep MarkExists;
         Refused: NoName NotATimeout NotRestorable;
     }
