@@ -42,6 +42,8 @@ pub enum Icon {
     More,
     Undo,
     Redo,
+    /// Lines of the effect's own, 24 across.
+    Drawn(&'static str),
 }
 
 /// What a character does to a sine.
@@ -124,6 +126,7 @@ pub fn icon(b: &mut Builder<'_>, parent: NodeId, icon: Icon, (x, y): (f64, f64),
     let disc = |b: &mut Builder<'_>, d: String| b.add(holder, draw::path("body", 0.0, 0.0, BOX, BOX, d, draw::solid(colour)));
     let mut bodies = Vec::new();
     match icon {
+        Icon::Drawn(lines) => line(b, lines.into()),
         Icon::Shape(shape) => line(b, drawn(|u| response(shape, u))),
         Icon::Wave(wave) => line(b, drawn(|u| 6.0 * shaped(wave, (u + 1.0) * std::f64::consts::PI))),
         Icon::Left => line(b, format!("M {} {} L {} {c} L {} {}", c + 1.9, c - 4.4, c - 2.2, c + 1.9, c + 4.4)),

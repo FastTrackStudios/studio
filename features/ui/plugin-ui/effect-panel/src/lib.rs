@@ -16,6 +16,7 @@ pub mod ahead;
 mod bands;
 pub mod files;
 pub mod hand;
+pub mod repeats;
 mod rest;
 pub mod surface;
 pub mod view;

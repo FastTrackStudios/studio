@@ -198,6 +198,11 @@ pub struct ViewSpec {
     /// parameter's own units.
     #[facet(default)]
     pub synced: Option<SyncedSpec>,
+    /// A synced view in quarter notes at the host's tempo instead, before
+    /// its law, that a handle can drag: it sets the time or, while the
+    /// effect plays a note value, the note nearest to where it is.
+    #[facet(default)]
+    pub beats: bool,
 }
 
 /// When a view's time is a note value: while parameter `when` is at `is`

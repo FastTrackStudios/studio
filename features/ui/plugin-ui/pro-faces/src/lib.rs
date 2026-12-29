@@ -9,9 +9,10 @@
 //! library refuses a Pro that leaves one out).
 
 mod deesser;
-mod delay;
 mod eclipse;
 mod eclipse_comp;
+mod eclipse_deck;
+mod eclipse_delay;
 mod eclipse_eq;
 mod eclipse_menu;
 mod eclipse_strip;
@@ -35,8 +36,8 @@ use frame::document::proto::Scene;
 use parameters::{Parameter, ParameterId, Taper, Unit};
 
 pub use self::deesser::deesser;
-pub use self::delay::delay;
 pub use self::eclipse_comp::comp;
+pub use self::eclipse_delay::delay;
 pub use self::eclipse_eq::eq;
 pub use self::gate::gate;
 pub use self::modulation::modulation;
@@ -123,6 +124,8 @@ pub struct ProView {
     /// While the effect plays a note value instead: the parameter that
     /// says so, its value then, and the note-value parameter.
     pub synced: Option<(String, f64, String)>,
+    /// In quarter notes at the host's tempo, and a handle can move it.
+    pub beats: bool,
 }
 
 /// The picture family each profile draws as: its category's place in
@@ -336,11 +339,12 @@ pub fn manifest(pro: &Pro) -> String {
             });
             let _ = writeln!(
                 out,
-                "    {} {{ param {param}, law {}, range ({} {}){synced} }}",
+                "    {} {{ param {param}, law {}, range ({} {}){synced}{} }}",
                 quoted(&view.address),
                 view.law,
                 number(view.range.0),
-                number(view.range.1)
+                number(view.range.1),
+                if view.beats { ", beats true" } else { "" }
             );
         }
     }

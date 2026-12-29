@@ -62,6 +62,8 @@ pub struct Meters {
     /// Samples written into the point at the cursor, and the cursor.
     point: AtomicUsize,
     at: AtomicUsize,
+    /// The tempo the synced times play at, bpm; 0 before any is heard.
+    tempo: Level,
 }
 
 impl Meters {
@@ -77,7 +79,24 @@ impl Meters {
             input: (0..POINTS).map(|_| [Level::new(), Level::new()]).collect(),
             point: AtomicUsize::new(0),
             at: AtomicUsize::new(0),
+            tempo: Level::new(),
         }
+    }
+
+    /// The engine's rate, Hz.
+    pub(crate) const fn rate(&self) -> f64 {
+        self.rate
+    }
+
+    /// The tempo the synced times play at, bpm (`None`: none heard yet).
+    #[must_use]
+    pub fn tempo(&self) -> Option<f64> {
+        Some(f64::from(self.tempo.get())).filter(|bpm| *bpm > 0.0)
+    }
+
+    /// The transport plays at `bpm` from here. Real-time safe.
+    pub(crate) fn set_tempo(&self, bpm: f64) {
+        self.tempo.set(bpm as f32);
     }
 
     /// Ask for the next seconds. Whether what's here now is current.

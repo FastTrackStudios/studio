@@ -46,6 +46,7 @@ use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 use transport::{Follow, Run, Timeline};
 
+mod live;
 mod meters;
 
 pub use meters::Meters;
@@ -832,6 +833,7 @@ impl Processor for DelayProcessor {
             if self.tempo != Some(run.bpm) {
                 let first = self.tempo.is_none() && !self.has_played && run.offset == 0;
                 self.tempo = Some(run.bpm);
+                self.meters.set_tempo(run.bpm);
                 if first {
                     // The first tempo heard is where playing starts: begin at
                     // the synced time, not gliding to it from the free one

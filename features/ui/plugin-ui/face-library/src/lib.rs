@@ -729,7 +729,7 @@ pub fn catalog(face: &Face) -> Catalog {
             view.address.clone(),
             Range::linear(view.range.0, view.range.1, Unit::None),
         );
-        info.default = 0.0;
+        info.default = info.range.to_normalized(face.view_default(view));
         params.push(info);
     }
     // Each file picker: the action its button invokes, and the text param
@@ -829,6 +829,15 @@ pub fn feed_kind(feed: &str) -> FeedKind {
                 floor_db: 0.0,
             },
             other => other,
+        },
+        // A filter's gain at each of a spectrum's frequencies.
+        "loop_left" | "loop_right" => FeedKind::spectrum(SPECTRUM_BINS),
+        // Rows of `delay::live`, taken whole.
+        "repeats" => FeedKind::History {
+            of: frame::feed::proto::ScalarKind::Scalar {
+                range: Range::linear(-120.0, 24_000.0, Unit::None),
+            },
+            len: (delay::live::REPEATS * delay::live::ROW) as u32,
         },
         // And one for all.
         "tail_seconds" => FeedKind::Scalar { range: tail_range() },

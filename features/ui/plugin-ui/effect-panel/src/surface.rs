@@ -79,6 +79,7 @@ impl PanelSurface {
         embed.register_curve("comp.bands", crate::bands::curves);
         let (w, h) = package.face.size();
         embed.set_size(w, h);
+        embed.register_curve(crate::repeats::NAME, crate::repeats::repeats);
         let local = package
             .face
             .controls()
@@ -504,6 +505,10 @@ impl PanelSurface {
             let real = info.range.to_real(value);
             if let Some(local) = self.local.get_mut(&addr.0) {
                 *local = real;
+                continue;
+            }
+            if let Some(edits) = self.package.face.move_view(&addr.0, real, &self.held) {
+                out.extend(changes(edits));
                 continue;
             }
             if let Ok(edits) = self.package.face.edit(&addr.0, real) {

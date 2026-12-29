@@ -157,3 +157,57 @@ fn a_note_too_long_for_the_machine_plays_its_half() {
     values.0[delay::position(id::TIME_SYNC).unwrap()] = 0.0;
     assert!((first(None, &values) - 800.0).abs() < 1.0);
 }
+
+/// What a panel draws: the sound, then a row for every repeat where it
+/// plays; as long whatever it does, and nothing measured until it is asked.
+#[test]
+fn the_feeds_have_every_repeat_at_the_songs_tempo() {
+    use delay::live::{REPEATS, ROW, rows};
+    let (controller, mut delay) = Delay::with_values(quarter_note(), RATE, FRAMES);
+    let mut rig = Rig::new(&delay, &FORMAT);
+    let mut block = Block::new(0, FRAMES, RATE);
+    let mut run = |blocks: usize| {
+        for _ in 0..blocks {
+            rig.clear_inputs(FRAMES);
+            for channel in 0..2 {
+                rig.input::<Audio>(0).unwrap().channel_mut(channel)[..FRAMES as usize].fill(0.5);
+            }
+            rig.input::<Timeline>(1).unwrap().push(TimelineEvent {
+                offset: 0,
+                position: Samples(block.start as i64),
+                playing: true,
+                bpm: 100.0,
+                quarters_past: 0.0,
+                metronome: false,
+                rate: 1.0,
+                fraction: 0.0,
+                looping: Default::default(),
+                meter: Default::default(),
+            });
+            rig.run(&mut delay, &block);
+            block = block.next();
+        }
+    };
+    run(4);
+    let feed = |name: &str| {
+        let feeds = controller.feeds();
+        feeds.into_iter().find(|(id, _)| id == name).unwrap_or_else(|| panic!("no {name}")).1
+    };
+    let first = feed("repeats");
+    assert_eq!(first.len(), REPEATS * ROW);
+    // Asked for: from here on it is measured.
+    run(60);
+    let feed_now = feed("repeats");
+    let shown: Vec<_> = rows(&feed_now).collect();
+    assert_eq!(shown[0].time_ms, [0.0, 0.0]);
+    assert!((shown[0].lit_db[0] + 6.0).abs() < 3.5, "the sound now: {:?}", shown[0]);
+    // A quarter note at 100, and at half the level each time round.
+    for (n, repeat) in shown[1..5].iter().enumerate() {
+        let trip = n as f64 + 1.0;
+        assert_eq!(repeat.trip, trip);
+        assert!((repeat.time_ms[0] - 600.0 * trip).abs() < 1.0, "{repeat:?}");
+        assert!((repeat.level_db[0] + 6.02 * n as f64).abs() < 0.1, "{repeat:?}");
+    }
+    assert!(shown.len() < 12, "a repeat too quiet to see is none");
+    assert_eq!(feed("loop_left").len(), crate::meters::BINS);
+}

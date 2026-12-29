@@ -263,6 +263,9 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
                 seconds: unit == Some(Unit::Seconds),
             })
         });
+        if spec.beats && spec.synced.is_none() {
+            refuse(at("only a synced time is in beats".into()));
+        }
         match Checked::new(&spec.law) {
             Ok(law) => views.push(crate::face::View {
                 address: address.clone(),
@@ -270,6 +273,7 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
                 law,
                 range,
                 synced,
+                beats: spec.beats,
             }),
             Err(why) => refuse(at(why)),
         }
