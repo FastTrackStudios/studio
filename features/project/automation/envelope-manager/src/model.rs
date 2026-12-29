@@ -10,6 +10,7 @@ use actions::Action;
 use automation::{AutomationAction, Envelope, EnvelopeId, Mode, ModeOwner};
 use effect_chains::{BlockId, Owner};
 use mixer::StripId;
+use mixer_view_model::originals;
 use parameters::{Address, Holder, Parameter, strip};
 use project::ProjectState;
 use timeline::TimelineAction;
@@ -124,12 +125,16 @@ pub type Listed<'a> = &'a dyn Fn(BlockId) -> Option<Rc<Vec<Parameter>>>;
 
 /// The lines `asked` for: each track that has any, in the song's order, the
 /// master last, and its parameters: the strip's, its sends', its effects'.
+/// The automation of an original that ours took the place of is kept with
+/// it, off and out of the list.
 #[must_use]
 pub fn lines(project: &ProjectState, asked: &Asked, listed: Listed) -> Vec<Line> {
     let words: Vec<String> = asked.words.split_whitespace().map(str::to_lowercase).collect();
+    let kept: BTreeSet<String> = originals::all(project).iter().map(|one| one.block.id.clone()).collect();
     let mut on: BTreeMap<StripId, Vec<&Envelope>> = BTreeMap::new();
     for envelope in project.automation.envelopes() {
-        if let Some(strip) = lane_track(project, envelope) {
+        let of_an_original = matches!(envelope.target.holder, Holder::Slot(block) if kept.contains(&block.to_string()));
+        if !of_an_original && let Some(strip) = lane_track(project, envelope) {
             on.entry(strip).or_default().push(envelope);
         }
     }

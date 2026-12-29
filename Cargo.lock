@@ -8790,6 +8790,7 @@ dependencies = [
  "parameters",
  "project",
  "routing",
+ "signal",
  "timeline",
  "timeline-view-model",
  "track",

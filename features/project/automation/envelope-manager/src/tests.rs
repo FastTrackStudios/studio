@@ -5,7 +5,7 @@ use actions::Action;
 use automation::{Automation, AutomationAction, Envelope, EnvelopeId, Target};
 use curve::Point;
 use mixer::StripId;
-use parameters::{Parameter, Unit};
+use parameters::{Address, Holder, Parameter, Unit};
 use project::{ProjectAction, ProjectState};
 use timeline::TimelineAction;
 use track::{Track, TrackAction, TrackId};
@@ -134,6 +134,41 @@ fn one_switch_does_one_lane_and_the_headings_all_of_them_as_one_step() {
         gone_to(&song, all[1]).last(),
         Some(Action::Timeline(TimelineAction::SelectTracks { tracks, .. })) if *tracks == [TrackId(2)]
     ));
+}
+
+/// An effect of ours in another's place: the original keeps its ride, which
+/// isn't listed while it's off; the one of ours has its own.
+#[test]
+fn an_original_that_was_replaced_is_out_of_the_list_with_its_rides() {
+    let original = signal::Block {
+        unloaded: true,
+        ..signal::Block::signal("71", "comp")
+    };
+    let ours = signal::Block {
+        replaces: Some("71".into()),
+        ..signal::Block::signal("72", "comp")
+    };
+    let chain = [original, ours].map(|block| -> ProjectAction {
+        effect_chains::EffectsAction {
+            owner: effect_chains::Owner::Track(TrackId(1)),
+            action: signal::ChainAction::AddBlock {
+                layer: signal::MAIN.into(),
+                block,
+                at: None,
+            },
+        }
+        .into()
+    });
+    let mut song = song(1).apply_all(&chain).expect("the chain");
+    let ride = |n: u64, slot: u64| Envelope {
+        points: vec![Point::new(0.0, 0.5)],
+        ..Envelope::new(EnvelopeId(n), Address::new(Holder::Slot(slot), 3))
+    };
+    song.automation = Automation::from_envelopes([ride(1, 71), ride(2, 72)]);
+    let lines = listed(&song, &Asked::default());
+    let of: Vec<_> = controls(&lines).iter().map(|control| control.address.holder).collect();
+    assert_eq!(of, [Holder::Slot(72)]);
+    assert!(matches!(&lines[0], Line::Track(heading) if heading.automated == 1));
 }
 
 /// 200 tracks searched for one word, everything listed, in one go: the time

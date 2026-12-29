@@ -28,3 +28,4 @@ dioxus.workspace = true
 [dev-dependencies]
 curve.workspace = true
 routing.workspace = true
+signal.workspace = true
