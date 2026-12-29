@@ -99,6 +99,8 @@ pub struct Steps {
     unsaid: Option<(ProjectState, i64)>,
     /// Made since `seen`. Mostly one; more when the song is read behind.
     made: Vec<Made>,
+    /// How many an undo could take back, since the song was opened.
+    depth: i64,
 }
 
 /// A step to put in the song's history, for whoever asks the engine for it.
@@ -115,9 +117,14 @@ impl Steps {
         &self.lines
     }
 
+    pub(crate) fn depth(&self) -> i64 {
+        self.depth
+    }
+
     /// A step was made: described when the song after it is read
     /// ([`Steps::read`]).
     pub(crate) fn made(&mut self, by: By, way: Way, at: i64) {
+        self.depth += if way == Way::Undo { -1 } else { 1 };
         self.made.push(Made { by, way, at });
     }
 
@@ -240,6 +247,9 @@ pub(crate) fn go(screen: &Screen, steps: i64) {
     };
     let screen = screen.clone();
     spawn(async move {
+        // Asked for after the step gone back to: never mind it.
+        let back_to = screen.studio().borrow().depth() + steps.min(0);
+        screen.stop_those_since(back_to);
         for _ in 0..steps.unsigned_abs() {
             if !screen.edits_done().await || screen.answered(|screen| screen.run_action(way.into())).is_err() {
                 return;
