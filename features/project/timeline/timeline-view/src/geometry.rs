@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use ::theme::look::Look;
 use timeline::Timeline;
-use timeline_view_model::ItemRow;
+use timeline_view_model::{ItemRow, drag::lanes::Depth};
 use tool::{Along, Anchor, Axis, Geometry, Name, Rect, Value};
 use track::TrackId;
 
@@ -320,20 +320,34 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
         .map(|t| (mixer_view_model::guid_of(t.into()), t))
         .collect();
     let mut folded = laid.spans.iter();
-    for item in laid.items {
-        let span = (&*item.kind == "folder").then(|| folded.next()).flatten();
-        // Only near what's on screen: within half a view's width and height
-        // of it (what a scroll reaches before the next publish). What's far
-        // off isn't drawn; across is checked first, as it's the cheapest.
-        let (x, w) = (item.position.as_seconds() * pps, (item.length.as_seconds() * pps).max(2.0));
-        if !near_across(&visible, x, w) {
-            continue;
-        }
-        // Its track by the lanes drawn (every track with a lane, a mixer
-        // strip or not: a lighting track too), its colour by the strip's.
-        let Some(id) = by_guid.get(&*item.track_guid).copied() else {
-            continue;
-        };
+    // Only near what's on screen: within half a view's width and height
+    // of it (what a scroll reaches before the next publish). What's far
+    // off isn't drawn; across is checked first, as it's the cheapest.
+    let across = |item: &ItemRow| (item.position.as_seconds() * pps, (item.length.as_seconds() * pps).max(2.0));
+    let mut near: Vec<_> = laid
+        .items
+        .iter()
+        .filter_map(|item| {
+            let span = (&*item.kind == "folder").then(|| folded.next()).flatten();
+            let (x, w) = across(item);
+            if !near_across(&visible, x, w) {
+                return None;
+            }
+            // Its track by the lanes drawn (every track with a lane, a mixer
+            // strip or not: a lighting track too), its colour by the strip's.
+            let id = by_guid.get(&*item.track_guid).copied()?;
+            let depth = Depth {
+                in_band: item.lane.is_some() && laid.take_lanes.iter().any(|(shown, _, _)| *shown == id),
+                muted: item.muted,
+                start: item.position.as_seconds(),
+            };
+            Some((depth, item, span, id))
+        })
+        .collect();
+    // The last is on top ([`Geometry::at`]): in the order they're drawn.
+    near.sort_by(|(a, ..), (b, ..)| a.against(*b));
+    for (_, item, span, id) in near {
+        let (x, w) = across(item);
         let colour = colours.get(&id).copied().flatten();
         let Some((top, height)) = row(id) else { continue };
         let (mut y, mut h) = (top + 1.0, height - 3.0);

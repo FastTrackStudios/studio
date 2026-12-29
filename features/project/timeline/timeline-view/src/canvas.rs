@@ -15,7 +15,7 @@ use arrangement_canvas::{Dot, Fill, Follow, Lanes, Layer, Row, Shown};
 mod kit_gate;
 use midi_editor_view_model::drum_families::{LaneRole, is_kit_folder, kit_role};
 use mixer_view_model::Strip as Track;
-use timeline_view_model::{EnvelopeLaneView, ItemPreview, ItemRow as Item};
+use timeline_view_model::{EnvelopeLaneView, ItemPreview, ItemRow as Item, drag::lanes::Depth};
 
 use crate::arrangement_view::{ArrangeRowKind, LaneBand, Renders, envelope_colour, item_page, item_values};
 use timeline_lanes::painted::rgb;
@@ -470,7 +470,8 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         ref renders,
     } = *from;
     let version = waves.map_or(0, |(_, version)| version);
-    let mut shown_items: Vec<Shown> = Vec::with_capacity(items.len());
+    // Each with whether it's muted: a muted item is drawn under what's heard.
+    let mut shown_items: Vec<(bool, Shown)> = Vec::with_capacity(items.len());
     let index: rustc_hash::FxHashMap<&str, usize> = tracks.iter().enumerate().map(|(i, track)| (track.guid.as_str(), i)).collect();
     // The real items by id: what a shut folder's spans are made of.
     let project_items: HashMap<item::ItemId, &Item> = items
@@ -612,6 +613,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                     band.map(|(a, b)| (a.to_bits(), b.to_bits())),
                     sounds,
                     in_lane.map(|(n, head)| (n, head.to_bits())),
+                    passages_key(item, below),
                     colour,
                     offline,
                 ),
@@ -630,7 +632,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
             && let Some((kept_key, shown)) = was.remove(&*item.guid)
             && kept_key == key
         {
-            shown_items.extend(shown.iter().cloned());
+            shown_items.extend(shown.iter().map(|shown| (item.muted, shown.clone())));
             memo_now.insert(item.guid.clone(), (key, shown));
             continue;
         }
@@ -820,11 +822,11 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         }
         // A lane can play in several disjoint passages. Draw only those
         // slices in the comp head while retaining the whole source below.
-        if span.is_some()
-            && let Some(lane) = item.lane
+        if let Some(lane) = item.lane
             && let Some(stack) = below.lanes.get(&*item.track_guid)
             && !stack.comp.is_empty()
-            && mine.last().is_some_and(|shown| shown.plays)
+            // (What draws itself into its whole box, notes or tiles, stays whole.)
+            && mine.last().is_some_and(|shown| shown.plays && shown.fill.is_none() && shown.detail.is_none())
             && let Some(head) = mine.pop()
         {
             for area in stack.comp.iter().filter(|area| area.lane == lane) {
@@ -842,25 +844,39 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 mine.push(part);
             }
         }
-        shown_items.extend(mine.iter().cloned());
+        shown_items.extend(mine.iter().map(|shown| (item.muted, shown.clone())));
         if let Some(key) = drawn_from {
             memo_now.insert(item.guid.clone(), (key, mine));
         }
     }
     *memo.borrow_mut() = memo_now;
     // By row, then band (a take lane's items together, so narrow ones join
-    // as runs), then start.
+    // as runs), then as they lie over each other: by start, the muted under.
     let band_top = |shown: &Shown| shown.band.map_or(-1.0, |(top, _)| top);
+    let depth = |(muted, shown): &(bool, Shown)| Depth {
+        in_band: false,
+        muted: *muted,
+        start: shown.start,
+    };
     shown_items.sort_by(|a, b| {
-        a.row
-            .cmp(&b.row)
-            .then(band_top(a).total_cmp(&band_top(b)))
-            .then(a.start.total_cmp(&b.start))
+        a.1.row
+            .cmp(&b.1.row)
+            .then(band_top(&a.1).total_cmp(&band_top(&b.1)))
+            .then(depth(a).against(depth(b)))
     });
     let mut lanes = Lanes::empty(look.pages.clone());
-    lanes.items = Arc::new(shown_items);
+    lanes.items = Arc::new(shown_items.into_iter().map(|(_, shown)| shown).collect());
     lanes.join_runs();
     (lanes.items, lanes.runs)
+}
+
+/// The passages its track's comp takes from `item`'s lane, as a number:
+/// what plays of it is drawn as those.
+fn passages_key(item: &Item, below: &Below<'_>) -> Option<u64> {
+    let (lane, stack) = (item.lane?, below.lanes.get(&*item.track_guid)?);
+    let taken = stack.comp.iter().filter(|area| area.lane == lane);
+    let bits = |area: &comping::Area| [area.start, area.end, area.fade_in, area.fade_out].map(f64::to_bits);
+    Some(key_of(taken.map(bits).collect::<Vec<_>>()))
 }
 
 fn passage(wave: &Arc<dyn arrangement_canvas::Wave>, offset: f64, length: f64) -> Arc<dyn arrangement_canvas::Wave> {
