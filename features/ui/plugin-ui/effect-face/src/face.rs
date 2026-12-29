@@ -53,6 +53,17 @@ pub fn note_beats(index: f64) -> f64 {
     straight * [1.0, 1.5, 2.0 / 3.0][index % 3]
 }
 
+/// The note value nearest to `beats` quarter notes by ear (in proportion):
+/// its index into [`NOTES`].
+#[must_use]
+pub fn nearest_note(beats: f64) -> f64 {
+    let away = |note: &f64| (note_beats(*note) / beats.max(1e-6)).ln().abs();
+    (0..NOTES.len())
+        .map(|i| i as f64)
+        .min_by(|a, b| away(a).total_cmp(&away(b)))
+        .unwrap_or_default()
+}
+
 /// A note value as typed (`1/8`, `1/8.` or `1/8d` dotted, `1/8t`
 /// triplet, `1/4 dotted`), in quarter notes.
 #[must_use]
@@ -371,9 +382,7 @@ impl Face {
             return self.schema.parameter(id).map(|p| vec![(id.clone(), p.default)]);
         }
         if self.plays_notes(s, held) {
-            let away = |note: &f64| (note_beats(*note) / beats).ln().abs();
-            let nearest = (0..NOTES.len()).map(|i| i as f64).min_by(|a, b| away(a).total_cmp(&away(b)))?;
-            return Some(vec![(s.note.clone(), nearest)]);
+            return Some(vec![(s.note.clone(), nearest_note(beats))]);
         }
         let p = self.schema.parameter(&v.param)?;
         Some(vec![(v.param.clone(), p.clamp(beats * s.beat(held)))])

@@ -568,6 +568,10 @@ pub fn EffectPanel(
     let mut expanded = use_signal(|| false);
     let mut actual_size = use_signal(|| false);
     let mut touched: Signal<Option<String>> = use_signal(|| None);
+    // Where it was touched: a value typed from the keyboard is typed there,
+    // not over whatever was pressed since.
+    let mut touched_at = use_signal(|| (0.0_f32, 0.0_f32));
+    let mut entry_at = use_signal(|| (0.0_f32, 0.0_f32));
     // The file picker open, by its key, and what's typed to narrow it.
     let mut picking: Signal<Option<String>> = use_signal(|| None);
     let mut narrow: Signal<String> = use_signal(String::new);
@@ -636,26 +640,25 @@ pub fn EffectPanel(
         #[allow(unused_mut, reason = "the closure sets the entry signal")]
         move |(address, text): (String, String)| {
             match package.face.typed(&address, &text, effect_face::tempo(&held_now)) {
-                Ok(edits) => on_change.call(view::changes(edits)),
+                Ok(edits) => on_change.call(view::changes(crate::sync::kept(&package.face, &held_now, edits))),
                 Err(why) => tracing::info!(target: "faces", %why, "typed value refused"),
             }
             entry.set(None);
-            if let Some(root) = root.peek().clone() {
-                spawn(async move {
-                    let _ = root.set_focus(true).await;
-                });
-            }
+            take_keyboard(root);
         }
     };
     let host = try_use_context::<HostHeader>();
     let bar_hidden = host.is_some_and(|host| host.stands_in());
     let drawn = package.clone();
+    let pressed = playing.clone();
     let on_heard = use_callback(move |heard: Heard| {
         // (A drawer opened or a page turned is nobody's value to type.)
         if let Some(address) = heard.touched.filter(|a| drawn.face.control(a).is_none_or(|c| !c.is_a_page())) {
             touched.set(Some(address));
+            touched_at.set(pressed.pressed());
         }
         if let Some(address) = heard.entry {
+            entry_at.set(pressed.pressed());
             entry.set(Some((address, String::new())));
         }
         let (asked, changes): (Vec<Change>, Vec<Change>) =
@@ -708,7 +711,7 @@ pub fn EffectPanel(
     } else {
         "width:100%;height:100%;".to_owned()
     };
-    let over_control = entry.read().is_some().then(|| playing.pressed()).map_or_else(String::new, |(x, y)| {
+    let over_control = entry.read().is_some().then(|| entry_at()).map_or_else(String::new, |(x, y)| {
         let (x, y) = ((x - 44.0).max(0.0), (y - 15.0).max(0.0));
         format!("position:absolute; z-index:20; left:{x}px; top:{y}px; width:88px; height:30px; box-sizing:border-box; padding:5px 10px; background:#ececec; color:#0a0a0a; border:0; border-radius:7px; outline:none; font-size:14px; font-weight:600;")
     });
@@ -740,6 +743,15 @@ pub fn EffectPanel(
                     // Typing in the header's field or the file picker's, its
                     // keys are its own.
                     let typing = entry.peek().clone();
+                    // Escape leaves the value as it was, and the keys are
+                    // the panel's again.
+                    if typing.is_some() && face_key(&e.key()) == Some(FaceKey::Escape) {
+                        e.prevent_default();
+                        e.stop_propagation();
+                        entry.set(None);
+                        take_keyboard(root);
+                        return;
+                    }
                     let to_face = || {
                         if typing.is_some() || picking.peek().is_some() {
                             return false;
@@ -777,7 +789,10 @@ pub fn EffectPanel(
                     let plugin = input.read().plugin().to_owned();
                     let keyed = plugin_input::traced(&plugin, &call.name, plugin_input::Source::Key, || view::keyed(&package, &held, touched.peek().as_deref(), key));
                     match keyed {
-                        Some(view::Keyed::Type(address)) => entry.set(Some((address, String::new()))),
+                        Some(view::Keyed::Type(address)) => {
+                            entry_at.set(*touched_at.peek());
+                            entry.set(Some((address, String::new())));
+                        }
                         Some(view::Keyed::Changes(changes)) => on_change.call(changes),
                         None => return,
                     }
@@ -893,8 +908,17 @@ fn accent() -> &'static str {
     try_consume_context::<Accent>().map_or("#38bdf8", |accent| accent.0)
 }
 
+/// The panel's own element takes the keyboard back from a value typed.
+fn take_keyboard(root: Signal<Option<Rc<MountedData>>>) {
+    if let Some(root) = root.peek().clone() {
+        spawn(async move {
+            let _ = root.set_focus(true).await;
+        });
+    }
+}
+
 /// The value being typed. Enter commits it (the panel's keymap, as the
-/// key bubbles out); leaving the field lets the entry go. It holds the
+/// key bubbles out); Escape or leaving the field lets the entry go. It holds the
 /// keyboard while it's open, so the window's keys stand aside for the
 /// typing. `now` is what the value is, seen until something is typed.
 #[component]
