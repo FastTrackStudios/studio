@@ -38,7 +38,7 @@
 }
 
 .loading .now { margin-top: 18px; min-height: 40px; }
-.loading .now .stage { font-size: 15px; font-weight: 650; }
+.loading .now .stage { margin: 0; padding: 0; font-size: 15px; font-weight: 650; }
 .loading .now .item {
   color: var(--ink-2, #a1a1aa);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;

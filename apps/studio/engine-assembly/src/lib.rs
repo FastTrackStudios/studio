@@ -70,7 +70,7 @@ pub use parts::media::{kinds, kinds_with};
 pub use parts::media_finding::relinked;
 pub(crate) use parts::midi::MidiHost;
 pub use parts::mix::SilentPlugin;
-pub use parts::mix::monitor::{LowLatency, MonitorRoute};
+pub use parts::mix::monitor::{LowLatency, MonitorRoute, PartLate};
 pub(crate) use parts::mix::{Live, Mix, wire};
 pub use parts::playing::NotPlayed;
 pub use parts::project::{WorkedOut, snapshot_report, unless_compared, with_following_edits, worked_out};
@@ -1047,6 +1047,7 @@ fn start_shared(
         effects: BTreeMap::new(),
         chords: None,
         unheard: std::collections::BTreeSet::new(),
+        strikes: Default::default(),
         quiet: std::collections::BTreeSet::new(),
         parked_effects: BTreeMap::new(),
         hands: automate::Hands::new(),

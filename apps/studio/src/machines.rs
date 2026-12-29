@@ -14,7 +14,7 @@
 mod here;
 mod shown;
 
-pub(crate) use shown::{Computers, Elsewhere, EngineChip, as_a_set, use_known, use_shown};
+pub(crate) use shown::{Computers, Elsewhere, EngineChip, as_a_set, use_far, use_known, use_shown};
 
 use std::{
     path::{Path, PathBuf},
@@ -648,8 +648,12 @@ fn go(machines: &Arc<Machines>, hub: &mut Hub, project: Option<(u64, bool)>, now
     let asked = Arc::clone(&visit);
     let began = hub.open_apart(
         &name,
-        loading::Opening::Session,
-        move |_| {
+        loading::Opening::Elsewhere,
+        move |engine| {
+            engine.loading.report(loading::Report::Working {
+                stage: loading::Stage::Reading,
+                name: there.name.clone(),
+            });
             let entered = entering.enter(&there, project);
             entering.say(entered.clone());
             if entered.is_err() {

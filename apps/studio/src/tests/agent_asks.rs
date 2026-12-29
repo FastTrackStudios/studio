@@ -413,3 +413,83 @@ fn the_socket_reads_the_windows_unpublished_edit_without_an_engine_round_trip() 
     .unwrap();
     assert_eq!(received, expected);
 }
+
+/// A script moves the faders of a kit while the disk doesn't answer: every
+/// edit is made and says it isn't on the disk yet, none is called refused
+/// or waits for the disk, and what is refused still is.
+#[test]
+fn an_edit_made_is_never_called_refused_because_the_disk_is_behind() {
+    use mixer::{MixerAction, StripId};
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine();
+    engine.new_session(&dir.path().join("Song")).unwrap();
+    let mut room = Room::new(engine.clone(), 0);
+    let studio = room.join(1, "Someone");
+    studio.borrow_mut().set_recorder(engine.clone());
+    for id in 1..=8 {
+        let track = Track::new(TrackId(id), format!("Drum {id}"));
+        run(&studio, TrackAction::AddTrack { track }).unwrap();
+    }
+    room.pump();
+    let mut window = Window::open_on(studio.clone(), Some(room.hub.clone()), "Session");
+    let inbox = Inbox::default();
+    let host = Host {
+        inbox: inbox.clone(),
+        windows: 1,
+        engine: engine.clone(),
+        shots: None,
+    };
+    let slot = Slot { inbox, window: 0 };
+    let mut ask = |action: Action| {
+        std::thread::scope(|scope| {
+            let asked = scope.spawn(|| host.run(None, Request { by: author(1), action }));
+            while !asked.is_finished() {
+                room.pump();
+                window.does(|screen| slot.serve(screen, &screen.platform));
+                std::thread::park_timeout(Duration::from_millis(1));
+            }
+            asked.join().expect("answered")
+        })
+    };
+    let level = |id: u64, volume: f64| {
+        Action::Mixer(MixerAction::SetVolume {
+            id: StripId::Track(TrackId(id)),
+            gain: volume,
+        })
+    };
+    let said = |answer: &Option<serde_json::Value>| answer.as_ref().and_then(|answer| answer["not_on_disk"].as_str().map(str::to_owned));
+    let written = ask(level(1, 0.9)).expect("a fader");
+    assert_eq!(said(&written), None, "on the disk before it's answered: {written:?}");
+
+    // The writer is held, as by a disk that doesn't answer.
+    let (go, held) = std::sync::mpsc::channel::<()>();
+    engine.once_written(move || drop(held.recv()));
+    let begun = std::time::Instant::now();
+    for id in 1..=8 {
+        let answer = ask(level(id, 0.5)).expect("made, so not refused");
+        let why = said(&answer).unwrap_or_else(|| panic!("says it isn't on the disk: {answer:?}"));
+        assert!(why.starts_with("made, not yet on the disk"), "{why}");
+    }
+    assert!(
+        begun.elapsed() < Duration::from_secs(12),
+        "one short wait, not one for each: {:?}",
+        begun.elapsed()
+    );
+    // An edit worked out beside the window, and one that can't be made.
+    let undone = ask(Action::History(project::HistoryAction::Undo)).expect("undone");
+    assert!(said(&undone).is_some(), "{undone:?}");
+    ask(level(99, 0.5)).expect_err("no such track");
+
+    drop(go);
+    let settled = ask(level(8, 0.25)).expect("a fader");
+    let settled = if said(&settled).is_some() {
+        ask(level(8, 0.3)).expect("a fader")
+    } else {
+        settled
+    };
+    assert_eq!(said(&settled), None, "the disk answers again");
+    use project::Project as _;
+    let state = engine.project.state();
+    let faders: Vec<f64> = (1..=7).map(|id| state.mixer.strip(TrackId(id)).gain).collect();
+    assert_eq!(faders, [0.5; 7], "every one was moved");
+}

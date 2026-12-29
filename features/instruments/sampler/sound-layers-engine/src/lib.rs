@@ -20,7 +20,9 @@
 //! the mics' outputs. Every MIDI channel plays the same instrument.
 
 mod file;
+mod follower;
 mod load;
+mod loader;
 mod plan;
 mod slot;
 #[cfg(test)]
@@ -36,7 +38,9 @@ use sound_layers::{Cut, Instrument, MAX_LAYERS};
 use time::Block;
 
 pub use file::{FileError, open, save};
-pub use load::{FindPack, Setup, Trouble, Why};
+pub use follower::{Follower, written};
+pub use load::{FindPack, Setup, Trouble, Why, on_this_computer};
+pub use loader::{Loader, Tell};
 
 use load::Seats;
 use plan::Plan;

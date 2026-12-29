@@ -98,12 +98,13 @@ impl Engine {
                 song.master_for_album(&setlist::AlbumTrack::default())?;
                 let state = &song.state;
                 let heard = |track| !state.mixer.strip(track).muted && !state.mixer.in_a_muted_folder(&state.tracks, track);
-                let (buses, missing) = named.map(|named| render::buses(&state.tracks, &named, heard)).unwrap_or_default();
+                let buses = named.map(|named| render::buses(&state.tracks, &named, heard)).unwrap_or_default();
                 Ok(Loaded {
                     mix: Arc::new(song),
                     span: part.map(|part| render::Span::new(part.start, part.end)),
-                    buses,
-                    missing,
+                    buses: buses.tracks,
+                    missing: buses.missing,
+                    shared: buses.shared,
                 })
             }),
         }

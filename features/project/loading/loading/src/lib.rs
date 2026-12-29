@@ -106,6 +106,9 @@ pub enum Opening {
     SetlistSong,
     /// A file brought in from another program.
     Import,
+    /// A song on another computer, which opens it: how far that is isn't
+    /// known here.
+    Elsewhere,
 }
 
 /// One step a load reports, as it happens.

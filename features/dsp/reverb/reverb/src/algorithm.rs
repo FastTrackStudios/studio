@@ -102,6 +102,14 @@ impl AlgorithmType {
         !matches!(self, Self::Convolution | Self::Reflections | Self::Velvet | Self::NonLinear)
     }
 
+    /// Whether its decay is a time the whole tail takes to die (RT60). The
+    /// others' is a feedback (Magneto, Freeverb, Reflections), a window
+    /// (Non-Linear) or how much of a tail is played.
+    #[must_use]
+    pub const fn decay_is_a_time(self) -> bool {
+        self.decay_bands() && !matches!(self, Self::Magneto | Self::FreeVerb)
+    }
+
     /// Which family of space this algorithm is — see [`Family`].
     #[must_use]
     pub const fn family(self) -> Family {
