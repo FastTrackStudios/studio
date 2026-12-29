@@ -283,6 +283,8 @@ pub fn Menu(
     let mut lit = use_signal(|| None::<usize>);
     let mut open = use_signal(Vec::<usize>::new);
     let asked = use_signal(String::new);
+    // The list on screen, till it has taken the focus back.
+    let mut list = use_signal(|| None::<Rc<MountedData>>);
     if !drawn() {
         let native = native.clone();
         let asked = rows.clone();
@@ -407,9 +409,20 @@ pub fn Menu(
         div {
             "data-menu": "",
             tabindex: "0",
-            onmounted: move |event| async move {
+            onmounted: move |event| {
+                list.set(Some(event.data()));
                 // Focused as it opens: the keys are the menu's.
-                let _ = event.data().set_focus(true).await;
+                async move {
+                    let _ = event.data().set_focus(true).await;
+                }
+            },
+            // Opened by a press, it's there before the button is let go, and
+            // a surface that draws itself (the mixer) takes the focus at
+            // that release: taken back, once.
+            onblur: move |_| async move {
+                if let Some(list) = list.take() {
+                    let _ = list.set_focus(true).await;
+                }
             },
             onkeydown: keys,
             onmousedown: move |event| event.stop_propagation(),

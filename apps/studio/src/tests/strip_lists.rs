@@ -81,6 +81,23 @@ fn press(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
     settle(window, at_ms);
 }
 
+/// [`press`], as a mouse does it: the button is let go a moment later, with
+/// the list already open.
+fn press_by_mouse(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
+    let input = PointerInput::Place {
+        at: Target::parse(target).expect("a target"),
+    };
+    let there = window
+        .in_runtime(|| crate::control::point_in(screen, input))
+        .expect("the mixer took it");
+    let at = [0, 1].map(|n| there["at"][n].as_f64().expect("a point") as f32);
+    let at = (at[0], at[1]);
+    window.down(at, at_ms);
+    settle(window, at_ms);
+    window.up(at, at_ms + 90.0);
+    settle(window, at_ms + 90.0);
+}
+
 /// `text` as a selector's value has it: a space there is between steps, so
 /// one in a value is written as a hard one.
 fn value(text: &str) -> String {
@@ -133,7 +150,7 @@ fn the_routing_bars_open_a_list_and_change_nothing() {
 #[test]
 fn a_track_is_found_in_the_routing_list_by_typing() {
     let (_room, cody, mut window, screen) = mixing();
-    press(&mut window, &screen, "mixer.routing[track=Kick]", 200.0);
+    press_by_mouse(&mut window, &screen, "mixer.routing[track=Kick]", 120.0);
     let typed = |window: &mut Headless, keys: &[&str], from_ms: f64| {
         for (n, key) in keys.iter().enumerate() {
             let at = from_ms + 60.0 * n as f64;
