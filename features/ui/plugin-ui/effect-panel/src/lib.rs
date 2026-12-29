@@ -17,6 +17,7 @@ mod bands;
 mod bend;
 pub mod files;
 pub mod hand;
+pub mod modulation;
 pub mod repeats;
 mod rest;
 pub mod surface;
