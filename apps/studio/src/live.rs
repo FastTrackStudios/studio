@@ -163,7 +163,8 @@ impl Taps {
 }
 
 /// What's coming into `track` and how late it's heard (the device's round
-/// trip and the mix's delay compensation, as the engine reports them), or
+/// trip, and the mix's delay compensation with the live rig's patch where
+/// the track holds one, as the engine reports them), or
 /// why nothing is heard.
 fn heard(engine: &Engine, project: &ProjectState, track: TrackId) -> (String, Option<String>) {
     let strip = project.mixer.strip(track);
@@ -174,7 +175,8 @@ fn heard(engine: &Engine, project: &ProjectState, track: TrackId) -> (String, Op
     let rate = f64::from(engine.config.rate.hz());
     let device = engine.device_status().latency;
     let round_trip = f64::from(device.input_frames + device.output_frames) / rate * 1_000.0;
-    let mix = engine.latency().map_or(0.0, |frames| f64::from(frames) / rate * 1_000.0);
+    let patch = engine.rig_on(track).map_or(0, |rig| rig.latency());
+    let mix = f64::from(engine.latency().unwrap_or(0) + patch) / rate * 1_000.0;
     let port = project.mixer.ports(track).input.as_ref();
     let missing = engine
         .listed_midi_ports()

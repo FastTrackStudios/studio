@@ -1,6 +1,7 @@
 //! A stereo insert with sample-offset MIDI focus and block automation.
 use audio::Audio;
 use bass_enhancer_dsp::{Enhancer, Settings};
+use dsp_core::playable;
 use parameters::{Automated, Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
@@ -190,7 +191,7 @@ impl Processor for BassEnhancerProcessor {
                     self.dsp.note_on(key);
                 }
             }
-            let dry = [input.channel(0)[k], input.channel(1.min(last))[k]];
+            let dry = [0, 1.min(last)].map(|c| playable(input.channel(c)[k]));
             let ([left, right], wet) = self.dsp.tick(dry);
             if watched {
                 let pair = |[l, r]: [f32; 2]| (f64::from(l), f64::from(r));

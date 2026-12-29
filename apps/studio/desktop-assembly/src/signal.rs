@@ -189,6 +189,9 @@ impl LivePatches for Live {
     fn take_peak(&self) -> f32 {
         self.0.take_peak()
     }
+    fn latency(&self) -> u32 {
+        self.0.latency()
+    }
     fn blocks(&self) -> u64 {
         self.0.blocks()
     }

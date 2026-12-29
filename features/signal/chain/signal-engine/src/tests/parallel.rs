@@ -182,6 +182,7 @@ fn a_lane_waits_for_the_one_that_is_late() {
         click(&mut rig);
     }
     assert_eq!(click(&mut rig), [(AHEAD, 1.0)], "one click, both lanes in it");
+    assert_eq!(control.latency() as usize, AHEAD, "and says how late");
     assert!(control.bypass("a/1", "ahead", true));
     for _ in 0..40 {
         click(&mut rig);

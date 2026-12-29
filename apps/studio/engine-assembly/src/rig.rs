@@ -366,14 +366,18 @@ impl LiveRig for EngineRig {
     fn health(&self) -> DeviceHealth {
         // Asked for every so often: when patches cut off mid-tail are made
         // fresh.
-        if let Some(control) = self.control() {
-            freshen(&control);
+        let control = self.control();
+        if let Some(control) = &control {
+            freshen(control);
         }
+        let patch = control.map_or(0, |control| control.latency());
+        // A graph that can't take the project's latest change says so where it's made.
+        let mix = self.engine.latency().unwrap_or(0);
         let status = self.engine.device_status();
         DeviceHealth {
             xruns: status.xruns,
             input_dropped: status.input_dropped,
-            round_trip_frames: status.latency.input_frames + status.latency.output_frames,
+            round_trip_frames: status.latency.input_frames + status.latency.output_frames + patch + mix,
         }
     }
     fn rate(&self) -> u32 {

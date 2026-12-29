@@ -2300,6 +2300,7 @@ dependencies = [
  "audio",
  "bass-channel",
  "bass-channel-dsp",
+ "dsp-core",
  "parameters",
  "processor",
  "processor-conformance",
@@ -2349,6 +2350,7 @@ dependencies = [
  "audio",
  "bass-enhancer",
  "bass-enhancer-dsp",
+ "dsp-core",
  "midi",
  "parameters",
  "processor",
@@ -8027,6 +8029,7 @@ dependencies = [
  "gate",
  "libm",
  "multiband-dsp",
+ "wide",
 ]
 
 [[package]]
