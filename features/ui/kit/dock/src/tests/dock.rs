@@ -118,6 +118,88 @@ fn a_float_has_its_own_tree_and_goes_when_emptied() {
     assert_eq!(d.locate(ed).unwrap().1, d.locate(arr).unwrap().1, "a tab beside it");
 }
 
+/// The arrangement with two floating windows over it, a list and a bay.
+fn two_floats() -> (Dockspace, [dock_model::dockspace::InstanceId; 2]) {
+    let (mut d, _, _) = arrange_with_mixer();
+    let list = d.open("list", Place::Float(Rect::new(10.0, 10.0, 600.0, 400.0))).unwrap();
+    let bay = d.open("bay", Place::Float(Rect::new(50.0, 90.0, 300.0, 200.0))).unwrap();
+    (d, [list, bay])
+}
+
+#[test]
+fn a_panel_put_back_is_where_it_was_and_nothing_else_changes() {
+    let (mut d, [_, bay]) = two_floats();
+    let was = d.clone();
+    d.close(bay).unwrap();
+    assert!(d.put_back("bay", &was));
+    assert_eq!(d, was);
+    assert!(!d.put_back("bay", &was), "it's there already");
+    assert!(!d.put_back("lyrics", &was), "there was none");
+}
+
+#[test]
+fn a_panel_put_back_brings_no_other_back_and_moves_none() {
+    let (mut d, [list, bay]) = two_floats();
+    let lyrics = d.open("lyrics", Place::Float(Rect::new(0.0, 0.0, 90.0, 90.0))).unwrap();
+    let was = d.clone();
+    d.close(bay).unwrap();
+    d.close(list).unwrap();
+    let (AreaRef::Float(float), _) = d.locate(lyrics).unwrap() else {
+        panic!("it floats");
+    };
+    let moved = Rect::new(7.0, 7.0, 90.0, 90.0);
+    d.set_float_bounds(float, moved).unwrap();
+    let mix = d.of_kind("mixer").next().unwrap().id;
+    d.close(mix).unwrap();
+
+    assert!(d.put_back("bay", &was));
+
+    assert_eq!(
+        d.floats.iter().map(|f| f.bounds).collect::<Vec<_>>(),
+        [moved, Rect::new(50.0, 90.0, 300.0, 200.0)]
+    );
+    assert_eq!(d.of_kind("list").count() + d.of_kind("mixer").count(), 0, "closed since");
+    assert!(d.repair().is_empty());
+}
+
+#[test]
+fn a_panel_put_back_into_a_split_has_its_room_and_the_others_keep_theirs() {
+    let (mut d, arr, _) = arrange_with_mixer();
+    let beside = |d: &Dockspace, id| Place::Stack(d.locate(id).unwrap().1, Zone::Split(Side::Right, Share::Ratio(0.7)));
+    let place = beside(&d, arr);
+    let row = d.open("fx-row", place).unwrap();
+    let place = beside(&d, row);
+    d.open("bay", place).unwrap();
+    let was = d.clone();
+    d.close(row).unwrap();
+    let Some(Node::Split { id, .. }) = &d.center else {
+        panic!("two are left: {:?}", d.center);
+    };
+    let outer = *id;
+    d.set_share(outer, Share::Ratio(0.4)).unwrap();
+
+    assert!(d.put_back("fx-row", &was));
+
+    assert_eq!(d.share_of(outer), Some(Share::Ratio(0.4)), "the divider moved since");
+    assert_eq!(d.center.as_ref().unwrap().stacks().len(), 3);
+    assert!(d.repair().is_empty());
+}
+
+#[test]
+fn a_panel_whose_area_has_a_new_one_is_left_to_open_anew() {
+    let (mut d, arr, _) = arrange_with_mixer();
+    let stack = d.locate(arr).unwrap().1;
+    let row = d
+        .open("fx-row", Place::Stack(stack, Zone::Split(Side::Right, Share::Ratio(0.7))))
+        .unwrap();
+    let was = d.clone();
+    d.close(row).unwrap();
+    d.open("bay", Place::Center).unwrap();
+    let now = d.clone();
+    assert!(!d.put_back("fx-row", &was));
+    assert_eq!(d, now);
+}
+
 #[test]
 fn any_change_ends_a_maximise() {
     let (mut d, arr, _) = arrange_with_mixer();
