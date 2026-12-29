@@ -911,6 +911,7 @@ fn snapshot_window_recalls_only_ticked_kinds_in_one_undo() {
 /// picked under it stays picked.
 #[test]
 fn escape_puts_away_the_snapshots_and_the_steps_before_whats_picked() {
+    use dioxus::prelude::WritableExt as _;
     let (_room, _studio, mut window, screen) = mixing();
     window.in_runtime(|| {
         screen.run_command(key_bindings::Command::MixVersions);
