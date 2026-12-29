@@ -276,6 +276,29 @@ fn a_folder_opened_from_home_is_locked_and_another_studio_is_refused_it() {
 }
 
 #[test]
+fn the_song_studio_started_on_is_opened_again_after_another() {
+    let root = tempfile::tempdir().expect("a folder");
+    let (song, other) = (root.path().join("One"), root.path().join("Two"));
+    std::fs::create_dir_all(&song).expect("the song");
+    let ours = root.path().join("ours.sock");
+    let _ours = std::os::unix::net::UnixListener::bind(&ours).expect("our relay");
+    let studio_assembly::FolderClaim::Host(launch) = studio_assembly::claim_folder(&song, &ours).expect("claimed") else {
+        panic!("nobody else has it")
+    };
+    let locks = home::FolderLocks::default();
+    locks.share_on(ours);
+    locks.start_with(&song, launch);
+    assert_eq!(locks.held(), Some(song.clone()));
+    for next in [&other, &song] {
+        locks.take(next).expect("open here, or nowhere");
+        assert_eq!(locks.held().as_ref(), Some(next));
+    }
+    locks.let_go();
+    assert_eq!(locks.held(), None);
+    assert!(!song.join(".session-host").exists(), "closed, nobody is named");
+}
+
+#[test]
 fn with_nothing_shared_nothing_is_locked() {
     let root = tempfile::tempdir().expect("a folder");
     let locks = home::FolderLocks::default();
