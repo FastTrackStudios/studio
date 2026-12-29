@@ -56,7 +56,7 @@ fn track_of(id: StripId) -> Option<TrackId> {
     }
 }
 
-fn colour_of(color: Option<u32>) -> String {
+pub(crate) fn colour_of(color: Option<u32>) -> String {
     color.map_or_else(|| "#4d6f94".to_owned(), |rgb| format!("#{:06x}", rgb & 0xff_ffff))
 }
 

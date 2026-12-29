@@ -180,6 +180,9 @@ pub(super) fn Rack(
     let chains = use_memo(move || song.read().effects.clone());
     let (registry, catalog) = use_hook(crate::screen::signal_parts);
     use_context_provider(|| signal_view::Holding(hold));
+    // The limiter's few, large, in the album's low room: its input and its
+    // ceiling, without the match a print never has.
+    use_context_provider(|| signal_view::OwnControls(&["master-limiter"]));
     use_context_provider(|| signal_view::strip::StripFaces {
         chains: chains.into(),
         registry: registry.clone(),

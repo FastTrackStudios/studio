@@ -94,7 +94,7 @@ impl Patience {
 /// What the control side, the ahead thread and the block share.
 #[derive(Default)]
 pub(crate) struct Shared {
-    /// Device runs recalled after a sustained absence of audio. Drained
+    /// Device runs recalled after an empty window. Drained
     /// by the reporting thread, never logged on the device thread.
     pub(crate) fallbacks: AtomicU64,
     /// Buffer Guard on (the device setting): the block hands over.
@@ -430,6 +430,8 @@ pub(crate) struct Guarded {
     mode: Mode,
     /// Consecutive device frames without a single frame from the worker.
     missing: u64,
+    /// A failed handoff gets one retry after a second. If the retry
+    /// also runs dry within a second, stay live for this performance.
     live_until: u64,
     /// Where the next block starts on the timeline, and whether it plays.
     next: Option<(f64, bool)>,
@@ -472,6 +474,9 @@ impl Guarded {
         let frames = block.frames as usize;
         let on = self.shared.on.load(Ordering::Relaxed);
         let wanted = on && !graph.changes_waiting();
+        if !on || !self.playing() {
+            self.live_until = 0;
+        }
         match self.mode {
             Mode::Whole => {
                 // Keep the first block of a new performance whole. It
@@ -542,12 +547,25 @@ impl Guarded {
                     self.wait_for(frames);
                 }
                 let heard = self.player.window(start, frames, self.shared.wrap());
-                let heard = if !self.offline && self.starved(heard, block) {
+                // A worker already inside a render can miss the callback
+                // even though we asked for the steps back. Draining then
+                // finishes after just a block or two. Retrying immediately
+                // repeats that gap without ever reaching the 50 ms limit.
+                let starved = !self.offline && self.starved(heard, block);
+                let short = self.mode == Mode::Draining && wanted && self.locating == 0 && heard == Heard::Took(None);
+                if !self.offline && (starved || short) && block.start >= self.live_until {
+                    let second = u64::from(block.rate.hz());
+                    self.live_until = if self.live_until != 0 && block.start < self.live_until.saturating_add(second) {
+                        u64::MAX
+                    } else {
+                        block.end().saturating_add(second)
+                    };
+                    self.shared.fallbacks.fetch_add(1, Ordering::Relaxed);
+                }
+                let heard = if starved {
                     // Do not drain a queue that cannot supply this place.
                     // Reclaim only unclaimed steps. A busy pass retains its
                     // steps until it finishes, just as on a lost locate.
-                    self.shared.fallbacks.fetch_add(1, Ordering::Relaxed);
-                    self.live_until = block.end().saturating_add(u64::from(block.rate.hz()));
                     Heard::Elsewhere
                 } else {
                     heard
@@ -729,15 +747,20 @@ mod starvation {
 
     #[test]
     fn a_starved_guard_leaves_the_callback_the_unclaimed_work() {
-        without_worker(false);
+        without_worker(false, false);
     }
 
     #[test]
     fn a_pending_locate_without_delivery_falls_back_to_live_after_50_ms() {
-        without_worker(true);
+        without_worker(true, false);
     }
 
-    fn without_worker(locating: bool) {
+    #[test]
+    fn two_short_misses_leave_the_rest_of_the_performance_live() {
+        without_worker(false, true);
+    }
+
+    fn without_worker(locating: bool, late: bool) {
         let format = Format {
             max_frames: 128,
             channels: 2,
@@ -758,6 +781,31 @@ mod starvation {
         let (player, _rings) = Player::new(Arc::default(), counters.clone(), 128, 16);
         let mut guard = Guarded::new(shared, player, outlet, false);
         let mut out = AudioBuffer::new(2, 128);
+        if late {
+            let mut worker = graph.ahead_pass(0);
+            let mut claims = Vec::new();
+            for k in 0..1200 {
+                let block = Block::new(k * 128, 128, time::SampleRate::constant(48000));
+                guard.next = Some((block.start as f64, k != 1100));
+                let busy = guard.mode == Mode::Ahead;
+                if busy {
+                    // Take the steps just before the callback and release
+                    // just after it, without a single 50 ms stall.
+                    assert!(worker.begin());
+                    claims.push(k);
+                }
+                architect::rt::assert_no_alloc(|| guard.block(&mut graph, &block, outlet, &mut out));
+                if busy {
+                    worker.end();
+                } else {
+                    assert!(out.channel(0).iter().all(|sample| *sample > 0.));
+                }
+            }
+            // One retry, then a new attempt only after stop and play.
+            assert_eq!(claims, [2, 379, 1102]);
+            assert_eq!(guard.shared.fallbacks.load(Ordering::Relaxed), 3);
+            return;
+        }
         if locating {
             // The private fill of a long latency line normally prevents
             // immediate reclaim. No worker ever supplies a single chunk.
