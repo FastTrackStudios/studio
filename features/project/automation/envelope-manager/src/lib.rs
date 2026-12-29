@@ -25,12 +25,15 @@ use effect_chains::BlockId;
 use mixer_view_model::modes;
 use parameters::Parameter;
 use project::ProjectState;
+use window_parts::{Button, Choices, Field, Parts, Tone};
 
+/// What the list may hold: only what's automated, or all that can be.
+const WHICH: [&str; 2] = ["With points", "Everything"];
 const STYLE: &str = include_str!("envelope_manager.css");
 
 /// A line's height and the head's, as the style sheet has them.
 const LINE: f64 = 26.0;
-const HEAD: f64 = 34.0 + 24.0;
+const HEAD: f64 = 40.0 + 24.0;
 /// How far a wheel's line scrolls.
 const WHEEL_PX: f64 = 48.0;
 /// Lines drawn past the ones in sight, so a scroll never shows a gap.
@@ -91,6 +94,7 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
     });
 
     rsx! {
+        Parts {}
         style { {STYLE} }
         div {
             class: "fts-em",
@@ -110,34 +114,25 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
             onmouseleave: move |_| sliding.set(None),
             div { class: "fts-em-head",
                 span { class: "fts-em-title", "Automation" }
-                input {
-                    class: "fts-em-filter",
+                Field {
+                    style: "flex:0 1 240px;",
                     "data-envelope-filter": "",
                     placeholder: "Find track, effect or parameter",
-                    value: "{asked.read().words}",
-                    oninput: move |event| {
-                        asked.write().words = event.value();
+                    value: asked.read().words.clone(),
+                    oninput: move |words| {
+                        asked.write().words = words;
                         at.set(0.0);
                     },
-                    // Typed here, never the window's keys.
-                    onkeydown: move |event: KeyboardEvent| {
-                        event.stop_propagation();
-                        if event.key() == Key::Named(NamedKey::Escape) {
-                            asked.write().words.clear();
-                        }
-                    },
                 }
-                for (all, label, title) in [(false, "With points", "Only what's automated"), (true, "Everything", "Everything that can be automated")] {
-                    button {
-                        class: if asked.read().all == all { "fts-em-which on" } else { "fts-em-which" },
-                        "data-envelope-all": "{all}",
-                        title,
-                        onclick: move |_| {
-                            asked.set(Asked { words: asked.peek().words.clone(), all, turned: Default::default() });
-                            at.set(0.0);
-                        },
-                        "{label}"
-                    }
+                Choices {
+                    names: WHICH.map(String::from).to_vec(),
+                    lit: vec![usize::from(asked.read().all)],
+                    mark: "envelopes",
+                    onpick: move |which| {
+                        let words = asked.peek().words.clone();
+                        asked.set(Asked { words, all: which == 1, ..Asked::default() });
+                        at.set(0.0);
+                    },
                 }
                 span { class: "fts-em-count", "{count}" }
             }
@@ -146,14 +141,15 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
                 span { class: "c-points", "Points" }
                 for (which, on, many) in heads {
                     span { class: "c-switch",
-                        button {
-                            class: if on && which != Switch::Clear { "every on" } else { "every" },
+                        Button {
+                            bar: true,
+                            tone: Tone::Quiet,
                             "data-every": "{which.name()}",
                             disabled: many == 0,
                             title: format!("{} all {many} listed", said(which, on)),
-                            onclick: {
+                            onpress: {
                                 let (listed, project) = (listed.clone(), project.clone());
-                                move |_| {
+                                move |()| {
                                     let controls = listed.iter().filter_map(|line| match line {
                                         Line::Control(control) if control.envelope.is_some() => Some(control),
                                         _ => None,
@@ -296,11 +292,12 @@ fn ControlLine(y: f64, control: Control, on_switch: EventHandler<Switch>, on_go:
                 span { class: "c-switch",
                     if which == Switch::Clear {
                         if which.can(&control) {
-                            button {
-                                class: "clear",
+                            Button {
+                                bar: true,
+                                tone: Tone::Quiet,
                                 "data-switch": "clear",
                                 title: "Clear its points",
-                                onclick: move |_| on_switch.call(which),
+                                onpress: move |()| on_switch.call(which),
                                 "×"
                             }
                         }

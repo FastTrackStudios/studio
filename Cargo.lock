@@ -8795,6 +8795,7 @@ dependencies = [
  "timeline",
  "timeline-view-model",
  "track",
+ "window-parts",
 ]
 
 [[package]]

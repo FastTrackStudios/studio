@@ -626,7 +626,7 @@ fn the_envelope_manager_clears_a_ride_and_gives_a_send_its_lane() {
     settle(&mut window, 500.0);
     assert_eq!(points(), Some(2), "one undo has it back");
 
-    click(&mut window, "[data-envelope-all=true]", 600.0);
+    click(&mut window, "[data-choice=envelopes-Everything]", 600.0);
     settle(&mut window, 650.0);
     click(&mut window, "[data-envelope-track=Snare]", 700.0);
     settle(&mut window, 750.0);

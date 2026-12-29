@@ -23,6 +23,7 @@ timeline-view-model.workspace = true
 # What a gesture sends: the named actions, one `execute` each.
 actions.workspace = true
 timeline.workspace = true
+window-parts.workspace = true
 dioxus.workspace = true
 
 [dev-dependencies]
