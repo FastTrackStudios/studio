@@ -123,6 +123,14 @@ pub fn whole() -> ValueFormat {
     eclipse::number(0, false)
 }
 
+/// A number beside its name, with its own unit.
+pub fn measured(decimals: u8, sign: bool) -> ValueFormat {
+    ValueFormat {
+        unit: None,
+        ..eclipse::number(decimals, sign)
+    }
+}
+
 /// The window's own ground, and its size.
 pub fn ground(b: &mut Builder<'_>, look: Theme, room: Room, root: NodeId) {
     if let Some(n) = b.scene.node_mut(root) {

@@ -11,7 +11,7 @@ use frame::surface::widgets::Builder;
 use pitch_correction::{SWITCH_IDS, VOICES};
 
 use crate::eclipse::{self, RIM, Screen, at, number, set, soft_dot};
-use crate::eclipse_deck::{Deck, Room, finish, ground, hair, slotted, whole};
+use crate::eclipse_deck::{Deck, Room, finish, ground, hair, measured, slotted, whole};
 use crate::eclipse_levels::Levels;
 use crate::eclipse_menu::{Above, Face};
 use crate::eclipse_pitch::LOOK;
@@ -330,8 +330,8 @@ fn controls(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
     let scales: Vec<&str> = scales.iter().map(String::as_str).collect();
     let scale = (middle - 74.0 * k, g.row + 20.0 * k, 148.0 * k, 28.0 * k);
     deck.choice(b, root, ("scale", "Scale"), scale, Face::Soft, &scales, &[], false);
-    deck.beside(b, root, ("formant", "Formant"), 0, number(1, true));
-    deck.beside(b, root, ("mix", "Mix"), 4, whole());
+    deck.beside(b, root, ("formant", "Formant"), 0, measured(1, true));
+    deck.beside(b, root, ("mix", "Mix"), 4, measured(0, false));
 }
 
 /// The options of choice `id`, as the contract names them.

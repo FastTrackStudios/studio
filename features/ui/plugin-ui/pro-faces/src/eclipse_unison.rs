@@ -11,7 +11,7 @@ use parameters::{Parameter, ParameterId, Unit};
 use unison::id;
 
 use crate::eclipse::{self, Screen, at, number, set};
-use crate::eclipse_deck::{Deck, Room, finish, ground, hair, whole};
+use crate::eclipse_deck::{Deck, Room, finish, ground, hair, measured, whole};
 use crate::eclipse_levels::{Drawing, Levels, handle};
 use crate::eclipse_menu::{Above, Face};
 use crate::eclipse_pitch::LOOK;
@@ -141,8 +141,8 @@ fn build(b: &mut Builder<'_>, on: Screen, root: NodeId, sheet: &mut Sheet) {
     deck.knob(b, root, (id::DELAY, "Delay", "ms"), big(fifth), whole());
     let kind = (middle - 64.0 * k, g.row - 18.0 * k, 128.0 * k, 36.0 * k);
     deck.choice(b, root, (id::ENGINE, "Made for"), kind, Face::Main, &ENGINES, &[], false);
-    deck.beside(b, root, (id::DRY, "Dry"), 3, whole());
-    deck.beside(b, root, (id::WET, "Voices"), 4, whole());
+    deck.beside(b, root, (id::DRY, "Dry"), 3, measured(0, false));
+    deck.beside(b, root, (id::WET, "Voices"), 4, measured(0, false));
     let place = ((side + 8.0, g.row - 14.0 * k), 26.0 * k);
     deck.knob(b, root, (id::OUTPUT, "Output", "dB"), place, number(1, true));
     LOOK.header(b, root, on, "Unison", POWER);

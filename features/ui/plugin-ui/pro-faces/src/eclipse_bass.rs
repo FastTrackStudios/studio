@@ -10,7 +10,7 @@ use frame::surface::widgets::Builder;
 use parameters::{ParameterId, Unit};
 
 use crate::eclipse::{self, Screen, Theme, at, number, width};
-use crate::eclipse_deck::{Deck, Room, finish, ground, shown_while, whole};
+use crate::eclipse_deck::{Deck, Room, finish, ground, measured, shown_while, whole};
 use crate::eclipse_levels::{Drawing, Levels, handle, moves};
 use crate::eclipse_menu::{Above, Face};
 use crate::eclipse_sound::{DEEP, MARKS, Sound};
@@ -266,7 +266,7 @@ fn controls(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
         &[],
         false,
     );
-    deck.beside(b, root, ("input", "Input"), 0, number(1, true));
-    deck.beside(b, root, ("pre_delay", "Delay"), 1, whole());
-    deck.beside(b, root, ("mono", "Mono"), 3, whole());
+    deck.beside(b, root, ("input", "Input"), 0, measured(1, true));
+    deck.beside(b, root, ("pre_delay", "Delay"), 1, measured(0, false));
+    deck.beside(b, root, ("mono", "Mono"), 3, measured(0, false));
 }
