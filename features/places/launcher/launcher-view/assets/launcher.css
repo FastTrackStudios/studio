@@ -73,7 +73,8 @@
 .ln-guide[aria-pressed="true"] { color: var(--accent-ink, #000); background: var(--accent, #2dd4bf); border-color: transparent; }
 
 /* A set's Listen and Open */
-.ln-setacts { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+.ln-setacts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.ln-setacts .playset { margin-left: 0; }
 .playset.ln-openset { background: transparent; color: var(--ink); border: 1px solid #34343b; }
 .playset.ln-openset:hover { background: var(--rule-soft); }
 
@@ -258,12 +259,12 @@
 [data-home-width="phone"] .ln-foot:not([data-foot-look="console"]) .ln-tr { width: 48px; height: 48px; border-radius: 24px; }
 [data-home-width="phone"] .ln-tabs .tab.fav span { font-size: 11px; }
 .content[data-form="phone"] .joined .tool { width: 44px; height: 44px; border-radius: 22px; }
-.content[data-form="phone"] .ln-setacts { display: flex; flex-wrap: nowrap; gap: 8px; margin-top: 12px; }
-.content[data-form="phone"] .ln-setacts .playset { flex: 1 1 0; min-width: 0; height: 44px; margin-left: 0; padding: 0 8px; justify-content: center; border-radius: 22px; font-size: 15px; }
+.content[data-form="phone"] .ln-setacts { flex-wrap: nowrap; margin-top: 12px; }
+.content[data-form="phone"] .ln-setacts .playset { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 8px; justify-content: center; border-radius: 22px; font-size: 15px; }
 /* A tablet under a finger: the same, at a desktop's width. */
 .ln[data-home-finger="on"] .joined .tool { width: 44px; height: 44px; border-radius: 22px; }
-.ln[data-home-finger="on"] .content[data-form="desktop"] .ln-setacts { display: flex; gap: 8px; margin-top: 12px; }
-.ln[data-home-finger="on"] .content[data-form="desktop"] .ln-setacts .playset { height: 44px; margin-left: 0; padding: 0 20px; border-radius: 22px; font-size: 15px; }
+.ln[data-home-finger="on"] .content[data-form="desktop"] .ln-setacts { margin-top: 12px; }
+.ln[data-home-finger="on"] .content[data-form="desktop"] .ln-setacts .playset { height: 44px; padding: 0 20px; border-radius: 22px; font-size: 15px; }
 .ln[data-home-finger="on"] .ln-foot:not([data-foot-look="console"]) .ln-tr { width: 48px; height: 48px; border-radius: 24px; }
 .ln[data-home-finger="on"] .ln-tabs .tab.fav span { font-size: 11px; }
 /* Lyrics under a finger: the whole page down to the transport, to read from a stand. */
