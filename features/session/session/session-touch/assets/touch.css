@@ -25,8 +25,8 @@
 .st-cut .tries { display: inline-grid; }
 .st-cut .tries > span { grid-area: 1 / 1; animation: st-over 1ms 20s forwards; }
 .st-cut .tries > :last-child { visibility: hidden; animation-name: st-late; }
-@keyframes st-over { to { visibility: hidden; } }
-@keyframes st-late { to { visibility: visible; } }
+@keyframes st-over { from, to { visibility: hidden; } }
+@keyframes st-late { from, to { visibility: visible; } }
 .st-cut.closed { background: var(--surface-2); color: var(--ink); }
 .st-cut.closed span { color: var(--ink-2); }
 .st .st-cut button { height: 52px; text-align: center; margin-top: 9px; border-radius: 14px; background: var(--accent); color: var(--accent-ink); font-size: 17px; font-weight: 700; }
@@ -158,7 +158,10 @@
 .st-effect { display: flex; align-items: center; height: 58px; padding-right: 6px; border-radius: 14px; background: var(--surface-2); }
 .st .st-effect .go { flex: 1 1 0; min-width: 0; height: 58px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 16px; text-align: left; font-size: 17px; font-weight: 650; }
 .st-effect .n { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.st-effect.off .go { opacity: .5; }
+.st-effect.off .go, .st-off .st-effect .go { opacity: .5; }
+.st-all { display: flex; align-items: center; height: 48px; padding: 0 6px 0 16px; }
+.st-all .n { flex: 1 1 0; min-width: 0; font-size: 15px; font-weight: 600; color: var(--ink-2); }
+.st-scroll > .st-all { margin: 0 12px 4px; }
 .st-none { margin: 0; padding: 20px 16px; font-size: 16px; color: var(--ink-2); }
 .st .st-more { display: block; width: calc(100% - 24px); height: 52px; margin: 0 12px 12px; border-radius: 14px; text-align: center; font-weight: 650; color: var(--accent-hover); }
 .st-curve { position: relative; margin: 0 12px; border-radius: 16px; background: var(--surface); overflow: hidden; touch-action: none; }

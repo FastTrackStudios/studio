@@ -238,8 +238,10 @@ pub fn TouchedSession(
     let on_open = touch.on_open;
     let go = use_callback(move |n: usize| on_open.call(n));
     let recording = use_signal(|| false);
-    let mut far = use_signal(|| None::<session_touch::Far>);
-    let now = line.as_ref().and_then(|(known, _)| {
+    // Told apart from the page: the delay it names is another every moment.
+    let told = line.as_ref().map(|(known, _)| *known);
+    let far = use_memo(use_reactive!(|told| {
+        let known = told?;
         let known = known.read();
         let there = known.there.as_ref()?;
         Some(session_touch::Far {
@@ -253,10 +255,7 @@ pub fn TouchedSession(
                 problem: known.problem.clone(),
             }),
         })
-    });
-    if *far.peek() != now {
-        far.set(now);
-    }
+    }));
     let asks = line;
     let again = use_callback(move |()| {
         let Some((known, on)) = &asks else { return };

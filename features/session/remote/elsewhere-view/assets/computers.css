@@ -8,8 +8,8 @@
 .ew-calls { display: grid; }
 .ew-calls > span { grid-area: 1 / 1; animation: ew-over 1ms 8s forwards; }
 .ew-calls > :last-child { visibility: hidden; animation-name: ew-late; }
-@keyframes ew-over { to { visibility: hidden; } }
-@keyframes ew-late { to { visibility: visible; } }
+@keyframes ew-over { from, to { visibility: hidden; } }
+@keyframes ew-late { from, to { visibility: visible; } }
 .ew-songs { padding: 0 6px 10px 52px; }
 .ew-song { display: flex; align-items: center; gap: 4px; min-height: 54px; }
 .ew-song > .ew-says { flex: 1; padding-left: 12px; }

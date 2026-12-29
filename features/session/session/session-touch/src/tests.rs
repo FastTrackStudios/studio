@@ -486,3 +486,20 @@ fn an_eqs_dots_are_where_its_bands_are() {
             .all(|key| key.starts_with("neve_") || key == "output_gain" || key == "model")
     );
 }
+
+#[test]
+fn effects_off_together_are_each_as_they_were() {
+    let song = a_song();
+    let (_, eq) = mixer_view_model::inserts::add(&song, Owner::Track(VOX), "fts:eq").expect("offered");
+    let Edit::Project(eq) = eq else { panic!("one action") };
+    let strip = StripId::Track(VOX);
+    let shown = |song: &ProjectState| {
+        let shown = crate::strip::whole(song, strip).expect("there");
+        (shown.effects_on, shown.effects.iter().map(|row| row.enabled).collect::<Vec<_>>())
+    };
+    let song = after(song, [eq]);
+    assert_eq!(shown(&song), (true, vec![true]));
+    let off = after(song, [crate::strip::effects_on(strip, false)]);
+    assert_eq!(shown(&off), (false, vec![true]));
+    assert_eq!(shown(&after(off, [crate::strip::effects_on(strip, true)])), (true, vec![true]));
+}

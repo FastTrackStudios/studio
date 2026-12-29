@@ -15,7 +15,7 @@ use signal::{Block, ChainAction, parameter_key};
 use crate::icon::{I, Icon};
 use crate::mix::TWICE_MS;
 use crate::slide::{Slide, Slides};
-use crate::strip::{Inside, Switch, Within, whole};
+use crate::strip::{AllEffects, Inside, Switch, Within, whole};
 use crate::{NowBar, Touch};
 
 /// What the effects are: the host's, which knows them all.
@@ -311,7 +311,7 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
     let facts = use_memo(use_reactive!(|(strip, id)| {
         let strip = whole(&touch.project.read(), strip)?;
         let row = strip.effects.iter().find(|row| row.slot == id)?;
-        Some((strip.name.clone(), row.name.clone(), row.enabled))
+        Some((strip.name.clone(), row.name.clone(), row.enabled, strip.effects_on))
     }));
     let mut band = use_signal(|| None::<usize>);
     let mut all = use_signal(|| false);
@@ -328,17 +328,20 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
         let chosen = band().filter(|n| bands.iter().any(|band| band.n == *n));
         chosen.or_else(|| bands.first().map(|band| band.n))
     });
+    // Its name alone: how far away it is changes every moment.
+    let away = use_memo(move || {
+        touch
+            .far
+            .read()
+            .as_ref()
+            .map_or_else(|| "a computer".to_owned(), |far| far.name.clone())
+    });
     let run = move |action: ProjectAction| touch.run.call(action.into());
-    let Some((effect, (whose, name, enabled))) = shown().zip(facts()) else {
+    let Some((effect, (whose, name, enabled, together))) = shown().zip(facts()) else {
         return rsx! {};
     };
     let row = width - 24.0;
     let (first, others) = effect.keys(on());
-    let away = touch
-        .far
-        .read()
-        .as_ref()
-        .map_or_else(|| "a computer".to_owned(), |far| far.name.clone());
     rsx! {
         div { class: "st-in", "data-touch-effect-page": "{name}",
             div { class: "st-in-head",
@@ -353,7 +356,10 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
                     }
                 } }
             }
-            div { class: "st-scroll", class: if !enabled { "st-off" },
+            div { class: "st-scroll", class: if !(enabled && together) { "st-off" },
+                if !together {
+                    AllEffects { of: strip, on: false }
+                }
                 if effect.parameters.is_empty() {
                     p { class: "st-none", "Its controls open on {away}" }
                 }

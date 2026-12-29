@@ -2,12 +2,13 @@
 //! to open and to switch off.
 
 use dioxus::prelude::*;
-use effect_chains::{BlockId, Owner};
+use effect_chains::{BlockId, EffectsAction, Owner};
 use mixer::{MixerAction, StripId};
 use mixer_view_model::{Edit as Asked, FxRow, db_label, fader, fx_rows, gesture, inserts, master, strips};
 use parameters::{Holder, Normalized, Parameter};
-use project::ProjectState;
+use project::{ProjectAction, ProjectState};
 use routing::{RoutingAction, SendId};
+use signal::ChainAction;
 
 use crate::icon::{I, Icon};
 use crate::slide::{Slide, Slides};
@@ -44,7 +45,9 @@ pub struct Whole {
     /// None on the master.
     pub soloed: Option<bool>,
     pub sends: Vec<Into>,
+    /// Each as it's set itself, whether or not they're on together.
     pub effects: Vec<FxRow>,
+    pub effects_on: bool,
 }
 
 /// Whose chain `strip`'s effects are on.
@@ -79,6 +82,11 @@ pub fn whole(project: &ProjectState, strip: StripId) -> Option<Whole> {
         }
     };
     let is_master = matches!(strip, StripId::Master(_));
+    let owner = owner(strip);
+    let mut effects = fx_rows(project, owner);
+    for row in &mut effects {
+        row.enabled = project.effects.block(row.slot.0).is_none_or(|(_, _, block)| !block.bypass);
+    }
     Some(Whole {
         name: if is_master { "Master".to_owned() } else { shown.name.clone() },
         colour: shown.color.map(|rgb| format!("#{:06x}", rgb & 0xff_ffff)),
@@ -87,7 +95,16 @@ pub fn whole(project: &ProjectState, strip: StripId) -> Option<Whole> {
         muted: shown.muted,
         soloed: (!is_master).then_some(shown.soloed),
         sends,
-        effects: fx_rows(project, owner(strip)),
+        effects,
+        effects_on: project.effects.chain(owner).is_none_or(|chain| !chain.bypass),
+    })
+}
+
+/// All of `strip`'s effects on, each as it's set itself, or off.
+pub fn effects_on(strip: StripId, on: bool) -> ProjectAction {
+    ProjectAction::Effects(EffectsAction {
+        owner: owner(strip),
+        action: ChainAction::BypassChain { bypass: !on },
     })
 }
 
@@ -159,7 +176,10 @@ pub(crate) fn StripPage(id: StripId, width: f64) -> Element {
                         Slide { key: "{into.id.0}", id: "send:{into.id.0}", name: "To {into.name}", text: "{db_label(into.gain)} dB", at: fader::position(into.gain), width: row, off: into.muted }
                     }
                 }
-                div { class: "st-effects", "data-touch-effects": "{count}",
+                div { class: "st-effects", class: if !strip.effects_on { "st-off" }, "data-touch-effects": "{count}",
+                    if count > 0 {
+                        AllEffects { of: id, on: strip.effects_on }
+                    }
                     for effect in strip.effects {
                         div { key: "{effect.slot.0}", class: "st-effect", class: if !effect.enabled { "off" },
                             button { class: "go", "data-touch-effect": "{effect.name}", onclick: move |_| within.set(Some(Inside::Effect(id, effect.slot))),
@@ -178,6 +198,18 @@ pub(crate) fn StripPage(id: StripId, width: f64) -> Element {
             }
         }
         NowBar {}
+    }
+}
+
+/// All of a strip's effects at once.
+#[component]
+pub(crate) fn AllEffects(of: StripId, on: bool) -> Element {
+    let touch = use_context::<Touch>();
+    rsx! {
+        div { class: "st-all",
+            span { class: "n", "All effects" }
+            Switch { on, name: "Effects", on_press: move |()| touch.run.call(effects_on(of, !on).into()) }
+        }
     }
 }
 

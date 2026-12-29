@@ -302,7 +302,8 @@ impl Sitting {
             };
             project.map_or_else(|| now.open.project.clone().map(|(_, name)| name), |(id, _)| named(id))
         };
-        at.now.borrow_mut().opening = Some(named.unwrap_or_else(|| at.name.clone()));
+        // Come back to, before that computer has said which it is.
+        at.now.borrow_mut().opening = Some(named.unwrap_or_else(|| "the song there".to_owned()));
         self.tell();
         let entered = self.entered(&at, project).await;
         at.now.borrow_mut().opening = None;
@@ -319,7 +320,13 @@ impl Sitting {
             // What it has open is among the first things it says.
             None => {
                 let until = crate::show::now_ms() + 5_000.0;
-                while at.now.borrow().open.project.is_none() && crate::show::now_ms() < until {
+                // Not waited for once it has said that none is.
+                let may_come = || {
+                    let now = at.now.borrow();
+                    let told = now.was_up && now.keeps == Keeps::Up && now.open.opening.is_none();
+                    now.open.project.is_none() && !told
+                };
+                while may_come() && crate::show::now_ms() < until {
                     after(Duration::from_millis(50)).await;
                 }
                 at.now.borrow().open.clone()
