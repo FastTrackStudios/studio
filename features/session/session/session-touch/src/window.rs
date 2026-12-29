@@ -1137,6 +1137,22 @@ fn review_shares_the_section_bar_and_transport() {
 }
 
 #[test]
+fn review_leaves_a_recording_take_in_place() {
+    let mut window = drawn(HeldProps {
+        recording: true,
+        ..held(Page::Review, PHONE)
+    });
+    NOW.with_borrow_mut(|now| now.1.clear());
+    tap(&mut window, "[data-review-go]", 100.0);
+    tap(&mut window, "[data-mix-wave]", 200.0);
+    assert!(NOW.with_borrow(|now| {
+        !now.1
+            .iter()
+            .any(|edit| matches!(edit, Edit::Transport(TransportAction::Seek { .. })))
+    }));
+}
+
+#[test]
 fn a_take_that_runs_is_seen_in_every_mode_and_no_press_moves_the_song() {
     let mut window = drawn(HeldProps {
         recording: true,
