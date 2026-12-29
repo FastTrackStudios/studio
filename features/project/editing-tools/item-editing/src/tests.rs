@@ -1511,6 +1511,66 @@ mod kits {
         }
     }
 
+    /// A shut folder's clip stands for every slice of the song. Taken with a
+    /// marquee, each slice looked for its mates through every lane of every
+    /// other mic, and the window stood still for seconds.
+    #[test]
+    fn a_whole_comped_kit_goes_along_at_once() {
+        extern crate std;
+        const MICS: u64 = 24;
+        const SLICES: u64 = 2000;
+        let takes = [LaneId(1), LaneId(2)];
+        let at = |n: u64| n as f64 * 0.1;
+        let mut items = Vec::new();
+        for (mic, lane, n) in (1..=MICS).flat_map(|mic| takes.into_iter().flat_map(move |lane| (0..SLICES).map(move |n| (mic, lane, n)))) {
+            let id = items.len() as u64 + 1;
+            let slice = piece(id, TrackId(mic), at(n), 0.1, at(n));
+            items.push(Item { lane: Some(lane), ..slice });
+        }
+        // Every other slice is the second take's.
+        let comp = comping::Comp {
+            areas: (0..SLICES)
+                .map(|n| comping::Area::new(at(n), at(n + 1), takes[n as usize % 2]))
+                .collect(),
+            ..comping::Comp::new(comping::CompId(1), "Comp")
+        };
+        let lanes = takes.map(|lane| Lane::new(lane, format!("Take {}", lane.0)));
+        let playing = Some(comping::Choice::Comp(comp.id));
+        let comping = comping::Comping::from_parts(lanes, None, [comp], playing);
+        let mut group = EditGroup::new(KIT, "Kit", Preset::plain());
+        group.tracks = (1..=MICS).map(|mic| GroupTrack::new(TrackId(mic), [])).collect();
+        let song: ProjectState = project::Parts {
+            tracks: (1..=MICS).map(|mic| Track::new(TrackId(mic), "Mic").into()).collect(),
+            items: items.clone(),
+            compings: (1..=MICS)
+                .map(|mic| project::lanes::OwnedComping {
+                    owner: Owner::Track(TrackId(mic)),
+                    comping: comping.clone(),
+                })
+                .collect(),
+            editing: editing::Editing::from_groups([group]),
+            ..project::Parts::default()
+        }
+        .into();
+
+        let all_but_one: Vec<ItemId> = items.iter().filter(|item| item.track.0 < MICS).map(|item| item.id).collect();
+        let started = std::time::Instant::now();
+        let reached = crate::with_followers(&song, &all_but_one);
+        let took = started.elapsed().as_secs_f64();
+        assert_eq!(reached.len(), items.len(), "the last mic's slices go along");
+        assert!(took < 2.0, "{took:.1} s for {} slices", items.len());
+
+        let one = crate::with_followers(&song, &[items[7].id]);
+        let mut places: Vec<_> = one
+            .iter()
+            .filter_map(|id| song.items.get(*id))
+            .map(|item| (item.lane, item.position))
+            .collect();
+        assert_eq!(places.len() as u64, MICS);
+        places.dedup();
+        assert_eq!(places, [(Some(takes[0]), at(7))]);
+    }
+
     fn found(project: &ProjectState) -> Vec<f64> {
         let events = &project.editing.group(KIT).unwrap().events;
         events.iter().map(|event| (event.at * 1e6 + 0.5) as i64 as f64 / 1e6).collect()
