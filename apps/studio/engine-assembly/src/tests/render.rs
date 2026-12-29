@@ -25,7 +25,7 @@ fn offline() -> Engine {
     .expect("the offline output always opens")
 }
 
-fn write(path: &Path, samples: &[f32]) {
+pub(super) fn write(path: &Path, samples: &[f32]) {
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate: RATE,
@@ -127,11 +127,11 @@ fn a_whole_song_master_render_is_the_bytes_it_always_was() {
 }
 
 /// A WAV file's samples.
-fn samples(path: &Path) -> Vec<f32> {
+pub(super) fn samples(path: &Path) -> Vec<f32> {
     hound::WavReader::open(path).unwrap().samples::<f32>().map(Result::unwrap).collect()
 }
 
-fn render_mix(engine: &Engine, request: render::RenderRequest) -> Vec<render::RenderedFile> {
+pub(super) fn render_mix(engine: &Engine, request: render::RenderRequest) -> Vec<render::RenderedFile> {
     engine
         .listening
         .render_mix(render::RenderMix {
@@ -144,7 +144,7 @@ fn render_mix(engine: &Engine, request: render::RenderRequest) -> Vec<render::Re
 }
 
 /// [`small_song`] in a session in `dir`, so renders go beside it.
-fn session(dir: &Path) -> Engine {
+pub(super) fn session(dir: &Path) -> Engine {
     std::fs::create_dir_all(dir).unwrap();
     let engine = offline();
     engine.new_session(&dir.join("Song")).expect("a session");
@@ -218,8 +218,9 @@ fn a_stretch_is_copied_without_the_items_far_from_it_and_sounds_as_in_the_whole_
     let kept: Vec<u64> = near.items.all().iter().map(|item| item.id.0).filter(|id| *id < 200).collect();
     assert_eq!(kept, (115..=126).collect::<Vec<_>>(), "2 s either side, touching ones with them");
     assert!(near.items.get(ItemId(200)).is_some());
-    // An instrument plays the stretch as it does from the top: with the
-    // program change and the notes before it.
+    // An instrument plays the stretch as it does in the whole song: with the
+    // program change and the notes before it, and those after it, which say
+    // that a sampler has a part of its own.
     let mut with_midi = engine.project.state();
     for (id, at) in [(300, 1.0), (301, 30.0)] {
         with_midi = with_midi
@@ -229,7 +230,7 @@ fn a_stretch_is_copied_without_the_items_far_from_it_and_sounds_as_in_the_whole_
             .unwrap();
     }
     let near = crate::mixdown::sounding(with_midi, 14.0, 15.0);
-    assert!(near.items.get(ItemId(300)).is_some() && near.items.get(ItemId(301)).is_none());
+    assert!(near.items.get(ItemId(300)).is_some() && near.items.get(ItemId(301)).is_some());
     let whole = render_mix(&engine, render::RenderRequest::default());
     let span = render_mix(
         &engine,
