@@ -820,7 +820,7 @@ mod tests {
     #[test]
     fn a_folders_tools_are_there_where_theyre_of_use() {
         let pages = Pages::fts();
-        let shown = |hits, takes, armed| {
+        let shown = |hits: bool, takes: bool, armed: bool| {
             let fields = Values::new()
                 .flag("track.folder", !armed)
                 .flag("track.hits", hits)
