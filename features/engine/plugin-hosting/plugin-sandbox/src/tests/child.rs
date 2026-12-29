@@ -206,3 +206,43 @@ fn one_child_hosts_many_instances_of_its_plug_in_each_its_own() {
     );
     engine.close();
 }
+
+/// An instance served from a region its engine never removes, as one that is
+/// killed: the region's file.
+fn served_by_a_dying_engine(engine: &mut Engine, instance: InstanceId) -> std::path::PathBuf {
+    engine.ask_of::<()>(instance, &Request::Load { plugin: gain_descriptor() }).unwrap();
+    let action = InstanceAction::Activate {
+        instance,
+        rate: 48_000,
+        max_frames: FRAMES,
+    };
+    engine.ask_of::<()>(instance, &Request::Execute { action }).unwrap();
+    let path = std::env::temp_dir().join(format!("plugin-sandbox-dying-{}-{}", std::process::id(), instance.0));
+    let shape = Shape {
+        channels: 2,
+        max_frames: FRAMES,
+    };
+    std::mem::forget(Region::create(&path, shape).unwrap());
+    let sound = Request::Sound {
+        region: path.clone(),
+        rate: 48_000.0,
+    };
+    engine.ask_of::<u32>(instance, &sound).unwrap();
+    path
+}
+
+#[test]
+fn a_child_removes_the_regions_of_an_engine_that_ended() {
+    let mut engine = Engine::start();
+    let (let_go, playing) = (InstanceId(21), InstanceId(22));
+    let (its_engine_s, left) = (
+        served_by_a_dying_engine(&mut engine, let_go),
+        served_by_a_dying_engine(&mut engine, playing),
+    );
+    engine.ask_of::<()>(let_go, &Request::Release).unwrap();
+    assert!(left.exists(), "still played");
+    engine.close();
+    assert!(!left.exists(), "nobody else is there to remove it");
+    assert!(its_engine_s.exists(), "let go while the engine ran: another child may serve it");
+    std::fs::remove_file(its_engine_s).unwrap();
+}

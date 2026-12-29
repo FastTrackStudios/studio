@@ -155,6 +155,21 @@ impl Room {
         studio
     }
 
+    /// `studio` goes with the engine to every song it opens, as the app's
+    /// windows do.
+    pub fn follows(&self, studio: &Rc<RefCell<Studio>>) {
+        let Net::Loopback { relay, traffic } = &self.network else {
+            panic!("a carrier for each song is the relay's");
+        };
+        let (to, traffic, invite) = (relay.addr(), traffic.clone(), self.network.invite());
+        let mut hub = self.hub.borrow_mut();
+        hub.add_window(studio.clone(), crate::hub::Reads::InPlace);
+        hub.rejoin_with(Box::new(move |peer| {
+            let carrier = studio_assembly::join_counted(to, peer, traffic.clone()).map_err(|why| why.to_string())?;
+            Ok((carrier, invite.clone()))
+        }));
+    }
+
     /// Hand every frame on until nobody has anything left to take in.
     pub fn pump(&mut self) -> usize {
         let mut taken = 0;

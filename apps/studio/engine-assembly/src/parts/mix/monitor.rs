@@ -399,10 +399,12 @@ impl Mix {
         // Nor may somebody playing over a part recorded through the same
         // rig wait as long as that part is made to.
         let to_pass = self.rigs_to_pass();
-        if !enabled && to_pass.is_empty() && self.monitoring.decisions.is_empty() {
-            if let Err(e) = self.clear_monitors() {
-                self.fault(&e);
-            }
+        if !enabled
+            && to_pass.is_empty()
+            && self.monitoring.decisions.is_empty()
+            && let Err(e) = self.clear_monitors()
+        {
+            self.fault(&e);
         }
         for track in self.inputs.keys().copied().collect::<Vec<_>>() {
             let wanted = enabled || to_pass.contains(&track);

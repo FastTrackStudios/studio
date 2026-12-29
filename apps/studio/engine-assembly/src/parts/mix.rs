@@ -1611,7 +1611,7 @@ impl Mix {
             let of_this = |(patch, fixtures, show): &(patch::Patch, fixture::FixtureLibrary, show::ShowDocument)| {
                 *patch == *rig.patch && *fixtures == *rig.fixtures && *show == *rig.show
             };
-            let same = self.lit_at == self.effects_changed && self.lit_from.as_ref().is_some_and(&of_this);
+            let same = self.lit_at == self.effects_changed && self.lit_from.as_ref().is_some_and(of_this);
             let ahead = self
                 .lit_next
                 .take()
@@ -2517,7 +2517,7 @@ impl Mix {
         std::thread::scope(|scope| {
             for _ in 0..3 {
                 // If the OS declines a helper the caller drains the rest.
-                let _ = std::thread::Builder::new().name("media-landing".into()).spawn_scoped(scope, &read);
+                let _ = std::thread::Builder::new().name("media-landing".into()).spawn_scoped(scope, read);
             }
             read();
         });

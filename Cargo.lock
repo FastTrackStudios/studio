@@ -18675,6 +18675,7 @@ dependencies = [
  "processor",
  "processor-conformance",
  "realtime-thread",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "time 26.12.3",
@@ -22671,6 +22672,7 @@ dependencies = [
  "chart",
  "chart-editing",
  "dioxus",
+ "effect-panel",
  "futures-timer",
  "launcher-model",
  "launcher-view",
@@ -24413,6 +24415,7 @@ dependencies = [
  "synth",
  "synth-dsp",
  "synth-engine",
+ "system-motion",
  "system-video-decoder",
  "system-video-writer",
  "tempfile",
@@ -24824,6 +24827,7 @@ dependencies = [
  "dioxus",
  "drive-access",
  "effect-chains",
+ "effect-panel",
  "elsewhere-view",
  "eq-view",
  "futures-channel",
@@ -25758,6 +25762,15 @@ dependencies = [
  "pkg-config",
  "toml 1.2.3+spec-1.1.0",
  "version-compare",
+]
+
+[[package]]
+name = "system-motion"
+version = "26.12.3"
+dependencies = [
+ "objc2-app-kit 0.3.2",
+ "tracing",
+ "zbus",
 ]
 
 [[package]]
