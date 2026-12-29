@@ -1532,6 +1532,68 @@ mod tests {
 
     use super::{FaderOf, Hand, Held, editor_changes, strip};
 
+    #[test]
+    fn a_first_touch_in_the_editor_returns_to_the_last_untouched_value() {
+        let engine = crate::start(crate::Config {
+            output: crate::Output::Offline,
+            ..Default::default()
+        })
+        .unwrap();
+        let writing = &engine.writing;
+        writing.writer.set_override(Some(Mode::Touch));
+        let gain = Address::new(Holder::Slot(10), ParameterId::Number(0));
+        // Two polls of the plug-in. By the second the hand has already
+        // moved the knob, so the value reported then is not its starting point.
+        let poll = |value| {
+            let mut rest = writing.resting.lock().unwrap();
+            rest.lanes = vec![gain.clone()];
+            rest.asked = vec![(gain.clone(), value)];
+        };
+        poll(0.35);
+        writing.start_from_rest(&engine.project, &[]);
+        poll(0.8);
+        let gesture = vec![
+            ParameterChange::Begin {
+                parameter: gain.parameter.clone(),
+            },
+            ParameterChange::Value {
+                parameter: gain.parameter.clone(),
+                value: Normalized::new(0.8),
+            },
+        ];
+        writing.start_from_rest(&engine.project, &[(10, gesture.clone())]);
+        let lane = writing.made.lock().unwrap().get(&gain).unwrap().clone();
+        assert_eq!(lane.value_at(0.0), Some(0.35));
+        let writer = &writing.writer;
+        writer.follow(Automation::from_envelopes([lane]), [(gain.clone(), Mode::Touch)]);
+        writer.transport(Transport::Play, 0.0);
+        let mut editing = BTreeMap::new();
+        editor_changes(writer, &mut editing, 10, gesture, 1.0, 20.0);
+        editor_changes(
+            writer,
+            &mut editing,
+            10,
+            vec![ParameterChange::End {
+                parameter: gain.parameter.clone(),
+            }],
+            2.0,
+            21.0,
+        );
+        let points = writer
+            .take()
+            .into_iter()
+            .find_map(|event| match event {
+                Written::Action {
+                    action: AutomationAction::WritePoints { points, .. },
+                    ..
+                } => Some(points),
+                _ => None,
+            })
+            .unwrap();
+        assert!(points.iter().any(|p| (p.value - 0.8).abs() < 1e-9));
+        assert_eq!(points.last().unwrap().value, 0.35);
+    }
+
     /// A plug-in's own knob, turned at its editor in touch while playing,
     /// writes its envelope: the gesture is one pass, one write_points.
     #[test]
