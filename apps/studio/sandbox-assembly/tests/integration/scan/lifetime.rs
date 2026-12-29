@@ -24,6 +24,9 @@ fn parent() {
         .stdin(Stdio::piped());
     if mode == "scan" {
         command.arg("clap").arg(bundle);
+        if std::env::var_os("FTS_TEST_HOLD_SCAN_PIPE").is_some() {
+            command.stdin(Stdio::inherit());
+        }
     }
     let mut helper = command.spawn().unwrap();
     if mode == "serve" {
@@ -57,7 +60,11 @@ fn a_hung_plugin_ends_with_its_parent() {
     use std::io::Write;
     for mode in ["scan", "serve"] {
         for killed in [false, true] {
-            let mut parent = Command::new(std::env::current_exe().unwrap())
+            let mut command = Command::new(std::env::current_exe().unwrap());
+            if killed && mode == "scan" {
+                command.env("FTS_TEST_HOLD_SCAN_PIPE", "1");
+            }
+            let mut parent = command
                 .args(["--ignored", "--exact", "scan::lifetime::parent", "--nocapture"])
                 .env("FTS_TEST_PARENT_MODE", mode)
                 .stdin(Stdio::piped())
@@ -74,10 +81,13 @@ fn a_hung_plugin_ends_with_its_parent() {
                 }
             });
             let started = recv.recv_timeout(Duration::from_secs(20));
+            // Keep the scan pipe open past wait(), which would otherwise
+            // close it. The supervisor has to notice the parent itself.
+            let mut pipe = parent.stdin.take().unwrap();
             if killed || started.is_err() {
                 let _ = parent.kill();
             } else {
-                parent.stdin.take().unwrap().write_all(&[1]).unwrap();
+                pipe.write_all(&[1]).unwrap();
             }
             let status = parent.wait().unwrap();
             assert!(started.is_ok(), "{mode} did not enter the plug-in, parent {status}");

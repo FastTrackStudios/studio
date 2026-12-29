@@ -87,7 +87,8 @@ const SOLO: &str = "#facc15";
 const WARNING: &str = "#ffc181";
 
 /// The window: the setup, or the render as it goes (`report`, file
-/// `selected` shown). `tracks` are a stem render's; `past` the renders
+/// `selected` shown). The form starts as `defaults` and stays as it's left
+/// until the window closes. `tracks` are a stem render's; `past` the renders
 /// from before the setup offers to open; `soloed` the names of what's
 /// soloed now, all a master render has; `refused` why the last press on
 /// Render made nothing; `close_when_done` and `back_when_done` its two
@@ -116,6 +117,8 @@ pub fn RenderWindow(
     back_when_done: bool,
     on: EventHandler<Ask>,
 ) -> Element {
+    // Kept while a render is shown: Back finds the form as it was left.
+    let setup = use_signal(|| defaults);
     rsx! {
         div {
             "data-render-window": "",
@@ -132,7 +135,7 @@ pub fn RenderWindow(
             match (page, report) {
                 (Page::Bounce, _) if bounce.is_some() => rsx! { BounceStatus { report: bounce.unwrap_or_default(), on } },
                 (Page::Status, Some(report)) => rsx! { Status { report, selected, close_when_done, back_when_done, on } },
-                _ => rsx! { SetupPage { masters, defaults, tracks, soloed, refused, browses, in_a_set, past, on } },
+                _ => rsx! { SetupPage { masters, setup, tracks, soloed, refused, browses, in_a_set, past, on } },
             }
         }
     }
@@ -179,7 +182,7 @@ fn choices<T: Copy + PartialEq + 'static>(label: &str, options: &[(T, &str)], no
 #[component]
 fn SetupPage(
     masters: Option<Element>,
-    defaults: Setup,
+    mut setup: Signal<Setup>,
     tracks: Vec<TrackId>,
     soloed: Vec<String>,
     refused: Option<String>,
@@ -188,7 +191,6 @@ fn SetupPage(
     past: Vec<RenderReport>,
     on: EventHandler<Ask>,
 ) -> Element {
-    let mut setup = use_signal(|| defaults);
     let chosen = use_callback(move |folder: PathBuf| setup.write().folder = folder.display().to_string());
     let now = setup();
     let rates: [(u32, &str); 4] = [(44_100, "44.1 kHz"), (48_000, "48 kHz"), (88_200, "88.2 kHz"), (96_000, "96 kHz")];

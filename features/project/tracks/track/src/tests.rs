@@ -275,3 +275,11 @@ fn the_schema_lists_every_action_with_its_description() {
     let expected = ["add_track", "remove_track", "rename_track", "set_height", "move_track"];
     assert_eq!(names, expected.map(|name| (name.to_string(), true)));
 }
+
+#[test]
+fn a_taken_name_is_numbered_past_every_one_taken() {
+    let taken = |name: &str| ["Kick", "Kick 2", "Snare"].contains(&name);
+    assert_eq!(free_name("Bass", taken), "Bass");
+    assert_eq!(free_name("Snare", taken), "Snare 2");
+    assert_eq!(free_name("Kick", taken), "Kick 3");
+}

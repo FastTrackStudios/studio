@@ -908,7 +908,7 @@ pub fn MixerPanel(
                 if let Some((which, strip, left, top)) = list_open() {
                     super::strip_list::AskList {
                         named: which.name(),
-                        rows: rows_of(which, &project, strip, &selected, sends_to, inserts_host),
+                        rows: rows_of(which, &project, strip, &selected, sends_to, inserts_host, &riding_now(rides)),
                         finds: finds_of(which, &project, strip, &selected),
                         left,
                         top,
@@ -918,6 +918,11 @@ pub fn MixerPanel(
                             let project = project.clone();
                             let reveal=reveal.clone();
                             move |ask: Ask| match ask {
+                                // As it's shown: a send's level times its envelope.
+                                Ask::Edit(edit @ Edit::Project(project::ProjectAction::Routing(_))) => {
+                                    let ask = Ask::Edit(mixer_view_model::rides::typed(&riding_now(rides), edit));
+                                    super::rack::done(&project, ask, owner_of(strip), execute, inserts_host, inserts_open, naming);
+                                }
                                 Ask::Edit(Edit::Together(ref actions)) if matches!(actions.first(),Some(project::ProjectAction::Track(track::TrackAction::AddTrack{..})))=>{
                                     if let Some(project::ProjectAction::Track(track::TrackAction::AddTrack{track}))=actions.first(){reveal.set(Some(track.id));}
                                     super::rack::done(&project, ask, owner_of(strip), execute, inserts_host, inserts_open, naming);
@@ -950,10 +955,11 @@ pub fn MixerPanel(
                             // `+3` is from the level it shows.
                             match mixer_view_model::entry::typed(now.entry, &riding_strip(track, rides), &now.text) {
                                 Ok(edit) => {
-                                    let riding = rides.map(|host| host.0.peek().clone()).unwrap_or_default();
+                                    let riding = riding_now(rides);
                                     let control=match now.entry{
                                         hit::Entry::Volume=>Some(hit::Drag::Volume),
                                         hit::Entry::Pan=>Some(hit::Drag::Pan),
+                                        hit::Entry::Send(send)=>Some(hit::Drag::Send(send)),
                                         _=>None,
                                     };
                                     if control.is_some_and(|drag|mixer_view_model::rides::own(&riding,track.id,drag,1.).is_none()){
@@ -1056,10 +1062,19 @@ fn nothing_sent(project: &ProjectState, sends_to: Option<track::TrackId>, edit: 
 
 /// `strip` with the level its fader shows: its envelope's part of it too.
 fn riding_strip(strip: &Track, rides: Option<super::touch::RidesHost>) -> Track {
-    let volume = rides.map_or(strip.volume, |host| {
-        mixer_view_model::rides::shown(&host.0.peek(), strip.id, hit::Drag::Volume, strip.volume)
-    });
-    Track { volume, ..strip.clone() }
+    let riding = riding_now(rides);
+    let shown = |drag: hit::Drag, own: f64| mixer_view_model::rides::shown(&riding, strip.id, drag, own);
+    let mut strip = strip.clone();
+    strip.volume = shown(hit::Drag::Volume, strip.volume);
+    if let Some(send) = &mut strip.send {
+        send.gain = shown(hit::Drag::Send(send.id), send.gain);
+    }
+    strip
+}
+
+/// Where the envelopes play the strips' controls as this is asked.
+fn riding_now(rides: Option<super::touch::RidesHost>) -> Vec<mixer_view_model::rides::Ride> {
+    rides.map(|host| host.0.peek().clone()).unwrap_or_default()
 }
 
 /// Whose effects strip `id`'s inserts are.
@@ -1099,8 +1114,9 @@ fn rows_of(
     picked: &[track::TrackId],
     sends_to: Option<track::TrackId>,
     host: Option<super::rack::InsertsHost>,
+    riding: &[mixer_view_model::rides::Ride],
 ) -> Vec<Row<Ask>> {
-    use mixer_view_model::{groups, inserts, modes, output, sends};
+    use mixer_view_model::{groups, inserts, modes, output, rides, sends};
     let edits = |rows: Vec<Row>| rows.into_iter().map(|row| row.map(&Ask::Edit)).collect();
     let lock = || {
         let locked = match strip {
@@ -1123,7 +1139,8 @@ fn rows_of(
             entries
         }
         (hit::Menu::Sends, StripId::Track(track)) => {
-            let mut rows: Vec<_> = edits(host.map_or_else(|| sends::menu(project, track), |host| sends::menu(&host.song.read(), track)));
+            let menu = |song: &ProjectState| sends::menu(&rides::sends_heard(song, riding), track);
+            let mut rows: Vec<_> = edits(host.map_or_else(|| menu(project), |host| menu(&host.song.read())));
             rows.extend(mixer_view_model::faders::menu(project, track, sends_to));
             rows
         }
@@ -1131,7 +1148,7 @@ fn rows_of(
         (hit::Menu::Output, StripId::Track(track)) => edits(output::menu(project, track, picked)),
         (hit::Menu::Routing, StripId::Track(track)) => {
             let mut rows: Vec<_> = edits(output::routing(project, track, picked));
-            let sends = rows_of(hit::Menu::Sends, project, strip, picked, sends_to, host);
+            let sends = rows_of(hit::Menu::Sends, project, strip, picked, sends_to, host, riding);
             rows.push(Row::Sub("Sends and receives".into(), sends));
             rows
         }
@@ -1175,7 +1192,7 @@ fn rows_of(
             ];
             let lists = lists
                 .into_iter()
-                .map(|(label, which)| (label, rows_of(which, project, strip, picked, sends_to, host)));
+                .map(|(label, which)| (label, rows_of(which, project, strip, picked, sends_to, host, riding)));
             let colours = match strip {
                 StripId::Track(id) => edits(modes::colours(project, id, picked)),
                 StripId::Master(_) => Vec::new(),

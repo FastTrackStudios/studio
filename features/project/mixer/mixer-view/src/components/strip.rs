@@ -222,7 +222,7 @@ pub(crate) fn strip_values(look: &Look, track: &Track, (width, height): (f32, f3
             "track.send_level",
             &track.send.as_ref().map(|send| level_label(send.gain)).unwrap_or_default(),
         )
-        .flag("track.send_quiet", track.send.as_ref().is_some_and(|send| send.muted || send.rides))
+        .flag("track.send_quiet", track.send.as_ref().is_some_and(|send| send.muted))
         .text(
             "track.automation",
             mixer_view_model::modes::mode_label(track.automation_mode).unwrap_or("Trim"),
@@ -619,7 +619,6 @@ mod tests {
             name: "Verb".into(),
             gain: 0.5,
             muted: false,
-            rides: false,
             others: 0,
         }
     }
