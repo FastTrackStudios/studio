@@ -348,14 +348,7 @@ fn an_undo_or_a_save_waits_for_an_edit_made_in_a_moment() {
         assert!(why.contains("still being worked out"), "{why}");
     }
     assert_eq!(before.editing, cody.borrow().project().editing, "nothing undone");
-    let mut left = 20_000;
-    while window.does(|screen| screen.still_working().0) > 0 {
-        left -= 1;
-        assert!(left > 0, "never worked out");
-        window.tick();
-        window.settle();
-        std::thread::park_timeout(std::time::Duration::from_millis(1));
-    }
+    worked_out(&mut window);
     window
         .does(|screen| screen.run_request(HistoryAction::Undo.into()))
         .expect("undone now");
@@ -421,7 +414,20 @@ fn with_hits(room: &mut Room, at: &[f64]) -> (std::rc::Rc<std::cell::RefCell<cra
             .group(EditGroupId(1))
             .is_some_and(|group| group.tracks.iter().all(|track| track.lanes.is_some()))
     });
+    worked_out(&mut window);
     (cody, window)
+}
+
+/// Frames until nothing asked for is still being worked out.
+fn worked_out(window: &mut Window) {
+    let mut left = 20_000;
+    while window.does(|screen| screen.still_working().0) > 0 {
+        left -= 1;
+        assert!(left > 0, "never worked out");
+        window.tick();
+        window.settle();
+        std::thread::park_timeout(std::time::Duration::from_millis(1));
+    }
 }
 
 /// Frames until `done`, the engine's thread given its turns between them.

@@ -10,7 +10,6 @@ use std::sync::{
     Arc,
     atomic::{AtomicU8, Ordering},
 };
-use std::time::{Duration, Instant};
 
 use actions::Action;
 use comping::BestCompChoice;
@@ -22,8 +21,9 @@ use track::TrackId;
 
 use super::{AskedFor, Screen};
 
-/// One done within this is in the save or export asked for right after it.
-const NEARLY_DONE: Duration = Duration::from_secs(1);
+/// One done within this, in milliseconds, is in the save or export asked for
+/// right after it.
+const NEARLY_DONE: f64 = 1000.;
 
 /// How one of them ends: in the song or stopped, whichever comes first.
 #[derive(Debug, Default)]
@@ -65,7 +65,8 @@ pub(crate) struct UnderWay {
     pub(super) on: ProjectState,
     /// How many steps an undo could take back when it was asked for.
     depth: i64,
-    began: Instant,
+    /// On the window's clock ([`Screen::now`]).
+    began: f64,
     group: Option<EditGroupId>,
 }
 
@@ -127,7 +128,7 @@ impl Screen {
             asked: asked.clone(),
             on,
             depth,
-            began: Instant::now(),
+            began: self.now(),
             group: group_of(actions),
         });
         long
@@ -149,10 +150,11 @@ impl Screen {
     /// Whether one was asked for a moment ago, and may be done in another:
     /// a save right after a short part's hits has them in it.
     pub(super) fn nearly_done(&self) -> bool {
+        let now = self.now();
         self.long
             .peek()
             .iter()
-            .any(|each| each.asked.changes_the_song() && each.began.elapsed() < NEARLY_DONE)
+            .any(|each| each.asked.changes_the_song() && now - each.began < NEARLY_DONE)
     }
 
     /// Whether the last thing asked for is still being worked out, and is
