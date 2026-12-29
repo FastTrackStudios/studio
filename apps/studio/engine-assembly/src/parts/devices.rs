@@ -454,11 +454,9 @@ fn named_by(chosen: &audio_device::OutputChoice, open: &sound_card::Choice) -> s
     };
     // The same for the input: none chosen keeps what's open. The system's
     // default beside an output chosen by name is said outright (an empty
-    // one is that output's own), from its first channel: the one a rig
-    // counts from is its interface's.
+    // one is that output's own).
     if chosen.input_is_system_default() && is_named {
         next.input = SYSTEM_DEFAULT.to_owned();
-        next.input_from = 0;
     } else if chosen.input_is_system_default() {
         next.input = String::new();
     } else if !chosen.input_device.trim().is_empty() {
@@ -530,10 +528,9 @@ mod tests {
         assert_eq!(named_by(&chosen("", SYSTEM_DEFAULT), &rig), rig, "and opens no other input");
         assert_eq!(named_by(&chosen("", "Galaxy 32"), &rig).input, "Galaxy 32");
         let beside = named_by(&chosen("Speakers", SYSTEM_DEFAULT), &rig);
-        assert_eq!(
-            (beside.output.as_str(), beside.input.as_str(), beside.input_from),
-            ("Speakers", SYSTEM_DEFAULT, 0)
-        );
+        assert_eq!((beside.output.as_str(), beside.input.as_str()), ("Speakers", SYSTEM_DEFAULT));
+        let back = named_by(&chosen("Galaxy 32", "Galaxy 32"), &beside);
+        assert_eq!(back.input_from, 4, "the rig's channel is still known");
         // Both the system's: as the engine starts, so nothing opens again.
         let both = named_by(&chosen("default_output", "default_input"), &sound_card::Choice::default());
         assert_eq!(both, sound_card::Choice::default());

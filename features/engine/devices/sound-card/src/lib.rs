@@ -211,6 +211,8 @@ struct Lost {
     input: Arc<AtomicBool>,
     /// The input asked for that didn't open with the output.
     no_input: Arc<AtomicBool>,
+    /// The input opened, however it fared since.
+    input_open: Arc<AtomicBool>,
 }
 
 /// What a driver's error while running means.
@@ -314,7 +316,7 @@ impl SoundCard {
 
     /// The device it plays on and the one it records from, as [`offered`]
     /// lists them. No input while none is open: an interface that isn't
-    /// there, or the machine has none.
+    /// there or went, or the machine has none.
     #[must_use]
     pub fn opened(&self) -> (String, Option<String>) {
         let output = if self.choice.is_default_output() {
@@ -322,8 +324,10 @@ impl SoundCard {
         } else {
             self.name()
         };
+        // Its name stays when it goes.
+        let is_open = self.resting.is_none() && self.lost.input_open.load(Relaxed) && !self.lost.input.load(Relaxed);
         let input = self.input.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let input = input.filter(|_| !self.lost.no_input.load(Relaxed)).map(|(name, _)| {
+        let input = input.filter(|_| is_open).map(|(name, _)| {
             if self.choice.is_default_input() {
                 SYSTEM_DEFAULT.to_owned()
             } else {
@@ -530,7 +534,7 @@ impl SoundCard {
         self.lost = Lost::default();
         let error = on_error(self.lost.output.clone(), self.xruns.clone());
         let (input_lost, input_xruns) = (self.lost.input.clone(), self.xruns.clone());
-        let no_input = self.lost.no_input.clone();
+        let (no_input, input_open) = (self.lost.no_input.clone(), self.lost.input_open.clone());
         let choice = self.choice.clone();
         let output_at = usize::from(choice.output_at);
         let all_outputs = self.all_outputs;
@@ -628,6 +632,7 @@ impl SoundCard {
                                 input = open_input(config, buffer, (&choice, again), lent, measured.clone(), error).ok();
                                 if let Some((_, name, channels)) = &input {
                                     *input_opened.lock().unwrap_or_else(PoisonError::into_inner) = Some((name.clone(), *channels));
+                                    input_open.store(true, Relaxed);
                                     break;
                                 }
                                 let Some(wait) = waits.next() else { break };
@@ -847,7 +852,13 @@ fn open_input(
         .default_input_config()
         .map_err(|why| DeviceError::Driver(why.to_string()))?
         .channels();
-    let from = usize::from(choice.input_from);
+    // The channel a rig counts from is its interface's: another's from its
+    // first.
+    let from = if is_the_systems(&choice.input) {
+        0
+    } else {
+        usize::from(choice.input_from)
+    };
     let wanted = |buffer_size| cpal::StreamConfig {
         channels,
         sample_rate: config.rate.hz(),
@@ -1257,11 +1268,12 @@ mod tests {
         // The name of one that was open stays with it, and isn't open.
         let mut card = SoundCard::choosing(choice("", "Galaxy 32"));
         card.input = Arc::new(Mutex::new(Some((SYSTEM_DEFAULT.to_owned(), 2))));
-        card.lost.no_input.store(true, Relaxed);
         assert_eq!(card.opened(), (SYSTEM_DEFAULT.to_owned(), None), "the interface is off");
         card.input = Arc::new(Mutex::new(Some(("Galaxy 32".to_owned(), 32))));
-        card.lost.no_input.store(false, Relaxed);
+        card.lost.input_open.store(true, Relaxed);
         assert_eq!(card.opened().1.as_deref(), Some("Galaxy 32"));
+        card.lost.input.store(true, Relaxed);
+        assert_eq!(card.opened().1, None, "unplugged");
     }
 
     #[test]
