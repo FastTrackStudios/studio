@@ -1114,8 +1114,8 @@ pub fn Studio(ready: Ready) -> Element {
     let note_at = if crate::product::get().app == launcher_model::navigation::App::Ignition && width() <= launcher_view::PHONE_WIDTH {
         "top:53px; padding:0 8px; font:10px/15px system-ui, sans-serif;"
     } else if crate::product::get().app == launcher_model::navigation::App::Session && !session_touched(width()) {
-        // Its views have the mode switch at the top right.
-        "bottom:12px; padding:4px 10px; font:11px system-ui, sans-serif;"
+        // Under the places: its views go up to the top, and have the mode switch at the bottom right.
+        "right:auto; left:12px; bottom:12px; max-width:204px; padding:4px 10px; font:11px system-ui, sans-serif;"
     } else {
         "top:8px; padding:4px 10px; font:11px system-ui, sans-serif;"
     };
