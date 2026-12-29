@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use dock_model::dockspace::{Shown, Side};
 use project::Project as _;
+use sync::SharedDocument as _;
 use timeline::{Pick, TimelineAction, View};
 use track::{Track, TrackAction, TrackId};
 

@@ -34,6 +34,7 @@ use std::{
 
 use song_view::{Arrangement, Panels, SongView};
 use studio_engine::Engine;
+use sync::SharedDocument as _;
 use transport::Transport as _;
 
 use crate::screen::Screen;
