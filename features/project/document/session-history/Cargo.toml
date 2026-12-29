@@ -30,6 +30,8 @@ tracing.workspace = true
 # beside the document.
 history.workspace = true
 project-file.workspace = true
+# Which of a folder's texts is its song's.
+song.workspace = true
 item.workspace = true
 # Where an item's data names its media, for a backup's copies.
 audio-item.workspace = true
