@@ -170,7 +170,7 @@ fn band(changed: &[&String], was: &Block, now: &Block) -> Option<String> {
         (_, false, true) if gain(now) != 0.0 => format!("band added at {}, {} dB", at(now)?, number(gain(now))),
         (_, false, true) => format!("band added at {}", at(now)?),
         (_, true, false) => format!("band at {} removed", at(was)?),
-        (["gain"], ..) => format!("band at {} {} \u{2192} {} dB", at(now)?, number(gain(was)), number(gain(now))),
+        (["gain"], ..) => format!("band at {}, {} \u{2192} {} dB", at(now)?, number(gain(was)), number(gain(now))),
         (["freq"], ..) => format!("band {} \u{2192} {}", at(was)?, at(now)?),
         (["freq", "gain"] | ["gain", "freq"], ..) => format!("band moved to {}, {} dB", at(now)?, number(gain(now))),
         _ => format!("band at {} changed", at(now)?),

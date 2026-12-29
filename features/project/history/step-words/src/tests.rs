@@ -156,11 +156,17 @@ fn an_eqs_band_is_said_by_where_it_is() {
         now
     };
     let words = |before: &ProjectState, after: &ProjectState| said(before, after).unwrap().words;
-    let new = with(&song, &[("on_3", 1.0), ("freq_3", 250.0), ("gain_3", -3.5), ("q_3", 1.0), ("type_3", 0.0)]);
+    let new = with(
+        &song,
+        &[("on_3", 1.0), ("freq_3", 250.0), ("gain_3", -3.5), ("q_3", 1.0), ("type_3", 0.0)],
+    );
     assert_eq!(words(&song, &new), "Kick: EQ band added at 250 Hz, -3.5 dB");
     let dragged = with(&new, &[("freq_3", 1_240.0), ("gain_3", 2.0)]);
     assert_eq!(words(&new, &dragged), "Kick: EQ band moved to 1.2 kHz, 2 dB");
-    assert_eq!(words(&dragged, &with(&dragged, &[("gain_3", 0.0)])), "Kick: EQ band at 1.2 kHz 2 \u{2192} 0 dB");
+    assert_eq!(
+        words(&dragged, &with(&dragged, &[("gain_3", 0.0)])),
+        "Kick: EQ band at 1.2 kHz, 2 \u{2192} 0 dB"
+    );
     assert_eq!(words(&new, &with(&new, &[("freq_3", 80.0)])), "Kick: EQ band 250 Hz \u{2192} 80 Hz");
     assert_eq!(words(&new, &with(&new, &[("q_3", 2.0)])), "Kick: EQ band at 250 Hz changed");
     assert_eq!(words(&new, &with(&new, &[("on_3", 0.0)])), "Kick: EQ band at 250 Hz removed");
