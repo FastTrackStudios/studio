@@ -280,6 +280,18 @@ pub(crate) fn item_values(look: &Look, item: &Item, track_colour: Option<u32>, o
         .num("item.take", 0.0)
 }
 
+/// The list of effects to add, asked for by a track that has none.
+#[derive(Clone, Copy, PartialEq)]
+pub struct AddEffect {
+    pub track: track::TrackId,
+    /// Its top left, in the box it's drawn in.
+    pub at: (f64, f64),
+    /// That box's size.
+    pub room: (f64, f64),
+    /// Told that it shut, whether an effect was picked or not.
+    pub shut: EventHandler<()>,
+}
+
 /// The live arrangement view: the lanes beside the track
 /// panel, under the ruler and the marker and region lanes, fed from the
 /// project and the timeline it's handed, every edit handed to `execute`.
@@ -338,6 +350,9 @@ pub fn ArrangementView(
     /// the window has one.
     #[props(default)]
     on_open: Option<EventHandler<timeline_view_model::tools::Opens>>,
+    /// Draws the list of effects to add to a track that has none, under its FX
+    /// button. Without it the press asks `on_open` for the track's effects.
+    add_effect: Option<Callback<AddEffect, Element>>,
     /// The session workflow modes to show in `LeftToolbar`/
     /// `ModeIndicator` — see the module doc on why `daw-ui` doesn't
     /// define this list itself. Empty hides both.
@@ -480,6 +495,7 @@ pub fn ArrangementView(
     let mut renaming = use_signal(|| None::<gesture::Renaming>);
     // An armed track's input list, open under its field (tools' coordinates).
     let choosing_input = use_signal(|| None::<(track::TrackId, ::tool::Rect)>);
+    let adding_effect = use_signal(|| None::<(track::TrackId, ::tool::Rect)>);
     // A meter or a key being typed in the song's bands: this window's only.
     let mut retyping = use_signal(|| None::<song_lanes::Retyping>);
     // A template picked up from the browser, and where it was picked up.
@@ -867,6 +883,14 @@ pub fn ArrangementView(
                 timeline_view_model::tools::Act::Open(what) => {
                     if let Some(on_open) = on_open {
                         on_open.call(what);
+                    }
+                }
+                timeline_view_model::tools::Act::AddEffect { track, field } => {
+                    if add_effect.is_some() {
+                        let mut adding = adding_effect;
+                        adding.set(Some((track, field)));
+                    } else if let Some(on_open) = on_open {
+                        on_open.call(timeline_view_model::tools::Opens::Effects(track));
                     }
                 }
                 timeline_view_model::tools::Act::ChooseInput { track, field } => {
@@ -3163,6 +3187,22 @@ pub fn ArrangementView(
                             },
                         }
                     } }
+                if let Some((to, button)) = adding_effect() && let Some(list) = add_effect {
+                    div { style: if window_room.is_some() { "position:fixed; inset:0; z-index:200;" } else { "display:contents;" },
+                        {list.call(AddEffect {
+                            track: to,
+                            at: (
+                                f64::from(layer.0) + button.x + f64::from(row_w),
+                                f64::from(layer.1) + button.y + button.h - scrolled.get().1 + f64::from(RULER_H + band_count * MARKER_BAND_H),
+                            ),
+                            room: window_room.unwrap_or((w, h - header_h)),
+                            shut: EventHandler::new(move |()| {
+                                let mut adding = adding_effect;
+                                adding.set(None);
+                            }),
+                        })}
+                    }
+                }
                 if let Some(host) = riding {
                     RideFeed { riding: host.0, rows: ride_rows, overlay: overlay.clone() }
                 }
