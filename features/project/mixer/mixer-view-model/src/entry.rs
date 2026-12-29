@@ -103,7 +103,7 @@ pub fn trim(text: &str, db: f64) -> Result<f64, Typed> {
 }
 
 /// A level as it's typed: `-6.0`, `-inf`.
-fn level_text(gain: f64) -> String {
+pub(crate) fn level_text(gain: f64) -> String {
     if gain <= 0.0 {
         "-inf".to_owned()
     } else {

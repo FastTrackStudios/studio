@@ -12,7 +12,7 @@ use effect_face::{Held, Refused, Role};
 use face_library::Package;
 use frame::document::proto::NodeId;
 use frame::embed::{Button, DocumentView, Embed, EmbedHost, Handled, Modifiers, PanelLayer, Pointer};
-use frame::surface::proto::{Axis, ButtonMode, Control, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source};
+use frame::surface::proto::{Axis, Binding, ButtonMode, Control, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source};
 use frame::surface::runtime::{EngineCall, Key, KeyCode, Surface};
 use kurbo::Affine;
 
@@ -734,6 +734,38 @@ impl PanelSurface {
         Some(of.unwrap_or(address)).filter(|address| self.package.face.control(address).is_some())
     }
 
+    /// The effect's parameter that the control at `(x, y)` moves, by its own
+    /// id: what is automated by a right press there. Of a point that moves
+    /// two, a band's in the EQ, its height: the gain.
+    #[must_use]
+    pub fn drives_at(&self, x: f64, y: f64) -> Option<String> {
+        let mut addresses = self.controls_at(x, y).filter_map(|control| match &control.kind {
+            ControlKind::Handle { x, y, .. } => address_of(y.as_ref().or(x.as_ref()).or(control.binding.as_ref())?),
+            _ => address_of(control.binding.as_ref()?),
+        });
+        addresses.find_map(|address| {
+            let of = self.tail.as_ref().and_then(|(tail, _)| tail.parameter(&address, &self.held));
+            let address = of.unwrap_or(address);
+            self.package.face.drives(&address, &self.held).map(str::to_owned)
+        })
+    }
+
+    /// The level that the point at `(x, y)` stands at, of one that moves a
+    /// level and something else: in the EQ a band's gain, beside its
+    /// frequency. A level has 0 within its range.
+    #[must_use]
+    pub fn level_at(&self, x: f64, y: f64) -> Option<String> {
+        let ControlKind::Handle {
+            x: Some(_), y: Some(y), ..
+        } = &self.controls_at(x, y).next()?.kind
+        else {
+            return None;
+        };
+        let address = address_of(y)?;
+        let (low, high) = self.package.face.control(&address)?.bounds();
+        (low < 0.0 && high > 0.0).then_some(address)
+    }
+
     /// Whether a double-click at `(x, y)` means something to the face
     /// beyond two presses: a picture, a handle, text, a control the design
     /// gives rules. (A button pressed twice is pressed twice.)
@@ -776,16 +808,10 @@ impl PanelSurface {
 
     /// The addresses of the controls at `(x, y)`, the innermost first.
     fn addresses_at(&self, x: f64, y: f64) -> impl Iterator<Item = String> + '_ {
-        self.controls_at(x, y).filter_map(move |control| {
-            let bound = match &control.kind {
-                // A place on an axis of time is held by its handle.
-                ControlKind::Handle { x: None, y: Some(y), .. } if self.tail.is_some() => y,
-                _ => control.binding.as_ref()?,
-            };
-            match &bound.source {
-                Source::Param { addr } => Some(addr.0.clone()),
-                _ => None,
-            }
+        self.controls_at(x, y).filter_map(move |control| match &control.kind {
+            // A place on an axis of time is held by its handle.
+            ControlKind::Handle { x: None, y: Some(y), .. } if self.tail.is_some() => address_of(y),
+            _ => address_of(control.binding.as_ref()?),
         })
     }
 
@@ -1001,5 +1027,13 @@ impl HeldKey {
     /// a character acts as it goes down and as it comes up.
     fn acts_on(self) -> bool {
         !matches!(self.key, Key::Char(_))
+    }
+}
+
+/// The address a control is bound to.
+fn address_of(bound: &Binding) -> Option<String> {
+    match &bound.source {
+        Source::Param { addr } => Some(addr.0.clone()),
+        _ => None,
     }
 }

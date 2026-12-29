@@ -6,5 +6,4 @@ pub mod mixer;
 pub mod rack;
 pub mod strip;
 pub mod strip_list;
-mod told;
 pub mod touch;

@@ -792,7 +792,8 @@ mod tests {
                 .flag("track.collapsed", true)
                 // (In hand: on a track that isn't, they're quieter.)
                 .flag("track.selected", true)
-                .num("row.lead", 80.);
+                .num("row.lead", 80.)
+                .num("row.less", 0.);
             let size = (343., 58.);
             let places = pages.places("tcp.row", size, &fields);
             let svg = pages
@@ -816,7 +817,7 @@ mod tests {
     #[test]
     fn track_switches_share_a_line_beside_the_name_or_under_it_and_leave_the_last_line() {
         let pages = Pages::fts();
-        let fields = Values::new().flag("ui.recording", true).num("row.lead", 56.);
+        let fields = Values::new().flag("ui.recording", true).num("row.lead", 56.).num("row.less", 0.);
         for height in [26., 36., 58., 70.] {
             let places = pages.places("tcp.row", (343., height), &fields);
             let target = |name| places.target(name).unwrap();
@@ -844,7 +845,8 @@ mod tests {
             let fields = Values::new()
                 .flag("ui.automation", automation)
                 .flag("track.armed", true)
-                .num("row.lead", 80.);
+                .num("row.lead", 80.)
+                .num("row.less", 0.);
             let places = pages.places("tcp.row", (343., 70.), &fields);
             let monitor = places.target("monitor").unwrap();
             let input = places.target("input").unwrap();
