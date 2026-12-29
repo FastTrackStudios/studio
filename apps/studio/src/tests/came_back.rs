@@ -57,6 +57,7 @@ fn opened(folder: &Path) -> Opened {
     let mut room = Room::new(engine.clone(), 0);
     let cody = room.join(1, "Cody");
     cody.borrow_mut().set_recorder(engine.clone());
+    room.follows(&cody);
     room.pump();
     let (window, screen) = draw_with_hub(cody.clone(), "Session", Some(room.hub.clone()));
     let mut opened = Opened {
@@ -193,4 +194,70 @@ fn a_saved_song_says_nothing_and_a_kept_one_no_more() {
     opened.engine.finish();
     let saved = self::opened(&folder);
     assert!(!saved.shows("came-back"));
+}
+
+/// Open with an unsaved change of its own, and written over by something
+/// else: a fader moved, a track gone, one more.
+fn written_over(folder: &Path) -> Opened {
+    left_unsaved(folder);
+    let mut opened = opened(folder);
+    opened.press("came-back-keep");
+    let file = folder.join("Song.session");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("name Kick", "name \"Kick In\", gain -4.0dB")).unwrap();
+    opened.until("noticed", |opened| opened.shows("came-back"));
+    opened
+}
+
+#[test]
+fn a_file_written_over_while_its_song_is_open_is_said_compared_and_asked_about_before_saving() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let mut opened = written_over(&folder);
+    assert!(!opened.shows("changed-outside"), "never in front of somebody's work by itself");
+    assert_eq!(opened.tracks(), ["Kick", "Snare"], "nothing came in by itself");
+    opened.picture("outside-said.png");
+
+    // Saving asks, and writes nothing yet.
+    let file = folder.join("Song.session");
+    let theirs = std::fs::read_to_string(&file).unwrap();
+    let save: actions::Action = project_file::ProjectFileAction::SaveSession { to: None }.into();
+    let screen = opened.screen.clone();
+    opened.window.in_runtime(|| screen.run_action(save.clone()));
+    opened.until("asked", |opened| opened.shows("changed-outside"));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
+    assert!(opened.shows("outside-differences"));
+    opened.picture("outside-asked.png");
+
+    // Mine: then the save writes it over, with nothing of the other.
+    opened.press("outside-mine");
+    opened.until("mine", |opened| !opened.shows("came-back"));
+    opened.window.in_runtime(|| screen.run_action(save));
+    opened.until("saved", |opened| opened.engine.song_saved() == Some(true));
+    assert_eq!(opened.tracks(), ["Kick", "Snare"]);
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("Kick In"));
+}
+
+#[test]
+fn the_other_version_opens_as_a_song_of_its_own_beside_mine() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let mut opened = written_over(&folder);
+    opened.press("came-back-go");
+    opened.until("asked", |opened| opened.shows("changed-outside"));
+    opened.press("outside-copy");
+    let beside = || {
+        let folders = std::fs::read_dir(dir.path()).unwrap().filter_map(Result::ok);
+        folders
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .find(|name| name.starts_with("Song from outside"))
+    };
+    opened.until("the copy", |_| beside().is_some());
+    opened.until("opened", |opened| {
+        opened.engine.session_folder().is_some_and(|open| open.ends_with(beside().unwrap()))
+    });
+    assert_eq!(opened.tracks(), ["Kick In"]);
+    // Mine is as I left it.
+    opened.engine.open(&folder).unwrap();
+    assert_eq!(names(opened.engine.project.state()), ["Kick", "Snare"]);
 }

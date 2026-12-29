@@ -245,6 +245,17 @@ impl Machines {
         std::mem::replace(&mut account.lapsed, lapsed) != lapsed
     }
 
+    /// These were read from the disk, and `before` is what was known until
+    /// then: an answer of the server that wasn't written down still counts.
+    pub fn heard_already(&mut self, before: &Machines) {
+        if let (Some(account), Some(before)) = (&mut self.account, &before.account)
+            && account.id == before.id
+            && account.heard < before.heard
+        {
+            (account.heard, account.lapsed) = (before.heard, before.lapsed);
+        }
+    }
+
     /// The person here has been told of the machines that came.
     pub fn seen(&mut self) {
         self.known

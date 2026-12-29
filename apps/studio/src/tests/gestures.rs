@@ -217,7 +217,12 @@ fn the_bars_arm_button_arms_the_selected_tracks() {
 struct Ports(mixer::ListedPorts);
 
 impl crate::studio::Recording for Ports {
-    fn work_out(&self, _: project::ProjectState, _: &actions::Action) -> Result<studio_engine::WorkedOut, actions::Refusal> {
+    fn work_out(
+        &self,
+        _: project::ProjectState,
+        _: &actions::Action,
+        _: &studio_engine::Stop,
+    ) -> Result<studio_engine::WorkedOut, actions::Refusal> {
         unreachable!("nothing is worked out here")
     }
     fn read_edit(&self, _: project::ProjectState, _: &actions::Action) -> Result<serde_json::Value, actions::Refusal> {

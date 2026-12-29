@@ -33,6 +33,8 @@ pub(crate) enum Prompt {
     /// Being written, and nothing said of it yet.
     Quiet,
     Saving,
+    Editor(Arc<()>),
+    EditorFailed(String),
     Ask,
     Warning,
     Copying(Arc<()>),
@@ -62,11 +64,51 @@ pub(crate) fn request(screen: &Screen) -> bool {
     if asking {
         return false;
     }
+    if let Some(hub) = &screen.platform.hub {
+        let engine = hub.borrow().engine().clone();
+        if engine.editor_changes_pending() {
+            let attempt = Arc::new(());
+            prompt.set(Some(Prompt::Editor(attempt.clone())));
+            let (send, receive) = std::sync::mpsc::sync_channel(1);
+            if let Err(why) = std::thread::Builder::new().name("save editors".into()).spawn(move || {
+                let _ = send.send(engine.keep_editor_changes());
+            }) {
+                prompt.set(Some(Prompt::EditorFailed(why.to_string())));
+                return false;
+            }
+            let screen = screen.clone();
+            spawn(async move {
+                while matches!(&*prompt.peek(),Some(Prompt::Editor(current)) if Arc::ptr_eq(current,&attempt)) {
+                    match receive.try_recv() {
+                        Ok(Ok(())) => {
+                            wait_for_song(screen, prompt);
+                            return;
+                        }
+                        Ok(Err(why)) => {
+                            prompt.set(Some(Prompt::EditorFailed(why)));
+                            return;
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            prompt.set(Some(Prompt::EditorFailed("Could not read plug-in settings.".into())));
+                            return;
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                    }
+                    futures_timer::Delay::new(Duration::from_millis(80)).await;
+                }
+            });
+            return false;
+        }
+    }
     if !waiting(screen) {
         return true;
     }
+    wait_for_song(screen.clone(), prompt);
+    false
+}
+
+fn wait_for_song(screen: Screen, mut prompt: Signal<Option<Prompt>>) {
     prompt.set(Some(Prompt::Quiet));
-    let screen = screen.clone();
     spawn(async move {
         let start = std::time::Instant::now();
         loop {
@@ -83,7 +125,6 @@ pub(crate) fn request(screen: &Screen) -> bool {
             futures_timer::Delay::new(Duration::from_millis(80)).await;
         }
     });
-    false
 }
 
 /// What a window that was asked to close does next.
@@ -115,6 +156,40 @@ fn leave(mut prompt: Signal<Option<Prompt>>) {
 }
 
 fn save(parent: &Path, original: &Path, state: &ProjectState) -> io::Result<PathBuf> {
+    let name = original.file_name().unwrap_or_default().to_string_lossy();
+    let dir = tempfile::Builder::new().prefix(&format!("{name} copy ")).tempdir_in(parent)?;
+    let path = save_in(dir.path(), original, state)?;
+    let _ = dir.keep();
+    std::fs::File::open(parent)?.sync_all()?;
+    Ok(path)
+}
+
+/// `state`, a version of the song in `original`, as a song of its own beside
+/// it, called `name` (numbered when that's taken).
+pub(crate) fn save_beside(original: &Path, name: &str, state: &ProjectState) -> io::Result<PathBuf> {
+    let parent = original.parent().unwrap_or(Path::new("."));
+    for number in 1.. {
+        let folder = parent.join(if number == 1 { name.to_owned() } else { format!("{name} {number}") });
+        match std::fs::create_dir(&folder) {
+            Err(why) if why.kind() == io::ErrorKind::AlreadyExists => continue,
+            made => made?,
+        }
+        let saved = save_in(&folder, original, state).and_then(|path| {
+            std::fs::File::open(parent)?.sync_all()?;
+            Ok(path)
+        });
+        if saved.is_err() {
+            // Made just now, with at most the text cut short in it.
+            let _ = std::fs::remove_file(folder.join(format!("{}.session", folder.file_name().unwrap_or_default().to_string_lossy())));
+            let _ = std::fs::remove_dir(&folder);
+        }
+        return saved;
+    }
+    unreachable!("a free name is found")
+}
+
+/// `state` written as the song in `folder`, its media where `original` has it.
+fn save_in(folder: &Path, original: &Path, state: &ProjectState) -> io::Result<PathBuf> {
     let original = std::path::absolute(original)?;
     let edits: Vec<_> = audio_item::sources_changed(state.items.all(), |source| {
         (!source.is_empty() && Path::new(source).is_relative()).then(|| original.join(source).to_string_lossy().into_owned())
@@ -124,16 +199,12 @@ fn save(parent: &Path, original: &Path, state: &ProjectState) -> io::Result<Path
     .collect();
     let copy = state.apply_all(&edits).map_err(io::Error::other)?;
     let text = session_text::to_text(&copy);
-    let name = original.file_name().unwrap_or_default().to_string_lossy();
-    let dir = tempfile::Builder::new().prefix(&format!("{name} copy ")).tempdir_in(parent)?;
-    let title = dir.path().file_name().unwrap_or_default().to_string_lossy();
-    let path = dir.path().join(format!("{title}.session"));
+    let title = folder.file_name().unwrap_or_default().to_string_lossy();
+    let path = folder.join(format!("{title}.session"));
     let mut file = std::fs::File::create_new(&path)?;
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
-    std::fs::File::open(dir.path())?.sync_all()?;
-    let _ = dir.keep();
-    std::fs::File::open(parent)?.sync_all()?;
+    std::fs::File::open(folder)?.sync_all()?;
     Ok(path)
 }
 
@@ -211,8 +282,15 @@ pub(crate) fn ConfirmClose() -> Element {
     if picking.read().is_some() {
         return rsx! {};
     }
-    if matches!(step, Prompt::Quiet | Prompt::Saving) {
-        return rsx! { Writing { said: matches!(step, Prompt::Saving), onstop: move |()| prompt.set(None) } };
+    if let Prompt::EditorFailed(why) = &step {
+        return rsx! { Dialog { title:"Plug-in changes haven’t been saved",width:480,over:OVER,onclose:move|()|prompt.set(None),
+            div {class:"fts-w-warn","{why}"}
+            div {"The song is still open. Try quitting again when the plug-in responds."}
+            div {class:"fts-w-foot",Button{onpress:move|()|prompt.set(None),"Stay"}}
+        }};
+    }
+    if matches!(step, Prompt::Quiet | Prompt::Saving | Prompt::Editor(_)) {
+        return rsx! { Writing { said: !matches!(step, Prompt::Quiet), onstop: move |()| prompt.set(None) } };
     }
     let original = screen
         .platform

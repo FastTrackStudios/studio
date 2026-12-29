@@ -150,6 +150,7 @@ mod this_device;
 mod tips;
 pub mod title_bar;
 pub mod toolbars;
+mod touch_arrange;
 mod touch_session;
 #[cfg(feature = "showcase")]
 pub mod trace;

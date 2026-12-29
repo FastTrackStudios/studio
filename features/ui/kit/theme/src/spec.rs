@@ -773,6 +773,9 @@ const TCP_TARGETS: &[&str] = &[
     "lanes",
 ];
 
+/// Where a track panel row for fingers is hit.
+const TCP_FINGER_TARGETS: &[&str] = &["name", "folder", "arm", "volume", "fx", "mute", "solo"];
+
 /// What a track's lane binds.
 const LANE: &[&str] = &[
     "track.color",
@@ -850,6 +853,13 @@ pub const PARTS: &[Part] = &[
         &["steps", "icon", "meter"],
     ),
     drawn(
+        "tcp.finger",
+        "one track control panel row for fingers (a phone's), the track's height",
+        TCP_ROW,
+        TCP_FINGER_TARGETS,
+        &["meter", "mark"],
+    ),
+    drawn(
         "tcp.envelope",
         "an envelope lane's row in the track panel, the lane's height",
         &[
@@ -869,6 +879,20 @@ pub const PARTS: &[Part] = &[
         "lane.track",
         "a track's lane behind its items: its ground and the line under it",
         LANE,
+        &[],
+        &[],
+    ),
+    drawn(
+        "lane.name",
+        "a track's name on its lane, where there's no track panel (a phone's page), from the lanes' left edge",
+        TCP_ROW,
+        &[],
+        &[],
+    ),
+    drawn(
+        "lane.ahead",
+        "over a track's lane from the play cursor on: what's still to come (a phone's page)",
+        &[],
         &[],
         &[],
     ),
@@ -994,8 +1018,15 @@ pub const PARTS: &[Part] = &[
     drawn("band.head", "a band's name, over the track panel", &["band.label"], &[], &[]),
     drawn(
         "band.region",
-        "a region (section) on its band",
-        &["marker.label", "marker.color", "marker.has_color"],
+        "a region (section) on its band (marker.from: how far from the view's left edge it starts, up to 20, on a phone's page)",
+        &["marker.label", "marker.color", "marker.has_color", "marker.from"],
+        &[],
+        &[],
+    ),
+    drawn(
+        "band.region.now",
+        "the section the playhead is in, over its band.region (a phone's page)",
+        &["marker.label", "marker.color", "marker.has_color", "marker.from"],
         &[],
         &[],
     ),
@@ -1060,6 +1091,13 @@ pub const PARTS: &[Part] = &[
     ),
     drawn("marquee", "a marquee someone is dragging", PERSON, &[], &[]),
     drawn("cursor.play", "the play cursor, 1 wide, the lanes' height", &[], &[], &[]),
+    drawn(
+        "cursor.play.knob",
+        "the play cursor in the header over the lanes, the header's height, its middle where the song is (a phone's page)",
+        &[],
+        &[],
+        &[],
+    ),
     drawn("cursor.edit", "someone's edit cursor, 1 wide, the lanes' height", PERSON, &[], &[]),
     drawn(
         "cursor.other",
@@ -1614,6 +1652,7 @@ pub const FIELDS: &[Field] = &[
     field("marker.color"),
     field("marker.has_color"),
     field("marker.hangs"),
+    field("marker.from"),
     field("tag.width"),
     field("mark.text"),
     field("mark.typing"),

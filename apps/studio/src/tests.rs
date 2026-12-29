@@ -19,9 +19,9 @@ mod ignition_alone;
 #[cfg(feature = "window")]
 mod kept_view;
 mod keys;
+mod laptop;
 mod late_parts;
 mod launcher;
-mod laptop;
 mod layout;
 mod library;
 #[cfg(feature = "showcase")]
@@ -67,6 +67,7 @@ mod together;
 mod toolbars;
 mod tuning_editor;
 mod two_studios;
+mod typed_words;
 mod unwritten;
 pub(crate) mod window_point;
 mod your_tools;

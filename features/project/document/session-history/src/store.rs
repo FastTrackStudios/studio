@@ -29,7 +29,10 @@
 //! API is async; the store drives it to completion on the calling thread
 //! (old Studio's `session-format` store did the same, with the same pins).
 
-use std::path::Path;
+use std::{
+    path::Path,
+    sync::{PoisonError, RwLock, RwLockReadGuard},
+};
 
 use sha2::{Digest, Sha256};
 use turso::transaction::TransactionBehavior;
@@ -91,11 +94,26 @@ impl Stored {
     }
 }
 
-/// The history file, open.
+/// The history file, open. The file it's in can go with its drive, and be
+/// opened again ([`Store::go_on_in`]).
 pub struct Store {
+    file: RwLock<Option<File>>,
+}
+
+struct File {
     conn: turso::Connection,
     /// Kept so the file stays open as long as the store.
     _db: turso::Database,
+}
+
+/// The connection of a [`Store`] that has its file, which it keeps meanwhile.
+struct Conn<'a>(RwLockReadGuard<'a, Option<File>>);
+
+impl std::ops::Deref for Conn<'_> {
+    type Target = turso::Connection;
+    fn deref(&self) -> &turso::Connection {
+        &self.0.as_ref().expect("looked at as it was taken").conn
+    }
 }
 
 /// How long opening waits for another's write to end.
@@ -151,6 +169,11 @@ impl Store {
         run(async {
             let db = the_file(path).await?;
             let mut conn = db.connect()?;
+            // A transaction begun to write takes in the database of temporary
+            // tables too. As a file it's made for each song that's opened, and
+            // waited for until it's on the disk, twice: seconds on a busy
+            // drive, for a file that's empty.
+            conn.pragma_update("temp_store", "MEMORY").await?;
             // A first save needs just one durable commit for all the tables and their version.
             // Another copy of the song may be keeping a step just now: that's
             // over in a moment, and no reason not to open it.
@@ -196,14 +219,35 @@ impl Store {
                 .await?;
             schema.commit().await?;
             conn.busy_timeout(std::time::Duration::ZERO)?;
-            Ok(Store { conn, _db: db })
+            Ok(Store {
+                file: RwLock::new(Some(File { conn, _db: db })),
+            })
         })
+    }
+
+    /// The connection to the file there is now.
+    fn conn(&self) -> StoreResult<Conn<'_>> {
+        let file = self.file.read().unwrap_or_else(PoisonError::into_inner);
+        match *file {
+            Some(_) => Ok(Conn(file)),
+            None => Err(StoreError::Unwritten("its drive isn't connected".into())),
+        }
+    }
+
+    /// Let go of the file: nothing is read or written until there's another.
+    pub fn close(&self) {
+        *self.file.write().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    /// From now on, the file `other` has open.
+    pub fn go_on_in(&self, other: Store) {
+        *self.file.write().unwrap_or_else(PoisonError::into_inner) = other.file.into_inner().unwrap_or_else(PoisonError::into_inner);
     }
 
     /// Append one step's changes. Returns its number.
     pub fn append(&self, update: &[u8]) -> StoreResult<i64> {
         run(async {
-            self.conn
+            self.conn()?
                 .execute("INSERT INTO updates (at, data) VALUES (?1, ?2)", (now(), update.to_vec()))
                 .await?;
             self.last_update_async().await
@@ -228,10 +272,10 @@ impl Store {
     async fn write_batch(&self, mut updates: Vec<Vec<u8>>, snapshot: Option<(usize, Vec<u8>)>) -> StoreResult<()> {
         let sql = "INSERT INTO updates (at, data) VALUES (?1, ?2)";
         if updates.len() == 1 && snapshot.is_none() {
-            self.conn.execute(sql, (now(), updates.pop().expect("one update"))).await?;
+            self.conn()?.execute(sql, (now(), updates.pop().expect("one update"))).await?;
             return Ok(());
         }
-        let mut conn = self.conn.clone();
+        let mut conn = self.conn()?.clone();
         let tx = conn.transaction().await?;
         let mut prefix = None;
         for (index, data) in updates.into_iter().enumerate() {
@@ -254,8 +298,8 @@ impl Store {
     /// on: whatever is written next would go in it, be taken for written, and
     /// go with it as the file closes.
     async fn undo_what_is_open(&self) -> StoreResult<()> {
-        if !self.conn.is_autocommit()? {
-            self.conn.execute("ROLLBACK", ()).await?;
+        if !self.conn()?.is_autocommit()? {
+            self.conn()?.execute("ROLLBACK", ()).await?;
         }
         Ok(())
     }
@@ -263,7 +307,7 @@ impl Store {
     async fn last_update_async(&self) -> StoreResult<i64> {
         // Pruned, only the snapshot says how far it went.
         let last = "SELECT MAX(COALESCE((SELECT MAX(seq) FROM updates), 0), COALESCE((SELECT MAX(upto) FROM snapshots), 0))";
-        let mut rows = self.conn.query(last, ()).await?;
+        let mut rows = self.conn()?.query(last, ()).await?;
         Ok(match rows.next().await? {
             Some(row) => row.get(0)?,
             None => 0,
@@ -278,7 +322,7 @@ impl Store {
     /// The update the newest snapshot holds the document as of; 0 when there's none.
     pub fn last_snapshot(&self) -> StoreResult<i64> {
         run(async {
-            let mut rows = self.conn.query("SELECT COALESCE(MAX(upto), 0) FROM snapshots", ()).await?;
+            let mut rows = self.conn()?.query("SELECT COALESCE(MAX(upto), 0) FROM snapshots", ()).await?;
             Ok(match rows.next().await? {
                 Some(row) => row.get(0)?,
                 None => 0,
@@ -293,7 +337,7 @@ impl Store {
     pub fn cache_initial(&self, count: i64, snapshot: Vec<u8>) -> StoreResult<bool> {
         run(async {
             let inserted = self
-                .conn
+                .conn()?
                 .execute(
                     "INSERT INTO snapshots (upto, at, data) SELECT ?1, ?2, ?3 \
                  WHERE NOT EXISTS (SELECT 1 FROM snapshots) \
@@ -312,14 +356,14 @@ impl Store {
     /// a whole document each time).
     pub fn snapshot(&self, upto: i64, document: &[u8]) -> StoreResult<()> {
         run(async {
-            self.conn
+            self.conn()?
                 .execute(
                     "INSERT INTO snapshots (upto, at, data) VALUES (?1, ?2, ?3) \
                      ON CONFLICT(upto) DO UPDATE SET at = excluded.at, data = excluded.data",
                     (upto, now(), document.to_vec()),
                 )
                 .await?;
-            self.conn.execute("DELETE FROM snapshots WHERE upto < ?1", (upto,)).await?;
+            self.conn()?.execute("DELETE FROM snapshots WHERE upto < ?1", (upto,)).await?;
             Ok(())
         })
     }
@@ -329,7 +373,7 @@ impl Store {
     /// 4 KB file after 192 small edits, each saved).
     pub fn checkpoint(&self) -> StoreResult<()> {
         run(async {
-            let mut rows = self.conn.query("PRAGMA wal_checkpoint(TRUNCATE)", ()).await?;
+            let mut rows = self.conn()?.query("PRAGMA wal_checkpoint(TRUNCATE)", ()).await?;
             while rows.next().await?.is_some() {}
             Ok(())
         })
@@ -339,7 +383,7 @@ impl Store {
     pub fn bytes(&self) -> StoreResult<(u64, u64)> {
         run(async {
             let mut rows = self
-                .conn
+                .conn()?
                 .query(
                     "SELECT COALESCE((SELECT SUM(LENGTH(data)) FROM updates), 0), COALESCE((SELECT SUM(LENGTH(data)) FROM snapshots), 0)",
                     (),
@@ -357,7 +401,7 @@ impl Store {
     pub fn load(&self) -> StoreResult<Stored> {
         run(async {
             let mut rows = self
-                .conn
+                .conn()?
                 .query("SELECT upto, data FROM snapshots ORDER BY upto DESC LIMIT 1", ())
                 .await?;
             let (upto, snapshot) = match rows.next().await? {
@@ -366,7 +410,7 @@ impl Store {
             };
             drop(rows);
             let mut rows = self
-                .conn
+                .conn()?
                 .query("SELECT data FROM updates WHERE seq > ?1 ORDER BY seq", (upto,))
                 .await?;
             let mut updates = Vec::new();
@@ -394,7 +438,7 @@ impl Store {
             // Older builds noted a save just after a prune as of 0: it's of
             // the snapshot the prune left, just before the first update.
             let mut rows = self
-                .conn
+                .conn()?
                 .query("SELECT MIN(seq), (SELECT COALESCE(MAX(upto), 0) FROM snapshots) FROM updates", ())
                 .await?;
             let upto = match rows.next().await? {
@@ -406,7 +450,7 @@ impl Store {
             };
             drop(rows);
             let mut rows = self
-                .conn
+                .conn()?
                 .query(
                     "SELECT upto, data FROM snapshots WHERE upto <= ?1 ORDER BY upto DESC LIMIT 1",
                     (if use_snapshot { upto } else { -1 },),
@@ -418,7 +462,7 @@ impl Store {
             };
             drop(rows);
             let mut rows = self
-                .conn
+                .conn()?
                 .query(
                     "SELECT seq, data FROM updates WHERE seq > ?1 AND seq <= ?2 ORDER BY seq",
                     (from, upto),
@@ -440,7 +484,7 @@ impl Store {
     /// Note that `file`, whose text hashes to `hash`, was written as of update `upto`.
     pub fn save_point(&self, upto: i64, hash: &str, file: &str) -> StoreResult<()> {
         run(async {
-            self.conn
+            self.conn()?
                 .execute(
                     "INSERT INTO saves (upto, hash, file, at) VALUES (?1, ?2, ?3, ?4)",
                     (upto, hash.to_string(), file.to_string(), now()),
@@ -454,7 +498,7 @@ impl Store {
     pub fn last_save(&self) -> StoreResult<Option<SavePoint>> {
         run(async {
             let mut rows = self
-                .conn
+                .conn()?
                 .query("SELECT upto, hash, file FROM saves ORDER BY seq DESC LIMIT 1", ())
                 .await?;
             Ok(match rows.next().await? {
@@ -472,7 +516,7 @@ impl Store {
     /// a song that was there before it.
     pub(crate) fn first_save(&self) -> StoreResult<Option<String>> {
         run(async {
-            let mut rows = self.conn.query("SELECT hash FROM saves ORDER BY seq LIMIT 1", ()).await?;
+            let mut rows = self.conn()?.query("SELECT hash FROM saves ORDER BY seq LIMIT 1", ()).await?;
             Ok(match rows.next().await? {
                 Some(row) => Some(row.get(0)?),
                 None => None,
@@ -484,7 +528,7 @@ impl Store {
     pub(crate) fn has_save(&self, hash: &str) -> StoreResult<bool> {
         run(async {
             let mut rows = self
-                .conn
+                .conn()?
                 .query("SELECT 1 FROM saves WHERE hash = ?1 LIMIT 1", (hash.to_owned(),))
                 .await?;
             Ok(rows.next().await?.is_some())
@@ -503,7 +547,7 @@ impl Store {
 
     fn time(&self, sql: &'static str) -> StoreResult<Option<i64>> {
         run(async {
-            let mut rows = self.conn.query(sql, ()).await?;
+            let mut rows = self.conn()?.query(sql, ()).await?;
             Ok(match rows.next().await? {
                 Some(row) => match row.get_value(0)? {
                     turso::Value::Integer(at) => Some(at),
@@ -518,7 +562,7 @@ impl Store {
     pub fn last_change(&self) -> StoreResult<Option<i64>> {
         run(async {
             let mut rows = self
-                .conn
+                .conn()?
                 .query(
                     "SELECT COALESCE((SELECT MAX(at) FROM updates), (SELECT MAX(at) FROM snapshots))",
                     (),
@@ -537,7 +581,7 @@ impl Store {
     /// Note text files about to be written, or read as they are.
     pub fn put_write(&self, written: &Written) -> StoreResult<()> {
         run(async {
-            self.conn
+            self.conn()?
                 .execute(
                     "INSERT INTO writes (text, song, show, taken_after) VALUES (?1, ?2, ?3, ?4)",
                     (
@@ -555,7 +599,7 @@ impl Store {
     /// The last write noted finished: those before it are let go of.
     pub fn write_finished(&self) -> StoreResult<()> {
         run(async {
-            self.conn
+            self.conn()?
                 .execute("DELETE FROM writes WHERE seq < (SELECT MAX(seq) FROM writes)", ())
                 .await?;
             Ok(())
@@ -565,7 +609,7 @@ impl Store {
     /// The write noted as `seq` finished, and it's the only one that counts.
     pub fn keep_write(&self, seq: i64) -> StoreResult<()> {
         run(async {
-            self.conn.execute("DELETE FROM writes WHERE seq <> ?1", (seq,)).await?;
+            self.conn()?.execute("DELETE FROM writes WHERE seq <> ?1", (seq,)).await?;
             Ok(())
         })
     }
@@ -573,7 +617,7 @@ impl Store {
     /// The write noted as `seq` never was.
     pub fn drop_write(&self, seq: i64) -> StoreResult<()> {
         run(async {
-            self.conn.execute("DELETE FROM writes WHERE seq = ?1", (seq,)).await?;
+            self.conn()?.execute("DELETE FROM writes WHERE seq = ?1", (seq,)).await?;
             Ok(())
         })
     }
@@ -583,7 +627,7 @@ impl Store {
     pub fn writes(&self) -> StoreResult<Vec<(i64, Written)>> {
         run(async {
             let mut rows = self
-                .conn
+                .conn()?
                 .query("SELECT seq, text, song, show, taken_after FROM writes ORDER BY seq", ())
                 .await?;
             let mut out = Vec::new();
@@ -605,7 +649,10 @@ impl Store {
 
     pub(crate) fn meta(&self, key: &str) -> StoreResult<Option<String>> {
         run(async {
-            let mut rows = self.conn.query("SELECT value FROM meta WHERE key = ?1", (key.to_owned(),)).await?;
+            let mut rows = self
+                .conn()?
+                .query("SELECT value FROM meta WHERE key = ?1", (key.to_owned(),))
+                .await?;
             Ok(match rows.next().await? {
                 Some(row) => Some(row.get(0)?),
                 None => None,
@@ -615,7 +662,7 @@ impl Store {
 
     pub(crate) fn set_meta(&self, key: &str, value: &str) -> StoreResult<()> {
         run(async {
-            self.conn
+            self.conn()?
                 .execute(
                     "INSERT INTO meta (key, value) VALUES (?1, ?2) \
                      ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -658,7 +705,7 @@ impl Store {
     /// How many updates the history holds (they're never removed).
     pub fn update_count(&self) -> StoreResult<i64> {
         run(async {
-            let mut rows = self.conn.query("SELECT COUNT(*) FROM updates", ()).await?;
+            let mut rows = self.conn()?.query("SELECT COUNT(*) FROM updates", ()).await?;
             Ok(match rows.next().await? {
                 Some(row) => row.get(0)?,
                 None => 0,
@@ -670,7 +717,7 @@ impl Store {
     /// version after it, and the step as JSON.
     pub fn put_step(&self, revision: i64, version: &[u8], step: &str) -> StoreResult<()> {
         run(async {
-            self.conn
+            self.conn()?
                 .execute(
                     "INSERT INTO steps (revision, version, step) VALUES (?1, ?2, ?3) \
                      ON CONFLICT(revision) DO UPDATE SET version = excluded.version, step = excluded.step",
@@ -685,7 +732,7 @@ impl Store {
     pub fn steps(&self) -> StoreResult<Vec<(i64, Vec<u8>, String)>> {
         run(async {
             let mut rows = self
-                .conn
+                .conn()?
                 .query("SELECT revision, version, step FROM steps ORDER BY revision", ())
                 .await?;
             let mut out = Vec::new();
@@ -698,7 +745,7 @@ impl Store {
 
     pub fn put_mark(&self, name: &str, at: i64, when: i64) -> StoreResult<()> {
         run(async {
-            self.conn
+            self.conn()?
                 .execute(
                     "INSERT INTO marks (name, at, at_when) VALUES (?1, ?2, ?3)",
                     (name.to_string(), at, when),
@@ -710,7 +757,9 @@ impl Store {
 
     pub fn delete_mark(&self, name: &str) -> StoreResult<()> {
         run(async {
-            self.conn.execute("DELETE FROM marks WHERE name = ?1", (name.to_string(),)).await?;
+            self.conn()?
+                .execute("DELETE FROM marks WHERE name = ?1", (name.to_string(),))
+                .await?;
             Ok(())
         })
     }
@@ -718,7 +767,7 @@ impl Store {
     /// Every mark: name, the revision it names, when it was set.
     pub fn marks(&self) -> StoreResult<Vec<(String, i64, i64)>> {
         run(async {
-            let mut rows = self.conn.query("SELECT name, at, at_when FROM marks ORDER BY at", ()).await?;
+            let mut rows = self.conn()?.query("SELECT name, at, at_when FROM marks ORDER BY at", ()).await?;
             let mut out = Vec::new();
             while let Some(row) = rows.next().await? {
                 out.push((row.get(0)?, row.get(1)?, row.get(2)?));
@@ -730,7 +779,7 @@ impl Store {
     /// Keep a checkpoint: the song's text as it is, at revision `at`.
     pub fn put_checkpoint(&self, checkpoint: &Checkpoint) -> StoreResult<()> {
         run(async {
-            self.conn
+            self.conn()?
                 .execute(
                     "INSERT INTO checkpoints (name, at, parent, text, at_when) VALUES (?1, ?2, ?3, ?4, ?5)",
                     (
@@ -748,7 +797,7 @@ impl Store {
 
     pub fn delete_checkpoint(&self, name: &str) -> StoreResult<()> {
         run(async {
-            self.conn
+            self.conn()?
                 .execute("DELETE FROM checkpoints WHERE name = ?1", (name.to_string(),))
                 .await?;
             Ok(())
@@ -759,7 +808,7 @@ impl Store {
     pub fn checkpoints(&self) -> StoreResult<Vec<Checkpoint>> {
         run(async {
             let mut rows = self
-                .conn
+                .conn()?
                 .query("SELECT name, at, parent, text, at_when FROM checkpoints ORDER BY at_when, name", ())
                 .await?;
             let mut out = Vec::new();
@@ -786,7 +835,7 @@ impl Store {
     pub fn compact(&self, upto: i64, shallow: &[u8]) -> StoreResult<u64> {
         run(async {
             let mut rows = self
-                .conn
+                .conn()?
                 .query(
                     "SELECT COALESCE((SELECT SUM(LENGTH(data)) FROM updates WHERE seq <= ?1), 0) + \
                      COALESCE((SELECT SUM(LENGTH(data)) FROM snapshots), 0)",
@@ -800,15 +849,15 @@ impl Store {
             drop(rows);
             // The song as it is goes in before anything goes out: cut short
             // anywhere, the newest snapshot and what follows it are whole.
-            self.conn
+            self.conn()?
                 .execute(
                     "INSERT INTO snapshots (upto, at, data) VALUES (?1, ?2, ?3) \
                      ON CONFLICT(upto) DO UPDATE SET at = excluded.at, data = excluded.data",
                     (upto, now(), shallow.to_vec()),
                 )
                 .await?;
-            self.conn.execute("DELETE FROM snapshots WHERE upto <> ?1", (upto,)).await?;
-            self.conn.execute("DELETE FROM updates WHERE seq <= ?1", (upto,)).await?;
+            self.conn()?.execute("DELETE FROM snapshots WHERE upto <> ?1", (upto,)).await?;
+            self.conn()?.execute("DELETE FROM updates WHERE seq <= ?1", (upto,)).await?;
             Ok(u64::try_from(before).unwrap_or(0).saturating_sub(shallow.len() as u64))
         })
     }
@@ -829,6 +878,8 @@ pub struct Checkpoint {
 
 #[cfg(test)]
 mod tests {
+    use turso::transaction::Transaction;
+
     use super::*;
 
     /// Opened while another copy of the song is keeping a step.
@@ -836,15 +887,12 @@ mod tests {
     fn a_write_going_on_is_waited_for() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("history");
-        let mut writing = Store::open(&path).unwrap();
+        let writing = Store::open(&path).unwrap();
         let (begun, wait) = std::sync::mpsc::channel();
         let other = std::thread::spawn(move || {
             run(async {
-                let write = writing
-                    .conn
-                    .transaction_with_behavior(TransactionBehavior::Immediate)
-                    .await
-                    .unwrap();
+                let conn = writing.conn().unwrap();
+                let write = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate).await.unwrap();
                 write.execute("INSERT INTO meta VALUES ('a', 'b')", ()).await.unwrap();
                 begun.send(()).unwrap();
                 std::thread::sleep(std::time::Duration::from_millis(100));
@@ -855,6 +903,32 @@ mod tests {
         let opened = Store::open(&path).unwrap();
         other.join().unwrap();
         assert_eq!(opened.meta("a").unwrap().as_deref(), Some("b"));
+    }
+
+    /// The history the test below has a program of its own open.
+    const TO_OPEN: &str = "SESSION_HISTORY_TEST_TO_OPEN";
+
+    /// Opened where no temporary file can be made: none is, so none is
+    /// waited for either.
+    #[test]
+    fn opening_makes_no_temporary_file() {
+        if let Some(path) = std::env::var_os(TO_OPEN) {
+            Store::open(Path::new(&path)).unwrap().append(b"one").unwrap();
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history");
+        // A new history, then one that's there.
+        for updates in [&["one"][..], &["one", "one"]] {
+            let opened = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "store::tests::opening_makes_no_temporary_file"])
+                .env(TO_OPEN, &path)
+                .env("TMPDIR", dir.path().join("not there"))
+                .output()
+                .unwrap();
+            assert!(opened.status.success(), "{}", String::from_utf8_lossy(&opened.stdout));
+            assert_eq!(in_the_file(&path), batch(updates));
+        }
     }
 
     /// The updates another reader of the file at `path` finds: those that are
@@ -874,7 +948,7 @@ mod tests {
         let path = dir.path().join("history");
         let store = Store::open(&path).unwrap();
         store.append(b"one").unwrap();
-        run(store.conn.execute("DROP TABLE snapshots", ())).unwrap();
+        run(store.conn().unwrap().execute("DROP TABLE snapshots", ())).unwrap();
         assert!(
             store
                 .append_batch(batch(&["two", "three"]), Some((2, b"all three".to_vec())))
@@ -891,9 +965,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("history");
         let store = Store::open(&path).unwrap();
-        let mut other = Store::open(&path).unwrap();
+        let other = Store::open(&path).unwrap();
         run(async {
-            let write = other.conn.transaction_with_behavior(TransactionBehavior::Immediate).await.unwrap();
+            let conn = other.conn().unwrap();
+            let write = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate).await.unwrap();
             write.execute("INSERT INTO meta VALUES ('a', 'b')", ()).await.unwrap();
             assert!(store.append_batch(batch(&["one", "two"]), None).is_err());
             write.commit().await.unwrap();
