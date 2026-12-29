@@ -252,7 +252,10 @@ impl<'a> Bands<'a> {
         let side = g.on.pick(28.0, 44.0);
         let window = self.window(b, root, "band");
         let edge = self.cuts(&[]);
-        let paint = eclipse::vertical(&at(LOOK.light, 0.75), &at(LOOK.light, 0.0));
+        // From under the numbers at the top: one never runs through them.
+        let (dark, lit) = (at(LOOK.light, 0.0), at(LOOK.light, 0.75));
+        let under = 22.0 / self.size.1;
+        let paint = draw::linear(180.0, &[(0.0, &dark), (under, &dark), (under + 0.02, &lit), (1.0, &dark)]);
         edge.line(b, window, "edges", (paint, 1.2), None);
         let foot = g.deck - g.head - g.on.pick(24.0, 30.0);
         for (id, name) in [("hp", "From"), ("lp", "To")] {

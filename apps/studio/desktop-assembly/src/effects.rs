@@ -609,6 +609,7 @@ macro_rules! made {
             collect: Box::new(|| {}),
             chords: None,
             state: None,
+            strike: None,
             instance: None,
         });
     }};
@@ -634,6 +635,7 @@ macro_rules! made {
             }),
             chords: None,
             state: None,
+            strike: None,
             instance: None,
         });
     }};
@@ -661,6 +663,7 @@ macro_rules! made {
             }),
             chords: None,
             state: None,
+            strike: None,
             instance: None,
         });
     }};
@@ -682,6 +685,7 @@ macro_rules! made {
             collect: Box::new(|| {}),
             chords: None,
             state: None,
+            strike: None,
             instance: None,
         });
     }};
@@ -719,6 +723,7 @@ fn pitch_correction_made(making: Making) -> Made {
         }),
         chords: Some(Box::new(move |spans| chords.set_chords(spans))),
         state: None,
+        strike: None,
         instance: None,
     }
 }
@@ -748,7 +753,7 @@ fn layers(
     let (follower, mut processor) = sound_layers_engine::Follower::new(setup, block.state.as_deref(), offline, Box::new(tell))?;
     processor.follow_partition(placement.map(|placement| placement.ahead.clone()));
     let follower = Arc::new(follower);
-    let (takes, frees) = (Arc::clone(&follower), Arc::clone(&follower));
+    let (takes, frees, struck) = (Arc::clone(&follower), Arc::clone(&follower), Arc::clone(&follower));
     Ok(Made {
         compressor_meters: None,
         feeds: None,
@@ -758,6 +763,7 @@ fn layers(
         collect: Box::new(move || frees.collect()),
         chords: None,
         state: Some(Box::new(move |state| takes.take(state))),
+        strike: Some(Box::new(move |key, velocity, sent| struck.strike(key, velocity, sent))),
         instance: None,
     })
 }
@@ -955,6 +961,7 @@ fn built_in(
                 collect: Box::new(|| {}),
                 chords: None,
                 state: None,
+                strike: None,
                 instance: None,
             })
         }
