@@ -79,6 +79,28 @@ pub struct Open {
     pub opening: Option<String>,
 }
 
+/// What a page that doesn't know better shows after "Opening", for a while.
+const LOAD_IT_AGAIN: &str = " again: this page is from before an update, and what was just changed on it wasn't taken. Load it again";
+
+impl Open {
+    /// The same for a page that stays on a song that isn't open any more: one
+    /// from before 26.12.4 fetches it afresh only when it hears of another
+    /// project. Every window is told; those that know this don't mind it.
+    #[must_use]
+    pub fn for_one_behind(mut self) -> Open {
+        if let Some((project, name)) = &mut self.project {
+            *project = !*project;
+            self.opening = Some(format!("{name}{LOAD_IT_AGAIN}"));
+        }
+        self
+    }
+
+    #[must_use]
+    pub fn is_for_one_behind(&self) -> bool {
+        self.opening.as_ref().is_some_and(|opening| opening.ends_with(LOAD_IT_AGAIN))
+    }
+}
+
 /// From the window, for an answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "ask", rename_all = "snake_case")]

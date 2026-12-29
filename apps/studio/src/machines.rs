@@ -149,6 +149,8 @@ struct Arriving {
     engine: Arc<Engine>,
     inside: AtomicBool,
     was_up: AtomicBool,
+    /// Whether it was said that this Session is older than the one there.
+    is_behind: AtomicBool,
     open: Mutex<Open>,
 }
 
@@ -172,6 +174,7 @@ impl Arrives for Arriving {
 
     fn news(&self, news: News) {
         match news {
+            News::Open(open) if open.is_for_one_behind() => {}
             News::Open(open) => {
                 let mut now = self.open.lock().unwrap_or_else(PoisonError::into_inner);
                 let another = now.project != open.project;
@@ -183,6 +186,14 @@ impl Arrives for Arriving {
             }
             news if self.is_inside() => self.engine.home_says(news),
             _ => {}
+        }
+    }
+
+    fn unknown(&self) {
+        if !self.is_behind.swap(true, Ordering::AcqRel) {
+            self.engine.tell(
+                "Session on the other computer is newer than this one, and some of it doesn't work here: update Session here.".into(),
+            );
         }
     }
 
@@ -268,7 +279,8 @@ impl Machines {
         let rate = rate_of(&self.engine);
         self.here.offered_at(rate);
         // Nothing but changes to the song open here gets in with them.
-        let door = self.engine.door();
+        let door = Arc::new(self.engine.door());
+        self.here.entered_by(Arc::clone(&door));
         self.remote.offer(remote::Offer {
             house: self.here.clone(),
             sound: self.engine.outgoing.clone(),
@@ -343,6 +355,7 @@ impl Machines {
                     engine: Arc::clone(&self.engine),
                     inside: AtomicBool::new(false),
                     was_up: AtomicBool::new(false),
+                    is_behind: AtomicBool::new(false),
                     open: Mutex::default(),
                 });
                 let rate = rate_of(&self.engine);
@@ -414,9 +427,22 @@ impl Machines {
         }
         // Everything of it here before the window shows it.
         let until = Instant::now() + ALL_OF_IT;
+        let mut stays = None;
         while visit.arrives.open().project != open.project || size_of(&self.engine) != visit.arrives.open().holds {
             if visit.journey.told().desk == Way::NotLetIn {
                 return Err(format!("{} doesn't let this computer in any more", visit.name));
+            }
+            // Asked again every few seconds, and what's open here may be on
+            // its way to be kept.
+            if self.engine.stays_behind() {
+                if stays.get_or_insert_with(Instant::now).elapsed() > STAYS {
+                    return Err(format!(
+                        "the song open here was never saved, so the one on {} can't take its place: save it first",
+                        visit.name
+                    ));
+                }
+            } else {
+                stays = None;
             }
             if Instant::now() > until {
                 return Err(format!(
@@ -488,6 +514,8 @@ fn rejoining(network: Arc<dyn Network>, invite: Invite) -> Rejoin {
 const LOOKS: Duration = Duration::from_millis(50);
 /// The longest a song is waited for as it comes from the other computer.
 const ALL_OF_IT: Duration = Duration::from_secs(120);
+/// And as the one open here doesn't make room for it.
+const STAYS: Duration = Duration::from_secs(10);
 /// How often the line's numbers go to telemetry.
 const TELLS: Duration = Duration::from_secs(10);
 

@@ -68,9 +68,13 @@ pub const NOT_OF_THE_SONG: &str = "What was on this device didn't belong to the 
 /// The same of a window at home that was sent another song.
 pub const NOT_IN_THE_SONG: &str = "What was just done in this window isn't in the song: another song's changes had come into it";
 
+/// How it's said that something done here may not be in the song of the
+/// session joined: the line was down, and it was opened anew there.
+pub const NOT_THERE_IN_TIME: &str = "What was done here last may not have got into the song on the other computer";
+
 /// How it's said that something came for a song too late to be told from
 /// another song's.
-pub const CAME_LATE: &str = "Something done on another device came after its song was left, and isn't in it";
+pub const CAME_LATE: &str = "Something done in another window or on another device came after its song was left, and isn't in it";
 
 /// How often what's done meanwhile is added to what's kept beside.
 const TRIES: u32 = 20;
@@ -132,6 +136,94 @@ impl Leaving {
             ..Leaving::default()
         }
     }
+
+    /// `copies` kept in one new folder, or in one each for those that don't
+    /// go together (one without its first steps). None for nothing, nor for
+    /// what was kept before: a copy may be sent the same other song again
+    /// and again, until whoever sends it lets go of it.
+    fn keep_beside(&self, copies: Vec<sync::Update>) -> Result<Vec<(SessionHistory, PathBuf)>, String> {
+        use sync::SharedDocument as _;
+        let mut before = self.kept_beside.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut left = copies;
+        let mut kept = Vec::new();
+        while !left.is_empty() {
+            let held = SessionHistory::new(session_history::fresh_peer());
+            let empty = held.version();
+            let given = left.clone();
+            held.receive(given.clone()).map_err(|why| why.to_string())?;
+            left.retain(|copy| !held.lacks(copy).is_empty());
+            if held.version() == empty {
+                if left.is_empty() {
+                    break;
+                }
+                return Err("it doesn't read".into());
+            }
+            let song = project::Project::state(&held);
+            let taken = given.iter().filter(|copy| held.lacks(copy).is_empty());
+            let is_in = |was: &KeptBeside| was.song == song && taken.clone().all(|copy| was.contents.lacks(&copy.0).is_empty());
+            if before.iter().any(|was| was.folder.exists() && is_in(was)) {
+                continue;
+            }
+            let folder = self.place_beside()?;
+            let save = project_file::ProjectFileAction::SaveSession {
+                to: Some(folder.display().to_string()),
+            };
+            let when = project_file::When(now_seconds());
+            project_file::ProjectFiles::run(&held, save, when).map_err(|why| why.to_string())?;
+            if let Some(home) = &*self.home.lock().unwrap_or_else(PoisonError::into_inner) {
+                (home.saved)(&folder);
+            }
+            before.push(KeptBeside {
+                contents: held.contents(),
+                song,
+                folder: folder.clone(),
+            });
+            kept.push((held, folder));
+        }
+        Ok(kept)
+    }
+
+    /// A new folder for what a session's computer refused.
+    fn place_beside(&self) -> Result<PathBuf, String> {
+        if let Some(home) = &*self.home.lock().unwrap_or_else(PoisonError::into_inner) {
+            return Ok((home.folder)(Some(KEPT_BESIDE)));
+        }
+        let beside = self.beside.lock().unwrap_or_else(PoisonError::into_inner);
+        beside
+            .as_ref()
+            .map(|new| new(KEPT_BESIDE))
+            .ok_or_else(|| "there's nowhere to keep it".into())
+    }
+
+    /// The song open goes for somebody else's, or as they opened it anew, and
+    /// may have what never got there: kept, and said. True once it is.
+    pub(crate) fn lets_go(&self, session: &SessionHistory) -> bool {
+        use sync::SharedDocument as _;
+        let kept = match session.folder() {
+            Some(folder) => Ok(vec![folder]),
+            None => {
+                let all = session.updates_since(sync::Version::NOTHING).ok().flatten();
+                let kept = self.keep_beside(all.into_iter().collect());
+                kept.map(|kept| kept.into_iter().map(|(_, folder)| folder).collect())
+            }
+        };
+        match kept {
+            Ok(folders) => {
+                for folder in folders {
+                    tracing::warn!(folder = %folder.display(), "what was done last may not be in the session's song: kept");
+                    self.told.tell(format!("{NOT_THERE_IN_TIME}. It's kept in {}.", folder.display()));
+                }
+                true
+            }
+            Err(why) => {
+                tracing::error!(%why, "what was done last isn't in the session's song, and couldn't be kept");
+                self.told.tell(format!(
+                    "{NOT_THERE_IN_TIME}. It couldn't be kept here either: {why}. Save it somewhere."
+                ));
+                false
+            }
+        }
+    }
 }
 
 /// Said to the window, in turn ([`Engine::take_told`]).
@@ -157,13 +249,13 @@ pub(crate) struct CameLate {
     pub(crate) session: SessionHistory,
     pub(crate) told: Told,
     /// Each song's once: whoever sends it may do so again and again.
-    pub(crate) said_of: Mutex<Option<u64>>,
+    pub(crate) said_of: Mutex<std::collections::BTreeSet<u64>>,
 }
 
 impl CameLate {
     pub(crate) fn wasnt_taken(&self, document: u64) {
         let Some(folder) = self.session.left_in(document) else { return };
-        if self.said_of.lock().unwrap_or_else(PoisonError::into_inner).replace(document) != Some(document) {
+        if self.said_of.lock().unwrap_or_else(PoisonError::into_inner).insert(document) {
             self.told.tell(format!("{CAME_LATE}: {}. Look it over.", folder.display()));
         }
     }
@@ -238,7 +330,7 @@ impl Engine {
         self.session_service.connect(act.clone())?;
         let joined = match act {
             ConnectionAction::Connect { .. } => {
-                self.a_copy_of_theirs();
+                self.a_copy_of_theirs(false);
                 Some(Others::Awaited)
             }
             ConnectionAction::Disconnect => {
@@ -254,12 +346,13 @@ impl Engine {
         Ok(())
     }
 
-    /// What's open is a copy of theirs, which goes as they open another
-    /// song. Only where songs are kept: what was open here was kept first.
-    fn a_copy_of_theirs(&self) {
+    /// What's open goes for theirs as they open another song: a copy of
+    /// theirs, `again` or still; and one of ours only where songs are kept,
+    /// for it was kept first.
+    fn a_copy_of_theirs(&self, again: bool) {
         self.is_theirs();
         let keeps = self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner).is_some();
-        self.session.joins(keeps);
+        self.session.joins(keeps || again);
     }
 
     /// Out of their session, or left alone in it: what's open is ours now,
@@ -287,7 +380,8 @@ impl Engine {
                     tracing::debug!(%why, "what was done alone isn't kept yet");
                     return;
                 }
-                self.a_copy_of_theirs();
+                // What was done alone is kept as it's let go of.
+                self.a_copy_of_theirs(before == Others::Gone);
                 Others::There
             }
             (Others::There, false) => {
@@ -347,7 +441,9 @@ impl Engine {
         }
         let mut kept = self.session.version();
         let ours = self.session.updates_since(sync::Version::NOTHING).ok().flatten();
-        let mut copies = self.keep_beside(windows().into_iter().map(|(_, all)| all).chain(ours).collect())?;
+        let mut copies = self
+            .leaving
+            .keep_beside(windows().into_iter().map(|(_, all)| all).chain(ours).collect())?;
         // What was done here meanwhile is kept as well.
         let mut tries = 0;
         while !self.session.begin_again(&kept) {
@@ -359,7 +455,7 @@ impl Engine {
             let newer = self.session.updates_since(since).ok().flatten();
             if copies.is_empty() {
                 // All of it was kept before; this may not be.
-                copies = self.keep_beside(newer.into_iter().collect())?;
+                copies = self.leaving.keep_beside(newer.into_iter().collect())?;
             } else if let (Some(newer), Some((held, _))) = (newer, copies.last()) {
                 held.receive(vec![newer.clone()]).map_err(|why| why.to_string())?;
                 if !held.lacks(&newer).is_empty() {
@@ -378,6 +474,33 @@ impl Engine {
         }
         self.is_theirs();
         self.session_host.starts_afresh();
+        Ok(())
+    }
+
+    /// Whether the session joined is at another song, and the one here stays
+    /// for it was never saved, or is recorded into.
+    #[must_use]
+    pub fn stays_behind(&self) -> bool {
+        self.session_host.stays_behind()
+    }
+
+    /// Whether the session is somebody else's, there or not just now.
+    #[must_use]
+    pub fn has_joined(&self) -> bool {
+        self.leaving.joined.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+    }
+
+    /// What was done in `windows` here, each with its author, and may never
+    /// have got into the song of the session joined: kept, with what it was
+    /// done to, and said.
+    ///
+    /// # Errors
+    ///
+    /// Why it isn't kept.
+    pub fn keep_lost(&self, windows: Vec<(u64, sync::Update)>) -> Result<(), String> {
+        for (_, folder) in self.leaving.keep_beside(windows.into_iter().map(|(_, all)| all).collect())? {
+            self.tell(format!("{NOT_THERE_IN_TIME}. It's kept in {}.", folder.display()));
+        }
         Ok(())
     }
 
@@ -406,68 +529,10 @@ impl Engine {
             .into_iter()
             .filter(|(author, all)| self.session.lacks(all).contains(author))
             .map(|(_, all)| all);
-        for (_, folder) in self.keep_beside(undone.collect())? {
+        for (_, folder) in self.leaving.keep_beside(undone.collect())? {
             self.tell(format!("{NOT_IN_THE_SONG}. It's kept in {}.", folder.display()));
         }
         Ok(())
-    }
-
-    /// `copies` kept in one new folder, or in one each for those that don't
-    /// go together (one without its first steps). None for nothing, nor for
-    /// what was kept before: a copy may be sent the same other song again
-    /// and again, until whoever sends it lets go of it.
-    fn keep_beside(&self, copies: Vec<sync::Update>) -> Result<Vec<(SessionHistory, PathBuf)>, String> {
-        use sync::SharedDocument as _;
-        let mut before = self.leaving.kept_beside.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut left = copies;
-        let mut kept = Vec::new();
-        while !left.is_empty() {
-            let held = SessionHistory::new(session_history::fresh_peer());
-            let empty = held.version();
-            let given = left.clone();
-            held.receive(given.clone()).map_err(|why| why.to_string())?;
-            left.retain(|copy| !held.lacks(copy).is_empty());
-            if held.version() == empty {
-                if left.is_empty() {
-                    break;
-                }
-                return Err("it doesn't read".into());
-            }
-            let song = project::Project::state(&held);
-            let taken = given.iter().filter(|copy| held.lacks(copy).is_empty());
-            let is_in = |was: &KeptBeside| was.song == song && taken.clone().all(|copy| was.contents.lacks(&copy.0).is_empty());
-            if before.iter().any(|was| was.folder.exists() && is_in(was)) {
-                continue;
-            }
-            let folder = self.place_beside()?;
-            let save = project_file::ProjectFileAction::SaveSession {
-                to: Some(folder.display().to_string()),
-            };
-            let when = project_file::When(now_seconds());
-            project_file::ProjectFiles::run(&held, save, when).map_err(|why| why.to_string())?;
-            if let Some(home) = &*self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner) {
-                (home.saved)(&folder);
-            }
-            before.push(KeptBeside {
-                contents: held.contents(),
-                song,
-                folder: folder.clone(),
-            });
-            kept.push((held, folder));
-        }
-        Ok(kept)
-    }
-
-    /// A new folder for what a session's computer refused.
-    fn place_beside(&self) -> Result<PathBuf, String> {
-        if let Some(home) = &*self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner) {
-            return Ok((home.folder)(Some(KEPT_BESIDE)));
-        }
-        let beside = self.leaving.beside.lock().unwrap_or_else(PoisonError::into_inner);
-        beside
-            .as_ref()
-            .map(|new| new(KEPT_BESIDE))
-            .ok_or_else(|| "there's nowhere to keep it".into())
     }
 
     /// Where what a session's computer refused is kept by an app that keeps

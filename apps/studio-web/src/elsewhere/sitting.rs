@@ -427,6 +427,14 @@ impl Sitting {
                     }
                 }
                 Heard::Down => {}
+                Heard::Unknown => {
+                    drop(now);
+                    self.say(Err(format!(
+                        "this page is out of date: load it again, for {} says things it doesn't know",
+                        at.name
+                    )));
+                }
+                Heard::News(News::Open(open)) if open.is_for_one_behind() => {}
                 Heard::News(News::Open(open)) => {
                     let another = now.song.as_ref().is_some_and(|song| song.project != open.project);
                     now.open = open.clone();

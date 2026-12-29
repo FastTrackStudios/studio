@@ -64,7 +64,7 @@ pub use parts::health::ProcessorMeter;
 pub(crate) use parts::hosting::Hosted;
 pub use parts::hosting::{EffectReport, Settling};
 pub(crate) use parts::leaving::Windows;
-pub use parts::leaving::{ANOTHER_SONG_IN_IT, CAME_LATE, NOT_IN_THE_SONG, NOT_OF_THE_SONG, Unkept, UntitledHome};
+pub use parts::leaving::{ANOTHER_SONG_IN_IT, CAME_LATE, NOT_IN_THE_SONG, NOT_OF_THE_SONG, NOT_THERE_IN_TIME, Unkept, UntitledHome};
 pub use parts::lighting::LightingHold;
 pub use parts::media::{kinds, kinds_with};
 pub use parts::media_finding::relinked;
@@ -416,7 +416,7 @@ pub struct Engine {
     /// The song open, while it plays media from the folder it was brought from.
     brought: Mutex<Option<parts::session::Brought>>,
     /// What a song keeps as it's left, and where one with no folder goes.
-    leaving: parts::leaving::Leaving,
+    leaving: Arc<parts::leaving::Leaving>,
     pub config: Config,
     /// How many workers the graph runs on beside the real-time thread.
     workers: usize,
@@ -1150,16 +1150,18 @@ fn start_shared(
     let recording_step: Arc<Mutex<()>> = Arc::default();
     let writing: Arc<parts::writing::Writing> = Arc::new(parts::writing::Writing::of(elsewhere.clone()));
     let told = parts::leaving::Told::default();
+    let leaving = Arc::new(parts::leaving::Leaving::telling(told.clone()));
     let session_host = {
         let late = parts::leaving::CameLate {
             session: session.clone(),
-            told: told.clone(),
+            told,
             said_of: Mutex::default(),
         };
         let (tagged, taking, following) = (session.clone(), session.clone(), session.clone());
         let (step, recorder) = (recording_step.clone(), recorder.clone());
         let (writing, mix, transport) = (writing.clone(), Arc::clone(&mix), transport.clone());
         let project: ProjectRef = Arc::new(session.clone());
+        let letting_go = Arc::clone(&leaving);
         session_host::Host::new(Arc::new(Traced(session.clone())), session_history::fresh_peer(), None, 0.0)
             .with_document(move || tagged.which().1)
             .with_documents(
@@ -1170,7 +1172,7 @@ fn start_shared(
                     }
                     taken
                 },
-                move |document| {
+                move |document, is_lost| {
                     let _step = match step.try_lock() {
                         Ok(step) => step,
                         Err(TryLockError::Poisoned(step)) => step.into_inner(),
@@ -1179,9 +1181,13 @@ fn start_shared(
                     if recorder.state().recording() {
                         return false;
                     }
+                    let goes = following.which().1 != Some(document);
                     // What's in the hand here is this song's.
-                    if following.which().1 != Some(document) {
+                    if goes {
                         writing.end_rides(&project, &mix, parts::transport::playhead_of(&transport));
+                    }
+                    if goes && is_lost && !letting_go.lets_go(&following) {
+                        return false;
                     }
                     following.follow(document)
                 },
@@ -1319,7 +1325,7 @@ fn start_shared(
         imported_from: Mutex::default(),
         not_imported: Mutex::default(),
         brought: Mutex::default(),
-        leaving: parts::leaving::Leaving::telling(told),
+        leaving,
         media,
         loading: feed,
         streamed,

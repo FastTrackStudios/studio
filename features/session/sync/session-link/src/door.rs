@@ -290,7 +290,34 @@ pub struct Door {
     /// The document each device was found to hold: it may come back with
     /// what it did while the line was down.
     known: Arc<Mutex<BTreeMap<u64, u64>>>,
+    behind: Arc<Behind>,
 }
+
+/// Which song each device went on saying it has after another was opened, and
+/// how often: it doesn't follow, and what's done there reaches nobody.
+#[derive(Default)]
+struct Behind(Mutex<BTreeMap<u64, (u64, u32)>>);
+
+impl Behind {
+    /// `device` told everyone it has `song`, with `open` the one open.
+    fn hears(&self, device: u64, song: u64, open: u64) {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if song == open {
+            all.remove(&device);
+            return;
+        }
+        if all.len() >= REMEMBERED && !all.contains_key(&device) {
+            all.pop_first();
+        }
+        let said = all.entry(device).or_insert((song, 0));
+        *said = (song, if said.0 == song { said.1.saturating_add(1) } else { 1 });
+    }
+}
+
+/// How often a device says it has another song before it's taken for one that
+/// doesn't follow: it says so every two seconds, and one that does is there by
+/// the first or second.
+const DOESNT_FOLLOW: u32 = 4;
 
 /// The most bytes a frame saying which song it is has, with its tag: longer
 /// ones aren't looked into.
@@ -314,7 +341,21 @@ impl Door {
         Door {
             home,
             known: Arc::default(),
+            behind: Arc::default(),
         }
+    }
+
+    /// Whether a device was found, since this was last asked, that stays on a
+    /// song that isn't open any more and was told so again and again.
+    #[must_use]
+    pub fn finds_one_behind(&self) -> bool {
+        let mut all = self.behind.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut found = false;
+        for (_, times) in all.values_mut().filter(|(_, times)| (DOESNT_FOLLOW..u32::MAX).contains(times)) {
+            // Once for each song.
+            (*times, found) = (u32::MAX, true);
+        }
+        found
     }
 
     /// `inside`, a carrier into the session, for the device it was made for.
@@ -331,6 +372,7 @@ impl Door {
             home: Arc::clone(&self.home),
             device,
             known: Arc::clone(&self.known),
+            behind: Arc::clone(&self.behind),
             now: Mutex::new(Now {
                 copy: match known {
                     Some(of) => Copy::of(PeerId(device)).known(of),
@@ -370,6 +412,7 @@ struct Threshold {
     home: HomeRef,
     device: u64,
     known: Arc<Mutex<BTreeMap<u64, u64>>>,
+    behind: Arc<Behind>,
     now: Mutex<Now>,
 }
 
@@ -381,6 +424,12 @@ impl Threshold {
     /// Pass on what waits, up to a frame that has to wait longer.
     fn go_on(&self, now: &mut Now) -> Result<(), CarrierError> {
         while let Some(next) = now.held.front() {
+            if let (To::Everyone, Some((Some(song), Frame::Version(_)))) = (next.to, &next.whole)
+                && now.waits.is_none()
+                && let Some(open) = self.home.document()
+            {
+                self.behind.hears(self.device, *song, open);
+            }
             let heard = match &next.whole {
                 Some((tag, frame)) => now.copy.heard(&*self.home, *tag, frame),
                 None => Heard::Passes,
@@ -724,6 +773,28 @@ mod tests {
         assert_eq!((rig.came(), told(&line).len()), (1, 0), "of the last song still, and it says so");
         say(&line, Some(NEXT), Frame::Version(device.version()));
         assert_eq!((rig.came(), told(&line)), (0, vec![Frame::Refused(NEXT)]));
+    }
+
+    /// A page from before it could follow goes on with the last song: found
+    /// once for each. One that follows, though not at once, isn't.
+    #[test]
+    fn a_device_that_stays_on_the_last_song_is_found_once() {
+        let mut rig = Rig::new();
+        let line = rig.line();
+        let has = |song| say(&line, Some(song), Frame::Version(Version::NOTHING));
+        has(SONG);
+        *rig.home.0.lock().unwrap() = NEXT;
+        (0..DOESNT_FOLLOW - 1).for_each(|_| has(SONG));
+        has(NEXT);
+        (0..DOESNT_FOLLOW - 1).for_each(|_| has(SONG));
+        assert!(!rig.door.finds_one_behind());
+        has(SONG);
+        assert!(rig.door.finds_one_behind());
+        (0..DOESNT_FOLLOW).for_each(|_| has(SONG));
+        assert!(!rig.door.finds_one_behind(), "once");
+        *rig.home.0.lock().unwrap() = NEW;
+        (0..DOESNT_FOLLOW).for_each(|_| has(NEXT));
+        assert!(rig.door.finds_one_behind(), "another one");
     }
 
     /// Changes sent before a device first said what it has may be on their

@@ -356,7 +356,7 @@ impl Songs {
                         Ok(true)
                     })
                 },
-                move |song| {
+                move |song, _| {
                     let stays = *following.stays.lock().unwrap();
                     if !stays {
                         following.open(song);
