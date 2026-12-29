@@ -94,6 +94,8 @@ pub const SETS: &[Set] = &[
             "read.get_chart_at",
             "read.get_followed_song",
             "song_notes",
+            "review",
+            "review_read",
             "transport.play",
             "transport.stop",
             "transport.seek",
@@ -352,6 +354,11 @@ pub const SETS: &[Set] = &[
             "presets",
             "plugin_query",
         ],
+    },
+    Set {
+        name: "review",
+        about: "The comments people leave on the mix: read, waited for, answered, ticked off",
+        ops: &["review", "review_read"],
     },
     Set {
         name: "edit",

@@ -268,6 +268,7 @@ dependencies = [
  "changes",
  "chart",
  "chart-document",
+ "comment",
  "comping",
  "control-surface",
  "dmx-out",
@@ -5359,6 +5360,19 @@ checksum = "4356eba6976435498d05a311ee9fc486da3bc81c200d3f0d7dd9703b41913f92"
 dependencies = [
  "bytes",
  "memchr",
+]
+
+[[package]]
+name = "comment"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 26.12.3",
+ "track",
 ]
 
 [[package]]
@@ -14356,6 +14370,7 @@ version = "26.12.3"
 dependencies = [
  "automation",
  "chart-document",
+ "comment",
  "comping",
  "curve",
  "editing",
@@ -15376,6 +15391,23 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mix-review"
+version = "26.12.3"
+dependencies = [
+ "comment",
+ "item",
+ "jiff 0.2.46",
+ "marker",
+ "mixer",
+ "project",
+ "serde",
+ "serde_json",
+ "song-place",
+ "tempo-map",
+ "track",
 ]
 
 [[package]]
@@ -19296,6 +19328,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "automation",
+ "comment",
  "comping",
  "curve",
  "editing",
@@ -19336,6 +19369,7 @@ name = "project-conformance"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "comment",
  "comping",
  "curve",
  "editing",
@@ -21760,6 +21794,7 @@ version = "26.12.3"
 dependencies = [
  "audio-item",
  "automation-conformance",
+ "comment",
  "comping",
  "effect-chains",
  "history",
@@ -21785,6 +21820,7 @@ dependencies = [
  "tempfile",
  "tempo-map",
  "thiserror 2.0.21",
+ "timebase",
  "tracing",
  "track",
  "track-conformance",
@@ -21836,6 +21872,7 @@ version = "26.12.3"
 dependencies = [
  "automation",
  "chart-document",
+ "comment",
  "comping",
  "curve",
  "editing",
@@ -23967,6 +24004,7 @@ name = "step-words"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "comment",
  "comping",
  "effect-chains",
  "eq-regions",
@@ -24236,6 +24274,7 @@ dependencies = [
  "chart-apply",
  "chart-editing",
  "clean-up-view",
+ "comment",
  "comping",
  "components",
  "crash-report",
@@ -24651,6 +24690,7 @@ dependencies = [
  "chart-reader",
  "clap-host",
  "click-instrument",
+ "comment",
  "comp",
  "comp-engine",
  "comping",
@@ -24748,6 +24788,7 @@ dependencies = [
  "midi-selection",
  "midi-sync",
  "midir",
+ "mix-review",
  "mix-snapshot",
  "mixer",
  "modulation",
@@ -24840,6 +24881,7 @@ dependencies = [
  "song",
  "song-chart",
  "song-key",
+ "song-place",
  "song-template",
  "sound-card",
  "sound-layers",

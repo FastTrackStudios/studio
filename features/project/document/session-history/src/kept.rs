@@ -285,7 +285,10 @@ impl Inner {
     /// Bring the document to `target` as one step (nothing when it's
     /// there already). Whether it changed.
     fn bring_to(&mut self, target: &str) -> Result<bool, String> {
-        let actions = session_text::import(target, &self.doc.state()).map_err(|why| why.to_string())?;
+        let actions = {
+            let now = self.doc.state();
+            but_not_said(session_text::import(target, &now).map_err(|why| why.to_string())?, &now)
+        };
         if actions.is_empty() {
             return Ok(false);
         }
@@ -464,10 +467,9 @@ impl Inner {
         }
         let versions = store.checkpoints().map_err(kept_error(&history))?;
         // An older build may have written the same song another way.
-        let as_opened = versions
-            .iter()
-            .find(|version| version.name == open)
-            .is_some_and(|version| matches!(session_text::import(&version.text, &state), Ok(actions) if actions.is_empty()));
+        let as_opened = versions.iter().find(|version| version.name == open).is_some_and(|version| {
+            session_text::import(&version.text, &state).is_ok_and(|actions| but_not_said(actions, &state).is_empty())
+        });
         if as_opened {
             return Ok(open);
         }
@@ -518,6 +520,23 @@ impl Inner {
     }
 }
 
+/// What brings the song back to how it was, without what was said about it:
+/// comments are on the song, whichever version is open, and going back to an
+/// older mix is often the answer to one. In a song that's kept on its beats
+/// they stay on theirs when it goes back to another tempo, as its items do.
+fn but_not_said(mut actions: Vec<ProjectAction>, now: &ProjectState) -> Vec<ProjectAction> {
+    actions.retain(|action| !matches!(action, ProjectAction::Comments(_)));
+    if !now.comments.is_empty()
+        && actions.iter().any(|action| matches!(action, ProjectAction::Tempo(_)))
+        && let Ok(then) = now.apply_all(&actions)
+        && then.timebases.project.follows_beats()
+    {
+        let pinned = now.comments.clone().pinned(&then.tempo, true);
+        actions.extend(then.comments.actions_to(&pinned).into_iter().map(ProjectAction::Comments));
+    }
+    actions
+}
+
 impl SessionHistory {
     /// Apply a restore on the copy that requested it. Keep the revision
     /// against that copy's update so history, peers and the next undo all
@@ -549,7 +568,7 @@ impl SessionHistory {
                 return Err(refused());
             }
             let (target, version, file) = inner.aim(&to)?;
-            let actions = session_text::import(&target, &current).map_err(|_| refused())?;
+            let actions = but_not_said(session_text::import(&target, &current).map_err(|_| refused())?, &current);
             let open = inner.version_open();
             if version != open {
                 // Stash the old version before the switch. Never overwrite

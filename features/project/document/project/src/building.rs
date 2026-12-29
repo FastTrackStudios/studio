@@ -299,6 +299,7 @@ impl ProjectState {
                 .into_iter()
                 .map(ProjectAction::from),
         );
+        actions.extend(Comments::default().actions_to(&self.comments).into_iter().map(ProjectAction::from));
         actions.extend(self.show.palettes.actions().into_iter().map(ProjectAction::from));
         actions.extend(self.show.desk.actions().into_iter().map(ProjectAction::from));
         for (track, leveler) in self.levelers.tracks() {
@@ -416,6 +417,7 @@ impl ProjectState {
                 .into_iter()
                 .map(ProjectAction::from),
         );
+        actions.extend(self.comments.actions_to(&Comments::default()).into_iter().map(ProjectAction::from));
         actions.extend(
             self.show
                 .desk
