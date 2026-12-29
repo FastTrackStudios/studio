@@ -18,10 +18,11 @@
 //!    let (_, tinted) = LOOK.knob(b, root, &Knob { .. });
 //!    ```
 //!
-//!    What it draws of its own takes `LOOK.light`, `LOOK.pale`, `LOOK.deep`
-//!    and `LOOK.ground`, never a colour written out. Only what the light
-//!    says is coloured: the ground, the type, hairlines and the levels of
-//!    the music ([`heard`]) are grey in every effect.
+//!    What it draws of its own takes `LOOK.light`, `LOOK.pale` and
+//!    `LOOK.ground`, never a colour written out. Only what the light
+//!    says is coloured: the ground, the type, hairlines and the music
+//!    itself ([`heard`], `LOOK.level`) are grey in every effect, so the
+//!    colour is always what the effect does (a compressor's reduction).
 //! 2. Draw it for a [`Screen`], the desk's and the tablet's, with
 //!    [`carry_font`] on each document and [`for_fingers`] on the tablet's;
 //!    `eclipse_strip::small` is its picture in the mixer.
@@ -116,44 +117,36 @@ pub struct Theme {
     pub ground: Ground,
     /// Every light: behind knobs, buttons, menus and meters.
     pub light: &'static str,
-    /// The light nearly white: a small lit word, a thin ring.
+    /// The light nearly white: a small lit word, a thin ring, the line
+    /// through its light.
     pub pale: &'static str,
-    /// The light nearly gone: the foot of a meter.
-    pub deep: &'static str,
-    /// What an effect takes away (gain reduction), and nothing else.
-    pub taken: &'static str,
-    /// The same, white hot: the line through its light.
-    pub taken_pale: &'static str,
 }
 
 impl Theme {
-    const fn of(light: &'static str, pale: &'static str, deep: &'static str) -> Self {
+    const fn of(light: &'static str, pale: &'static str) -> Self {
         Self {
             ground: Ground::GREY,
             light,
             pale,
-            deep,
-            taken: "#ff5a3c",
-            taken_pale: "#ffd3c8",
         }
     }
 
     /// No colour of its own: the EQ, whose bands have theirs.
-    pub const NEUTRAL: Self = Self::of("#c4c4c4", "#eeeeee", "#5e5e5e");
+    pub const NEUTRAL: Self = Self::of("#bcbcbc", "#e8e8e8");
     /// The compressor.
-    pub const YELLOW: Self = Self::of("#ffc928", "#ffe9a3", "#80610a");
+    pub const YELLOW: Self = Self::of("#ffc928", "#fff0c2");
     /// Saturation.
     #[expect(dead_code, reason = "saturation is not drawn in Eclipse yet")]
-    pub const RED: Self = Self::of("#ff4b3e", "#ffb9b0", "#80221c");
+    pub const RED: Self = Self::of("#ff4b3e", "#ffb9b0");
     /// Delay.
     #[expect(dead_code, reason = "the delay is not drawn in Eclipse yet")]
-    pub const BLUE: Self = Self::of("#4aa8ff", "#a9d4ff", "#205386");
+    pub const BLUE: Self = Self::of("#4aa8ff", "#a9d4ff");
     /// Reverb.
     #[expect(dead_code, reason = "the reverb is not drawn in Eclipse yet")]
-    pub const PURPLE: Self = Self::of("#a678ff", "#d9c6ff", "#4f3a80");
+    pub const PURPLE: Self = Self::of("#a678ff", "#d9c6ff");
     /// Chorus and what else moves the sound.
     #[expect(dead_code, reason = "modulation is not drawn in Eclipse yet")]
-    pub const CYAN: Self = Self::of("#2fdcec", "#aaf4fa", "#146b74");
+    pub const CYAN: Self = Self::of("#2fdcec", "#aaf4fa");
 }
 
 const FAMILY: &str = "Instrument Sans";
@@ -820,9 +813,9 @@ impl Theme {
         (root, tinted)
     }
 
-    /// One channel of a level meter, 4 wide, its middle at `x`, 0 dB at `y`.
+    /// One channel of a level meter, grey as all of the music is, 4 wide, its middle at `x`, 0 dB at `y`.
     pub fn level(&self, b: &mut Builder<'_>, parent: NodeId, stream: &str, channel: u8, at_: (f64, f64, f64), span: &Span) {
-        let colours = [(0.0, WHITE), (0.12, self.pale), (0.45, self.light), (1.0, self.deep)];
+        let colours = [(0.0, WHITE), (0.12, "#e2e2e2"), (0.45, "#b0b0b0"), (1.0, "#4c4c4c")];
         let gauge = ControlKind::Gauge {
             sweep_degrees: 0.0,
             floor_db: span.floor,
@@ -833,7 +826,7 @@ impl Theme {
 
     /// What is taken away: a meter that hangs from 0 dB.
     pub fn reduction(&self, b: &mut Builder<'_>, parent: NodeId, stream: &str, at_: (f64, f64, f64), span: &Span) {
-        let colours = [(0.0, self.taken), (1.0, self.taken)];
+        let colours = [(0.0, self.light), (1.0, self.light)];
         let gauge = ControlKind::Gauge {
             sweep_degrees: 0.0,
             floor_db: 0.0,
@@ -849,7 +842,7 @@ impl Theme {
             root,
             round(draw::rect("track", 0.0, 0.0, w, 3.0, draw::solid(&at(HAIR, 0.13))), 1.5),
         );
-        let lit = b.add(root, round(draw::rect("bar", 0.0, 0.0, w, 3.0, draw::solid(self.taken)), 1.5));
+        let lit = b.add(root, round(draw::rect("bar", 0.0, 0.0, w, 3.0, draw::solid(self.light)), 1.5));
         let kind = ControlKind::Gauge {
             sweep_degrees: 0.0,
             floor_db: 0.0,

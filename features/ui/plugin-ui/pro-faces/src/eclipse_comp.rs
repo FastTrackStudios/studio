@@ -1,5 +1,5 @@
 //! The compressor in Eclipse: the whole window is what was just played,
-//! with the gain taken away as a curtain of ember light over it, its curve
+//! with the gain taken away as a curtain of light over it, its curve
 //! at the left on the same scale, and the controls in the dark below.
 
 use frame::document::proto::{NodeId, Paint, Size, Stroke, StrokeAlign, StrokeCap, TextAlign};
@@ -282,8 +282,8 @@ fn history(b: &mut Builder<'_>, g: Room, plot: NodeId) {
     }
     // What was taken away: between the two.
     let holder = b.add(plot, draw::frame("going in", 0.0, 0.0, size.0, size.1));
-    let taken = eclipse::trace(b, holder, size, Some(draw::solid(&at(LOOK.taken, 0.46))), None);
-    let line = eclipse::trace(b, holder, size, None, Some((draw::solid(&at(LOOK.taken_pale, 0.45)), 1.0)));
+    let taken = eclipse::trace(b, holder, size, Some(draw::solid(&at(LOOK.light, 0.4))), None);
+    let line = eclipse::trace(b, holder, size, None, Some((draw::solid(&at(LOOK.pale, 0.45)), 1.0)));
     let mut control = of("input", &[(SlotRole::Area, taken), (SlotRole::Trace, line)]);
     control.between = Some(CurveRef::series("output"));
     b.controls.insert(holder, control);
@@ -305,15 +305,15 @@ fn history(b: &mut Builder<'_>, g: Room, plot: NodeId) {
     b.controls
         .insert(holder, of("output", &[(SlotRole::Area, area), (SlotRole::Trace, line)]));
 
-    // The reduction: a curtain of ember light from the top edge.
+    // The reduction: a curtain of light from the top edge.
     let holder = b.add(plot, draw::frame("reduction", 0.0, 0.0, size.0, size.1));
     let curtain = draw::linear(
         180.0,
-        &[(down(g.zero), &at(LOOK.taken, 0.02)), (down(g.zero + 120.0), &at(LOOK.taken, 0.34))],
+        &[(down(g.zero), &at(LOOK.light, 0.02)), (down(g.zero + 120.0), &at(LOOK.light, 0.34))],
     );
     let curtain = eclipse::trace(b, holder, size, Some(curtain), None);
-    let light = eclipse::lit_traces(b, holder, size, (4.0, 2.5, 0.8), 1.25, |alpha| draw::solid(&at(LOOK.taken, alpha)));
-    let core = eclipse::trace(b, holder, size, None, Some((draw::solid(LOOK.taken_pale), 1.8)));
+    let light = eclipse::lit_traces(b, holder, size, (4.0, 2.5, 0.8), 1.25, |alpha| draw::solid(&at(LOOK.light, alpha)));
+    let core = eclipse::trace(b, holder, size, None, Some((draw::solid(LOOK.pale), 1.8)));
     let mut control = of("reduction", &[(SlotRole::Area, curtain)]);
     if let ControlKind::Curve { style, .. } = &mut control.kind {
         // Down from just over the window's top.
@@ -823,7 +823,7 @@ fn scales_and_meters(b: &mut Builder<'_>, g: Room, root: NodeId) {
         root,
         &format!("{NS}/gr"),
         (g.on.side(71.0) + 10.0, g.head + 4.0),
-        LOOK.taken,
+        LOOK.light,
         true,
     );
     for (channel, x) in [(0, g.on.side(32.0) + 5.0), (1, g.on.side(32.0) + 14.0)] {
