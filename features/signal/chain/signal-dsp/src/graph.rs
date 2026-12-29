@@ -566,7 +566,8 @@ pub fn positions_of(preset: &Preset, port: Option<&str>, kind: &BlockKind) -> Ve
 #[must_use]
 pub fn build(preset: &Preset, opts: &BuildOptions<'_>) -> (Graph, BuildReport) {
     // A block saved under its old parameter ids plays from its new ones.
-    let preset = &crate::legacy::upgrade(preset);
+    let saved = preset;
+    let preset = &crate::legacy::upgrade(saved);
     let max_block = opts.max_block.clamp(1, crate::MAX_BLOCK);
     let cx = BuildContext {
         sample_rate: opts.sample_rate,
@@ -598,7 +599,14 @@ pub fn build(preset: &Preset, opts: &BuildOptions<'_>) -> (Graph, BuildReport) {
         };
         let mut blocks = Vec::with_capacity(spec.blocks.len());
         for b in &spec.blocks {
-            let mut block = build_block(b, &cx, opts.factories, &mut report.warnings, &spec.name);
+            let mut block = build_block(
+                b,
+                &cx,
+                opts.factories,
+                &mut report.warnings,
+                &spec.name,
+                crate::legacy::old_curves(saved, &spec.name, &b.id),
+            );
             // Off with its module, the whole chain, or unloaded; its phase's
             // switch is the phase group's, below.
             let module_off = b.module.as_deref().is_some_and(|m| spec.module(m).is_some_and(|m| m.bypass));
@@ -1112,8 +1120,9 @@ fn build_block(
     factories: &[&dyn BlockFactory],
     warnings: &mut Vec<String>,
     lane: &str,
+    old_curves: u32,
 ) -> ChainBlock {
-    let (built, status, params_of) = match try_build(spec, cx, factories) {
+    let (mut built, status, params_of) = match try_build(spec, cx, factories) {
         Ok(b) => (b, BlockStatus::Active, spec),
         Err(reason) => match spec.fallback.as_deref().map(|fb| (fb, try_build(fb, cx, factories))) {
             Some((fb, Ok(b))) => (
@@ -1135,6 +1144,9 @@ fn build_block(
             }
         },
     };
+    if let Backend::Linked(block) = &mut built.backend {
+        block.keep_old_curves(old_curves);
+    }
     let bank = ParamBank::new(built.params);
     let mut values = Vec::new();
     for (id, value) in &params_of.params {

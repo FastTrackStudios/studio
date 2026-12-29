@@ -175,7 +175,7 @@ fn Plot(data: Arc<Vec<Point>>, mut index: Signal<usize>, go: Callback<f64>) -> E
     });
     let row = &data[index()];
     let x = index() * 800 / data.len();
-    let text = |v: Option<f64>| v.map_or_else(|| "—".into(), |v| format!("{v:.1}"));
+    let text = |v: Option<f64>| v.map_or_else(|| "—".into(), |v| format!("{v:.1}").replace('-', "−"));
     let hover = data.clone();
     let click = data.clone();
     rsx! {
@@ -186,19 +186,24 @@ fn Plot(data: Arc<Vec<Point>>, mut index: Signal<usize>, go: Callback<f64>) -> E
             span{style:"color:#ffb569;","True peak  {text(row.true_peak)} dBTP"}
         }
         div{style:"overflow:auto;",
-            div{style:"width:800px;height:240px;cursor:crosshair;background:#111214;",
+            div{style:"position:relative;width:800px;height:240px;cursor:crosshair;background:#111214;",
                 "data-master-history":"plot",
                 onmousemove:move|e|index.set(peak(&hover,e.element_coordinates().x as usize)),
                 onclick:move|e|{let i=peak(&click,e.element_coordinates().x as usize);index.set(i);go.call(click[i].seconds);},
                 svg{width:"800",height:"240",style:"pointer-events:none;",
                     for db in [0, -12,-24,-36,-48]{
                         line{x1:0,x2:800,y1:(4-db)*4,y2:(4-db)*4,stroke:"#343b43"}
-                        text{x:4,y:(4-db)*4-2,fill:"#a6afb9",font_size:10,"{db}"}
                     }
                     for (d,color) in paths.iter().zip(["#e8eaf0","#6eb7ff","#ffb569"]){
                         path{d:"{d}",stroke:color,stroke_width:"1.5",fill:"none"}
                     }
                     line{x1:x,x2:x,y1:0,y2:240,stroke:"white"}
+                }
+                // In the window's own font, on the plot's ground so no curve runs through them.
+                for db in [0, 12, 24, 36, 48] {
+                    div{style:"position:absolute;left:4px;top:{4 * db + 1}px;padding:0 3px;border-radius:3px;background:#111214;color:#969eab;font-size:10px;line-height:14px;pointer-events:none;",
+                        if db == 0 { "0" } else { "−{db}" }
+                    }
                 }
             }
         }

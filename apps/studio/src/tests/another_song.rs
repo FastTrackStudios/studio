@@ -608,6 +608,7 @@ fn as_time_goes_by(studios: &mut [&mut Running]) {
         for _ in 0..12 {
             for studio in studios.iter_mut() {
                 studio.now_ms += 16.0;
+                studio.engine.link_tick(studio.engine.midi_now_us());
                 studio.frame();
             }
         }
@@ -931,4 +932,373 @@ fn a_page_whose_song_was_opened_anew_has_a_copy_to_let_go_of() {
     assert_eq!(home.tracks()[1], ["B1", "B2"]);
     assert_eq!(on_disk(&home, &a), ["A1", "A2", "A3", "A4"]);
     assert_eq!(on_disk(&home, &b), ["B1", "B2"]);
+}
+
+/// The line to a home that goes away and comes back: all a device has goes
+/// over it, its engine's and its window's, and with it down each is alone.
+#[derive(Clone)]
+struct Far {
+    network: FakeNetwork,
+    /// Home's door, while home is there, and how often it has come.
+    home: Arc<std::sync::Mutex<(u64, Option<Arc<Door>>)>>,
+}
+
+impl Far {
+    fn to(network: &FakeNetwork) -> Far {
+        Far {
+            network: network.clone(),
+            home: Arc::default(),
+        }
+    }
+
+    /// Home is there: its `door`, one for as long as it runs.
+    fn comes(&self, door: &Arc<Door>) {
+        let mut now = self.home.lock().unwrap();
+        *now = (now.0 + 1, Some(Arc::clone(door)));
+    }
+
+    fn goes(&self) {
+        self.home.lock().unwrap().1 = None;
+    }
+}
+
+impl Network for Far {
+    fn share(&self, _: PeerId) -> Result<carrier::Shared, carrier::CarrierError> {
+        unreachable!("the session is home's")
+    }
+
+    fn connect(&self, _: &Invite, me: PeerId) -> Result<CarrierRef, carrier::CarrierError> {
+        Ok(Arc::new(FarLine {
+            far: self.clone(),
+            me,
+            now: std::sync::Mutex::default(),
+        }))
+    }
+}
+
+struct FarLine {
+    far: Far,
+    me: PeerId,
+    /// Which coming of home's it's to, the way in there, and who is.
+    now: std::sync::Mutex<(u64, Option<CarrierRef>, std::collections::BTreeSet<PeerId>)>,
+}
+
+impl FarLine {
+    /// The way in now; with it gone, whoever was there goes into `left`.
+    fn inside(&self, left: &mut Vec<Event>) -> Option<CarrierRef> {
+        let home = self.far.home.lock().unwrap();
+        let mut now = self.now.lock().unwrap();
+        if now.1.is_some() && (home.1.is_none() || home.0 != now.0) {
+            now.1 = None;
+            left.extend(std::mem::take(&mut now.2).into_iter().map(|peer| Event::Left { peer }));
+        }
+        if let (None, Some(door)) = (&now.1, &home.1) {
+            let me = PeerId(self.me.0 ^ (home.0 << 56));
+            (now.0, now.1) = (home.0, Some(door.through(Arc::new(self.far.network.join(me)))));
+        }
+        now.1.clone()
+    }
+}
+
+impl carrier::Carrier for FarLine {
+    fn me(&self) -> PeerId {
+        self.me
+    }
+
+    fn peers(&self) -> Vec<PeerId> {
+        self.now.lock().unwrap().2.iter().copied().collect()
+    }
+
+    fn max_message(&self) -> usize {
+        carrier::SMALLEST_MAX_MESSAGE
+    }
+
+    fn send(&self, to: To, bytes: Vec<u8>) -> Result<(), carrier::CarrierError> {
+        // Who left is said at the next look.
+        let is_up = self.far.home.lock().unwrap().1.is_some();
+        let inside = self.now.lock().unwrap().1.clone().filter(|_| is_up);
+        inside.ok_or(carrier::CarrierError::Closed)?.send(to, bytes)
+    }
+
+    fn receive(&self) -> Vec<Event> {
+        let mut events = Vec::new();
+        let inside = self.inside(&mut events);
+        for event in inside.map(|inside| inside.receive()).unwrap_or_default() {
+            let mut now = self.now.lock().unwrap();
+            match &event {
+                Event::Joined { peer } => _ = now.2.insert(*peer),
+                Event::Left { peer } => _ = now.2.remove(peer),
+                Event::Received { .. } => {}
+            }
+            events.push(event);
+        }
+        events
+    }
+}
+
+/// Home, with `song` open.
+fn home_at(network: &FakeNetwork, song: &std::path::Path) -> Running {
+    let engine = common::engine();
+    engine.open(song).unwrap();
+    Running::on(Arc::new(network.clone()), engine, 1, ConnectionAction::Share)
+}
+
+/// A device's engine with its own songs, or one that keeps none (no window,
+/// or a window that only joins); what's kept beside goes in `folder` too.
+fn device(folder: &std::path::Path, keeps_songs: bool) -> Arc<studio_engine::Engine> {
+    if keeps_songs {
+        return kept_in(folder);
+    }
+    let engine = common::engine();
+    let beside = folder.to_path_buf();
+    engine.keep_refused_in(move |name| launcher_home::new_project_folder(&beside, Some(name)));
+    engine
+}
+
+/// What a device has with home started again, `alone` done while it's away.
+fn with_home_started_again(keeps_songs: bool, alone: impl Fn(&mut Running, &Far)) -> ([Vec<String>; 2], Vec<Vec<String>>, Vec<String>) {
+    let root = tempfile::tempdir().unwrap();
+    let [a, _] = songs(root.path());
+    let network = FakeNetwork::new();
+    let far = Far::to(&network);
+    let folder = root.path().join("device");
+    let mut home = home_at(&network, &a);
+    far.comes(&Arc::new(home.engine.door()));
+    let mut guest = Running::on(Arc::new(far.clone()), device(&folder, keeps_songs), 2, connect());
+    as_time_goes_by(&mut [&mut home, &mut guest]);
+    assert_eq!(guest.tracks(), [["A1"], ["A1"]]);
+    alone(&mut guest, &far);
+    drop(home);
+    let mut home = home_at(&network, &a);
+    far.comes(&Arc::new(home.engine.door()));
+    as_time_goes_by(&mut [&mut home, &mut guest]);
+    assert_eq!(home.tracks(), [["A1"], ["A1"]]);
+    let (_, said) = kept_and_said(&guest, &folder);
+    let kept = std::fs::read_dir(&folder)
+        .into_iter()
+        .flatten()
+        .map(|kept| on_disk(&home, &kept.unwrap().path()));
+    (guest.tracks(), kept.collect(), said)
+}
+
+/// Home is started again, and a device in its song goes on in it, whether
+/// or not it keeps songs of its own: nothing was done there, so nothing is
+/// kept, and nothing said. (One with no window stayed on its copy.)
+#[test]
+fn a_device_goes_on_with_home_started_again() {
+    for keeps_songs in [true, false] {
+        let (tracks, kept, said) = with_home_started_again(keeps_songs, |guest, far| {
+            far.goes();
+            as_time_goes_by(&mut [guest]);
+        });
+        assert_eq!(tracks, [["A1"], ["A1"]], "keeps songs: {keeps_songs}");
+        assert_eq!((kept, said), (vec![], vec![]), "keeps songs: {keeps_songs}");
+    }
+}
+
+/// What was done on the device as home went, or while it was away, isn't in
+/// home's song: it's kept with the song it was done to, and said, once.
+#[test]
+fn what_is_done_while_home_is_away_is_kept_and_said() {
+    type Alone = fn(&mut Running, &Far);
+    let cases: [(&str, Alone); 4] = [
+        ("in the window, alone", |guest, far| {
+            far.goes();
+            as_time_goes_by(&mut [&mut *guest]);
+            guest.add(3, "mine");
+            as_time_goes_by(&mut [guest]);
+        }),
+        ("in the window, before the line was seen to be down", |guest, far| {
+            far.goes();
+            guest.add(3, "mine");
+            as_time_goes_by(&mut [guest]);
+        }),
+        ("in the window, sent and never heard", |guest, far| {
+            guest.add(3, "mine");
+            guest.frame();
+            far.goes();
+            guest.frame();
+        }),
+        ("by an agent, alone", |guest, far| {
+            far.goes();
+            as_time_goes_by(&mut [&mut *guest]);
+            add_by_agent(guest, 3, "mine");
+            as_time_goes_by(&mut [guest]);
+        }),
+    ];
+    for keeps_songs in [true, false] {
+        for (case, alone) in cases {
+            let case = format!("{case}, keeps songs: {keeps_songs}");
+            let (tracks, kept, said) = with_home_started_again(keeps_songs, alone);
+            assert_eq!(tracks, [["A1"], ["A1"]], "{case}");
+            assert_eq!(kept, [["A1", "mine"]], "{case}, {said:?}");
+            assert_eq!(said.len(), 1, "{case}, {said:?}");
+            assert_eq!(crate::status::urgent_message(&said[0]), Some("Changes not taken"), "{case}");
+        }
+    }
+}
+
+/// Home is started again and opens no song by itself: a device in the last
+/// one keeps it as it was (it's said there that it was closed), and follows
+/// once it's opened again. What was done meanwhile is kept, and said once.
+#[test]
+fn a_song_closed_at_home_stays_on_the_device_until_its_open_again() {
+    type Alone = fn(&mut Running);
+    let nothing: Alone = |_| {};
+    let cases: [(&str, Alone, Alone, usize); 4] = [
+        ("nothing", nothing, nothing, 0),
+        ("in the window, with home away", |guest| guest.add(3, "mine"), nothing, 1),
+        ("in the window, with the song closed", nothing, |guest| guest.add(3, "mine"), 1),
+        (
+            "by an agent, with the song closed",
+            nothing,
+            |guest| add_by_agent(guest, 3, "mine"),
+            1,
+        ),
+    ];
+    for keeps_songs in [true, false] {
+        for (case, away, closed, lost) in cases {
+            let case = format!("{case}, keeps songs: {keeps_songs}");
+            let root = tempfile::tempdir().unwrap();
+            let [a, _] = songs(root.path());
+            let network = FakeNetwork::new();
+            let far = Far::to(&network);
+            let folder = root.path().join("device");
+            let mut home = home_at(&network, &a);
+            far.comes(&Arc::new(home.engine.door()));
+            let mut guest = Running::on(Arc::new(far.clone()), device(&folder, keeps_songs), 2, connect());
+            as_time_goes_by(&mut [&mut home, &mut guest]);
+            far.goes();
+            away(&mut guest);
+            as_time_goes_by(&mut [&mut guest]);
+            drop(home);
+
+            let mut home = Running::on(Arc::new(network.clone()), common::engine(), 1, ConnectionAction::Share);
+            far.comes(&Arc::new(home.engine.door()));
+            as_time_goes_by(&mut [&mut home, &mut guest]);
+            closed(&mut guest);
+            as_time_goes_by(&mut [&mut home, &mut guest]);
+            assert!(home.tracks().iter().all(Vec::is_empty), "{case}");
+            for tracks in guest.tracks() {
+                assert_eq!(tracks.len(), 1 + lost, "it stays as it was, {case}: {tracks:?}");
+            }
+
+            home.engine.open(&a).unwrap();
+            as_time_goes_by(&mut [&mut home, &mut guest]);
+            assert_eq!(home.tracks(), [["A1"], ["A1"]], "{case}");
+            assert_eq!(guest.tracks(), [["A1"], ["A1"]], "{case}");
+            let (kept, said) = kept_and_said(&guest, &folder);
+            assert_eq!((kept, said.len()), (lost, lost), "{case}, {said:?}");
+        }
+    }
+}
+
+/// Back to one's own song, or off the session alone, with the line down:
+/// what was done in the window meanwhile is in no copy but the window's, and
+/// is kept as that goes for the next song.
+#[test]
+fn what_is_done_while_the_line_is_down_is_kept_on_the_way_back() {
+    for goes_back in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let [a, own] = songs(root.path());
+        let network = FakeNetwork::new();
+        let far = Far::to(&network);
+        let mut home = home_at(&network, &a);
+        far.comes(&Arc::new(home.engine.door()));
+        let folder = root.path().join("device");
+        let mut guest = Running::on(Arc::new(far.clone()), device(&folder, false), 2, connect());
+        as_time_goes_by(&mut [&mut home, &mut guest]);
+        far.goes();
+        guest.add(3, "mine");
+        as_time_goes_by(&mut [&mut guest]);
+        run_on(&guest.engine, ConnectionAction::Disconnect);
+        if goes_back {
+            let here = FakeNetwork::new();
+            guest.engine.set_session_network(Arc::new(here.clone()));
+            run_on(&guest.engine, ConnectionAction::Share);
+            let rejoin = move |peer| Ok((Arc::new(here.join(PeerId(peer))) as CarrierRef, Invite::loopback(4100)));
+            guest.hub.change_session(Box::new(rejoin), guest.now_ms);
+        }
+        guest.frame();
+        guest.engine.open(&own).unwrap();
+        as_time_goes_by(&mut [&mut guest]);
+        let (kept, said) = kept_and_said(&guest, &folder);
+        assert_eq!((kept, said.len()), (1, 1), "goes back: {goes_back}, {said:?}");
+        let kept = std::fs::read_dir(&folder).unwrap().next().unwrap().unwrap().path();
+        assert_eq!(on_disk(&home, &kept), ["A1", "mine"], "goes back: {goes_back}");
+        assert_eq!(on_disk(&home, &own), ["B1"], "goes back: {goes_back}");
+        if goes_back {
+            assert_eq!(guest.tracks(), [["B1"], ["B1"]]);
+        }
+    }
+}
+
+/// What can't be kept is tried again every few seconds, not at each word
+/// from home, and leaves no empty folders behind.
+#[test]
+fn a_copy_that_cant_be_kept_is_tried_again_after_a_while() {
+    let began = std::time::Instant::now();
+    let root = tempfile::tempdir().unwrap();
+    let [a, _] = songs(root.path());
+    let network = FakeNetwork::new();
+    let far = Far::to(&network);
+    let mut home = home_at(&network, &a);
+    far.comes(&Arc::new(home.engine.door()));
+    let engine = common::engine();
+    let asked = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    // A file where the folder should be.
+    let file = root.path().join("full");
+    std::fs::write(&file, "").unwrap();
+    engine.keep_refused_in({
+        let asked = Arc::clone(&asked);
+        move |name| {
+            asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            file.join(name)
+        }
+    });
+    let mut guest = Running::on(Arc::new(far.clone()), engine, 2, connect());
+    as_time_goes_by(&mut [&mut home, &mut guest]);
+    far.goes();
+    as_time_goes_by(&mut [&mut guest]);
+    add_by_agent(&guest, 3, "mine");
+    as_time_goes_by(&mut [&mut guest]);
+    drop(home);
+    let mut home = home_at(&network, &a);
+    far.comes(&Arc::new(home.engine.door()));
+    as_time_goes_by(&mut [&mut home, &mut guest]);
+    assert_eq!(guest.tracks()[1], ["A1", "mine"], "nothing is let go of");
+    let asked = u64::from(asked.load(std::sync::atomic::Ordering::Relaxed));
+    assert!((1..=1 + began.elapsed().as_secs() / 5).contains(&asked), "asked {asked} times");
+}
+
+/// The line drops and comes back, home staying as it was: what was done
+/// meanwhile gets there, and nothing is said.
+#[test]
+fn what_is_done_while_the_line_is_down_gets_there() {
+    let root = tempfile::tempdir().unwrap();
+    let [a, _] = songs(root.path());
+    let network = FakeNetwork::new();
+    let far = Far::to(&network);
+    let mut home = home_at(&network, &a);
+    let door = Arc::new(home.engine.door());
+    far.comes(&door);
+    let folder = root.path().join("device");
+    let mut guest = Running::on(Arc::new(far.clone()), device(&folder, false), 2, connect());
+    as_time_goes_by(&mut [&mut home, &mut guest]);
+    far.goes();
+    guest.add(3, "mine");
+    as_time_goes_by(&mut [&mut home, &mut guest]);
+    add_by_agent(&guest, 4, "agent's");
+    as_time_goes_by(&mut [&mut home, &mut guest]);
+    far.comes(&door);
+    as_time_goes_by(&mut [&mut home, &mut guest]);
+    for mut tracks in home.tracks().into_iter().chain(guest.tracks()) {
+        tracks.sort();
+        assert_eq!(tracks, ["A1", "agent's", "mine"]);
+    }
+    // Home goes on to another song: all of the last one is known there.
+    home.engine.open(&root.path().join("B")).unwrap();
+    as_time_goes_by(&mut [&mut home, &mut guest]);
+    assert_eq!(guest.tracks(), [["B1"], ["B1"]]);
+    assert_eq!(kept_and_said(&guest, &folder), (0, vec![]));
 }

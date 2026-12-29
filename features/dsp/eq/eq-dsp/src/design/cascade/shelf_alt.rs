@@ -400,7 +400,7 @@ fn flat_tilt_48k(freq_hz: f64, gain_db: f64) -> InlineVec<Coeffs> {
 #[must_use]
 pub fn compute_cascade_flat_tilt(freq_hz: f64, _q: f64, gain_db: f64, sample_rate: f64, _order: usize) -> InlineVec<Coeffs> {
     let mut sections = flat_tilt_48k(freq_hz, gain_db);
-    if gain_db.abs() < 0.001 || sample_rate.to_bits() == DESIGN_RATE.to_bits() {
+    if gain_db.abs() < 0.001 || sample_rate.to_bits() == FLAT_TILT_RATE.to_bits() {
         return sections;
     }
     let dc = |sections: &[Coeffs]| -> f64 {
@@ -431,7 +431,7 @@ pub fn compute_cascade_flat_tilt(freq_hz: f64, _q: f64, gain_db: f64, sample_rat
 }
 
 /// The rate the Flat Tilt's numbers belong to.
-const DESIGN_RATE: f64 = 48_000.0;
+pub const FLAT_TILT_RATE: f64 = 48_000.0;
 
 /// How far apart the rungs of the Flat Tilt's ladder are.
 const RUNG: f64 = 5.656_854_249_492_381;
@@ -441,7 +441,7 @@ const RUNG: f64 = 5.656_854_249_492_381;
 fn moved(linear: f64, constant: f64, sample_rate: f64, last: bool) -> [f64; 2] {
     let spread = linear.mul_add(linear, -4.0 * constant).max(0.0).sqrt();
     let (upper, lower) = (0.5 * (spread - linear), 0.5 * (-spread - linear));
-    let ratio = DESIGN_RATE / sample_rate;
+    let ratio = FLAT_TILT_RATE / sample_rate;
     let upper = upper.max(f64::MIN_POSITIVE).powf(ratio);
     let lower = if !last {
         lower.max(f64::MIN_POSITIVE).powf(ratio)

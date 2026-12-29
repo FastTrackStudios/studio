@@ -535,6 +535,45 @@ mod dying_plugin {
         assert!(files.iter().all(|f| f.losses.len() == 1 && f.losses[0].contains("Voice")));
     }
 
+    /// An amp plays on without its speaker, so nothing stopped: the report
+    /// says it all the same, on the mix and on its stem.
+    #[test]
+    fn an_amp_without_its_speaker_is_said_on_the_mix_and_its_stem() {
+        let said = |state: Option<&str>| {
+            let song = Song::new(state.map_or("built-in-speaker", |_| "no-speaker"), 512, None);
+            song.track(1, "Low", None);
+            song.audio(1, 1, 0., &vec![0.5; 9600]);
+            let mut amp = signal::Block::signal("10", "bass-channel");
+            amp.state = state.map(str::to_owned);
+            song.act(project::ProjectAction::Effects(effect_chains::EffectsAction {
+                owner: Owner::Track(TrackId(1)),
+                action: signal::ChainAction::AddBlock {
+                    layer: signal::MAIN.into(),
+                    block: amp,
+                    at: None,
+                },
+            }));
+            let engine = song.engine();
+            engine
+                .start_bounce(render::BounceRequest {
+                    stems: true,
+                    buses: vec!["Low".into()],
+                    ..Default::default()
+                })
+                .unwrap();
+            engine.bounces.wait();
+            let report = engine.bounces.read(None).unwrap();
+            assert_eq!(report.songs[0].files.len(), 2, "{report:?}");
+            report.songs[0].files.iter().map(|file| file.losses.clone()).collect::<Vec<_>>()
+        };
+        // No pack is ever called this.
+        for losses in said(Some("cabinet:../gone")) {
+            assert_eq!(losses.len(), 1);
+            assert!(losses[0].contains("on Low plays without its speaker"), "{losses:?}");
+        }
+        assert!(said(None).iter().all(Vec::is_empty));
+    }
+
     #[test]
     fn a_dying_plugin_follows_the_prepared_album_into_its_delivery_reports() {
         use render_engine::album::{MixChange, Source};

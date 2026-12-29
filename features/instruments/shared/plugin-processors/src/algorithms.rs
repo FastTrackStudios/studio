@@ -371,8 +371,11 @@ impl FamilyBlock {
     ///
     /// When the engine can't be built for this rate or block size.
     pub fn new(algorithm: Arc<Algorithm>, sample_rate: f32, max_block: usize) -> Result<Self, BuildError> {
-        let engine = crate::engines::build(algorithm.engine, sample_rate, max_block)
+        let mut engine = crate::engines::build(algorithm.engine, sample_rate, max_block)
             .ok_or_else(|| BuildError(format!("no engine {}", algorithm.engine)))??;
+        if algorithm.old_eq {
+            engine.keep_old_curves(u32::MAX);
+        }
         let engine_targets = engine.params();
         let old_eq = algorithm.old_eq.then(|| OldEq::new(engine_targets.len()));
         let targets = if old_eq.is_some() { old_eq_targets() } else { engine_targets };
@@ -499,6 +502,10 @@ impl BlockProcessor for FamilyBlock {
             *last = spec.clamp(*slot).to_bits();
         }
         self.engine.set_param_exact(*target, spec.clamp_exact(value));
+    }
+
+    fn keep_old_curves(&mut self, bands: u32) {
+        self.engine.keep_old_curves(bands);
     }
 
     fn takes_exact(&self) -> bool {

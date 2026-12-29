@@ -235,6 +235,9 @@ pub fn LauncherPage(
     /// them.
     #[props(default)]
     touch: Option<TouchTabs>,
+    /// The tabs this app has no page for: not in the pill.
+    #[props(default)]
+    without: Vec<Tab>,
 ) -> Element {
     let on_press = EventHandler::new(move |press: Press| {
         let does = launcher_model::press(&home.peek(), &at.peek(), order.peek().as_ref(), press);
@@ -369,6 +372,7 @@ pub fn LauncherPage(
                         at: here.clone(),
                         phone,
                         touch,
+                        without: without.clone(),
                         cued: order.read().as_ref().is_some_and(|order| order.cued),
                         playing,
                         guide,

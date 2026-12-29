@@ -72,7 +72,7 @@ controls {
         label "Page"
         range (0 1)
         default 0
-        labels ("Decay" "EQ")
+        labels ("Decay EQ" "EQ")
         local true
     }
     "reverb/show" {
@@ -210,6 +210,306 @@ controls {
         range (0 1000)
         default 0
         local true
+    }
+    "reverb/pshape_1" {
+        label "Post Shape"
+        range (0 4)
+        default 0
+        labels ("Bell" "Low Shelf" "High Shelf" "Low Cut" "High Cut")
+        writes ({param pshape_1})
+    }
+    "reverb/pfreq_1" {
+        label "Post Freq"
+        range (20 20000)
+        default 80
+        log true
+        unit "Hz"
+        writes ({param pfreq_1})
+    }
+    "reverb/pgain_1" {
+        label "Post Gain"
+        range (-24 24)
+        default 0
+        unit "dB"
+        writes ({param pgain_1})
+    }
+    "reverb/pq_1" {
+        label "Post Q"
+        range (0.1 18)
+        default 0.707
+        log true
+        writes ({param pq_1})
+    }
+    "reverb/pon_1" {
+        label "Post On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param pon_1})
+    }
+    "reverb/pplace_1" {
+        label "Post Place"
+        range (0 4)
+        default 0
+        labels ("Stereo" "Left" "Right" "Mid" "Side")
+        writes ({param pplace_1})
+    }
+    "reverb/pslope_1" {
+        label "Post Slope"
+        range (0 8)
+        default 1
+        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
+        writes ({param pslope_1})
+    }
+    "reverb/pshape_2" {
+        label "Post Shape"
+        range (0 4)
+        default 0
+        labels ("Bell" "Low Shelf" "High Shelf" "Low Cut" "High Cut")
+        writes ({param pshape_2})
+    }
+    "reverb/pfreq_2" {
+        label "Post Freq"
+        range (20 20000)
+        default 210.12222435230137
+        log true
+        unit "Hz"
+        writes ({param pfreq_2})
+    }
+    "reverb/pgain_2" {
+        label "Post Gain"
+        range (-24 24)
+        default 0
+        unit "dB"
+        writes ({param pgain_2})
+    }
+    "reverb/pq_2" {
+        label "Post Q"
+        range (0.1 18)
+        default 0.707
+        log true
+        writes ({param pq_2})
+    }
+    "reverb/pon_2" {
+        label "Post On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param pon_2})
+    }
+    "reverb/pplace_2" {
+        label "Post Place"
+        range (0 4)
+        default 0
+        labels ("Stereo" "Left" "Right" "Mid" "Side")
+        writes ({param pplace_2})
+    }
+    "reverb/pslope_2" {
+        label "Post Slope"
+        range (0 8)
+        default 1
+        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
+        writes ({param pslope_2})
+    }
+    "reverb/pshape_3" {
+        label "Post Shape"
+        range (0 4)
+        default 0
+        labels ("Bell" "Low Shelf" "High Shelf" "Low Cut" "High Cut")
+        writes ({param pshape_3})
+    }
+    "reverb/pfreq_3" {
+        label "Post Freq"
+        range (20 20000)
+        default 551.891864584486
+        log true
+        unit "Hz"
+        writes ({param pfreq_3})
+    }
+    "reverb/pgain_3" {
+        label "Post Gain"
+        range (-24 24)
+        default 0
+        unit "dB"
+        writes ({param pgain_3})
+    }
+    "reverb/pq_3" {
+        label "Post Q"
+        range (0.1 18)
+        default 0.707
+        log true
+        writes ({param pq_3})
+    }
+    "reverb/pon_3" {
+        label "Post On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param pon_3})
+    }
+    "reverb/pplace_3" {
+        label "Post Place"
+        range (0 4)
+        default 0
+        labels ("Stereo" "Left" "Right" "Mid" "Side")
+        writes ({param pplace_3})
+    }
+    "reverb/pslope_3" {
+        label "Post Slope"
+        range (0 8)
+        default 1
+        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
+        writes ({param pslope_3})
+    }
+    "reverb/pshape_4" {
+        label "Post Shape"
+        range (0 4)
+        default 0
+        labels ("Bell" "Low Shelf" "High Shelf" "Low Cut" "High Cut")
+        writes ({param pshape_4})
+    }
+    "reverb/pfreq_4" {
+        label "Post Freq"
+        range (20 20000)
+        default 1449.5593273553905
+        log true
+        unit "Hz"
+        writes ({param pfreq_4})
+    }
+    "reverb/pgain_4" {
+        label "Post Gain"
+        range (-24 24)
+        default 0
+        unit "dB"
+        writes ({param pgain_4})
+    }
+    "reverb/pq_4" {
+        label "Post Q"
+        range (0.1 18)
+        default 0.707
+        log true
+        writes ({param pq_4})
+    }
+    "reverb/pon_4" {
+        label "Post On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param pon_4})
+    }
+    "reverb/pplace_4" {
+        label "Post Place"
+        range (0 4)
+        default 0
+        labels ("Stereo" "Left" "Right" "Mid" "Side")
+        writes ({param pplace_4})
+    }
+    "reverb/pslope_4" {
+        label "Post Slope"
+        range (0 8)
+        default 1
+        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
+        writes ({param pslope_4})
+    }
+    "reverb/pshape_5" {
+        label "Post Shape"
+        range (0 4)
+        default 0
+        labels ("Bell" "Low Shelf" "High Shelf" "Low Cut" "High Cut")
+        writes ({param pshape_5})
+    }
+    "reverb/pfreq_5" {
+        label "Post Freq"
+        range (20 20000)
+        default 3807.3078774317587
+        log true
+        unit "Hz"
+        writes ({param pfreq_5})
+    }
+    "reverb/pgain_5" {
+        label "Post Gain"
+        range (-24 24)
+        default 0
+        unit "dB"
+        writes ({param pgain_5})
+    }
+    "reverb/pq_5" {
+        label "Post Q"
+        range (0.1 18)
+        default 0.707
+        log true
+        writes ({param pq_5})
+    }
+    "reverb/pon_5" {
+        label "Post On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param pon_5})
+    }
+    "reverb/pplace_5" {
+        label "Post Place"
+        range (0 4)
+        default 0
+        labels ("Stereo" "Left" "Right" "Mid" "Side")
+        writes ({param pplace_5})
+    }
+    "reverb/pslope_5" {
+        label "Post Slope"
+        range (0 8)
+        default 1
+        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
+        writes ({param pslope_5})
+    }
+    "reverb/pshape_6" {
+        label "Post Shape"
+        range (0 4)
+        default 0
+        labels ("Bell" "Low Shelf" "High Shelf" "Low Cut" "High Cut")
+        writes ({param pshape_6})
+    }
+    "reverb/pfreq_6" {
+        label "Post Freq"
+        range (20 20000)
+        default 9999.999999999996
+        log true
+        unit "Hz"
+        writes ({param pfreq_6})
+    }
+    "reverb/pgain_6" {
+        label "Post Gain"
+        range (-24 24)
+        default 0
+        unit "dB"
+        writes ({param pgain_6})
+    }
+    "reverb/pq_6" {
+        label "Post Q"
+        range (0.1 18)
+        default 0.707
+        log true
+        writes ({param pq_6})
+    }
+    "reverb/pon_6" {
+        label "Post On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param pon_6})
+    }
+    "reverb/pplace_6" {
+        label "Post Place"
+        range (0 4)
+        default 0
+        labels ("Stereo" "Left" "Right" "Mid" "Side")
+        writes ({param pplace_6})
+    }
+    "reverb/pslope_6" {
+        label "Post Slope"
+        range (0 8)
+        default 1
+        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
+        writes ({param pslope_6})
     }
     "reverb/don_1" {
         label "Decay On"
@@ -554,306 +854,6 @@ controls {
         default 0
         labels ("Off" "On")
         writes ({param dnotch_8})
-    }
-    "reverb/pshape_1" {
-        label "Post Shape"
-        range (0 4)
-        default 0
-        labels ("Bell" "Low Shelf" "High Shelf" "Low Cut" "High Cut")
-        writes ({param pshape_1})
-    }
-    "reverb/pfreq_1" {
-        label "Post Freq"
-        range (20 20000)
-        default 80
-        log true
-        unit "Hz"
-        writes ({param pfreq_1})
-    }
-    "reverb/pgain_1" {
-        label "Post Gain"
-        range (-24 24)
-        default 0
-        unit "dB"
-        writes ({param pgain_1})
-    }
-    "reverb/pq_1" {
-        label "Post Q"
-        range (0.1 18)
-        default 0.707
-        log true
-        writes ({param pq_1})
-    }
-    "reverb/pon_1" {
-        label "Post On"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param pon_1})
-    }
-    "reverb/pplace_1" {
-        label "Post Place"
-        range (0 4)
-        default 0
-        labels ("Stereo" "Left" "Right" "Mid" "Side")
-        writes ({param pplace_1})
-    }
-    "reverb/pslope_1" {
-        label "Post Slope"
-        range (0 8)
-        default 1
-        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
-        writes ({param pslope_1})
-    }
-    "reverb/pshape_2" {
-        label "Post Shape"
-        range (0 4)
-        default 0
-        labels ("Bell" "Low Shelf" "High Shelf" "Low Cut" "High Cut")
-        writes ({param pshape_2})
-    }
-    "reverb/pfreq_2" {
-        label "Post Freq"
-        range (20 20000)
-        default 210.12222435230137
-        log true
-        unit "Hz"
-        writes ({param pfreq_2})
-    }
-    "reverb/pgain_2" {
-        label "Post Gain"
-        range (-24 24)
-        default 0
-        unit "dB"
-        writes ({param pgain_2})
-    }
-    "reverb/pq_2" {
-        label "Post Q"
-        range (0.1 18)
-        default 0.707
-        log true
-        writes ({param pq_2})
-    }
-    "reverb/pon_2" {
-        label "Post On"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param pon_2})
-    }
-    "reverb/pplace_2" {
-        label "Post Place"
-        range (0 4)
-        default 0
-        labels ("Stereo" "Left" "Right" "Mid" "Side")
-        writes ({param pplace_2})
-    }
-    "reverb/pslope_2" {
-        label "Post Slope"
-        range (0 8)
-        default 1
-        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
-        writes ({param pslope_2})
-    }
-    "reverb/pshape_3" {
-        label "Post Shape"
-        range (0 4)
-        default 0
-        labels ("Bell" "Low Shelf" "High Shelf" "Low Cut" "High Cut")
-        writes ({param pshape_3})
-    }
-    "reverb/pfreq_3" {
-        label "Post Freq"
-        range (20 20000)
-        default 551.891864584486
-        log true
-        unit "Hz"
-        writes ({param pfreq_3})
-    }
-    "reverb/pgain_3" {
-        label "Post Gain"
-        range (-24 24)
-        default 0
-        unit "dB"
-        writes ({param pgain_3})
-    }
-    "reverb/pq_3" {
-        label "Post Q"
-        range (0.1 18)
-        default 0.707
-        log true
-        writes ({param pq_3})
-    }
-    "reverb/pon_3" {
-        label "Post On"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param pon_3})
-    }
-    "reverb/pplace_3" {
-        label "Post Place"
-        range (0 4)
-        default 0
-        labels ("Stereo" "Left" "Right" "Mid" "Side")
-        writes ({param pplace_3})
-    }
-    "reverb/pslope_3" {
-        label "Post Slope"
-        range (0 8)
-        default 1
-        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
-        writes ({param pslope_3})
-    }
-    "reverb/pshape_4" {
-        label "Post Shape"
-        range (0 4)
-        default 0
-        labels ("Bell" "Low Shelf" "High Shelf" "Low Cut" "High Cut")
-        writes ({param pshape_4})
-    }
-    "reverb/pfreq_4" {
-        label "Post Freq"
-        range (20 20000)
-        default 1449.5593273553905
-        log true
-        unit "Hz"
-        writes ({param pfreq_4})
-    }
-    "reverb/pgain_4" {
-        label "Post Gain"
-        range (-24 24)
-        default 0
-        unit "dB"
-        writes ({param pgain_4})
-    }
-    "reverb/pq_4" {
-        label "Post Q"
-        range (0.1 18)
-        default 0.707
-        log true
-        writes ({param pq_4})
-    }
-    "reverb/pon_4" {
-        label "Post On"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param pon_4})
-    }
-    "reverb/pplace_4" {
-        label "Post Place"
-        range (0 4)
-        default 0
-        labels ("Stereo" "Left" "Right" "Mid" "Side")
-        writes ({param pplace_4})
-    }
-    "reverb/pslope_4" {
-        label "Post Slope"
-        range (0 8)
-        default 1
-        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
-        writes ({param pslope_4})
-    }
-    "reverb/pshape_5" {
-        label "Post Shape"
-        range (0 4)
-        default 0
-        labels ("Bell" "Low Shelf" "High Shelf" "Low Cut" "High Cut")
-        writes ({param pshape_5})
-    }
-    "reverb/pfreq_5" {
-        label "Post Freq"
-        range (20 20000)
-        default 3807.3078774317587
-        log true
-        unit "Hz"
-        writes ({param pfreq_5})
-    }
-    "reverb/pgain_5" {
-        label "Post Gain"
-        range (-24 24)
-        default 0
-        unit "dB"
-        writes ({param pgain_5})
-    }
-    "reverb/pq_5" {
-        label "Post Q"
-        range (0.1 18)
-        default 0.707
-        log true
-        writes ({param pq_5})
-    }
-    "reverb/pon_5" {
-        label "Post On"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param pon_5})
-    }
-    "reverb/pplace_5" {
-        label "Post Place"
-        range (0 4)
-        default 0
-        labels ("Stereo" "Left" "Right" "Mid" "Side")
-        writes ({param pplace_5})
-    }
-    "reverb/pslope_5" {
-        label "Post Slope"
-        range (0 8)
-        default 1
-        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
-        writes ({param pslope_5})
-    }
-    "reverb/pshape_6" {
-        label "Post Shape"
-        range (0 4)
-        default 0
-        labels ("Bell" "Low Shelf" "High Shelf" "Low Cut" "High Cut")
-        writes ({param pshape_6})
-    }
-    "reverb/pfreq_6" {
-        label "Post Freq"
-        range (20 20000)
-        default 9999.999999999996
-        log true
-        unit "Hz"
-        writes ({param pfreq_6})
-    }
-    "reverb/pgain_6" {
-        label "Post Gain"
-        range (-24 24)
-        default 0
-        unit "dB"
-        writes ({param pgain_6})
-    }
-    "reverb/pq_6" {
-        label "Post Q"
-        range (0.1 18)
-        default 0.707
-        log true
-        writes ({param pq_6})
-    }
-    "reverb/pon_6" {
-        label "Post On"
-        range (0 1)
-        default 1
-        labels ("Off" "On")
-        writes ({param pon_6})
-    }
-    "reverb/pplace_6" {
-        label "Post Place"
-        range (0 4)
-        default 0
-        labels ("Stereo" "Left" "Right" "Mid" "Side")
-        writes ({param pplace_6})
-    }
-    "reverb/pslope_6" {
-        label "Post Slope"
-        range (0 8)
-        default 1
-        labels ("6 dB/oct" "12 dB/oct" "18 dB/oct" "24 dB/oct" "30 dB/oct" "36 dB/oct" "48 dB/oct" "72 dB/oct" "96 dB/oct")
-        writes ({param pslope_6})
     }
     "reverb/pre_sync" {
         label "Pre-Delay Sync"
