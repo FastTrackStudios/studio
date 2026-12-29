@@ -494,8 +494,8 @@
    7 song-structure
    9 song-template
   10 sound-card
-   1 sound-layers
-   0 sound-layers-engine
+  11 sound-layers
+  10 sound-layers-engine
   13 sound-link
    1 sound-space
   18 sound-stream
@@ -548,7 +548,7 @@
   11 timecode
   66 timeline
   30 timeline-editing
-  23 timeline-lanes
+  25 timeline-lanes
    0 timeline-state
   15 timeline-view
   21 timeline-view-model

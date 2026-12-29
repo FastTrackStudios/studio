@@ -275,6 +275,16 @@ song as it was here, `file_kept_as` the version the file was kept as).
 version the file keeps, the version open staying the one open. Saving keeps
 everything as it is.
 
+## Made, not yet on the disk
+
+An edit is answered once it's in the song's history file, which takes a few
+milliseconds. When the disk is slow (or full, or gone) the answer comes within
+two seconds all the same, with `not_on_disk` beside its fields: `{"not_on_disk":
+"made, not yet on the disk: the disk is busy"}`. The edit is made: don't make
+it again, go on with the next one. Session keeps trying to write it. A refusal
+always means the edit was **not** made. To be sure everything is written, end
+with `project_file.save_session`, which waits for it and says when it can't.
+
 ## Pointing in a window: `studio.point` and `session point`
 
 `studio.point` (the `window` set; `session point` on the command line) drives

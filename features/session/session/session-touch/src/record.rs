@@ -11,7 +11,7 @@ use track::TrackId;
 use transport::TransportAction;
 
 use crate::icon::{I, Icon};
-use crate::{Strip, Touch, play};
+use crate::{Touch, play};
 
 /// A track to record on, and what's been taken.
 #[derive(Debug, Clone, PartialEq)]
@@ -91,7 +91,7 @@ pub fn RecordPage() -> Element {
     let recording = (touch.recording)();
     let armed = tracks.read().iter().any(|track| track.armed);
     rsx! {
-        Strip {}
+        div { class: "st-top", crate::Here {} }
         div { class: "st-scroll",
             div { class: "st-rows",
                 for row in tracks() {
