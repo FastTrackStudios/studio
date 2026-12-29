@@ -368,6 +368,10 @@ pub(crate) struct EffectNode {
     pub(crate) on: bool,
     /// Frees what its audio side has finished with (on the report timer).
     pub(crate) collect: effects::Collect,
+    /// What takes its block's new state while it plays.
+    pub(crate) take_state: Option<effect_making::TakeState>,
+    /// It has just taken one: its latency may be another.
+    restated: bool,
     /// What takes the song's chords, and whether it has them.
     pub(crate) chords: Option<effect_making::TakeChords>,
     pub(crate) chords_given: bool,
@@ -1299,6 +1303,7 @@ impl Mix {
         if self.lead.leading.clock.is_some() || self.lead.leading.mtc.is_some() {
             next.connect_ordered(Role::Transport, "timeline", Role::ClockOut, "timeline");
         }
+        self.give_states(project);
         // An effect given another processor (or state) is made again; so
         // is one run in a chain of its block whenever the block changes
         // (its values are in the chain it was made from), and one whose
@@ -1399,6 +1404,25 @@ impl Mix {
                 files,
             })
         });
+    }
+
+    /// Each effect that takes a new state while it plays is given its
+    /// block's. One that refuses it still has the old one, so it is made
+    /// again.
+    fn give_states(&mut self, project: &ProjectState) {
+        for (id, node) in &mut self.effects {
+            let Some(take) = &node.take_state else { continue };
+            let Some(run) = project_graph::effects::find(&project.effects, *id) else {
+                continue;
+            };
+            if run.block.kind.processor() == node.made.kind.processor()
+                && run.block.state != node.made.state
+                && take(run.block.state.as_deref())
+            {
+                node.made.state.clone_from(&run.block.state);
+                node.restated = true;
+            }
+        }
     }
 
     /// Every effect's values, the lighting and the players' items, as
@@ -1514,7 +1538,7 @@ impl Mix {
                     controller.touch();
                 }
             }
-            if uncovered || run.block.params != node.made.params {
+            if uncovered || std::mem::take(&mut node.restated) || run.block.params != node.made.params {
                 told = true;
                 let mut values = std::borrow::Cow::Borrowed(&run.block.params);
                 if !node.automated.is_empty() {
@@ -2811,7 +2835,7 @@ impl Mix {
                 };
                 self.made_effects += 1;
                 let mut patches = None;
-                let sampler_placement = (block.kind.processor().id == "sampler").then(|| {
+                let sampler_placement = project_graph::sampled(&block).then(|| {
                     let placement = Arc::new(effect_making::SamplerPlacement::default());
                     if self.rendering == effect_making::Rendering::Live {
                         placement.set_live(
@@ -2947,6 +2971,8 @@ impl Mix {
                                 feeds: made.feeds,
                                 blocks,
                                 collect: made.collect,
+                                take_state: made.state,
+                                restated: false,
                                 chords: made.chords,
                                 chords_given: false,
                                 lanes: Vec::new(),
@@ -3023,6 +3049,8 @@ impl Mix {
                                 feeds: None,
                                 blocks: Vec::new(),
                                 collect: Box::new(|| {}),
+                                take_state: None,
+                                restated: false,
                                 chords: None,
                                 chords_given: false,
                                 lanes: Vec::new(),

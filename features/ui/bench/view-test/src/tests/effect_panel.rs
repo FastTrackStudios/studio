@@ -10,8 +10,9 @@ use std::rc::Rc;
 use crate::Modifiers;
 use dioxus::prelude::*;
 use effect_face::{Held, Schema};
+use effect_panel::HostBar;
 use effect_panel::view::{Change, Looks};
-use effect_panel::window::{EffectPanel, EffectView, OpensWith, WindowFocus, use_faces_provider, use_window_focus};
+use effect_panel::window::{EffectPanel, EffectView, Faces, HostHeader, OpensWith, WindowFocus, use_faces_provider, use_window_focus};
 use face_library::{Library, Origin};
 use headless_window::Headless;
 use parameters::{Parameter, Unit};
@@ -73,7 +74,15 @@ fn library(name: &str) -> Library {
         "#3a1430",
         &(knob(180) + &hold(310) + &bright(20)),
     );
-    write(&factory.join("pedal"), (PEDAL, "Pedal", "face"), DRIVE, "#206040", &knob(180));
+    // With a header of its own: it says the track the effect is on.
+    let track = control(60, "host/track", r#""Readout""#, 20);
+    write(
+        &factory.join("pedal"),
+        (PEDAL, "Pedal", "face"),
+        DRIVE,
+        "#206040",
+        &(knob(180) + &track),
+    );
     let tone = Schema {
         effect: "tone".into(),
         version: 1,
@@ -97,6 +106,8 @@ struct Host {
     asked: Rc<RefCell<Vec<Change>>>,
     /// Drawn alone, as a mixer strip does: the view without its header.
     strip: bool,
+    /// In a window whose own bars the face's header stands for.
+    header: bool,
     /// The keys that came as far as the window, going down.
     passed: Rc<RefCell<Vec<String>>>,
     page: Rc<RefCell<Option<Page>>>,
@@ -113,8 +124,7 @@ struct Page {
     focus: Signal<WindowFocus>,
     /// The look each effect opens with.
     looks: Signal<Looks>,
-    /// How often the library was read again.
-    reads: Signal<u64>,
+    faces: Signal<Faces>,
     /// Moves when there are new readings.
     beat: Signal<u64>,
 }
@@ -124,12 +134,24 @@ fn Root() -> Element {
     let host = use_context::<Host>();
     let library = use_context::<Rc<RefCell<Option<Library>>>>();
     let faces = use_faces_provider(|| library.borrow_mut().take().expect("the test's library"));
+    let faces = use_signal(|| faces);
     let mut shown = use_signal(|| host.block.borrow().clone());
     let open = use_signal(|| true);
     let beat = use_signal(|| 0u64);
     let focus = use_window_focus();
     let looks = use_signal(Looks::default);
     use_context_provider(|| OpensWith(looks));
+    let bar = use_signal(HostBar::default);
+    let (drawn, more) = (use_signal(|| true), use_signal(|| false));
+    let ask = use_callback(|_| {});
+    if host.header {
+        use_context_provider(|| HostHeader {
+            bar: bar.into(),
+            ask,
+            drawn,
+            more,
+        });
+    }
     let (held, face) = shown.read().clone();
     let (strip, passed) = (host.strip, Rc::clone(&host.passed));
     *host.page.borrow_mut() = Some(Page {
@@ -137,7 +159,7 @@ fn Root() -> Element {
         open,
         focus,
         looks,
-        reads: faces.generation,
+        faces,
         beat,
     });
     host.made.set(host.made.get() + 1);
@@ -179,7 +201,10 @@ fn opened(name: &str, held: Held, face: Option<&str>) -> Opened {
 }
 
 fn opened_as(name: &str, held: Held, face: Option<&str>, strip: bool) -> Opened {
-    let host = Host { strip, ..Host::default() };
+    opened_in(name, held, face, Host { strip, ..Host::default() })
+}
+
+fn opened_in(name: &str, held: Held, face: Option<&str>, host: Host) -> Opened {
     host.block.borrow_mut().0 = held;
     host.block.borrow_mut().1 = face.map(str::to_string);
     let vdom = VirtualDom::new(Root)
@@ -404,6 +429,37 @@ fn alt_double_click_types_a_value_at_a_hands_speed() {
 }
 
 #[test]
+fn a_value_typed_from_the_keyboard_is_typed_over_its_control_and_escape_leaves_it() {
+    let host = Host {
+        header: true,
+        ..Host::default()
+    };
+    let mut opened = opened_in("enter", Held::from([("drive".into(), 7.0)]), Some(PEDAL), host);
+    let (drive, empty) = ((200.0, 40.0), (60.0, 200.0));
+    opened.click(drive);
+    // Pressed since, but nothing to type into.
+    opened.click(empty);
+    opened.window.key("Enter", opened.now);
+    opened.window.settle(opened.now);
+    let (x, y) = opened.window.middle("[data-value-entry]").expect("the field");
+    let at = opened.on_face(drive);
+    assert!(
+        (x - at.0).abs() < 30.0 && (y - at.1).abs() < 30.0,
+        "at ({x}, {y}), its control at {at:?}"
+    );
+    // Escape: the value stays, and the next key is the panel's.
+    opened.window.key("4", opened.now);
+    opened.window.key("Escape", opened.now);
+    opened.window.settle(opened.now);
+    assert!(opened.window.find("[data-value-entry]").is_none(), "closed");
+    assert_eq!(opened.asked(), []);
+    assert!(!opened.passed().contains(&"Escape".to_string()), "nobody else's Escape");
+    opened.window.key("ArrowUp", opened.now + 100.0);
+    opened.window.settle(opened.now + 100.0);
+    assert!(opened.host.block.borrow().0["drive"] > 7.0, "{:?}", opened.asked());
+}
+
+#[test]
 fn space_after_a_click_on_a_switch_reaches_the_window() {
     for strip in [false, true] {
         let mut opened = opened_as(&format!("space-{strip}"), Held::new(), None, strip);
@@ -455,7 +511,11 @@ type Way = (&'static str, fn(Page));
 fn another_view_a_reload_or_a_closed_panel_lets_go_what_is_pressed() {
     let ways: [Way; 3] = [
         ("view", |mut page| page.shown.write().1 = Some(NIGHT.into())),
-        ("reload", |mut page| *page.reads.write() += 1),
+        ("reload", |page| {
+            let mut faces = page.faces.peek().clone();
+            faces.library.write().expect("the library").read();
+            *faces.generation.write() += 1;
+        }),
         ("closed", |mut page| page.open.set(false)),
     ];
     for strip in [false, true] {

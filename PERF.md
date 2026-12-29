@@ -1693,3 +1693,28 @@ cargo test --release -p sound-layers-engine --lib -- --ignored --nocapture a_kit
 | They ring on | 301 us | 912 to 1,076 us |
 
 Loading the 48 layers (synthetic packs, short samples): 68 to 213 ms.
+
+### The same kit on recorded sound packs
+
+48 layers again, on a person's own packs (their names are nobody's business:
+the test prints numbers only), by export. Four bars, all twelve drums on every
+eighth. `PACKS` is a file with one pack's path a line, `OUT` where the sound goes.
+
+```sh
+PACKS=packs.txt OUT=kit.wav cargo test --release -p sound-layers-engine --lib -- --ignored --nocapture a_kit_of_real_packs
+```
+
+| | 24 packs, two layers each | 48 packs |
+|---|---:|---:|
+| Loading, one thread | 6.1 to 6.9 s | 3.2 to 3.5 s |
+| Loading, six threads | 1.3 to 1.5 s | 0.95 to 1.5 s |
+| Memory more once loaded | 1.9 GB | 0.93 GB |
+| of it not the packs' own files | 0.98 GB | 0.46 GB |
+| A block, the middle one | 394 to 465 us | 375 to 380 us |
+| 99 % of the blocks | 1.4 to 8.5 ms | 1.3 to 1.4 ms |
+| The worst | 1.7, 2.5 and 18.2 ms | 2.1 ms |
+
+The export is the same byte for byte with one thread and with six. The blocks
+were timed while builds were held for 15 seconds, but the computer still had
+44 to 48 % of its processors at work: one run of the five went over the budget,
+in 31 of its 1,472 blocks. A number from an idle computer is still to come.

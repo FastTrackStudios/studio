@@ -483,41 +483,51 @@ impl Engine {
         Arc::new(Traced(self.session.clone()))
     }
 
-    /// Wait off the window thread for a published edit of a named song.
-    /// The carrier and the history writer are independent of each other.
-    pub fn wait_for_history(&self, version: &sync::Version, within: std::time::Duration) -> Result<(), project_file::ProjectFileError> {
+    /// Wait off the window thread, `within` at most, until a published edit
+    /// is in the song's history file. The carrier and the history writer are
+    /// independent of each other.
+    ///
+    /// # Errors
+    /// It isn't yet, and why. The edit is made all the same.
+    pub fn wait_for_history(&self, version: &sync::Version, within: std::time::Duration) -> Result<(), String> {
         use std::{
             sync::mpsc,
             task::Poll,
             time::{Duration, Instant},
         };
-        let Some(folder) = self.session.folder() else { return Ok(()) };
-        let failed = |why: String| project_file::ProjectFileError::Disk {
-            path: folder.display().to_string(),
-            why: format!("the edit was made but its history write could not be confirmed: {why}"),
+        if self.session.folder().is_none() {
+            return Ok(());
+        }
+        let behind = || match self.session.trouble() {
+            Poll::Ready(Some(why)) => why,
+            _ => "the disk is busy".into(),
         };
+        let another = || String::from("another song was opened before it was");
         let document = self.session.document();
         let start = Instant::now();
         while self.session.has(version) != Poll::Ready(true) {
-            if self.session.document() != document || start.elapsed() >= within {
-                return Err(failed("the window's version did not arrive".into()));
+            if self.session.document() != document {
+                return Err(another());
+            }
+            if start.elapsed() >= within {
+                return Err(behind());
             }
             std::thread::park_timeout(Duration::from_millis(1));
         }
         let (send, wait) = mpsc::channel();
-        self.session.once_written(move || {
+        self.once_written(move || {
             let _ = send.send(());
         });
         if self.session.document() != document {
-            return Err(failed("the song changed before confirmation".into()));
+            return Err(another());
         }
-        wait.recv_timeout(within.saturating_sub(start.elapsed())).map_err(|_| {
-            let why = match self.session.trouble() {
-                Poll::Ready(Some(why)) => why,
-                _ => "the writer did not confirm the update".into(),
-            };
-            failed(why)
-        })
+        wait.recv_timeout(within.saturating_sub(start.elapsed())).map_err(|_| behind())
+    }
+
+    /// `then`, on the history writer's thread, once every edit made so far
+    /// is in the song's history file, however long that takes.
+    pub fn once_written(&self, then: impl FnOnce() + Send + 'static) {
+        self.session.once_written(then);
     }
 
     /// Location and version of the read-only opening display.
