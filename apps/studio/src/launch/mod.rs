@@ -684,12 +684,15 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         {
             let places = launcher_home::Places::of(&config, crate::library::platform().data_dir.as_deref(), env);
             let latest = places.recents().list().first().map(|recent| PathBuf::from(&recent.path));
-            if let Err(why) = std::fs::create_dir_all(&config.songs) {
-                eprintln!("session: the songs' folder isn't there ({}: {why})", config.songs.display());
+            let songs = launcher_home::drive::make(&config.songs);
+            if let Err(why) = &songs {
+                eprintln!("session: the songs' folder isn't there: {why}");
             }
             chosen_here = true;
             instead_in = latest.is_some().then(|| config.songs.clone());
-            options.path = Some(session_to_open(latest, || launcher_home::new_project_folder(&config.songs, None)));
+            options.path = session_to_open(latest, places.last_is_away(), || {
+                songs.is_ok().then(|| launcher_home::new_project_folder(&config.songs, None))
+            });
         }
     }
     // A split app opens Home on the set's Overview (docs/apps.md: no swipe
@@ -747,16 +750,35 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             .map(|network| claim(network, folder, options.join.is_some()))
             .transpose()
     });
-    let claimed = match (claimed, &instead_in) {
-        (Some(Err(why)), Some(songs)) => {
-            not_opened = Some(why);
-            let new = launcher_home::new_project_folder(songs, None);
-            let claimed = local.as_ref().map(|network| claim(network, &new, false)).transpose()?;
-            options.path = Some(new.clone());
-            folder = Some(new);
-            claimed
+    let mut nowhere = None;
+    let claimed = match claimed {
+        // Nobody asked for it: a new one in its place. With no place for one
+        // either (the songs' folder can't be written), the app is there all
+        // the same, with none.
+        Some(Err(why)) if chosen_here => {
+            let new = instead_in.as_ref().map(|songs| launcher_home::new_project_folder(songs, None));
+            let made = new.map(|new| {
+                let claimed = local.as_ref().map(|network| claim(network, &new, false)).transpose();
+                claimed.map(|claimed| (new, claimed))
+            });
+            match made {
+                Some(Ok((new, claimed))) => {
+                    not_opened = Some(why);
+                    options.path = Some(new.clone());
+                    folder = Some(new);
+                    claimed
+                }
+                none => {
+                    let why = none.and_then(Result::err).unwrap_or(why);
+                    eprintln!("session: no song could be opened or made ({why}): started with none");
+                    nowhere = Some(why);
+                    options.path = None;
+                    folder = None;
+                    None
+                }
+            }
         }
-        (claimed, _) => claimed.transpose()?.flatten(),
+        claimed => claimed.transpose()?.flatten(),
     };
     let (joining, mut lock) = match (&options.join, &folder) {
         (_, Some(_)) => match claimed {
@@ -856,7 +878,14 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     }
     // Also with somebody else's session joined: what its computer refuses.
     let songs = config.songs.clone();
-    engine.keep_refused_in(move |name| launcher_home::new_project_folder(&songs, Some(name)));
+    let meanwhile = crate::library::platform().home_dir;
+    engine.keep_refused_in(move |name| {
+        let at = meanwhile
+            .as_ref()
+            .filter(|_| launcher_home::drive::is_away(&songs))
+            .unwrap_or(&songs);
+        launcher_home::new_project_folder(at, Some(name))
+    });
     // Reference mode, asked for (`--reference`, or `reference true` in the
     // config file): before any song or setlist opens, so none
     // brings its plug-ins in, and each setlist opens in it.
@@ -943,6 +972,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             if let Some(why) = &not_opened {
                 eprintln!("studio: {why}");
                 engine.tell(format!("The last song couldn't be opened, so this is a new one: {why}"));
+            }
+            if let Some(why) = &nowhere {
+                engine.tell(format!("No new song could be made: {why}"));
             }
             ConnectionAction::Share
         }
@@ -1486,9 +1518,15 @@ fn is_project_file(path: &Path) -> bool {
 }
 
 /// The session Session opens when it's handed none: the latest one still
-/// on the disk, else a new empty one (`new`, made when it's opened).
-fn session_to_open(latest: Option<PathBuf>, new: impl FnOnce() -> PathBuf) -> PathBuf {
-    latest.unwrap_or_else(new)
+/// on the disk, else a new empty one (`new`, made when it's opened). None,
+/// and it opens on Home, when there's no place for one, or the one opened
+/// last is on a drive that isn't connected (`last_is_away`): an older one
+/// from somewhere else isn't what was left.
+fn session_to_open(latest: Option<PathBuf>, last_is_away: bool, new: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
+    if last_is_away {
+        return None;
+    }
+    latest.or_else(new)
 }
 
 /// `studio new [name] [flags…]` as `studio <songs>/<name> [flags…]`: the
@@ -1504,7 +1542,7 @@ fn new_project_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Re
     };
     let config = studio_config::load(env, &crate::library::platform(), &crate::library::read_file)
         .map_err(|why| format!("the configuration: {why}"))?;
-    std::fs::create_dir_all(&config.songs).map_err(|why| format!("{}: {why}", config.songs.display()))?;
+    launcher_home::drive::make(&config.songs)?;
     let folder = launcher_home::new_project_folder(&config.songs, wanted);
     Ok(std::iter::once(folder.display().to_string()).chain(rest.iter().cloned()).collect())
 }
@@ -1534,7 +1572,7 @@ fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool
     if only_join {
         return Err(format!("nobody hosts {} on this machine", folder.display()));
     }
-    std::fs::create_dir_all(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
+    launcher_home::drive::make(folder)?;
     let socket = network.ready_to_share().map_err(|why| format!("the session's relay: {why}"))?;
     match studio_assembly::claim_folder(folder, &socket).map_err(|why| format!("{}: {why}", folder.display()))? {
         studio_assembly::FolderClaim::Host(lock) => {
@@ -2125,14 +2163,15 @@ mod tests {
             "headless (an agent's) opens nothing it wasn't handed"
         );
         let latest = PathBuf::from("/songs/Demo");
-        assert_eq!(
-            super::session_to_open(Some(latest.clone()), || unreachable!("the latest is there")),
-            latest
-        );
-        assert_eq!(
-            super::session_to_open(None, || PathBuf::from("/songs/Untitled")),
-            PathBuf::from("/songs/Untitled")
-        );
+        let opens = |latest: Option<&PathBuf>, last_is_away, new: Option<&str>| {
+            super::session_to_open(latest.cloned(), last_is_away, || new.map(PathBuf::from))
+        };
+        assert_eq!(opens(Some(&latest), false, None), Some(latest.clone()));
+        assert_eq!(opens(None, false, Some("/songs/Untitled")), Some("/songs/Untitled".into()));
+        // The songs' drive away: Home, which says so, not an older song from
+        // somewhere else.
+        assert_eq!(opens(None, false, None), None);
+        assert_eq!(opens(Some(&latest), true, Some("/songs/Untitled")), None);
     }
 
     /// The output is asked its rate (which opens it) only by an Ignition

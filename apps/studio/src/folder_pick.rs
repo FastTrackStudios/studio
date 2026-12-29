@@ -31,6 +31,28 @@ pub enum For {
     FirstSave {
         name: String,
     },
+    /// A new song is made in a new folder of this name, made in it: `why`
+    /// it can't be in the songs' folder.
+    NewSong {
+        name: String,
+        why: String,
+    },
+}
+
+impl For {
+    /// The song's name, for one that gets a folder.
+    fn name(&self) -> Option<&str> {
+        match self {
+            For::FirstSave { name } | For::NewSong { name, .. } => Some(name),
+            For::OpenProject | For::Masters(_) | For::Recovery(_) | For::BassPresets(_) | For::MissingMedia => None,
+        }
+    }
+
+    fn call_it(&mut self, called: String) {
+        if let For::FirstSave { name } | For::NewSong { name, .. } = self {
+            *name = called;
+        }
+    }
 }
 
 /// The chooser as it stands: what it's for, and the folder it's in.
@@ -48,7 +70,7 @@ impl Pick {
         match &self.what {
             For::OpenProject => (project_file(&self.at) && self.at.is_file()).then(|| self.at.clone()),
             For::MissingMedia | For::BassPresets(_) | For::Masters(_) | For::Recovery(_) => Some(self.at.clone()),
-            For::FirstSave { name } => {
+            For::FirstSave { name } | For::NewSong { name, .. } => {
                 let name = name.trim();
                 let sound = !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\']);
                 sound.then(|| self.at.join(name))
@@ -58,7 +80,7 @@ impl Pick {
 
     /// Whether the song's new folder would land on one already there.
     fn is_taken(&self) -> bool {
-        matches!(self.what, For::FirstSave { .. }) && self.takes().is_some_and(|folder| folder.exists())
+        self.what.name().is_some() && self.takes().is_some_and(|folder| folder.exists())
     }
 }
 
@@ -131,6 +153,7 @@ pub fn FolderPickHere() -> Element {
         For::Masters(_) => ("Output folder", "Use folder"),
         For::MissingMedia => ("Find the missing files in", "Look here"),
         For::FirstSave { .. } => ("Save the song in", "Save"),
+        For::NewSong { .. } => ("Make the new song in", "Make"),
     };
     let taken = pick.is_taken();
     let ready = pick.takes().is_some() && !taken;
@@ -182,6 +205,9 @@ pub fn FolderPickHere() -> Element {
                     }
                 },
                 div { style: "flex:0 0 auto; padding:14px 16px 8px; font-size:15px; font-weight:600;", "{title}" }
+                if let For::NewSong { why, .. } = &pick.what {
+                    div { "data-testid": "folder-why", style: "flex:0 0 auto; padding:0 16px 10px; font-size:13px; color:{FAINT}; overflow-wrap:anywhere;", "{why}" }
+                }
                 div { style: "flex:0 0 auto; display:flex; align-items:center; gap:8px; padding:0 16px 10px;",
                     if let Some(up) = up {
                         div {
@@ -236,7 +262,7 @@ pub fn FolderPickHere() -> Element {
                     }
                 }
                 div { style: "flex:0 0 auto; display:flex; align-items:center; gap:8px; padding:12px 16px;",
-                    if let For::FirstSave { name } = &pick.what {
+                    if let Some(name) = pick.what.name() {
                         input {
                             "data-testid": "folder-name",
                             r#type: "text",
@@ -246,7 +272,7 @@ pub fn FolderPickHere() -> Element {
                             oninput: move |event| {
                                 let mut picking = picking;
                                 if let Some(pick) = picking.write().as_mut() {
-                                    pick.what = For::FirstSave { name: event.value() };
+                                    pick.what.call_it(event.value());
                                 }
                             },
                         }
@@ -254,7 +280,7 @@ pub fn FolderPickHere() -> Element {
                     if taken {
                         span { style: "flex:0 0 auto; font-size:12px; color:#f59e0b;", "Already there" }
                     }
-                    if !matches!(pick.what, For::FirstSave { .. }) {
+                    if pick.what.name().is_none() {
                         div { style: "flex:1 1 0;" }
                     }
                     div {

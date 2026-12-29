@@ -3929,6 +3929,7 @@ impl Screen {
         song.and_then(|folder| folder.parent().map(std::path::Path::to_path_buf))
             .or_else(|| self.platform.home.as_ref().map(|home| home.home.songs.clone()))
             .filter(|folder| folder.is_dir())
+            .or_else(std::env::home_dir)
             .unwrap_or_else(|| std::path::PathBuf::from("/"))
     }
 
@@ -3947,7 +3948,9 @@ impl Screen {
             .map(|home| home.home.songs.clone())
             // A fresh profile has no Songs folder yet. The first save
             // creates it along with the song, where Add songs looks.
-            .filter(|songs| !songs.exists() || songs.is_dir());
+            .filter(|songs| !songs.exists() || songs.is_dir())
+            // Nor made while its drive is away.
+            .filter(|songs| !launcher_home::drive::is_away(songs));
         let mut picking = self.picking;
         picking.set(Some(crate::folder_pick::Pick {
             what: crate::folder_pick::For::FirstSave { name },
@@ -3979,6 +3982,7 @@ impl Screen {
             | crate::folder_pick::For::Masters(chosen)
             | crate::folder_pick::For::Recovery(chosen) => chosen.call(folder.to_owned()),
             crate::folder_pick::For::MissingMedia => self.look_for_media(Some(folder)),
+            crate::folder_pick::For::NewSong { .. } => crate::launcher::press_new_in(self, folder),
             crate::folder_pick::For::FirstSave { .. } => {
                 // Use the same folder lock and recent-project registration as
                 // an automatic first save. Finish before the next File > Open.

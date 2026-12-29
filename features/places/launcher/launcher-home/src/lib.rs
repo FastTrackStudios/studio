@@ -17,6 +17,7 @@ use launcher_model::{Launcher, Recents, RowKind, RunningOrder, SessionCard, Sess
 use project::ProjectState;
 use setlist::{SetlistId, SetlistStore};
 
+pub mod drive;
 pub mod files;
 pub mod keeper;
 pub mod loader;
@@ -63,6 +64,14 @@ impl Places {
     /// The recent projects, those on the disk now.
     pub fn recents(&self) -> Recents {
         self.noted().still_here(|path| Path::new(path).is_dir())
+    }
+
+    /// Whether the project opened last is on a drive that isn't connected.
+    pub fn last_is_away(&self) -> bool {
+        self.noted()
+            .list()
+            .first()
+            .is_some_and(|recent| drive::is_away(Path::new(&recent.path)))
     }
 
     /// Every recent project, those on a disk that isn't there now too.
