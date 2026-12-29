@@ -205,7 +205,14 @@ fn EngineList(shown: Signal<Option<Shown>>, open: Signal<bool>) -> Element {
     let Some(now) = shown() else { return rsx! {} };
     let signs_in = now.home.account.as_ref().is_some_and(|account| !account.signed_in);
     let away = now.there.as_ref().is_some_and(|there| there.inside);
-    let offers: Vec<_> = now.home.known.iter().filter(|machine| machine.offers).cloned().collect();
+    let unified = crate::launch::product() == crate::launch::Product::Session;
+    let offers: Vec<_> = now
+        .home
+        .known
+        .iter()
+        .filter(|machine| machine.offers && !unified)
+        .cloned()
+        .collect();
     let (dim, rule) = (chrome.text_dim.css(), chrome.border.css());
     rsx! {
         crate::dialogs::Escape { close: move |_| open.set(false) }
@@ -219,6 +226,9 @@ fn EngineList(shown: Signal<Option<Shown>>, open: Signal<bool>) -> Element {
             Computer {
                 name: "This computer", on: !away, says: "",
                 onpress: move |()| { if away { act(Do::Back); } open.set(false); }
+            }
+            if unified && let Some(there) = now.there.clone().filter(|there| there.inside) {
+                Listening { there }
             }
             for machine in offers {
                 {
@@ -298,11 +308,9 @@ fn rows(there: &There) -> Vec<Row> {
 
 const SMALL: &str = "flex:none; padding:3px 9px; border-radius:5px; font-size:12px; color:inherit; cursor:pointer;";
 
-/// What's on that computer, and how it's heard from there.
 #[component]
-fn Songs(there: There, open: Signal<bool>) -> Element {
+fn Listening(there: There) -> Element {
     let chrome = theme::current::use_look().chrome;
-    let mut open = open;
     let button = format!(
         "{SMALL}background:{};border:1px solid {};",
         chrome.surface.css(),
@@ -325,6 +333,23 @@ fn Songs(there: There, open: Signal<bool>) -> Element {
                 }
             }
         }
+    }
+}
+
+/// What's on that computer, and how it's heard from there.
+#[component]
+fn Songs(there: There, open: Signal<bool>) -> Element {
+    let chrome = theme::current::use_look().chrome;
+    let mut open = open;
+    let button = format!(
+        "{SMALL}background:{};border:1px solid {};",
+        chrome.surface.css(),
+        chrome.border.css()
+    );
+    let dim = chrome.text_dim.css();
+    let row = "display:flex; align-items:center; gap:8px; padding:4px 14px 4px 36px;";
+    rsx! {
+        Listening { there: there.clone() }
         if let Some(name) = &there.opening {
             div { style: "{row} color:{dim};", "Opening {name}…" }
         } else if there.line == Line::Up {
@@ -447,4 +472,117 @@ mod tests {
             "one it doesn't offer"
         );
     }
+}
+
+/// The launcher has one list. Only a press can start a visit.
+pub(crate) fn use_library() {
+    use elsewhere_view::Library;
+    use launcher_view::OtherSessions;
+    let known = use_known();
+    let mut cached = use_signal(|| {
+        machines()
+            .and_then(|m| std::fs::read(m.folder.join("other-sessions.json")).ok())
+            .and_then(|bytes| serde_json::from_slice::<Library>(&bytes).ok())
+            .unwrap_or_default()
+    });
+    let mut pending = use_signal(|| None::<(String, u64)>);
+    let list = use_memo(move || cached.read().list(&known.read(), pending.read().as_ref()));
+    use_future(move || async move {
+        loop {
+            if let Some(m) = machines() {
+                let devices = known.peek().clone();
+                let mut next = cached.peek().clone();
+                next.retain(&devices);
+                let (send, receive) = std::sync::mpsc::channel();
+                for device in devices.computers.into_iter().filter(|d| d.offers) {
+                    let send = send.clone();
+                    super::apart(move || {
+                        let result = m.remote.library(&device.key);
+                        _ = send.send((device.key, result));
+                    });
+                }
+                drop(send);
+                loop {
+                    match receive.try_recv() {
+                        Ok((key, Err(studio_assembly::remote::AskError::Refused(_)))) => next.refused(&key),
+                        Ok((key, result)) => next.heard(&key, result.ok()),
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {
+                            futures_timer::Delay::new(Duration::from_millis(100)).await;
+                            continue;
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                    }
+                    if *cached.peek() != next {
+                        cached.set(next.clone());
+                    }
+                }
+                next.retain(&known.peek());
+                if *cached.peek() != next {
+                    cached.set(next.clone());
+                }
+                super::apart(move || {
+                    let file = m.folder.join("other-sessions.json");
+                    if let Ok(bytes) = serde_json::to_vec(&next)
+                        && std::fs::read(&file).ok().as_ref() != Some(&bytes)
+                    {
+                        use std::io::Write as _;
+                        let mut options = std::fs::File::options();
+                        options.create(true).write(true).truncate(true);
+                        #[cfg(unix)]
+                        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+                        if let Ok(mut output) = options.open(file) {
+                            _ = output.write_all(&bytes);
+                        }
+                    }
+                });
+            }
+            futures_timer::Delay::new(Duration::from_secs(30)).await;
+        }
+    });
+    let mut connect = move |key: String, which: super::Which, id: u64| {
+        let Some(m) = machines() else { return };
+        if pending.peek().is_some() {
+            return;
+        }
+        pending.set(Some((key.clone(), id)));
+        let (send, receive) = std::sync::mpsc::channel();
+        super::apart(move || {
+            match m.look(&key) {
+                Ok(()) if m.visit().is_some_and(|visit| visit.key == key) => m.goes(which),
+                Ok(()) => {}
+                Err(why) => m.say(Err(why)),
+            }
+            _ = send.send(());
+        });
+        spawn(async move {
+            while matches!(receive.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)) {
+                futures_timer::Delay::new(Duration::from_millis(50)).await;
+            }
+            pending.set(None);
+        });
+    };
+    use_context_provider(|| OtherSessions {
+        create_here: !cfg!(feature = "phone"),
+        set: elsewhere_view::SET,
+        settings: Callback::new(move |()| rsx! { Computers {} }),
+        list,
+        open: Callback::new(move |device: launcher_model::OnDevice| {
+            let which = if device.open {
+                super::Which::Open(Some(device.project))
+            } else {
+                super::Which::Offered(device.project, false)
+            };
+            connect(device.key, which, device.project);
+        }),
+        copy: Callback::new(move |device: launcher_model::OnDevice| {
+            connect(device.key, super::Which::Offered(device.project, true), device.project)
+        }),
+        new: Callback::new(move |(key, name, bpm)| connect(key, super::Which::New(name, Some(bpm)), 0)),
+        leave: Callback::new(move |()| act(Do::Back)),
+        pause: Callback::new(move |()| {
+            if let Some(m) = machines().filter(|m| m.is_away()) {
+                _ = transport::Transport::execute(&*m.engine.transport, transport::TransportAction::Stop);
+            }
+        }),
+    });
 }

@@ -72,6 +72,31 @@ pub use icons::{I, Icon};
 use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
 pub use pages::fixture_test::{FixturePicker, FixtureTester};
 pub use pages::home::AlsoOnHome;
+
+#[derive(Clone, Copy)]
+struct ReturnToSong(Callback<()>);
+
+/// Devices that offer sessions to this launcher. The host handles the connection.
+#[derive(Clone, Copy)]
+pub struct OtherSessions {
+    pub create_here: bool,
+    pub list: Memo<OtherList>,
+    pub settings: Callback<(), Element>,
+    pub set: &'static str,
+    pub open: Callback<launcher_model::OnDevice>,
+    pub copy: Callback<launcher_model::OnDevice>,
+    pub new: Callback<(String, String, f64)>,
+    pub leave: Callback<()>,
+    pub pause: Callback<()>,
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct OtherList {
+    pub rows: Vec<launcher_model::SessionCard>,
+    pub places: Vec<(String, String)>,
+    pub current: Option<(String, u64)>,
+    pub problem: Option<String>,
+}
 use pages::home::{HomeView, LightShowsView, SignalView};
 pub use pages::mode::{ModeSwitch, with_setting};
 pub use pages::shared::{
@@ -234,7 +259,39 @@ pub fn LauncherPage(
     #[props(default)]
     without: Vec<Tab>,
 ) -> Element {
+    let others = try_use_context::<OtherSessions>();
+    use_context_provider(pages::sessions::Browse::new);
+    use_context_provider(|| {
+        ReturnToSong(Callback::new(move |()| {
+            if let Some(other) = others {
+                let here = at.peek().clone();
+                let set = Opened::Setlist(SetlistId(other.set.to_owned()));
+                on_does.call(Does::Go(Where::at(here.place).within(here.app).push(set).show_tab(Tab::Session)));
+            }
+        }))
+    });
     let on_press = EventHandler::new(move |press: Press| {
+        if let Some(other) = others
+            && matches!(press, Press::Back)
+        {
+            let here = at.peek().clone();
+            if !here.sheet && !here.drawer && matches!(here.top(), Some(Opened::Setlist(id)) if id.0 == other.set) {
+                on_does.call(Does::Go(Where {
+                    stack: Vec::new(),
+                    tab: None,
+                    song: 0,
+                    ..here
+                }));
+                return;
+            }
+        }
+        if let Some(other) = others
+            && cfg!(target_arch = "wasm32")
+            && matches!(press, Press::Session(_) | Press::Recent(_) | Press::NewProject | Press::Song(_))
+            && other.list.peek().current.is_some()
+        {
+            other.leave.call(());
+        }
         let does = launcher_model::press(&home.peek(), &at.peek(), order.peek().as_ref(), press);
         on_does.call(does);
     });
@@ -262,10 +319,15 @@ pub fn LauncherPage(
         press: on_press,
     });
     // Whose things show: the organization's picked, else mine.
-    let listed = Launcher {
+    let mut listed = Launcher {
         scope: here.org.clone(),
         ..home.read().clone()
     };
+    if let Some(other) = others
+        && listed.scope.is_none()
+    {
+        listed.sessions = launcher_model::together(listed.sessions, &other.list.read().rows);
+    }
     let app = here.app;
     let sheet = use_memo(use_reactive!(|app| [
         STYLE,
@@ -286,7 +348,9 @@ pub fn LauncherPage(
     let progress_on_top = foot && !phone && laid_out && here.tab().is_some_and(Tab::is_lights);
     let shown = match (here.top(), here.tab()) {
         (None, _) => match here.place {
-            Place::Home => rsx! { HomeView { home: listed.clone(), phone, lights: here.app.has(TabSet::Ignition), on_press } },
+            Place::Home => {
+                rsx! { HomeView { home: listed.clone(), phone, lights: here.app.has(TabSet::Ignition), on_press } }
+            }
             Place::Sessions => rsx! {
                 pages::sessions::SessionsView {
                     records: listed.records.clone(),
