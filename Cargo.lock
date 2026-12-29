@@ -5181,9 +5181,9 @@ dependencies = [
  "item-editing",
  "project",
  "tempo-map",
- "theme",
  "time 26.12.3",
  "track",
+ "window-parts",
 ]
 
 [[package]]

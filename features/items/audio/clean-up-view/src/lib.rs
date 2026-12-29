@@ -12,11 +12,12 @@ mod asks;
 
 use std::rc::Rc;
 
-use audio_editor_view::{Number, Press};
+use audio_editor_view::Number;
 use dioxus::prelude::*;
 use item_editing::{ArrangeRequest, Measure, Method, On, Report, Spot};
 use project::ProjectState;
 use track::TrackId;
+use window_parts::{Button, Choices, Tick, Tone, look};
 
 pub use asks::{Page, Settings};
 
@@ -94,8 +95,6 @@ pub fn CleanUp(
     /// Put the selected items' found sounds and cuts back.
     restore: EventHandler<On>,
 ) -> Element {
-    let look = theme::current::use_look();
-    let chrome = &look.chrome;
     let Kept {
         mut page,
         settings,
@@ -148,7 +147,7 @@ pub fn CleanUp(
         Some(Err(why)) => (why.clone(), true),
         Some(Ok(report)) => (summed(report, page(), doing), false),
     };
-    let says = if warn { chrome.text_bright.css() } else { chrome.text_dim.css() };
+    let says = if warn { look::WARN } else { look::SECOND };
     let ready = matches!(report, Some(Ok(_)));
     let request = settings.read().request(page(), on.clone(), &leave.read());
     // Only the pages whose edits can be told place by place.
@@ -156,15 +155,18 @@ pub fn CleanUp(
     rsx! {
         div {
             "data-clean-up": "",
-            style: "width:100%; height:100%; display:flex; flex-direction:column; background:{chrome.surface.css()}; color:{chrome.text.css()}; font-size:12px;",
-            div { style: "flex:none; height:44px; padding:0 12px; display:flex; align-items:center; gap:4px; border-bottom:1px solid {chrome.border.css()};",
-                for one in Page::ALL {
-                    Press { key: "{one.name()}", name: "{one.name()}", word: "{one.name()}", on: page() == one, onpress: move |()| page.set(one) }
+            style: "width:100%; height:100%; display:flex; flex-direction:column; background:{look::PANEL}; color:{look::TEXT}; font-size:12px;",
+            div { style: "flex:none; height:44px; padding:0 12px; display:flex; align-items:center; gap:8px; border-bottom:1px solid {look::LINE};",
+                Choices {
+                    names: Page::ALL.map(|one| one.name().to_owned()).to_vec(),
+                    lit: Page::ALL.iter().position(|one| *one == page()).into_iter().collect::<Vec<_>>(),
+                    mark: "clean-up",
+                    onpick: move |n: usize| if let Some(one) = Page::ALL.get(n) { page.set(*one) },
                 }
                 div { style: "flex:1;" }
-                Press { name: "Put Back", word: "Put Back", off: nothing, onpress: { let on = on.clone(); move |()| restore.call(on.clone()) } }
+                Button { disabled: nothing, onpress: { let on = on.clone(); move |()| restore.call(on.clone()) }, "Put Back" }
             }
-            div { style: "flex:none; padding:12px; display:flex; flex-wrap:wrap; gap:10px 18px; border-bottom:1px solid {chrome.border.css()};",
+            div { style: "flex:none; padding:12px; display:flex; flex-wrap:wrap; gap:8px 18px; border-bottom:1px solid {look::LINE};",
                 PageSettings { page: page(), settings, project: project.clone() }
             }
             div { "data-found": "{spots.len()}", style: "flex:1; min-height:0; overflow-y:auto; padding:4px 0;",
@@ -188,16 +190,21 @@ pub fn CleanUp(
                     }
                 }
             }
-            div { style: "flex:none; height:48px; padding:0 12px; display:flex; align-items:center; gap:12px; border-top:1px solid {chrome.border.css()};",
+            div { style: "flex:none; height:48px; padding:0 12px; display:flex; align-items:center; gap:12px; border-top:1px solid {look::LINE};",
                 span { "data-clean-up-says": "", style: "flex:1; color:{says};", "{count}" }
-                Press { name: "{page().verb()}", word: "{page().verb()}", on: ready, off: !ready || (choosable && doing == 0), onpress: move |()| {
-                    apply.call(request.clone());
-                    // What's still to be found once that's done.
-                    let number = asked.peek().0 + 1;
-                    asked.write().0 = number;
-                    leave.set(Vec::new());
-                    ask.call((number, shown.clone()));
-                } }
+                Button {
+                    tone: Tone::Main,
+                    disabled: !ready || (choosable && doing == 0),
+                    onpress: move |()| {
+                        apply.call(request.clone());
+                        // What's still to be found once that's done.
+                        let number = asked.peek().0 + 1;
+                        asked.write().0 = number;
+                        leave.set(Vec::new());
+                        ask.call((number, shown.clone()));
+                    },
+                    "{page().verb()}"
+                }
             }
         }
     }
@@ -231,35 +238,24 @@ fn FoundRow(
     go: EventHandler<f64>,
     onswitch: EventHandler<()>,
 ) -> Element {
-    let look = theme::current::use_look();
-    let chrome = &look.chrome;
-    let ink = if left { chrome.text_dim.css() } else { chrome.text_bright.css() };
-    let faded = if left { "0.5" } else { "1" };
-    let lamp = if left { "transparent".to_owned() } else { chrome.accent.css() };
+    let ink = if left { look::SECOND } else { look::TEXT };
     let start = spot.start;
     // Unsure ones say so: they're the ones to hear.
     let unsure = if spot.sure < 0.5 { "?" } else { "" };
     rsx! {
         div {
             "data-found-row": "{spot.what}",
-            style: "height:30px; padding:0 12px; display:flex; align-items:center; gap:12px; color:{ink}; opacity:{faded}; cursor:pointer;",
+            style: "height:30px; padding:0 12px; display:flex; align-items:center; gap:12px; color:{ink}; cursor:pointer;",
             onclick: move |_| go.call(start),
             if choosable {
-                div {
-                    "data-found-switch": "{!left}",
-                    role: "switch",
-                    "aria-label": "{spot.what} at {place}",
-                    style: "flex:none; width:30px; height:30px; display:flex; align-items:center; justify-content:center;",
-                    onclick: move |event| {
-                        event.stop_propagation();
-                        onswitch.call(());
-                    },
-                    div { style: "width:12px; height:12px; border-radius:3px; border:1px solid {chrome.accent.css()}; background:{lamp};" }
+                // A press on it isn't one on the row.
+                span { style: "flex:none;", onclick: move |event| event.stop_propagation(),
+                    Tick { on: !left, label: "", ontick: move |_| onswitch.call(()), "data-found-switch": "{!left}", aria_label: "{spot.what} at {place}" }
                 }
             }
             span { style: "flex:none; width:64px; font-variant-numeric:tabular-nums;", "{place}" }
-            span { style: "flex:none; width:70px; color:{chrome.text.css()};", "{spot.what}{unsure}" }
-            span { style: "flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:{chrome.text_dim.css()};", "{track}" }
+            span { style: "flex:none; width:70px;", "{spot.what}{unsure}" }
+            span { style: "flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:{look::SECOND};", "{track}" }
             span { style: "flex:none; font-variant-numeric:tabular-nums;", "{asks::comes_to(&spot)}" }
         }
     }
@@ -268,10 +264,9 @@ fn FoundRow(
 /// A setting's name and what sets it.
 #[component]
 fn Row(name: &'static str, children: Element) -> Element {
-    let look = theme::current::use_look();
     rsx! {
         div { style: "display:flex; align-items:center; gap:8px; height:28px;",
-            span { style: "color:{look.chrome.text_dim.css()};", "{name}" }
+            span { class: "fts-w-note", "{name}" }
             {children}
         }
     }
@@ -292,10 +287,7 @@ fn PageSettings(page: Page, mut settings: Signal<Settings>, project: ProjectStat
     match page {
         Page::Silence => rsx! {
             Row { name: "Threshold",
-                Press { name: "Auto", word: "Auto", on: now.threshold_db.is_none(), onpress: move |()| {
-                    let mut settings = settings.write();
-                    settings.threshold_db = if settings.threshold_db.is_none() { Some(-48.0) } else { None };
-                } }
+                Tick { on: now.threshold_db.is_none(), label: "Auto", ontick: move |auto: bool| settings.write().threshold_db = (!auto).then_some(-48.0) }
                 if let Some(db) = now.threshold_db {
                     Number { name: "Threshold", value: db, home: -48.0, range: (-90.0, -6.0), per_px: 0.5, step: 0.5, unit: " dB", onset: move |to| settings.write().threshold_db = Some(to) }
                 }
@@ -312,16 +304,30 @@ fn PageSettings(page: Page, mut settings: Signal<Settings>, project: ProjectStat
         },
         Page::Tighten => rsx! {
             Row { name: "To",
-                Press { name: "Drums", word: "Drums", on: !now.follow.is_empty() && !now.lead, onpress: { let project = project.clone(); move |()| {
-                    let mut settings = settings.write();
-                    (settings.follow, settings.lead) = (kick_and_snare(&project), false);
-                } } }
-                Press { name: "Grid", word: "Grid", on: now.follow.is_empty(), onpress: move |()| settings.write().follow.clear() }
+                Choices {
+                    names: vec!["Drums".to_owned(), "Grid".to_owned()],
+                    lit: if now.follow.is_empty() { vec![1] } else if now.lead { vec![] } else { vec![0] },
+                    mark: "to",
+                    onpick: {
+                        let project = project.clone();
+                        move |n: usize| {
+                            let mut settings = settings.write();
+                            match n {
+                                0 => (settings.follow, settings.lead) = (kick_and_snare(&project), false),
+                                _ => settings.follow.clear(),
+                            }
+                        }
+                    },
+                }
                 Follow { settings, project: project.clone() }
             }
             Row { name: "By",
-                Press { name: "Slice", word: "Slice", on: now.method == Method::Slice, onpress: move |()| settings.write().method = Method::Slice }
-                Press { name: "Stretch", word: "Stretch", on: now.method == Method::Stretch, onpress: move |()| settings.write().method = Method::Stretch }
+                Choices {
+                    names: vec!["Slice".to_owned(), "Stretch".to_owned()],
+                    lit: vec![usize::from(now.method == Method::Stretch)],
+                    mark: "by",
+                    onpick: move |n: usize| settings.write().method = if n == 0 { Method::Slice } else { Method::Stretch },
+                }
             }
             {number("Strength", now.strength, home.strength, (0.0, 100.0), 1.0, " %", |settings, to| settings.strength = to)}
             {number("Furthest", now.window_ms.unwrap_or(now.window_home()), now.window_home(), (5.0, 250.0), 1.0, " ms", |settings, to| {
@@ -332,13 +338,14 @@ fn PageSettings(page: Page, mut settings: Signal<Settings>, project: ProjectStat
         Page::Level => rsx! {
             {number("Level", now.level_db, home.level_db, (-60.0, 0.0), 0.5, " dB", |settings, to| settings.level_db = to)}
             Row { name: "By",
-                Press { name: "Average", word: "Average", on: now.by == Measure::Average, onpress: move |()| settings.write().by = Measure::Average }
-                Press { name: "Peak", word: "Peak", on: now.by == Measure::Peak, onpress: move |()| settings.write().by = Measure::Peak }
+                Choices {
+                    names: vec!["Average".to_owned(), "Peak".to_owned()],
+                    lit: vec![usize::from(now.by == Measure::Peak)],
+                    mark: "by",
+                    onpick: move |n: usize| settings.write().by = if n == 0 { Measure::Average } else { Measure::Peak },
+                }
             }
-            Press { name: "Keep their balance", word: "Keep their balance", on: now.together, onpress: move |()| {
-                let mut settings = settings.write();
-                settings.together = !settings.together;
-            } }
+            Tick { on: now.together, label: "Keep their balance", ontick: move |together: bool| settings.write().together = together }
         },
     }
 }
@@ -346,7 +353,6 @@ fn PageSettings(page: Page, mut settings: Signal<Settings>, project: ProjectStat
 /// The track a part follows as its lead: stepped through with the arrows.
 #[component]
 fn Follow(mut settings: Signal<Settings>, project: ProjectState) -> Element {
-    let look = theme::current::use_look();
     let parts = parts(&project);
     let now = settings.read().clone();
     let at = now
@@ -367,11 +373,16 @@ fn Follow(mut settings: Signal<Settings>, project: ProjectState) -> Element {
     let (mut back, mut on) = (step.clone(), step.clone());
     let mut pick = step;
     rsx! {
-        Press { name: "Part before", word: "‹", onpress: move |()| back(-1) }
-        div { style: "min-width:120px; text-align:center; color:{look.chrome.text_bright.css()};",
-            Press { name: "Lead part", word: "{name}", on: now.lead, onpress: move |()| pick(0) }
+        Button { bar: true, title: "Part before", aria_label: "Part before", onpress: move |()| back(-1), "‹" }
+        Button {
+            bar: true,
+            tone: if now.lead { Tone::Main } else { Tone::Plain },
+            style: "min-width:120px;",
+            title: "Lead part",
+            onpress: move |()| pick(0),
+            "{name}"
         }
-        Press { name: "Part after", word: "›", onpress: move |()| on(1) }
+        Button { bar: true, title: "Part after", aria_label: "Part after", onpress: move |()| on(1), "›" }
     }
 }
 

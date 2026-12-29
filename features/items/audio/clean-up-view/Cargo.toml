@@ -10,15 +10,15 @@ description = "The Clean Up window: silence, breaths, timing and levels of recor
 kind = "ui"
 
 [dependencies]
-# The toolbar's button and number, one look for every audio tool.
+# The toolbar's number, one for every audio tool.
 audio-editor-view.workspace = true
 item.workspace = true
 item-editing.workspace = true
 project.workspace = true
 tempo-map.workspace = true
-theme.workspace = true
 time.workspace = true
 track.workspace = true
+window-parts.workspace = true
 dioxus.workspace = true
 
 [dev-dependencies]
