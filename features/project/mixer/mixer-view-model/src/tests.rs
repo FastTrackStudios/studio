@@ -599,16 +599,7 @@ mod hit {
                     .into(),
                 ),
             ),
-            (
-                Control::Routing,
-                Press::Edit(
-                    routing::RoutingAction::SetParentSend {
-                        track: TrackId(2),
-                        on: false,
-                    }
-                    .into(),
-                ),
-            ),
+            (Control::Routing, Press::Open(Menu::Routing)),
             (Control::Fx, Press::Open(Menu::Fx)),
             (Control::Sends, Press::Open(Menu::Sends)),
             (Control::Input, Press::Open(Menu::Input)),

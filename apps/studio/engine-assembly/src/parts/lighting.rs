@@ -455,8 +455,23 @@ impl Engine {
         self.forget_rides();
         // Still recording the song before: its takes put in that one.
         self.recording_over();
-        self.song_opened();
+        // Nobody's change: a saved song is still saved after them.
+        self.session.settling(|| self.song_opened());
+        self.look_back();
         self.recover_recordings();
+    }
+
+    /// Whether the song came back with changes never saved: its whole text
+    /// is read for it, so on a thread of its own, and only when there may be.
+    fn look_back(&self) {
+        if !self.session.is_to_look_back() {
+            return;
+        }
+        let session = self.session.clone();
+        let look = move || session.look_back();
+        if let Err(why) = std::thread::Builder::new().name("unsaved changes".into()).spawn(look) {
+            tracing::warn!(%why, "whether the song came back with changes never saved isn't known");
+        }
     }
 
     /// `show_import.pair_venue`: [`pair_opened`](Self::pair_opened) on the

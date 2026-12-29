@@ -204,7 +204,8 @@ thread_local! {
     static NOW_MS: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
 }
 
-fn now_ms() -> f64 {
+/// The windows' clock: it stands still until it's moved on.
+pub fn now_ms() -> f64 {
     NOW_MS.with(std::cell::Cell::get)
 }
 

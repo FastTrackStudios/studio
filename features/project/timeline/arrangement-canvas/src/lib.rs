@@ -50,7 +50,7 @@ pub use self::model::{
     Band, BandMark, Camera, Colours, Detail, Dot, Drop, Fill, Follow, Head, Hit, HitStrip, LANE_MIN_PX, Lanes, Layer, MOST_MOVING,
     MediaCurve, MeterSlot, PLAYING_PAGE, Plan, RUN_PX, Row, Run, SEAMLESS, Shown, marks_drawn,
 };
-pub use self::overlay::{Over, Overlay};
+pub use self::overlay::{Over, Overlay, Ride};
 pub use self::paint::{Painted, Painter, Recorded};
 pub use self::picture::{PictureDetail, Tiles, level_at};
 pub use self::record::Recorders;
