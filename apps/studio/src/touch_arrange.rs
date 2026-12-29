@@ -1,14 +1,16 @@
 //! The desktop's arrangement on a phone's page: the same view over the same
-//! session, and over its lanes the two buttons a thumb has for where it
-//! looks.
+//! session, in the narrow style (`fts_theme::PHONE`): no track panel, each
+//! track's name on its lane, and nothing over the lanes but what they hold.
+
+use std::sync::{Arc, OnceLock};
 
 use dioxus::prelude::*;
+use theme::current::{CurrentLook, use_look};
+use theme::look::{Color, Look};
+use theme::pages::Pages;
 use timeline::TimelineAction;
 
 use crate::screen::{ArrangementHere, Screen};
-
-/// The track panel's width there, pixels: the lanes keep the rest.
-const TRACKS: f32 = 150.0;
 
 /// The arrangement by finger: opened, and each time the song starts, it
 /// goes along with the playhead until a finger takes it elsewhere.
@@ -17,61 +19,68 @@ pub fn Arrange() -> Element {
     let screen: Screen = use_context();
     let (transport, timeline) = (screen.transport, screen.timeline);
     let playing = use_memo(move || transport.read().playing);
-    let follows = use_memo(move || timeline.read().view.follow);
-    let follow = use_callback({
-        let screen = screen.clone();
-        move |()| {
-            if !*follows.peek() {
-                screen.run_action(TimelineAction::SetFollow { on: true }.into());
-            }
-        }
-    });
     let mut opened = use_hook(|| CopyValue::new(false));
     use_effect(move || {
-        if playing() || !opened() {
-            opened.set(true);
-            follow(());
+        if (playing() || !opened()) && !timeline.peek().view.follow {
+            screen.run_action(TimelineAction::SetFollow { on: true }.into());
         }
+        opened.set(true);
     });
-    let look = "width:44px; height:44px; padding:0; border:1px solid #3a3d45; border-radius:22px; display:flex; \
-                align-items:center; justify-content:center; background:#222327; color:#e8eaee;";
     rsx! {
-        ArrangementHere { tcp: TRACKS, phone: true }
-        div { style: "position:absolute; right:10px; bottom:10px; z-index:8; display:flex; flex-direction:column; gap:8px;",
-            button {
-                "data-touch-whole": "",
-                aria_label: "The whole song across",
-                style: look,
-                onclick: move |_| screen.run_command(key_bindings::Command::ZoomSong),
-                Sign { path: "M3 5v14M21 5v14M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3" }
-            }
-            if !follows() {
-                button {
-                    "data-touch-follow": "",
-                    aria_label: "Follow the playhead",
-                    style: look,
-                    onclick: move |_| follow(()),
-                    Sign { path: "M12 3v18M7 8l-4 4 4 4M17 8l4 4-4 4" }
-                }
-            }
-        }
+        Narrow { of: LookOf(use_look()) }
     }
 }
 
-/// A button's picture, as lines.
+/// A look, the same while it's the same one.
+#[derive(Clone)]
+struct LookOf(Arc<Look>);
+
+impl PartialEq for LookOf {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// The arrangement in look `of`, a phone's pages over its own.
 #[component]
-fn Sign(path: &'static str) -> Element {
+fn Narrow(of: LookOf) -> Element {
+    let look = use_memo(use_reactive!(|of| Arc::new(phone(&of.0))));
+    let mut current = use_context_provider(|| CurrentLook(Signal::new(look.peek().clone())));
+    use_effect(move || {
+        let look = look();
+        if !Arc::ptr_eq(&look, &current.0.peek()) {
+            current.0.set(look);
+        }
+    });
     rsx! {
-        svg {
-            width: "22",
-            height: "22",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "2",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
-            path { d: path }
+        ArrangementHere { tcp: 0.0, phone: true }
+    }
+}
+
+/// `look` with a phone's pages over FTS's, and its play cursor white.
+fn phone(look: &Look) -> Look {
+    // layout:allow(static) the phone's pages, compiled once from the built-in pack: each visit to the page would compile them again
+    static PAGES: OnceLock<Option<Pages>> = OnceLock::new();
+    let pages = PAGES.get_or_init(|| {
+        let compiled = Pages::compile(&[fts_theme::PHONE], Some("dark"));
+        compiled.inspect_err(|why| tracing::error!(%why, "a phone's pages don't compile")).ok()
+    });
+    let mut look = look.clone();
+    if let Some(pages) = pages {
+        look.pages = pages.clone();
+    }
+    look.arrange.playhead = Color::hex("#ffffff").unwrap_or(look.arrange.playhead);
+    look
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_phones_pages_layer_over_the_looks() {
+        let pages = theme::pages::Pages::compile(&[fts_theme::PHONE], Some("dark")).expect("the phone's pages compile");
+        assert_eq!(pages.layering, None, "they lie over FTS's own");
+        for page in ["lane.name", "lane.ahead", "band.region.now", "cursor.play.knob", "item.audio", "tcp.row"] {
+            assert!(pages.has(page), "{page}");
         }
     }
 }

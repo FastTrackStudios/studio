@@ -8651,6 +8651,7 @@ pub fn ArrangementHere(tcp: Option<f32>, #[props(default)] phone: bool) -> Eleme
             },
             add_effect: desk.then_some(add_effect),
             track_panel_width: tcp,
+            narrow: phone,
             // The window's title bar carries its commands (`WindowButtons`);
             // the toolbars are the window's (`toolbars.rs`).
             toolbar: false,

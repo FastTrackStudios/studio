@@ -74,6 +74,14 @@ pub const MOST_MOVING: usize = 8;
 /// The page that lights a note while it sounds (#1139).
 pub const PLAYING_PAGE: &str = "score.playing";
 
+/// The narrow style's pages ([`Lanes::narrow`]): a track's name on its
+/// lane, the section playing, what the playhead hasn't reached, and the
+/// play cursor's knob in the header.
+pub const NAME_PAGE: &str = "lane.name";
+pub const NOW_PAGE: &str = "band.region.now";
+pub const AHEAD_PAGE: &str = "lane.ahead";
+pub const KNOB_PAGE: &str = "cursor.play.knob";
+
 /// A row of the lanes: a track's lane, or an envelope lane.
 #[derive(Clone)]
 pub struct Row {
@@ -297,6 +305,12 @@ pub struct Lanes {
     /// Hits on rows (old Studio's hit overlay), in order of row then time.
     pub hits: Vec<Hit>,
     pub hit_strips: Vec<HitStrip>,
+    /// The narrow style (a phone's page): with no track panel each track's
+    /// name stands on its lane ([`NAME_PAGE`]), the section the playhead is
+    /// in is drawn again lit ([`NOW_PAGE`]), what's still to come lies
+    /// under a veil ([`AHEAD_PAGE`]), and the play cursor has a knob in the
+    /// header ([`KNOB_PAGE`]), where the bands may stand over the ruler.
+    pub narrow: bool,
     /// The edit cursor and the time selection, seconds.
     pub edit: Option<f64>,
     pub selection: Option<(f64, f64)>,
@@ -331,6 +345,7 @@ impl Lanes {
             overlays: Default::default(),
             hits: Vec::new(),
             hit_strips: Vec::new(),
+            narrow: false,
             edit: None,
             selection: None,
             colours: Colours::default(),

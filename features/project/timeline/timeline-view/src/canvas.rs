@@ -121,6 +121,7 @@ pub(crate) fn lanes(
             .pages
             .places("tcp.row", (f64::from(heads.width), f64::from(*height)), &head_values);
         if renaming.is_none()
+            && heads.width > 0.0
             && let Some(room) = places.target("name").map(|name| name.width())
             && let Some(cut) = crate::cut_name::cut(&track.name, shared[i], room)
         {

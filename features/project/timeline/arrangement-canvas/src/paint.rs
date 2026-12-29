@@ -1528,7 +1528,8 @@ impl Painter {
 
         // The bands: each one's ground, then what's on it.
         if with_lanes && !lanes.bands.is_empty() {
-            let strip = Rect::new(0.0, lanes.ruler, camera.width, lanes.top);
+            let first = lanes.bands.iter().map(|band| band.top).fold(lanes.ruler, f64::min);
+            let strip = Rect::new(0.0, first, camera.width, lanes.top);
             scene.push_clip_layer(peniko::Fill::NonZero, device, &strip);
             for band in &lanes.bands {
                 let ground = self.recorded(
@@ -1552,24 +1553,7 @@ impl Painter {
                 if drawn.get(n) == Some(&false) {
                     continue;
                 }
-                let Some(band) = lanes.bands.get(mark.band) else { continue };
-                let x0 = camera.x_of(mark.start) + mark.nudge;
-                // A region as far as it's on screen (named where it shows);
-                // a marker or a chip its own width, cut at the right.
-                let (left, width) = match mark.end {
-                    Some(end) => {
-                        let left = x0.max(0.0);
-                        (left, camera.x_of(end).min(camera.width) - left)
-                    }
-                    None => (x0, super::model::marker_room(&lanes.marks, n, camera.zoom).min(camera.width - x0)),
-                };
-                if width < 1.0 || left > camera.width {
-                    continue;
-                }
-                let size = (width.round(), (band.height - 4.0).max(1.0));
-                let recorded = self.recorded(lanes, mark.key, mark.page, size, &mark.values, None, &mut painted);
-                scene.append_shared(&recorded, device * Affine::translate((left.round(), band.top + 2.0)));
-                painted.placed += 1;
+                self.place_mark(lanes, (n, mark, mark.page), camera, (device, &mut *scene), &mut painted);
             }
             scene.pop_layer();
         }
@@ -1688,6 +1672,84 @@ impl Painter {
             painted.pending += instanced.borrow().pending;
         }
         painted
+    }
+
+    /// Mark `n` drawn on its band by `page`: a region as far as it's on
+    /// screen (named where it shows); a marker or a chip its own width, cut
+    /// at the right.
+    fn place_mark(
+        &mut self,
+        lanes: &Lanes,
+        (n, mark, page): (usize, &crate::model::BandMark, &'static str),
+        camera: &Camera,
+        (device, scene): (Affine, &mut anyrender::Scene),
+        painted: &mut Painted,
+    ) {
+        let Some(band) = lanes.bands.get(mark.band) else { return };
+        let x0 = camera.x_of(mark.start) + mark.nudge;
+        let (left, width) = match mark.end {
+            Some(end) => {
+                let left = x0.max(0.0);
+                (left, camera.x_of(end).min(camera.width) - left)
+            }
+            None => (x0, super::model::marker_room(&lanes.marks, n, camera.zoom).min(camera.width - x0)),
+        };
+        if width < 1.0 || left > camera.width {
+            return;
+        }
+        // Its name stays a margin from the view's edge in the narrow style.
+        let from = left.min(NAME_FROM).round();
+        let named = lanes
+            .narrow
+            .then(|| (key_of(&(mark.key, from as u32)), mark.values.clone().num("marker.from", from)));
+        let (key, values) = named.as_ref().map_or((mark.key, &mark.values), |(key, values)| (*key, values));
+        let size = (width.round(), (band.height - 4.0).max(1.0));
+        let recorded = self.recorded(lanes, key, page, size, values, None, painted);
+        scene.append_shared(&recorded, device * Affine::translate((left.round(), band.top + 2.0)));
+        painted.placed += 1;
+    }
+
+    /// The narrow style's own over the lanes ([`Lanes::narrow`]): what's
+    /// still to come under a veil, row by row, and each track's name.
+    fn paint_names(
+        &mut self,
+        lanes: &Lanes,
+        camera: &Camera,
+        play: Option<f64>,
+        (plan, y0): (&crate::model::Plan<'_>, f64),
+        (device, scene): (Affine, &mut anyrender::Scene),
+        painted: &mut Painted,
+    ) {
+        let rows = plan.between(camera.top, camera.top + (camera.height - lanes.top).max(0.0));
+        let ahead = play.map(|at| camera.x_of(at).max(0.0)).filter(|x| *x < camera.width);
+        for index in rows {
+            let (top, height) = plan.span(index);
+            let (row, y) = (&lanes.rows[index], (y0 + top).round());
+            if let Some(x) = ahead {
+                let size = (camera.width, height);
+                let veil = self.recorded(lanes, 0, crate::model::AHEAD_PAGE, size, &theme::pages::Values::new(), None, painted);
+                scene.append_shared(&veil, device * Affine::translate((x, y)));
+            }
+            let Some(head) = row.head.as_ref().filter(|_| height >= NAME_MIN) else { continue };
+            let size = (camera.width.min(NAME_W), height.min(NAME_H));
+            let name = self.recorded(lanes, head.key, crate::model::NAME_PAGE, size, &head.values, None, painted);
+            scene.append_shared(&name, device * Affine::translate((0.0, y)));
+            painted.placed += 1;
+        }
+    }
+
+    /// The narrow style's own over the header: the section the playhead is
+    /// in, lit, and the play cursor's knob.
+    fn paint_now(&mut self, lanes: &Lanes, camera: &Camera, at: f64, (device, scene): (Affine, &mut anyrender::Scene), painted: &mut Painted) {
+        scene.push_clip_layer(peniko::Fill::NonZero, device, &Rect::new(0.0, 0.0, camera.width, lanes.top));
+        let playing = |mark: &crate::model::BandMark| mark.end.is_some_and(|end| (mark.start..end).contains(&at));
+        if let Some((n, mark)) = lanes.marks.iter().enumerate().find(|(_, mark)| playing(mark)) {
+            self.place_mark(lanes, (n, mark, crate::model::NOW_PAGE), camera, (device, &mut *scene), painted);
+        }
+        let size = (KNOB_W, lanes.top);
+        let knob = self.recorded(lanes, 0, crate::model::KNOB_PAGE, size, &theme::pages::Values::new(), None, painted);
+        scene.append_shared(&knob, device * Affine::translate((camera.x_of(at) - KNOB_W / 2.0, 0.0)));
+        scene.pop_layer();
     }
 
     /// The hits on the rows in view, as old Studio drew them: a line down the
@@ -1846,6 +1908,10 @@ impl Painter {
             device,
             &Rect::new(0.0, lanes.top, camera.width, camera.height),
         );
+        if lanes.narrow {
+            let at = play.map(|(at, _)| at);
+            self.paint_names(lanes, camera, at, (&plan, y0), (device, &mut *scene), &mut painted);
+        }
         // The pages over the lanes for the people here (their selections,
         // razor areas, cursors, gestures, pointers), by layer; a span longer
         // than the view is cut a margin outside it.
@@ -1958,6 +2024,9 @@ impl Painter {
             );
         }
         scene.pop_layer();
+        if let Some((at, _)) = play.filter(|_| lanes.narrow) {
+            self.paint_now(lanes, camera, at, (device, &mut *scene), &mut painted);
+        }
         if lanes.panel > 0.0
             && let Some(levels) = &self.levels
         {
@@ -2863,6 +2932,14 @@ fn paint_meter(scene: &mut anyrender::Scene, at: Affine, (rect, ink): (Rect, pen
 
 /// How wide a ruler tick's page is laid out: its line and its number.
 const TICK_W: f64 = 40.0;
+/// The narrow style's ([`Lanes::narrow`]): how far from the view's left edge
+/// a section's name stays, how wide and tall a track's name's page is, the
+/// lowest row that shows one, and how wide the play cursor's knob is.
+const NAME_FROM: f64 = 20.0;
+const NAME_W: f64 = 260.0;
+const NAME_H: f64 = 24.0;
+const NAME_MIN: f64 = 18.0;
+const KNOB_W: f64 = 9.0;
 /// The page that hatches the ruler row past the project's end, one tile
 /// [`crate::ruler::HATCH_W`] wide.
 const RULER_END_PAGE: &str = "ruler.end";

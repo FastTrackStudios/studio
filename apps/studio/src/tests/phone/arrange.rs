@@ -1,5 +1,5 @@
-//! The desktop's arrangement on the phone's Arrange page: scrolled by a
-//! finger, tapped, and a track's effects opened from its row.
+//! The desktop's arrangement on the phone's Arrange page, scrolled by a
+//! finger away from the playhead and back to it.
 
 use dioxus::prelude::ReadableExt as _;
 
@@ -23,34 +23,32 @@ fn view(run: &mut Run) -> timeline::View {
     phone.window.in_runtime(|| screen.timeline.peek().view.clone())
 }
 
-/// [`effects::is_seen_at_work`]'s song, with its tone on a track.
+/// [`effects::is_seen_at_work`]'s song, in the narrow style.
 pub(super) fn is_used_by_finger(run: &mut Run, setlist: &str) {
     run.go(&format!("setlist={setlist},set=session,tab=editor,song=0"));
     run.until("the arrangement", Duration::from_secs(20), |run| {
-        run.has("[data-touch-whole]") && drawn(run, "tcp-row@fx").is_some()
+        run.has("[data-lanes=origin]") && drawn(run, "item").is_some()
     });
     run.run_for(Duration::from_millis(400));
+    let across = drawn_across(run);
+    assert!((f64::from(SCREEN.0) - across).abs() < 1.0, "the lanes from edge to edge: {across}");
     assert!(view(run).follow, "it goes along with the playhead");
 
-    // Clear of the track panel: the lanes go with the finger, and the
-    // playhead is left to itself.
+    // The lanes go with the finger, and the playhead is left to itself.
     let before = view(run);
     let lanes = (300.0, 400.0);
     run.harness.swipe("Phone", lanes, (-120.0, 0.0), 12).expect("a swipe");
-    run.until("the view told", Duration::from_secs(5), |run| {
-        run.has("[data-touch-follow]") && drawn(run, "tcp-row@fx").is_some()
-    });
+    run.until("the view told", Duration::from_secs(5), |run| !view(run).follow);
     let after = view(run);
     assert!(after.scroll > before.scroll, "scrolled: {} from {}", after.scroll, before.scroll);
-    assert!(!after.follow);
 
-    let button = run.window().middle("[data-touch-follow]").expect("the way back to it");
-    run.harness.swipe("Phone", button, (0.0, 0.0), 0).expect("a tap");
-    run.until("followed again", Duration::from_secs(5), |run| !run.has("[data-touch-follow]"));
+    // Back at it, it's followed again.
+    run.harness.swipe("Phone", (90.0, 400.0), (300.0, 0.0), 12).expect("a swipe back");
+    run.until("followed again", Duration::from_secs(5), |run| view(run).follow);
+}
 
-    let fx = drawn(run, "tcp-row@fx").expect("a track's FX button");
-    run.harness.swipe("Phone", fx, (0.0, 0.0), 0).expect("a tap");
-    run.until("that track's effects, a page of their own", Duration::from_secs(5), |run| {
-        run.has("[data-session-touch=Fx]")
-    });
+/// How wide the lanes are.
+fn drawn_across(run: &Run) -> f64 {
+    let geometry = run.harness.people[0].screen.geometry.borrow().clone();
+    geometry.map_or(0.0, |geometry| geometry.visible.w)
 }

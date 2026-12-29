@@ -48,8 +48,9 @@ pub(crate) struct Does {
     pub snapped: Rc<dyn Fn(f64) -> f64>,
     pub playing: Option<ReadSignal<bool>>,
     pub playhead: ReadSignal<f32>,
-    /// The playhead isn't followed any more.
-    pub away: Callback<()>,
+    /// Whether the playhead is followed from now on: it's in sight where a
+    /// finger left the view, or it isn't.
+    pub follows: Callback<bool>,
 }
 
 /// The fingers on one arrangement, kept from render to render.
@@ -71,7 +72,7 @@ struct Kept {
     near: Cell<Option<(Seen, Seen)>>,
     /// The tap that waits to be sure it's only one.
     waits: Cell<u32>,
-    /// A finger has taken the view from the playhead since it came down.
+    /// A finger has moved the view, and it hasn't come to rest yet.
     left: Cell<bool>,
 }
 
@@ -88,9 +89,26 @@ impl Hand {
     }
 
     /// The lanes stop where they are: a mouse or a wheel has them.
-    pub fn stops(&self) -> bool {
+    pub fn stops(&self) {
+        if self.halts() {
+            self.settles();
+        }
+    }
+
+    /// No flight goes on. Whether one was under way.
+    fn halts(&self) -> bool {
         self.0.flight.set(self.0.flight.get().wrapping_add(1));
         self.0.flying.replace(false)
+    }
+
+    /// The view is where the fingers left it: with the playhead in sight
+    /// it's followed (again), else it isn't.
+    fn settles(&self) {
+        if self.0.left.replace(false)
+            && let Some(does) = self.doing()
+        {
+            does.follows.call(shows_playhead(&does, seen(&does)));
+        }
     }
 
     fn now(&self) -> f64 {
@@ -107,11 +125,8 @@ impl Hand {
     pub fn down(&self, event: &TouchEvent) {
         // Ours: no page under it scrolls, and no mouse is made of it.
         event.prevent_default();
-        let (down, caught) = (points(event), self.stops());
+        let (down, caught) = (points(event), self.halts());
         let holds = down.len() == 1 && down.first().is_some_and(|at| self.held(*at).is_some());
-        if down.len() == 1 {
-            self.0.left.set(false);
-        }
         let said = self.0.fingers.borrow_mut().down(&down, self.now(), holds, caught);
         self.act(said);
     }
@@ -126,17 +141,15 @@ impl Hand {
         event.prevent_default();
         let said = self.0.fingers.borrow_mut().up(event.touches().len(), self.now());
         self.act(said);
-        if event.touches().is_empty()
-            && self.0.left.replace(false)
-            && let Some(does) = self.doing()
-        {
-            does.away.call(());
+        if event.touches().is_empty() && !self.0.flying.get() {
+            self.settles();
         }
     }
 
     pub fn cancelled(&self) {
         let said = self.0.fingers.borrow_mut().cancelled();
         self.act(said);
+        self.settles();
     }
 
     /// Where a mouse would press for what's selected under `at`.
@@ -177,7 +190,7 @@ impl Hand {
                 };
                 let (from, to) = (inside(from), inside(to));
                 see(&does, |seen| seen.pinched((across, down), (from, to), &does.room));
-                self.0.left.set(self.0.left.get() || !shows_playhead(&does, seen(&does)));
+                self.0.left.set(true);
             }
             Said::Took(at) => self.take(&does, at),
             Said::Moved(at) => {
@@ -255,9 +268,7 @@ impl Hand {
             self.0.near.set(Some((seen, to)));
             to
         });
-        if !shows_playhead(does, to) {
-            does.away.call(());
-        }
+        self.0.left.set(true);
         self.on_the_way(move |ms| (seen.towards(to, eased(ms, GLIDE_MS)), ms >= GLIDE_MS));
     }
 
@@ -285,7 +296,7 @@ impl Hand {
     /// The view taken step by step to where `step` has it so many
     /// milliseconds on, until it says it's there or a finger comes.
     fn on_the_way(&self, mut step: impl FnMut(f64) -> (Seen, bool) + 'static) {
-        self.stops();
+        self.halts();
         self.0.flying.set(true);
         let (hand, flight) = (self.clone(), self.0.flight.get());
         spawn(async move {
@@ -301,6 +312,7 @@ impl Hand {
                 }
                 if there {
                     hand.0.flying.set(false);
+                    hand.settles();
                     return;
                 }
             }
@@ -320,10 +332,11 @@ fn seen(does: &Does) -> Seen {
     }
 }
 
-/// Whether the playhead is on screen in `seen`.
+/// Whether the playhead is on screen in `seen`, and not so far across that
+/// the page would turn at once.
 fn shows_playhead(does: &Does, seen: Seen) -> bool {
     let x = f64::from(*does.playhead.peek()) * seen.zoom - seen.across;
-    (0.0..=does.room.width).contains(&x)
+    (0.0..=does.room.width * TURNS).contains(&x)
 }
 
 /// The view as `to` has it from where it is.

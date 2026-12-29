@@ -225,6 +225,46 @@ const RULER_H: f32 = 20.0;
 /// unified-scroll layout (see its module doc); `ArrangePreview`'s
 /// screenshot path doesn't have live marker/region data to show.
 const MARKER_BAND_H: f32 = 20.0;
+/// The narrow style's: the sections' names over their line, and the bar
+/// numbers under it.
+const NAMES_H: f32 = 28.0;
+const NUMBERS_H: f32 = 22.0;
+
+/// What stands over the lanes: the bar numbers' row and the bands under it,
+/// or in the narrow style (a phone's page) the sections first, the numbers
+/// under their line.
+#[derive(Clone, Copy)]
+struct Header {
+    /// All of it.
+    tall: f32,
+    /// Where the bar numbers' row starts, and its height.
+    ruler: (f32, f32),
+    /// How tall the ruler's page is, from the top.
+    page: f32,
+    /// Where the bands start, and how tall each is.
+    bands: (f32, f32),
+}
+
+impl Header {
+    fn of(bands: f32, narrow: bool) -> Header {
+        if narrow {
+            let tall = NAMES_H + NUMBERS_H;
+            return Header {
+                tall,
+                ruler: (NAMES_H, NUMBERS_H),
+                page: tall,
+                bands: (0.0, NAMES_H),
+            };
+        }
+        Header {
+            tall: RULER_H + bands * MARKER_BAND_H,
+            ruler: (0.0, RULER_H),
+            page: RULER_H,
+            bands: (RULER_H, MARKER_BAND_H),
+        }
+    }
+}
+
 /// The tool bar over the arrangement.
 const HEADER_H: f32 = 30.0;
 /// The TCP toolbar under the last track.
@@ -350,6 +390,11 @@ pub fn ArrangementView(
     /// the window has one.
     #[props(default)]
     on_open: Option<EventHandler<timeline_view_model::tools::Opens>>,
+    /// The narrow style, a phone's page: no ground of its own, the sections'
+    /// names over the bar numbers, each track's name on its lane (with a
+    /// `track_panel_width` of none at all), the lanes for fingers.
+    #[props(default)]
+    narrow: bool,
     /// Draws the list of effects to add to a track that has none, under its FX
     /// button. Without it the press asks `on_open` for the track's effects.
     add_effect: Option<Callback<AddEffect, Element>>,
@@ -635,6 +680,8 @@ pub fn ArrangementView(
     // show, not the ruler's.
     let rows = timeline_lanes::bands::ONE_ROW as f32;
     let band_count = if bands_open { bands(key_and_chords) } else { rows };
+    let header = Header::of(band_count, narrow);
+    let header_tall = header.tall;
     // The rows' zoom the panel's bounds and the geometry are laid out at
     // (this render's), and the one moved to since. The canvas's lanes are
     // laid out once at the look's height, and its camera carries the rows'
@@ -1268,11 +1315,11 @@ pub fn ArrangementView(
         std::rc::Rc::new(move |client_x: f64, client_y: f64| {
             let ((left, top), (across, down)) = (origin.get(), scrolled.get());
             // Over the sticky track panel or ruler: not the lanes.
-            if client_x - left < f64::from(row_w) || client_y - top < f64::from(RULER_H + band_count * MARKER_BAND_H) {
+            if client_x - left < f64::from(row_w) || client_y - top < f64::from(header_tall) {
                 return None;
             }
             let x = client_x - left + across - f64::from(row_w);
-            let y = client_y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
+            let y = client_y - top + down - f64::from(header_tall);
             let at = gesture::pointer_at(x, y, f64::from(pixels_per_second), &rows);
             let lane = rows
                 .iter()
@@ -1311,7 +1358,7 @@ pub fn ArrangementView(
                 held.page_px = f64::from(h);
             }
             let (local_x, local_y) = (client_x - left, client_y - top);
-            let (panel, header) = (f64::from(row_w), f64::from(RULER_H + band_count * MARKER_BAND_H));
+            let (panel, header) = (f64::from(row_w), f64::from(header_tall));
             if local_x < 0.0 || local_y < 0.0 {
                 return None;
             }
@@ -1346,7 +1393,7 @@ pub fn ArrangementView(
         .iter()
         .map(|(_, top, rh)| top + rh)
         .fold(0.0f32, f32::max)
-        .max(h - RULER_H - band_count * MARKER_BAND_H);
+        .max(h - header_tall);
     // The lanes' canvas: what it paints, built again only when that
     // changes (an edit, a fold, new peaks, another look; never a scroll or
     // a zoom), and where the view is, which a scroll moves between renders.
@@ -1424,7 +1471,7 @@ pub fn ArrangementView(
             waves: wave_version,
             bars: bar_starts.clone(),
             beats: ruler.beats_per_bar,
-            top: RULER_H + band_count * MARKER_BAND_H,
+            top: header_tall,
             takes: lane_bands.clone(),
             envelopes: env_lanes_snapshot.clone(),
             concert: view.concert,
@@ -1484,7 +1531,8 @@ pub fn ArrangementView(
                 lanes.panel = f64::from(row_w);
                 lanes.bar_beats = song_lanes::bar_beats(&project.tempo, &bar_starts);
                 lanes.bars = bar_starts;
-                (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
+                (lanes.ruler, lanes.top) = (f64::from(header.page), f64::from(header_tall));
+                lanes.narrow = narrow;
                 // (The edit cursor and the time selection: the moving layer's.)
                 let typing = retyping.peek().clone();
                 let shown = crate::song_bands::song_bands(
@@ -1496,7 +1544,7 @@ pub fn ArrangementView(
                     &lanes.bars,
                 );
                 (lanes.bands, lanes.marks, lanes.drops) =
-                    timeline_lanes::bands::bands(&look, &shown.shown(!bands_open), f64::from(RULER_H), f64::from(MARKER_BAND_H));
+                    timeline_lanes::bands::bands(&look, &shown.shown(!bands_open), f64::from(header.bands.0), f64::from(header.bands.1));
 
                 let colour = |c: ::theme::look::Color| ::theme::pages::paint_of(c);
                 lanes.colours = arrangement_canvas::Colours {
@@ -1532,7 +1580,7 @@ pub fn ArrangementView(
     if !std::rc::Rc::ptr_eq(&lanes_signal.peek(), &lanes_now) {
         lanes_signal.set(lanes_now);
     }
-    let lanes_h = (h - header_h - RULER_H - band_count * MARKER_BAND_H).max(0.0);
+    let lanes_h = (h - header_h - header_tall).max(0.0);
     let rows_range = crate::zoom_sliders::rows_range(f64::from(lanes_h), f64::from(crate::tcp::row_height(&look)));
     rows_limits.set(rows_range);
     let aim_at = {
@@ -1545,7 +1593,7 @@ pub fn ArrangementView(
                 zoom,
                 top: down,
                 width: f64::from(arrange_w),
-                height: f64::from(lanes_h + RULER_H + band_count * MARKER_BAND_H),
+                height: f64::from(lanes_h + header_tall),
                 rows,
             });
         }
@@ -1571,7 +1619,7 @@ pub fn ArrangementView(
     }
     bounds.set((
         f64::from(arrange_w),
-        f64::from(lanes_h + RULER_H + band_count * MARKER_BAND_H),
+        f64::from(lanes_h + header_tall),
         f64::from((rows_total - lanes_h).max(0.0)),
     ));
     rows_room.set((f64::from(rows_total) / view.rows.max(f64::EPSILON), f64::from(lanes_h)));
@@ -1814,7 +1862,7 @@ pub fn ArrangementView(
             .collect();
         // The bands under the ruler, and the tempo band's chips (each tempo
         // mark's tempo, its meter 30 px on), as the canvas draws them.
-        let band_top = -(RULER_H + band_count * MARKER_BAND_H) + RULER_H;
+        let band_top = header.bands.0 - header_tall;
         let names: &[&'static str] = match (bands_open, key_and_chords) {
             (false, _) => &["regions"],
             (true, true) => &["regions", "markers", "tempo", "key", "chords"],
@@ -1823,9 +1871,9 @@ pub fn ArrangementView(
         // Condensed, the one lane.
         let heights = |n: usize| {
             if !bands_open && n == 0 {
-                MARKER_BAND_H * rows
+                header.bands.1 * rows
             } else {
-                MARKER_BAND_H
+                header.bands.1
             }
         };
         let band_rows: Vec<(&'static str, f32, f32)> = names
@@ -1931,7 +1979,7 @@ pub fn ArrangementView(
                 panel: (row_w, &panel_rows),
                 empty: (rows_total, (lanes_h + down_px - rows_total).max(MARKER_BAND_H)),
                 renaming,
-                ruler: (-(RULER_H + band_count * MARKER_BAND_H), RULER_H),
+                ruler: (header.ruler.0 - header_tall, header.ruler.1),
                 bars: &bar_marks,
                 pixels_per_second,
                 size: (content_w, content_h),
@@ -2034,7 +2082,8 @@ pub fn ArrangementView(
     // The tool bar's picture (the ruler, the bands and the corner are the
     // canvas's).
     let header = crate::toolbars::ground(&look, w.max(1.0), HEADER_H);
-    let lanes_ground = look.arrange.ground.css();
+    // On a phone's page the page's own ground shows.
+    let lanes_ground = if narrow { "transparent".to_owned() } else { look.arrange.ground.css() };
 
     let zoom_view = view.clone();
     let zoom_in_view = view.clone();
@@ -2194,7 +2243,7 @@ pub fn ArrangementView(
         let track=draft.track;
         let rect=drawn_geometry().and_then(|g|g.get(&format!("tcp:{}@name",track.0)).map(|a|a.rect)).unwrap_or_default();
         let left=f64::from(row_w)+rect.x;
-        let top=f64::from(RULER_H + band_count * MARKER_BAND_H - down_px)+rect.y;
+        let top=f64::from(header_tall - down_px)+rect.y;
         let (width,height)=(rect.w.max(48.0),rect.h.max(18.0));
         let current=project.tracks.get(track).map(|t|t.name.clone()).unwrap_or_default();
         rsx!{
@@ -2223,7 +2272,7 @@ pub fn ArrangementView(
     let hold_at_edge = {
         let (edge_held, refeed, origin, bounds, scene) = (edge_held.clone(), refeed.clone(), origin.clone(), bounds.clone(), scene.clone());
         let (rows_anchor, rows_laid) = (rows_anchor.clone(), rows_laid.clone());
-        let header = f64::from(RULER_H + band_count * MARKER_BAND_H);
+        let header = f64::from(header_tall);
         use_callback(move |(at, keys): (At, ::tool::Held)| {
             let ((left, top), (width, height, _)) = (origin.get(), bounds.get());
             let lanes_left = left + f64::from(row_w);
@@ -2633,7 +2682,7 @@ pub fn ArrangementView(
                 if let Some(handler) = on_pointer {
                     let ((left, top), (across, down)) = (origin.get(), scrolled.get());
                     let x = client_x - left + across - f64::from(row_w);
-                    let y = client_y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
+                    let y = client_y - top + down - f64::from(header_tall);
                     // At the zoom and rows drawn now, which a scroll or a zoom
                     // moves ahead of the render the rows were laid out in.
                     let pps = scene.borrow().pixels_per_second;
@@ -2712,9 +2761,9 @@ pub fn ArrangementView(
             run(Some(gesture::select_item(None, false)));
         }
     });
-    let finger_leaves = use_callback(move |()| {
-        if follow {
-            run(Some(Edit::Timeline(timeline::TimelineAction::SetFollow { on: false })));
+    let finger_follows = use_callback(move |on: bool| {
+        if follow != on {
+            run(Some(Edit::Timeline(timeline::TimelineAction::SetFollow { on })));
         }
     });
     hand.does(crate::fingers::Does {
@@ -2747,7 +2796,7 @@ pub fn ArrangementView(
         lanes_at: lanes_at.clone(),
         corner: {
             let origin = origin.clone();
-            let lanes_corner = (f64::from(row_w), f64::from(RULER_H + band_count * MARKER_BAND_H));
+            let lanes_corner = (f64::from(row_w), f64::from(header_tall));
             std::rc::Rc::new(move || (origin.get().0 + lanes_corner.0, origin.get().1 + lanes_corner.1))
         },
         room: timeline_view_model::fingers::seen::Room {
@@ -2764,7 +2813,7 @@ pub fn ArrangementView(
         },
         playing,
         playhead: play_position,
-        away: finger_leaves,
+        follows: finger_follows,
     });
     // An agent's pointer: placed in the window as the mouse would be (its
     // timeline terms through the geometry drawn now), then given to the
@@ -2788,7 +2837,7 @@ pub fn ArrangementView(
             scene.clone(),
             lanes_at.clone(),
         );
-        let lanes_corner = (f64::from(row_w), f64::from(RULER_H + band_count * MARKER_BAND_H));
+        let lanes_corner = (f64::from(row_w), f64::from(header_tall));
         let size = (f64::from(w), f64::from(h));
         // A tool armed by name (`arrangement.arm_tool`: a held `z`): a new
         // zoom hold, not yet dragged.
@@ -3206,7 +3255,7 @@ pub fn ArrangementView(
                     BelowTracks {
                         moved,
                         live: LiveView { scrolled: scrolled.clone(), rows_laid: rows_laid.clone(), rows_moved: rows_moved.clone() },
-                        header: RULER_H + band_count * MARKER_BAND_H,
+                        header: header_tall,
                         rows_end: plan.iter().map(|(_, top, rh)| top + rh).fold(0.0f32, f32::max),
                         height: h,
                         width: row_w,
@@ -3216,7 +3265,7 @@ pub fn ArrangementView(
                 if let Some(corner) = corner.clone() {
                     div {
                         "data-track-toolbar": "",
-                        style: "position:absolute; left:0; top:0; width:{row_w}px; height:{RULER_H + band_count * MARKER_BAND_H}px; z-index:6; display:flex; align-items:center; gap:4px; padding:0 6px; \
+                        style: "position:absolute; left:0; top:0; width:{row_w}px; height:{header_tall}px; z-index:6; display:flex; align-items:center; gap:4px; padding:0 6px; \
                                 box-sizing:border-box; background:{TOOLBAR_GROUND}; border-bottom:1px solid {TOOLBAR_SEAM}; border-right:1px solid {TOOLBAR_SEAM};",
                         {corner}
                     }
@@ -3244,7 +3293,7 @@ pub fn ArrangementView(
                     let top = match menu().map(|menu| menu.target) {
                         Some(Target::Track(_) | Target::Control(..) | Target::Automation(_) | Target::Point(..) | Target::Curve(..)) => -down as f32,
                         _ => 0.0,
-                    } + RULER_H + band_count * MARKER_BAND_H;
+                    } + header_tall;
                     (
                         (layer.0 + left, layer.1 + top),
                         window_room.map_or((w, h - header_h), |(w, h)| (w as f32, h as f32)),
@@ -3256,7 +3305,7 @@ pub fn ArrangementView(
                         crate::tcp::InputList {
                             track: strip.clone(),
                             left: layer.0 + (field.x + f64::from(row_w)) as f32,
-                            top: layer.1 + (field.y + field.h - scrolled.get().1) as f32 + RULER_H + band_count * MARKER_BAND_H,
+                            top: layer.1 + (field.y + field.h - scrolled.get().1) as f32 + header_tall,
                             width: field.w as f32,
                             window: window_room,
                             onchosen: move |()| {
@@ -3271,7 +3320,7 @@ pub fn ArrangementView(
                             track: to,
                             at: (
                                 f64::from(layer.0) + button.x + f64::from(row_w),
-                                f64::from(layer.1) + button.y + button.h - scrolled.get().1 + f64::from(RULER_H + band_count * MARKER_BAND_H),
+                                f64::from(layer.1) + button.y + button.h - scrolled.get().1 + f64::from(header_tall),
                             ),
                             room: window_room.unwrap_or((f64::from(w), f64::from(h - header_h))),
                             shut: EventHandler::new(move |()| {
@@ -3493,7 +3542,7 @@ pub fn ArrangementView(
                     div {
                         "data-lanes": "origin",
                         "data-geometry": "arrangement",
-                        style: "position:absolute; left:{row_w}px; top:{RULER_H + band_count * MARKER_BAND_H}px; width:{arrange_w}px; height:{lanes_h}px; pointer-events:none;",
+                        style: "position:absolute; left:{row_w}px; top:{header_tall}px; width:{arrange_w}px; height:{lanes_h}px; pointer-events:none;",
                     }
                     // Everyone's presence, this person's own included:
                     // selections, razor areas, edit cursors, what each is in
@@ -3541,7 +3590,7 @@ pub fn ArrangementView(
                         }
                     }
                     // The cursor the tool under the pointer shows, over the lanes.
-                    LanesCursor { cursor: cursor_now, left: row_w, top: RULER_H + band_count * MARKER_BAND_H, width: arrange_w, height: lanes_h }
+                    LanesCursor { cursor: cursor_now, left: row_w, top: header_tall, width: arrange_w, height: lanes_h }
                     crate::presence::Pointers {
                         people: everyone,
                         // No items: a pointer is placed by rows alone,
