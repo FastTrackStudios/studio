@@ -33,7 +33,10 @@ pub fn of_the_song(project: &ProjectState, late: &[studio_engine::PartLate], rat
 pub fn says(parts: &[LatePart]) -> Option<String> {
     match parts {
         [] => None,
-        [one] => Some(format!("{}: the recorded part plays {:.1} ms late while you play live", one.on, one.ms)),
+        [one] => Some(format!(
+            "{}: the recorded part plays {:.1} ms late while you play live",
+            one.on, one.ms
+        )),
         more => Some(format!("{} recorded parts play late while you play live", more.len())),
     }
 }
@@ -41,7 +44,10 @@ pub fn says(parts: &[LatePart]) -> Option<String> {
 /// A part's row in the list, with the way out of it.
 #[must_use]
 pub fn row(part: &LatePart) -> String {
-    format!("{} · {:.1} ms late · disarm the track to hear it in time · {}", part.on, part.ms, part.why)
+    format!(
+        "{} · {:.1} ms late · disarm the track to hear it in time · {}",
+        part.on, part.ms, part.why
+    )
 }
 
 #[component]

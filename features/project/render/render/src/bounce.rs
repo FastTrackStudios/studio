@@ -191,7 +191,9 @@ pub fn buses(tracks: &Tracks, named: &[String], heard: impl Fn(TrackId) -> bool)
                         .map(|other| format!("#{}", other.0))
                         .collect();
                     if !others.is_empty() {
-                        buses.shared.push(format!("{} is #{}, not {}", name.trim(), first.0, others.join(" or ")));
+                        buses
+                            .shared
+                            .push(format!("{} is #{}, not {}", name.trim(), first.0, others.join(" or ")));
                     }
                 }
             }
@@ -439,14 +441,23 @@ mod tests {
     #[test]
     fn named_buses_are_found_cased_any_way_in_track_order_and_missing_ones_said() {
         let found = asked_for(&album_song(), &["vox", "Brass", "Drum "]);
-        assert_eq!((found.tracks, found.missing), (vec![TrackId(3), TrackId(6)], vec!["Brass".to_string()]));
+        assert_eq!(
+            (found.tracks, found.missing),
+            (vec![TrackId(3), TrackId(6)], vec!["Brass".to_string()])
+        );
         assert!(found.shared.is_empty());
     }
 
     /// The album song with two tracks called Lead, a third in another
     /// folder, and one with a slash in its name.
     fn two_leads() -> Tracks {
-        let more = [inside(7, "Lead", 6), inside(8, "Lead", 6), inside(9, "Synth", 2), inside(10, "Lead", 9), inside(11, "L/R", 9)];
+        let more = [
+            inside(7, "Lead", 6),
+            inside(8, "Lead", 6),
+            inside(9, "Synth", 2),
+            inside(10, "Lead", 9),
+            inside(11, "L/R", 9),
+        ];
         Tracks::from_tracks(album_song().all().iter().cloned().chain(more))
     }
 
@@ -461,7 +472,11 @@ mod tests {
     fn a_track_of_a_shared_name_is_asked_for_by_its_folder_or_its_number() {
         for (name, id) in [("synth/lead", 10), ("MIX BUS / Synth/Lead", 10), ("#8", 8), ("l/r", 11)] {
             let found = asked_for(&two_leads(), &[name]);
-            assert_eq!((found.tracks, found.missing.len(), found.shared.len()), (vec![TrackId(id)], 0, 0), "{name}");
+            assert_eq!(
+                (found.tracks, found.missing.len(), found.shared.len()),
+                (vec![TrackId(id)], 0, 0),
+                "{name}"
+            );
         }
         assert_eq!(asked_for(&two_leads(), &["VOX/Lead"]).shared, ["VOX/Lead is #7, not #8"]);
         let none = ["DRUM/Lead", "#99", "#", "/Lead"];
@@ -471,7 +486,10 @@ mod tests {
     #[test]
     fn a_bus_and_a_track_in_it_of_the_same_name_are_no_question() {
         let tracks = Tracks::from_tracks([Track::new(TrackId(1), "Lead"), inside(2, "Lead", 1)]);
-        assert_eq!((asked_for(&tracks, &["Lead"]).tracks, asked_for(&tracks, &["Lead"]).shared.len()), (vec![TrackId(1)], 0));
+        assert_eq!(
+            (asked_for(&tracks, &["Lead"]).tracks, asked_for(&tracks, &["Lead"]).shared.len()),
+            (vec![TrackId(1)], 0)
+        );
     }
 
     #[test]

@@ -311,6 +311,8 @@ fn a_part_that_gives_way_to_somebody_playing_live_is_said_to_be_late() {
     add(&engine, 1, slot(11, "clap:com.example.gone"));
     let route = engine.monitor_route(TrackId(1));
     assert!(!route.direct, "{route:?}");
+    // How late a patch is, is known once it has played a block.
+    engine.render_wav(4_800).unwrap();
     let late = crate::PartLate {
         on: Owner::Track(TrackId(1)),
         frames: COMP as u32,
@@ -319,7 +321,12 @@ fn a_part_that_gives_way_to_somebody_playing_live_is_said_to_be_late() {
     assert_eq!(engine.parts_late(), Ok(vec![late]));
     let dry = dry(24_000);
     let heard = from_the_start(&engine, 24_000);
-    close("one late, one not", &heard[1_000..], |k| dry[k + 1_000] + ago(&dry, k + 1_000, COMP), 2e-3);
+    close(
+        "one late, one not",
+        &heard[1_000..],
+        |k| dry[k + 1_000] + ago(&dry, k + 1_000, COMP),
+        2e-3,
+    );
 
     let arm = |armed| {
         let id = TrackId(1);

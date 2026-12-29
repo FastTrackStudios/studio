@@ -221,7 +221,10 @@ fn a_track_rendered_alone_has_nothing_of_its_folder_and_a_stem_has() {
     };
     let tracks = || [TrackId(1), TrackId(2)].into();
     let before = made("before", render::Source::Stems { tracks: tracks() });
-    assert!(before.iter().all(|track| track.iter().any(|sample| sample.abs() > 0.05)), "both are heard");
+    assert!(
+        before.iter().all(|track| track.iter().any(|sample| sample.abs() > 0.05)),
+        "both are heard"
+    );
 
     let bus = Track::new(TrackId(3), "Bus");
     run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: bus }));
@@ -236,7 +239,10 @@ fn a_track_rendered_alone_has_nothing_of_its_folder_and_a_stem_has() {
 
     assert_eq!(made("alone", render::Source::Alone { tracks: tracks() }), before);
     let stems = made("stem", render::Source::Stems { tracks: tracks() });
-    let folded: Vec<Vec<f32>> = before.iter().map(|track| track.iter().map(|sample| sample * 0.125).collect()).collect();
+    let folded: Vec<Vec<f32>> = before
+        .iter()
+        .map(|track| track.iter().map(|sample| sample * 0.125).collect())
+        .collect();
     assert_eq!(stems, folded, "a stem is as loud as in the mix");
 }
 
