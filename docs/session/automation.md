@@ -31,4 +31,8 @@ The curve outside the selected time stays as it was. One repair is one undo.
 
 ## Ride a send
 
-Press the routing bars on a strip, then **Sends and receives**, **On the faders**, and pick a send. The faders are the sends to that track until the × on the line above the strips is pressed. A level picked in the sends list or set in the routing matrix isn't written (#2466).
+With the song playing and the track on Touch, Latch or Write, drag the send's level on its strip. A level or pan picked in the sends list, or a cell dragged in the routing matrix, is written too, from there on. All three show the level that's heard: the send's own times its curve.
+
+To ride several sends to one track, press the routing bars on a strip, then **Sends and receives**, **On the faders**, and pick a send. The faders are the sends to that track until the × on the line above the strips is pressed.
+
+In Touch, a level picked for a send that has no curve yet sets the send itself: there is nothing to go back to after it.
