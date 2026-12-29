@@ -5439,9 +5439,11 @@ version = "26.12.3"
 dependencies = [
  "dioxus",
  "dioxus-primitives",
+ "headless-window",
  "keyboard-focus",
  "lucide-dioxus",
  "theme",
+ "web-time",
 ]
 
 [[package]]
@@ -14624,6 +14626,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "macro-cells"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "futures-timer",
+ "headless-window",
+ "signal",
+]
+
+[[package]]
 name = "macro-modulation"
 version = "26.12.3"
 dependencies = [
@@ -14632,6 +14644,42 @@ dependencies = [
  "parameters",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "macro-page"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "effect-chains",
+ "headless-window",
+ "macro-cells",
+ "macro-sets",
+ "parameters",
+ "project",
+ "signal",
+ "track",
+]
+
+[[package]]
+name = "macro-sets"
+version = "26.12.3"
+dependencies = [
+ "bass-channel",
+ "effect-chains",
+ "effect-schemas",
+ "eq",
+ "eq-regions",
+ "facet",
+ "facet-styx",
+ "item",
+ "mixer",
+ "parameters",
+ "project",
+ "routing",
+ "signal",
+ "thiserror 2.0.21",
+ "track",
 ]
 
 [[package]]
@@ -21249,6 +21297,7 @@ version = "26.12.3"
 dependencies = [
  "anyrender",
  "atomic_float",
+ "components",
  "crossbeam-channel",
  "dioxus",
  "dioxus-ssr",
@@ -21894,6 +21943,8 @@ dependencies = [
  "eq",
  "headless-window",
  "item",
+ "macro-page",
+ "macro-sets",
  "marker",
  "media",
  "mixer",
@@ -22779,6 +22830,7 @@ dependencies = [
  "futures-util",
  "key-bindings",
  "kurbo 0.13.1",
+ "macro-cells",
  "parameters",
  "parley 0.12.0",
  "serde_json",

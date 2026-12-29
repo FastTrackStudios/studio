@@ -239,7 +239,10 @@ pub struct Screen {
     pub(crate) platform: Platform,
     pub project: Signal<ProjectState>,
     pub timeline: Signal<Timeline>,
+    /// The new track an arrangement is to scroll to and name, and when it
+    /// was made.
     new_track: Signal<Option<track::TrackId>>,
+    new_track_at: Rc<Cell<f64>>,
     pub hit_selection: Signal<timeline_view_model::hits::Selection>,
     pub hit_quantize: Signal<timeline_view_model::hits::Quantize>,
     /// The notes this person has selected in the MIDI editor, and what
@@ -847,6 +850,7 @@ impl Screen {
             scroll: Signal::new((0.0, 0.0)),
             geometry: Rc::default(),
             new_track: Signal::new(None),
+            new_track_at: Rc::default(),
             mixer_geometry: Rc::default(),
             keys: Rc::new(RefCell::new(key_files.profiles.configured(None, None))),
             keys_from: Rc::default(),
@@ -1500,6 +1504,7 @@ impl Screen {
         self.insert_panel.clone().set(None);
         self.print_path.clone().set(None);
         self.versions.clone().set(false);
+        self.master_history.clone().set(false);
         self.matched.clone().set(Default::default());
         self.alternates.clone().write().clear();
         let mut failure = self.status.save_error;
@@ -2901,6 +2906,14 @@ impl Screen {
         if let Some(key) = midi_editor_view::model::gesture::key_of(command) {
             return self.run_midi_key(key);
         }
+        if command == key_bindings::Command::InsertTrack {
+            let new = {
+                let studio = self.platform.studio.borrow();
+                let timeline = studio.timeline();
+                timeline_view_model::gesture::add_track_under(&studio.project(), &timeline.view.folded, &timeline.presence.tracks)
+            };
+            return self.run_new_track(new);
+        }
         if let Some(zoom) = command.zoom() {
             return self.frame(zoom);
         }
@@ -2966,12 +2979,6 @@ impl Screen {
             self.ask_engine(asks);
         }
         // Nothing to do it to (no track past the last, nothing selected): nothing.
-        if matches!(command, key_bindings::Command::InsertTrack)
-            && let [Action::Track(track::TrackAction::AddTrack { track })] = actions.as_slice()
-        {
-            self.run(Edit::Project(track::TrackAction::AddTrack { track: track.clone() }.into()));
-            return;
-        }
         if !actions.is_empty() {
             self.run_actions(actions);
         }
@@ -3302,28 +3309,43 @@ impl Screen {
         true
     }
 
+    /// A new track's input monitoring, if the settings turn it on
+    /// ("Monitor new tracks").
+    fn monitored_as_set(&self, id: track::TrackId) -> Option<project::ProjectAction> {
+        let hub = self.platform.hub.as_ref()?;
+        let monitoring = match hub.borrow().engine().device_settings().recording.monitor {
+            0 => return None,
+            1 => mixer::Monitoring::Auto,
+            _ => mixer::Monitoring::On,
+        };
+        Some(mixer::MixerAction::SetMonitoring { id, monitoring }.into())
+    }
+
+    /// A new track, with its input monitoring as the settings say, as one
+    /// step. It's selected at once, arrangement shown or not: the next one
+    /// goes under it. An arrangement scrolls to it and opens its name.
+    pub fn run_new_track(&self, new: timeline_view_model::gesture::NewTrack) {
+        let edit = match (new.edit, self.monitored_as_set(new.id)) {
+            (Edit::Project(action), Some(monitored)) => Edit::Together(vec![action, monitored]),
+            (Edit::Together(mut actions), Some(monitored)) => {
+                actions.push(monitored);
+                Edit::Together(actions)
+            }
+            (edit, _) => edit,
+        };
+        // Refused, it's said on the window's line: there's none to select.
+        if self.answered(|screen| screen.run(edit)).is_err() {
+            return;
+        }
+        self.platform.studio.borrow_mut().leave_selection_for(new.id);
+        self.pick_track(new.id);
+        self.new_track_at.set(self.now());
+        let mut waiting = self.new_track;
+        waiting.set(Some(new.id));
+    }
+
     /// A panel's edit, as the named action it is.
     pub fn run(&self, edit: Edit) {
-        if let Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack { track })) = &edit {
-            let mut requested = self.new_track;
-            requested.set(Some(track.id));
-        }
-        if let Edit::Project(action @ project::ProjectAction::Track(track::TrackAction::AddTrack { track })) = &edit
-            && let Some(hub) = &self.platform.hub
-        {
-            let mode = hub.borrow().engine().device_settings().recording.monitor;
-            if mode != 0 {
-                let monitoring = if mode == 1 {
-                    mixer::Monitoring::Auto
-                } else {
-                    mixer::Monitoring::On
-                };
-                return self.run(Edit::Together(vec![
-                    action.clone(),
-                    project::ProjectAction::Mixer(mixer::MixerAction::SetMonitoring { id: track.id, monitoring }),
-                ]));
-            }
-        }
         let action = match edit {
             Edit::Project(action) if self.rides_a_send(&action) => return,
             Edit::Project(action) => match named(action) {
@@ -4504,6 +4526,12 @@ impl Screen {
         self.frames.set(frame);
         let now = self.now();
         self.progress(now);
+        // No arrangement took the new track to name: one shown later doesn't
+        // open its name, and take the keys.
+        if self.new_track.peek().is_some() && now - self.new_track_at.get() >= NEW_TRACK_MS {
+            let mut waiting = self.new_track;
+            waiting.set(None);
+        }
         // The song shown's view as it is, before a switch swaps its copy.
         self.song_views
             .borrow_mut()
@@ -7836,7 +7864,7 @@ enum ToolbarPress {
     NewSession,
     /// The recent sessions listed, to open one.
     OpenSession,
-    /// A new track at the end (the track panel's double-click on empty space).
+    /// A new track under the selected one (`command.insert_track`).
     AddTrack,
     /// A transport button: the transport's row of them is hidden (`TRANSPORT_BUTTONS`).
     Transport(Press),
@@ -7983,10 +8011,7 @@ fn WindowButtons(screen: ScreenHandle) -> Element {
                         crate::launcher::press_new(&pressing);
                     }
                     ToolbarPress::OpenSession => listing.toggle(),
-                    ToolbarPress::AddTrack => {
-                        let edit = timeline_view_model::gesture::add_track(&pressing.project.peek());
-                        pressing.run(edit);
-                    }
+                    ToolbarPress::AddTrack => pressing.run_named("command.insert_track"),
                     ToolbarPress::Transport(pressed) => pressing.press(pressed),
                 },
                         svg { key: "{ink}", width: "17", height: "17", view_box: "0 0 16 16", {command_icon(press, shown.playing, ink)
@@ -8656,6 +8681,10 @@ fn VideoPanelHere() -> Element {
 /// The least time between two arrangement renders for new peaks, ms.
 const PEAKS_EVERY_MS: f64 = 150.0;
 
+/// How long a new track waits for an arrangement to scroll to it and open
+/// its name, ms.
+const NEW_TRACK_MS: f64 = 1_000.0;
+
 #[component]
 fn ArrangementPanel() -> Element {
     // This panel's own track panel width, from its state in the dock.
@@ -8744,6 +8773,9 @@ pub fn ArrangementHere(
     // controls a return's sends. Keep the same writer and release rules.
     let panel = screen.clone();
     use_context_provider(|| timeline_view::NewTrack(screen.new_track));
+    let making = screen.clone();
+    let make = use_callback(move |new| making.run_new_track(new));
+    use_context_provider(|| timeline_view::MakeTrack(make));
     use_context_provider(move || {
         let hand = std::cell::RefCell::new(FaderTouches::default());
         timeline_view_model::tools::PanelWriter {

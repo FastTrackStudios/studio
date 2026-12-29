@@ -1526,7 +1526,7 @@ fn a_double_click_under_the_last_track_adds_one_and_a_single_press_there_does_no
     );
     assert_eq!(
         panel.input(&panel_geometry(), &press_n(Point { x: -100.0, y: 300.0 }, none, 2)),
-        Out::Commit(vec![Act::Edit(crate::gesture::add_track(&scene.borrow().project))])
+        Out::Commit(vec![Act::NewTrack(crate::gesture::add_track(&scene.borrow().project))])
     );
 }
 

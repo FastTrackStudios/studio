@@ -471,6 +471,10 @@ pub struct Studio {
     steps: crate::steps::Steps,
     /// Which way the action running now goes through the undo.
     way: crate::steps::Way,
+    /// Whether the last step here was an undo.
+    taken_back: bool,
+    /// What was selected before each new track made here was.
+    selected_before: std::collections::HashMap<track::TrackId, Vec<track::TrackId>>,
     /// What the step made next is known by.
     called: Option<String>,
     /// The time last heard, seconds: when a step was made.
@@ -940,6 +944,8 @@ impl Studio {
             grouped_edits: GroupedEdits::default(),
             steps: Default::default(),
             way: Default::default(),
+            taken_back: false,
+            selected_before: Default::default(),
             called: None,
             clock: (now_ms / 1_000.0) as i64,
             telling: None,
@@ -975,6 +981,7 @@ impl Studio {
         // What's still worked out for the old song is for nobody now.
         self.touched_control = None;
         self.copied_points = None;
+        self.selected_before.clear();
         self.song.fetch_add(1, Ordering::AcqRel);
         self.preparation = Default::default();
         // The old host, its link and its carrier go here, before the new one connects.
@@ -1722,6 +1729,12 @@ impl Studio {
         Ok(())
     }
 
+    /// `made`, a new track, is to be the one selected: what is now is again
+    /// once an undo takes it back.
+    pub fn leave_selection_for(&mut self, made: track::TrackId) {
+        self.selected_before.insert(made, self.timeline.presence.tracks.clone());
+    }
+
     /// Where our pointer is, or none when it's left the arrangement. Not
     /// an action: it changes many times a frame and is sent at a steady
     /// rate ([`Studio::send_presence`]).
@@ -1886,6 +1899,7 @@ impl Studio {
     /// after it is read ([`Studio::read_steps`]).
     fn made(&mut self, by: crate::steps::By) {
         let way = std::mem::take(&mut self.way);
+        self.taken_back = way == crate::steps::Way::Undo;
         self.steps.made(by, way, self.clock);
     }
 
@@ -1923,6 +1937,16 @@ impl Studio {
         if current {
             self.shut_on_open(&project);
             self.read_steps(&project);
+        }
+        // An undo took back the new track selected: what was before it.
+        if current && self.taken_back {
+            while let [gone] = self.timeline.presence.tracks[..]
+                && project.tracks.get(gone).is_none()
+                && let Some(before) = self.selected_before.remove(&gone)
+            {
+                self.timeline.presence.tracks = before;
+                self.presence_changed = true;
+            }
         }
         let mut pruned = self.timeline.prune(
             |track| project.tracks.get(track).is_some(),

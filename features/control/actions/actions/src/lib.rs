@@ -2365,6 +2365,9 @@ actions! {
         AssignMacro "assign_macro" Changes,
         UnassignMacro "unassign_macro" Changes,
         SetMacro "set_macro" Changes,
+        PutMacro "put_macro" Changes,
+        MoveMacro "move_macro" Changes,
+        SetMacroSet "set_macro_set" Changes,
     }
     EffectsMove("effects_move", effect_chains::EffectsMove, effect_chains::EffectsMove) {
         MoveBlockToChain "move_block_to_chain" Changes,

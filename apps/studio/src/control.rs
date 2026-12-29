@@ -1001,7 +1001,13 @@ impl agent_socket::Host for Host {
     fn master_history(&self) -> Result<Value, String> {
         use project::Project;
         let song = self.engine.project.state();
-        Ok(json!(crate::master_history::measure(&self.engine, &song.tempo)?))
+        Ok(json!(crate::master_history::measure(
+            &self.engine,
+            &song.tempo,
+            render::Range::WholeSong,
+            Default::default(),
+            |_| {}
+        )?))
     }
     fn align_tracks(&self, window: Option<usize>, args: &Value) -> Result<Value, String> {
         use project::Project;

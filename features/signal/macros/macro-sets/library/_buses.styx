@@ -1,0 +1,153 @@
+// The macros of several tracks on one fader, and of the whole mix. Written as
+// _macros.styx. Every sweep starts from what is mixed, and was measured at both
+// ends on a whole band, its drums, its bass and its guitars. Each brings its own
+// level back on the EQ's output, where they add up, so they can be turned in any
+// order.
+macros (
+    // ------------------------------------------------ the EQ, wide and gentle
+    {
+        id bus-weight, name Weight, about "The low end under everything: lean, or heavy"
+        effect eq, phase tone, family low, reads relative, rest 0.5, shares true
+        moves (
+            {param gain, hz 80, shape low-shelf, q 0.71, by (-4 4)}
+            {param output_gain, by (0.4 -0.6), offset true}
+        )
+    }
+    {
+        id bus-warmth, name Warmth, about "200 to 400 Hz: clear and open, or warm and full"
+        effect eq, phase tone, family low, reads relative, rest 0.5, shares true
+        moves (
+            {param gain, hz 280, q 0.8, by (-4 3.5)}
+            {param output_gain, by (0.8 -0.9), offset true}
+        )
+    }
+    {
+        id bus-presence, name Presence, about "2 to 5 kHz: laid back, or right in your face"
+        effect eq, phase tone, family high, reads relative, rest 0.5, shares true
+        moves (
+            {param gain, hz 3200, q 0.7, by (-4 4)}
+            {param output_gain, by (1 -1.5), offset true}
+        )
+    }
+    {
+        id bus-air, name Air, about "Above 9 kHz: smooth and dark on top, or open"
+        effect eq, phase tone, family high, reads relative, rest 0.5, shares true
+        moves (
+            {param gain, hz 9000, shape high-shelf, q 0.71, by (-5 5)}
+            {param output_gain, by (0.2 -0.3), offset true}
+        )
+    }
+    {
+        id bus-tilt, name Tilt, about "The whole balance in one: darker, or brighter"
+        effect eq, phase tone, family high, reads relative, rest 0.5, shares true
+        moves (
+            {param gain, hz 700, shape flat-tilt, by (-3 3)}
+            {param output_gain, by (-0.5 0.1), offset true}
+        )
+    }
+    // ---------------------------------------------------------- compression
+    {
+        id bus-glue, name Glue, about "Pulls everything on it together"
+        effect comp, phase tone, family dynamics, reads level
+        moves (
+            {param ratio, off 1, by (0 2.25)}
+            {param threshold, by (0 -6)}
+            {param attack, times (1 0.4)}
+            {param release, times (1 0.8)}
+            {param makeup, by (-0.65 4.7)}
+        )
+        adds (
+            {param autothr, value 1}
+            {param ratio, value 1}
+            {param threshold, value -16}
+            {param attack, value 25}
+            {param release, value 170}
+            {param knee, value 6}
+        )
+    }
+    {
+        id bus-thick, name Thick, about "A squashed copy under the sound: more body, the hits stay"
+        effect comp, phase tone, family dynamics, reads level
+        when (
+            {called (parallel crush smash thick squash)}
+            {fits ({param mix, low 0, high 0.85})}
+        )
+        moves ({param mix, off 0, by (0 0.5)})
+        adds (
+            {param autothr, value 1}
+            {param threshold, value -24}
+            {param ratio, value 8}
+            {param attack, value 1}
+            {param release, value 60}
+            {param makeup, value 9}
+            {param mix, value 0}
+        )
+    }
+    {
+        id bus-punch, name Punch, about "The hits in front, or pressed into the sound"
+        effect transient, phase tone, family dynamics, reads relative, rest 0.5
+        moves (
+            {param attack, by (-5 5)}
+            {param sustain, by (2 -2.5)}
+            {param output, by (0.1 -0.5)}
+        )
+        adds ({param attack, value 0} {param sustain, value 0})
+    }
+    {
+        id bus-drive, name Drive, about "Tape pushed harder: denser and warmer, not louder"
+        effect saturation, phase tone, family drive, reads level
+        moves (
+            {param mix, off 0, to (0 1)}
+            {param drive, by (0 0.4)}
+            {param output, by (0 -2.6)}
+        )
+        adds (
+            {param profile, value 2}
+            {param drive, value 0.1}
+            {param mix, value 0}
+            {param output, value 0}
+        )
+    }
+    // ---------------------------------------------------------------- space
+    {
+        id bus-width, name Width, about "The sides against the middle: narrow and solid, or wide"
+        effect eq, phase depth, family motion, reads relative, rest 0.5, shares true
+        moves (
+            {param gain, hz 250, shape high-shelf, side side, q 0.71, by (-9 4)}
+            {param output_gain, by (0.9 -1.1), offset true}
+        )
+    }
+    {
+        id bus-room, name Room, about "One small room around all of it"
+        effect reverb, phase depth, family space, reads level
+        // (Mix turns the dry sound down: little mix and a loud wet instead.)
+        moves ({param mix, off 0, to (0 0.14)})
+        adds (
+            {param wet_gain, value 8}
+            {param decay_mode, value 1}
+            {param decay_time, value 0.6}
+            {param predelay, value 8}
+            {param mix, value 0}
+        )
+    }
+    // -------------------------------------------------------- the whole mix
+    {
+        id master-loud, name Loud, about "Up to 6 LU louder, its peaks held: for listening, not for mixing"
+        effect limiter, phase polish, family level, reads level, wakes true
+        moves (
+            {param in_gain, to (0 6.3)}
+            {param ceiling, by (0 -3.5)}
+            {param bypass, to (0 0)}
+            {effect eq, when ({called ("master tone")}), param bypass, to (0 0)}
+            {effect comp, when ({called ("master glue")}), param bypass, to (0 0)}
+            {effect comp, when ({called ("master glue")}), param ratio, off 1, by (0 0)}
+        )
+        adds (
+            {param bypass, value 1}
+            {param in_gain, value 0}
+            {param ceiling, value -1}
+            {param release, value 80}
+            {param true_peak, value 1}
+        )
+    }
+)

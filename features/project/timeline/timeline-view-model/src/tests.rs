@@ -362,14 +362,14 @@ fn a_double_click_on_empty_track_panel_space_adds_the_next_track() {
     use track::{Track, TrackAction, TrackId};
     let empty = ProjectState::default();
     assert_eq!(
-        crate::gesture::add_track(&empty),
+        crate::gesture::add_track(&empty).edit,
         crate::Edit::Project(ProjectAction::Track(TrackAction::AddTrack {
             track: Track::new(TrackId(1), "Track 1")
         }))
     );
     let two = ProjectState::from_parts([Track::new(TrackId(1), "Drums"), Track::new(TrackId(7), "Bass")], []);
     assert_eq!(
-        crate::gesture::add_track(&two),
+        crate::gesture::add_track(&two).edit,
         crate::Edit::Project(ProjectAction::Track(TrackAction::AddTrack {
             track: Track::new(TrackId(8), "Track 3")
         })),
@@ -377,12 +377,55 @@ fn a_double_click_on_empty_track_panel_space_adds_the_next_track() {
     );
     let named = ProjectState::from_parts([Track::new(TrackId(1), "Track 1"), Track::new(TrackId(7), "Track 3")], []);
     assert_eq!(
-        crate::gesture::add_track(&named),
+        crate::gesture::add_track(&named).edit,
         crate::Edit::Project(ProjectAction::Track(TrackAction::AddTrack {
             track: Track::new(TrackId(8), "Track 4")
         })),
         "a name another has is passed over"
     );
+}
+
+#[test]
+fn a_new_track_goes_right_under_the_selected_one_and_into_an_open_folder() {
+    use track::{Track, TrackId};
+    let track = |id, name: &str, parent: Option<u64>| {
+        let mut track = Track::new(TrackId(id), name);
+        track.parent = parent.map(TrackId);
+        track
+    };
+    let song = project::ProjectState::from_parts(
+        [
+            track(1, "Keys", None),
+            track(2, "Drums", None),
+            track(3, "Kick", Some(2)),
+            track(4, "Snare", Some(2)),
+            track(5, "Bass", None),
+        ],
+        [],
+    );
+    let placed = |folded: &[u64], selected: &[u64]| {
+        let ids = |ids: &[u64]| ids.iter().copied().map(TrackId).collect::<Vec<_>>();
+        let new = crate::gesture::add_track_under(&song, &ids(folded), &ids(selected));
+        assert_eq!(new.id, TrackId(6));
+        let after = match new.edit {
+            crate::Edit::Project(action) => song.apply(&action),
+            crate::Edit::Together(actions) => song.apply_all(&actions),
+            other => panic!("{other:?}"),
+        };
+        let after = after.unwrap();
+        let at = after.tracks.index_of(TrackId(6)).unwrap();
+        (at, after.tracks.all()[at].parent.map(|folder| folder.0))
+    };
+    assert_eq!(placed(&[], &[]), (5, None), "nothing selected: at the end");
+    assert_eq!(placed(&[], &[1]), (1, None), "right under it");
+    assert_eq!(placed(&[], &[3]), (3, Some(2)), "in the folder it's in");
+    assert_eq!(placed(&[], &[4]), (4, Some(2)), "the folder's last, too");
+    assert_eq!(placed(&[], &[2]), (2, Some(2)), "inside a folder, first");
+    assert_eq!(placed(&[2], &[2]), (4, None), "under all that's in a shut one, in sight");
+    assert_eq!(placed(&[2], &[3]), (4, None), "a track in a shut folder is that folder");
+    assert_eq!(placed(&[], &[3, 1]), (3, Some(2)), "under the lowest of several");
+    assert_eq!(placed(&[], &[5]), (5, None));
+    assert_eq!(placed(&[], &[99]), (5, None), "a track since removed is none");
 }
 
 #[test]

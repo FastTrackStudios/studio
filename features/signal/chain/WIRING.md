@@ -348,7 +348,7 @@ In `features/project/automation/automation/src/lib.rs`:
   - phases: `bypass_phase`, `set_phase_makeup`;
   - the chain: `bypass_chain`, `rename_chain`, `replace_chain`;
   - macros: `add_macro`, `remove_macro`, `rename_macro`, `assign_macro`,
-    `unassign_macro`, `set_macro`.
+    `unassign_macro`, `set_macro`, `put_macro`, `move_macro`.
 - **Presets** (`signal::PresetAction`): `save_block_preset`,
   `save_module_preset`, `save_layer_preset`, `save_chain_preset`,
   `load_block_preset`, `load_module_preset`, `load_layer_preset`,

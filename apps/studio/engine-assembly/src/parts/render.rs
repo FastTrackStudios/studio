@@ -245,14 +245,38 @@ impl Engine {
     /// through the render service on a copy of the song, so playback isn't
     /// touched. Gives the file and how many frames it holds.
     pub fn render_song_wav(&self) -> Result<(Vec<u8>, u64), RenderError> {
+        let (_, wav, frames) = self.render_range_wav(render::Range::WholeSong, Arc::default(), |_| {})?;
+        Ok((wav, frames))
+    }
+
+    /// [`render_song_wav`](Self::render_song_wav) of one `range` of the song
+    /// (its first, if it names several): where it starts, seconds, the file
+    /// and how many frames it holds. `begun` is told which job it is; `stop`
+    /// set, it ends at its next block, or never begins.
+    ///
+    /// # Errors
+    ///
+    /// Nothing there to render, or the render failed or was stopped.
+    pub fn render_range_wav(
+        &self,
+        range: render::Range,
+        stop: Arc<std::sync::atomic::AtomicBool>,
+        begun: impl FnOnce(jobs::JobId),
+    ) -> Result<(f64, Vec<u8>, u64), RenderError> {
         self.wait_for_plugins(crate::parts::hosting::PLUGINS_WAIT)?;
-        // The render service's whole-song master, through a copy of the
-        // song: playback isn't touched.
+        // The wait can take minutes, and whoever asked may have left.
+        if stop.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(RenderError::Stopped);
+        }
+        // The render service's master, through a copy of the song: playback
+        // isn't touched.
         let renders = render_engine::RenderEngine::new(self.mixdown.clone()).with_jobs(self.jobs.clone());
-        let mut files = renders
-            .render_samples(&render::RenderRequest::default())
-            .map_err(RenderError::Render)?;
-        let (_, samples) = files.pop().ok_or(RenderError::Render(render::ListenError::Render(
+        let request = render::RenderRequest {
+            range,
+            ..Default::default()
+        };
+        let files = renders.render_samples(&request, stop, begun).map_err(RenderError::Render)?;
+        let (file, samples) = files.into_iter().next().ok_or(RenderError::Render(render::ListenError::Render(
             render::RenderError::NothingToRender,
         )))?;
         let rendered = offline_device::Rendered {
@@ -268,7 +292,7 @@ impl Engine {
         let frames = rendered.samples.len() as u64 / u64::from(self.config.channels.max(1));
         let mut wav = std::io::Cursor::new(Vec::new());
         offline_device::write_wav(&rendered, &mut wav)?;
-        Ok((wav.into_inner(), frames))
+        Ok((file.from, wav.into_inner(), frames))
     }
 
     /// Render the next `frames` frames as a 32-bit float WAV file, as fast

@@ -71,7 +71,7 @@ pub fn guitar() -> Fixture {
         macros: vec![Macro {
             name: "Push".into(),
             targets: Vec::new(),
-            value: Default::default(),
+            ..Default::default()
         }],
         ..Chain::serial("Guitar rig", Vec::new())
     };
