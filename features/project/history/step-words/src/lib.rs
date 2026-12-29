@@ -231,19 +231,45 @@ fn comps(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>)
     }
 }
 
+/// The strip whose automation it is.
+fn owned(owner: automation::ModeOwner) -> On {
+    match owner {
+        automation::ModeOwner::Track(track) => On::Track(track),
+        automation::ModeOwner::Master => On::Named("Master"),
+    }
+}
+
+/// How strips' automation plays and writes: "Guitars: automation in Touch".
+fn modes(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
+    let (was, now) = (before.automation.modes(), after.automation.modes());
+    let owners: BTreeSet<_> = was.iter().chain(now.iter()).map(|set| set.owner).collect();
+    let there = |owner| match owner {
+        automation::ModeOwner::Track(track) => after.tracks.get(track).is_some(),
+        automation::ModeOwner::Master => true,
+    };
+    for owner in owners.into_iter().filter(|owner| there(*owner)) {
+        let mode = now.mode_of(owner);
+        if was.mode_of(owner) != mode {
+            changes.push(Change {
+                on: owned(owner),
+                what: format!("automation in {}", mixer_view_model::modes::mode_name(mode)),
+                kind: ChangeKind::Mix,
+            });
+        }
+    }
+}
+
 /// Automation drawn, moved, added and taken away.
 fn envelopes(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
     if before.automation == after.automation {
         return;
     }
+    modes(before, after, changes);
     let mut push = |song: &ProjectState, envelope: &automation::Envelope, how: &str| {
         let what = format!("{} automation {how}", timeline_view_model::envelope_name(song, &envelope.target));
         let on = automation::mode_owner_of(&envelope.target)
             .or_else(|| song.mode_owner(&envelope.target))
-            .map_or(On::Song, |owner| match owner {
-                automation::ModeOwner::Track(track) => On::Track(track),
-                automation::ModeOwner::Master => On::Named("Master"),
-            });
+            .map_or(On::Song, owned);
         changes.push(Change {
             on,
             what,
