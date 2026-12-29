@@ -145,6 +145,12 @@ pub fn use_width() -> Signal<f64> {
     use_side(inner_width)
 }
 
+/// The page's width, the same way: the window's, or (`keeps_clear`) what a
+/// phone's notch leaves of it.
+pub fn use_page_width(keeps_clear: bool) -> Signal<f64> {
+    use_side(if keeps_clear { clear_width } else { inner_width })
+}
+
 /// A finger is what points at this page (a phone, a tablet).
 pub fn touched() -> bool {
     #[cfg(target_arch = "wasm32")]
@@ -196,6 +202,26 @@ fn inner_width() -> f64 {
     }
     #[cfg(not(target_arch = "wasm32"))]
     1440.0
+}
+
+fn clear_width() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let style = web_sys::window().and_then(|window| {
+            let page = window.document()?.document_element()?;
+            window.get_computed_style(&page).ok()?
+        });
+        let side = |name| pixels(&style.as_ref()?.get_property_value(name).ok()?);
+        inner_width() - side("--notch-left").unwrap_or(0.0) - side("--notch-right").unwrap_or(0.0)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    inner_width()
+}
+
+/// A length CSS computed (`59px`), as a number.
+#[cfg(any(target_arch = "wasm32", test))]
+fn pixels(length: &str) -> Option<f64> {
+    length.trim().strip_suffix("px")?.parse().ok()
 }
 
 fn inner_height() -> f64 {
@@ -297,7 +323,13 @@ impl Drop for Cancel {
 
 #[cfg(test)]
 mod tests {
-    use super::home_for;
+    use super::{home_for, pixels};
+
+    #[test]
+    fn the_notchs_sides_are_read_as_the_browser_says_them() {
+        assert_eq!((pixels(" 59px"), pixels("0px")), (Some(59.0), Some(0.0)));
+        assert_eq!(pixels(""), None, "a page without them");
+    }
 
     #[test]
     fn home_is_a_named_route_on_a_domain_of_its_own_and_the_apps_folder_otherwise() {

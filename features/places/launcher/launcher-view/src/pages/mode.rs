@@ -9,14 +9,13 @@ use dioxus::prelude::*;
 use launcher_model::device_mode::{DeviceMode, Mode};
 
 const STYLE: &str = "
-.ln-mode { position:absolute; top:10px; right:12px; z-index:5; display:flex; flex-direction:column; align-items:flex-end; gap:6px; font:12px system-ui, sans-serif; }
-/* Where there is room beside the tabs: over nothing. */
-@media (min-width:1200px) { .ln-mode { top:auto; bottom:23px; flex-direction:column-reverse; } }
+.ln-mode { position:relative; display:flex; flex-direction:column; align-items:flex-end; gap:6px; font:12px system-ui, sans-serif; }
 .ln-mode-row { display:flex; gap:2px; padding:3px; border-radius:999px; background:var(--pill, #16181d); border:1px solid var(--rule, #2a2d34); }
 .ln-mode-row button { text-align:center; border:0; border-radius:999px; padding:5px 11px; background:transparent; color:var(--ink-3, #9aa0aa); font:600 12px system-ui, sans-serif; cursor:pointer; }
 .ln-mode-row button:hover { color:var(--ink, #dfe2e8); }
 .ln-mode-row button[aria-pressed=true] { background:var(--mode-on, #2563eb); color:var(--mode-on-ink, #fff); }
-.ln-mode-sheet { min-width:220px; padding:10px 12px; border-radius:12px; background:var(--surface, #1b1d22); border:1px solid var(--rule, #2a2d34); color:var(--ink, #dfe2e8); display:flex; flex-direction:column; gap:8px; }
+/* Hanging from the switch. */
+.ln-mode-sheet { position:absolute; top:calc(100% + 8px); right:0; z-index:5; min-width:220px; padding:10px 12px; border-radius:12px; background:var(--surface, #1b1d22); border:1px solid var(--rule, #2a2d34); color:var(--ink, #dfe2e8); display:flex; flex-direction:column; gap:8px; }
 .ln-mode-sheet .runs { color:var(--ink-3, #9aa0aa); }
 .ln-mode-sheet label { display:flex; gap:8px; align-items:center; cursor:pointer; }
 .ln-mode-sheet input { accent-color:var(--mode-on, #2563eb); }

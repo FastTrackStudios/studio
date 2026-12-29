@@ -1227,7 +1227,7 @@ mod tests {
                 }
             }
         }
-        let shut = Rc::new(Cell::new(0));
+        let shut = Rc::new(Cell::new(0_u32));
         let dom = VirtualDom::new(Strip).with_root_context(shut.clone());
         let mut window = headless_window::Headless::new(dom, (700, 120), 0.0);
         window.settle(20.0);
@@ -1235,7 +1235,7 @@ mod tests {
             headless_window::write_png(std::path::Path::new(&file), &window.pixels()).unwrap();
         }
         if CROSS {
-            let at = window.middle("[data-settings-close] button").expect("its cross");
+            let at = window.middle("[data-settings-close]").expect("its cross");
             window.down(at, 40.0);
             window.up(at, 60.0);
             window.settle(80.0);

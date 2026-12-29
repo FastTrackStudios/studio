@@ -73,13 +73,41 @@ const FIRST: &[(&str, &[&str])] = &[
     ),
     (
         "fts:reverb",
-        &["mix", "decay", "size", "predelay", "tone", "damping", "width", "profile"],
+        &[
+            "mix",
+            "decay",
+            "decay_time",
+            "decay_div",
+            "size",
+            "predelay",
+            "pre_div",
+            "tone",
+            "damping",
+            "width",
+            "profile",
+        ],
     ),
     ("fts:modulation", &["rate", "depth", "mix", "output", "profile"]),
     ("fts:transient", &["attack", "sustain", "attack_time", "sustain_time", "output"]),
 ];
 /// How many of an effect's controls show at first, where [`FIRST`] says none.
 const FEW: usize = 10;
+
+/// The controls that do nothing but while another of their effect's is at one
+/// of its places: a time is a part of the most there is, or in seconds, or a
+/// note, and only one of them is heard. (Processor, control, the other, its
+/// place.)
+const ONLY_WHILE: &[(&str, &str, &str, usize)] = &[
+    ("fts:reverb", "decay", "decay_mode", 0),
+    ("fts:reverb", "decay_time", "decay_mode", 1),
+    ("fts:reverb", "decay_div", "decay_mode", 2),
+    ("fts:reverb", "predelay", "pre_sync", 0),
+    ("fts:reverb", "pre_div", "pre_sync", 1),
+    ("fts:delay", "time_l", "time_sync", 0),
+    ("fts:delay", "time_r", "time_sync", 0),
+    ("fts:delay", "div_l", "time_sync", 1),
+    ("fts:delay", "div_r", "time_sync", 1),
+];
 
 /// Each kind of effect's colour; an EQ's is its bands' ([`pitch_colour`]).
 /// One not named here has the app's.
@@ -224,7 +252,8 @@ impl Shown {
         };
         let others = all.iter().filter(|key| !first.contains(key) && self.is_shown(key, band));
         let others = others.cloned().collect();
-        (first.into_iter().filter(|key| all.contains(key)).collect(), others)
+        let first = first.into_iter().filter(|key| all.contains(key) && self.is_heard(key));
+        (first.collect(), others)
     }
 
     /// Whether the control does anything as the effect is set: not another
@@ -235,7 +264,14 @@ impl Shown {
             let of = key.rsplit_once('_').and_then(|(_, n)| n.parse::<usize>().ok());
             return !models && of.is_none_or(|of| Some(of) == band) && !key.starts_with("analyzer_");
         }
-        !(key.starts_with("mb_") || key.starts_with("split_")) || self.value("bands", 0.0) >= 0.5
+        self.is_heard(key) && (!(key.starts_with("mb_") || key.starts_with("split_")) || self.value("bands", 0.0) >= 0.5)
+    }
+
+    /// Whether what control `key` needs is as it needs it ([`ONLY_WHILE`]).
+    fn is_heard(&self, key: &str) -> bool {
+        let processor = self.block.kind.processor().to_string();
+        let mut needs = ONLY_WHILE.iter().filter(|(of, control, ..)| *of == processor && *control == key);
+        needs.all(|(_, _, other, place)| self.value(other, 0.0).round() as usize == *place)
     }
 
     fn model(&self) -> usize {
