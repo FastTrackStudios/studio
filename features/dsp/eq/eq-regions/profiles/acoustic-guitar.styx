@@ -1,0 +1,11 @@
+// A steel or nylon string guitar.
+name "Acoustic Guitar"
+tracks ("acoustic guitar" "acoustic gtr" acoustic "acou gtr" "ac gtr" "ag gtr" acgtr)
+low_cut 70
+regions (
+    {name Body, low 80, high 400, usual sweet}
+    {name Wood, low 200, high 400, usual cut}
+    {name Warmth, low 500, high 1000, usual sweet}
+    {name Definition, low 1500, high 2500, usual boost}
+    {name Air, low 7000, high 10000, usual boost}
+)

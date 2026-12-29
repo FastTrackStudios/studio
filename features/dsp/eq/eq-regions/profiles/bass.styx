@@ -1,0 +1,11 @@
+// An electric or a synthetic bass.
+name Bass
+tracks (bass "bass guitar" "bass synth" "sub bass" "808" bs)
+low_cut 30
+regions (
+    {name Body, low 80, high 200, usual sweet}
+    {name Mud, low 250, high 500, usual cut}
+    {name Definition, low 400, high 800, usual boost}
+    {name Attack, low 1200, high 1500, usual sweet}
+    {name Buzz, low 2000, high 5000, usual cut}
+)

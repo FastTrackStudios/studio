@@ -1,0 +1,16 @@
+// Any sound: what a track gets whose name says no instrument.
+// The whole spectrum, one word to each part of it.
+name General
+tracks ()
+regions (
+    {name Rumble, low 20, high 50, usual sweet}
+    {name Weight, low 50, high 100, usual sweet}
+    {name Punch, low 100, high 200, usual sweet}
+    {name Warmth, low 200, high 400, usual sweet}
+    {name Box, low 400, high 800, usual sweet}
+    {name Nasal, low 800, high 1500, usual sweet}
+    {name Edge, low 1500, high 2000, usual sweet}
+    {name Presence, low 2000, high 5000, usual sweet}
+    {name Crisp, low 5000, high 10000, usual sweet}
+    {name Air, low 10000, high 20000, usual sweet}
+)

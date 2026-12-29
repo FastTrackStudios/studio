@@ -1,0 +1,16 @@
+[package]
+name = "eq-regions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What an instrument's frequencies are called (a kick's Weight, Mud, Knock, Click), as data files, and which of an EQ's bands is at each"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+eq.workspace = true
+facet.workspace = true
+facet-styx.workspace = true
+thiserror.workspace = true

@@ -8855,6 +8855,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "eq-regions"
+version = "26.12.3"
+dependencies = [
+ "eq",
+ "facet",
+ "facet-styx",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "eq-view"
 version = "26.12.3"
 dependencies = [
