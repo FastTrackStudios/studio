@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
 use effect_face::phone::{Phone, of_band};
 use effect_face::{BYPASS, Held, Place};
@@ -305,7 +306,7 @@ pub fn PhoneFace(
     let Looked {
         mut page,
         mut sheet,
-        mut typing,
+        typing,
         ..
     } = looked;
     // The picture turned to something else, or another band picked in it: the
@@ -531,8 +532,8 @@ fn Typing(name: String, now: String, address: String, text: String, mut typing: 
                 input { autofocus: true, value: "{text}", placeholder: "{now}",
                     oninput: move |event| typing.set(Some((address.clone(), event.value()))),
                     onkeydown: move |event: KeyboardEvent| match event.key() {
-                        Key::Enter => entered(),
-                        Key::Escape => typing.set(None),
+                        Key::Named(NamedKey::Enter) => entered(),
+                        Key::Named(NamedKey::Escape) => typing.set(None),
                         _ => {}
                     },
                 }

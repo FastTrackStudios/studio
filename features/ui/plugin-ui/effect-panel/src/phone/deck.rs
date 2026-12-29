@@ -207,8 +207,8 @@ fn ControlCell(
             rsx! {
                 Knob {
                     id: address, name, text, at, from, size, light,
-                    on_turn: move |at| turn.turn(&turned, at),
-                    on_hold: move |on| hold.hold(on.then_some(&held)),
+                    on_turn: move |at: f64| turn.turn(&turned, at),
+                    on_hold: move |on: bool| hold.hold(on.then_some(&held)),
                     on_reset: move |()| back.reset(&reset),
                     on_type: move |()| typing.set(Some((typed.clone(), String::new()))),
                 }
