@@ -285,32 +285,19 @@ fn parallel_gain(p: &[f32; 100], values: &mut Settings) -> Option<String> {
 
 // The driven pre stage has unity small-signal gain. Sine sweeps put
 // its soft knee near +10 dBFS before drive. Approximate the bend with
-// the native soft ceiling. Match detector sensitivity and attack together
-// so short peaks can still cross the threshold after the input is shaped.
+// the native soft ceiling. The compressor takes off what it takes off
+// without the stage: level steps and bursts with the stage on are the sum,
+// in dB, of the stage alone and the compressor alone. So the detector's
+// level and the attack stay as saved.
 // Below 10 dB the required ceiling exceeds the native maximum.
 fn pre_drive(p: &[f32; 100], values: &mut Settings) -> Option<String> {
     if p[0] != 1. || p[12] != 3. || p[13] != 0. || p[17] != -1. || p[88] != 1. || !(10.0..=24.0).contains(&p[14]) {
         return None;
     }
-    let drive = f64::from(p[14]);
-    let get = |key: &str| values.iter().find(|(k, _)| k == key).map(|(_, v)| *v);
-    let detector = get(id::SC_LEVEL)? - drive;
-    let attack = get(id::ATTACK)? / 10_f64.powf(drive / 20.);
-    if detector < -36. || attack < comp::MIN_ATTACK_MS {
-        return None;
-    }
-    for (key, value) in &mut *values {
-        match key.as_str() {
-            id::SC_LEVEL => *value = detector,
-            id::ATTACK => *value = attack,
-            _ => {}
-        }
-    }
+    let ceiling = 10_f64.powf((10. - f64::from(p[14])) / 20.);
     values.push((id::CHARACTER_PLACE.into(), 1.));
-    values.push((id::CEILING.into(), 10_f64.powf((10. - drive) / 20.)));
-    Some(format!(
-        " · pre-drive estimated with soft ceiling, detector {detector:.2} dB and attack {attack:.2} ms"
-    ))
+    values.push((id::CEILING.into(), ceiling));
+    Some(format!(" · pre-drive estimated with soft ceiling {:.1} dB", 20. * ceiling.log10()))
 }
 
 // Low-ratio TTM lifts quiet material as well as reducing peaks. The
@@ -584,7 +571,7 @@ mod tests {
     }
 
     #[test]
-    fn driven_pre_stage_keeps_the_detector_and_envelope_in_step() {
+    fn a_driven_pre_stage_leaves_the_detector_and_attack_as_saved() {
         let mut data = component();
         for (i, value) in [(0, 1_f32), (12, 3.), (14, 12.), (22, -3.), (88, 1.)] {
             data[12 + i * 4..16 + i * 4].copy_from_slice(&value.to_le_bytes());
@@ -593,9 +580,9 @@ mod tests {
         let get = |key: &str| values.iter().find(|(k, _)| k == key).unwrap().1;
         assert!(note.contains("pre-drive estimated"));
         assert_eq!(get(id::CHARACTER_PLACE), 1.);
-        assert_eq!(get(id::SC_LEVEL), -15.);
+        assert_eq!(get(id::SC_LEVEL), -3.);
+        assert!((get(id::ATTACK) - 16.005).abs() < 0.001);
         assert!((get(id::CEILING) - 0.7943).abs() < 0.001);
-        assert!((get(id::ATTACK) - 4.02).abs() < 0.01);
         data[64..68].copy_from_slice(&1_f32.to_le_bytes());
         assert!(!studio_compressor_settings(V3, &data).1.contains("pre-drive estimated"));
     }

@@ -584,6 +584,9 @@ pub struct Screen {
     taps: Rc<RefCell<crate::live::Taps>>,
     /// The signal presets the engine keeps, looked at every [`PRESETS_EVERY_FRAMES`].
     pub presets: Signal<signal::Presets>,
+    /// Whether the effect window last left had its own bars out: the next
+    /// one opened begins so.
+    effect_bars: Signal<bool>,
     /// The files the look is drawn from (a pack read from disk), as last
     /// seen, and when they were last looked at: a change to any redraws
     /// the window in them ([`THEME_EVERY_MS`]).
@@ -868,6 +871,7 @@ impl Screen {
             live: Signal::new(None),
             live_beat: Signal::new(0),
             taps: Rc::default(),
+            effect_bars: Signal::new(false),
             presets: Signal::new(platform.hub.as_ref().map(|hub| hub.borrow().engine().presets()).unwrap_or_default()),
             theme_files: Rc::default(),
             theme_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
@@ -1418,6 +1422,7 @@ impl Screen {
         *self.presentation.borrow_mut() = Presentation::default();
         self.choices.switched();
         self.item_views.clear();
+        self.riding.clone().set(Default::default());
         if let Some(queue) = self.engine_asks.borrow_mut().as_mut() {
             queue.lag = None;
         }
@@ -2270,6 +2275,7 @@ impl Screen {
             }
             Action::Automation(
                 A::ThinPoints { id, .. }
+                | A::SmoothSpan { id, .. }
                 | A::CutSpan { id, .. }
                 | A::ClearPoints { id, .. }
                 | A::ClearAuthored { id, .. }
@@ -3510,26 +3516,24 @@ impl Screen {
         }
     }
 
-    /// What's being ridden, for the lanes and the faders that show it. The
-    /// first of a ride shows the lanes, where they're put away.
+    /// What's being ridden, for the lanes and the faders that show it. Where
+    /// the lanes are put away, only the ridden one comes out.
     fn follow_rides(&self) {
         let Some(hub) = &self.platform.hub else { return };
         let mut riding = self.riding;
+        let all = self.timeline.peek().view.automation;
         // Asked every frame: nothing is copied, or told, till a hand moves.
         if !hub.borrow().engine().rides_on(&riding.peek().under_way) {
+            if all && !riding.peek().alone.is_empty() {
+                riding.write().keep_alone(all);
+            }
             return;
         }
-        let was = riding.peek().is_written();
-        {
-            let mut now = riding.write();
-            if let Some(made) = hub.borrow().engine().riding(&mut now.under_way) {
-                now.made = made;
-            }
+        let mut now = riding.write();
+        if let Some(made) = hub.borrow().engine().riding(&mut now.under_way) {
+            now.made = made;
         }
-        let began = !was && riding.peek().is_written();
-        if began && !self.timeline.peek().view.automation {
-            self.run(timeline::TimelineAction::ShowAllAutomation { on: true }.into());
-        }
+        now.keep_alone(all);
     }
 
     /// The engine's answers to what it was asked apart, taken in: a comp's
@@ -7578,6 +7582,7 @@ fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<()
 #[component]
 pub(crate) fn SignalPanelHere() -> Element {
     let screen: Screen = use_context();
+    use_context_provider(|| crate::kit::host(&screen));
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
     let (registry, catalog) = use_hook(signal_parts);
@@ -7823,10 +7828,19 @@ fn EffectTools(id: u64) -> Element {
     }
 }
 
+/// A drum kit's window: the kit's size, and what the window has around it.
+const KIT_WINDOW: (f32, f32) = (
+    sound_layers_view::SIZE.0 as f32 + 16.,
+    sound_layers_view::SIZE.1 as f32 + 48. + EFFECT_TITLE,
+);
+/// How high the bar is that an effect's window is moved by.
+const EFFECT_TITLE: f32 = 30.;
+
 /// One effect's window: the block its panel's state names, while it's there.
 #[component]
 fn EffectPanelHere(panel: InstanceId) -> Element {
     let screen: Screen = use_context();
+    use_context_provider(|| crate::kit::host(&screen));
     let dock = use_dock();
     let mut block = use_signal(|| dock.state(panel).parse::<u64>().unwrap_or_default());
     let places = screen.effect_places.clone();
@@ -7852,12 +7866,14 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
             if let Some((_, _, insert)) = song.read().effects.block(state)
                 && let signal::BlockKind::Signal(kind) = &insert.kind
             {
-                let height = match kind.as_str() {
-                    "master-limiter" => 320.,
-                    "mic-modeling" => 390.,
-                    "bass-channel" => 620.,
-                    _ => shown.h,
+                let (width, height) = match kind.as_str() {
+                    "master-limiter" => (shown.w, 320.),
+                    "mic-modeling" => (shown.w, 390.),
+                    "bass-channel" => (shown.w, 620.),
+                    "layers" => KIT_WINDOW,
+                    _ => (shown.w, shown.h),
                 };
+                shown.w = shown.w.min(width);
                 shown.h = shown.h.min(height);
             }
             let visible = fit_effect(shown, body);
@@ -7889,6 +7905,10 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         played
     });
     let owner = chains.block(block()).map(|(owner, ..)| owner);
+    let mut left = screen.effect_bars;
+    let bars = use_signal(|| *left.peek());
+    use_context_provider(|| signal_view::window::OwnBars(bars));
+    use_effect(move || left.set(bars()));
     // Undo can remove the focused button with its insert. Without a focused
     // ancestor the next keystroke goes to the webview, outside the keymap.
     let home = try_use_context::<components::WindowKeys>();

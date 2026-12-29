@@ -166,6 +166,13 @@ pub type TakeChords = Box<dyn Fn(Vec<pitch_correction::ChordSpan>) -> bool + Sen
 /// [`Parameters`] say it.
 pub type TakeState = Box<dyn Fn(Option<&str>) -> bool + Send + Sync>;
 
+/// Strikes a key of an instrument by hand (key, velocity), as its window
+/// does: it sounds where the instrument does, with the sounds of the last
+/// state it took, once those are loaded, and is let go of by itself. What
+/// it is given is called when the strike is on its way to the processor,
+/// which may be asleep. Never waits.
+pub type Strike = Box<dyn Fn(u8, u8, Box<dyn FnOnce() + Send>) + Send + Sync>;
+
 /// A slot's effect, made: the processor for the graph, and what follows the
 /// slot's parameter values into it.
 pub struct Made {
@@ -180,6 +187,8 @@ pub struct Made {
     pub chords: Option<TakeChords>,
     /// What takes another state of its block; `None`: it is made again.
     pub state: Option<TakeState>,
+    /// What strikes its keys by hand, for an instrument whose window can.
+    pub strike: Option<Strike>,
     /// The hosted instance, to release when the slot goes.
     pub instance: Option<InstanceId>,
 }

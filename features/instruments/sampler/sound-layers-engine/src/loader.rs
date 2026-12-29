@@ -6,8 +6,25 @@ use sound_layers::Instrument;
 
 use crate::{SoundLayersController, Trouble};
 
+/// How many strikes wait for a load, at most.
+const WAITING: usize = 8;
+
 /// Told what couldn't be loaded, each time an instrument is in.
 pub type Tell = Box<dyn Fn(&[Trouble]) + Send + Sync>;
+
+/// A key struck by hand, and who is told when the player gets it.
+pub(crate) struct Strike {
+    pub key: u8,
+    pub velocity: u8,
+    pub sent: Box<dyn FnOnce() + Send>,
+}
+
+impl Strike {
+    fn on(self, controller: &SoundLayersController) {
+        controller.strike(self.key, self.velocity);
+        (self.sent)();
+    }
+}
 
 /// Hands instruments to a player from a thread of its own, so that nobody
 /// waits for a pack to be decoded. The newest instrument wins: one that is
@@ -29,6 +46,11 @@ struct Next {
     instrument: Option<Instrument>,
     /// The player had no room for it: wait until it has been collected.
     full: bool,
+    /// One is being loaded.
+    loading: bool,
+    /// Keys struck by hand since then, for the player to hear with what is
+    /// being loaded: whoever swaps a sound and strikes it means the new one.
+    strikes: Vec<Strike>,
     /// The loader is gone, and so goes its thread.
     over: bool,
 }
@@ -42,7 +64,23 @@ impl Shared {
     fn wait(&self) -> Option<Instrument> {
         let idle = |next: &mut Next| !next.over && (next.full || next.instrument.is_none());
         let mut next = self.changed.wait_while(self.next(), idle).unwrap_or_else(PoisonError::into_inner);
-        if next.over { None } else { next.instrument.take() }
+        if next.over {
+            return None;
+        }
+        next.loading = true;
+        next.instrument.take()
+    }
+
+    /// What was being loaded is in: the strikes that waited for it are
+    /// heard, unless a newer one has come.
+    fn loaded(&self) {
+        let mut next = self.next();
+        next.loading = false;
+        if next.instrument.is_none() {
+            for strike in next.strikes.drain(..) {
+                strike.on(&self.controller);
+            }
+        }
     }
 
     /// The player had no room for `instrument`: it waits, unless a newer one
@@ -50,6 +88,7 @@ impl Shared {
     fn put_back(&self, instrument: Instrument) {
         let mut next = self.next();
         next.instrument.get_or_insert(instrument);
+        next.loading = false;
         next.full = true;
     }
 }
@@ -70,7 +109,10 @@ impl Loader {
         std::thread::Builder::new().name("sound-layers".into()).spawn(move || {
             while let Some(instrument) = its.wait() {
                 match its.controller.play(&instrument) {
-                    Ok(troubles) => tell(&troubles),
+                    Ok(troubles) => {
+                        its.loaded();
+                        tell(&troubles);
+                    }
                     Err(_) => its.put_back(instrument),
                 }
             }
@@ -82,6 +124,17 @@ impl Loader {
     pub fn play(&self, instrument: Instrument) {
         self.shared.next().instrument = Some(instrument);
         self.shared.changed.notify_all();
+    }
+
+    /// Pass `strike` on: now, or as soon as what is being loaded is in.
+    pub(crate) fn strike(&self, strike: Strike) {
+        let mut next = self.shared.next();
+        if !next.loading && next.instrument.is_none() {
+            drop(next);
+            strike.on(&self.shared.controller);
+        } else if next.strikes.len() < WAITING {
+            next.strikes.push(strike);
+        }
     }
 
     /// Free what the player has finished with, and hand it again what it had

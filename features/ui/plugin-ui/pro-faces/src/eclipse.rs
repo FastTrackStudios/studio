@@ -943,6 +943,7 @@ impl Theme {
         let follows: HashSet<_> = (b.controls.values())
             .flat_map(|c| c.slots_of(SlotRole::Tint).collect::<Vec<_>>())
             .collect();
+        // In the tree's order: the ids are only made steady at the end.
         let mut found = Vec::new();
         let mut left = vec![root];
         while let Some(id) = left.pop() {
@@ -954,7 +955,6 @@ impl Theme {
                 found.push(id);
             }
         }
-        found.sort_unstable();
         let mut colour = Control::new(ControlKind::Readout).bound(Binding::param(address));
         for id in found {
             colour = colour.slot(SlotRole::Tint, id.0);
@@ -1407,7 +1407,7 @@ pub fn quiet(
     let holder = |b: &mut Builder<'_>, parent: NodeId| b.add(parent, draw::frame("drawn", 0.0, 0.0, size.0, size.1));
     let idle = holder(b, grip);
     only(b, idle, nothing.clone());
-    for (when, opacity) in [(always.clone().negated(), 0.42), (always, 1.0)] {
+    for (when, opacity) in [(always.clone().negated(), 0.26), (always, 1.0)] {
         let own = holder(b, idle);
         only(b, own, when);
         let drawn = handle(b, own);

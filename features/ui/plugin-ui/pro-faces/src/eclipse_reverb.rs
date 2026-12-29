@@ -1,7 +1,8 @@
 //! The reverb in Eclipse: how long every frequency rings, as a line on an
 //! axis of time, and under it the sound itself running off along that axis
-//! and dying where the line says; the knobs below, and the EQ after it on
-//! the same frequencies.
+//! and dying where the line says; the knobs below, and over it all the EQ
+//! after the tail. Both lines are there on either page, the other page's
+//! thin, each in its own colour and on its own scale.
 
 use frame::document::proto::{NodeId, Paint, TextAlign};
 use frame::feed::proto::ValueFormat;
@@ -24,11 +25,13 @@ use crate::kit::{NOTES, Sheet, contract};
 use crate::{Drawn, Pro};
 
 pub(crate) const LOOK: Theme = Theme::PURPLE;
+/// The EQ after the tail: grey as what comes out, beside the decay's colour.
+const AFTER_IT: Theme = Theme::NEUTRAL;
 
 const NS: &str = "reverb";
 const POWER: &str = "reverb/on";
 const DRAWER: &str = "reverb/drawer";
-/// The tail, or the EQ after it.
+/// Whose line the hand is on: the tail's, or the EQ's after it.
 const PAGE: &str = "reverb/page";
 const SHOWN: &str = "reverb/show";
 /// The decay and the pre-delay as heights on the axis, and where a band
@@ -236,7 +239,7 @@ fn mapped(sheet: &mut Sheet) {
 /// works out ([`RING`]).
 fn locals(sheet: &mut Sheet) {
     sheet.local("drawer", "Drawer", &["Closed", "Space"]);
-    sheet.local("page", "Page", &["Decay", "EQ"]);
+    sheet.local("page", "Page", &[DECAY.tab, AFTER.tab]);
     let show = Parameter {
         default: FIRST_SHOWN as f64,
         ..Parameter::choice(ParameterId::name("show"), "Show", &SHOWN_LABELS)
@@ -271,13 +274,14 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
         above,
     };
     let field = Field::new(g);
+    let after = after_it(&mut deck);
     field.frequencies(b, root);
     let pages = [0.0, 1.0].map(|i| {
         let name = if i == 0.0 { "tail" } else { "after it" };
         shown_while(b, g, root, name, Condition::any_of(PAGE, &[i]))
     });
-    let tail = field.tail(b, &mut deck, pages[0]);
-    let after = field.after(b, &mut deck, pages[1]);
+    let tail = field.tail(b, &mut deck, &after, pages[0]);
+    let after = field.after(b, after, pages[1]);
     deck.dark(b, root);
     field.names(b, root);
     tabs(b, g, root);
@@ -293,18 +297,27 @@ fn build(b: &mut Builder<'_>, g: Room, root: NodeId, sheet: &mut Sheet) {
     finish(b, g, root, above);
 }
 
-/// The line `name` of either page.
+/// Which line the hand is on, each in its own colour.
 fn tabs(b: &mut Builder<'_>, g: Room, root: NodeId) {
+    const FIRST: f64 = 14.0;
+    const BETWEEN: f64 = 5.0;
     let (size, h) = (g.on.pick(12.5, 14.0), g.on.pick(28.0, 34.0));
-    let mut x = 14.0;
-    for (i, name) in ["Decay", "EQ"].into_iter().enumerate() {
-        let w = 18.0 + eclipse::width(name, size);
+    let wide = |bands: &Bands| 18.0 + eclipse::width(bands.tab, size);
+    // What rings longer than is shown is drawn along the top: behind them.
+    let all = wide(&DECAY) + BETWEEN + wide(&AFTER);
+    let mut ground = eclipse::round(draw::frame("ground", FIRST, g.head + 12.0, all, h), h / 2.0);
+    ground.fills = vec![draw::solid(&at("#17161a", 0.88))];
+    b.add(root, ground);
+    let mut x = FIRST;
+    for bands in [&DECAY, &AFTER] {
+        let w = wide(bands);
         for open in [false, true] {
-            let here = Condition::any_of(PAGE, &[i as f64]);
-            let tab = LOOK.tab(b, root, name, (x, g.head + 12.0, w, h), (size, open), sets(PAGE, i as f64));
+            let here = Condition::any_of(PAGE, &[bands.page]);
+            let place = (x, g.head + 12.0, w, h);
+            let tab = bands.look.tab(b, root, bands.tab, place, (size, open), sets(PAGE, bands.page));
             only_while(b, tab, if open { here } else { here.negated() });
         }
-        x += w + 5.0;
+        x += w + BETWEEN;
     }
 }
 
@@ -320,11 +333,16 @@ struct Field {
 /// What the EQ's plot reaches either way, dB, and where its 0 is, of its
 /// height.
 const LOUD: f64 = 26.0;
+/// The lines of its scale.
+const LEVELS: [f64; 7] = [18.0, 12.0, 6.0, 0.0, -6.0, -12.0, -18.0];
 
 /// One page's bands: their ids, and how many.
 struct Bands {
     page: f64,
+    /// What its page is called, and one of them.
+    tab: &'static str,
     name: &'static str,
+    look: Theme,
     count: usize,
     on: &'static str,
     shape: &'static str,
@@ -338,7 +356,9 @@ struct Bands {
 
 const DECAY: Bands = Bands {
     page: 0.0,
+    tab: "Decay EQ",
     name: "decay band",
+    look: LOOK,
     count: DECAY_BANDS,
     on: id::DECAY_ON,
     shape: id::DECAY_SHAPE,
@@ -349,7 +369,9 @@ const DECAY: Bands = Bands {
 };
 const AFTER: Bands = Bands {
     page: 1.0,
+    tab: "EQ",
     name: "band",
+    look: AFTER_IT,
     count: POST_EQ_BANDS,
     on: id::POST_ON,
     shape: id::POST_SHAPE,
@@ -360,6 +382,57 @@ const AFTER: Bands = Bands {
 };
 /// The cuts: they have a slope and no gain.
 const CUTS: [f64; 2] = [3.0, 4.0];
+
+impl Bands {
+    /// While a band's height means nothing: a notch has no rate and a cut no
+    /// gain, and they always do something.
+    fn flat(&self) -> Condition {
+        if self.page == DECAY.page {
+            Condition::on(of(id::DECAY_NOTCH))
+        } else {
+            Condition::any_of(of(id::POST_SHAPE), &CUTS)
+        }
+    }
+
+    /// While it changes nothing, unless it's [flat](Self::flat): under half
+    /// a dB.
+    fn nothing(&self) -> Condition {
+        Condition::any_of(of(self.height.0), &[0.0])
+    }
+
+    /// Where a band stands for its height.
+    fn up(&self) -> HandleAxis {
+        // One that is flat stands on its line, or on 0 dB.
+        let flat = Share {
+            when: Some(self.flat()),
+            by: 1e-6,
+        };
+        if self.page == AFTER.page {
+            let mut up = HandleAxis::new(Axis::Linear { min: -LOUD, max: LOUD });
+            up.scale = vec![flat];
+            return up;
+        }
+        // A dB of rate is as high as the axis has it.
+        let shares = SHOWN_S.iter().enumerate().map(|(i, shown)| Share {
+            when: Some(Condition::any_of(SHOWN, &[i as f64])),
+            by: 10.0_f64.ln() / 20.0 / (shown / SOONEST_S).ln(),
+        });
+        let mut up = HandleAxis::new(Axis::Linear { min: 0.0, max: 1.0 }).after(&["reverb/rest_{n}"], 0.0);
+        up.scale = std::iter::once(flat).chain(shares).collect();
+        up
+    }
+
+    /// What moves one of them.
+    fn handle(&self) -> ControlKind {
+        ControlKind::Handle {
+            x: Some(Binding::param(of(self.freq))),
+            y: Some(Binding::param(of(self.height.0))),
+            wheel: Some(Binding::param(of(self.q))),
+            x_map: HandleAxis::new(across()),
+            y_map: self.up(),
+        }
+    }
+}
 
 fn of(id: &str) -> String {
     format!("{NS}/{id}_{{n}}")
@@ -381,6 +454,19 @@ impl Field {
 
     fn tall(&self) -> f64 {
         self.foot - self.top
+    }
+
+    /// Where the picture ends, over the names of the frequencies.
+    fn floor(&self) -> f64 {
+        self.g.deck - 8.0
+    }
+
+    /// How high a dB of the EQ is, and where its 0 is: in the middle of what
+    /// is seen of it, and down past the picture's foot, so no line runs along
+    /// a floor.
+    fn decibels(self) -> (f64, f64) {
+        let per = (self.g.deck - 14.0 - self.top) / (2.0 * LOUD);
+        (per, self.top + LOUD * per)
     }
 
     fn frequencies(self, b: &mut Builder<'_>, root: NodeId) {
@@ -424,12 +510,10 @@ impl Field {
 
     /// The tail: its axis, the sound running off along it, how long each
     /// frequency rings, and what moves them. Gives back its bands' repeat.
-    fn tail(self, b: &mut Builder<'_>, deck: &mut Deck<'_>, holder: NodeId) -> (NodeId, NodeId) {
+    fn tail(self, b: &mut Builder<'_>, deck: &mut Deck<'_>, after: &[CurveInput], holder: NodeId) -> (NodeId, NodeId) {
         let g = self.g;
         let size = (self.w, self.tall());
-        for (i, shown) in SHOWN_S.iter().enumerate() {
-            self.times(b, holder, i, *shown);
-        }
+        self.times(b, holder, true);
         let rings = || ringing(CurveInput::param("show", SHOWN));
 
         // Under the line it still rings.
@@ -454,7 +538,7 @@ impl Field {
         }
 
         // What goes in, on the ground.
-        let deep = g.deck - 8.0 - self.foot;
+        let deep = self.floor() - self.foot;
         let heard = b.add(holder, draw::frame("going in", 0.0, self.foot, self.w, deep));
         let (body, edge) = eclipse::heard();
         let area = eclipse::trace(b, heard, (self.w, deep), Some(body), None);
@@ -466,11 +550,14 @@ impl Field {
         let floor = draw::solid(&at(LOOK.pale, 0.2));
         b.add(holder, draw::rect("ground", 0.0, self.foot - 0.5, self.w, 1.0, floor));
 
+        let window = self.window(b, holder);
+        let sum = self.response(b, window, after);
+        self.thin(b, sum, &AFTER);
+        self.others(b, window, self.over_response(), &AFTER);
+
         let ring = self.layer(b, holder, "how long it rings");
-        let light = eclipse::lit_traces(b, ring, size, (6.0, 4.0, 0.9), 1.5, |alpha| draw::solid(&at(LOOK.light, alpha)));
-        let core = eclipse::trace(b, ring, size, None, Some((draw::solid(eclipse::BRIGHT), 2.2)));
-        let control = slotted(rings(), SlotRole::Trace, light.into_iter().chain([core]));
-        b.controls.insert(ring, control);
+        self.lit(b, (ring, size, rings()), LOOK);
+        self.numbers(b, (holder, 0.0), false);
 
         let plot = self.layer(b, holder, "handles");
         let bands = self.decay_bands(b, deck, plot);
@@ -492,10 +579,19 @@ impl Field {
         bands
     }
 
-    /// The axis of time, `shown` seconds high.
-    fn times(self, b: &mut Builder<'_>, holder: NodeId, i: usize, shown: f64) {
+    /// The axis of time at the picture's right, faint unless it's the one
+    /// `in_use`.
+    fn times(self, b: &mut Builder<'_>, holder: NodeId, in_use: bool) {
+        for (i, shown) in SHOWN_S.iter().enumerate() {
+            let here = shown_while(b, self.g, holder, SHOWN_LABELS[i], Condition::any_of(SHOWN, &[i as f64]));
+            self.time(b, here, *shown, in_use);
+            faint(b, here, in_use);
+        }
+    }
+
+    /// The axis `shown` seconds high.
+    fn time(self, b: &mut Builder<'_>, here: NodeId, shown: f64, in_use: bool) {
         let g = self.g;
-        let here = shown_while(b, g, holder, SHOWN_LABELS[i], Condition::any_of(SHOWN, &[i as f64]));
         let t = eclipse::Type {
             track: eclipse::FIGURES,
             ..set(g.on.pick(11.5, 12.5), 450.0, eclipse::SCALE, TextAlign::Right)
@@ -520,7 +616,9 @@ impl Field {
                 continue;
             }
             last = y;
-            b.add(here, draw::rect("line", 0.0, y - 0.5, self.w, 1.0, hair(0.05)));
+            if in_use {
+                b.add(here, draw::rect("line", 0.0, y - 0.5, self.w, 1.0, hair(0.05)));
+            }
             eclipse::text(b, here, "time", name, (g.on.side(90.0), y), 44.0, t);
         }
     }
@@ -579,33 +677,12 @@ impl Field {
                 deck.own(&band_id(id, band));
             }
         }
-        // A dB of rate is as high as the axis has it; a notch, whose rate is
-        // the least there is, stands on the line.
-        let share = |i: usize| 10.0_f64.ln() / 20.0 / (SHOWN_S[i] / SOONEST_S).ln();
-        let notch = Share {
-            when: Some(Condition::on(of(id::DECAY_NOTCH))),
-            by: 1e-6,
-        };
-        let shares = (0..SHOWN_S.len()).map(|i| Share {
-            when: Some(Condition::any_of(SHOWN, &[i as f64])),
-            by: share(i),
-        });
-        let mut up = HandleAxis::new(Axis::Linear { min: 0.0, max: 1.0 }).after(&["reverb/rest_{n}"], 0.0);
-        up.scale = std::iter::once(notch).chain(shares).collect();
-        let flat = Condition::on(of(id::DECAY_NOTCH));
-        self.handles(b, plot, &DECAY, (up, flat), Axis::Linear { min: 0.0, max: 1.0 })
+        self.handles(b, plot, &DECAY, Axis::Linear { min: 0.0, max: 1.0 })
     }
 
-    /// `bands`' handles in `plot`; `flat` while a band's height means
-    /// nothing. Gives back the repeat and its handle.
-    fn handles(
-        self,
-        b: &mut Builder<'_>,
-        plot: NodeId,
-        bands: &Bands,
-        (up, flat): (HandleAxis, Condition),
-        height: Axis,
-    ) -> (NodeId, NodeId) {
+    /// `bands`' handles in `plot`, `height` high. Gives back the repeat and
+    /// its handle.
+    fn handles(self, b: &mut Builder<'_>, plot: NodeId, bands: &Bands, height: Axis) -> (NodeId, NodeId) {
         let g = self.g;
         let size = b.scene.node(plot).map_or((self.w, self.tall()), |n| (n.size.width, n.size.height));
         let each = b.add(plot, draw::frame(&format!("{} {{n}}", bands.name), 0.0, 0.0, size.0, size.1));
@@ -628,34 +705,24 @@ impl Field {
                 side,
             ),
         );
-        // One that changes nothing is there to be taken, no more: under half
-        // a dB. (`flat`: a notch has no rate and a cut no gain, they always
-        // do something.)
-        let nothing = Condition::any_of(of(bands.height.0), &[0.0]);
-        let drawn = eclipse::quiet(b, grip, nothing, flat.clone(), |b, holder| {
-            LOOK.handle(b, holder, g.on, side, "{n}", LOOK.light)
+        // One that changes nothing is there to be taken, no more.
+        let drawn = eclipse::quiet(b, grip, bands.nothing(), bands.flat(), |b, holder| {
+            bands.look.handle(b, holder, g.on, side, "{n}", bands.look.light)
         });
-        let control = Control::new(ControlKind::Handle {
-            x: Some(Binding::param(of(bands.freq))),
-            y: Some(Binding::param(of(bands.height.0))),
-            wheel: Some(Binding::param(of(bands.q))),
-            x_map: HandleAxis::new(across()),
-            y_map: up,
-        })
-        .interacting(Interact {
+        let control = Control::new(bands.handle()).interacting(Interact {
             selectable: true,
             removable: true,
             drag: vec![DragRule {
                 chord: Chord::NONE,
                 mode: DragMode::XOnly,
-                when: Some(flat),
+                when: Some(bands.flat()),
             }],
             ..Interact::default()
         });
         b.controls.insert(grip, control.slot(SlotRole::Selected, drawn.picked.0));
         // On an axis of time the height of a new one isn't its rate: it
         // starts on the line.
-        let gain = bands.page == 1.0;
+        let gain = bands.page == AFTER.page;
         let mut set = vec![Assign::new(of(bands.shape), 0.0), Assign::new(of(bands.q), 0.707)];
         if !gain {
             set.push(Assign::new(of(bands.height.0), 0.0));
@@ -676,42 +743,149 @@ impl Field {
         (each, grip)
     }
 
-    /// The EQ after the tail, over what comes out of it.
-    fn after(self, b: &mut Builder<'_>, deck: &mut Deck<'_>, holder: NodeId) -> (NodeId, NodeId) {
+    /// The bands of the page the hand isn't on, in a frame at `place` of
+    /// `parent`: a thin ring for each that does something, there to be taken,
+    /// which turns to its page.
+    fn others(self, b: &mut Builder<'_>, parent: NodeId, (y, h): (f64, f64), bands: &Bands) -> NodeId {
+        let on = self.g.on;
+        let (side, r) = (on.pick(20.0, 34.0), on.pick(4.5, 6.5));
+        let c = side / 2.0;
+        let all = b.add(parent, draw::frame(&format!("the {}s", bands.name), 0.0, y, self.w, h));
+        for n in 1..=bands.count {
+            let own = |of: Condition| Condition {
+                addr: ParamAddr::new(of.addr.0.replace("{n}", &n.to_string())),
+                ..of
+            };
+            let holder = |b: &mut Builder<'_>, parent: NodeId, when: Condition| {
+                let holder = b.add(parent, draw::frame(&format!("{} {n}", bands.name), 0.0, 0.0, self.w, h));
+                let mut shown = Control::new(ControlKind::Readout);
+                shown.show_if = Some(own(when));
+                b.controls.insert(holder, shown);
+                holder
+            };
+            let there = holder(b, all, Condition::on(of(bands.on)));
+            for (when, something) in [(bands.flat().negated(), Some(bands.nothing().negated())), (bands.flat(), None)] {
+                let here = holder(b, there, when);
+                let place = ((self.w - side) / 2.0, (h - side) / 2.0);
+                let grip = b.add(here, draw::frame("its handle", place.0, place.1, side, side));
+                b.add(grip, draw::circle("disc", c, c, r, draw::solid(&at(LOOK.ground.hole, 0.9))));
+                let light = || draw::solid(&at(bands.look.pale, 0.85));
+                b.add(grip, eclipse::outline(draw::circle("ring", c, c, r, light()), light(), 1.3));
+                let turns = Control::new(bands.handle()).interacting(Interact {
+                    press: sets(PAGE, bands.page),
+                    ..Interact::default()
+                });
+                let mut turns = turns.instantiate(n as u32, |same| same);
+                turns.show_if = something.map(own);
+                b.controls.insert(grip, turns);
+            }
+        }
+        all
+    }
+
+    /// A line as the page the hand isn't on has it: thin, in the
+    /// colour of `bands`, over a dark edge that parts it from what is behind
+    /// it. Pressed, it turns to its page.
+    fn thin(self, b: &mut Builder<'_>, (node, size, control): (NodeId, (f64, f64), Control), bands: &Bands) {
+        let edge = eclipse::trace(b, node, size, None, Some((draw::solid(&at("#0d0c10", 0.55)), 4.0)));
+        let line = eclipse::trace(b, node, size, None, Some((draw::solid(&at(bands.look.pale, 0.85)), 1.6)));
+        let control = control.interacting(Interact {
+            press: sets(PAGE, bands.page),
+            ..Interact::default()
+        });
+        b.controls.insert(node, slotted(control, SlotRole::Trace, [edge, line]));
+    }
+
+    /// A line in the hand: bright, in the light of `look`.
+    fn lit(self, b: &mut Builder<'_>, (node, size, control): (NodeId, (f64, f64), Control), look: Theme) {
+        let light = eclipse::lit_traces(b, node, size, (6.0, 4.0, 0.9), 1.5, |alpha| draw::solid(&at(look.light, alpha)));
+        let core = eclipse::trace(b, node, size, None, Some((draw::solid(eclipse::BRIGHT), 2.2)));
+        b.controls
+            .insert(node, slotted(control, SlotRole::Trace, light.into_iter().chain([core])));
+    }
+
+    /// What the EQ is seen through: the whole of the picture, to its edges
+    /// and its foot.
+    fn window(self, b: &mut Builder<'_>, holder: NodeId) -> NodeId {
         let g = self.g;
-        // 0 dB in the middle of what is seen of it, and down past the
-        // window's foot, so no line runs along a floor.
-        let per = (g.deck - 14.0 - self.top) / (2.0 * LOUD);
-        let zero = self.top + LOUD * per;
-        for db in [18.0, 12.0, 6.0, 0.0, -6.0, -12.0, -18.0] {
-            let y = zero - db * per;
+        let mut window = draw::frame("window", 0.0, g.head, self.w + 1.0, self.floor() - g.head);
+        window.clips_content = true;
+        b.add(holder, window)
+    }
+
+    /// Where the EQ's handles are in its [`window`](Self::window): from its
+    /// highest dB down, and how far.
+    fn over_response(self) -> (f64, f64) {
+        let (per, zero) = self.decibels();
+        (zero - self.g.head - LOUD * per, 2.0 * LOUD * per)
+    }
+
+    /// What the EQ does to each frequency, in its `window`.
+    fn response(self, b: &mut Builder<'_>, window: NodeId, inputs: &[CurveInput]) -> (NodeId, (f64, f64), Control) {
+        let (per, zero) = self.decibels();
+        let low = (self.floor() - zero) / per + 2.0;
+        let size = (self.w, (LOUD + low) * per);
+        let sum = b.add(window, draw::frame("response", 0.0, self.over_response().0, size.0, size.1));
+        let control = Control::new(ControlKind::Curve {
+            provider: "eq.response".into(),
+            inputs: inputs.to_vec(),
+            series: Some("sum".into()),
+            style: PlotStyle::Line,
+            x: across(),
+            y: PlotRange::linear(-low, LOUD),
+        });
+        (sum, size, control)
+    }
+
+    /// The lines of the EQ's scale.
+    fn levels(self, b: &mut Builder<'_>, holder: NodeId) {
+        let (per, zero) = self.decibels();
+        for db in LEVELS {
             let line = if db == 0.0 {
                 draw::solid(&at(eclipse::RIM, 0.24))
             } else {
                 hair(0.05)
             };
-            b.add(holder, draw::rect("line", 0.0, y - 0.5, self.w, 1.0, line));
+            b.add(holder, draw::rect("line", 0.0, zero - db * per - 0.5, self.w, 1.0, line));
+        }
+    }
+
+    /// The EQ's scale at the picture's left, faint unless it's the one
+    /// `in_use`, in `parent`, which starts at `top`. Its numbers stand on
+    /// their lines, each on a dark ground: a curve passes behind it.
+    fn numbers(self, b: &mut Builder<'_>, (parent, top): (NodeId, f64), in_use: bool) {
+        const LEFT: f64 = 14.0;
+        let g = self.g;
+        let (size, tall) = (g.on.pick(11.0, 12.0), g.on.pick(15.0, 17.0));
+        let (per, zero) = self.decibels();
+        let grounds = b.add(parent, draw::frame("grounds", 0.0, -top, g.w, g.on.h));
+        let here = b.add(parent, draw::frame("levels", 0.0, -top, g.w, g.on.h));
+        for db in LEVELS {
+            let y = zero - db * per - g.on.pick(9.0, 10.0);
             let name = match db {
-                0.0 => "0".into(),
+                0.0 => "0 dB".into(),
                 db if db > 0.0 => format!("+{db:.0}"),
                 db => format!("−{:.0}", -db),
             };
+            let place = (LEFT - 5.0, y - tall / 2.0, eclipse::width(&name, size) + 12.0, tall);
+            let ground = draw::rect("ground", place.0, place.1, place.2, place.3, draw::solid(&at("#131216", 0.8)));
+            b.add(grounds, eclipse::round(ground, tall / 2.0));
             let t = eclipse::Type {
                 track: eclipse::FIGURES,
-                ..set(
-                    g.on.pick(11.5, 12.5),
-                    450.0,
-                    if db == 0.0 { eclipse::TEXT } else { eclipse::SCALE },
-                    TextAlign::Right,
-                )
+                ..set(size, 450.0, if db == 0.0 { eclipse::TEXT } else { eclipse::SCALE }, TextAlign::Left)
             };
-            eclipse::text(b, holder, "gain", &name, (g.on.side(90.0), y), 44.0, t);
+            eclipse::text(b, here, "gain", &name, (LEFT, y), 44.0, t);
         }
-        let tall = g.bottom - g.head;
-        let mut window = draw::frame("window", 0.0, g.head, self.w + 1.0, tall);
-        window.clips_content = true;
-        let window = b.add(holder, window);
-        let size = (self.w, tall - 60.0);
+        faint(b, here, in_use);
+    }
+
+    /// The EQ after the tail, over what comes out of it.
+    fn after(self, b: &mut Builder<'_>, after: Vec<CurveInput>, holder: NodeId) -> (NodeId, NodeId) {
+        let g = self.g;
+        self.levels(b, holder);
+        self.times(b, holder, false);
+        let window = self.window(b, holder);
+        let size = (self.w, self.floor() - g.head - 60.0);
         let heard = b.add(window, draw::frame("spectrum", 0.0, 60.0, size.0, size.1));
         let body = draw::linear(180.0, &[(0.0, &at(LOOK.light, 0.34)), (1.0, &at(LOOK.light, 0.05))]);
         let area = eclipse::trace(b, heard, size, Some(body), None);
@@ -721,55 +895,55 @@ impl Field {
             spectrum("spectrum").slot(SlotRole::Area, area.0).slot(SlotRole::Trace, edge.0),
         );
 
-        let slopes: Vec<String> = reverb::POST_SLOPES_DB.iter().map(ToString::to_string).collect();
-        let slopes = format!("@lookup{{values ({})}}", slopes.join(" "));
-        let mut inputs = Vec::new();
-        for band in 0..POST_EQ_BANDS {
-            let n = band + 1;
-            for (input, id) in [
-                ("shape", id::POST_SHAPE),
-                ("freq", id::POST_FREQ),
-                ("gain", id::POST_GAIN),
-                ("q", id::POST_Q),
-                ("on", id::POST_ON),
-            ] {
-                inputs.push(CurveInput::param(format!("b{n}_{input}"), deck.own(&band_id(id, band))));
-            }
-            deck.own(&band_id(id::POST_PLACE, band));
-            deck.own(&band_id(id::POST_SLOPE, band));
-            let slope = deck
-                .sheet
-                .view(&format!("slope_{n}"), &band_id(id::POST_SLOPE, band), &slopes, (6.0, 96.0));
-            inputs.push(CurveInput::param(format!("b{n}_slope"), slope));
-        }
-        let low = (tall - (zero - g.head)) / per + 2.0;
-        let size = (self.w, (LOUD + low) * per);
-        let place = zero - g.head - LOUD * per;
-        let sum = b.add(window, draw::frame("response", 0.0, place, size.0, size.1));
-        let light = eclipse::lit_traces(b, sum, size, (6.0, 4.0, 0.9), 1.5, |alpha| draw::solid(&at(LOOK.light, alpha)));
-        let core = eclipse::trace(b, sum, size, None, Some((draw::solid(eclipse::BRIGHT), 2.2)));
-        let control = Control::new(ControlKind::Curve {
-            provider: "eq.response".into(),
-            inputs,
-            series: Some("sum".into()),
-            style: PlotStyle::Line,
-            x: across(),
-            y: PlotRange::linear(-low, LOUD),
-        });
-        b.controls
-            .insert(sum, slotted(control, SlotRole::Trace, light.into_iter().chain([core])));
+        let size = (self.w, self.tall());
+        let ring = self.layer(b, holder, "how long it rings");
+        self.thin(b, (ring, size, ringing(CurveInput::param("show", SHOWN))), &DECAY);
+        let bands = self.others(b, holder, (self.top, self.tall()), &DECAY);
+        b.controls.insert(bands, Control::new(ControlKind::Readout));
+        only_while(b, bands, loopless().negated());
 
-        let plot = b.add(window, draw::frame("handles", 0.0, place, self.w, 2.0 * LOUD * per));
-        let axis = || Axis::Linear { min: -LOUD, max: LOUD };
-        let mut up = HandleAxis::new(axis());
-        // A cut stands on 0 dB whatever its gain.
-        up.scale = vec![Share {
-            when: Some(Condition::any_of(of(id::POST_SHAPE), &CUTS)),
-            by: 1e-6,
-        }];
-        let flat = Condition::any_of(of(id::POST_SHAPE), &CUTS);
-        self.handles(b, plot, &AFTER, (up, flat), axis())
+        // Over the decay's: the hand is on this one.
+        let window = self.window(b, holder);
+        let sum = self.response(b, window, &after);
+        self.lit(b, sum, AFTER_IT);
+        self.numbers(b, (window, g.head), true);
+        let (y, h) = self.over_response();
+        let plot = b.add(window, draw::frame("handles", 0.0, y, self.w, h));
+        self.handles(b, plot, &AFTER, Axis::Linear { min: -LOUD, max: LOUD })
     }
+}
+
+/// Everything on `scale` is faint unless it's the one `in_use`.
+fn faint(b: &mut Builder<'_>, scale: NodeId, in_use: bool) {
+    if let Some(n) = b.scene.node_mut(scale).filter(|_| !in_use) {
+        n.opacity = 0.42;
+    }
+}
+
+/// What the EQ's line is worked out from. Every value of it is drawn here.
+fn after_it(deck: &mut Deck<'_>) -> Vec<CurveInput> {
+    let slopes: Vec<String> = reverb::POST_SLOPES_DB.iter().map(ToString::to_string).collect();
+    let slopes = format!("@lookup{{values ({})}}", slopes.join(" "));
+    let mut inputs = Vec::new();
+    for band in 0..POST_EQ_BANDS {
+        let n = band + 1;
+        for (input, id) in [
+            ("shape", id::POST_SHAPE),
+            ("freq", id::POST_FREQ),
+            ("gain", id::POST_GAIN),
+            ("q", id::POST_Q),
+            ("on", id::POST_ON),
+        ] {
+            inputs.push(CurveInput::param(format!("b{n}_{input}"), deck.own(&band_id(id, band))));
+        }
+        deck.own(&band_id(id::POST_PLACE, band));
+        deck.own(&band_id(id::POST_SLOPE, band));
+        let slope = deck
+            .sheet
+            .view(&format!("slope_{n}"), &band_id(id::POST_SLOPE, band), &slopes, (6.0, 96.0));
+        inputs.push(CurveInput::param(format!("b{n}_slope"), slope));
+    }
+    inputs
 }
 
 /// Feed `name` over the frequencies.
@@ -1078,8 +1252,11 @@ fn footer(b: &mut Builder<'_>, deck: &mut Deck<'_>, root: NodeId) {
 /// The picked band's own, in the place of the knobs.
 fn picked(b: &mut Builder<'_>, deck: &mut Deck<'_>, (each, grip): (NodeId, NodeId), bands: &Bands) {
     const W: f64 = 704.0;
+    let look = bands.look;
+    let before = std::mem::replace(&mut deck.look, look);
     let (holder, shell) = deck.picked(b, bands.name, (W, 138.0));
-    LOOK.power(b, shell, &of(bands.on), (20.0, 14.0, 28.0, 26.0));
+    deck.look = before;
+    look.power(b, shell, &of(bands.on), (20.0, 14.0, 28.0, 26.0));
     let act = |b: &mut Builder<'_>, name: &str, sign: Icon, x: f64, command: Command| {
         menus::act(b, shell, name, sign, (x, 27.0), vec![command]);
     };
@@ -1094,8 +1271,8 @@ fn picked(b: &mut Builder<'_>, deck: &mut Deck<'_>, (each, grip): (NodeId, NodeI
     let names: Vec<&str> = bands.shapes.iter().map(|s| s.0).collect();
     let rows = names.iter().zip(&icons).enumerate();
     let rows = rows.map(|(i, (name, icon))| Row::option(name, &shape, i as f64).with(*icon));
-    let list = LOOK.menu(b, deck.above, &format!("{} shapes", bands.name), 164.0, rows.collect(), Some(each));
-    LOOK.choice(
+    let list = look.menu(b, deck.above, &format!("{} shapes", bands.name), 164.0, rows.collect(), Some(each));
+    look.choice(
         b,
         shell,
         "Shape",
@@ -1105,9 +1282,9 @@ fn picked(b: &mut Builder<'_>, deck: &mut Deck<'_>, (each, grip): (NodeId, NodeI
         &icons,
         (list, &names),
     );
-    let tail = bands.page == 0.0;
+    let tail = bands.page == DECAY.page;
     let without = if tail {
-        LOOK.word(b, shell, "Notch", &of(id::DECAY_NOTCH), (50.0, 89.0, 62.0, 28.0));
+        look.word(b, shell, "Notch", &of(id::DECAY_NOTCH), (50.0, 89.0, 62.0, 28.0));
         Condition::on(of(id::DECAY_NOTCH))
     } else {
         let slope = of(id::POST_SLOPE);
@@ -1115,9 +1292,9 @@ fn picked(b: &mut Builder<'_>, deck: &mut Deck<'_>, (each, grip): (NodeId, NodeI
         let says: Vec<&str> = says.iter().map(String::as_str).collect();
         let rows = says.iter().enumerate();
         let rows = rows.map(|(i, name)| Row::option(name, &slope, i as f64)).collect();
-        let list = LOOK.menu(b, deck.above, "slopes", 130.0, rows, Some(each));
+        let list = look.menu(b, deck.above, "slopes", 130.0, rows, Some(each));
         let place = (20.0, 90.0, 124.0, 26.0);
-        let (made, _) = LOOK.choice(b, shell, "Slope", &slope, place, Face::Soft, &[], (list, &says));
+        let (made, _) = look.choice(b, shell, "Slope", &slope, place, Face::Soft, &[], (list, &says));
         let cut = Condition::any_of(shape, &CUTS);
         only_while(b, made, cut.clone());
         cut
@@ -1143,10 +1320,10 @@ fn picked(b: &mut Builder<'_>, deck: &mut Deck<'_>, (each, grip): (NodeId, NodeI
             radius,
             format,
         };
-        let (made, _) = LOOK.knob(b, shell, &knob);
+        let (made, _) = look.knob(b, shell, &knob);
         if id == height {
             only_while(b, made, without.clone().negated());
-            let idle = LOOK.idle(b, shell, &knob);
+            let idle = look.idle(b, shell, &knob);
             only_while(b, idle, without.clone());
         }
     }
@@ -1170,9 +1347,9 @@ fn picked(b: &mut Builder<'_>, deck: &mut Deck<'_>, (each, grip): (NodeId, NodeI
         let icons: Vec<Icon> = (0..reverb::POST_PLACE_LABELS.len()).map(Icon::Place).collect();
         let rows = reverb::POST_PLACE_LABELS.iter().zip(&icons).enumerate();
         let rows = rows.map(|(i, (name, icon))| Row::option(name, &place, i as f64).with(*icon));
-        let list = LOOK.menu(b, deck.above, "places", 140.0, rows.collect(), Some(each));
+        let list = look.menu(b, deck.above, "places", 140.0, rows.collect(), Some(each));
         let at = (530.0, 49.0, 130.0, 32.0);
-        LOOK.choice(
+        look.choice(
             b,
             shell,
             "Place",

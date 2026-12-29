@@ -327,7 +327,7 @@ fn a_chain_of_every_processor_has_a_face_for_each_and_says_which_are_generic() {
         .collect();
     // In a 2U rack: the reverb's drawn space, the modulation's Frame face,
     // and the hardware of the EQ, compressor, de-esser, gate, master limiter, drive, delay, the
-    // amp (and the NAM player) and the cabinet.
+    // amp (and the NAM player) and the cabinet; of a drum kit, what is in it.
     assert_eq!(
         own,
         [
@@ -344,7 +344,8 @@ fn a_chain_of_every_processor_has_a_face_for_each_and_says_which_are_generic() {
             "fts:reverb",
             "fts:amp-sim",
             "fts:cab",
-            "fts:nam"
+            "fts:nam",
+            "fts:layers"
         ],
         "generic: {generic:?}"
     );
@@ -357,23 +358,54 @@ fn press_insert(view: &mut Mounted, id: &str, share: f32) {
     view.click((x + width * share, y + height / 2.0));
 }
 
+/// The mixer on the guitar's chain without the blocks `gone` (lane, block),
+/// the controls of insert `id` shown in the strip.
+fn in_the_strip(gone: &[(&str, &str)], id: &str) -> Mounted {
+    let mut fixture = view_fixtures::named("guitar").unwrap();
+    let gone: Vec<ProjectAction> = gone
+        .iter()
+        .map(|(layer, block)| {
+            ProjectAction::Effects(EffectsAction {
+                owner: GUITAR,
+                action: ChainAction::RemoveBlock {
+                    layer: (*layer).into(),
+                    block: (*block).into(),
+                },
+            })
+        })
+        .collect();
+    fixture.project = fixture.project.apply_all(&gone).expect("they were there");
+    let mut view = Mounted::sized(View::Mixer, fixture, SIZE);
+    view.tick(16.0);
+    press_insert(&mut view, id, 0.96);
+    press(&mut view, "data-menu-item", "Controls in the strip");
+    view
+}
+
 /// The same chain in the mixer: an insert's controls shown in the strip
 /// draw its block's face in the strip form, and a control moved there is the
-/// same action.
+/// same action. (The cabinet's: its look has no small picture of its own.)
 #[test]
 fn an_inserts_controls_in_the_strip_are_its_blocks_face() {
-    let mut view = Mounted::sized(View::Mixer, view_fixtures::named("guitar").unwrap(), SIZE);
-    view.tick(16.0);
-    press_insert(&mut view, "1", 0.96);
-    press(&mut view, "data-menu-item", "Controls in the strip");
-    assert!(view.find("data-strip-face", "1").is_some(), "the drive's strip face");
-    let form = view
-        .find("data-strip-face", "1")
-        .map(|(_, _, width, _)| crate::strip::strip_form(width))
-        .unwrap();
+    let mut view = in_the_strip(&[("Board", "1"), ("Board", "5"), ("Amp", "2")], "3");
+    let (_, _, width, _) = view.find("data-strip-face", "3").expect("the cabinet's strip face");
+    let form = crate::strip::strip_form(width);
     assert!(view.find("data-form", form.id()).is_some(), "in the form the slot has room for");
-    turn_drive(&mut view, 20.0);
-    assert!(matches!(sent(&mut view).last(), Some(ChainAction::SetBlockParameter { block, .. }) if block == "1"));
+    let (x, y) = view.middle("data-knob", amp_sim::cab::id::LEVEL).expect("the cabinet's level");
+    view.drag((x, y), (x, y - 20.0));
+    assert!(matches!(sent(&mut view).last(), Some(ChainAction::SetBlockParameter { block, .. }) if block == "3"));
+}
+
+/// An effect whose look has a small picture of its own shows that in the
+/// strip, as large as the slot, in place of the compact face.
+#[test]
+fn an_insert_with_a_small_picture_of_its_own_shows_it_as_large_as_its_slot() {
+    let view = in_the_strip(&[], "1");
+    let slot = view.find("data-strip-face", "1").expect("the drive's strip face");
+    let picture = view.find("data-effect-view", "saturation").expect("its small picture");
+    assert_eq!(picture, slot, "the whole slot");
+    assert!(slot.2 > 0.0 && slot.3 > 0.0, "{slot:?}");
+    assert!(view.find("data-form", crate::strip::strip_form(slot.2).id()).is_none(), "not both");
 }
 
 /// The insert rack by the mouse: its lamp bypasses, a row dragged below the
