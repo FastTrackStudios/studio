@@ -752,7 +752,9 @@ fn a_playing_mute_and_unmute_match_an_effect_kept_running() {
 /// hears there is not (muted, or the headphones' only).
 #[test]
 fn an_export_names_each_effect_it_is_heard_without() {
+    use project::Project as _;
     use render::Mixdown as _;
+    use routing::{RoutingAction, Send, SendId};
 
     let host = host();
     let song = Song::new("left-out", 128, Some(&host));
