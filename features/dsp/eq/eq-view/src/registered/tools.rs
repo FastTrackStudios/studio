@@ -90,8 +90,8 @@ pub(super) fn Monitor(
     let mut reference = use_signal(|| None::<u64>);
     let mut progress = use_signal(|| 0_usize);
     let mut frozen = use_signal(|| false);
-    let mut amount = use_signal(|| 65_u8);
-    let mut count = use_signal(|| 8_usize);
+    let amount = use_signal(|| 65_u8);
+    let count = use_signal(|| 8_u8);
     let mut message = use_signal(String::new);
     let mut instances = sharing::list_others(0);
     instances.sort_by_key(|entry| entry.0);
@@ -195,9 +195,9 @@ pub(super) fn Monitor(
                         } }
                     }
                     if file.read().is_some() { button { onclick:move |_| {progress.set(0); file.set(None); frozen.set(false); message.set(String::new());}, "Use live reference" } }
-                    label { "Amount {amount}% " input { r#type:"range", min:0,max:100,value:"{amount}",oninput:move |e| if let Ok(n)=e.value().parse(){amount.set(n)} } }
-                    label { "Bands {count} " input { r#type:"range", min:1,max:24,value:"{count}",oninput:move |e| if let Ok(n)=e.value().parse(){count.set(n)} } }
-                    button { onclick:move |_| fit(fitting::fit(fitting::difference(&snapshot.read(),f64::from(amount())/100.),count())), "Apply match" }
+                    Dial { name: "Amount", unit: "%", least: 0, most: 100, start: 65, at: amount }
+                    Dial { name: "Bands", unit: "", least: 1, most: 24, start: 8, at: count }
+                    button { onclick:move |_| fit(fitting::fit(fitting::difference(&snapshot.read(),f64::from(amount())/100.),count().into())), "Apply match" }
                 }
             }
             "{message}"
@@ -223,6 +223,20 @@ pub(super) fn spectrum(s: &AnalyzerSnapshot) -> Element {
         }
         polyline { points: main, stroke: "#789edf", stroke_width: "1.4", fill: "none" }
         polyline { points: external, stroke: "#eeb066", stroke_width: "1.4", fill: "none" }
+    }
+}
+
+/// A whole number, `least` to `most`, on a slider beside its words.
+#[component]
+fn Dial(name: &'static str, unit: &'static str, least: u8, most: u8, start: u8, at: Signal<u8>) -> Element {
+    let span = f64::from(most - least);
+    rsx! {
+        div { style: "display:flex;align-items:center;gap:8px",
+            "{name} {at}{unit}"
+            components::Slider { "data-dial": name, aria_label: name, title: "Double-click to reset", style: "width:110px;", ink: "#789edf",
+                at: f64::from(at() - least) / span, step: 1. / span,
+                onmove: move |to: f64| at.set(least + (to * span).round() as u8), onreset: move |()| at.set(start) }
+        }
     }
 }
 

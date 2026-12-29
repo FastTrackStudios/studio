@@ -102,15 +102,18 @@ pub(super) fn Display(
             for (i,hz) in splits.iter().copied().enumerate(){
                 {let low=if i==0{20.}else{splits[i-1]*1.01};
                 let high=splits.get(i+1).map_or(20000.,|h|h/1.01);
-                let id=face.parameters[BASE+10+i].id.clone();
+                let (id,start)=(face.parameters[BASE+10+i].id.clone(),face.parameters[BASE+10+i].default);
+                let reset=id.clone();
                 let change=face.on_change;
                 let tint=COLORS[i];
                 rsx!{
                     i{style:"left:{position(hz)*100.}%;background:{tint}"}
-                    input{class:"sat-split",r#type:"range",style:"--ink:{tint}",min:"0",max:"10000",step:"1",value:"{position(hz)*10000.}",
-                        "aria-label":"Crossover {i+1}",title:"{hz:.0} Hz",
-                        oninput:move|e|if let Ok(v)=e.value().parse::<f64>(){change.call((id.clone(),frequency(v/10000.,low,high)));}
-                    }
+                    // As much wider than the plot as a thumb is: its middle is on the line.
+                    components::Slider{bare:true,ink:tint,"data-split":"{i}",aria_label:"Crossover {i+1}",title:"{hz:.0} Hz (double-click to reset)",
+                        style:"position:absolute; left:-7px; right:-7px; top:0; bottom:23px; height:auto;",
+                        at:position(hz),step:0.005,
+                        onmove:move|at|change.call((id.clone(),frequency(at,low,high))),
+                        onreset:move|()|change.call((reset.clone(),start.clamp(low.min(high),high)))}
                 }}
             }
         }

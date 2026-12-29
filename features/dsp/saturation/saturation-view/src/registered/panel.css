@@ -1,4 +1,4 @@
-.sat-panel{box-sizing:border-box;background:#101419;color:#ebedf0;font:13px/1.35 system-ui,sans-serif;padding:18px;overflow:auto;width:100%;height:100%;color-scheme:dark;accent-color:var(--heat)}
+.sat-panel{box-sizing:border-box;background:#101419;color:#ebedf0;font:13px/1.35 system-ui,sans-serif;padding:18px;overflow:auto;width:100%;height:100%;color-scheme:dark}
 .sat-panel *{box-sizing:border-box}
 .sat-panel :is(header,footer,.sat-row,.sat-bands,.sat-tabs){display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .sat-panel h2{font-size:21px;letter-spacing:-.6px;margin:0 18px 0 0}
@@ -35,9 +35,6 @@
 .sat-plot small{top:9px;left:10px}
 .sat-plot span{bottom:5px;transform:translateX(-50%)}
 .sat-plot i{position:absolute;top:0;height:125px;width:1px;opacity:.7}
-.sat-panel .sat-plot .sat-split{appearance:none;position:absolute;background:transparent;inset:0 -7px 23px;width:calc(100% + 14px);pointer-events:none;height:125px}
-.sat-split::-webkit-slider-thumb{appearance:none;width:14px;height:25px;background:var(--ink);border-radius:4px;cursor:ew-resize;pointer-events:auto}
-.sat-split::-moz-range-thumb{width:14px;height:25px;background:var(--ink);border-radius:4px;cursor:ew-resize;pointer-events:auto}
 .sat-panel .sat-destination{outline:1px dashed #6c8095;outline-offset:3px}
 .sat-panel .sat-destination:hover{outline:2px solid var(--heat)}
 .sat-panel [draggable=true]{cursor:grab}
@@ -62,6 +59,5 @@
 .sat-panel .sat-assigned{display:grid;gap:3px;order:5;max-height:75px;overflow:auto}
 .sat-panel .sat-assigned>div{display:flex;align-items:center;gap:5px}
 .sat-panel .sat-assigned button{background:#173531;color:#86e9ce;border:0;font-size:10px;white-space:nowrap;padding:2px 4px}
-.sat-panel .sat-assigned input{accent-color:#71e8c4;min-width:20px;flex:1}
 .sat-panel .sat-assigned .muted{opacity:.5}
 .sat-panel .sat-row:has(.sat-assigned){align-items:flex-start}

@@ -14,6 +14,7 @@ use dioxus::prelude::*;
 use web_time::{Duration, Instant};
 
 use crate::menu::{Menu, MenuRow};
+use crate::slider::Hand;
 
 /// A second press this soon after the one that dropped the list is a
 /// double-click: it lands on the menu's shade, not on the dropdown.
@@ -51,6 +52,7 @@ pub fn choices<T: ToString>(names: impl IntoIterator<Item = T>, at: Option<usize
 }
 
 /// Round every [`Dropdown`] of a page: where their lists are drawn, whole.
+/// A [`Slider`](crate::Slider) held is followed all over it.
 /// It is placed itself (`position:relative`, or absolute), and not what
 /// scrolls: that goes inside it.
 #[component]
@@ -59,10 +61,14 @@ pub fn DropdownRoom(#[props(extends = GlobalAttributes, extends = div)] attribut
         down: Signal::new(None),
         root: Signal::new(None),
     });
+    let hand = use_context_provider(|| Hand(Signal::new(None)));
     let list = down();
     rsx! {
         div {
             onmounted: move |event| root.set(Some(event.data())),
+            onpointermove: move |event| hand.moved(&event),
+            onpointerup: move |event| hand.gone(&event),
+            onpointercancel: move |event| hand.gone(&event),
             ..attributes,
             {children}
             if let Some(list) = list {

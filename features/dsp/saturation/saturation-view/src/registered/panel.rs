@@ -92,6 +92,12 @@ fn source_label(from: usize) -> String {
     }
 }
 
+/// A route's depth, -1 to 1, with its slider's thumb at `at`: in tenths of a
+/// percent, as it is said.
+fn depth_at(at: f64) -> f64 {
+    ((at * 2. - 1.) * 1000.).round() / 1000.
+}
+
 #[derive(Debug, PartialEq)]
 enum DoubleClick {
     Reset(f64),
@@ -125,7 +131,8 @@ fn Field(index: usize, param: Parameter, value: f64, links: Vec<Link>, label: St
     let display = param.text(value);
     let gesture = param.clone();
     let scale = param.clone();
-    let fill = param.normalize(value).get() * 100.0;
+    let fill = param.normalize(value).get();
+    let nudge = param.step_count().map_or(0.01, |n| 1. / f64::from(n.saturating_sub(1).max(1)));
     rsx! {
         DragSurface { cross_controls:true, moved:move |_|{}, style:"display:contents",
             released:move|_|if let (Some(source),Some(destination))=(drag(),target){connect.call((source,destination));drag.set(None);},
@@ -143,13 +150,16 @@ fn Field(index: usize, param: Parameter, value: f64, links: Vec<Link>, label: St
                     for link in links{
                         {let Link{slot,source:from,depth,id,muted}=link;
                         let origin=source_label(from);
+                        let depth_id=id.clone();
                         rsx!{div{key:"{slot}",class:if muted{"muted"}else{""},
                             button{title:"Show route {slot+1}",onclick:move |_|{
                                 route.set(slot);show_pads.set(from>=MAX_MOD_SOURCES);
                                 if from<MAX_MOD_SOURCES{source.set(from);}else{pad.set((from-MAX_MOD_SOURCES)/2);}
                             },"{origin}"}
-                            input{r#type:"range","aria-label":"{origin} to {label} depth",title:"{depth*100.:+.1}%",min:"-1000",max:"1000",step:"1",value:"{depth*1000.}",
-                                oninput:move |e|if let Ok(x)=e.value().parse::<f64>(){route.set(slot);change.call((id.clone(),x/1000.));}}
+                            components::Slider{class:"sat-depth",aria_label:"{origin} to {label} depth",title:"{depth*100.:+.1}%",
+                                ink:"#71e8c4",style:"flex:1;",from:0.5,step:0.005,at:(depth+1.)/2.,
+                                onmove:move |at|{route.set(slot);change.call((depth_id.clone(),depth_at(at)));},
+                                onreset:move |()|change.call((id.clone(),0.))}
                         }}
                         }
                     }
@@ -177,8 +187,8 @@ fn Field(index: usize, param: Parameter, value: f64, links: Vec<Link>, label: St
                     Unit::Toggle=>rsx!{button{class:if value>=0.5{"lit"}else{""},onclick:move |_|send(if value>=0.5{0.0}else{1.0}),"{display}"}},
                     _=>rsx!{
                         strong{"{display}"}
-                        input {r#type:"range","aria-label":"{label}",min:"0",max:"1000",step:"1",value:"{fill*10.0}",
-                            oninput:move |e|if let Ok(v)=e.value().parse::<f64>(){send(param.plain(Normalized::new(v/1000.0)));}}
+                        components::Slider{class:"sat-slide",aria_label:"{label}",ink:"var(--heat)",at:fill,step:nudge,
+                            onmove:move |at|send(param.plain(Normalized::new(at)))}
                     }
                 }
             }
@@ -598,9 +608,60 @@ mod tests {
             form: FormFactor::Panel,
             name: String::new(),
             bypassed: false,
-            on_change: EventHandler::new(|_| {}),
+            on_change: {
+                let told = try_consume_context::<Told>();
+                EventHandler::new(move |change| {
+                    if let Some(told) = &told {
+                        told.0.borrow_mut().push(change);
+                    }
+                })
+            },
             on_bypass: None,
         })
+    }
+
+    /// What the panel asked for.
+    #[derive(Clone, Default)]
+    struct Told(std::rc::Rc<std::cell::RefCell<Vec<(ParameterId, f64)>>>);
+
+    /// In the app's own window, which draws less than a browser does.
+    #[test]
+    fn its_sliders_are_drawn_and_move_what_they_say() {
+        let told = Told::default();
+        let mut window = headless_window::Headless::new(VirtualDom::new(fixture::<3>).with_root_context(told.clone()), (1100, 900), 0.);
+        window.settle(16.);
+        if let Some(dir) = std::env::var_os("SATURATION_SCREENSHOTS") {
+            headless_window::write_png(&std::path::Path::new(&dir).join("window-3.png"), &window.pixels()).unwrap();
+        }
+        let mut drag = |slider: &str, now: f64| {
+            let (x, y) = window
+                .middle(&format!("{slider} [data-thumb]"))
+                .unwrap_or_else(|| panic!("no thumb at {slider}"));
+            told.0.borrow_mut().clear();
+            window.down((x, y), now);
+            window.settle(now + 10.);
+            // Down too, off the slider.
+            window.move_to((x + 20., y + 30.), true, now + 20.);
+            window.up((x + 20., y + 30.), now + 30.);
+            window.settle(now + 40.);
+            told.0.borrow().last().cloned().unwrap_or_else(|| panic!("{slider} moved nothing"))
+        };
+        let parameters = saturation::parameters();
+        let index = |id: &ParameterId| parameters[BASE..].iter().position(|p| p.id == *id).unwrap();
+        let (drive, to) = drag("[aria-label=Drive]", 1000.);
+        assert_eq!(index(&drive), MB_GLOBAL_PARAMETERS + 1);
+        assert!(to > 0.54, "{to}");
+        let (split, to) = drag("[data-split=1]", 2000.);
+        assert_eq!(index(&split), 11, "the second crossover, though the first lies over it");
+        assert!(to > parameters[BASE + 11].default, "{to} Hz");
+        let (depth, to) = drag(".sat-depth", 3000.);
+        assert_eq!(index(&depth), ROUTES + 2);
+        assert!(to > 0.18, "{to}");
+    }
+
+    #[test]
+    fn a_routes_depth_is_nothing_in_the_middle() {
+        assert_eq!([0., 0.5, 0.59, 1.].map(depth_at), [-1., 0., 0.18, 1.]);
     }
 
     #[test]
@@ -647,6 +708,7 @@ mod tests {
                 !html.contains("Slot 50") && !html.contains("<select"),
                 "no list is on the page unopened"
             );
+            assert!(!html.contains("type=\"range\""), "the app's window draws none");
             if let Some(dir) = std::env::var_os("SATURATION_SCREENSHOTS") {
                 std::fs::write(
                     std::path::Path::new(&dir).join(format!("bands-{count}.html")),

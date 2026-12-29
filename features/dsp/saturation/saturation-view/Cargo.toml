@@ -60,5 +60,6 @@ fontique.workspace = true
 
 [dev-dependencies]
 dioxus-ssr.workspace = true
+headless-window.workspace = true
 nice-plug.workspace = true
 
