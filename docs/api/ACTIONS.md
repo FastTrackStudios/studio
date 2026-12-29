@@ -136,6 +136,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_fx_bay` | The FX Bay: every effect in the project (REAPER's Project Bay, FX tab). | changes |  | 1.0 |
 | `toggle_track_manager` | The Track Manager: every track as a row of a table (REAPER's). | changes |  | 1.0 |
 | `toggle_clean_up` | Clean Up: silence, breaths, timing and levels of the selected parts (E). | changes |  | 1.0 |
+| `toggle_no_hit_markers` | The drum markers with no hit under them, listed: each put on its hit, taken out or kept. | changes |  | 1.0 |
 | `toggle_routing_matrix` | The routing matrix: every track against where its sound goes (REAPER's). | changes |  | 1.0 |
 | `open_settings` | Settings, on the page it last showed (⌘,; REAPER's Preferences, 40016). | changes |  | 1.0 |
 | `open_audio_settings` | Settings on its Audio page (⌘⇧,; REAPER's audio device settings). | changes |  | 1.0 |
@@ -585,6 +586,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `mark_kinds` | Mark every track of the group with its kind in the kit, by the template's naming (`kit_kind_of`): one `set_track_kind` each, one undo step. | changes | `group` | 1.0 |
 | `detect` | Find every event once, as one id across the group's tracks. | changes | `all_takes`?, `classes`?, `group`, `settings`?, `span`? | 1.0 |
 | `add_snapped_event` | Place an event by hand where `at` is recorded (or, `now`, where it plays), snapped to the attack on its first source unless not. | changes | `at`, `class`, `group`, `note`?, `now`?, `snap`? | 1.0 |
+| `move_marker` | Move an event's marker and nothing of what's heard: to the attack near where it's put on its first source, unless not. | changes | `group`, `id`, `snap`?, `to` | 1.0 |
 | `apply` | Write a whole edit in one step, solved at once. | changes | `decisions`?, `group`, `list`? | 1.0 |
 | `fix` | Corrections by bar and beat, as one apply. | changes | `fixes`, `group` | 1.0 |
 | `plan` | Plan where every event goes (and, `apply`, apply it). | changes | `apply`?, `group`, `settings`?, `where`? | 1.0 |
@@ -662,6 +664,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `scope` | What an edit would act on (old `EDIT_SCOPE`). | reads | `scope` | 1.0 |
 | `written_notes` | The part as written (the song's drum MIDI): each note of a class, through the group's note map, or of a note number; its time, bar, beat and velocity, a page at a time (old `DRUMS_REFERENCE`). | reads | `group`, `page`?, `span`?, `written` | 1.0 |
 | `judge` | How the edit stands: how far every event plays from its line, and the places worth a listen, worst first. | reads | `group`, `kinds`?, `limit`?, `settings`?, `where`? | 1.0 |
+| `no_hit` | The markers with no hit under them: where none of its class's mics hears a stroke begin. | reads | `group`, `limit`?, `span`? | 1.0 |
 | `preview` | What a request would come to, with nothing changed: every event's move, the timing before and after, the places to listen to after. | reads | `items`?, `limit`?, `moves`?, `request` | 1.0 |
 
 ## history
@@ -1523,7 +1526,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `measure_mix` | MIX_MEASURE (and `balance`, by [`balance`]). | reads |  | 1.0 |
 | `measure_sections` | AUTOMATION_SECTIONS. | reads |  | 1.0 |
 | `render_points` | LISTEN_RENDER. | reads |  | 1.0 |
-| `render_mix` | MIX_RENDER. | reads |  | 1.0 |
+| `render_mix` | Renders files and answers once they're written, which takes minutes for a long song: [`ListenAction::StartRender`] answers at once and says how far it is. | reads |  | 1.0 |
 | `open_live_tap` | LISTEN_LIVE `on: true`. | reads | `keep_s`?, `point` | 1.0 |
 | `close_live_tap` | LISTEN_LIVE `on: false`. | reads | `point` | 1.0 |
 | `read_live_taps` | LISTEN_LIVE_READ. | reads |  | 1.0 |

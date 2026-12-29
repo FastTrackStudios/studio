@@ -122,10 +122,11 @@ pub fn WithoutAHit(
     use_effect(use_reactive!(|(shown,)| show.call(shown)));
     use_drop(move || show.call(Vec::new()));
     let moves: Vec<EditRequest> = left.iter().filter_map(|(group, marker)| onto_its_hit(*group, marker)).collect();
-    let (count, movable) = (counted(&said, left.len()), moves.len());
+    let (listed, movable) = (left.len(), moves.len());
+    let count = counted(&said, listed);
     rsx! {
         div {
-            "data-no-hit": "{left.len()}",
+            "data-no-hit": "{listed}",
             style: "width:100%; height:100%; display:flex; flex-direction:column; background:{chrome.surface.css()}; color:{chrome.text.css()}; font-size:13px;",
             div { style: "flex:none; height:48px; padding:0 14px; display:flex; align-items:center; gap:12px; border-bottom:1px solid {chrome.border.css()};",
                 span { "data-no-hit-says": "", style: "flex:1; color:{chrome.text_bright.css()};", "{count}" }
