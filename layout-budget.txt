@@ -548,7 +548,7 @@
   11 timecode
   66 timeline
   30 timeline-editing
-  23 timeline-lanes
+  25 timeline-lanes
    0 timeline-state
   15 timeline-view
   21 timeline-view-model

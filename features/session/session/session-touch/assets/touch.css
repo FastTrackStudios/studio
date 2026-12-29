@@ -13,6 +13,16 @@
 .st-head .title { flex: 1 1 0; min-width: 0; height: 48px; display: flex; align-items: center; gap: 8px; font-size: 21px; font-weight: 700; text-align: left; }
 .st-head .name { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-head .of { font-size: 13px; font-weight: 600; color: var(--ink-3); flex: none; }
+/* The line to the computer that plays the song, and its loss. */
+.st-head .far { flex: none; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-3); }
+.st-head .far i { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+.st-head .far.waits i { background: var(--warn); }
+.st-head .far.cut { color: var(--err-strong); }
+.st-head .far.cut i { background: var(--err-strong); }
+.st-cut { flex: none; display: flex; flex-direction: column; gap: 3px; margin: 0 12px 8px; padding: 12px 16px; border-radius: 14px; background: color-mix(in srgb, var(--err-strong) 72%, black); color: #fff; font-size: 14px; font-weight: 600; }
+.st-cut b { font-size: 18px; font-weight: 750; }
+.st.cut > *:not(.st-head):not(.st-cut):not(.st-under):not(.st-list) { opacity: .35; }
+.st-under { flex: none; }
 .st-fact { flex: none; font-size: 15px; font-weight: 650; color: var(--ink-2); }
 .st-fact.key { color: var(--accent-hover); }
 
@@ -105,6 +115,8 @@
 .st-lane .nm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-item { position: absolute; top: 2px; bottom: 2px; border-radius: 5px; background: color-mix(in srgb, var(--c) 42%, var(--surface)); border-left: 2px solid var(--c); }
 .st-item.muted { opacity: .35; }
+.st-item { overflow: hidden; }
+.st-item svg { position: absolute; top: 0; display: block; pointer-events: none; }
 .st-head-line { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; z-index: 4; pointer-events: none; left: 0; }
 .st-zoom { position: absolute; right: 12px; bottom: calc(var(--st-foot) + 12px); z-index: 5; display: flex; gap: 6px; }
 .st .st-zoom button { min-width: 52px; height: 52px; padding: 0 14px; border-radius: 26px; background: var(--pill); border: 1px solid var(--rule); font-weight: 700; display: flex; align-items: center; justify-content: center; }

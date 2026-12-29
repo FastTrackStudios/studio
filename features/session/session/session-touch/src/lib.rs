@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 pub mod arrange;
+pub mod far;
 pub mod icon;
 pub mod mix;
 pub mod play;
@@ -21,6 +22,8 @@ use mixer::{Levels, StripId};
 use project::ProjectState;
 use timeline_view_model::Edit;
 
+pub use arrange::Shapes;
+pub use far::Far;
 use icon::{I, Icon};
 
 const STYLE: &str = include_str!("../assets/touch.css");
@@ -65,6 +68,10 @@ pub struct Touch {
     /// Recording started or stopped; none where nothing records.
     pub record: Option<Callback<()>>,
     pub recording: ReadSignal<bool>,
+    /// The song is played on another computer: how the line there is.
+    pub far: ReadSignal<Option<Far>>,
+    /// What the recordings look like; none where nobody can say.
+    pub shapes: Option<Shapes>,
     /// The host's clock, milliseconds.
     pub now_ms: fn() -> f64,
 }
@@ -87,6 +94,7 @@ pub fn TouchSession(
 ) -> Element {
     let mut choosing = use_signal(|| false);
     use_context_provider(|| Choosing(choosing));
+    let down = far::use_gate();
     let place = play::use_place();
     use_context_provider(|| place);
     // Another page shows itself, not the songs.
@@ -97,14 +105,15 @@ pub fn TouchSession(
     }
     rsx! {
         style { {STYLE} }
-        div { class: if wide { "st wide" } else { "st" }, "data-session-touch": "{page:?}",
+        div { class: "st", class: if wide { "wide" }, class: if down.cut() { "cut" }, "data-session-touch": "{page:?}",
             Head {}
+            far::Cut { down }
             if choosing() {
-                div { class: "st-scroll", div { class: "st-sections", play::Songs {} }
+                div { class: "st-scroll st-list", div { class: "st-sections", play::Songs {} }
                     if let Some(extra) = extra { div { class: "st-extra", {extra} } }
                 }
             } else {
-                {under}
+                if let Some(under) = under { div { class: "st-under", {under} } }
                 match page {
                     Page::Play => rsx! { play::PlayPage { wide } },
                     Page::Mixer => rsx! { mix::MixerPage { width, wide } },
@@ -127,11 +136,12 @@ fn Head() -> Element {
     let n = (touch.song)();
     let title = songs.get(n).map(|song| song.title.clone()).unwrap_or_default();
     let of = songs.len();
+    let far = touch.far.read();
     let play::Facts { key, tempo, meter } = facts();
     rsx! {
         div { class: "st-head",
             button { class: "title", "data-touch": "songs", aria_expanded: "{choosing}", onclick: move |_| choosing.toggle(),
-                span { class: "of num", "{n + 1}/{of}" }
+                if let Some(far) = &*far { far::Mark { far: far.clone() } } else { span { class: "of num", "{n + 1}/{of}" } }
                 span { class: "name", "{title}" }
             }
             if let Some(key) = key { span { class: "st-fact key", "data-touch-key": "", "{key}" } }

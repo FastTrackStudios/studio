@@ -1,8 +1,11 @@
 //! What the pages decide, as plain values.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
+use item::ItemId;
 use marker::{MarkId, MarkerAction, Region};
+use media::{Decoded, MediaId, MediaPeaks};
 use mixer::{Levels, MixerAction, StripId};
 use mixer_view_model::Edit;
 use progress_view_model::song;
@@ -11,7 +14,8 @@ use routing::{RoutingAction, Send, SendId};
 use track::{Track, TrackAction, TrackId};
 use transport::TransportAction;
 
-use crate::arrange::{Block, in_sight, lanes, ticks, zoomed};
+use crate::arrange::{Block, in_sight, lanes, shape, ticks, zoomed};
+use crate::far::{Far, is_down};
 use crate::mix::{buses, dragged, meter, rows, set_gain};
 use crate::play::{back, bars_between, bars_left, forward, loop_press, minutes, now};
 use crate::record::armables;
@@ -173,6 +177,7 @@ fn only_what_is_in_sight_is_drawn_and_specks_as_one() {
         length,
         colour: String::new(),
         muted: false,
+        waves: Vec::new(),
     };
     let blocks = [block(0.0, 1.0), block(10.0, 0.1), block(10.1, 0.1), block(50.0, 1.0)];
     assert_eq!(in_sight(&blocks, 5.0, 40.0, 10.0).len(), 1);
@@ -243,4 +248,59 @@ fn a_drag_is_one_step_back_and_again() {
     history.step(true);
     let _ = after(project, history.step(true));
     assert!(history.step(true).is_empty());
+}
+
+#[test]
+fn a_shut_groups_waveform_is_the_loudest_of_its_recordings_each_where_it_plays() {
+    let recorded = |loud: f32| {
+        let mono = (0..48_000 * 4).map(|n| if n % 2 == 0 { loud } else { -loud }).collect();
+        Arc::new(MediaPeaks::of(&Decoded::new(48_000, 48_000, vec![mono])))
+    };
+    let known = |media: &MediaId| match media.0.as_str() {
+        "quiet.wav" => Some(recorded(0.25)),
+        "loud.wav" => Some(recorded(0.5)),
+        _ => None,
+    };
+    let add = |id, track, name: &str, at, gain| {
+        let audio = audio_item::AudioItem {
+            gain,
+            ..audio_item::AudioItem::new(name)
+        };
+        let item = audio.item(ItemId(id), track, at, 4.0);
+        item::ItemAction::AddItem { item }.into()
+    };
+    let project = after(
+        a_song(),
+        [
+            add(1, DRUMS, "quiet.wav", 0.0, 1.0),
+            add(2, KICK, "loud.wav", 2.0, 1.0),
+            add(3, KICK, "gone.wav", 0.0, 1.0),
+        ],
+    );
+    let shut = lanes(&project, &BTreeSet::from([DRUMS]));
+    let drawn = in_sight(&shut[0].blocks, 0.0, 10.0, 1.0);
+    assert_eq!((drawn.len(), drawn[0].waves.len()), (1, 3), "one block of three recordings");
+    let loudest = shape(&drawn[0], 0.0, 1.0, 6, known);
+    let near = |found: f32, wanted: f32| (found - wanted).abs() < 0.01;
+    for (found, wanted) in loudest.iter().zip([0.25, 0.25, 0.5, 0.5, 0.5, 0.5]) {
+        assert!(near(*found, wanted), "{loudest:?}");
+    }
+    assert!(
+        shape(&drawn[0], 0.0, 1.0, 6, |_| None).is_empty(),
+        "nothing known: no line that says silence"
+    );
+}
+
+#[test]
+fn a_line_once_down_stays_down_until_all_is_well() {
+    let far = |cut, heard| Far {
+        cut,
+        heard,
+        ..Far::default()
+    };
+    assert!(!is_down(false, Some(&far(false, false))), "being opened: not lost");
+    assert!(is_down(false, Some(&far(true, false))));
+    assert!(is_down(true, Some(&far(false, false))), "joined, and not heard yet");
+    assert!(!is_down(true, Some(&far(false, true))));
+    assert!(!is_down(true, None), "back at this device's own song");
 }
