@@ -5,12 +5,12 @@ use actions::Action;
 use automation::{Automation, AutomationAction, Envelope, EnvelopeId, Target};
 use curve::Point;
 use mixer::StripId;
-use parameters::{Address, Holder, Parameter, Unit};
+use parameters::{Address, Holder, Parameter, ParameterId, Unit};
 use project::{ProjectAction, ProjectState};
 use timeline::TimelineAction;
 use track::{Track, TrackAction, TrackId};
 
-use crate::{Asked, Control, Line, Switch, gone_to, lines, switched};
+use crate::{Asked, Control, Line, Switch, gone_to, lines, pointed, removed, switched};
 
 /// `count` tracks, the first three with a ride on the volume, the second's
 /// lane hidden, and a lane of the third's pan with nothing on it.
@@ -171,6 +171,94 @@ fn an_original_that_was_replaced_is_out_of_the_list_with_its_rides() {
     assert!(matches!(&lines[0], Line::Track(heading) if heading.automated == 1));
 }
 
+/// Track 1 with two effects, `ours` (its parameters known: 0 to 59) in
+/// slot 71 and another of it in slot 72, and rides on slot 71.
+fn with_effects(on: &[ParameterId]) -> ProjectState {
+    let chain = ["71", "72"].map(|id| -> ProjectAction {
+        effect_chains::EffectsAction {
+            owner: effect_chains::Owner::Track(TrackId(1)),
+            action: signal::ChainAction::AddBlock {
+                layer: signal::MAIN.into(),
+                block: signal::Block::signal(id, "comp"),
+                at: None,
+            },
+        }
+        .into()
+    });
+    let mut song = song(1).apply_all(&chain).expect("the chain");
+    let rides = on.iter().zip(1..).map(|(parameter, n)| Envelope {
+        points: vec![Point::new(0.0, 0.5), Point::new(1.0, 0.25)],
+        ..Envelope::new(EnvelopeId(n), Address::new(Holder::Slot(71), parameter.clone()))
+    });
+    song.automation = Automation::from_envelopes(rides);
+    song
+}
+
+#[test]
+fn one_whose_effect_has_no_such_parameter_is_said_to_move_nothing() {
+    let on = ["old_gain".into(), 3.into(), automation::SLOT_BYPASS.into(), 60.into()];
+    let song = with_effects(&on);
+    for all in [false, true] {
+        let asked = Asked {
+            all,
+            turned: BTreeSet::from_iter(all.then_some(StripId::Track(TrackId(1)))),
+            ..Asked::default()
+        };
+        let lines = listed(&song, &asked);
+        let gone = controls(&lines).into_iter().filter(|control| control.gone);
+        let gone: Vec<_> = gone.map(|control| control.address.parameter.clone()).collect();
+        assert_eq!(
+            gone,
+            [ParameterId::from("old_gain"), ParameterId::from(60)],
+            "everything listed: {all}"
+        );
+        let bypass = controls(&lines).into_iter().find(|control| control.name.ends_with(" / Bypass"));
+        assert!(bypass.is_some_and(|control| !control.gone), "everything listed: {all}");
+    }
+    // Of a plug-in whose parameters aren't known it isn't said.
+    let unknown = lines(&song, &Asked::default(), &|_| None);
+    assert!(controls(&unknown).iter().all(|control| !control.gone));
+}
+
+#[test]
+fn it_is_pointed_at_another_parameter_with_its_points_or_removed() {
+    let song = with_effects(&["old_gain".into(), 3.into()]);
+    let mut asked = Asked {
+        pointing: Some(EnvelopeId(1)),
+        ..Asked::default()
+    };
+    let there = listed(&song, &asked);
+    let there = controls(&there);
+    // The effects' own that aren't automated, its own effect's first.
+    assert_eq!(there.len(), 60 - 1 + 60);
+    assert!(there[..59].iter().all(|control| control.address.holder == Holder::Slot(71)));
+    assert!(there.iter().all(|control| control.envelope.is_none()));
+    asked.words = "knob 42".into();
+    let found = listed(&song, &asked);
+    let to = controls(&found)[0];
+    let after = song.apply_all(&edits(pointed(EnvelopeId(1), to))).expect("pointed");
+    let moved = after.automation.get(EnvelopeId(1)).expect("still there");
+    assert_eq!(moved.target, Address::new(Holder::Slot(71), 42));
+    assert_eq!(moved.points, song.automation.get(EnvelopeId(1)).unwrap().points);
+    let lines = listed(&after, &Asked::default());
+    assert!(controls(&lines).iter().all(|control| !control.gone));
+    // Or it goes; and what's picked for one that went lists the song again.
+    let lines = listed(&song, &Asked::default());
+    let gone = controls(&lines).into_iter().find(|control| control.gone).expect("one");
+    let without = song.apply_all(&edits(removed(gone))).expect("removed");
+    assert!(without.automation.get(EnvelopeId(1)).is_none());
+    asked.words.clear();
+    assert!(matches!(listed(&without, &asked)[0], Line::Track(_)));
+}
+
+fn edits(actions: Vec<Action>) -> Vec<ProjectAction> {
+    let edits = actions.into_iter().map(|action| match action {
+        Action::Automation(action) => ProjectAction::Automation(action),
+        other => panic!("not a change of the song: {other:?}"),
+    });
+    edits.collect()
+}
+
 /// 200 tracks searched for one word, everything listed, in one go: the time
 /// is said, and it's far under what a hand types at.
 #[test]
@@ -190,6 +278,10 @@ fn two_hundred_tracks_are_searched_at_once() {
 
 #[test]
 fn a_list_of_shut_tracks_is_counted_in_tracks() {
-    let said = [(0, 0), (0, 1), (0, 40), (1, 2), (12, 17)].map(|(parameters, lines)| super::counted(parameters, lines));
+    let said = [(0, 0), (0, 1), (0, 40), (1, 2), (12, 17)].map(|(parameters, lines)| super::counted(parameters, lines, 0));
     assert_eq!(said, ["0 parameters", "1 track", "40 tracks", "1 parameter", "12 parameters"]);
+    assert_eq!(
+        [1, 2].map(|gone| super::counted(12, 17, gone)),
+        ["12 parameters, 1 moves nothing", "12 parameters, 2 move nothing"]
+    );
 }
