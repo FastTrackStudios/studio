@@ -120,13 +120,34 @@ fn a_region_with_no_band_gets_one_when_it_is_turned() {
     assert!(of(id::BAND_GAIN).expect("how much") > 0.0);
     // Before the block is shown again, it is the region's.
     assert_eq!(says(&panel, &named::band("1")), "Weight");
+    // And then it is picked, with what else there is of it beside it.
+    assert_eq!(panel.runtime().selection(), []);
+    let mut now = mud();
+    for change in &changes {
+        change.apply(&mut now, &mut None);
+    }
+    panel.show(&now);
+    let handle = panel.handle(0).expect("the band's handle");
+    assert_eq!(panel.runtime().selection(), [handle]);
+    assert!(panel.centre_of(&named::band("1")).is_some(), "its panel is open");
+}
+
+#[test]
+fn a_press_on_a_region_picks_its_band() {
+    let mut panel = panel(&mud(), on(&["Kick"], &[]));
+    let of = |panel: &PanelSurface, name| named::region(&number(panel, name), Of::Amount);
+    let at = panel.centre_of(&of(&panel, "Mud")).expect("its name is on the graph");
+    assert!(panel.click(at, 0.0).is_empty());
+    let handle = panel.handle(4).expect("the band's handle");
+    assert_eq!(panel.runtime().selection(), [handle]);
 }
 
 #[test]
 fn a_band_is_called_by_hand_and_by_its_region_again() {
     let mut panel = panel(&mud(), on(&["Kick"], &[]));
-    let picked = panel.centre_of("eq/b5_freq").expect("its handle");
-    panel.click(picked, 0.0);
+    let of_mud = named::region(&number(&panel, "Mud"), Of::Amount);
+    let picks_it = panel.centre_of(&of_mud).expect("its name is on the graph");
+    panel.click(picks_it, 0.0);
     let field = panel.centre_of(&named::band("5")).expect("its panel is open");
     let type_in = |panel: &mut PanelSurface, text: &str, t: f64| {
         // Two presses on it mark all that is there.

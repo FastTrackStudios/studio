@@ -195,6 +195,13 @@ impl Named {
         })
     }
 
+    /// The band that is, or that would be made, the one of the region whose
+    /// amount `address` is.
+    pub(crate) fn band_of(&self, address: &str, held: &Held) -> Option<Band> {
+        let region = self.profile.regions.get(named::amount_of(address)? - 1)?;
+        self.bands(held).of(region)
+    }
+
     /// Region `n` turned to `gain`: its band is, or one that is free is made
     /// it. Nothing where every band is in use.
     fn amount(&self, n: usize, gain: f64, held: &Held) -> Vec<Change> {

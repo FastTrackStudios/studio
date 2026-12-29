@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use effect_face::host::{self, Ask};
 use effect_face::{Held, Refused, Role};
+use eq_regions::Band;
 use face_library::Package;
 use frame::document::proto::NodeId;
 use frame::embed::{Button, DocumentView, Embed, EmbedHost, Handled, Modifiers, PanelLayer, Pointer};
@@ -88,6 +89,8 @@ pub struct PanelSurface {
     touched: Option<NodeId>,
     /// What an equaliser's regions and bands are called, where that is said.
     named: Option<Named>,
+    /// The band a region was moved by, to be picked when it is on the face.
+    picks: Option<usize>,
 }
 
 impl PanelSurface {
@@ -153,6 +156,7 @@ impl PanelSurface {
             keys: Vec::new(),
             touched: None,
             named: None,
+            picks: None,
         };
         panel.embed.set_key_ups(true);
         panel.show(&Held::new());
@@ -189,6 +193,31 @@ impl PanelSurface {
         }
         self.show_tail();
         self.show_named();
+        if let Some(band) = self.picks.take() {
+            self.pick(band);
+        }
+    }
+
+    /// Picks band `band` of an equaliser, as a press on its handle does:
+    /// what else there is of it (its frequency, its width) is beside it.
+    fn pick(&mut self, band: usize) {
+        if let Some(handle) = self.handle(band) {
+            self.embed.runtime_mut().select(&[handle]);
+            self.stale = true;
+        }
+    }
+
+    /// The handle of an equaliser's band `band`.
+    pub(crate) fn handle(&self, band: usize) -> Option<NodeId> {
+        let address = format!("eq/{}", eq::band_id(eq::id::BAND_FREQ, band));
+        let mut controls = self.embed.runtime().surface().controls.iter();
+        let is_it = |control: &Control| match &control.kind {
+            ControlKind::Handle { x: Some(x), .. } => {
+                matches!(&x.source, Source::Param { addr } if addr.0 == address) && control.interact.as_ref().is_some_and(|i| i.selectable)
+            }
+            _ => false,
+        };
+        controls.find(|(_, control)| is_it(control)).map(|(node, _)| *node)
     }
 
     /// What an equaliser's regions and its bands are called; a face with no
@@ -477,8 +506,37 @@ impl PanelSurface {
             // one before: then neither is known to have them.
             self.touched = (!mods.alt).then_some(node);
         }
+        let region = match event {
+            Pointer::Down {
+                x,
+                y,
+                button: Button::Left,
+                ..
+            } if self.named.is_some() => self.region_at(x, y),
+            _ => None,
+        };
         let done = self.embed.pointer(event, t);
-        self.done(done)
+        let changes = self.done(done);
+        if let Some(band) = region {
+            self.pick(band);
+        }
+        changes
+    }
+
+    /// The band of the region whose name is at (`x`, `y`), if it has one.
+    fn region_at(&self, x: f64, y: f64) -> Option<usize> {
+        let runtime = self.embed.runtime();
+        if !runtime.open_menus().is_empty() {
+            return None;
+        }
+        let control = runtime.surface().controls.get(&self.embed.hit(x, y)?)?;
+        match &control.binding.as_ref()?.source {
+            Source::Param { addr } => match self.named.as_ref()?.band_of(&addr.0, &self.held)? {
+                Band::Existing(band) => Some(band),
+                Band::Free(_) => None,
+            },
+            _ => None,
+        }
     }
 
     /// Turn to `page` of the face's own `address`.
@@ -736,9 +794,15 @@ impl PanelSurface {
                 out.extend(changes(edits));
                 continue;
             }
-            if let Some(changes) = self.named.as_mut().and_then(|named| named.moved(&addr.0, real, &self.held)) {
-                out.extend(changes);
-                continue;
+            if let Some(named) = &mut self.named {
+                let band = named.band_of(&addr.0, &self.held);
+                if let Some(changes) = named.moved(&addr.0, real, &self.held) {
+                    out.extend(changes);
+                    if let Some(Band::Existing(band) | Band::Free(band)) = band {
+                        self.picks = Some(band);
+                    }
+                    continue;
+                }
             }
             if let Some(ring) = Ring::at(&addr.0) {
                 rings.push((ring, (value != info.default).then_some(real)));
