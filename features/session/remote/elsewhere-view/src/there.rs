@@ -95,7 +95,7 @@ pub fn line(there: &There) -> String {
     match there.line {
         Line::Connecting => "Connecting…".into(),
         Line::Dropped => "Connection lost · Joining again…".into(),
-        Line::NotLetIn => "Not paired there".into(),
+        Line::NotLetIn => "Not let in there".into(),
         Line::Up if there.is_cut_off() => "Connection lost · Joining again…".into(),
         Line::Up if !there.inside => match &there.opening {
             Some(name) => format!("Opening {name}…"),
