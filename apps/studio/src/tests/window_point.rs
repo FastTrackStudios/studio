@@ -214,7 +214,10 @@ fn the_progress_bars_button_shows_and_hides_it() {
     let (_room, cody) = person();
     let (mut window, screen) = drawn(cody, "Session");
     assert!(window.find("[data-title-button=mixer]").is_some(), "the panels' buttons are drawn");
-    assert!(window.find("[data-title-button=fx]").is_none(), "the effect chain has none: it's in the View menu");
+    assert!(
+        window.find("[data-title-button=fx]").is_none(),
+        "the effect chain has none: it's in the View menu"
+    );
     let top = |screen: &Screen| screen.dock().expect("the dock is built").space().edges.top.shown;
     assert_ne!(
         window.in_runtime(|| top(&screen)),
