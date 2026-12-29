@@ -12,12 +12,13 @@ use parameters::{Normalized, Parameter, ParameterId, Unit};
 use project::{ProjectAction, ProjectState};
 use signal::{Block, ChainAction, parameter_key};
 
+use crate::Touch;
+use crate::frame::{Frame, FxDepth};
 use crate::icon::{I, Icon};
 use crate::live::{self, Reduction, Spectrum, turns_down};
 use crate::mix::TWICE_MS;
 use crate::slide::{Slide, Slides};
-use crate::strip::{AllEffects, Inside, Switch, Within, whole};
-use crate::{NowBar, Touch};
+use crate::strip::{AllEffects, Fx, Switch, whole};
 
 /// What the effects are: the host's, which knows them all.
 #[derive(Clone, Copy)]
@@ -400,7 +401,8 @@ impl Graph {
 #[component]
 pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
     let touch = use_context::<Touch>();
-    let Within(mut within) = use_context();
+    let fx = use_context::<Fx>();
+    let framed = try_use_context::<Frame>().is_some();
     let shown = use_memo(use_reactive!(|id| Shown::of(&touch.project.read(), id, touch.effects.parameters)));
     let facts = use_memo(use_reactive!(|(strip, id)| {
         let strip = whole(&touch.project.read(), strip)?;
@@ -412,7 +414,7 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
     // Taken off, here or by someone else.
     use_effect(move || {
         if shown.read().is_none() {
-            within.set(Some(Inside::Strip(strip)));
+            fx.go(FxDepth::All);
         }
     });
     // The band looked at: the one chosen, else the first there is.
@@ -443,7 +445,8 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
     rsx! {
         div { class: "st-in", class: if colour.is_some() { "st-tint" }, style: "--fx:{colour.unwrap_or_default()}", "data-touch-effect-page": "{name}",
             div { class: "st-in-head",
-                button { class: "st-up", "data-touch": "back-out", aria_label: "Back to {whose}", onclick: move |_| within.set(Some(Inside::Strip(strip))), Icon { name: I::Out, size: 24 }
+                button { class: "st-up", class: if framed { "plain" }, "data-touch": "back-out", aria_label: "Back to {whose}", onclick: move |_| fx.go(FxDepth::All),
+                    if !framed { Icon { name: I::Out, size: 24 } }
                     span { "{name}" }
                     span { class: "of", "{whose}" }
                 }
@@ -494,7 +497,6 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
                 }
             }
         }
-        NowBar {}
     }
 }
 

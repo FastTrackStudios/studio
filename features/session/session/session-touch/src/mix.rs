@@ -9,10 +9,11 @@ use project::ProjectState;
 use routing::{RoutingAction, Send, SendId};
 use track::TrackId;
 
+use crate::Touch;
+use crate::frame::Frame;
 use crate::icon::{I, Icon};
-use crate::sheet::{Sheet, Showing, Shows};
-use crate::strip::{Inside, Within, effect_count};
-use crate::{NowBar, Touch};
+use crate::sheet::{Sheet, Showing};
+use crate::strip::effect_count;
 
 /// A finger that went less far than this hasn't said what it does.
 const SLOP: f64 = 10.0;
@@ -49,7 +50,7 @@ pub fn first_group(project: &ProjectState) -> Option<TrackId> {
         .and_then(|row| track_of(row.id))
 }
 
-fn track_of(id: StripId) -> Option<TrackId> {
+pub(crate) fn track_of(id: StripId) -> Option<TrackId> {
     match id {
         StripId::Track(track) => Some(track),
         StripId::Master(_) => None,
@@ -60,7 +61,7 @@ pub(crate) fn colour_of(color: Option<u32>) -> String {
     color.map_or_else(|| "#4d6f94".to_owned(), |rgb| format!("#{:06x}", rgb & 0xff_ffff))
 }
 
-fn row_of(strip: &Shown) -> Row {
+pub(crate) fn row_of(strip: &Shown) -> Row {
     Row {
         id: strip.id,
         name: strip.name.clone(),
@@ -123,7 +124,7 @@ pub fn set_gain(project: &ProjectState, row: &Row, bus: Option<TrackId>, gain: f
     }
 }
 
-fn mute(row: &Row, bus: bool) -> Option<Asked> {
+pub(crate) fn asks_mute(row: &Row, bus: bool) -> Option<Asked> {
     match (bus, row.send) {
         (true, Some(id)) => Some(RoutingAction::SetSendMute { id, muted: !row.muted }.into()),
         (true, None) => None,
@@ -137,7 +138,7 @@ fn mute(row: &Row, bus: bool) -> Option<Asked> {
     }
 }
 
-fn solo(row: &Row) -> Option<Asked> {
+pub(crate) fn asks_solo(row: &Row) -> Option<Asked> {
     Some(Asked::Project(
         MixerAction::SetSolo {
             id: track_of(row.id)?,
@@ -339,7 +340,6 @@ pub fn MixerPage(width: f64, wide: bool) -> Element {
                 div { class: "st-master", "data-touch-master": "", FaderRow { row, width: fader(whole), own: true } }
             }
         }
-        NowBar {}
     }
 }
 
@@ -347,7 +347,7 @@ pub fn MixerPage(width: f64, wide: bool) -> Element {
 #[component]
 pub(crate) fn BusSheet() -> Element {
     let touch = use_context::<Touch>();
-    let Shows(mut shows) = use_context();
+    let mut shows = use_context::<Frame>().shows;
     let Into(mut bus) = use_context();
     let mut to = move |id: Option<TrackId>| {
         bus.set(id);
@@ -396,7 +396,8 @@ fn FaderRow(
     let touch = use_context::<Touch>();
     let Hand { mut held, .. } = use_context();
     let Into(bus) = use_context();
-    let Shows(mut shows) = use_context();
+    let frame = use_context::<Frame>();
+    let mut shows = frame.shows;
     let into = if own { None } else { bus() };
     let at = fader::position(row.gain);
     let id = row.id;
@@ -417,7 +418,6 @@ fn FaderRow(
         }
     };
     let (muted, soloed) = (row.muted, row.soloed);
-    let Within(mut within) = use_context();
     let effects = use_memo(use_reactive!(|id| effect_count(&touch.project.read(), id)));
     rsx! {
         div { class: if open { "st-row sel" } else { "st-row" }, "data-touch-strip": "{row.name}",
@@ -460,17 +460,17 @@ fn FaderRow(
                     span { class: "db num", "{db_label(row.gain)}" }
                 }
             }
-            button { class: "st-key fx", "data-touch": "effects", aria_label: "{row.name}: pan, sends and effects", onclick: move |_| within.set(Some(Inside::Strip(id))),
+            button { class: "st-key fx", "data-touch": "effects", aria_label: "{row.name}: pan, sends and effects", onclick: move |_| frame.open_fx(id),
                 "FX"
                 if effects() > 0 { i { class: "num", "{effects}" } }
             }
             button { class: "st-key m", "data-touch": "mute", aria_label: "Mute {row.name}", aria_pressed: "{muted}",
-                onclick: { let row = row.clone(); move |_| asked(mute(&row, into.is_some())) },
+                onclick: { let row = row.clone(); move |_| asked(asks_mute(&row, into.is_some())) },
                 "M"
             }
             if track_of(id).is_some() {
                 button { class: "st-key s", "data-touch": "solo", aria_label: "Solo {row.name}", aria_pressed: "{soloed}",
-                    onclick: { let row = row.clone(); move |_| asked(solo(&row)) },
+                    onclick: { let row = row.clone(); move |_| asked(asks_solo(&row)) },
                     "S"
                 }
             }

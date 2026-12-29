@@ -17,14 +17,17 @@ use track::{Track, TrackAction, TrackId};
 use transport::TransportAction;
 
 use crate::arrange::{Block, Pinch, flags, in_sight, is_tap, lanes, shape, ticks, zoomed};
+use crate::bars::{landing, named, position};
 use crate::effect::{Graph, Shown};
 use crate::far::{Far, is_down};
+use crate::frame::{FxDepth, Kept, Mode, Page, Slots, beside, standing};
 use crate::live::Turned;
 use crate::mix::{Goes, buses, dragged, goes, meter, rows, set_gain};
 use crate::places::{Spot, left_at, spots};
 use crate::play::{back, bars_between, bars_left, forward, loop_press, minutes, now};
 use crate::record::armables;
 use crate::undo::History;
+use crate::upright::columns;
 
 const DRUMS: TrackId = TrackId(1);
 const KICK: TrackId = TrackId(2);
@@ -112,6 +115,101 @@ fn the_loop_button_loops_this_section_and_stops() {
         ]
     );
     assert_eq!(loop_press(&song, 17.0, true), [TransportAction::SetLooping { on: false }]);
+}
+
+#[test]
+fn the_foot_has_only_the_pages_there_are() {
+    let names = |slots: &Slots, mode| slots.foot(mode, false).iter().map(|page| page.name()).collect::<Vec<_>>();
+    let none = Slots::default();
+    assert_eq!(names(&none, Mode::Mix), ["Play", "TCP", "Arrange", "Mix", "FX"]);
+    assert_eq!(names(&none, Mode::Live), ["Play", "Songs", "Mix", "FX"]);
+    let page = || Some(dioxus::prelude::VNode::empty());
+    let all = Slots {
+        review: page(),
+        chart: page(),
+        lyrics: page(),
+        ..none.clone()
+    };
+    assert_eq!(names(&all, Mode::Mix), ["Play", "TCP", "Arrange", "Mix", "FX", "Review"]);
+    assert_eq!(names(&all, Mode::Live), ["Play", "Songs", "Chart", "Lyrics", "Mix", "FX"]);
+    // Recording is offered where something records.
+    assert_eq!(none.modes(false), [Mode::Mix, Mode::Live]);
+    assert_eq!(none.modes(true), Mode::ALL);
+    assert_eq!(none.foot(Mode::Record, true), [Page::Play, Page::Tracks, Page::Takes]);
+}
+
+#[test]
+fn what_a_device_remembers_is_read_as_it_was_written() {
+    for mode in Mode::ALL {
+        for (transport, progress) in [(true, true), (true, false), (false, true), (false, false)] {
+            let kept = Kept { mode, transport, progress };
+            assert_eq!(Kept::read(&kept.written()), kept);
+        }
+    }
+    assert_eq!(Kept::read("Edit transport").mode, Mode::Mix, "a mode of a later app");
+}
+
+#[test]
+fn back_from_an_effect_is_the_macro_it_was_opened_from() {
+    let effect = |from: Option<&str>| FxDepth::Effect {
+        block: effect_chains::BlockId(7),
+        from: from.map(str::to_owned),
+    };
+    let punch = FxDepth::Macro("Punch".to_owned());
+    assert_eq!(effect(Some("Punch")).out(), Some(punch.clone()));
+    assert_eq!(effect(None).out(), Some(FxDepth::All));
+    assert_eq!(punch.out(), Some(FxDepth::All));
+    assert_eq!(FxDepth::All.out(), None);
+}
+
+#[test]
+fn the_effects_shown_are_a_strips_that_is_there() {
+    let song = a_song();
+    let kick = StripId::Track(KICK);
+    assert_eq!(standing(&song, Some(kick)), Some(kick));
+    assert_eq!(standing(&song, Some(StripId::MASTER)), Some(StripId::MASTER));
+    let first = Some(StripId::Track(DRUMS));
+    assert_eq!(standing(&song, Some(StripId::Track(TrackId(99)))), first);
+    assert_eq!(standing(&song, None), first);
+    assert_eq!(standing(&ProjectState::default(), Some(kick)), None);
+    // Round and round, the master between the last and the first.
+    assert_eq!(beside(&song, StripId::Track(DRUMS), 1), kick);
+    assert_eq!(beside(&song, StripId::Track(DRUMS), -1), StripId::MASTER);
+    assert_eq!(beside(&song, StripId::MASTER, 1), StripId::Track(DRUMS));
+}
+
+#[test]
+fn a_finger_let_go_along_the_song_lands_on_a_bar() {
+    let project = a_song();
+    let song = song(&project);
+    let at = |through| landing(&song, &project.tempo, through);
+    // 32 s, a bar every 2 s.
+    assert_eq!((song.start, song.length()), (0.0, 32.0));
+    assert_eq!(at(0.27), Some(8.0));
+    assert_eq!(at(0.29), Some(10.0));
+    assert_eq!((at(-1.0), at(2.0)), (Some(0.0), Some(30.0)), "never its end");
+    assert_eq!(position(&project.tempo, 8.5), "5.2.00");
+    assert_eq!(position(&project.tempo, 8.75), "5.2.50");
+}
+
+#[test]
+fn a_sections_name_is_whole_or_short_or_not_there() {
+    assert_eq!(named("Verse 1", 0.25, 380.0), "Verse 1");
+    assert_eq!(named("Verse 1", 0.12, 380.0), "VS 1");
+    assert_eq!(named("Verse 1", 0.05, 380.0), "");
+}
+
+#[test]
+fn an_open_groups_tracks_stand_beside_it() {
+    let song = a_song();
+    let names = |open: &[TrackId]| {
+        let open = open.iter().copied().collect();
+        let columns = columns(&song, &open, None).into_iter();
+        columns.map(|column| (column.row.name, column.depth)).collect::<Vec<_>>()
+    };
+    let of = |name: &str, depth| (name.to_owned(), depth);
+    assert_eq!(names(&[]), [of("Drums", 0), of("Vox", 0), of("Vox mon", 0)]);
+    assert_eq!(names(&[DRUMS])[..2], [of("Drums", 0), of("Kick", 1)]);
 }
 
 #[test]
