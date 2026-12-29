@@ -162,6 +162,8 @@ const CHART_CONTENTS: &str = "chart-contents";
 const SAFETY: &str = "light-safety";
 /// The lighting check's declared findings (`lighting_declared.*`), one value.
 const DECLARED: &str = "lighting-declared";
+/// Comments on the mix and their replies, a record each by its id.
+const COMMENTS: &str = "comments";
 /// The seek pre-roll (`seek_preroll.*`), one value.
 const SEEK_PREROLL: &str = "seek-preroll";
 /// The show's typed palettes and schemes (`palette.*`), one value.
@@ -244,6 +246,9 @@ pub struct LoroProject {
     undo: UndoManager,
     /// Whether steps are being gathered into one ([`begin_group`](Self::begin_group)).
     grouping: bool,
+    /// Something in the group made a step: what's no step on its own joins
+    /// it from then on.
+    group_steps: bool,
     /// The last project read from the document, and the document's state
     /// then: read again only when the document has changed since. A
     /// window and the engine each read the project every frame, and
@@ -502,6 +507,7 @@ impl LoroProject {
             doc,
             undo,
             grouping: false,
+            group_steps: false,
             seen: std::sync::Mutex::new(None),
             laid: std::sync::Mutex::new(None),
             items: std::sync::Mutex::new(None),
@@ -806,10 +812,15 @@ impl LoroProject {
                 }
                 write_changed(&self.doc, &before, &after, &changed).expect("an edit to our own document");
                 drop(changed);
-                // Inside a group it joins the group's step: left out, it
-                // would cut the group in two.
-                let unstepped = !self.grouping && (mending || actions.iter().all(|action| action.undo() == Undo::Unstepped));
-                if unstepped {
+                let steps = !mending && actions.iter().any(|action| action.undo() != Undo::Unstepped);
+                if self.grouping && steps && !self.group_steps {
+                    // A group begun already: this joins it.
+                    let _ = self.undo.group_start();
+                    self.group_steps = true;
+                }
+                // Inside a group's step it joins it: left out, it would cut
+                // the group in two.
+                if !steps && !self.group_steps {
                     self.doc.set_next_commit_origin(UNSTEPPED);
                 }
                 self.doc.commit();
@@ -1113,17 +1124,20 @@ impl LoroProject {
     }
 
     /// From now until [`end_group`](Self::end_group), this copy's steps undo
-    /// and redo as one (a named step).
+    /// and redo as one (a named step). One with nothing of a step in it is
+    /// none.
     pub fn begin_group(&mut self) {
         // Already gathering: the steps keep joining the one group.
-        let _ = self.undo.group_start();
         self.grouping = true;
     }
 
     /// The steps since [`begin_group`](Self::begin_group) are one undo now.
     pub fn end_group(&mut self) {
-        self.undo.group_end();
+        if self.group_steps {
+            self.undo.group_end();
+        }
         self.grouping = false;
+        self.group_steps = false;
     }
 }
 
@@ -1790,6 +1804,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         live_tracks: song_value(doc, LIVE_TRACKS).unwrap_or_default(),
         declared: song_value(doc, DECLARED).unwrap_or_default(),
         seek_preroll: song_value(doc, SEEK_PREROLL).unwrap_or_default(),
+        comments: read_comments(doc),
     }
 }
 
@@ -1947,6 +1962,26 @@ fn read_track_marks(doc: &LoroDoc) -> marker::TrackMarks {
 }
 
 /// The variant groups, each a record (its variants with it), in order.
+fn read_comments(doc: &LoroDoc) -> comment::Comments {
+    comment::Comments::from_parts(
+        read_records::<comment::Comment>(doc, COMMENTS)
+            .into_iter()
+            .map(|(_, comment)| comment),
+    )
+}
+
+fn comment_records<'a>(comments: impl IntoIterator<Item = &'a comment::Comment>) -> BTreeMap<String, Fields> {
+    named(comments.into_iter().map(|comment| (comment.id.0.as_str(), comment)))
+}
+
+/// What agents said, as it's stored: a reply still says whose comment it
+/// answers while that one is taken back, so it answers it again once it's
+/// done again.
+fn agents_comments(doc: &LoroDoc) -> BTreeMap<String, Fields> {
+    let comments: Vec<comment::Comment> = read_records(doc, COMMENTS).into_iter().map(|(_, comment)| comment).collect();
+    comment_records(comments.iter().filter(|comment: &&comment::Comment| comment.by.agent))
+}
+
 fn read_mix_variants(doc: &LoroDoc) -> mix_variants::MixVariants {
     let groups: Vec<(String, (mix_variants::VariantGroupId, mix_variants::VariantGroup))> =
         read_records::<mix_variants::VariantGroup>(doc, VARIANT_GROUPS)
@@ -2291,6 +2326,13 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
     if before.points_of_interest != after.points_of_interest {
         let points = |project: &ProjectState| keyed(project.points_of_interest.points().iter().map(|p| (p.id.0, p)));
         write_records(&doc.get_map(POINTS), &points(before), &points(after))?;
+    }
+    if before.comments != after.comments {
+        write_records(
+            &doc.get_map(COMMENTS),
+            &comment_records(before.comments.all()),
+            &comment_records(after.comments.all()),
+        )?;
     }
     if before.mix_variants != after.mix_variants {
         let groups = |project: &ProjectState| keyed(project.mix_variants.all().map(|(id, group)| (id.0, group)));
@@ -3757,6 +3799,14 @@ fn edited_chains<'c>(chains: &'c effect_chains::EffectChains, other: &effect_cha
     chains.chains().iter().filter(edited).collect()
 }
 
+/// Whether a chain came or went between two sets of [`chain_records`], or has
+/// other layers or modules: all that says where a block is. A macro turned
+/// doesn't.
+fn are_regrouped(before: &BTreeMap<String, Fields>, after: &BTreeMap<String, Fields>) -> bool {
+    let same = |(was, is): (&Fields, &Fields)| was.get("lanes") == is.get("lanes");
+    !before.keys().eq(after.keys()) || !before.values().zip(after.values()).all(same)
+}
+
 /// Store the difference between two sets of chains.
 pub fn write_effect_chains(doc: &LoroDoc, before: &effect_chains::EffectChains, after: &effect_chains::EffectChains) -> LoroResult<()> {
     if before == after {
@@ -3768,11 +3818,12 @@ pub fn write_effect_chains(doc: &LoroDoc, before: &effect_chains::EffectChains, 
     let (chains, chains_after) = (chain_records(&was), chain_records(&is));
     write_records(&doc.get_map(SIGNAL_CHAINS), &chains, &chains_after)?;
     let blocks = doc.get_map(SIGNAL_BLOCKS);
-    if chains != chains_after {
+    let is_regrouped = are_regrouped(&chains, &chains_after);
+    if is_regrouped {
         (was, is) = (before.chains().iter().collect(), after.chains().iter().collect());
     }
     let mut had = block_records(&was);
-    if chains != chains_after {
+    if is_regrouped {
         // A block read out of a layer or a module that's gone still names it
         // in the document: written as it's read, or one made by that name now
         // would have it in every copy but this one.

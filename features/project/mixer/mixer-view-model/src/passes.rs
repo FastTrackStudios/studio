@@ -439,7 +439,7 @@ mod tests {
     }
 
     /// In an effect's window: a knob is automated, a switch and a lookahead
-    /// get a lane to draw on, and in a chain with a macro, where no curve is
+    /// get a lane to draw on, and in a chain with two layers, where no curve is
     /// played, the menu says why there's nothing to pick.
     #[test]
     fn an_effects_control_is_automated_where_its_moves_are_written() {
@@ -468,8 +468,14 @@ mod tests {
         assert_eq!(labels(&rows(&song, &knob)), ["Automate (track to Touch)"]);
         assert_eq!(labels(&rows(&song, &lookahead)), ["Show envelope"]);
         assert_eq!(labels(&rows(&song, &switch)), ["Show envelope"]);
-        let with_a_macro = add(signal::ChainAction::AddMacro { name: "Drive".into() });
-        let as_one = song.apply(&with_a_macro).unwrap();
+        let with_another_layer = add(signal::ChainAction::AddLayer {
+            layer: signal::Layer {
+                name: "Parallel".into(),
+                ..Default::default()
+            },
+            at: None,
+        });
+        let as_one = song.apply(&with_another_layer).unwrap();
         for parameter in [&knob, &lookahead, &switch] {
             assert_eq!(rows(&as_one, parameter), [Row::Dim(PLAYS_AS_ONE.into())]);
         }
@@ -477,7 +483,7 @@ mod tests {
         let Row::Pick { edit, .. } = rows(&song, &switch).remove(0) else {
             panic!("a lane to show")
         };
-        let as_one = apply(&song, edit).apply(&with_a_macro).unwrap();
+        let as_one = apply(&song, edit).apply(&with_another_layer).unwrap();
         assert_eq!(
             labels(&rows(&as_one, &switch)),
             ["Automation", PLAYS_AS_ONE, "Show envelope", "Bypass", "Remove envelope"]

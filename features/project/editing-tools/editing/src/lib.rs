@@ -37,6 +37,7 @@ extern crate alloc;
 
 pub mod events;
 pub mod judge;
+pub mod no_hit;
 pub mod passes;
 pub mod placement;
 pub mod plan;
@@ -65,6 +66,7 @@ use track::TrackId;
 
 pub use events::{ClassLabel, Event, EventId, EventMark, Flag, Heard, Origin, Ride, RideKind, TakeKey};
 pub use judge::{Accepted, Judged, Moved, Previewed, Spot, SpotKind, Timing};
+pub use no_hit::{NoHit, NoHits};
 pub use placement::{Cut, Fill, Filled, Piece, Stretched, Take, TakeSwitch};
 pub use playing::Playing;
 pub use preset::{ClassSpec, Preset};
@@ -528,6 +530,55 @@ impl EditGroup {
     #[must_use]
     pub fn event(&self, id: &EventId) -> Option<&Event> {
         self.events.iter().find(|e| &e.id == id)
+    }
+
+    /// The event `id` and all that ride it, one on another too: each after
+    /// what it rides.
+    #[must_use]
+    pub fn with_riders(&self, id: &EventId) -> Vec<&Event> {
+        let mut along: Vec<&Event> = self.event(id).into_iter().collect();
+        let mut next = 0;
+        while let Some(leader) = along.get(next).copied() {
+            let riders = self.events.iter().filter(|event| event.rides(&leader.id));
+            for rider in riders {
+                if along.iter().all(|had| had.id != rider.id) {
+                    along.push(rider);
+                }
+            }
+            next += 1;
+        }
+        along
+    }
+
+    /// The event `id` with its marker at `to` (recorded time), and what
+    /// rides it as far from it as it was: each after what it rides. How loud
+    /// they are there is for who hears it to say.
+    ///
+    /// # Errors
+    ///
+    /// No such event or time, or another of its class has its marker there.
+    pub fn marker_moved(&self, id: &EventId, to: f64) -> Result<Vec<Event>, EditingError> {
+        check_time(to)?;
+        let main = self.event(id).ok_or_else(|| EditingError::NoSuchEvent { id: id.clone() })?;
+        let by = to - main.at;
+        let along = self.with_riders(id);
+        let goes_along = |other: &EventId| along.iter().any(|event| event.id == *other);
+        let mut moved: Vec<Event> = along
+            .iter()
+            .map(|event| event.marked_at(if event.id == *id { to } else { event.at + by }))
+            .collect();
+        // Of two that ride each other, the one moved leads.
+        if let Some(main) = moved.first_mut() {
+            main.ride.take_if(|ride| goes_along(&ride.leader));
+        }
+        let in_the_way = |event: &&Event| {
+            let there = |marker: &Event| marker.class == event.class && (marker.at - event.at).abs() < events::SAME_STROKE;
+            !goes_along(&event.id) && moved.iter().any(there)
+        };
+        if let Some(event) = self.events.iter().find(in_the_way) {
+            return Err(EditingError::EventExists { id: event.id.clone() });
+        }
+        Ok(moved)
     }
 
     #[must_use]

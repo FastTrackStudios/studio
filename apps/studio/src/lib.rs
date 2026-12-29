@@ -133,6 +133,7 @@ pub mod show_follow;
 #[cfg(feature = "showcase")]
 pub mod showcase;
 pub mod signal_live;
+mod signed;
 pub mod song_views;
 mod songs_drive;
 pub mod stage;

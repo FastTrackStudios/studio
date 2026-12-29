@@ -422,5 +422,6 @@ pub fn drum_kit(pieces: &KitPieces) -> Preset {
         outputs: 2,
         lanes,
         macros: vec![],
+        macro_set: Default::default(),
     }
 }

@@ -16,6 +16,8 @@ use track::TrackAction;
 
 use super::*;
 
+mod macros;
+
 fn track(id: u64) -> Track {
     Track::new(TrackId(id), "t")
 }
@@ -3946,8 +3948,8 @@ fn cuts_between_removals_keep_rides_and_refuse_in_order() {
 
 /// What a hand is written on as the song plays: the volumes and pans, a
 /// plug-in's parameters and the knobs of our own effects. A width, a mute, a
-/// switch and a locked fader are only set, and an effect in a chain with a
-/// macro plays no curve at all.
+/// switch and a locked fader are only set, and an effect in a chain with two
+/// layers plays no curve at all.
 #[test]
 fn a_hand_is_written_on_faders_pans_and_knobs_only() {
     use parameters::{Address, Holder, Parameter, ParameterId, Unit, strip};
@@ -4012,13 +4014,65 @@ fn a_hand_is_written_on_faders_pans_and_knobs_only() {
     assert_eq!(unknown(&song, 8, automation::SLOT_BYPASS), set);
     assert_eq!(unknown(&song, 99, 0), set, "an effect that isn't there");
 
-    let with_a_macro = EffectsAction {
+    // A macro with no running targets leaves the individual inserts active.
+    let knob = EffectsAction {
         owner: Chain::Track(TrackId(1)),
         action: signal::ChainAction::AddMacro { name: "Drive".into() },
     };
-    let song = song.apply(&with_a_macro.into()).unwrap();
+    let song = song.apply(&knob.into()).unwrap();
+    assert_eq!(on(&song, 7, &threshold), None);
+    let with_another_layer = EffectsAction {
+        owner: Chain::Track(TrackId(1)),
+        action: signal::ChainAction::AddLayer {
+            layer: signal::Layer {
+                name: "Parallel".into(),
+                ..Default::default()
+            },
+            at: None,
+        },
+    };
+    let song = song.apply(&with_another_layer.into()).unwrap();
     assert_eq!(on(&song, 7, &threshold), Some(Unwritten::InChain));
     assert_eq!(unknown(&song, 8, 0), Some(Unwritten::InChain));
+}
+
+/// A comment is where the music it's about is.
+#[test]
+fn a_comment_follows_the_beat_when_the_song_does_and_the_clock_when_it_doesnt() {
+    use comment::{Comment, CommentAction, Moment, Writer};
+    let said = Comment::new(Writer::person(1, "Ana"), 1, Moment::at(4.0), "Snare gets lost").through(Moment::at(6.0));
+    let commented = |timebase| {
+        ProjectState::default()
+            .apply_all(&[
+                TimebaseAction::SetProjectTimebase { timebase }.into(),
+                CommentAction::AddComment { comment: said.clone() }.into(),
+            ])
+            .unwrap()
+    };
+    let place = |project: &ProjectState| {
+        let comment = &project.comments.all()[0];
+        let until = comment.until.unwrap();
+        [comment.at.seconds, comment.at.beat.unwrap(), until.seconds, until.beat.unwrap()]
+    };
+    let slower = |project: &ProjectState| project.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+    let (on_beats, on_the_clock) = (commented(Timebase::Beats), commented(Timebase::Time));
+    assert_eq!(place(&on_beats), [4.0, 8.0, 6.0, 12.0]);
+    assert_eq!(place(&slower(&on_beats)), [8.0, 8.0, 12.0, 12.0]);
+    assert_eq!(place(&slower(&on_the_clock)), [4.0, 4.0, 6.0, 6.0]);
+    // Read from a document, as the tempo there says; and built again.
+    for project in [on_beats, on_the_clock] {
+        assert_eq!(ProjectState::from(Parts::from(project.clone())), project);
+        assert_eq!(ProjectState::default().apply_all(&project.building_actions()), Ok(project.clone()));
+        assert!(project.apply_all(&project.clearing_actions()).unwrap().comments.is_empty());
+    }
+    // Of a track that isn't there, it's refused.
+    let nobodys = CommentAction::AddComment {
+        comment: said.about(Some(TrackId(9))),
+    };
+    assert_eq!(
+        ProjectState::default().apply(&nobodys.into()),
+        Err(ProjectError::Track(TrackError::NoSuchTrack { id: TrackId(9) }))
+    );
 }
 
 #[test]

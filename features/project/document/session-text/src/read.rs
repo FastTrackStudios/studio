@@ -1681,7 +1681,7 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 50] = [
+const SECTIONS: [&str; 51] = [
     "version",
     "tempo",
     "tempo-changes",
@@ -1717,6 +1717,7 @@ const SECTIONS: [&str; 50] = [
     "track-regions",
     "track-markers",
     "points-of-interest",
+    "comments",
     "mix-variants",
     "comp-holds",
     "key-changes",
@@ -1945,6 +1946,24 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
         ));
     }
     out.parts.points_of_interest = kept;
+    let mut comments = Vec::new();
+    for line in list(reader, root, "comments")? {
+        let (comment, _) = reader.mirrored::<comment::Comment>(&line, "comment", &[])?;
+        reader.place_lighting(out, &line, format!("comment {}", comment.id), "comment")?;
+        comments.push(comment);
+    }
+    let kept = comment::Comments::from_parts(comments.clone());
+    if let Some(comment) = comments.iter().find(|comment| kept.get(&comment.id) != Some(*comment)) {
+        let place = out.lighting.get(&format!("comment {}", comment.id)).copied().unwrap_or_default();
+        return Err(reader.at(
+            place,
+            Problem::NotKept {
+                what: "comment",
+                why: "it has no words, its place isn't a time, or it answers one that isn't there",
+            },
+        ));
+    }
+    out.parts.comments = kept;
     let mut groups = Vec::new();
     let mut active = None;
     for line in list(reader, root, "mix-variants")? {

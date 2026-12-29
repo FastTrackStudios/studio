@@ -451,9 +451,7 @@ pub fn snapped(
     let from = marked()
         .filter(|other| *other <= at)
         .fold(at - SNAP_REACH, |from, other| from.max((other + at) / 2.0));
-    let to = marked()
-        .filter(|other| *other > at)
-        .fold(at + SNAP_REACH, |to, other| to.min((other + at) / 2.0));
+    let to = peak_end(group, class, at);
     let heard = audio::hear(media, &song.source_items(track), (from, to))?;
     let loudest = heard
         .samples
@@ -467,13 +465,23 @@ pub fn snapped(
     Ok(start.filter(|start| *start > 0).map_or(at, |start| heard.time(start)))
 }
 
+/// Stop halfway to the next stroke so a louder neighbour cannot
+/// supply this one's peak, whether we snap or just measure.
+fn peak_end(group: &EditGroup, class: &ClassLabel, at: f64) -> f64 {
+    group
+        .events
+        .iter()
+        .filter(|event| event.class == *class && event.at > at)
+        .fold(at + SNAP_REACH, |to, event| to.min((event.at + at) / 2.0))
+}
+
 /// How loud a stroke of `class` at `at` (recorded time) is on its first
 /// source, dB, as a detector measures it; 0, not measured, where nothing
 /// can be heard.
 #[must_use]
 pub fn peak_at(media: &MediaStoreRef, song: &Song, group: &EditGroup, class: &ClassLabel, at: f64) -> f64 {
     let track = source_at(song, group, class, at);
-    let heard = track.and_then(|track| audio::hear(media, &song.source_items(track), (at, at + SNAP_REACH)).ok());
+    let heard = track.and_then(|track| audio::hear(media, &song.source_items(track), (at, peak_end(group, class, at))).ok());
     let peak = heard.map_or(0.0, |heard| heard.samples.iter().fold(0.0_f32, |peak, s| peak.max(s.abs())));
     if peak > 0.0 { 20.0 * f64::from(peak).log10() } else { 0.0 }
 }

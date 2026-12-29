@@ -59,6 +59,9 @@ use routing::{Destination, Send, SendId};
 
 use super::*;
 
+/// A comment's words, by their field.
+const WORDS: &str = "text";
+
 /// The maps whose records are made by number (or belong to something that
 /// is), by name.
 const WATCHED: [&str; 20] = [
@@ -385,14 +388,45 @@ impl LoroProject {
     pub(crate) fn step(&mut self, history: HistoryAction) -> LoroResult<bool> {
         let theirs = self.made.lock().unwrap_or_else(PoisonError::into_inner).others.clone();
         let before = self.doc.state_frontiers();
+        let said = agents_comments(&self.doc);
         let done = match history {
             HistoryAction::Undo => self.undo.undo(),
             HistoryAction::Redo => self.undo.redo(),
         }?;
         if done {
             self.spare(theirs, &before);
+            self.keep_said(&said);
         }
         Ok(done)
+    }
+
+    /// What agents had `said` before a step was undone or redone is still
+    /// there: an agent works in this copy, so what it wrote in a batch with
+    /// other edits is part of a step, and it's still not this person's to
+    /// take back. Its words only: where it is and which track it's about
+    /// follow the song, and anyone may tick it.
+    fn keep_said(&mut self, said: &BTreeMap<String, Fields>) {
+        let now = agents_comments(&self.doc);
+        let lost: BTreeMap<String, Fields> = said
+            .iter()
+            .filter_map(|(id, was)| {
+                let Some(here) = now.get(id) else {
+                    return Some((id.clone(), was.clone()));
+                };
+                let words = was.get(WORDS).filter(|words| here.get(WORDS) != Some(*words))?;
+                let mut fields = here.clone();
+                fields.insert(WORDS.into(), words.clone());
+                Some((id.clone(), fields))
+            })
+            .collect();
+        if lost.is_empty() {
+            return;
+        }
+        let there: BTreeMap<String, Fields> = now.into_iter().filter(|(id, _)| lost.contains_key(id)).collect();
+        write_records(&self.doc.get_map(COMMENTS), &there, &lost).expect("an edit to our own document");
+        self.doc.set_next_commit_origin(UNSTEPPED);
+        self.doc.commit();
+        *self.seen.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
     /// Those of `theirs` (others' records as the document was at `before`)
@@ -1158,7 +1192,30 @@ fn chains_with_lost(
             }
         }
     }
+    for OwnedChain { owner, chain } in &mut chains {
+        if let Some(then) = was.effects.chain(*owner) {
+            macros_follow(chain, then, homes);
+        }
+    }
     chains
+}
+
+/// A macro of `chain` goes on moving what it did on other tracks, under the
+/// new numbers. (Those of a chain put back have them already.)
+fn macros_follow(chain: &mut signal::Chain, then: &signal::Chain, homes: &Homes) {
+    let is_ours = |name: &str, target: &signal::MacroTarget| {
+        let knob = then.macros.iter().find(|knob| knob.name == name);
+        knob.is_some_and(|knob| knob.targets.iter().any(|was| was.moves_the_same(target)))
+    };
+    for knob in &mut chain.macros {
+        for target in knob.targets.iter_mut().filter(|target| target.on.is_some()) {
+            if !is_ours(&knob.name, target) {
+                continue;
+            }
+            target.block = block_id_home(&target.block, homes);
+            target.on = target.on.map(|on| homes.chain_owner(on.into()).into());
+        }
+    }
 }
 
 /// Whether `block` was in the chain `then`, and wasn't lost since.
@@ -1177,9 +1234,10 @@ fn whole_chain(then: &signal::Chain, homes: &Homes, kept: impl Fn(&signal::Block
             .filter_map(|block| block_home(block, homes).or_else(|| kept(block)))
             .collect();
     }
-    for target in chain.macros.iter_mut().flat_map(|knob| &mut knob.targets) {
-        target.block = block_id_home(&target.block, homes);
-    }
+    chain.follow_copies(
+        |id| Some(block_id_home(id, homes)),
+        |owner| Some(homes.chain_owner(owner.into()).into()),
+    );
     chain
 }
 
@@ -1508,6 +1566,17 @@ fn follow_tracks(was: &ProjectState, now: &ProjectState, lost: &Lost, homes: &Ho
         live.insert(homes.track(track).0);
     }
     after.live_tracks = serde_json::from_value(serde_json::json!(live)).unwrap_or_else(|_| now.live_tracks.clone());
+
+    // What was said about a track of ours follows it, when it's the same
+    // comment still about that number.
+    let about = |comment: &comment::Comment| {
+        let then = was.comments.get(&comment.id)?.track?;
+        (comment.track == Some(then)).then(|| homes.track(then))
+    };
+    after.comments = comment::Comments::from_parts(now.comments.all().iter().map(|comment| comment::Comment {
+        track: about(comment).or(comment.track),
+        ..comment.clone()
+    }));
 
     let mut groups = now.editing.groups().to_vec();
     for group in &mut groups {

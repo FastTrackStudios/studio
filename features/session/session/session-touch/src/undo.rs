@@ -42,6 +42,8 @@ pub fn inverse(project: &ProjectState, action: &ProjectAction) -> Option<Project
                 let lanes = &project.effects.chain(*owner)?.lanes;
                 lanes.iter().find(|each| each.name == layer)?.block(block)
             };
+            let chain = project.effects.chain(*owner);
+            let knob = |name: &str| chain?.macros.iter().find(|knob| knob.name == name);
             let action = match action {
                 ChainAction::SetBlockParameter {
                     layer, block, parameter, ..
@@ -68,6 +70,21 @@ pub fn inverse(project: &ProjectState, action: &ProjectAction) -> Option<Project
                     layer: layer.clone(),
                     block: block.clone(),
                     bypass: held(layer, block)?.bypass,
+                },
+                ChainAction::AddBlock { layer, block, .. } => ChainAction::RemoveBlock {
+                    layer: layer.clone(),
+                    block: block.id.clone(),
+                },
+                ChainAction::SetMacro { name, .. } => ChainAction::SetMacro {
+                    name: name.clone(),
+                    value: knob(name)?.value,
+                },
+                ChainAction::PutMacro { knob: put, .. } => match knob(&put.name) {
+                    Some(was) => ChainAction::PutMacro {
+                        knob: was.clone(),
+                        at: None,
+                    },
+                    None => ChainAction::RemoveMacro { name: put.name.clone() },
                 },
                 _ => return None,
             };
@@ -198,6 +215,7 @@ fn same_thing(a: &ProjectAction, b: &ProjectAction) -> bool {
         (ProjectAction::Effects(a), ProjectAction::Effects(b)) => {
             let of = |action: &EffectsAction| match &action.action {
                 ChainAction::SetBlockParameter { block, parameter, .. } => Some((action.owner, block.clone(), parameter.clone())),
+                ChainAction::SetMacro { name, .. } => Some((action.owner, String::new(), name.clone())),
                 _ => None,
             };
             of(a).is_some() && of(a) == of(b)

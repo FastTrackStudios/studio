@@ -2,11 +2,7 @@
 //! envelopes, its effects, and which of its takes plays. An item added has
 //! none of these; one split off has all but the effects and their envelopes.
 
-use alloc::{
-    collections::BTreeMap,
-    string::{String, ToString},
-    vec::Vec,
-};
+use alloc::{collections::BTreeMap, string::ToString, vec::Vec};
 
 use automation::{
     AutomationAction, AutomationItemAction, AutomationItemId, Envelope, EnvelopeId, EnvelopeTime, PoolId, Span, edits::pin_edges,
@@ -217,17 +213,7 @@ fn renumbered(chain: &Chain, from: ItemId, to: ItemId, fresh: &mut Fresh) -> (Ch
         }
         block.id = new.to_string();
     }
-    for target in chain.macros.iter_mut().flat_map(|knob| knob.targets.iter_mut()) {
-        let new: Option<String> = target
-            .block
-            .parse()
-            .ok()
-            .and_then(|was: u64| numbers.get(&was))
-            .map(ToString::to_string);
-        if let Some(new) = new {
-            target.block = new;
-        }
-    }
+    chain.follow_copies(|id| numbers.get(&id.parse().ok()?).map(u64::to_string), |_| None);
     for port in chain
         .lanes
         .iter_mut()

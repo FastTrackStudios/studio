@@ -168,13 +168,19 @@ fn a_control_whose_moves_are_not_written_gets_a_lane_that_is_not_armed() {
 /// No curve moves an effect whose chain plays as one: its parameters get no
 /// lane, and one automated before can still be cleared or removed.
 #[test]
-fn an_effect_in_a_chain_with_a_macro_gets_no_lane() {
+fn an_effect_in_a_chain_with_two_layers_gets_no_lane() {
     let plain = with_effects(&[3.into()]);
-    let with_a_macro = effect_chains::EffectsAction {
+    let with_another_layer = effect_chains::EffectsAction {
         owner: effect_chains::Owner::Track(TrackId(1)),
-        action: signal::ChainAction::AddMacro { name: "Drive".into() },
+        action: signal::ChainAction::AddLayer {
+            layer: signal::Layer {
+                name: "Parallel".into(),
+                ..Default::default()
+            },
+            at: None,
+        },
     };
-    let as_one = plain.apply(&with_a_macro.into()).expect("a macro");
+    let as_one = plain.apply(&with_another_layer.into()).expect("a second layer");
     let asked = |words: &str| Asked {
         words: words.into(),
         all: true,
