@@ -56,7 +56,11 @@ pub fn Routing() -> Element {
         Some(parameter.text(value))
     };
     let layout = layout_of(&profile);
-    let placed = place(&layout, &blocks, |b| applied.get(&b.id).map(|(name, _)| name.clone()), algorithm);
+    let mut placed = place(&layout, &blocks, |b| applied.get(&b.id).map(|(name, _)| name.clone()), algorithm);
+    let missing = super::use_missing(&rig);
+    for cell in placed.iter_mut().flat_map(|(_, cells)| cells) {
+        cell.missing = missing.read().iter().any(|each| each.block == cell.id);
+    }
     let modules = canvas_modules(placed, &faces);
     let grid: Vec<(String, Vec<String>)> = modules.iter().map(|module| (module.name.clone(), module.ids())).collect();
     let selected = rig.selected.read().clone().map(CanvasSel::Block);
@@ -130,6 +134,8 @@ pub(super) struct Live {
     asset: String,
     /// A slot with nothing in it.
     empty: bool,
+    /// Its file isn't on this machine: it plays without it.
+    missing: bool,
     bypassed: bool,
     params: Vec<(String, f64)>,
     /// A delay's machine or a reverb's algorithm, by name.
@@ -417,6 +423,7 @@ fn live(
         },
         asset: capture.to_string(),
         empty: false,
+        missing: false,
         bypassed: b.bypass,
         params,
         algorithm,
@@ -464,6 +471,7 @@ fn slot(module: &str, slot: &Slot, limiter: Option<&Block>) -> Live {
         detail: String::new(),
         asset: String::new(),
         empty: slot.open,
+        missing: false,
         bypassed: !trim,
         params: if trim {
             vec![("gain_db".into(), trim_db(limiter))]
@@ -547,6 +555,7 @@ fn cell(b: &Live, faces: &Faces) -> CanvasCell {
         lit: !b.bypassed,
         edited: false,
         empty: b.empty,
+        missing: b.missing,
         core: CORE_BLOCKS.iter().any(|n| n.eq_ignore_ascii_case(&b.name)),
         // Its block face, else its unit's own (a drive's pedal).
         keys: face_keys(b),

@@ -471,6 +471,7 @@ pub fn ArrangementView(
     let row_w = track_panel_width.map_or(full_w, |width| width.clamp(40.0, full_w));
     // A track's name being typed: this window's only, never sent.
     let menu = use_signal(|| None::<crate::arrangement_menu::Menu>);
+    let over = try_use_context::<components::Over>();
     let mut curve_menu = use_signal(crate::arrangement_menu::CurveMenu::default);
     let mark_draft = use_signal(|| None::<marker::MarkerAction>);
     let drafting = use_signal(|| None::<timeline_view_model::envelope::Draft>);
@@ -754,6 +755,14 @@ pub fn ArrangementView(
     });
     let writer = try_use_context::<timeline_view_model::tools::PanelWriter>();
     scene.borrow_mut().writer = writer.clone();
+    // The host keeps its driver and the driver this scene: a writer left in
+    // it would keep the window, its song and its engine once it's closed.
+    use_drop({
+        let scene = scene.clone();
+        move || {
+            let _writer = scene.borrow_mut().writer.take();
+        }
+    });
     let release_knob = use_callback(move |()| {
         if let Some(writer) = &writer {
             (writer.touch)(None);
@@ -2827,6 +2836,11 @@ pub fn ArrangementView(
                         evt.stop_propagation();
                         let edit=curve_menu.write().key(&project,&presence,id,seconds,&key,keys.shift);
                         if edit.is_some(){menu.set(None);run(edit);}
+                        return;
+                    }
+                    // A menu or a window opened from here leaves the focus
+                    // here: no key edits under it.
+                    if over.as_ref().is_some_and(|over| over.covers().is_some()) {
                         return;
                     }
                     if (keys.ctrl || keys.meta) && keys.alt && matches!(key.as_str(),"a"|"l"|"p") {

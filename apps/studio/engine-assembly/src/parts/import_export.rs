@@ -149,6 +149,7 @@ impl Engine {
             let _step = self.recording_step();
             self.session.create(to)?;
         }
+        self.song_transport.opened();
         self.media_in(to);
         let actions = opened.actions.len();
         if actions > 0 {

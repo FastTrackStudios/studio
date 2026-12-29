@@ -138,6 +138,7 @@ pub fn Judging(
     };
     rsx! {
         if sheet {
+            components::OnTop { on_close: move |()| onclose.call(()) }
             div {
                 "data-judge-shade": "",
                 style: "position:absolute; left:0; top:0; right:0; bottom:0; z-index:40; background:rgba(0,0,0,0.5);",

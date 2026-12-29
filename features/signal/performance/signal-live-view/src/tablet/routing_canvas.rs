@@ -30,6 +30,9 @@ pub struct CanvasCell {
     pub edited: bool,
     /// A slot with nothing loaded (an amp's cab with no IR): dashed.
     pub empty: bool,
+    /// Its file isn't on this machine: said in amber, on its edge and in
+    /// its preset's place.
+    pub missing: bool,
     /// One of the Core's own blocks: it wears the Core's tag.
     pub core: bool,
     /// What picks its frame face, most particular first (`delay:tape`,
@@ -1519,8 +1522,11 @@ mod painter {
                 scene.fill(Fill::NonZero, t, Color::from_rgba8(0x18, 0x18, 0x1c, 0xb8), None, &rr);
             }
         }
+        let warn = Color::from_rgba8(0xfb, 0xbf, 0x24, 0xff);
         let edge = if on {
             Color::from_rgba8(0xf4, 0xf4, 0xf5, 0xff)
+        } else if c.missing {
+            warn
         } else if c.lit {
             mix(colour, base, 0.75)
         } else {
@@ -1539,8 +1545,11 @@ mod painter {
         } else {
             Color::from_rgba8(0x71, 0x71, 0x7a, 0xff)
         };
-        if !c.sub.is_empty() {
-            let sub = if faced {
+        let says = if c.missing { "File missing" } else { &c.sub };
+        if !says.is_empty() {
+            let sub = if c.missing {
+                warn
+            } else if faced {
                 Color::from_rgba8(0xd4, 0xd4, 0xd8, 0xff)
             } else {
                 Color::from_rgba8(0x8a, 0x8a, 0x93, 0xff)
@@ -1549,7 +1558,7 @@ mod painter {
                 scene,
                 st,
                 t,
-                &c.sub,
+                says,
                 9.5,
                 650.0,
                 sub,

@@ -114,7 +114,7 @@ pub fn moves(project: &ProjectState, to: TrackId, id: StripId, drag: Drag) -> bo
     match drag {
         Drag::Volume => sends_there(project, to, id) || project.routing.apply(&project.tracks, &new()).is_ok(),
         Drag::Pan => sends_there(project, to, id),
-        Drag::Width | Drag::Trim => true,
+        Drag::Width | Drag::Trim | Drag::Send(_) => true,
     }
 }
 
@@ -152,10 +152,12 @@ pub fn edit(project: &ProjectState, to: TrackId, edit: Edit) -> Edit {
 }
 
 /// What `drag` on strip `id` holds, for the automation's writer: its volume
-/// or its pan, or those of its send while the faders are the sends to `to`.
+/// or its pan, or those of its send while the faders are the sends to `to`,
+/// or the level of the send its strip shows.
 #[must_use]
 pub fn address(project: &ProjectState, to: Option<TrackId>, id: StripId, drag: Drag) -> Option<Address> {
     let parameter = match drag {
+        Drag::Send(send) => return Some(Address::new(Holder::Send(send.0), ParameterId::from(named::VOLUME))),
         Drag::Volume => named::VOLUME,
         Drag::Pan => named::PAN,
         Drag::Width | Drag::Trim => return None,

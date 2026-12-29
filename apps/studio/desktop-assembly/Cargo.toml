@@ -34,7 +34,7 @@ system-video-writer.workspace = true
 # Signal's core (`signal`): a chain built and run, a live rig's patches;
 # and Signal's home and files (`rig`).
 signal-engine.workspace = true
-signal-dsp.workspace = true
+signal-dsp = { workspace = true, features = ["disk"] }
 signal-performance.workspace = true
 signal-performance-store.workspace = true
 # REAPER projects and old Studio's songs (`import`): what the engine asks,
@@ -90,8 +90,6 @@ tracing.workspace = true
 sampler-bank.workspace = true
 nam-engine.workspace = true
 amp-sim-engine.workspace = true
-# The Signal home, where a chain's files are (`signal`).
-studio-utils.workspace = true
 guide-instrument.workspace = true
 # The built-ins' contracts: their parameters by name.
 reverb.workspace = true

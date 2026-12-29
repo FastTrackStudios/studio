@@ -171,6 +171,25 @@ fn renamed(set: &Setlist, typed: &str) -> Option<SetlistAction> {
     })
 }
 
+/// What a new album is called: numbered, once there is a "New album".
+fn new_name(there: &Setlists) -> String {
+    let name = |n: usize| if n == 1 { "New album".to_owned() } else { format!("New album {n}") };
+    (1..)
+        .map(name)
+        .find(|name| !there.setlists().any(|set| set.name == *name))
+        .unwrap_or_default()
+}
+
+/// How loud a song still is where it ends (dB of full scale), when it stops
+/// while it's playing: louder than −36 dB in its last fraction of a second,
+/// with no fade to take it down.
+fn stops_at(album: &setlist::AlbumTrack, measured: &render::AlbumMeasurement) -> Option<f64> {
+    let end = measured.waveform.iter().rev().take(2).max()?;
+    // The picture is drawn as the root of each peak.
+    let db = 40. * (f64::from(*end) / 255.).log10();
+    (album.fade_out_ms == 0 && db > -36.).then_some(db)
+}
+
 fn counted(songs: usize) -> String {
     format!("{songs} song{}", if songs == 1 { "" } else { "s" })
 }
@@ -373,16 +392,6 @@ fn bound(mut fields: Fields, from: f64, to: f64, time: f64, end: bool) -> Fields
     fields
 }
 
-fn name(title: &str) -> String {
-    let clean = title.replace('_', " ");
-    clean
-        .strip_suffix(" Mix")
-        .map(|t| t.trim_end_matches([' ', '·']))
-        .filter(|t| !t.trim().is_empty())
-        .unwrap_or(&clean)
-        .to_owned()
-}
-
 fn clock(t: f64) -> String {
     let ms = (t * 1000.).round() as u64;
     format!("{}:{:02}.{:03}", ms / 60000, (ms / 1000) % 60, ms % 1000)
@@ -466,12 +475,21 @@ fn Editor(
     let (from, to, last) = measurement.as_ref().map_or((0., 0., None), |m| (m.from, m.to, m.last_sound));
     let initial = fields(*part, &plan.album);
     let mut draft = use_signal(|| initial.clone());
+    let mut typing = use_signal(|| false);
+    let put_back = use_callback({
+        let was = initial.clone();
+        move |()| {
+            draft.set(was.clone());
+            typing.set(false);
+        }
+    });
     let saved = *part;
     let mut dragging = use_signal(|| None::<(usize, f64, f64)>);
     let mut width = use_signal(|| 1200.);
     let apply = use_callback({
         let set = set.clone();
         move |mut v: Fields| {
+            typing.set(false);
             if v == initial {
                 return;
             }
@@ -490,7 +508,11 @@ fn Editor(
                     v[1] = to.to_string();
                 }
             }
-            commit.call(edit(&set, id, v));
+            let made = edit(&set, id, v);
+            if made.is_err() {
+                draft.set(initial.clone());
+            }
+            commit.call(made);
         }
     });
 
@@ -539,13 +561,19 @@ fn Editor(
             draft.set(v);
         }
     };
-    let title = name(title);
+    let title = setlist::song_name(title);
     rsx! {
+        if typing(){
+            crate::dialogs::Escape{close:move |_|put_back.call(())}
+        }
         div {class:"editor",onmousemove:move|e|update(e.client_coordinates().x),
             onmouseup:move|e|{if dragging().is_some(){update(e.client_coordinates().x);dragging.set(None);apply.call(draft());hold.call(false);}},
             onmouseleave:move |_|{if dragging().is_some(){dragging.set(None);apply.call(draft());hold.call(false);}},
             section {
                 strong {"{title}"}
+                if let Some(db)=measurement.as_ref().and_then(|m|stops_at(&plan.album,m)){
+                    span {class:"amber","Still playing where it ends ({db:.0} dB)"}
+                }
                 if let Some(t)=last.filter(|t|to-t>0.01){
                     span {class:"amber","{to-t:.2} s silent tail"}
                     button {onclick:move |_|apply.call(bound(draft(),from,to,t,true)),"End at last sound"}
@@ -597,8 +625,14 @@ fn Editor(
                                 }
                                 else {"{LABELS[i]}"}
                                 input {style:if i==7 {"width:140px"}else{""},value:"{draft.read()[i]}",placeholder:if i<2{"Song"}else if i==5||i==6{"Default"}else{""},
-                                    oninput:move|e|draft.write()[i]=e.value(),
-                                    onkeydown:move|e|if e.key()==Key::Named(NamedKey::Enter){e.prevent_default();apply.call(draft());},
+                                    "data-album-field":"{i}","data-shows":"{draft.read()[i]}",
+                                    oninput:move|e|{draft.write()[i]=e.value();typing.set(true);},
+                                    onkeydown:move|e|match e.key(){
+                                        Key::Named(NamedKey::Enter)=>{e.prevent_default();apply.call(draft());}
+                                        // What was typed goes first, the page only after it.
+                                        Key::Named(NamedKey::Escape) if typing()=>{e.prevent_default();e.stop_propagation();put_back.call(());}
+                                        _=>{}
+                                    },
                                     onblur:move |_|if dragging().is_none(){apply.call(draft());},
                                     ondoubleclick:move|e|if !e.modifiers().alt(){let mut v=draft();v[i]=fields(None,&Default::default())[i].clone();if i<2{v[0].clear();v[1].clear();}apply.call(v);}
                                 }
@@ -668,21 +702,20 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
             Some(SetlistId(id))
         }
     });
+    let mut error = use_signal(String::new);
     let open_mix = use_callback({
         let screen = screen.clone();
         move |(setlist, from): (SetlistId, EntryId)| {
-            if screen
-                .try_perform(setlist::PerformAction::OpenSetlist { setlist, from: Some(from) })
-                .is_ok()
-            {
-                on.call(Ask::Close);
-                screen.run_action(
-                    workspace::WorkspaceAction::RecallScreenset {
-                        screenset: workspace::ScreensetRef::Name("Mix".into()),
-                    }
-                    .into(),
-                );
+            // Apart from the window, which an album of ten songs held for
+            // half a minute on a busy computer: the load is laid over it
+            // meanwhile, and what's refused later is said there.
+            screen.perform(setlist::PerformAction::OpenSetlist { setlist, from: Some(from) });
+            if let Some(why) = screen.refused.peek().clone() {
+                error.set(why);
+                return;
             }
+            on.call(Ask::Close);
+            crate::launcher::recall(&screen, "Mix");
         }
     });
     let mut opened = use_signal(|| None::<u64>);
@@ -703,7 +736,6 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
     let mut compare = use_signal(|| false);
     let mut drag = use_signal(|| None::<(EntryId, usize, f64)>);
     let mut paused = use_signal(|| None::<(Option<u64>, f64, bool)>);
-    let mut error = use_signal(String::new);
     let mut revision = use_signal(|| 0u64);
     let mut stored = use_signal(|| None::<AlbumReport>);
     let mut generation = use_signal(|| 0u64);
@@ -811,8 +843,9 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
         move |()| choosing.set(Some(songs_there(&screen)))
     });
     let new_album = use_callback(move |()| {
+        let name = library.peek().as_ref().map_or_else(|_| "New album".into(), new_name);
         let new = launcher_model::editing::NewSet {
-            name: "New album".into(),
+            name,
             kind: setlist::Kind::Studio,
             ..Default::default()
         };
@@ -1031,7 +1064,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                 }
             },
             header {
-                button {class:"picker",disabled:busy,onclick:move |_|menu.toggle(),"{title}   ▾"}
+                button {class:"picker","data-albums":"",disabled:busy,onclick:move |_|menu.toggle(),"{title}   ▾"}
                 if menu(){
                     div {class:"sets",
                         for set in list {
@@ -1114,7 +1147,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                             let available=m.is_some()&&!outdated;
                             let progress=report.progress.iter().find(|p|p.0==entry_id.0).map(|p|p.1);
                             let level=m.map_or(0.,|m|m.loudness.integrated_lufs-center);
-                            let title=name(title);
+                            let title=setlist::song_name(title);
                             let set=current.unwrap().id.clone();
                             rsx!{
                                 tr {key:"{entry_id.0}","data-selected":if focus==Some(entry_id){"true"}else{"false"},
@@ -1218,7 +1251,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                     }
                 }
                 if let (Some(set),Some(entry))=(current,focus) {
-                    {let set=set.id.clone();rsx!{button {disabled:busy,onclick:move |_|open_mix.call((set.clone(),entry)),"Open mix"}}}
+                    {let set=set.id.clone();rsx!{button {"data-open-mix":"",disabled:busy,onclick:move |_|open_mix.call((set.clone(),entry)),"Open mix"}}}
                 }
                 button {onclick:move |_|checking.toggle(),"Preflight · {issues.len()}"}
                 if checking(){
@@ -1232,7 +1265,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                         }
                     }
                 }
-                div {class:"deliver", crate::delivery::Masters {bounce,album_page:true,planned_limit,album_ready:ready}}
+                div {class:"deliver", crate::delivery::Masters {bounce,album_page:true,album:current.map(|set|set.name.clone()).unwrap_or_default(),planned_limit,album_ready:ready}}
             }
             if picking(){WavPicker{start,pick:move|v|choose(v)}}
             if let (Some(there),Some(set))=(choosing(),current){
@@ -1278,8 +1311,5 @@ mod tests {
         assert_eq!(seconds("2:29.428"), Some(149.428));
         assert_eq!(seconds("1:60"), None);
         assert_eq!(clock(119.9999), "2:00.000");
-        assert_eq!(name("Another_song Mix"), "Another song");
-        assert_eq!(name("Mix"), "Mix");
-        assert_eq!(name("Shore · Mix"), "Shore", "told apart from another of its name");
     }
 }

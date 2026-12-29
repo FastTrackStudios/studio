@@ -164,6 +164,7 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
     rsx! {
         div {style:"position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center;color:#eee;font-size:13px;",
             onkeydown:move |e|{e.stop_propagation();if e.key().to_string()=="Escape"{if choosing.peek().is_some(){choosing.set(None);}else{open.set(false);}}},
+            components::OnTop {on_close:move |()|if choosing.peek().is_some(){choosing.set(None);}else{open.set(false);}}
             div {class:"mix-transfer",style:"background:#181a20;border:1px solid #414651;border-radius:10px;padding:18px;width:840px;max-width:92%;max-height:90%;overflow:auto;display:flex;flex-direction:column;gap:10px;",
                 style {" .mix-transfer button,.mix-transfer input {{background:#282c34;color:#e2e6ec;border:1px solid #454c59;border-radius:4px;padding:6px 10px;}} .mix-transfer button:hover {{background:#394864;}} "}
                 div {style:"display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:16px;",

@@ -503,3 +503,16 @@ fn album_settings_and_bounds_belong_to_one_occurrence() {
     assert_eq!(refused(&state, change(1.0, 0)), SetlistError::InvalidMaster);
     assert_eq!(refused(&state, change(2.0, 241)), SetlistError::InvalidMaster);
 }
+
+#[test]
+fn a_songs_name_leaves_out_the_folder_its_mix_is_in() {
+    for (title, name) in [
+        ("Shore · Mix", "Shore"),
+        ("Another_song Mix", "Another song"),
+        ("Shore", "Shore"),
+        ("Mix", "Mix"),
+        ("Shore · Edited drums", "Shore · Edited drums"),
+    ] {
+        assert_eq!(crate::song_name(title), name);
+    }
+}
