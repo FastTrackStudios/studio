@@ -52,7 +52,7 @@ const APPS = [
     overview: ["Overview", "Teams", "Chart", "Lyrics"],
     view: ["Session", "Mixer", "Editor"],
     // On a phone and a tablet the same set is a thumb's pages (session-touch).
-    touch: ["Play", "Mixer", "Arrange", "Takes"],
+    touch: ["Play", "Mixer", "Arrange"],
     // Session's is the arrangement over the mixer, the Editor's the arrangement alone.
     shows: (tab) => `[...document.querySelectorAll("[data-session-view=${{ Session: "Session", Mixer: "Mixer" }[tab] ?? "Arrangement"}] canvas")].some((c) => c.width > 0)`,
   },
@@ -663,15 +663,12 @@ async function run() {
     await wait(300);
     await shot(`${app.name}-${label}-arrange`);
 
-    await go("Takes", "[data-session-touch=Record] [data-touch-arm]");
-    await tap("[data-touch-arm=Vox] [data-touch=arm]");
-    check(`${tag}: a track arms`, (await until(`document.querySelector("[data-touch-arm=Vox] [data-touch=arm]").getAttribute("aria-pressed") === "true"`, 3000)) === true);
+    // Undo from another page than the one the steps were made on: the mute, then the whole drag.
     await tap("[data-touch=undo]");
-    check(`${tag}: Undo takes it back`, (await until(`document.querySelector("[data-touch-arm=Vox] [data-touch=arm]").getAttribute("aria-pressed") === "false"`, 3000)) === true);
-    await shot(`${app.name}-${label}-takes`);
-    await tap("[data-touch=undo]"); // the mute
-    await tap("[data-touch=undo]"); // the whole drag
     await go("Mixer", "[data-session-touch=Mixer] [data-touch-strip]");
+    check(`${tag}: Undo takes the mute back`, (await until(`${strip}?.querySelector("[data-touch=mute]").getAttribute("aria-pressed") === "false"`, 3000)) === true);
+    await tap("[data-touch=undo]");
+    await until(`${strip}?.querySelector("[data-touch-fader]").dataset.touchFader === ${JSON.stringify(was)}`, 3000);
     check(`${tag}: a drag is one step of undo`, (await level()) === was, `${await level()} dB`);
     // The set, from the song's name.
     await tap("[data-touch=songs]");
