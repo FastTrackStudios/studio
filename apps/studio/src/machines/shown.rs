@@ -326,9 +326,12 @@ fn Songs(there: There, open: Signal<bool>) -> Element {
         }
         for Row { name, project, is_open } in rows(&there) {
             div { key: "{project:?}", "data-testid": "engine-project", style: "{row}",
-                span { style: "flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", title: "{name}", "{name}" }
-                if is_open {
-                    span { style: "flex:none; color:{dim}; font-size:12px;", if there.inside { "Open now" } else { "Open there now" } }
+                // Its state under it: beside three things, a name has no room.
+                div { style: "flex:1; min-width:0;",
+                    div { style: "overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", title: "{name}", "{name}" }
+                    if is_open {
+                        div { style: "color:{dim}; font-size:12px;", if there.inside { "Open now" } else { "Open there now" } }
+                    }
                 }
                 if is_open && !there.inside {
                     button {

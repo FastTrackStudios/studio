@@ -3896,7 +3896,7 @@ impl Screen {
     }
 
     /// The open song's name, as its tab shows it.
-    fn follow_song_name(&self) {
+    pub(crate) fn follow_song_name(&self) {
         let Some(hub) = &self.platform.hub else { return };
         // One on another computer has no folder here: that one says its name.
         let there = crate::machines::song_there();
