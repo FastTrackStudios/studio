@@ -118,7 +118,7 @@ impl Here {
             let name = format!("{} copy", studio_engine::song_name(&folder));
             std::fs::create_dir_all(&self.places.songs).map_err(|why| why.to_string())?;
             let to = launcher_home::new_project_folder(&self.places.songs, Some(&name));
-            copy_folder(&folder, &to).map_err(|why| format!("the song couldn't be copied: {why}"))?;
+            copy_song(&folder, &to).map_err(|why| format!("the song couldn't be copied: {why}"))?;
             to
         } else if self.engine.session_folder().as_deref() == Some(&folder) {
             return Ok(());
@@ -332,6 +332,20 @@ impl House for Here {
     }
 }
 
+/// A copy of the song in `from`, called as its new folder `to` is.
+fn copy_song(from: &Path, to: &Path) -> std::io::Result<()> {
+    copy_folder(from, to)?;
+    let files = std::fs::read_dir(to)?.filter_map(|entry| Some(entry.ok()?.path()));
+    let texts: Vec<PathBuf> = files
+        .filter(|file| file.extension().is_some_and(|ending| ending == "session") && file.is_file())
+        .collect();
+    // Which of several is the song's, its history knows by its name.
+    if let ([text], Some(name)) = (&texts[..], to.file_name()) {
+        std::fs::rename(text, to.join(format!("{}.session", name.to_string_lossy())))?;
+    }
+    Ok(())
+}
+
 /// A song's folder and all that's in it, in a new folder; without the lock of
 /// whoever has it open. Files share their disk space where the disk can.
 fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -361,6 +375,14 @@ mod tests {
         let folder = root.path().join("A song").join("Mix");
         let made = crate::tests::common::engine();
         made.new_session(&folder).expect("a song");
+        let track = track::Track::new(TrackId(1), "Bass");
+        for action in [
+            track::TrackAction::AddTrack { track }.into(),
+            ProjectFileAction::SaveSession { to: None }.into(),
+        ] {
+            let by = Author::LOCAL;
+            made.run(actions::Request { by, action }).expect("it's done");
+        }
         made.finish();
         std::fs::rename(folder.join("Mix.session"), folder.join("A song.session")).unwrap();
         let places = launcher_home::Places {
@@ -380,6 +402,15 @@ mod tests {
         };
         assert_eq!(song.name, "A song");
         assert_eq!(here.open_now().project, Some((song.id, "A song".into())));
+
+        let copy = root.path().join("Songs").join("A song copy");
+        std::fs::create_dir(root.path().join("Songs")).unwrap();
+        copy_song(&folder, &copy).unwrap();
+        here.engine.open(&copy).expect("the copy opens");
+        assert_eq!(here.open_now().project.expect("it's open").1, "A song copy");
+        assert_eq!(here.engine.came_back(), None, "nothing in it is news");
+        let song = project::Project::state(&*here.engine.project);
+        assert_eq!(song.tracks.all().len(), 1, "with all that's in the song");
     }
 
     #[test]
