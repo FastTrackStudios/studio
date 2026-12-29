@@ -259,6 +259,10 @@ pub struct Config {
     /// and what its tuned takes were heard to be. `false`: playing a song
     /// writes nothing near it.
     pub keep_beside_media: bool,
+    /// Another app on this computer has the song open and plays its sound:
+    /// this engine runs its lights in time with it, and neither loads nor
+    /// makes anything of its sound (no media, no effect, no plug-in).
+    pub heard_beside: bool,
 }
 
 impl Default for Config {
@@ -283,6 +287,7 @@ impl Default for Config {
             transport: None,
             prepare_set: true,
             keep_beside_media: true,
+            heard_beside: false,
         }
     }
 }
@@ -1023,6 +1028,7 @@ fn start_shared(
         hearing_now: hearing_now.clone(),
         compared: reference_compare::Compared::default(),
         compared_now: compared_now.clone(),
+        heard_beside: config.heard_beside,
         heard: None,
         chart_piano: None,
         checked: std::collections::HashMap::new(),
