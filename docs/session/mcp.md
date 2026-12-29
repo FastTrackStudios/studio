@@ -424,7 +424,7 @@ so and pass.
 
 ### Master history
 
-Open **History…** beside the master or press Ctrl+Alt+H. The window measures
+Open **Loudness…** beside the master or press Ctrl+Alt+H. The window measures
 a stereo render of the open mix. Each point covers 100 ms. The white trace
 is integrated LUFS so far, blue is short-term LUFS and orange is the true
 peak within that interval. Point or click to find the highest peak in a
