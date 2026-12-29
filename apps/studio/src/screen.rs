@@ -1676,6 +1676,18 @@ impl Screen {
             return Ok(None);
         }
         self.waits(&action)?;
+        // Its file was written over by something else: which one is wanted
+        // is asked before it's written over again.
+        if matches!(
+            action,
+            Action::ProjectFile(project_file::ProjectFileAction::SaveSession { to: None })
+        ) && matches!(
+            self.platform.studio.borrow().source.get(),
+            crate::studio::Source::Key | crate::studio::Source::Menu | crate::studio::Source::Window
+        ) && self.status.came_back.asks_before_saving()
+        {
+            return Ok(None);
+        }
         // Saving a named song includes encoding the whole arrangement and
         // syncing it to disk. Explicit destinations also run on the writer.
         if matches!(action, Action::ProjectFile(project_file::ProjectFileAction::SaveSession { .. }))
@@ -3968,6 +3980,7 @@ impl Screen {
                 shown.set(why);
             }
         }
+        engine.look_outside();
         let playing = self.transport.peek().playing;
         // While it's being changed it says nothing: as it was, till then.
         if let Some((_, said)) = engine.song_stands() {
